@@ -14,6 +14,16 @@ from typing import Any
 
 from fastapi import Request
 from platform_tenancy import tenant_tx
+from turnos_observabilidad import contexto_log
+
+# Donde la ruta deja el negocio ya resuelto para que el log de la petición lo lleve como `tenant_id`.
+CLAVE_TENANT_EN_SCOPE = "tenant_id_del_negocio"
+
+
+def fijar_tenant_para_logs(request: Request, tenant_id: uuid.UUID):
+    """Marca el negocio resuelto en el pedido y devuelve el contexto de log (`tenant_id`) para el trabajo que sigue."""
+    request.scope[CLAVE_TENANT_EN_SCOPE] = str(tenant_id)
+    return contexto_log(tenant_id=str(tenant_id))
 
 
 def pool_actual(request: Request) -> Any:

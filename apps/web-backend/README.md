@@ -63,6 +63,10 @@ sale tal cual. Por eso el código del servicio nunca pasa datos de la persona a 
 mensajes de log son literales, `extra` solo lleva claves de la lista permitida, y un test recorre el código para
 fijarlo.
 
+Los encabezados con la IP del visitante (`CF-Connecting-IP`, `True-Client-IP`, `Forwarded`, `X-Client-IP`, y los que
+ya oculta el SDK) se quitan del evento de Sentry en `sentry_before_send`, sin distinguir mayúsculas. Una vez resuelto el
+negocio, sus logs (la petición y `catalogo_truncado`) llevan `tenant_id` y nada más del negocio.
+
 ## Límites de entrada
 
 Ruta y query hasta 2048 bytes (414); cuerpo hasta `HTTP_MAX_BODY_BYTES` (413). Los `GET` y `HEAD` no leen el cuerpo, así

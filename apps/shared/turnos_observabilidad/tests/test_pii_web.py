@@ -87,3 +87,53 @@ def test_un_texto_sin_email_conserva_su_forma():
 
 def test_una_clave_que_solo_contiene_ip_no_se_filtra():
     assert limpiar_texto("?tip=ver&zip=5000") == "?tip=ver&zip=5000"
+
+
+# --- Encabezados con la IP del cliente en el evento de Sentry -------------------------------------------------
+
+IP_CORTA = "190.2.45.7"
+IP_V6 = "2001:db8::7a3"  # el filtro de textos no reconoce IPv6: solo la clave del encabezado la saca
+
+
+@pytest.mark.parametrize(
+    "encabezado",
+    [
+        "CF-Connecting-IP",
+        "cf-connecting-ip",
+        "True-Client-IP",
+        "Forwarded",
+        "X-Client-IP",
+        "X-Cluster-Client-IP",
+        "X-Forwarded-For",
+        "X-Real-IP",
+        "Fastly-Client-IP",
+        "X_Client_Ip",
+        "REMOTE_ADDR",
+    ],
+)
+def test_before_send_quita_los_encabezados_con_la_ip_del_cliente(encabezado):
+    evento = {
+        "request": {
+            "headers": {encabezado: f"for={IP_CORTA}, {IP_V6}", "Accept": "application/json"},
+            "env": {encabezado: IP_V6},
+        }
+    }
+    salida = sentry_before_send(evento)
+    assert IP_CORTA not in json.dumps(salida) and IP_V6 not in json.dumps(salida)
+    assert salida["request"]["headers"]["Accept"] == "application/json"
+
+
+def test_before_send_quita_encabezados_en_forma_de_lista_de_pares():
+    evento = {"request": {"headers": [["CF-Connecting-IP", IP_V6], ["Accept", "x"]]}}
+    assert sentry_before_send(evento)["request"]["headers"] == [["Accept", "x"]]
+
+
+@pytest.mark.parametrize("encabezado", ["Accept", "Content-Type", "User-Agent", "Host", "X-Request-Id", "Descripcion"])
+def test_before_send_conserva_los_encabezados_sin_ip(encabezado):
+    evento = {"request": {"headers": {encabezado: "valor"}}}
+    assert sentry_before_send(evento)["request"]["headers"] == {encabezado: "valor"}
+
+
+def test_una_ipv4_corta_dentro_de_un_texto_se_filtra_y_una_version_no():
+    assert IP_CORTA not in limpiar_texto(f"for={IP_CORTA};proto=https GET /x?y=1")
+    assert limpiar_texto("python 3.10.6 y v1.2.3") == "python 3.10.6 y v1.2.3"

@@ -17,7 +17,7 @@ Este módulo solo traduce HTTP: las reglas, el cálculo y el SQL están en `nego
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
 from turnos_http import cuerpo_error, error_http
 from turnos_negocio import ZONA_HORARIA
@@ -27,6 +27,7 @@ from web_backend.dependencias import (
     abrir_negocio,
     abrir_sin_contexto,
     config_actual,
+    fijar_tenant_para_logs,
     pool_actual,
     reloj_actual,
 )
@@ -73,16 +74,17 @@ def _redireccion(destino: str, slug_vigente: str) -> JSONResponse:
 
 
 @router.get("/negocios/{slug}", response_model=NegocioOut)
-async def ver_negocio(slug: Slug, pool: Pool, config: Configuracion):
+async def ver_negocio(slug: Slug, request: Request, pool: Pool, config: Configuracion):
     resuelto = await _resolver(pool, slug)
     if resuelto.reemplazado:
         return _redireccion(f"/negocios/{resuelto.slug_vigente}", resuelto.slug_vigente)
-    try:
-        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-            pagina = await negocio.cargar_pagina(conn, resuelto.tenant_id)
-    except negocio.ErrorNegocioNoDisponible:
-        raise _no_disponible() from None
-    logo = negocio.url_del_logo(config.supabase_url, resuelto.tenant_id, pagina.logo_ruta)
+    with fijar_tenant_para_logs(request, resuelto.tenant_id):
+        try:
+            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                pagina = await negocio.cargar_pagina(conn, resuelto.tenant_id)
+        except negocio.ErrorNegocioNoDisponible:
+            raise _no_disponible() from None
+        logo = negocio.url_del_logo(config.supabase_url, resuelto.tenant_id, pagina.logo_ruta)
     return NegocioOut(
         nombre=pagina.nombre,
         slug=resuelto.slug_vigente,
@@ -110,6 +112,7 @@ async def ver_negocio(slug: Slug, pool: Pool, config: Configuracion):
 @router.get("/negocios/{slug}/huecos", response_model=HuecosOut)
 async def ver_huecos(
     slug: Slug,
+    request: Request,
     servicio_id: IdTexto,
     profesional_id: IdTexto,
     desde: FechaTexto,
@@ -134,9 +137,10 @@ async def ver_huecos(
             }
         )
         return _redireccion(f"/negocios/{resuelto.slug_vigente}/huecos?{query}", resuelto.slug_vigente)
-    try:
-        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-            libres = await huecos.buscar_huecos(conn, resuelto.tenant_id, consulta, ahora)
-    except huecos.ServicioOProfesionalInexistente as error:
-        raise error_http(404, error.codigo, error.mensaje) from None
+    with fijar_tenant_para_logs(request, resuelto.tenant_id):
+        try:
+            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                libres = await huecos.buscar_huecos(conn, resuelto.tenant_id, consulta, ahora)
+        except huecos.ServicioOProfesionalInexistente as error:
+            raise error_http(404, error.codigo, error.mensaje) from None
     return HuecosOut(zona_horaria=str(ZONA_HORARIA), huecos=[HuecoOut(inicio=h.inicio, fin=h.fin) for h in libres])

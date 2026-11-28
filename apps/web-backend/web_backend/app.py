@@ -24,10 +24,11 @@ from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_http import cuerpo_error
-from turnos_observabilidad import configurar_logging, iniciar_sentry
+from turnos_observabilidad import configurar_logging, contexto_log, iniciar_sentry
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody
 
 from web_backend.config import Config
+from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
 from web_backend.entrada import MiddlewareLargoUrl, MiddlewareSinCuerpoEnLecturas
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
 from web_backend.rutas_negocio import router as router_negocio
@@ -91,15 +92,17 @@ class _LogDePeticiones:
         try:
             await self.app(scope, receive, _send)
         finally:
-            _log.info(
-                "peticion",
-                extra={
-                    "metodo": scope["method"],
-                    "ruta": scope["path"],
-                    "estado": estado,
-                    "duracion_ms": round((time.monotonic() - inicio) * 1000, 1),
-                },
-            )
+            # La ruta deja en el scope el negocio ya resuelto; sin negocio, el log no lleva `tenant_id`.
+            with contexto_log(tenant_id=scope.get(CLAVE_TENANT_EN_SCOPE)):
+                _log.info(
+                    "peticion",
+                    extra={
+                        "metodo": scope["method"],
+                        "ruta": scope["path"],
+                        "estado": estado,
+                        "duracion_ms": round((time.monotonic() - inicio) * 1000, 1),
+                    },
+                )
 
 
 async def _ping(pool: Any) -> None:

@@ -4,7 +4,7 @@ Qué filtra:
 - Claves de `PII_CAMPOS` (phone, name, email, channel_user_id, cuerpos de mensajes, y de la web pública el
   `codigo` de verificación, el `token` de sesión y la `ip`...), sin distinguir
   mayúsculas, en cualquier nivel de dicts/listas/tuplas anidados.
-- Direcciones de email dentro de valores de texto (mensajes de error de la base que citan el valor, URLs).
+- Direcciones IPv4 (cuatro grupos) y de email dentro de valores de texto (errores de la base que citan el valor, URLs).
 - Teléfonos dentro de valores de texto (mensajes, excepciones, URLs, strings sueltos): E.164
   (`+` y 10 a 15 dígitos) y números de 10 a 13 dígitos con o sin separadores (espacio, guion,
   punto, paréntesis), p. ej. `+54 9 11 5555-0000`, `011 5555-0000`, `1155550000`. Se reemplazan
@@ -73,6 +73,8 @@ def _reemplazo(m: re.Match[str]) -> str:
 # Se ancla al inicio de cada tramo (sin delimitador antes): cada tramo se recorre una sola vez, aun en textos largos.
 _DELIMITADORES = r"\s@\"'<>()\[\],;:=?&/"
 _EMAIL = re.compile(rf"(?<![^{_DELIMITADORES}])[^{_DELIMITADORES}]+@[^{_DELIMITADORES}]+\.[^{_DELIMITADORES}]+")
+# IPv4 con cuatro grupos (también las cortas, como 190.2.45.7, que el filtro de teléfonos no alcanza).
+_IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.]*\d)")
 _UUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 _TELEGRAM = re.compile(r"(/bot)\d+:[\w-]+(?=[/\s?#\"']|$)")
 _CLAVES_SECRETAS = (
@@ -107,7 +109,7 @@ def limpiar_secretos(texto: str) -> str:
 
 def limpiar_texto(texto: str) -> str:
     """Quita credenciales y reemplaza por `[filtrado]` los emails y teléfonos de `texto` (uuids intactos)."""
-    texto = _EMAIL.sub(MARCA_FILTRADO, limpiar_secretos(texto))
+    texto = _IPV4.sub(MARCA_FILTRADO, _EMAIL.sub(MARCA_FILTRADO, limpiar_secretos(texto)))
     partes = _UUID.split(texto)
     uuids = _UUID.findall(texto)
     salida = [_CANDIDATO.sub(_reemplazo, partes[0])]

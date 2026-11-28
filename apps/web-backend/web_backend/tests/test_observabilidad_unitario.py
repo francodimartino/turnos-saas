@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import secrets
+import uuid
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,15 @@ from turnos_observabilidad import configurar_logging
 from turnos_observabilidad.logs import CAMPOS_EXTRA_PERMITIDOS
 
 from web_backend import app as modulo_app
-from web_backend.tests.soporte import PoolFalso, app_de_prueba, config_prueba, http
+from web_backend.tests.soporte import (
+    PROFESIONAL_1,
+    SERVICIO_1,
+    TENANT_A,
+    PoolFalso,
+    app_de_prueba,
+    config_prueba,
+    http,
+)
 
 PAQUETE = Path(modulo_app.__file__).resolve().parent
 
@@ -25,6 +34,17 @@ TOKEN = "sesion-" + secrets.token_hex(6)  # distinto en cada corrida: no es una 
 IP = "203.0.113.77"
 NOMBRE = "Ana Perez Gomez"
 TELEFONO = "+54 9 11 5555-0123"
+IP_V6 = "2001:db8::7a3"  # IPv6: el filtro de textos no la reconoce, solo la saca quitar el encabezado
+IP_CORTA = "190.2.45.7"  # IPv4 de menos de 10 dígitos: el filtro de teléfonos no la alcanza
+ENCABEZADOS_CON_IP = {
+    "X-Forwarded-For": IP,
+    "CF-Connecting-IP": IP_V6,
+    "True-Client-IP": IP_CORTA,
+    "Forwarded": f"for={IP_CORTA};proto=https",
+    "X-Client-IP": IP_CORTA,
+    "X-Cluster-Client-IP": IP_CORTA,
+    "Authorization": TOKEN,
+}
 SECRETOS = (EMAIL, CODIGO, TOKEN, IP, NOMBRE, "Perez", "5555-0123")
 
 
@@ -163,10 +183,14 @@ async def test_una_excepcion_no_manejada_no_deja_datos_de_la_persona_en_sentry_n
     pool.error_al_adquirir = RuntimeError(f"fallo con {EMAIL} y {TELEFONO} codigo={CODIGO} token={TOKEN}")
     app, _ = app_de_prueba(pool=pool)
     consulta = f"?email={EMAIL}&codigo={CODIGO}&token={TOKEN}&ip={IP}"
-    r = await http(app).get("/negocios/sol" + consulta, headers={"X-Forwarded-For": IP, "Authorization": TOKEN})
+    r = await http(app).get("/negocios/sol" + consulta, headers=ENCABEZADOS_CON_IP)
     assert r.status_code == 500
     sentry_sdk.flush(timeout=2)
     assert eventos_de_sentry, "la excepción no llegó a Sentry"
+    # Los encabezados con la IP del visitante tal como llegan en producción (detrás de Cloudflare) no salen.
+    for ip in (IP_CORTA, IP_V6):
+        assert ip not in json.dumps(eventos_de_sentry, default=str)
+        assert ip not in logs.getvalue()
     texto = json.dumps(eventos_de_sentry, default=str)
     _sin_secretos(texto)  # incluye el nombre
     _sin_secretos(logs.getvalue())
@@ -271,3 +295,91 @@ def test_el_comando_documentado_de_arranque_lleva_no_access_log():
     comando = next(linea for linea in readme.splitlines() if linea.startswith("Arranque: `uvicorn"))
     assert "--no-access-log" in comando and "--factory" in comando
     assert "--no-access-log" in (PAQUETE / "main.py").read_text(encoding="utf-8")
+
+
+# --- tenant_id en los logs -----------------------------------------------------------------------------------------
+
+
+def _lineas(logs) -> list[dict]:
+    return [json.loads(x) for x in logs.getvalue().splitlines() if x.strip()]
+
+
+async def test_la_peticion_de_un_negocio_resuelto_lleva_tenant_id_y_nada_mas_del_negocio(logs):
+    app, _ = app_de_prueba()
+    await http(app).get("/negocios/sol")
+    (peticion,) = [x for x in _lineas(logs) if x["message"] == "peticion"]
+    assert peticion["tenant_id"] == str(TENANT_A)
+    assert set(peticion) <= {
+        "timestamp",
+        "level",
+        "logger",
+        "message",
+        "tenant_id",
+        "metodo",
+        "ruta",
+        "estado",
+        "duracion_ms",
+    }
+
+
+async def test_los_huecos_tambien_llevan_tenant_id(logs, monkeypatch):
+    async def sin_huecos(*_a, **_k):
+        return []
+
+    monkeypatch.setattr("web_backend.huecos.calcular_huecos", sin_huecos)
+    app, _ = app_de_prueba()
+    params = {
+        "servicio_id": str(SERVICIO_1),
+        "profesional_id": str(PROFESIONAL_1),
+        "desde": "2026-11-02",
+        "hasta": "2026-11-02",
+    }
+    await http(app).get("/negocios/sol/huecos", params=params)
+    (peticion,) = [x for x in _lineas(logs) if x["message"] == "peticion"]
+    assert peticion["tenant_id"] == str(TENANT_A)
+
+
+async def test_un_negocio_que_no_resuelve_no_lleva_tenant_id(logs):
+    app, _ = app_de_prueba()
+    await http(app).get("/negocios/no-existe")
+    (peticion,) = [x for x in _lineas(logs) if x["message"] == "peticion"]
+    assert "tenant_id" not in peticion
+
+
+async def test_la_peticion_que_termina_en_500_igual_lleva_tenant_id(logs):
+    app, pool = app_de_prueba()
+    pool.conn.error = RuntimeError("fallo")
+    # El error ocurre después de resolver el slug: la consulta del slug también pasa por la conexión que falla.
+    pool.conn.error = None
+    original = pool.conn.fetchrow
+
+    async def falla_despues_del_slug(sql, *args):
+        if "resolver_slug_tenant" in sql:
+            return await original(sql, *args)
+        raise RuntimeError("fallo inesperado")
+
+    pool.conn.fetchrow = falla_despues_del_slug
+    r = await http(app).get("/negocios/sol")
+    assert r.status_code == 500
+    (peticion,) = [x for x in _lineas(logs) if x["message"] == "peticion"]
+    assert peticion["tenant_id"] == str(TENANT_A) and peticion["estado"] == 500
+
+
+async def test_catalogo_truncado_lleva_el_tenant_id_del_negocio(logs):
+    from web_backend import consultas
+    from web_backend.tests.soporte import fila_catalogo
+
+    app, pool = app_de_prueba()
+    pool.conn.catalogo = [fila_catalogo(uuid.uuid4(), uuid.uuid4()) for _ in range(consultas.TOPE_FILAS_CATALOGO + 1)]
+    await http(app).get("/negocios/sol")
+    (aviso,) = [x for x in _lineas(logs) if x["message"] == "catalogo_truncado"]
+    assert aviso["tenant_id"] == str(TENANT_A) and aviso["count"] == consultas.TOPE_FILAS_CATALOGO
+    assert set(aviso) == {"timestamp", "level", "logger", "message", "tenant_id", "count"}
+
+
+async def test_el_tenant_de_un_pedido_no_se_filtra_al_log_del_siguiente(logs):
+    app, _ = app_de_prueba()
+    await http(app).get("/negocios/sol")
+    await http(app).get("/negocios/no-existe")
+    peticiones = [x for x in _lineas(logs) if x["message"] == "peticion"]
+    assert ["tenant_id" in x for x in peticiones] == [True, False]
