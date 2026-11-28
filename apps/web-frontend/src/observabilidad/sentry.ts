@@ -18,6 +18,7 @@ export const CAMPOS_PII: readonly string[] = [
   "content",
   "contrasena",
   "email",
+  "ip",
   "message_body",
   "message_text",
   "name",
