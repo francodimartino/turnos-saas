@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   aprobarCambioTurno,
   aprobarTurno,
@@ -12,6 +12,8 @@ import {
 } from "../../api/turnos";
 import { ErrorApi } from "../../api/cliente";
 import { isoALocal, localAIso } from "../../compartido/formato";
+import type { AlCambiar } from "./cambios";
+import { useEnVuelo } from "./enVuelo";
 import { textoError } from "./errores";
 import { cambioVencido, rangoLegible } from "./fechas";
 
@@ -20,50 +22,58 @@ const CODIGOS_CAMBIO_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido"];
 
 interface Props {
   turno: Turno;
-  /** Se llama tras un cambio confirmado por el servidor (o sin argumento si solo hay que refrescar la lista). */
-  alCambiar: (r?: ResultadoTurno, error?: string) => void;
+  alCambiar: AlCambiar;
 }
 
 type Modo = "mover" | "cancelar" | "rechazar" | "aprobar_cambio" | "rechazar_cambio" | null;
 
+/** El `modo` abierto solo tiene sentido mientras el turno siga en el estado que lo permite (una recarga puede cambiarlo). */
+function modoVigente(modo: Modo, turno: Turno, hayCambio: boolean): Modo {
+  if (modo === "aprobar_cambio" || modo === "rechazar_cambio") return hayCambio ? modo : null;
+  if (modo === "rechazar") return turno.status === "pending" ? modo : null;
+  if (modo === "mover" || modo === "cancelar") return turno.status === "confirmed" ? modo : null;
+  return modo;
+}
+
 /** Acciones sobre un turno según su estado. Las que mueven o cancelan piden confirmación. */
 export function AccionesTurno({ turno, alCambiar }: Props) {
-  const [modo, setModo] = useState<Modo>(null);
+  const [modoElegido, setModo] = useState<Modo>(null);
   const [inicio, setInicio] = useState(isoALocal(turno.start_at));
-  const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Evita el doble envío aunque el segundo clic llegue antes de que React vuelva a dibujar los botones.
-  const enVuelo = useRef(false);
+  // El estado en vuelo se comparte por turno con las demás listas de la pantalla donde aparece el mismo turno.
+  const { ocupados, tomar, soltar } = useEnVuelo();
+  const trabajando = ocupados.has(turno.id);
 
-  async function ejecutar(accion: () => Promise<ResultadoTurno>) {
-    if (enVuelo.current) return;
-    enVuelo.current = true;
-    setTrabajando(true);
+  const hayCambio = turno.starts_at_propuesto !== null && turno.ends_at_propuesto !== null;
+  const modo = modoVigente(modoElegido, turno, hayCambio);
+  // Si el turno cambió por una recarga (p. ej. el cambio se resolvió desde otra lista), se descarta el modo que quedó abierto.
+  if (modo !== modoElegido) setModo(modo);
+
+  async function ejecutar(accion: () => Promise<ResultadoTurno>, hecho?: string) {
+    if (!tomar(turno.id)) return;
     setError(null);
     try {
       const r = await accion();
       setModo(null);
-      alCambiar(r);
+      alCambiar(r, hecho === undefined ? undefined : { hecho });
     } catch (e) {
       if (e instanceof ErrorApi && CODIGOS_CAMBIO_DESACTUALIZADO.includes(e.codigo)) {
         // El cambio ya se resolvió o venció: se refresca la lista y el mensaje queda arriba, porque la fila puede desaparecer.
         setModo(null);
-        alCambiar(undefined, textoError(e));
+        alCambiar(undefined, { error: textoError(e) });
       } else {
         setError(textoError(e));
         // Otro usuario ya cambió el turno: se refresca la lista para mostrar su estado real.
         if (e instanceof ErrorApi && e.codigo === "estado_invalido") alCambiar();
       }
     } finally {
-      enVuelo.current = false;
-      setTrabajando(false);
+      soltar(turno.id);
     }
   }
 
   if (turno.status === "cancelled" || turno.status === "completed") return null;
 
-  const hayCambio = turno.starts_at_propuesto !== null && turno.ends_at_propuesto !== null;
   const vencido = hayCambio && cambioVencido(turno);
 
   return (
@@ -72,7 +82,10 @@ export function AccionesTurno({ turno, alCambiar }: Props) {
         <p className="acciones-cambio">
           {!vencido && (
             <>
-              <button type="button" disabled={trabajando} onClick={() => setModo("aprobar_cambio")}>
+              <button type="button" disabled={trabajando} onClick={() => {
+                  setError(null);
+                  setModo("aprobar_cambio");
+                }}>
                 Aprobar cambio de horario
               </button>{" "}
             </>
@@ -97,7 +110,11 @@ export function AccionesTurno({ turno, alCambiar }: Props) {
           <button type="button" disabled={trabajando} onClick={() => void ejecutar(() => completarTurno(turno.id))}>
             Marcar completado
           </button>{" "}
-          <button type="button" disabled={trabajando} onClick={() => setModo("mover")}>
+          <button type="button" disabled={trabajando} onClick={() => {
+              setError(null);
+              setInicio(isoALocal(turno.start_at));
+              setModo("mover");
+            }}>
             Mover
           </button>{" "}
           <button type="button" disabled={trabajando} onClick={() => setModo("cancelar")}>
@@ -149,7 +166,10 @@ export function AccionesTurno({ turno, alCambiar }: Props) {
             type="button"
             disabled={trabajando}
             onClick={() =>
-              void ejecutar(() => (modo === "aprobar_cambio" ? aprobarCambioTurno(turno.id) : rechazarCambioTurno(turno.id)))
+              void ejecutar(
+                () => (modo === "aprobar_cambio" ? aprobarCambioTurno(turno.id) : rechazarCambioTurno(turno.id)),
+                modo === "aprobar_cambio" ? "Cambio de horario aprobado." : "Cambio de horario rechazado.",
+              )
             }
           >
             {modo === "aprobar_cambio" ? "Confirmar aprobación del cambio" : "Confirmar rechazo del cambio"}

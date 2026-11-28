@@ -14,14 +14,20 @@ export function textoError(e: unknown): string {
   return general ?? (Object.values(campos).join(" ") || "No se pudo completar la operación");
 }
 
-/** Textos para el estado del aviso al cliente que devuelve el servidor; los estados que no necesitan nada (enviado, no aplica) no figuran. */
+/** Textos para el estado del aviso al cliente que devuelve el servidor; los estados que no necesitan nada (`programado`: se envía al instante; `no_aplica`) no figuran. Son los valores de `aviso` del backend. */
 const AVISO_AL_CLIENTE: Record<string, string> = {
-  pendiente_de_envio: "El cliente tiene más de un canal: el aviso quedó en la cola y se le enviará en breve.",
+  pendiente_de_envio: "El aviso al cliente quedó en cola, sin envío inmediato.",
   error: "El cambio se guardó, pero no se pudo avisar al cliente en este momento.",
   sin_integracion: "El cambio se guardó, pero no hay una integración configurada para avisarle al cliente.",
   cliente_anonimizado: "El cambio se guardó. El cliente fue anonimizado, así que no se le avisó.",
   sin_canal: "El cambio se guardó. El cliente no tiene un canal verificado, así que no se le avisó.",
 };
+
+/** Estados del aviso que no necesitan un texto: se envía al instante o no corresponde avisar. */
+const AVISOS_SIN_TEXTO = ["programado", "no_aplica"];
+
+/** Todos los valores de `aviso` que puede devolver el backend; un test los compara con el código del servidor. */
+export const ESTADOS_DE_AVISO: readonly string[] = [...Object.keys(AVISO_AL_CLIENTE), ...AVISOS_SIN_TEXTO];
 
 /** Aviso (no error) cuando el cambio se guardó pero Calendar no se pudo sincronizar o el cliente no recibió el aviso al instante. */
 export function avisoDeResultado(r: { calendario?: { estado: string }; aviso?: string } | undefined): string | null {

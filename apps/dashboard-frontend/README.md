@@ -39,12 +39,20 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   "Aprobar cambio de horario" y "Rechazar cambio de horario" piden confirmación y llaman a
   `POST /turnos/{id}/cambio/aprobar` y `/rechazar`. Un cambio vencido (venció, el horario propuesto ya pasó o el turno
   original ya empezó: la misma regla del servidor, `cambioVencido` en `fechas.ts`) se distingue y solo admite rechazar.
-- Mientras una acción está en vuelo, todos los botones de ese turno quedan deshabilitados (sin doble envío). Los 409
-  `cambio_no_pendiente` y `cambio_vencido` vuelven a pedir las listas y dejan el mensaje arriba de la pantalla, porque la
-  fila puede desaparecer; `horario_ocupado`, `operacion_concurrente`, 403, 404 y 422 se muestran en la fila.
-- Tras un cambio confirmado se muestra, si corresponde, qué pasó con Google Calendar y con el aviso al cliente
-  (`aviso` de la respuesta: `pendiente_de_envio`, `error`, `sin_integracion`, `cliente_anonimizado`, `sin_canal`); el texto
-  sale de `avisoDeResultado` (`paginas/turnos/errores.ts`), para todas las acciones sobre turnos.
+- El estado "en vuelo" se comparte por turno entre todas las listas de la pantalla (`paginas/turnos/enVuelo.tsx`): un turno
+  que aparece en la agenda, en los pendientes y en los cambios de horario tiene deshabilitados todos sus botones, en cada
+  lista donde aparece, mientras una de sus acciones espera al servidor; ni un segundo clic ni otra lista pueden lanzar una
+  segunda acción sobre ese turno. Las acciones de otros turnos no se bloquean. Si el turno cambia por una recarga (por
+  ejemplo el cambio se resolvió desde otra lista), la confirmación que había quedado abierta se descarta.
+- Los 409 `cambio_no_pendiente` y `cambio_vencido` vuelven a pedir las listas y dejan el mensaje arriba de la pantalla,
+  porque la fila puede desaparecer; `horario_ocupado`, `operacion_concurrente`, 403, 404 y 422 se muestran en la fila.
+- Al aprobar o rechazar un cambio se confirma arriba de la pantalla ("Cambio de horario aprobado." o "Cambio de horario
+  rechazado."). Las demás acciones no agregan una confirmación propia.
+- Tras cualquier acción sobre un turno se muestra, si corresponde, qué pasó con Google Calendar y con el aviso al cliente
+  (`aviso` de la respuesta). Con `programado` (se envía al instante) y `no_aplica` no hay texto. `pendiente_de_envio` dice
+  que el aviso quedó en cola, sin envío inmediato (no afirma cuántos canales tiene el cliente ni cuándo se manda);
+  `error`, `sin_integracion`, `cliente_anonimizado` y `sin_canal` tienen su propio texto. Los textos salen de
+  `avisoDeResultado` (`paginas/turnos/errores.ts`) y `errores.test.ts` comprueba que cada estado siga existiendo en el backend.
 
 ## Clientes, equipo y Google Calendar
 

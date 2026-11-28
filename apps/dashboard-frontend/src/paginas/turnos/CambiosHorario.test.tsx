@@ -126,7 +126,9 @@ describe("cambios de horario pendientes", () => {
     expect(await within(s).findByText("No hay cambios de horario pendientes.")).toBeInTheDocument();
     expect(b.cuantas("POST /turnos/t-9/cambio/aprobar")).toBe(1);
     expect(b.llamadas.find((l) => l.clave === "POST /turnos/t-9/cambio/aprobar")?.cuerpo).toBeUndefined();
-    expect(await screen.findByRole("status")).toHaveTextContent(/más de un canal.*cola/);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      /^Cambio de horario aprobado\. El aviso al cliente quedó en cola, sin envío inmediato\.$/,
+    );
   });
 
   it("rechazar pide confirmación, no usa la ruta de rechazar solicitudes y actualiza la lista", async () => {
@@ -134,7 +136,7 @@ describe("cambios de horario pendientes", () => {
     const b = backend(() => lista(resuelto ? [] : [VIGENTE]), {
       "POST /turnos/t-9/cambio/rechazar": () => {
         resuelto = true;
-        return resultado("enviado");
+        return resultado("programado");
       },
     });
     const u = userEvent.setup();
@@ -150,7 +152,8 @@ describe("cambios de horario pendientes", () => {
     expect(await within(s).findByText("No hay cambios de horario pendientes.")).toBeInTheDocument();
     expect(b.cuantas("POST /turnos/t-9/cambio/rechazar")).toBe(1);
     expect(b.cuantas("POST /turnos/t-9/rechazar")).toBe(0);
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    // Con el aviso programado (el éxito normal) alcanza con confirmar lo que se hizo.
+    expect(screen.getByRole("status")).toHaveTextContent(/^Cambio de horario rechazado\.$/);
   });
 
   it("un cambio vencido se puede rechazar", async () => {
@@ -158,7 +161,7 @@ describe("cambios de horario pendientes", () => {
     const b = backend(() => lista(resuelto ? [] : [VENCIDO]), {
       "POST /turnos/t-10/cambio/rechazar": () => {
         resuelto = true;
-        return resultado("enviado", { ...RESUELTO, id: "t-10" });
+        return resultado("programado", { ...RESUELTO, id: "t-10" });
       },
     });
     const u = userEvent.setup();
@@ -185,7 +188,7 @@ describe("cambios de horario pendientes", () => {
     expect(within(fila).getByRole("button", { name: "Volver" })).toBeDisabled();
     await u.click(confirmar);
     expect(b.cuantas("POST /turnos/t-9/cambio/aprobar")).toBe(1);
-    soltar(resultado("enviado"));
+    soltar(resultado("programado"));
     await waitFor(() => expect(within(fila).queryByRole("button", { name: "Confirmar aprobación del cambio" })).not.toBeInTheDocument());
   });
 
@@ -201,7 +204,7 @@ describe("cambios de horario pendientes", () => {
     await waitFor(() => expect(within(fila).getByRole("button", { name: "Confirmar rechazo del cambio" })).toBeDisabled());
     expect(within(fila).queryByRole("button", { name: "Aprobar cambio de horario" })).not.toBeInTheDocument();
     for (const boton of within(fila).getAllByRole("button")) expect(boton).toBeDisabled();
-    soltar(resultado("enviado"));
+    soltar(resultado("programado"));
     await waitFor(() => expect(within(fila).queryByRole("button", { name: "Confirmar rechazo del cambio" })).not.toBeInTheDocument());
   });
 
@@ -274,7 +277,7 @@ describe("cambios de horario pendientes", () => {
 
     it("un error se limpia al reintentar", async () => {
       backend([VIGENTE], {
-        "POST /turnos/t-9/cambio/aprobar": [error(403, "sin_permiso", "Falta el permiso."), resultado("enviado")],
+        "POST /turnos/t-9/cambio/aprobar": [error(403, "sin_permiso", "Falta el permiso."), resultado("programado")],
       });
       const u = userEvent.setup();
       montarPantalla(<PaginaTurnos />);
@@ -316,7 +319,7 @@ describe("cambios de horario pendientes", () => {
 
   describe("permisos", () => {
     it("un usuario no dueño con approve_bookings ve la sección y puede resolver", async () => {
-      const b = backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": () => resultado("enviado") }, SOLO_APROBAR);
+      const b = backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": () => resultado("programado") }, SOLO_APROBAR);
       const u = userEvent.setup();
       montarPantalla(<PaginaTurnos />);
       const s = await seccion();
@@ -333,6 +336,89 @@ describe("cambios de horario pendientes", () => {
       expect(screen.queryByRole("region", { name: "Cambios de horario pendientes" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /cambio de horario/i })).not.toBeInTheDocument();
       expect(listasDeCambios(b)).toBe(0);
+    });
+  });
+
+  it("aprobar sin novedades en el aviso confirma el cambio aprobado", async () => {
+    backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": () => resultado("no_aplica") });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    const s = await seccion();
+    await u.click(await within(s).findByRole("button", { name: "Aprobar cambio de horario" }));
+    await u.click(within(s).getByRole("button", { name: "Confirmar aprobación del cambio" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/^Cambio de horario aprobado\.$/);
+  });
+
+  describe("el mismo turno en la agenda y en los cambios pendientes", () => {
+    // Un turno de hoy con cambio pendiente aparece en las dos listas.
+    const DE_HOY: Turno = { ...VIGENTE, start_at: new Date(Date.now() + 3_600_000).toISOString() };
+    const DE_HOY_RESUELTO: Turno = {
+      ...DE_HOY,
+      starts_at_propuesto: null,
+      ends_at_propuesto: null,
+      cambio_pendiente_expira_at: null,
+    };
+
+    function conTurnoEnAmbas(extra: Rutas = {}, resuelto: () => boolean = () => false) {
+      return backend([], {
+        "GET /turnos": (_c, url) =>
+          url.includes("cambio_pendiente=true")
+            ? lista(resuelto() ? [] : [DE_HOY])
+            : lista(url.includes("estado=pending") ? [] : [resuelto() ? DE_HOY_RESUELTO : DE_HOY]),
+        ...extra,
+      });
+    }
+    const agendaYSeccion = async () => {
+      const s = await seccion();
+      const a = await screen.findByRole("region", { name: "Agenda" });
+      return { s, a, filaSeccion: await filaDe(s, "Lucía Pérez"), filaAgenda: await filaDe(a, "Lucía Pérez") };
+    };
+
+    it("con la aprobación en vuelo en una lista, la otra no deja hacer nada con ese turno", async () => {
+      let soltar: (r: RespuestaFalsa) => void = () => undefined;
+      const retenida = new Promise<RespuestaFalsa>((resolver) => (soltar = resolver));
+      const b = conTurnoEnAmbas({ "POST /turnos/t-9/cambio/aprobar": () => retenida });
+      const u = userEvent.setup();
+      montarPantalla(<PaginaTurnos />);
+      const { filaSeccion, filaAgenda } = await agendaYSeccion();
+      await u.click(within(filaSeccion).getByRole("button", { name: "Aprobar cambio de horario" }));
+      await u.click(within(filaSeccion).getByRole("button", { name: "Confirmar aprobación del cambio" }));
+      await waitFor(() =>
+        expect(within(filaAgenda).getByRole("button", { name: "Rechazar cambio de horario" })).toBeDisabled(),
+      );
+      for (const boton of within(filaAgenda).getAllByRole("button")) expect(boton).toBeDisabled();
+      for (const boton of within(filaSeccion).getAllByRole("button")) expect(boton).toBeDisabled();
+      await u.click(within(filaAgenda).getByRole("button", { name: "Rechazar cambio de horario" }));
+      expect(b.cuantas("POST /turnos/t-9/cambio/rechazar")).toBe(0);
+      soltar(resultado("programado", DE_HOY_RESUELTO));
+      await waitFor(() => expect(within(filaAgenda).getByRole("button", { name: "Mover" })).toBeEnabled());
+    });
+
+    it("si el cambio se resuelve desde la sección, la fila de la agenda con la confirmación abierta recupera sus acciones", async () => {
+      let resuelto = false;
+      conTurnoEnAmbas(
+        {
+          "POST /turnos/t-9/cambio/aprobar": () => {
+            resuelto = true;
+            return resultado("programado", DE_HOY_RESUELTO);
+          },
+        },
+        () => resuelto,
+      );
+      const u = userEvent.setup();
+      montarPantalla(<PaginaTurnos />);
+      const { s, filaSeccion, filaAgenda } = await agendaYSeccion();
+      // En la agenda queda abierta la confirmación de aprobar...
+      await u.click(within(filaAgenda).getByRole("button", { name: "Aprobar cambio de horario" }));
+      expect(within(filaAgenda).getByRole("button", { name: "Confirmar aprobación del cambio" })).toBeInTheDocument();
+      // ...y el mismo turno se aprueba desde la sección. Mientras tanto la agenda queda bloqueada.
+      await u.click(within(filaSeccion).getByRole("button", { name: "Aprobar cambio de horario" }));
+      await u.click(within(s).getByRole("button", { name: "Confirmar aprobación del cambio" }));
+      await waitFor(() => expect(within(filaAgenda).queryByText("Cambio de horario pendiente")).not.toBeInTheDocument());
+      expect(within(filaAgenda).queryByRole("button", { name: "Confirmar aprobación del cambio" })).not.toBeInTheDocument();
+      expect(within(filaAgenda).getByRole("button", { name: "Mover" })).toBeEnabled();
+      expect(within(filaAgenda).getByRole("button", { name: "Cancelar turno" })).toBeEnabled();
+      expect(within(filaAgenda).getByRole("button", { name: "Marcar completado" })).toBeEnabled();
     });
   });
 

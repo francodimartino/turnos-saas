@@ -1,15 +1,16 @@
 import { useCallback } from "react";
-import { listarTurnos, LIMITE_TURNOS, type ResultadoTurno } from "../../api/turnos";
+import { listarTurnos, LIMITE_TURNOS } from "../../api/turnos";
 import { localAIso } from "../../compartido/formato";
 import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
 import { hoy, sumarDias } from "./fechas";
+import type { AlCambiar } from "./cambios";
 import { TablaTurnos } from "./TablaTurnos";
 
 interface Props {
   puedeGestionar: boolean;
   version: number;
-  alCambiar: (r?: ResultadoTurno, error?: string) => void;
+  alCambiar: AlCambiar;
 }
 
 /** Solicitudes que esperan aprobación del negocio, de ayer en adelante (las anteriores ya vencieron). */

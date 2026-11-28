@@ -1,12 +1,13 @@
 import { useCallback } from "react";
-import { listarCambiosPendientes, LIMITE_TURNOS, type ResultadoTurno } from "../../api/turnos";
+import { listarCambiosPendientes, LIMITE_TURNOS } from "../../api/turnos";
 import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
+import type { AlCambiar } from "./cambios";
 import { TablaTurnos } from "./TablaTurnos";
 
 interface Props {
   version: number;
-  alCambiar: (r?: ResultadoTurno, error?: string) => void;
+  alCambiar: AlCambiar;
 }
 
 /** Turnos cuyo cliente pidió otro horario y esperan la decisión del negocio. Solo se muestra con permiso para aprobar turnos. */

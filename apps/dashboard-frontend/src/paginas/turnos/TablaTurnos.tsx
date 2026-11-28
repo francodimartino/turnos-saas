@@ -1,6 +1,7 @@
-import type { ResultadoTurno, Turno } from "../../api/turnos";
+import type { Turno } from "../../api/turnos";
 import { formatearFechaHora } from "../../compartido/formato";
 import { AccionesTurno } from "./AccionesTurno";
+import type { AlCambiar } from "./cambios";
 import { cambioVencido, horaDe, rangoLegible } from "./fechas";
 
 export const ETIQUETA_ESTADO: Record<Turno["status"], string> = {
@@ -16,7 +17,7 @@ interface Props {
   conFecha?: boolean;
   conProfesional?: boolean;
   puedeGestionar: boolean;
-  alCambiar: (r?: ResultadoTurno, error?: string) => void;
+  alCambiar: AlCambiar;
 }
 
 /** Qué se pidió cambiar de un turno: horario actual, horario propuesto y hasta cuándo se puede resolver. */
