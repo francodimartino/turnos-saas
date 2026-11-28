@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { ErrorApi } from "../../api/cliente";
-import { crearTurno, type ResultadoTurno } from "../../api/turnos";
+import { crearTurno } from "../../api/turnos";
 import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { localAIso } from "../../compartido/formato";
+import type { AlCambiar } from "./cambios";
 import { nombreCliente, type Base } from "./base";
 import { MENSAJE_HORARIO_OCUPADO } from "./errores";
 
 interface Props {
   base: Base;
-  alCambiar: (r?: ResultadoTurno) => void;
+  alCambiar: AlCambiar;
 }
 
 /** Alta de un turno por el negocio: nace confirmado y dura lo que dura el servicio. */
