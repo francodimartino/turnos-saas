@@ -867,7 +867,15 @@ async def etapa_7_baja_y_purga(m: Mundo, a: Negocio, b: Negocio, c1: uuid.UUID, 
     # Antes de que venza el período de gracia la purga no lo toca.
     auth = m.auth
     reportes = Reportes()
-    sin_logos = borrador_desde_entorno({})  # los negocios del recorrido no tienen logo: Storage no se toca
+
+    # Los negocios del recorrido no tienen logo: Storage no se toca (el transporte falso lo haría fallar si se llamara).
+    def _storage_no_llamado(req: httpx.Request) -> httpx.Response:
+        raise AssertionError("la purga no debía llamar a Storage")
+
+    sin_logos = borrador_desde_entorno(
+        {"SUPABASE_URL": "https://proy.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": uuid.uuid4().hex},
+        http=httpx.AsyncClient(transport=httpx.MockTransport(_storage_no_llamado)),
+    )
     resultado = await ejecutar_purga(m.pools["purge_job"], auth, _fabrica_purga(m), reportes, borrar_logo=sin_logos)
     assert all(t.tenant_id != a.tenant_id for t in resultado.tenants), (
         "[7] purgó un tenant dentro del período de gracia"

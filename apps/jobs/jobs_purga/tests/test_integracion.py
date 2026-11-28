@@ -205,7 +205,7 @@ async def entorno(conectar_como, db_superuser, monkeypatch):
 async def _correr_job(entorno, borrar_logo=None):
     """Lo mismo que hace `python -m jobs_purga`, con pool/Auth/reportador/monitor de prueba. Devuelve el exit code."""
     pool, auth, reportador, checkins, _ = entorno
-    borrar_logo = borrar_logo or borrador_desde_entorno({})  # sin logo en el escenario: Storage no se toca
+    borrar_logo = borrar_logo or StorageFalso().borrador()  # sin logo en el escenario: Storage no se toca
 
     async def operacion():
         return await ejecutar(pool, auth, fabrica_calendario_desde_entorno(None), reportador, borrar_logo=borrar_logo)
