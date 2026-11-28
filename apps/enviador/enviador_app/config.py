@@ -15,8 +15,8 @@ El enviador corre siempre con el rol `enviador`. Variables:
   reintentos (`peor_caso_de_un_canal`). `ENVIADOR_PLAZO_APAGADO_SEG` (20): lo que se espera a las filas en curso al
   recibir SIGTERM.
 - `OUTBOX_ARRIENDO_SEG` (900): lo que una fila reclamada queda fuera del alcance de otra instancia y del job de
-  vencimiento; tiene que superar el peor caso del lote. `OUTBOX_REINTENTO_SEG` (300): espera antes de reintentar una
-  fila reprogramada. `OUTBOX_MAX_INTENTOS` (5): reclamos antes de dejarla `failed`.
+  vencimiento; tiene que superar el peor caso del lote. Es también la espera antes de reintentar una fila reprogramada,
+  igual que en el reescaneo del job de vencimiento. `OUTBOX_MAX_INTENTOS` (5): reclamos antes de dejarla `failed`.
 
 Un valor ausente toma el defecto; uno inválido o fuera de rango impide arrancar, con un mensaje que nombra la
 variable y nunca su valor.
@@ -63,7 +63,6 @@ class Config:
     plazo_fila_seg: float
     plazo_apagado_seg: float
     arriendo_seg: int
-    reintento_seg: int
     max_intentos: int
 
     @classmethod
@@ -107,7 +106,6 @@ class Config:
             plazo_fila_seg=plazo_fila,
             plazo_apagado_seg=_decimal(entorno, "ENVIADOR_PLAZO_APAGADO_SEG", 20.0, 1.0, 120.0),
             arriendo_seg=arriendo,
-            reintento_seg=_entero(entorno, "OUTBOX_REINTENTO_SEG", 300, 0, 86400),
             max_intentos=_entero(entorno, "OUTBOX_MAX_INTENTOS", 5, 2, 20),
         )
 

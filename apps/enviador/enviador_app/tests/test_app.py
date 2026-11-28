@@ -121,3 +121,16 @@ def test_importar_el_entrypoint_no_lee_el_entorno(monkeypatch):
     monkeypatch.delenv("ENVIADOR_DATABASE_URL", raising=False)
     sys.modules.pop("enviador_app.main", None)
     assert importlib.import_module("enviador_app.main").crear_app_desde_entorno
+
+
+def test_health_responde_503_si_el_reclamo_lleva_mas_de_la_gracia_fallando_y_200_si_es_reciente():
+    from enviador_app.app import GRACIA_RECLAMO_SEG
+
+    app, _ = _app()
+    with TestClient(app) as cliente:
+        app.state.enviador.fallando_desde = time.monotonic() - 5
+        assert cliente.get("/health").status_code == 200  # un corte breve no da falsa alarma
+        app.state.enviador.fallando_desde = time.monotonic() - GRACIA_RECLAMO_SEG - 5
+        assert cliente.get("/health").status_code == 503
+        app.state.enviador.fallando_desde = None
+        assert cliente.get("/health").status_code == 200

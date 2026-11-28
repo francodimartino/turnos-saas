@@ -96,6 +96,7 @@ class Enviador:
         self._dormir = dormir
         self._en_fallo = False
         self.contadores = Contadores()
+        self.fallando_desde: float | None = None  # `time.monotonic()` del primer reclamo fallido de la racha actual
         self.ultimo_ciclo: float | None = None  # `time.monotonic()` de la última vuelta del bucle (para `/health`)
 
     async def correr(self, detener: asyncio.Event) -> None:
@@ -107,6 +108,7 @@ class Enviador:
                 reclamadas = await self.ciclo(detener)
                 if self._en_fallo:
                     self._en_fallo = False
+                    self.fallando_desde = None
                     log.info("reclamo_recuperado")
             except Exception as error:  # noqa: BLE001 - sin reclamo no hay trabajo, pero el servicio sigue vivo
                 reclamadas = 0
@@ -127,6 +129,7 @@ class Enviador:
         log.error("ciclo_fallido", extra={"motivo": type(error).__name__})
         if not self._en_fallo:  # un solo reporte por racha: una base caída no llena Sentry
             self._en_fallo = True
+            self.fallando_desde = time.monotonic()
             self._reportar("no se pudo reclamar el outbox de avisos", motivo=type(error).__name__)
 
     async def ciclo(self, detener: asyncio.Event) -> int:

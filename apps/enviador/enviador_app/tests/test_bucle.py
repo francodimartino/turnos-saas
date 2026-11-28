@@ -309,3 +309,16 @@ async def test_un_reclamo_que_siempre_falla_no_cuenta_como_vuelta_sana_para_el_h
     env2 = _enviador(Mundo(), ProcesadorFalso(), dormir=DormirRegistrado(detener2, veces=1))
     await env2.correr(detener2)
     assert env2.ultimo_ciclo is not None
+
+
+async def test_la_racha_de_reclamos_fallidos_se_marca_desde_el_primero_y_se_limpia_al_recuperarse():
+    m = Mundo()
+    m.falla_reclamo = [RuntimeError("x"), RuntimeError("x")]
+    detener = asyncio.Event()
+    env = _enviador(m, ProcesadorFalso(), dormir=DormirRegistrado(detener, veces=2))
+    await env.correr(detener)  # dos reclamos fallidos
+    assert env.fallando_desde is not None
+    detener2 = asyncio.Event()
+    env._dormir = DormirRegistrado(detener2, veces=1)
+    await env.correr(detener2)  # el siguiente anda
+    assert env.fallando_desde is None

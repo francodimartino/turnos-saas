@@ -29,6 +29,9 @@ from enviador_app.config import ROL, SERVICIO, TIMEOUT_TELEGRAM_SEG, Config
 from enviador_app.procesador import ProcesadorOutbox
 
 TIMEOUT_HEALTH_SEG = 3.0
+# Cuánto puede llevar fallando el reclamo del outbox antes de que `/health` responda 503 (un corte breve de la base no
+# da falsa alarma; uno sostenido sí, aunque la conexión de `/health` responda).
+GRACIA_RECLAMO_SEG = 60.0
 TIMEOUT_TELEGRAM = httpx.Timeout(TIMEOUT_TELEGRAM_SEG, connect=5.0)
 # Margen sobre el plazo de apagado del bucle (que incluye devolver las filas a `pending`).
 _MARGEN_APAGADO_SEG = 10.0
@@ -79,7 +82,7 @@ def crear_app(
                 backoff=BACKOFF_POR_DEFECTO,
                 esperar=asyncio.sleep,
                 max_intentos=config.max_intentos,
-                reintento_seg=config.reintento_seg,
+                reintento_seg=config.arriendo_seg,
                 reportar=reportar,
                 plazo_fila_seg=config.plazo_fila_seg,
                 concurrencia_envios=config.concurrencia_envios,
@@ -122,7 +125,8 @@ def crear_app(
 
     @app.get("/health")
     async def health(request: Request) -> JSONResponse:
-        """200 si el bucle sigue dando vueltas y hay conexión a la base con el rol `enviador`; si no, 503.
+        """200 si el bucle sigue dando vueltas, el reclamo del outbox no lleva más de `GRACIA_RECLAMO_SEG` fallando y
+        hay conexión a la base con el rol `enviador`; si no, 503.
 
         No expone datos: ni contadores, ni nombres de negocio, ni el motivo (queda en el log)."""
         try:
@@ -130,6 +134,9 @@ def crear_app(
             ultimo = request.app.state.enviador.ultimo_ciclo or request.app.state.inicio
             if tarea.done():
                 raise RuntimeError("el bucle terminó")
+            fallando_desde = request.app.state.enviador.fallando_desde
+            if fallando_desde is not None and time.monotonic() - fallando_desde > GRACIA_RECLAMO_SEG:
+                raise RuntimeError("el reclamo del outbox falla")
             if time.monotonic() - ultimo > maximo_sin_vuelta:
                 raise RuntimeError("el bucle no avanza")
             await asyncio.wait_for(verificar_rol(request.app.state.pool), timeout=TIMEOUT_HEALTH_SEG)

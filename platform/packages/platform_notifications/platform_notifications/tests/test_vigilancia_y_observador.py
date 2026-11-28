@@ -1,5 +1,6 @@
 """`CanalVigilado`, `SinRegistro` y `ObservadorDeIntentos`: lo que comparten el job de vencimiento y el enviador."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -102,3 +103,45 @@ async def test_cerrar_fallido_deja_failed_el_intento_en_pending_y_solo_ese():
     cantidad = len(real.llamadas)
     await observador.cerrar_fallido("otra vez")  # ya está en un estado final
     assert len(real.llamadas) == cantidad
+
+
+class RegistradorLento(RegistradorQueGuarda):
+    """Tarda `demora` en escribir; `status == sent` puede colgarse una vez."""
+
+    def __init__(self, demora=0.0, colgar_sent_una_vez=False):
+        super().__init__()
+        self.demora = demora
+        self.colgar_sent_una_vez = colgar_sent_una_vez
+
+    async def registrar(self, **datos):
+        if datos["status"] == "sent" and self.colgar_sent_una_vez:
+            self.colgar_sent_una_vez = False
+            await asyncio.sleep(3600)
+        await asyncio.sleep(self.demora)
+        return await super().registrar(**datos)
+
+
+async def test_con_plazo_de_registro_la_escritura_en_curso_termina_aunque_cancelen_al_que_espera():
+    real = RegistradorLento(demora=0.1)
+    observador = ObservadorDeIntentos(real, plazo_registro=2.0)
+    tarea = asyncio.ensure_future(_intento(observador, status="sent"))
+    await asyncio.sleep(0.02)
+    tarea.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarea
+    assert [d["status"] for d in real.llamadas] == ["sent"]  # la escritura no quedó a medias
+    assert observador.estado == "sent" and observador.aceptado
+    await observador.confirmar_enviado()  # ya estaba escrito: no repite
+    assert len(real.llamadas) == 1
+
+
+async def test_si_la_escritura_de_sent_no_llega_a_la_base_confirmar_enviado_la_completa_y_cerrar_fallido_no_la_pisa():
+    real = RegistradorLento(colgar_sent_una_vez=True)
+    observador = ObservadorDeIntentos(real, plazo_registro=0.05, ante_fallo=lambda e, d: None)
+    await _intento(observador)  # pending
+    await _intento(observador, status="sent")  # se cuelga y vence su plazo: tolerado
+    assert observador.aceptado and [d["status"] for d in real.llamadas] == ["pending"]
+    await observador.cerrar_fallido("plazo_agotado")  # el proveedor aceptó: no se marca failed
+    assert [d["status"] for d in real.llamadas] == ["pending"]
+    await observador.confirmar_enviado()
+    assert [d["status"] for d in real.llamadas] == ["pending", "sent"]

@@ -27,7 +27,7 @@ def test_los_valores_por_defecto():
     assert c.base_url_telegram == "https://api.telegram.org"
     assert (c.intervalo_seg, c.espera_maxima_seg, c.concurrencia, c.lote) == (2.0, 10.0, 5, 10)
     assert (c.arriendo_seg, c.max_intentos, c.plazo_fila_seg, c.plazo_apagado_seg) == (900, 5, 300.0, 20.0)
-    assert (c.concurrencia_envios, c.reintento_seg) == (10, 300)
+    assert c.concurrencia_envios == 10
 
 
 def test_acepta_el_usuario_del_pooler_de_supabase():
@@ -75,7 +75,6 @@ def test_acepta_el_simulador_local_de_telegram():
         ("ENVIADOR_PLAZO_FILA_SEG", "5"),
         ("ENVIADOR_CONCURRENCIA_ENVIOS", "0"),
         ("ENVIADOR_CONCURRENCIA_ENVIOS", "101"),
-        ("OUTBOX_REINTENTO_SEG", "-1"),
         ("ENVIADOR_PLAZO_APAGADO_SEG", "0.5"),
         ("ENVIADOR_PLAZO_APAGADO_SEG", "121"),
         ("OUTBOX_ARRIENDO_SEG", "29"),
@@ -97,12 +96,11 @@ def test_acepta_los_valores_configurados():
         ENVIADOR_LOTE="16",
         ENVIADOR_CONCURRENCIA_ENVIOS="25",
         OUTBOX_ARRIENDO_SEG="1200",
-        OUTBOX_REINTENTO_SEG="60",
         OUTBOX_MAX_INTENTOS="3",
         SENTRY_DSN="https://clave@o1.ingest.sentry.io/2",
     )
     assert (c.intervalo_seg, c.espera_maxima_seg, c.concurrencia, c.lote) == (0.5, 30.0, 8, 16)
-    assert (c.arriendo_seg, c.reintento_seg, c.max_intentos, c.concurrencia_envios) == (1200, 60, 3, 25)
+    assert (c.arriendo_seg, c.max_intentos, c.concurrencia_envios) == (1200, 3, 25)
     assert c.sentry_dsn == "https://clave@o1.ingest.sentry.io/2"
 
 

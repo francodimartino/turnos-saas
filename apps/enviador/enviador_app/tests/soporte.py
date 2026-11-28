@@ -5,6 +5,7 @@ se prueba contra Postgres en los tests de integración: acá las respuestas de l
 los tipos que devuelven las funciones.
 """
 
+import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -82,6 +83,9 @@ class Mundo:
         self.falla_registro_envio = None
         self.falla_cierre = None
         self.entregas_llamadas = []  # (tenant del contexto, id, clave, estado, error)
+        self.colgar_sent_una_vez = False  # la primera escritura de `sent` en el log no vuelve (la cancelan ahí)
+        self.demora_entrega = 0.0  # lo que tarda `registrar_entrega_outbox` (3600 = no vuelve)
+        self.colgar_lectura_token = False
         self.rol = "enviador"  # lo que responde la base sobre el rol de la conexión
         self.falla_fetchrow = None
         self.lecturas_de_secret = []  # tenant del contexto de cada lectura del token del bot
@@ -148,6 +152,8 @@ class Conexion(TransaccionPorExecute):
     async def fetchval(self, sql, *args):
         assert self.contexto is not None, f"sin contexto de tenant: {sql}"
         if "registrar_entrega_outbox" in sql:
+            if self.m.demora_entrega:
+                await asyncio.sleep(self.m.demora_entrega)
             self.m.entregas_llamadas.append((self.contexto, *args))
             if self.m.falla_registrar_entrega is not None:
                 raise self.m.falla_registrar_entrega
@@ -165,9 +171,14 @@ class Conexion(TransaccionPorExecute):
         if "find_integration" in sql:
             return uuid.uuid4() if self.m.integraciones.get(self.contexto) is not None else None
         if "get_integration_secret" in sql:
+            if self.m.colgar_lectura_token:
+                await asyncio.sleep(3600)
             self.m.lecturas_de_secret.append(self.contexto)
             return self.m.integraciones[self.contexto]
         if "record_notification_attempt" in sql:
+            if args[3] == "sent" and self.m.colgar_sent_una_vez:
+                self.m.colgar_sent_una_vez = False
+                await asyncio.sleep(3600)
             if self.m.falla_registro_envio is not None:
                 raise self.m.falla_registro_envio
             cliente, canal, plantilla, estado = args[:4]

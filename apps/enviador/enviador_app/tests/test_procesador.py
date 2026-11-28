@@ -733,3 +733,143 @@ async def test_varias_filas_comparten_el_tope_de_envios_simultaneos():
     salidas = await asyncio.gather(*(proc.procesar(f, lote) for f in filas))
     assert len(correo.enviados) == 50 and {s.tipo for s in salidas} == {"enviada"}
     assert correo.maximo == 6
+
+
+# --- Cortes en los puntos límite: el proveedor ya aceptó, el registro, sin credencial, sin rastro ------------------
+
+
+def _registros_de(m, canal):
+    return [r[4] for r in m.registros if r[2] == canal]
+
+
+async def test_si_cortan_mientras_se_escribe_sent_en_el_log_el_mensaje_queda_enviado_y_no_se_reenvia():
+    """El proveedor ya aceptó el mensaje cuando cae el plazo, justo en `record_notification_attempt(sent)`."""
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [telegram()]))
+    m.colgar_sent_una_vez = True
+    proc, tg, _ = _procesador(m, plazo_fila_seg=0.05, plazo_registro_seg=0.2)
+    salida = await _procesar(proc, f)
+    assert [(c.canal, c.estado) for c in salida.canales] == [("telegram", "sent")]
+    assert m.entregas[(f["id"], "cc:tg")] == ("sent", None)  # no `failed`/`plazo`
+    assert _registros_de(m, "telegram") == ["pending", "sent"]  # el log no queda `pending`
+    assert salida.tipo == "enviada" and _cierre(m, f)[0] == "sent" and m.tx_abiertas == 0
+    # la pasada siguiente (otro reclamo) no reenvía: la entrega figura `sent`
+    f["attempts"] = 2
+    await _procesar(proc, f)
+    assert len(tg.pedidos) == 1
+
+
+async def test_si_cortan_entre_el_envio_y_el_registro_de_la_entrega_esta_se_registra_igual():
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [telegram()]))
+    m.demora_entrega = 0.3  # la escritura de la entrega tarda más que el plazo de la fila
+    proc, tg, _ = _procesador(m, plazo_fila_seg=0.1, plazo_registro_seg=2.0)
+    salida = await _procesar(proc, f)
+    assert m.entregas[(f["id"], "cc:tg")] == ("sent", None)
+    assert [(c.estado, c.registrada) for c in salida.canales] == [("sent", True)]
+    assert salida.tipo == "enviada" and len(tg.pedidos) == 1 and m.tx_abiertas == 0
+
+
+async def test_si_la_base_no_responde_al_registrar_la_entrega_el_corte_no_cuelga_ni_deja_una_transaccion_abierta():
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [telegram()]))
+    m.demora_entrega = 3600  # la base no contesta
+    proc, tg, _ = _procesador(m, plazo_fila_seg=0.05, plazo_registro_seg=0.1)
+    salida = await asyncio.wait_for(_procesar(proc, f), 3)  # acotado por el plazo propio de la escritura
+    assert [(c.estado, c.registrada) for c in salida.canales] == [("sent", False)]  # enviado, entrega sin registrar
+    assert (f["id"], "cc:tg") not in m.entregas and m.tx_abiertas == 0 and len(tg.pedidos) == 1
+
+
+async def test_sin_integracion_el_fallo_queda_en_notifications_log_aunque_el_email_salga():
+    f = fila(TENANT)
+    m = _mundo((f, [telegram(), email()]), bot=False)
+    proc, tg, correo = _procesador(m)
+    await _procesar(proc, f)
+    assert tg.pedidos == [] and len(correo.enviados) == 1
+    assert _registros_de(m, "telegram") == ["failed"]  # una fila `failed` en el panel
+    assert _registros_de(m, "email") == ["pending", "sent"]
+    assert m.entregas[(f["id"], "cc:tg")] == ("failed", "sin_integracion")
+
+
+async def test_una_credencial_invalida_tambien_deja_el_fallo_en_notifications_log():
+    f = fila(TENANT)
+    m = _mundo((f, [telegram()]), bot=False)
+    m.integraciones[str(TENANT)] = json.dumps({"webhook_secret": "x"})
+    proc, _, _ = _procesador(m)
+    await _procesar(proc, f)
+    assert _registros_de(m, "telegram") == ["failed"]
+
+
+async def test_un_aviso_al_negocio_sin_integracion_no_escribe_notifications_log():
+    f = fila(TENANT, "aviso_negocio_reserva", negocio=True)
+    m = _mundo((f, [destino("email", EMAIL_NEGOCIO, clave="tu:1:email", destino_fila="negocio")]), bot=False)
+    proc, _, _ = _procesador(m)
+    await _procesar(proc, f)
+    assert m.registros == []
+
+
+async def test_en_el_ultimo_reclamo_el_canal_que_esperaba_su_cupo_queda_failed_con_su_rastro():
+    f = fila(TENANT, intentos=MAX_INTENTOS)
+    m = _mundo((f, [email(), telegram()]))
+    proc, tg, _ = _procesador(m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.05, concurrencia_envios=1)
+    salida = await _procesar(proc, f)
+    assert tg.pedidos == []  # nunca llegó a enviar
+    assert m.entregas[(f["id"], "cc:tg")] == ("failed", "plazo")
+    assert m.entregas[(f["id"], "cc:mail")] == ("failed", "plazo")
+    assert _registros_de(m, "telegram") == ["failed"] and _registros_de(m, "email")[-1] == "failed"
+    assert salida.tipo == "fallo" and _cierre(m, f)[0] == "failed"
+
+
+async def test_en_un_reclamo_intermedio_el_canal_que_esperaba_su_cupo_no_deja_rastro_y_sale_en_la_pasada_siguiente():
+    f = fila(TENANT, intentos=2)
+    m = _mundo((f, [email(), telegram()]))
+    correo = CorreoColgado(mundo=m)
+    proc, tg, _ = _procesador(m, correo=correo, plazo_fila_seg=0.05, concurrencia_envios=1)
+    await _procesar(proc, f)
+    assert (f["id"], "cc:tg") not in m.entregas and _registros_de(m, "telegram") == []
+    assert _cierre(m, f)[0] == "pending"
+    proc2, tg2, _ = _procesador(m, tg=tg)
+    f["attempts"] = 3
+    await _procesar(proc2, f)  # la pasada siguiente: Telegram sale (el email ya quedó `failed`/`plazo`, transitorio)
+    assert len(tg.pedidos) == 1
+
+
+async def test_en_el_ultimo_reclamo_el_canal_cortado_mientras_se_lee_el_token_deja_su_rastro():
+    f = fila(TENANT, intentos=MAX_INTENTOS)
+    m = _mundo((f, [telegram()]))
+    m.colgar_lectura_token = True
+    proc, tg, _ = _procesador(m, plazo_fila_seg=0.05)
+    salida = await _procesar(proc, f)
+    assert tg.pedidos == [] and m.tx_abiertas == 0
+    assert m.entregas[(f["id"], "cc:tg")] == ("failed", "plazo") and _registros_de(m, "telegram") == ["failed"]
+    assert salida.tipo == "fallo"
+
+
+async def test_si_cancelan_la_fila_entera_en_el_ultimo_reclamo_los_canales_dejan_su_rastro():
+    """El bucle o el apagado cancelan `procesar`: cada canal cortado deja constancia antes de seguir la cancelación."""
+    f = fila(TENANT, intentos=MAX_INTENTOS)
+    m = _mundo((f, [email(), telegram()]))
+    proc, _, _ = _procesador(m, correo=CorreoColgado(mundo=m), concurrencia_envios=1)
+    tarea = asyncio.ensure_future(_procesar(proc, f))
+    await asyncio.sleep(0.05)
+    tarea.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarea
+    assert m.entregas[(f["id"], "cc:mail")] == ("failed", "plazo")
+    assert m.entregas[(f["id"], "cc:tg")] == ("failed", "plazo")
+    assert _registros_de(m, "email")[-1] == "failed" and _registros_de(m, "telegram") == ["failed"]
+    assert m.tx_abiertas == 0
+
+
+async def test_si_cancelan_la_fila_entera_con_el_mensaje_ya_aceptado_queda_sent():
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [telegram()]))
+    m.demora_entrega = 0.2
+    proc, tg, _ = _procesador(m, plazo_registro_seg=2.0)
+    tarea = asyncio.ensure_future(_procesar(proc, f))
+    await asyncio.sleep(0.08)  # el mensaje ya salió y se está escribiendo la entrega
+    tarea.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarea
+    assert m.entregas[(f["id"], "cc:tg")] == ("sent", None) and len(tg.pedidos) == 1
+    assert _registros_de(m, "telegram") == ["pending", "sent"]
