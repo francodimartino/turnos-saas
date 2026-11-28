@@ -348,9 +348,7 @@ async def test_un_negocio_que_no_resuelve_no_lleva_tenant_id(logs):
 
 async def test_la_peticion_que_termina_en_500_igual_lleva_tenant_id(logs):
     app, pool = app_de_prueba()
-    pool.conn.error = RuntimeError("fallo")
-    # El error ocurre después de resolver el slug: la consulta del slug también pasa por la conexión que falla.
-    pool.conn.error = None
+    # El error ocurre después de resolver el slug: la consulta del slug responde y las siguientes fallan.
     original = pool.conn.fetchrow
 
     async def falla_despues_del_slug(sql, *args):
