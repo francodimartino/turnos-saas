@@ -1,8 +1,9 @@
 import { useCallback, useState } from "react";
-import { ESTADOS_TURNO, listarTurnos, LIMITE_TURNOS, type EstadoTurno, type ResultadoTurno, type Turno } from "../../api/turnos";
+import { ESTADOS_TURNO, listarTurnos, LIMITE_TURNOS, type EstadoTurno, type Turno } from "../../api/turnos";
 import type { Profesional } from "../../api/catalogo";
 import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
+import type { AlCambiar } from "./cambios";
 import { diaDe, etiquetaDia, hoy, rango, sumarDias, type Vista } from "./fechas";
 import { ETIQUETA_ESTADO, TablaTurnos } from "./TablaTurnos";
 
@@ -10,7 +11,7 @@ interface Props {
   profesionales: readonly Profesional[];
   puedeGestionar: boolean;
   version: number;
-  alCambiar: (r?: ResultadoTurno) => void;
+  alCambiar: AlCambiar;
 }
 
 /** Turnos agrupados por día y, dentro de cada día, por profesional. */
