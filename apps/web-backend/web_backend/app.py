@@ -5,8 +5,12 @@ simuladas; `web_backend.main:crear_app_desde_entorno` es la fábrica de producci
 (`uvicorn web_backend.main:crear_app_desde_entorno --factory`).
 
 Es lo más expuesto del sistema, así que: ningún endpoint devuelve un 500 con detalle (todo error tiene código y
-estado), `/docs`, `/redoc` y `/openapi.json` están apagados, CORS admite un único origen, y el servicio entra a la
-base con el rol `web_reservas`, de mínimo privilegio.
+estado), `/docs`, `/redoc` y `/openapi.json` están apagados, CORS admite un único origen (con credenciales, por la
+cookie de sesión), todo método que escribe exige ese mismo `Origin` (`MiddlewareOrigen`), y el servicio entra a la base
+con el rol `web_reservas`, de mínimo privilegio.
+
+Los clientes de las llamadas externas (Turnstile y Resend) se crean una vez, con sus plazos explícitos, al armar la app
+y se cierran con ella.
 """
 
 import asyncio
@@ -23,14 +27,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from turnos_email import ClienteEmail
 from turnos_http import cuerpo_error
 from turnos_observabilidad import configurar_logging, contexto_log, iniciar_sentry
+from turnos_proteccion_login import VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody
+from turnos_sesion import MiddlewareOrigen
 
 from web_backend.config import Config
 from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
 from web_backend.entrada import MiddlewareLargoUrl, MiddlewareSinCuerpoEnLecturas
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
+from web_backend.rutas_acceso import router as router_acceso
 from web_backend.rutas_negocio import router as router_negocio
 
 SERVICIO = "web-backend"
@@ -116,14 +124,24 @@ def crear_app(
     pool: Any = None,
     reloj: Callable[[], datetime] = _ahora,
     configurar_observabilidad: bool = True,
+    turnstile: Any = None,
+    cliente_email: Any = None,
 ) -> FastAPI:
     apagar_access_log()
     if configurar_observabilidad:
         configurar_logging()
-        iniciar_sentry(config.sentry_dsn, SERVICIO)
+        # Los cuerpos de los pedidos llevan email, código y token de captcha: no viajan a Sentry.
+        iniciar_sentry(config.sentry_dsn, SERVICIO, cuerpos_de_pedidos=False)
 
     contenedor = _ContenedorPool(pool)
     pool_inyectado = pool is not None
+    # Los clientes de las llamadas externas viven lo que la app: uno solo para todos los pedidos.
+    turnstile_propio = turnstile is None
+    correo_propio = cliente_email is None
+    if turnstile is None:
+        turnstile = VerificadorTurnstile(config.turnstile_secret, reutilizar_cliente=True)
+    if cliente_email is None:
+        cliente_email = ClienteEmail(config.email)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -134,6 +152,10 @@ def crear_app(
         try:
             yield
         finally:
+            if turnstile_propio:
+                await turnstile.cerrar()
+            if correo_propio:
+                await cliente_email.cerrar()
             if not pool_inyectado and contenedor.pool is not None:
                 await contenedor.pool.close()
                 contenedor.pool = None
@@ -142,6 +164,8 @@ def crear_app(
     app.state.config = config
     app.state.pool = contenedor
     app.state.reloj = reloj
+    app.state.turnstile = turnstile
+    app.state.cliente_email = cliente_email
 
     @app.exception_handler(RequestValidationError)
     async def _validacion(_request: Request, error: RequestValidationError):
@@ -204,17 +228,20 @@ def crear_app(
         return {"estado": "ok"}
 
     app.include_router(router_negocio)
+    app.include_router(router_acceso)
 
     # El último en agregarse es el más externo:
-    # logs > headers > CORS > límite de body > cuerpo en lecturas > URL > rutas.
+    # logs > headers > CORS > límite de body > origen > cuerpo en lecturas > URL > rutas.
     app.add_middleware(MiddlewareLargoUrl)
     app.add_middleware(MiddlewareSinCuerpoEnLecturas)
+    app.add_middleware(MiddlewareOrigen, origen_permitido=config.web_origin)
     app.add_middleware(MiddlewareLimiteBody, limite_bytes=config.max_body_bytes)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[config.web_origin],
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
+        allow_credentials=True,  # la sesión viaja en una cookie
     )
     app.add_middleware(MiddlewareHeadersSeguridad)
     app.add_middleware(_LogDePeticiones)

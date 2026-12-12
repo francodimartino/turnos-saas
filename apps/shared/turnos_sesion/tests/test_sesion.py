@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request, Response
 from httpx import ASGITransport, AsyncClient
 from turnos_supabase_proxy import TokensSesion
 
-from turnos_sesion import CookiesSesion, MiddlewareSesionCookie
+from turnos_sesion import CookiesSesion, MiddlewareOrigen, MiddlewareSesionCookie
 
 PAQUETE = Path(__file__).resolve().parents[1]
 PROHIBIDOS = {"turnos_bot", "dashboard_backend", "admin_backend"}
@@ -132,6 +132,48 @@ async def test_metodo_de_lectura_no_chequea_origin():
     async with _cliente(app) as c:
         r = await c.get("/eco", headers={"Origin": "https://malo.com"})
     assert r.status_code == 200
+
+
+def _app_solo_origen() -> FastAPI:
+    app = FastAPI()
+
+    @app.get("/eco")
+    async def eco_get(request: Request):
+        return {"cookie": request.headers.get("cookie"), "authorization": request.headers.get("authorization")}
+
+    for metodo in (app.post, app.put, app.patch, app.delete):
+        metodo("/eco")(eco_get)
+    app.add_middleware(MiddlewareOrigen, origen_permitido=ORIGEN)
+    return app
+
+
+@pytest.mark.parametrize("metodo", ["POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize("origen", [None, "https://malo.com", ORIGEN + ".malo.com", ORIGEN + "/", "null"])
+async def test_origen_ajeno_o_ausente_es_403_en_todo_metodo_que_escribe(metodo, origen):
+    headers = {"Origin": origen} if origen else {}
+    async with _cliente(_app_solo_origen()) as c:
+        r = await c.request(metodo, "/eco", headers=headers)
+    assert r.status_code == 403
+    assert r.json() == {"detail": {"codigo": "origen_no_permitido", "mensaje": "Origen no permitido"}}
+
+
+async def test_origen_propio_pasa_y_no_toca_ni_la_cookie_ni_authorization():
+    async with _cliente(_app_solo_origen()) as c:
+        r = await c.post("/eco", headers={"Origin": ORIGEN, "Cookie": "web_sesion=tok"})
+    assert r.status_code == 200 and r.json() == {"cookie": "web_sesion=tok", "authorization": None}
+
+
+async def test_un_authorization_explicito_no_exime_del_origen():
+    async with _cliente(_app_solo_origen()) as c:
+        r = await c.post("/eco", headers={"Authorization": "Bearer x"})
+    assert r.status_code == 403
+
+
+@pytest.mark.parametrize("metodo", ["GET", "HEAD", "OPTIONS"])
+async def test_los_metodos_de_lectura_no_chequean_el_origen(metodo):
+    async with _cliente(_app_solo_origen()) as c:
+        r = await c.request(metodo, "/eco", headers={"Origin": "https://malo.com"})
+    assert r.status_code != 403
 
 
 def test_el_paquete_no_importa_codigo_de_las_apps():

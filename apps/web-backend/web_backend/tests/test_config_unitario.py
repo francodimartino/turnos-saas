@@ -1,16 +1,28 @@
 """La configuración se lee y se valida al arrancar: lo que falta o es inseguro impide arrancar."""
 
 import dataclasses
+import secrets
 from pathlib import Path
 
 import pytest
 
 from web_backend.config import Config, ConfigInvalida
 
+# Valores generados en cada corrida: no son credenciales.
+CLAVE_HMAC = secrets.token_hex(24)
+CLAVE_EMAIL = "re_" + secrets.token_hex(12)
+CLAVE_TURNSTILE = "0x" + secrets.token_hex(12)
+
 BASE = {
     "WEB_DATABASE_URL": "postgresql://web_reservas@127.0.0.1/db",
     "WEB_ORIGIN": "https://agendemos.ar",
+    "WEB_CLAVE_HMAC": CLAVE_HMAC,
+    "TURNSTILE_SECRET_KEY": CLAVE_TURNSTILE,
+    "RESEND_API_KEY": CLAVE_EMAIL,
+    "EMAIL_REMITENTE": "Agendemos <no-responder@agendemos.ar>",
+    "LOGIN_IP_HEADER": "CF-Connecting-IP",
 }
+LOCAL = {"WEB_ORIGIN": "http://localhost:5174", "TURNSTILE_SECRET_KEY": None, "LOGIN_IP_HEADER": None}
 
 
 def entorno(**cambios):
@@ -26,7 +38,10 @@ def test_configuracion_minima_valida():
     assert c.statement_cache_size is None
 
 
-@pytest.mark.parametrize("variable", ["WEB_DATABASE_URL", "WEB_ORIGIN"])
+@pytest.mark.parametrize(
+    "variable",
+    ["WEB_DATABASE_URL", "WEB_ORIGIN", "WEB_CLAVE_HMAC", "RESEND_API_KEY", "EMAIL_REMITENTE", "TURNSTILE_SECRET_KEY"],
+)
 def test_falta_una_variable_obligatoria_y_el_error_la_nombra(variable):
     with pytest.raises(ConfigInvalida, match=variable):
         Config.desde_entorno(entorno(**{variable: None}))
@@ -90,9 +105,12 @@ def test_el_servicio_no_lee_ninguna_variable_con_clave_de_storage():
             if isinstance(nodo, ast.Constant) and isinstance(nodo.value, str) and nodo.value.isupper():
                 leidas.add(nodo.value)
     assert {"WEB_DATABASE_URL", "WEB_ORIGIN", "SUPABASE_URL"} <= leidas
+    # Los únicos secretos del servicio son los del acceso por código: captcha, envío del email y clave de los hashes.
+    permitidas = {"TURNSTILE_SECRET_KEY", "RESEND_API_KEY"}
     prohibidas = [v for v in leidas if any(m in v for m in ("KEY", "SECRET", "SERVICE_ROLE", "TOKEN", "PASSWORD"))]
-    assert prohibidas == []
+    assert set(prohibidas) == permitidas
     assert not any(f.name.endswith("key") for f in dataclasses.fields(Config))
+    assert not any(v.startswith("SUPABASE_") and v != "SUPABASE_URL" for v in leidas)
 
 
 def test_una_clave_de_storage_en_el_entorno_se_ignora():
@@ -125,4 +143,74 @@ def test_los_secretos_no_salen_en_el_repr():
     )
     texto = repr(c)
     for secreto in ("web_reservas@127.0.0.1", "abc@o1"):
+        assert secreto not in texto
+
+
+# --- Acceso por código --------------------------------------------------------------------------------------------
+
+
+def test_los_valores_por_defecto_del_acceso():
+    c = Config.desde_entorno(entorno())
+    assert (c.limite_codigos_por_email, c.limite_codigos_por_ip) == (5, 20)
+    assert c.ip.header == "cf-connecting-ip" and c.ip.proxies_confiables == 1
+    assert c.turnstile_secret == CLAVE_TURNSTILE and c.clave_hmac == CLAVE_HMAC
+    assert c.email.remitente == "Agendemos <no-responder@agendemos.ar>" and c.email.api_key == CLAVE_EMAIL
+
+
+def test_los_topes_se_configuran_por_variable_de_entorno():
+    c = Config.desde_entorno(entorno(CODIGOS_LIMITE_EMAIL_HORA="3", CODIGOS_LIMITE_IP_HORA="50"))
+    assert (c.limite_codigos_por_email, c.limite_codigos_por_ip) == (3, 50)
+
+
+@pytest.mark.parametrize("variable", ["CODIGOS_LIMITE_EMAIL_HORA", "CODIGOS_LIMITE_IP_HORA"])
+@pytest.mark.parametrize("valor", ["abc", "0", "-2", "1.5", "1001"])
+def test_un_tope_invalido_impide_arrancar(variable, valor):
+    with pytest.raises(ConfigInvalida, match=variable):
+        Config.desde_entorno(entorno(**{variable: valor}))
+
+
+def test_la_clave_de_los_hashes_tiene_un_largo_minimo():
+    with pytest.raises(ConfigInvalida, match="WEB_CLAVE_HMAC"):
+        Config.desde_entorno(entorno(WEB_CLAVE_HMAC="x" * 31))
+    assert Config.desde_entorno(entorno(WEB_CLAVE_HMAC="x" * 32)).clave_hmac == "x" * 32
+
+
+@pytest.mark.parametrize(
+    "remitente", ["a@gmail.com", "Nombre <a@gmail.com>", "sin-arroba", "a@agendemos.ar\nBcc: x@y.z"]
+)
+def test_el_remitente_tiene_que_ser_del_dominio_del_producto(remitente):
+    with pytest.raises(ConfigInvalida, match="EMAIL_REMITENTE"):
+        Config.desde_entorno(entorno(EMAIL_REMITENTE=remitente))
+
+
+def test_el_encabezado_de_la_ip_y_los_proxies_se_validan():
+    with pytest.raises(ConfigInvalida, match="LOGIN_IP_HEADER"):
+        Config.desde_entorno(entorno(LOGIN_IP_HEADER="X-Real-IP"))
+    c = Config.desde_entorno(entorno(LOGIN_IP_HEADER="X-Forwarded-For", LOGIN_PROXIES_CONFIABLES="2"))
+    assert (c.ip.header, c.ip.proxies_confiables) == ("x-forwarded-for", 2)
+    with pytest.raises(ConfigInvalida, match="LOGIN_PROXIES_CONFIABLES"):
+        Config.desde_entorno(entorno(LOGIN_PROXIES_CONFIABLES="0"))
+
+
+def test_las_llamadas_externas_tienen_plazos_explicitos_y_menores_que_el_total():
+    c = Config.desde_entorno(entorno())
+    assert c.email.timeout_conexion == 3.0 and c.email.timeout_total == 10.0
+    assert c.email.tope_espera < c.email.timeout_total and c.email.max_reintentos == 1
+
+
+def test_en_produccion_sin_captcha_ni_ip_real_no_arranca():
+    with pytest.raises(ConfigInvalida, match="TURNSTILE_SECRET_KEY"):
+        Config.desde_entorno(entorno(TURNSTILE_SECRET_KEY=None))
+    with pytest.raises(ConfigInvalida, match="LOGIN_IP_HEADER"):
+        Config.desde_entorno(entorno(LOGIN_IP_HEADER=None))
+
+
+def test_en_desarrollo_local_el_captcha_y_el_encabezado_de_ip_son_opcionales():
+    c = Config.desde_entorno(entorno(**LOCAL))
+    assert c.turnstile_secret == "" and c.ip.header == ""
+
+
+def test_las_claves_del_acceso_no_salen_en_el_repr():
+    texto = repr(Config.desde_entorno(entorno()))
+    for secreto in (CLAVE_HMAC, CLAVE_EMAIL, CLAVE_TURNSTILE):
         assert secreto not in texto

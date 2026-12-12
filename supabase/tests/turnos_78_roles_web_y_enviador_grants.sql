@@ -78,6 +78,7 @@ insert into fn_esperado values
   ('web_reservas', ('public.anonymize_end_customer(uuid)'::regprocedure)::text),
   ('web_reservas', ('public.enqueue_notification(uuid, text, text, jsonb, integer)'::regprocedure)::text),
   ('web_reservas', ('public.encolar_aviso_negocio(text, jsonb, integer)'::regprocedure)::text),
+  ('web_reservas', ('public.write_audit_log(text, text, uuid, jsonb, uuid)'::regprocedure)::text),
   ('enviador', ('public.claim_notification_outbox(integer, integer, integer)'::regprocedure)::text),
   ('enviador', ('public.complete_notification_outbox(uuid, text, text, integer)'::regprocedure)::text),
   ('enviador', ('public.resolve_outbox_delivery(uuid)'::regprocedure)::text),
@@ -160,7 +161,6 @@ insert into denegado values
   -- web_reservas: funciones sin EXECUTE
   ('web_reservas', 'select public.get_integration_secret(gen_random_uuid())', 'web_reservas no ejecuta get_integration_secret'),
   ('web_reservas', $q$select public.find_integration('telegram_bot')$q$, 'web_reservas no ejecuta find_integration'),
-  ('web_reservas', $q$select public.write_audit_log('accion')$q$, 'web_reservas no ejecuta write_audit_log'),
   ('web_reservas', 'select public.podar_codigos_web_vencidos()', 'web_reservas no ejecuta podar_codigos_web_vencidos'),
   ('web_reservas', 'select * from public.claim_notification_outbox()', 'web_reservas no ejecuta claim_notification_outbox'),
   ('web_reservas', 'select * from public.resolve_outbox_delivery(gen_random_uuid())', 'web_reservas no ejecuta resolve_outbox_delivery'),

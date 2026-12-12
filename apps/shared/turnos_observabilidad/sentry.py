@@ -43,16 +43,24 @@ def sentry_before_send(evento: Any, hint: Any = None) -> Any:
     return limpiar_valor(copia)
 
 
-def iniciar_sentry(dsn: str | None, servicio: str) -> bool:
-    """Inicializa Sentry. Con DSN vacío no hace nada (dev/test). Devuelve si inicializó."""
+def iniciar_sentry(dsn: str | None, servicio: str, *, cuerpos_de_pedidos: bool = True) -> bool:
+    """Inicializa Sentry. Con DSN vacío no hace nada (dev/test). Devuelve si inicializó.
+
+    Con `cuerpos_de_pedidos=False` el evento nunca lleva el cuerpo del pedido: un servicio público que recibe emails,
+    códigos y tokens de captcha en el cuerpo no puede depender de que cada clave esté en `PII_CAMPOS`.
+    """
     if not dsn:
         return False
+    opciones: dict[str, Any] = {}
+    if not cuerpos_de_pedidos:
+        opciones["max_request_body_size"] = "never"
     sentry_sdk.init(
         dsn=dsn,
         send_default_pii=False,
         include_local_variables=False,
         before_send=sentry_before_send,
         server_name=servicio,
+        **opciones,
     )
     return True
 

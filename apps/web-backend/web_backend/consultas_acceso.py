@@ -1,0 +1,117 @@
+"""SQL del acceso de clientes por código (rol `web_reservas`): todo parametrizado, nunca armado con texto del cliente.
+
+Cada sentencia corre dentro de la transacción de un negocio (`app.current_tenant_id` fijado), así que la RLS limita todo
+a ese negocio; el `tenant_id` se repite en cada filtro como segunda capa. Los vencimientos y las marcas de tiempo se
+calculan con el reloj de la base (`now()`): los checks de `codigos_web` y `sesiones_web` comparan contra su
+`created_at`, y un reloj del servicio adelantado violaría el límite de vigencia. Las columnas que escribe cada
+sentencia son exactamente las que el rol puede escribir (ver las migraciones de grants).
+"""
+
+# Vigencias fijadas por la base (checks de `codigos_web` y `sesiones_web`): este es el único lugar donde viven.
+VIGENCIA_CODIGO = "10 minutes"
+VIGENCIA_SESION = "30 days"
+# Ventana de los topes de pedidos de código. La base conserva los códigos una hora desde su creación justamente para
+# que estos conteos sigan viéndolos aunque ya hayan vencido.
+VENTANA_TOPES = "1 hour"
+
+# Serializa los pedidos de un mismo email dentro de un negocio: sin esto, dos pedidos simultáneos podrían pasar los dos
+# el tope y sumar un código de más. El lock se suelta solo al terminar la transacción.
+SQL_BLOQUEAR_PEDIDOS = "select pg_advisory_xact_lock(hashtextextended($1, 0))"
+
+# Segundos que faltan para que el pedido que deja el conteo por debajo del tope salga de la ventana, o ninguna fila si
+# todavía hay lugar. `$3` es el tope: de los pedidos de la ventana, del más nuevo al más viejo, el que está en la
+# posición `$3` es el último que tiene que vencer para que se pueda pedir otro.
+SQL_ESPERA_TOPE_EMAIL = """
+select greatest(1, ceil(extract(epoch from (created_at + interval '1 hour' - now()))))::int as espera_seg
+from public.codigos_web
+where tenant_id = $1 and email_hash = $2 and created_at > now() - interval '1 hour'
+order by created_at desc
+offset ($3::int - 1)
+limit 1
+"""
+
+SQL_ESPERA_TOPE_IP = """
+select greatest(1, ceil(extract(epoch from (created_at + interval '1 hour' - now()))))::int as espera_seg
+from public.codigos_web
+where tenant_id = $1 and ip_hash = $2 and created_at > now() - interval '1 hour'
+order by created_at desc
+offset ($3::int - 1)
+limit 1
+"""
+
+# La ficha de un email, si el negocio ya la tiene (el email es único por negocio sin distinguir mayúsculas).
+SQL_FICHA_POR_EMAIL = """
+select id from public.end_customers
+where tenant_id = $1 and lower(email) = $2 and deleted_at is null
+"""
+
+SQL_INSERTAR_CODIGO = """
+insert into public.codigos_web (tenant_id, email_hash, codigo_hash, expira_at, ip_hash, end_customer_id)
+values ($1, $2, $3, now() + interval '10 minutes', $4, $5)
+returning id
+"""
+
+# El código más reciente pedido para ese email, bloqueado hasta el fin de la transacción: dos verificaciones en paralelo
+# no pueden gastar el mismo intento ni usar el código dos veces. `vencido`, `usado` e `intentos` los decide la base.
+SQL_ULTIMO_CODIGO = """
+select id, codigo_hash, intentos, expira_at <= now() as vencido, usado_at is not null as usado, end_customer_id
+from public.codigos_web
+where tenant_id = $1 and email_hash = $2
+order by created_at desc
+limit 1
+for update
+"""
+
+SQL_SUMAR_INTENTO = """
+update public.codigos_web set intentos = intentos + 1
+where id = $1 and tenant_id = $2 and intentos < $3
+returning intentos
+"""
+
+SQL_USAR_CODIGO = """
+update public.codigos_web set usado_at = now()
+where id = $1 and tenant_id = $2 and usado_at is null
+returning id
+"""
+
+# Alta de la ficha la primera vez que alguien verifica su email en el negocio. La carrera entre dos verificaciones del
+# mismo email la resuelve el índice único: la que pierde no inserta nada y vuelve a buscar la ficha.
+SQL_CREAR_FICHA = """
+insert into public.end_customers (tenant_id, email)
+values ($1, $2)
+on conflict (tenant_id, lower(email)) where email is not null do nothing
+returning id
+"""
+
+# El email verificado queda como canal de la ficha. Si ya existía para esa ficha, solo se completa la verificación.
+SQL_VERIFICAR_CANAL_EMAIL = """
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at)
+values ($1, $2, 'email', $3, now())
+on conflict (tenant_id, canal, identificador) do update
+  set verificado_at = coalesce(public.canales_cliente.verificado_at, excluded.verificado_at)
+  where public.canales_cliente.end_customer_id = excluded.end_customer_id
+returning id
+"""
+
+SQL_CREAR_SESION = """
+insert into public.sesiones_web (tenant_id, end_customer_id, token_hash, expira_at)
+values ($1, $2, $3, now() + interval '30 days')
+returning id
+"""
+
+# Una sesión vale si no está revocada ni vencida. Se busca por el hash del token y el negocio de la ruta: un token de
+# otro negocio no se encuentra. `expira_en_seg` lo calcula la base con su reloj.
+SQL_SESION_VIGENTE = """
+select id, end_customer_id, floor(extract(epoch from (expira_at - now())))::int as expira_en_seg
+from public.sesiones_web
+where tenant_id = $1 and token_hash = $2 and revocada_at is null and expira_at > now()
+"""
+
+SQL_REVOCAR_SESION = """
+update public.sesiones_web set revocada_at = now()
+where id = $1 and tenant_id = $2 and revocada_at is null
+returning id
+"""
+
+# Quién actúa en el resto de la transacción (`audit_log.actor_id`), cuando recién se conoce la ficha.
+SQL_FIJAR_ACTOR = "select set_config('app.current_actor_id', $1, true)"

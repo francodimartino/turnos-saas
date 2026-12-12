@@ -1,0 +1,256 @@
+"""Doble en memoria de lo que el acceso por código lee y escribe, y dobles de Turnstile y del envío de email.
+
+`EstadoAcceso` devuelve lo mismo que la base real para cada sentencia de `consultas_acceso` (las claves son los
+alias del SQL; donde la base da null, `None`) y aplica como la RLS el negocio de la transacción abierta además del
+que pasa cada sentencia. La lógica del SQL (conteos por hora, vencimientos, unicidad, grants) no se prueba contra
+este doble sino en `test_integracion_acceso`, contra Postgres con el rol `web_reservas`.
+"""
+
+import json
+import math
+import uuid
+
+from web_backend import consultas_acceso as sql
+
+VENTANA_SEG = 3600
+UN_DIA = 86400
+
+
+class EstadoAcceso:
+    def __init__(self) -> None:
+        self.codigos: list[dict] = []  # del más viejo al más nuevo
+        self.fichas: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
+        self.canales: dict[tuple[uuid.UUID, str], dict] = {}
+        self.sesiones: list[dict] = []
+        self.auditoria: list[dict] = []
+        self.bloqueos: list[str] = []
+        self.tenant_del_contexto: str | None = None
+        self.actor_del_contexto: str | None = None
+
+    # -- contexto de la transacción -------------------------------------------------------------------------------
+
+    def fijar_contexto(self, tenant: str, actor: str) -> None:
+        self.tenant_del_contexto = tenant or None
+        self.actor_del_contexto = actor or None
+
+    def _visible(self, fila: dict, tenant: uuid.UUID) -> bool:
+        """RLS: la fila es del negocio de la transacción y del que pide la sentencia."""
+        return fila["tenant_id"] == tenant and str(tenant) == self.tenant_del_contexto
+
+    # -- sentencias -----------------------------------------------------------------------------------------------
+
+    def fetchrow(self, consulta: str, args: tuple):
+        if consulta == sql.SQL_ESPERA_TOPE_EMAIL:
+            return self._espera(args, "email_hash")
+        if consulta == sql.SQL_ESPERA_TOPE_IP:
+            return self._espera(args, "ip_hash")
+        if consulta == sql.SQL_FICHA_POR_EMAIL:
+            ficha = self.fichas.get((args[0], args[1])) if self._contexto_es(args[0]) else None
+            return None if ficha is None else {"id": ficha}
+        if consulta == sql.SQL_ULTIMO_CODIGO:
+            return self._ultimo_codigo(*args)
+        if consulta == sql.SQL_SUMAR_INTENTO:
+            codigo = self._codigo(args[0], args[1])
+            if codigo is None or codigo["intentos"] >= args[2]:
+                return None
+            codigo["intentos"] += 1
+            return {"intentos": codigo["intentos"]}
+        if consulta == sql.SQL_USAR_CODIGO:
+            codigo = self._codigo(args[0], args[1])
+            if codigo is None or codigo["usado"]:
+                return None
+            codigo["usado"] = True
+            return {"id": codigo["id"]}
+        if consulta == sql.SQL_CREAR_FICHA:
+            return self._crear_ficha(*args)
+        if consulta == sql.SQL_VERIFICAR_CANAL_EMAIL:
+            return self._verificar_canal(*args)
+        if consulta == sql.SQL_CREAR_SESION:
+            return self._crear_sesion(*args)
+        if consulta == sql.SQL_SESION_VIGENTE:
+            return self._sesion_vigente(*args)
+        if consulta == sql.SQL_REVOCAR_SESION:
+            return self._revocar(*args)
+        return NO_MANEJADA
+
+    def fetchval(self, consulta: str, args: tuple):
+        if consulta == sql.SQL_BLOQUEAR_PEDIDOS:
+            self.bloqueos.append(args[0])
+            return None
+        if consulta == sql.SQL_FIJAR_ACTOR:
+            self.actor_del_contexto = args[0] or None
+            return None
+        if consulta == sql.SQL_INSERTAR_CODIGO:
+            return self._insertar_codigo(*args)
+        if "write_audit_log" in consulta:
+            return self._auditar(*args)
+        return NO_MANEJADA
+
+    # -- implementación -------------------------------------------------------------------------------------------
+
+    def _contexto_es(self, tenant: uuid.UUID) -> bool:
+        return str(tenant) == self.tenant_del_contexto
+
+    def _espera(self, args: tuple, columna: str):
+        tenant, clave, limite = args
+        recientes = sorted(
+            (
+                c
+                for c in self.codigos
+                if self._visible(c, tenant) and c[columna] == clave and c["edad_seg"] < VENTANA_SEG
+            ),
+            key=lambda c: c["edad_seg"],
+        )
+        if len(recientes) < limite:
+            return None
+        return {"espera_seg": max(1, math.ceil(VENTANA_SEG - recientes[limite - 1]["edad_seg"]))}
+
+    def _ultimo_codigo(self, tenant: uuid.UUID, email_hash: str):
+        propios = [c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash]
+        if not propios:
+            return None
+        c = propios[-1]
+        return {
+            "id": c["id"],
+            "codigo_hash": c["codigo_hash"],
+            "intentos": c["intentos"],
+            "vencido": c["vencido"],
+            "usado": c["usado"],
+            "end_customer_id": c["end_customer_id"],
+        }
+
+    def _codigo(self, codigo_id: uuid.UUID, tenant: uuid.UUID):
+        return next((c for c in self.codigos if c["id"] == codigo_id and self._visible(c, tenant)), None)
+
+    def _insertar_codigo(self, tenant, email_hash, codigo_hash, ip_hash, ficha):
+        if not self._contexto_es(tenant):
+            raise PermissionError("la RLS rechaza el alta de otro negocio")
+        fila = {
+            "id": uuid.uuid4(),
+            "tenant_id": tenant,
+            "email_hash": email_hash,
+            "codigo_hash": codigo_hash,
+            "ip_hash": ip_hash,
+            "end_customer_id": ficha,
+            "intentos": 0,
+            "vencido": False,
+            "usado": False,
+            "edad_seg": 0,
+        }
+        self.codigos.append(fila)
+        return fila["id"]
+
+    def _crear_ficha(self, tenant, email):
+        if (tenant, email) in self.fichas:
+            return None
+        self.fichas[(tenant, email)] = uuid.uuid4()
+        return {"id": self.fichas[(tenant, email)]}
+
+    def _verificar_canal(self, tenant, ficha, email):
+        existente = self.canales.get((tenant, email))
+        if existente is not None and existente["ficha"] != ficha:
+            return None
+        self.canales[(tenant, email)] = {"ficha": ficha, "id": uuid.uuid4()}
+        return {"id": self.canales[(tenant, email)]["id"]}
+
+    def _crear_sesion(self, tenant, ficha, token_hash):
+        if not self._contexto_es(tenant):
+            raise PermissionError("la RLS rechaza el alta de otro negocio")
+        fila = {
+            "id": uuid.uuid4(),
+            "tenant_id": tenant,
+            "end_customer_id": ficha,
+            "token_hash": token_hash,
+            "revocada": False,
+            "vencida": False,
+        }
+        self.sesiones.append(fila)
+        return {"id": fila["id"]}
+
+    def _sesion_vigente(self, tenant, token_hash):
+        for s in self.sesiones:
+            if self._visible(s, tenant) and s["token_hash"] == token_hash and not s["revocada"] and not s["vencida"]:
+                return {"id": s["id"], "end_customer_id": s["end_customer_id"], "expira_en_seg": 30 * UN_DIA - 5}
+        return None
+
+    def _revocar(self, sesion_id, tenant):
+        for s in self.sesiones:
+            if s["id"] == sesion_id and self._visible(s, tenant) and not s["revocada"]:
+                s["revocada"] = True
+                return {"id": sesion_id}
+        return None
+
+    def _auditar(self, accion, entidad, entidad_id, metadata, tenant):
+        # `write_audit_log`: el actor (`web`) lo da el rol; el negocio y quién actúa, el contexto de la transacción.
+        if self.tenant_del_contexto is None or (tenant is not None and str(tenant) != self.tenant_del_contexto):
+            raise PermissionError("audit_log exige el contexto del negocio")
+        self.auditoria.append(
+            {
+                "accion": accion,
+                "entidad": entidad,
+                "entidad_id": entidad_id,
+                "metadata": None if metadata is None else json.loads(metadata),
+                "tenant": self.tenant_del_contexto,
+                "actor": self.actor_del_contexto,
+            }
+        )
+        return uuid.uuid4()
+
+
+class _NoManejada:
+    def __repr__(self) -> str:
+        return "NO_MANEJADA"
+
+
+NO_MANEJADA = _NoManejada()
+
+
+class TurnstileFalso:
+    """Verificador de captcha de prueba: acepta, rechaza o no responde, y deja constancia de cada consulta."""
+
+    def __init__(self, bitacora: list[str]) -> None:
+        self.bitacora = bitacora
+        self.valido = True
+        self.error: BaseException | None = None
+        self.demora: float | None = None  # segundos que tarda en contestar (para probar el plazo)
+        self.consultas: list[tuple[str | None, str | None]] = []
+        self.cerrado = False
+
+    async def verificar(self, token: str | None, ip: str | None = None) -> bool:
+        self.bitacora.append("turnstile")
+        self.consultas.append((token, ip))
+        if self.demora is not None:
+            import asyncio
+
+            await asyncio.sleep(self.demora)
+        if self.error is not None:
+            raise self.error
+        return self.valido
+
+    async def cerrar(self) -> None:
+        self.cerrado = True
+
+
+class EmailFalso:
+    """Cliente de email de prueba: guarda lo enviado (destino y texto) o falla."""
+
+    def __init__(self, bitacora: list[str]) -> None:
+        self.bitacora = bitacora
+        self.error: BaseException | None = None
+        self.enviados: list[dict] = []
+        self.cerrado = False
+
+    async def enviar(self, destino: str, asunto: str, texto: str, html: str | None = None) -> None:
+        self.bitacora.append("email")
+        if self.error is not None:
+            raise self.error
+        self.enviados.append({"destino": destino, "asunto": asunto, "texto": texto, "html": html})
+
+    async def cerrar(self) -> None:
+        self.cerrado = True
+
+    def ultimo_codigo(self) -> str:
+        """El código de 6 dígitos del último email enviado."""
+        import re
+
+        return re.search(r"\b(\d{6})\b", self.enviados[-1]["texto"]).group(1)  # type: ignore[union-attr]
