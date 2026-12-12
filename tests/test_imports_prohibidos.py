@@ -16,6 +16,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 APPS = [
     "dashboard_backend",
     "admin_backend",
+    "web_backend",
     "turnos_bot",
     "enviador_app",
     "jobs_comun",
@@ -48,27 +49,50 @@ PROHIBIDOS = (
     # Las apps no se importan entre sí ni importan jobs.
     + [
         ("apps/bot/turnos_bot", m)
-        for m in ["dashboard_backend", "admin_backend", "enviador_app", "jobs_comun", "jobs_purga"]
+        for m in ["dashboard_backend", "admin_backend", "web_backend", "enviador_app", "jobs_comun", "jobs_purga"]
     ]
-    + [("apps/dashboard-backend/dashboard_backend", m) for m in ["enviador_app"]]
-    + [("apps/admin-backend/admin_backend", m) for m in ["enviador_app"]]
+    + [("apps/dashboard-backend/dashboard_backend", m) for m in ["enviador_app", "web_backend"]]
+    + [("apps/admin-backend/admin_backend", m) for m in ["enviador_app", "web_backend"]]
+    + [
+        ("apps/web-backend/web_backend", m)
+        for m in [
+            "turnos_bot",
+            "dashboard_backend",
+            "admin_backend",
+            "enviador_app",
+            "jobs_comun",
+            "jobs_purga",
+            "jobs_vencimiento",
+        ]
+    ]
     # El enviador no importa las demás apps ni los jobs.
     + [
         ("apps/enviador/enviador_app", m)
-        for m in ["dashboard_backend", "admin_backend", "turnos_bot", "jobs_comun", "jobs_purga", "jobs_vencimiento"]
+        for m in [
+            "dashboard_backend",
+            "admin_backend",
+            "web_backend",
+            "turnos_bot",
+            "jobs_comun",
+            "jobs_purga",
+            "jobs_vencimiento",
+        ]
     ]
     + [("apps/dashboard-backend/dashboard_backend", m) for m in ["turnos_bot", "admin_backend", "jobs_purga"]]
     + [("apps/admin-backend/admin_backend", m) for m in ["turnos_bot", "dashboard_backend", "jobs_vencimiento"]]
     # Los jobs no importan apps ni framework web; jobs_comun no importa jobs; un job no importa a otro.
     + [
         ("apps/jobs/jobs_comun", m)
-        for m in ["dashboard_backend", "admin_backend", "turnos_bot", "enviador_app", "jobs_purga", *WEB]
+        for m in ["dashboard_backend", "admin_backend", "web_backend", "turnos_bot", "enviador_app", "jobs_purga", *WEB]
     ]
     + [
         ("apps/jobs/jobs_purga", m)
-        for m in ["jobs_vencimiento", "dashboard_backend", "turnos_bot", "enviador_app", *WEB]
+        for m in ["jobs_vencimiento", "dashboard_backend", "web_backend", "turnos_bot", "enviador_app", *WEB]
     ]
-    + [("apps/jobs/jobs_vencimiento", m) for m in ["jobs_purga", "admin_backend", "turnos_bot", "enviador_app", *WEB]]
+    + [
+        ("apps/jobs/jobs_vencimiento", m)
+        for m in ["jobs_purga", "admin_backend", "web_backend", "turnos_bot", "enviador_app", *WEB]
+    ]
 )
 
 # (carpeta, módulo) que sí se puede importar.
@@ -76,6 +100,8 @@ PERMITIDOS = [
     ("apps/bot/turnos_bot", "turnos_dominio"),
     ("apps/dashboard-backend/dashboard_backend", "turnos_sesion"),
     ("apps/admin-backend/admin_backend", "platform_auth"),
+    ("apps/web-backend/web_backend", "turnos_dominio"),
+    ("apps/web-backend/web_backend", "platform_tenancy"),
     ("apps/jobs/jobs_purga", "jobs_comun"),
     ("apps/jobs/jobs_vencimiento", "platform_notifications"),
     ("apps/enviador/enviador_app", "turnos_email"),

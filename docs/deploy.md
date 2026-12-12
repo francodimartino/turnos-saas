@@ -228,9 +228,9 @@ que el enlace abre `/invitacion` en el dashboard y que se puede elegir contrase�
 
 ## Bucket `logos` de Storage
 
-El logo de cada negocio vive en el bucket `logos` de Supabase Storage (`<tenant_id>/logo-<id>.<png|jpg|webp>`, un nombre único por subida), **público de solo lectura**: cualquiera puede leer el archivo, pero subir y borrar exige la clave. Solo el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio, ambos con `SUPABASE_SERVICE_ROLE_KEY`. El bucket y la clave son requisito de la purga de un negocio con logo. **No lo crea ninguna migración**: el CI levanta Supabase sin
+El logo de cada negocio vive en el bucket `logos` de Supabase Storage (`<tenant_id>/logo-<id>.<png|jpg|webp>`, un nombre único por subida), **público de solo lectura**: cualquiera puede leer el archivo, pero subir y borrar exige la clave. Solo el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio, ambos con `SUPABASE_SERVICE_ROLE_KEY`. El web-backend arma la URL pública con `SUPABASE_URL` (no secreta) y no tiene ningún secreto de Storage. El bucket y la clave son requisito de la purga de un negocio con logo. **No lo crea ninguna migración**: el CI levanta Supabase sin
 `storage-api`, así que el esquema `storage` no existe ahí. Se crea una sola vez, el día del deploy, en el panel
-(Storage > New bucket: nombre `logos`, **Public bucket encendido**, File size limit `1 MB`, Allowed MIME types
+(Storage > New bucket: nombre `logos`, **Public bucket encendido** (solo lectura anónima; escribir sigue exigiendo la clave), File size limit `1 MB`, Allowed MIME types
 `image/png, image/jpeg, image/webp`) o con la API de Storage:
 
 ```

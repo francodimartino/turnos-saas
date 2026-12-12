@@ -208,12 +208,6 @@ def _sentry_de_frontends() -> dict[str, Path]:
     return {r.relative_to(RAIZ).as_posix(): r for r in rutas}
 
 
-# Según ARCHITECTURE.md §2.12 la web de reservas va a identificar con un código enviado por email y una sesión con
-# token (todavía no existen): los saca de Sentry además de los de Python. En Python `codigo` es el código de error
-# que llevan los logs, así que no puede ser PII allá.
-CAMPOS_PII_SOLO_WEB = {"codigo", "token"}
-
-
 def _campos_pii_ts(texto: str) -> set[str]:
     m = re.search(r"export const CAMPOS_PII[^=]*=\s*\[(.*?)\]", texto, re.S)
     assert m, "falta CAMPOS_PII"
@@ -226,8 +220,7 @@ def test_campos_pii_de_python_coinciden_con_el_before_send_de_cada_frontend():
     frontends = _sentry_de_frontends()
     assert len(frontends) >= 4, f"se esperaban los sentry.ts de los 4 frontends: {sorted(frontends)}"
     for nombre, ruta in frontends.items():
-        esperados = set(PII_CAMPOS) | (CAMPOS_PII_SOLO_WEB if nombre.startswith("apps/web-frontend/") else set())
-        assert _campos_pii_ts(ruta.read_text(encoding="utf-8")) == esperados, nombre
+        assert _campos_pii_ts(ruta.read_text(encoding="utf-8")) == set(PII_CAMPOS), nombre
 
 
 def test_campos_pii_detecta_diferencia():
@@ -239,13 +232,9 @@ def test_campos_pii_detecta_diferencia():
     assert _campos_pii_ts(roto) != set(PII_CAMPOS)
 
 
-def test_campos_pii_de_la_web_suman_codigo_y_token_a_los_de_python():
-    from turnos_observabilidad.pii import PII_CAMPOS
-
+def test_campos_pii_de_la_web_incluyen_email_codigo_token_e_ip():
     ruta = RAIZ / "apps" / "web-frontend" / "src" / "observabilidad" / "sentry.ts"
-    campos = _campos_pii_ts(ruta.read_text(encoding="utf-8"))
-    assert {"email", "codigo", "token"} <= campos
-    assert campos == set(PII_CAMPOS) | CAMPOS_PII_SOLO_WEB
+    assert {"email", "codigo", "token", "ip"} <= _campos_pii_ts(ruta.read_text(encoding="utf-8"))
 
 
 # --- Slugs reservados: base / código Python / web-frontend ------------------------------------------------------------
