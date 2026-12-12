@@ -14,9 +14,9 @@ El enviador corre siempre con el rol `enviador`. Variables:
 - `ENVIADOR_PLAZO_FILA_SEG` (300): tope del envío de una fila; tiene que superar el peor caso de un canal con sus
   reintentos (`peor_caso_de_un_canal`). `ENVIADOR_PLAZO_APAGADO_SEG` (20): lo que se espera a las filas en curso al
   recibir SIGTERM.
-- `OUTBOX_ARRIENDO_SEG` (900): lo que una fila reclamada queda fuera del alcance de otra instancia y del job de
-  vencimiento; tiene que superar el peor caso del lote. Es también la espera antes de reintentar una fila reprogramada,
-  igual que en el reescaneo del job de vencimiento. `OUTBOX_MAX_INTENTOS` (5): reclamos antes de dejarla `failed`.
+- `OUTBOX_ARRIENDO_SEG` (900): lo que una fila reclamada queda fuera del alcance de otra instancia; tiene que superar el
+  peor caso del lote. Es también la espera antes de reintentar una fila reprogramada. `OUTBOX_MAX_INTENTOS` (5):
+  reclamos antes de dejarla `failed`.
 
 Un valor ausente toma el defecto; uno inválido o fuera de rango impide arrancar, con un mensaje que nombra la
 variable y nunca su valor.
@@ -86,8 +86,8 @@ class Config:
                 f"ENVIADOR_PLAZO_FILA_SEG debe ser al menos {peor_canal:g} s (el peor caso de un canal con reintentos)"
             )
         # Peor caso de un lote: cada tanda de `concurrencia` filas tarda hasta el plazo de la fila más el margen de
-        # cierre del bucle. Si el arriendo vence antes de que termine la última, otra instancia (o el job de
-        # vencimiento) reclamaría una fila todavía en envío.
+        # cierre del bucle. Si el arriendo vence antes de que termine la última, otra instancia
+        # reclamaría una fila todavía en envío.
         peor_caso = (plazo_fila + MARGEN_CIERRE_SEG) * math.ceil(lote / concurrencia)
         if arriendo <= peor_caso:
             raise ConfigInvalida(

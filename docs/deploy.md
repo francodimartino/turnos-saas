@@ -125,7 +125,10 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 |---|---|---|---|
 | `SCHEDULER_DATABASE_URL` | Conexión como `scheduler_job` | Pooler, rol `scheduler_job` | Sí |
 | `VENCIMIENTO_CRON` | Horario crontab UTC del monitor de cron de Sentry (`*/15 * * * *`): igual al `schedule` | Fija en el Blueprint | No |
+| `OUTBOX_RETENCION_DIAS` | Días que se conservan las filas ya cerradas del outbox (1 a 365, 30 por defecto) | Opcional | No |
 | `SENTRY_DSN` | Ver "Compartidas" (proyecto `turnos-jobs`) | | |
+
+El job solo vence y encola: no envía avisos ni usa credenciales de ningún canal. Los avisos los envía el servicio enviador.
 
 ### Frontends (Vercel)
 

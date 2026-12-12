@@ -1,15 +1,23 @@
-"""Job de vencimiento contra Postgres real, conectado como `scheduler_job`, con el HTTP de Telegram simulado."""
+"""Job de vencimiento contra Postgres real, conectado como `scheduler_job`.
+
+El job solo vence y encola: lo que se prueba acá es qué turnos y cambios de horario vence, a qué fichas les deja el
+aviso en el outbox (con qué canal y cuándo), que no toca nada más del outbox y que los tenants no se mezclan.
+"""
 
 import asyncio
-import json
-import secrets
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
-import httpx
 import pytest
-from platform_secrets import crear_almacen
+from turnos_dominio import encolar_aviso_segun_canales
+from turnos_negocio import (
+    PLANTILLA_CAMBIO_HORARIO_VENCIDO,
+    PLANTILLA_VENCIMIENTO,
+    inicio_del_aviso,
+    mensaje_aviso_turno,
+    mensaje_vencimiento,
+)
 
 from jobs_vencimiento import ejecutar
 
@@ -17,11 +25,12 @@ pytestmark = pytest.mark.integracion
 
 asyncpg = pytest.importorskip("asyncpg")
 
-TOKEN = f"{secrets.randbelow(10**9)}:{secrets.token_urlsafe(24)}"  # generado por corrida: sin credencial literal
+UTC = timezone.utc  # noqa: UP017
+BASE = datetime(2031, 3, 1, 10, 0, tzinfo=UTC)
 
 
 class PoolDeUnaConexion:
-    """Pool de tamaño 1 sobre la conexión del rol `scheduler_job`: los avisos corren en paralelo y se turnan."""
+    """Pool de tamaño 1 sobre la conexión del rol `scheduler_job`."""
 
     def __init__(self, conn):
         self._conn = conn
@@ -33,21 +42,6 @@ class PoolDeUnaConexion:
             yield self._conn
 
 
-async def _sin_espera(_):
-    return None
-
-
-def _http(enviados, rechazar=()):
-    def handler(req):
-        cuerpo = json.loads(req.content)
-        if cuerpo["chat_id"] in rechazar:
-            return httpx.Response(400, json={"ok": False, "error_code": 400, "description": "chat not found"})
-        enviados.append(cuerpo)
-        return httpx.Response(200, json={"ok": True})
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
-
-
 class Reportes:
     def __init__(self):
         self.items = []
@@ -56,330 +50,401 @@ class Reportes:
         self.items.append((descripcion, etiquetas))
 
 
-@pytest.fixture
-async def mundo(db_superuser, conectar_como):
-    """Fábrica de tenants con un turno `pending` vencido, un cliente y (opcional) bot de Telegram."""
-    tenants: list[uuid.UUID] = []
+class Mundo:
+    """Fábrica de tenants, fichas con los canales que se pidan y turnos para vencer."""
 
-    async def crear(chat: str | None, *, bot=True, estado="active") -> dict:
-        d = {k: uuid.uuid4() for k in ("tenant", "prof", "servicio", "cliente", "booking")}
-        tenants.append(d["tenant"])
-        await db_superuser.execute(
+    def __init__(self, db):
+        self.db = db
+        self.tenants: list[uuid.UUID] = []
+        self._dia = 0
+
+    async def tenant(self, estado: str = "active") -> dict:
+        d = {k: uuid.uuid4() for k in ("tenant", "prof", "servicio")}
+        self.tenants.append(d["tenant"])
+        await self.db.execute(
             "insert into public.tenants (id, name, slug) values ($1, 'V', $2)",
             d["tenant"],
             f"it-venc-{uuid.uuid4().hex[:10]}",
         )
-        await db_superuser.execute(
+        await self.db.execute(
             "insert into public.professionals (id, tenant_id, name) values ($1, $2, 'P')", d["prof"], d["tenant"]
         )
-        await db_superuser.execute(
-            "insert into public.services (id, tenant_id, name, duration_minutes, price) values ($1, $2, 'S', 30, 10)",
+        await self.db.execute(
+            "insert into public.services (id, tenant_id, name, duration_minutes, price) "
+            "values ($1, $2, 'Corte', 30, 10)",
             d["servicio"],
             d["tenant"],
         )
-        canal = "telegram" if chat else None
-        await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id) values ($1, $2, $3, $4)",
-            d["cliente"],
-            d["tenant"],
-            canal,
-            chat,
-        )
-        if chat:
-            # el destino de un aviso sale de los canales verificados de la ficha
-            await db_superuser.execute(
-                "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
-                "values ($1, $2, 'telegram', $3, now()) on conflict do nothing",
-                d["tenant"],
-                d["cliente"],
-                chat,
-            )
-        await db_superuser.execute(
-            "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, "
-            "status, pending_expires_at) values ($1, $2, $3, $4, $5, "
-            "tstzrange($6::timestamptz, $6::timestamptz + interval '30 minutes'), "
-            "'pending', now() - interval '5 minutes')",
-            d["booking"],
-            d["tenant"],
-            d["cliente"],
-            d["servicio"],
-            d["prof"],
-            datetime.fromisoformat("2031-03-01T10:00:00+00:00"),
-        )
-        if bot:
-            admin = await conectar_como("platform_admin")
-            await crear_almacen(admin).guardar(
-                d["tenant"], "telegram_bot", {"webhook_key": f"it-{uuid.uuid4()}"}, json.dumps({"bot_token": TOKEN})
-            )
         if estado != "active":
-            await db_superuser.execute("update public.tenants set status = $2 where id = $1", d["tenant"], estado)
+            await self.db.execute("update public.tenants set status = $2 where id = $1", d["tenant"], estado)
         return d
 
-    try:
-        yield crear
-    finally:
-        if tenants:
-            async with db_superuser.transaction():
-                await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
-                await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", tenants)
-                await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
-                secretos = await db_superuser.fetch(
-                    "select secret_id from public.tenant_integrations where tenant_id = any($1::uuid[]) "
-                    "and secret_id is not null",
-                    tenants,
-                )
-                await db_superuser.execute(
-                    "delete from public.tenant_integrations where tenant_id = any($1::uuid[])", tenants
-                )
-                await db_superuser.execute(
-                    "delete from vault.secrets where id = any($1::uuid[])", [f["secret_id"] for f in secretos]
-                )
-                for tabla in (
-                    "notification_outbox",
-                    "notifications_log",
-                    "bookings",
-                    "professionals",
-                    "services",
-                    "end_customers",
-                ):
-                    await db_superuser.execute(f"delete from public.{tabla} where tenant_id = any($1::uuid[])", tenants)
-                await db_superuser.execute("delete from public.tenants where id = any($1::uuid[])", tenants)
-
-
-async def _estado(db, booking):
-    return await db.fetchval("select status from public.bookings where id = $1", booking)
-
-
-async def test_vencido_se_cancela_y_el_cliente_es_avisado_y_es_idempotente(conectar_como, db_superuser, mundo):
-    d = await mundo("chat-it-1")
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    enviados, reportes = [], Reportes()
-    r = await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=reportes)
-    assert await _estado(db_superuser, d["booking"]) == "cancelled"
-    assert [e["chat_id"] for e in enviados] == ["chat-it-1"]
-    assert r.avisados == 1 and r.fallos == 0 and r.exit_code == 0 and reportes.items == []
-
-    enviados.clear()
-    r2 = await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=reportes)
-    assert (r2.vencidos, r2.avisados, r2.exit_code) == (0, 0, 0)
-    assert enviados == []
-
-
-async def test_tenant_suspendido_o_cliente_sin_canal_se_cancelan_sin_aviso(conectar_como, db_superuser, mundo):
-    suspendido = await mundo("chat-it-susp", estado="suspended")
-    sin_canal = await mundo(None)
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    enviados = []
-    r = await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes())
-    assert await _estado(db_superuser, suspendido["booking"]) == "cancelled"
-    assert await _estado(db_superuser, sin_canal["booking"]) == "cancelled"
-    assert enviados == [] and r.avisados == 0 and r.sin_aviso >= 2 and r.exit_code == 0
-
-
-async def test_si_falla_un_aviso_los_demas_se_procesan_y_se_reporta(conectar_como, db_superuser, mundo):
-    malo = await mundo("chat-it-malo")
-    sin_bot = await mundo("chat-it-sinbot", bot=False)
-    bueno = await mundo("chat-it-bueno")
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    enviados, reportes = [], Reportes()
-    r = await ejecutar(
-        pool, cliente_http=_http(enviados, rechazar={"chat-it-malo"}), esperar=_sin_espera, reportar=reportes
-    )
-    assert [e["chat_id"] for e in enviados] == ["chat-it-bueno"]
-    assert r.avisados == 1 and r.fallos == 2 and r.exit_code == 1
-    assert {e["booking_id"] for _, e in reportes.items} == {malo["booking"], sin_bot["booking"]}
-    for d in (malo, sin_bot, bueno):  # todos quedaron cancelados igual
-        assert await _estado(db_superuser, d["booking"]) == "cancelled"
-    volcado = json.dumps([(x, {k: str(v) for k, v in e.items()}) for x, e in reportes.items])
-    assert "chat-it-" not in volcado and TOKEN not in volcado
-
-
-async def test_poda_sesiones_sin_actividad(conectar_como, db_superuser, mundo):
-    d = await mundo(None, bot=False)
-    for usuario, minutos in (("viejo", 120), ("reciente", 5)):
-        await db_superuser.execute(
-            "insert into public.bot_sessions (tenant_id, channel, channel_user_id, updated_at) "
-            "values ($1, 'telegram', $2, now() - ($3::text || ' minutes')::interval)",
-            d["tenant"],
-            usuario,
-            str(minutos),
+    async def ficha(self, t: dict, canales=(), *, heredado: str | None = None, anonimizada: bool = False) -> uuid.UUID:
+        """Una ficha con los `canales` [(canal, identificador, verificado)] y, opcional, el Telegram heredado."""
+        cliente = uuid.uuid4()
+        await self.db.execute(
+            "insert into public.end_customers (id, tenant_id, channel, channel_user_id) values ($1, $2, $3, $4)",
+            cliente,
+            t["tenant"],
+            "telegram" if heredado else None,
+            heredado,
         )
+        for canal, identificador, verificado in canales:
+            await self.db.execute(
+                "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
+                "values ($1, $2, $3, $4, case when $5 then now() end)",
+                t["tenant"],
+                cliente,
+                canal,
+                identificador,
+                verificado,
+            )
+        if anonimizada:
+            await self.db.execute("update public.end_customers set deleted_at = now() where id = $1", cliente)
+        return cliente
+
+    def _inicio(self) -> datetime:
+        self._dia += 1
+        return BASE + timedelta(days=self._dia)
+
+    async def pendiente_vencido(self, t: dict, cliente: uuid.UUID) -> tuple[uuid.UUID, datetime]:
+        turno, inicio = uuid.uuid4(), self._inicio()
+        await self.db.execute(
+            "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, "
+            "status, pending_expires_at) values ($1, $2, $3, $4, $5, "
+            "tstzrange($6::timestamptz, $6::timestamptz + interval '30 minutes'), 'pending', "
+            "now() - interval '5 minutes')",
+            turno,
+            t["tenant"],
+            cliente,
+            t["servicio"],
+            t["prof"],
+            inicio,
+        )
+        return turno, inicio
+
+    async def pendiente_vigente(self, t: dict, cliente: uuid.UUID) -> uuid.UUID:
+        turno = uuid.uuid4()
+        await self.db.execute(
+            "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, "
+            "status, pending_expires_at) values ($1, $2, $3, $4, $5, "
+            "tstzrange($6::timestamptz, $6::timestamptz + interval '30 minutes'), 'pending', "
+            "now() + interval '2 hours')",
+            turno,
+            t["tenant"],
+            cliente,
+            t["servicio"],
+            t["prof"],
+            self._inicio(),
+        )
+        return turno
+
+    async def cambio_vencido(self, t: dict, cliente: uuid.UUID) -> tuple[uuid.UUID, datetime, datetime]:
+        """Un turno confirmado con un cambio de horario pendiente cuyo plazo ya pasó."""
+        turno, inicio, propuesto = uuid.uuid4(), self._inicio(), self._inicio() + timedelta(hours=5)
+        await self.db.execute(
+            "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, "
+            "status) values ($1, $2, $3, $4, $5, tstzrange($6::timestamptz, $6::timestamptz + interval '30 minutes'), "
+            "'confirmed')",
+            turno,
+            t["tenant"],
+            cliente,
+            t["servicio"],
+            t["prof"],
+            inicio,
+        )
+        await self.db.execute(
+            "update public.bookings set starts_at_propuesto = $2, ends_at_propuesto = $2 + interval '30 minutes', "
+            "cambio_pendiente_expira_at = now() - interval '1 minute' where id = $1",
+            turno,
+            propuesto,
+        )
+        return turno, inicio, propuesto
+
+    async def limpiar(self) -> None:
+        if not self.tenants:
+            return
+        async with self.db.transaction():
+            await self.db.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await self.db.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", self.tenants)
+            await self.db.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            for tabla in (
+                "notification_outbox",
+                "notifications_log",
+                "bookings",
+                "professionals",
+                "services",
+                "canales_cliente",
+                "end_customers",
+            ):
+                await self.db.execute(f"delete from public.{tabla} where tenant_id = any($1::uuid[])", self.tenants)
+            await self.db.execute("delete from public.tenants where id = any($1::uuid[])", self.tenants)
+
+
+@pytest.fixture
+async def mundo(db_superuser):
+    m = Mundo(db_superuser)
+    try:
+        yield m
+    finally:
+        await m.limpiar()
+
+
+async def _correr(conectar_como, **kwargs):
+    reportes = Reportes()
     pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    r = await ejecutar(pool, cliente_http=_http([]), esperar=_sin_espera, reportar=Reportes())
-    assert r.sesiones_borradas >= 1
-    restantes = await db_superuser.fetch(
-        "select channel_user_id from public.bot_sessions where tenant_id = $1", d["tenant"]
-    )
-    await db_superuser.execute("delete from public.bot_sessions where tenant_id = $1", d["tenant"])
-    assert [x["channel_user_id"] for x in restantes] == ["reciente"]
+    resultado = await ejecutar(pool, reportar=reportes, **kwargs)
+    assert reportes.items == [] and resultado.fallos == 0
+    return resultado
 
 
-async def _log(db, cliente):
+async def _filas(db, tenant, plantilla):
     return await db.fetch(
-        "select status, retry_count, channel, template, last_error from public.notifications_log "
-        "where end_customer_id = $1",
-        cliente,
+        "select id, tenant_id, end_customer_id, channel, template, status, attempts, params, "
+        "next_attempt_at, next_attempt_at <= now() as inmediata "
+        "from public.notification_outbox where tenant_id = $1 and template = $2",
+        tenant,
+        plantilla,
     )
 
 
-async def test_aviso_exitoso_queda_registrado_como_sent(conectar_como, db_superuser, mundo):
-    d = await mundo("chat-it-log-ok")
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    await ejecutar(pool, cliente_http=_http([]), backoff=(0, 0, 0), esperar=_sin_espera, reportar=Reportes())
-    filas = await _log(db_superuser, d["cliente"])
-    assert len(filas) == 1
-    assert (filas[0]["status"], filas[0]["channel"], filas[0]["template"]) == ("sent", "telegram", "turno_vencido")
+async def _estado(db, turno):
+    return await db.fetchval("select status from public.bookings where id = $1", turno)
 
 
-async def test_aviso_rechazado_queda_registrado_como_failed_sin_pii(conectar_como, db_superuser, mundo):
-    d = await mundo("chat-it-log-mal")
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    r = await ejecutar(
-        pool,
-        cliente_http=_http([], rechazar={"chat-it-log-mal"}),
-        backoff=(0, 0, 0),
-        esperar=_sin_espera,
-        reportar=Reportes(),
-    )
-    filas = await _log(db_superuser, d["cliente"])
-    assert r.fallos == 1
-    assert (
-        len(filas) == 1 and filas[0]["status"] == "failed" and filas[0]["retry_count"] == 0
-    )  # 400: permanente, sin reintentos
-    assert "chat-it-log-mal" not in (filas[0]["last_error"] or "") and TOKEN not in (filas[0]["last_error"] or "")
+# --- turnos pendientes vencidos --------------------------------------------------------------------------------------
 
 
-# --- Reescaneo del outbox (§6.4) -------------------------------------------------------------------------------------
-
-
-async def _vencer_sin_avisar(conectar_como):
-    """Lo que hace el job antes de morir: vence los turnos (y encola sus avisos) y no manda nada."""
-    conn = await conectar_como("scheduler_job")
-    return await conn.fetch("select * from public.expire_pending_bookings()")
-
-
-async def _fila_outbox(db, cliente):
-    return await db.fetchrow(
-        "select id, status, attempts, last_error from public.notification_outbox where end_customer_id = $1", cliente
-    )
-
-
-async def _hacer_vencer_la_espera(db, cliente):
-    await db.execute(
-        "update public.notification_outbox set next_attempt_at = now() - interval '1 minute' "
-        "where end_customer_id = $1 and status = 'pending'",
-        cliente,
-    )
-
-
-async def test_el_vencimiento_encola_el_aviso_y_el_envio_inmediato_cierra_la_fila(conectar_como, db_superuser, mundo):
-    d = await mundo("chat-it-ob1")
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    enviados = []
-    await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes())
-    fila = await _fila_outbox(db_superuser, d["cliente"])
-    assert fila["status"] == "sent" and [e["chat_id"] for e in enviados] == ["chat-it-ob1"]
-
-
-async def test_una_fila_abandonada_se_envia_en_la_corrida_siguiente_y_termina_sent(conectar_como, db_superuser, mundo):
-    d = await mundo("chat-it-ob2")
-    await _vencer_sin_avisar(conectar_como)  # el job murió después de vencer, antes de avisar
-    assert (await _fila_outbox(db_superuser, d["cliente"]))["status"] == "pending"
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-
-    enviados = []
-    await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes())
-    assert enviados == []  # todavía dentro de la ventana del envío inmediato: no se pisa
-
-    await _hacer_vencer_la_espera(db_superuser, d["cliente"])
-    r = await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes())
-    assert [e["chat_id"] for e in enviados] == ["chat-it-ob2"]
-    assert "venció" in enviados[0]["text"]
-    assert (await _fila_outbox(db_superuser, d["cliente"]))["status"] == "sent"
-    assert r.reescaneo_enviadas >= 1 and r.exit_code == 0
-
-    enviados.clear()  # una fila cerrada no se reprocesa
-    await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes())
-    assert enviados == []
-
-
-async def test_si_el_job_muere_a_mitad_del_lote_los_turnos_vencidos_igual_reciben_su_aviso(
+async def test_cada_ficha_con_algun_canal_verificado_recibe_su_aviso_con_el_mejor_canal_y_sin_envio_inmediato(
     conectar_como, db_superuser, mundo
 ):
-    d = await mundo("chat-it-ob3")
-    colgado = []
+    t = await mundo.tenant()
+    solo_telegram = await mundo.ficha(t, [("telegram", "tg-1", True)], heredado="tg-1")
+    telegram_y_email = await mundo.ficha(t, [("email", "a@example.com", True), ("telegram", "tg-2", True)])
+    solo_email = await mundo.ficha(t, [("email", "b@example.com", True)])
+    solo_whatsapp = await mundo.ficha(t, [("whatsapp", "wa-1", True)])
+    email_y_whatsapp = await mundo.ficha(t, [("email", "c@example.com", True), ("whatsapp", "wa-2", True)])
+    esperados = {
+        solo_telegram: "telegram",
+        telegram_y_email: "telegram",
+        solo_email: "email",
+        solo_whatsapp: "whatsapp",
+        email_y_whatsapp: "whatsapp",
+    }
+    turnos = {c: (await mundo.pendiente_vencido(t, c))[0] for c in esperados}
 
-    async def handler(req):
-        colgado.append(1)
-        await asyncio.sleep(30)  # el envío no termina dentro del plazo de la corrida
-        return httpx.Response(200, json={"ok": True})
+    r = await _correr(conectar_como)
 
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    primera = await ejecutar(
-        pool,
-        cliente_http=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
-        esperar=_sin_espera,
-        reportar=Reportes(),
-        plazo_total=0.2,
+    assert r.vencidos >= 5 and r.avisos_encolados >= 5 and r.exit_code == 0
+    for cliente, canal in esperados.items():
+        assert await _estado(db_superuser, turnos[cliente]) == "cancelled"
+        (fila,) = [
+            f for f in await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO) if f["end_customer_id"] == cliente
+        ]
+        assert (fila["channel"], fila["status"], fila["attempts"], fila["inmediata"]) == (canal, "pending", 0, True)
+        assert str(fila["params"]).count(str(turnos[cliente])) == 1
+
+
+async def test_ficha_anonimizada_sin_canales_o_con_canal_sin_verificar_no_recibe_aviso_pero_el_turno_se_cancela(
+    conectar_como, db_superuser, mundo
+):
+    t = await mundo.tenant()
+    anonimizada = await mundo.ficha(t, [("telegram", "tg-an", True)], heredado="tg-an")
+    sin_canales = await mundo.ficha(t)
+    sin_verificar = await mundo.ficha(t, [("email", "d@example.com", False)])
+    cancelados = []
+    for cliente in (anonimizada, sin_canales, sin_verificar):
+        cancelados.append((await mundo.pendiente_vencido(t, cliente))[0])
+    await db_superuser.execute("update public.end_customers set deleted_at = now() where id = $1", anonimizada)
+
+    r = await _correr(conectar_como)
+
+    assert r.sin_aviso >= 3
+    assert [await _estado(db_superuser, x) for x in cancelados] == ["cancelled"] * 3
+    assert await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO) == []
+
+
+async def test_tenant_suspendido_cancela_sin_encolar(conectar_como, db_superuser, mundo):
+    t = await mundo.tenant(estado="suspended")
+    cliente = await mundo.ficha(t, [("telegram", "tg-s", True)], heredado="tg-s")
+    turno, _ = await mundo.pendiente_vencido(t, cliente)
+    await _correr(conectar_como)
+    assert await _estado(db_superuser, turno) == "cancelled"
+    assert await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO) == []
+
+
+async def test_es_idempotente_y_no_toca_lo_que_no_vencio(conectar_como, db_superuser, mundo):
+    t = await mundo.tenant()
+    cliente = await mundo.ficha(t, [("email", "e@example.com", True)])
+    vencido, _ = await mundo.pendiente_vencido(t, cliente)
+    vigente = await mundo.pendiente_vigente(t, cliente)
+    await _correr(conectar_como)
+    await _correr(conectar_como)
+    assert len(await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO)) == 1
+    assert await _estado(db_superuser, vencido) == "cancelled" and await _estado(db_superuser, vigente) == "pending"
+
+
+async def test_dos_tenants_con_vencidos_cada_aviso_queda_en_su_tenant(conectar_como, db_superuser, mundo):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    ca = await mundo.ficha(a, [("telegram", "tg-a", True)])
+    cb = await mundo.ficha(b, [("email", "b2@example.com", True)])
+    turno_a, _ = await mundo.pendiente_vencido(a, ca)
+    turno_b, _ = await mundo.pendiente_vencido(b, cb)
+    vigente_b = await mundo.pendiente_vigente(b, cb)
+
+    await _correr(conectar_como)
+
+    (fila_a,) = await _filas(db_superuser, a["tenant"], PLANTILLA_VENCIMIENTO)
+    (fila_b,) = await _filas(db_superuser, b["tenant"], PLANTILLA_VENCIMIENTO)
+    assert (fila_a["end_customer_id"], fila_a["channel"], str(turno_a) in str(fila_a["params"])) == (
+        ca,
+        "telegram",
+        True,
     )
-    assert colgado and primera.exit_code == 1
-    assert await _estado(db_superuser, d["booking"]) == "cancelled"
-    assert (await _fila_outbox(db_superuser, d["cliente"]))["status"] == "pending"
-
-    await _hacer_vencer_la_espera(db_superuser, d["cliente"])
-    enviados = []
-    segunda = await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes())
-    assert [e["chat_id"] for e in enviados] == ["chat-it-ob3"] and segunda.exit_code == 0
-    assert (await _fila_outbox(db_superuser, d["cliente"]))["status"] == "sent"
+    assert (fila_b["end_customer_id"], fila_b["channel"], str(turno_b) in str(fila_b["params"])) == (cb, "email", True)
+    assert str(turno_b) not in str(fila_a["params"]) and str(turno_a) not in str(fila_b["params"])
+    assert await _estado(db_superuser, vigente_b) == "pending"
 
 
-async def test_una_fila_que_agota_sus_intentos_queda_failed_y_no_se_reprocesa(conectar_como, db_superuser, mundo):
-    d = await mundo("chat-it-ob4")
-    await _vencer_sin_avisar(conectar_como)
-    await db_superuser.execute(
-        "update public.notification_outbox set attempts = 5, next_attempt_at = now() - interval '1 minute' "
-        "where end_customer_id = $1",
-        d["cliente"],
+async def test_el_job_no_reclama_ni_envia_ni_registra_envios(conectar_como, db_superuser, mundo):
+    """La fila queda como nació: sin reclamo (ni intentos ni arriendo) y sin registro de envío."""
+    t = await mundo.tenant()
+    cliente = await mundo.ficha(t, [("telegram", "tg-n", True)], heredado="tg-n")
+    await mundo.pendiente_vencido(t, cliente)
+    await _correr(conectar_como)
+    (antes,) = await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO)
+    await _correr(conectar_como)
+    (fila,) = await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO)
+    assert (fila["status"], fila["attempts"]) == ("pending", 0)
+    assert fila["next_attempt_at"] == antes["next_attempt_at"]  # un reclamo la habría corrido por el arriendo
+    registros = await db_superuser.fetchval(
+        "select count(*) from public.notifications_log where tenant_id = $1", t["tenant"]
     )
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    enviados = []
-    await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes())
-    fila = await _fila_outbox(db_superuser, d["cliente"])
-    assert fila["status"] == "failed" and enviados == []
-
-    await ejecutar(pool, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes())
-    assert enviados == [] and (await _fila_outbox(db_superuser, d["cliente"]))["status"] == "failed"
+    assert registros == 0
 
 
-async def test_un_error_transitorio_se_reintenta_y_al_ultimo_intento_queda_failed(conectar_como, db_superuser, mundo):
-    d = await mundo("chat-it-ob5")
-    await _vencer_sin_avisar(conectar_como)
-    pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-
-    def caido(req):
-        return httpx.Response(500, json={"ok": False, "error_code": 500, "description": "boom"})
-
-    http = httpx.AsyncClient(transport=httpx.MockTransport(caido))
-    for esperado, intento in (("pending", 1), ("pending", 2), ("failed", 3)):
-        await _hacer_vencer_la_espera(db_superuser, d["cliente"])
-        await ejecutar(
-            pool, cliente_http=http, esperar=_sin_espera, reportar=Reportes(), max_intentos_outbox=3, arriendo_outbox=30
-        )
-        fila = await _fila_outbox(db_superuser, d["cliente"])
-        assert (fila["status"], fila["attempts"]) == (esperado, intento)
-
-
-async def test_dos_corridas_simultaneas_no_envian_dos_veces_la_misma_fila(conectar_como, db_superuser, mundo):
-    d = await mundo("chat-it-ob6")
-    await _vencer_sin_avisar(conectar_como)
-    await _hacer_vencer_la_espera(db_superuser, d["cliente"])
-    pool_a = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    pool_b = PoolDeUnaConexion(await conectar_como("scheduler_job"))
-    enviados = []
-    await asyncio.gather(
-        ejecutar(pool_a, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes()),
-        ejecutar(pool_b, cliente_http=_http(enviados), esperar=_sin_espera, reportar=Reportes()),
+async def test_el_texto_del_aviso_lo_arma_turnos_negocio_a_partir_de_lo_encolado(conectar_como, db_superuser, mundo):
+    t = await mundo.tenant()
+    cliente = await mundo.ficha(t, [("email", "f@example.com", True)])
+    _, inicio = await mundo.pendiente_vencido(t, cliente)
+    await _correr(conectar_como)
+    (fila,) = await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO)
+    texto = mensaje_aviso_turno(
+        fila["template"], servicio="Corte", profesional="P", inicio=inicio_del_aviso(fila, {"starts_at": inicio})
     )
-    assert [e["chat_id"] for e in enviados] == ["chat-it-ob6"]
-    fila = await _fila_outbox(db_superuser, d["cliente"])
-    assert fila["status"] == "sent" and fila["attempts"] == 1
+    assert texto == mensaje_vencimiento(inicio, "Corte")
+
+
+# --- cambios de horario pendientes vencidos --------------------------------------------------------------------------
+
+
+async def test_un_cambio_de_horario_vencido_conserva_el_original_y_encola_su_aviso_con_la_plantilla_del_cambio(
+    conectar_como, db_superuser, mundo
+):
+    t = await mundo.tenant()
+    cliente = await mundo.ficha(t, [("email", "g@example.com", True), ("whatsapp", "wa-g", True)])
+    turno, inicio, propuesto = await mundo.cambio_vencido(t, cliente)
+
+    r = await _correr(conectar_como)
+
+    assert r.cambios_vencidos >= 1 and r.cambios_avisos_encolados >= 1
+    fila = await db_superuser.fetchrow(
+        "select lower(time_range) as inicio, starts_at_propuesto, cambio_pendiente_expira_at, status "
+        "from public.bookings where id = $1",
+        turno,
+    )
+    assert (fila["inicio"], fila["starts_at_propuesto"], fila["cambio_pendiente_expira_at"], fila["status"]) == (
+        inicio, None, None, "confirmed",
+    )  # fmt: skip
+    (aviso,) = await _filas(db_superuser, t["tenant"], PLANTILLA_CAMBIO_HORARIO_VENCIDO)
+    assert (aviso["channel"], aviso["status"], aviso["attempts"], aviso["inmediata"]) == (
+        "whatsapp",
+        "pending",
+        0,
+        True,
+    )
+    assert str(turno) in str(aviso["params"]) and "inicio_propuesto" in str(aviso["params"])
+    texto = mensaje_aviso_turno(
+        aviso["template"], servicio="Corte", profesional="P", inicio=inicio_del_aviso(aviso, {"starts_at": inicio})
+    )
+    assert texto is not None and "venció sin respuesta del negocio" in texto and "sigue para el" in texto
+    assert not await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO)
+    assert propuesto != inicio
+
+
+async def test_cambios_vencidos_de_dos_tenants_y_de_una_ficha_sin_canal(conectar_como, db_superuser, mundo):
+    a, b, c = await mundo.tenant(), await mundo.tenant(), await mundo.tenant()
+    ca = await mundo.ficha(a, [("telegram", "tg-ca", True)])
+    cb = await mundo.ficha(b, [("email", "h@example.com", True)])
+    cc = await mundo.ficha(c)
+    await mundo.cambio_vencido(a, ca)
+    await mundo.cambio_vencido(b, cb)
+    sin_canal, _, _ = await mundo.cambio_vencido(c, cc)
+
+    r = await _correr(conectar_como)
+
+    assert r.cambios_sin_aviso >= 1
+    (fa,) = await _filas(db_superuser, a["tenant"], PLANTILLA_CAMBIO_HORARIO_VENCIDO)
+    (fb,) = await _filas(db_superuser, b["tenant"], PLANTILLA_CAMBIO_HORARIO_VENCIDO)
+    assert (fa["channel"], fb["channel"]) == ("telegram", "email")
+    assert await _filas(db_superuser, c["tenant"], PLANTILLA_CAMBIO_HORARIO_VENCIDO) == []
+    revertido = await db_superuser.fetchval("select starts_at_propuesto from public.bookings where id = $1", sin_canal)
+    assert revertido is None
+
+
+# --- la regla es la misma que usan el bot y el dashboard -------------------------------------------------------------
+
+
+async def test_la_funcion_sql_aplica_la_regla_compartida_del_dominio(conectar_como, db_superuser, mundo):
+    """Para cada configuración de ficha, la fila que encola el job es la que encola `encolar_aviso_segun_canales`."""
+    t = await mundo.tenant()
+    configuraciones = {
+        "solo_telegram": ([("telegram", "tg-r1", True)], False),
+        "telegram_y_email": ([("telegram", "tg-r2", True), ("email", "r2@example.com", True)], False),
+        "solo_email": ([("email", "r3@example.com", True)], False),
+        "solo_whatsapp": ([("whatsapp", "wa-r4", True)], False),
+        "dos_telegram": ([("telegram", "tg-r5", True), ("telegram", "tg-r5b", True)], False),
+        "sin_verificar": ([("telegram", "tg-r6", False)], False),
+        "sin_canales": ([], False),
+        "anonimizada": ([("telegram", "tg-r7", True)], True),
+    }
+    fichas, turnos = {}, {}
+    for nombre, (canales, anonimizada) in configuraciones.items():
+        fichas[nombre] = await mundo.ficha(t, canales)
+        turnos[nombre], _ = await mundo.pendiente_vencido(t, fichas[nombre])
+        if anonimizada:
+            await db_superuser.execute(
+                "update public.end_customers set deleted_at = now() where id = $1", fichas[nombre]
+            )
+
+    # lo que encolaría el bot o el dashboard (confirmado por el commit para poder leer la fila con el superusuario)
+    dashboard = await conectar_como("dashboard_service")
+    del_dominio = {}
+    for nombre, cliente in fichas.items():
+        async with dashboard.transaction():
+            await dashboard.execute("select set_config('app.current_tenant_id', $1, true)", str(t["tenant"]))
+            aviso = await encolar_aviso_segun_canales(
+                dashboard,
+                end_customer_id=cliente,
+                plantilla=PLANTILLA_VENCIMIENTO,
+                booking_id=turnos[nombre],
+                inicio=BASE,
+            )
+        canal = None
+        if aviso.outbox_id is not None:
+            canal = await db_superuser.fetchval(
+                "select channel from public.notification_outbox where id = $1", aviso.outbox_id
+            )
+        del_dominio[nombre] = (aviso.estado == "encolado", canal)
+    await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", t["tenant"])
+
+    await _correr(conectar_como)
+
+    del_job = {}
+    for nombre, cliente in fichas.items():
+        filas = [
+            f for f in await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO) if f["end_customer_id"] == cliente
+        ]
+        del_job[nombre] = (bool(filas), filas[0]["channel"] if filas else None)
+    assert del_job == del_dominio
+    assert del_job["solo_email"] == (True, "email") and del_job["anonimizada"] == (False, None)

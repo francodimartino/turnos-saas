@@ -818,7 +818,7 @@ async def test_el_aviso_al_liberado_queda_pending_en_el_outbox_si_el_proceso_mue
 
     avisos = await _reservar_liberando(pool_bot, db_superuser, a, la, "3106", inicio)
 
-    # sin envío posterior: la fila queda para el reescaneo del job de vencimiento (pending, con espera previa)
+    # sin envío posterior: la fila queda pending, con espera previa, y la envía el servicio enviador
     (fila,) = await _filas_outbox(db_superuser, a.tenant_id)
     assert [x.outbox_id for x in avisos] != []
     assert fila["status"] == "pending"

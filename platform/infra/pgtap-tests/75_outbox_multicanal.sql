@@ -614,7 +614,7 @@ select is((select o.status from public.notification_outbox o where o.id = '00000
   'failed', 'y queda failed (dead-letter)');
 
 -- ---------------------------------------------------------------------------
--- reclamar_avisos_telegram: solo lo que el job de vencimiento puede atender
+-- reclamar_avisos_telegram: solo lo que atendía el job de vencimiento (hoy ningún proceso la llama)
 -- ---------------------------------------------------------------------------
 -- Fichas: c7 con un único canal verificado, un Telegram (reclamable); c1 con Telegram, email y WhatsApp verificados;
 -- c8 con dos Telegram verificados; c9 con Telegram y WhatsApp verificados; c6 con solo un email.

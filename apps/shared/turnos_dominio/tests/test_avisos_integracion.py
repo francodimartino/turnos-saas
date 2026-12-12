@@ -310,7 +310,7 @@ async def test_la_ficha_de_otro_tenant_no_se_lee_ni_se_avisa(conectar_como, db_s
 async def test_la_condicion_de_envio_inmediato_coincide_con_la_del_reclamo_del_job(
     conectar_como, db_superuser, dos_tenants, canales, inmediato, origen, demora
 ):
-    """`solo_telegram` y `reclamar_avisos_telegram` deciden igual: la fila encolada solo la reclama el job si aplica."""
+    """`solo_telegram` y `reclamar_avisos_telegram` (función SQL que ningún proceso llama hoy) deciden igual."""
     tenant, _ = dos_tenants["a"]
     cliente = await _ficha(db_superuser, tenant, canales)
     dashboard = await conectar_como("dashboard_service")

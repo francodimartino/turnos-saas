@@ -324,3 +324,35 @@ def test_las_plantillas_y_canales_de_los_avisos_coinciden_con_el_check_de_la_tab
     assert _valores(cliente.group(1)) == plantillas_cliente()
     assert _valores(negocio.group(1)) - {"sincronizacion_calendar"} == plantillas_negocio()
     assert _valores(canales.group(1)) == CANALES_DE_AVISO
+
+
+# --- Avisos que encola el job de vencimiento ------------------------------------------------------------------------
+
+
+def _migracion_de_vencimiento() -> str:
+    return re.sub(r"--[^\n]*", "", _leer("supabase/migrations/20260103004500_vencimiento_encola_para_todo_canal.sql"))
+
+
+def test_las_plantillas_que_encola_el_job_de_vencimiento_son_las_de_turnos_negocio():
+    """Las dos funciones SQL escriben el nombre de la plantilla a mano: tiene que ser el de `turnos_negocio`."""
+    from turnos_negocio import PLANTILLA_CAMBIO_HORARIO_VENCIDO, PLANTILLA_VENCIMIENTO, plantillas_cliente
+
+    encoladas = re.findall(r"d\.canal_origen, '([a-z_]+)'", _migracion_de_vencimiento())
+    assert encoladas == [PLANTILLA_VENCIMIENTO, PLANTILLA_CAMBIO_HORARIO_VENCIDO]
+    assert set(encoladas) <= plantillas_cliente()
+
+
+def test_el_canal_de_origen_que_elige_el_job_de_vencimiento_es_el_de_la_regla_compartida_del_dominio():
+    """Orden de preferencia de canales (Telegram, WhatsApp, email) igual en el SQL del job y en `turnos_dominio`."""
+    from turnos_dominio.avisos import SQL_FICHA_PARA_AVISO
+
+    patron = r"case \w+\.canal when 'telegram' then 0 when 'whatsapp' then 1 else 2 end"
+    assert len(re.findall(patron, _migracion_de_vencimiento())) == 2  # una por función
+    assert len(re.findall(patron, SQL_FICHA_PARA_AVISO)) == 1
+
+
+def test_la_migracion_de_vencimiento_encola_solo_fichas_vigentes_y_tenants_activos_con_primer_intento_inmediato():
+    sql = _migracion_de_vencimiento()
+    assert sql.count("t.status = 'active'") == 2 and sql.count("ec.deleted_at is null") == 2
+    assert sql.count("cc.verificado_at is not null") == 2
+    assert len(re.findall(r"now\(\)\s+from destinos d", sql)) == 2  # sin demora: lo envía el enviador, no el job
