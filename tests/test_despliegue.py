@@ -31,6 +31,8 @@ OBLIGATORIAS = {
         "SUPABASE_SERVICE_ROLE_KEY",
         "ADMIN_ORIGIN",
     },
+    "turnos-web-backend": {"WEB_DATABASE_URL", "WEB_ORIGIN"},
+    "turnos-enviador": {"ENVIADOR_DATABASE_URL", "RESEND_API_KEY", "EMAIL_REMITENTE"},
     "turnos-job-purga": {"PURGE_DATABASE_URL", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"},
     "turnos-job-vencimiento": {"SCHEDULER_DATABASE_URL"},
 }
@@ -41,6 +43,8 @@ PATRON_SECRETO = re.compile(r"SECRET|KEY|PASSWORD|DATABASE_URL|DSN|TOKEN")
 DEPENDEN_DEL_DOMINIO = {
     "DASHBOARD_ORIGIN",
     "ADMIN_ORIGIN",
+    "WEB_ORIGIN",
+    "EMAIL_REMITENTE",
     "GOOGLE_OAUTH_REDIRECT_URI",
     "SUPABASE_URL",
     "SUPABASE_JWKS_URL",
@@ -52,11 +56,20 @@ def _vars(servicio: dict) -> dict:
 
 
 def test_servicios_esperados_con_sus_planes():
-    assert set(WEB) == {"turnos-bot", "turnos-dashboard-backend", "turnos-admin-backend"}
+    assert set(WEB) == {
+        "turnos-bot",
+        "turnos-dashboard-backend",
+        "turnos-admin-backend",
+        "turnos-web-backend",
+        "turnos-enviador",
+    }
     assert set(CRON) == {"turnos-job-purga", "turnos-job-vencimiento"}
     assert WEB["turnos-bot"]["plan"] == "starter"
     assert WEB["turnos-dashboard-backend"]["plan"] == "free"
     assert WEB["turnos-admin-backend"]["plan"] == "free"
+    # Públicos o de trabajo continuo: siempre encendidos (un arranque en frío rompe una reserva o demora los avisos).
+    assert WEB["turnos-web-backend"]["plan"] == "starter"
+    assert WEB["turnos-enviador"]["plan"] == "starter"
 
 
 @pytest.mark.parametrize("nombre", sorted(SERVICIOS))
@@ -89,6 +102,9 @@ def test_estan_declaradas_las_variables_que_el_codigo_exige(nombre):
 def test_el_service_role_no_esta_en_el_bot():
     assert "SUPABASE_SERVICE_ROLE_KEY" not in _vars(WEB["turnos-bot"])
     assert "SUPABASE_SERVICE_ROLE_KEY" not in _vars(CRON["turnos-job-vencimiento"])
+    # El web-backend solo lee el logo público: no lleva ninguna clave de Storage ni de la Auth Admin API.
+    for nombre in ("turnos-web-backend", "turnos-enviador"):
+        assert not {"SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY"} & set(_vars(WEB[nombre])), nombre
 
 
 @pytest.mark.parametrize("nombre", sorted(WEB))
@@ -503,3 +519,79 @@ def test_ningun_job_importa_de_otro_job():
                     continue
                 for modulo in modulos:
                     assert modulo.split(".")[0] not in otros, f"{archivo.name} importa {modulo}"
+
+
+# --- Servicios de la web de reservas: web-backend público y enviador ---------
+
+NUEVOS = ("turnos-web-backend", "turnos-enviador")
+# Lo único con valor fijo en el Blueprint de estos servicios: no son secretos ni dependen del dominio.
+FIJAS_NUEVOS = {"PYTHON_VERSION", "DB_STATEMENT_CACHE_SIZE"}
+# Formas típicas de un secreto real escrito en el archivo (clave de Resend, de Supabase, cadena con contraseña).
+FORMA_DE_SECRETO = re.compile(r"re_[A-Za-z0-9_]{16,}|sb_secret_|eyJ[A-Za-z0-9_-]{20,}|://[^\s:@/]+:[^\s@/<]+@")
+
+
+@pytest.mark.parametrize("nombre", NUEVOS)
+def test_servicios_de_la_web_estan_completos_y_sin_autodeploy(nombre):
+    servicio = WEB[nombre]
+    assert servicio["autoDeploy"] is False
+    assert servicio["runtime"] == "python" and servicio["region"] == "virginia"
+    assert servicio["healthCheckPath"] == "/health"
+    assert servicio["buildCommand"] == "pip install -r requirements.lock && pip install --no-deps ."
+    assert "requirements-dev" not in servicio["buildCommand"]
+
+
+@pytest.mark.parametrize("nombre", NUEVOS)
+def test_servicios_de_la_web_solo_llevan_valor_en_lo_que_no_es_secreto(nombre):
+    for clave, variable in _vars(WEB[nombre]).items():
+        if clave in FIJAS_NUEVOS:
+            assert "value" in variable, clave
+        else:
+            assert variable.get("sync") is False and "value" not in variable, clave
+
+
+def test_ningun_valor_del_blueprint_tiene_forma_de_secreto():
+    assert not FORMA_DE_SECRETO.search((RAIZ / "render.yaml").read_text(encoding="utf-8"))
+    for servicio in SERVICIOS.values():
+        for clave, variable in _vars(servicio).items():
+            assert not FORMA_DE_SECRETO.search(str(variable.get("value", ""))), clave
+
+
+def test_el_detector_de_forma_de_secreto_detecta_lo_que_debe():
+    # Armada por partes: el escaner de secretos del repo no tiene que ver una URL con credenciales en el archivo.
+    con_credenciales = "postgresql://" + "web_reservas:" + "clave-de-ejemplo" + "@host:6543/postgres"
+    assert FORMA_DE_SECRETO.search(con_credenciales)
+    assert FORMA_DE_SECRETO.search("re_" + "a" * 20)
+    assert FORMA_DE_SECRETO.search("sb_secret_" + "x" * 8)
+    assert not FORMA_DE_SECRETO.search("postgresql://<rol>.<ref>:<contraseña>@<host>:6543/postgres")
+    assert not FORMA_DE_SECRETO.search("https://*.ingest.us.sentry.io")
+
+
+def test_el_web_backend_apaga_el_access_log_y_no_expone_el_header_server():
+    comando = WEB["turnos-web-backend"]["startCommand"]
+    assert "--no-access-log" in comando and "--no-server-header" in comando and "--factory" in comando
+    assert comando.startswith("uvicorn web_backend.main:crear_app_desde_entorno ")
+    assert _vars(WEB["turnos-web-backend"])["DB_STATEMENT_CACHE_SIZE"]["value"] == "0"
+
+
+def test_el_enviador_es_un_servicio_siempre_activo_con_plazo_de_apagado_suficiente():
+    from enviador_app.app import _MARGEN_APAGADO_SEG
+    from enviador_app.config import Config
+
+    assert "turnos-enviador" in WEB and "turnos-enviador" not in CRON
+    servicio = WEB["turnos-enviador"]
+    assert servicio["startCommand"].startswith("uvicorn enviador_app.main:crear_app_desde_entorno --factory ")
+    # El apagado ordenado espera `plazo_apagado_seg` más un margen; Render tiene que darle al menos eso.
+    entorno = {
+        "ENVIADOR_DATABASE_URL": "postgresql://enviador@127.0.0.1/postgres",
+        "RESEND_API_KEY": "x",
+        "EMAIL_REMITENTE": "a@agendemos.ar",
+    }
+    necesario = Config.desde_entorno(entorno).plazo_apagado_seg + _MARGEN_APAGADO_SEG
+    assert servicio["maxShutdownDelaySeconds"] > necesario
+    # El enviador no lleva el cache de statements: lo fija el código (pooler en modo transacción).
+    assert "DB_STATEMENT_CACHE_SIZE" not in _vars(servicio)
+
+
+def test_los_roles_de_los_servicios_nuevos_son_los_de_la_base():
+    assert "WEB_DATABASE_URL # rol web_reservas" in (RAIZ / "render.yaml").read_text(encoding="utf-8")
+    assert "ENVIADOR_DATABASE_URL # rol enviador" in (RAIZ / "render.yaml").read_text(encoding="utf-8")
