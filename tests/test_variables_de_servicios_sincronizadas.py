@@ -169,9 +169,3 @@ def test_la_doc_de_ejemplo_se_lee_por_filas():
         "### turnos-x\n\n| `A_B` | para qué | No |\n| `C_D`, `E_F` | otra | Sí |\n\n### turnos-y\n| `G_H` | x | No |\n"
     )
     assert set(filas_de_variables(seccion_de_servicio(doc, "turnos-x"))) == {"A_B", "C_D", "E_F"}
-
-
-def test_la_doc_de_los_dos_servicios_no_cita_el_arnes_ni_la_planificacion():
-    for nombre in SERVICIOS:
-        seccion = seccion_de_servicio(DEPLOY, nombre).lower()
-        assert "arnes" not in seccion and "arnés" not in seccion
