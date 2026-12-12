@@ -1,4 +1,4 @@
-"""Render compartido de los avisos de turno: lo que el reescaneo del outbox manda coincide con el envío inmediato."""
+"""Render compartido de los avisos de turno: lo que envía el enviador coincide con el envío inmediato."""
 
 from datetime import datetime, timezone
 
@@ -135,7 +135,7 @@ def test_los_conjuntos_de_plantillas_son_disjuntos_y_el_de_cliente_incluye_los_c
     assert len(plantillas_negocio()) == 4
 
 
-def test_plantillas_conocidas_sigue_siendo_solo_las_que_el_reescaneo_sabe_enviar():
+def test_plantillas_conocidas_no_incluye_las_de_cambio_de_horario_ni_las_del_negocio():
     assert PLANTILLA_CAMBIO_HORARIO_APROBADO not in plantillas_conocidas()
     assert PLANTILLA_AVISO_NEGOCIO_RESERVA not in plantillas_conocidas()
 

@@ -110,9 +110,10 @@ Abrí http://localhost:8120. Arriba elegís el **negocio** y el **cliente fictic
 
 ### 4. Procesos automáticos (jobs)
 - **Vencimiento de turnos pendientes**: corre solo cada 2 minutos. Un turno pendiente que no se aprueba antes de su horario
-  se cancela y se avisa al cliente. Para verlo sin esperar: reservá una Coloración por el simulador y corré
-  `python scripts/local.py vencer` (adelanta el vencimiento); en menos de 2 minutos el simulador muestra "Tu solicitud de
-  turno venció sin respuesta del negocio y fue cancelada" y el turno aparece cancelado en el dashboard.
+  se cancela y su aviso al cliente queda encolado en el outbox. Para verlo sin esperar: reservá una Coloración por el
+  simulador y corré `python scripts/local.py vencer` (adelanta el vencimiento); en menos de 2 minutos el turno aparece
+  cancelado en el dashboard. El job no envía el aviso: lo envía el servicio enviador, que este entorno local no levanta,
+  así que el simulador no muestra el mensaje y la fila queda `pending` en `notification_outbox`.
 - **Purga de negocios dados de baja**: en producción corre una vez por día. Acá se corre a pedido con
   `python scripts/local.py purga` (si no hay negocios dados de baja, termina sin hacer nada). Para probarla de verdad:
   en el panel de administración, **dar de baja** un negocio y volver a correrla.

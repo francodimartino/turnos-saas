@@ -6,10 +6,10 @@ que ya salió. Antes de enviar se consultan las entregas ya registradas de la fi
 se registra con `registrar_entrega_outbox` justo después de salir, no al final de la fila: si el proceso muere a mitad
 de fila, el reintento solo repite lo que no quedó registrado.
 
-Cierre de la fila (misma política que el reescaneo del job de vencimiento, extendida a varios canales):
+Cierre de la fila (varios canales por fila):
 - todos los canales salieron: `sent`;
 - algún canal falló por una causa transitoria (red, timeout, 429, 5xx, plazo agotado) y quedan reclamos
-  (`max_intentos`): `pending`, con la espera del arriendo (`reintento_seg`, la misma que usa el job); lo ya entregado no
+  (`max_intentos`): `pending`, con la espera del arriendo (`reintento_seg`); lo ya entregado no
   se repite, y un canal con fallo permanente (un 4xx distinto de 429, token revocado, sin integración) tampoco: su
   `failed` en `entregas` lo excluye de las pasadas siguientes (`consultar_entregas_outbox`);
 - sin reclamos disponibles, o solo con fallos permanentes: `sent` si al menos un canal entregó (el canal que falló

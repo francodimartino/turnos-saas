@@ -111,7 +111,7 @@ async def test_error_permanente_cierra_la_fila_como_failed_sin_reintentos(token,
 
 
 async def test_si_el_proceso_muere_antes_de_enviar_la_fila_queda_pending(token, registrador):
-    """Un redeploy cancela la tarea en el medio del envío: nadie cierra la fila, el reescaneo la encuentra."""
+    """Un redeploy cancela la tarea en el medio del envío: nadie cierra la fila, la envía el enviador."""
     outbox, oid = OutboxEnMemoria(), uuid.uuid4()
 
     def handler(req):

@@ -383,7 +383,7 @@ async def test_listar_cambio_pendiente_exige_view_bookings():
     ("accion", "plantilla"), [("aprobar", "cambio_horario_aprobado"), ("rechazar", "cambio_horario_rechazado")]
 )
 async def test_si_el_bot_no_se_puede_armar_el_cambio_queda_resuelto_y_el_aviso_pending_sin_500(accion, plantilla):
-    """Limitación conocida: el reescaneo no toma `cambio_horario_*`, así que esa fila queda `pending` sin cerrar."""
+    """Limitación conocida: sin envío inmediato esa fila queda `pending` sin cerrar y la envía el servicio enviador."""
 
     class _BotQueFalla(BotSimulado):
         def opciones(self, **kw):

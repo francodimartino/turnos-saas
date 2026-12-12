@@ -1,4 +1,4 @@
-"""`CanalVigilado`, `SinRegistro` y `ObservadorDeIntentos`: lo que comparten el job de vencimiento y el enviador."""
+"""`CanalVigilado`, `SinRegistro` y `ObservadorDeIntentos`: lo que usa el enviador."""
 
 import asyncio
 import uuid
