@@ -154,7 +154,8 @@ class Mundo:
             inicio,
         )
         await self.db.execute(
-            "update public.bookings set starts_at_propuesto = $2, ends_at_propuesto = $2 + interval '30 minutes', "
+            "update public.bookings set starts_at_propuesto = $2::timestamptz, "
+            "ends_at_propuesto = $2::timestamptz + interval '30 minutes', "
             "cambio_pendiente_expira_at = now() - interval '1 minute' where id = $1",
             turno,
             propuesto,
