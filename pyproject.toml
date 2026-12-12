@@ -41,6 +41,7 @@ where = [
     "apps/dashboard-backend",
     "apps/web-backend",
     "apps/admin-backend",
+    "apps/enviador",
     "apps/jobs",
 ]
 
@@ -61,6 +62,7 @@ pythonpath = [
     "apps/dashboard-backend",
     "apps/web-backend",
     "apps/admin-backend",
+    "apps/enviador",
     "apps/jobs",
 ]
 asyncio_mode = "auto"
@@ -123,6 +125,7 @@ mypy_path = [
     "apps/dashboard-backend",
     "apps/web-backend",
     "apps/admin-backend",
+    "apps/enviador",
     "apps/jobs",
 ]
 explicit_package_bases = true

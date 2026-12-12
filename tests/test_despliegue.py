@@ -262,6 +262,7 @@ def test_pip_install_cubre_los_paquetes_de_arranque():
         "dashboard_backend",
         "admin_backend",
         "web_backend",
+        "enviador_app",
         "jobs_purga",
         "jobs_vencimiento",
         "jobs_comun",
