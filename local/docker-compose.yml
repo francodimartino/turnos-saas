@@ -108,7 +108,6 @@ services:
       PYTHONPATH: ${LOCAL_PYTHONPATH}
       SCHEDULER_DATABASE_URL: ${SCHEDULER_DATABASE_URL}
       SENTRY_DSN: ${SENTRY_DSN}
-      TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL}
 
   # Purga: a pedido (`python scripts/local.py purga`), no queda corriendo.
   job-purga:

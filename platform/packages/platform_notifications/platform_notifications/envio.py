@@ -8,9 +8,8 @@ pudiera haber recibido el mensaje: se acepta un posible duplicado antes que perd
 La fila de `notifications_log` se crea en `pending` en el primer intento; entre reintentos sigue `pending`
 (con `retry_count` y el último error); termina `sent`, o `failed` si los 3 reintentos también fallan.
 Con `outbox` y `pedido.outbox_id` también cierra la fila del outbox (`sent`/`failed`); si el proceso muere antes queda
-`pending`: el reescaneo (`outbox.py`) solo retoma las filas que este envío inmediato no cerró, y solo de fichas cuyo
-único canal verificado es un Telegram, salvo las plantillas `cambio_horario_*`, que no retoma; el servicio enviador
-retoma cualquier fila `pending` (este envío es solo por Telegram). `programar_envio` lo entrega al programador que
+`pending`: la envía el servicio enviador, que retoma cualquier fila `pending` (este envío es solo por Telegram, y
+ningún otro proceso reescanea el outbox). `programar_envio` lo entrega al programador que
 inyecta quien llama (p. ej. `BackgroundTasks.add_task`)
 para que la respuesta HTTP no espere el backoff; el paquete no conoce ningún framework web.
 

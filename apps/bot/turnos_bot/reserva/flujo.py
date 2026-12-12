@@ -322,7 +322,7 @@ async def _confirmar(ctx: ContextoMensaje, estado: SesionReserva) -> None:
         # Pending vencidos liberados para este turno: el job ya no los ve. El aviso queda en el outbox, en esta
         # misma transacción; tras el commit solo se envían al instante los de fichas con un único Telegram
         # verificado (los demás quedan pending, sin enviar ni cerrar) y, si el proceso muere antes de cerrar la fila,
-        # el reescaneo del job la retoma.
+        # la envía el servicio enviador.
         ctx.despues_del_commit(enviar_avisos_liberados(avisos_liberados))
     detalle = f"{datos.servicio} con {datos.profesional}, {_formatear_fecha(inicio)}."
     # Al outbox va solo el turno (id e inicio): el texto y el destinatario se resuelven al enviar.

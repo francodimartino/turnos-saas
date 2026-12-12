@@ -3,7 +3,7 @@
 -- Estas funciones no dependen de session_user; el caller real lo cubre
 -- tests/integracion/test_turnos_jobs.py.
 begin;
-select plan(34);
+select plan(35);
 
 -- postgres no es superusuario en Supabase: se le da membresía con SET dentro de la transacción.
 do $$
@@ -58,12 +58,18 @@ insert into public.end_customers (id, tenant_id) values
 insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
   ('00000000-0000-0000-0000-0000000000c4', '00000000-0000-0000-0000-0000000000a2', 'telegram', 'u4');
 
+-- el aviso se encola para toda ficha vigente con algún canal verificado en canales_cliente (no por el canal heredado)
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
+  ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'telegram', 'u1', now()),
+  ('00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000c3', 'telegram', 'u3', now()),
+  ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000c4', 'telegram', 'u4', now());
+
 -- pack con 2 sesiones usadas (una por cada booking que lo usa)
 insert into public.booking_packs (id, tenant_id, end_customer_id, service_id, total_sessions, used_sessions, origin) values
   ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000e1', 5, 2, 'manual_grant');
 
 insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status, pending_expires_at, booking_pack_id) values
-  -- 501: pending vencido con pack -> cancelled, notify true
+  -- 501: pending vencido con pack -> cancelled, con aviso
   ('00000000-0000-0000-0000-000000000501', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', tstzrange('2030-10-01 10:00+00', '2030-10-01 10:30+00'), 'pending', now() - interval '1 minute', '00000000-0000-0000-0000-0000000000d1'),
   -- 502: pending vencido con el mismo pack, en la misma corrida
   ('00000000-0000-0000-0000-000000000502', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', tstzrange('2030-10-02 10:00+00', '2030-10-02 10:30+00'), 'pending', now() - interval '1 hour', '00000000-0000-0000-0000-0000000000d1'),
@@ -71,9 +77,9 @@ insert into public.bookings (id, tenant_id, end_customer_id, service_id, profess
   ('00000000-0000-0000-0000-000000000503', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', tstzrange('2030-10-03 10:00+00', '2030-10-03 10:30+00'), 'pending', now() + interval '1 hour', null),
   -- 504: confirmed -> intacto
   ('00000000-0000-0000-0000-000000000504', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', tstzrange('2030-10-04 10:00+00', '2030-10-04 10:30+00'), 'confirmed', null, null),
-  -- 505: pending vencido, cliente sin canal -> cancelled, notify false
+  -- 505: pending vencido, cliente sin canal -> cancelled, sin aviso
   ('00000000-0000-0000-0000-000000000505', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', tstzrange('2030-10-05 10:00+00', '2030-10-05 10:30+00'), 'pending', now() - interval '1 minute', null),
-  -- 506: pending vencido de tenant suspendido -> cancelled, notify false
+  -- 506: pending vencido de tenant suspendido -> cancelled, sin aviso
   ('00000000-0000-0000-0000-000000000506', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000c3', '00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000b3', tstzrange('2030-10-06 10:00+00', '2030-10-06 10:30+00'), 'pending', now() - interval '1 minute', null),
   -- 507: vence exactamente ahora (<=): now() es estable dentro de la transacción
   ('00000000-0000-0000-0000-000000000507', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', tstzrange('2030-10-07 10:00+00', '2030-10-07 10:30+00'), 'pending', now(), null);
@@ -81,9 +87,8 @@ insert into public.bookings (id, tenant_id, end_customer_id, service_id, profess
 -- Primera corrida: se resume lo devuelto sobre nuestros bookings
 create temp table corrida1 as
 select pg_temp.como_scheduler($q$
-  select coalesce(string_agg(r.booking_id::text || '|' || r.tenant_id::text || '|' || coalesce(r.channel, '-') || '|'
-                             || coalesce(r.channel_user_id, '-') || '|' || r.notify::text || '|'
-                             || coalesce(r.end_customer_id::text, '-'), ';' order by r.booking_id), '')
+  select coalesce(string_agg(r.booking_id::text || '|' || r.tenant_id::text || '|' || (r.outbox_id is not null)::text,
+                             ';' order by r.booking_id), '')
     from public.expire_pending_bookings() r
    where r.booking_id::text like '00000000-0000-0000-0000-0000000005%'
 $q$) as res;
@@ -92,12 +97,12 @@ select ok((select res from corrida1) not like 'err%', 'scheduler_job ejecuta exp
 
 select is(
   (select res from corrida1),
-  '00000000-0000-0000-0000-000000000501|00000000-0000-0000-0000-0000000000a1|telegram|u1|true|00000000-0000-0000-0000-0000000000c1;'
-  || '00000000-0000-0000-0000-000000000502|00000000-0000-0000-0000-0000000000a1|telegram|u1|true|00000000-0000-0000-0000-0000000000c1;'
-  || '00000000-0000-0000-0000-000000000505|00000000-0000-0000-0000-0000000000a1|-|-|false|-;'
-  || '00000000-0000-0000-0000-000000000506|00000000-0000-0000-0000-0000000000a3|-|-|false|-;'
-  || '00000000-0000-0000-0000-000000000507|00000000-0000-0000-0000-0000000000a1|telegram|u1|true|00000000-0000-0000-0000-0000000000c1',
-  'devuelve (tenant, booking, canal, usuario, notify, cliente): notify false con cliente sin canal o tenant suspendido (y sin dato personal ni end_customer_id)');
+  '00000000-0000-0000-0000-000000000501|00000000-0000-0000-0000-0000000000a1|true;'
+  || '00000000-0000-0000-0000-000000000502|00000000-0000-0000-0000-0000000000a1|true;'
+  || '00000000-0000-0000-0000-000000000505|00000000-0000-0000-0000-0000000000a1|false;'
+  || '00000000-0000-0000-0000-000000000506|00000000-0000-0000-0000-0000000000a3|false;'
+  || '00000000-0000-0000-0000-000000000507|00000000-0000-0000-0000-0000000000a1|true',
+  'devuelve (tenant, booking, outbox_id): sin fila encolada con cliente sin canal verificado o tenant suspendido');
 
 select is((select count(*)::int from public.bookings where id::text like '00000000-0000-0000-0000-0000000005%' and status = 'cancelled'), 5,
   'cancela los 5 pending vencidos (incluido el que vence en este instante)');
@@ -123,29 +128,34 @@ select is((select res from corrida2), '0', 'una segunda corrida no devuelve nada
 select is((select used_sessions from public.booking_packs where id = '00000000-0000-0000-0000-0000000000d1'), 0,
   'la sesión del pack se devolvió una sola vez (sigue en 0)');
 
--- starts_at y service_name: inicio (timestamptz) y nombre del servicio del turno vencido, sin otros datos
+-- la fila encolada: una por turno con aviso, pendiente, con el primer intento inmediato y sin datos personales
 insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status, pending_expires_at) values
   ('00000000-0000-0000-0000-000000000701', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', tstzrange('2030-11-01 13:45+00', '2030-11-01 14:15+00'), 'pending', now() - interval '1 minute'),
   ('00000000-0000-0000-0000-000000000702', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', tstzrange('2030-11-02 09:00+00', '2030-11-02 09:30+00'), 'pending', now() - interval '1 minute');
 create temp table corrida3 as
 select pg_temp.como_scheduler($q$
-  select coalesce(string_agg(r.booking_id::text || '|' || to_char(r.starts_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || '|' || r.service_name || '|' || r.notify::text,
-                             ';' order by r.booking_id), '')
+  select coalesce(string_agg(r.booking_id::text || '|' || (r.outbox_id is not null)::text, ';' order by r.booking_id), '')
     from public.expire_pending_bookings() r
    where r.booking_id::text like '00000000-0000-0000-0000-0000000007%'
 $q$) as res;
 select is((select res from corrida3),
-  '00000000-0000-0000-0000-000000000701|2030-11-01 13:45|Corte|true;'
-  || '00000000-0000-0000-0000-000000000702|2030-11-02 09:00|Corte|false',
-  'devuelve starts_at (inicio del turno) y service_name; tambien con notify false');
+  '00000000-0000-0000-0000-000000000701|true;'
+  || '00000000-0000-0000-0000-000000000702|false',
+  'encola solo para el turno de la ficha con canal verificado');
+select is(
+  (select count(*)::int from public.notification_outbox o
+    where o.template = 'turno_vencido' and o.params ->> 'booking_id' = '00000000-0000-0000-0000-000000000701'
+      and o.channel = 'telegram' and o.status = 'pending' and o.attempts = 0 and o.next_attempt_at <= now()
+      and o.params ->> 'inicio' is not null and o.tenant_id = '00000000-0000-0000-0000-0000000000a1'),
+  1, 'la fila encolada es pendiente, de su tenant, con el canal de origen y el primer intento inmediato');
 select is(
   (select string_agg(x.nombre || ':' || format_type(x.tipo, null), ',' order by x.n)
      from pg_proc p, unnest(p.proargnames, p.proallargtypes, p.proargmodes) with ordinality as x(nombre, tipo, modo, n)
     where p.oid = 'public.expire_pending_bookings()'::regprocedure and x.modo = 't'),
-  'tenant_id:uuid,booking_id:uuid,channel:text,channel_user_id:text,notify:boolean,end_customer_id:uuid,starts_at:timestamp with time zone,service_name:text,outbox_id:uuid',
-  'las columnas anteriores conservan nombre y orden; las nuevas van al final');
+  'tenant_id:uuid,booking_id:uuid,outbox_id:uuid',
+  'devuelve solo tenant, turno y fila encolada: ningun dato personal');
 
--- cualquier estado de tenant distinto de active da notify false
+-- cualquier estado de tenant distinto de active no encola aviso
 insert into public.professionals (id, tenant_id, name) values
   ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000a2', 'PB');
 insert into public.services (id, tenant_id, name, duration_minutes, price) values
@@ -155,10 +165,10 @@ insert into public.bookings (id, tenant_id, end_customer_id, service_id, profess
 update public.tenants set status = 'inactive', deactivated_at = now() where id = '00000000-0000-0000-0000-0000000000a2';
 select is(
   pg_temp.como_scheduler($q$
-    select r.notify::text from public.expire_pending_bookings() r
+    select (r.outbox_id is not null)::text from public.expire_pending_bookings() r
      where r.booking_id = '00000000-0000-0000-0000-000000000508'
   $q$),
-  'false', 'notify false para un tenant inactive');
+  'false', 'sin aviso para un tenant inactive');
 
 -- ---------------------------------------------------------------------------
 -- prune_bot_sessions

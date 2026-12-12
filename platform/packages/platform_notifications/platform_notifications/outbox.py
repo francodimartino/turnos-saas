@@ -5,10 +5,8 @@ rollback no queda aviso. Tras el COMMIT el envío inmediato corre en segundo pla
 al terminar, cierra la fila con `CompletadorOutbox` (`public.complete_notification_outbox`). Ese envío inmediato
 es solo por Telegram y la fila la cierra quien llama: el bot y el dashboard solo envían al instante (y cierran)
 si la ficha tiene como único canal verificado un Telegram. Si el proceso muere antes de cerrarla, la fila queda
-`pending`: el reescaneo del job de vencimiento solo retoma las filas que el envío inmediato no cerró y solo de
-fichas cuyo único canal verificado es un Telegram y con plantilla de turno (las `cambio_horario_*` no se retoman);
-las de fichas con otro canal verificado o más de un Telegram, las `cambio_horario_*` y los avisos al negocio quedan
-`pending` y las envía el servicio enviador.
+`pending` y la envía el servicio enviador, que reclama toda fila vencida y envía por todos los canales verificados
+(el job de vencimiento solo encola: no reclama ni envía).
 
 `params` lleva identificadores y datos no personales (id del turno, inicio): nunca el texto ni el destinatario;
 el backend los resuelve al enviar. Un cliente anonimizado no encola nada (la función devuelve NULL).
@@ -25,7 +23,7 @@ from platform_notifications.registro import AbrirTransaccion
 
 logger = logging.getLogger("platform_notifications.outbox")
 
-PRIMER_INTENTO_EN_SEGUNDOS = 300  # ventana en que el envío inmediato tiene prioridad sobre el reescaneo
+PRIMER_INTENTO_EN_SEGUNDOS = 300  # ventana en que el envío inmediato tiene prioridad sobre el enviador
 
 
 async def encolar_aviso(
@@ -94,8 +92,8 @@ class CompletadorOutboxFuncion(CompletadorOutbox):
 async def completar_sin_lanzar(
     outbox: CompletadorOutbox | None, outbox_id: uuid.UUID | None, status: str, last_error: str | None = None
 ) -> None:
-    """Cierra la fila del outbox sin propagar fallos: si no se puede, queda `pending` (el reescaneo del job solo la
-    retoma si la ficha tiene como único canal verificado un Telegram y la plantilla no es `cambio_horario_*`)."""
+    """Cierra la fila del outbox sin propagar fallos: si no se puede, queda `pending` y la envía el
+    servicio enviador."""
     if outbox is None or outbox_id is None:
         return
     try:

@@ -1,7 +1,7 @@
 """El enviador contra Postgres real, conectado como el rol `enviador`, con Telegram y el email simulados.
 
 Lo que acá se prueba y no se puede probar con una base falsa: el reclamo con SKIP LOCKED y arriendo (dos instancias,
-y el job de vencimiento, no reciben la misma fila), lo que devuelve `resolve_outbox_delivery`, el registro por canal en
+no reciben la misma fila), lo que devuelve `resolve_outbox_delivery`, el registro por canal en
 `entregas` y su CHECK de tamaño, el aislamiento entre tenants y que el rol `enviador` alcanza con sus grants exactos.
 """
 
@@ -265,28 +265,24 @@ async def test_dos_instancias_no_envian_la_misma_fila(conectar_como, db_superuse
     assert {(f["status"], f["attempts"]) for f in estados} == {("sent", 1)}
 
 
-async def test_el_job_de_vencimiento_y_el_enviador_no_se_reparten_la_misma_fila(conectar_como, db_superuser, negocios):
-    """Mientras el job de vencimiento siga reescaneando, el arriendo decide quién envía: el que reclama primero."""
+async def test_dos_instancias_del_enviador_no_se_reparten_la_misma_fila(conectar_como, db_superuser, negocios):
+    """El arriendo decide quién envía: la instancia que reclama primero se queda con la fila."""
     d = await negocios()
-    # un cliente con un único canal verificado (Telegram) es lo único que reclama el job
-    await db_superuser.execute(
-        "delete from public.canales_cliente where tenant_id = $1 and canal = 'email'", d["tenant"]
-    )
     primera = await _encolar(db_superuser, d)
-    job = await conectar_como("scheduler_job")
+    otra_instancia = await conectar_como("enviador")
     bot, correo = BotApi(), CorreoSimulado()
     env = _enviador(await conectar_como("enviador"), bot, correo)
 
-    reclamadas_por_el_job = await job.fetch("select id from public.reclamar_avisos_telegram(50, 300, 5)")
-    assert primera in {f["id"] for f in reclamadas_por_el_job}
+    reclamadas = await otra_instancia.fetch("select id from public.claim_notification_outbox(50, 300, 5)")
+    assert primera in {f["id"] for f in reclamadas}
     await env.ciclo(asyncio.Event())
-    assert bot.pedidos == [] and correo.enviados == []  # arrendada por el job: el enviador no la toca
+    assert bot.pedidos == [] and correo.enviados == []  # arrendada por la otra instancia: no la toca
 
     segunda = await _encolar(db_superuser, d)
     await env.ciclo(asyncio.Event())  # la reclama el enviador
     assert [t for t, _ in bot.pedidos] == [d["token"]] and (await _fila(db_superuser, segunda))["status"] == "sent"
     assert segunda not in {
-        f["id"] for f in await job.fetch("select id from public.reclamar_avisos_telegram(50, 300, 5)")
+        f["id"] for f in await otra_instancia.fetch("select id from public.claim_notification_outbox(50, 300, 5)")
     }
 
 

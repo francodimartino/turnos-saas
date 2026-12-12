@@ -162,10 +162,11 @@ select is_empty(
        and (a.grantee = 0 or r.rolname in ('anon', 'authenticated', 'service_role'))$$,
   'los default privileges de funciones del rol de migraciones no otorgan EXECUTE a PUBLIC/anon/authenticated/service_role');
 
--- scheduler_job CONSERVA find_integration y get_integration_secret: el job de vencimiento los usa para mandar avisos
+-- scheduler_job CONSERVA find_integration y get_integration_secret (el job de vencimiento ya no los usa: ya no envía
+-- avisos; retirarlos es una migración aparte)
 select ok(has_function_privilege('scheduler_job', 'public.find_integration(text, uuid)', 'execute')
           and has_function_privilege('scheduler_job', 'public.get_integration_secret(uuid)', 'execute'),
-  'scheduler_job conserva EXECUTE sobre find_integration y get_integration_secret (job de vencimiento)');
+  'scheduler_job conserva EXECUTE sobre find_integration y get_integration_secret (sin uso desde que no envía)');
 -- purge_job conserva get_integration_secret; platform_admin ya no lo ejecuta ni anonimiza clientes
 select ok(has_function_privilege('purge_job', 'public.get_integration_secret(uuid)', 'execute')
           and not has_function_privilege('platform_admin', 'public.get_integration_secret(uuid)', 'execute')

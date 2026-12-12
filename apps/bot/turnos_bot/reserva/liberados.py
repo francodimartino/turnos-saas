@@ -2,10 +2,11 @@
 
 El turno liberado queda `cancelled`, así que el job de vencimiento ya no lo encuentra. El aviso se encola en el
 outbox dentro de la transacción de la reserva (`turnos_dominio.avisos.encolar_avisos_liberados`, desde el flujo),
-con el mismo texto y la misma plantilla (`turno_vencido`) que el job. Este módulo solo hace el envío inmediato
+con la misma plantilla (`turno_vencido`) que el job de vencimiento al vencer un turno por tiempo (el job solo la
+encola; el texto lo arma `turnos_negocio.mensaje_vencimiento`). Este módulo solo hace el envío inmediato
 posterior al commit (`ctx.despues_del_commit`) de los avisos de fichas con un único canal verificado, un Telegram:
 `enviar_con_reintentos` registra en `notifications_log` y cierra la fila del outbox (`sent`/`failed`). Si el
-proceso muere antes de cerrarla, queda `pending` y la retoma el reescaneo del job. Los avisos de fichas con otro
+proceso muere antes de cerrarla, queda `pending` y la envía el servicio enviador. Los avisos de fichas con otro
 canal verificado (email, WhatsApp o un segundo Telegram) no se envían ni se cierran acá: quedan `pending` con primer
 intento inmediato y las envía el servicio enviador. Una falla de Telegram no afecta la reserva. Los logs no llevan
 datos del cliente.

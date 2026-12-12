@@ -8,8 +8,7 @@ verificado un Telegram: resuelven el bot del tenant, programan el envío en segu
 `notifications_log`, y la fila pasa a `sent` o `failed`. Con cualquier otro canal verificado (email, WhatsApp, un
 segundo Telegram) no se envía ni se cierra la fila: queda `pending` con primer intento inmediato y la envía el
 servicio enviador (la respuesta dice `pendiente_de_envio`). Si el proceso muere antes de enviar, la fila de un único
-Telegram queda `pending`: la retoma el reescaneo del job de vencimiento (que no toma `cambio_horario_aprobado` ni
-`cambio_horario_rechazado`) o, en su siguiente reclamo, el servicio enviador, que sí envía todas las plantillas. Lo
+Telegram queda `pending`: la envía el servicio enviador en su siguiente reclamo (envía todas las plantillas). Lo
 mismo si el envío inmediato no se ejecuta (el proceso muere, o falla el bot del tenant y la respuesta dice `error`):
 la fila queda `pending` y la envía el enviador. La regla es `turnos_dominio.encolar_aviso_segun_canales`. Los textos
 del envío inmediato son los de `turnos.texto_aviso`. Desde acá se encolan los avisos `cambio_horario_aprobado` y
@@ -170,8 +169,7 @@ async def avisar_liberados(
     Nunca lanza.
 
     Los avisos ya están encolados en el outbox, en la transacción del alta o del movimiento. Sin integración la
-    fila queda `failed`; ante cualquier otro error queda `pending` (el reescaneo del job de vencimiento solo la
-    retoma si la ficha tiene como único canal verificado un Telegram; si no, la envía el servicio enviador).
+    fila queda `failed`; ante cualquier otro error queda `pending` y la envía el servicio enviador.
     """
     avisos = [a for a in avisos if a.envio_inmediato]  # los demás quedan `pending`: ni se envían ni se cierran
     if not avisos:
@@ -184,7 +182,7 @@ async def avisar_liberados(
         for aviso in avisos:
             await completar_sin_lanzar(completador, aviso.outbox_id, "failed", "sin_integracion")
         return
-    except Exception as exc:  # noqa: BLE001 - sin cerrar: el reescaneo solo retoma fichas con único Telegram
+    except Exception as exc:  # noqa: BLE001 - sin cerrar: queda pending y la envía el enviador
         _log.error("aviso_liberados_sin_adapter", extra={"error": type(exc).__name__})
         return
     registrador = RegistradorFuncion(lambda: abrir_tx(pool, sesion))

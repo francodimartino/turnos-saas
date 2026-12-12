@@ -35,12 +35,16 @@ def test_la_plantilla_es_turno_vencido():
     assert PLANTILLA_VENCIMIENTO == "turno_vencido"
 
 
-def test_el_job_y_el_bot_no_definen_su_propio_texto_ni_plantilla():
-    for ruta in (
-        "apps/jobs/jobs_vencimiento/proceso.py",
-        "apps/shared/turnos_dominio/avisos.py",
-    ):
-        fuente = (RAIZ / ruta).read_text(encoding="utf-8")
-        assert "venció sin respuesta" not in fuente, f"{ruta} define su propio texto"
-        assert not re.search(r"""["']turno_vencido["']""", fuente), f"{ruta} define su propia plantilla"
-        assert "mensaje_vencimiento" in fuente, f"{ruta} no usa el texto compartido"
+def test_el_bot_no_define_su_propio_texto_ni_plantilla_de_vencimiento():
+    fuente = (RAIZ / "apps/shared/turnos_dominio/avisos.py").read_text(encoding="utf-8")
+    assert "venció sin respuesta" not in fuente, "turnos_dominio define su propio texto"
+    assert not re.search(r"""["']turno_vencido["']""", fuente), "turnos_dominio define su propia plantilla"
+    assert "mensaje_vencimiento" in fuente, "turnos_dominio no usa el texto compartido"
+
+
+def test_el_job_de_vencimiento_no_arma_textos_ni_plantillas():
+    """El job solo vence y encola (la función SQL pone la plantilla): el texto lo arma quien envía."""
+    fuente = (RAIZ / "apps/jobs/jobs_vencimiento/proceso.py").read_text(encoding="utf-8")
+    assert "venció sin respuesta" not in fuente
+    assert not re.search(r"""["']turno_vencido["']|["']cambio_horario_vencido["']""", fuente)
+    assert "turnos_negocio" not in fuente

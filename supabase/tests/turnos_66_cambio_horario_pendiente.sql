@@ -3,7 +3,7 @@
 -- agenda del profesional; se resuelve aprobando (el propuesto pasa a ser el horario) o revirtiendo (rechazo o
 -- vencimiento); revert_expired_booking_changes() revierte los vencidos para scheduler_job.
 begin;
-select plan(61);
+select plan(62);
 
 do $$
 declare
@@ -50,6 +50,13 @@ insert into public.end_customers (id, tenant_id, channel, channel_user_id) value
   ('00000000-0000-0000-0000-0000000066c1', '00000000-0000-0000-0000-0000000066a1', 'telegram', 'cu1'),
   ('00000000-0000-0000-0000-0000000066c2', '00000000-0000-0000-0000-0000000066a2', 'telegram', 'cu2'),
   ('00000000-0000-0000-0000-0000000066c3', '00000000-0000-0000-0000-0000000066a3', 'telegram', 'cu3');
+-- Canales verificados: el aviso del cambio vencido se encola según canales_cliente, no según el canal heredado.
+-- c1: Telegram y email; c2 (tenant B): solo email; c3 (tenant suspendido): Telegram.
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
+  ('00000000-0000-0000-0000-0000000066a1', '00000000-0000-0000-0000-0000000066c1', 'telegram', 'cu1', now()),
+  ('00000000-0000-0000-0000-0000000066a1', '00000000-0000-0000-0000-0000000066c1', 'email', 'cu1@example.com', now()),
+  ('00000000-0000-0000-0000-0000000066a2', '00000000-0000-0000-0000-0000000066c2', 'email', 'cu2@example.com', now()),
+  ('00000000-0000-0000-0000-0000000066a3', '00000000-0000-0000-0000-0000000066c3', 'telegram', 'cu3', now());
 
 -- Turnos confirmados del tenant A (profesional b1), uno por día para no chocar entre sí.
 insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status) values
@@ -224,19 +231,16 @@ select ok(  -- 26
 
 create temp table corrida as
 select pg_temp.como_scheduler($q$
-  select string_agg(r.booking_id::text || '|' || r.tenant_id::text || '|' || coalesce(r.channel_user_id, '-') || '|'
-                    || r.notify::text || '|' || coalesce(r.end_customer_id::text, '-') || '|'
-                    || to_char(r.starts_at at time zone 'UTC', 'MM-DD HH24:MI') || '|'
-                    || to_char(r.starts_at_propuesto at time zone 'UTC', 'MM-DD HH24:MI') || '|' || r.service_name,
+  select string_agg(r.booking_id::text || '|' || r.tenant_id::text || '|' || (r.outbox_id is not null)::text,
                     ';' order by r.booking_id)
     from public.revert_expired_booking_changes() r
    where r.booking_id::text like '00000000-0000-0000-0000-00000006%'
 $q$) as res;
 select is((select res from corrida),  -- 27
-  '00000000-0000-0000-0000-000000066104|00000000-0000-0000-0000-0000000066a1|cu1|true|00000000-0000-0000-0000-0000000066c1|11-04 10:00|11-04 15:00|Corte;'
-  || '00000000-0000-0000-0000-000000066201|00000000-0000-0000-0000-0000000066a2|cu2|true|00000000-0000-0000-0000-0000000066c2|11-01 10:00|11-01 16:00|Corte;'
-  || '00000000-0000-0000-0000-000000066301|00000000-0000-0000-0000-0000000066a3|-|false|-|11-01 10:00|11-01 16:00|Corte',
-  'revierte solo los vencidos, cada uno con su tenant; el tenant suspendido no se avisa ni expone datos del cliente');
+  '00000000-0000-0000-0000-000000066104|00000000-0000-0000-0000-0000000066a1|true;'
+  || '00000000-0000-0000-0000-000000066201|00000000-0000-0000-0000-0000000066a2|true;'
+  || '00000000-0000-0000-0000-000000066301|00000000-0000-0000-0000-0000000066a3|false',
+  'revierte solo los vencidos, cada uno con su tenant; el tenant suspendido no se avisa; sin datos del cliente');
 select is((select lower(time_range) from public.bookings where id = '00000000-0000-0000-0000-000000066104'),  -- 28
   '2030-11-04 10:00+00'::timestamptz, 'el turno vencido conserva el horario original');
 select is((select cambio_pendiente_expira_at is not null from public.bookings  -- 29
@@ -396,7 +400,14 @@ select lives_ok($$update public.bookings set starts_at_propuesto = null, ends_at
 
 -- aviso en el outbox, en la misma sentencia que la reversión (las dos filas vencidas de la primera corrida)
 select is((select count(*)::int from public.notification_outbox where template = 'cambio_horario_vencido'), 2,
-  'revert_expired_booking_changes encoló un aviso por cada cambio revertido con destinatario (no para el tenant suspendido)');
+  'revert_expired_booking_changes encoló un aviso por cada cambio revertido con algún canal verificado (no para el tenant suspendido)');
+select is((select string_agg(o.tenant_id::text || ':' || o.channel || ':' || (o.params ->> 'booking_id') || ':'
+                             || (o.params ->> 'inicio_propuesto' is not null)::text,
+                             ',' order by o.tenant_id)
+             from public.notification_outbox o where o.template = 'cambio_horario_vencido'),
+  '00000000-0000-0000-0000-0000000066a1:telegram:00000000-0000-0000-0000-000000066104:true,'
+  || '00000000-0000-0000-0000-0000000066a2:email:00000000-0000-0000-0000-000000066201:true',
+  'el aviso del cambio vencido va por el mejor canal verificado de cada ficha (también solo email), cada uno en su tenant');
 select is((select status || ':' || attempts || ':' || (params ->> 'booking_id')
              from public.notification_outbox where template = 'cambio_horario_vencido'
               and tenant_id = '00000000-0000-0000-0000-0000000066a1'),
