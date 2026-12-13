@@ -31,7 +31,15 @@ OBLIGATORIAS = {
         "SUPABASE_SERVICE_ROLE_KEY",
         "ADMIN_ORIGIN",
     },
-    "turnos-web-backend": {"WEB_DATABASE_URL", "WEB_ORIGIN"},
+    "turnos-web-backend": {
+        "WEB_DATABASE_URL",
+        "WEB_ORIGIN",
+        "WEB_CLAVE_HMAC",
+        "TURNSTILE_SECRET_KEY",
+        "RESEND_API_KEY",
+        "EMAIL_REMITENTE",
+        "LOGIN_IP_HEADER",
+    },
     "turnos-enviador": {"ENVIADOR_DATABASE_URL", "RESEND_API_KEY", "EMAIL_REMITENTE"},
     "turnos-job-purga": {"PURGE_DATABASE_URL", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"},
     "turnos-job-vencimiento": {"SCHEDULER_DATABASE_URL"},
@@ -595,3 +603,100 @@ def test_el_enviador_es_un_servicio_siempre_activo_con_plazo_de_apagado_suficien
 def test_los_roles_de_los_servicios_nuevos_son_los_de_la_base():
     assert "WEB_DATABASE_URL # rol web_reservas" in (RAIZ / "render.yaml").read_text(encoding="utf-8")
     assert "ENVIADOR_DATABASE_URL # rol enviador" in (RAIZ / "render.yaml").read_text(encoding="utf-8")
+
+
+# --- Monitoreo externo y rotación: lo que dice la doc contra el Blueprint y el script de setup -------------------
+
+
+def _plano(texto: str) -> str:
+    return re.sub(r"\s+", " ", texto)
+
+
+def _etiqueta(nombre_de_servicio: str) -> str:
+    """`turnos-web-backend` -> `web-backend`: como se nombra a cada servicio en el texto de la doc."""
+    return nombre_de_servicio.removeprefix("turnos-")
+
+
+def _con_plan(plan: str) -> list[str]:
+    return sorted(_etiqueta(n) for n, s in WEB.items() if s["plan"] == plan)
+
+
+def _aparece(etiqueta: str, texto: str) -> bool:
+    # Los de plan Free se nombran en la doc por su primera palabra ("dashboard y admin").
+    return re.search(rf"(?<![\w-]){re.escape(etiqueta)}(?![\w-])", texto) is not None
+
+
+def _textos_de_monitoreo(doc: str) -> dict[str, str]:
+    checklist = _seccion(doc, "Checklist del día del deploy")
+    item = re.search(r"- \[ \] Monitor de `GET /health`.*?(?=\n- \[ \]|\n\n)", checklist, re.S)
+    paso = re.search(r"15\. \*\*Monitores\.\*\*.*?(?= Sentry: )", doc, re.S)
+    assert item and paso, "faltan el ítem de monitoreo del checklist o el paso de monitores del primer deploy"
+    return {
+        "checklist": _plano(item.group(0)),
+        "paso": _plano(paso.group(0)),
+        "plan_free": _plano(_seccion(doc, "Plan Free de Render")),
+    }
+
+
+def _revisar_monitoreo(doc: str) -> list[str]:
+    """Problemas de la doc frente a los planes de `render.yaml`; vacío si es coherente."""
+    problemas = []
+    starter, free = _con_plan("starter"), _con_plan("free")
+    assert starter and free
+    textos = _textos_de_monitoreo(doc)
+    for donde in ("checklist", "paso"):
+        monitoreados = textos[donde].split("Free")[0]
+        problemas += [f"{donde}: falta el servicio Starter {e}" for e in starter if not _aparece(e, monitoreados)]
+        problemas += [f"{donde}: monitorea un servicio Free ({e})" for e in free if _aparece(e, monitoreados)]
+        if "Free" not in textos[donde]:
+            problemas.append(f"{donde}: no aclara que los backends Free no se monitorean")
+    plan_free = textos["plan_free"]
+    # La limitación de horas se explica solo para los Free...
+    horas = next((o for o in re.split(r"(?<=[.;]) ", plan_free) if "750 horas" in o), "")
+    problemas += [f"plan Free: aplica la limitación de horas a {e}" for e in starter if _aparece(e, horas)]
+    # ...y se dice que no alcanza a los Starter, que son los que vigila el monitor.
+    clausula = plan_free.split("no los afecta")[0][-200:] if "no los afecta" in plan_free else ""
+    problemas += [f"plan Free: no dice que la limitación no afecta a {e}" for e in starter if not _aparece(e, clausula)]
+    problemas += [f"plan Free: el monitor incluye a {e}" for e in free if _aparece(e, clausula)]
+    return problemas
+
+
+def test_el_monitor_externo_cubre_a_todo_servicio_starter_y_la_limitacion_de_horas_solo_a_los_free():
+    assert _revisar_monitoreo((RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")) == []
+
+
+def test_el_chequeo_de_monitoreo_detecta_una_doc_incoherente():
+    doc = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    # Un Starter queda afuera del monitor del checklist.
+    sin_enviador = doc.replace(
+        "bot, web-backend y enviador. Los dos backends Free", "bot y web-backend. Los dos backends Free"
+    )
+    assert sin_enviador != doc and _revisar_monitoreo(sin_enviador)
+    # La doc vuelve a decir que el monitor vigila solo el bot.
+    solo_bot = doc.replace("vigile los servicios Starter (bot, web-backend y\nenviador,", "vigile solo el bot (")
+    assert solo_bot != doc and _revisar_monitoreo(solo_bot)
+    # La limitación de horas se aplica a un servicio Starter.
+    horas_al_bot = doc.replace("comparten 750 horas al mes", "comparten 750 horas al mes, incluido el bot,")
+    assert horas_al_bot != doc and _revisar_monitoreo(horas_al_bot)
+
+
+def test_la_rotacion_pide_el_email_del_administrador_ya_cargado_y_advierte_del_script():
+    doc = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    rotacion = _plano(_seccion(doc, "Rotación de las credenciales nuevas"))
+    assert "setup_proyecto.py" in rotacion and "--email" in rotacion
+    assert "administrador de plataforma ya cargado" in rotacion
+    assert "no se usa el de otra persona" in rotacion.lower()
+    assert "platform_admins" in rotacion and "administración de la plataforma" in rotacion
+    # La advertencia es cierta mientras el script inserte esa cuenta como administrador de la plataforma.
+    script = (RAIZ / "scripts" / "setup_proyecto.py").read_text(encoding="utf-8")
+    assert "insert into public.platform_admins" in script
+
+
+def test_el_chequeo_de_la_rotacion_detecta_la_advertencia_borrada():
+    doc = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    sin_advertencia = doc.replace(
+        "**del administrador de plataforma ya cargado**", "de una cuenta que ya exista en Auth"
+    )
+    assert sin_advertencia != doc
+    rotacion = _plano(_seccion(sin_advertencia, "Rotación de las credenciales nuevas"))
+    assert "administrador de plataforma ya cargado" not in rotacion

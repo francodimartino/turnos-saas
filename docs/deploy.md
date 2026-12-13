@@ -74,10 +74,10 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Cliente OAuth de Google Calendar (mismo para los tres servicios) | Google Cloud Console > Credenciales | `CLIENT_SECRET`: sí. `CLIENT_ID`: no, pero se carga igual por panel | bot, dashboard-backend, job-purga |
 | `GOOGLE_OAUTH_REDIRECT_URI` | URL de retorno de OAuth: `<DASHBOARD_ORIGIN>/calendar/callback`. Misma que se registra en Google. | **Depende del dominio** | No | bot, dashboard-backend, job-purga |
 | `DB_STATEMENT_CACHE_SIZE` | `0` para el pooler en modo transacción (el bot, los jobs y el enviador lo fijan en el código) | Fija en el Blueprint | No | dashboard-backend, admin-backend, web-backend |
-| `LOGIN_IP_HEADER` | Header del que se toma la IP real del cliente para el límite de intentos de login: `CF-Connecting-IP` (Cloudflare en modo proxy) o `X-Forwarded-For`. **Obligatoria en producción**: sin ella se usa la IP del socket, que detrás de Cloudflare/Render es la del proxy, y el límite por IP cuenta a todos los usuarios juntos. Se lee y valida una sola vez al arrancar (cambiarla requiere reiniciar el servicio); cualquier otro valor hace fallar el arranque. Solo es confiable si el acceso directo a `*.onrender.com` está bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No | dashboard-backend, admin-backend |
-| `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cuántos proxies propios hay delante de la app (entero >= 1, por defecto 1). No se usa con `CF-Connecting-IP`. **Lo fija Franco el día del deploy** según la cadena real: con `X-Forwarded-For` detrás de Render solo es 1; si además hay Cloudflare delante, 2. Un valor mayor al real deja entrar IPs falsificadas por el cliente; el defecto 1 es el seguro. Se valida al arrancar | Opcional, no está en el Blueprint | No | dashboard-backend, admin-backend |
+| `LOGIN_IP_HEADER` | Header del que se toma la IP real del cliente para el límite de intentos de login: `CF-Connecting-IP` (Cloudflare en modo proxy) o `X-Forwarded-For`. **Obligatoria en producción**: sin ella se usa la IP del socket, que detrás de Cloudflare/Render es la del proxy, y el límite por IP cuenta a todos los usuarios juntos. Se lee y valida una sola vez al arrancar (cambiarla requiere reiniciar el servicio); cualquier otro valor hace fallar el arranque. Solo es confiable si el acceso directo a `*.onrender.com` está bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No | dashboard-backend, admin-backend, web-backend |
+| `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cuántos proxies propios hay delante de la app (entero >= 1, por defecto 1). No se usa con `CF-Connecting-IP`. **Lo fija Franco el día del deploy** según la cadena real: con `X-Forwarded-For` detrás de Render solo es 1; si además hay Cloudflare delante, 2. Un valor mayor al real deja entrar IPs falsificadas por el cliente; el defecto 1 es el seguro. Se valida al arrancar | Opcional, no está en el Blueprint | No | dashboard-backend, admin-backend, web-backend |
 | `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG` | Límite de intentos de login por IP (20), de fallos por email (5), de refresh por IP (60) y tamaño de la ventana en segundos (900). Un valor no numérico o menor que 1 se ignora y se usa el defecto | Opcionales, no están en el Blueprint | No | dashboard-backend, admin-backend |
-| `TURNSTILE_SECRET_KEY` | Clave secreta de Cloudflare Turnstile (captcha del login). Vacía = Turnstile apagado. **Se activa en par** con `VITE_TURNSTILE_SITE_KEY` del frontend correspondiente (ver "Frontends"): si el backend tiene la secret y el frontend no tiene la site key, el frontend no manda token y **nadie puede iniciar sesión** | Cloudflare > Turnstile > widget (un widget por frontend; la secret va al backend de ese frontend) | Sí (`sync: false`) | dashboard-backend, admin-backend |
+| `TURNSTILE_SECRET_KEY` | Clave secreta de Cloudflare Turnstile (captcha del login). Vacía = Turnstile apagado. **Se activa en par** con `VITE_TURNSTILE_SITE_KEY` del frontend correspondiente (ver "Frontends"): si el backend tiene la secret y el frontend no tiene la site key, el frontend no manda token y **nadie puede iniciar sesión** | Cloudflare > Turnstile > widget (un widget por frontend; la secret va al backend de ese frontend) | Sí (`sync: false`) | dashboard-backend, admin-backend, web-backend (la de su widget; obligatoria en producción) |
 | `HTTP_MAX_BODY_BYTES` | Límite de tamaño del body (413 si se supera). Por defecto 1048576 (1 MiB); un valor inválido o <= 0 cae al defecto. El web-backend tiene su propio defecto, de 16384 (ver su sección) y rechaza un valor inválido en lugar de caer al defecto | Opcional, no está en el Blueprint | No | bot, dashboard-backend, admin-backend, web-backend |
 
 Sin las tres variables de Google compartidas (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`) y, en el dashboard-backend, `CALENDAR_OAUTH_STATE_SECRET`, conectar calendarios responde 503 en el dashboard y el paso de calendario de la
@@ -124,7 +124,8 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 ### turnos-web-backend
 
 Backend público de la web de reservas (`agendemos.ar/<slug>`), en `reservas-api.agendemos.ar`. No tiene login de staff ni
-`SUPABASE_ANON_KEY` ni ninguna clave de Storage: solo arma la URL pública del logo con `SUPABASE_URL`.
+`SUPABASE_ANON_KEY` ni ninguna clave de Storage: solo arma la URL pública del logo con `SUPABASE_URL`. Para el acceso de
+los clientes con código por email usa Resend, Turnstile y una clave propia de hashes.
 
 | Variable | Para qué | De dónde sale | Secreto |
 |---|---|---|---|
@@ -132,12 +133,19 @@ Backend público de la web de reservas (`agendemos.ar/<slug>`), en `reservas-api
 | `WEB_ORIGIN` | Único origen de la web (CORS), sin comodines, `https` salvo hacia una máquina local: `https://agendemos.ar` | **Depende del dominio** | No |
 | `SUPABASE_URL` | URL del proyecto, solo para armar la URL pública del logo (bucket `logos`, de solo lectura); sin ella la página del negocio sale sin logo. Se valida: `https`, sin credenciales | Ver "Compartidas" | No |
 | `DB_STATEMENT_CACHE_SIZE` | `0` para el pooler en modo transacción | Fija en el Blueprint | No |
+| `WEB_CLAVE_HMAC` | Clave (al menos 32 caracteres) con la que se calculan los hashes de email, IP, código y token que se guardan en la base; la base no la ve. Generada al azar: `python -c "import secrets; print(secrets.token_hex(32))"`. Si se cambia, los códigos pendientes dejan de valer | Generada al azar, en el gestor de contraseñas | Sí |
+| `TURNSTILE_SECRET_KEY` | Secret del widget de Cloudflare Turnstile de la web, al pedir el código. **Obligatoria en producción** (vacía solo se admite con `WEB_ORIGIN` hacia una máquina local). Va en par con la site key pública del `web-frontend` | Cloudflare > Turnstile > widget de la web | Sí |
+| `RESEND_API_KEY` | Clave de Resend con la que se envía el código por email | Resend > API Keys | Sí |
+| `EMAIL_REMITENTE` | Remitente: una dirección `@agendemos.ar` (o `Nombre <dirección>`) con el dominio verificado en Resend | **Depende del dominio** | No |
+| `LOGIN_IP_HEADER` | Header de la IP real del visitante: `CF-Connecting-IP` en producción (detrás del proxy de Cloudflare). **Obligatoria en producción**: sin ella los topes por IP cuentan a todos juntos. Solo es confiable con el acceso directo a `*.onrender.com` bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No |
+| `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cantidad de proxies propios delante del servicio (por defecto 1). No se usa con `CF-Connecting-IP` | Opcional, no está en el Blueprint | No |
+| `CODIGOS_LIMITE_EMAIL_HORA` | Códigos que se pueden pedir por hora para un mismo email (por defecto 5, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
+| `CODIGOS_LIMITE_IP_HORA` | Códigos que se pueden pedir por hora desde una misma IP (por defecto 20, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
 | `SENTRY_DSN` | Proyecto `turnos-web-backend`; vacío = Sentry apagado | Ver "Compartidas" | Sí |
 | `HTTP_MAX_BODY_BYTES` | Tope del cuerpo de una petición (por defecto 16384, entero >= 1; uno inválido impide arrancar) | Opcional, no está en el Blueprint | No |
 
-Claves de Turnstile de la web: todavía no hay una variable en este servicio que las lea. Cuando se agreguen, se suman a la
-`config.py`, al Blueprint, a su `.env.example` y a esta tabla en el mismo cambio (un test falla si falta alguno), y se
-cargan en par con la site key del `web-frontend`.
+La secret de Turnstile se carga en par con la site key pública del `web-frontend`, que todavía no existe en ese
+frontend (hoy solo usa `VITE_SENTRY_DSN`): la site key se agrega cuando el frontend cargue el widget.
 
 ### turnos-enviador
 
@@ -281,7 +289,7 @@ envío. No se copian valores de esta página: los da el panel de Resend en el mo
 a una casilla ajena y mirando en el encabezado del mensaje que SPF y DKIM dan `pass`. Los emails de Supabase Auth
 (invitaciones) también salen por Resend, por el SMTP propio de "Supabase Auth" (ver esa sección), con el mismo dominio.
 **Ese SMTP está a configurar** (hoy no hay una configuración documentada) y se recomienda que use una **clave de API de
-Resend propia para el SMTP**, distinta de la `RESEND_API_KEY` del enviador: así cada una se rota y se revoca por separado
+Resend propia para el SMTP**, distinta de la `RESEND_API_KEY` del enviador y del web-backend: así cada una se rota y se revoca por separado
 sin cortar el otro flujo (ver "Rotación de las credenciales nuevas"). Esa clave se carga solo en el panel de Supabase
 (Authentication > Emails > SMTP Settings), nunca en Render ni en el repo.
 
@@ -422,7 +430,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 **Email (Resend)**
 
 - [ ] El dominio `agendemos.ar` figura como verificado en Resend, con SPF y DKIM en `pass` en un mensaje real de prueba
-  recibido por una casilla ajena. `RESEND_API_KEY` solo está en el panel de Render del enviador.
+  recibido por una casilla ajena. `RESEND_API_KEY` solo está en el panel de Render del enviador y del web-backend.
 
 **Bot de Telegram**
 
@@ -548,9 +556,10 @@ Las contraseñas de los demás roles se rotan igual y con el mismo corte en su s
 
 | Credencial | Dónde vive | Cómo se rota |
 |---|---|---|
-| `RESEND_API_KEY` del enviador | Panel de Render del enviador | Crear una clave nueva en Resend, cargarla en Render, redeployar el enviador, comprobar un envío de prueba y recién entonces revocar la anterior en Resend. No toca el SMTP de Supabase si éste usa su propia clave |
-| Clave de Resend del SMTP de Supabase (a configurar; recomendada propia) | Panel de Supabase (Authentication > Emails > SMTP Settings) | Crear otra clave en Resend, cambiarla en Supabase, invitar a una cuenta de prueba y comprobar que llega, y recién entonces revocar la anterior. **Si en cambio se decide reutilizar la `RESEND_API_KEY` del enviador, Supabase entra en su rotación**: hay que actualizar también el SMTP de Supabase antes de revocar la anterior, o las invitaciones dejan de salir |
-| Claves de Turnstile (cuando existan) | `TURNSTILE_SECRET_KEY` en el backend y `VITE_TURNSTILE_SITE_KEY` en Vercel | Se rotan **en par** (ver "Frontends"). Mientras backend y frontend no tengan el mismo widget el login falla, así que se prepara todo y se hace de una vez; **a confirmar en el panel de Cloudflare** si la secret anterior sigue vigente un tiempo tras rotarla. Cargar la secret en el backend, la site key en Vercel, redeploy del frontend y probar el flujo que protege |
+| `RESEND_API_KEY` del enviador y del web-backend | Panel de Render de cada uno (pueden ser claves distintas, y conviene que lo sean) | Crear una clave nueva en Resend, cargarla en Render, redeployar el servicio, comprobar un envío de prueba (el aviso en el enviador, el código en el web-backend) y recién entonces revocar la anterior en Resend. No toca el SMTP de Supabase si éste usa su propia clave |
+| Clave de Resend del SMTP de Supabase (a configurar; recomendada propia) | Panel de Supabase (Authentication > Emails > SMTP Settings) | Crear otra clave en Resend, cambiarla en Supabase, invitar a una cuenta de prueba y comprobar que llega, y recién entonces revocar la anterior. **Si en cambio se decide reutilizar una de esas claves, Supabase entra en su rotación**: hay que actualizar también el SMTP de Supabase antes de revocar la anterior, o las invitaciones dejan de salir |
+| `WEB_CLAVE_HMAC` | Panel de Render del web-backend | Con corte breve: al cambiarla, los códigos pendientes dejan de valer (la persona pide otro). Cargar la nueva, redeployar el servicio y comprobar que un código nuevo se pide y se canjea. No hay dos claves vigentes a la vez |
+| Claves de Turnstile | `TURNSTILE_SECRET_KEY` en el backend (hoy en el web-backend, el dashboard-backend y el admin-backend) y la site key pública del frontend de ese widget en Vercel (`VITE_TURNSTILE_SITE_KEY`; la del `web-frontend` se agrega cuando cargue el widget) | Se rotan **en par** (ver "Frontends"). Mientras backend y frontend no tengan el mismo widget el flujo protegido falla (el login, o el pedido del código en la web), así que se prepara todo y se hace de una vez; **a confirmar en el panel de Cloudflare** si la secret anterior sigue vigente un tiempo tras rotarla. Cargar la secret en el backend, la site key en Vercel, redeploy del frontend y probar el flujo que protege |
 
 La clave de la Auth Admin API sigue el procedimiento de su sección. Ante la sospecha de filtración de cualquiera de ellas,
 se rota de inmediato sin esperar al calendario.
@@ -646,7 +655,7 @@ instaladas.
 
 - **En el CI** (job `Tests de integración Python (Supabase local)`, Python 3.12): el job instala el proyecto con
   `pip install -r requirements.lock` y `pip install --no-deps .` (sin `-e`, igual que el `buildCommand` de Render) en un virtualenv limpio, comprueba desde otro
-  directorio que se puedan importar los módulos de arranque de los cinco web services y de los dos jobs, `jobs_comun`, `turnos_observabilidad`, `uvicorn` y todos los `platform_*`, y corre el script con el
+  directorio que se puedan importar los módulos de arranque de los servicios y los jobs, sus paquetes compartidos y todos los `platform_*`, y corre el script con el
   intérprete de ese virtualenv. Se eligió el CI porque la máquina local tiene Python 3.10 (el proyecto pide 3.11+) y
   `pip install .` solo se puede probar con una versión soportada.
 - **En local** (Python 3.10, sin instalar el proyecto): `python scripts/verificar_arranque.py --desde-fuentes` usa las

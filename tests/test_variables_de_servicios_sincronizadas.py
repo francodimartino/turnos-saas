@@ -24,7 +24,8 @@ SERVICIOS: dict[str, dict[str, Any]] = {
     "turnos-web-backend": {
         "config": "apps/web-backend/web_backend/config.py",
         "env_example": "apps/web-backend/.env.example",
-        "fuera_de_config": set(),
+        # La lee `turnos_config.encabezado_ip`, no el `config.py` del servicio.
+        "fuera_de_config": {"LOGIN_IP_HEADER"},
     },
     "turnos-enviador": {
         "config": "apps/enviador/enviador_app/config.py",
@@ -58,12 +59,17 @@ def variables_de_config(texto: str) -> set[str]:
 
 
 def obligatorias_de_config(texto: str) -> set[str]:
-    """Variables que `config.py` pide con `obligatoria(entorno, <nombre>)`, el nombre literal o una constante."""
+    """Variables que `config.py` pide con `obligatoria(entorno, <nombre>)` o `remitente_email(entorno, <nombre>)` (que
+    también la exige), con el nombre literal o una constante."""
     arbol = ast.parse(texto)
     constantes = _constantes(arbol)
     nombres = set()
     for nodo in ast.walk(arbol):
-        if isinstance(nodo, ast.Call) and getattr(nodo.func, "id", None) == "obligatoria" and len(nodo.args) >= 2:
+        if (
+            isinstance(nodo, ast.Call)
+            and getattr(nodo.func, "id", None) in ("obligatoria", "remitente_email")
+            and len(nodo.args) >= 2
+        ):
             arg = nodo.args[1]
             if isinstance(arg, ast.Constant):
                 nombres.add(arg.value)
@@ -146,7 +152,7 @@ def test_la_doc_marca_como_secreto_lo_que_el_blueprint_carga_sin_valor(nombre):
     filas = filas_de_variables(seccion_de_servicio(DEPLOY, nombre))
     for variable in BLUEPRINT[nombre]["envVars"]:
         clave = variable["key"]
-        if variable.get("sync") is False and re.search(r"SECRET|KEY|PASSWORD|DATABASE_URL|DSN", clave):
+        if variable.get("sync") is False and re.search(r"SECRET|KEY|PASSWORD|DATABASE_URL|DSN|HMAC", clave):
             assert filas[clave].rstrip().endswith("| Sí |"), f"{clave} debe figurar como secreto en la doc"
 
 

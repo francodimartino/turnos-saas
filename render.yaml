@@ -140,6 +140,16 @@ services:
         sync: false
       - key: SUPABASE_URL # solo para armar la URL pública del logo; el servicio no lleva ninguna clave de Storage
         sync: false
+      - key: WEB_CLAVE_HMAC # clave de los hashes de email, IP, código y token (al menos 32 caracteres)
+        sync: false
+      - key: TURNSTILE_SECRET_KEY # captcha al pedir el código; en par con la site key del web-frontend (docs/deploy.md)
+        sync: false
+      - key: RESEND_API_KEY # email con el código de acceso
+        sync: false
+      - key: EMAIL_REMITENTE # dirección @agendemos.ar verificada en Resend (a completar con el dominio)
+        sync: false
+      - key: LOGIN_IP_HEADER # CF-Connecting-IP detrás de Cloudflare (docs/deploy.md); sin él los topes por IP cuentan a todos juntos
+        sync: false
       - key: SENTRY_DSN # proyecto turnos-web-backend
         sync: false
 
