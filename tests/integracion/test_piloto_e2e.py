@@ -14,7 +14,8 @@ Etapas:
   2. El owner carga servicio, profesional (modo `approval`), reglas de disponibilidad y datos del local.
   3. Un cliente escribe al bot por el webhook real: comparte contacto, ve servicios y reserva (`pending`).
   4. El owner aprueba desde el dashboard: `confirmed` y aviso al cliente.
-  5. Otro turno `pending` se deja vencer: el job de vencimiento lo cancela y avisa.
+  5. Otro turno `pending` se deja vencer: el job de vencimiento lo cancela y deja su aviso encolado en el outbox (el
+     envío es del servicio enviador, que este recorrido no levanta).
   6. "Borrar mis datos" desde el bot: anonimiza, cancela los `pending` futuros y respeta los `confirmed`.
   7. Franco da de baja el tenant, vence el período de gracia y el job de purga lo deja `purged` (slug liberado).
 
@@ -50,7 +51,6 @@ from platform_calendar import AccionSync, ResultadoSync
 from platform_tenancy import crear_pool, tenant_tx
 from turnos_bot.tests import test_reserva_integracion as reserva
 from turnos_bot.tests import test_webhook_integracion as webhook
-from turnos_negocio import mensaje_vencimiento
 
 pytestmark = pytest.mark.integracion
 
@@ -236,7 +236,6 @@ class Mundo:
     google_dashboard: GoogleSimulado
     google_purga: GoogleSimulado
     tg_dashboard: Telegram
-    tg_job: Telegram
     auth: AuthAdminSimulada
     franco: uuid.UUID
     secreto_jwt: str
@@ -284,7 +283,7 @@ async def mundo(database_url, roles_password, db_superuser, clave_hmac, monkeypa
         m.auth = AuthAdminSimulada(db_superuser)
         m.google_bot, m.google_dashboard = GoogleSimulado(db_superuser), GoogleSimulado(db_superuser)
         m.google_purga = GoogleSimulado(db_superuser)
-        m.tg_dashboard, m.tg_job = Telegram(), Telegram()
+        m.tg_dashboard = Telegram()
 
         verificador = VerificadorJWT(algoritmos=["HS256"], audiencia=AUD, secreto=m.secreto_jwt)
         app_admin = crear_app_admin(
@@ -669,34 +668,30 @@ async def etapa_5_vencimiento(m: Mundo, a: Negocio, b: Negocio) -> uuid.UUID:
     (turno,) = await _turnos_de(m.db, c2)
     a.turnos.append(turno)
     antes_b = await m.db.fetchval("select pending_expires_at from public.bookings where id = $1", b.turnos[0])
-    inicio_turno = await m.db.fetchval("select lower(time_range) from public.bookings where id = $1", turno)
 
     # Se fuerza el vencimiento de la solicitud (en producción pasa solo al llegar `pending_expires_at`).
     await m.db.execute(
         "update public.bookings set pending_expires_at = now() - interval '1 minute' where id = $1", turno
     )
     reportes = Reportes()
-    resultado = await ejecutar_vencimiento(
-        m.pools["scheduler_job"],
-        cliente_http=m.tg_job.cliente(),
-        backoff=(0.0, 0.0, 0.0),
-        esperar=_sin_espera,
-        reportar=reportes,
-    )
-    assert resultado.vencidos >= 1 and resultado.avisados >= 1
+    resultado = await ejecutar_vencimiento(m.pools["scheduler_job"], reportar=reportes)
+    assert resultado.vencidos >= 1 and resultado.avisos_encolados >= 1
     assert not reportes.menciona(a.tenant_id, b.tenant_id), f"[5] el job reportó fallos propios: {reportes.items}"
 
     fila = await m.db.fetchrow("select status, pending_expires_at from public.bookings where id = $1", turno)
     assert (fila["status"], fila["pending_expires_at"]) == ("cancelled", None)
-    # el cliente vencido recibió el aviso por el bot de A, con el texto sin datos personales
-    avisos = m.tg_job.a_chat(USUARIO_C2)
-    assert len(avisos) == 1 and f"/bot{a.bot_token}/" in avisos[0]["url"]
-    assert avisos[0]["cuerpo"]["text"] == mensaje_vencimiento(inicio_turno, a.servicio_nombre)
-    assert all(b.bot_token not in ll["url"] for ll in m.tg_job.llamadas), "[5] el job avisó por el bot de B"
-    log = await m.db.fetchrow(
-        "select status from public.notifications_log where end_customer_id = $1 and template = 'turno_vencido'", c2
+    # el aviso al cliente vencido queda encolado en el outbox de A, sin enviar y sin texto ni datos personales
+    filas = await m.db.fetch(
+        "select tenant_id, channel, status, params ->> 'booking_id' as turno, next_attempt_at <= now() as inmediato "
+        "from public.notification_outbox where end_customer_id = $1 and template = 'turno_vencido'",
+        c2,
     )
-    assert log["status"] == "sent"
+    assert [(f["tenant_id"], f["channel"], f["status"], f["turno"], f["inmediato"]) for f in filas] == [
+        (a.tenant_id, "telegram", "pending", str(turno), True)
+    ], "[5] el aviso de vencimiento no quedó encolado como se esperaba"
+    assert not await m.db.fetchval(
+        "select count(*) from public.notifications_log where end_customer_id = $1 and template = 'turno_vencido'", c2
+    ), "[5] el job no envía: no puede haber registro de envío"
     # el turno confirmado de C1 y el pending (no vencido) de B siguen como estaban
     assert (await m.db.fetchval("select status from public.bookings where id = $1", a.turnos[0])) == "confirmed"
     assert (await m.db.fetchval("select status from public.bookings where id = $1", b.turnos[0])) == "pending"

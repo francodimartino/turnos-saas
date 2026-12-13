@@ -1,7 +1,7 @@
 """Bucle del enviador: reclama el outbox cada pocos segundos y procesa las filas en paralelo (ARCHITECTURE.md §6.4).
 
-Cada ciclo reclama un lote con `claim_notification_outbox` (SKIP LOCKED y arriendo: dos instancias, o el job de
-vencimiento, nunca reciben la misma fila a la vez; el reclamo cuenta un intento y, agotados `max_intentos`, la base
+Cada ciclo reclama un lote con `claim_notification_outbox` (SKIP LOCKED y arriendo: dos instancias nunca reciben
+la misma fila a la vez; el reclamo cuenta un intento y, agotados `max_intentos`, la base
 deja la fila `failed`, o `sent` si ya entregó por algún canal). Las filas del lote se procesan hasta `concurrencia` a la
 vez. El plazo de la fila (`plazo_fila`) lo aplica `ProcesadorOutbox.procesar`, que corta los canales en curso; el
 bucle agrega una red de seguridad de `plazo_fila` más un margen: si ni así termina (p. ej. la base no responde), en el

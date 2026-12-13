@@ -175,7 +175,10 @@ obligatoria ausente o un valor fuera de rango impide arrancar y el mensaje nombr
 |---|---|---|---|
 | `SCHEDULER_DATABASE_URL` | Conexión como `scheduler_job` | Pooler, rol `scheduler_job` | Sí |
 | `VENCIMIENTO_CRON` | Horario crontab UTC del monitor de cron de Sentry (`*/15 * * * *`): igual al `schedule` | Fija en el Blueprint | No |
+| `OUTBOX_RETENCION_DIAS` | Días que se conservan las filas ya cerradas del outbox (1 a 365, 30 por defecto) | Opcional | No |
 | `SENTRY_DSN` | Ver "Compartidas" (proyecto `turnos-jobs`) | | |
+
+El job solo vence y encola: no envía avisos ni usa credenciales de ningún canal. Los avisos los envía el servicio enviador.
 
 ### Frontends (Vercel)
 
@@ -252,16 +255,21 @@ limiting) es un paso aparte, con su propia aprobación.
 ### Rate limiting sobre los endpoints públicos
 
 Los endpoints de la web de reservas (`reservas-api.agendemos.ar`) son públicos y sin sesión, así que el límite por IP lo
-pone el edge de Cloudflare además de los topes del servicio (hoy, el tamaño del cuerpo). Se crean el día del deploy, en Cloudflare >
-Security > WAF > Rate limiting rules, sobre el host `reservas-api.agendemos.ar`:
+pone el edge de Cloudflare además de los topes del servicio (hoy, el tamaño del cuerpo). Se crea el día del deploy, en
+Cloudflare > Security > WAF > Rate limiting rules. `ARCHITECTURE.md` registra la cuenta de Cloudflare en plan Free y
+**no está verificado cuántas reglas de rate limiting admite ese plan ni con qué campos y ventanas**: es un punto **a
+confirmar el día del deploy**, mirando el panel.
 
-- Una regla general sobre todo el host (límite por IP en una ventana corta).
-- Una regla más estricta sobre los endpoints que escriben o envían algo (pedir un código, reservar, cancelar), a medida que el servicio los exponga.
-- Cada regla se verifica con un bucle de `curl` que supere el umbral y devuelva 429, y comprobando que el tráfico
+- **Regla prioritaria (la que se crea primero): la de `reservas-api`.** Una sola regla sobre todo el host, por IP, con
+  la expresión `(http.host eq "reservas-api.agendemos.ar")`, una ventana corta y una acción de bloqueo que responda 429.
+- **Las demás reglas** (más estricta sobre lo que escribe o envía, a medida que el servicio lo exponga; login y `/auth/*`
+  de los backends con login; webhook del bot) **requieren comprobar en el panel cuántas reglas admite el plan, o subir de
+  plan**. Hasta confirmarlo no se dan por creadas: lo que el plan no admita queda como riesgo aceptado explícito.
+- Cada regla creada se verifica con un bucle de `curl` que supere el umbral y devuelva 429, y comprobando que el tráfico
   legítimo sigue pasando. Los umbrales concretos se fijan con datos del piloto: ahora no hay ninguno medido.
 
-Las mismas reglas valen para el webhook del bot y los logins (ver el checklist). El backend no confía en esa IP hasta
-que el acceso directo a `*.onrender.com` esté bloqueado (ver el checklist).
+El backend no confía en la IP de `CF-Connecting-IP` hasta que el acceso directo a `*.onrender.com` esté bloqueado (ver
+el checklist).
 
 ### Email: SPF y DKIM de Resend
 
@@ -271,7 +279,11 @@ muestra se crean en la zona de Cloudflare, todos en modo **solo DNS** (sin proxy
 `include:` de Resend), el de DKIM (los CNAME o el TXT que indique Resend) y, si Resend lo pide, el MX del subdominio de
 envío. No se copian valores de esta página: los da el panel de Resend en el momento. Se comprueba con un envío de prueba
 a una casilla ajena y mirando en el encabezado del mensaje que SPF y DKIM dan `pass`. Los emails de Supabase Auth
-(invitaciones) usan el SMTP propio de "Supabase Auth" con el mismo dominio.
+(invitaciones) también salen por Resend, por el SMTP propio de "Supabase Auth" (ver esa sección), con el mismo dominio.
+**Ese SMTP está a configurar** (hoy no hay una configuración documentada) y se recomienda que use una **clave de API de
+Resend propia para el SMTP**, distinta de la `RESEND_API_KEY` del enviador: así cada una se rota y se revoca por separado
+sin cortar el otro flujo (ver "Rotación de las credenciales nuevas"). Esa clave se carga solo en el panel de Supabase
+(Authentication > Emails > SMTP Settings), nunca en Render ni en el repo.
 
 ### Conexión de Google Calendar
 
@@ -336,11 +348,14 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] Los registros de `api.`, `admin-api.`, `reservas-api.` y `bot.` están en modo proxy (nube naranja) y las respuestas
   traen el header `cf-ray`: `curl -sI https://api.<dominio>/health | grep -i cf-ray`. Los de la raíz, `app.` y `admin.`
   (Vercel) y los de Resend (SPF/DKIM) están en solo DNS.
-- [ ] Las reglas de rate limiting de `reservas-api.` están creadas (ver "Rate limiting sobre los endpoints públicos") y
+- [ ] La regla de rate limiting de `reservas-api.` está creada (ver "Rate limiting sobre los endpoints públicos") y
   superar el umbral devuelve 429.
 - [ ] El acceso directo a `*.onrender.com` está bloqueado: Cloudflare agrega un header con un valor secreto (Transform
   Rules) y se rechaza lo que llega sin él. Verificar que `curl -si https://<servicio>.onrender.com/health` no devuelve
-  200. Esto es lo que hace confiable a `LOGIN_IP_HEADER`: si se puede entrar sin pasar por Cloudflare, el header de IP
+  200 en los servicios que pasan por Cloudflare (`api.`, `admin-api.`, `reservas-api.` y `bot.`). **Excepción
+  explícita: `turnos-enviador`.** No tiene dominio propio ni pasa por Cloudflare, no usa la IP del cliente para nada, y
+  su `/health` se consulta por su URL `onrender.com`, tanto desde Render como desde el monitor externo; ese 200 es lo
+  esperado. Esto es lo que hace confiable a `LOGIN_IP_HEADER`: si se puede entrar sin pasar por Cloudflare, el header de IP
   se puede falsificar.
 - [ ] `LOGIN_IP_HEADER=CF-Connecting-IP` cargada en dashboard-backend y admin-backend (sin ella el límite por IP cuenta a
   todos juntos). Probar: los intentos fallidos desde una IP no bloquean a otra.
@@ -348,8 +363,10 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   cadena real: 1 detrás de Render solo, 2 si además hay Cloudflare delante. Comprobar con intentos fallidos desde dos IP
   distintas que el límite cuenta cada una por separado y que una IP falsificada en el header no evade el límite. Opcional:
   `LOGIN_LIMITE_REFRESCO` (60 por IP y ventana) si el valor por defecto no sirve para el tráfico real.
-- [ ] Reglas de rate limit del edge (login, `/auth/*`, webhook del bot) creadas, y verificado que superar el umbral
-  devuelve 429 (un bucle de `curl` contra un endpoint de prueba) y que el tráfico legítimo sigue pasando.
+- [ ] Reglas de rate limit del edge: la de `reservas-api` creada primero (ver "Rate limiting sobre los endpoints
+  públicos") y verificada (superar el umbral devuelve 429 con un bucle de `curl` y el tráfico legítimo sigue pasando).
+  Las de login, `/auth/*` y webhook del bot: **a confirmar el día del deploy** cuántas reglas admite el plan de
+  Cloudflare, o subir de plan; las que no se creen quedan anotadas como riesgo aceptado.
 - [ ] Turnstile con claves reales: `TURNSTILE_SECRET_KEY` en el backend y `VITE_TURNSTILE_SITE_KEY` en Vercel del frontend
   correspondiente, **las dos a la vez** y con el redeploy del frontend. Probar el login en cada frontend. Con solo la
   secret nadie puede iniciar sesión.
@@ -368,7 +385,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   no lo lleva ni lo necesita.
 - [ ] La CSP de `apps/dashboard-frontend/vercel.json` y `apps/admin-frontend/vercel.json` tiene hoy `connect-src 'self' https:`
   (abierto porque el dominio no estaba definido); la de `apps/web-frontend/vercel.json` ya está acotada
-  (`connect-src 'self' https://*.ingest.us.sentry.io`) y se le suma el origen del backend de la web cuando exista. Con el dominio, acotar `connect-src` al backend de ese frontend (`https://api.<dominio>` o
+  (`connect-src 'self' https://*.ingest.us.sentry.io`) y se le suma el origen `https://reservas-api.agendemos.ar` (el backend de la web, ya en el Blueprint) cuando el frontend tenga cliente de API; hoy no llama a ningún backend. Con el dominio, acotar `connect-src` al backend de ese frontend (`https://api.<dominio>` o
   `https://admin-api.<dominio>`) y al host de ingesta de Sentry, redeploy y comprobar en la consola del navegador que
   el login y el envío de errores a Sentry siguen funcionando.
 
@@ -459,7 +476,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
    cualquier negocio, y probar la lectura anónima con `curl`.
 5. **Resend.** Crear la cuenta, agregar el dominio `agendemos.ar`, cargar en Cloudflare (solo DNS) los registros SPF y DKIM
    que muestra el panel y esperar a que figure verificado (ver "Email: SPF y DKIM de Resend"). Generar la clave de API
-   (la carga Franco en el panel de Render, nunca por chat).
+   (la carga Franco en el panel de Render, nunca por chat). Si se va a usar Resend para las invitaciones de Supabase Auth, generar **otra** clave para ese SMTP y cargarla solo en el panel de Supabase.
 6. **Render.** New > Blueprint, repo `turnos-saas`, rama `main`: crea los 5 web services y los 2 Cron Jobs. Render pide
    cada variable `sync: false`; se cargan con las tablas de arriba (las que dependen del dominio, con el dominio ya
    decidido). Confirmar que todos los servicios quedaron con Auto-Deploy desactivado. El primer build se dispara al
@@ -475,8 +492,8 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
    primer deploy a producción de cada uno (`vercel deploy --prod` o desde el panel: el deploy al push está desactivado).
    `web-frontend` todavía no se desplegó.
 10. **Cloudflare DNS y perímetro.** Los registros de los frontends y los de Resend en "solo DNS" (sin proxy); los de los
-    backends, con proxy. Las reglas de rate limiting y el bloqueo del acceso directo a `*.onrender.com` según el
-    checklist.
+    backends, con proxy. La regla de rate limiting de `reservas-api` (las demás, a confirmar según el plan de Cloudflare) y el
+    bloqueo del acceso directo a `*.onrender.com` según el checklist.
 11. **Google OAuth.** Registrar `GOOGLE_OAUTH_REDIRECT_URI` como URI de redirección autorizada en el cliente OAuth.
 12. **Comprobar.** `GET https://api.<dominio>/health`, `https://admin-api.<dominio>/health`,
     `https://reservas-api.<dominio>/health` y `https://bot.<dominio>/health` responden 200. Iniciar sesión en cada
@@ -497,18 +514,43 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 
 ## Rotación de las credenciales nuevas
 
-Todas se rotan con el mismo criterio que la clave de la Auth Admin API: primero se crea la nueva, se carga, se comprueba
-que el servicio funciona y recién después se revoca la anterior. Ningún valor pasa por el chat ni se versiona.
+No todas se rotan igual. Las claves de API (Resend) y las de Turnstile permiten crear la nueva, cargarla, comprobar y
+recién después revocar la anterior. **Las contraseñas de los roles de base de datos no**: no hay dos contraseñas
+vigentes a la vez. Ningún valor pasa por el chat ni se versiona.
+
+### Contraseñas de `web_reservas` y `enviador` (con corte)
+
+`scripts/setup_proyecto.py` asigna la contraseña con `alter role ... with password`: **la anterior deja de valer en el
+acto**. Desde ese momento las conexiones nuevas con la cadena vieja fallan, hasta que la variable del servicio en Render
+tenga la cadena nueva y el servicio se haya redeployado. Las conexiones que el pool ya tenía abiertas pueden seguir
+funcionando un rato, pero no se cuenta con eso. El script necesita `SETUP_DATABASE_URL` (la conexión del dueño de las
+migraciones) y el `--email` de una cuenta que ya exista en Auth, igual que en el primer deploy.
+
+Durante la ventana de corte el web-backend responde 503 y el enviador no reclama filas (quedan
+`pending` y se retoman solas al volver). Para acortarla:
+
+1. Generar la contraseña nueva en el gestor de contraseñas y armar de antemano la cadena de conexión completa.
+2. Elegir un horario de poco tráfico y tener abierto el panel de Render del servicio, en la pantalla de la variable.
+3. Correr `SETUP_DATABASE_URL=<...> python scripts/setup_proyecto.py --email <email> --pedir-passwords` contestando solo
+   la de ese rol (vacío = no cambiar).
+4. Sin demora, pegar la cadena nueva en `WEB_DATABASE_URL` o `ENVIADOR_DATABASE_URL` y guardar (Render redeploya al
+   guardar el cambio de una variable; si no lo hiciera, disparar el deploy a mano). La ventana dura desde el paso 3
+   hasta que el deploy nuevo responde `/health` 200; es de minutos.
+5. Comprobar `/health` y, en el web-backend, la página de un negocio; en el enviador, una fila del outbox que pasa de
+   `pending` a `sent`.
+
+Las contraseñas de los demás roles se rotan igual y con el mismo corte en su servicio.
+
+### Claves de API (sin corte)
 
 | Credencial | Dónde vive | Cómo se rota |
 |---|---|---|
-| Contraseña de `web_reservas` | `WEB_DATABASE_URL` en el panel de Render del web-backend | Generar una nueva en el gestor de contraseñas y correr `scripts/setup_proyecto.py --email <email> --pedir-passwords` contestando solo la de ese rol (vacío = no cambiar). Cargar la cadena nueva en `WEB_DATABASE_URL` y redeployar solo ese servicio; comprobar `/health` y una consulta de la página de un negocio |
-| Contraseña de `enviador` | `ENVIADOR_DATABASE_URL` en el panel de Render del enviador | Igual, con el rol `enviador`. Redeployar el enviador (se apaga ordenadamente) y comprobar `/health` y una fila del outbox |
-| `RESEND_API_KEY` | Panel de Render del enviador | Crear una clave nueva en Resend, cargarla, redeployar el enviador, comprobar un envío de prueba y recién entonces revocar la anterior en Resend |
-| Claves de Turnstile (cuando existan) | `TURNSTILE_SECRET_KEY` en el backend y `VITE_TURNSTILE_SITE_KEY` en Vercel | Se rotan **en par** (ver "Frontends"): crear el widget o rotar la secret en Cloudflare, cargar la secret en el backend y la site key en Vercel, redeploy del frontend y probar el flujo que protege |
+| `RESEND_API_KEY` del enviador | Panel de Render del enviador | Crear una clave nueva en Resend, cargarla en Render, redeployar el enviador, comprobar un envío de prueba y recién entonces revocar la anterior en Resend. No toca el SMTP de Supabase si éste usa su propia clave |
+| Clave de Resend del SMTP de Supabase (a configurar; recomendada propia) | Panel de Supabase (Authentication > Emails > SMTP Settings) | Crear otra clave en Resend, cambiarla en Supabase, invitar a una cuenta de prueba y comprobar que llega, y recién entonces revocar la anterior. **Si en cambio se decide reutilizar la `RESEND_API_KEY` del enviador, Supabase entra en su rotación**: hay que actualizar también el SMTP de Supabase antes de revocar la anterior, o las invitaciones dejan de salir |
+| Claves de Turnstile (cuando existan) | `TURNSTILE_SECRET_KEY` en el backend y `VITE_TURNSTILE_SITE_KEY` en Vercel | Se rotan **en par** (ver "Frontends"). Mientras backend y frontend no tengan el mismo widget el login falla, así que se prepara todo y se hace de una vez; **a confirmar en el panel de Cloudflare** si la secret anterior sigue vigente un tiempo tras rotarla. Cargar la secret en el backend, la site key en Vercel, redeploy del frontend y probar el flujo que protege |
 
-Las contraseñas del resto de los roles y la clave de la Auth Admin API siguen el procedimiento de sus secciones. Ante la
-sospecha de filtración de cualquiera de ellas, se rota de inmediato sin esperar al calendario.
+La clave de la Auth Admin API sigue el procedimiento de su sección. Ante la sospecha de filtración de cualquiera de ellas,
+se rota de inmediato sin esperar al calendario.
 
 ## Desplegar y revertir
 
@@ -606,18 +648,7 @@ instaladas.
 - **En local** (Python 3.10, sin instalar el proyecto): `python scripts/verificar_arranque.py --desde-fuentes` usa las
   mismas raíces de paquete que `pytest`. Requiere `uvicorn` importable.
 
-Salida de la corrida local (2026-10-06, Python 3.10, Supabase local con las migraciones de `supabase/migrations/`,
-`--desde-fuentes`):
-
-```
-OK   turnos-bot: uvicorn turnos_bot.main:app --host 0.0.0.0 --port $PORT -> GET /health = 200
-OK   turnos-dashboard-backend: uvicorn dashboard_backend.main:crear_app_desde_entorno --factory --host 0.0.0.0 --port $PORT -> GET /health = 200
-OK   turnos-admin-backend: uvicorn admin_backend.main:crear_app_desde_entorno --factory --host 0.0.0.0 --port $PORT -> GET /health = 200
-OK   turnos-job-purga: python -m jobs_purga -> exit 0
-OK   turnos-job-vencimiento: python -m jobs_vencimiento -> exit 0
-```
-
-Esa corrida es anterior a `turnos-web-backend` y `turnos-enviador`: el script ya los levanta (lee `render.yaml`), pero su salida no está pegada acá.
+La salida de cada corrida con los siete servicios queda en el job de integración del CI.
 
 La prueba con `pip install .` en un virtualenv limpio (Python 3.12) solo corre en el CI: ahí queda su salida.
 

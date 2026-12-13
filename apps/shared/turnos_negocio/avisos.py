@@ -1,14 +1,14 @@
 """Textos de los avisos al cliente que comparten más de una app (ARCHITECTURE.md §5.4.1).
 
-El aviso de vencimiento lo mandan dos caminos: el job de vencimiento y el bot (al liberar un pendiente vencido
-sobre su horario). Los dos construyen el mensaje acá, así el texto y la plantilla no pueden divergir.
-El texto lleva el turno (día, hora local y servicio) pero ningún dato del cliente.
+El aviso de vencimiento lo encolan el job de vencimiento (en SQL, al vencer un turno por tiempo) y el bot y el
+dashboard (al liberar un pendiente vencido sobre su horario); lo envían el servicio enviador y el envío inmediato del
+bot y del dashboard. Quien envía arma el mensaje acá, así el texto y la plantilla no pueden divergir. El texto lleva
+el turno (día, hora local y servicio) pero ningún dato del cliente.
 
 También viven acá los textos de los demás avisos de turno (los que manda el dashboard al aprobar, rechazar,
-cancelar o mover, y los de confirmación del bot): el servicio enviador (`enviador_app`, todos los canales) y el
-reescaneo del outbox (`jobs_vencimiento`, solo para fichas con un único Telegram verificado) los renderizan a partir
-del turno, sin depender de las apps que los encolaron (`mensaje_aviso_turno`). El asunto del email de cada plantilla
-sale de `asunto_aviso_turno`.
+cancelar o mover, y los de confirmación del bot): el servicio enviador (`enviador_app`, todos los canales) los
+renderiza a partir del turno, sin depender de las apps que los encolaron (`mensaje_aviso_turno`). El job de
+vencimiento no arma textos: solo encola. El asunto del email de cada plantilla sale de `asunto_aviso_turno`.
 
 Los avisos del cambio de horario al cliente (aprobado, rechazado, vencido) y los avisos al negocio (reserva,
 cancelación, movimiento y pedido de aprobación) se arman acá también, con los nombres de plantilla que admite el
@@ -139,14 +139,15 @@ def inicio_del_aviso(fila: Any, destino: Any) -> datetime:
 
 
 def plantillas_conocidas() -> frozenset[str]:
-    """Plantillas de turno que el reescaneo del job de vencimiento sabe enviar (no incluye cambio de horario)."""
+    """Plantillas de turno que no son de cambio de horario ni del negocio: las que listan las tres listas de
+    `reclamar_avisos_telegram` (función SQL que hoy no llama ningún proceso) y el CHECK del outbox sin las de cambio."""
     return frozenset(
         {PLANTILLA_VENCIMIENTO, PLANTILLA_RESERVA_CONFIRMADA, PLANTILLA_RESERVA_PENDIENTE, *PLANTILLAS_DASHBOARD}
     )
 
 
 def plantillas_cliente() -> frozenset[str]:
-    """Todas las plantillas de aviso al cliente que admite la base (las del reescaneo y las de cambio de horario)."""
+    """Todas las plantillas de aviso al cliente que admite la base (las de turno y las de cambio de horario)."""
     return plantillas_conocidas() | frozenset(PLANTILLAS_CAMBIO_HORARIO)
 
 

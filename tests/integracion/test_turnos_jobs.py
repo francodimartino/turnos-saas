@@ -37,6 +37,12 @@ async def escenario(db_superuser):
         d["tenant"],
     )
     await db_superuser.execute(
+        "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
+        "values ($1, $2, 'telegram', 'u-it', now())",
+        d["tenant"],
+        d["cliente"],
+    )
+    await db_superuser.execute(
         "insert into public.booking_packs "
         "(id, tenant_id, end_customer_id, service_id, total_sessions, used_sessions, origin) "
         "values ($1, $2, $3, $4, 5, 1, 'manual_grant')",
@@ -64,12 +70,14 @@ async def escenario(db_superuser):
     finally:
         t = d["tenant"]
         for tabla in (
+            "notification_outbox",
             "notifications_log",
             "bookings",
             "booking_packs",
             "bot_sessions",
             "professionals",
             "services",
+            "canales_cliente",
             "end_customers",
         ):
             await db_superuser.execute(f"delete from public.{tabla} where tenant_id = $1", t)
@@ -84,10 +92,17 @@ async def test_expire_pending_bookings_como_scheduler_job(conectar_como, db_supe
     assert len(propias) == 1
     fila = propias[0]
     assert fila["booking_id"] == d["vencido"]
-    assert (fila["channel"], fila["channel_user_id"], fila["notify"]) == ("telegram", "u-it", True)
-    assert fila["end_customer_id"] == d["cliente"]
-    assert fila["starts_at"] == datetime.fromisoformat("2031-01-01T10:00:00+00:00")
-    assert fila["service_name"] == "S"
+    assert sorted(fila.keys()) == ["booking_id", "outbox_id", "tenant_id"]  # sin datos personales
+    encolada = await db_superuser.fetchrow(
+        "select tenant_id, channel, template, status, next_attempt_at <= now() as inmediata, "
+        "params ->> 'booking_id' as turno "
+        "from public.notification_outbox where id = $1",
+        fila["outbox_id"],
+    )
+    assert (encolada["tenant_id"], encolada["channel"], encolada["template"], encolada["status"]) == (
+        d["tenant"], "telegram", "turno_vencido", "pending",
+    )  # fmt: skip
+    assert encolada["inmediata"] and encolada["turno"] == str(d["vencido"])
 
     estados = {
         r["id"]: r["status"]

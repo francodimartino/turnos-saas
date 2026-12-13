@@ -5,15 +5,20 @@ destinatarios ni envía. Los destinatarios los resuelve quien envía (`resolve_o
 
 Qué se envía al instante y qué queda pendiente. Tras el COMMIT, el bot y el dashboard envían el aviso en el
 momento SOLO si la ficha tiene como único canal verificado un Telegram (`FichaParaAviso.solo_telegram`): envían
-por Telegram y cierran la fila (`sent`/`failed`), con el primer intento del reescaneo a los 300 segundos. Con
-cualquier otro canal verificado (email, WhatsApp o un segundo Telegram) no se envía al instante ni se cierra la
-fila: queda `pending` con primer intento inmediato (0 segundos), para un proceso que envíe por todos los canales,
-que hoy no existe (el reescaneo del job de vencimiento tampoco la retoma: solo toma fichas de un único Telegram).
-Una ficha sin ningún canal verificado no recibe fila (`sin_canal`) y una anonimizada tampoco.
-`solo_telegram` es la misma condición que `reclamar_avisos_telegram` aplica en SQL: ficha vigente con exactamente un
-canal verificado en `canales_cliente` y que ese canal sea un Telegram. Se lee en la transacción del cambio
-(`leer_ficha_para_aviso`); un canal que otra transacción verifique después de esa lectura y antes del COMMIT no se
-ve, y en ese caso el envío inmediato cierra la fila como antes.
+por Telegram y cierran la fila (`sent`/`failed`), con el primer intento del servicio enviador a los 300 segundos (si el
+envío inmediato no la cerró, la envía él). Con cualquier otro canal verificado (email, WhatsApp o un segundo
+Telegram) no se envía al instante ni se cierra la fila: queda `pending` con primer intento inmediato (0 segundos) y la
+envía el servicio enviador por todos los canales verificados. Una ficha sin ningún canal verificado no recibe fila
+(`sin_canal`) y una anonimizada tampoco.
+`solo_telegram` es la condición del envío inmediato (y la que `reclamar_avisos_telegram`, función SQL que hoy no llama
+ningún proceso, aplica en SQL): ficha vigente con exactamente un canal verificado en `canales_cliente` y que ese canal
+sea un Telegram. Se lee en la transacción del cambio (`leer_ficha_para_aviso`); un canal que otra transacción verifique
+después de esa lectura y antes del COMMIT no se ve, y en ese caso el envío inmediato cierra la fila como antes.
+
+El job de vencimiento aplica la misma regla de quién recibe aviso (ficha vigente con al menos un canal verificado,
+con el canal de origen de `canal_origen`) en las funciones SQL `expire_pending_bookings` y
+`revert_expired_booking_changes`, porque su rol no lee tablas; no envía nada al instante, así que sus filas nacen
+`pending` con primer intento inmediato. Un test compara las dos implementaciones.
 
 Funciones (todas reciben la conexión de la transacción, con contexto de tenant):
 
@@ -35,9 +40,9 @@ Funciones (todas reciben la conexión de la transacción, con contexto de tenant
   al COMMIT de los que cumplen la regla.
 
 Lo encolado guarda solo el turno (`booking_id` e `inicio`), sin texto ni datos personales. Los textos los arma
-`turnos_negocio.mensaje_aviso_turno` en el reescaneo del job de vencimiento (solo fichas de un único Telegram); el
-envío inmediato del bot y del dashboard usa sus propios textos. Los avisos `cambio_horario_aprobado` y
-`cambio_horario_rechazado` los encola el dashboard al resolver el cambio.
+`turnos_negocio.mensaje_aviso_turno` en el servicio enviador (todas las plantillas y canales); el envío inmediato
+del bot y del dashboard usa sus propios textos. Los avisos `cambio_horario_aprobado` y `cambio_horario_rechazado` los
+encola el dashboard al resolver el cambio.
 Con un dato inválido las funciones lanzan `AvisoInvalido` (con `codigo`) sin tocar la base: `plantilla_invalida`,
 `canal_invalido`, `demora_invalida` o `inicio_sin_zona`.
 """
@@ -60,7 +65,7 @@ from turnos_dominio.alta import Liberado
 
 # Canales de origen de un aviso al cliente que admite el CHECK de `notification_outbox`.
 CANALES_DE_AVISO = frozenset({"telegram", "whatsapp", "email"})
-# Ventana en que el envío inmediato posterior al COMMIT tiene prioridad sobre el reescaneo.
+# Ventana en que el envío inmediato posterior al COMMIT tiene prioridad sobre el servicio enviador.
 PRIMER_INTENTO_CLIENTE_EN_SEGUNDOS = 300
 PRIMER_INTENTO_NEGOCIO_EN_SEGUNDOS = 0
 _MAXIMO_DEMORA_SEGUNDOS = 86400  # tope que acepta la base
@@ -179,7 +184,7 @@ class FichaParaAviso:
 
     @property
     def solo_telegram(self) -> bool:
-        """Único canal verificado = un Telegram: la condición del envío inmediato y la de `reclamar_avisos_telegram`."""
+        """Único canal verificado = un Telegram: la condición del envío inmediato."""
         return (
             not self.anonimizada
             and self.verificados == 1

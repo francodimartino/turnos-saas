@@ -1,100 +1,76 @@
-"""Job de vencimiento con una base simulada: aislamiento de fallos, avisos y reporte, sin Postgres."""
+"""Job de vencimiento con una base simulada: solo vence y encola, no reclama ni envía nada; sin Postgres.
 
+Las filas simuladas tienen las columnas que devuelven las funciones reales (`tenant_id`, `booking_id`, `outbox_id`);
+lo que depende de SQL (a quién se le encola, con qué canal y cuándo) se prueba en `test_integracion.py` y en pgTAP.
+"""
+
+import ast
 import json
-import secrets
+import logging
+import pathlib
+import re
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 
-import httpx
 import pytest
-from platform_tenancy.testing import TransaccionPorExecute
-from turnos_negocio import mensaje_vencimiento
 
 from jobs_vencimiento import Resultado, ejecutar
 
-TOKEN = f"{secrets.randbelow(10**9)}:{secrets.token_urlsafe(24)}"
-CHAT_PII = "5491155550001"
-INICIO = datetime(2026, 10, 21, 15, 30, tzinfo=timezone.utc)  # noqa: UP017  # miércoles 21/10 12:30 en Buenos Aires
-SERVICIO = "Corte de pelo"
+SQL_VENCER = "select * from public.expire_pending_bookings()"
+SQL_CAMBIOS = "select * from public.revert_expired_booking_changes()"
+SQL_PODA_SESIONES = "select public.prune_bot_sessions()"
+SQL_PODA_OUTBOX = "select public.prune_notification_outbox($1)"
+MOTIVO_PII = "5491155550001"  # un dato del cliente que jamás tiene que aparecer en un reporte ni en un log
 
 
-class ConexionFalsa(TransaccionPorExecute):
+class ConexionFalsa:
     def __init__(self, base):
         self.base = base
-        self.contexto = None
-
-    async def execute(self, sql, *args):
-        if "set_config('app.current_tenant_id'" in sql:
-            self.contexto = args[0]
-        return
 
     async def fetch(self, sql, *args):
-        if "reclamar_avisos_telegram" in sql:
-            return []  # el reescaneo del outbox tiene su propia suite (test_reescaneo_unitario.py)
-        assert "expire_pending_bookings" in sql
-        return self.base.filas
+        self.base.sentencias.append((sql, args))
+        if sql in self.base.fallan:
+            raise RuntimeError(f"roto con {MOTIVO_PII}")
+        if sql == SQL_VENCER:
+            return self.base.vencidos
+        if sql == SQL_CAMBIOS:
+            return self.base.cambios
+        raise AssertionError(f"el job no puede ejecutar: {sql}")
 
     async def fetchval(self, sql, *args):
-        if "prune_bot_sessions" in sql:
-            if self.base.falla_prune:
-                raise RuntimeError("prune roto")
-            return self.base.borradas
-        if "prune_notification_outbox" in sql:
-            return 0
-        if "complete_notification_outbox" in sql:
-            return True
-        if "find_integration" in sql:
-            return self.base.integraciones.get(self.contexto)
-        if "get_integration_secret" in sql:
-            return json.dumps({"bot_token": TOKEN})
-        if "record_notification_attempt" in sql:
-            self.base.registros.append(args)
-            return uuid.uuid4()
-        raise AssertionError(sql)
+        self.base.sentencias.append((sql, args))
+        if sql in self.base.fallan:
+            raise RuntimeError(f"roto con {MOTIVO_PII}")
+        if sql == SQL_PODA_SESIONES:
+            return self.base.sesiones
+        if sql == SQL_PODA_OUTBOX:
+            return self.base.podadas
+        raise AssertionError(f"el job no puede ejecutar: {sql}")
+
+    async def execute(self, sql, *args):
+        raise AssertionError(f"el job no ejecuta sentencias propias: {sql}")
 
 
 class BaseFalsa:
-    def __init__(self, filas):
-        self.filas = filas
-        self.integraciones = {}
-        self.registros = []
-        self.borradas = 3
-        self.falla_prune = False
+    def __init__(self, vencidos=(), cambios=(), sesiones=3, podadas=7, fallan=()):
+        self.vencidos = list(vencidos)
+        self.cambios = list(cambios)
+        self.sesiones = sesiones
+        self.podadas = podadas
+        self.fallan = set(fallan)
+        self.sentencias: list[tuple[str, tuple]] = []
 
     @asynccontextmanager
     async def acquire(self):
         yield ConexionFalsa(self)
 
-
-def fila(tenant, notify=True, con_cliente=False, chat=CHAT_PII):
-    datos = {
-        "tenant_id": tenant,
-        "booking_id": uuid.uuid4(),
-        "channel": "telegram" if notify else None,
-        "channel_user_id": chat if notify else None,
-        "notify": notify,
-        "starts_at": INICIO,
-        "service_name": SERVICIO,
-    }
-    if con_cliente:
-        datos["end_customer_id"] = uuid.uuid4()
-    return datos
+    @property
+    def sqls(self):
+        return [s for s, _ in self.sentencias]
 
 
-async def _sin_espera(_):
-    return None
-
-
-def _http(enviados, falla_para=None):
-    def handler(req):
-        cuerpo = json.loads(req.content)
-        if falla_para and cuerpo["chat_id"] == falla_para:
-            return httpx.Response(400, json={"ok": False, "error_code": 400, "description": "chat not found"})
-        enviados.append(cuerpo)
-        return httpx.Response(200, json={"ok": True})
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+def fila(tenant, con_aviso=True):
+    return {"tenant_id": tenant, "booking_id": uuid.uuid4(), "outbox_id": uuid.uuid4() if con_aviso else None}
 
 
 class Reportes:
@@ -105,72 +81,141 @@ class Reportes:
         self.items.append((descripcion, etiquetas))
 
 
-async def test_avisa_a_quienes_corresponde_y_poda_sesiones():
+async def test_vence_cuenta_los_avisos_encolados_y_poda():
     t1, t2 = uuid.uuid4(), uuid.uuid4()
-    base = BaseFalsa([fila(t1), fila(t2, notify=False)])
-    base.integraciones = {str(t1): uuid.uuid4()}
-    enviados, reportes = [], Reportes()
-    r = await ejecutar(base, cliente_http=_http(enviados), esperar=_sin_espera, reportar=reportes)
-    assert (r.vencidos, r.avisados, r.sin_aviso, r.fallos, r.sesiones_borradas) == (2, 1, 1, 0, 3)
-    assert [e["chat_id"] for e in enviados] == [CHAT_PII]
-    assert enviados[0]["text"] == mensaje_vencimiento(INICIO, SERVICIO)
-    assert "Corte de pelo" in enviados[0]["text"] and "miércoles 21/10 a las 12:30" in enviados[0]["text"]
+    base = BaseFalsa(vencidos=[fila(t1), fila(t2), fila(t2, con_aviso=False)], cambios=[fila(t1), fila(t1, False)])
+    reportes = Reportes()
+    r = await ejecutar(base, reportar=reportes)
+    assert (r.vencidos, r.avisos_encolados, r.sin_aviso) == (3, 2, 1)
+    assert (r.cambios_vencidos, r.cambios_avisos_encolados, r.cambios_sin_aviso) == (2, 1, 1)
+    assert (r.sesiones_borradas, r.outbox_podadas, r.fallos, r.exit_code) == (3, 7, 0, 0)
     assert reportes.items == []
-    assert r.exit_code == 0
 
 
-async def test_un_fallo_no_corta_el_lote_y_se_reporta_sin_pii():
-    t1, t2, t3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    malo = "999000111"
-    base = BaseFalsa([fila(t1, chat=malo), fila(t2), fila(t3)])
-    base.integraciones = {str(t1): uuid.uuid4(), str(t3): uuid.uuid4()}  # t2 sin integración
-    enviados, reportes = [], Reportes()
-    r = await ejecutar(base, cliente_http=_http(enviados, falla_para=malo), esperar=_sin_espera, reportar=reportes)
-    assert (r.avisados, r.fallos, r.sesiones_borradas) == (1, 2, 3)
-    assert r.exit_code == 1
-    assert len(reportes.items) == 2
-    volcado = json.dumps([(d, {k: str(v) for k, v in e.items()}) for d, e in reportes.items])
-    assert CHAT_PII not in volcado and malo not in volcado and TOKEN not in volcado
+async def test_el_job_solo_ejecuta_las_cuatro_funciones_de_vencimiento_y_poda_en_ese_orden():
+    base = BaseFalsa(vencidos=[fila(uuid.uuid4())], cambios=[fila(uuid.uuid4())])
+    await ejecutar(base, retencion_outbox_dias=45)
+    assert base.sqls == [SQL_VENCER, SQL_CAMBIOS, SQL_PODA_SESIONES, SQL_PODA_OUTBOX]
+    assert base.sentencias[-1][1] == (45,)
 
 
-async def test_con_end_customer_id_registra_en_notifications_log():
-    t1 = uuid.uuid4()
-    f = fila(t1, con_cliente=True)
-    base = BaseFalsa([f])
-    base.integraciones = {str(t1): uuid.uuid4()}
-    await ejecutar(base, cliente_http=_http([]), esperar=_sin_espera, reportar=Reportes())
-    estados = [a[3] for a in base.registros]  # record_notification_attempt($1..$7): status es $4
-    assert estados == ["pending", "sent"]
-    assert all(a[0] == f["end_customer_id"] for a in base.registros)
+async def test_el_job_no_reclama_ni_resuelve_ni_envia_el_outbox():
+    base = BaseFalsa(vencidos=[fila(uuid.uuid4()) for _ in range(5)], cambios=[fila(uuid.uuid4())])
+    await ejecutar(base)
+    texto = " ".join(base.sqls)
+    for funcion in (
+        "claim_notification_outbox",
+        "reclamar_avisos_telegram",
+        "resolve_outbox_delivery",
+        "complete_notification_outbox",
+        "record_notification_attempt",
+        "find_integration",
+        "get_integration_secret",
+        "registrar_entrega_outbox",
+    ):
+        assert funcion not in texto, funcion
 
 
-async def test_si_falla_prune_igual_procesa_avisos_y_sale_con_error():
-    t1 = uuid.uuid4()
-    base = BaseFalsa([fila(t1)])
-    base.integraciones = {str(t1): uuid.uuid4()}
-    base.falla_prune = True
-    enviados, reportes = [], Reportes()
-    r = await ejecutar(base, cliente_http=_http(enviados), esperar=_sin_espera, reportar=reportes)
-    assert r.avisados == 1 and r.exit_code == 1 and len(reportes.items) == 1
+async def test_dos_tenants_con_vencidos_se_cuentan_sin_mezclar_y_el_job_no_les_pide_nada_por_tenant():
+    a, b = uuid.uuid4(), uuid.uuid4()
+    base = BaseFalsa(vencidos=[fila(a), fila(a), fila(b)], cambios=[fila(b)])
+    r = await ejecutar(base)
+    assert (r.vencidos, r.avisos_encolados, r.cambios_vencidos) == (3, 3, 1)
+    assert all(not args for sql, args in base.sentencias if sql in {SQL_VENCER, SQL_CAMBIOS})
+
+
+@pytest.mark.parametrize(
+    ("falla", "esperado"),
+    [
+        (SQL_VENCER, "no se pudo vencer turnos"),
+        (SQL_CAMBIOS, "no se pudo vencer cambios de horario"),
+        (SQL_PODA_SESIONES, "no se pudo podar sesiones del bot"),
+        (SQL_PODA_OUTBOX, "no se pudo podar el outbox de avisos"),
+    ],
+)
+async def test_un_paso_que_falla_se_reporta_sin_datos_y_no_corta_los_demas(falla, esperado):
+    base = BaseFalsa(vencidos=[fila(uuid.uuid4())], cambios=[fila(uuid.uuid4())], fallan={falla})
+    reportes = Reportes()
+    r = await ejecutar(base, reportar=reportes)
+    assert r.fallos == 1 and r.exit_code == 1 and not r.ok
+    assert reportes.items == [(esperado, {"motivo": "RuntimeError"})]
+    assert len(base.sqls) == 4  # los cuatro pasos corrieron
+    assert MOTIVO_PII not in json.dumps(reportes.items)
+
+
+async def test_si_falla_vencer_el_resto_cuenta_sus_filas_y_los_contadores_no_quedan_negativos():
+    base = BaseFalsa(cambios=[fila(uuid.uuid4())], fallan={SQL_VENCER})
+    r = await ejecutar(base, reportar=Reportes())
+    assert (r.vencidos, r.avisos_encolados, r.sin_aviso) == (0, 0, 0)
+    assert (r.cambios_vencidos, r.cambios_avisos_encolados) == (1, 1)
 
 
 async def test_sin_vencidos_no_hace_nada():
-    r = await ejecutar(BaseFalsa([]), cliente_http=_http([]), esperar=_sin_espera, reportar=Reportes())
-    assert (r.vencidos, r.avisados, r.fallos, r.exit_code) == (0, 0, 0, 0)
+    r = await ejecutar(BaseFalsa(sesiones=0, podadas=0), reportar=Reportes())
+    assert (r.vencidos, r.avisos_encolados, r.cambios_vencidos, r.fallos, r.exit_code) == (0, 0, 0, 0, 0)
 
 
-def test_sin_select_directo_a_tablas():
-    import pathlib
+async def test_el_resumen_de_la_corrida_se_loguea_con_todos_los_contadores_y_sin_datos_personales(caplog):
+    a = uuid.uuid4()
+    base = BaseFalsa(vencidos=[fila(a), fila(a, False)], cambios=[fila(a)])
+    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+        await ejecutar(base, reportar=Reportes())
+    (registro,) = [x for x in caplog.records if x.getMessage() == "vencimiento_terminado"]
+    campos = {k: v for k, v in vars(registro).items() if k in registro.__dict__ and not k.startswith("_")}
+    for clave, valor in {
+        "vencidos": 2,
+        "avisos_encolados": 1,
+        "sin_aviso": 1,
+        "cambios_vencidos": 1,
+        "cambios_avisos_encolados": 1,
+        "cambios_sin_aviso": 0,
+        "fallos": 0,
+        "sesiones_borradas": 3,
+        "outbox_podadas": 7,
+    }.items():
+        assert campos[clave] == valor, clave
+    assert str(a) not in json.dumps({k: str(v) for k, v in campos.items()})
 
+
+async def test_un_fallo_se_loguea_con_el_tipo_del_error_y_nunca_con_su_mensaje(caplog):
+    base = BaseFalsa(fallan={SQL_VENCER})
+    with caplog.at_level(logging.ERROR, logger="jobs_vencimiento"):
+        await ejecutar(base, reportar=Reportes())
+    (registro,) = [x for x in caplog.records if x.getMessage() == "vencimiento_fallo"]
+    assert registro.motivo == "RuntimeError" and registro.descripcion == "no se pudo vencer turnos"
+    assert MOTIVO_PII not in caplog.text
+
+
+def _fuentes_del_job():
     import jobs_vencimiento
 
     raiz = pathlib.Path(jobs_vencimiento.__file__).parent
-    fuente = "\n".join(p.read_text(encoding="utf-8") for p in raiz.glob("*.py"))
-    import re
+    return {p.name: p.read_text(encoding="utf-8") for p in raiz.glob("*.py")}
 
+
+def test_sin_select_directo_a_tablas():
+    fuente = "\n".join(_fuentes_del_job().values())
     # `from public.<función>(` es una llamada a función; sin paréntesis sería una tabla.
     assert not re.search(r"(?i)\bfrom\s+public\.\w+\b(?!\()", fuente)
     assert not re.search(r"(?i)\b(insert\s+into|update\s+public|delete\s+from)\b", fuente)
+
+
+def test_el_job_no_importa_nada_de_envio_ni_de_credenciales():
+    prohibidos = {"httpx", "platform_notifications", "platform_secrets", "turnos_negocio", "turnos_email", "telegram"}
+    for nombre, fuente in _fuentes_del_job().items():
+        importados = set()
+        for nodo in ast.walk(ast.parse(fuente)):
+            if isinstance(nodo, ast.Import):
+                importados |= {a.name.split(".")[0] for a in nodo.names}
+            elif isinstance(nodo, ast.ImportFrom) and nodo.module:
+                importados.add(nodo.module.split(".")[0])
+        assert not importados & prohibidos, f"{nombre} importa {importados & prohibidos}"
+
+
+def test_el_job_no_llama_a_las_funciones_del_outbox_que_ahora_son_del_enviador():
+    fuente = "\n".join(_fuentes_del_job().values())
+    for nombre in ("claim_notification_outbox", "reclamar_avisos_telegram", "resolve_outbox_delivery"):
+        assert not re.search(rf"""["'`(\s]{nombre}\(|public\.{nombre}""", fuente), nombre
 
 
 def test_main_sin_configuracion_sale_con_error(monkeypatch):
@@ -181,112 +226,19 @@ def test_main_sin_configuracion_sale_con_error(monkeypatch):
     assert main() == 1
 
 
-# --- Corte por credencial caída y envío paralelo acotado ---
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [(None, 30), ("45", 45), ("0", 30), ("366", 30), ("1", 1), ("365", 365), ("abc", 30), ("", 30)],
+)
+def test_la_retencion_del_outbox_se_acota_a_lo_que_acepta_la_base(monkeypatch, valor, esperado):
+    from jobs_vencimiento.__main__ import _entero
+    from jobs_vencimiento.proceso import RETENCION_OUTBOX_DIAS_POR_DEFECTO
 
-
-def _http_lento(demora, estado=200, activos=None):
-    """Telegram simulado que tarda `demora` s por envío; `activos` registra la concurrencia máxima y los intentos."""
-    import asyncio
-
-    async def handler(req):
-        activos["intentos"] += 1
-        activos["ahora"] += 1
-        activos["max"] = max(activos["max"], activos["ahora"])
-        await asyncio.sleep(demora)
-        activos["ahora"] -= 1
-        if estado == 200:
-            return httpx.Response(200, json={"ok": True})
-        return httpx.Response(estado, json={"ok": False, "error_code": estado, "description": "Unauthorized"})
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
-
-
-def _activos():
-    return {"intentos": 0, "ahora": 0, "max": 0}
-
-
-async def test_token_revocado_corta_al_tenant_con_un_unico_intento_y_un_unico_fallo():
-    t1 = uuid.uuid4()
-    filas = [fila(t1, con_cliente=True, chat=f"{CHAT_PII}{i}") for i in range(30)]
-    base = BaseFalsa(filas)
-    base.integraciones = {str(t1): uuid.uuid4()}
-    activos, reportes = _activos(), Reportes()
-    r = await ejecutar(base, cliente_http=_http_lento(0, 401, activos), esperar=_sin_espera, reportar=reportes)
-    assert activos["intentos"] == 1
-    assert (r.vencidos, r.avisados, r.fallos, r.omitidos) == (30, 0, 1, 29)
-    assert r.exit_code == 1
-    assert len(reportes.items) == 1
-    # Los 30 avisos quedan registrados como failed (el de la sonda recorre pending/failed por el envío).
-    assert sum(1 for a in base.registros if a[3] == "failed") == 30
-    volcado = json.dumps([(d, {k: str(v) for k, v in e.items()}) for d, e in reportes.items])
-    assert TOKEN not in volcado and CHAT_PII not in volcado
-    assert all(TOKEN not in str(a) for a in base.registros)
-
-
-async def test_credencial_inexistente_corta_sin_intentar_ningun_envio():
-    t1 = uuid.uuid4()
-    base = BaseFalsa([fila(t1, con_cliente=True) for _ in range(5)])  # sin integración
-    activos = _activos()
-    r = await ejecutar(base, cliente_http=_http_lento(0, 200, activos), esperar=_sin_espera, reportar=Reportes())
-    assert activos["intentos"] == 0
-    assert (r.fallos, r.omitidos) == (1, 4)
-
-
-async def test_un_tenant_revocado_no_afecta_a_otro():
-    malo, bueno = uuid.uuid4(), uuid.uuid4()
-    base = BaseFalsa([fila(malo, chat="777") for _ in range(3)] + [fila(bueno) for _ in range(3)])
-    base.integraciones = {str(malo): uuid.uuid4(), str(bueno): uuid.uuid4()}
-
-    def handler(req):
-        if json.loads(req.content)["chat_id"] == "777":  # el chat marca al tenant revocado
-            return httpx.Response(403, json={"ok": False, "error_code": 403, "description": "Forbidden"})
-        return httpx.Response(200, json={"ok": True})
-
-    r = await ejecutar(
-        base,
-        cliente_http=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
-        esperar=_sin_espera,
-        reportar=Reportes(),
-    )
-    assert (r.avisados, r.fallos, r.omitidos) == (3, 1, 2)
-
-
-async def test_30_envios_lentos_respetan_la_concurrencia_y_terminan_acotados():
-    import time
-
-    tenants = [uuid.uuid4() for _ in range(6)]
-    base = BaseFalsa([fila(t) for t in tenants for _ in range(5)])
-    base.integraciones = {str(t): uuid.uuid4() for t in tenants}
-    activos = _activos()
-    inicio = time.monotonic()
-    r = await ejecutar(
-        base, cliente_http=_http_lento(0.05, 200, activos), esperar=_sin_espera, reportar=Reportes(), concurrencia=5
-    )
-    duracion = time.monotonic() - inicio
-    assert r.avisados == 30 and r.exit_code == 0
-    assert activos["max"] == 5
-    assert duracion < 30 * 0.05 / 2  # muy por debajo del envío secuencial (1,5 s)
-
-
-async def test_el_plazo_total_acota_la_corrida_y_cuenta_lo_pendiente_como_fallo():
-    import time
-
-    t1 = uuid.uuid4()
-    base = BaseFalsa([fila(t1) for _ in range(30)])
-    base.integraciones = {str(t1): uuid.uuid4()}
-    reportes = Reportes()
-    inicio = time.monotonic()
-    r = await ejecutar(
-        base,
-        cliente_http=_http_lento(5, 200, _activos()),
-        esperar=_sin_espera,
-        reportar=reportes,
-        concurrencia=5,
-        plazo_total=0.2,
-    )
-    assert time.monotonic() - inicio < 2
-    assert r.avisados == 0 and r.fallos == 30 and r.sesiones_borradas == 3
-    assert len(reportes.items) == 1
+    if valor is None:
+        monkeypatch.delenv("OUTBOX_RETENCION_DIAS", raising=False)
+    else:
+        monkeypatch.setenv("OUTBOX_RETENCION_DIAS", valor)
+    assert _entero("OUTBOX_RETENCION_DIAS", RETENCION_OUTBOX_DIAS_POR_DEFECTO, 1, 365) == esperado
 
 
 class Checkins:

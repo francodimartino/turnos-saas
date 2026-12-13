@@ -6,7 +6,7 @@ transacción de la request ya cerró, así que el registrador abre la suya con `
 `lambda: tenant_tx(pool, tenant_id)`).
 
 La única implementación sobre la base es `RegistradorFuncion`: `public.record_notification_attempt(...)`
-(SECURITY DEFINER), que usan el bot, el dashboard y el job de vencimiento. Ningún rol de aplicación escribe
+(SECURITY DEFINER), que usan el bot, el dashboard y el servicio enviador. Ningún rol de aplicación escribe
 `notifications_log` con SQL directo.
 
 `last_error` es solo código/mensaje del proveedor: la tabla y la función lo truncan a 500 caracteres.

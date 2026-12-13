@@ -30,6 +30,14 @@ def test_los_valores_por_defecto():
     assert c.concurrencia_envios == 10
 
 
+def test_la_politica_de_reintentos_por_defecto_es_de_tres_reintentos_con_espera_creciente():
+    from platform_notifications import BACKOFF_POR_DEFECTO
+
+    assert BACKOFF_POR_DEFECTO == (1, 5, 25)
+    c = _config()
+    assert (c.arriendo_seg, c.max_intentos) == (900, 5)  # espera de una fila reprogramada y reclamos máximos
+
+
 def test_acepta_el_usuario_del_pooler_de_supabase():
     c = _config(ENVIADOR_DATABASE_URL="postgresql://enviador.abcdef:x@h:6543/postgres")
     assert c.dsn.startswith("postgresql://enviador.abcdef:")
