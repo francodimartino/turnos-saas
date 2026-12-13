@@ -9,7 +9,7 @@ declare
   v_rol text;
 begin
   foreach v_rol in array array['bot_service', 'dashboard_service', 'platform_admin',
-                               'platform_admin_readonly', 'purge_job', 'scheduler_job'] loop
+                               'platform_admin_readonly', 'purge_job', 'scheduler_job', 'enviador'] loop
     execute format('grant %I to current_user with inherit false, set true', v_rol);
   end loop;
 end
@@ -101,11 +101,12 @@ update public.end_customers set deleted_at = now() where id = '00000000-0000-000
 
 -- Estructura y permisos
 select ok(  -- 1
-  has_function_privilege('scheduler_job', 'public.resolve_outbox_delivery(uuid)', 'execute')
+  has_function_privilege('enviador', 'public.resolve_outbox_delivery(uuid)', 'execute')
+  and not has_function_privilege('scheduler_job', 'public.resolve_outbox_delivery(uuid)', 'execute')
   and not has_function_privilege('bot_service', 'public.resolve_outbox_delivery(uuid)', 'execute')
   and not has_function_privilege('dashboard_service', 'public.resolve_outbox_delivery(uuid)', 'execute')
   and not has_function_privilege('purge_job', 'public.resolve_outbox_delivery(uuid)', 'execute'),
-  'resolve_outbox_delivery: solo scheduler_job');
+  'resolve_outbox_delivery: solo el enviador');
 select is(  -- 2
   (select string_agg(x.nombre, ',' order by x.n)
      from pg_proc p, unnest(p.proargnames, p.proargmodes) with ordinality as x(nombre, modo, n)
@@ -150,7 +151,7 @@ select is((select count(*)::int from public.expire_pending_bookings() r  -- 8
 
 -- resolve_outbox_delivery (exige el contexto de tenant: lo fija quien envia por cada fila reclamada)
 select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000061a1', true);
-select is(pg_temp.como('scheduler_job', format(  -- 9
+select is(pg_temp.como('enviador', format(  -- 9
   $q$select r.channel_user_id || '|' || r.service_name || '|' || r.professional_name || '|' || r.booking_status
             || '|' || r.tenant_active::text || '|' || to_char(r.starts_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI')
        from public.resolve_outbox_delivery(%L) r$q$,
@@ -161,14 +162,14 @@ select is(pg_temp.como('bot_service', format($q$select count(*)::text from publi
   (select id from public.notification_outbox where template = 'turno_vencido'
       and params ->> 'booking_id' = '00000000-0000-0000-0000-000000006101'))),
   'err 42501', 'otro rol no puede ejecutarla');
-select is(pg_temp.como('scheduler_job',  -- 11
+select is(pg_temp.como('enviador',  -- 11
   $q$select count(*)::text from public.resolve_outbox_delivery('00000000-0000-0000-0000-00000000dead')$q$),
   '0', 'un id inexistente no devuelve nada');
 
 -- una fila ya cerrada no se resuelve
 update public.notification_outbox set status = 'sent', processed_at = now()
  where template = 'turno_vencido' and params ->> 'booking_id' = '00000000-0000-0000-0000-000000006101';
-select is(pg_temp.como('scheduler_job', format($q$select count(*)::text from public.resolve_outbox_delivery(%L)$q$,  -- 12
+select is(pg_temp.como('enviador', format($q$select count(*)::text from public.resolve_outbox_delivery(%L)$q$,  -- 12
   (select id from public.notification_outbox where template = 'turno_vencido'
       and params ->> 'booking_id' = '00000000-0000-0000-0000-000000006101'))),
   '0', 'una fila sent no se resuelve');
@@ -177,7 +178,7 @@ select is(pg_temp.como('scheduler_job', format($q$select count(*)::text from pub
 update public.notification_outbox set status = 'pending', processed_at = null
  where template = 'turno_vencido' and params ->> 'booking_id' = '00000000-0000-0000-0000-000000006101';
 update public.end_customers set deleted_at = now() where id = '00000000-0000-0000-0000-0000000061c1';
-select is(pg_temp.como('scheduler_job', format(  -- 13
+select is(pg_temp.como('enviador', format(  -- 13
   $q$select coalesce(r.channel_user_id, '<sin destinatario>') from public.resolve_outbox_delivery(%L) r$q$,
   (select id from public.notification_outbox where template = 'turno_vencido'
       and params ->> 'booking_id' = '00000000-0000-0000-0000-000000006101'))),
