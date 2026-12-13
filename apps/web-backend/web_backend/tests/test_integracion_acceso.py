@@ -5,6 +5,7 @@ Lo que el doble en memoria de los tests unitarios no puede probar: el SQL, los c
 columna y la RLS con el rol real.
 """
 
+import asyncio
 import hashlib
 import re
 import uuid
@@ -482,3 +483,66 @@ async def test_la_web_no_escribe_audit_log_por_otra_via(escenario, conectar_como
                 "$1::uuid, 'web'::text, null::uuid, 'x'::text, null::text, null::uuid, null::jsonb)",
                 escenario["a"],
             )
+
+
+# --- Concurrencia: pedidos simultáneos con conexiones reales distintas ------------------------------------------------
+
+
+async def _apps_concurrentes(conectar_como, cantidad: int, **limites):
+    """Una app por conexión real de `web_reservas`: los pedidos se pisan de verdad en la base."""
+    apps = []
+    for _ in range(cantidad):
+        conn = await conectar_como("web_reservas")
+        bitacora: list[str] = []
+        apps.append(
+            crear_app(
+                config_prueba(**limites),
+                pool=_PoolDeUnaConexion(conn),
+                configurar_observabilidad=False,
+                turnstile=TurnstileFalso(bitacora),
+                cliente_email=EmailFalso(bitacora),
+            )
+        )
+    return apps
+
+
+async def test_pedidos_simultaneos_desde_una_ip_con_emails_distintos_no_superan_el_tope_por_ip(
+    conectar_como, escenario, db_superuser
+):
+    apps = await _apps_concurrentes(conectar_como, 6, limite_codigos_por_ip=3)
+    # Un pedido previo deja a la IP con un solo lugar libre (tope 3, ya usó 2).
+    previos = [await _pedir(apps[0], escenario["slug_a"], email=f"previo{n}@ejemplo.test") for n in range(2)]
+    assert [r.status_code for r in previos] == [202, 202]
+    respuestas = await asyncio.gather(
+        *[_pedir(app, escenario["slug_a"], email=f"p{n}@ejemplo.test") for n, app in enumerate(apps)]
+    )
+    estados = sorted(r.status_code for r in respuestas)
+    assert estados == [202] + [429] * 5  # entra uno solo: el lugar que quedaba
+    assert (
+        await db_superuser.fetchval("select count(*) from public.codigos_web where tenant_id = $1", escenario["a"]) == 3
+    )
+
+
+async def test_pedidos_simultaneos_del_mismo_email_desde_ips_distintas_no_superan_el_tope_por_email(
+    conectar_como, escenario, db_superuser
+):
+    apps = await _apps_concurrentes(conectar_como, 6, limite_codigos_por_email=2)
+    respuestas = await asyncio.gather(
+        *[_pedir(app, escenario["slug_a"], ip=f"198.51.100.{n + 1}") for n, app in enumerate(apps)]
+    )
+    assert sorted(r.status_code for r in respuestas) == [202, 202] + [429] * 4
+    assert (
+        await db_superuser.fetchval("select count(*) from public.codigos_web where tenant_id = $1", escenario["a"]) == 2
+    )
+
+
+async def test_pedidos_cruzados_simultaneos_no_se_bloquean_entre_si_ni_dan_error(conectar_como, escenario):
+    """Mismo orden de locks (email y después IP): muchos pedidos que comparten email o IP en cruz terminan sin
+    deadlock."""
+    apps = await _apps_concurrentes(conectar_como, 8)
+    pedidos = [
+        _pedir(app, escenario["slug_a"], email=f"e{n % 2}@ejemplo.test", ip=f"198.51.100.{n % 3 + 1}")
+        for n, app in enumerate(apps)
+    ]
+    respuestas = await asyncio.gather(*pedidos)
+    assert {r.status_code for r in respuestas} == {202}

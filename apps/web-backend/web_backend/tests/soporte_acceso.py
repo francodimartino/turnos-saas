@@ -24,6 +24,7 @@ class EstadoAcceso:
         self.sesiones: list[dict] = []
         self.auditoria: list[dict] = []
         self.bloqueos: list[str] = []
+        self.orden: list[str] = []  # "lock" y "conteo", en el orden en que ocurren
         self.tenant_del_contexto: str | None = None
         self.actor_del_contexto: str | None = None
 
@@ -76,6 +77,7 @@ class EstadoAcceso:
     def fetchval(self, consulta: str, args: tuple):
         if consulta == sql.SQL_BLOQUEAR_PEDIDOS:
             self.bloqueos.append(args[0])
+            self.orden.append("lock")
             return None
         if consulta == sql.SQL_FIJAR_ACTOR:
             self.actor_del_contexto = args[0] or None
@@ -92,6 +94,7 @@ class EstadoAcceso:
         return str(tenant) == self.tenant_del_contexto
 
     def _espera(self, args: tuple, columna: str):
+        self.orden.append("conteo")
         tenant, clave, limite = args
         recientes = sorted(
             (

@@ -488,13 +488,37 @@ async def test_un_pedido_rechazado_por_tope_no_cuenta_ni_audita_ni_manda_email()
     assert len(app.state.cliente_email.enviados) == 5
 
 
-async def test_los_pedidos_del_mismo_email_se_serializan_con_un_lock_por_negocio_y_email():
+async def test_los_pedidos_toman_el_lock_del_email_y_despues_el_de_la_ip_antes_de_contar():
     app, pool = app_de_prueba()
     await _pedir(http(app))
-    await _pedir(http(app), slug="luna")
+    await _pedir(http(app), slug="luna", ip="198.51.100.9")
     claves = pool.conn.acceso.bloqueos
-    assert len(claves) == 2 and claves[0] != claves[1] and str(TENANT_A) in claves[0] and str(TENANT_B) in claves[1]
-    assert EMAIL_NORMALIZADO not in "".join(claves)
+    assert len(claves) == 4
+    assert [c.split(":")[0] for c in claves] == ["email", "ip", "email", "ip"]  # siempre email primero
+    assert str(TENANT_A) in claves[0] and str(TENANT_A) in claves[1]
+    assert str(TENANT_B) in claves[2] and str(TENANT_B) in claves[3]
+    assert len(set(claves)) == 4
+    assert EMAIL_NORMALIZADO not in "".join(claves) and IP not in "".join(claves)
+    # Ningún conteo ocurre antes de tener los dos locks.
+    orden = pool.conn.acceso.orden
+    primer_conteo = next(i for i, e in enumerate(orden) if e == "conteo")
+    assert orden[:primer_conteo] == ["lock", "lock"]
+
+
+async def test_dos_pedidos_de_la_misma_ip_con_emails_distintos_comparten_el_lock_de_la_ip():
+    app, pool = app_de_prueba()
+    await _pedir(http(app), email="uno@ejemplo.test")
+    await _pedir(http(app), email="dos@ejemplo.test")
+    claves = pool.conn.acceso.bloqueos
+    assert claves[1] == claves[3] and claves[0] != claves[2]
+
+
+async def test_dos_pedidos_del_mismo_email_desde_ips_distintas_comparten_el_lock_del_email():
+    app, pool = app_de_prueba()
+    await _pedir(http(app), ip="198.51.100.1")
+    await _pedir(http(app), ip="198.51.100.2")
+    claves = pool.conn.acceso.bloqueos
+    assert claves[0] == claves[2] and claves[1] != claves[3]
 
 
 async def test_el_tope_cuenta_por_negocio_el_mismo_email_en_otro_negocio_empieza_de_cero():

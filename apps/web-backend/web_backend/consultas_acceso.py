@@ -14,8 +14,11 @@ VIGENCIA_SESION = "30 days"
 # que estos conteos sigan viéndolos aunque ya hayan vencido.
 VENTANA_TOPES = "1 hour"
 
-# Serializa los pedidos de un mismo email dentro de un negocio: sin esto, dos pedidos simultáneos podrían pasar los dos
-# el tope y sumar un código de más. El lock se suelta solo al terminar la transacción.
+# Serializa los pedidos que comparten un tope: se toma un lock por (negocio, email) y, si hay IP, otro por
+# (negocio, IP), siempre en ese orden y siempre antes de contar. Sin el del email, dos pedidos simultáneos del
+# mismo email podrían pasar los dos el tope; sin el de la IP, lo mismo con emails distintos desde una IP. Los locks
+# se sueltan solos al terminar la transacción; el orden fijo evita el deadlock. Las claves llevan el prefijo
+# `email:` o `ip:`.
 SQL_BLOQUEAR_PEDIDOS = "select pg_advisory_xact_lock(hashtextextended($1, 0))"
 
 # Segundos que faltan para que el pedido que deja el conteo por debajo del tope salga de la ventana, o ninguna fila si

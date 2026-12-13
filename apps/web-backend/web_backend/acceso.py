@@ -161,7 +161,12 @@ async def pedir_codigo(
     # Una IP desconocida no es una persona: no se cuenta como si lo fuera.
     ip_h = None if ip == IP_DESCONOCIDA else hash_ip(clave, tenant_id, ip)
 
-    await conn.fetchval(sql.SQL_BLOQUEAR_PEDIDOS, f"{tenant_id}:{email_h}")
+    # Los dos locks se toman antes de contar, siempre en este orden (email y después IP): el mismo orden en todos los
+    # pedidos evita el deadlock. Sin el de IP, pedidos simultáneos de una IP con emails distintos pasarían
+    # todos el tope.
+    await conn.fetchval(sql.SQL_BLOQUEAR_PEDIDOS, f"email:{tenant_id}:{email_h}")
+    if ip_h is not None:
+        await conn.fetchval(sql.SQL_BLOQUEAR_PEDIDOS, f"ip:{tenant_id}:{ip_h}")
     esperas = [await _tope_excedido(conn, sql.SQL_ESPERA_TOPE_EMAIL, tenant_id, email_h, limites.por_email)]
     if ip_h is not None:
         esperas.append(await _tope_excedido(conn, sql.SQL_ESPERA_TOPE_IP, tenant_id, ip_h, limites.por_ip))
