@@ -437,7 +437,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Monitoreo**
 
-- [ ] Monitor de `GET /health` en cada backend (UptimeRobot, alerta por email) y probado que la alerta llega.
+- [ ] Monitor de `GET /health` (UptimeRobot, alerta por email) en los servicios Starter: bot, web-backend y enviador. Los dos backends Free se chequean a mano o pasan a Starter (ver "Plan Free de Render"). Probado que la alerta llega.
 - [ ] Sentry recibe un error de prueba de cada proyecto y el monitor de cron de la purga queda creado.
 - [ ] El plan de Sentry admite el segundo monitor de cron (`vencimiento-turnos`, junto al de la purga) y queda creado.
   `VENCIMIENTO_CRON` en el job de vencimiento es igual al `schedule` de `render.yaml` (`*/15 * * * *`); si se cambia uno,
@@ -506,8 +506,9 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     `read -rs BOT_TOKEN` y `read -rs WEBHOOK_SECRET`, y luego
     `curl -sS "https://api.telegram.org/bot${BOT_TOKEN}/setWebhook" --data-urlencode "url=https://bot.<dominio>/api/bot/telegram/<webhook_key>" --data-urlencode "secret_token=${WEBHOOK_SECRET}"`.
     Verificar con `getWebhookInfo`.
-15. **Monitores.** UptimeRobot: un monitor HTTP por backend sobre `/health` (alerta por email), incluido el del enviador
-    (se consulta por el dominio de Render, sin dominio propio). Sentry: el monitor de
+15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio Starter: bot, web-backend y
+    enviador (éste se consulta por su URL de Render, sin dominio propio). Los backends Free no llevan monitor externo
+    (ver "Plan Free de Render"). Sentry: el monitor de
     cron `purga-diaria-tenants` se crea solo en la primera corrida de la purga (el job lo declara en su check-in); lo
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
@@ -524,7 +525,9 @@ vigentes a la vez. Ningún valor pasa por el chat ni se versiona.
 acto**. Desde ese momento las conexiones nuevas con la cadena vieja fallan, hasta que la variable del servicio en Render
 tenga la cadena nueva y el servicio se haya redeployado. Las conexiones que el pool ya tenía abiertas pueden seguir
 funcionando un rato, pero no se cuenta con eso. El script necesita `SETUP_DATABASE_URL` (la conexión del dueño de las
-migraciones) y el `--email` de una cuenta que ya exista en Auth, igual que en el primer deploy.
+migraciones) y el `--email` **del administrador de plataforma ya cargado** (el mismo del primer deploy). No se usa el de otra
+persona: el script inserta esa cuenta en `platform_admins` si todavía no está, así que con el email de otra persona le
+daría administración de la plataforma.
 
 Durante la ventana de corte el web-backend responde 503 y el enviador no reclama filas (quedan
 `pending` y se retoman solas al volver). Para acortarla:
@@ -628,8 +631,9 @@ reactivarlo desde Actions si pasara.
 Los dos backends Free se duermen tras 15 minutos sin tráfico y el primer acceso tarda cerca de 1 minuto; las
 instancias Free comparten 750 horas al mes por workspace. Un monitor de UptimeRobot (ping cada 5 minutos) los
 mantiene despiertos, y dos servicios despiertos todo el mes (≈1.490 h) superan esas horas: Render suspendería los
-servicios Free hasta el mes siguiente. Hasta decidirlo, conviene que UptimeRobot vigile solo el bot (Starter) y que
-los dos backends Free se chequeen a mano, o pasarlos a Starter cuando arranque el piloto.
+servicios Free hasta el mes siguiente. Hasta decidirlo, conviene que UptimeRobot vigile los servicios Starter (bot, web-backend y
+enviador, que no se duermen: esta limitación de horas no los afecta) y que los dos backends Free (dashboard y admin) se
+chequeen a mano, o pasarlos a Starter cuando arranque el piloto.
 
 ## Verificación de arranque
 
@@ -642,7 +646,7 @@ instaladas.
 
 - **En el CI** (job `Tests de integración Python (Supabase local)`, Python 3.12): el job instala el proyecto con
   `pip install -r requirements.lock` y `pip install --no-deps .` (sin `-e`, igual que el `buildCommand` de Render) en un virtualenv limpio, comprueba desde otro
-  directorio que se puedan importar los 5 módulos de arranque y todos los `platform_*`, y corre el script con el
+  directorio que se puedan importar los módulos de arranque de los cinco web services y de los dos jobs, `jobs_comun`, `turnos_observabilidad`, `uvicorn` y todos los `platform_*`, y corre el script con el
   intérprete de ese virtualenv. Se eligió el CI porque la máquina local tiene Python 3.10 (el proyecto pide 3.11+) y
   `pip install .` solo se puede probar con una versión soportada.
 - **En local** (Python 3.10, sin instalar el proyecto): `python scripts/verificar_arranque.py --desde-fuentes` usa las
