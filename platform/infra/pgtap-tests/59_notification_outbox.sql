@@ -4,14 +4,14 @@
 -- del llamador, reclamo sin repetir filas y borrado en anonimización y purga. El reclamo con dos conexiones
 -- concurrentes está en tests/integracion/test_notification_outbox.py (pgTAP corre en una sola sesión).
 begin;
-select plan(41);
+select plan(42);
 
 do $$
 declare
   v_rol text;
 begin
   foreach v_rol in array array['bot_service', 'dashboard_service', 'platform_admin',
-                               'platform_admin_readonly', 'purge_job', 'scheduler_job'] loop
+                               'platform_admin_readonly', 'purge_job', 'scheduler_job', 'enviador'] loop
     execute format('grant %I to current_user with inherit false, set true', v_rol);
   end loop;
   delete from vault.secrets where name = 'channel_user_hmac_key';
@@ -61,17 +61,18 @@ select ok(not exists (  -- 3
 select ok(  -- 4
   has_function_privilege('bot_service', 'public.enqueue_notification(uuid, text, text, jsonb, integer)', 'execute')
   and has_function_privilege('dashboard_service', 'public.enqueue_notification(uuid, text, text, jsonb, integer)', 'execute')
-  and has_function_privilege('scheduler_job', 'public.enqueue_notification(uuid, text, text, jsonb, integer)', 'execute')
+  and not has_function_privilege('scheduler_job', 'public.enqueue_notification(uuid, text, text, jsonb, integer)', 'execute')
   and not has_function_privilege('purge_job', 'public.enqueue_notification(uuid, text, text, jsonb, integer)', 'execute')
   and not has_function_privilege('platform_admin', 'public.enqueue_notification(uuid, text, text, jsonb, integer)', 'execute'),
-  'enqueue_notification: bot, dashboard y job de vencimiento');
+  'enqueue_notification: solo bot y dashboard (entre los roles de aplicacion de turnos)');
 select ok(  -- 5
-  has_function_privilege('scheduler_job', 'public.claim_notification_outbox(integer, integer, integer)', 'execute')
+  has_function_privilege('enviador', 'public.claim_notification_outbox(integer, integer, integer)', 'execute')
+  and not has_function_privilege('scheduler_job', 'public.claim_notification_outbox(integer, integer, integer)', 'execute')
   and not has_function_privilege('bot_service', 'public.claim_notification_outbox(integer, integer, integer)', 'execute')
   and not has_function_privilege('dashboard_service', 'public.claim_notification_outbox(integer, integer, integer)', 'execute')
   and has_function_privilege('scheduler_job', 'public.prune_notification_outbox(integer)', 'execute')
   and not has_function_privilege('bot_service', 'public.prune_notification_outbox(integer)', 'execute'),
-  'claim y prune: solo scheduler_job');
+  'claim: solo el enviador; prune: solo scheduler_job');
 
 -- enqueue_notification
 select is(pg_temp.como('bot_service', '',  -- 6
@@ -163,14 +164,16 @@ select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000059a1',  -
 select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000059a1',  -- 29
   $$select count(*)::text from public.claim_notification_outbox()$$), 'err 42501',
   'bot_service no puede reclamar');
-select is(pg_temp.como('scheduler_job', '', $$select count(*)::text from public.claim_notification_outbox(0)$$),  -- 30
+select is(pg_temp.como('scheduler_job', '', $$select count(*)::text from public.claim_notification_outbox(10)$$),  -- 30
+  'err 42501', 'scheduler_job no puede reclamar');
+select is(pg_temp.como('enviador', '', $$select count(*)::text from public.claim_notification_outbox(0)$$),  -- +
   'err 22023', 'limite invalido se rechaza');
 -- dos filas vencidas + una a futuro (la 'turno_cancelado' del tenant A sigue a +5 minutos)
 select public.enqueue_notification('00000000-0000-0000-0000-0000000059c3', 'telegram', 'turno_rechazado', '{}'::jsonb, 0)
   from (select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000059a1', true)) s;
 select public.enqueue_notification('00000000-0000-0000-0000-0000000059c3', 'telegram', 'turno_movido', '{}'::jsonb, 0)
   from (select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000059a1', true)) s;
-select is(pg_temp.como('scheduler_job', '',  -- 31
+select is(pg_temp.como('enviador', '',  -- 31
   $$select string_agg(template, ',' order by template) from public.claim_notification_outbox(10)$$),
   'turno_movido,turno_rechazado', 'el reclamo devuelve solo las vencidas (no la de dentro de 5 minutos)');
 select is((select string_agg(template || ':' || attempts, ',' order by template) from public.notification_outbox  -- 32
@@ -178,13 +181,13 @@ select is((select string_agg(template || ':' || attempts, ',' order by template)
   'turno_cancelado:0,turno_movido:1,turno_rechazado:1', 'reclamar suma un intento');
 select ok((select min(next_attempt_at) > now() + interval '4 minutes' from public.notification_outbox  -- 33
             where template in ('turno_rechazado', 'turno_movido')), 'las reclamadas quedan arrendadas (next_attempt_at en el futuro)');
-select is(pg_temp.como('scheduler_job', '',  -- 34
+select is(pg_temp.como('enviador', '',  -- 34
   $$select count(*)::text from public.claim_notification_outbox(10)$$), '0',
   'un segundo reclamo no repite las filas arrendadas');
 -- agotadas: pasan a failed sin devolverse
 update public.notification_outbox set attempts = 5, next_attempt_at = now() - interval '1 minute'
  where template = 'turno_rechazado';
-select is(pg_temp.como('scheduler_job', '',  -- 35
+select is(pg_temp.como('enviador', '',  -- 35
   $$select count(*)::text from public.claim_notification_outbox(10, 300, 5)$$), '0',
   'una fila con los reclamos agotados no se devuelve');
 select is((select status from public.notification_outbox where template = 'turno_rechazado'),  -- 36

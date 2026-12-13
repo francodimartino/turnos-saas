@@ -1,4 +1,4 @@
-"""Envío con reintentos contra `notifications_log` real, con los roles que lo usan (bot_service y scheduler_job)."""
+"""Envío con reintentos contra `notifications_log` real, con los roles que lo usan (bot_service, dashboard_service y enviador)."""
 
 import uuid
 from contextlib import asynccontextmanager
@@ -69,7 +69,7 @@ async def _sin_espera(_):
     return None
 
 
-@pytest.mark.parametrize("rol", ["bot_service", "dashboard_service", "scheduler_job"])
+@pytest.mark.parametrize("rol", ["bot_service", "dashboard_service", "enviador"])
 async def test_falla_tras_3_reintentos_sin_guardar_texto_ni_token(conectar_como, db_superuser, escenario, token, rol):
     tenant, cliente = escenario
     conn = await conectar_como(rol)
