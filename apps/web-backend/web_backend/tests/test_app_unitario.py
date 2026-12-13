@@ -39,7 +39,7 @@ async def test_el_origen_de_la_web_recibe_su_cabecera_cors():
     r = await http(app).get("/negocios/sol", headers={"Origin": ORIGEN})
     assert r.status_code == 200
     assert r.headers["access-control-allow-origin"] == ORIGEN
-    assert "access-control-allow-credentials" not in r.headers
+    assert r.headers["access-control-allow-credentials"] == "true"  # la sesión viaja en una cookie
 
 
 @pytest.mark.parametrize(
@@ -55,6 +55,7 @@ async def test_el_origen_de_la_web_recibe_su_cabecera_cors():
 async def test_un_origen_distinto_no_recibe_cors(origen):
     app, _ = app_de_prueba()
     r = await http(app).get("/negocios/sol", headers={"Origin": origen})
+    # Sin `Access-Control-Allow-Origin` el navegador no entrega la respuesta aunque lleve las credenciales permitidas.
     assert "access-control-allow-origin" not in r.headers
 
 
@@ -66,13 +67,23 @@ async def test_el_preflight_de_otro_origen_se_rechaza(origen):
     assert "access-control-allow-origin" not in r.headers
 
 
-async def test_el_preflight_del_origen_permitido_solo_admite_get():
+async def test_el_preflight_del_origen_permitido_solo_admite_get_y_post_con_credenciales():
     app, _ = app_de_prueba()
     cliente = http(app)
     ok = await cliente.options("/negocios/sol", headers={"Origin": ORIGEN, "Access-Control-Request-Method": "GET"})
     assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == ORIGEN
-    assert ok.headers["access-control-allow-methods"] == "GET"
-    for metodo in ("POST", "PUT", "DELETE", "PATCH"):
+    assert ok.headers["access-control-allow-methods"] == "GET, POST"
+    assert ok.headers["access-control-allow-credentials"] == "true"
+    post = await cliente.options(
+        "/negocios/sol/codigos",
+        headers={
+            "Origin": ORIGEN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert post.status_code == 200 and "Content-Type" in post.headers["access-control-allow-headers"]
+    for metodo in ("PUT", "DELETE", "PATCH"):
         r = await cliente.options("/negocios/sol", headers={"Origin": ORIGEN, "Access-Control-Request-Method": metodo})
         assert r.status_code == 400
 
@@ -187,7 +198,7 @@ async def test_una_url_del_largo_maximo_pasa_al_resto_de_las_validaciones():
 @pytest.mark.parametrize("metodo", ["POST", "PUT", "PATCH", "DELETE"])
 async def test_los_metodos_que_escriben_dan_405_con_codigo(metodo):
     app, pool = app_de_prueba()
-    r = await http(app).request(metodo, "/negocios/sol", json={"nombre": "x"})
+    r = await http(app).request(metodo, "/negocios/sol", json={"nombre": "x"}, headers={"Origin": ORIGEN})
     assert r.status_code == 405
     assert r.json()["detail"]["codigo"] == "metodo_no_permitido"
     assert "GET" in r.headers["allow"]

@@ -1,7 +1,8 @@
 """Dependencias de FastAPI de la web pública (ARCHITECTURE.md §3.1.3, §5.4.3).
 
 Los routers de módulo resuelven en cada request lo que `crear_app` dejó en `app.state`: el pool de `web_reservas`, el
-reloj y la configuración. Una prueba puede reemplazar `app.state` o cada función en `app.dependency_overrides`.
+reloj, la configuración y los clientes de Turnstile y del email. Una prueba puede reemplazar `app.state` o cada
+función en `app.dependency_overrides`.
 
 El tenant de una transacción sale siempre de resolver el slug con la base, nunca del body, el query ni los headers.
 """
@@ -42,6 +43,16 @@ def reloj_actual(request: Request) -> Callable[[], datetime]:
 def config_actual(request: Request) -> Any:
     """La configuración validada al arrancar."""
     return request.app.state.config
+
+
+def turnstile_actual(request: Request) -> Any:
+    """El verificador de Turnstile, con su cliente HTTP creado al arrancar."""
+    return request.app.state.turnstile
+
+
+def correo_actual(request: Request) -> Any:
+    """El cliente de email (Resend), creado al arrancar."""
+    return request.app.state.cliente_email
 
 
 @asynccontextmanager

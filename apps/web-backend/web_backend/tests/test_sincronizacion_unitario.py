@@ -4,12 +4,12 @@ import ast
 import re
 from pathlib import Path
 
-from web_backend import consultas, huecos, negocio
+from web_backend import consultas, consultas_acceso, huecos, negocio
 
 PAQUETE = Path(__file__).resolve().parent.parent
 README = (PAQUETE.parent / "README.md").read_text(encoding="utf-8")
 # Códigos que emiten los middlewares y paquetes compartidos que el servicio monta: no están en este paquete.
-CODIGOS_COMPARTIDOS = {"cuerpo_demasiado_grande", "error_interno", "servicio_ocupado"}
+CODIGOS_COMPARTIDOS = {"cuerpo_demasiado_grande", "error_interno", "origen_no_permitido", "servicio_ocupado"}
 
 
 def _codigos_del_readme() -> set[str]:
@@ -51,12 +51,90 @@ def test_cada_codigo_del_readme_existe_en_el_codigo():
 
 
 def test_el_readme_nombra_las_rutas_que_existen():
-    from web_backend.rutas_negocio import router
+    from web_backend.rutas_acceso import router as acceso
+    from web_backend.rutas_negocio import router as negocio
 
-    rutas = {r.path for r in router.routes}
-    assert rutas == {"/negocios/{slug}", "/negocios/{slug}/huecos"}
-    for ruta in rutas:
-        assert f"GET {ruta}" in README
+    rutas = {(metodo, r.path) for router in (negocio, acceso) for r in router.routes for metodo in r.methods}
+    assert rutas == {
+        ("GET", "/negocios/{slug}"),
+        ("GET", "/negocios/{slug}/huecos"),
+        ("POST", "/negocios/{slug}/codigos"),
+        ("POST", "/negocios/{slug}/sesion"),
+        ("GET", "/negocios/{slug}/sesion"),
+        ("POST", "/negocios/{slug}/sesion/cerrar"),
+    }
+    for metodo, ruta in rutas:
+        assert f"{metodo} {ruta}" in README
+
+
+def _variables_de_config() -> set[str]:
+    """Las variables de entorno que lee `config.py` (cadenas en mayúsculas con forma de variable)."""
+    arbol = ast.parse((PAQUETE / "config.py").read_text(encoding="utf-8"))
+    return {
+        n.value
+        for n in ast.walk(arbol)
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{3,}", n.value)
+    }
+
+
+def test_cada_variable_de_config_esta_en_el_env_example_y_en_el_readme():
+    ejemplo = (PAQUETE.parent / ".env.example").read_text(encoding="utf-8")
+    variables = _variables_de_config()
+    assert {"WEB_CLAVE_HMAC", "TURNSTILE_SECRET_KEY", "RESEND_API_KEY", "CODIGOS_LIMITE_IP_HORA"} <= variables
+    for variable in variables:
+        assert re.search(rf"^#?\s*{variable}=", ejemplo, re.MULTILINE), f"{variable} falta en .env.example"
+        assert variable in README, f"{variable} falta en el README"
+
+
+def test_el_env_example_no_trae_valores_reales():
+    for linea in (PAQUETE.parent / ".env.example").read_text(encoding="utf-8").splitlines():
+        if linea.startswith("#") or "=" not in linea:
+            continue
+        valor = linea.split("=", 1)[1]
+        assert valor == "" or valor.startswith(("<", "http", "postgresql://", "Agendemos")), linea
+
+
+def test_las_vigencias_y_la_ventana_del_sql_son_las_constantes_del_codigo():
+    assert f"interval '{consultas_acceso.VIGENCIA_CODIGO}'" in consultas_acceso.SQL_INSERTAR_CODIGO
+    assert f"interval '{consultas_acceso.VIGENCIA_SESION}'" in consultas_acceso.SQL_CREAR_SESION
+    for sql in (consultas_acceso.SQL_ESPERA_TOPE_EMAIL, consultas_acceso.SQL_ESPERA_TOPE_IP):
+        assert sql.count(f"interval '{consultas_acceso.VENTANA_TOPES}'") == 2
+
+
+def test_el_sql_del_acceso_solo_escribe_las_columnas_que_el_rol_puede_escribir():
+    """Grants de `web_reservas` (migraciones de roles, de sesiones y códigos y de anonimización)."""
+    permitidas = {
+        "codigos_web": {
+            "insert": {"tenant_id", "email_hash", "codigo_hash", "expira_at", "ip_hash", "end_customer_id"},
+            "update": {"intentos", "usado_at"},
+        },
+        "sesiones_web": {
+            "insert": {"tenant_id", "end_customer_id", "token_hash", "expira_at"},
+            "update": {"revocada_at"},
+        },
+        "end_customers": {"insert": {"tenant_id", "name", "phone", "email"}},
+        "canales_cliente": {
+            "insert": {"tenant_id", "end_customer_id", "canal", "identificador", "verificado_at"},
+            "update": {"verificado_at"},
+        },
+    }
+    encontradas = 0
+    for nombre in dir(consultas_acceso):
+        sql = getattr(consultas_acceso, nombre)
+        if not (nombre.startswith("SQL_") and isinstance(sql, str)):
+            continue
+        for tabla, columnas in re.findall(r"insert into public\.(\w+) \(([^)]*)\)", sql):
+            assert {c.strip() for c in columnas.split(",")} <= permitidas[tabla]["insert"], nombre
+            encontradas += 1
+        for tabla, asignaciones in re.findall(r"update public\.(\w+) set (.+?)\s+where", sql, re.DOTALL):
+            assignadas = set(re.findall(r"(\w+) =", asignaciones))
+            assert assignadas <= permitidas[tabla]["update"], nombre
+            encontradas += 1
+        if "do update" in sql:
+            assert set(re.findall(r"set (\w+) =", sql)) <= permitidas["canales_cliente"]["update"], nombre
+    assert encontradas == 7
+    todas = " ".join(getattr(consultas_acceso, n) for n in dir(consultas_acceso) if n.startswith("SQL_"))
+    assert not re.search(r"select\s+\*", todas, re.IGNORECASE) and "delete from" not in todas.lower()
 
 
 def test_las_claves_de_settings_leidas_por_el_sql_son_las_publicas_mas_la_anticipacion():

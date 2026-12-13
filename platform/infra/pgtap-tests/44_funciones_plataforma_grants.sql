@@ -43,7 +43,7 @@ create temp table esperado (fn text, rol text);
 insert into esperado values
   ('custom_access_token_hook', 'supabase_auth_admin'),
   ('write_audit_log', 'bot_service'), ('write_audit_log', 'dashboard_service'),
-  ('write_audit_log', 'platform_admin'), ('write_audit_log', 'purge_job'),
+  ('write_audit_log', 'platform_admin'), ('write_audit_log', 'purge_job'), ('write_audit_log', 'web_reservas'),
   ('resolve_inbound_tenant', 'bot_service'),
   ('find_integration', 'bot_service'), ('find_integration', 'dashboard_service'),
   ('find_integration', 'enviador'),

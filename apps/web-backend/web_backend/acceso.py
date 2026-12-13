@@ -1,0 +1,275 @@
+"""Acceso de clientes por código enviado a su email (ARCHITECTURE.md §2.12): sin FastAPI.
+
+  pedir_codigo     genera el código, guarda solo su hash y respeta los topes por email y por IP
+  verificar_codigo gasta un intento, compara en tiempo constante y, si coincide, crea la sesión (y la ficha si falta)
+  sesion_vigente   la sesión de un token, si no está revocada ni vencida
+  cerrar_sesion    revoca la sesión al instante
+
+Cada función recibe la conexión de la transacción del negocio ya abierta (`app.current_tenant_id` fijado) y nunca llama
+a un servicio externo: el envío del email y la verificación del captcha los hace quien llama, fuera de la transacción.
+
+Nada de lo que identifica a la persona se guarda en claro: el email y la IP se guardan como HMAC-SHA-256 con la
+clave del servicio (`WEB_CLAVE_HMAC`, que la base no ve), igual que el código; el token de la cookie, de 256 bits
+aleatorios, solo como SHA-256. Cada hash lleva su propio dominio y el negocio, así el mismo valor no coincide entre
+usos ni entre negocios. El código usa `secrets` y se compara con `hmac.compare_digest`; si no hay un código para
+comparar, igual se compara contra uno de relleno, para que la respuesta no dependa de si el email pidió un código.
+
+Cada escritura deja su fila de `audit_log` por `write_audit_log` (el actor `web` y el negocio salen del rol y del
+contexto de la transacción, no de un parámetro); la metadata nunca lleva email, IP, código ni token.
+"""
+
+import hashlib
+import hmac
+import re
+import secrets
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from platform_audit import registrar
+
+from web_backend import consultas_acceso as sql
+
+LARGO_CODIGO = 6
+MAX_INTENTOS = 5
+MIN_LARGO_EMAIL = 3
+MAX_LARGO_EMAIL = 254
+BYTES_TOKEN = 32
+VIGENCIA_CODIGO_MIN = 10
+VIGENCIA_SESION_SEG = 30 * 24 * 3600
+IP_DESCONOCIDA = "desconocida"
+
+# Mismo formato que el check `end_customers_email_formato` y que el alta manual del dashboard.
+_FORMA_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# Un token bien formado: 32 bytes en base64 url-safe sin relleno (43 caracteres).
+PATRON_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+_HASH_DE_RELLENO = "0" * 64
+
+AUDIT_CODIGO_PEDIDO = "web_codigo_pedido"
+AUDIT_CODIGO_FALLIDO = "web_codigo_fallido"
+AUDIT_CODIGO_USADO = "web_codigo_usado"
+AUDIT_FICHA_CREADA = "web_ficha_creada"
+AUDIT_CANAL_EMAIL_VERIFICADO = "web_canal_email_verificado"
+AUDIT_SESION_CREADA = "web_sesion_creada"
+AUDIT_SESION_CERRADA = "web_sesion_cerrada"
+
+
+class ErrorEmailInvalido(ValueError):
+    """El email no tiene forma de email. El mensaje no incluye el valor."""
+
+
+class TopeExcedido(Exception):
+    """Se pasó un tope de pedidos de código. No dice cuál (email o IP) ni cuántos se pidieron."""
+
+    def __init__(self, espera_seg: int) -> None:
+        super().__init__("tope de pedidos de código excedido")
+        self.espera_seg = espera_seg
+
+
+@dataclass(frozen=True)
+class LimitesDeCodigos:
+    por_email: int
+    por_ip: int
+
+
+@dataclass(frozen=True)
+class SesionNueva:
+    token: str
+    expira_en_seg: int
+
+
+@dataclass(frozen=True)
+class SesionVigente:
+    id: uuid.UUID
+    end_customer_id: uuid.UUID
+    expira_en_seg: int
+
+
+def normalizar_email(valor: str) -> str:
+    """Recorta y pasa a minúsculas; rechaza lo que no es un email aceptable (largo, forma, no ASCII, controles)."""
+    email = valor.strip().lower()
+    if (
+        not email.isascii()
+        or any(ord(c) < 32 or ord(c) == 127 for c in email)
+        or not MIN_LARGO_EMAIL <= len(email) <= MAX_LARGO_EMAIL
+        or _FORMA_EMAIL.fullmatch(email) is None
+    ):
+        raise ErrorEmailInvalido("El email no es válido")
+    return email
+
+
+def generar_codigo() -> str:
+    """Seis dígitos de un generador criptográfico, con ceros a la izquierda."""
+    return f"{secrets.randbelow(10**LARGO_CODIGO):0{LARGO_CODIGO}d}"
+
+
+def generar_token() -> str:
+    return secrets.token_urlsafe(BYTES_TOKEN)
+
+
+def _hmac(clave: str, dominio: str, *partes: str) -> str:
+    mensaje = "\x00".join((dominio, *partes)).encode()
+    return hmac.new(clave.encode(), mensaje, hashlib.sha256).hexdigest()
+
+
+def hash_email(clave: str, tenant_id: uuid.UUID, email: str) -> str:
+    return _hmac(clave, "email", str(tenant_id), email)
+
+
+def hash_ip(clave: str, tenant_id: uuid.UUID, ip: str) -> str:
+    return _hmac(clave, "ip", str(tenant_id), ip)
+
+
+def hash_codigo(clave: str, tenant_id: uuid.UUID, email: str, codigo: str) -> str:
+    return _hmac(clave, "codigo", str(tenant_id), email, codigo)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def token_con_forma_valida(token: str | None) -> bool:
+    return token is not None and PATRON_TOKEN.fullmatch(token) is not None
+
+
+async def _fijar_actor(conn: Any, ficha_id: uuid.UUID | None) -> None:
+    """Desde acá las filas de `audit_log` de la transacción llevan a la ficha como actor."""
+    if ficha_id is not None:
+        await conn.fetchval(sql.SQL_FIJAR_ACTOR, str(ficha_id))
+
+
+async def _tope_excedido(conn: Any, consulta: str, tenant_id: uuid.UUID, clave: str, limite: int) -> int | None:
+    fila = await conn.fetchrow(consulta, tenant_id, clave, limite)
+    return None if fila is None else int(fila["espera_seg"])
+
+
+async def pedir_codigo(
+    conn: Any,
+    *,
+    tenant_id: uuid.UUID,
+    email: str,
+    ip: str,
+    clave: str,
+    limites: LimitesDeCodigos,
+) -> str:
+    """Registra un pedido de código y devuelve el código en claro, para que quien llama lo envíe.
+
+    Existe o no la ficha del email, el camino es el mismo y siempre deja un código (la primera reserva crea la ficha).
+    `TopeExcedido` si el email o la IP ya pidieron el máximo en la última hora: en ese caso no se escribe nada.
+    """
+    email_h = hash_email(clave, tenant_id, email)
+    # Una IP desconocida no es una persona: no se cuenta como si lo fuera.
+    ip_h = None if ip == IP_DESCONOCIDA else hash_ip(clave, tenant_id, ip)
+
+    # Los dos locks se toman antes de contar, siempre en este orden (email y después IP): el mismo orden en todos los
+    # pedidos evita el deadlock. Sin el de IP, pedidos simultáneos de una IP con emails distintos pasarían
+    # todos el tope.
+    await conn.fetchval(sql.SQL_BLOQUEAR_PEDIDOS, f"email:{tenant_id}:{email_h}")
+    if ip_h is not None:
+        await conn.fetchval(sql.SQL_BLOQUEAR_PEDIDOS, f"ip:{tenant_id}:{ip_h}")
+    esperas = [await _tope_excedido(conn, sql.SQL_ESPERA_TOPE_EMAIL, tenant_id, email_h, limites.por_email)]
+    if ip_h is not None:
+        esperas.append(await _tope_excedido(conn, sql.SQL_ESPERA_TOPE_IP, tenant_id, ip_h, limites.por_ip))
+    excedidas = [e for e in esperas if e is not None]
+    if excedidas:
+        raise TopeExcedido(max(excedidas))
+
+    ficha = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
+    ficha_id = None if ficha is None else ficha["id"]
+    await _fijar_actor(conn, ficha_id)
+
+    codigo = generar_codigo()
+    codigo_id = await conn.fetchval(
+        sql.SQL_INSERTAR_CODIGO,
+        tenant_id,
+        email_h,
+        hash_codigo(clave, tenant_id, email, codigo),
+        ip_h,
+        ficha_id,
+    )
+    await registrar(conn, AUDIT_CODIGO_PEDIDO, "codigos_web", codigo_id)
+    return codigo
+
+
+async def _ficha_del_email(conn: Any, tenant_id: uuid.UUID, email: str) -> tuple[uuid.UUID, bool]:
+    """La ficha del email en el negocio y si se creó ahora. Dos verificaciones simultáneas terminan en una sola."""
+    fila = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
+    if fila is not None:
+        return fila["id"], False
+    creada = await conn.fetchrow(sql.SQL_CREAR_FICHA, tenant_id, email)
+    if creada is not None:
+        return creada["id"], True
+    fila = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
+    if fila is None:
+        # El índice único dice que existe y la búsqueda no la ve: solo pasa si se anonimizó entre medio.
+        raise RuntimeError("la ficha del email no se pudo crear ni encontrar")
+    return fila["id"], False
+
+
+async def verificar_codigo(
+    conn: Any,
+    *,
+    tenant_id: uuid.UUID,
+    email: str,
+    codigo: str,
+    clave: str,
+) -> SesionNueva | None:
+    """Verifica el código más reciente pedido para el email y, si es correcto, abre la sesión.
+
+    Devuelve `None` por cualquier motivo de rechazo (no hay código, vencido, usado, sin intentos o equivocado): quien
+    llama responde siempre lo mismo. Un código equivocado gasta un intento; el sexto ya no se compara. Un código se usa
+    una sola vez. No lanza ante un rechazo para que el intento gastado quede confirmado con la transacción.
+    """
+    email_h = hash_email(clave, tenant_id, email)
+    fila = await conn.fetchrow(sql.SQL_ULTIMO_CODIGO, tenant_id, email_h)
+    calculado = hash_codigo(clave, tenant_id, email, codigo)
+
+    if fila is None:
+        hmac.compare_digest(calculado, _HASH_DE_RELLENO)  # mismo trabajo que con un código real
+        return None
+    coincide = hmac.compare_digest(calculado, fila["codigo_hash"])
+    if fila["usado"] or fila["vencido"] or fila["intentos"] >= MAX_INTENTOS:
+        return None
+
+    await _fijar_actor(conn, fila["end_customer_id"])
+    if not coincide:
+        gastado = await conn.fetchrow(sql.SQL_SUMAR_INTENTO, fila["id"], tenant_id, MAX_INTENTOS)
+        intentos = MAX_INTENTOS if gastado is None else gastado["intentos"]
+        await registrar(conn, AUDIT_CODIGO_FALLIDO, "codigos_web", fila["id"], {"intentos": intentos})
+        return None
+
+    usado = await conn.fetchrow(sql.SQL_USAR_CODIGO, fila["id"], tenant_id)
+    if usado is None:
+        return None  # lo usó otra verificación entre medio
+    await registrar(conn, AUDIT_CODIGO_USADO, "codigos_web", fila["id"])
+
+    ficha_id, creada = await _ficha_del_email(conn, tenant_id, email)
+    await _fijar_actor(conn, ficha_id)
+    if creada:
+        await registrar(conn, AUDIT_FICHA_CREADA, "end_customers", ficha_id)
+    canal = await conn.fetchrow(sql.SQL_VERIFICAR_CANAL_EMAIL, tenant_id, ficha_id, email)
+    if canal is not None:
+        await registrar(conn, AUDIT_CANAL_EMAIL_VERIFICADO, "canales_cliente", canal["id"])
+
+    token = generar_token()
+    sesion = await conn.fetchrow(sql.SQL_CREAR_SESION, tenant_id, ficha_id, hash_token(token))
+    await registrar(conn, AUDIT_SESION_CREADA, "sesiones_web", sesion["id"])
+    return SesionNueva(token=token, expira_en_seg=VIGENCIA_SESION_SEG)
+
+
+async def sesion_vigente(conn: Any, tenant_id: uuid.UUID, token: str | None) -> SesionVigente | None:
+    """La sesión de un token en este negocio. `None` si el token no existe aquí, está revocado o venció."""
+    if not token_con_forma_valida(token):
+        return None
+    fila = await conn.fetchrow(sql.SQL_SESION_VIGENTE, tenant_id, hash_token(str(token)))
+    if fila is None:
+        return None
+    return SesionVigente(fila["id"], fila["end_customer_id"], int(fila["expira_en_seg"]))
+
+
+async def cerrar_sesion(conn: Any, tenant_id: uuid.UUID, sesion: SesionVigente) -> None:
+    """Revoca la sesión: desde ese instante el token no vale."""
+    await _fijar_actor(conn, sesion.end_customer_id)
+    revocada = await conn.fetchrow(sql.SQL_REVOCAR_SESION, sesion.id, tenant_id)
+    if revocada is not None:
+        await registrar(conn, AUDIT_SESION_CERRADA, "sesiones_web", sesion.id)

@@ -10,7 +10,22 @@ Variables:
   DB_STATEMENT_CACHE_SIZE  "0" si se conecta por el pooler de Supabase en modo transacción (ver platform_tenancy).
   HTTP_MAX_BODY_BYTES      tope del cuerpo de una petición (defecto 16384; entero >= 1).
   SENTRY_DSN               opcional; vacío = Sentry apagado.
-Un valor inválido (no numérico, 0, negativo, origen con comodín o ruta) impide arrancar.
+
+Acceso de clientes con código por email (ARCHITECTURE.md §2.12):
+  WEB_CLAVE_HMAC           clave secreta (al menos 32 caracteres) con la que se calculan los hashes de email, IP, código
+                           y token que se guardan en la base. La base no la ve: sin ella, un código de 6 dígitos se
+                           adivinaría por fuerza bruta desde un volcado de `codigos_web`.
+  TURNSTILE_SECRET_KEY     secreto de Cloudflare Turnstile. Obligatorio salvo con `WEB_ORIGIN` hacia una máquina local
+                           (desarrollo), donde vacío deja el captcha apagado.
+  RESEND_API_KEY           clave de Resend para enviar el código.
+  EMAIL_REMITENTE          remitente `@agendemos.ar` (o `Nombre <dirección>`).
+  CODIGOS_LIMITE_EMAIL_HORA  códigos que se pueden pedir por hora para un mismo email (defecto 5; entero 1 a 1000).
+  CODIGOS_LIMITE_IP_HORA   códigos que se pueden pedir por hora desde una misma IP (defecto 20; entero 1 a 1000).
+  LOGIN_IP_HEADER          de dónde sale la IP real del visitante: `CF-Connecting-IP` (detrás de Cloudflare) o
+                           `X-Forwarded-For`. Obligatoria salvo con `WEB_ORIGIN` local: sin ella todos los pedidos
+                           llegarían con la IP del proxy y compartirían un único tope.
+  LOGIN_PROXIES_CONFIABLES  cantidad de proxies propios delante del servicio para `X-Forwarded-For` (defecto 1).
+Un valor inválido (no numérico, 0, negativo, origen con comodín o ruta, clave demasiado corta) impide arrancar.
 """
 
 from collections.abc import Mapping
@@ -19,18 +34,32 @@ from urllib.parse import urlsplit
 
 from turnos_config import (
     ConfigInvalida,
+    encabezado_ip,
     entero,
     entero_o_none,
     obligatoria,
+    remitente_email,
     texto_opcional,
     validar_origen,
     validar_url_supabase,
 )
+from turnos_email import ConfigEmail
+from turnos_proteccion_login import ConfigIp
 
 __all__ = ["Config", "ConfigInvalida"]
 
 LIMITE_BODY_DEFECTO = 16 * 1024
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
+MIN_LARGO_CLAVE_HMAC = 32
+LIMITE_CODIGOS_EMAIL_DEFECTO = 5
+LIMITE_CODIGOS_IP_DEFECTO = 20
+LIMITE_CODIGOS_MAXIMO = 1000
+PROXIES_CONFIABLES_DEFECTO = 1
+# Plazos explícitos de las llamadas externas del pedido de un código (el pedido espera a ambas con la persona delante).
+TIMEOUT_EMAIL_CONEXION_SEG = 3.0
+TIMEOUT_EMAIL_TOTAL_SEG = 10.0
+TIMEOUT_EMAIL_ESPERA_MAXIMA_SEG = 3.0
+REINTENTOS_EMAIL = 1
 
 
 def _origen_web(valor: str) -> str:
@@ -43,10 +72,30 @@ def _origen_web(valor: str) -> str:
     return origen
 
 
+def _limite_por_hora(entorno: Mapping[str, str], nombre: str, defecto: int) -> int:
+    valor = entero(entorno.get(nombre), nombre, defecto)
+    if valor > LIMITE_CODIGOS_MAXIMO:
+        raise ConfigInvalida(f"{nombre} no puede superar {LIMITE_CODIGOS_MAXIMO}")
+    return valor
+
+
+def _clave_hmac(entorno: Mapping[str, str]) -> str:
+    clave = obligatoria(entorno, "WEB_CLAVE_HMAC")
+    if len(clave) < MIN_LARGO_CLAVE_HMAC:
+        raise ConfigInvalida(f"WEB_CLAVE_HMAC debe tener al menos {MIN_LARGO_CLAVE_HMAC} caracteres")
+    return clave
+
+
 @dataclass(frozen=True)
 class Config:
     database_url: str = field(repr=False)
     web_origin: str
+    clave_hmac: str = field(repr=False)
+    email: ConfigEmail
+    turnstile_secret: str = field(default="", repr=False)
+    ip: ConfigIp = ConfigIp()
+    limite_codigos_por_email: int = LIMITE_CODIGOS_EMAIL_DEFECTO
+    limite_codigos_por_ip: int = LIMITE_CODIGOS_IP_DEFECTO
     supabase_url: str | None = None
     statement_cache_size: int | None = None
     max_body_bytes: int = LIMITE_BODY_DEFECTO
@@ -62,9 +111,37 @@ class Config:
         if url and (partes.username or partes.password or partes.query or partes.fragment):
             raise ConfigInvalida("SUPABASE_URL no puede llevar credenciales, query ni fragmento")
 
+        local = urlsplit(origen).hostname in _LOOPBACK
+        turnstile = texto_opcional(entorno, "TURNSTILE_SECRET_KEY")
+        if not turnstile and not local:
+            raise ConfigInvalida("Falta la variable de entorno TURNSTILE_SECRET_KEY")
+        header_ip = encabezado_ip(entorno)
+        if not header_ip and not local:
+            raise ConfigInvalida("Falta la variable de entorno LOGIN_IP_HEADER (CF-Connecting-IP o X-Forwarded-For)")
+
         return cls(
             database_url=database_url,
             web_origin=origen,
+            clave_hmac=_clave_hmac(entorno),
+            email=ConfigEmail(
+                api_key=obligatoria(entorno, "RESEND_API_KEY"),
+                remitente=remitente_email(entorno, "EMAIL_REMITENTE"),
+                timeout_conexion=TIMEOUT_EMAIL_CONEXION_SEG,
+                timeout_total=TIMEOUT_EMAIL_TOTAL_SEG,
+                max_reintentos=REINTENTOS_EMAIL,
+                tope_espera=TIMEOUT_EMAIL_ESPERA_MAXIMA_SEG,
+            ),
+            turnstile_secret=turnstile,
+            ip=ConfigIp(
+                header=header_ip,
+                proxies_confiables=entero(
+                    entorno.get("LOGIN_PROXIES_CONFIABLES"), "LOGIN_PROXIES_CONFIABLES", PROXIES_CONFIABLES_DEFECTO
+                ),
+            ),
+            limite_codigos_por_email=_limite_por_hora(
+                entorno, "CODIGOS_LIMITE_EMAIL_HORA", LIMITE_CODIGOS_EMAIL_DEFECTO
+            ),
+            limite_codigos_por_ip=_limite_por_hora(entorno, "CODIGOS_LIMITE_IP_HORA", LIMITE_CODIGOS_IP_DEFECTO),
             supabase_url=validar_url_supabase(url) if url else None,
             statement_cache_size=entero_o_none(entorno.get("DB_STATEMENT_CACHE_SIZE"), "DB_STATEMENT_CACHE_SIZE"),
             max_body_bytes=entero(entorno.get("HTTP_MAX_BODY_BYTES"), "HTTP_MAX_BODY_BYTES", LIMITE_BODY_DEFECTO),

@@ -1,0 +1,161 @@
+"""Acceso de clientes por código enviado a su email (ARCHITECTURE.md §2.12).
+
+  POST /negocios/{slug}/codigos        pide un código: verifica Turnstile, respeta los topes y lo envía por email
+  POST /negocios/{slug}/sesion         canjea el código por una sesión: la cookie `HttpOnly` lleva el token
+  GET  /negocios/{slug}/sesion         dice si la cookie corresponde a una sesión vigente de este negocio
+  POST /negocios/{slug}/sesion/cerrar  revoca la sesión al instante
+
+El negocio es el que resuelve la base a partir del slug (el mismo que en `rutas_negocio`): los códigos y las
+sesiones son de ese negocio y un token de otro no vale acá. El pedido de código responde lo mismo exista o no el
+email. Cualquier rechazo del código (inexistente, vencido, usado, sin intentos o equivocado) es el mismo 401
+`codigo_invalido`. Una sesión ausente, revocada, vencida o de otro negocio es 401 `sesion_invalida` y borra la
+cookie. Los topes pasados son 429 `demasiados_pedidos` con `Retry-After`, igual para el de email que para el de IP.
+El captcha inválido es 400 `turnstile_invalido`; si Turnstile no responde, 503 `turnstile_no_disponible`; si el
+proveedor de email falla, 503 `envio_no_disponible` (el mismo para todos los emails).
+
+Los endpoints que cambian datos (`POST`) exigen `Origin` propio (`MiddlewareOrigen`, en `app.py`). Este módulo solo
+traduce HTTP: las reglas están en `acceso`, las llamadas externas en `externos` y el SQL en `consultas_acceso`.
+"""
+
+import uuid
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from turnos_http import error_http
+from turnos_proteccion_login import ip_real
+
+from web_backend import acceso, cookie_sesion, externos
+from web_backend.dependencias import (
+    abrir_negocio,
+    config_actual,
+    correo_actual,
+    fijar_tenant_para_logs,
+    pool_actual,
+    turnstile_actual,
+)
+from web_backend.esquemas_acceso import IniciarSesionIn, PedirCodigoIn
+from web_backend.respuestas_acceso import CodigoPedidoOut, SesionActualOut, SesionCerradaOut, SesionIniciadaOut
+from web_backend.rutas_negocio import Slug, resolver_negocio
+
+router = APIRouter(tags=["acceso"])
+
+Pool = Annotated[Any, Depends(pool_actual)]
+Configuracion = Annotated[Any, Depends(config_actual)]
+Turnstile = Annotated[Any, Depends(turnstile_actual)]
+Correo = Annotated[Any, Depends(correo_actual)]
+
+ESPERA_SERVICIO_EXTERNO_SEG = 5
+
+
+def _con_espera(error: HTTPException, segundos: int) -> HTTPException:
+    error.headers = {"Retry-After": str(segundos)}
+    return error
+
+
+def _email_invalido() -> HTTPException:
+    return error_http(422, "email_invalido", "El email no es válido.")
+
+
+def _sin_sesion(tenant_id: uuid.UUID) -> HTTPException:
+    error = error_http(401, "sesion_invalida", "La sesión no es válida o venció. Ingresá de nuevo.")
+    error.headers = {"Set-Cookie": cookie_sesion.encabezado_de_borrado(tenant_id)}
+    return error
+
+
+@router.post("/negocios/{slug}/codigos", status_code=202, response_model=CodigoPedidoOut)
+async def pedir_codigo(
+    slug: Slug,
+    datos: PedirCodigoIn,
+    request: Request,
+    pool: Pool,
+    config: Configuracion,
+    turnstile: Turnstile,
+    correo: Correo,
+):
+    try:
+        email = acceso.normalizar_email(datos.email)
+    except acceso.ErrorEmailInvalido:
+        raise _email_invalido() from None
+    resuelto = await resolver_negocio(pool, slug)
+    with fijar_tenant_para_logs(request, resuelto.tenant_id):
+        ip = ip_real(request, config.ip)
+        try:
+            await externos.verificar_captcha(turnstile, datos.turnstile_token, ip)
+        except externos.CaptchaInvalido:
+            raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None
+        except externos.CaptchaNoDisponible:
+            raise _con_espera(
+                error_http(
+                    503,
+                    "turnstile_no_disponible",
+                    "No pudimos verificar que sos una persona. Probá de nuevo en unos minutos.",
+                ),
+                ESPERA_SERVICIO_EXTERNO_SEG,
+            ) from None
+        limites = acceso.LimitesDeCodigos(config.limite_codigos_por_email, config.limite_codigos_por_ip)
+        try:
+            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                codigo = await acceso.pedir_codigo(
+                    conn, tenant_id=resuelto.tenant_id, email=email, ip=ip, clave=config.clave_hmac, limites=limites
+                )
+        except acceso.TopeExcedido as tope:
+            raise _con_espera(
+                error_http(429, "demasiados_pedidos", "Pediste demasiados códigos. Probá de nuevo más tarde."),
+                tope.espera_seg,
+            ) from None
+        # La transacción ya terminó: el envío nunca ocurre con una conexión de la base abierta.
+        try:
+            await externos.enviar_codigo(correo, email, resuelto.nombre, codigo)
+        except externos.EnvioNoDisponible:
+            raise _con_espera(
+                error_http(503, "envio_no_disponible", "No pudimos enviar el código. Probá de nuevo en unos minutos."),
+                ESPERA_SERVICIO_EXTERNO_SEG,
+            ) from None
+    return CodigoPedidoOut(estado="enviado", vigencia_minutos=acceso.VIGENCIA_CODIGO_MIN)
+
+
+@router.post("/negocios/{slug}/sesion", response_model=SesionIniciadaOut)
+async def iniciar_sesion(
+    slug: Slug, datos: IniciarSesionIn, request: Request, response: Response, pool: Pool, config: Configuracion
+):
+    try:
+        email = acceso.normalizar_email(datos.email)
+    except acceso.ErrorEmailInvalido:
+        raise _email_invalido() from None
+    resuelto = await resolver_negocio(pool, slug)
+    with fijar_tenant_para_logs(request, resuelto.tenant_id):
+        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+            sesion = await acceso.verificar_codigo(
+                conn, tenant_id=resuelto.tenant_id, email=email, codigo=datos.codigo, clave=config.clave_hmac
+            )
+    if sesion is None:
+        raise error_http(401, "codigo_invalido", "El código no es válido o venció. Pedí uno nuevo.")
+    cookie_sesion.poner(response, resuelto.tenant_id, sesion.token, sesion.expira_en_seg)
+    return SesionIniciadaOut(estado="sesion_iniciada", expira_en_seg=sesion.expira_en_seg)
+
+
+@router.get("/negocios/{slug}/sesion", response_model=SesionActualOut)
+async def ver_sesion(slug: Slug, request: Request, pool: Pool):
+    resuelto = await resolver_negocio(pool, slug)
+    with fijar_tenant_para_logs(request, resuelto.tenant_id):
+        token = request.cookies.get(cookie_sesion.nombre(resuelto.tenant_id))
+        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+            sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
+    if sesion is None:
+        raise _sin_sesion(resuelto.tenant_id)
+    return SesionActualOut(autenticada=True, expira_en_seg=sesion.expira_en_seg)
+
+
+@router.post("/negocios/{slug}/sesion/cerrar", response_model=SesionCerradaOut)
+async def cerrar_sesion(slug: Slug, request: Request, response: Response, pool: Pool):
+    resuelto = await resolver_negocio(pool, slug)
+    with fijar_tenant_para_logs(request, resuelto.tenant_id):
+        token = request.cookies.get(cookie_sesion.nombre(resuelto.tenant_id))
+        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+            sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
+            if sesion is not None:
+                await acceso.cerrar_sesion(conn, resuelto.tenant_id, sesion)
+    if sesion is None:
+        raise _sin_sesion(resuelto.tenant_id)
+    cookie_sesion.borrar(response, resuelto.tenant_id)
+    return SesionCerradaOut(estado="sesion_cerrada")

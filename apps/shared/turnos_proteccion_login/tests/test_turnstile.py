@@ -104,3 +104,36 @@ async def test_no_loguea_token_ni_ip_ni_email(caplog):
     assert caplog.records, "el test debe ejercitar logs reales"
     for secreto in (token, ip, email, "ana@"):
         assert secreto not in caplog.text
+
+
+async def test_con_cliente_reutilizado_las_consultas_comparten_la_conexion_y_se_cierra_al_apagar():
+    vistos = []
+
+    def handler(request):
+        vistos.append(request.read().decode())
+        return httpx.Response(200, json={"success": True})
+
+    v = VerificadorTurnstile(secret="s3cr3t", transport=transporte(handler), reutilizar_cliente=True)
+    cliente = v._http
+    assert cliente is not None and cliente.timeout == httpx.Timeout(5.0)
+    assert await v.verificar("tok-1") is True
+    assert await v.verificar("tok-2") is True
+    assert v._http is cliente and len(vistos) == 2 and not cliente.is_closed
+    await v.cerrar()
+    assert cliente.is_closed
+
+
+async def test_con_cliente_reutilizado_un_fallo_de_red_sigue_siendo_no_disponible():
+    def handler(request):
+        raise httpx.ConnectTimeout("sin respuesta")
+
+    v = VerificadorTurnstile(secret="s3cr3t", transport=transporte(handler), reutilizar_cliente=True)
+    with pytest.raises(TurnstileNoDisponible):
+        await v.verificar("tok")
+    await v.cerrar()
+
+
+async def test_por_defecto_no_hay_cliente_persistente_y_cerrar_es_inofensivo():
+    v = VerificadorTurnstile(secret="s3cr3t", transport=transporte(lambda r: httpx.Response(200, json={})))
+    assert v._http is None
+    await v.cerrar()
