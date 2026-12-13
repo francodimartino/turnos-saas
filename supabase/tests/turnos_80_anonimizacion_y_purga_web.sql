@@ -108,8 +108,10 @@ select ok(has_function_privilege('web_reservas', 'public.anonymize_end_customer(
   'web_reservas ejecuta anonymize_end_customer');  -- 6
 select ok(not has_function_privilege('web_reservas', 'public.anonymize_end_customer_core(uuid, text, uuid)', 'EXECUTE'),
   'web_reservas no ejecuta la función interna que recibe el actor como parámetro');  -- 7
-select ok(not has_function_privilege('web_reservas', 'public.write_audit_log(text, text, uuid, jsonb, uuid)', 'EXECUTE'),
-  'web_reservas no escribe audit_log por su cuenta');  -- 8
+select ok(has_function_privilege('web_reservas', 'public.write_audit_log(text, text, uuid, jsonb, uuid)', 'EXECUTE')
+          and not has_function_privilege('web_reservas', 'public.audit_log_append(uuid, text, uuid, text, text, uuid, jsonb)', 'EXECUTE')
+          and not has_table_privilege('web_reservas', 'public.audit_log', 'INSERT'),
+  'web_reservas escribe audit_log solo por write_audit_log');  -- 8
 select ok(has_column_privilege('web_reservas', 'public.codigos_web', 'end_customer_id', 'INSERT')
           and not has_column_privilege('web_reservas', 'public.codigos_web', 'end_customer_id', 'UPDATE')
           and not has_column_privilege('bot_service', 'public.codigos_web', 'end_customer_id', 'SELECT'),

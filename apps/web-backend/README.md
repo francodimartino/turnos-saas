@@ -1,6 +1,7 @@
 # web-backend
 
-FastAPI (Render). API pública de la web de reservas (ARCHITECTURE.md §2.12): sin cuenta ni sesión para leer. Es lo más
+FastAPI (Render). API pública de la web de reservas (ARCHITECTURE.md §2.12): sin cuenta ni sesión para leer; para
+reservar, la persona se identifica con un código de 6 dígitos que recibe por email y queda con una sesión en cookie. Es lo más
 expuesto del sistema, así que entra a Postgres con su propio rol de mínimo privilegio, `web_reservas` (§3.2), y no
 comparte pool ni credenciales con el dashboard, el bot ni el enviador.
 
@@ -12,18 +13,25 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 ## Piezas
 
 - `config.py`: configuración por entorno, validada al arrancar. `WEB_DATABASE_URL` (rol `web_reservas`), `WEB_ORIGIN`
-  (único origen permitido por CORS: `https` y sin comodines; `http` solo hacia una máquina local), `SENTRY_DSN`
-  (proyecto `turnos-web-backend`) y, opcional, `SUPABASE_URL` (no es un secreto: https y sin credenciales) para armar
-  la URL pública del logo. El servicio no tiene ninguna clave de Storage ni de Supabase.
+  (único origen permitido por CORS y por la defensa de origen: `https` y sin comodines; `http` solo hacia una máquina
+  local), `SENTRY_DSN` (proyecto `turnos-web-backend`) y, opcional, `SUPABASE_URL` (no es un secreto: https y sin
+  credenciales) para armar la URL pública del logo, y `DB_STATEMENT_CACHE_SIZE` (`0` si se conecta por el pooler de
+  Supabase en modo transacción). El servicio no tiene ninguna clave de Storage ni de Supabase. Del
+  acceso por código: `WEB_CLAVE_HMAC`, `TURNSTILE_SECRET_KEY`, `RESEND_API_KEY`, `EMAIL_REMITENTE`,
+  `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_IP_HORA`, `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo).
 - `app.py`: fábrica de la app. Middlewares, de afuera hacia adentro: log de la petición (sin query ni cuerpo), headers de
-  seguridad y captura de excepciones (`turnos_seguridad_http`), CORS de un solo origen (solo `GET`), límite de cuerpo
-  (`HTTP_MAX_BODY_BYTES`, 16 KiB por defecto) y de URL (2048 bytes, `entrada.py`). `/docs`, `/redoc` y `/openapi.json`
+  seguridad y captura de excepciones (`turnos_seguridad_http`), CORS de un solo origen (`GET` y `POST`, con credenciales
+  por la cookie), límite de cuerpo (`HTTP_MAX_BODY_BYTES`, 16 KiB por defecto), defensa de origen (`MiddlewareOrigen` de
+  `turnos_sesion`) y límite de URL (2048 bytes, `entrada.py`). `/docs`, `/redoc` y `/openapi.json`
   están apagados. `GET /health` da 200 solo si Postgres responde `select 1` (503 sin detalles, con timeout de 3 s).
 - `rutas_negocio.py`: router de módulo, solo traduce HTTP. El dominio no conoce FastAPI: `negocio.py` (resolver el slug,
   armar la página, armar la URL del logo) y `huecos.py` (rango y cálculo con `turnos_dominio.calcular_huecos`); el SQL vive en
   `consultas.py`. `respuestas_negocio.py` son los modelos de salida.
-- `dependencias.py`: pool, reloj y configuración desde `app.state`; la transacción de cada negocio es `tenant_tx`
-  con el tenant que resolvió la base, nunca uno que venga del pedido.
+- `rutas_acceso.py`: router del acceso por código, solo traduce HTTP. Las reglas están en `acceso.py` (códigos, hashes,
+  topes, sesión; sin FastAPI), las llamadas externas (captcha y email) en `externos.py`, el SQL en `consultas_acceso.py`,
+  la cookie en `cookie_sesion.py` y los cuerpos y respuestas en `esquemas_acceso.py` y `respuestas_acceso.py`.
+- `dependencias.py`: pool, reloj, configuración y los clientes de Turnstile y del email desde `app.state`; la
+  transacción de cada negocio es `tenant_tx` con el tenant que resolvió la base, nunca uno que venga del pedido.
 
 ## Endpoints
 
@@ -31,11 +39,45 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 |---|---|
 | `GET /negocios/{slug}` | `{nombre, slug, logo, color_principal, color_secundario, direccion, zona_horaria, servicios[{id, nombre, duracion_minutos, precio, profesionales}], profesionales[{id, nombre, servicios}]}`. `logo` es la URL pública del objeto en el bucket `logos` (de solo lectura), armada con `SUPABASE_URL` y la ruta ya validada, sin llamar a Storage; `null` si no hay logo o falta `SUPABASE_URL`. Solo salen las claves de `settings` de `negocio.CLAVES_PUBLICAS_DE_SETTINGS`. |
 | `GET /negocios/{slug}/huecos?servicio_id=&profesional_id=&desde=&hasta=` | `{zona_horaria, huecos[{inicio, fin}]}`. Fechas `AAAA-MM-DD` del calendario del negocio, `hasta` inclusive; hasta 31 días por pedido y hasta 90 días desde hoy. La anticipación mínima es `booking_min_notice_minutes` del negocio. |
+| `POST /negocios/{slug}/codigos` | Cuerpo `{email, turnstile_token}`. Verifica Turnstile y solo entonces genera un código de 6 dígitos con `secrets`, guarda su hash (vale 10 minutos) y lo envía por email. 202 `{estado: "enviado", vigencia_minutos: 10}`, igual exista o no el email. |
+| `POST /negocios/{slug}/sesion` | Cuerpo `{email, codigo}`. Canjea el código (un solo uso, hasta 5 intentos) por una sesión: la cookie `web_sesion_<id del negocio>` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 días) lleva el token; el cuerpo es `{estado: "sesion_iniciada", expira_en_seg}`. La primera vez crea la ficha del email en el negocio y lo deja como canal verificado. |
+| `GET /negocios/{slug}/sesion` | `{autenticada: true, expira_en_seg}` si la cookie es una sesión vigente de este negocio; si no, 401 `sesion_invalida` y borra la cookie. |
+| `POST /negocios/{slug}/sesion/cerrar` | Revoca la sesión al instante y borra la cookie. 401 si no hay una sesión vigente. |
 | `GET /health` | `{"estado": "ok"}` o 503 `{"estado": "no_disponible"}`. |
 
 Un slug inexistente, de un negocio suspendido o dado de baja, reservado o con forma inválida da el mismo
 `404 {"detail": {"codigo": "no_disponible"}}`: la base no los distingue y la respuesta tampoco. Un slug anterior (dentro de
 sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vigente y `slug_vigente` en el cuerpo.
+
+## Acceso por código
+
+- **Quién es el negocio.** El de la base a partir del slug de la ruta, igual que en la página; un slug anterior vigente se
+  acepta como el vigente. Los códigos y las sesiones son de ese negocio: una cookie de otro negocio no vale (el nombre de la
+  cookie lleva el id del negocio, así quien reserva en dos negocios tiene dos sesiones independientes).
+- **Qué se guarda.** Solo hashes: el email y la IP como HMAC-SHA-256 con `WEB_CLAVE_HMAC` (la base no ve la clave: sin ella
+  un código de 6 dígitos se adivinaría por fuerza bruta desde un volcado), el código también como HMAC y el token de la
+  cookie como SHA-256. El token nunca va en un cuerpo de respuesta ni en un log. Cada pedido de código guarda además la
+  ficha del email cuando ya existe (así se borran los códigos al anonimizarla).
+- **Código.** Se compara con `hmac.compare_digest` (también cuando el email no pidió ningún código). Solo vale el más
+  reciente pedido para ese email. Un código equivocado gasta un intento; con 5 gastados ya no se acepta ni el correcto.
+  Código inexistente, vencido, usado, sin intentos o equivocado dan la misma respuesta (401 `codigo_invalido`).
+- **Topes por hora** (sobre los códigos de la última hora, en la base, así valen con varias instancias): por email
+  (`CODIGOS_LIMITE_EMAIL_HORA`, 5) y por IP real (`CODIGOS_LIMITE_IP_HORA`, 20), cada uno por negocio e independiente del
+  otro. Al pasarse, 429 `demasiados_pedidos` con `Retry-After` (segundos hasta que el pedido que corresponde sale de la
+  hora); la respuesta es la misma para los dos y no dice el contador. Un pedido rechazado no cuenta. La IP sale del
+  encabezado de `LOGIN_IP_HEADER` (`CF-Connecting-IP` detrás de Cloudflare; con `X-Forwarded-For`,
+  `LOGIN_PROXIES_CONFIABLES`) y solo se guarda su HMAC.
+- **Llamadas externas** (Turnstile y Resend): clientes HTTP creados al arrancar y cerrados al apagar, con plazos
+  explícitos (Turnstile 5 s por conexión y 8 s en total; Resend 3 s de conexión y 10 s en total, un reintento solo ante 429
+  o 5xx) y siempre fuera de una transacción de base. Si Turnstile no responde: 503 `turnstile_no_disponible` (falla
+  cerrado: no se genera nada). Si Resend falla: 503 `envio_no_disponible`, el mismo para todos los emails; el pedido igual
+  contó para el tope y el código ya guardado vence solo.
+- **Auditoría.** Cada escritura deja su fila de `audit_log` por `write_audit_log` con el actor `web` (lo deriva la base
+  del rol) y el negocio del contexto: `web_codigo_pedido`, `web_codigo_fallido`, `web_codigo_usado`, `web_ficha_creada`,
+  `web_canal_email_verificado`, `web_sesion_creada` y `web_sesion_cerrada`. Cuando se conoce la ficha, es el actor.
+  La metadata nunca lleva email, IP, código ni token.
+- **CSRF.** Todo método que escribe exige `Origin` igual a `WEB_ORIGIN` (403 `origen_no_permitido`), además de
+  `SameSite=Strict` y del CORS de un solo origen.
 
 ## Errores
 
@@ -46,12 +88,19 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 301 | `slug_redirigido` | Slug anterior vigente: `Location` al pedido equivalente en el slug vigente. |
 | 404 | `no_disponible` | Slug que no resuelve (ver arriba). |
 | 404 | `no_encontrado` | Ruta inexistente, o servicio o profesional que no se puede reservar en ese negocio. |
-| 405 | `metodo_no_permitido` | Cualquier método que no sea `GET`. |
+| 400 | `turnstile_invalido` | El captcha no pasó (token ausente, vencido o rechazado). |
+| 401 | `codigo_invalido` | El código no abre sesión, por cualquier motivo. |
+| 401 | `sesion_invalida` | Sin cookie de sesión, o sesión revocada, vencida o de otro negocio (borra la cookie). |
+| 403 | `origen_no_permitido` | Método que escribe con `Origin` ausente o distinto de `WEB_ORIGIN`. |
+| 405 | `metodo_no_permitido` | Un método que la ruta no admite. |
+| 429 | `demasiados_pedidos` | Tope de códigos por email o por IP, con `Retry-After`. |
 | 413 | `cuerpo_demasiado_grande` | Cuerpo por encima del límite. |
 | 414 | `url_demasiado_larga` | Ruta más query por encima de 2048 bytes. |
 | 422 | `parametros_invalidos` | Parámetro ausente, mal formado o demasiado largo; el cuerpo trae la lista de nombres de los parámetros con problema. |
+| 422 | `email_invalido` | El email no tiene forma de email (minúsculas, solo ASCII, hasta 254 caracteres). |
 | 422 | `fecha_invalida`, `rango_invalido`, `rango_demasiado_grande`, `fecha_fuera_de_rango` | Fechas del pedido de huecos. |
 | 503 | `base_no_disponible`, `servicio_ocupado` | Base caída, rol sin permiso, pool agotado o consulta vencida (con `Retry-After`). |
+| 503 | `turnstile_no_disponible`, `envio_no_disponible` | Turnstile o el proveedor de email no responden (con `Retry-After`). |
 | 500 | `error_interno` | Excepción no prevista: respuesta genérica; el detalle va solo a Sentry, sin datos personales. |
 
 ## Datos personales en logs y Sentry

@@ -51,17 +51,17 @@ Configuracion = Annotated[Any, Depends(config_actual)]
 Reloj = Annotated[Any, Depends(reloj_actual)]
 
 
-def _no_disponible():
+def no_disponible():
     return error_http(404, CODIGO_NO_DISPONIBLE, MENSAJE_NO_DISPONIBLE)
 
 
-async def _resolver(pool: Any, slug: str) -> negocio.SlugResuelto:
+async def resolver_negocio(pool: Any, slug: str) -> negocio.SlugResuelto:
     if not negocio.slug_con_forma_valida(slug):
-        raise _no_disponible()  # ningún negocio puede tener ese slug: no hace falta preguntarle a la base
+        raise no_disponible()  # ningún negocio puede tener ese slug: no hace falta preguntarle a la base
     async with abrir_sin_contexto(pool) as conn:
         resuelto = await negocio.resolver_slug(conn, slug)
     if resuelto is None:
-        raise _no_disponible()
+        raise no_disponible()
     return resuelto
 
 
@@ -75,7 +75,7 @@ def _redireccion(destino: str, slug_vigente: str) -> JSONResponse:
 
 @router.get("/negocios/{slug}", response_model=NegocioOut)
 async def ver_negocio(slug: Slug, request: Request, pool: Pool, config: Configuracion):
-    resuelto = await _resolver(pool, slug)
+    resuelto = await resolver_negocio(pool, slug)
     if resuelto.reemplazado:
         return _redireccion(f"/negocios/{resuelto.slug_vigente}", resuelto.slug_vigente)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
@@ -83,7 +83,7 @@ async def ver_negocio(slug: Slug, request: Request, pool: Pool, config: Configur
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
                 pagina = await negocio.cargar_pagina(conn, resuelto.tenant_id)
         except negocio.ErrorNegocioNoDisponible:
-            raise _no_disponible() from None
+            raise no_disponible() from None
         logo = negocio.url_del_logo(config.supabase_url, resuelto.tenant_id, pagina.logo_ruta)
     return NegocioOut(
         nombre=pagina.nombre,
@@ -125,7 +125,7 @@ async def ver_huecos(
         consulta = huecos.armar_consulta(servicio_id, profesional_id, desde, hasta, ahora)
     except huecos.ErrorHuecos as error:
         raise error_http(422, error.codigo, error.mensaje) from None
-    resuelto = await _resolver(pool, slug)
+    resuelto = await resolver_negocio(pool, slug)
     if resuelto.reemplazado:
         # Se arma desde lo ya validado, no desde el texto recibido: la redirección no refleja parámetros ajenos.
         query = urlencode(

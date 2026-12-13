@@ -6,6 +6,10 @@
   respuesta 5xx o respuesta ilegible -> `TurnstileNoDisponible` (falla cerrado: el llamador debe rechazar el
   login, y puede distinguirlo de un token inválido para responder 503 en vez de 400).
 
+Por defecto cada consulta abre su propio cliente HTTP. Un servicio que atiende pedidos públicos pasa
+`reutilizar_cliente=True`: el cliente (con su `TIMEOUT_SEG` explícito) se crea una vez al construir el verificador, se
+reutiliza en cada consulta y se cierra con `cerrar()` al apagar.
+
 Nunca se loguea el token, la IP ni el secreto.
 """
 
@@ -25,9 +29,23 @@ class TurnstileNoDisponible(Exception):
 
 
 class VerificadorTurnstile:
-    def __init__(self, secret: str | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        secret: str | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        reutilizar_cliente: bool = False,
+    ) -> None:
         self._secret = (secret if secret is not None else os.environ.get("TURNSTILE_SECRET_KEY", "")).strip()
         self._transport = transport
+        self._http: httpx.AsyncClient | None = (
+            httpx.AsyncClient(transport=transport, timeout=TIMEOUT_SEG) if reutilizar_cliente else None
+        )
+
+    async def cerrar(self) -> None:
+        """Cierra el cliente reutilizado, si lo hay."""
+        if self._http is not None:
+            await self._http.aclose()
 
     @property
     def activo(self) -> bool:
@@ -42,8 +60,11 @@ class VerificadorTurnstile:
         if ip:
             datos["remoteip"] = ip
         try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=TIMEOUT_SEG) as cliente:
-                resp = await cliente.post(SITEVERIFY_URL, data=datos)
+            if self._http is not None:
+                resp = await self._http.post(SITEVERIFY_URL, data=datos)
+            else:
+                async with httpx.AsyncClient(transport=self._transport, timeout=TIMEOUT_SEG) as cliente:
+                    resp = await cliente.post(SITEVERIFY_URL, data=datos)
         except httpx.HTTPError as exc:
             logger.warning("turnstile_error_de_red tipo=%s", type(exc).__name__)
             raise TurnstileNoDisponible("error de red consultando Turnstile") from None

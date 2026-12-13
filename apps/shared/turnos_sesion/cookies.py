@@ -1,4 +1,8 @@
-"""Emisión y borrado de las cookies de sesión, y middleware de origen (CSRF) y de cookie a `Bearer`."""
+"""Emisión y borrado de las cookies de sesión, y middleware de origen (CSRF) y de cookie a `Bearer`.
+
+`MiddlewareOrigen` es solo la defensa de origen, para un servicio con su propia sesión en cookie (sin `Bearer`): ningún
+método que escribe pasa sin `Origin` propio, ni siquiera con un `Authorization` explícito.
+"""
 
 import json
 from http.cookies import CookieError, SimpleCookie
@@ -57,6 +61,26 @@ def _cookies(headers: list[tuple[bytes, bytes]]) -> dict[str, str]:
             except CookieError:
                 continue
     return {k: m.value for k, m in jar.items()}
+
+
+class MiddlewareOrigen:
+    """ASGI puro: todo método que escribe exige un `Origin` igual al permitido (403 `origen_no_permitido`).
+
+    No toca las cookies ni los headers. A diferencia de `MiddlewareSesionCookie`, un `Authorization` explícito no exime
+    del chequeo: el servicio no usa `Bearer`, así que ese header no sale de ningún cliente legítimo.
+    """
+
+    def __init__(self, app, *, origen_permitido: str):
+        self.app = app
+        self._origen = origen_permitido.encode("latin-1")
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] not in _METODOS_SEGUROS:
+            origen = next((v for n, v in scope["headers"] if n == b"origin"), None)
+            if origen != self._origen:
+                await _rechazar_origen(send)
+                return
+        await self.app(scope, receive, send)
 
 
 class MiddlewareSesionCookie:

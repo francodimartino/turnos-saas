@@ -86,6 +86,14 @@ def test_iniciar_sentry_con_dsn_configura_sin_pii(monkeypatch):
     assert kw["send_default_pii"] is False
     assert kw["before_send"] is sentry_before_send
     assert kw["server_name"] == "turnos-bot"
+    assert "max_request_body_size" not in kw  # por defecto, el SDK decide
+
+
+def test_iniciar_sentry_sin_cuerpos_de_pedidos_no_los_adjunta(monkeypatch):
+    llamadas = []
+    monkeypatch.setattr("turnos_observabilidad.sentry.sentry_sdk.init", lambda **kw: llamadas.append(kw))
+    assert iniciar_sentry("https://clave@o0.ingest.sentry.io/1", "web-backend", cuerpos_de_pedidos=False) is True
+    assert llamadas[0]["max_request_body_size"] == "never"
 
 
 def _capturar():

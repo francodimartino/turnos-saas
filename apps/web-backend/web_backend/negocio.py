@@ -43,6 +43,7 @@ class ErrorNegocioNoDisponible(Exception):
 @dataclass(frozen=True)
 class SlugResuelto:
     tenant_id: uuid.UUID
+    nombre: str
     slug_vigente: str
     reemplazado: bool  # el slug pedido era uno anterior: hay que redirigir al vigente
 
@@ -92,7 +93,7 @@ async def resolver_slug(conn: Any, slug: str) -> SlugResuelto | None:
     if not isinstance(vigente, str) or not slug_con_forma_valida(vigente):
         _log.error("slug_vigente_invalido")
         return None
-    return SlugResuelto(fila["tenant_id"], vigente, bool(fila["reemplazado"]))
+    return SlugResuelto(fila["tenant_id"], fila["nombre"], vigente, bool(fila["reemplazado"]))
 
 
 def _setting_valido(clave: str, valor: Any, tenant_id: uuid.UUID) -> str | None:

@@ -4,6 +4,7 @@ Los dobles devuelven lo mismo que la base real: las claves son los alias del SQL
 da `None`. La lógica de las consultas no se prueba contra el doble sino en `test_integracion`, contra Postgres.
 """
 
+import secrets
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -11,9 +12,18 @@ from decimal import Decimal
 
 import httpx
 from platform_tenancy.testing import TransaccionPorExecute
+from turnos_email import ConfigEmail
+from turnos_proteccion_login import ConfigIp
 
 from web_backend.app import crear_app
-from web_backend.config import Config
+from web_backend.config import (
+    REINTENTOS_EMAIL,
+    TIMEOUT_EMAIL_CONEXION_SEG,
+    TIMEOUT_EMAIL_ESPERA_MAXIMA_SEG,
+    TIMEOUT_EMAIL_TOTAL_SEG,
+    Config,
+)
+from web_backend.tests.soporte_acceso import NO_MANEJADA, EmailFalso, EstadoAcceso, TurnstileFalso
 
 ORIGEN = "https://agendemos.ar"
 SUPABASE_URL = "https://proyecto.supabase.co"
@@ -27,6 +37,8 @@ SERVICIO_2 = uuid.UUID("11111111-0000-4000-8000-000000000002")
 PROFESIONAL_1 = uuid.UUID("22222222-0000-4000-8000-000000000001")
 PROFESIONAL_2 = uuid.UUID("22222222-0000-4000-8000-000000000002")
 LOGO_A = f"{TENANT_A}/logo-{'a' * 32}.png"
+# Generada en cada corrida: no es una credencial.
+CLAVE_HMAC = secrets.token_hex(24)
 
 
 def negocio_a() -> dict:
@@ -64,11 +76,15 @@ class ConnFalsa(TransaccionPorExecute):
 
     def __init__(self):
         self.ejecutado: list[tuple[str, tuple]] = []
+        self.acceso = EstadoAcceso()
+        # Orden de lo ocurrido: BEGIN y COMMIT de las transacciones y las llamadas externas de los dobles.
+        self.bitacora: list[str] = []
         # slug -> fila de resolver_slug_tenant. La función solo devuelve tenants `active`: un negocio suspendido, dado
         # de baja o inexistente simplemente no está acá.
         self.slugs: dict[str, dict] = {
             "sol": {"tenant_id": TENANT_A, "nombre": "Estética Sol", "slug_vigente": "sol", "reemplazado": False},
             "sol-viejo": {"tenant_id": TENANT_A, "nombre": "Estética Sol", "slug_vigente": "sol", "reemplazado": True},
+            "luna": {"tenant_id": TENANT_B, "nombre": "Barbería Luna", "slug_vigente": "luna", "reemplazado": False},
         }
         self.negocio: dict | None = negocio_a()
         self.catalogo: list[dict] = [fila_catalogo(SERVICIO_1, PROFESIONAL_1)]
@@ -78,6 +94,11 @@ class ConnFalsa(TransaccionPorExecute):
 
     async def execute(self, sql, *args):
         self.ejecutado.append((sql, args))
+        self.bitacora.append(sql)
+        if "app.current_tenant_id" in sql:
+            self.acceso.fijar_contexto(*args)
+        elif sql in ("COMMIT", "ROLLBACK"):
+            self.acceso.fijar_contexto("", "")  # el contexto vale hasta el fin de la transacción
 
     def _revisar(self, sql, args):
         self.ejecutado.append((sql, args))
@@ -86,6 +107,9 @@ class ConnFalsa(TransaccionPorExecute):
 
     async def fetchrow(self, sql, *args):
         self._revisar(sql, args)
+        respuesta = self.acceso.fetchrow(sql, args)
+        if respuesta is not NO_MANEJADA:
+            return respuesta
         if "resolver_slug_tenant" in sql:
             return self.slugs.get(args[0])
         if "booking_min_notice_minutes" in sql:
@@ -104,7 +128,8 @@ class ConnFalsa(TransaccionPorExecute):
 
     async def fetchval(self, sql, *args):
         self._revisar(sql, args)
-        return 1
+        respuesta = self.acceso.fetchval(sql, args)
+        return 1 if respuesta is NO_MANEJADA else respuesta
 
     def sentencias(self) -> list[str]:
         return [s for s, _ in self.ejecutado]
@@ -125,7 +150,22 @@ class PoolFalso:
 
 
 def config_prueba(**cambios) -> Config:
-    base = {"database_url": "postgresql://no-se-usa@localhost/x", "web_origin": ORIGEN, "supabase_url": SUPABASE_URL}
+    base = {
+        "database_url": "postgresql://no-se-usa@localhost/x",
+        "web_origin": ORIGEN,
+        "supabase_url": SUPABASE_URL,
+        "clave_hmac": CLAVE_HMAC,
+        "email": ConfigEmail(
+            api_key="re_de_prueba",
+            remitente="no-responder@agendemos.ar",
+            timeout_conexion=TIMEOUT_EMAIL_CONEXION_SEG,
+            timeout_total=TIMEOUT_EMAIL_TOTAL_SEG,
+            max_reintentos=REINTENTOS_EMAIL,
+            tope_espera=TIMEOUT_EMAIL_ESPERA_MAXIMA_SEG,
+        ),
+        "turnstile_secret": "secreto-de-prueba",
+        "ip": ConfigIp(header="cf-connecting-ip"),
+    }
     base.update(cambios)
     return Config(**base)
 
@@ -134,12 +174,17 @@ AHORA = datetime(2026, 11, 2, 15, 0, tzinfo=UTC)  # lunes 12:00 en Buenos Aires
 
 
 def app_de_prueba(*, pool=None, config: Config | None = None, reloj=None):
+    """La app con el pool falso y los dobles de Turnstile y del email (en `app.state.turnstile` y `.cliente_email`)."""
     pool = pool or PoolFalso()
+    # Con un pool real (integración) no hay bitácora de la conexión falsa: los dobles llevan la suya.
+    bitacora = pool.conn.bitacora if hasattr(pool, "conn") else []
     app = crear_app(
         config or config_prueba(),
         pool=pool,
         reloj=reloj or (lambda: AHORA),
         configurar_observabilidad=False,
+        turnstile=TurnstileFalso(bitacora),
+        cliente_email=EmailFalso(bitacora),
     )
     return app, pool
 

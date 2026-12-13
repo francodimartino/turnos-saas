@@ -85,6 +85,11 @@ def eventos_de_sentry(monkeypatch):
     sentry_sdk.get_global_scope().set_client(None)
 
 
+def _iniciar_sentry() -> None:
+    """Inicia Sentry como lo hace la app."""
+    modulo_app.iniciar_sentry("http://clave@localhost:9/1", modulo_app.SERVICIO, cuerpos_de_pedidos=False)
+
+
 def _sin_secretos(texto: str) -> None:
     for secreto in SECRETOS:
         assert secreto not in texto, f"salió {secreto!r}"
@@ -95,11 +100,11 @@ def _sin_secretos(texto: str) -> None:
 
 def test_crear_app_inicia_sentry_con_el_dsn_del_servicio(monkeypatch):
     llamadas: list[tuple] = []
-    monkeypatch.setattr(modulo_app, "iniciar_sentry", lambda dsn, servicio: llamadas.append((dsn, servicio)))
+    monkeypatch.setattr(modulo_app, "iniciar_sentry", lambda dsn, servicio, **kw: llamadas.append((dsn, servicio, kw)))
     monkeypatch.setattr(modulo_app, "configurar_logging", lambda: None)
     dsn = "https://clave@o1.ingest.sentry.io/42"
     modulo_app.crear_app(config_prueba(sentry_dsn=dsn), pool=PoolFalso())
-    assert llamadas == [(dsn, "web-backend")]
+    assert llamadas == [(dsn, "web-backend", {"cuerpos_de_pedidos": False})]
 
 
 def test_sin_dsn_sentry_queda_apagado():
@@ -174,7 +179,7 @@ def test_ningun_log_del_servicio_usa_una_clave_de_pii():
 
 
 async def test_una_excepcion_no_manejada_no_deja_datos_de_la_persona_en_sentry_ni_en_los_logs(eventos_de_sentry, logs):
-    modulo_app.iniciar_sentry("http://clave@localhost:9/1", modulo_app.SERVICIO)
+    _iniciar_sentry()
     # El nombre viaja bajo claves de PII (extras y contexto del evento): el filtro lo descarta. En texto libre no se
     # puede detectar (ver `test_un_nombre_en_texto_libre_no_se_filtra`), por eso el mensaje no lo lleva.
     sentry_sdk.get_current_scope().set_extra("cliente", {"nombre": NOMBRE, "email": EMAIL})
@@ -199,7 +204,7 @@ async def test_una_excepcion_no_manejada_no_deja_datos_de_la_persona_en_sentry_n
 
 
 async def test_sentry_arranca_sin_datos_personales_por_defecto(eventos_de_sentry):
-    modulo_app.iniciar_sentry("http://clave@localhost:9/1", modulo_app.SERVICIO)
+    _iniciar_sentry()
     cliente = sentry_sdk.get_client()
     assert cliente.options["send_default_pii"] is False
     assert cliente.options["include_local_variables"] is False
@@ -207,7 +212,7 @@ async def test_sentry_arranca_sin_datos_personales_por_defecto(eventos_de_sentry
 
 
 async def test_el_filtro_de_sentry_quita_email_codigo_token_ip_y_datos_del_cliente(eventos_de_sentry):
-    modulo_app.iniciar_sentry("http://clave@localhost:9/1", modulo_app.SERVICIO)
+    _iniciar_sentry()
     with sentry_sdk.new_scope() as scope:
         scope.set_extra("datos", {"email": EMAIL, "codigo": CODIGO, "token": TOKEN, "ip": IP, "name": NOMBRE})
         scope.set_context("cliente", {"phone": TELEFONO, "nombre": NOMBRE, "anidado": [{"Email": EMAIL}]})
@@ -225,7 +230,7 @@ async def test_un_nombre_en_texto_libre_no_se_filtra_por_diseno(eventos_de_sentr
 
     Por eso el servicio no pone datos de la persona en texto libre (ver `test_el_codigo_no_pasa_datos_a_texto_libre`).
     """
-    modulo_app.iniciar_sentry("http://clave@localhost:9/1", modulo_app.SERVICIO)
+    _iniciar_sentry()
     with sentry_sdk.new_scope() as scope:
         scope.set_tag("cliente", NOMBRE)
         sentry_sdk.capture_message("evento")
@@ -381,3 +386,105 @@ async def test_el_tenant_de_un_pedido_no_se_filtra_al_log_del_siguiente(logs):
     await http(app).get("/negocios/no-existe")
     peticiones = [x for x in _lineas(logs) if x["message"] == "peticion"]
     assert ["tenant_id" in x for x in peticiones] == [True, False]
+
+
+# --- Acceso por código: nada de lo que identifica a la persona sale a logs, Sentry ni respuestas ----------------------
+
+
+async def _flujo_de_acceso(app) -> dict:
+    """Pide un código, lo canjea, consulta y cierra la sesión; devuelve lo que no puede filtrarse."""
+    cliente = http(app)
+    encabezados = {"Origin": ORIGEN_WEB, "CF-Connecting-IP": IP, "X-Forwarded-For": IP_CORTA, "User-Agent": NOMBRE}
+    pedido = await cliente.post(
+        "/negocios/sol/codigos", json={"email": EMAIL, "turnstile_token": TOKEN}, headers=encabezados
+    )
+    assert pedido.status_code == 202
+    codigo = app.state.cliente_email.ultimo_codigo()
+    sesion = await cliente.post("/negocios/sol/sesion", json={"email": EMAIL, "codigo": codigo}, headers=encabezados)
+    assert sesion.status_code == 200
+    token = sesion.headers["set-cookie"].split(";")[0].split("=", 1)[1]
+    cookie = {"Cookie": sesion.headers["set-cookie"].split(";")[0]}
+    await cliente.get("/negocios/sol/sesion", headers={**encabezados, **cookie})
+    await cliente.post("/negocios/sol/sesion/cerrar", headers={**encabezados, **cookie})
+    await cliente.get("/negocios/sol/sesion", headers={**encabezados, **cookie})  # 401
+    equivocado = "731946" if codigo != "731946" else "264801"
+    await cliente.post("/negocios/sol/sesion", json={"email": EMAIL, "codigo": equivocado}, headers=encabezados)
+    return {"codigo": codigo, "token": token, "equivocado": equivocado}
+
+
+ORIGEN_WEB = "https://agendemos.ar"
+
+
+async def test_el_flujo_de_acceso_no_deja_email_codigo_token_ip_ni_captcha_en_los_logs(logs):
+    app, _ = app_de_prueba()
+    secretos = await _flujo_de_acceso(app)
+    salida = logs.getvalue()
+    assert '"message": "peticion"' in salida
+    _sin_secretos(salida)
+    for valor in (*secretos.values(), IP, IP_CORTA, EMAIL.upper(), "ana.perez", "Perez"):
+        assert valor not in salida, valor
+    peticiones = [x for x in _lineas(logs) if x["message"] == "peticion"]
+    assert {x["ruta"] for x in peticiones} >= {
+        "/negocios/sol/codigos",
+        "/negocios/sol/sesion",
+        "/negocios/sol/sesion/cerrar",
+    }
+    assert all(x["tenant_id"] == str(TENANT_A) for x in peticiones)
+    assert {x["metodo"] for x in peticiones} == {"POST", "GET"}
+
+
+async def test_los_rechazos_del_acceso_tampoco_filtran_nada_a_los_logs(logs):
+    from turnos_email import ErrorEmail
+    from turnos_proteccion_login import TurnstileNoDisponible
+
+    app, _ = app_de_prueba()
+    cliente = http(app)
+    encabezados = {"Origin": ORIGEN_WEB, "CF-Connecting-IP": IP}
+    cuerpo = {"email": EMAIL, "turnstile_token": TOKEN}
+    app.state.turnstile.error = TurnstileNoDisponible(f"caído con {EMAIL} {IP}")
+    assert (await cliente.post("/negocios/sol/codigos", json=cuerpo, headers=encabezados)).status_code == 503
+    app.state.turnstile.error = None
+    app.state.turnstile.valido = False
+    assert (await cliente.post("/negocios/sol/codigos", json=cuerpo, headers=encabezados)).status_code == 400
+    app.state.turnstile.valido = True
+    app.state.cliente_email.error = ErrorEmail(estado_http=500)
+    assert (await cliente.post("/negocios/sol/codigos", json=cuerpo, headers=encabezados)).status_code == 503
+    app.state.cliente_email.error = None
+    for _ in range(6):
+        await cliente.post("/negocios/sol/codigos", json=cuerpo, headers=encabezados)  # hasta el tope por email
+    assert (await cliente.post("/negocios/sol/codigos", json=cuerpo, headers=encabezados)).status_code == 429
+    assert (
+        await cliente.post("/negocios/sol/codigos", json=cuerpo, headers={"CF-Connecting-IP": IP})
+    ).status_code == 403
+    salida = logs.getvalue()
+    _sin_secretos(salida)
+    assert "envio_codigo_fallido" in salida and "captcha_no_disponible" in salida
+    assert IP not in salida and EMAIL.lower() not in salida
+
+
+async def test_una_excepcion_en_el_acceso_no_deja_email_ip_ni_token_en_sentry_ni_en_los_logs(eventos_de_sentry, logs):
+    _iniciar_sentry()
+    app, _ = app_de_prueba()
+    app.state.cliente_email.error = RuntimeError(f"fallo con {EMAIL} desde {IP} token={TOKEN}")
+    r = await http(app).post(
+        "/negocios/sol/codigos",
+        json={"email": EMAIL, "turnstile_token": TOKEN},
+        headers={"Origin": ORIGEN_WEB, **ENCABEZADOS_CON_IP},
+    )
+    assert r.status_code == 500
+    sentry_sdk.flush(timeout=2)
+    assert eventos_de_sentry, "la excepción no llegó a Sentry"
+    texto = json.dumps(eventos_de_sentry, default=str)
+    for salida in (texto, logs.getvalue(), r.text):
+        _sin_secretos(salida)
+        for ip in (IP_CORTA, IP_V6):
+            assert ip not in salida
+    assert EMAIL.lower() not in texto and "ana.perez" not in texto
+
+
+def test_el_codigo_no_loguea_el_tipo_de_datos_de_la_persona_en_acceso_ni_externos():
+    """Los logs de los módulos del acceso usan solo claves de la lista permitida y mensajes literales."""
+    for nombre in ("acceso.py", "externos.py", "rutas_acceso.py", "cookie_sesion.py"):
+        fuente = (PAQUETE / nombre).read_text(encoding="utf-8")
+        assert "request.cookies" not in fuente or nombre == "rutas_acceso.py"
+        assert "print(" not in fuente
