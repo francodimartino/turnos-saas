@@ -1,4 +1,4 @@
-"""Envío con reintentos contra `notifications_log` real, con los roles que lo usan (bot_service, dashboard_service y enviador)."""
+"""Envío con reintentos contra `notifications_log` real, con los roles que lo usan (bot, dashboard y enviador)."""
 
 import uuid
 from contextlib import asynccontextmanager
