@@ -6,7 +6,7 @@
 -- tampoco otorgan EXECUTE a nadie.
 -- Sin excepciones al search_path: ninguna funcion SECURITY DEFINER necesita un search_path distinto de vacio.
 begin;
-select plan(13);
+select plan(14);
 
 -- Registro de funciones SECURITY DEFINER esperadas (una entrada por nombre).
 create temp table definer_esperadas (fn text primary key);
@@ -37,7 +37,8 @@ insert into definer_esperadas values
 -- professionals_baja_secret_calendar, reflejar_canal_en_end_customer, borrar_sesiones_web_de_ficha_anonimizada,
 -- borrar_datos_web_de_tenant_purgado, podar_codigos_web_del_tenant, podar_codigos_web_vencidos (esta se concede
 -- cuando exista quien la llame), avisos_negocio_destinatarios_email, avisos_negocio_verificar_tenant,
--- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox).
+-- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox),
+-- reclamar_avisos_telegram (ningún proceso la llama).
 create temp table esperado (fn text, rol text);
 insert into esperado values
   ('custom_access_token_hook', 'supabase_auth_admin'),
@@ -45,10 +46,10 @@ insert into esperado values
   ('write_audit_log', 'platform_admin'), ('write_audit_log', 'purge_job'), ('write_audit_log', 'web_reservas'),
   ('resolve_inbound_tenant', 'bot_service'),
   ('find_integration', 'bot_service'), ('find_integration', 'dashboard_service'),
-  ('find_integration', 'scheduler_job'), ('find_integration', 'enviador'),
+  ('find_integration', 'enviador'),
   ('get_integration_secret', 'bot_service'), ('get_integration_secret', 'dashboard_service'),
   ('get_integration_secret', 'purge_job'),
-  ('get_integration_secret', 'scheduler_job'), ('get_integration_secret', 'enviador'),
+  ('get_integration_secret', 'enviador'),
   ('store_tenant_integration', 'platform_admin'),
   ('store_professional_integration', 'dashboard_service'),
   ('delete_professional_integration', 'dashboard_service'),
@@ -56,7 +57,7 @@ insert into esperado values
   ('anonymize_end_customer', 'bot_service'), ('anonymize_end_customer', 'dashboard_service'),
   ('anonymize_end_customer', 'web_reservas'),
   ('record_notification_attempt', 'bot_service'), ('record_notification_attempt', 'dashboard_service'),
-  ('record_notification_attempt', 'scheduler_job'), ('record_notification_attempt', 'enviador'),
+  ('record_notification_attempt', 'enviador'),
   ('consume_oauth_state_nonce', 'dashboard_service'),
   ('list_tenants_due_for_purge', 'purge_job'), ('begin_tenant_purge', 'purge_job'),
   ('purge_tenant_data', 'purge_job'), ('mark_tenant_purged', 'purge_job'),
@@ -70,16 +71,16 @@ insert into esperado values
   ('list_calendar_scrubs_pending', 'purge_job'), ('record_calendar_scrub_result', 'purge_job'),
   ('unlink_platform_admin_accounts', 'purge_job'),
   ('enqueue_notification', 'bot_service'), ('enqueue_notification', 'dashboard_service'),
-  ('enqueue_notification', 'scheduler_job'), ('enqueue_notification', 'web_reservas'),
+  ('enqueue_notification', 'web_reservas'),
   ('complete_notification_outbox', 'bot_service'), ('complete_notification_outbox', 'dashboard_service'),
-  ('complete_notification_outbox', 'scheduler_job'), ('complete_notification_outbox', 'enviador'),
-  ('claim_notification_outbox', 'scheduler_job'), ('claim_notification_outbox', 'enviador'),
+  ('complete_notification_outbox', 'enviador'),
+  ('claim_notification_outbox', 'enviador'),
   ('prune_notification_outbox', 'scheduler_job'),
-  ('resolve_outbox_delivery', 'scheduler_job'), ('resolve_outbox_delivery', 'enviador'),
-  ('registrar_entrega_outbox', 'scheduler_job'), ('registrar_entrega_outbox', 'enviador'),
+  ('resolve_outbox_delivery', 'enviador'),
+  ('registrar_entrega_outbox', 'enviador'),
   ('encolar_aviso_negocio', 'bot_service'), ('encolar_aviso_negocio', 'dashboard_service'),
-  ('encolar_aviso_negocio', 'scheduler_job'), ('encolar_aviso_negocio', 'web_reservas'),
-  ('reclamar_avisos_telegram', 'scheduler_job'), ('consultar_entregas_outbox', 'enviador'),
+  ('encolar_aviso_negocio', 'web_reservas'),
+  ('consultar_entregas_outbox', 'enviador'),
   ('revert_expired_booking_changes', 'scheduler_job'),
   ('unir_end_customers', 'dashboard_service'),
   ('discard_calendar_scrub', 'platform_admin'),
@@ -162,11 +163,16 @@ select is_empty(
        and (a.grantee = 0 or r.rolname in ('anon', 'authenticated', 'service_role'))$$,
   'los default privileges de funciones del rol de migraciones no otorgan EXECUTE a PUBLIC/anon/authenticated/service_role');
 
--- scheduler_job CONSERVA find_integration y get_integration_secret (el job de vencimiento ya no los usa: ya no envía
--- avisos; retirarlos es una migración aparte)
-select ok(has_function_privilege('scheduler_job', 'public.find_integration(text, uuid)', 'execute')
-          and has_function_privilege('scheduler_job', 'public.get_integration_secret(uuid)', 'execute'),
-  'scheduler_job conserva EXECUTE sobre find_integration y get_integration_secret (sin uso desde que no envía)');
+-- scheduler_job solo ejecuta lo que usa el job de vencimiento: no lee secretos de Vault ni consume el outbox
+select ok(not has_function_privilege('scheduler_job', 'public.get_integration_secret(uuid)', 'execute')
+          and not has_function_privilege('scheduler_job', 'public.find_integration(text, uuid)', 'execute')
+          and not has_function_privilege('scheduler_job', 'public.claim_notification_outbox(integer, integer, integer)', 'execute')
+          and not has_function_privilege('scheduler_job', 'public.reclamar_avisos_telegram(integer, integer, integer)', 'execute'),
+  'scheduler_job no puede ejecutar get_integration_secret, find_integration, claim_notification_outbox ni reclamar_avisos_telegram');
+select is(
+  (select string_agg(fn, ',' order by fn) from v_acls where rol = 'scheduler_job'),
+  'expire_pending_bookings,prune_bot_sessions,prune_notification_outbox,revert_expired_booking_changes',
+  'scheduler_job ejecuta exactamente las funciones del job de vencimiento');
 -- purge_job conserva get_integration_secret; platform_admin ya no lo ejecuta ni anonimiza clientes
 select ok(has_function_privilege('purge_job', 'public.get_integration_secret(uuid)', 'execute')
           and not has_function_privilege('platform_admin', 'public.get_integration_secret(uuid)', 'execute')

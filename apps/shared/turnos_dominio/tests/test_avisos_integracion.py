@@ -307,10 +307,10 @@ async def test_la_ficha_de_otro_tenant_no_se_lee_ni_se_avisa(conectar_como, db_s
 
 
 @pytest.mark.parametrize(("canales", "inmediato", "origen", "demora"), CASOS_DE_CANALES)
-async def test_la_condicion_de_envio_inmediato_coincide_con_la_del_reclamo_del_job(
+async def test_la_condicion_de_envio_inmediato_coincide_con_la_del_reclamo(
     conectar_como, db_superuser, dos_tenants, canales, inmediato, origen, demora
 ):
-    """`solo_telegram` y `reclamar_avisos_telegram` (función SQL que ningún proceso llama hoy) deciden igual."""
+    """`solo_telegram` y `reclamar_avisos_telegram` (función SQL que ningún rol ejecuta hoy) deciden igual."""
     tenant, _ = dos_tenants["a"]
     cliente = await _ficha(db_superuser, tenant, canales)
     dashboard = await conectar_como("dashboard_service")
@@ -327,6 +327,5 @@ async def test_la_condicion_de_envio_inmediato_coincide_con_la_del_reclamo_del_j
             primer_intento_en_segundos=0,
         )
     assert ficha is not None and ficha.solo_telegram is inmediato
-    job = await conectar_como("scheduler_job")
-    reclamadas = await job.fetch("select id from public.reclamar_avisos_telegram(500, 60, 5)")
+    reclamadas = await db_superuser.fetch("select id from public.reclamar_avisos_telegram(500, 60, 5)")
     assert (outbox_id in [f["id"] for f in reclamadas]) is inmediato

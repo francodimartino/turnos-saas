@@ -4,14 +4,14 @@
 -- purga. El reclamo con dos conexiones concurrentes está en tests/integracion/test_notification_outbox.py (pgTAP
 -- corre en una sola sesión).
 begin;
-select plan(116);
+select plan(117);
 
 do $$
 declare
   v_rol text;
 begin
   foreach v_rol in array array['bot_service', 'dashboard_service', 'platform_admin',
-                               'platform_admin_readonly', 'purge_job', 'scheduler_job'] loop
+                               'platform_admin_readonly', 'purge_job', 'scheduler_job', 'enviador'] loop
     execute format('grant %I to current_user with inherit false, set true', v_rol);
   end loop;
   delete from vault.secrets where name = 'channel_user_hmac_key';
@@ -19,13 +19,16 @@ begin
 end
 $$;
 
--- Ejecuta una consulta (un valor) como un rol, con el contexto de tenant dado ('' = sin contexto).
+-- Ejecuta una consulta (un valor) como un rol, con el contexto de tenant dado ('' = sin contexto). Con p_rol vacío
+-- corre con la sesión de administración (sin cambiar de rol).
 create function pg_temp.como(p_rol text, p_ctx text, p_sql text) returns text
 language plpgsql as $$
 declare
   v text;
 begin
-  execute format('set role %I', p_rol);
+  if p_rol <> '' then
+    execute format('set role %I', p_rol);
+  end if;
   perform set_config('app.current_tenant_id', coalesce(p_ctx, ''), true);
   begin
     execute p_sql into v;
@@ -254,51 +257,51 @@ select is((select string_agg(distinct o.tenant_id::text, ',') from public.notifi
 -- ---------------------------------------------------------------------------
 select is((select string_agg(r, ',' order by r)  -- 17
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'anon', 'authenticated', 'service_role']) r
+                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             cross join unnest(array['destino', 'entregas', 'end_customer_id', 'channel', 'status']) c
             where has_column_privilege(r, 'public.notification_outbox', c, 'SELECT,INSERT,UPDATE,REFERENCES')),
   null, 'ningún rol de aplicación tiene privilegios sobre las columnas de la tabla (nuevas ni viejas)');
 select is((select string_agg(r, ',' order by r)  -- 18
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'anon', 'authenticated', 'service_role']) r
+                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_table_privilege(r, 'public.notification_outbox', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
                or has_any_column_privilege(r, 'public.notification_outbox', 'SELECT,INSERT,UPDATE,REFERENCES')),
   null, 'ningún rol de aplicación tiene privilegios sobre la tabla');
 select is((select string_agg(r, ',' order by r)  -- 19
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'anon', 'authenticated', 'service_role']) r
+                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, 'public.resolve_outbox_delivery(uuid)', 'execute')),
-  'scheduler_job', 'resolve_outbox_delivery: solo scheduler_job');
+  'enviador', 'resolve_outbox_delivery: solo el enviador');
 select is((select string_agg(r, ',' order by r)  -- 20
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'anon', 'authenticated', 'service_role']) r
+                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, 'public.registrar_entrega_outbox(uuid, text, text, text)', 'execute')),
-  'scheduler_job', 'registrar_entrega_outbox: solo scheduler_job');
+  'enviador', 'registrar_entrega_outbox: solo el enviador');
 select is((select string_agg(r, ',' order by r)  -- 21
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'anon', 'authenticated', 'service_role']) r
+                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, 'public.encolar_aviso_negocio(text, jsonb, integer)', 'execute')),
-  'bot_service,dashboard_service,scheduler_job', 'encolar_aviso_negocio: bot, dashboard y scheduler_job');
+  'bot_service,dashboard_service', 'encolar_aviso_negocio: solo bot y dashboard');
 select is((select string_agg(r, ',' order by r)  -- 22
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'anon', 'authenticated', 'service_role']) r
+                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, 'public.outbox_destinatarios(uuid, uuid)', 'execute')),
   null, 'outbox_destinatarios (interna): ningún rol la ejecuta');
 select is((select string_agg(r, ',' order by r)  -- +
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'anon', 'authenticated', 'service_role']) r
+                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, 'public.reclamar_avisos_telegram(integer, integer, integer)', 'execute')),
-  'scheduler_job', 'reclamar_avisos_telegram: solo scheduler_job');
+  null, 'reclamar_avisos_telegram: ningún rol de aplicación la ejecuta');
 select is((select string_agg(r, ',' order by r)  -- 23
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'anon', 'authenticated', 'service_role']) r
+                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, 'public.claim_notification_outbox(integer, integer, integer)', 'execute')),
-  'scheduler_job', 'claim_notification_outbox conserva su EXECUTE: solo scheduler_job');
+  'enviador', 'claim_notification_outbox: solo el enviador');
 select is((select string_agg(r, ',' order by r)  -- 24
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'anon', 'authenticated', 'service_role']) r
+                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, 'public.complete_notification_outbox(uuid, text, text, integer)', 'execute')),
-  'bot_service,dashboard_service,scheduler_job', 'complete_notification_outbox conserva su EXECUTE');
+  'bot_service,dashboard_service,enviador', 'complete_notification_outbox: bot, dashboard y el enviador');
 select is_empty($q$select p.oid::regprocedure::text  -- 25
   from pg_proc p
   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
@@ -323,72 +326,76 @@ select is((select count(*)::int from pg_proc p  -- 26
               and (p.proconfig @> array['search_path=""'] or p.proconfig @> array['search_path='])),
   7, 'las siete funciones son SECURITY DEFINER con search_path vacío');
 
+select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- +
+  $q$select count(*)::text from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000750001')$q$),
+  'err 42501', 'scheduler_job no puede ejecutar resolve_outbox_delivery');
+
 -- ---------------------------------------------------------------------------
 -- resolve_outbox_delivery: cliente
 -- ---------------------------------------------------------------------------
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 27
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 27
                            '00000000-0000-0000-0000-000000750001'),
   'telegram:tg-75-1:false:cliente,email:uno@mail.test:false:cliente',
   'cliente con dos canales: devuelve telegram y email verificados, telegram primero (ni whatsapp ni los sin verificar)');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1', $q$  -- 28
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1', $q$  -- 28
   select r.service_name || '|' || r.professional_name || '|' || r.booking_status || '|' || r.tenant_active::text
          || '|' || count(*) over ()
     from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000750001') r order by r.channel desc limit 1$q$),
   'Corte|Ana|pending|true|2', 'cada fila trae los datos del turno y el estado del tenant');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1', $q$  -- 29
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1', $q$  -- 29
   select count(distinct r.clave)::text || '|' || count(*) filter (where r.clave like 'cc:%')
     from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000750001') r$q$),
   '2|2', 'cada canal tiene su propia clave de entrega');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 30
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 30
                            '00000000-0000-0000-0000-000000750002'),
   '-:-:false:cliente', 'cliente anonimizado: una sola fila sin canal ni identificador (se descarta)');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 31
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 31
                            '00000000-0000-0000-0000-00000000dead'),
   '<ninguno>', 'una fila inexistente no devuelve nada');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- +
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- +
   $q$select string_agg(r.anonimizada::text, ',') from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000750001') r$q$),
   'false,false', 'una ficha vigente no figura como anonimizada');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- +
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- +
   $q$select r.anonimizada::text || '|' || coalesce(r.channel, '-') || '|' || count(*) over ()
        from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000750002') r$q$),
   'true|-|1', 'una ficha anonimizada devuelve una fila sin canal y marcada anonimizada');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- +
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- +
   $q$select r.anonimizada::text || '|' || coalesce(r.channel, '-') || '|' || count(*) over ()
        from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000750008') r$q$),
   'false|-|1', 'una ficha vigente sin canales verificados devuelve una fila sin canal y NO anonimizada');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- +
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- +
   $q$select string_agg(distinct r.anonimizada::text, ',')
        from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000750003') r$q$),
   'false', 'los avisos al negocio no figuran como anonimizados');
-select is(pg_temp.destinos('scheduler_job', '', '00000000-0000-0000-0000-000000750001'),  -- 32
+select is(pg_temp.destinos('enviador', '', '00000000-0000-0000-0000-000000750001'),  -- 32
   'err 42501', 'sin contexto de tenant lanza insufficient_privilege');
 select is(pg_temp.destinos('bot_service', '00000000-0000-0000-0000-0000000075a1',  -- 33
                            '00000000-0000-0000-0000-000000750001'),
   'err 42501', 'un rol sin EXECUTE no puede resolver');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a2',  -- 34
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a2',  -- 34
                            '00000000-0000-0000-0000-000000750001'),
   '<ninguno>', 'aislamiento: con el contexto de B no se resuelve la fila de A');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 35
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 35
                            '00000000-0000-0000-0000-000000750006'),
   '<ninguno>', 'aislamiento: con el contexto de A no se resuelve la fila de B');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a2',  -- 36
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a2',  -- 36
                            '00000000-0000-0000-0000-000000750006'),
   'telegram:tg-75-3:false:cliente', 'el cliente de B se resuelve con sus propios canales');
 
 -- ---------------------------------------------------------------------------
 -- resolve_outbox_delivery: negocio
 -- ---------------------------------------------------------------------------
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 37
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 37
                            '00000000-0000-0000-0000-000000750003'),
   'email:aprueba@a.test:false:negocio,email:duenio@a.test:false:negocio',
   'negocio con la configuración por defecto: el dueño y quien aprueba (no el personal común, ni el inactivo, ni el que no tiene email)');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a2',  -- 38
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a2',  -- 38
                            '00000000-0000-0000-0000-000000750005'),
   'email:duenio@b.test:false:negocio', 'el negocio de B recibe en su propio dueño');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a2',  -- 39
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a2',  -- 39
                            '00000000-0000-0000-0000-000000750003'),
   '<ninguno>', 'aislamiento: con el contexto de B no se resuelve el aviso al negocio de A');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 40
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 40
                            '00000000-0000-0000-0000-000000750004'),
   'calendar:-:false:negocio', 'sincronización de Calendar: un único destino sin identificador');
 -- configuración personalizada: entra el personal común, sale quien aprueba y el dueño deja de recibir por email
@@ -398,36 +405,36 @@ insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avis
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b2', false, true);
 insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email) values
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b1', true, false);
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 41
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 41
                            '00000000-0000-0000-0000-000000750003'),
   'email:comun@a.test:false:negocio', 'negocio con configuración personalizada: solo quien la configuración dice');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a2',  -- 42
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a2',  -- 42
                            '00000000-0000-0000-0000-000000750005'),
   'email:duenio@b.test:false:negocio', 'la configuración de A no cambia los destinatarios de B');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 43
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 43
                            '00000000-0000-0000-0000-000000750004'),
   'calendar:-:false:negocio', 'la sincronización de Calendar no depende de la configuración de avisos');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1', $q$  -- 44
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1', $q$  -- 44
   select string_agg(r.clave, ',' order by r.clave)
     from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000750003') r$q$),
   'tu:00000000-0000-0000-0000-0000000075b3:email', 'la clave del negocio identifica al miembro, no su email');
 
 -- negocio sin destinatarios: una sola fila con canal e identificador NULL (distinta de la fila inexistente)
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a4',  -- +
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a4',  -- +
                            '00000000-0000-0000-0000-000000750007'),
   '-:-:false:negocio', 'negocio sin ningún destinatario con email: una fila con canal e identificador nulos');
 update public.tenant_users set pending_invite_email = 'viejo@e.test'
  where id = '00000000-0000-0000-0000-0000000075b8';
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a4',  -- +
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a4',  -- +
                            '00000000-0000-0000-0000-000000750007'),
   'email:viejo@e.test:false:negocio', 'sin cuenta vinculada se usa el email de la invitación pendiente');
 update public.tenant_users set auth_user_id = '00000000-0000-0000-0000-0000000075a0'
  where id = '00000000-0000-0000-0000-0000000075b8';
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a4',  -- +
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a4',  -- +
                            '00000000-0000-0000-0000-000000750007'),
   'email:real@e.test:false:negocio',
   'con cuenta vinculada (auth.users) se usa el email de la cuenta, no el de la invitación');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- +
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- +
                            '00000000-0000-0000-0000-000000750007'),
   '<ninguno>', 'aislamiento: con el contexto de A no se resuelve el aviso al negocio de E');
 
@@ -494,7 +501,7 @@ select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000075a1',  -
 -- ---------------------------------------------------------------------------
 -- registrar_entrega_outbox: resultado por canal
 -- ---------------------------------------------------------------------------
-select is(pg_temp.como('scheduler_job', '',  -- 58
+select is(pg_temp.como('enviador', '',  -- 58
   format($q$select public.registrar_entrega_outbox(%L, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'err 42501', 'sin contexto de tenant lanza insufficient_privilege');
@@ -510,29 +517,29 @@ select is(pg_temp.como('platform_admin', '00000000-0000-0000-0000-0000000075a1',
   format($q$select public.registrar_entrega_outbox(%L, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'err 42501', 'un rol sin EXECUTE no puede registrar');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 60
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 60
   format($q$select public.registrar_entrega_outbox(%L, %L, 'enviado')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'err 22023', 'un estado inválido se rechaza');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 61
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 61
   $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750001', '', 'sent')::text$q$),
   'err 22023', 'una clave vacía se rechaza');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 62
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 62
   $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750001', 'cc:inventada', 'sent')::text$q$),
   'false', 'una clave que no es de un destinatario de la fila no se registra');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 63
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 63
   format($q$select public.registrar_entrega_outbox(%L, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-3'))),
   'false', 'el canal de un cliente de otro tenant no se registra en la fila');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a2',  -- 64
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a2',  -- 64
   format($q$select public.registrar_entrega_outbox(%L, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'false', 'aislamiento: con el contexto de B no se registra nada en la fila de A');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 65
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 65
   format($q$select public.registrar_entrega_outbox(%L, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'true', 'el canal telegram sale: se registra sent');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 66
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 66
   format($q$select public.registrar_entrega_outbox(%L, %L, 'failed', repeat('x', 500))::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('uno@mail.test'))),
   'true', 'el canal email falla: se registra failed sin afectar al telegram');
@@ -544,11 +551,11 @@ select is((select ((o.entregas -> pg_temp.clave('tg-75-1')) ->> 'estado') || '|'
 select ok((select o.entregas::text !~ 'tg-75-1|uno@mail' from public.notification_outbox o  -- 68
             where o.id = '00000000-0000-0000-0000-000000750001'),
   'las entregas no guardan identificadores de canal');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 69
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 69
                            '00000000-0000-0000-0000-000000750001'),
   'telegram:tg-75-1:true:cliente,email:uno@mail.test:false:cliente',
   'reintento: resolve marca como entregado el canal que ya salió y deja pendiente el que falló');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 70
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 70
   format($q$select public.registrar_entrega_outbox(%L, %L, 'failed', 'otra vez')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'false', 'un canal ya entregado no se pisa');
@@ -556,57 +563,57 @@ select is((select (o.entregas -> pg_temp.clave('tg-75-1')) ->> 'estado' from pub
             where o.id = '00000000-0000-0000-0000-000000750001'),
   'sent', 'y sigue sent');
 -- la fila se reprograma como pending y se reclama de nuevo con claim_notification_outbox: solo falta el email
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 72
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 72
   $q$select public.complete_notification_outbox('00000000-0000-0000-0000-000000750001', 'pending', 'email', 0)::text$q$),
   'true', 'la fila se reprograma para reintentar');
-select is(pg_temp.como('scheduler_job', '',  -- 73
+select is(pg_temp.como('enviador', '',  -- 73
   $q$select count(*)::text from public.claim_notification_outbox(50) where id = '00000000-0000-0000-0000-000000750001'$q$),
   '1', 'el reclamo vuelve a entregar la fila reprogramada');
 select is((select o.attempts from public.notification_outbox o where o.id = '00000000-0000-0000-0000-000000750001'),  -- 74
   1, 'el reclamo suma un intento y conserva el tope de intentos');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 75
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 75
                            '00000000-0000-0000-0000-000000750001'),
   'telegram:tg-75-1:true:cliente,email:uno@mail.test:false:cliente',
   'tras el reclamo el telegram sigue entregado y solo queda el email');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 76
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 76
   format($q$select public.registrar_entrega_outbox(%L, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('uno@mail.test'))),
   'true', 'el reintento del email sale: failed pasa a sent');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 77
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 77
   $q$select public.complete_notification_outbox('00000000-0000-0000-0000-000000750001', 'sent')::text$q$),
   'true', 'la fila se cierra sent con los dos canales entregados');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 78
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 78
   format($q$select public.registrar_entrega_outbox(%L, %L, 'failed')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('uno@mail.test'))),
   'false', 'una fila cerrada no admite más resultados');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 79
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 79
   format($q$select public.registrar_entrega_outbox(%L, 'tu:00000000-0000-0000-0000-0000000075b3:email', 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750003')),
   'true', 'el aviso al negocio registra el resultado por miembro');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 80
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 80
   $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750003',
        'tu:00000000-0000-0000-0000-0000000075b2:email', 'sent')::text$q$),
   'false', 'el miembro que la configuración dejó fuera no es destinatario: no se registra');
-select is(pg_temp.destinos('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- 81
+select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 81
                            '00000000-0000-0000-0000-000000750003'),
   'email:comun@a.test:true:negocio', 'el aviso al negocio marca entregado al miembro que ya recibió');
 
 -- ---------------------------------------------------------------------------
 -- Reclamo: filas del negocio (sin ficha) y tope de intentos
 -- ---------------------------------------------------------------------------
-select is(pg_temp.como('scheduler_job', '',  -- 82
+select is(pg_temp.como('enviador', '',  -- 82
   $q$select count(*)::text from public.claim_notification_outbox(50)
       where id = '00000000-0000-0000-0000-000000750004' and end_customer_id is null and channel is null$q$),
   '0', 'las filas ya reclamadas están arrendadas y no se repiten (el reclamo de arriba las tomó)');
 update public.notification_outbox set next_attempt_at = now() - interval '1 minute'
  where id = '00000000-0000-0000-0000-000000750004';
-select is(pg_temp.como('scheduler_job', '',  -- 83
+select is(pg_temp.como('enviador', '',  -- 83
   $q$select count(*)::text from public.claim_notification_outbox(50)
       where id = '00000000-0000-0000-0000-000000750004' and end_customer_id is null and channel is null$q$),
   '1', 'el reclamo entrega las filas del negocio con ficha y canal nulos');
 update public.notification_outbox set attempts = 5, next_attempt_at = now() - interval '1 minute'
  where id = '00000000-0000-0000-0000-000000750004';
-select is(pg_temp.como('scheduler_job', '',  -- 84
+select is(pg_temp.como('enviador', '',  -- 84
   $q$select count(*)::text from public.claim_notification_outbox(50, 300, 5)
       where id = '00000000-0000-0000-0000-000000750004'$q$),
   '0', 'una fila del negocio con los reclamos agotados no se devuelve');
@@ -656,9 +663,9 @@ insert into public.notification_outbox (id, tenant_id, end_customer_id, destino,
 select is(pg_temp.como('bot_service', '',  -- +
   $q$select count(*)::text from public.reclamar_avisos_telegram()$q$),
   'err 42501', 'bot_service no puede reclamar solo por Telegram');
-select is(pg_temp.como('scheduler_job', '', $q$select count(*)::text from public.reclamar_avisos_telegram(0)$q$),  -- +
+select is(pg_temp.como('', '', $q$select count(*)::text from public.reclamar_avisos_telegram(0)$q$),  -- +
   'err 22023', 'un límite inválido se rechaza');
-select is(pg_temp.como('scheduler_job', '',  -- +
+select is(pg_temp.como('', '',  -- +
   $q$select string_agg(right(id::text, 2), ',' order by id) from public.reclamar_avisos_telegram(500)
       where id::text like '00000000-0000-0000-0000-0000007500%'$q$),
   '11', 'solo se reclama la fila de la ficha con un único canal verificado, un Telegram, y plantilla de turno');
@@ -668,13 +675,13 @@ select is((select status || ':' || attempts || ':' || (processed_at is not null)
 select is((select string_agg(right(id::text, 2) || ':' || attempts, ',' order by id) from public.notification_outbox  -- +
             where id::text like '00000000-0000-0000-0000-00000075001%'),
   '11:1,12:0,13:0,14:0,15:0,16:0,17:0', 'las filas que el job no atiende no consumen intentos');
-select is(pg_temp.como('scheduler_job', '',  -- +
+select is(pg_temp.como('', '',  -- +
   $q$select count(*)::text from public.reclamar_avisos_telegram(500)
       where id::text like '00000000-0000-0000-0000-00000075001%'$q$),
   '0', 'la fila reclamada queda arrendada y las demás siguen sin reclamarse en la corrida siguiente');
 update public.notification_outbox set attempts = 5, next_attempt_at = now() - interval '1 minute'
  where id::text like '00000000-0000-0000-0000-00000075001%';
-select is(pg_temp.como('scheduler_job', '',  -- +
+select is(pg_temp.como('', '',  -- +
   $q$select count(*)::text from public.reclamar_avisos_telegram(500, 300, 5)
       where id::text like '00000000-0000-0000-0000-00000075001%'$q$),
   '0', 'con los reclamos agotados no se devuelve nada');
@@ -698,7 +705,7 @@ insert into public.notification_outbox (id, tenant_id, end_customer_id, destino,
          '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'::jsonb, 0,
          jsonb_build_object('cc:' || cc.id::text, jsonb_build_object('estado', 'failed', 'error', 'x'))
     from public.canales_cliente cc where cc.identificador = 'tg-75-7';
-select is(pg_temp.como('scheduler_job', '',  -- +
+select is(pg_temp.como('', '',  -- +
   $q$select string_agg(right(id::text, 2), ',' order by id) from public.reclamar_avisos_telegram(500)
       where id::text like '00000000-0000-0000-0000-00000075002%'$q$),
   '22', 'solo se reclama la fila con la entrega failed: la de Telegram entregado no');
@@ -708,7 +715,7 @@ select is((select string_agg(right(id::text, 2) || ':' || status || ':' || attem
   'la de Telegram entregado se cierra sent sin consumir intentos; la de entrega failed sigue pending (reclamada)');
 update public.notification_outbox set attempts = 5, next_attempt_at = now() - interval '1 minute'
  where id = '00000000-0000-0000-0000-000000750022';
-select is(pg_temp.como('scheduler_job', '',  -- +
+select is(pg_temp.como('', '',  -- +
   $q$select count(*)::text from public.reclamar_avisos_telegram(500, 300, 5)
       where id = '00000000-0000-0000-0000-000000750022'$q$),
   '0', 'con los reclamos agotados la fila con entrega failed no se devuelve');
@@ -719,7 +726,7 @@ update public.notification_outbox set status = 'pending', processed_at = null, a
        next_attempt_at = now() - interval '1 minute' where id = '00000000-0000-0000-0000-000000750011';
 insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c7', 'email', 'siete@mail.test', now());
-select is(pg_temp.como('scheduler_job', '',  -- +
+select is(pg_temp.como('', '',  -- +
   $q$select count(*)::text from public.reclamar_avisos_telegram(500)
       where id = '00000000-0000-0000-0000-000000750011'$q$),
   '0', 'una ficha que verifica un segundo canal deja de ser reclamable por el job');
@@ -736,7 +743,7 @@ insert into public.notification_outbox (id, tenant_id, end_customer_id, destino,
   ('00000000-0000-0000-0000-000000007544', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'turno_movido', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
   ('00000000-0000-0000-0000-000000007545', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'reserva_confirmada', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
   ('00000000-0000-0000-0000-000000007546', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'reserva_pendiente', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}');
-select is(pg_temp.como('scheduler_job', '',  -- +
+select is(pg_temp.como('', '',  -- +
   $q$select string_agg(template, ',' order by template) from public.reclamar_avisos_telegram(500)
       where end_customer_id = '00000000-0000-0000-0000-0000000075cb'$q$),
   'reserva_confirmada,reserva_pendiente,turno_cancelado,turno_confirmado,turno_movido,turno_rechazado,turno_vencido',

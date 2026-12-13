@@ -137,7 +137,7 @@ async def test_prune_bot_sessions_como_scheduler_job(conectar_como, db_superuser
 
 async def test_record_notification_attempt_exige_contexto_y_tenant_del_cliente(conectar_como, db_superuser, escenario):
     d = escenario
-    conn = await conectar_como("scheduler_job")
+    conn = await conectar_como("enviador")
     llamar = "select public.record_notification_attempt($1, 'telegram', 'turno_vencido', 'pending', 0, null)"
 
     tx = conn.transaction()
@@ -187,3 +187,18 @@ async def test_otros_roles_no_ejecutan_las_funciones_del_job(conectar_como, esce
     for sentencia in ("select * from public.expire_pending_bookings()", "select public.prune_bot_sessions()"):
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await conn.fetch(sentencia)
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    [
+        "select public.get_integration_secret(gen_random_uuid())",
+        "select public.find_integration('telegram_bot')",
+        "select * from public.claim_notification_outbox(10)",
+        "select public.record_notification_attempt(gen_random_uuid(), 'telegram', 't', 'pending', 0, null)",
+    ],
+)
+async def test_scheduler_job_no_ejecuta_funciones_de_envio_ni_de_secretos(conectar_como, consulta):
+    conn = await conectar_como("scheduler_job")
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        await conn.fetch(consulta)

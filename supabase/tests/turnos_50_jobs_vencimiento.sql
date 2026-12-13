@@ -1,5 +1,5 @@
 -- Funciones del Cron Job de vencimiento (§5.4.1, §3.2): expire_pending_bookings,
--- prune_bot_sessions y record_notification_attempt, ejecutadas como scheduler_job (`set role`).
+-- prune_bot_sessions (como scheduler_job, con `set role`) y record_notification_attempt (como dashboard_service).
 -- Estas funciones no dependen de session_user; el caller real lo cubre
 -- tests/integracion/test_turnos_jobs.py.
 begin;
@@ -26,6 +26,25 @@ declare
 begin
   perform set_config('app.current_tenant_id', coalesce(p_ctx::text, ''), true);
   set role scheduler_job;
+  begin
+    execute p_sql into v_res;
+  exception when others then
+    reset role;
+    return 'err ' || sqlstate;
+  end;
+  reset role;
+  return v_res;
+end
+$$;
+
+-- Igual que como_scheduler, pero como dashboard_service (record_notification_attempt no es del job de vencimiento).
+create function pg_temp.como_dashboard(p_sql text, p_ctx uuid default null) returns text
+language plpgsql as $$
+declare
+  v_res text;
+begin
+  perform set_config('app.current_tenant_id', coalesce(p_ctx::text, ''), true);
+  set role dashboard_service;
   begin
     execute p_sql into v_res;
   exception when others then
@@ -191,7 +210,7 @@ select is((select count(*)::int from public.bot_sessions where channel_user_id l
 -- record_notification_attempt
 -- ---------------------------------------------------------------------------
 create temp table notif as
-select pg_temp.como_scheduler($q$
+select pg_temp.como_dashboard($q$
   select public.record_notification_attempt(
     '00000000-0000-0000-0000-0000000000c1', 'telegram', 'turno_vencido', 'pending', 0, null)::text
 $q$, '00000000-0000-0000-0000-0000000000a1') as res;
@@ -200,35 +219,35 @@ select is((select status || '|' || tenant_id::text from public.notifications_log
   'pending|00000000-0000-0000-0000-0000000000a1', 'la fila se crea en pending con el tenant del contexto');
 
 select is(
-  pg_temp.como_scheduler(format($q$
+  pg_temp.como_dashboard(format($q$
     select public.record_notification_attempt('00000000-0000-0000-0000-0000000000c1', 'telegram', 'turno_vencido', 'sent', 1, null, %L)::text
   $q$, (select res from notif)), '00000000-0000-0000-0000-0000000000a1'),
   (select res from notif), 'actualiza el intento pending a sent');
 select is((select status || '|' || retry_count::text || '|' || (sent_at is not null)::text from public.notifications_log where id::text = (select res from notif)),
   'sent|1|true', 'sent registra retry_count y sent_at');
 select is(
-  pg_temp.como_scheduler(format($q$
+  pg_temp.como_dashboard(format($q$
     select public.record_notification_attempt('00000000-0000-0000-0000-0000000000c1', 'telegram', 'turno_vencido', 'failed', 2, 'x', %L)::text
   $q$, (select res from notif)), '00000000-0000-0000-0000-0000000000a1'),
   'err 23514', 'un estado final (sent) no se vuelve a modificar');
 
 select is(
-  pg_temp.como_scheduler($q$
+  pg_temp.como_dashboard($q$
     select public.record_notification_attempt('00000000-0000-0000-0000-0000000000c1', 'telegram', 't', 'pending', 0, null)::text
   $q$, null),
   'err 42501', 'sin contexto de tenant rechaza');
 select is(
-  pg_temp.como_scheduler($q$
+  pg_temp.como_dashboard($q$
     select public.record_notification_attempt('00000000-0000-0000-0000-0000000000c1', 'telegram', 't', 'pending', 0, null)::text
   $q$, '00000000-0000-0000-0000-0000000000a2'),
   'err 42501', 'un cliente de otro tenant que el del contexto se rechaza');
 select is(
-  pg_temp.como_scheduler($q$
+  pg_temp.como_dashboard($q$
     select public.record_notification_attempt('00000000-0000-0000-0000-0000000000c1', 'telegram', 't', 'bogus', 0, null)::text
   $q$, '00000000-0000-0000-0000-0000000000a1'),
   'err 23514', 'un status fuera del check se rechaza');
 select is(
-  pg_temp.como_scheduler(format($q$
+  pg_temp.como_dashboard(format($q$
     select public.record_notification_attempt('00000000-0000-0000-0000-0000000000c1', 'telegram', 't', 'sent', 0, null, %L)::text
   $q$, gen_random_uuid()), '00000000-0000-0000-0000-0000000000a1'),
   'err 42501', 'actualizar una notificación inexistente se rechaza');
@@ -239,10 +258,12 @@ select is(
 select ok(
   has_function_privilege('scheduler_job', 'public.expire_pending_bookings()', 'execute')
   and has_function_privilege('scheduler_job', 'public.prune_bot_sessions()', 'execute')
-  and has_function_privilege('scheduler_job', 'public.record_notification_attempt(uuid, text, text, text, integer, text, uuid)', 'execute')
-  and has_function_privilege('scheduler_job', 'public.find_integration(text, uuid)', 'execute')
-  and has_function_privilege('scheduler_job', 'public.get_integration_secret(uuid)', 'execute'),
-  'scheduler_job tiene EXECUTE en las funciones de §3.2');
+  and has_function_privilege('scheduler_job', 'public.revert_expired_booking_changes()', 'execute')
+  and has_function_privilege('scheduler_job', 'public.prune_notification_outbox(integer)', 'execute')
+  and not has_function_privilege('scheduler_job', 'public.record_notification_attempt(uuid, text, text, text, integer, text, uuid)', 'execute')
+  and not has_function_privilege('scheduler_job', 'public.find_integration(text, uuid)', 'execute')
+  and not has_function_privilege('scheduler_job', 'public.get_integration_secret(uuid)', 'execute'),
+  'scheduler_job ejecuta las funciones del job de vencimiento y ninguna de lectura de secretos ni de registro de envíos');
 
 -- record_notification_attempt tambien la ejecutan bot_service y dashboard_service (grant agregado en recorte_grants)
 select is(
