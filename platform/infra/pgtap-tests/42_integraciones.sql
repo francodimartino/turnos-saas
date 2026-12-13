@@ -103,9 +103,9 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000000a
 select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000000a1',
   $$select public.find_integration('google_calendar')::text$$),
   '<null>', 'sin professional_id solo se buscan integraciones de tenant (professional_id null)');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000000a1',
-  $$select public.find_integration('telegram_bot')::text$$),
-  '00000000-0000-0000-0000-0000000000f1', 'scheduler_job puede ejecutar find_integration');
+select ok(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000000a1',
+  $$select public.find_integration('telegram_bot')::text$$) like 'err 42501%permission denied%',
+  'scheduler_job no ejecuta find_integration');
 select ok(pg_temp.como('platform_admin', '00000000-0000-0000-0000-0000000000a1',
   $$select public.find_integration('telegram_bot')::text$$) like 'err 42501%',
   'platform_admin no ejecuta find_integration');
@@ -145,9 +145,9 @@ select ok(pg_temp.como('platform_admin', null,
 select is(pg_temp.como('purge_job', '00000000-0000-0000-0000-0000000000a1',
   $$select public.get_integration_secret('00000000-0000-0000-0000-0000000000f3')$$),
   'cred-prof-a', 'purge_job con el contexto del tenant que purga: puede');
-select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000000a1',
-  $$select public.get_integration_secret('00000000-0000-0000-0000-0000000000f1')$$),
-  '{"bot_token": "tok-a", "webhook_secret": "ws-a"}', 'scheduler_job con contexto: puede');
+select ok(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000000a1',
+  $$select public.get_integration_secret('00000000-0000-0000-0000-0000000000f1')$$)
+  like 'err 42501%permission denied%', 'scheduler_job con contexto del tenant: sin EXECUTE sobre get_integration_secret');
 select ok(pg_temp.como('platform_admin_readonly', '00000000-0000-0000-0000-0000000000a1',
   $$select public.get_integration_secret('00000000-0000-0000-0000-0000000000f1')$$)
   like 'err 42501%permission denied%', 'platform_admin_readonly no ejecuta get_integration_secret');

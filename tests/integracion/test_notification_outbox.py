@@ -1,4 +1,4 @@
-"""Outbox de notificaciones con conexiones reales (`bot_service` y `scheduler_job`).
+"""Outbox de notificaciones con conexiones reales (`bot_service` y `enviador`).
 
 pgTAP (59_notification_outbox.sql) cubre estructura, aislamiento y grants en una sola sesión. Acá hay varias
 conexiones: el encolado atómico con el cambio del llamador (rollback => no queda aviso) y el reclamo concurrente
@@ -73,8 +73,8 @@ async def test_dos_jobs_concurrentes_no_reclaman_la_misma_fila(conectar_como, db
     await tx.commit()
     assert len(ids) == 4
 
-    job_a = await conectar_como("scheduler_job")
-    job_b = await conectar_como("scheduler_job")
+    job_a = await conectar_como("enviador")
+    job_b = await conectar_como("enviador")
     tx_a, tx_b = job_a.transaction(), job_b.transaction()
     await tx_a.start()
     await tx_b.start()
@@ -122,8 +122,8 @@ async def test_dos_reclamos_concurrentes_no_reciben_la_misma_fila_del_negocio(co
     await tx.commit()
     assert len(ids) == 6
 
-    job_a = await conectar_como("scheduler_job")
-    job_b = await conectar_como("scheduler_job")
+    job_a = await conectar_como("enviador")
+    job_b = await conectar_como("enviador")
     tx_a, tx_b = job_a.transaction(), job_b.transaction()
     await tx_a.start()
     await tx_b.start()
@@ -174,7 +174,7 @@ async def test_un_canal_que_falla_no_repite_el_que_ya_salio(conectar_como, db_su
     id_ = await _encolar(bot, tenant, cliente)
     await tx.commit()
 
-    emisor = await conectar_como("scheduler_job")
+    emisor = await conectar_como("enviador")
     registrar = "select public.registrar_entrega_outbox($1, $2, $3, $4)"
     assert await _en_tenant(emisor, tenant, registrar, id_, claves["telegram"], "sent", None) is True
     assert await _en_tenant(emisor, tenant, registrar, id_, claves["email"], "failed", "timeout") is True
@@ -215,8 +215,8 @@ async def test_dos_registros_concurrentes_del_mismo_canal_no_pisan_lo_entregado(
     id_ = await _encolar(bot, tenant, cliente)
     await tx.commit()
 
-    job_a = await conectar_como("scheduler_job")
-    job_b = await conectar_como("scheduler_job")
+    job_a = await conectar_como("enviador")
+    job_b = await conectar_como("enviador")
     registrar = "select public.registrar_entrega_outbox($1, $2, $3, $4)"
     tx_a, tx_b = job_a.transaction(), job_b.transaction()
     await tx_a.start()
