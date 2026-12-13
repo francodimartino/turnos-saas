@@ -122,6 +122,9 @@ class ConnFalsa(TransaccionPorExecute):
 
     async def fetch(self, sql, *args):
         self._revisar(sql, args)
+        respuesta = self.acceso.fetch(sql, args)
+        if respuesta is not NO_MANEJADA:
+            return respuesta
         if "from public.professional_services" in sql:
             return self.catalogo
         return []

@@ -73,7 +73,7 @@ select lives_ok($$update public.end_customers set politica_version = null, polit
 select is(
   (select string_agg(attname::text, ',' order by attname) from pg_attribute
     where attrelid = 'public.sesiones_web'::regclass and attnum > 0 and not attisdropped),
-  'created_at,end_customer_id,expira_at,id,revocada_at,tenant_id,token_hash',
+  'codigo_verificado_at,created_at,end_customer_id,expira_at,id,revocada_at,tenant_id,token_hash',
   'sesiones_web tiene exactamente estas columnas');
 select is(
   (select string_agg(attname::text, ',' order by attname) from pg_attribute

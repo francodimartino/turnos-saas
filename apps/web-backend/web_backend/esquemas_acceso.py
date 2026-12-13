@@ -24,3 +24,7 @@ class IniciarSesionIn(BaseModel):
 
     email: str = Field(min_length=1, max_length=MAX_LARGO_EMAIL + 64)
     codigo: str = Field(min_length=LARGO_CODIGO, max_length=LARGO_CODIGO, pattern=PATRON_CODIGO)
+
+
+class ReautenticarIn(IniciarSesionIn):
+    """Mismo cuerpo que el ingreso: el email de la sesión y un código nuevo."""

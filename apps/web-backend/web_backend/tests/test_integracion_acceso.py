@@ -173,11 +173,14 @@ async def test_canjear_el_codigo_crea_la_ficha_el_canal_la_sesion_y_deja_auditor
         "web_codigo_pedido",
         "web_codigo_usado",
         "web_ficha_creada",
+        "web_codigos_vinculados",
         "web_canal_email_verificado",
         "web_sesion_creada",
     ]
     assert {f["actor_type"] for f in filas} == {"web"}
-    assert [f["actor_id"] for f in filas] == [None, None, ficha["id"], ficha["id"], ficha["id"]]
+    assert [f["actor_id"] for f in filas] == [None, None, ficha["id"], ficha["id"], ficha["id"], ficha["id"]]
+    # El código pedido antes de que existiera la ficha quedó ligado a ella al verificar.
+    assert await db_superuser.fetchval("select end_customer_id from public.codigos_web") == ficha["id"]
     for f in filas:
         assert EMAIL_NORMALIZADO not in (f["metadata"] or "") and token not in (f["metadata"] or "")
 
