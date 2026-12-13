@@ -176,13 +176,15 @@ AHORA = datetime(2026, 11, 2, 15, 0, tzinfo=UTC)  # lunes 12:00 en Buenos Aires
 def app_de_prueba(*, pool=None, config: Config | None = None, reloj=None):
     """La app con el pool falso y los dobles de Turnstile y del email (en `app.state.turnstile` y `.cliente_email`)."""
     pool = pool or PoolFalso()
+    # Con un pool real (integración) no hay bitácora de la conexión falsa: los dobles llevan la suya.
+    bitacora = pool.conn.bitacora if hasattr(pool, "conn") else []
     app = crear_app(
         config or config_prueba(),
         pool=pool,
         reloj=reloj or (lambda: AHORA),
         configurar_observabilidad=False,
-        turnstile=TurnstileFalso(pool.conn.bitacora),
-        cliente_email=EmailFalso(pool.conn.bitacora),
+        turnstile=TurnstileFalso(bitacora),
+        cliente_email=EmailFalso(bitacora),
     )
     return app, pool
 
