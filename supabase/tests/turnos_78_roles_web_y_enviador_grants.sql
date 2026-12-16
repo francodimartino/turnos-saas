@@ -69,7 +69,9 @@ insert into esperado_tabla values
   ('web_reservas', 'codigos_web', 'SELECT', null),
   ('web_reservas', 'codigos_web', 'INSERT',
     array['tenant_id', 'email_hash', 'codigo_hash', 'expira_at', 'ip_hash', 'end_customer_id']),
-  ('web_reservas', 'codigos_web', 'UPDATE', array['intentos', 'usado_at']);
+  ('web_reservas', 'codigos_web', 'UPDATE', array['intentos', 'usado_at']),
+  ('web_reservas', 'reservas_web_ip', 'SELECT', null),
+  ('web_reservas', 'reservas_web_ip', 'INSERT', array['tenant_id', 'ip_hash']);
 -- enviador: ninguna fila (no tiene privilegio alguno sobre tablas)
 
 create temp table fn_esperado (rol text, fn text);
@@ -79,6 +81,7 @@ insert into fn_esperado values
   ('web_reservas', ('public.enqueue_notification(uuid, text, text, jsonb, integer)'::regprocedure)::text),
   ('web_reservas', ('public.encolar_aviso_negocio(text, jsonb, integer)'::regprocedure)::text),
   ('web_reservas', ('public.write_audit_log(text, text, uuid, jsonb, uuid)'::regprocedure)::text),
+  ('web_reservas', ('public.release_expired_pending_overlaps(uuid, tstzrange)'::regprocedure)::text),
   ('enviador', ('public.claim_notification_outbox(integer, integer, integer)'::regprocedure)::text),
   ('enviador', ('public.complete_notification_outbox(uuid, text, text, integer)'::regprocedure)::text),
   ('enviador', ('public.resolve_outbox_delivery(uuid)'::regprocedure)::text),
@@ -165,8 +168,6 @@ insert into denegado values
   ('web_reservas', 'select * from public.claim_notification_outbox()', 'web_reservas no ejecuta claim_notification_outbox'),
   ('web_reservas', 'select * from public.resolve_outbox_delivery(gen_random_uuid())', 'web_reservas no ejecuta resolve_outbox_delivery'),
   ('web_reservas', $q$select public.cambiar_slug_tenant(gen_random_uuid(), 'otro-slug')$q$, 'web_reservas no ejecuta cambiar_slug_tenant'),
-  ('web_reservas', $q$select * from public.release_expired_pending_overlaps(gen_random_uuid(), tstzrange(now(), now() + interval '1 hour'))$q$,
-    'web_reservas no ejecuta release_expired_pending_overlaps'),
   -- web_reservas: columnas sin privilegio
   ('web_reservas', 'select billing_notes from public.tenants', 'web_reservas no lee tenants.billing_notes'),
   ('web_reservas', 'select status from public.tenants', 'web_reservas no lee tenants.status'),

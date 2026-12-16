@@ -24,6 +24,7 @@ from web_backend.config import (
     Config,
 )
 from web_backend.tests.soporte_acceso import NO_MANEJADA, EmailFalso, EstadoAcceso, TurnstileFalso
+from web_backend.tests.soporte_reservas import EstadoReservas
 
 ORIGEN = "https://agendemos.ar"
 SUPABASE_URL = "https://proyecto.supabase.co"
@@ -77,6 +78,7 @@ class ConnFalsa(TransaccionPorExecute):
     def __init__(self):
         self.ejecutado: list[tuple[str, tuple]] = []
         self.acceso = EstadoAcceso()
+        self.reservas = EstadoReservas(self.acceso, AHORA)
         # Orden de lo ocurrido: BEGIN y COMMIT de las transacciones y las llamadas externas de los dobles.
         self.bitacora: list[str] = []
         # slug -> fila de resolver_slug_tenant. La función solo devuelve tenants `active`: un negocio suspendido, dado
@@ -95,6 +97,11 @@ class ConnFalsa(TransaccionPorExecute):
     async def execute(self, sql, *args):
         self.ejecutado.append((sql, args))
         self.bitacora.append(sql)
+        if sql == "BEGIN":
+            self.reservas.comenzar()
+        elif sql == "ROLLBACK":
+            self.reservas.deshacer()
+        self.reservas.execute(sql, args)
         if "app.current_tenant_id" in sql:
             self.acceso.fijar_contexto(*args)
         elif sql in ("COMMIT", "ROLLBACK"):
@@ -108,6 +115,8 @@ class ConnFalsa(TransaccionPorExecute):
     async def fetchrow(self, sql, *args):
         self._revisar(sql, args)
         respuesta = self.acceso.fetchrow(sql, args)
+        if respuesta is NO_MANEJADA:
+            respuesta = self.reservas.fetchrow(sql, args)
         if respuesta is not NO_MANEJADA:
             return respuesta
         if "resolver_slug_tenant" in sql:
@@ -122,6 +131,9 @@ class ConnFalsa(TransaccionPorExecute):
 
     async def fetch(self, sql, *args):
         self._revisar(sql, args)
+        respuesta = self.reservas.fetch(sql, args)
+        if respuesta is not NO_MANEJADA:
+            return respuesta
         if "from public.professional_services" in sql:
             return self.catalogo
         return []
@@ -129,6 +141,8 @@ class ConnFalsa(TransaccionPorExecute):
     async def fetchval(self, sql, *args):
         self._revisar(sql, args)
         respuesta = self.acceso.fetchval(sql, args)
+        if respuesta is NO_MANEJADA:
+            respuesta = self.reservas.fetchval(sql, args)
         return 1 if respuesta is NO_MANEJADA else respuesta
 
     def sentencias(self) -> list[str]:
