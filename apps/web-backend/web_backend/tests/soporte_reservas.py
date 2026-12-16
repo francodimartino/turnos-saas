@@ -42,6 +42,8 @@ class EstadoReservas:
         # (negocio, profesional, servicio) -> pareja que se puede reservar
         self.catalogo: dict[tuple[uuid.UUID, uuid.UUID, uuid.UUID], dict] = {}
         self.reglas: dict[uuid.UUID, list[tuple[int, time, time]]] = {}
+        # Bloqueos de la agenda: (profesional o `None` si es de todo el local, desde, hasta).
+        self.bloqueos: list[tuple[uuid.UUID | None, datetime, datetime]] = []
         self.settings: dict[uuid.UUID, dict[str, str]] = {}
         self.bookings: list[dict] = []
         self.reservas_ip: list[dict] = []
@@ -251,7 +253,13 @@ class EstadoReservas:
             return self.settings.get(args[0], {}).get("booking_min_notice_minutes")
         if consulta_sql == consulta._SQL_SERVICIO:
             for (tenant, profesional, servicio), p in self.catalogo.items():
-                if servicio == args[0] and profesional == args[1] and self._visible(tenant) and p["activo"]:
+                if (
+                    servicio == args[0]
+                    and profesional == args[1]
+                    and self._visible(tenant)
+                    and p["activo"]
+                    and p.get("profesional_activo", True)
+                ):
                     return p["duracion"]
             return None
         if consulta_sql == cambios.SQL_HORAS_APROBACION:
@@ -388,6 +396,11 @@ class EstadoReservas:
             and self._ocupa(b)
             and b["inicio"] < hasta
             and desde < b["fin"]
+        ]
+        ocupados += [
+            {"inicio": desde_b, "fin": hasta_b}
+            for dueno, desde_b, hasta_b in self.bloqueos
+            if dueno in (None, profesional) and desde_b < hasta and desde < hasta_b
         ]
         ocupados += [
             {"inicio": b["starts_at_propuesto"], "fin": b["ends_at_propuesto"]}

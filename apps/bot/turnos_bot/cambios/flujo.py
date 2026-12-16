@@ -61,6 +61,8 @@ from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
     PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO,
+    PLANTILLA_TURNO_CANCELADO,
+    PLANTILLA_TURNO_MOVIDO,
 )
 from turnos_negocio.avisos import cuando_bot
 
@@ -86,9 +88,6 @@ CB_HORARIO = "cam:h:"
 CB_MAS_HORARIOS = "cam:mas"
 CB_CONFIRMAR = "cam:ok"
 CB_DESCARTAR = "cam:x"
-
-PLANTILLA_CANCELADO = "turno_cancelado"
-PLANTILLA_MOVIDO = "turno_movido"
 
 TEXTO_TURNO_NO_DISPONIBLE = "Ese turno ya no está disponible. Mirá tus próximos turnos para ver cuáles tenés."
 TEXTO_NO_MODIFICABLE = "Ese turno ya estaba cancelado o ya no se puede modificar."
@@ -237,7 +236,7 @@ async def _cancelar(ctx: ContextoMensaje, cliente: EndCustomer, valor: str) -> N
         ctx,
         f"Listo, cancelamos tu turno de {turno.servicio} con {turno.profesional} del {cuando_bot(cancelado.inicio)}.",
         end_customer_id=cliente.id,
-        template=PLANTILLA_CANCELADO,
+        template=PLANTILLA_TURNO_CANCELADO,
         outbox_turno=TurnoDelAviso(turno.id, cancelado.inicio),
     )
 
@@ -414,7 +413,7 @@ async def _confirmar_mover(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
         ctx,
         f"Listo, moví tu turno de {turno.servicio} con {turno.profesional}: ahora es el {cuando_bot(movido.inicio)}.",
         end_customer_id=cliente.id,
-        template=PLANTILLA_MOVIDO,
+        template=PLANTILLA_TURNO_MOVIDO,
         outbox_turno=TurnoDelAviso(turno.id, movido.inicio),
     )
 

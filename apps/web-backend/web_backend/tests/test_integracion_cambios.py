@@ -6,12 +6,15 @@ actor `web`, la RLS con dos negocios y el cálculo de horarios sin contar el pro
 """
 
 import asyncio
+from datetime import date, timedelta
 
 import pytest
 
 pytestmark = pytest.mark.integracion
 
 pytest.importorskip("asyncpg")
+
+from turnos_negocio import ZONA_HORARIA  # noqa: E402
 
 from web_backend.tests import test_integracion_reservas as _res  # noqa: E402
 from web_backend.tests.soporte import http  # noqa: E402
@@ -260,3 +263,86 @@ async def test_sin_sesion_es_401_antes_de_mirar_el_cuerpo(servicio, escenario):
         f"/negocios/{escenario['slug_a']}/reservas", json={"servicio_id": "no es un id"}, headers=_encabezados()
     )
     assert r.status_code == 401
+
+
+# --- Un horario que el listado no ofrecería tampoco se acepta al confirmar -----------------------------------------
+
+
+def _martes() -> str:
+    return (date.fromisoformat(_proximo_lunes()) + timedelta(days=1)).isoformat()
+
+
+async def _bloquear(db, escenario, *, desde, hasta, profesional):
+    await db.execute(
+        "insert into public.availability_blocks (tenant_id, professional_id, time_range) "
+        "values ($1, $2, tstzrange($3, $4))",
+        escenario["a"],
+        escenario["profesional_a"] if profesional else None,
+        _hora(_proximo_lunes(), desde),
+        _hora(_proximo_lunes(), hasta),
+    )
+
+
+async def _bloqueo_profesional(db, escenario):
+    await _bloquear(db, escenario, desde="11:00", hasta="11:30", profesional=True)
+
+
+async def _bloqueo_local(db, escenario):
+    await _bloquear(db, escenario, desde="11:00", hasta="11:30", profesional=False)
+
+
+async def _profesional_inactivo(db, escenario):
+    await db.execute("update public.professionals set is_active = false where id = $1", escenario["profesional_a"])
+
+
+async def _servicio_inactivo(db, escenario):
+    await db.execute("update public.services set is_active = false where id = $1", escenario["servicio_a"])
+
+
+async def _nada(db, escenario):
+    return None
+
+
+FUERA_DE_AGENDA = [
+    pytest.param(lambda: _hora(_martes(), "10:00"), _nada, id="dia_sin_agenda"),
+    pytest.param(lambda: _hora(_proximo_lunes(), "08:00"), _nada, id="antes_del_horario"),
+    pytest.param(lambda: _hora(_proximo_lunes(), "13:00"), _nada, id="despues_del_horario"),
+    pytest.param(lambda: _hora(_proximo_lunes(), "11:00"), _bloqueo_profesional, id="bloqueo_del_profesional"),
+    pytest.param(lambda: _hora(_proximo_lunes(), "11:00"), _bloqueo_local, id="bloqueo_de_todo_el_local"),
+    pytest.param(lambda: _hora(_proximo_lunes(), "10:07"), _nada, id="fuera_de_la_grilla"),
+    pytest.param(lambda: _hora(_proximo_lunes(), "10:00"), _profesional_inactivo, id="profesional_inactivo"),
+    pytest.param(lambda: _hora(_proximo_lunes(), "10:00"), _servicio_inactivo, id="servicio_inactivo"),
+]
+
+
+@pytest.mark.parametrize("aprobacion", [False, True], ids=["directo", "con_aprobacion"])
+@pytest.mark.parametrize(("instante", "preparar"), FUERA_DE_AGENDA)
+async def test_mover_a_un_horario_que_el_listado_no_ofreceria_es_409_y_no_cambia_nada(
+    servicio, escenario, db_superuser, instante, preparar, aprobacion
+):
+    token = await _sesion(servicio, escenario)
+    turno = await _reservar_turno(servicio, escenario, token, "09:00")
+    if aprobacion:
+        await _modo_aprobacion(db_superuser, escenario["a"])
+    await preparar(db_superuser, escenario)
+    avisos = len(await _avisos(db_superuser, escenario["a"], turno))
+    auditoria = await db_superuser.fetchval(
+        "select count(*) from public.audit_log where tenant_id = $1 and entity = 'bookings'", escenario["a"]
+    )
+    r = await http(servicio).post(
+        _url(escenario, turno, "mover"),
+        json={"inicio": instante().astimezone(ZONA_HORARIA).isoformat()},
+        headers={**_encabezados(), **_cookie(token, escenario["a"])},
+    )
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "horario_ocupado", r.text
+    fila = await db_superuser.fetchrow(
+        "select lower(time_range) as inicio, starts_at_propuesto from public.bookings where id = $1::uuid", turno
+    )
+    assert (fila["inicio"], fila["starts_at_propuesto"]) == (_hora(_proximo_lunes(), "09:00"), None)
+    assert len(await _avisos(db_superuser, escenario["a"], turno)) == avisos
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.audit_log where tenant_id = $1 and entity = 'bookings'", escenario["a"]
+        )
+        == auditoria
+    )

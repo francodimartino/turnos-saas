@@ -13,6 +13,10 @@ si mover es directo o queda pendiente de aprobación, el choque de horario, la a
 pedido. Este módulo no la repite: llama al dominio, traduce cada error a su estado y código HTTP y encola los avisos,
 en la misma transacción que el cambio (si algo falla no queda nada: ni el cambio, ni los avisos, ni la auditoría).
 
+El horario nuevo, además, tiene que ser uno de los que `horarios_para_mover` ofrece (la agenda del profesional, la
+grilla, los bloqueos, profesional y servicio activos): si no, 409 `horario_ocupado` y no se escribe nada. Se comprueba
+después de la política del dominio, así que sus errores (plazo, cambio pendiente, pasado...) no quedan tapados.
+
 Avisos: la cancelación avisa al cliente y al negocio; un movimiento directo, también. Un movimiento que queda esperando
 al negocio le avisa solo a él: a la persona le alcanza con la respuesta, que dice que el horario original sigue
 reservado. Los avisos de los pendientes vencidos que el movimiento libera los encola el dominio. Nada se envía desde
@@ -37,6 +41,7 @@ from turnos_dominio import (
     PlazoVencido,
     ReservaRechazada,
     TurnoCancelado,
+    TurnoMovido,
     TurnoNoEncontrado,
     Ventana,
     calcular_huecos,
@@ -52,17 +57,17 @@ from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
     PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO,
+    PLANTILLA_TURNO_CANCELADO,
+    PLANTILLA_TURNO_MOVIDO,
     ZONA_HORARIA,
 )
 
 from web_backend import consultas_acceso as sql_acceso
 from web_backend import consultas_reservas as sql
 from web_backend.esquemas_reservas import PATRON_UUID
-from web_backend.huecos import MAX_DIAS_ADELANTE
+from web_backend.huecos import MAX_DIAS_ADELANTE, horario_libre
 
 CANAL: Literal["web"] = "web"
-PLANTILLA_TURNO_CANCELADO = "turno_cancelado"
-PLANTILLA_TURNO_MOVIDO = "turno_movido"
 RESULTADO_MOVIDO = "movido"
 RESULTADO_PENDIENTE = "pendiente_de_aprobacion"
 ESPERA_REINTENTO_SEG = 1
@@ -256,6 +261,7 @@ async def mover(
         )
     except (ErrorDeTurno, ReservaRechazada) as error:
         raise _traducir(error) from None
+    await _exigir_horario_ofrecido(conn, tenant_id, ficha_id, turno_id, nuevo_inicio, movido, ahora)
     if movido.resultado == RESULTADO_PENDIENTE:
         propuesto = movido.inicio_propuesto or nuevo_inicio
         await encolar_aviso_negocio(
@@ -281,6 +287,39 @@ async def mover(
         fin_propuesto=_local(movido.fin_propuesto),
         vence_en=_local(movido.cambio_pendiente_expira_at),
     )
+
+
+async def _exigir_horario_ofrecido(
+    conn: Any,
+    tenant_id: uuid.UUID,
+    ficha_id: uuid.UUID,
+    turno_id: uuid.UUID,
+    nuevo_inicio: datetime,
+    movido: TurnoMovido,
+    ahora: datetime,
+) -> None:
+    """El horario nuevo tiene que ser uno de los que `horarios_para_mover` ofrece, si no `HorarioOcupado`.
+
+    El dominio ya validó el turno (propio, vigente, en plazo, sin cambio pendiente), el pasado, la anticipación y el
+    choque con otros turnos; lo que no mira es la agenda: horario de atención, bloqueos, grilla y profesional o servicio
+    activos. Se comprueba después de él, para que sus errores sigan siendo los que ve la persona, y en la misma
+    transacción: si el horario no sirve, `HorarioOcupado` deshace también el movimiento que el dominio escribió.
+    """
+    fila = await conn.fetchrow(sql.SQL_TURNO_PARA_MOVER, tenant_id, turno_id, ficha_id, ahora)
+    if fila is None:
+        raise TurnoInexistente
+    minutos = await anticipacion_minima_minutos(conn, tenant_id)
+    libre = await horario_libre(
+        conn,
+        profesional_id=fila["professional_id"],
+        servicio_id=fila["service_id"],
+        inicio=nuevo_inicio,
+        duracion_minutos=int((movido.fin - movido.inicio).total_seconds() // 60),
+        no_antes_de=ahora + timedelta(minutes=minutos),
+        excluir_turno=turno_id,
+    )
+    if not libre:
+        raise HorarioOcupado
 
 
 def _local(instante: datetime | None) -> datetime | None:

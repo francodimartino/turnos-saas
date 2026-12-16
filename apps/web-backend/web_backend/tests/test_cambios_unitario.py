@@ -581,3 +581,82 @@ async def test_no_se_ofrecen_horarios_para_un_turno_fuera_de_plazo_cancelado_o_c
     assert (await _mover(app, cookie, turno, LUNES_12)).status_code == 200
     r = await _huecos(app, cookie, turno)
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "cambio_ya_pendiente"
+
+
+# --- Un horario que el listado no ofrecería tampoco se acepta al confirmar -----------------------------------------
+
+MARTES_10 = LUNES_10 + timedelta(days=1)  # el profesional de la prueba solo atiende los lunes
+
+
+def _sin_agenda(pool):
+    pass
+
+
+def _bloqueo_del_profesional(pool):
+    pool.conn.reservas.bloqueos.append((PROFESIONAL_1, LUNES_12, LUNES_12 + UNA_HORA))
+
+
+def _bloqueo_del_local(pool):
+    pool.conn.reservas.bloqueos.append((None, LUNES_12, LUNES_12 + UNA_HORA))
+
+
+def _profesional_inactivo(pool):
+    pool.conn.reservas.catalogo[(TENANT_A, PROFESIONAL_1, SERVICIO_1)]["profesional_activo"] = False
+
+
+def _servicio_inactivo(pool):
+    pool.conn.reservas.catalogo[(TENANT_A, PROFESIONAL_1, SERVICIO_1)]["activo"] = False
+
+
+CASOS_FUERA_DE_AGENDA = [
+    pytest.param(MARTES_10, _sin_agenda, id="dia_sin_agenda"),
+    pytest.param(LUNES_10 - timedelta(hours=2), _sin_agenda, id="antes_del_horario_de_atencion"),
+    pytest.param(LUNES_10 + timedelta(hours=8), _sin_agenda, id="despues_del_horario_de_atencion"),
+    pytest.param(LUNES_12 + timedelta(minutes=30), _bloqueo_del_profesional, id="sobre_un_bloqueo_del_profesional"),
+    pytest.param(LUNES_12, _bloqueo_del_local, id="sobre_un_bloqueo_de_todo_el_local"),
+    pytest.param(LUNES_12 + timedelta(minutes=7), _sin_agenda, id="fuera_de_la_grilla"),
+    pytest.param(LUNES_12, _profesional_inactivo, id="profesional_inactivo"),
+    pytest.param(LUNES_12, _servicio_inactivo, id="servicio_inactivo"),
+]
+
+
+@pytest.mark.parametrize("modo", ["auto", "approval"])
+@pytest.mark.parametrize(("inicio", "preparar"), CASOS_FUERA_DE_AGENDA)
+async def test_mover_a_un_horario_que_el_listado_no_ofreceria_es_409_y_no_cambia_nada(modo, inicio, preparar):
+    app, pool, cookie, turno = await _con_turno(modo=modo)
+    preparar(pool)
+    antes = _instantanea(pool)
+    r = await _mover(app, cookie, turno, inicio)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "horario_ocupado"
+    _sin_cambios(pool, antes)
+    assert pool.conn.reservas.outbox == []
+    reservado = _booking(pool, turno)
+    assert (reservado["inicio"], reservado["starts_at_propuesto"]) == (LUNES_10, None)
+
+
+@pytest.mark.parametrize("modo", ["auto", "approval"])
+async def test_lo_que_el_listado_ofrece_se_acepta_al_confirmar(modo):
+    app, pool, cookie, turno = await _con_turno(modo=modo)
+    ofrecidos = (await _huecos(app, cookie, turno)).json()["huecos"]
+    assert ofrecidos
+    r = await _mover(app, cookie, turno, cuerpo={"inicio": ofrecidos[-1]["inicio"]})
+    assert r.status_code == 200, r.text
+
+
+async def test_los_errores_de_la_politica_no_quedan_tapados_por_el_horario_no_ofrecido():
+    # Todos con un horario nuevo que el listado no ofrecería (un martes): manda el error de la política.
+    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=5))
+    assert (await _mover(app, cookie, turno, MARTES_10)).json()["detail"]["codigo"] == "fuera_de_plazo"
+    app, pool, cookie, turno = await _con_turno(estado="cancelled")
+    assert (await _mover(app, cookie, turno, MARTES_10)).json()["detail"]["codigo"] == "turno_no_modificable"
+    app, pool, cookie, turno = await _con_turno(modo="approval")
+    assert (await _mover(app, cookie, turno, LUNES_12)).status_code == 200
+    assert (await _mover(app, cookie, turno, MARTES_10)).json()["detail"]["codigo"] == "cambio_ya_pendiente"
+    app, pool, cookie, turno = await _con_turno()
+    assert (await _mover(app, cookie, turno, LUNES_10)).json()["detail"]["codigo"] == "horario_sin_cambios"
+    assert (await _mover(app, cookie, turno, AHORA - UNA_HORA)).json()["detail"]["codigo"] == "horario_pasado"
+    r = await _mover(app, cookie, turno, AHORA + timedelta(minutes=10))
+    assert r.json()["detail"]["codigo"] == "anticipacion_insuficiente"
+    # Y un turno ajeno sigue siendo un 404.
+    cookie_beto = await _entrar(app, email=OTRO_EMAIL)
+    assert (await _mover(app, cookie_beto, turno, MARTES_10)).status_code == 404
