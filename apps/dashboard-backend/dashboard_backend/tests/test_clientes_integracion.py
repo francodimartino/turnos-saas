@@ -854,3 +854,50 @@ async def test_los_avisos_pendientes_de_cualquier_canal_pasan_a_la_principal_y_s
         "telegram": ("pending", None),
         "whatsapp": ("pending", None),
     }
+
+
+async def _aceptar_politica(db, ficha, version, cuando):
+    await db.execute(
+        "update public.end_customers set politica_version = $2, politica_aceptada_at = $3 where id = $1",
+        ficha,
+        version,
+        cuando,
+    )
+
+
+async def _politica_de(db, ficha):
+    fila = await db.fetchrow(
+        "select politica_version, politica_aceptada_at from public.end_customers where id = $1", ficha
+    )
+    return fila["politica_version"], fila["politica_aceptada_at"]
+
+
+async def test_unir_traspasa_la_politica_de_la_absorbida_solo_si_la_principal_no_aceptó(
+    dashboard, escenario, db_superuser
+):
+    app, _, _ = app_clientes(pool=_PoolDeUnaConexion(dashboard), fabrica=fabrica_de(CalendarioReal()))
+    a = escenario["a"]
+    dia = datetime(2031, 2, 2, 10, tzinfo=timezone.utc)  # noqa: UP017
+    antes = datetime(2031, 1, 1, 9, tzinfo=timezone.utc)  # noqa: UP017
+
+    # solo la absorbida aceptó: la principal toma versión y fecha juntas
+    sin_aceptar = await _ficha(db_superuser, a, "+5491155500401", "Sin aceptar")
+    aceptada = await _ficha(db_superuser, a, "+5491155500402", "Aceptada")
+    await _aceptar_politica(db_superuser, aceptada, "v2", dia)
+    assert (await _unir(app, escenario, sin_aceptar, aceptada)).status_code == 200
+    assert await _politica_de(db_superuser, sin_aceptar) == ("v2", dia)
+    assert await _politica_de(db_superuser, aceptada) == (None, None)
+
+    # las dos aceptaron: queda la de la principal, sin mezclar la versión de una con la fecha de la otra
+    una = await _ficha(db_superuser, a, "+5491155500403", "Una")
+    otra = await _ficha(db_superuser, a, "+5491155500404", "Otra")
+    await _aceptar_politica(db_superuser, una, "v1", antes)
+    await _aceptar_politica(db_superuser, otra, "v2", dia)
+    assert (await _unir(app, escenario, una, otra)).status_code == 200
+    assert await _politica_de(db_superuser, una) == ("v1", antes)
+
+    # ninguna aceptó: quedan nulas
+    x = await _ficha(db_superuser, a, "+5491155500405", "X")
+    y = await _ficha(db_superuser, a, "+5491155500406", "Y")
+    assert (await _unir(app, escenario, x, y)).status_code == 200
+    assert await _politica_de(db_superuser, x) == (None, None)
