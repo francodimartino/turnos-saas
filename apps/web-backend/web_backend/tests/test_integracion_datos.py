@@ -148,8 +148,12 @@ async def test_reautenticar_rechaza_codigo_usado_vencido_equivocado_sexto_intent
     await _envejecer_verificacion(db_superuser, 3600)
     ruta = f"/negocios/{slug}/sesion/reautenticar"
 
-    async def reautenticar(codigo, email=EMAIL):
-        return await cliente.post(ruta, json={"email": email, "codigo": codigo}, headers=_con_origen(token, tenant))
+    async def reautenticar(codigo, email=EMAIL, ip="203.0.113.10"):
+        return await cliente.post(
+            ruta,
+            json={"email": email, "codigo": codigo},
+            headers={**_con_origen(token, tenant), "CF-Connecting-IP": ip},
+        )
 
     # El código con el que se abrió la sesión ya se usó.
     usado = await reautenticar(codigo_del_ingreso)
@@ -168,11 +172,11 @@ async def test_reautenticar_rechaza_codigo_usado_vencido_equivocado_sexto_intent
     await _pedir(servicio, slug)
     correcto = servicio.state.cliente_email.ultimo_codigo()
     for n in range(1, 6):
-        assert (await reautenticar(_equivocado(correcto))).status_code == 401
+        assert (await reautenticar(_equivocado(correcto), ip=f"192.0.2.{n}")).status_code == 401
         assert (
             await db_superuser.fetchval("select intentos from public.codigos_web order by created_at desc limit 1") == n
         )
-    assert (await reautenticar(correcto)).status_code == 401
+    assert (await reautenticar(correcto, ip="192.0.2.9")).status_code == 401
 
     # El código de otra persona, con su email: la sesión no es suya y no se gasta nada de ella.
     otro = "otra.persona@ejemplo.test"
