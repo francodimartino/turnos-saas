@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from platform_audit import registrar
-from turnos_dominio import alta
+from turnos_dominio import alta, horario_libre
 from turnos_dominio import limites as lim
 from turnos_dominio.avisos import encolar_aviso_negocio, encolar_aviso_segun_canales, encolar_avisos_liberados
 from turnos_dominio.cambios import horas_aprobacion_cambio
@@ -42,7 +42,7 @@ from turnos_telefonos import normalizar_e164
 
 from web_backend import consultas_acceso as sql_acceso
 from web_backend import consultas_reservas as sql
-from web_backend.huecos import MAX_DIAS_ADELANTE, horario_libre
+from web_backend.huecos import MAX_DIAS_ADELANTE
 from web_backend.negocio import MODOS_RESERVABLES
 from web_backend.politica import VERSION_POLITICA
 

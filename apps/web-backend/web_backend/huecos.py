@@ -110,34 +110,3 @@ async def buscar_huecos(conn: Any, tenant_id: uuid.UUID, consulta: ConsultaHueco
         consulta.rango,
         no_antes_de=ahora + timedelta(minutes=minutos),
     )
-
-
-async def horario_libre(
-    conn: Any,
-    *,
-    profesional_id: uuid.UUID,
-    servicio_id: uuid.UUID,
-    inicio: datetime,
-    duracion_minutos: int,
-    no_antes_de: datetime,
-    excluir_turno: uuid.UUID | None = None,
-) -> bool:
-    """Si `inicio` es uno de los horarios que `calcular_huecos` ofrece: dentro de la agenda del profesional y de la
-    grilla, fuera de turnos y bloqueos, con profesional y servicio activos y con la anticipación mínima.
-
-    Es la misma comprobación que se hace al reservar y al mover un turno: lo que el listado de horarios no ofrecería,
-    no se acepta al confirmar. `excluir_turno` es el turno que se está moviendo: no cuenta como ocupado. La duración
-    es la del turno que se va a escribir (al mover, la que ya tiene, no la actual del servicio) y todo ese intervalo
-    tiene que caber.
-    """
-    rango = Ventana(inicio, inicio + timedelta(minutes=duracion_minutos))
-    libres = await calcular_huecos(
-        conn,
-        profesional_id,
-        servicio_id,
-        rango,
-        no_antes_de=no_antes_de,
-        excluir_turno=excluir_turno,
-        duracion_minutos=duracion_minutos,
-    )
-    return any(h.inicio == inicio for h in libres)

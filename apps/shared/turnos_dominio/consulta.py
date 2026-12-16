@@ -3,7 +3,7 @@
 La conexión debe venir de `platform_tenancy.tenant_tx`: la RLS limita todo al tenant del contexto.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -95,3 +95,33 @@ async def calcular_huecos(
     return huecos_libres(
         reglas, ocupados, duracion, rango, paso_minutos=paso_minutos, zona=zona, no_antes_de=no_antes_de
     )
+
+
+async def horario_libre(
+    conn: Any,
+    *,
+    profesional_id: Any,
+    servicio_id: Any,
+    inicio: datetime,
+    duracion_minutos: int,
+    no_antes_de: datetime | None = None,
+    excluir_turno: Any = None,
+) -> bool:
+    """Si `inicio` es uno de los horarios que `calcular_huecos` ofrece para un turno de `duracion_minutos`.
+
+    Es la comprobación de confirmar: dentro de la agenda del profesional y de la grilla, fuera de turnos y bloqueos,
+    con profesional y servicio activos y asociados, y con la anticipación que fije `no_antes_de`. Todo el intervalo
+    `[inicio, inicio + duracion)` tiene que caber: la duración es la del turno que se va a escribir (al mover, la que
+    ya tiene, no la actual del servicio). `excluir_turno` es el turno que se está moviendo: no cuenta como ocupado.
+    Lo que el listado de horarios no ofrecería, no se acepta al confirmar: reservar y mover (web y bot) la comparten.
+    """
+    libres = await calcular_huecos(
+        conn,
+        profesional_id,
+        servicio_id,
+        Ventana(inicio, inicio + timedelta(minutes=duracion_minutos)),
+        no_antes_de=no_antes_de,
+        excluir_turno=excluir_turno,
+        duracion_minutos=duracion_minutos,
+    )
+    return any(h.inicio == inicio for h in libres)

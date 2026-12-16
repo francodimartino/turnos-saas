@@ -28,6 +28,11 @@ respuesta de la conversación ya le dice que el horario original se mantiene. De
 (`calendario.sincronizar_cambio`) y se envían los avisos de los pendientes vencidos que el movimiento liberó. El bot no
 envía nada al negocio por su cuenta.
 
+Al confirmar un movimiento se revalida el intervalo completo (`turnos_dominio.horario_libre`, con la duración del turno)
+en la misma transacción, después de la política del dominio: entre elegir y confirmar pudo aparecer un bloqueo, cambiar
+la agenda o darse de baja el profesional o el servicio. Si ya no está libre se deshace lo que escribió el dominio
+(savepoint) y se vuelven a ofrecer horarios.
+
 Auditoría: el dominio deja una fila de `audit_log` por cada cambio; acá se fija como actor a la propia persona
 (`app.current_actor_id`). Un cambio rechazado no escribe nada.
 """
@@ -53,6 +58,7 @@ from turnos_dominio import (
     calcular_huecos,
     cancelar_turno_cliente,
     encolar_aviso_negocio,
+    horario_libre,
     mover_turno_cliente,
 )
 from turnos_dominio import limites as lim
@@ -109,6 +115,14 @@ TEXTO_SIN_HORARIOS = (
 TEXTO_ELEGIR_HORARIO = "Estos son los próximos horarios disponibles para tu turno. Elegí uno:"
 TEXTO_NO_SE_PUDO = "No pude hacer ese cambio. Comunicate con el negocio."
 TEXTO_SIN_CONTACTO = "Comunicate directamente con el negocio."
+
+
+SAVEPOINT_MOVER = "confirmar_mover"
+
+
+def _minutos_del_turno(turno: repositorio.TurnoPropio) -> int:
+    """Lo que dura el turno: mover conserva la duración, que puede no ser la actual del servicio."""
+    return int((turno.fin - turno.inicio).total_seconds() // 60)
 
 
 def ahora() -> datetime:
@@ -260,7 +274,7 @@ async def _huecos(
         rango,
         no_antes_de=ahora() + timedelta(minutes=anticipacion_minutos),
         excluir_turno=turno.id,
-        duracion_minutos=int((turno.fin - turno.inicio).total_seconds() // 60),
+        duracion_minutos=_minutos_del_turno(turno),
     )
     return [h for h in huecos if h.inicio != turno.inicio]
 
@@ -356,6 +370,45 @@ async def _volver_a_horarios(
     await _mostrar_horarios(ctx, estado, turno, aviso + "\n")
 
 
+async def _mover_revalidando(
+    ctx: ContextoMensaje, turno: repositorio.TurnoPropio, cliente: EndCustomer, nuevo_inicio: datetime
+) -> TurnoMovido:
+    """Mueve el turno solo si el horario nuevo sigue siendo uno de los que se ofrecen, en la misma transacción.
+
+    La validación de `_elegir_horario` es de un mensaje anterior: entre elegir y confirmar pudo aparecer un bloqueo,
+    cambiar la agenda o darse de baja el profesional o el servicio. Se aplica primero la política del dominio (plazo,
+    turno vigente, cambio pendiente, pasado, anticipación, choque), así sus errores no quedan tapados, y después se
+    comprueba el intervalo completo con la duración del turno. Si ya no está libre, se deshace lo que escribió el
+    dominio (el cambio, su auditoría y los avisos de los pendientes liberados) y se levanta `HorarioOcupado`.
+    """
+    await ctx.conn.execute(f"savepoint {SAVEPOINT_MOVER}")
+    movido = await mover_turno_cliente(
+        ctx.conn,
+        tenant_id=ctx.tenant_id,
+        end_customer_id=cliente.id,
+        booking_id=turno.id,
+        nuevo_inicio=nuevo_inicio,
+        canal="bot",
+        ahora=ahora(),
+    )
+    anticipacion = await anticipacion_minima_minutos(ctx.conn, ctx.tenant_id)
+    libre = await horario_libre(
+        ctx.conn,
+        profesional_id=turno.profesional_id,
+        servicio_id=turno.servicio_id,
+        inicio=nuevo_inicio,
+        duracion_minutos=_minutos_del_turno(turno),
+        no_antes_de=ahora() + timedelta(minutes=anticipacion),
+        excluir_turno=turno.id,
+    )
+    if not libre:
+        await ctx.conn.execute(f"rollback to savepoint {SAVEPOINT_MOVER}")
+        await ctx.conn.execute(f"release savepoint {SAVEPOINT_MOVER}")
+        raise HorarioOcupado(str(turno.id))
+    await ctx.conn.execute(f"release savepoint {SAVEPOINT_MOVER}")
+    return movido
+
+
 async def _confirmar_mover(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
     actual = await _turno_de_la_sesion(ctx, cliente)
     if actual is None:
@@ -367,15 +420,7 @@ async def _confirmar_mover(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
     nuevo_inicio = datetime.fromtimestamp(estado.inicio, UTC)
     await _actuar_como(ctx, cliente)
     try:
-        movido = await mover_turno_cliente(
-            ctx.conn,
-            tenant_id=ctx.tenant_id,
-            end_customer_id=cliente.id,
-            booking_id=turno.id,
-            nuevo_inicio=nuevo_inicio,
-            canal="bot",
-            ahora=ahora(),
-        )
+        movido = await _mover_revalidando(ctx, turno, cliente, nuevo_inicio)
     except (HorarioOcupado, HorarioPasado):
         await _volver_a_horarios(ctx, estado, turno, TEXTO_HORARIO_NO_DISPONIBLE)
         return

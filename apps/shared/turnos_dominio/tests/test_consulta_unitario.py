@@ -6,7 +6,7 @@ from datetime import datetime, time, timedelta, timezone
 import pytest
 
 from turnos_dominio import Ventana
-from turnos_dominio.consulta import _SQL_OCUPADOS, calcular_huecos
+from turnos_dominio.consulta import _SQL_OCUPADOS, calcular_huecos, horario_libre
 
 UTC = timezone.utc  # noqa: UP017
 RANGO = Ventana(datetime(2026, 10, 5, 12, tzinfo=UTC), datetime(2026, 10, 5, 15, tzinfo=UTC))
@@ -50,6 +50,7 @@ class ConnConAgenda(ConnFalsa):
 
     async def fetch(self, sql, *args):
         if sql == _SQL_OCUPADOS:
+            self.pedidos.append(args)
             return []
         return [{"day_of_week": 1, "start_time": time(9, 0), "end_time": time(12, 0)}]
 
@@ -86,3 +87,32 @@ async def test_una_duracion_que_no_es_positiva_es_un_error():
     for invalida in (0, -15):
         with pytest.raises(ValueError, match="duracion_minutos"):
             await calcular_huecos(ConnConAgenda(), uuid.uuid4(), uuid.uuid4(), RANGO, duracion_minutos=invalida)
+
+
+async def test_horario_libre_dice_si_el_inicio_es_uno_de_los_que_se_ofrecen_con_la_duracion_dada():
+    conn = ConnConAgenda()
+    p, s_ = uuid.uuid4(), uuid.uuid4()
+    primero = RANGO.inicio
+    ultimo = RANGO.fin - timedelta(hours=1)
+    assert await horario_libre(conn, profesional_id=p, servicio_id=s_, inicio=primero, duracion_minutos=60)
+    assert await horario_libre(conn, profesional_id=p, servicio_id=s_, inicio=ultimo, duracion_minutos=60)
+    # Una hora que empieza media hora antes del cierre lo pasa; uno fuera de la grilla de 15 minutos no es hueco.
+    tarde = RANGO.fin - timedelta(minutes=30)
+    assert not await horario_libre(conn, profesional_id=p, servicio_id=s_, inicio=tarde, duracion_minutos=60)
+    corrido = primero + timedelta(minutes=7)
+    assert not await horario_libre(conn, profesional_id=p, servicio_id=s_, inicio=corrido, duracion_minutos=30)
+    # Con 30 minutos el mismo horario tardío sí entra: la duración es la que se pasa.
+    assert await horario_libre(conn, profesional_id=p, servicio_id=s_, inicio=tarde, duracion_minutos=30)
+
+
+async def test_horario_libre_respeta_no_antes_de_y_excluye_el_turno_pedido():
+    conn = ConnConAgenda()
+    p, s_ = uuid.uuid4(), uuid.uuid4()
+    turno = uuid.uuid4()
+    inicio = RANGO.inicio + timedelta(hours=1)
+    antes = inicio + timedelta(minutes=1)
+    assert not await horario_libre(
+        conn, profesional_id=p, servicio_id=s_, inicio=inicio, duracion_minutos=30, no_antes_de=antes
+    )
+    await horario_libre(conn, profesional_id=p, servicio_id=s_, inicio=inicio, duracion_minutos=30, excluir_turno=turno)
+    assert conn.pedidos[-1][-1] == turno

@@ -48,6 +48,7 @@ from turnos_dominio import (
     cancelar_turno_cliente,
     encolar_aviso_negocio,
     encolar_aviso_segun_canales,
+    horario_libre,
     mover_turno_cliente,
 )
 from turnos_dominio import HorarioOcupado as _HorarioOcupadoDelDominio
@@ -65,7 +66,7 @@ from turnos_negocio import (
 from web_backend import consultas_acceso as sql_acceso
 from web_backend import consultas_reservas as sql
 from web_backend.esquemas_reservas import PATRON_UUID
-from web_backend.huecos import MAX_DIAS_ADELANTE, horario_libre
+from web_backend.huecos import MAX_DIAS_ADELANTE
 
 CANAL: Literal["web"] = "web"
 RESULTADO_MOVIDO = "movido"
