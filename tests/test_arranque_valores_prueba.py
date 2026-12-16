@@ -100,4 +100,17 @@ def test_toda_variable_sync_false_tiene_valor_de_prueba():
         "SUPABASE_SERVICE_ROLE_KEY",
         "GOOGLE_OAUTH_CLIENT_ID",
         "GOOGLE_OAUTH_CLIENT_SECRET",
+        "RESEND_API_KEY",
     }
+
+
+def test_config_del_web_backend_acepta_el_entorno_de_prueba():
+    from web_backend.config import Config
+
+    Config.desde_entorno(_entorno("turnos-web-backend"))
+
+
+def test_config_del_enviador_acepta_el_entorno_de_prueba():
+    from enviador_app.config import Config
+
+    Config.desde_entorno(_entorno("turnos-enviador"))

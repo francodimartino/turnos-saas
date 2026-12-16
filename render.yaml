@@ -1,13 +1,13 @@
-# Render Blueprint: 3 web services (backends) y 2 Cron Jobs. Guía completa en docs/deploy.md.
+# Render Blueprint: 5 web services (3 backends, el backend público de la web de reservas y el enviador) y 2 Cron Jobs. Guía completa en docs/deploy.md.
 #
 # - Sin valores secretos: toda variable secreta, que depende del dominio o es propia del proyecto Supabase va con `sync: false` (Render la pide al
 #   crear el Blueprint y se carga en su panel). Acá solo hay valores fijos y no secretos.
 # - `autoDeploy: false` en todo: un merge a `main` NO despliega. El deploy se hace a mano (docs/deploy.md).
 # - Render no tiene región en São Paulo (la de Supabase): `virginia` (EE.UU. este) es la más cercana. Todos los
 #   servicios van en la misma región para que la latencia hacia la base sea homogénea.
-# - Los cuatro `*_DATABASE_URL` usan el pooler de Supabase en modo transacción (puerto 6543), con el rol de login
+# - Los `*_DATABASE_URL` usan el pooler de Supabase en modo transacción (puerto 6543), con el rol de login
 #   de cada servicio; el código ya fija statement_cache_size=0 para ese pooler.
-# - Los Cron Jobs no tienen plan gratuito: `starter` es el mínimo.
+# - Los Cron Jobs no tienen plan gratuito: `starter` es el mínimo. El enviador es un servicio siempre activo (no un Cron Job): `starter`.
 
 services:
   - type: web
@@ -115,6 +115,68 @@ services:
       - key: TURNSTILE_SECRET_KEY # se carga junto con VITE_TURNSTILE_SITE_KEY del frontend (docs/deploy.md)
         sync: false
       - key: SENTRY_DSN # proyecto turnos-admin-backend
+        sync: false
+
+  # Backend público de la web de reservas: atiende en reservas-api.agendemos.ar detrás del proxy de Cloudflare (la IP
+  # real del cliente llega en CF-Connecting-IP). Siempre encendido (starter): una reserva no puede esperar un arranque en frío.
+  # `--no-access-log`: el access log de uvicorn registraría rutas con datos de la persona (el servicio también lo apaga solo).
+  - type: web
+    name: turnos-web-backend
+    runtime: python
+    plan: starter
+    region: virginia
+    autoDeploy: false
+    buildCommand: pip install -r requirements.lock && pip install --no-deps .
+    startCommand: uvicorn web_backend.main:crear_app_desde_entorno --factory --no-server-header --no-access-log --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: WEB_DATABASE_URL # rol web_reservas
+        sync: false
+      - key: DB_STATEMENT_CACHE_SIZE # pooler en modo transacción
+        value: "0"
+      - key: WEB_ORIGIN # origen de la web de reservas (a completar con el dominio)
+        sync: false
+      - key: SUPABASE_URL # solo para armar la URL pública del logo; el servicio no lleva ninguna clave de Storage
+        sync: false
+      - key: WEB_CLAVE_HMAC # clave de los hashes de email, IP, código y token (al menos 32 caracteres)
+        sync: false
+      - key: TURNSTILE_SECRET_KEY # captcha al pedir el código; en par con la site key del web-frontend (docs/deploy.md)
+        sync: false
+      - key: RESEND_API_KEY # email con el código de acceso
+        sync: false
+      - key: EMAIL_REMITENTE # dirección @agendemos.ar verificada en Resend (a completar con el dominio)
+        sync: false
+      - key: LOGIN_IP_HEADER # CF-Connecting-IP detrás de Cloudflare (docs/deploy.md); sin él los topes por IP cuentan a todos juntos
+        sync: false
+      - key: SENTRY_DSN # proyecto turnos-web-backend
+        sync: false
+
+  # Enviador: procesa el outbox de avisos (Telegram y email) en segundos. Servicio siempre activo, no un Cron Job.
+  # Expone /health solo para el health check de Render y el monitor externo. Al apagarse espera hasta 20 s a las filas en
+  # curso más un margen (ENVIADOR_PLAZO_APAGADO_SEG y su margen en el código): Render corta a los 30 s por defecto, por
+  # eso `maxShutdownDelaySeconds` lo sube.
+  - type: web
+    name: turnos-enviador
+    runtime: python
+    plan: starter
+    region: virginia
+    autoDeploy: false
+    maxShutdownDelaySeconds: 60
+    buildCommand: pip install -r requirements.lock && pip install --no-deps .
+    startCommand: uvicorn enviador_app.main:crear_app_desde_entorno --factory --no-server-header --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: ENVIADOR_DATABASE_URL # rol enviador
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_REMITENTE # dirección @agendemos.ar verificada en Resend (a completar con el dominio)
+        sync: false
+      - key: SENTRY_DSN # proyecto turnos-enviador
         sync: false
 
   # Cron Job de purga diaria: 06:00 UTC = 03:00 en Argentina. El horario tiene que coincidir con PURGA_CRON (el
