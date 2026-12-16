@@ -134,6 +134,4 @@ def test_unir_fichas_conserva_la_aceptacion_de_la_politica_y_no_pierde_lo_anteri
     assert quitar.sub("extra_data = v_a.extra_data || ec.extra_data where", sql_nuevo) != sql_nuevo
     comun = sql_anterior[sql_anterior.index("create or replace function") :]
     nuevo = sql_nuevo[sql_nuevo.index("create or replace function") :]
-    assert nuevo.replace(
-        quitar.search(nuevo).group(0), "extra_data = v_a.extra_data || ec.extra_data where"
-    ) == comun
+    assert nuevo.replace(quitar.search(nuevo).group(0), "extra_data = v_a.extra_data || ec.extra_data where") == comun

@@ -855,6 +855,7 @@ async def test_los_avisos_pendientes_de_cualquier_canal_pasan_a_la_principal_y_s
         "whatsapp": ("pending", None),
     }
 
+
 async def _aceptar_politica(db, ficha, version, cuando):
     await db.execute(
         "update public.end_customers set politica_version = $2, politica_aceptada_at = $3 where id = $1",
