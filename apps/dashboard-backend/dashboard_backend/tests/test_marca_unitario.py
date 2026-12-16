@@ -18,6 +18,7 @@ from turnos_almacenamiento import ClienteAlmacenamiento
 
 from dashboard_backend.tests.soporte import (
     ORIGEN,
+    SUPABASE_URL,
     ConnFalsa,
     PoolFalso,
     config_prueba,
@@ -40,6 +41,10 @@ UNA_HORA = 3600
 
 def _patron(ext, tenant=TENANT):
     return re.compile(rf"{tenant}/logo-[0-9a-f]{{32}}\.{ext}\Z")
+
+
+def _url(ruta):
+    return f"{SUPABASE_URL}/storage/v1/object/public/logos/{ruta}"
 
 
 def _viejo(ext="png", sufijo="a"):
@@ -148,7 +153,7 @@ class StorageSimulado:
 
 
 class Entorno:
-    def __init__(self, hook=None, *, con_almacenamiento=True, timeout=10.0):
+    def __init__(self, hook=None, *, con_almacenamiento=True, timeout=10.0, config=None):
         self.eventos: list[str] = []
         self.storage = StorageSimulado(hook)
         self.peticiones = self.storage.peticiones
@@ -161,7 +166,7 @@ class Entorno:
             almacenamiento = ClienteAlmacenamiento(
                 "https://proy.supabase.co", CLAVE, timeout=timeout, http=httpx.AsyncClient(transport=transporte)
             )
-        self.app, _, _ = _app_de_prueba(pool=pool, almacenamiento=almacenamiento)
+        self.app, _, _ = _app_de_prueba(pool=pool, almacenamiento=almacenamiento, config=config)
 
     async def _atender(self, req: httpx.Request) -> httpx.Response:
         self.eventos.append("storage_" + req.method.lower())
@@ -202,7 +207,7 @@ async def test_subir_logo_guarda_en_storage_con_nombre_unico_y_la_ruta_en_settin
     assert r.status_code == 200, r.text
     ruta = r.json()["settings"]["logo_ruta"]
     assert _patron(ext).match(ruta)
-    assert r.json() == {"settings": {"logo_ruta": ruta}}
+    assert r.json() == {"settings": {"logo_ruta": ruta}, "logo_url": _url(ruta)}
     assert e.conn.settings == {"logo_ruta": ruta}
     assert list(e.storage.objetos) == [ruta]
     subida = e.peticiones[0]
@@ -423,7 +428,7 @@ async def test_borrar_logo_quita_la_clave_primero_y_borra_el_objeto_que_tenia_de
     e.conn.settings = {"logo_ruta": _viejo("png"), "color_principal": "#112233"}
     r = await e.pedir("DELETE", "/local/logo")
     assert r.status_code == 200, r.text
-    assert r.json() == {"settings": {"color_principal": "#112233"}}
+    assert r.json() == {"settings": {"color_principal": "#112233"}, "logo_url": None}
     assert e.storage.objetos == {}
     borrados = [json.loads(p.content)["prefixes"] for p in e.peticiones if p.method == "DELETE"]
     assert borrados[0] == [_viejo("png")]
@@ -436,7 +441,7 @@ async def test_borrar_logo_quita_la_clave_primero_y_borra_el_objeto_que_tenia_de
 async def test_borrar_sin_logo_es_idempotente():
     e = _app_con()
     r = await e.pedir("DELETE", "/local/logo")
-    assert r.status_code == 200 and r.json() == {"settings": {}}
+    assert r.status_code == 200 and r.json() == {"settings": {}, "logo_url": None}
 
 
 async def test_si_storage_falla_al_borrar_la_clave_ya_se_quito_y_el_huerfano_se_registra(caplog):
@@ -446,6 +451,7 @@ async def test_si_storage_falla_al_borrar_la_clave_ya_se_quito_y_el_huerfano_se_
     with caplog.at_level(logging.WARNING):
         r = await e.pedir("DELETE", "/local/logo")
     assert r.status_code == 200, r.text
+    assert r.json()["logo_url"] is None
     assert "logo_ruta" not in e.conn.settings  # nunca una ruta colgada
     huerfanos = [x for x in caplog.records if getattr(x, "motivo", None) == "logo_huerfano"]
     assert huerfanos and huerfanos[0].ruta == _viejo("png")
@@ -468,7 +474,7 @@ async def test_si_la_base_falla_al_releer_despues_del_commit_el_cambio_igual_se_
         assert _patron("jpg").match(r.json()["settings"]["logo_ruta"])
         assert e.conn.settings == r.json()["settings"]
     else:
-        assert r.json() == {"settings": {}} and e.conn.settings == {}
+        assert r.json() == {"settings": {}, "logo_url": None} and e.conn.settings == {}
     assert any(getattr(x, "motivo", None) == "limpieza_fallida" for x in caplog.records)
     assert CLAVE not in caplog.text
 
@@ -848,3 +854,87 @@ def test_una_config_de_storage_invalida_impide_arrancar(monkeypatch):
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "   ")
     with pytest.raises(ConfiguracionAlmacenamientoInvalida):
         main.crear_app_desde_entorno()
+
+
+# --- URL pública del logo ------------------------------------------------------------------------------------------
+
+
+async def test_leer_settings_trae_la_url_publica_del_logo_guardado_sin_llamar_a_storage():
+    e = _app_con()
+    e.conn.settings = {"logo_ruta": _viejo("png"), "color_principal": "#112233"}
+    r = await e.pedir("GET", "/local/settings")
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "settings": {"logo_ruta": _viejo("png"), "color_principal": "#112233"},
+        "logo_url": _url(_viejo("png")),
+    }
+    assert e.peticiones == []  # la URL se arma sin red
+
+
+async def test_leer_settings_sin_logo_da_url_nula():
+    e = _app_con()
+    e.conn.settings = {"color_principal": "#112233"}
+    r = await e.pedir("GET", "/local/settings")
+    assert r.status_code == 200 and r.json()["logo_url"] is None
+
+
+@pytest.mark.parametrize("url_proyecto", ["", "no-es-una-url", "ftp://supabase.ejemplo.test", "http://externo.test"])
+@pytest.mark.parametrize("metodo", ["GET", "POST"])
+async def test_sin_url_valida_del_proyecto_la_url_del_logo_es_nula_y_nada_falla(metodo, url_proyecto):
+    e = _app_con(config=config_prueba(supabase_url=url_proyecto))
+    e.conn.settings = {"logo_ruta": _viejo("png")}
+    ruta, contenido = ("/local/settings", None) if metodo == "GET" else ("/local/logo", PNG)
+    r = await e.pedir(metodo, ruta, contenido=contenido)
+    assert r.status_code == 200, r.text
+    assert r.json()["logo_url"] is None
+    assert "logo_ruta" in r.json()["settings"]
+
+
+@pytest.mark.parametrize(
+    "ruta_guardada",
+    [
+        "logo.png",
+        f"{TENANT}/logo.png",
+        f"{TENANT}/../{OTRO_TENANT}/logo-{'a' * 32}.png",
+        f"{TENANT}/logo-{'a' * 32}.svg",
+        f"{TENANT}/logo-{'a' * 32}.png?x=1",
+        f"{TENANT}/logo-{'a' * 32}.png#f",
+    ],
+)
+async def test_una_ruta_guardada_invalida_da_url_nula_y_no_rompe_la_lectura(ruta_guardada):
+    e = _app_con()
+    e.conn.settings = {"logo_ruta": ruta_guardada}
+    r = await e.pedir("GET", "/local/settings")
+    assert r.status_code == 200, r.text
+    assert r.json()["logo_url"] is None
+
+
+@pytest.mark.parametrize("valor", [123, ["a"], {"a": 1}, True, None])
+def test_una_ruta_que_no_es_texto_da_url_nula_sin_lanzar(valor):
+    from dashboard_backend.url_logo import url_del_logo
+
+    assert url_del_logo(SUPABASE_URL, TENANT, {"logo_ruta": valor}) is None
+
+
+async def test_el_logo_de_otro_negocio_no_sale_en_la_url():
+    e = _app_con()
+    ajena = _viejo("png").replace(str(TENANT), str(OTRO_TENANT))
+    e.conn.settings = {"logo_ruta": ajena}
+    r = await e.pedir("GET", "/local/settings")
+    assert r.status_code == 200, r.text
+    assert r.json()["logo_url"] is None
+    # y la sesión de ese otro negocio sí obtiene la suya
+    e2 = _app_con()
+    e2.conn.settings = {"logo_ruta": ajena}
+    r2 = await e2.pedir("GET", "/local/settings", tenant=OTRO_TENANT)
+    assert r2.json()["logo_url"] == _url(ajena)
+
+
+async def test_subir_y_quitar_el_logo_devuelven_la_url_nueva_y_luego_nula():
+    e = _app_con()
+    r = await e.pedir("POST", "/local/logo", contenido=PNG)
+    ruta = r.json()["settings"]["logo_ruta"]
+    assert r.json()["logo_url"] == _url(ruta)
+    assert (await e.pedir("GET", "/local/settings")).json()["logo_url"] == _url(ruta)
+    r = await e.pedir("DELETE", "/local/logo")
+    assert r.json() == {"settings": {}, "logo_url": None}

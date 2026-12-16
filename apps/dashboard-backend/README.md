@@ -18,6 +18,7 @@ alguna o es insegura, el proceso no arranca).
   ya seteados desde el JWT verificado y el estado vivo de la base. COMMIT al terminar, ROLLBACK ante cualquier
   excepción. `tenant_id` no se toma nunca de body, query ni headers. Los logs del endpoint llevan `tenant_id` y
   `actor_type` (`observabilidad`); Sentry arranca sin PII.
+- `url_logo.py`: arma la URL pública del logo guardado (`logo_url`) para las respuestas de settings y de logo.
 - `rutas_catalogo.py`, `rutas_disponibilidad.py`, `rutas_settings.py`: catálogo, disponibilidad y settings del local
   (ver "Endpoints de catálogo"); las reglas y el SQL viven en `catalogo_servicios.py`, `catalogo_profesionales.py`,
   `catalogo_asignaciones.py`, `disponibilidad.py` y `settings_local.py`, sin FastAPI. `esquemas_catalogo.py` (cuerpos), `errores_db.py` (errores de Postgres a 4xx) y
@@ -84,7 +85,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 | Servicios de un profesional | `/profesionales/{id}/servicios` (GET), `.../{service_id}` (PUT, DELETE) | `manage_staff` |
 | Reglas semanales | `/reglas-disponibilidad`, `/{id}` (GET, POST, PATCH, DELETE) | `manage_schedule` |
 | Bloqueos | `/bloqueos-disponibilidad`, `/{id}` (GET, POST, PATCH, DELETE) | `manage_schedule` |
-| Settings del local | `/local/settings` (GET, PATCH) | `manage_schedule` |
+| Settings del local | `/local/settings` (GET, PATCH; el GET trae también `logo_url`) | `manage_schedule` |
 | Marca del local | `/local/logo` (POST, DELETE), `/local/apariencia` (PATCH) | `manage_schedule` |
 
 - `confirmation_mode` acepta `auto` y `approval`; `deposit` devuelve 422 hasta que se integre el cobro.
@@ -105,7 +106,10 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
   `PATCH /local/apariencia` guarda `color_principal`, `color_secundario` (`#RRGGBB`) y `cancelacion_plazo_horas`
   (0-720); un valor inválido es 422 `apariencia_invalida` sin repetir lo recibido. El cliente de Storage se crea al
   arrancar con `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` (la misma clave de la Auth Admin API) y el bucket público de solo lectura
-  `logos`.
+  `logos`. `GET /local/settings` y las respuestas de `POST` y `DELETE /local/logo` traen además `logo_url` (`url_logo.py`):
+  la URL pública del logo guardado, armada sin red con `turnos_almacenamiento.url_publica_logo` a partir de `SUPABASE_URL` y
+  `logo_ruta`, o `null` si no hay logo, si la ruta guardada no es un logo del propio negocio o si falta una URL de
+  proyecto válida (nunca un error del pedido). `logo_ruta` sigue en `settings`.
 - `PATCH /local/settings` mezcla claves de primer nivel (`null` borra la clave), no admite `logo_ruta` (ni con `null`: 422
   `logo_no_editable`; el logo lo escriben solo `POST` y `DELETE /local/logo`, que mantienen Storage y la clave de a
   una) y solo hace `UPDATE tenants SET

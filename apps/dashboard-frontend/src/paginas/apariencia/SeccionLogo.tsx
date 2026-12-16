@@ -1,32 +1,30 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { quitarLogo, subirLogo, type SettingsMarca } from "../../api/marca";
+import { quitarLogo, subirLogo, type RespuestaLogo } from "../../api/marca";
 import { mensajeDeQuitarLogo, mensajeDeSubirLogo } from "./mensajes";
 import { ACEPTA_LOGO, errorDeArchivoLogo } from "./validaciones";
 
 interface Props {
   hayLogo: boolean;
-  alCambiarSettings: (settings: SettingsMarca) => void;
-  /** Imagen para la vista previa: la elegida o la última subida. */
+  /** El backend guardó o quitó el logo: trae los settings y la URL pública del logo guardado. */
+  alCambiarLogo: (respuesta: RespuestaLogo) => void;
+  /** Vista previa del archivo elegido que todavía no se subió; `null` si no hay. */
   alCambiarImagen: (url: string | null) => void;
 }
 
 /** Subir y quitar el logo. El archivo se valida (tipo y peso) antes de enviarlo. */
-export function SeccionLogo({ hayLogo, alCambiarSettings, alCambiarImagen }: Props) {
+export function SeccionLogo({ hayLogo, alCambiarLogo, alCambiarImagen }: Props) {
   const [archivo, setArchivo] = useState<File | null>(null);
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [enCurso, setEnCurso] = useState<"subir" | "quitar" | null>(null);
   const [vuelta, setVuelta] = useState(0);
-  // Imagen de la última subida de esta sesión y imagen elegida que todavía no se subió: se guardan por separado
-  // para poder volver a la subida si la elegida se descarta.
-  const urlSubida = useRef<string | null>(null);
+  // Vista previa (blob) del archivo elegido que todavía no se subió; el logo guardado lo muestra la URL del backend.
   const urlElegida = useRef<string | null>(null);
   const bloqueado = useRef(false);
 
   useEffect(
     () => () => {
-      if (urlSubida.current !== null) URL.revokeObjectURL(urlSubida.current);
       if (urlElegida.current !== null) URL.revokeObjectURL(urlElegida.current);
     },
     [],
@@ -35,7 +33,7 @@ export function SeccionLogo({ hayLogo, alCambiarSettings, alCambiarImagen }: Pro
   function descartarElegida() {
     if (urlElegida.current !== null) URL.revokeObjectURL(urlElegida.current);
     urlElegida.current = null;
-    alCambiarImagen(urlSubida.current);
+    alCambiarImagen(null);
   }
 
   function elegir(e: ChangeEvent<HTMLInputElement>) {
@@ -66,24 +64,16 @@ export function SeccionLogo({ hayLogo, alCambiarSettings, alCambiarImagen }: Pro
     try {
       if (accion === "subir") {
         if (archivo === null) return;
-        const { settings } = await subirLogo(archivo);
-        alCambiarSettings(settings);
-        if (urlSubida.current !== null) URL.revokeObjectURL(urlSubida.current);
-        urlSubida.current = urlElegida.current;
-        urlElegida.current = null;
+        alCambiarLogo(await subirLogo(archivo));
+        descartarElegida();
         setArchivo(null);
         setVuelta((v) => v + 1);
         setAviso("Logo guardado.");
       } else {
-        const { settings } = await quitarLogo();
-        alCambiarSettings(settings);
+        alCambiarLogo(await quitarLogo());
         setArchivo(null);
         setVuelta((v) => v + 1);
-        if (urlSubida.current !== null) URL.revokeObjectURL(urlSubida.current);
-        if (urlElegida.current !== null) URL.revokeObjectURL(urlElegida.current);
-        urlSubida.current = null;
-        urlElegida.current = null;
-        alCambiarImagen(null);
+        descartarElegida();
         setAviso("Logo quitado.");
       }
     } catch (e) {

@@ -281,6 +281,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] Headers verificados con curl sobre el dominio real: `curl -sI https://app.<dominio>/` y
   `curl -sI https://admin.<dominio>/` traen `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y
   `Content-Security-Policy`.
+- [ ] La CSP de `apps/dashboard-frontend/vercel.json` permite en `img-src` el host del proyecto de Supabase (`https://<proyecto>.supabase.co`): es de donde el bucket público `logos` sirve el logo guardado. Si el proyecto cambia, se actualiza ese host y se comprueba en el dashboard que el logo se ve en `/apariencia`.
 - [ ] La CSP de `apps/dashboard-frontend/vercel.json` y `apps/admin-frontend/vercel.json` tiene hoy `connect-src 'self' https:`
   (abierto porque el dominio no estaba definido); la de `apps/web-frontend/vercel.json` ya está acotada
   (`connect-src 'self' https://*.ingest.us.sentry.io`) y se le suma el origen del backend de la web cuando exista. Con el dominio, acotar `connect-src` al backend de ese frontend (`https://api.<dominio>` o
