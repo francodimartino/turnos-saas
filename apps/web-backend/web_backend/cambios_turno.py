@@ -314,12 +314,16 @@ async def _exigir_horario_ofrecido(
         profesional_id=fila["professional_id"],
         servicio_id=fila["service_id"],
         inicio=nuevo_inicio,
-        duracion_minutos=int((movido.fin - movido.inicio).total_seconds() // 60),
+        duracion_minutos=_minutos(movido.fin - movido.inicio),
         no_antes_de=ahora + timedelta(minutes=minutos),
         excluir_turno=turno_id,
     )
     if not libre:
         raise HorarioOcupado
+
+
+def _minutos(duracion: timedelta) -> int:
+    return int(duracion.total_seconds() // 60)
 
 
 def _local(instante: datetime | None) -> datetime | None:
@@ -333,8 +337,9 @@ async def horarios_para_mover(
 
     Solo para un turno de la ficha que todavía se puede cambiar: vigente, dentro del plazo del negocio y sin un cambio
     esperando respuesta. El turno no cuenta como ocupado (se lo puede correr a un horario que se solape con el actual),
-    su horario actual no se ofrece y se respeta la anticipación mínima del negocio. El profesional y el servicio salen
-    del turno, nunca del pedido: no hay forma de mirar la agenda de otro con esto.
+    su horario actual no se ofrece y se respeta la anticipación mínima del negocio. Cada horario dura lo que dura el
+    turno (mover conserva la duración), no la actual del servicio: lo que se ofrece es el intervalo que se escribiría.
+    El profesional y el servicio salen del turno, nunca del pedido: no hay forma de mirar la agenda de otro con esto.
     """
     fila = await conn.fetchrow(sql.SQL_TURNO_PARA_MOVER, tenant_id, turno_id, ficha_id, ahora)
     if fila is None:
@@ -357,5 +362,6 @@ async def horarios_para_mover(
         rango,
         no_antes_de=ahora + timedelta(minutes=minutos),
         excluir_turno=turno_id,
+        duracion_minutos=_minutos(fila["fin"] - fila["inicio"]),
     )
     return [h for h in libres if h.inicio != fila["inicio"]]

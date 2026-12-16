@@ -6,7 +6,7 @@ actor `web`, la RLS con dos negocios y el cálculo de horarios sin contar el pro
 """
 
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -346,3 +346,84 @@ async def test_mover_a_un_horario_que_el_listado_no_ofreceria_es_409_y_no_cambia
         )
         == auditoria
     )
+
+
+# --- La duración del servicio cambió entre la reserva y el movimiento --------------------------------------------
+
+
+async def _duracion_del_servicio(db, escenario, minutos):
+    await db.execute("update public.services set duration_minutes = $2 where id = $1", escenario["servicio_a"], minutos)
+
+
+async def _listado(servicio, escenario, token, turno):
+    dia = _proximo_lunes()
+    r = await http(servicio).get(
+        _url(escenario, turno, "huecos"), params={"desde": dia, "hasta": dia}, headers=_cookie(token, escenario["a"])
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["huecos"]
+
+
+def _hhmm(hueco) -> str:
+    return hueco["inicio"][11:16]
+
+
+async def test_si_el_servicio_ahora_dura_mas_se_ofrece_y_se_acepta_lo_que_dura_el_turno(
+    servicio, escenario, db_superuser
+):
+    token = await _sesion(servicio, escenario)
+    turno = await _reservar_turno(servicio, escenario, token, "09:00")  # 30 minutos
+    await _duracion_del_servicio(db_superuser, escenario, 60)
+    await _bloquear(db_superuser, escenario, desde="10:30", hasta="11:00", profesional=False)
+    ofrecidos = await _listado(servicio, escenario, token, turno)
+    horarios = [_hhmm(h) for h in ofrecidos]
+    # Cada horario dura lo que dura el turno (30 minutos), no lo que dura ahora el servicio.
+    assert all(_hora_de(h["fin"]) - _hora_de(h["inicio"]) == timedelta(minutes=30) for h in ofrecidos)
+    assert "10:00" in horarios and "10:30" not in horarios and "11:30" in horarios  # 11:30 termina en el cierre
+    assert (await _mover(servicio, escenario, token, turno, "10:30")).status_code == 409
+    for ofrecido in ofrecidos:
+        r = await http(servicio).post(
+            _url(escenario, turno, "mover"),
+            json={"inicio": ofrecido["inicio"]},
+            headers={**_encabezados(), **_cookie(token, escenario["a"])},
+        )
+        assert r.status_code == 200, (ofrecido, r.text)
+        assert _hora_de(r.json()["fin"]) == _hora_de(ofrecido["fin"])
+
+
+async def test_si_el_servicio_ahora_dura_menos_el_turno_largo_no_se_mueve_sobre_un_bloqueo_ni_pasado_el_cierre(
+    servicio, escenario, db_superuser
+):
+    await _duracion_del_servicio(db_superuser, escenario, 60)
+    token = await _sesion(servicio, escenario)
+    turno = await _reservar_turno(servicio, escenario, token, "09:00")  # una hora
+    await _duracion_del_servicio(db_superuser, escenario, 15)
+    await _bloquear(db_superuser, escenario, desde="10:30", hasta="11:00", profesional=True)
+    ofrecidos = await _listado(servicio, escenario, token, turno)
+    horarios = [_hhmm(h) for h in ofrecidos]
+    assert all(_hora_de(h["fin"]) - _hora_de(h["inicio"]) == timedelta(hours=1) for h in ofrecidos)
+    assert "11:00" in horarios  # 11:00 a 12:00 entra justo en el cierre
+    assert not {"10:00", "10:15", "10:30", "11:15", "11:30", "11:45"} & set(horarios)
+    avisos = len(await _avisos(db_superuser, escenario["a"], turno))
+    for hhmm in ("10:00", "10:30", "11:30"):  # sobre el bloqueo, y pasado el cierre
+        r = await _mover(servicio, escenario, token, turno, hhmm)
+        assert r.status_code == 409 and r.json()["detail"]["codigo"] == "horario_ocupado", hhmm
+    fila = await db_superuser.fetchrow(
+        "select lower(time_range) as inicio, upper(time_range) - lower(time_range) as duracion "
+        "from public.bookings where id = $1::uuid",
+        turno,
+    )
+    assert (fila["inicio"], fila["duracion"]) == (_hora(_proximo_lunes(), "09:00"), timedelta(hours=1))
+    assert len(await _avisos(db_superuser, escenario["a"], turno)) == avisos
+    for ofrecido in ofrecidos:
+        r = await http(servicio).post(
+            _url(escenario, turno, "mover"),
+            json={"inicio": ofrecido["inicio"]},
+            headers={**_encabezados(), **_cookie(token, escenario["a"])},
+        )
+        assert r.status_code == 200, (ofrecido, r.text)
+        assert _hora_de(r.json()["fin"]) == _hora_de(ofrecido["fin"])
+
+
+def _hora_de(texto: str):
+    return datetime.fromisoformat(texto)

@@ -678,13 +678,18 @@ async def test_un_horario_que_se_solapa_con_el_actual_se_ofrece_y_se_confirma(es
 async def test_el_propio_turno_se_excluye_de_los_ocupados_al_pedir_los_huecos(esc, monkeypatch):
     vistos = []
 
-    async def huecos(conn, profesional, servicio, rango, no_antes_de=None, excluir_turno=None):
+    duraciones = []
+
+    async def huecos(conn, profesional, servicio, rango, no_antes_de=None, excluir_turno=None, duracion_minutos=None):
         vistos.append(excluir_turno)
+        duraciones.append(duracion_minutos)
         return [hueco(80)]
 
     monkeypatch.setattr(flujo, "calcular_huecos", huecos)
     await hasta_confirmar(esc)
     assert vistos == [TURNO.id, TURNO.id]  # al ofrecer y al validar el horario elegido
+    # Mover conserva la duración del turno, no la actual del servicio: los huecos se piden con ella, las dos veces.
+    assert duraciones == [int((FIN - INICIO).total_seconds() // 60)] * 2
 
 
 # --- un solo flujo activo ------------------------------------------------------------------------------------

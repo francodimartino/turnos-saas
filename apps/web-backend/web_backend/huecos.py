@@ -126,10 +126,18 @@ async def horario_libre(
     grilla, fuera de turnos y bloqueos, con profesional y servicio activos y con la anticipación mínima.
 
     Es la misma comprobación que se hace al reservar y al mover un turno: lo que el listado de horarios no ofrecería,
-    no se acepta al confirmar. `excluir_turno` es el turno que se está moviendo: no cuenta como ocupado.
+    no se acepta al confirmar. `excluir_turno` es el turno que se está moviendo: no cuenta como ocupado. La duración
+    es la del turno que se va a escribir (al mover, la que ya tiene, no la actual del servicio) y todo ese intervalo
+    tiene que caber.
     """
     rango = Ventana(inicio, inicio + timedelta(minutes=duracion_minutos))
     libres = await calcular_huecos(
-        conn, profesional_id, servicio_id, rango, no_antes_de=no_antes_de, excluir_turno=excluir_turno
+        conn,
+        profesional_id,
+        servicio_id,
+        rango,
+        no_antes_de=no_antes_de,
+        excluir_turno=excluir_turno,
+        duracion_minutos=duracion_minutos,
     )
     return any(h.inicio == inicio for h in libres)

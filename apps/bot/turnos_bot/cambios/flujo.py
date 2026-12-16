@@ -260,6 +260,7 @@ async def _huecos(
         rango,
         no_antes_de=ahora() + timedelta(minutes=anticipacion_minutos),
         excluir_turno=turno.id,
+        duracion_minutos=int((turno.fin - turno.inicio).total_seconds() // 60),
     )
     return [h for h in huecos if h.inicio != turno.inicio]
 

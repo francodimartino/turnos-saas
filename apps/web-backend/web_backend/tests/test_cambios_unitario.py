@@ -6,7 +6,7 @@ El SQL, los grants del rol `web_reservas`, la RLS y los locks se prueban contra 
 
 import copy
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 
 import pytest
 
@@ -660,3 +660,149 @@ async def test_los_errores_de_la_politica_no_quedan_tapados_por_el_horario_no_of
     # Y un turno ajeno sigue siendo un 404.
     cookie_beto = await _entrar(app, email=OTRO_EMAIL)
     assert (await _mover(app, cookie_beto, turno, MARTES_10)).status_code == 404
+
+
+# --- Lo que cambia entre la reserva y el movimiento: el listado y la confirmación coinciden -------------------------
+
+MEDIA_HORA = timedelta(minutes=30)
+UNA_HORA_DE_TURNO = 60
+LUNES_17_30 = LUNES_10 + timedelta(hours=7, minutes=30)  # 17:30 en Buenos Aires: la agenda cierra a las 18:00
+LUNES_17 = LUNES_10 + timedelta(hours=7)
+
+
+def _duracion_del_servicio(pool, minutos):
+    pool.conn.reservas.catalogo[(TENANT_A, PROFESIONAL_1, SERVICIO_1)]["duracion"] = minutos
+
+
+async def _turno_de(duracion_turno, *, modo="auto", inicio=LUNES_10):
+    """Un turno ya guardado con `duracion_turno` minutos (la que tenía el servicio al reservar)."""
+    app, pool = _escenario()
+    pool.conn.reservas.catalogo[(TENANT_A, PROFESIONAL_1, SERVICIO_1)]["modo"] = modo
+    cookie = await _entrar(app)
+    turno = pool.conn.reservas.agregar_turno(
+        TENANT_A, _ficha(pool), SERVICIO_1, PROFESIONAL_1, inicio, duracion=duracion_turno
+    )
+    return app, pool, cookie, turno["id"]
+
+
+def _como_instante(texto: str) -> datetime:
+    return datetime.fromisoformat(texto)
+
+
+async def _ofrecidos(app, cookie, turno) -> list[dict]:
+    r = await _huecos(app, cookie, turno)
+    assert r.status_code == 200, r.text
+    return r.json()["huecos"]
+
+
+async def _verificar_que_lo_ofrecido_se_acepta(duracion_turno, cambiar, *, modo="auto", muestras=6):
+    """Para cada horario ofrecido (una muestra espaciada): se acepta al confirmar y el fin escrito es el ofrecido."""
+    app, pool, cookie, turno = await _turno_de(duracion_turno, modo=modo)
+    cambiar(pool)
+    ofrecidos = await _ofrecidos(app, cookie, turno)
+    assert ofrecidos
+    paso = max(1, len(ofrecidos) // muestras)
+    elegidos = ofrecidos[::paso] + [ofrecidos[-1]]
+    for ofrecido in elegidos:
+        app, pool, cookie, turno = await _turno_de(duracion_turno, modo=modo)
+        cambiar(pool)
+        r = await _mover(app, cookie, turno, cuerpo={"inicio": ofrecido["inicio"]})
+        assert r.status_code == 200, (ofrecido, r.text)
+        cuerpo = r.json()
+        fin = cuerpo["fin"] if cuerpo["resultado"] == "movido" else cuerpo["fin_propuesto"]
+        assert _como_instante(fin) == _como_instante(ofrecido["fin"])
+        assert _como_instante(ofrecido["fin"]) - _como_instante(ofrecido["inicio"]) == timedelta(minutes=duracion_turno)
+    return pool
+
+
+async def test_si_la_duracion_del_servicio_aumento_se_ofrece_y_se_acepta_lo_que_dura_el_turno():
+    pool = await _verificar_que_lo_ofrecido_se_acepta(30, lambda p: _duracion_del_servicio(p, 60))
+    assert pool.conn.reservas.bookings  # el último movimiento quedó escrito
+
+
+async def test_si_la_duracion_del_servicio_disminuyo_se_ofrece_y_se_acepta_lo_que_dura_el_turno():
+    await _verificar_que_lo_ofrecido_se_acepta(UNA_HORA_DE_TURNO, lambda p: _duracion_del_servicio(p, 15))
+
+
+@pytest.mark.parametrize("modo", ["approval", "deposit"])
+async def test_si_cambio_el_modo_de_confirmacion_se_ofrece_y_se_acepta_igual_y_el_cambio_queda_pendiente(modo):
+    def cambiar(pool):
+        pool.conn.reservas.catalogo[(TENANT_A, PROFESIONAL_1, SERVICIO_1)]["modo"] = modo
+
+    await _verificar_que_lo_ofrecido_se_acepta(30, cambiar, muestras=2)
+
+
+async def test_si_el_servicio_aumento_el_turno_no_se_mueve_sobre_un_bloqueo_ni_pasado_el_cierre():
+    app, pool, cookie, turno = await _turno_de(30)
+    _duracion_del_servicio(pool, 60)
+    pool.conn.reservas.bloqueos.append((None, LUNES_12 + MEDIA_HORA, LUNES_12 + UNA_HORA))
+    horarios = {_como_instante(h["inicio"]) for h in await _ofrecidos(app, cookie, turno)}
+    assert LUNES_12 in horarios and LUNES_12 + MEDIA_HORA not in horarios
+    assert LUNES_17_30 in horarios  # termina a las 18:00 justo
+    assert (await _mover(app, cookie, turno, LUNES_12 + MEDIA_HORA)).status_code == 409
+
+
+async def test_si_el_servicio_disminuyo_el_turno_largo_no_se_mueve_sobre_un_bloqueo():
+    app, pool, cookie, turno = await _turno_de(UNA_HORA_DE_TURNO)
+    _duracion_del_servicio(pool, 15)
+    pool.conn.reservas.bloqueos.append((PROFESIONAL_1, LUNES_12 + MEDIA_HORA, LUNES_12 + UNA_HORA))
+    horarios = {_como_instante(h["inicio"]) for h in await _ofrecidos(app, cookie, turno)}
+    # Un turno de una hora que empieza a las 12:00 pisaría el bloqueo de las 12:30: ni se ofrece ni se acepta.
+    quince = timedelta(minutes=15)
+    assert LUNES_12 not in horarios and LUNES_12 - quince not in horarios
+    assert LUNES_12 - MEDIA_HORA in horarios  # termina justo cuando empieza el bloqueo
+    antes = _instantanea(pool)
+    for inicio in (LUNES_12, LUNES_12 - quince, LUNES_12 + MEDIA_HORA):
+        r = await _mover(app, cookie, turno, inicio)
+        assert r.status_code == 409 and r.json()["detail"]["codigo"] == "horario_ocupado", inicio
+    _sin_cambios(pool, antes)
+
+
+@pytest.mark.parametrize("modo", ["auto", "approval"])
+async def test_si_el_servicio_disminuyo_el_turno_largo_no_se_mueve_pasado_el_cierre_de_la_agenda(modo):
+    app, pool, cookie, turno = await _turno_de(UNA_HORA_DE_TURNO, modo=modo)
+    _duracion_del_servicio(pool, 15)
+    horarios = {_como_instante(h["inicio"]) for h in await _ofrecidos(app, cookie, turno)}
+    assert LUNES_17 in horarios and LUNES_17_30 not in horarios  # 17:30 + 1 hora termina a las 18:30
+    antes = _instantanea(pool)
+    r = await _mover(app, cookie, turno, LUNES_17_30)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "horario_ocupado"
+    _sin_cambios(pool, antes)
+    assert (await _mover(app, cookie, turno, LUNES_17)).status_code == 200
+
+
+async def test_si_el_profesional_dejo_de_dar_el_servicio_no_se_ofrece_nada_y_no_se_acepta_nada():
+    app, pool, cookie, turno = await _turno_de(30)
+    del pool.conn.reservas.catalogo[(TENANT_A, PROFESIONAL_1, SERVICIO_1)]
+    assert await _ofrecidos(app, cookie, turno) == []
+    r = await _mover(app, cookie, turno, LUNES_12)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "horario_ocupado"
+
+
+async def test_con_reglas_de_agenda_nuevas_el_listado_y_la_confirmacion_siguen_a_las_reglas_de_hoy():
+
+    def abrir_los_martes(pool):
+        pool.conn.reservas.reglas[PROFESIONAL_1].append((2, time(9, 0), time(12, 0)))
+
+    app, pool, cookie, turno = await _turno_de(30)
+    abrir_los_martes(pool)
+    martes = await _huecos(app, cookie, turno, desde="2026-11-10", hasta="2026-11-10")
+    assert martes.json()["huecos"]
+    r = await _mover(app, cookie, turno, cuerpo={"inicio": martes.json()["huecos"][0]["inicio"]})
+    assert r.status_code == 200
+    # Y si el profesional deja de atender los lunes, ni se ofrece ni se acepta.
+    app, pool, cookie, turno = await _turno_de(30)
+    pool.conn.reservas.reglas[PROFESIONAL_1].clear()
+    assert await _ofrecidos(app, cookie, turno) == []
+    assert (await _mover(app, cookie, turno, LUNES_12)).status_code == 409
+
+
+async def test_con_otra_anticipacion_minima_el_listado_y_la_confirmacion_coinciden():
+    app, pool, cookie, turno = await _turno_de(30)
+    hoy = await _huecos(app, cookie, turno, desde="2026-11-02", hasta="2026-11-02")
+    assert hoy.json()["huecos"]  # el lunes de hoy todavía tiene horarios por la tarde
+    primero = hoy.json()["huecos"][0]["inicio"]
+    pool.conn.reservas.settings[TENANT_A] = {"booking_min_notice_minutes": "1440"}
+    assert (await _huecos(app, cookie, turno, desde="2026-11-02", hasta="2026-11-02")).json()["huecos"] == []
+    r = await _mover(app, cookie, turno, cuerpo={"inicio": primero})
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "anticipacion_insuficiente"

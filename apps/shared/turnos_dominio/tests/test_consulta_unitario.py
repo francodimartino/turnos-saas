@@ -1,7 +1,9 @@
 """`calcular_huecos` con una conexión en memoria: qué parámetros le pasa a la consulta de ocupados."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
+
+import pytest
 
 from turnos_dominio import Ventana
 from turnos_dominio.consulta import _SQL_OCUPADOS, calcular_huecos
@@ -41,3 +43,46 @@ async def test_excluir_turno_viaja_a_la_consulta_de_ocupados():
 
 def test_las_dos_ramas_de_turnos_de_la_consulta_excluyen_el_turno_propio():
     assert _SQL_OCUPADOS.count("$4::uuid is null or id <> $4::uuid") == 2
+
+
+class ConnConAgenda(ConnFalsa):
+    """Un profesional que atiende los lunes de 12 a 15 UTC y un servicio de 30 minutos."""
+
+    async def fetch(self, sql, *args):
+        if sql == _SQL_OCUPADOS:
+            return []
+        return [{"day_of_week": 1, "start_time": time(9, 0), "end_time": time(12, 0)}]
+
+
+def _duraciones(huecos) -> set[timedelta]:
+    return {h.fin - h.inicio for h in huecos}
+
+
+async def test_sin_duracion_los_huecos_duran_lo_que_el_servicio_y_los_demas_llamadores_no_cambian():
+    huecos = await calcular_huecos(ConnConAgenda(), uuid.uuid4(), uuid.uuid4(), RANGO)
+    assert huecos and _duraciones(huecos) == {timedelta(minutes=30)}
+
+
+async def test_con_duracion_los_huecos_duran_eso_y_el_ultimo_tiene_que_caber_en_la_agenda():
+    conn = ConnConAgenda()
+    largos = await calcular_huecos(conn, uuid.uuid4(), uuid.uuid4(), RANGO, duracion_minutos=60)
+    assert _duraciones(largos) == {timedelta(minutes=60)}
+    cortos = await calcular_huecos(conn, uuid.uuid4(), uuid.uuid4(), RANGO, duracion_minutos=15)
+    assert _duraciones(cortos) == {timedelta(minutes=15)}
+    assert len(cortos) > len(largos)
+    # La agenda cierra a las 12 locales (15 UTC): un hueco de 60 minutos no puede empezar a las 14:30 UTC.
+    assert max(h.fin for h in largos) <= RANGO.fin and max(h.inicio for h in largos) <= RANGO.fin - timedelta(hours=1)
+
+
+async def test_con_duracion_igual_se_sigue_exigiendo_servicio_y_profesional_activos():
+    class SinServicio(ConnConAgenda):
+        async def fetchval(self, sql, *args):
+            return None
+
+    assert await calcular_huecos(SinServicio(), uuid.uuid4(), uuid.uuid4(), RANGO, duracion_minutos=30) == []
+
+
+async def test_una_duracion_que_no_es_positiva_es_un_error():
+    for invalida in (0, -15):
+        with pytest.raises(ValueError, match="duracion_minutos"):
+            await calcular_huecos(ConnConAgenda(), uuid.uuid4(), uuid.uuid4(), RANGO, duracion_minutos=invalida)
