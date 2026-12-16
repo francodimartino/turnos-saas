@@ -1,7 +1,7 @@
 # Despliegue a producción
 
 Cómo se despliega el producto y qué configura cada servicio. La configuración versionada es `render.yaml` (Render:
-3 web services y 2 Cron Jobs) y `apps/*-frontend/vercel.json` (Vercel). Acá están las variables de cada servicio, de
+5 web services y 2 Cron Jobs) y `apps/*-frontend/vercel.json` (Vercel). Acá están las variables de cada servicio, de
 dónde sale cada valor y el orden del primer deploy. **Nunca se versionan valores**: los secretos se cargan en el
 panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin dejarlo en el historial).
 
@@ -12,8 +12,9 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
   después de revisar, desde el panel o la CLI del proveedor (ver "Desplegar y revertir").
 - **Un servicio, un rol de base de datos**, con el mínimo privilegio (tabla de abajo). Ningún servicio conecta como
   el dueño de las migraciones.
-- **Todo lo que depende del dominio es una variable a completar.** El dominio todavía no está definido; hasta que lo
-  esté, no se puede hacer el primer deploy completo (ver "Dominio y cookies").
+- **Todo lo que depende del dominio es una variable a completar.** El dominio del producto es `agendemos.ar` (registrado
+  en NIC Argentina); su zona en Cloudflare y los registros se configuran el día del deploy (ver "Dominio y cookies").
+  Hasta entonces no se puede hacer el primer deploy completo.
 
 ## Servicios y roles de conexión
 
@@ -22,13 +23,22 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 | `turnos-bot` | web, Starter (siempre encendido) | `uvicorn turnos_bot.main:app` | `bot_service` | `BOT_DATABASE_URL` |
 | `turnos-dashboard-backend` | web, Free | `uvicorn dashboard_backend.main:crear_app_desde_entorno --factory` | `dashboard_service` | `DASHBOARD_DATABASE_URL` |
 | `turnos-admin-backend` | web, Free | `uvicorn admin_backend.main:crear_app_desde_entorno --factory` | `platform_admin` y `platform_admin_readonly` | `ADMIN_DATABASE_URL`, `ADMIN_READONLY_DATABASE_URL` |
+| `turnos-web-backend` | web, Starter (siempre encendido; público en `reservas-api.agendemos.ar`) | `uvicorn web_backend.main:crear_app_desde_entorno --factory --no-access-log` | `web_reservas` | `WEB_DATABASE_URL` |
+| `turnos-enviador` | web, Starter (siempre activo, no es un Cron Job; sin dominio propio) | `uvicorn enviador_app.main:crear_app_desde_entorno --factory` | `enviador` | `ENVIADOR_DATABASE_URL` |
 | `turnos-job-purga` | cron, Starter, `0 6 * * *` (06:00 UTC = 03:00 Argentina) | `python -m jobs_purga` | `purge_job` | `PURGE_DATABASE_URL` |
 | `turnos-job-vencimiento` | cron, Starter, `*/15 * * * *` | `python -m jobs_vencimiento` | `scheduler_job` | `SCHEDULER_DATABASE_URL` |
 
 Build de todos: `pip install -r requirements.lock && pip install --no-deps .` (primero las dependencias exactas del lock, después los paquetes locales sin resolver nada de nuevo). Los web
 services exponen `GET /health` (200 solo si hay conexión a la base; el bot además comprueba que el rol sea
-`bot_service`) y Render lo usa como health check. Región `virginia`: Render no tiene São Paulo (donde está
+`bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. Región `virginia`: Render no tiene São Paulo (donde está
 Supabase), es la más cercana.
+
+El web-backend arranca con `--no-access-log` (el access log de uvicorn registraría rutas con datos de la persona; el
+servicio además lo apaga por su cuenta). El enviador procesa el outbox de avisos en segundos y no es un Cron Job: es un
+servicio que corre siempre. Al recibir la señal de apagado espera hasta 20 s a las filas en curso (más un margen de 10 s),
+y Render corta por defecto a los 30 s, así que el Blueprint le fija `maxShutdownDelaySeconds: 60`; un test verifica que
+ese plazo supere lo que el servicio necesita. Sin el enviador, los avisos por email y los de las fichas con varios canales
+quedan `pending` (ver "Primer deploy, paso a paso").
 
 El horario de la purga (06:00 UTC) está en tres lugares que tienen que coincidir: `schedule` del Cron Job,
 `PURGA_CRON` (el monitor de cron de Sentry) y `CRON_POR_DEFECTO` de `apps/jobs/jobs_purga/proceso.py`. Un test lo
@@ -57,18 +67,18 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 | Variable | Para qué | De dónde sale | Secreto | Servicios |
 |---|---|---|---|---|
 | `PYTHON_VERSION` | Versión de Python de Render (`3.12.8`; el proyecto exige 3.11+) | Fija en el Blueprint | No | todos |
-| `SUPABASE_URL` | URL del proyecto: `https://tpbvxikgynwqvwsrjuyx.supabase.co` | Se carga en el panel de Render (Supabase > Settings > API) | No (va con `sync: false` para que el Blueprint no quede atado a un proyecto) | dashboard-backend, admin-backend, job-purga |
+| `SUPABASE_URL` | URL del proyecto: `https://tpbvxikgynwqvwsrjuyx.supabase.co` | Se carga en el panel de Render (Supabase > Settings > API) | No (va con `sync: false` para que el Blueprint no quede atado a un proyecto) | dashboard-backend, admin-backend, web-backend (solo la URL pública del logo), job-purga |
 | `SUPABASE_ANON_KEY` | Clave anónima: la usa el proxy de login/MFA | Supabase > Settings > API Keys (`anon` / publishable) | Sí (aunque es pública por diseño, no se versiona) | dashboard-backend, admin-backend |
 | `SUPABASE_SERVICE_ROLE_KEY` | `service_role`: solo para la Auth Admin API (invitar usuarios, eliminar cuentas en la purga) y para el bucket `logos` de Storage: el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio. **No va al bot ni al job de vencimiento.** | Supabase > Settings > API Keys (`service_role` / secret) | Sí. **Una clave `sb_secret_…` distinta por servicio** (misma variable, valor distinto; ver "Claves de la Auth Admin API: una por servicio") | dashboard-backend (invitar al staff), admin-backend (invitar al owner de un tenant nuevo), job-purga |
-| `SENTRY_DSN` | DSN del proyecto de Sentry del servicio; vacío = Sentry apagado | Sentry (org `nesso-jx`) > proyecto > Client Keys. Un proyecto por servicio: `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-bot`, y `turnos-jobs` para los dos Cron Jobs | Sí (no se versiona) | todos |
+| `SENTRY_DSN` | DSN del proyecto de Sentry del servicio; vacío = Sentry apagado | Sentry (org `nesso-jx`) > proyecto > Client Keys. Un proyecto por servicio: `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend`, `turnos-bot`, `turnos-enviador` (a crear) y `turnos-jobs` para los dos Cron Jobs | Sí (no se versiona) | todos |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Cliente OAuth de Google Calendar (mismo para los tres servicios) | Google Cloud Console > Credenciales | `CLIENT_SECRET`: sí. `CLIENT_ID`: no, pero se carga igual por panel | bot, dashboard-backend, job-purga |
 | `GOOGLE_OAUTH_REDIRECT_URI` | URL de retorno de OAuth: `<DASHBOARD_ORIGIN>/calendar/callback`. Misma que se registra en Google. | **Depende del dominio** | No | bot, dashboard-backend, job-purga |
-| `DB_STATEMENT_CACHE_SIZE` | `0` para el pooler en modo transacción | Fija en el Blueprint | No | dashboard-backend, admin-backend |
-| `LOGIN_IP_HEADER` | Header del que se toma la IP real del cliente para el límite de intentos de login: `CF-Connecting-IP` (Cloudflare en modo proxy) o `X-Forwarded-For`. **Obligatoria en producción**: sin ella se usa la IP del socket, que detrás de Cloudflare/Render es la del proxy, y el límite por IP cuenta a todos los usuarios juntos. Se lee y valida una sola vez al arrancar (cambiarla requiere reiniciar el servicio); cualquier otro valor hace fallar el arranque. Solo es confiable si el acceso directo a `*.onrender.com` está bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No | dashboard-backend, admin-backend |
-| `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cuántos proxies propios hay delante de la app (entero >= 1, por defecto 1). No se usa con `CF-Connecting-IP`. **Lo fija Franco el día del deploy** según la cadena real: con `X-Forwarded-For` detrás de Render solo es 1; si además hay Cloudflare delante, 2. Un valor mayor al real deja entrar IPs falsificadas por el cliente; el defecto 1 es el seguro. Se valida al arrancar | Opcional, no está en el Blueprint | No | dashboard-backend, admin-backend |
+| `DB_STATEMENT_CACHE_SIZE` | `0` para el pooler en modo transacción (el bot, los jobs y el enviador lo fijan en el código) | Fija en el Blueprint | No | dashboard-backend, admin-backend, web-backend |
+| `LOGIN_IP_HEADER` | Header del que se toma la IP real del cliente para el límite de intentos de login: `CF-Connecting-IP` (Cloudflare en modo proxy) o `X-Forwarded-For`. **Obligatoria en producción**: sin ella se usa la IP del socket, que detrás de Cloudflare/Render es la del proxy, y el límite por IP cuenta a todos los usuarios juntos. Se lee y valida una sola vez al arrancar (cambiarla requiere reiniciar el servicio); cualquier otro valor hace fallar el arranque. Solo es confiable si el acceso directo a `*.onrender.com` está bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No | dashboard-backend, admin-backend, web-backend |
+| `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cuántos proxies propios hay delante de la app (entero >= 1, por defecto 1). No se usa con `CF-Connecting-IP`. **Lo fija Franco el día del deploy** según la cadena real: con `X-Forwarded-For` detrás de Render solo es 1; si además hay Cloudflare delante, 2. Un valor mayor al real deja entrar IPs falsificadas por el cliente; el defecto 1 es el seguro. Se valida al arrancar | Opcional, no está en el Blueprint | No | dashboard-backend, admin-backend, web-backend |
 | `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG` | Límite de intentos de login por IP (20), de fallos por email (5), de refresh por IP (60) y tamaño de la ventana en segundos (900). Un valor no numérico o menor que 1 se ignora y se usa el defecto | Opcionales, no están en el Blueprint | No | dashboard-backend, admin-backend |
-| `TURNSTILE_SECRET_KEY` | Clave secreta de Cloudflare Turnstile (captcha del login). Vacía = Turnstile apagado. **Se activa en par** con `VITE_TURNSTILE_SITE_KEY` del frontend correspondiente (ver "Frontends"): si el backend tiene la secret y el frontend no tiene la site key, el frontend no manda token y **nadie puede iniciar sesión** | Cloudflare > Turnstile > widget (un widget por frontend; la secret va al backend de ese frontend) | Sí (`sync: false`) | dashboard-backend, admin-backend |
-| `HTTP_MAX_BODY_BYTES` | Límite de tamaño del body (413 si se supera). Por defecto 1048576 (1 MiB); un valor inválido o <= 0 cae al defecto | Opcional, no está en el Blueprint | No | bot, dashboard-backend, admin-backend |
+| `TURNSTILE_SECRET_KEY` | Clave secreta de Cloudflare Turnstile (captcha del login). Vacía = Turnstile apagado. **Se activa en par** con `VITE_TURNSTILE_SITE_KEY` del frontend correspondiente (ver "Frontends"): si el backend tiene la secret y el frontend no tiene la site key, el frontend no manda token y **nadie puede iniciar sesión** | Cloudflare > Turnstile > widget (un widget por frontend; la secret va al backend de ese frontend) | Sí (`sync: false`) | dashboard-backend, admin-backend, web-backend (la de su widget; obligatoria en producción) |
+| `HTTP_MAX_BODY_BYTES` | Límite de tamaño del body (413 si se supera). Por defecto 1048576 (1 MiB); un valor inválido o <= 0 cae al defecto. El web-backend tiene su propio defecto, de 16384 (ver su sección) y rechaza un valor inválido en lugar de caer al defecto | Opcional, no está en el Blueprint | No | bot, dashboard-backend, admin-backend, web-backend |
 
 Sin las tres variables de Google compartidas (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`) y, en el dashboard-backend, `CALENDAR_OAUTH_STATE_SECRET`, conectar calendarios responde 503 en el dashboard y el paso de calendario de la
 purga registra `calendar_scrub_failed` (la purga sigue). Se necesitan antes de que el primer tenant conecte su
@@ -111,6 +121,54 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SENTRY_DSN`, `DB_STATEMENT_CACHE_SIZE` | Ver "Compartidas" | | |
 
+### turnos-web-backend
+
+Backend público de la web de reservas (`agendemos.ar/<slug>`), en `reservas-api.agendemos.ar`. No tiene login de staff ni
+`SUPABASE_ANON_KEY` ni ninguna clave de Storage: solo arma la URL pública del logo con `SUPABASE_URL`. Para el acceso de
+los clientes con código por email usa Resend, Turnstile y una clave propia de hashes.
+
+| Variable | Para qué | De dónde sale | Secreto |
+|---|---|---|---|
+| `WEB_DATABASE_URL` | Conexión como `web_reservas` (mínimo privilegio; nunca el dueño de las migraciones) | Pooler, rol `web_reservas` | Sí |
+| `WEB_ORIGIN` | Único origen de la web (CORS), sin comodines, `https` salvo hacia una máquina local: `https://agendemos.ar` | **Depende del dominio** | No |
+| `SUPABASE_URL` | URL del proyecto, solo para armar la URL pública del logo (bucket `logos`, de solo lectura); sin ella la página del negocio sale sin logo. Se valida: `https`, sin credenciales | Ver "Compartidas" | No |
+| `DB_STATEMENT_CACHE_SIZE` | `0` para el pooler en modo transacción | Fija en el Blueprint | No |
+| `WEB_CLAVE_HMAC` | Clave (al menos 32 caracteres) con la que se calculan los hashes de email, IP, código y token que se guardan en la base; la base no la ve. Generada al azar: `python -c "import secrets; print(secrets.token_hex(32))"`. Si se cambia, los códigos pendientes dejan de valer | Generada al azar, en el gestor de contraseñas | Sí |
+| `TURNSTILE_SECRET_KEY` | Secret del widget de Cloudflare Turnstile de la web, al pedir el código. **Obligatoria en producción** (vacía solo se admite con `WEB_ORIGIN` hacia una máquina local). Va en par con la site key pública del `web-frontend` | Cloudflare > Turnstile > widget de la web | Sí |
+| `RESEND_API_KEY` | Clave de Resend con la que se envía el código por email | Resend > API Keys | Sí |
+| `EMAIL_REMITENTE` | Remitente: una dirección `@agendemos.ar` (o `Nombre <dirección>`) con el dominio verificado en Resend | **Depende del dominio** | No |
+| `LOGIN_IP_HEADER` | Header de la IP real del visitante: `CF-Connecting-IP` en producción (detrás del proxy de Cloudflare). **Obligatoria en producción**: sin ella los topes por IP cuentan a todos juntos. Solo es confiable con el acceso directo a `*.onrender.com` bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No |
+| `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cantidad de proxies propios delante del servicio (por defecto 1). No se usa con `CF-Connecting-IP` | Opcional, no está en el Blueprint | No |
+| `CODIGOS_LIMITE_EMAIL_HORA` | Códigos que se pueden pedir por hora para un mismo email (por defecto 5, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
+| `CODIGOS_LIMITE_IP_HORA` | Códigos que se pueden pedir por hora desde una misma IP (por defecto 20, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
+| `SENTRY_DSN` | Proyecto `turnos-web-backend`; vacío = Sentry apagado | Ver "Compartidas" | Sí |
+| `HTTP_MAX_BODY_BYTES` | Tope del cuerpo de una petición (por defecto 16384, entero >= 1; uno inválido impide arrancar) | Opcional, no está en el Blueprint | No |
+
+La secret de Turnstile se carga en par con la site key pública del `web-frontend`, que todavía no existe en ese
+frontend (hoy solo usa `VITE_SENTRY_DSN`): la site key se agrega cuando el frontend cargue el widget.
+
+### turnos-enviador
+
+Servicio siempre activo que procesa el outbox de avisos (Telegram y email). Todas las variables se validan al arrancar: una
+obligatoria ausente o un valor fuera de rango impide arrancar y el mensaje nombra la variable, nunca su valor.
+
+| Variable | Para qué | De dónde sale | Secreto |
+|---|---|---|---|
+| `ENVIADOR_DATABASE_URL` | Conexión como `enviador` (también vale el usuario del pooler `enviador.<ref>`; el servicio comprueba el rol efectivo al arrancar y en cada `/health`) | Pooler, rol `enviador` | Sí |
+| `RESEND_API_KEY` | Clave de la cuenta de Resend con la que se envían los emails | Resend > API Keys | Sí |
+| `EMAIL_REMITENTE` | Remitente: una dirección `@agendemos.ar` (o `Nombre <dirección>`) con el dominio verificado en Resend | **Depende del dominio** | No |
+| `SENTRY_DSN` | Proyecto `turnos-enviador` (a crear); sin DSN no hay Sentry | Ver "Compartidas" | Sí |
+| `TELEGRAM_API_BASE_URL` | Solo para un simulador local de Telegram (http hacia localhost); en producción se deja sin definir | Opcional, no está en el Blueprint | No |
+| `ENVIADOR_INTERVALO_SEG` | Espera entre reclamos con trabajo (por defecto 2 s, entre 0,1 y 60) | Opcional, no está en el Blueprint | No |
+| `ENVIADOR_ESPERA_MAXIMA_SEG` | Tope de la espera cuando no hay trabajo (por defecto 10 s) | Opcional, no está en el Blueprint | No |
+| `ENVIADOR_LOTE` | Filas por reclamo (por defecto 10, entre 1 y 500) | Opcional, no está en el Blueprint | No |
+| `ENVIADOR_CONCURRENCIA` | Filas en simultáneo dentro de un lote (por defecto 5, entre 1 y 50) | Opcional, no está en el Blueprint | No |
+| `ENVIADOR_CONCURRENCIA_ENVIOS` | Llamadas externas simultáneas (Telegram, Resend) de todo el lote (por defecto 10, entre 1 y 100) | Opcional, no está en el Blueprint | No |
+| `ENVIADOR_PLAZO_FILA_SEG` | Tope del envío de una fila (por defecto 300 s; tiene que alcanzar para el peor caso de un canal con reintentos) | Opcional, no está en el Blueprint | No |
+| `ENVIADOR_PLAZO_APAGADO_SEG` | Espera a las filas en curso al apagarse (por defecto 20 s); `maxShutdownDelaySeconds` del Blueprint tiene que superarlo más 10 s de margen | Opcional, no está en el Blueprint | No |
+| `OUTBOX_ARRIENDO_SEG` | Lo que una fila reclamada queda fuera del alcance de otra instancia (por defecto 900 s; tiene que superar el peor caso del lote) | Opcional, no está en el Blueprint | No |
+| `OUTBOX_MAX_INTENTOS` | Reclamos de una fila antes de dejarla `failed` (por defecto 5, entre 2 y 20) | Opcional, no está en el Blueprint | No |
+
 ### turnos-job-purga
 
 | Variable | Para qué | De dónde sale | Secreto |
@@ -138,7 +196,7 @@ Se cargan en Vercel > Settings > Environment Variables (entorno Production).
 | Variable | Para qué | De dónde sale |
 |---|---|---|
 | `VITE_API_URL` | Origen del backend del frontend: `https://api.<dominio>` (dashboard) o `https://admin-api.<dominio>` (admin) | **Depende del dominio** |
-| `VITE_SENTRY_DSN` | DSN del proyecto `turnos-dashboard-frontend` / `turnos-admin-frontend`; vacío = Sentry apagado. `web-frontend` solo usa esta variable (no tiene `VITE_API_URL` ni Turnstile): mientras no se cree su proyecto de Sentry, se deja vacía | Sentry > Client Keys |
+| `VITE_SENTRY_DSN` | DSN del proyecto `turnos-dashboard-frontend` / `turnos-admin-frontend`; vacío = Sentry apagado. `web-frontend` solo usa esta variable hoy (no tiene `VITE_API_URL` ni Turnstile): mientras no se cree su proyecto de Sentry (a crear), se deja vacía | Sentry > Client Keys |
 | `VITE_TURNSTILE_SITE_KEY` | Site key (pública) del widget de Turnstile en el login del frontend (y en aceptar invitación, en el dashboard); vacía = no se carga el widget. **Va en par con `TURNSTILE_SECRET_KEY`** del backend de ese frontend: cargar las dos a la vez, y como Vite la incrusta al compilar, hace falta redeploy del frontend | Cloudflare > Turnstile > widget (el de ese frontend) |
 
 ### Fuera de los servicios: setup inicial
@@ -179,21 +237,61 @@ cargar una nueva) y revisar los usuarios y factores MFA recientes en Supabase Au
 
 Las cookies de sesión son `Secure` y `SameSite=Strict`: frontend y backend tienen que ser el **mismo sitio** (mismo
 dominio registrable). `*.vercel.app` y `*.onrender.com` son sitios distintos, así que **no sirven**: hace falta
-dominio propio antes del primer deploy. Con un dominio `<dominio>`:
+dominio propio antes del primer deploy. El dominio del producto es **`agendemos.ar`** (registrado en NIC Argentina; un
+dominio por producto). Los subdominios son de **un solo nivel** (`app.`, no `app.algo.`): los cubre el certificado
+gratuito de Cloudflare. Su zona en Cloudflare y los registros de abajo se crean el día del deploy, con la cuenta de Franco.
 
-| Qué | Nombre | Apunta a |
-|---|---|---|
-| dashboard-frontend | `app.<dominio>` | Vercel (CNAME, solo DNS en Cloudflare) |
-| admin-frontend | `admin.<dominio>` | Vercel (CNAME, solo DNS) |
-| web-frontend | `<dominio>` (la raíz; `agendemos.ar`) | Vercel (solo DNS; todavía sin desplegar) |
-| dashboard-backend | `api.<dominio>` | Render (dominio personalizado del servicio) |
-| admin-backend | `admin-api.<dominio>` | Render |
-| bot | `bot.<dominio>` | Render (el webhook de Telegram apunta acá) |
+| Qué | Nombre | Apunta a | Proxy de Cloudflare |
+|---|---|---|---|
+| web-frontend (la web de reservas, `agendemos.ar/<slug>`) | `agendemos.ar` (la raíz) | Vercel: el registro que indique Vercel para el dominio raíz (A, o CNAME aplanado) | **No** (solo DNS) |
+| dashboard-frontend | `app.agendemos.ar` | Vercel (CNAME) | **No** (solo DNS) |
+| admin-frontend | `admin.agendemos.ar` | Vercel (CNAME) | **No** (solo DNS) |
+| dashboard-backend | `api.agendemos.ar` | Render (dominio personalizado del servicio) | Sí |
+| admin-backend | `admin-api.agendemos.ar` | Render | Sí |
+| web-backend | `reservas-api.agendemos.ar` | Render | Sí: la IP real del cliente llega en `CF-Connecting-IP` |
+| bot | `bot.agendemos.ar` | Render (el webhook de Telegram apunta acá) | Sí |
 
-Valores que se derivan: `DASHBOARD_ORIGIN=https://app.<dominio>`, `ADMIN_ORIGIN=https://admin.<dominio>`,
-`GOOGLE_OAUTH_REDIRECT_URI=https://app.<dominio>/calendar/callback`, `VITE_API_URL` según la tabla anterior. (Los
-nombres son una propuesta; lo que importa es el dominio registrable común y que cada origen sea uno solo.) El proxy
-de Cloudflare delante de los backends (WAF, rate limiting) es un paso aparte, con su propia aprobación.
+El enviador no tiene dominio: nadie lo llama, solo se consulta su `/health` desde Render y desde el monitor externo.
+
+Los frontends van sin proxy (Vercel ya pone su propio CDN y certificado); los backends van detrás del proxy de
+Cloudflare, que es lo que permite el WAF y el rate limiting. Valores que se derivan: `DASHBOARD_ORIGIN=https://app.agendemos.ar`,
+`ADMIN_ORIGIN=https://admin.agendemos.ar`, `WEB_ORIGIN=https://agendemos.ar`,
+`GOOGLE_OAUTH_REDIRECT_URI=https://app.agendemos.ar/calendar/callback`, `VITE_API_URL` según la tabla. Lo que importa es
+el dominio registrable común y que cada origen sea uno solo. El proxy de Cloudflare delante de los backends (WAF, rate
+limiting) es un paso aparte, con su propia aprobación.
+
+### Rate limiting sobre los endpoints públicos
+
+Los endpoints de la web de reservas (`reservas-api.agendemos.ar`) son públicos y sin sesión, así que el límite por IP lo
+pone el edge de Cloudflare además de los topes del servicio (hoy, el tamaño del cuerpo). Se crea el día del deploy, en
+Cloudflare > Security > WAF > Rate limiting rules. `ARCHITECTURE.md` registra la cuenta de Cloudflare en plan Free y
+**no está verificado cuántas reglas de rate limiting admite ese plan ni con qué campos y ventanas**: es un punto **a
+confirmar el día del deploy**, mirando el panel.
+
+- **Regla prioritaria (la que se crea primero): la de `reservas-api`.** Una sola regla sobre todo el host, por IP, con
+  la expresión `(http.host eq "reservas-api.agendemos.ar")`, una ventana corta y una acción de bloqueo que responda 429.
+- **Las demás reglas** (más estricta sobre lo que escribe o envía, a medida que el servicio lo exponga; login y `/auth/*`
+  de los backends con login; webhook del bot) **requieren comprobar en el panel cuántas reglas admite el plan, o subir de
+  plan**. Hasta confirmarlo no se dan por creadas: lo que el plan no admita queda como riesgo aceptado explícito.
+- Cada regla creada se verifica con un bucle de `curl` que supere el umbral y devuelva 429, y comprobando que el tráfico
+  legítimo sigue pasando. Los umbrales concretos se fijan con datos del piloto: ahora no hay ninguno medido.
+
+El backend no confía en la IP de `CF-Connecting-IP` hasta que el acceso directo a `*.onrender.com` esté bloqueado (ver
+el checklist).
+
+### Email: SPF y DKIM de Resend
+
+Todos los emails del producto salen por Resend con remitente `@agendemos.ar` (`EMAIL_REMITENTE` del enviador, que solo
+acepta ese dominio). Para que lleguen, el dominio se verifica en Resend (Domains > Add domain) y los registros que Resend
+muestra se crean en la zona de Cloudflare, todos en modo **solo DNS** (sin proxy): el registro SPF (TXT, con
+`include:` de Resend), el de DKIM (los CNAME o el TXT que indique Resend) y, si Resend lo pide, el MX del subdominio de
+envío. No se copian valores de esta página: los da el panel de Resend en el momento. Se comprueba con un envío de prueba
+a una casilla ajena y mirando en el encabezado del mensaje que SPF y DKIM dan `pass`. Los emails de Supabase Auth
+(invitaciones) también salen por Resend, por el SMTP propio de "Supabase Auth" (ver esa sección), con el mismo dominio.
+**Ese SMTP está a configurar** (hoy no hay una configuración documentada) y se recomienda que use una **clave de API de
+Resend propia para el SMTP**, distinta de la `RESEND_API_KEY` del enviador y del web-backend: así cada una se rota y se revoca por separado
+sin cortar el otro flujo (ver "Rotación de las credenciales nuevas"). Esa clave se carga solo en el panel de Supabase
+(Authentication > Emails > SMTP Settings), nunca en Render ni en el repo.
 
 ### Conexión de Google Calendar
 
@@ -231,7 +329,7 @@ que el enlace abre `/invitacion` en el dashboard y que se puede elegir contrase�
 
 ## Bucket `logos` de Storage
 
-El logo de cada negocio vive en el bucket `logos` de Supabase Storage (`<tenant_id>/logo-<id>.<png|jpg|webp>`, un nombre único por subida), **público de solo lectura**: cualquiera puede leer el archivo, pero subir y borrar exige la clave. Solo el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio, ambos con `SUPABASE_SERVICE_ROLE_KEY`. El web-backend arma la URL pública con `SUPABASE_URL` (no secreta) y no tiene ningún secreto de Storage. El bucket y la clave son requisito de la purga de un negocio con logo. **No lo crea ninguna migración**: el CI levanta Supabase sin
+El logo de cada negocio vive en el bucket `logos` de Supabase Storage (`<tenant_id>/logo-<id>.<png|jpg|webp>`, un nombre único por subida), **público de solo lectura**: cualquiera puede leer el archivo, pero subir y borrar exige la clave. Solo el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio, ambos con `SUPABASE_SERVICE_ROLE_KEY`. El web-backend arma la URL pública con `SUPABASE_URL` (no secreta) y no tiene ningún secreto de Storage: no sube, no borra ni firma nada. El bucket y la clave son requisito de la purga de un negocio con logo. **El bucket se crea (público) antes de habilitar el logo** y se prueba la lectura anónima, sin ninguna clave: `curl -sI "$SUPABASE_URL/storage/v1/object/public/logos/<tenant_id>/logo-<id>.png"` responde 200 con un logo ya subido. **No lo crea ninguna migración**: el CI levanta Supabase sin
 `storage-api`, así que el esquema `storage` no existe ahí. Se crea una sola vez, el día del deploy, en el panel
 (Storage > New bucket: nombre `logos`, **Public bucket encendido** (solo lectura anónima; escribir sigue exigiendo la clave), File size limit `1 MB`, Allowed MIME types
 `image/png, image/jpeg, image/webp`) o con la API de Storage:
@@ -255,11 +353,17 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 **Perímetro (Cloudflare, requiere dominio propio)**
 
 - [ ] El bucket público `logos` existe (ver "Bucket `logos` de Storage"): subir un logo desde el dashboard responde 200.
-- [ ] Los registros de `api.`, `admin-api.` y `bot.` están en modo proxy (nube naranja) y las respuestas traen el header
-  `cf-ray`: `curl -sI https://api.<dominio>/health | grep -i cf-ray`.
+- [ ] Los registros de `api.`, `admin-api.`, `reservas-api.` y `bot.` están en modo proxy (nube naranja) y las respuestas
+  traen el header `cf-ray`: `curl -sI https://api.<dominio>/health | grep -i cf-ray`. Los de la raíz, `app.` y `admin.`
+  (Vercel) y los de Resend (SPF/DKIM) están en solo DNS.
+- [ ] La regla de rate limiting de `reservas-api.` está creada (ver "Rate limiting sobre los endpoints públicos") y
+  superar el umbral devuelve 429.
 - [ ] El acceso directo a `*.onrender.com` está bloqueado: Cloudflare agrega un header con un valor secreto (Transform
   Rules) y se rechaza lo que llega sin él. Verificar que `curl -si https://<servicio>.onrender.com/health` no devuelve
-  200. Esto es lo que hace confiable a `LOGIN_IP_HEADER`: si se puede entrar sin pasar por Cloudflare, el header de IP
+  200 en los servicios que pasan por Cloudflare (`api.`, `admin-api.`, `reservas-api.` y `bot.`). **Excepción
+  explícita: `turnos-enviador`.** No tiene dominio propio ni pasa por Cloudflare, no usa la IP del cliente para nada, y
+  su `/health` se consulta por su URL `onrender.com`, tanto desde Render como desde el monitor externo; ese 200 es lo
+  esperado. Esto es lo que hace confiable a `LOGIN_IP_HEADER`: si se puede entrar sin pasar por Cloudflare, el header de IP
   se puede falsificar.
 - [ ] `LOGIN_IP_HEADER=CF-Connecting-IP` cargada en dashboard-backend y admin-backend (sin ella el límite por IP cuenta a
   todos juntos). Probar: los intentos fallidos desde una IP no bloquean a otra.
@@ -267,8 +371,10 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   cadena real: 1 detrás de Render solo, 2 si además hay Cloudflare delante. Comprobar con intentos fallidos desde dos IP
   distintas que el límite cuenta cada una por separado y que una IP falsificada en el header no evade el límite. Opcional:
   `LOGIN_LIMITE_REFRESCO` (60 por IP y ventana) si el valor por defecto no sirve para el tráfico real.
-- [ ] Reglas de rate limit del edge (login, `/auth/*`, webhook del bot) creadas, y verificado que superar el umbral
-  devuelve 429 (un bucle de `curl` contra un endpoint de prueba) y que el tráfico legítimo sigue pasando.
+- [ ] Reglas de rate limit del edge: la de `reservas-api` creada primero (ver "Rate limiting sobre los endpoints
+  públicos") y verificada (superar el umbral devuelve 429 con un bucle de `curl` y el tráfico legítimo sigue pasando).
+  Las de login, `/auth/*` y webhook del bot: **a confirmar el día del deploy** cuántas reglas admite el plan de
+  Cloudflare, o subir de plan; las que no se creen quedan anotadas como riesgo aceptado.
 - [ ] Turnstile con claves reales: `TURNSTILE_SECRET_KEY` en el backend y `VITE_TURNSTILE_SITE_KEY` en Vercel del frontend
   correspondiente, **las dos a la vez** y con el redeploy del frontend. Probar el login en cada frontend. Con solo la
   secret nadie puede iniciar sesión.
@@ -281,10 +387,14 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] Headers verificados con curl sobre el dominio real: `curl -sI https://app.<dominio>/` y
   `curl -sI https://admin.<dominio>/` traen `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y
   `Content-Security-Policy`.
-- [ ] La CSP de `apps/dashboard-frontend/vercel.json` permite en `img-src` el host del proyecto de Supabase (`https://<proyecto>.supabase.co`): es de donde el bucket público `logos` sirve el logo guardado. Si el proyecto cambia, se actualiza ese host y se comprueba en el dashboard que el logo se ve en `/apariencia`.
+- [ ] La CSP del dashboard-frontend (`apps/dashboard-frontend/vercel.json`) trae `img-src 'self' data: blob:` más el host
+  del proyecto de Supabase (`https://<proyecto>.supabase.co`): `blob:` permite la vista previa del logo antes de subirlo y
+  el host es de donde el bucket público `logos` sirve el logo guardado. Comprobarlo con `curl -sI https://app.<dominio>/` y,
+  en el navegador, que `/apariencia` muestra el logo guardado y la vista previa de un archivo elegido, sin errores de CSP
+  en la consola. Si el proyecto de Supabase cambia, se actualiza ese host. El admin-frontend no lo lleva ni lo necesita.
 - [ ] La CSP de `apps/dashboard-frontend/vercel.json` y `apps/admin-frontend/vercel.json` tiene hoy `connect-src 'self' https:`
   (abierto porque el dominio no estaba definido); la de `apps/web-frontend/vercel.json` ya está acotada
-  (`connect-src 'self' https://*.ingest.us.sentry.io`) y se le suma el origen del backend de la web cuando exista. Con el dominio, acotar `connect-src` al backend de ese frontend (`https://api.<dominio>` o
+  (`connect-src 'self' https://*.ingest.us.sentry.io`) y se le suma el origen `https://reservas-api.agendemos.ar` (el backend de la web, ya en el Blueprint) cuando el frontend tenga cliente de API; hoy no llama a ningún backend. Con el dominio, acotar `connect-src` al backend de ese frontend (`https://api.<dominio>` o
   `https://admin-api.<dominio>`) y al host de ingesta de Sentry, redeploy y comprobar en la consola del navegador que
   el login y el envío de errores a Sentry siguen funcionando.
 
@@ -292,12 +402,19 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 - [ ] `COOKIE_SECURE=true` y `COOKIE_SAMESITE=strict` en dashboard-backend y admin-backend (vienen fijas en el
   Blueprint: confirmar en el panel que no se pisaron) y que la cookie del refresh sale con `Secure` y `SameSite=Strict`.
-- [ ] Auto-Deploy desactivado en los cinco servicios.
+- [ ] Auto-Deploy desactivado en los siete servicios (cinco web services y los dos Cron Jobs).
 - [ ] Claves `sb_secret_` separadas por servicio: cada servicio que usa la Auth Admin API (dashboard-backend,
   admin-backend, job-purga) con su propia secret key de Supabase en `SUPABASE_SERVICE_ROLE_KEY`, para poder revocar una
   sin afectar a las otras; el bot y el job de vencimiento no llevan ninguna.
 - [ ] Las contraseñas de los 8 roles de login son distintas, largas y están solo en el gestor de contraseñas y en el
   panel de Render.
+- [ ] El enviador está desplegado y sano antes de depender de él: `turnos-enviador` en verde en Render, `/health` responde
+  200 (el servicio no tiene dominio: se mira desde Render y desde el monitor) y una fila de prueba del outbox pasa de
+  `pending` a `sent`. Sin el enviador, los avisos por email y los de fichas con varios canales quedan `pending`.
+- [ ] `turnos-enviador` con el plazo de apagado del Blueprint (`maxShutdownDelaySeconds: 60`): un redeploy no deja filas
+  a medias (las filas en curso se devuelven a `pending`).
+- [ ] `reservas-api.<dominio>`: `GET /health` responde 200, el origen `WEB_ORIGIN` es exactamente `https://agendemos.ar`
+  (sin barra) y un pedido desde otro origen no recibe cabeceras de CORS.
 - [ ] Los servicios instalan desde `requirements.lock` (ver "Lock de dependencias", donde también está cómo
   regenerarlo); `requirements-dev.lock` es solo del CI y del desarrollo local.
 
@@ -306,12 +423,21 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] Configuración de Auth del proyecto hosteado cargada y verificada según "Supabase Auth" (Auth Hook, plantilla de
   invitación, Site URL y redirects, MFA, signup desactivado, contraseñas, reuso de refresh token).
 - [ ] SMTP propio configurado y una invitación de prueba recibida por una cuenta ajena al equipo.
+- [ ] El bucket `logos` existe y es público de solo lectura: un logo subido desde el dashboard se lee **sin clave**
+  (`curl -sI` a la URL pública responde 200) y sin la clave no se puede escribir ni borrar.
+- [ ] Las migraciones nuevas se aplicaron en orden (ver el paso 1 del primer deploy) y `supabase db push --dry-run` ya
+  no lista pendientes.
+
+**Email (Resend)**
+
+- [ ] El dominio `agendemos.ar` figura como verificado en Resend, con SPF y DKIM en `pass` en un mensaje real de prueba
+  recibido por una casilla ajena. `RESEND_API_KEY` solo está en el panel de Render del enviador y del web-backend.
 
 **Bot de Telegram**
 
 - [ ] "Allow Groups" apagado en BotFather (`/mybots` > bot > Bot Settings > Allow Groups), para que no se pueda agregar el
   bot a grupos.
-- [ ] El webhook apunta a `https://bot.<dominio>/api/bot/telegram/<webhook_key>` con `secret_token` (paso 10 del primer
+- [ ] El webhook apunta a `https://bot.<dominio>/api/bot/telegram/<webhook_key>` con `secret_token` (paso 14 del primer
   deploy) y `getWebhookInfo` no muestra errores.
 
 **Limpieza de variables viejas**
@@ -320,7 +446,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Monitoreo**
 
-- [ ] Monitor de `GET /health` en cada backend (UptimeRobot, alerta por email) y probado que la alerta llega.
+- [ ] Monitor de `GET /health` (UptimeRobot, alerta por email) en los servicios Starter: bot, web-backend y enviador. Los dos backends Free se chequean a mano o pasan a Starter (ver "Plan Free de Render"). Probado que la alerta llega.
 - [ ] Sentry recibe un error de prueba de cada proyecto y el monitor de cron de la purga queda creado.
 - [ ] El plan de Sentry admite el segundo monitor de cron (`vencimiento-turnos`, junto al de la purga) y queda creado.
   `VENCIMIENTO_CRON` en el job de vencimiento es igual al `schedule` de `render.yaml` (`*/15 * * * *`); si se cambia uno,
@@ -334,52 +460,118 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 ## Primer deploy, paso a paso
 
-Requisitos: dominio definido y su zona en Cloudflare; cuentas de Render, Vercel y Sentry listas; CLI de Supabase
-con sesión (`supabase login`).
+Requisitos: dominio `agendemos.ar` con su zona en Cloudflare; cuentas de Render, Vercel, Sentry y Resend listas; CLI de
+Supabase con sesión (`supabase login`). El orden importa: cada paso depende de los anteriores.
 
-1. **Migraciones en producción.** `supabase link --project-ref tpbvxikgynwqvwsrjuyx` y `supabase db push` (pide la
-   contraseña de la base; no se escribe en archivos). Aplica `supabase/migrations/` en orden. Antes, confirmar con
-   `supabase db push --dry-run` qué va a aplicar.
+1. **Migraciones en producción.** `supabase link --project-ref tpbvxikgynwqvwsrjuyx` y, antes de aplicar nada,
+   `supabase db push --dry-run` para ver qué va a aplicar (pide la contraseña de la base; no se escribe en archivos). Tres
+   migraciones están numeradas **antes** de otras que ya existen en el historial: `20260103004000`, `20260103004100` y
+   `20260103004350`. La CLI rechaza por defecto aplicar una migración local anterior a la última ya aplicada en la base
+   remota ("Found local migration files to be inserted before the last migration on remote database"). Si el dry-run las
+   rechaza, se repite con `supabase db push --dry-run --include-all` y, si lista exactamente las pendientes esperadas,
+   se aplica con `supabase db push --include-all`. En una base nueva (todo pendiente) basta `supabase db push`. **El
+   cambio de `purge_tenant_data` y el job de purga se despliegan juntos**: la versión vieja del job no entiende la
+   respuesta nueva de la función, así que la migración y el redeploy de `turnos-job-purga` van en la misma ventana y sin
+   una purga en el medio (en el primer deploy no hay versión vieja: el job nace con la versión nueva).
 2. **Cuenta del dueño y setup.** Crear en Supabase (Authentication > Users) la cuenta del primer administrador de la
    plataforma, y correr, con las contraseñas de los 8 roles generadas al azar en el gestor de contraseñas:
    `SETUP_DATABASE_URL=<...> python scripts/setup_proyecto.py --email <email> --pedir-passwords`. Inserta el primer
    `platform_admins`, siembra la clave `channel_user_hmac_key` en el Vault (si ya existe no la rota) y asigna las
    contraseñas de `bot_service`, `dashboard_service`, `platform_admin`, `platform_admin_readonly`, `purge_job`,
    `scheduler_job`, `web_reservas` y `enviador`. Con esas contraseñas se arman las cadenas de conexión del pooler.
-3. **Sentry.** Tener a mano los 6 DSN (uno por proyecto de la organización `nesso-jx`).
-4. **Render.** New > Blueprint, repo `turnos-saas`, rama `main`: crea los 3 web services y los 2 Cron Jobs. Render pide
-   cada variable `sync: false`; se cargan con la tabla de arriba (las que dependen del dominio, con el dominio ya
+3. **Sentry.** Tener a mano los DSN de los proyectos de la organización `nesso-jx`: `turnos-bot`,
+   `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend`, `turnos-jobs` y `turnos-enviador` (a crear).
+4. **Bucket `logos` de Storage, público.** Crearlo (ver "Bucket `logos` de Storage") **antes de habilitar el logo** en
+   cualquier negocio, y probar la lectura anónima con `curl`.
+5. **Resend.** Crear la cuenta, agregar el dominio `agendemos.ar`, cargar en Cloudflare (solo DNS) los registros SPF y DKIM
+   que muestra el panel y esperar a que figure verificado (ver "Email: SPF y DKIM de Resend"). Generar la clave de API
+   (la carga Franco en el panel de Render, nunca por chat). Si se va a usar Resend para las invitaciones de Supabase Auth, generar **otra** clave para ese SMTP y cargarla solo en el panel de Supabase.
+6. **Render.** New > Blueprint, repo `turnos-saas`, rama `main`: crea los 5 web services y los 2 Cron Jobs. Render pide
+   cada variable `sync: false`; se cargan con las tablas de arriba (las que dependen del dominio, con el dominio ya
    decidido). Confirmar que todos los servicios quedaron con Auto-Deploy desactivado. El primer build se dispara al
    crear el Blueprint; las siguientes veces, a mano.
-5. **Dominios de los backends.** En cada servicio de Render, agregar su dominio personalizado (`api.`, `admin-api.`,
-   `bot.`) y crear el CNAME en Cloudflare que Render indica (verificación y certificado).
-6. **Vercel.** Un proyecto por frontend (Root Directory `apps/dashboard-frontend`, `apps/admin-frontend` y `apps/web-frontend`; el resto
+7. **El enviador, sano antes de depender de él.** Antes de abrir la web al público, esperar a que `turnos-enviador`
+   termine su deploy, comprobar que `/health` responde 200 y que procesa una fila de prueba. Sin el enviador desplegado,
+   los avisos por email y los de las fichas con varios canales quedan `pending` y nadie los envía.
+8. **Dominios de los backends.** En cada servicio de Render con dominio (`api.`, `admin-api.`, `reservas-api.`, `bot.`),
+   agregar su dominio personalizado y crear el CNAME en Cloudflare que Render indica (verificación y certificado).
+9. **Vercel.** Un proyecto por frontend (Root Directory `apps/dashboard-frontend`, `apps/admin-frontend` y `apps/web-frontend`; el resto
    viene de `vercel.json`). En dashboard y admin: cargar `VITE_API_URL`, `VITE_SENTRY_DSN` y `VITE_TURNSTILE_SITE_KEY` y asignar el dominio
-   (`app.` / `admin.`). En `web-frontend`: solo `VITE_SENTRY_DSN` (opcional) y el dominio raíz `<dominio>` (en producción,
-   `agendemos.ar`; ARCHITECTURE.md §2.12). Después, el primer deploy a producción de cada uno (`vercel deploy --prod` o desde el
-   panel: el deploy al push está desactivado). `web-frontend` todavía no se desplegó.
-7. **Cloudflare DNS.** Los CNAME de los frontends en "solo DNS" (sin proxy). Los de los backends, según se decida el
-   perímetro.
-8. **Google OAuth.** Registrar `GOOGLE_OAUTH_REDIRECT_URI` como URI de redirección autorizada en el cliente OAuth.
-9. **Comprobar.** `GET https://api.<dominio>/health`, `https://admin-api.<dominio>/health` y
-   `https://bot.<dominio>/health` responden 200. Iniciar sesión en cada frontend. Disparar a mano un Cron Job de
-   cada tipo desde Render y ver que termina en verde.
-10. **Webhook de Telegram** (una vez por tenant, después de cargar su integración desde el panel admin, que genera el
+   (`app.` / `admin.`). En `web-frontend`: solo `VITE_SENTRY_DSN` (opcional) y el dominio raíz `agendemos.ar`. Después, el
+   primer deploy a producción de cada uno (`vercel deploy --prod` o desde el panel: el deploy al push está desactivado).
+   `web-frontend` todavía no se desplegó.
+10. **Cloudflare DNS y perímetro.** Los registros de los frontends y los de Resend en "solo DNS" (sin proxy); los de los
+    backends, con proxy. La regla de rate limiting de `reservas-api` (las demás, a confirmar según el plan de Cloudflare) y el
+    bloqueo del acceso directo a `*.onrender.com` según el checklist.
+11. **Google OAuth.** Registrar `GOOGLE_OAUTH_REDIRECT_URI` como URI de redirección autorizada en el cliente OAuth.
+12. **Comprobar.** `GET https://api.<dominio>/health`, `https://admin-api.<dominio>/health`,
+    `https://reservas-api.<dominio>/health` y `https://bot.<dominio>/health` responden 200. Iniciar sesión en cada
+    frontend. Disparar a mano un Cron Job de cada tipo desde Render y ver que termina en verde.
+13. **CSP del dashboard-frontend.** Verificar que la CSP ya trae `blob:` en `img-src` (vista previa del logo) y acotar
+    `connect-src` con el dominio (ver el checklist).
+14. **Webhook de Telegram** (una vez por tenant, después de cargar su integración desde el panel admin, que genera el
     `webhook_key` y guarda `bot_token` y `webhook_secret` en el Vault). Desde una terminal, sin dejar el token en el
     historial:
     `read -rs BOT_TOKEN` y `read -rs WEBHOOK_SECRET`, y luego
     `curl -sS "https://api.telegram.org/bot${BOT_TOKEN}/setWebhook" --data-urlencode "url=https://bot.<dominio>/api/bot/telegram/<webhook_key>" --data-urlencode "secret_token=${WEBHOOK_SECRET}"`.
     Verificar con `getWebhookInfo`.
-11. **Monitores.** UptimeRobot: un monitor HTTP por backend sobre `/health` (alerta por email). Sentry: el monitor de
+15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio Starter: bot, web-backend y
+    enviador (éste se consulta por su URL de Render, sin dominio propio). Los backends Free no llevan monitor externo
+    (ver "Plan Free de Render"). Sentry: el monitor de
     cron `purga-diaria-tenants` se crea solo en la primera corrida de la purga (el job lo declara en su check-in); lo
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
+
+## Rotación de las credenciales nuevas
+
+No todas se rotan igual. Las claves de API (Resend) y las de Turnstile permiten crear la nueva, cargarla, comprobar y
+recién después revocar la anterior. **Las contraseñas de los roles de base de datos no**: no hay dos contraseñas
+vigentes a la vez. Ningún valor pasa por el chat ni se versiona.
+
+### Contraseñas de `web_reservas` y `enviador` (con corte)
+
+`scripts/setup_proyecto.py` asigna la contraseña con `alter role ... with password`: **la anterior deja de valer en el
+acto**. Desde ese momento las conexiones nuevas con la cadena vieja fallan, hasta que la variable del servicio en Render
+tenga la cadena nueva y el servicio se haya redeployado. Las conexiones que el pool ya tenía abiertas pueden seguir
+funcionando un rato, pero no se cuenta con eso. El script necesita `SETUP_DATABASE_URL` (la conexión del dueño de las
+migraciones) y el `--email` **del administrador de plataforma ya cargado** (el mismo del primer deploy). No se usa el de otra
+persona: el script inserta esa cuenta en `platform_admins` si todavía no está, así que con el email de otra persona le
+daría administración de la plataforma.
+
+Durante la ventana de corte el web-backend responde 503 y el enviador no reclama filas (quedan
+`pending` y se retoman solas al volver). Para acortarla:
+
+1. Generar la contraseña nueva en el gestor de contraseñas y armar de antemano la cadena de conexión completa.
+2. Elegir un horario de poco tráfico y tener abierto el panel de Render del servicio, en la pantalla de la variable.
+3. Correr `SETUP_DATABASE_URL=<...> python scripts/setup_proyecto.py --email <email> --pedir-passwords` contestando solo
+   la de ese rol (vacío = no cambiar).
+4. Sin demora, pegar la cadena nueva en `WEB_DATABASE_URL` o `ENVIADOR_DATABASE_URL` y guardar (Render redeploya al
+   guardar el cambio de una variable; si no lo hiciera, disparar el deploy a mano). La ventana dura desde el paso 3
+   hasta que el deploy nuevo responde `/health` 200; es de minutos.
+5. Comprobar `/health` y, en el web-backend, la página de un negocio; en el enviador, una fila del outbox que pasa de
+   `pending` a `sent`.
+
+Las contraseñas de los demás roles se rotan igual y con el mismo corte en su servicio.
+
+### Claves de API (sin corte)
+
+| Credencial | Dónde vive | Cómo se rota |
+|---|---|---|
+| `RESEND_API_KEY` del enviador y del web-backend | Panel de Render de cada uno (pueden ser claves distintas, y conviene que lo sean) | Crear una clave nueva en Resend, cargarla en Render, redeployar el servicio, comprobar un envío de prueba (el aviso en el enviador, el código en el web-backend) y recién entonces revocar la anterior en Resend. No toca el SMTP de Supabase si éste usa su propia clave |
+| Clave de Resend del SMTP de Supabase (a configurar; recomendada propia) | Panel de Supabase (Authentication > Emails > SMTP Settings) | Crear otra clave en Resend, cambiarla en Supabase, invitar a una cuenta de prueba y comprobar que llega, y recién entonces revocar la anterior. **Si en cambio se decide reutilizar una de esas claves, Supabase entra en su rotación**: hay que actualizar también el SMTP de Supabase antes de revocar la anterior, o las invitaciones dejan de salir |
+| `WEB_CLAVE_HMAC` | Panel de Render del web-backend | Con corte breve: al cambiarla, los códigos pendientes dejan de valer (la persona pide otro). Cargar la nueva, redeployar el servicio y comprobar que un código nuevo se pide y se canjea. No hay dos claves vigentes a la vez |
+| Claves de Turnstile | `TURNSTILE_SECRET_KEY` en el backend (hoy en el web-backend, el dashboard-backend y el admin-backend) y la site key pública del frontend de ese widget en Vercel (`VITE_TURNSTILE_SITE_KEY`; la del `web-frontend` se agrega cuando cargue el widget) | Se rotan **en par** (ver "Frontends"). Mientras backend y frontend no tengan el mismo widget el flujo protegido falla (el login, o el pedido del código en la web), así que se prepara todo y se hace de una vez; **a confirmar en el panel de Cloudflare** si la secret anterior sigue vigente un tiempo tras rotarla. Cargar la secret en el backend, la site key en Vercel, redeploy del frontend y probar el flujo que protege |
+
+La clave de la Auth Admin API sigue el procedimiento de su sección. Ante la sospecha de filtración de cualquiera de ellas,
+se rota de inmediato sin esperar al calendario.
 
 ## Desplegar y revertir
 
 - **Desplegar una versión:** merge a `main` (PR con CI en verde) y, recién después, deploy manual: Render > servicio >
   Manual Deploy > "Deploy latest commit" (o `render deploys create <service-id>`); Vercel: `vercel deploy --prod` o
-  Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`).
+  Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Un cambio de `purge_tenant_data` y el
+  redeploy de `turnos-job-purga` van juntos, en la misma ventana. El enviador se redeploya sin cortar filas: se apaga
+  ordenadamente y las filas en curso se devuelven a `pending`.
 - **Revertir:** Render > servicio > Events/Deploys > "Rollback" al deploy anterior; Vercel > Deployments > "Promote to
   Production" sobre el anterior. Una migración ya aplicada no se revierte sola: se corrige con otra migración.
 
@@ -449,8 +641,9 @@ reactivarlo desde Actions si pasara.
 Los dos backends Free se duermen tras 15 minutos sin tráfico y el primer acceso tarda cerca de 1 minuto; las
 instancias Free comparten 750 horas al mes por workspace. Un monitor de UptimeRobot (ping cada 5 minutos) los
 mantiene despiertos, y dos servicios despiertos todo el mes (≈1.490 h) superan esas horas: Render suspendería los
-servicios Free hasta el mes siguiente. Hasta decidirlo, conviene que UptimeRobot vigile solo el bot (Starter) y que
-los dos backends Free se chequeen a mano, o pasarlos a Starter cuando arranque el piloto.
+servicios Free hasta el mes siguiente. Hasta decidirlo, conviene que UptimeRobot vigile los servicios Starter (bot, web-backend y
+enviador, que no se duermen: esta limitación de horas no los afecta) y que los dos backends Free (dashboard y admin) se
+chequeen a mano, o pasarlos a Starter cuando arranque el piloto.
 
 ## Verificación de arranque
 
@@ -463,22 +656,13 @@ instaladas.
 
 - **En el CI** (job `Tests de integración Python (Supabase local)`, Python 3.12): el job instala el proyecto con
   `pip install -r requirements.lock` y `pip install --no-deps .` (sin `-e`, igual que el `buildCommand` de Render) en un virtualenv limpio, comprueba desde otro
-  directorio que se puedan importar los 5 módulos de arranque y todos los `platform_*`, y corre el script con el
+  directorio que se puedan importar los módulos de arranque de los servicios y los jobs, sus paquetes compartidos y todos los `platform_*`, y corre el script con el
   intérprete de ese virtualenv. Se eligió el CI porque la máquina local tiene Python 3.10 (el proyecto pide 3.11+) y
   `pip install .` solo se puede probar con una versión soportada.
 - **En local** (Python 3.10, sin instalar el proyecto): `python scripts/verificar_arranque.py --desde-fuentes` usa las
   mismas raíces de paquete que `pytest`. Requiere `uvicorn` importable.
 
-Salida de la corrida local (2026-10-06, Python 3.10, Supabase local con las migraciones de `supabase/migrations/`,
-`--desde-fuentes`):
-
-```
-OK   turnos-bot: uvicorn turnos_bot.main:app --host 0.0.0.0 --port $PORT -> GET /health = 200
-OK   turnos-dashboard-backend: uvicorn dashboard_backend.main:crear_app_desde_entorno --factory --host 0.0.0.0 --port $PORT -> GET /health = 200
-OK   turnos-admin-backend: uvicorn admin_backend.main:crear_app_desde_entorno --factory --host 0.0.0.0 --port $PORT -> GET /health = 200
-OK   turnos-job-purga: python -m jobs_purga -> exit 0
-OK   turnos-job-vencimiento: python -m jobs_vencimiento -> exit 0
-```
+La salida de cada corrida con los siete servicios queda en el job de integración del CI.
 
 La prueba con `pip install .` en un virtualenv limpio (Python 3.12) solo corre en el CI: ahí queda su salida.
 

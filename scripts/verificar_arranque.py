@@ -83,6 +83,9 @@ def _valor_de_prueba(clave: str, supabase_url: str, dsns: dict[str, str]) -> str
         "SUPABASE_JWKS_URL": supabase_url + "/auth/v1/.well-known/jwks.json",
         "DASHBOARD_ORIGIN": "http://localhost:5173",
         "ADMIN_ORIGIN": "http://localhost:5174",
+        "WEB_ORIGIN": "http://localhost:5175",
+        "WEB_CLAVE_HMAC": secrets.token_hex(32),  # la Config exige al menos 32 caracteres
+        "EMAIL_REMITENTE": "avisos@agendemos.ar",  # la Config exige una dirección del dominio del producto
         "GOOGLE_OAUTH_REDIRECT_URI": "http://localhost:5173/calendar/callback",
         "CALENDAR_OAUTH_STATE_SECRET": secrets.token_urlsafe(32),
         "SENTRY_DSN": "",  # Sentry apagado: la prueba no envía nada a ningún lado
