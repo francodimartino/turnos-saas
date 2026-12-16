@@ -266,8 +266,8 @@ def test_la_verificacion_y_el_borrado_van_en_el_mismo_bloque_y_conservan_lo_que_
     sql = _migracion_sin_comentarios()
     bloque = sql[sql.index("do $$") :]
     assert bloque.index("lock table public.end_customers") < bloque.index("raise exception")
-    assert bloque.index("raise exception") < bloque.index("drop column channel;")
-    assert "drop column channel_user_id;" in bloque
+    assert bloque.index("raise exception") < bloque.index("drop column if exists channel;")
+    assert "drop column if exists channel_user_id;" in bloque
     assert "drop column channel_user_hash" not in sql  # el pseudónimo del recontacto se conserva
     assert "bot_sessions" not in bloque  # sus columnas no se tocan
-    assert "cc.identificador = ec.channel_user_id" in bloque and "cc.end_customer_id = ec.id" in bloque
+    assert "cc.identificador = ec.channel_user_id" in bloque and "execute $q$" in bloque and "cc.end_customer_id = ec.id" in bloque

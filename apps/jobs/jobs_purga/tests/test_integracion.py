@@ -190,6 +190,7 @@ async def escenario(db_superuser, clave_hmac):
                 "tenant_integrations",
                 "professionals",
                 "services",
+                "canales_cliente",
                 "end_customers",
                 "bot_sessions",
                 "inbound_messages",

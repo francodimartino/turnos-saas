@@ -462,16 +462,25 @@ begin
   -- bloquea la tabla antes de verificar: nadie puede escribir una ficha con canal viejo entre el chequeo y el borrado
   lock table public.end_customers in access exclusive mode;
 
-  select count(*) into v_sin_canal
-    from public.end_customers ec
-   where ec.channel_user_id is not null
-     and not exists (
-       select 1
-         from public.canales_cliente cc
-        where cc.tenant_id = ec.tenant_id
-          and cc.end_customer_id = ec.id
-          and cc.canal = ec.channel
-          and cc.identificador = ec.channel_user_id);
+  -- re-ejecutable: si las columnas ya no existen no hay nada que verificar (la consulta es dinámica porque nombra
+  -- columnas que pueden no estar)
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'end_customers' and column_name = 'channel_user_id') then
+    execute $q$
+      select count(*)
+        from public.end_customers ec
+       where ec.channel_user_id is not null
+         and not exists (
+           select 1
+             from public.canales_cliente cc
+            where cc.tenant_id = ec.tenant_id
+              and cc.end_customer_id = ec.id
+              and cc.canal = ec.channel
+              and cc.identificador = ec.channel_user_id)
+    $q$ into v_sin_canal;
+  else
+    v_sin_canal := 0;
+  end if;
 
   if v_sin_canal > 0 then
     raise exception 'no se borran las columnas viejas de canal de end_customers: % ficha(s) con canal viejo no tienen su fila en canales_cliente; no se borró nada',
@@ -479,8 +488,8 @@ begin
       using errcode = 'check_violation';
   end if;
 
-  alter table public.end_customers drop column channel;
-  alter table public.end_customers drop column channel_user_id;
+  alter table public.end_customers drop column if exists channel;
+  alter table public.end_customers drop column if exists channel_user_id;
 
   -- recontacto de §2.3: la búsqueda del pseudónimo dentro del tenant (el índice por canal se fue con la columna)
   create index if not exists end_customers_tenant_hash_idx

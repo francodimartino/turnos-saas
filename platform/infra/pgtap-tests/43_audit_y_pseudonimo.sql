@@ -138,7 +138,7 @@ insert into public.end_customers (id, tenant_id, channel_user_hash, deleted_at) 
   ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000a1', (select ha from hashes), now() - interval '2 days'),
   ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000a2', (select hb from hashes), now() - interval '1 day'),
   -- fila de B con el MISMO hash que la de A: aun así, A nunca la ve
-  ('00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-0000000000a2', 'telegram', null, (select ha from hashes), now() - interval '1 hour');
+  ('00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-0000000000a2', (select ha from hashes), now() - interval '1 hour');
 insert into public.end_customers (id, tenant_id) values
   ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000a1');
 

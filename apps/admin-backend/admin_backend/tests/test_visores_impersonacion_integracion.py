@@ -122,6 +122,7 @@ async def escenario(db_superuser):
                 "booking_packs",
                 "professionals",
                 "services",
+                "canales_cliente",
                 "end_customers",
                 "audit_log",
                 "tenant_integrations",
