@@ -31,6 +31,16 @@ OBLIGATORIAS = {
         "SUPABASE_SERVICE_ROLE_KEY",
         "ADMIN_ORIGIN",
     },
+    "turnos-web-backend": {
+        "WEB_DATABASE_URL",
+        "WEB_ORIGIN",
+        "WEB_CLAVE_HMAC",
+        "TURNSTILE_SECRET_KEY",
+        "RESEND_API_KEY",
+        "EMAIL_REMITENTE",
+        "LOGIN_IP_HEADER",
+    },
+    "turnos-enviador": {"ENVIADOR_DATABASE_URL", "RESEND_API_KEY", "EMAIL_REMITENTE"},
     "turnos-job-purga": {"PURGE_DATABASE_URL", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"},
     "turnos-job-vencimiento": {"SCHEDULER_DATABASE_URL"},
 }
@@ -41,6 +51,8 @@ PATRON_SECRETO = re.compile(r"SECRET|KEY|PASSWORD|DATABASE_URL|DSN|TOKEN")
 DEPENDEN_DEL_DOMINIO = {
     "DASHBOARD_ORIGIN",
     "ADMIN_ORIGIN",
+    "WEB_ORIGIN",
+    "EMAIL_REMITENTE",
     "GOOGLE_OAUTH_REDIRECT_URI",
     "SUPABASE_URL",
     "SUPABASE_JWKS_URL",
@@ -52,11 +64,20 @@ def _vars(servicio: dict) -> dict:
 
 
 def test_servicios_esperados_con_sus_planes():
-    assert set(WEB) == {"turnos-bot", "turnos-dashboard-backend", "turnos-admin-backend"}
+    assert set(WEB) == {
+        "turnos-bot",
+        "turnos-dashboard-backend",
+        "turnos-admin-backend",
+        "turnos-web-backend",
+        "turnos-enviador",
+    }
     assert set(CRON) == {"turnos-job-purga", "turnos-job-vencimiento"}
     assert WEB["turnos-bot"]["plan"] == "starter"
     assert WEB["turnos-dashboard-backend"]["plan"] == "free"
     assert WEB["turnos-admin-backend"]["plan"] == "free"
+    # Públicos o de trabajo continuo: siempre encendidos (un arranque en frío rompe una reserva o demora los avisos).
+    assert WEB["turnos-web-backend"]["plan"] == "starter"
+    assert WEB["turnos-enviador"]["plan"] == "starter"
 
 
 @pytest.mark.parametrize("nombre", sorted(SERVICIOS))
@@ -89,6 +110,9 @@ def test_estan_declaradas_las_variables_que_el_codigo_exige(nombre):
 def test_el_service_role_no_esta_en_el_bot():
     assert "SUPABASE_SERVICE_ROLE_KEY" not in _vars(WEB["turnos-bot"])
     assert "SUPABASE_SERVICE_ROLE_KEY" not in _vars(CRON["turnos-job-vencimiento"])
+    # El web-backend solo lee el logo público: no lleva ninguna clave de Storage ni de la Auth Admin API.
+    for nombre in ("turnos-web-backend", "turnos-enviador"):
+        assert not {"SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY"} & set(_vars(WEB[nombre])), nombre
 
 
 @pytest.mark.parametrize("nombre", sorted(WEB))
@@ -503,3 +527,176 @@ def test_ningun_job_importa_de_otro_job():
                     continue
                 for modulo in modulos:
                     assert modulo.split(".")[0] not in otros, f"{archivo.name} importa {modulo}"
+
+
+# --- Servicios de la web de reservas: web-backend público y enviador ---------
+
+NUEVOS = ("turnos-web-backend", "turnos-enviador")
+# Lo único con valor fijo en el Blueprint de estos servicios: no son secretos ni dependen del dominio.
+FIJAS_NUEVOS = {"PYTHON_VERSION", "DB_STATEMENT_CACHE_SIZE"}
+# Formas típicas de un secreto real escrito en el archivo (clave de Resend, de Supabase, cadena con contraseña).
+FORMA_DE_SECRETO = re.compile(r"re_[A-Za-z0-9_]{16,}|sb_secret_|eyJ[A-Za-z0-9_-]{20,}|://[^\s:@/]+:[^\s@/<]+@")
+
+
+@pytest.mark.parametrize("nombre", NUEVOS)
+def test_servicios_de_la_web_estan_completos_y_sin_autodeploy(nombre):
+    servicio = WEB[nombre]
+    assert servicio["autoDeploy"] is False
+    assert servicio["runtime"] == "python" and servicio["region"] == "virginia"
+    assert servicio["healthCheckPath"] == "/health"
+    assert servicio["buildCommand"] == "pip install -r requirements.lock && pip install --no-deps ."
+    assert "requirements-dev" not in servicio["buildCommand"]
+
+
+@pytest.mark.parametrize("nombre", NUEVOS)
+def test_servicios_de_la_web_solo_llevan_valor_en_lo_que_no_es_secreto(nombre):
+    for clave, variable in _vars(WEB[nombre]).items():
+        if clave in FIJAS_NUEVOS:
+            assert "value" in variable, clave
+        else:
+            assert variable.get("sync") is False and "value" not in variable, clave
+
+
+def test_ningun_valor_del_blueprint_tiene_forma_de_secreto():
+    assert not FORMA_DE_SECRETO.search((RAIZ / "render.yaml").read_text(encoding="utf-8"))
+    for servicio in SERVICIOS.values():
+        for clave, variable in _vars(servicio).items():
+            assert not FORMA_DE_SECRETO.search(str(variable.get("value", ""))), clave
+
+
+def test_el_detector_de_forma_de_secreto_detecta_lo_que_debe():
+    # Armada por partes: el escaner de secretos del repo no tiene que ver una URL con credenciales en el archivo.
+    con_credenciales = "postgresql://" + "web_reservas:" + "clave-de-ejemplo" + "@host:6543/postgres"
+    assert FORMA_DE_SECRETO.search(con_credenciales)
+    assert FORMA_DE_SECRETO.search("re_" + "a" * 20)
+    assert FORMA_DE_SECRETO.search("sb_secret_" + "x" * 8)
+    assert not FORMA_DE_SECRETO.search("postgresql://<rol>.<ref>:<contraseña>@<host>:6543/postgres")
+    assert not FORMA_DE_SECRETO.search("https://*.ingest.us.sentry.io")
+
+
+def test_el_web_backend_apaga_el_access_log_y_no_expone_el_header_server():
+    comando = WEB["turnos-web-backend"]["startCommand"]
+    assert "--no-access-log" in comando and "--no-server-header" in comando and "--factory" in comando
+    assert comando.startswith("uvicorn web_backend.main:crear_app_desde_entorno ")
+    assert _vars(WEB["turnos-web-backend"])["DB_STATEMENT_CACHE_SIZE"]["value"] == "0"
+
+
+def test_el_enviador_es_un_servicio_siempre_activo_con_plazo_de_apagado_suficiente():
+    from enviador_app.app import _MARGEN_APAGADO_SEG
+    from enviador_app.config import Config
+
+    assert "turnos-enviador" in WEB and "turnos-enviador" not in CRON
+    servicio = WEB["turnos-enviador"]
+    assert servicio["startCommand"].startswith("uvicorn enviador_app.main:crear_app_desde_entorno --factory ")
+    # El apagado ordenado espera `plazo_apagado_seg` más un margen; Render tiene que darle al menos eso.
+    entorno = {
+        "ENVIADOR_DATABASE_URL": "postgresql://enviador@127.0.0.1/postgres",
+        "RESEND_API_KEY": "x",
+        "EMAIL_REMITENTE": "a@agendemos.ar",
+    }
+    necesario = Config.desde_entorno(entorno).plazo_apagado_seg + _MARGEN_APAGADO_SEG
+    assert servicio["maxShutdownDelaySeconds"] > necesario
+    # El enviador no lleva el cache de statements: lo fija el código (pooler en modo transacción).
+    assert "DB_STATEMENT_CACHE_SIZE" not in _vars(servicio)
+
+
+def test_los_roles_de_los_servicios_nuevos_son_los_de_la_base():
+    assert "WEB_DATABASE_URL # rol web_reservas" in (RAIZ / "render.yaml").read_text(encoding="utf-8")
+    assert "ENVIADOR_DATABASE_URL # rol enviador" in (RAIZ / "render.yaml").read_text(encoding="utf-8")
+
+
+# --- Monitoreo externo y rotación: lo que dice la doc contra el Blueprint y el script de setup -------------------
+
+
+def _plano(texto: str) -> str:
+    return re.sub(r"\s+", " ", texto)
+
+
+def _etiqueta(nombre_de_servicio: str) -> str:
+    """`turnos-web-backend` -> `web-backend`: como se nombra a cada servicio en el texto de la doc."""
+    return nombre_de_servicio.removeprefix("turnos-")
+
+
+def _con_plan(plan: str) -> list[str]:
+    return sorted(_etiqueta(n) for n, s in WEB.items() if s["plan"] == plan)
+
+
+def _aparece(etiqueta: str, texto: str) -> bool:
+    # Los de plan Free se nombran en la doc por su primera palabra ("dashboard y admin").
+    return re.search(rf"(?<![\w-]){re.escape(etiqueta)}(?![\w-])", texto) is not None
+
+
+def _textos_de_monitoreo(doc: str) -> dict[str, str]:
+    checklist = _seccion(doc, "Checklist del día del deploy")
+    item = re.search(r"- \[ \] Monitor de `GET /health`.*?(?=\n- \[ \]|\n\n)", checklist, re.S)
+    paso = re.search(r"15\. \*\*Monitores\.\*\*.*?(?= Sentry: )", doc, re.S)
+    assert item and paso, "faltan el ítem de monitoreo del checklist o el paso de monitores del primer deploy"
+    return {
+        "checklist": _plano(item.group(0)),
+        "paso": _plano(paso.group(0)),
+        "plan_free": _plano(_seccion(doc, "Plan Free de Render")),
+    }
+
+
+def _revisar_monitoreo(doc: str) -> list[str]:
+    """Problemas de la doc frente a los planes de `render.yaml`; vacío si es coherente."""
+    problemas = []
+    starter, free = _con_plan("starter"), _con_plan("free")
+    assert starter and free
+    textos = _textos_de_monitoreo(doc)
+    for donde in ("checklist", "paso"):
+        monitoreados = textos[donde].split("Free")[0]
+        problemas += [f"{donde}: falta el servicio Starter {e}" for e in starter if not _aparece(e, monitoreados)]
+        problemas += [f"{donde}: monitorea un servicio Free ({e})" for e in free if _aparece(e, monitoreados)]
+        if "Free" not in textos[donde]:
+            problemas.append(f"{donde}: no aclara que los backends Free no se monitorean")
+    plan_free = textos["plan_free"]
+    # La limitación de horas se explica solo para los Free...
+    horas = next((o for o in re.split(r"(?<=[.;]) ", plan_free) if "750 horas" in o), "")
+    problemas += [f"plan Free: aplica la limitación de horas a {e}" for e in starter if _aparece(e, horas)]
+    # ...y se dice que no alcanza a los Starter, que son los que vigila el monitor.
+    clausula = plan_free.split("no los afecta")[0][-200:] if "no los afecta" in plan_free else ""
+    problemas += [f"plan Free: no dice que la limitación no afecta a {e}" for e in starter if not _aparece(e, clausula)]
+    problemas += [f"plan Free: el monitor incluye a {e}" for e in free if _aparece(e, clausula)]
+    return problemas
+
+
+def test_el_monitor_externo_cubre_a_todo_servicio_starter_y_la_limitacion_de_horas_solo_a_los_free():
+    assert _revisar_monitoreo((RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")) == []
+
+
+def test_el_chequeo_de_monitoreo_detecta_una_doc_incoherente():
+    doc = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    # Un Starter queda afuera del monitor del checklist.
+    sin_enviador = doc.replace(
+        "bot, web-backend y enviador. Los dos backends Free", "bot y web-backend. Los dos backends Free"
+    )
+    assert sin_enviador != doc and _revisar_monitoreo(sin_enviador)
+    # La doc vuelve a decir que el monitor vigila solo el bot.
+    solo_bot = doc.replace("vigile los servicios Starter (bot, web-backend y\nenviador,", "vigile solo el bot (")
+    assert solo_bot != doc and _revisar_monitoreo(solo_bot)
+    # La limitación de horas se aplica a un servicio Starter.
+    horas_al_bot = doc.replace("comparten 750 horas al mes", "comparten 750 horas al mes, incluido el bot,")
+    assert horas_al_bot != doc and _revisar_monitoreo(horas_al_bot)
+
+
+def test_la_rotacion_pide_el_email_del_administrador_ya_cargado_y_advierte_del_script():
+    doc = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    rotacion = _plano(_seccion(doc, "Rotación de las credenciales nuevas"))
+    assert "setup_proyecto.py" in rotacion and "--email" in rotacion
+    assert "administrador de plataforma ya cargado" in rotacion
+    assert "no se usa el de otra persona" in rotacion.lower()
+    assert "platform_admins" in rotacion and "administración de la plataforma" in rotacion
+    # La advertencia es cierta mientras el script inserte esa cuenta como administrador de la plataforma.
+    script = (RAIZ / "scripts" / "setup_proyecto.py").read_text(encoding="utf-8")
+    assert "insert into public.platform_admins" in script
+
+
+def test_el_chequeo_de_la_rotacion_detecta_la_advertencia_borrada():
+    doc = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    sin_advertencia = doc.replace(
+        "**del administrador de plataforma ya cargado**", "de una cuenta que ya exista en Auth"
+    )
+    assert sin_advertencia != doc
+    rotacion = _plano(_seccion(sin_advertencia, "Rotación de las credenciales nuevas"))
+    assert "administrador de plataforma ya cargado" not in rotacion
