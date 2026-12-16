@@ -29,6 +29,7 @@ insert into definer_esperadas values
   ('borrar_sesiones_web_de_ficha_anonimizada'), ('borrar_datos_web_de_tenant_purgado'),
   ('podar_codigos_web_del_tenant'), ('podar_codigos_web_vencidos'),
   ('podar_fallos_codigo_web_del_tenant'), ('borrar_fallos_codigo_web_de_tenant_purgado'),
+  ('registrar_pedido_codigo_global'),
   ('podar_reservas_web_ip_del_tenant'), ('borrar_reservas_web_ip_de_tenant_purgado'),
   ('tenants_validar_slug'), ('tenants_borrar_slugs_anteriores'), ('resolver_slug_tenant'), ('cambiar_slug_tenant'),
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('encolar_aviso_negocio'),
@@ -92,7 +93,8 @@ insert into esperado values
   ('reactivate_end_customer', 'bot_service'),
   ('audit_chain_heads', 'purge_job'), ('audit_chain_heads', 'platform_admin'),
   ('cambiar_slug_tenant', 'platform_admin'),
-  ('resolver_slug_tenant', 'web_reservas');
+  ('resolver_slug_tenant', 'web_reservas'),
+  ('registrar_pedido_codigo_global', 'web_reservas');
 
 -- Vistas de deteccion sobre pg_proc: se usan sobre el esquema real y, mas abajo, sobre una funcion
 -- de prueba mal hecha para comprobar que el meta-test realmente falla.

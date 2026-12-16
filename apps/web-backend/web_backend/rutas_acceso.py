@@ -114,7 +114,9 @@ async def pedir_codigo(
                 ),
                 ESPERA_SERVICIO_EXTERNO_SEG,
             ) from None
-        limites = acceso.LimitesDeCodigos(config.limite_codigos_por_email, config.limite_codigos_por_ip)
+        limites = acceso.LimitesDeCodigos(
+            config.limite_codigos_por_email, config.limite_codigos_por_ip, config.limite_codigos_por_email_total
+        )
         try:
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
                 codigo = await acceso.pedir_codigo(

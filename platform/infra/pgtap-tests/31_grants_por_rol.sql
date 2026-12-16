@@ -14,6 +14,8 @@ create temp table esperado (rol text, tabla text, privs text);
 -- sesiones_web, codigos_web: solo web_reservas, con SELECT de tabla (sus INSERT y UPDATE son por columna).
 -- web_reservas: el resto de sus privilegios sobre estas tablas es por columna (tenants, end_customers, INSERT y UPDATE de
 -- canales_cliente, sesiones_web y codigos_web); la lista exacta por columna esta en turnos_78. enviador: ningun privilegio.
+-- pedidos_codigo_web_global (tope general de pedidos de codigo por email, sin tenant_id ni policy): ningun rol tiene
+-- privilegios; web_reservas solo ejecuta registrar_pedido_codigo_global (44, turnos_78 y turnos_84).
 -- avisos_negocio_config: dashboard_service solo tiene DELETE de tabla (volver al default) y lee, inserta y actualiza por columna; platform_admin_readonly solo lee por columna, 72.
 -- notifications_log: bot_service y dashboard_service solo leen; escriben por record_notification_attempt (48).
 insert into esperado values
@@ -67,10 +69,10 @@ cross join unnest(array[
   'platform_admins', 'tenant_integrations', 'end_customers', 'audit_log', 'inbound_messages',
   'bot_sessions', 'notifications_log', 'payments', 'oauth_state_nonces', 'notification_outbox',
   'canales_cliente', 'sesiones_web', 'codigos_web', 'avisos_negocio_config', 'reservas_web_ip',
-  'fallos_codigo_web']) as t(tabla)
+  'fallos_codigo_web', 'pedidos_codigo_web_global']) as t(tabla)
 left join esperado e on e.rol = r.rol and e.tabla = t.tabla;
 
--- 8 roles x 21 tablas + 16 chequeos puntuales
+-- 8 roles x 22 tablas + 16 chequeos puntuales
 select plan((select count(*)::int from casos) + 16);
 
 select is(real, esperado, 'privilegios de tabla: ' || descr) from casos order by n;
