@@ -11,7 +11,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 MIGRACIONES = RAIZ / "supabase" / "migrations"
-MIGRACION = MIGRACIONES / "20260103004530_web_reservas_reservar.sql"
+MIGRACION = MIGRACIONES / "20260103004550_web_reservas_reservar.sql"
 FIRMA = "public.release_expired_pending_overlaps(uuid, tstzrange)"
 
 
