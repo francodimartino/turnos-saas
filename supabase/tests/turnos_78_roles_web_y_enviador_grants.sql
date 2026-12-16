@@ -71,7 +71,9 @@ insert into esperado_tabla values
     array['tenant_id', 'email_hash', 'codigo_hash', 'expira_at', 'ip_hash', 'end_customer_id']),
   ('web_reservas', 'codigos_web', 'UPDATE', array['intentos', 'usado_at', 'end_customer_id']),
   ('web_reservas', 'reservas_web_ip', 'SELECT', null),
-  ('web_reservas', 'reservas_web_ip', 'INSERT', array['tenant_id', 'ip_hash']);
+  ('web_reservas', 'reservas_web_ip', 'INSERT', array['tenant_id', 'ip_hash']),
+  ('web_reservas', 'fallos_codigo_web', 'SELECT', null),
+  ('web_reservas', 'fallos_codigo_web', 'INSERT', array['tenant_id', 'email_hash', 'ip_hash']);
 -- enviador: ninguna fila (no tiene privilegio alguno sobre tablas)
 
 create temp table fn_esperado (rol text, fn text);
@@ -187,6 +189,13 @@ insert into denegado values
   ('web_reservas', 'delete from public.canales_cliente', 'web_reservas no borra canales_cliente'),
   ('web_reservas', 'delete from public.sesiones_web', 'web_reservas no borra sesiones_web'),
   ('web_reservas', 'delete from public.codigos_web', 'web_reservas no borra codigos_web'),
+  ('web_reservas', 'delete from public.fallos_codigo_web', 'web_reservas no borra fallos_codigo_web'),
+  ('web_reservas', 'update public.fallos_codigo_web set created_at = now()', 'web_reservas no actualiza fallos_codigo_web'),
+  ('web_reservas', $q$insert into public.fallos_codigo_web (tenant_id, email_hash, ip_hash, created_at)
+     values (gen_random_uuid(), repeat('a', 64), repeat('b', 64), now())$q$,
+    'web_reservas no inserta fallos_codigo_web.created_at'),
+  ('web_reservas', 'select public.podar_fallos_codigo_web_del_tenant()', 'web_reservas no ejecuta la poda de fallos_codigo_web'),
+  ('web_reservas', 'select public.borrar_fallos_codigo_web_de_tenant_purgado()', 'web_reservas no ejecuta el borrado de fallos_codigo_web'),
   ('web_reservas', $q$update public.canales_cliente set identificador = 'otro'$q$, 'web_reservas solo actualiza canales_cliente.verificado_at'),
   ('web_reservas', $q$update public.sesiones_web set token_hash = repeat('c', 64)$q$, 'web_reservas solo actualiza sesiones_web.revocada_at'),
   ('web_reservas', 'update public.sesiones_web set expira_at = now()', 'web_reservas no cambia sesiones_web.expira_at'),
@@ -227,6 +236,7 @@ insert into denegado values
   ('enviador', 'select count(*) from public.canales_cliente', 'enviador no lee canales_cliente'),
   ('enviador', 'select count(*) from public.sesiones_web', 'enviador no lee sesiones_web'),
   ('enviador', 'select count(*) from public.codigos_web', 'enviador no lee codigos_web'),
+  ('enviador', 'select count(*) from public.fallos_codigo_web', 'enviador no lee fallos_codigo_web'),
   ('enviador', 'select id from public.tenants', 'enviador no lee tenants'),
   ('enviador', 'select count(*) from public.tenant_integrations', 'enviador no lee tenant_integrations'),
   ('enviador', 'select count(*) from public.notification_outbox', 'enviador no lee notification_outbox'),

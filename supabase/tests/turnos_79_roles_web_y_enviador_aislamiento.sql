@@ -93,6 +93,9 @@ insert into public.codigos_web (tenant_id, email_hash, codigo_hash, expira_at) v
 insert into public.reservas_web_ip (tenant_id, ip_hash) values
   ('00000000-0000-0000-0000-0000000079a1', repeat('5', 64)),
   ('00000000-0000-0000-0000-0000000079b1', repeat('6', 64));
+insert into public.fallos_codigo_web (tenant_id, email_hash, ip_hash) values
+  ('00000000-0000-0000-0000-0000000079a1', repeat('7', 64), repeat('8', 64)),
+  ('00000000-0000-0000-0000-0000000079b1', repeat('9', 64), repeat('a', 64));
 insert into public.tenant_integrations (id, tenant_id, integration_type, config) values
   ('00000000-0000-0000-0000-0000000079a9', '00000000-0000-0000-0000-0000000079a1', 'telegram_bot', '{}'),
   ('00000000-0000-0000-0000-0000000079b9', '00000000-0000-0000-0000-0000000079b1', 'telegram_bot', '{}');
@@ -122,7 +125,8 @@ insert into tablas_web values
   ('professional_services', 'tenant_id'), ('availability_rules', 'tenant_id'), ('availability_blocks', 'tenant_id'),
   ('bookings', 'tenant_id'), ('end_customers', 'tenant_id'), ('canales_cliente', 'tenant_id'),
   ('booking_packs', 'tenant_id'), ('sesiones_web', 'tenant_id'), ('codigos_web', 'tenant_id'),
-  ('reservas_web_ip', 'tenant_id');
+  ('reservas_web_ip', 'tenant_id'),
+  ('fallos_codigo_web', 'tenant_id');
 
 insert into casos (rol, ctx, sentencia, esperado, descripcion)
 select 'web_reservas', '00000000-0000-0000-0000-0000000079a1', format('select count(*) from public.%I', t.tabla),
@@ -324,11 +328,11 @@ select is(pg_temp.como('enviador', '',
   '2', 'enviador reclama avisos pendientes de todos los negocios, sin contexto (por diseño)');  -- 14
 
 -- Con los roles de la web y del enviador no hay forma de leer los datos de B sin cambiar el contexto: las tablas
--- que tiene la web son exactamente las 13 de la lista y el enviador no tiene ninguna
+-- que tiene la web son exactamente las 14 de la lista y el enviador no tiene ninguna
 select is((select count(distinct c.relname) from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
               and has_any_column_privilege('web_reservas', c.oid, 'SELECT,INSERT,UPDATE')),
-  (select count(*) from tablas_web), 'las tablas que tiene web_reservas son exactamente las 13 que se probaron');  -- 15
+  (select count(*) from tablas_web), 'las tablas que tiene web_reservas son exactamente las 14 que se probaron');  -- 15
 select is((select count(*) from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
               and has_any_column_privilege('enviador', c.oid, 'SELECT,INSERT,UPDATE')),
