@@ -18,8 +18,9 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   credenciales) para armar la URL pública del logo, y `DB_STATEMENT_CACHE_SIZE` (`0` si se conecta por el pooler de
   Supabase en modo transacción). El servicio no tiene ninguna clave de Storage ni de Supabase. Del
   acceso por código: `WEB_CLAVE_HMAC`, `TURNSTILE_SECRET_KEY`, `RESEND_API_KEY`, `EMAIL_REMITENTE`,
-  `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_IP_HORA`, `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo). De las
-  reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por hora desde una misma IP en un negocio; defecto 10, entero de 1 a 1000).
+  `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_IP_HORA`, `CODIGO_LIMITE_FALLOS_IP`, `CODIGO_LIMITE_FALLOS_IP_HORA`,
+  `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo). De las reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por
+  hora desde una misma IP en un negocio; defecto 10, entero de 1 a 1000).
 - `app.py`: fábrica de la app. Middlewares, de afuera hacia adentro: log de la petición (sin query ni cuerpo), headers de
   seguridad y captura de excepciones (`turnos_seguridad_http`), CORS de un solo origen (`GET`, `POST` y `DELETE`, con
   credenciales por la cookie), límite de cuerpo (`HTTP_MAX_BODY_BYTES`, 16 KiB por defecto), defensa de origen (`MiddlewareOrigen` de
@@ -47,12 +48,12 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 | `GET /negocios/{slug}` | `{nombre, slug, logo, color_principal, color_secundario, direccion, zona_horaria, servicios[{id, nombre, duracion_minutos, precio, profesionales}], profesionales[{id, nombre, servicios}]}`. `logo` es la URL pública del objeto en el bucket `logos` (de solo lectura), armada con `SUPABASE_URL` y la ruta ya validada, sin llamar a Storage; `null` si no hay logo o falta `SUPABASE_URL`. Solo salen las claves de `settings` de `negocio.CLAVES_PUBLICAS_DE_SETTINGS`. |
 | `GET /negocios/{slug}/huecos?servicio_id=&profesional_id=&desde=&hasta=` | `{zona_horaria, huecos[{inicio, fin}]}`. Fechas `AAAA-MM-DD` del calendario del negocio, `hasta` inclusive; hasta 31 días por pedido y hasta 90 días desde hoy. La anticipación mínima es `booking_min_notice_minutes` del negocio. |
 | `POST /negocios/{slug}/codigos` | Cuerpo `{email, turnstile_token}`. Verifica Turnstile y solo entonces genera un código de 6 dígitos con `secrets`, guarda su hash (vale 10 minutos) y lo envía por email. 202 `{estado: "enviado", vigencia_minutos: 10}`, igual exista o no el email. |
-| `POST /negocios/{slug}/sesion` | Cuerpo `{email, codigo}`. Canjea el código (un solo uso, hasta 5 intentos) por una sesión: la cookie `web_sesion_<id del negocio>` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 días) lleva el token; el cuerpo es `{estado: "sesion_iniciada", expira_en_seg}`. La primera vez crea la ficha del email en el negocio y lo deja como canal verificado. |
+| `POST /negocios/{slug}/sesion` | Cuerpo `{email, codigo}`. Canjea el código (un solo uso, hasta 5 intentos) por una sesión: la cookie `web_sesion_<id del negocio>` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 días) lleva el token; el cuerpo es `{estado: "sesion_iniciada", expira_en_seg}`. La primera vez crea la ficha del email en el negocio y lo deja como canal verificado. Una misma IP tiene un tope de intentos fallidos (429 `demasiados_intentos`, ver "Topes de intentos fallidos por IP"). |
 | `GET /negocios/{slug}/sesion` | `{autenticada: true, expira_en_seg}` si la cookie es una sesión vigente de este negocio; si no, 401 `sesion_invalida` y borra la cookie. |
 | `POST /negocios/{slug}/sesion/cerrar` | Revoca la sesión al instante y borra la cookie. 401 si no hay una sesión vigente. |
 | `POST /negocios/{slug}/reservas` | Exige la sesión del negocio. Cuerpo `{servicio_id, profesional_id, inicio, nombre, telefono, acepta_politica, version_politica}` (`inicio` con zona horaria; `nombre` y `telefono` solo si la ficha todavía no los tiene; `acepta_politica` y `version_politica` solo si la persona no aceptó la versión vigente). 201 `{id, estado, servicio, profesional, inicio, fin, vence_en}`: `estado` es `confirmed` o, si el negocio tiene que aprobarla, `pending` con `vence_en`. |
 | `GET /negocios/{slug}/mis-turnos` | Exige la sesión del negocio. `{turnos[{id, servicio, profesional, inicio, fin, estado}]}`: solo los turnos pendientes o confirmados que todavía no terminaron de la persona de la sesión (hasta 50, del más próximo al más lejano). |
-| `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`. |
+| `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`; el mismo tope de intentos fallidos por IP que el ingreso (429 `demasiados_intentos`). |
 | `GET /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. `{nombre, telefono, email, canales[{canal, identificador, verificado}], politica: {version, aceptada_at} \| null}` de la propia ficha, nada más. |
 | `DELETE /negocios/{slug}/mis-datos` | Mismas exigencias. Anonimiza la propia ficha con `anonymize_end_customer` (con el rol de la web), lo que borra sus canales, sesiones y códigos, y borra la cookie. 204 sin cuerpo; una segunda vez es 401, porque la sesión ya no existe. |
 | `GET /health` | `{"estado": "ok"}` o 503 `{"estado": "no_disponible"}`. |
@@ -80,6 +81,20 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   hora); la respuesta es la misma para los dos y no dice el contador. Un pedido rechazado no cuenta. La IP sale del
   encabezado de `LOGIN_IP_HEADER` (`CF-Connecting-IP` detrás de Cloudflare; con `X-Forwarded-For`,
   `LOGIN_PROXIES_CONFIABLES`) y solo se guarda su HMAC.
+- **Topes de intentos fallidos por IP** (al canjear, en `POST /sesion` y en `POST /sesion/reautenticar`, que comparten el
+  mismo conteo). Cada código admite 5 intentos en total; quien conozca el email de otra persona podría gastarlos desde su
+  conexión y dejarla sin entrar, y un tope solo por hora no alcanza (5 intentos entran en cualquier tope razonable). Por
+  eso una misma IP no puede gastar más de 3 de los 5 (`CODIGO_LIMITE_FALLOS_IP`; entero de 1 a 4, siempre menor que los
+  intentos del código: un valor mayor o igual impide arrancar) sobre el código vigente de un email, y además no más de 20
+  por hora y negocio sumando todos los emails (`CODIGO_LIMITE_FALLOS_IP_HORA`; 1 a 1000), cada tope independiente del
+  otro. Al pasarse, 429 `demasiados_intentos` con `Retry-After`, sin comparar nada ni gastar intentos del código: la
+  persona dueña del email lo canjea desde otra IP, y pedir un código nuevo le devuelve los intentos a quien se
+  equivocó. Los canjes correctos no cuentan. Cada rechazo cuenta, haya o no un código pedido y exista o no el email
+  (código inexistente, vencido, usado, sin intentos o equivocado), así la respuesta, con 401 o con 429, no revela si hay
+  un código; el 429 es el mismo para los dos topes. Con IP desconocida no se cuenta ni se limita: valen solo los 5 intentos
+  del código. Los fallos se guardan en la base, solo como HMAC del email y de la IP, una hora, y se borran al purgar el
+  negocio; el conteo toma un lock por negocio e IP, así canjes simultáneos no pasan el tope. El servicio no escribe
+  ninguna IP, email ni código en sus logs ni en Sentry.
 - **Llamadas externas** (Turnstile y Resend): clientes HTTP creados al arrancar y cerrados al apagar, con plazos
   explícitos (Turnstile 5 s por conexión y 8 s en total; Resend 3 s de conexión y 10 s en total, un reintento solo ante 429
   o 5xx) y siempre fuera de una transacción de base. Si Turnstile no responde: 503 `turnstile_no_disponible` (falla
@@ -155,6 +170,7 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 403 | `origen_no_permitido` | Método que escribe con `Origin` ausente o distinto de `WEB_ORIGIN`. |
 | 405 | `metodo_no_permitido` | Un método que la ruta no admite. |
 | 429 | `demasiados_pedidos` | Tope de códigos por email o por IP, con `Retry-After`. |
+| 429 | `demasiados_intentos` | Tope de intentos fallidos por IP al canjear un código (sobre el código vigente de un email o por hora), con `Retry-After`. |
 | 413 | `cuerpo_demasiado_grande` | Cuerpo por encima del límite. |
 | 414 | `url_demasiado_larga` | Ruta más query por encima de 2048 bytes. |
 | 422 | `parametros_invalidos` | Parámetro ausente, mal formado o demasiado largo; el cuerpo trae la lista de nombres de los parámetros con problema. |

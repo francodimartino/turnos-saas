@@ -42,6 +42,42 @@ offset ($3::int - 1)
 limit 1
 """
 
+# Tope de intentos fallidos al canjear un código, por IP. `fallos_codigo_web` tiene una fila por canje rechazado (haya o
+# no un código pedido: la respuesta no puede revelarlo). El canje toma un lock por (negocio, IP), con el prefijo
+# `fallos:` (otro espacio de claves que el de los pedidos, que no se toma nunca en la misma transacción), antes de
+# contar y de escribir: sin él, canjes simultáneos de una IP pasarían todos el tope. El lock se toma antes que la fila
+# del código (`SQL_ULTIMO_CODIGO`) y ningún otro camino toma esa fila y después ese lock, así que no hay ciclo.
+# Primer conteo, sobre el código vigente de un email: los fallos de la IP sobre ese email desde que se pidió el último
+# código (un código nuevo le devuelve los intentos a quien se equivocó; sin código pedido cuentan los de la hora).
+# Segundo, por hora y negocio sumando todos los emails. Como los de los pedidos, devuelven los segundos que faltan para
+# que el fallo que deja el conteo por debajo del tope salga de la ventana, o ninguna fila si todavía hay lugar. `$4` y
+# `$3` son los topes.
+SQL_ESPERA_TOPE_FALLOS_CODIGO = """
+select greatest(1, ceil(extract(epoch from (f.created_at + interval '1 hour' - now()))))::int as espera_seg
+from public.fallos_codigo_web f
+where f.tenant_id = $1 and f.email_hash = $2 and f.ip_hash = $3 and f.created_at > now() - interval '1 hour'
+  and f.created_at >= coalesce(
+    (select max(c.created_at) from public.codigos_web c where c.tenant_id = $1 and c.email_hash = $2), '-infinity')
+order by f.created_at desc
+offset ($4::int - 1)
+limit 1
+"""
+
+SQL_ESPERA_TOPE_FALLOS_HORA = """
+select greatest(1, ceil(extract(epoch from (created_at + interval '1 hour' - now()))))::int as espera_seg
+from public.fallos_codigo_web
+where tenant_id = $1 and ip_hash = $2 and created_at > now() - interval '1 hour'
+order by created_at desc
+offset ($3::int - 1)
+limit 1
+"""
+
+SQL_REGISTRAR_FALLO = """
+insert into public.fallos_codigo_web (tenant_id, email_hash, ip_hash)
+values ($1, $2, $3)
+returning id
+"""
+
 # La ficha de un email, si el negocio ya la tiene (el email es único por negocio sin distinguir mayúsculas).
 SQL_FICHA_POR_EMAIL = """
 select id from public.end_customers

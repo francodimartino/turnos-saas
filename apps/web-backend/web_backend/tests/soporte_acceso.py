@@ -20,6 +20,9 @@ UN_DIA = 86400
 class EstadoAcceso:
     def __init__(self) -> None:
         self.codigos: list[dict] = []  # del más viejo al más nuevo
+        # Intentos fallidos de canje (`fallos_codigo_web`): una fila por rechazo, con la IP y el email solo como hash.
+        self.fallos: list[dict] = []
+        self._secuencia = 0  # orden de alta de códigos y fallos (en la base, `created_at`)
         self.fichas: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
         # (negocio, identificador) -> canal de una ficha: el email verificado y, si el test los agrega, los de chat.
         self.canales: dict[tuple[uuid.UUID, str], dict] = {}
@@ -66,6 +69,10 @@ class EstadoAcceso:
             return self._espera(args, "email_hash")
         if consulta == sql.SQL_ESPERA_TOPE_IP:
             return self._espera(args, "ip_hash")
+        if consulta == sql.SQL_ESPERA_TOPE_FALLOS_CODIGO:
+            return self._espera_fallos(args, por_codigo=True)
+        if consulta == sql.SQL_ESPERA_TOPE_FALLOS_HORA:
+            return self._espera_fallos(args, por_codigo=False)
         if consulta == sql.SQL_FICHA_POR_EMAIL:
             ficha = self.fichas.get((args[0], args[1])) if self._contexto_es(args[0]) else None
             return None if ficha is None else {"id": ficha}
@@ -119,6 +126,8 @@ class EstadoAcceso:
             return None
         if consulta == sql.SQL_INSERTAR_CODIGO:
             return self._insertar_codigo(*args)
+        if consulta == sql.SQL_REGISTRAR_FALLO:
+            return self._registrar_fallo(*args)
         if consulta == sql_datos.SQL_VINCULAR_CODIGOS:
             return self._vincular_codigos(*args)
         if consulta == sql_datos.SQL_ANONIMIZAR:
@@ -147,6 +156,47 @@ class EstadoAcceso:
             return None
         return {"espera_seg": max(1, math.ceil(VENTANA_SEG - recientes[limite - 1]["edad_seg"]))}
 
+    def _espera_fallos(self, args: tuple, *, por_codigo: bool):
+        """Los dos conteos de intentos fallidos de una IP: sobre el código vigente de un email o por hora y negocio."""
+        self.orden.append("conteo")
+        if por_codigo:
+            tenant, email_hash, ip_hash, limite = args
+            codigos = [c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash]
+            desde = codigos[-1]["seq"] if codigos else 0
+        else:
+            tenant, ip_hash, limite = args
+            email_hash, desde = None, 0
+        recientes = sorted(
+            (
+                f
+                for f in self.fallos
+                if self._visible(f, tenant)
+                and f["ip_hash"] == ip_hash
+                and (email_hash is None or f["email_hash"] == email_hash)
+                and f["edad_seg"] < VENTANA_SEG
+                and f["seq"] > desde
+            ),
+            key=lambda f: f["edad_seg"],
+        )
+        if len(recientes) < limite:
+            return None
+        return {"espera_seg": max(1, math.ceil(VENTANA_SEG - recientes[limite - 1]["edad_seg"]))}
+
+    def _registrar_fallo(self, tenant, email_hash, ip_hash):
+        if not self._contexto_es(tenant):
+            raise PermissionError("la RLS rechaza el alta de otro negocio")
+        self._secuencia += 1
+        fila = {
+            "id": uuid.uuid4(),
+            "tenant_id": tenant,
+            "email_hash": email_hash,
+            "ip_hash": ip_hash,
+            "edad_seg": 0,
+            "seq": self._secuencia,
+        }
+        self.fallos.append(fila)
+        return fila["id"]
+
     def _ultimo_codigo(self, tenant: uuid.UUID, email_hash: str):
         propios = [c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash]
         if not propios:
@@ -167,8 +217,10 @@ class EstadoAcceso:
     def _insertar_codigo(self, tenant, email_hash, codigo_hash, ip_hash, ficha):
         if not self._contexto_es(tenant):
             raise PermissionError("la RLS rechaza el alta de otro negocio")
+        self._secuencia += 1
         fila = {
             "id": uuid.uuid4(),
+            "seq": self._secuencia,
             "tenant_id": tenant,
             "email_hash": email_hash,
             "codigo_hash": codigo_hash,

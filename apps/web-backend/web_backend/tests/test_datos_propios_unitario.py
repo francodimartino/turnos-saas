@@ -49,8 +49,10 @@ def _ficha(pool, email: str = EMAIL_NORMALIZADO):
     return pool.conn.acceso.fichas[(TENANT_A, email)]
 
 
-async def _reautenticar(cliente, token, codigo, *, email=EMAIL, slug="sol", origen=ORIGEN):
-    encabezados = _con_cookie(token, **({"Origin": origen} if origen else {}))
+async def _reautenticar(cliente, token, codigo, *, email=EMAIL, slug="sol", origen=ORIGEN, ip=None):
+    encabezados = _con_cookie(
+        token, **({"Origin": origen} if origen else {}), **({"CF-Connecting-IP": ip} if ip else {})
+    )
     return await cliente.post(
         f"/negocios/{slug}/sesion/reautenticar", json={"email": email, "codigo": codigo}, headers=encabezados
     )
@@ -343,11 +345,11 @@ async def test_el_sexto_intento_no_se_acepta_ni_con_el_codigo_correcto():
     cliente = http(app)
     codigo = await _con_codigo_nuevo(app, cliente)
     pool.conn.acceso.avanzar(11 * 60)
-    for n in range(1, 6):
-        r = await _reautenticar(cliente, token, _equivocado(codigo))
+    for n in range(1, 6):  # cada intento desde otra IP: el tope por IP no es lo que se prueba acá
+        r = await _reautenticar(cliente, token, _equivocado(codigo), ip=f"192.0.2.{n}")
         assert r.status_code == 401
         assert pool.conn.acceso.codigos[-1]["intentos"] == n
-    sexto = await _reautenticar(cliente, token, codigo)
+    sexto = await _reautenticar(cliente, token, codigo, ip="192.0.2.9")
     assert sexto.status_code == 401 and sexto.json()["detail"]["codigo"] == "codigo_invalido"
     assert pool.conn.acceso.codigos[-1]["intentos"] == 5 and pool.conn.acceso.codigos[-1]["usado"] is False
     assert (await cliente.get(RUTA, headers=_con_cookie(token))).status_code == 403
