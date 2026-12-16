@@ -47,35 +47,6 @@ language sql as $$
            '00000000-0000-0000-0000-0000000074f1'::uuid))
 $$;
 
--- Corre una sentencia con un rol real y el contexto de tenant y de actor; devuelve el resultado como texto o
--- 'err <sqlstate>'. Un error deshace lo que la sentencia hubiera escrito (subtransacción).
-create function pg_temp.como(p_rol text, p_tenant uuid, p_sql text) returns text
-language plpgsql as $$
-declare
-  v_res text;
-begin
-  perform set_config('app.current_tenant_id', coalesce(p_tenant::text, ''), true);
-  perform set_config('app.current_actor_id', '00000000-0000-0000-0000-0000000074f1', true);
-  if p_rol is not null then
-    execute format('set role %I', p_rol);
-  end if;
-  begin
-    execute p_sql into v_res;
-  exception when others then
-    reset role;
-    return 'err ' || sqlstate;
-  end;
-  reset role;
-  return v_res;
-end
-$$;
-
-create function pg_temp.unir(p_tenant uuid, p_principal uuid, p_absorbida uuid) returns text
-language sql as $$
-  select pg_temp.como(null, p_tenant,
-    format('select public.unir_end_customers_core(%L, %L, ''staff'', %L)::text', p_principal, p_absorbida,
-           '00000000-0000-0000-0000-0000000074f1'::uuid))
-$$;
 
 insert into public.tenants (id, name, slug) values
   ('00000000-0000-0000-0000-0000000075a1', 'A', 'unir-politica-a'),
