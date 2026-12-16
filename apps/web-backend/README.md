@@ -19,7 +19,8 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   Supabase en modo transacción). El servicio no tiene ninguna clave de Storage ni de Supabase. Del
   acceso por código: `WEB_CLAVE_HMAC`, `TURNSTILE_SECRET_KEY`, `RESEND_API_KEY`, `EMAIL_REMITENTE`,
   `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_IP_HORA`, `CODIGO_LIMITE_FALLOS_IP`, `CODIGO_LIMITE_FALLOS_IP_HORA`,
-  `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo).
+  `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo). De las reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por
+  hora desde una misma IP en un negocio; defecto 10, entero de 1 a 1000).
 - `app.py`: fábrica de la app. Middlewares, de afuera hacia adentro: log de la petición (sin query ni cuerpo), headers de
   seguridad y captura de excepciones (`turnos_seguridad_http`), CORS de un solo origen (`GET`, `POST` y `DELETE`, con
   credenciales por la cookie), límite de cuerpo (`HTTP_MAX_BODY_BYTES`, 16 KiB por defecto), defensa de origen (`MiddlewareOrigen` de
@@ -31,6 +32,10 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 - `rutas_acceso.py`: router del acceso por código, solo traduce HTTP. Las reglas están en `acceso.py` (códigos, hashes,
   topes, sesión; sin FastAPI), las llamadas externas (captcha y email) en `externos.py`, el SQL en `consultas_acceso.py`,
   la cookie en `cookie_sesion.py` y los cuerpos y respuestas en `esquemas_acceso.py` y `respuestas_acceso.py`.
+- `rutas_reservas.py`: router de las reservas, solo traduce HTTP. Las reglas están en `reservas.py` (consentimiento,
+  datos de la ficha, límites, tope por IP, alta del turno con `turnos_dominio.alta.crear_turno` y avisos en el outbox;
+  sin FastAPI), el SQL en `consultas_reservas.py`, la versión de la política en `politica.py` y los cuerpos y
+  respuestas en `esquemas_reservas.py` y `respuestas_reservas.py`.
 - `rutas_datos.py`: router de los datos propios (ver y borrar), solo traduce HTTP. La lectura y el borrado están en
   `datos_propios.py` y el SQL en `consultas_datos.py`; la re-autenticación que habilita ambos está en `acceso.py`.
 - `dependencias.py`: pool, reloj, configuración y los clientes de Turnstile y del email desde `app.state`; la
@@ -46,7 +51,9 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 | `POST /negocios/{slug}/sesion` | Cuerpo `{email, codigo}`. Canjea el código (un solo uso, hasta 5 intentos) por una sesión: la cookie `web_sesion_<id del negocio>` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 días) lleva el token; el cuerpo es `{estado: "sesion_iniciada", expira_en_seg}`. La primera vez crea la ficha del email en el negocio y lo deja como canal verificado. Una misma IP tiene un tope de intentos fallidos (429 `demasiados_intentos`, ver "Topes de intentos fallidos por IP"). |
 | `GET /negocios/{slug}/sesion` | `{autenticada: true, expira_en_seg}` si la cookie es una sesión vigente de este negocio; si no, 401 `sesion_invalida` y borra la cookie. |
 | `POST /negocios/{slug}/sesion/cerrar` | Revoca la sesión al instante y borra la cookie. 401 si no hay una sesión vigente. |
-| `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`; el mismo tope de intentos fallidos por IP que el ingreso (429 `demasiados_intentos`). |
+| `POST /negocios/{slug}/reservas` | Exige la sesión del negocio. Cuerpo `{servicio_id, profesional_id, inicio, nombre, telefono, acepta_politica, version_politica}` (`inicio` con zona horaria; `nombre` y `telefono` solo si la ficha todavía no los tiene; `acepta_politica` y `version_politica` solo si la persona no aceptó la versión vigente). 201 `{id, estado, servicio, profesional, inicio, fin, vence_en}`: `estado` es `confirmed` o, si el negocio tiene que aprobarla, `pending` con `vence_en`. |
+| `GET /negocios/{slug}/mis-turnos` | Exige la sesión del negocio. `{turnos[{id, servicio, profesional, inicio, fin, estado}]}`: solo los turnos pendientes o confirmados que todavía no terminaron de la persona de la sesión (hasta 50, del más próximo al más lejano). |
+| `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`. |
 | `GET /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. `{nombre, telefono, email, canales[{canal, identificador, verificado}], politica: {version, aceptada_at} \| null}` de la propia ficha, nada más. |
 | `DELETE /negocios/{slug}/mis-datos` | Mismas exigencias. Anonimiza la propia ficha con `anonymize_end_customer` (con el rol de la web), lo que borra sus canales, sesiones y códigos, y borra la cookie. 204 sin cuerpo; una segunda vez es 401, porque la sesión ya no existe. |
 | `GET /health` | `{"estado": "ok"}` o 503 `{"estado": "no_disponible"}`. |
@@ -101,6 +108,38 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **CSRF.** Todo método que escribe exige `Origin` igual a `WEB_ORIGIN` (403 `origen_no_permitido`), además de
   `SameSite=Strict` y del CORS de un solo origen.
 
+## Reservas
+
+- **Quién reserva.** La ficha de la sesión, que el acceso por código vinculó al email verificado (existe en el negocio, es
+  la misma; si no, se creó al canjear el código, con el email como canal verificado). El pedido nunca elige otra ficha. El
+  teléfono es un dato más de esa ficha: se normaliza a E.164 y se guarda si la ficha no tenía uno, pero nunca se usa para
+  buscar ni unir otra ficha (reservar con el teléfono de otro cliente no da acceso a su ficha ni a sus turnos). Lo que la
+  ficha ya tiene no se pisa.
+- **Consentimiento.** La primera vez (o cuando la política cambió) la persona tiene que aceptar la política vigente:
+  `acepta_politica` en `true` y `version_politica` igual a `politica.VERSION_POLITICA`, que es la misma versión que declara
+  el frontend (un test las compara). Sin aceptar es 422 `consentimiento_requerido`; con una versión que no es la vigente,
+  409 `politica_desactualizada`. En los dos casos no se escribe nada. Al reservar se guardan `politica_version` y
+  `politica_aceptada_at` en la ficha. Quien ya aceptó la versión vigente no la acepta de nuevo.
+- **El turno.** Usa `turnos_dominio.alta.crear_turno`, con el modo de confirmación del servicio y el profesional
+  (`auto`: `confirmed`; `approval`: `pending`, que vence a las `booking_approval_timeout_hours` del negocio o al inicio del
+  turno, lo que ocurra antes; `deposit` no se ofrece) y los límites de reserva del negocio (`booking_min_notice_minutes`,
+  `booking_max_active_per_customer`, `booking_max_per_hour`), además de hasta 90 días adelante. Un horario que no está
+  libre (ocupado, fuera de la agenda o no alineado a la grilla de 15 minutos) es 409 `horario_ocupado`. Reservar sobre un
+  turno pendiente ya vencido lo libera y deja el aviso de vencimiento para quien lo pidió.
+- **Avisos.** En la misma transacción de la reserva se encolan en el outbox el aviso al cliente
+  (`encolar_aviso_segun_canales`) y el aviso al negocio (`encolar_aviso_negocio`). Este servicio no envía nada por la
+  reserva: los envía el servicio enviador. Hoy no se encola ninguna sincronización con Google Calendar por una reserva de
+  la web.
+- **Tope por IP.** Hasta `RESERVAS_LIMITE_IP_HORA` reservas por hora desde una misma IP en un negocio; la siguiente es
+  429 `demasiadas_reservas` con `Retry-After`. Se cuenta en la base (`reservas_web_ip`, solo el HMAC de la IP con
+  `WEB_CLAVE_HMAC`, una hora de retención) bajo un lock por (negocio, IP), así vale con varias instancias. Cuentan las
+  reservas creadas, no los intentos rechazados; una IP desconocida no cuenta.
+- **Auditoría.** Cada escritura deja su fila de `audit_log` con el actor `web` y la ficha como actor: `booking_created`,
+  `web_politica_aceptada` y `web_ficha_completada`. La metadata nunca lleva nombre, teléfono ni email.
+- **Entradas.** `nombre` hasta 100 caracteres, `telefono` hasta 30, `inicio` hasta 40, `version_politica` hasta 50 y los ids
+  exactamente 36; lo que no cumple es 422 `parametros_invalidos` sin repetir lo recibido, nunca un 500. Los campos que
+  no existen se rechazan.
+
 ## Ver y borrar los propios datos
 
 - **Verificación reciente.** Además de la sesión, ver o borrar los datos exige que la sesión haya verificado un código
@@ -135,6 +174,14 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 413 | `cuerpo_demasiado_grande` | Cuerpo por encima del límite. |
 | 414 | `url_demasiado_larga` | Ruta más query por encima de 2048 bytes. |
 | 422 | `parametros_invalidos` | Parámetro ausente, mal formado o demasiado largo; el cuerpo trae la lista de nombres de los parámetros con problema. |
+| 422 | `consentimiento_requerido` | Falta aceptar la política de privacidad vigente (no se escribe nada). |
+| 409 | `politica_desactualizada` | La versión de la política que mandó el cliente no es la vigente. |
+| 422 | `datos_requeridos` | La ficha no tiene nombre o teléfono y el pedido no los trae. |
+| 422 | `nombre_invalido`, `telefono_invalido`, `inicio_invalido` | Nombre vacío o con caracteres de control; teléfono que no es un número válido; horario sin zona horaria o mal formado. |
+| 422 | `anticipacion_insuficiente`, `fecha_fuera_de_rango` | El horario está antes de la anticipación mínima del negocio o más allá de 90 días. |
+| 409 | `horario_ocupado` | El horario no está libre. |
+| 409 | `tope_de_turnos_activos` | La persona ya tiene el máximo de turnos pendientes o confirmados del negocio. |
+| 429 | `demasiadas_reservas` | Tope de reservas por hora de la persona o de la IP (con `Retry-After`). |
 | 422 | `email_invalido` | El email no tiene forma de email (minúsculas, solo ASCII, hasta 254 caracteres). |
 | 422 | `fecha_invalida`, `rango_invalido`, `rango_demasiado_grande`, `fecha_fuera_de_rango` | Fechas del pedido de huecos. |
 | 503 | `base_no_disponible`, `servicio_ocupado` | Base caída, rol sin permiso, pool agotado o consulta vencida (con `Retry-After`). |

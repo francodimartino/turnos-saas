@@ -4,7 +4,7 @@ import ast
 import re
 from pathlib import Path
 
-from web_backend import consultas, consultas_acceso, huecos, negocio
+from web_backend import consultas, consultas_acceso, consultas_reservas, huecos, negocio, reservas
 
 PAQUETE = Path(__file__).resolve().parent.parent
 README = (PAQUETE.parent / "README.md").read_text(encoding="utf-8")
@@ -35,12 +35,15 @@ def _codigos_emitidos_por_el_codigo() -> set[str]:
                 if nombre == "cuerpo_error" and args and isinstance(args[0], ast.Constant):
                     codigos.add(args[0].value)
     clases = [c for c in vars(huecos).values() if isinstance(c, type) and issubclass(c, huecos.ErrorHuecos)]
-    codigos |= {c.codigo for c in clases}
+    clases_de_reservas = [
+        c for c in vars(reservas).values() if isinstance(c, type) and issubclass(c, reservas.ErrorReserva)
+    ]
+    codigos |= {c.codigo for c in [*clases, *clases_de_reservas]}
     return {c for c in codigos if isinstance(c, str)}
 
 
 def test_el_readme_documenta_cada_codigo_de_error_que_el_servicio_arma():
-    faltan = _codigos_emitidos_por_el_codigo() - {"pedido_invalido"} - _codigos_del_readme()
+    faltan = _codigos_emitidos_por_el_codigo() - {"pedido_invalido", "reserva_invalida"} - _codigos_del_readme()
     assert not faltan, f"códigos que el servicio emite y el README no documenta: {sorted(faltan)}"
 
 
@@ -54,8 +57,14 @@ def test_el_readme_nombra_las_rutas_que_existen():
     from web_backend.rutas_acceso import router as acceso
     from web_backend.rutas_datos import router as datos
     from web_backend.rutas_negocio import router as negocio
+    from web_backend.rutas_reservas import router as reservas_router
 
-    rutas = {(metodo, r.path) for router in (negocio, acceso, datos) for r in router.routes for metodo in r.methods}
+    rutas = {
+        (metodo, r.path)
+        for router in (negocio, acceso, datos, reservas_router)
+        for r in router.routes
+        for metodo in r.methods
+    }
     assert rutas == {
         ("GET", "/negocios/{slug}"),
         ("GET", "/negocios/{slug}/huecos"),
@@ -63,6 +72,8 @@ def test_el_readme_nombra_las_rutas_que_existen():
         ("POST", "/negocios/{slug}/sesion"),
         ("GET", "/negocios/{slug}/sesion"),
         ("POST", "/negocios/{slug}/sesion/cerrar"),
+        ("POST", "/negocios/{slug}/reservas"),
+        ("GET", "/negocios/{slug}/mis-turnos"),
         ("POST", "/negocios/{slug}/sesion/reautenticar"),
         ("GET", "/negocios/{slug}/mis-datos"),
         ("DELETE", "/negocios/{slug}/mis-datos"),
@@ -165,3 +176,43 @@ def test_el_paquete_no_cita_documentos_de_gestion_del_proyecto():
     for ruta in [*PAQUETE.rglob("*.py"), PAQUETE.parent / "README.md", PAQUETE.parent / ".env.example"]:
         for numero, linea in enumerate(ruta.read_text(encoding="utf-8").splitlines(), 1):
             assert not prohibidos.search(linea), f"{ruta.name}:{numero}: {linea.strip()}"
+
+
+def test_el_sql_de_las_reservas_solo_escribe_las_columnas_que_el_rol_puede_escribir():
+    """Grants de `web_reservas`: `end_customers` (name, phone, email y las dos de la política) y `reservas_web_ip`."""
+    permitidas = {
+        "end_customers": {"update": {"name", "phone", "email", "politica_version", "politica_aceptada_at"}},
+        "reservas_web_ip": {"insert": {"tenant_id", "ip_hash"}},
+    }
+    encontradas = 0
+    for nombre in dir(consultas_reservas):
+        sql = getattr(consultas_reservas, nombre)
+        if not (nombre.startswith("SQL_") and isinstance(sql, str)):
+            continue
+        for tabla, columnas in re.findall(r"insert into public\.(\w+) \(([^)]*)\)", sql):
+            assert {c.strip() for c in columnas.split(",")} <= permitidas[tabla]["insert"], nombre
+            encontradas += 1
+        for tabla, asignaciones in re.findall(r"update public\.(\w+)\s+set (.+?)\s+where", sql, re.DOTALL):
+            assert set(re.findall(r"(\w+) =", asignaciones)) <= permitidas[tabla]["update"], nombre
+            encontradas += 1
+    assert encontradas == 3
+    todas = " ".join(getattr(consultas_reservas, n) for n in dir(consultas_reservas) if n.startswith("SQL_"))
+    assert not re.search(r"select\s+\*", todas, re.IGNORECASE) and "delete from" not in todas.lower()
+
+
+def test_el_sql_de_las_reservas_solo_lee_columnas_y_claves_que_el_rol_puede_leer():
+    # `tenants`: solo id, name y settings (y de settings, las tres claves de límites); `end_customers`: sin los
+    # identificadores de canal ni `extra_data`.
+    assert set(re.findall(r"settings\s*->>?\s*'(\w+)'", consultas_reservas.SQL_LIMITES)) == {
+        "booking_max_active_per_customer",
+        "booking_max_per_hour",
+        "booking_min_notice_minutes",
+    }
+    for nombre in dir(consultas_reservas):
+        sql = getattr(consultas_reservas, nombre)
+        if nombre.startswith("SQL_") and isinstance(sql, str):
+            assert not re.search(r"(channel_user_id|channel_user_hash|extra_data|billing_notes)", sql), nombre
+
+
+def test_la_ventana_del_tope_por_ip_es_la_del_sql():
+    assert consultas_reservas.SQL_ESPERA_TOPE_IP.count(f"interval '{consultas_reservas.VENTANA_TOPE_IP}'") == 2

@@ -228,7 +228,7 @@ select is_empty(
                         'end_customers', 'audit_log', 'inbound_messages', 'bot_sessions',
                         'notifications_log', 'payments', 'oauth_state_nonces', 'notification_outbox',
                         'canales_cliente', 'sesiones_web', 'codigos_web', 'slugs_anteriores',
-                        'avisos_negocio_config', 'fallos_codigo_web']) t
+                        'avisos_negocio_config', 'reservas_web_ip', 'fallos_codigo_web']) t
      where not exists (
        select 1 from pg_policies p
         where p.schemaname = 'public' and p.tablename = t and p.policyname = 'tenant_isolation')$$,

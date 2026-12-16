@@ -31,6 +31,9 @@ Acceso de clientes con código por email (ARCHITECTURE.md §2.12):
                            `X-Forwarded-For`. Obligatoria salvo con `WEB_ORIGIN` local: sin ella todos los pedidos
                            llegarían con la IP del proxy y compartirían un único tope.
   LOGIN_PROXIES_CONFIABLES  cantidad de proxies propios delante del servicio para `X-Forwarded-For` (defecto 1).
+Reservas (ARCHITECTURE.md §2.12):
+  RESERVAS_LIMITE_IP_HORA  reservas que se pueden crear por hora desde una misma IP en un negocio (defecto 10; entero
+                           1 a 1000). Se cuenta en la base, así vale con varias instancias.
 Un valor inválido (no numérico, 0, negativo, origen con comodín o ruta, clave demasiado corta) impide arrancar.
 """
 
@@ -64,6 +67,7 @@ LIMITE_CODIGOS_IP_DEFECTO = 20
 LIMITE_CODIGOS_MAXIMO = 1000
 LIMITE_FALLOS_IP_CODIGO_DEFECTO = 3
 LIMITE_FALLOS_IP_HORA_DEFECTO = 20
+LIMITE_RESERVAS_IP_DEFECTO = 10
 PROXIES_CONFIABLES_DEFECTO = 1
 # Plazos explícitos de las llamadas externas del pedido de un código (el pedido espera a ambas con la persona delante).
 TIMEOUT_EMAIL_CONEXION_SEG = 3.0
@@ -117,6 +121,7 @@ class Config:
     limite_codigos_por_ip: int = LIMITE_CODIGOS_IP_DEFECTO
     limite_fallos_por_ip_codigo: int = LIMITE_FALLOS_IP_CODIGO_DEFECTO
     limite_fallos_por_ip_hora: int = LIMITE_FALLOS_IP_HORA_DEFECTO
+    limite_reservas_por_ip: int = LIMITE_RESERVAS_IP_DEFECTO
     supabase_url: str | None = None
     statement_cache_size: int | None = None
     max_body_bytes: int = LIMITE_BODY_DEFECTO
@@ -175,6 +180,7 @@ class Config:
                 "CODIGO_LIMITE_FALLOS_IP_HORA",
                 LIMITE_FALLOS_IP_HORA_DEFECTO,
             ),
+            limite_reservas_por_ip=_limite_por_hora(entorno, "RESERVAS_LIMITE_IP_HORA", LIMITE_RESERVAS_IP_DEFECTO),
             supabase_url=validar_url_supabase(url) if url else None,
             statement_cache_size=entero_o_none(entorno.get("DB_STATEMENT_CACHE_SIZE"), "DB_STATEMENT_CACHE_SIZE"),
             max_body_bytes=entero(entorno.get("HTTP_MAX_BODY_BYTES"), "HTTP_MAX_BODY_BYTES", LIMITE_BODY_DEFECTO),

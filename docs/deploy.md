@@ -143,6 +143,7 @@ los clientes con código por email usa Resend, Turnstile y una clave propia de h
 | `CODIGOS_LIMITE_IP_HORA` | Códigos que se pueden pedir por hora desde una misma IP (por defecto 20, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
 | `CODIGO_LIMITE_FALLOS_IP` | Intentos fallidos que una misma IP puede gastar sobre el código vigente de un email antes de recibir 429 (por defecto 3, entre 1 y 4: siempre menor que los 5 intentos de cada código; un valor mayor o igual impide arrancar) | Opcional, no está en el Blueprint | No |
 | `CODIGO_LIMITE_FALLOS_IP_HORA` | Intentos fallidos que una misma IP puede gastar por hora y negocio sumando todos los emails (por defecto 20, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
+| `RESERVAS_LIMITE_IP_HORA` | Reservas que se pueden crear por hora desde una misma IP en un negocio (por defecto 10, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
 | `SENTRY_DSN` | Proyecto `turnos-web-backend`; vacío = Sentry apagado | Ver "Compartidas" | Sí |
 | `HTTP_MAX_BODY_BYTES` | Tope del cuerpo de una petición (por defecto 16384, entero >= 1; uno inválido impide arrancar) | Opcional, no está en el Blueprint | No |
 
