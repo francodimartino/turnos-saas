@@ -15,8 +15,8 @@ insert into public.professionals (id, tenant_id, name) values
 insert into public.services (id, tenant_id, name, duration_minutes, price, deposit_amount) values
   ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', 'Corte', 30, 100, null),
   ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000a1', 'Color', 60, 500, 150);
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1', 'telegram', 'u1');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1');
 
 -- ---------------------------------------------------------------------------
 -- Devolución de la sesión del pack: UN solo trigger AFTER UPDATE en bookings, fila por fila

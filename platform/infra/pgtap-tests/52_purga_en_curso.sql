@@ -46,8 +46,8 @@ insert into public.tenants (id, name, slug, status, deactivated_at) values
   ('00000000-0000-0000-0000-000000005203', 'E3', 'pc-e3', 'inactive', now() - interval '10 days'),
   ('00000000-0000-0000-0000-000000005204', 'E4', 'pc-e4', 'active', null),
   ('00000000-0000-0000-0000-000000005205', 'E5', 'pc-e5', 'suspended', null);
-insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name) values
-  ('00000000-0000-0000-0000-0000000052f1', '00000000-0000-0000-0000-000000005201', 'telegram', 'pc-1', '+5491100005201', 'Cliente E1');
+insert into public.end_customers (id, tenant_id, phone, name) values
+  ('00000000-0000-0000-0000-0000000052f1', '00000000-0000-0000-0000-000000005201', '+5491100005201', 'Cliente E1');
 insert into public.tenant_integrations (tenant_id, integration_type, config) values
   ('00000000-0000-0000-0000-000000005201', 'telegram_bot', '{"webhook_key": "pc-wk-e1"}');
 

@@ -282,9 +282,9 @@ class AvisoLiberado:
 async def encolar_avisos_liberados(conn: Any, liberados: Sequence[Liberado]) -> tuple[AvisoLiberado, ...]:
     """Encola en el outbox el aviso de vencimiento de cada liberado, en la transacción de `conn`.
 
-    Encola para toda ficha vigente con algún canal verificado, tenga o no el canal heredado de `end_customers`
-    (que `release_expired_pending_overlaps` usa para `notify`): sin ese canal la función no devuelve la ficha y se
-    la busca en el turno. No encola sin ficha, sin canal verificado ni para una ficha anonimizada.
+    Encola para toda ficha vigente con algún canal verificado, sea de chat o solo email.
+    `release_expired_pending_overlaps` solo devuelve la ficha (`notify`) si tiene un canal de chat verificado: en
+    los demás casos se la busca en el turno. No encola sin ficha, sin canal verificado ni para una ficha anonimizada.
     """
     encolados: list[AvisoLiberado] = []
     for lib in liberados:

@@ -120,17 +120,22 @@ async def test_seudonimizacion_y_anonimizacion_de_punta_a_punta(
 
         cliente = uuid.uuid4()
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name) "
-            "values ($1, $2, 'telegram', $3, '+5491100000000', 'Nombre')",
+            "insert into public.end_customers (id, tenant_id, phone, name) values ($1, $2, '+5491100000000', 'Nombre')",
             cliente,
             tenant,
+        )
+        await db_superuser.execute(
+            "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
+            "values ($1, $2, 'telegram', $3, now())",
+            tenant,
+            cliente,
             f"tg-{sufijo}",
         )
         await db_superuser.execute("select public.anonymize_end_customer_core($1, 'system', null)", cliente)
         fila = await db_superuser.fetchrow(
-            "select channel_user_id, channel_user_hash, name from public.end_customers where id = $1", cliente
+            "select channel_user_hash, name from public.end_customers where id = $1", cliente
         )
-        assert fila["channel_user_id"] is None and fila["name"] is None
+        assert fila["name"] is None
         assert fila["channel_user_hash"]
     finally:
         async with db_superuser.transaction():

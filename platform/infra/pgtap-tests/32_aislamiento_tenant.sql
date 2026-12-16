@@ -90,9 +90,9 @@ insert into public.tenant_users (id, tenant_id, is_owner) values
 insert into public.tenant_user_permissions (tenant_id, tenant_user_id, permission_key) values
   ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1', 'view_bookings'),
   ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000b2', 'view_bookings');
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', 'telegram', 'u1'),
-  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000a2', 'telegram', 'u2');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1'),
+  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000a2');
 insert into public.tenant_integrations (tenant_id, integration_type, config) values
   ('00000000-0000-0000-0000-0000000000a1', 'telegram_bot', '{"webhook_key": "iso-k-a"}'),
   ('00000000-0000-0000-0000-0000000000a2', 'telegram_bot', '{"webhook_key": "iso-k-b"}');
@@ -136,14 +136,14 @@ insert into casos (descr, esperado, real) values
     pg_temp.contar('bot_service', 'A', $q$select 1 from public.end_customers where tenant_id = '{B}'$q$)),
   ('bot_service no inserta end_customers en B', 'err 42501 new row violates%',
     pg_temp.ejecutar('bot_service', 'A',
-      $q$insert into public.end_customers (tenant_id, channel, channel_user_id) values ('{B}', 'telegram', 'x1')$q$)),
+      $q$insert into public.end_customers (tenant_id) values ('{B}')$q$)),
   ('bot_service no actualiza end_customers de B', 'ok 0',
     pg_temp.ejecutar('bot_service', 'A', $q$update public.end_customers set name = 'x' where tenant_id = '{B}'$q$)),
   ('bot_service no puede mover un end_customer propio a B', 'err 42501 new row violates%',
     pg_temp.ejecutar('bot_service', 'A', $q$update public.end_customers set tenant_id = '{B}' where tenant_id = '{A}'$q$)),
   ('bot_service inserta end_customers propios', 'ok 1',
     pg_temp.ejecutar('bot_service', 'A',
-      $q$insert into public.end_customers (tenant_id, channel, channel_user_id) values ('{A}', 'telegram', 'nuevo')$q$)),
+      $q$insert into public.end_customers (tenant_id) values ('{A}')$q$)),
   ('bot_service actualiza end_customers propios', 'ok 1',
     pg_temp.ejecutar('bot_service', 'A', $q$update public.end_customers set name = 'n' where tenant_id = '{A}'$q$)),
   ('bot_service no borra end_customers', 'err 42501 permission denied%',
@@ -300,7 +300,7 @@ insert into casos (descr, esperado, real) values
     pg_temp.contar('dashboard_service', 'A', $q$select 1 from public.end_customers where tenant_id = '{B}'$q$)),
   ('dashboard_service no inserta end_customers en B', 'err 42501 new row violates%',
     pg_temp.ejecutar('dashboard_service', 'A',
-      $q$insert into public.end_customers (tenant_id, channel, channel_user_id) values ('{B}', 'telegram', 'x1')$q$)),
+      $q$insert into public.end_customers (tenant_id) values ('{B}')$q$)),
   ('dashboard_service no actualiza end_customers de B', 'ok 0',
     pg_temp.ejecutar('dashboard_service', 'A', $q$update public.end_customers set name = 'x' where tenant_id = '{B}'$q$)),
   ('dashboard_service no borra end_customers (borrar = anonymize_end_customer)', 'err 42501 permission denied%',

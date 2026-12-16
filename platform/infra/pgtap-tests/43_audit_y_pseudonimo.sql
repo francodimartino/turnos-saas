@@ -133,14 +133,14 @@ create temp table hashes as
   select public.pseudonymize_channel_user('00000000-0000-0000-0000-0000000000a1', 'telegram', 'dorm1') as ha,
          public.pseudonymize_channel_user('00000000-0000-0000-0000-0000000000a2', 'telegram', 'dorm1') as hb;
 
-insert into public.end_customers (id, tenant_id, channel, channel_user_id, channel_user_hash, deleted_at) values
-  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', 'telegram', null, (select ha from hashes), now() - interval '10 days'),
-  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000a1', 'telegram', null, (select ha from hashes), now() - interval '2 days'),
-  ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000a2', 'telegram', null, (select hb from hashes), now() - interval '1 day'),
+insert into public.end_customers (id, tenant_id, channel_user_hash, deleted_at) values
+  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', (select ha from hashes), now() - interval '10 days'),
+  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000a1', (select ha from hashes), now() - interval '2 days'),
+  ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000a2', (select hb from hashes), now() - interval '1 day'),
   -- fila de B con el MISMO hash que la de A: aun así, A nunca la ve
   ('00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-0000000000a2', 'telegram', null, (select ha from hashes), now() - interval '1 hour');
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000a1', 'telegram', 'vivo1');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000a1');
 
 select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000000a1',
   $$select id::text from public.find_dormant_end_customer('telegram', 'dorm1')$$),

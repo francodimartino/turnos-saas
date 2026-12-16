@@ -36,9 +36,9 @@ $$;
 insert into public.tenants (id, name, slug) values
   ('00000000-0000-0000-0000-000000007601', 'A', 'entregas-a'),
   ('00000000-0000-0000-0000-000000007602', 'B', 'entregas-b');
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000076c1', '00000000-0000-0000-0000-000000007601', 'telegram', 'chat-a'),
-  ('00000000-0000-0000-0000-0000000076c2', '00000000-0000-0000-0000-000000007602', 'telegram', 'chat-b');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000076c1', '00000000-0000-0000-0000-000000007601'),
+  ('00000000-0000-0000-0000-0000000076c2', '00000000-0000-0000-0000-000000007602');
 
 -- a1: con un canal entregado y otro fallido, en su último reclamo; a2: solo fallidos, en su último reclamo;
 -- a3: sin entregas, en su último reclamo; a4: con un canal entregado pero con reclamos disponibles; b1: de otro negocio

@@ -31,8 +31,7 @@ select ok(  -- 5
 -- Datos de prueba (rol de test, dueño de las tablas)
 insert into public.tenants (id, name, slug)
   values ('00000000-0000-0000-0000-0000000048a1', 'T48', 't48-' || md5(random()::text));
-insert into public.end_customers (id, tenant_id, channel, channel_user_id)
-  values ('00000000-0000-0000-0000-0000000048b1', '00000000-0000-0000-0000-0000000048a1', 'telegram', 'u48');
+insert into public.end_customers (id, tenant_id) values ('00000000-0000-0000-0000-0000000048b1', '00000000-0000-0000-0000-0000000048a1');
 insert into public.notifications_log (id, tenant_id, end_customer_id, channel)
   values ('00000000-0000-0000-0000-0000000048c1', '00000000-0000-0000-0000-0000000048a1',
           '00000000-0000-0000-0000-0000000048b1', 'telegram');

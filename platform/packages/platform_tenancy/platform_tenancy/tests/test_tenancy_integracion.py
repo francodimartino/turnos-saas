@@ -52,8 +52,7 @@ async def dos_tenants(db_superuser):
         f"it-ten-b-{sufijo}",
     )
     await db_superuser.execute(
-        "insert into public.end_customers (tenant_id, channel, channel_user_id) "
-        "values ($1, 'telegram', 'ua'), ($2, 'telegram', 'ub')",
+        "insert into public.end_customers (tenant_id) values ($1), ($2)",
         a,
         b,
     )
@@ -120,12 +119,12 @@ async def test_tenant_tx_con_rollback_no_persiste_escrituras(pool_como, dos_tena
     with pytest.raises(RuntimeError):
         async with tenant_tx(pool, a) as conn:
             await conn.execute(
-                "insert into public.end_customers (tenant_id, channel, channel_user_id) values ($1, 'telegram', 'zz')",
+                "insert into public.end_customers (tenant_id, name) values ($1, 'zz')",
                 a,
             )
             raise RuntimeError("deshacer")
     async with tenant_tx(pool, a) as conn:
-        assert await conn.fetchval("select count(*) from public.end_customers where channel_user_id = 'zz'") == 0
+        assert await conn.fetchval("select count(*) from public.end_customers where name = 'zz'") == 0
 
 
 async def test_admin_tx_sin_tenant_opera_como_platform_admin(pool_como, dos_tenants):

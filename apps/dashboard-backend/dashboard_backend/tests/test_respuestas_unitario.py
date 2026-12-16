@@ -24,7 +24,7 @@ from dashboard_backend.tests.soporte_turnos import INICIO, app_turnos, fila_turn
 TENANT = uuid.uuid4()
 STAFF = uuid.uuid4()
 ID = uuid.uuid4()
-OCULTOS = {"tenant_id", "vencido", "customer_channel", "customer_channel_user_id", "customer_deleted_at"}
+OCULTOS = {"tenant_id", "vencido", "customer_deleted_at"}
 
 
 def _tipo(valor):
@@ -86,7 +86,7 @@ FORMA_CAMBIO = {
 
 def _fila_listado():
     f = fila_turno(TENANT, created_at=INICIO)
-    for k in ("vencido", "customer_channel", "customer_channel_user_id", "customer_deleted_at"):
+    for k in ("vencido", "customer_deleted_at"):
         f.pop(k)
     for k in ("professional_auth_user_id", "google_calendar_event_id", "customer_phone"):
         f.pop(k)
@@ -95,7 +95,7 @@ def _fila_listado():
 
 def _fila_detalle():
     f = fila_turno(TENANT, created_at=INICIO, service_duration_minutes=30, service_price=1500.5)
-    for k in ("vencido", "customer_channel", "customer_channel_user_id", "customer_deleted_at"):
+    for k in ("vencido", "customer_deleted_at"):
         f.pop(k)
     f.pop("professional_auth_user_id")
     return f

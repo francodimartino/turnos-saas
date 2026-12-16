@@ -474,6 +474,11 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
    cambio de `purge_tenant_data` y el job de purga se despliegan juntos**: la versión vieja del job no entiende la
    respuesta nueva de la función, así que la migración y el redeploy de `turnos-job-purga` van en la misma ventana y sin
    una purga en el medio (en el primer deploy no hay versión vieja: el job nace con la versión nueva).
+   **La última migración (`20260103004600`) borra las columnas `channel` y `channel_user_id` de `end_customers`** (el
+   canal vive solo en `canales_cliente`) y no se puede deshacer: antes se hace un backup. Aborta sin borrar nada, con la
+   cantidad de fichas afectadas, si alguna ficha con canal viejo no tiene su fila en `canales_cliente`. Sobre una base
+   con datos, primero se despliegan los servicios con el código nuevo (ya no leen esas columnas) y recién después se
+   aplica la migración; en una base nueva no hay nada que verificar y el orden no importa.
 2. **Cuenta del dueño y setup.** Crear en Supabase (Authentication > Users) la cuenta del primer administrador de la
    plataforma, y correr, con las contraseñas de los 8 roles generadas al azar en el gestor de contraseñas:
    `SETUP_DATABASE_URL=<...> python scripts/setup_proyecto.py --email <email> --pedir-passwords`. Inserta el primer

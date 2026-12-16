@@ -41,11 +41,9 @@ async def dos_tenants(db_superuser):
             f"it-avisos-{letra}-{sufijo}",
         )
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id) "
-            "values ($1, $2, 'telegram', $3)",
+            "insert into public.end_customers (id, tenant_id) values ($1, $2)",
             cliente,
             tenant,
-            f"chat-{uuid.uuid4().hex[:8]}",
         )
     ids = [datos["a"][0], datos["b"][0]]
     try:
@@ -191,7 +189,7 @@ async def test_el_aviso_con_la_ficha_de_otro_tenant_se_rechaza_y_no_deja_fila(co
 async def test_el_aviso_al_cliente_anonimizado_no_deja_fila_y_devuelve_none(conectar_como, db_superuser, dos_tenants):
     tenant, cliente = dos_tenants["a"]
     await db_superuser.execute(
-        "update public.end_customers set deleted_at = now(), channel = null, channel_user_id = null where id = $1",
+        "update public.end_customers set deleted_at = now() where id = $1",
         cliente,
     )
     dashboard = await conectar_como("dashboard_service")
@@ -212,7 +210,7 @@ async def test_el_aviso_al_cliente_anonimizado_no_deja_fila_y_devuelve_none(cone
 
 
 async def _ficha(db, tenant, canales):
-    """Una ficha con esos canales de `canales_cliente` `(canal, identificador, verificado)`; sin canal heredado."""
+    """Una ficha con esos canales de `canales_cliente` `(canal, identificador, verificado)`."""
     cliente = uuid.uuid4()
     await db.execute("insert into public.end_customers (id, tenant_id) values ($1, $2)", cliente, tenant)
     for canal, identificador, verificado in canales:

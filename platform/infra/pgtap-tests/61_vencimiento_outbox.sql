@@ -44,8 +44,8 @@ insert into public.services (id, tenant_id, name, duration_minutes, price) value
   ('00000000-0000-0000-0000-0000000061e2', '00000000-0000-0000-0000-0000000061a2', 'Corte', 30, 100);
 -- c1: solo Telegram; c2: sin ningún canal; c3: solo email; c4: Telegram y email; c5: anonimizada con Telegram;
 -- c6: solo WhatsApp; c7: un Telegram sin verificar; c8 (tenant B): solo Telegram
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000061c1', '00000000-0000-0000-0000-0000000061a1', 'telegram', 'v-c1');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000061c1', '00000000-0000-0000-0000-0000000061a1');
 insert into public.end_customers (id, tenant_id) values
   ('00000000-0000-0000-0000-0000000061c2', '00000000-0000-0000-0000-0000000061a1'),
   ('00000000-0000-0000-0000-0000000061c3', '00000000-0000-0000-0000-0000000061a1'),

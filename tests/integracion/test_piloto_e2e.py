@@ -352,7 +352,11 @@ def _ahora_iso(dias: int = 0) -> str:
 
 async def _fila_cliente(db, tenant_id, usuario: str):
     return await db.fetchrow(
-        "select * from public.end_customers where tenant_id = $1 and channel_user_id = $2", tenant_id, usuario
+        "select ec.* from public.end_customers ec join public.canales_cliente cc "
+        "on cc.tenant_id = ec.tenant_id and cc.end_customer_id = ec.id "
+        "where ec.tenant_id = $1 and cc.identificador = $2",
+        tenant_id,
+        usuario,
     )
 
 
@@ -776,7 +780,7 @@ async def etapa_6_borrar_mis_datos(m: Mundo, a: Negocio, b: Negocio, c1: uuid.UU
 
     # anonimizado: sin datos personales, con hash para el recontacto y marcado como borrado
     fila = await m.db.fetchrow("select * from public.end_customers where id = $1", c1)
-    assert (fila["phone"], fila["name"], fila["channel_user_id"]) == (None, None, None)
+    assert (fila["phone"], fila["name"]) == (None, None)
     assert fila["extra_data"] in ("{}", {}) and fila["deleted_at"] is not None and fila["channel_user_hash"]
     # el pending futuro se canceló y el confirmado quedó intacto
     assert await _turnos_de(m.db, c1) == {a.turnos[0]: "confirmed", pendiente_c1: "cancelled"}
@@ -911,12 +915,12 @@ async def etapa_7_baja_y_purga(m: Mundo, a: Negocio, b: Negocio, c1: uuid.UUID, 
 
     # No queda PII de A en end_customers, notifications_log.last_error, payments.webhook_payload ni bot_sessions.
     clientes = await m.db.fetch(
-        "select phone, name, extra_data, channel_user_id, deleted_at from public.end_customers where tenant_id = $1",
+        "select phone, name, extra_data, deleted_at from public.end_customers where tenant_id = $1",
         a.tenant_id,
     )
     assert len(clientes) == 2
     for c in clientes:
-        assert (c["phone"], c["name"], c["channel_user_id"]) == (None, None, None) and c["deleted_at"] is not None
+        assert (c["phone"], c["name"]) == (None, None) and c["deleted_at"] is not None
         assert c["extra_data"] in ("{}", {})
     assert not await m.db.fetchval(
         "select count(*) from public.notifications_log where tenant_id = $1 and last_error is not null", a.tenant_id
