@@ -7,10 +7,9 @@
 El logo llega como cuerpo binario (no multipart) y su tipo se decide por los bytes, nunca por el `Content-Type` ni el
 nombre del archivo. El tope de 1 MB lo cumple el middleware de límite de body (413) y, por defensa, el cliente de
 Storage (413). Un tipo inválido es 422 `logo_tipo_invalido`; settings que superarían el tope, 422
-`settings_demasiado_grandes`;
-Storage caído o sin configurar, 503
-`almacenamiento_no_disponible` (nunca 500). Los errores no reflejan lo recibido. Las reglas y la orquestación están en
-`marca_local`; este módulo solo traduce HTTP.
+`settings_demasiado_grandes`; Storage caído o sin configurar, 503 `almacenamiento_no_disponible` (nunca 500). Las
+respuestas de subir y quitar el logo traen además `logo_url`, la URL pública del logo guardado (ver `url_logo`). Los
+errores no reflejan lo recibido. Las reglas y la orquestación están en `marca_local`; este módulo solo traduce HTTP.
 """
 
 from typing import Annotated, Any
@@ -31,6 +30,7 @@ from dashboard_backend.dependencias import dependencias_de, identidad_actual
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_catalogo import AparienciaParche
 from dashboard_backend.respuestas_settings import SettingsOut
+from dashboard_backend.url_logo import salida_con_logo
 
 router = APIRouter(tags=["local"])
 
@@ -94,7 +94,7 @@ async def subir_logo(request: Request, identidad: Identidad) -> Any:
         raise _http_desde_almacenamiento(e) from None
     except ERRORES_DOMINIO as e:
         raise _http_desde_dominio(e) from None
-    return {"settings": settings}
+    return salida_con_logo(request, identidad.tenant_id, settings)
 
 
 @router.delete("/local/logo", response_model=SettingsOut, response_model_exclude_unset=True)
@@ -106,7 +106,7 @@ async def borrar_logo(request: Request, identidad: Identidad) -> Any:
         raise _http_desde_almacenamiento(e) from None
     except ERRORES_DOMINIO as e:
         raise _http_desde_dominio(e) from None
-    return {"settings": settings}
+    return salida_con_logo(request, identidad.tenant_id, settings)
 
 
 @router.patch("/local/apariencia", response_model=SettingsOut, response_model_exclude_unset=True)

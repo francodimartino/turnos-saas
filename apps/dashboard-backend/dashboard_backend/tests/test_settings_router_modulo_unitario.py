@@ -60,7 +60,7 @@ async def test_piezas_falsas_por_app_state():
     app.include_router(rutas_settings.router)
     r = await _cliente(app).get("/local/settings")
     assert r.status_code == 200
-    assert r.json() == {"settings": {"a": 1}}
+    assert r.json() == {"settings": {"a": 1}, "logo_url": None}
 
 
 async def test_piezas_falsas_por_dependency_overrides():
@@ -73,7 +73,7 @@ async def test_piezas_falsas_por_dependency_overrides():
     app.include_router(rutas_settings.router)
     app.dependency_overrides[dependencias.transaccion] = tx_falsa
     r = await _cliente(app).get("/local/settings")
-    assert r.json() == {"settings": {"b": 2}}
+    assert r.json() == {"settings": {"b": 2}, "logo_url": None}
 
 
 async def test_el_permiso_de_escritura_tambien_se_sobreescribe(monkeypatch):

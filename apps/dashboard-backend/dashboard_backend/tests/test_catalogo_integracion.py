@@ -485,7 +485,7 @@ async def test_reglas_y_bloqueos_exigen_manage_schedule_para_escribir(app, escen
 
 
 async def test_settings_se_leen_y_se_mezclan_sin_pisar_lo_otro(a, escenario, db_superuser):
-    assert (await a("GET", "/local/settings")).json() == {"settings": {}}
+    assert (await a("GET", "/local/settings")).json() == {"settings": {}, "logo_url": None}
     r = await a(
         "PATCH",
         "/local/settings",
@@ -498,7 +498,7 @@ async def test_settings_se_leen_y_se_mezclan_sin_pisar_lo_otro(a, escenario, db_
         "booking_approval_timeout_hours": 48,
         "campos": ["dni"],
     }
-    assert (await a("GET", "/local/settings")).json() == r.json()
+    assert (await a("GET", "/local/settings")).json()["settings"] == r.json()["settings"]
     guardado = await db_superuser.fetchval(
         "select settings::text from public.tenants where id = $1", escenario["tenant"]["a"]
     )
@@ -537,7 +537,7 @@ async def test_settings_exigen_manage_schedule_para_escribir_y_leer_cualquier_st
 
 async def test_aislamiento_de_settings(a, b, db_superuser, escenario):
     await a("PATCH", "/local/settings", {"settings": {"direccion": "Solo de A"}})
-    assert (await b("GET", "/local/settings")).json() == {"settings": {}}
+    assert (await b("GET", "/local/settings")).json() == {"settings": {}, "logo_url": None}
     await b("PATCH", "/local/settings", {"settings": {"direccion": "Solo de B"}})
     assert (await a("GET", "/local/settings")).json()["settings"]["direccion"] == "Solo de A"
     assert (await b("GET", "/local/settings")).json()["settings"]["direccion"] == "Solo de B"

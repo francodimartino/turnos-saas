@@ -66,4 +66,26 @@ describe("restricciones de seguridad del frontend", () => {
     expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*unsafe-inline/);
     expect(directivas["frame-ancestors"]).toEqual(["'none'"]);
   });
+
+  it("la CSP permite en img-src solo el host de Supabase Storage (el logo guardado), sin comodines ni https: abierto", () => {
+    const vercel = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
+      headers: { headers: { key: string; value: string }[] }[];
+    };
+    const csp = vercel.headers
+      .flatMap((h) => h.headers)
+      .find((h) => h.key === "Content-Security-Policy")?.value;
+    const imagenes = csp!
+      .split(";")
+      .map((d) => d.trim().split(/\s+/))
+      .find(([nombre]) => nombre === "img-src")!
+      .slice(1);
+    const [propios, externos] = [
+      imagenes.filter((v) => v.startsWith("'") || v.endsWith(":")),
+      imagenes.filter((v) => !v.startsWith("'") && !v.endsWith(":")),
+    ];
+    expect(propios).toEqual(["'self'", "data:", "blob:"]);
+    // Un único origen exacto: el host del proyecto de Supabase, con https y sin ruta ni comodín.
+    expect(externos).toHaveLength(1);
+    expect(externos[0]).toMatch(/^https:\/\/[a-z0-9]{20}\.supabase\.co$/);
+  });
 });

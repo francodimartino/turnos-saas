@@ -194,11 +194,12 @@ async def test_forma_de_settings(entorno):
             "booking_min_notice_minutes": 30,
             "end_customer_extra_fields": ["dni", {"key": "obra_social", "label": "Obra social"}, {"key": "peso"}],
             "clave_propia": {"a": [1, 2.5, None]},
-        }
+        },
+        "logo_url": None,
     }
     conn.fila = {"settings": {}}
     r = await http(app).get("/local/settings", headers=_h(False))
-    assert r.json() == {"settings": {}}
+    assert r.json() == {"settings": {}, "logo_url": None}
 
 
 # --- staff -------------------------------------------------------------------------------------------------------

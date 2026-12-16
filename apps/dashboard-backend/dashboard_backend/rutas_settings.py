@@ -1,6 +1,6 @@
 """Settings del local (`tenants.settings`, ARCHITECTURE.md §2.10, §3.2, §7.1).
 
-  GET   /local/settings    cualquier staff activo del tenant
+  GET   /local/settings    cualquier staff activo del tenant (con `logo_url`, la URL pública del logo guardado)
   PATCH /local/settings    manage_schedule   (no admite `logo_ruta`, ni con null: 422 `logo_no_editable`)
 
 Body del PATCH: `{"settings": {...}}`, una mezcla de primer nivel: cada clave enviada reemplaza a la existente y
@@ -19,7 +19,7 @@ demás son de Franco y no se pueden tocar desde acá aunque vengan en el body.
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from platform_auth import Permiso
 from turnos_dominio.settings_tenant import CLAVE_LOGO, MAX_BYTES_SETTINGS
 from turnos_http import error_http, no_encontrado
@@ -29,6 +29,7 @@ from dashboard_backend.dependencias import Transaccion, transaccion, transaccion
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_catalogo import SettingsParche
 from dashboard_backend.respuestas_settings import SettingsOut
+from dashboard_backend.url_logo import salida_con_logo
 
 router = APIRouter(tags=["local"])
 
@@ -40,11 +41,12 @@ GestionaAgenda = Annotated[Transaccion, Depends(tx_gestiona_agenda)]
 
 
 @router.get("/local/settings", response_model=SettingsOut, response_model_exclude_unset=True)
-async def leer_settings(tx: Lectura) -> Any:
+async def leer_settings(request: Request, tx: Lectura) -> Any:
     try:
-        return {"settings": await settings_local.leer_settings(tx.conn, tx.sesion.tenant_id)}
+        settings = await settings_local.leer_settings(tx.conn, tx.sesion.tenant_id)
     except settings_local.ErrorLocalInexistente:
         raise no_encontrado("El local") from None
+    return salida_con_logo(request, tx.sesion.tenant_id, settings)
 
 
 @router.patch("/local/settings", response_model=SettingsOut, response_model_exclude_unset=True)
