@@ -4,7 +4,7 @@
 -- purga. El reclamo con dos conexiones concurrentes está en tests/integracion/test_notification_outbox.py (pgTAP
 -- corre en una sola sesión).
 begin;
-select plan(117);
+select plan(102);
 
 do $$
 declare
@@ -287,11 +287,6 @@ select is((select string_agg(r, ',' order by r)  -- 22
                                'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, 'public.outbox_destinatarios(uuid, uuid)', 'execute')),
   null, 'outbox_destinatarios (interna): ningún rol la ejecuta');
-select is((select string_agg(r, ',' order by r)  -- +
-             from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
-                               'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
-            where has_function_privilege(r, 'public.reclamar_avisos_telegram(integer, integer, integer)', 'execute')),
-  null, 'reclamar_avisos_telegram: ningún rol de aplicación la ejecuta');
 select is((select string_agg(r, ',' order by r)  -- 23
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
                                'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
@@ -309,7 +304,6 @@ select is_empty($q$select p.oid::regprocedure::text  -- 25
                  'public.registrar_entrega_outbox(uuid, text, text, text)'::regprocedure,
                  'public.encolar_aviso_negocio(text, jsonb, integer)'::regprocedure,
                  'public.outbox_destinatarios(uuid, uuid)'::regprocedure,
-                 'public.reclamar_avisos_telegram(integer, integer, integer)'::regprocedure,
                  'public.claim_notification_outbox(integer, integer, integer)'::regprocedure,
                  'public.complete_notification_outbox(uuid, text, text, integer)'::regprocedure)
    and a.grantee = 0$q$,
@@ -319,12 +313,11 @@ select is((select count(*)::int from pg_proc p  -- 26
                             'public.registrar_entrega_outbox(uuid, text, text, text)'::regprocedure,
                             'public.encolar_aviso_negocio(text, jsonb, integer)'::regprocedure,
                             'public.outbox_destinatarios(uuid, uuid)'::regprocedure,
-                            'public.reclamar_avisos_telegram(integer, integer, integer)'::regprocedure,
-                            'public.claim_notification_outbox(integer, integer, integer)'::regprocedure,
+                                       'public.claim_notification_outbox(integer, integer, integer)'::regprocedure,
                             'public.complete_notification_outbox(uuid, text, text, integer)'::regprocedure)
               and p.prosecdef
               and (p.proconfig @> array['search_path=""'] or p.proconfig @> array['search_path='])),
-  7, 'las siete funciones son SECURITY DEFINER con search_path vacío');
+  6, 'las seis funciones son SECURITY DEFINER con search_path vacío');
 
 select is(pg_temp.como('scheduler_job', '00000000-0000-0000-0000-0000000075a1',  -- +
   $q$select count(*)::text from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000750001')$q$),
@@ -621,135 +614,6 @@ select is((select o.status from public.notification_outbox o where o.id = '00000
   'failed', 'y queda failed (dead-letter)');
 
 -- ---------------------------------------------------------------------------
--- reclamar_avisos_telegram: solo lo que atendía el job de vencimiento (hoy ningún proceso la llama)
--- ---------------------------------------------------------------------------
--- Fichas: c7 con un único canal verificado, un Telegram (reclamable); c1 con Telegram, email y WhatsApp verificados;
--- c8 con dos Telegram verificados; c9 con Telegram y WhatsApp verificados; c6 con solo un email.
-insert into public.end_customers (id, tenant_id) values
-  ('00000000-0000-0000-0000-0000000075c7', '00000000-0000-0000-0000-0000000075a1'),
-  ('00000000-0000-0000-0000-0000000075c8', '00000000-0000-0000-0000-0000000075a1'),
-  ('00000000-0000-0000-0000-0000000075c9', '00000000-0000-0000-0000-0000000075a1');
-insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
-  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c7', 'telegram', 'tg-75-7', now()),
-  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c8', 'telegram', 'tg-75-8', now()),
-  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c8', 'telegram', 'tg-75-8b', now()),
-  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c9', 'telegram', 'tg-75-9', now()),
-  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c9', 'whatsapp', 'wa-75-9', now());
--- R11 única reclamable (c7, plantilla de turno). R12 cambio de horario (c7). R13 negocio. R14 solo email (c6).
--- R15 Telegram y email (c1). R16 dos Telegram (c8). R17 Telegram y WhatsApp (c9).
-insert into public.notification_outbox (id, tenant_id, end_customer_id, destino, channel, template, params) values
-  ('00000000-0000-0000-0000-000000750011', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c7', 'cliente', 'telegram',
-   'turno_vencido', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000750012', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c7', 'cliente', 'telegram',
-   'cambio_horario_aprobado', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000750014', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c6', 'cliente', 'email',
-   'turno_confirmado', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000750015', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c1', 'cliente', 'telegram',
-   'turno_cancelado', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000750016', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c8', 'cliente', 'telegram',
-   'turno_movido', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000750017', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c9', 'cliente', 'telegram',
-   'reserva_confirmada', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}');
-insert into public.notification_outbox (id, tenant_id, destino, template, params) values
-  ('00000000-0000-0000-0000-000000750013', '00000000-0000-0000-0000-0000000075a1', 'negocio', 'aviso_negocio_reserva', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}');
--- R20: ficha de un único Telegram (c7) cuyo envío ya figura registrado como sent, con los reclamos agotados.
-insert into public.notification_outbox (id, tenant_id, end_customer_id, destino, channel, template, params, attempts,
-                                        entregas)
-  select '00000000-0000-0000-0000-000000750020', '00000000-0000-0000-0000-0000000075a1',
-         '00000000-0000-0000-0000-0000000075c7', 'cliente', 'telegram', 'turno_cancelado',
-         '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'::jsonb, 5,
-         jsonb_build_object('cc:' || cc.id::text, jsonb_build_object('estado', 'sent'))
-    from public.canales_cliente cc where cc.identificador = 'tg-75-7';
-select is(pg_temp.como('bot_service', '',  -- +
-  $q$select count(*)::text from public.reclamar_avisos_telegram()$q$),
-  'err 42501', 'bot_service no puede reclamar solo por Telegram');
-select is(pg_temp.como('', '', $q$select count(*)::text from public.reclamar_avisos_telegram(0)$q$),  -- +
-  'err 22023', 'un límite inválido se rechaza');
-select is(pg_temp.como('', '',  -- +
-  $q$select string_agg(right(id::text, 2), ',' order by id) from public.reclamar_avisos_telegram(500)
-      where id::text like '00000000-0000-0000-0000-0000007500%'$q$),
-  '11', 'solo se reclama la fila de la ficha con un único canal verificado, un Telegram, y plantilla de turno');
-select is((select status || ':' || attempts || ':' || (processed_at is not null)::text from public.notification_outbox  -- +
-            where id = '00000000-0000-0000-0000-000000750020'),
-  'sent:5:true', 'la fila cuyo Telegram ya figura entregado se cierra sent: no se reclama ni va a failed');
-select is((select string_agg(right(id::text, 2) || ':' || attempts, ',' order by id) from public.notification_outbox  -- +
-            where id::text like '00000000-0000-0000-0000-00000075001%'),
-  '11:1,12:0,13:0,14:0,15:0,16:0,17:0', 'las filas que el job no atiende no consumen intentos');
-select is(pg_temp.como('', '',  -- +
-  $q$select count(*)::text from public.reclamar_avisos_telegram(500)
-      where id::text like '00000000-0000-0000-0000-00000075001%'$q$),
-  '0', 'la fila reclamada queda arrendada y las demás siguen sin reclamarse en la corrida siguiente');
-update public.notification_outbox set attempts = 5, next_attempt_at = now() - interval '1 minute'
- where id::text like '00000000-0000-0000-0000-00000075001%';
-select is(pg_temp.como('', '',  -- +
-  $q$select count(*)::text from public.reclamar_avisos_telegram(500, 300, 5)
-      where id::text like '00000000-0000-0000-0000-00000075001%'$q$),
-  '0', 'con los reclamos agotados no se devuelve nada');
-select is((select string_agg(right(id::text, 2) || ':' || status, ',' order by id) from public.notification_outbox  -- +
-            where id::text like '00000000-0000-0000-0000-00000075001%'),
-  '11:failed,12:pending,13:pending,14:pending,15:pending,16:pending,17:pending',
-  'el dead-letter cierra solo la fila de un único Telegram: las demás, aun con intentos agotados, quedan pending');
--- Telegram entregado con intentos disponibles (R21): se cierra sent sin reclamarse. Entrega failed (R22): NO se cierra
--- como sent y sigue su curso normal (se reclama; con los reclamos agotados va a failed).
-insert into public.notification_outbox (id, tenant_id, end_customer_id, destino, channel, template, params, attempts,
-                                        entregas)
-  select '00000000-0000-0000-0000-000000750021', '00000000-0000-0000-0000-0000000075a1',
-         '00000000-0000-0000-0000-0000000075c7', 'cliente', 'telegram', 'turno_movido',
-         '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'::jsonb, 1,
-         jsonb_build_object('cc:' || cc.id::text, jsonb_build_object('estado', 'sent'))
-    from public.canales_cliente cc where cc.identificador = 'tg-75-7';
-insert into public.notification_outbox (id, tenant_id, end_customer_id, destino, channel, template, params, attempts,
-                                        entregas)
-  select '00000000-0000-0000-0000-000000750022', '00000000-0000-0000-0000-0000000075a1',
-         '00000000-0000-0000-0000-0000000075c7', 'cliente', 'telegram', 'turno_rechazado',
-         '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'::jsonb, 0,
-         jsonb_build_object('cc:' || cc.id::text, jsonb_build_object('estado', 'failed', 'error', 'x'))
-    from public.canales_cliente cc where cc.identificador = 'tg-75-7';
-select is(pg_temp.como('', '',  -- +
-  $q$select string_agg(right(id::text, 2), ',' order by id) from public.reclamar_avisos_telegram(500)
-      where id::text like '00000000-0000-0000-0000-00000075002%'$q$),
-  '22', 'solo se reclama la fila con la entrega failed: la de Telegram entregado no');
-select is((select string_agg(right(id::text, 2) || ':' || status || ':' || attempts, ',' order by id)  -- +
-             from public.notification_outbox where id::text like '00000000-0000-0000-0000-00000075002%'),
-  '20:sent:5,21:sent:1,22:pending:1',
-  'la de Telegram entregado se cierra sent sin consumir intentos; la de entrega failed sigue pending (reclamada)');
-update public.notification_outbox set attempts = 5, next_attempt_at = now() - interval '1 minute'
- where id = '00000000-0000-0000-0000-000000750022';
-select is(pg_temp.como('', '',  -- +
-  $q$select count(*)::text from public.reclamar_avisos_telegram(500, 300, 5)
-      where id = '00000000-0000-0000-0000-000000750022'$q$),
-  '0', 'con los reclamos agotados la fila con entrega failed no se devuelve');
-select is((select status from public.notification_outbox where id = '00000000-0000-0000-0000-000000750022'),  -- +
-  'failed', 'y va a failed (curso normal), no se cierra como sent');
--- Si la ficha suma un canal verificado después del encolado, la fila deja de reclamarse
-update public.notification_outbox set status = 'pending', processed_at = null, attempts = 0,
-       next_attempt_at = now() - interval '1 minute' where id = '00000000-0000-0000-0000-000000750011';
-insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
-  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c7', 'email', 'siete@mail.test', now());
-select is(pg_temp.como('', '',  -- +
-  $q$select count(*)::text from public.reclamar_avisos_telegram(500)
-      where id = '00000000-0000-0000-0000-000000750011'$q$),
-  '0', 'una ficha que verifica un segundo canal deja de ser reclamable por el job');
-
--- Una fila reclamable por cada una de las 7 plantillas de turno (ficha cb con un único canal verificado, un Telegram).
-insert into public.end_customers (id, tenant_id) values ('00000000-0000-0000-0000-0000000075cb', '00000000-0000-0000-0000-0000000075a1');
-insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
-  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'telegram', 'tg-75-11', now());
-insert into public.notification_outbox (id, tenant_id, end_customer_id, destino, channel, template, params) values
-  ('00000000-0000-0000-0000-000000007540', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'turno_vencido', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000007541', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'turno_confirmado', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000007542', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'turno_rechazado', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000007543', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'turno_cancelado', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000007544', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'turno_movido', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000007545', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'reserva_confirmada', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}'),
-  ('00000000-0000-0000-0000-000000007546', '00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075cb', 'cliente', 'telegram', 'reserva_pendiente', '{"booking_id": "00000000-0000-0000-0000-0000000075f1"}');
-select is(pg_temp.como('', '',  -- +
-  $q$select string_agg(template, ',' order by template) from public.reclamar_avisos_telegram(500)
-      where end_customer_id = '00000000-0000-0000-0000-0000000075cb'$q$),
-  'reserva_confirmada,reserva_pendiente,turno_cancelado,turno_confirmado,turno_movido,turno_rechazado,turno_vencido',
-  'reclamar_avisos_telegram devuelve las siete plantillas de turno de una ficha con un único Telegram');
-
--- ---------------------------------------------------------------------------
 -- Anonimización y purga
 -- ---------------------------------------------------------------------------
 select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000075a1', true);
@@ -760,7 +624,7 @@ select is((select count(*)::int from public.notification_outbox o  -- 86
   0, 'anonimizar borra los avisos del cliente');
 select is((select count(*)::int from public.notification_outbox o  -- 87
             where o.tenant_id = '00000000-0000-0000-0000-0000000075a1' and o.destino = 'negocio'),
-  5, 'y no toca los avisos al negocio (no son de ninguna ficha)');
+  4, 'y no toca los avisos al negocio (no son de ninguna ficha)');
 insert into public.notification_outbox (tenant_id, destino, template, params) values
   ('00000000-0000-0000-0000-0000000075a3', 'negocio', 'aviso_negocio_reserva', '{}');
 select pg_temp.como('purge_job', '',

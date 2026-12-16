@@ -13,6 +13,7 @@
 --                                    canales_cliente (telegram, si no whatsapp), con la misma regla de notify.
 --      find_dormant_end_customer y reactivate_end_customer  reconocen la ficha dormida solo por el pseudónimo.
 --    reflejar_canal_en_end_customer (y su trigger) se borra: copiaba el canal a las columnas que desaparecen.
+--    reclamar_avisos_telegram también se borra: no la llama ningún proceso ni la ejecuta ningún rol.
 --
 -- 2) channel_user_hash SE CONSERVA. Es el pseudónimo HMAC(tenant | canal | identificador) que permite el recontacto
 --    de §2.3 (quien pidió el borrado vuelve a escribir y se le ofrece reactivar su ficha): el canal ya va dentro del
@@ -37,6 +38,11 @@
 -- ---------------------------------------------------------------------------
 drop trigger if exists canales_cliente_reflejar_en_end_customer on public.canales_cliente;
 drop function if exists public.reflejar_canal_en_end_customer();
+
+-- reclamar_avisos_telegram: función del reclamo del job de vencimiento que ya nadie llama (el job solo vence y
+-- encola; el envío es del servicio enviador) y que ningún rol puede ejecutar desde la migración
+-- 20260103004520_scheduler_job_recorte_de_funciones.sql. Se borra con las demás cosas que dependían del canal viejo.
+drop function if exists public.reclamar_avisos_telegram(integer, integer, integer);
 
 create or replace function public.anonymize_end_customer_core(p_id uuid, p_actor_type text, p_actor_id uuid)
 returns void

@@ -257,7 +257,6 @@ insert into denegado values
   -- enviador: funciones sin EXECUTE
   ('enviador', $q$select public.enqueue_notification(gen_random_uuid(), 'telegram', 'turno_confirmado')$q$, 'enviador no ejecuta enqueue_notification'),
   ('enviador', $q$select public.encolar_aviso_negocio('aviso_negocio_reserva', '{}'::jsonb)$q$, 'enviador no ejecuta encolar_aviso_negocio'),
-  ('enviador', 'select * from public.reclamar_avisos_telegram(10, 300, 5)', 'enviador no ejecuta reclamar_avisos_telegram'),
   ('enviador', 'select public.prune_notification_outbox()', 'enviador no ejecuta prune_notification_outbox'),
   ('enviador', $q$select * from public.resolver_slug_tenant('roles-web-a')$q$, 'enviador no ejecuta resolver_slug_tenant'),
   ('enviador', 'select public.anonymize_end_customer(gen_random_uuid())', 'enviador no ejecuta anonymize_end_customer'),

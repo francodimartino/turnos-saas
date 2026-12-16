@@ -305,17 +305,17 @@ async def test_la_ficha_de_otro_tenant_no_se_lee_ni_se_avisa(conectar_como, db_s
 
 
 @pytest.mark.parametrize(("canales", "inmediato", "origen", "demora"), CASOS_DE_CANALES)
-async def test_la_condicion_de_envio_inmediato_coincide_con_la_del_reclamo(
+async def test_solo_telegram_es_verdad_solo_con_un_unico_canal_verificado_que_es_telegram(
     conectar_como, db_superuser, dos_tenants, canales, inmediato, origen, demora
 ):
-    """`solo_telegram` y `reclamar_avisos_telegram` (función SQL que ningún rol ejecuta hoy) deciden igual."""
+    """El envío inmediato vale solo si la ficha vigente tiene exactamente un canal verificado y es un Telegram."""
     tenant, _ = dos_tenants["a"]
     cliente = await _ficha(db_superuser, tenant, canales)
     dashboard = await conectar_como("dashboard_service")
     async with dashboard.transaction():
         await _contexto(dashboard, tenant)
         ficha = await leer_ficha_para_aviso(dashboard, cliente)
-        outbox_id = await encolar_aviso_cliente(
+        await encolar_aviso_cliente(
             dashboard,
             end_customer_id=cliente,
             canal=origen,
@@ -325,5 +325,3 @@ async def test_la_condicion_de_envio_inmediato_coincide_con_la_del_reclamo(
             primer_intento_en_segundos=0,
         )
     assert ficha is not None and ficha.solo_telegram is inmediato
-    reclamadas = await db_superuser.fetch("select id from public.reclamar_avisos_telegram(500, 60, 5)")
-    assert (outbox_id in [f["id"] for f in reclamadas]) is inmediato

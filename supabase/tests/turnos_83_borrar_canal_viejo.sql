@@ -104,12 +104,7 @@ select is(  -- 16
     where has_function_privilege(r, 'public.anonymize_end_customer_core(uuid, text, uuid)', 'execute')
        or has_function_privilege(r, 'public.unir_end_customers_core(uuid, uuid, text, uuid)', 'execute')),
   null, 'las funciones internas de anonimizar y unir no las ejecuta ningún rol de aplicación');
-select is(  -- 17
-  (select string_agg(r, ',' order by r) from unnest(array['bot_service', 'dashboard_service', 'web_reservas',
-     'platform_admin', 'platform_admin_readonly', 'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated',
-     'service_role']) r
-    where has_function_privilege(r, 'public.reclamar_avisos_telegram(integer, integer, integer)', 'execute')),
-  null, 'reclamar_avisos_telegram sigue sin ningún rol que la ejecute');
+select hasnt_function('public', 'reclamar_avisos_telegram', 'reclamar_avisos_telegram ya no existe');  -- 17
 
 select * from finish();
 rollback;

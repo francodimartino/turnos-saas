@@ -32,7 +32,7 @@ insert into definer_esperadas values
   ('podar_reservas_web_ip_del_tenant'), ('borrar_reservas_web_ip_de_tenant_purgado'),
   ('tenants_validar_slug'), ('tenants_borrar_slugs_anteriores'), ('resolver_slug_tenant'), ('cambiar_slug_tenant'),
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('encolar_aviso_negocio'),
-  ('reclamar_avisos_telegram'), ('consultar_entregas_outbox');
+  ('consultar_entregas_outbox');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -41,8 +41,7 @@ insert into definer_esperadas values
 -- borrar_datos_web_de_tenant_purgado, podar_reservas_web_ip_del_tenant, borrar_reservas_web_ip_de_tenant_purgado,
 -- podar_codigos_web_del_tenant, podar_codigos_web_vencidos (esta se concede
 -- cuando exista quien la llame), avisos_negocio_destinatarios_email, avisos_negocio_verificar_tenant,
--- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox),
--- reclamar_avisos_telegram (ningún proceso la llama).
+-- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox).
 create temp table esperado (fn text, rol text);
 insert into esperado values
   ('custom_access_token_hook', 'supabase_auth_admin'),
@@ -171,9 +170,8 @@ select is_empty(
 -- scheduler_job solo ejecuta lo que usa el job de vencimiento: no lee secretos de Vault ni consume el outbox
 select ok(not has_function_privilege('scheduler_job', 'public.get_integration_secret(uuid)', 'execute')
           and not has_function_privilege('scheduler_job', 'public.find_integration(text, uuid)', 'execute')
-          and not has_function_privilege('scheduler_job', 'public.claim_notification_outbox(integer, integer, integer)', 'execute')
-          and not has_function_privilege('scheduler_job', 'public.reclamar_avisos_telegram(integer, integer, integer)', 'execute'),
-  'scheduler_job no puede ejecutar get_integration_secret, find_integration, claim_notification_outbox ni reclamar_avisos_telegram');
+          and not has_function_privilege('scheduler_job', 'public.claim_notification_outbox(integer, integer, integer)', 'execute'),
+  'scheduler_job no puede ejecutar get_integration_secret, find_integration ni claim_notification_outbox');
 select is(
   (select string_agg(fn, ',' order by fn) from v_acls where rol = 'scheduler_job'),
   'expire_pending_bookings,prune_bot_sessions,prune_notification_outbox,revert_expired_booking_changes',

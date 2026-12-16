@@ -10,10 +10,10 @@ envío inmediato no la cerró, la envía él). Con cualquier otro canal verifica
 Telegram) no se envía al instante ni se cierra la fila: queda `pending` con primer intento inmediato (0 segundos) y la
 envía el servicio enviador por todos los canales verificados. Una ficha sin ningún canal verificado no recibe fila
 (`sin_canal`) y una anonimizada tampoco.
-`solo_telegram` es la condición del envío inmediato (y la que `reclamar_avisos_telegram`, función SQL que hoy no llama
-ningún proceso, aplica en SQL): ficha vigente con exactamente un canal verificado en `canales_cliente` y que ese canal
-sea un Telegram. Se lee en la transacción del cambio (`leer_ficha_para_aviso`); un canal que otra transacción verifique
-después de esa lectura y antes del COMMIT no se ve, y en ese caso el envío inmediato cierra la fila como antes.
+`solo_telegram` es la condición del envío inmediato: ficha vigente con exactamente un canal verificado en
+`canales_cliente` y que ese canal sea un Telegram. Se lee en la transacción del cambio (`leer_ficha_para_aviso`);
+un canal que otra transacción verifique después de esa lectura y antes del COMMIT no se ve, y en ese caso el envío
+inmediato cierra la fila como antes.
 
 El job de vencimiento aplica la misma regla de quién recibe aviso (ficha vigente con al menos un canal verificado,
 con el canal de origen de `canal_origen`) en las funciones SQL `expire_pending_bookings` y

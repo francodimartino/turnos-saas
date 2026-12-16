@@ -275,3 +275,35 @@ def test_la_verificacion_y_el_borrado_van_en_el_mismo_bloque_y_conservan_lo_que_
         and "execute $q$" in bloque
         and "cc.end_customer_id = ec.id" in bloque
     )
+
+
+# --- reclamar_avisos_telegram: borrada con las columnas viejas -------------------------------------------------------
+
+
+def test_la_migracion_borra_reclamar_avisos_telegram_y_ya_no_existe_ni_se_llama():
+    sql = _migracion_sin_comentarios()
+    assert "drop function if exists public.reclamar_avisos_telegram(integer, integer, integer);" in sql
+    assert "public.reclamar_avisos_telegram" not in _funciones_vigentes()
+    llamadores = []
+    for raiz in ("apps", "platform", "scripts", "tests", "supabase/tests", "docs", "ARCHITECTURE.md", "AGENTS.md"):
+        base = RAIZ / raiz
+        archivos = [base] if base.is_file() else [p for p in base.rglob("*") if p.is_file()]
+        for ruta in archivos:
+            rel = ruta.relative_to(RAIZ).as_posix()
+            if (
+                ruta.suffix not in {".py", ".sql", ".md"}
+                or "node_modules" in rel
+                or "rls-policy-templates" in rel
+                or rel.startswith("supabase/tests/platform_")  # copias que arma el CI
+                or rel
+                in {
+                    "tests/test_end_customers_sin_canal_viejo.py",
+                    "tests/test_migracion_outbox_multicanal.py",  # leen migraciones históricas
+                    "tests/test_migracion_scheduler_job_recorte.py",
+                    "supabase/tests/turnos_83_borrar_canal_viejo.sql",
+                }
+            ):
+                continue
+            if "reclamar_avisos_telegram" in ruta.read_text(encoding="utf-8", errors="ignore"):
+                llamadores.append(rel)
+    assert llamadores == []
