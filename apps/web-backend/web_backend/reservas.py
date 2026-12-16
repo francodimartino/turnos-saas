@@ -180,6 +180,10 @@ def parsear_inicio(texto: str) -> datetime:
         raise InicioInvalido from None
     if inicio.tzinfo is None or inicio.utcoffset() is None:
         raise InicioInvalido
+    try:
+        inicio.astimezone(ZONA_HORARIA)
+    except OverflowError:  # un instante en el borde del calendario no tiene hora local del negocio
+        raise InicioInvalido from None
     return inicio
 
 

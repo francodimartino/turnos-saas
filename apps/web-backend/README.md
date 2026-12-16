@@ -35,6 +35,10 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   datos de la ficha, límites, tope por IP, alta del turno con `turnos_dominio.alta.crear_turno` y avisos en el outbox;
   sin FastAPI), el SQL en `consultas_reservas.py`, la versión de la política en `politica.py` y los cuerpos y
   respuestas en `esquemas_reservas.py` y `respuestas_reservas.py`.
+- `rutas_cambios.py`: router de cancelar y mover un turno propio y de los horarios para moverlo, solo traduce HTTP. Las
+  reglas están en `cambios_turno.py` (aplica `turnos_dominio.cambios`, traduce sus errores y encola los avisos; sin
+  FastAPI). `peticion.py` tiene lo que comparten las rutas con sesión: el 401 que borra la cookie y la lectura del cuerpo
+  después de la sesión.
 - `rutas_datos.py`: router de los datos propios (ver y borrar), solo traduce HTTP. La lectura y el borrado están en
   `datos_propios.py` y el SQL en `consultas_datos.py`; la re-autenticación que habilita ambos está en `acceso.py`.
 - `dependencias.py`: pool, reloj, configuración y los clientes de Turnstile y del email desde `app.state`; la
@@ -51,6 +55,9 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 | `GET /negocios/{slug}/sesion` | `{autenticada: true, expira_en_seg}` si la cookie es una sesión vigente de este negocio; si no, 401 `sesion_invalida` y borra la cookie. |
 | `POST /negocios/{slug}/sesion/cerrar` | Revoca la sesión al instante y borra la cookie. 401 si no hay una sesión vigente. |
 | `POST /negocios/{slug}/reservas` | Exige la sesión del negocio. Cuerpo `{servicio_id, profesional_id, inicio, nombre, telefono, acepta_politica, version_politica}` (`inicio` con zona horaria; `nombre` y `telefono` solo si la ficha todavía no los tiene; `acepta_politica` y `version_politica` solo si la persona no aceptó la versión vigente). 201 `{id, estado, servicio, profesional, inicio, fin, vence_en}`: `estado` es `confirmed` o, si el negocio tiene que aprobarla, `pending` con `vence_en`. |
+| `POST /negocios/{slug}/reservas/{id}/cancelar` | Exige la sesión del negocio y que el turno sea de esa persona. 200 `{id, estado: "cancelled", inicio, fin}`. Aplica el plazo del negocio (`cancelacion_plazo_horas`, 24 por defecto): pasado el plazo es 409 `fuera_de_plazo` con `horas_plazo`, para que la web diga que contacte al negocio. Encola el aviso al cliente y al negocio en la misma transacción. |
+| `POST /negocios/{slug}/reservas/{id}/mover` | Misma sesión y mismo plazo. Cuerpo `{inicio}` (con zona horaria). 200 `{id, resultado, inicio, fin, inicio_propuesto, fin_propuesto, cambio_vence_en}`: con `resultado: "movido"` el turno ya está en `inicio`; con `"pendiente_de_aprobacion"` (turno confirmado de un servicio con aprobación) el original sigue reservado y el nuevo horario espera al negocio hasta `cambio_vence_en`. Un pedido pendiente de aprobación se mueve directo. Avisa al negocio (y al cliente solo si se movió directo). |
+| `GET /negocios/{slug}/reservas/{id}/huecos?desde=&hasta=` | Exige la sesión y que el turno sea de esa persona. Misma forma que `GET /negocios/{slug}/huecos`, pero el servicio y el profesional son los del turno, el propio turno no cuenta como ocupado (se puede correrlo a un horario que se solape con el actual) y su horario actual no se ofrece. Solo para un turno que todavía se puede cambiar: 409 si está fuera de plazo, ya no está vigente o tiene un cambio esperando al negocio. |
 | `GET /negocios/{slug}/mis-turnos` | Exige la sesión del negocio. `{turnos[{id, servicio, profesional, inicio, fin, estado}]}`: solo los turnos pendientes o confirmados que todavía no terminaron de la persona de la sesión (hasta 50, del más próximo al más lejano). |
 | `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`. |
 | `GET /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. `{nombre, telefono, email, canales[{canal, identificador, verificado}], politica: {version, aceptada_at} \| null}` de la propia ficha, nada más. |
@@ -162,8 +169,13 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 409 | `politica_desactualizada` | La versión de la política que mandó el cliente no es la vigente. |
 | 422 | `datos_requeridos` | La ficha no tiene nombre o teléfono y el pedido no los trae. |
 | 422 | `nombre_invalido`, `telefono_invalido`, `inicio_invalido` | Nombre vacío o con caracteres de control; teléfono que no es un número válido; horario sin zona horaria o mal formado. |
-| 422 | `anticipacion_insuficiente`, `fecha_fuera_de_rango` | El horario está antes de la anticipación mínima del negocio o más allá de 90 días. |
+| 422 | `anticipacion_insuficiente`, `fecha_fuera_de_rango` | El horario está antes de la anticipación mínima del negocio o más allá de 90 días (al reservar y al mover). |
 | 409 | `horario_ocupado` | El horario no está libre. |
+| 404 | `no_encontrado` | Al cancelar, mover o pedir horarios de un turno: no existe, es de otra persona o de otro negocio, o el id no tiene forma de id (todos dan la misma respuesta). |
+| 409 | `fuera_de_plazo` | Faltan menos horas que el plazo del negocio para el turno (o ya pasó); trae `horas_plazo`. |
+| 409 | `turno_no_modificable`, `cambio_ya_pendiente` | El turno ya estaba cancelado o terminado; o ya hay un cambio de horario esperando al negocio. |
+| 422 | `horario_pasado`, `horario_sin_cambios` | El horario nuevo ya pasó o es el que el turno ya tiene. |
+| 503 | `operacion_para_reintentar` | Un deadlock o fallo de serialización persistió tras reintentar una vez (con `Retry-After: 1`). |
 | 409 | `tope_de_turnos_activos` | La persona ya tiene el máximo de turnos pendientes o confirmados del negocio. |
 | 429 | `demasiadas_reservas` | Tope de reservas por hora de la persona o de la IP (con `Retry-After`). |
 | 422 | `email_invalido` | El email no tiene forma de email (minúsculas, solo ASCII, hasta 254 caracteres). |

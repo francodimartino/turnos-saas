@@ -27,3 +27,20 @@ class TurnoPropioOut(BaseModel):
 
 class MisTurnosOut(BaseModel):
     turnos: list[TurnoPropioOut]
+
+
+class CancelacionOut(BaseModel):
+    id: uuid.UUID
+    estado: str  # siempre `cancelled`
+    inicio: datetime
+    fin: datetime
+
+
+class MovimientoOut(BaseModel):
+    id: uuid.UUID
+    resultado: str  # `movido`, o `pendiente_de_aprobacion` si el negocio tiene que aprobar el cambio
+    inicio: datetime  # el horario vigente: el nuevo si se movió, el original si el cambio espera al negocio
+    fin: datetime
+    inicio_propuesto: datetime | None  # el horario pedido, solo si espera la aprobación del negocio
+    fin_propuesto: datetime | None
+    cambio_vence_en: datetime | None  # hasta cuándo espera la respuesta del negocio

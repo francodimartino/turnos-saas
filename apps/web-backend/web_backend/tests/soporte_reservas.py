@@ -11,8 +11,9 @@ import copy
 import json
 import math
 import uuid
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 
+import asyncpg
 from turnos_dominio import alta, avisos, cambios, consulta
 from turnos_queries.bloqueo import SQL_BLOQUEAR_PROFESIONAL
 
@@ -21,6 +22,7 @@ from web_backend.tests.soporte_acceso import NO_MANEJADA, EstadoAcceso
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC no existe en Python 3.10
 VENTANA_SEG = 3600
+CONEXION_CAIDA = "caida"  # en `fallas`: en vez de un SQLSTATE, una conexión que se corta
 
 
 class ErrorDeBase(Exception):
@@ -46,6 +48,8 @@ class EstadoReservas:
         self.outbox: list[dict] = []
         self.canales_extra: dict[uuid.UUID, list[str]] = {}  # canales verificados además del email del acceso
         self.pila_savepoints: list[tuple] = []
+        # Fragmento de SQL -> SQLSTATE que la base levanta al correr una sentencia que lo contenga (deadlock, caída...).
+        self.fallas: dict[str, str] = {}
         self.inicio_tx: tuple = self._estado()
 
     # -- datos de prueba ------------------------------------------------------------------------------------------
@@ -62,6 +66,28 @@ class EstadoReservas:
         }
         # Agenda de los lunes de 9 a 18 (0 = domingo en la base).
         self.reglas.setdefault(profesional, []).append((1, time(9, 0), time(18, 0)))
+
+    def agregar_turno(
+        self, tenant, ficha_id, servicio, profesional, inicio, *, duracion=30, status="confirmed", vence=None
+    ) -> dict:
+        """Un turno ya guardado (de cualquier persona), sin pasar por la reserva: no deja avisos ni auditoría."""
+        fila = {
+            "id": uuid.uuid4(),
+            "tenant_id": tenant,
+            "end_customer_id": ficha_id,
+            "service_id": servicio,
+            "professional_id": profesional,
+            "inicio": inicio,
+            "fin": inicio + timedelta(minutes=duracion),
+            "status": status,
+            "pending_expires_at": vence,
+            "created_at": self.ahora,
+            "starts_at_propuesto": None,
+            "ends_at_propuesto": None,
+            "cambio_pendiente_expira_at": None,
+        }
+        self.bookings.append(fila)
+        return fila
 
     def ficha(self, ficha_id: uuid.UUID) -> dict | None:
         """La ficha con sus datos; las que creó el acceso por código nacen sin nombre, teléfono ni política."""
@@ -134,18 +160,45 @@ class EstadoReservas:
         if consulta_sql == SQL_BLOQUEAR_PROFESIONAL:
             self.acceso.bloqueos.append("profesional:" + ":".join(args))
             return True
-        if consulta_sql == "savepoint crear_turno":
+        if consulta_sql.startswith("savepoint "):
             self.savepoint()
             return True
-        if consulta_sql == "rollback to savepoint crear_turno":
+        if consulta_sql.startswith("rollback to savepoint "):
             self.volver_al_savepoint()
             return True
-        if consulta_sql == "release savepoint crear_turno":
+        if consulta_sql.startswith("release savepoint "):
             self.liberar_savepoint()
+            return True
+        if consulta_sql == cambios.SQL_ACORTAR_VENCIMIENTO:
+            self._falla(consulta_sql)
+            tenant, booking_id, limite = args
+            for b in self.bookings:
+                if b["tenant_id"] == tenant and b["id"] == booking_id and b["status"] == "pending":
+                    b["pending_expires_at"] = min(b["pending_expires_at"], limite)
             return True
         return False
 
+    def _falla(self, consulta_sql: str) -> None:
+        for fragmento, sqlstate in self.fallas.items():
+            if fragmento in consulta_sql:
+                if sqlstate == CONEXION_CAIDA:
+                    raise asyncpg.InterfaceError("conexión caída")
+                raise ErrorDeBase(sqlstate)
+
     def fetchrow(self, consulta_sql: str, args: tuple):
+        self._falla(consulta_sql)
+        if consulta_sql in (cambios.SQL_CARGAR_TURNO, cambios.SQL_CARGAR_TURNO_BLOQUEANDO):
+            return self._cargar_turno(*args)
+        if consulta_sql == cambios.SQL_CANCELAR:
+            return self._cancelar(*args)
+        if consulta_sql == cambios.SQL_PROPONER_CAMBIO:
+            return self._proponer(*args)
+        if consulta_sql == cambios.SQL_DESCARTAR_CAMBIO:
+            return self._descartar(*args)
+        if consulta_sql == alta.SQL_MOVER_TURNO:
+            return self._mover(*args)
+        if consulta_sql == sql.SQL_TURNO_PARA_MOVER:
+            return self._turno_para_mover(*args)
         if consulta_sql == sql.SQL_FICHA_DE_SESION:
             ficha = self.ficha(args[1])
             if ficha is None or not self._visible(args[0]) or ficha["tenant_id"] != args[0] or ficha["deleted_at"]:
@@ -179,6 +232,7 @@ class EstadoReservas:
         return NO_MANEJADA
 
     def fetch(self, consulta_sql: str, args: tuple):
+        self._falla(consulta_sql)
         if consulta_sql == sql.SQL_MIS_TURNOS:
             return self._mis_turnos(*args)
         if consulta_sql == alta.SQL_LIBERAR_VENCIDOS:
@@ -190,6 +244,11 @@ class EstadoReservas:
         return NO_MANEJADA
 
     def fetchval(self, consulta_sql: str, args: tuple):
+        self._falla(consulta_sql)
+        if consulta_sql == cambios.SQL_PLAZO:
+            return self.settings.get(args[0], {}).get("cancelacion_plazo_horas")
+        if consulta_sql == cambios.SQL_ANTICIPACION:
+            return self.settings.get(args[0], {}).get("booking_min_notice_minutes")
         if consulta_sql == consulta._SQL_SERVICIO:
             for (tenant, profesional, servicio), p in self.catalogo.items():
                 if servicio == args[0] and profesional == args[1] and self._visible(tenant) and p["activo"]:
@@ -288,6 +347,9 @@ class EstadoReservas:
             "status": estado,
             "pending_expires_at": vence,
             "created_at": self.ahora,
+            "starts_at_propuesto": None,
+            "ends_at_propuesto": None,
+            "cambio_pendiente_expira_at": None,
         }
         self.bookings.append(fila)
         return {"id": fila["id"], "status": estado, "pending_expires_at": vence}
@@ -317,12 +379,105 @@ class EstadoReservas:
                 )
         return filas
 
-    def _ocupados(self, profesional, desde, hasta, _excluir):
-        return [
+    def _ocupados(self, profesional, desde, hasta, excluir):
+        ocupados = [
             {"inicio": b["inicio"], "fin": b["fin"]}
             for b in self.bookings
-            if b["professional_id"] == profesional and self._ocupa(b) and b["inicio"] < hasta and desde < b["fin"]
+            if b["professional_id"] == profesional
+            and b["id"] != excluir
+            and self._ocupa(b)
+            and b["inicio"] < hasta
+            and desde < b["fin"]
         ]
+        ocupados += [
+            {"inicio": b["starts_at_propuesto"], "fin": b["ends_at_propuesto"]}
+            for b in self.bookings
+            if b["professional_id"] == profesional
+            and b["id"] != excluir
+            and self._propuesta_vigente(b)
+            and b["starts_at_propuesto"] < hasta
+            and desde < b["ends_at_propuesto"]
+        ]
+        return ocupados
+
+    def _propuesta_vigente(self, b: dict) -> bool:
+        return (
+            b["status"] == "confirmed"
+            and b.get("starts_at_propuesto") is not None
+            and b["cambio_pendiente_expira_at"] > self.ahora
+        )
+
+    def _turno(self, tenant, booking_id) -> dict | None:
+        if not self._visible(tenant):
+            return None
+        for b in self.bookings:
+            if b["id"] == booking_id and b["tenant_id"] == tenant:
+                return b
+        return None
+
+    def _cargar_turno(self, tenant, booking_id, ficha_id):
+        b = self._turno(tenant, booking_id)
+        if b is None or (ficha_id is not None and b["end_customer_id"] != ficha_id):
+            return None
+        pareja = self.catalogo.get((tenant, b["professional_id"], b["service_id"]))
+        return {**b, "modo": "approval" if pareja is None else pareja["modo"]}
+
+    def _turno_para_mover(self, tenant, booking_id, ficha_id, ahora):
+        b = self._turno(tenant, booking_id)
+        if b is None or b["end_customer_id"] != ficha_id:
+            return None
+        return {
+            "status": b["status"],
+            "service_id": b["service_id"],
+            "professional_id": b["professional_id"],
+            "inicio": b["inicio"],
+            "fin": b["fin"],
+            "pending_expires_at": b["pending_expires_at"],
+            "cambio_pendiente": b.get("starts_at_propuesto") is not None and b["cambio_pendiente_expira_at"] > ahora,
+        }
+
+    def _cancelar(self, tenant, booking_id):
+        b = self._turno(tenant, booking_id)
+        if b is None or b["status"] not in ("pending", "confirmed"):
+            return None
+        b["status"] = "cancelled"
+        return {"id": booking_id}
+
+    def _choca(self, propio: dict, inicio, fin) -> bool:
+        """El exclusion constraint: otro turno no cancelado, o la propuesta vigente de otro, ocupa ese rango."""
+        for b in self.bookings:
+            if b["id"] == propio["id"] or b["professional_id"] != propio["professional_id"]:
+                continue
+            if b["status"] != "cancelled" and b["inicio"] < fin and inicio < b["fin"]:
+                return True
+            if self._propuesta_vigente(b) and b["starts_at_propuesto"] < fin and inicio < b["ends_at_propuesto"]:
+                return True
+        return False
+
+    def _proponer(self, tenant, booking_id, inicio, fin, vence):
+        b = self._turno(tenant, booking_id)
+        if b is None or b["status"] != "confirmed" or b["starts_at_propuesto"] is not None:
+            return None
+        if self._choca(b, inicio, fin):
+            raise ErrorDeBase("23P01")
+        b["starts_at_propuesto"], b["ends_at_propuesto"], b["cambio_pendiente_expira_at"] = inicio, fin, vence
+        return {"id": booking_id}
+
+    def _descartar(self, tenant, booking_id):
+        b = self._turno(tenant, booking_id)
+        if b is None or b["status"] != "confirmed" or b["starts_at_propuesto"] is None:
+            return None
+        b["starts_at_propuesto"] = b["ends_at_propuesto"] = b["cambio_pendiente_expira_at"] = None
+        return {"id": booking_id}
+
+    def _mover(self, tenant, booking_id, inicio, fin):
+        b = self._turno(tenant, booking_id)
+        if b is None:
+            return None
+        if self._choca(b, inicio, fin):
+            raise ErrorDeBase("23P01")
+        b["inicio"], b["fin"] = inicio, fin
+        return {"id": booking_id}
 
     def _ficha_para_aviso(self, ficha_id):
         ficha = self.ficha(ficha_id)
