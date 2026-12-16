@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime
 from http.cookies import SimpleCookie
 
+import asyncpg
 import pytest
 import sentry_sdk
 from turnos_observabilidad import configurar_logging
@@ -601,6 +602,26 @@ async def test_si_la_base_falla_al_borrar_es_503_y_la_sesion_sigue():
     r = await http(app).delete(RUTA, headers=_con_origen(token))
     assert r.status_code == 503 and r.json()["detail"]["codigo"] == "base_no_disponible"
     assert pool.conn.acceso.anonimizados == [] and pool.conn.acceso.sesiones[0]["revocada"] is False
+
+
+async def test_si_la_base_no_puede_pseudonimizar_el_canal_de_chat_es_503_sin_datos_y_la_sesion_sigue(logs):
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    original = pool.conn.fetchval
+
+    async def falla(sql, *args):
+        if sql == consultas_datos.SQL_ANONIMIZAR:
+            raise asyncpg.CheckViolationError(f"violates check constraint para {EMAIL_NORMALIZADO}")
+        return await original(sql, *args)
+
+    pool.conn.fetchval = falla  # type: ignore[method-assign]
+    r = await http(app).delete(RUTA, headers=_con_origen(token))
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "borrado_no_disponible"
+    assert EMAIL_NORMALIZADO not in r.text and "set-cookie" not in r.headers
+    assert pool.conn.acceso.anonimizados == [] and pool.conn.acceso.sesiones[0]["revocada"] is False
+    assert "ROLLBACK" in pool.conn.sentencias() or "COMMIT" not in pool.conn.sentencias()[-1:]
+    assert EMAIL_NORMALIZADO not in logs.getvalue() and "borrado_no_disponible" in logs.getvalue()
+    assert (await http(app).get(RUTA, headers=_con_cookie(token))).status_code == 200
 
 
 # --- Entradas con tope y errores que no reflejan el input -----------------------------------------------------------

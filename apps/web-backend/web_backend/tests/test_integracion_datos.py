@@ -6,6 +6,8 @@ la auditoría y el aislamiento entre negocios con dos tenants.
 """
 
 import json
+import secrets
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from http.cookies import SimpleCookie
 
@@ -381,3 +383,89 @@ async def test_cada_persona_ve_solo_su_ficha_aunque_haya_otras_en_el_mismo_negoc
     assert r1.json()["email"] == EMAIL_NORMALIZADO and r1.json()["nombre"] is None
     assert r2.json()["email"] == "dos@ejemplo.test" and r2.json()["nombre"] == "Dos"
     assert "dos@ejemplo.test" not in r1.text and EMAIL_NORMALIZADO not in r2.text
+
+
+# --- Ficha con email y Telegram verificados: el borrado necesita la clave que pseudonimiza el chat -----------
+
+NOMBRE_CLAVE_CANAL = "channel_user_hmac_key"
+
+
+@asynccontextmanager
+async def _clave_de_canales(db, *, presente: bool):
+    """Deja la clave de Vault que usa la anonimización presente o ausente mientras dura el bloque, y la restaura."""
+    original = await db.fetchval(
+        "select decrypted_secret from vault.decrypted_secrets where name = $1 order by created_at desc limit 1",
+        NOMBRE_CLAVE_CANAL,
+    )
+    await db.execute("delete from vault.secrets where name = $1", NOMBRE_CLAVE_CANAL)
+    if presente:
+        await db.fetchval("select vault.create_secret($1, $2)", original or secrets.token_hex(16), NOMBRE_CLAVE_CANAL)
+    try:
+        yield
+    finally:
+        await db.execute("delete from vault.secrets where name = $1", NOMBRE_CLAVE_CANAL)
+        if original:
+            await db.fetchval("select vault.create_secret($1, $2)", original, NOMBRE_CLAVE_CANAL)
+
+
+async def _ficha_con_telegram(db, tenant):
+    ficha = await db.fetchval(
+        "insert into public.end_customers (tenant_id, email, channel, channel_user_id) "
+        "values ($1, $2, 'telegram', $3) returning id",
+        tenant,
+        EMAIL_NORMALIZADO,
+        "tg-" + secrets.token_hex(4),
+    )
+    await db.execute(
+        "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
+        "select $1, $2, 'telegram', channel_user_id, now() from public.end_customers where id = $2",
+        tenant,
+        ficha,
+    )
+    return ficha
+
+
+async def test_borrar_una_ficha_con_email_y_telegram_verificados_borra_todo_y_deja_la_sesion_en_401(
+    servicio, escenario, db_superuser
+):
+    slug, tenant = escenario["slug_a"], escenario["a"]
+    ficha = await _ficha_con_telegram(db_superuser, tenant)
+    async with _clave_de_canales(db_superuser, presente=True):
+        token = await _abrir_sesion(servicio, slug, tenant)
+        cliente = http(servicio)
+        ruta = f"/negocios/{slug}/mis-datos"
+        ver = await cliente.get(ruta, headers=_cookie(token, tenant))
+        assert sorted(c["canal"] for c in ver.json()["canales"]) == ["email", "telegram"]
+        r = await cliente.delete(ruta, headers=_con_origen(token, tenant))
+        assert r.status_code == 204 and _borrada(r, tenant)
+    fila = await db_superuser.fetchrow(
+        "select email, channel_user_id, channel_user_hash, deleted_at from public.end_customers where id = $1", ficha
+    )
+    assert fila["email"] is None and fila["channel_user_id"] is None and fila["deleted_at"] is not None
+    assert fila["channel_user_hash"] is not None  # el pseudónimo que permite el recontacto, sin el identificador
+    for tabla in ("canales_cliente", "sesiones_web", "codigos_web"):
+        assert await db_superuser.fetchval(f"select count(*) from public.{tabla} where tenant_id = $1", tenant) == 0
+    assert (await cliente.get(ruta, headers=_cookie(token, tenant))).status_code == 401
+
+
+async def test_sin_la_clave_de_vault_el_borrado_es_503_y_no_deja_la_ficha_a_medias(servicio, escenario, db_superuser):
+    slug, tenant = escenario["slug_a"], escenario["a"]
+    ficha = await _ficha_con_telegram(db_superuser, tenant)
+    token = await _abrir_sesion(servicio, slug, tenant)
+    cliente = http(servicio)
+    ruta = f"/negocios/{slug}/mis-datos"
+    async with _clave_de_canales(db_superuser, presente=False):
+        r = await cliente.delete(ruta, headers=_con_origen(token, tenant))
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "borrado_no_disponible"
+    assert EMAIL_NORMALIZADO not in r.text and "set-cookie" not in r.headers
+    fila = await db_superuser.fetchrow("select email, deleted_at from public.end_customers where id = $1", ficha)
+    assert fila["email"] == EMAIL_NORMALIZADO and fila["deleted_at"] is None
+    assert await db_superuser.fetchval("select count(*) from public.canales_cliente where tenant_id = $1", tenant) == 2
+    assert await db_superuser.fetchval("select count(*) from public.sesiones_web where revocada_at is null") == 1
+    assert (
+        await db_superuser.fetchval("select count(*) from public.audit_log where action = 'anonymize_end_customer'")
+        == 0
+    )
+    # La conexión sigue sana y la sesión vale: con la clave puesta de nuevo, el borrado funciona.
+    async with _clave_de_canales(db_superuser, presente=True):
+        assert (await cliente.delete(ruta, headers=_con_origen(token, tenant))).status_code == 204

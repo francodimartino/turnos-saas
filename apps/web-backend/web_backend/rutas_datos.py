@@ -7,12 +7,16 @@ Los dos exigen una sesión vigente de este negocio (401 `sesion_invalida`, que b
 verificado hace menos de 10 minutos: el del ingreso o el de `POST /negocios/{slug}/sesion/reautenticar`. Sin esa
 verificación reciente responden 403 `requiere_codigo_reciente`; la sesión sigue valiendo. La ficha es siempre la de la
 sesión: ningún dato del pedido elige de quién se leen o se borran los datos. El borrado repetido es un 401, porque la
-sesión desapareció con la ficha. `DELETE` exige `Origin` propio como cualquier método que escribe (`MiddlewareOrigen`).
+sesión desapareció con la ficha. Si la base no puede
+pseudonimizar el canal de chat de la ficha, 503 `borrado_no_disponible` y no se toca nada.
+`DELETE` exige `Origin` propio como cualquier método que escribe (`MiddlewareOrigen`).
 """
 
+import logging
 import uuid
 from typing import Annotated, Any
 
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from turnos_http import error_http, no_encontrado
 
@@ -22,6 +26,7 @@ from web_backend.respuestas_acceso import CanalOut, MisDatosOut, PoliticaOut
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
 router = APIRouter(tags=["datos propios"])
+_log = logging.getLogger("web_backend")
 
 Pool = Annotated[Any, Depends(pool_actual)]
 
@@ -77,9 +82,21 @@ async def ver_mis_datos(slug: Slug, request: Request, pool: Pool):
 async def borrar_mis_datos(slug: Slug, request: Request, pool: Pool):
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
-        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-            sesion = await _sesion_con_verificacion_reciente(conn, request, resuelto.tenant_id)
-            await datos_propios.borrar(conn, sesion.end_customer_id)
+        try:
+            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                sesion = await _sesion_con_verificacion_reciente(conn, request, resuelto.tenant_id)
+                await datos_propios.borrar(conn, sesion.end_customer_id)
+        except asyncpg.CheckViolationError as error:
+            # Sin la clave de Vault la función no puede pseudonimizar el canal de chat y falla cerrada: la transacción
+            # se deshace, la ficha queda entera y la sesión sigue. Nada de lo recibido ni de la persona va al log.
+            _log.warning(
+                "borrado_no_disponible", extra={"error_tipo": type(error).__name__, "sqlstate": error.sqlstate}
+            )
+            raise error_http(
+                503,
+                "borrado_no_disponible",
+                "No pudimos borrar tus datos ahora. Probá de nuevo en unos minutos.",
+            ) from None
     respuesta = Response(status_code=204)
     cookie_sesion.borrar(respuesta, resuelto.tenant_id)
     return respuesta

@@ -122,6 +122,7 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 422 | `email_invalido` | El email no tiene forma de email (minúsculas, solo ASCII, hasta 254 caracteres). |
 | 422 | `fecha_invalida`, `rango_invalido`, `rango_demasiado_grande`, `fecha_fuera_de_rango` | Fechas del pedido de huecos. |
 | 503 | `base_no_disponible`, `servicio_ocupado` | Base caída, rol sin permiso, pool agotado o consulta vencida (con `Retry-After`). |
+| 503 | `borrado_no_disponible` | La base no pudo anonimizar la ficha (por ejemplo, falta la clave que pseudonimiza su canal de chat): no se tocó nada y la sesión sigue. |
 | 503 | `turnstile_no_disponible`, `envio_no_disponible` | Turnstile o el proveedor de email no responden (con `Retry-After`). |
 | 500 | `error_interno` | Excepción no prevista: respuesta genérica; el detalle va solo a Sentry, sin datos personales. |
 
