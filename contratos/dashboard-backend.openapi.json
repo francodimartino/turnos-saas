@@ -2070,6 +2070,17 @@
       },
       "SettingsOut": {
         "properties": {
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Url"
+          },
           "settings": {
             "$ref": "#/components/schemas/SettingsLocalOut"
           }

@@ -37,4 +37,12 @@ class SettingsLocalOut(BaseModel):
 
 
 class SettingsOut(BaseModel):
+    """Los settings del local y, donde se muestra el logo, su URL pública.
+
+    `logo_url` sale en `GET /local/settings` y en `POST` y `DELETE /local/logo`: es la URL del logo guardado
+    (`logo_ruta`), o `null` si no hay logo o no se puede armar una URL válida para este negocio. Las demás respuestas
+    con settings no la traen.
+    """
+
     settings: SettingsLocalOut
+    logo_url: StrictStr | None = None

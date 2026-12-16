@@ -71,9 +71,12 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 - `/apariencia` (`manage_schedule`, oculta sin ese permiso): logo, colores y plazo de cancelación, con vista previa.
   - Logo: `POST` y `DELETE /local/logo`. El archivo se valida antes de enviarlo (PNG, JPG o WebP por tipo MIME **y**
     extensión, hasta 1 MB = 1 048 576 bytes, sin SVG); el backend vuelve a validar por los bytes. El cuerpo viaja como
-    binario (`solicitar(..., { binario })`), no multipart. Las respuestas de estos endpoints no traen la URL del logo:
-    la vista previa muestra la imagen elegida o la última subida en esa sesión (un `blob:` local, por eso la CSP de
-    `vercel.json` permite `blob:` en `img-src`); tras recargar solo se avisa que hay un logo guardado.
+    binario (`solicitar(..., { binario })`), no multipart. `GET /local/settings` y las respuestas de subir y quitar el
+    logo traen `logo_url`, la URL pública del logo guardado (`null` si no hay logo o no se pudo armar): la vista previa
+    la muestra al entrar, al recargar y tras subir, reemplazar o quitar. Un archivo elegido que todavía no se subió se
+    previsualiza antes con un `blob:` local. Si la imagen no carga, o hay logo guardado pero sin URL, la vista previa
+    avisa que hay un logo guardado en vez de mostrar una imagen rota. Guardar colores o plazo no cambia el logo
+    mostrado; `logo_ruta` sigue en los settings y es lo que indica que hay un logo guardado.
   - Colores (`#RRGGBB`, vacío = sin color propio) y plazo de cancelación (entero de 0 a 720 horas, vacío = 24 horas):
     `PATCH /local/apariencia`, que solo recibe lo que cambió (`null` borra la clave). `logo_ruta` no se edita por
     `PATCH /local/settings` (422 `logo_no_editable`).
@@ -150,4 +153,4 @@ emails y teléfonos en los mensajes de error. Los datos de Sentry se guardan en 
 
 `vercel.json` reescribe todas las rutas a `index.html` (SPA) y agrega cabeceras de seguridad (CSP, `nosniff`,
 `X-Frame-Options`, `Referrer-Policy`). En Vercel: framework Vite, directorio raíz `apps/dashboard-frontend`,
-variables `VITE_API_URL`, `VITE_SENTRY_DSN` y, opcional, `VITE_TURNSTILE_SITE_KEY`. La CSP permite `https://challenges.cloudflare.com` solo en `script-src` y `frame-src`, y `blob:` en `img-src` (vista previa del logo antes de subirlo).
+variables `VITE_API_URL`, `VITE_SENTRY_DSN` y, opcional, `VITE_TURNSTILE_SITE_KEY`. La CSP permite `https://challenges.cloudflare.com` solo en `script-src` y `frame-src`, y, en `img-src`, `blob:` (vista previa del logo antes de subirlo) y el host del proyecto de Supabase (`https://<proyecto>.supabase.co`, donde el bucket público `logos` sirve el logo guardado); si cambia el proyecto, hay que actualizar ese host en `vercel.json`.

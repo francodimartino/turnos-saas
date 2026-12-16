@@ -20,12 +20,19 @@ const error = (status: number, codigo: string): RespuestaFalsa => ({
   status,
   cuerpo: { detail: { codigo, mensaje: TEXTO_DEL_BACKEND } },
 });
+const URL_LOGO = `https://proyecto.supabase.ejemplo.test/storage/v1/object/public/logos/t-1/${RUTA_LOGO}`;
+const URL_LOGO_NUEVO = "https://proyecto.supabase.ejemplo.test/storage/v1/object/public/logos/t-1/logo-fedcba9876543210fedcba9876543210.png";
+/** Respuesta de apariencia (PATCH): trae solo los settings, como el backend. */
 const ok = (settings: object): RespuestaFalsa => ({ cuerpo: { settings } });
+/** Respuesta de leer, subir o quitar el logo: trae además `logo_url`, la URL del logo guardado o `null`. */
+const okLogo = (settings: object, logoUrl?: string | null): RespuestaFalsa => ({
+  cuerpo: { settings, logo_url: logoUrl !== undefined ? logoUrl : "logo_ruta" in settings ? URL_LOGO : null },
+});
 
 function base(extra: Record<string, ManejadorFalso | RespuestaFalsa[]> = {}, settings: object = SETTINGS) {
   return instalarBackend({
     "GET /auth/sesion": [OWNER],
-    "GET /local/settings": [ok(settings)],
+    "GET /local/settings": [okLogo(settings)],
     ...extra,
   });
 }
@@ -104,7 +111,7 @@ describe("logo: validación en el cliente", () => {
   });
 
   it("acepta un archivo de exactamente 1 MB y lo envía con su tipo", async () => {
-    const backend = base({ "POST /local/logo": () => ok(CON_LOGO) });
+    const backend = base({ "POST /local/logo": () => okLogo(CON_LOGO) });
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     await u.upload(await screen.findByLabelText("Archivo del logo"), imagen("logo.png", "image/png", 1_048_576));
@@ -147,32 +154,118 @@ describe("logo: validación en el cliente", () => {
   it.each([
     ["un SVG", () => imagen("logo.svg", "image/svg+xml")],
     ["un archivo de más de 1 MB", () => imagen("grande.png", "image/png", 1_048_577)],
-  ])("%s elegido después de una subida de la sesión devuelve la vista previa a la imagen subida", async (_n, invalido) => {
+  ])("%s elegido después de una subida de la sesión devuelve la vista previa al logo guardado", async (_n, invalido) => {
     let n = 0;
     URL.createObjectURL = vi.fn(() => `blob:previa-${++n}`);
-    base({ "POST /local/logo": () => ok(CON_LOGO) });
+    base({ "POST /local/logo": () => okLogo(CON_LOGO) });
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     const input = await screen.findByLabelText("Archivo del logo");
     await u.upload(input, imagen("a.png", "image/png"));
     await u.click(screen.getByRole("button", { name: "Subir logo" }));
     expect(await screen.findByText("Logo guardado.")).toBeInTheDocument();
-    expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", "blob:previa-1");
+    expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", URL_LOGO);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:previa-1");
     await u.upload(screen.getByLabelText("Archivo del logo"), imagen("b.png", "image/png"));
     expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", "blob:previa-2");
     expect(screen.getByText("El logo elegido todavía no se subió.")).toBeInTheDocument();
     await u.upload(screen.getByLabelText("Archivo del logo"), invalido());
-    expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", "blob:previa-1");
+    expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", URL_LOGO);
     expect(screen.queryByText("El logo elegido todavía no se subió.")).not.toBeInTheDocument();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:previa-2");
-    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith("blob:previa-1");
     expect(screen.getByRole("button", { name: "Subir logo" })).toBeDisabled();
+  });
+});
+
+describe("logo guardado: vista previa", () => {
+  it("al entrar (y al recargar la pantalla) muestra el logo guardado con su URL pública", async () => {
+    base({}, CON_LOGO);
+    const { unmount } = montarPantalla(<PaginaApariencia />);
+    const img = await screen.findByAltText("Logo del negocio");
+    expect(img).toHaveAttribute("src", URL_LOGO);
+    expect(screen.queryByText(/Todavía no hay un logo/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Hay un logo guardado/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Quitar logo" })).toBeInTheDocument();
+    unmount();
+    base({}, CON_LOGO);
+    montarPantalla(<PaginaApariencia />);
+    expect(await screen.findByAltText("Logo del negocio")).toHaveAttribute("src", URL_LOGO);
+  });
+
+  it("sin logo guardado no muestra imagen y lo dice", async () => {
+    base();
+    montarPantalla(<PaginaApariencia />);
+    expect(await screen.findByText("Todavía no hay un logo.")).toBeInTheDocument();
+    expect(screen.queryByAltText("Logo del negocio")).not.toBeInTheDocument();
+  });
+
+  it("si la imagen no carga, avisa que hay un logo guardado en vez de dejar una imagen rota", async () => {
+    base({}, CON_LOGO);
+    montarPantalla(<PaginaApariencia />);
+    fireEvent.error(await screen.findByAltText("Logo del negocio"));
+    expect(screen.queryByAltText("Logo del negocio")).not.toBeInTheDocument();
+    expect(screen.getByText(/Hay un logo guardado/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Quitar logo" })).toBeInTheDocument();
+  });
+
+  it("con logo guardado pero sin URL para mostrarlo, avisa que hay un logo guardado", async () => {
+    instalarBackend({ "GET /auth/sesion": [OWNER], "GET /local/settings": [okLogo(CON_LOGO, null)] });
+    montarPantalla(<PaginaApariencia />);
+    expect(await screen.findByText(/Hay un logo guardado/)).toBeInTheDocument();
+    expect(screen.queryByAltText("Logo del negocio")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Quitar logo" })).toBeInTheDocument();
+  });
+
+  it("reemplazar el logo muestra el nuevo, aunque el anterior hubiera fallado al cargar", async () => {
+    base({ "POST /local/logo": () => okLogo(CON_LOGO, URL_LOGO_NUEVO) }, CON_LOGO);
+    const u = usuario();
+    montarPantalla(<PaginaApariencia />);
+    fireEvent.error(await screen.findByAltText("Logo del negocio"));
+    expect(screen.queryByAltText("Logo del negocio")).not.toBeInTheDocument();
+    await u.upload(screen.getByLabelText("Archivo del logo"), imagen("nuevo.png", "image/png"));
+    await u.click(screen.getByRole("button", { name: "Subir logo" }));
+    expect(await screen.findByText("Logo guardado.")).toBeInTheDocument();
+    expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", URL_LOGO_NUEVO);
+  });
+
+  it("si la imagen elegida no se puede mostrar, lo dice sin tocar el logo guardado", async () => {
+    base({}, CON_LOGO);
+    const u = usuario();
+    montarPantalla(<PaginaApariencia />);
+    await u.upload(await screen.findByLabelText("Archivo del logo"), imagen("rota.png", "image/png"));
+    fireEvent.error(screen.getByAltText("Logo del negocio"));
+    expect(screen.queryByAltText("Logo del negocio")).not.toBeInTheDocument();
+    expect(screen.getByText("No se pudo mostrar la imagen elegida.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Quitar logo" })).toBeInTheDocument();
+  });
+
+  it("guardar colores o el plazo no cambia el logo que se ve", async () => {
+    base({ "PATCH /local/apariencia": () => ok({ ...CON_LOGO, cancelacion_plazo_horas: 5 }) }, CON_LOGO);
+    const u = usuario();
+    montarPantalla(<PaginaApariencia />);
+    const plazo = await screen.findByLabelText("Plazo de cancelación (horas)");
+    await u.clear(plazo);
+    await u.type(plazo, "5");
+    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(await screen.findByText("Cambios guardados.")).toBeInTheDocument();
+    expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", URL_LOGO);
+  });
+
+  it("un archivo elegido se previsualiza por encima del guardado, y al descartarlo vuelve el guardado", async () => {
+    base({}, CON_LOGO);
+    const u = usuario();
+    montarPantalla(<PaginaApariencia />);
+    const input = await screen.findByLabelText("Archivo del logo");
+    await u.upload(input, imagen("otro.png", "image/png"));
+    expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", "blob:http://localhost/previa");
+    await u.upload(input, imagen("malo.svg", "image/svg+xml"));
+    expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", URL_LOGO);
   });
 });
 
 describe("logo: subir y quitar", () => {
   it("al subir muestra la vista previa, guarda y deja el estado nuevo (con botón para quitar)", async () => {
-    const backend = base({ "POST /local/logo": () => ok(CON_LOGO) });
+    const backend = base({ "POST /local/logo": () => okLogo(CON_LOGO) });
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     expect(await screen.findByText("Todavía no hay un logo.")).toBeInTheDocument();
@@ -184,16 +277,17 @@ describe("logo: subir y quitar", () => {
     expect(await screen.findByText("Logo guardado.")).toBeInTheDocument();
     expect(backend.cuantas("POST /local/logo")).toBe(1);
     expect(screen.getByRole("button", { name: "Quitar logo" })).toBeInTheDocument();
-    expect(screen.getByAltText("Logo del negocio")).toBeInTheDocument();
+    expect(screen.getByAltText("Logo del negocio")).toHaveAttribute("src", URL_LOGO);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/previa");
     expect(screen.queryByText("El logo elegido todavía no se subió.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Subir logo" })).toBeDisabled();
   });
 
-  it("con un logo guardado avisa que existe y permite quitarlo; tras quitarlo la pantalla lo refleja", async () => {
-    const backend = base({ "DELETE /local/logo": () => ok(SETTINGS) }, CON_LOGO);
+  it("con un logo guardado lo muestra y permite quitarlo; tras quitarlo la pantalla lo refleja", async () => {
+    const backend = base({ "DELETE /local/logo": () => okLogo(SETTINGS) }, CON_LOGO);
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
-    expect(await screen.findByText(/Hay un logo guardado/)).toBeInTheDocument();
+    expect(await screen.findByAltText("Logo del negocio")).toHaveAttribute("src", URL_LOGO);
     await u.click(screen.getByRole("button", { name: "Quitar logo" }));
     expect(await screen.findByText("Logo quitado.")).toBeInTheDocument();
     expect(backend.cuantas("DELETE /local/logo")).toBe(1);
@@ -203,7 +297,7 @@ describe("logo: subir y quitar", () => {
   });
 
   it("quitar un logo recién subido borra también la imagen de la vista previa", async () => {
-    base({ "POST /local/logo": () => ok(CON_LOGO), "DELETE /local/logo": () => ok(SETTINGS) });
+    base({ "POST /local/logo": () => okLogo(CON_LOGO), "DELETE /local/logo": () => okLogo(SETTINGS) });
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     await u.upload(await screen.findByLabelText("Archivo del logo"), imagen("logo.png", "image/png"));
@@ -258,7 +352,7 @@ describe("logo: subir y quitar", () => {
 
   it("subir: un fallo no cambia el logo guardado y un reintento exitoso lo guarda", async () => {
     let intento = 0;
-    base({ "POST /local/logo": () => (++intento === 1 ? error(503, "almacenamiento_no_disponible") : ok(CON_LOGO)) });
+    base({ "POST /local/logo": () => (++intento === 1 ? error(503, "almacenamiento_no_disponible") : okLogo(CON_LOGO)) });
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     await u.upload(await screen.findByLabelText("Archivo del logo"), imagen("logo.png", "image/png"));
@@ -307,7 +401,7 @@ describe("logo: subir y quitar", () => {
   });
 
   it("con la subida en vuelo se deshabilitan los botones y el input, y un segundo clic no envía otra", async () => {
-    const { manejador, soltar } = retenida(ok(CON_LOGO));
+    const { manejador, soltar } = retenida(okLogo(CON_LOGO));
     const backend = base({ "POST /local/logo": manejador }, CON_LOGO);
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
@@ -325,7 +419,7 @@ describe("logo: subir y quitar", () => {
   });
 
   it("con quitar en vuelo se deshabilitan los botones y un segundo clic no envía otra petición", async () => {
-    const { manejador, soltar } = retenida(ok(SETTINGS));
+    const { manejador, soltar } = retenida(okLogo(SETTINGS));
     const backend = base({ "DELETE /local/logo": manejador }, CON_LOGO);
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
@@ -607,7 +701,7 @@ describe("permisos", () => {
 describe("carga", () => {
   it("si no se pueden leer los datos muestra el error y permite reintentar", async () => {
     let intento = 0;
-    base({ "GET /local/settings": () => (++intento === 1 ? error(500, "x") : ok(SETTINGS)) });
+    base({ "GET /local/settings": () => (++intento === 1 ? error(500, "x") : okLogo(SETTINGS)) });
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());

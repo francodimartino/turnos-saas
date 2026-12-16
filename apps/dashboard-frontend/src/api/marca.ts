@@ -2,6 +2,8 @@ import { solicitar } from "./cliente";
 import type { Esquemas } from "./tipos";
 
 export type SettingsMarca = Esquemas["SettingsLocalOut"];
+/** Respuesta de subir o quitar el logo: los settings y la URL pública del logo guardado (`null` si no hay o no se puede mostrar). */
+export type RespuestaLogo = Esquemas["SettingsOut"];
 
 /** Sube el logo: el cuerpo es la imagen tal cual (no multipart). El backend decide el tipo por los bytes. */
 export const subirLogo = (imagen: Blob) =>

@@ -1522,6 +1522,8 @@ export interface components {
         };
         /** SettingsOut */
         SettingsOut: {
+            /** Logo Url */
+            logo_url?: string | null;
             settings: components["schemas"]["SettingsLocalOut"];
         };
         /** SettingsParche */

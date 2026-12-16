@@ -388,10 +388,11 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] Headers verificados con curl sobre el dominio real: `curl -sI https://app.<dominio>/` y
   `curl -sI https://admin.<dominio>/` traen `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y
   `Content-Security-Policy`.
-- [ ] La CSP del dashboard-frontend (`apps/dashboard-frontend/vercel.json`) ya trae `img-src 'self' data: blob:`: `blob:`
-  es lo que permite la vista previa del logo antes de subirlo. Comprobarlo con `curl -sI https://app.<dominio>/` y, en el
-  navegador, que elegir un archivo de logo muestra la vista previa sin errores de CSP en la consola. El admin-frontend
-  no lo lleva ni lo necesita.
+- [ ] La CSP del dashboard-frontend (`apps/dashboard-frontend/vercel.json`) trae `img-src 'self' data: blob:` más el host
+  del proyecto de Supabase (`https://<proyecto>.supabase.co`): `blob:` permite la vista previa del logo antes de subirlo y
+  el host es de donde el bucket público `logos` sirve el logo guardado. Comprobarlo con `curl -sI https://app.<dominio>/` y,
+  en el navegador, que `/apariencia` muestra el logo guardado y la vista previa de un archivo elegido, sin errores de CSP
+  en la consola. Si el proyecto de Supabase cambia, se actualiza ese host. El admin-frontend no lo lleva ni lo necesita.
 - [ ] La CSP de `apps/dashboard-frontend/vercel.json` y `apps/admin-frontend/vercel.json` tiene hoy `connect-src 'self' https:`
   (abierto porque el dominio no estaba definido); la de `apps/web-frontend/vercel.json` ya está acotada
   (`connect-src 'self' https://*.ingest.us.sentry.io`) y se le suma el origen `https://reservas-api.agendemos.ar` (el backend de la web, ya en el Blueprint) cuando el frontend tenga cliente de API; hoy no llama a ningún backend. Con el dominio, acotar `connect-src` al backend de ese frontend (`https://api.<dominio>` o
