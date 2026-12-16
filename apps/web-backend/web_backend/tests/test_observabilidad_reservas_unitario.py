@@ -21,6 +21,7 @@ from web_backend.tests.test_observabilidad_unitario import (  # noqa: F401 - los
     _iniciar_sentry,
     _lineas,
     _sin_secretos,
+    _sin_telefono,
     eventos_de_sentry,
     logs,
 )
@@ -33,8 +34,9 @@ TELEFONO_E164 = "+5491155550123"
 
 def _sin_datos_de_la_persona(texto: str) -> None:
     _sin_secretos(texto)
-    for valor in (NOMBRE_COMPLETO, "Perez", "Gomez", "5555", TELEFONO_E164, IP, IP_CORTA, IP_V6, EMAIL):
+    for valor in (NOMBRE_COMPLETO, "Perez", "Gomez", TELEFONO_E164, IP, IP_CORTA, IP_V6, EMAIL):
         assert valor not in texto, f"salió {valor!r}"
+    _sin_telefono(texto)
 
 
 async def test_reservar_y_ver_los_turnos_no_dejan_datos_de_la_persona_en_los_logs(logs):  # noqa: F811
@@ -107,8 +109,9 @@ async def test_una_excepcion_al_reservar_no_deja_datos_de_la_persona_en_sentry_n
     texto = json.dumps(eventos_de_sentry, default=str)
     for salida in (texto, logs.getvalue(), r.text):
         _sin_secretos(salida)
-        for valor in (IP_CORTA, IP_V6, TELEFONO_E164, "5555"):
+        for valor in (IP_CORTA, IP_V6, TELEFONO_E164):
             assert valor not in salida
+        _sin_telefono(salida)
     assert EMAIL.lower() not in texto and "ana.perez" not in texto
 
 

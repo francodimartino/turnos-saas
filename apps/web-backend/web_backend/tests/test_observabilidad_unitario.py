@@ -4,6 +4,7 @@ import ast
 import io
 import json
 import logging
+import re
 import secrets
 import uuid
 from pathlib import Path
@@ -78,6 +79,9 @@ class _TransporteEnMemoria(Transport):
 def eventos_de_sentry(monkeypatch):
     """Inicia Sentry como lo hace la app (`iniciar_sentry`) pero con un transporte que guarda cada evento."""
     eventos: list[dict] = []
+    # Sin migas heredadas: un evento solo lleva lo que pasó en este test, no los pedidos de los anteriores.
+    for scope in (sentry_sdk.get_global_scope(), sentry_sdk.get_isolation_scope(), sentry_sdk.get_current_scope()):
+        scope.clear_breadcrumbs()
     original = sentry_sdk.init
     monkeypatch.setattr(sentry_sdk, "init", lambda **kw: original(**kw, transport=_TransporteEnMemoria(eventos)))
     yield eventos
@@ -93,6 +97,16 @@ def _iniciar_sentry() -> None:
 def _sin_secretos(texto: str) -> None:
     for secreto in SECRETOS:
         assert secreto not in texto, f"salió {secreto!r}"
+
+
+# El teléfono de prueba entero o en pedazos reconocibles (con su prefijo de área o su parte final). No se busca la
+# racha corta "5555" suelta: es la que trae cualquier timestamp (microsegundos) o id de hilo sin ser el teléfono.
+_PEDAZOS_DEL_TELEFONO = re.compile(r"5555[\s.-]?0123|11[\s.-]?5555")
+
+
+def _sin_telefono(texto: str) -> None:
+    hallado = _PEDAZOS_DEL_TELEFONO.search(texto)
+    assert hallado is None, f"salió parte del teléfono: {hallado.group(0)!r}"
 
 
 # --- Sentry: proyecto del servicio -------------------------------------------------------------------------------
@@ -146,7 +160,7 @@ def test_un_log_con_campos_de_la_persona_los_descarta(logs):
         extra={"email": EMAIL, "codigo": CODIGO, "token": TOKEN, "ip": IP, "nombre": NOMBRE, "telefono": TELEFONO},
     )
     _sin_secretos(logs.getvalue())
-    assert "5555" not in logs.getvalue()
+    _sin_telefono(logs.getvalue())
     assert "evento" in logs.getvalue()
 
 
@@ -199,7 +213,8 @@ async def test_una_excepcion_no_manejada_no_deja_datos_de_la_persona_en_sentry_n
     texto = json.dumps(eventos_de_sentry, default=str)
     _sin_secretos(texto)  # incluye el nombre
     _sin_secretos(logs.getvalue())
-    assert "5555" not in texto and "5555" not in logs.getvalue()
+    _sin_telefono(texto)
+    _sin_telefono(logs.getvalue())
     assert '"estado": 500' in logs.getvalue()
 
 
@@ -488,3 +503,10 @@ def test_el_codigo_no_loguea_el_tipo_de_datos_de_la_persona_en_acceso_ni_externo
         fuente = (PAQUETE / nombre).read_text(encoding="utf-8")
         assert "request.cookies" not in fuente or nombre == "rutas_acceso.py"
         assert "print(" not in fuente
+
+
+def test_la_busqueda_del_telefono_ve_los_pedazos_pero_no_una_racha_de_un_timestamp():
+    for filtrado in ("+54 9 11 5555-0123", "11 5555", "5555-0123", "55550123", "1155550123", "5555 0123"):
+        with pytest.raises(AssertionError):
+            _sin_telefono(f"antes {filtrado} despues")
+    _sin_telefono('"timestamp": "2026-12-16T16:26:26.455554Z", "thread.id": "6912", "pid": 55550')
