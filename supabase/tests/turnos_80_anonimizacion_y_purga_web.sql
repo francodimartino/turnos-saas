@@ -113,9 +113,9 @@ select ok(has_function_privilege('web_reservas', 'public.write_audit_log(text, t
           and not has_table_privilege('web_reservas', 'public.audit_log', 'INSERT'),
   'web_reservas escribe audit_log solo por write_audit_log');  -- 8
 select ok(has_column_privilege('web_reservas', 'public.codigos_web', 'end_customer_id', 'INSERT')
-          and not has_column_privilege('web_reservas', 'public.codigos_web', 'end_customer_id', 'UPDATE')
+          and has_column_privilege('web_reservas', 'public.codigos_web', 'end_customer_id', 'UPDATE')
           and not has_column_privilege('bot_service', 'public.codigos_web', 'end_customer_id', 'SELECT'),
-  'web_reservas inserta codigos_web.end_customer_id y no lo cambia después; el bot no lo ve');  -- 9
+  'web_reservas inserta y liga codigos_web.end_customer_id (al verificar el email); el bot no lo ve');  -- 9
 select throws_ok(
   $$insert into public.codigos_web (tenant_id, end_customer_id, email_hash, codigo_hash, expira_at)
     values ('00000000-0000-0000-0000-0000000080a1', '00000000-0000-0000-0000-000000008201',

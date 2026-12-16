@@ -617,13 +617,22 @@ async def test_la_primera_vez_se_crea_la_ficha_con_el_email_como_canal_verificad
         "web_codigo_pedido",
         "web_codigo_usado",
         "web_ficha_creada",
+        "web_codigos_vinculados",
         "web_canal_email_verificado",
         "web_sesion_creada",
     ]
     for fila in pool.conn.acceso.auditoria:
-        assert fila["tenant"] == str(TENANT_A) and fila["metadata"] is None
+        assert fila["tenant"] == str(TENANT_A)
+        assert fila["metadata"] == ({"cantidad": 1} if fila["accion"] == "web_codigos_vinculados" else None)
     # Desde que se conoce la ficha, ella es el actor.
-    assert [f["actor"] for f in pool.conn.acceso.auditoria[1:]] == [None, str(ficha), str(ficha), str(ficha)]
+    assert [f["actor"] for f in pool.conn.acceso.auditoria[1:]] == [
+        None,
+        str(ficha),
+        str(ficha),
+        str(ficha),
+        str(ficha),
+    ]
+    assert pool.conn.acceso.codigos[0]["end_customer_id"] == ficha
     assert pool.conn.acceso.auditoria[-1]["entidad"] == "sesiones_web"
 
 

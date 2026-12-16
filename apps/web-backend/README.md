@@ -21,8 +21,8 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_IP_HORA`, `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo). De las
   reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por hora desde una misma IP en un negocio; defecto 10, entero de 1 a 1000).
 - `app.py`: fábrica de la app. Middlewares, de afuera hacia adentro: log de la petición (sin query ni cuerpo), headers de
-  seguridad y captura de excepciones (`turnos_seguridad_http`), CORS de un solo origen (`GET` y `POST`, con credenciales
-  por la cookie), límite de cuerpo (`HTTP_MAX_BODY_BYTES`, 16 KiB por defecto), defensa de origen (`MiddlewareOrigen` de
+  seguridad y captura de excepciones (`turnos_seguridad_http`), CORS de un solo origen (`GET`, `POST` y `DELETE`, con
+  credenciales por la cookie), límite de cuerpo (`HTTP_MAX_BODY_BYTES`, 16 KiB por defecto), defensa de origen (`MiddlewareOrigen` de
   `turnos_sesion`) y límite de URL (2048 bytes, `entrada.py`). `/docs`, `/redoc` y `/openapi.json`
   están apagados. `GET /health` da 200 solo si Postgres responde `select 1` (503 sin detalles, con timeout de 3 s).
 - `rutas_negocio.py`: router de módulo, solo traduce HTTP. El dominio no conoce FastAPI: `negocio.py` (resolver el slug,
@@ -35,6 +35,8 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   datos de la ficha, límites, tope por IP, alta del turno con `turnos_dominio.alta.crear_turno` y avisos en el outbox;
   sin FastAPI), el SQL en `consultas_reservas.py`, la versión de la política en `politica.py` y los cuerpos y
   respuestas en `esquemas_reservas.py` y `respuestas_reservas.py`.
+- `rutas_datos.py`: router de los datos propios (ver y borrar), solo traduce HTTP. La lectura y el borrado están en
+  `datos_propios.py` y el SQL en `consultas_datos.py`; la re-autenticación que habilita ambos está en `acceso.py`.
 - `dependencias.py`: pool, reloj, configuración y los clientes de Turnstile y del email desde `app.state`; la
   transacción de cada negocio es `tenant_tx` con el tenant que resolvió la base, nunca uno que venga del pedido.
 
@@ -50,6 +52,9 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 | `POST /negocios/{slug}/sesion/cerrar` | Revoca la sesión al instante y borra la cookie. 401 si no hay una sesión vigente. |
 | `POST /negocios/{slug}/reservas` | Exige la sesión del negocio. Cuerpo `{servicio_id, profesional_id, inicio, nombre, telefono, acepta_politica, version_politica}` (`inicio` con zona horaria; `nombre` y `telefono` solo si la ficha todavía no los tiene; `acepta_politica` y `version_politica` solo si la persona no aceptó la versión vigente). 201 `{id, estado, servicio, profesional, inicio, fin, vence_en}`: `estado` es `confirmed` o, si el negocio tiene que aprobarla, `pending` con `vence_en`. |
 | `GET /negocios/{slug}/mis-turnos` | Exige la sesión del negocio. `{turnos[{id, servicio, profesional, inicio, fin, estado}]}`: solo los turnos pendientes o confirmados que todavía no terminaron de la persona de la sesión (hasta 50, del más próximo al más lejano). |
+| `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`. |
+| `GET /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. `{nombre, telefono, email, canales[{canal, identificador, verificado}], politica: {version, aceptada_at} \| null}` de la propia ficha, nada más. |
+| `DELETE /negocios/{slug}/mis-datos` | Mismas exigencias. Anonimiza la propia ficha con `anonymize_end_customer` (con el rol de la web), lo que borra sus canales, sesiones y códigos, y borra la cookie. 204 sin cuerpo; una segunda vez es 401, porque la sesión ya no existe. |
 | `GET /health` | `{"estado": "ok"}` o 503 `{"estado": "no_disponible"}`. |
 
 Un slug inexistente, de un negocio suspendido o dado de baja, reservado o con forma inválida da el mismo
@@ -64,7 +69,8 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **Qué se guarda.** Solo hashes: el email y la IP como HMAC-SHA-256 con `WEB_CLAVE_HMAC` (la base no ve la clave: sin ella
   un código de 6 dígitos se adivinaría por fuerza bruta desde un volcado), el código también como HMAC y el token de la
   cookie como SHA-256. El token nunca va en un cuerpo de respuesta ni en un log. Cada pedido de código guarda además la
-  ficha del email cuando ya existe (así se borran los códigos al anonimizarla).
+  ficha del email cuando ya existe; los pedidos anteriores a que existiera quedan ligados a ella cuando se verifica el
+  email (así se borran todos los códigos al anonimizarla).
 - **Código.** Se compara con `hmac.compare_digest` (también cuando el email no pidió ningún código). Solo vale el más
   reciente pedido para ese email. Un código equivocado gasta un intento; con 5 gastados ya no se acepta ni el correcto.
   Código inexistente, vencido, usado, sin intentos o equivocado dan la misma respuesta (401 `codigo_invalido`).
@@ -81,7 +87,8 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   contó para el tope y el código ya guardado vence solo.
 - **Auditoría.** Cada escritura deja su fila de `audit_log` por `write_audit_log` con el actor `web` (lo deriva la base
   del rol) y el negocio del contexto: `web_codigo_pedido`, `web_codigo_fallido`, `web_codigo_usado`, `web_ficha_creada`,
-  `web_canal_email_verificado`, `web_sesion_creada` y `web_sesion_cerrada`. Cuando se conoce la ficha, es el actor.
+  `web_canal_email_verificado`, `web_codigos_vinculados`, `web_sesion_creada`, `web_sesion_cerrada` y
+  `web_sesion_reautenticada`. Cuando se conoce la ficha, es el actor.
   La metadata nunca lleva email, IP, código ni token.
 - **CSRF.** Todo método que escribe exige `Origin` igual a `WEB_ORIGIN` (403 `origen_no_permitido`), además de
   `SameSite=Strict` y del CORS de un solo origen.
@@ -118,6 +125,20 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   exactamente 36; lo que no cumple es 422 `parametros_invalidos` sin repetir lo recibido, nunca un 500. Los campos que
   no existen se rechazan.
 
+## Ver y borrar los propios datos
+
+- **Verificación reciente.** Además de la sesión, ver o borrar los datos exige que la sesión haya verificado un código
+  hace menos de 10 minutos: el del ingreso o el de `POST /sesion/reautenticar`. El momento queda en
+  `sesiones_web.codigo_verificado_at` y la edad la calcula la base con su reloj (`verificada_hace_seg`); con 9:59 vale,
+  con 10:00 ya no. Sin ella, 403 `requiere_codigo_reciente` y la sesión sigue valiendo.
+- **Re-autenticar** reutiliza el canje del ingreso (mismo código de 6 dígitos, mismos intentos, un solo uso, mismos topes
+  de pedidos). El email tiene que ser el de la ficha de la sesión; con el de otra persona no se gasta ningún intento.
+- **Borrado.** Lo hace la función de la base `anonymize_end_customer`, que el rol de la web puede ejecutar (el servicio no
+  repite su lógica): deja en blanco nombre, teléfono, email y política, borra los canales, las sesiones (todas) y los
+  códigos de la ficha, cancela los turnos pendientes que todavía no empezaron (los confirmados quedan, sin cliente
+  identificable) y deja en `audit_log` la constancia con el actor `web`, sin los valores originales. La ficha es siempre la
+  de la sesión: nada del pedido elige de quién son los datos.
+
 ## Errores
 
 Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
@@ -126,10 +147,11 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 |---|---|---|
 | 301 | `slug_redirigido` | Slug anterior vigente: `Location` al pedido equivalente en el slug vigente. |
 | 404 | `no_disponible` | Slug que no resuelve (ver arriba). |
-| 404 | `no_encontrado` | Ruta inexistente, o servicio o profesional que no se puede reservar en ese negocio. |
+| 404 | `no_encontrado` | Ruta inexistente, servicio o profesional que no se puede reservar en ese negocio, o ficha de la sesión que ya no existe. |
 | 400 | `turnstile_invalido` | El captcha no pasó (token ausente, vencido o rechazado). |
 | 401 | `codigo_invalido` | El código no abre sesión, por cualquier motivo. |
 | 401 | `sesion_invalida` | Sin cookie de sesión, o sesión revocada, vencida o de otro negocio (borra la cookie). |
+| 403 | `requiere_codigo_reciente` | Ver o borrar los propios datos sin un código verificado en los últimos 10 minutos. |
 | 403 | `origen_no_permitido` | Método que escribe con `Origin` ausente o distinto de `WEB_ORIGIN`. |
 | 405 | `metodo_no_permitido` | Un método que la ruta no admite. |
 | 429 | `demasiados_pedidos` | Tope de códigos por email o por IP, con `Retry-After`. |
@@ -147,6 +169,7 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 422 | `email_invalido` | El email no tiene forma de email (minúsculas, solo ASCII, hasta 254 caracteres). |
 | 422 | `fecha_invalida`, `rango_invalido`, `rango_demasiado_grande`, `fecha_fuera_de_rango` | Fechas del pedido de huecos. |
 | 503 | `base_no_disponible`, `servicio_ocupado` | Base caída, rol sin permiso, pool agotado o consulta vencida (con `Retry-After`). |
+| 503 | `borrado_no_disponible` | La base no pudo anonimizar la ficha (por ejemplo, falta la clave que pseudonimiza su canal de chat): no se tocó nada y la sesión sigue. |
 | 503 | `turnstile_no_disponible`, `envio_no_disponible` | Turnstile o el proveedor de email no responden (con `Retry-After`). |
 | 500 | `error_interno` | Excepción no prevista: respuesta genérica; el detalle va solo a Sentry, sin datos personales. |
 
@@ -165,12 +188,12 @@ negocio, sus logs (la petición y `catalogo_truncado`) llevan `tenant_id` y nada
 
 ## Límites de entrada
 
-Ruta y query hasta 2048 bytes (414); cuerpo hasta `HTTP_MAX_BODY_BYTES` (413). Los `GET` y `HEAD` no leen el cuerpo, así
+Ruta y query hasta 2048 bytes (414); cuerpo hasta `HTTP_MAX_BODY_BYTES` (413). Los `GET`, `HEAD` y `DELETE` no leen el cuerpo, así
 que un cuerpo con `Transfer-Encoding` (sin `Content-Length`, que el límite de body no vería) se rechaza con 413. El
 catálogo de un negocio se corta en 2000 combinaciones servicio-profesional y se registra el aviso `catalogo_truncado`.
 
 ## Tests
 
 - Unitarios (`tests/test_*_unitario.py`): pool y conexión falsos que devuelven lo mismo que la base real.
-- Integración (`tests/test_integracion.py`, marca `integracion`): contra Postgres con el rol `web_reservas` real, con
+- Integración (`tests/test_integracion*.py`, marca `integracion`): contra Postgres con el rol `web_reservas` real, con
   dos negocios para probar el aislamiento.

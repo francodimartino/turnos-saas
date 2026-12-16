@@ -119,3 +119,19 @@ def test_el_reclamo_cierra_sent_la_fila_con_telegram_ya_entregado_antes_de_recla
     sentencia = cuerpo[cierre:dead_letter]
     assert "(o.entregas -> ('cc:' || cc.id::text)) ->> 'estado', '') = 'sent'" in sentencia
     assert "cc.canal = 'telegram'" in sentencia and "o.status = 'pending'" in sentencia
+
+
+def test_unir_fichas_conserva_la_aceptacion_de_la_politica_y_no_pierde_lo_anterior():
+    nueva = MIGRACIONES / "20260103004540_unir_conserva_politica.sql"
+    anterior = MIGRACIONES / "20260103004460_unir_avisos_multicanal.sql"
+    assert nueva.name.split("_")[0] > anterior.name.split("_")[0]
+    sql_nuevo, sql_anterior = _sql(nueva), _sql(anterior)
+    assert "politica_version = case when ec.politica_aceptada_at is null" in sql_nuevo
+    assert "politica_aceptada_at = case when ec.politica_aceptada_at is null" in sql_nuevo
+    assert "drop " not in sql_nuevo and "grant " not in sql_nuevo
+    # el cuerpo es el vigente de la migración anterior: solo cambia el traspaso de la política
+    quitar = re.compile(r"extra_data = v_a.extra_data \|\| ec.extra_data(?:, politica_version = case .*? end)? where")
+    assert quitar.sub("extra_data = v_a.extra_data || ec.extra_data where", sql_nuevo) != sql_nuevo
+    comun = sql_anterior[sql_anterior.index("create or replace function") :]
+    nuevo = sql_nuevo[sql_nuevo.index("create or replace function") :]
+    assert nuevo.replace(quitar.search(nuevo).group(0), "extra_data = v_a.extra_data || ec.extra_data where") == comun

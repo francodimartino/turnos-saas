@@ -55,11 +55,15 @@ def test_cada_codigo_del_readme_existe_en_el_codigo():
 
 def test_el_readme_nombra_las_rutas_que_existen():
     from web_backend.rutas_acceso import router as acceso
+    from web_backend.rutas_datos import router as datos
     from web_backend.rutas_negocio import router as negocio
     from web_backend.rutas_reservas import router as reservas_router
 
     rutas = {
-        (metodo, r.path) for router in (negocio, acceso, reservas_router) for r in router.routes for metodo in r.methods
+        (metodo, r.path)
+        for router in (negocio, acceso, datos, reservas_router)
+        for r in router.routes
+        for metodo in r.methods
     }
     assert rutas == {
         ("GET", "/negocios/{slug}"),
@@ -70,6 +74,9 @@ def test_el_readme_nombra_las_rutas_que_existen():
         ("POST", "/negocios/{slug}/sesion/cerrar"),
         ("POST", "/negocios/{slug}/reservas"),
         ("GET", "/negocios/{slug}/mis-turnos"),
+        ("POST", "/negocios/{slug}/sesion/reautenticar"),
+        ("GET", "/negocios/{slug}/mis-datos"),
+        ("DELETE", "/negocios/{slug}/mis-datos"),
     }
     for metodo, ruta in rutas:
         assert f"{metodo} {ruta}" in README

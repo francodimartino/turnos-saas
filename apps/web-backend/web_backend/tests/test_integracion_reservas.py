@@ -32,6 +32,7 @@ from web_backend.tests.test_integracion import (  # noqa: E402
     _PoolDeUnaConexion,
 )
 from web_backend.tests.test_integracion_acceso import _abrir_sesion, _cookie, _encabezados  # noqa: E402
+from web_backend.tests.test_integracion_datos import _borrada, _con_origen  # noqa: E402
 
 TABLAS = (
     "audit_log",
@@ -536,3 +537,74 @@ async def test_la_web_no_puede_cambiar_lo_que_fija_la_base_de_la_tabla_de_ips_ni
                 escenario["b"],
                 hashlib.sha256(b"y").hexdigest(),
             )
+
+
+# --- Interacción con el borrado de los propios datos -----------------------------------------------------------------
+
+
+async def test_borrar_los_propios_datos_funciona_con_una_ficha_que_reservo_por_la_web(
+    servicio, escenario, db_superuser
+):
+    """Consentimiento, nombre, teléfono, un turno confirmado y uno pendiente a futuro; después `DELETE /mis-datos`."""
+    token = await _sesion(servicio, escenario)
+    assert (await _reservar(servicio, escenario, token)).status_code == 201
+    await db_superuser.execute(
+        "update public.professional_services set confirmation_mode = 'approval' where tenant_id = $1", escenario["a"]
+    )
+    assert (await _reservar(servicio, escenario, token, inicio=_inicio("11:00"))).status_code == 201
+    ficha = (await _ficha(db_superuser, escenario["a"]))["id"]
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.bookings where end_customer_id = $1 and status in ('confirmed', 'pending')",
+            ficha,
+        )
+        == 2
+    )
+
+    ruta = f"/negocios/{escenario['slug_a']}/mis-datos"
+    r = await http(servicio).delete(ruta, headers=_con_origen(token, escenario["a"]))
+    assert r.status_code == 204 and _borrada(r, escenario["a"])
+
+    fila = await db_superuser.fetchrow(
+        "select name, phone, email, politica_version, politica_aceptada_at, deleted_at "
+        "from public.end_customers where id = $1",
+        ficha,
+    )
+    assert (fila["name"], fila["phone"], fila["email"], fila["politica_version"], fila["politica_aceptada_at"]) == (
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    assert fila["deleted_at"] is not None
+    estados = {
+        f["status"]
+        for f in await db_superuser.fetch("select status from public.bookings where end_customer_id = $1", ficha)
+    }
+    assert estados == {"confirmed", "cancelled"}  # el pendiente futuro se cancela; el confirmado queda sin datos
+    assert (
+        await db_superuser.fetchval("select count(*) from public.sesiones_web where end_customer_id = $1", ficha) == 0
+    )
+    # Después, la sesión ya no existe: ni reservar ni ver turnos.
+    assert (await _reservar(servicio, escenario, token, inicio=_inicio("09:00"))).status_code == 401
+    assert (
+        await http(servicio).get(f"/negocios/{escenario['slug_a']}/mis-turnos", headers=_cookie(token, escenario["a"]))
+    ).status_code == 401
+
+
+async def test_reservas_web_ip_no_guarda_nada_ligado_a_la_persona(servicio, escenario, db_superuser):
+    columnas = {
+        f["column_name"]
+        for f in await db_superuser.fetch(
+            "select column_name from information_schema.columns "
+            "where table_schema = 'public' and table_name = 'reservas_web_ip'"
+        )
+    }
+    assert columnas == {"id", "tenant_id", "ip_hash", "created_at"}
+    token = await _sesion(servicio, escenario)
+    assert (await _reservar(servicio, escenario, token)).status_code == 201
+    fila = await db_superuser.fetchrow(
+        "select ip_hash from public.reservas_web_ip where tenant_id = $1", escenario["a"]
+    )
+    assert fila["ip_hash"] == hash_ip_reserva(CLAVE_HMAC, escenario["a"], IP) and IP not in fila["ip_hash"]

@@ -4,6 +4,7 @@
   verificar_codigo gasta un intento, compara en tiempo constante y, si coincide, crea la sesión (y la ficha si falta)
   sesion_vigente   la sesión de un token, si no está revocada ni vencida
   cerrar_sesion    revoca la sesión al instante
+  reautenticar     canjea un código nuevo en una sesión abierta y renueva su verificación reciente
 
 Cada función recibe la conexión de la transacción del negocio ya abierta (`app.current_tenant_id` fijado) y nunca llama
 a un servicio externo: el envío del email y la verificación del captcha los hace quien llama, fuera de la transacción.
@@ -29,6 +30,7 @@ from typing import Any
 from platform_audit import registrar
 
 from web_backend import consultas_acceso as sql
+from web_backend import consultas_datos as sql_datos
 
 LARGO_CODIGO = 6
 MAX_INTENTOS = 5
@@ -37,6 +39,9 @@ MAX_LARGO_EMAIL = 254
 BYTES_TOKEN = 32
 VIGENCIA_CODIGO_MIN = 10
 VIGENCIA_SESION_SEG = 30 * 24 * 3600
+# Ver o borrar los propios datos exige un código verificado hace menos de este tiempo (el del ingreso o el de la última
+# re-autenticación): con exactamente 10 minutos ya no vale.
+VIGENCIA_VERIFICACION_SEG = VIGENCIA_CODIGO_MIN * 60
 IP_DESCONOCIDA = "desconocida"
 
 # Mismo formato que el check `end_customers_email_formato` y que el alta manual del dashboard.
@@ -52,6 +57,8 @@ AUDIT_FICHA_CREADA = "web_ficha_creada"
 AUDIT_CANAL_EMAIL_VERIFICADO = "web_canal_email_verificado"
 AUDIT_SESION_CREADA = "web_sesion_creada"
 AUDIT_SESION_CERRADA = "web_sesion_cerrada"
+AUDIT_SESION_REAUTENTICADA = "web_sesion_reautenticada"
+AUDIT_CODIGOS_VINCULADOS = "web_codigos_vinculados"
 
 
 class ErrorEmailInvalido(ValueError):
@@ -83,6 +90,7 @@ class SesionVigente:
     id: uuid.UUID
     end_customer_id: uuid.UUID
     expira_en_seg: int
+    verificada_hace_seg: int
 
 
 def normalizar_email(valor: str) -> str:
@@ -206,6 +214,38 @@ async def _ficha_del_email(conn: Any, tenant_id: uuid.UUID, email: str) -> tuple
     return fila["id"], False
 
 
+async def _canjear_codigo(conn: Any, *, tenant_id: uuid.UUID, email: str, codigo: str, clave: str) -> bool:
+    """Gasta el código más reciente pedido para el email: `True` solo si es el correcto y queda usado.
+
+    Devuelve `False` por cualquier motivo de rechazo (no hay código, vencido, usado, sin intentos o equivocado): quien
+    llama responde siempre lo mismo. Un código equivocado gasta un intento; el sexto ya no se compara. Un código se usa
+    una sola vez. No lanza ante un rechazo para que el intento gastado quede confirmado con la transacción.
+    """
+    email_h = hash_email(clave, tenant_id, email)
+    fila = await conn.fetchrow(sql.SQL_ULTIMO_CODIGO, tenant_id, email_h)
+    calculado = hash_codigo(clave, tenant_id, email, codigo)
+
+    if fila is None:
+        hmac.compare_digest(calculado, _HASH_DE_RELLENO)  # mismo trabajo que con un código real
+        return False
+    coincide = hmac.compare_digest(calculado, fila["codigo_hash"])
+    if fila["usado"] or fila["vencido"] or fila["intentos"] >= MAX_INTENTOS:
+        return False
+
+    await _fijar_actor(conn, fila["end_customer_id"])
+    if not coincide:
+        gastado = await conn.fetchrow(sql.SQL_SUMAR_INTENTO, fila["id"], tenant_id, MAX_INTENTOS)
+        intentos = MAX_INTENTOS if gastado is None else gastado["intentos"]
+        await registrar(conn, AUDIT_CODIGO_FALLIDO, "codigos_web", fila["id"], {"intentos": intentos})
+        return False
+
+    usado = await conn.fetchrow(sql.SQL_USAR_CODIGO, fila["id"], tenant_id)
+    if usado is None:
+        return False  # lo usó otra verificación entre medio
+    await registrar(conn, AUDIT_CODIGO_USADO, "codigos_web", fila["id"])
+    return True
+
+
 async def verificar_codigo(
     conn: Any,
     *,
@@ -216,37 +256,22 @@ async def verificar_codigo(
 ) -> SesionNueva | None:
     """Verifica el código más reciente pedido para el email y, si es correcto, abre la sesión.
 
-    Devuelve `None` por cualquier motivo de rechazo (no hay código, vencido, usado, sin intentos o equivocado): quien
-    llama responde siempre lo mismo. Un código equivocado gasta un intento; el sexto ya no se compara. Un código se usa
-    una sola vez. No lanza ante un rechazo para que el intento gastado quede confirmado con la transacción.
+    Devuelve `None` por cualquier motivo de rechazo (ver `_canjear_codigo`). La sesión nueva nace con la verificación
+    de este código como la última.
     """
-    email_h = hash_email(clave, tenant_id, email)
-    fila = await conn.fetchrow(sql.SQL_ULTIMO_CODIGO, tenant_id, email_h)
-    calculado = hash_codigo(clave, tenant_id, email, codigo)
-
-    if fila is None:
-        hmac.compare_digest(calculado, _HASH_DE_RELLENO)  # mismo trabajo que con un código real
+    if not await _canjear_codigo(conn, tenant_id=tenant_id, email=email, codigo=codigo, clave=clave):
         return None
-    coincide = hmac.compare_digest(calculado, fila["codigo_hash"])
-    if fila["usado"] or fila["vencido"] or fila["intentos"] >= MAX_INTENTOS:
-        return None
-
-    await _fijar_actor(conn, fila["end_customer_id"])
-    if not coincide:
-        gastado = await conn.fetchrow(sql.SQL_SUMAR_INTENTO, fila["id"], tenant_id, MAX_INTENTOS)
-        intentos = MAX_INTENTOS if gastado is None else gastado["intentos"]
-        await registrar(conn, AUDIT_CODIGO_FALLIDO, "codigos_web", fila["id"], {"intentos": intentos})
-        return None
-
-    usado = await conn.fetchrow(sql.SQL_USAR_CODIGO, fila["id"], tenant_id)
-    if usado is None:
-        return None  # lo usó otra verificación entre medio
-    await registrar(conn, AUDIT_CODIGO_USADO, "codigos_web", fila["id"])
 
     ficha_id, creada = await _ficha_del_email(conn, tenant_id, email)
     await _fijar_actor(conn, ficha_id)
     if creada:
         await registrar(conn, AUDIT_FICHA_CREADA, "end_customers", ficha_id)
+    # Los códigos pedidos antes de que la ficha existiera pasan a ser de ella: el borrado de la ficha los borra.
+    ligados = await conn.fetchval(
+        sql_datos.SQL_VINCULAR_CODIGOS, tenant_id, hash_email(clave, tenant_id, email), ficha_id
+    )
+    if ligados:
+        await registrar(conn, AUDIT_CODIGOS_VINCULADOS, "end_customers", ficha_id, {"cantidad": int(ligados)})
     canal = await conn.fetchrow(sql.SQL_VERIFICAR_CANAL_EMAIL, tenant_id, ficha_id, email)
     if canal is not None:
         await registrar(conn, AUDIT_CANAL_EMAIL_VERIFICADO, "canales_cliente", canal["id"])
@@ -264,7 +289,14 @@ async def sesion_vigente(conn: Any, tenant_id: uuid.UUID, token: str | None) -> 
     fila = await conn.fetchrow(sql.SQL_SESION_VIGENTE, tenant_id, hash_token(str(token)))
     if fila is None:
         return None
-    return SesionVigente(fila["id"], fila["end_customer_id"], int(fila["expira_en_seg"]))
+    return SesionVigente(
+        fila["id"], fila["end_customer_id"], int(fila["expira_en_seg"]), int(fila["verificada_hace_seg"])
+    )
+
+
+def verificacion_reciente(sesion: SesionVigente) -> bool:
+    """La sesión verificó un código hace menos de `VIGENCIA_VERIFICACION_SEG`."""
+    return sesion.verificada_hace_seg < VIGENCIA_VERIFICACION_SEG
 
 
 async def cerrar_sesion(conn: Any, tenant_id: uuid.UUID, sesion: SesionVigente) -> None:
@@ -273,3 +305,24 @@ async def cerrar_sesion(conn: Any, tenant_id: uuid.UUID, sesion: SesionVigente) 
     revocada = await conn.fetchrow(sql.SQL_REVOCAR_SESION, sesion.id, tenant_id)
     if revocada is not None:
         await registrar(conn, AUDIT_SESION_CERRADA, "sesiones_web", sesion.id)
+
+
+async def reautenticar(
+    conn: Any, *, tenant_id: uuid.UUID, sesion: SesionVigente, email: str, codigo: str, clave: str
+) -> bool:
+    """Canjea un código nuevo en una sesión abierta; si es el correcto, su verificación vuelve a ser de ahora.
+
+    El email tiene que ser el de la ficha de la sesión: con el de otra persona no se compara ni se gasta ningún intento
+    (los códigos de esa otra persona no se tocan). `False` ante cualquier rechazo, igual que `verificar_codigo`.
+    """
+    ficha = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
+    if ficha is None or ficha["id"] != sesion.end_customer_id:
+        return False
+    await _fijar_actor(conn, sesion.end_customer_id)
+    if not await _canjear_codigo(conn, tenant_id=tenant_id, email=email, codigo=codigo, clave=clave):
+        return False
+    renovada = await conn.fetchrow(sql_datos.SQL_MARCAR_VERIFICACION, sesion.id, tenant_id)
+    if renovada is None:
+        return False  # la sesión se revocó entre medio: el código quedó usado y no se renueva nada
+    await registrar(conn, AUDIT_SESION_REAUTENTICADA, "sesiones_web", sesion.id)
+    return True

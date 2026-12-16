@@ -4,6 +4,7 @@
   POST /negocios/{slug}/sesion         canjea el código por una sesión: la cookie `HttpOnly` lleva el token
   GET  /negocios/{slug}/sesion         dice si la cookie corresponde a una sesión vigente de este negocio
   POST /negocios/{slug}/sesion/cerrar  revoca la sesión al instante
+  POST /negocios/{slug}/sesion/reautenticar  canjea un código nuevo y renueva la verificación reciente de la sesión
 
 El negocio es el que resuelve la base a partir del slug (el mismo que en `rutas_negocio`): los códigos y las
 sesiones son de ese negocio y un token de otro no vale acá. El pedido de código responde lo mismo exista o no el
@@ -11,7 +12,9 @@ email. Cualquier rechazo del código (inexistente, vencido, usado, sin intentos 
 `codigo_invalido`. Una sesión ausente, revocada, vencida o de otro negocio es 401 `sesion_invalida` y borra la
 cookie. Los topes pasados son 429 `demasiados_pedidos` con `Retry-After`, igual para el de email que para el de IP.
 El captcha inválido es 400 `turnstile_invalido`; si Turnstile no responde, 503 `turnstile_no_disponible`; si el
-proveedor de email falla, 503 `envio_no_disponible` (el mismo para todos los emails).
+proveedor de email falla, 503 `envio_no_disponible` (el mismo para todos los emails). Reautenticar sin una sesión
+vigente es el 401 `sesion_invalida` de siempre (y no gasta el código); con la sesión, un código que no sirve es el mismo
+401 `codigo_invalido`.
 
 Los endpoints que cambian datos (`POST`) exigen `Origin` propio (`MiddlewareOrigen`, en `app.py`). Este módulo solo
 traduce HTTP: las reglas están en `acceso`, las llamadas externas en `externos` y el SQL en `consultas_acceso`.
@@ -33,8 +36,14 @@ from web_backend.dependencias import (
     pool_actual,
     turnstile_actual,
 )
-from web_backend.esquemas_acceso import IniciarSesionIn, PedirCodigoIn
-from web_backend.respuestas_acceso import CodigoPedidoOut, SesionActualOut, SesionCerradaOut, SesionIniciadaOut
+from web_backend.esquemas_acceso import IniciarSesionIn, PedirCodigoIn, ReautenticarIn
+from web_backend.respuestas_acceso import (
+    CodigoPedidoOut,
+    ReautenticadaOut,
+    SesionActualOut,
+    SesionCerradaOut,
+    SesionIniciadaOut,
+)
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
 router = APIRouter(tags=["acceso"])
@@ -159,3 +168,32 @@ async def cerrar_sesion(slug: Slug, request: Request, response: Response, pool: 
         raise _sin_sesion(resuelto.tenant_id)
     cookie_sesion.borrar(response, resuelto.tenant_id)
     return SesionCerradaOut(estado="sesion_cerrada")
+
+
+@router.post("/negocios/{slug}/sesion/reautenticar", response_model=ReautenticadaOut)
+async def reautenticar(slug: Slug, datos: ReautenticarIn, request: Request, pool: Pool, config: Configuracion):
+    try:
+        email = acceso.normalizar_email(datos.email)
+    except acceso.ErrorEmailInvalido:
+        raise _email_invalido() from None
+    resuelto = await resolver_negocio(pool, slug)
+    with fijar_tenant_para_logs(request, resuelto.tenant_id):
+        token = request.cookies.get(cookie_sesion.nombre(resuelto.tenant_id))
+        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+            sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
+            # Sin sesión no se toca el código: un rechazo acá no gasta intentos de nadie.
+            renovada = False
+            if sesion is not None:
+                renovada = await acceso.reautenticar(
+                    conn,
+                    tenant_id=resuelto.tenant_id,
+                    sesion=sesion,
+                    email=email,
+                    codigo=datos.codigo,
+                    clave=config.clave_hmac,
+                )
+    if sesion is None:
+        raise _sin_sesion(resuelto.tenant_id)
+    if not renovada:
+        raise error_http(401, "codigo_invalido", "El código no es válido o venció. Pedí uno nuevo.")
+    return ReautenticadaOut(estado="reautenticada", vigencia_minutos=acceso.VIGENCIA_VERIFICACION_SEG // 60)
