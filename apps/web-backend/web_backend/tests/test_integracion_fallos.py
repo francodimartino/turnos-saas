@@ -83,6 +83,11 @@ async def test_el_retry_after_es_lo_que_falta_para_que_el_fallo_del_tope_salga_d
     await _pedir(servicio, slug)
     codigo = servicio.state.cliente_email.ultimo_codigo()
     await _fallar(servicio, slug, codigo, 3)
+    # El código se pidió hace más tiempo que el fallo más viejo: los tres siguen contando sobre él.
+    await db_superuser.execute(
+        "update public.codigos_web set created_at = now() - interval '45 minutes', "
+        "expira_at = now() - interval '35 minutes'"
+    )
     await db_superuser.execute(
         "update public.fallos_codigo_web set created_at = now() - interval '30 minutes' "
         "where id = (select id from public.fallos_codigo_web order by created_at limit 1)"
@@ -177,7 +182,7 @@ async def test_el_rol_de_la_web_no_cambia_ni_borra_fallos_ni_los_escribe_en_otro
     ):
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             async with tenant_tx(pool, escenario["a"]) as tx:
-                await tx.execute(sql, "2" * 64)
+                await tx.execute(sql, *(["2" * 64] if "$1" in sql else []))
     with pytest.raises(asyncpg.PostgresError):
         async with tenant_tx(pool, escenario["a"]) as tx:
             await tx.execute(
