@@ -169,6 +169,20 @@ def test_un_tope_invalido_impide_arrancar(variable, valor):
         Config.desde_entorno(entorno(**{variable: valor}))
 
 
+def test_el_tope_de_reservas_por_ip_tiene_su_defecto_y_se_configura():
+    assert Config.desde_entorno(entorno()).limite_reservas_por_ip == 10
+    assert Config.desde_entorno(entorno(RESERVAS_LIMITE_IP_HORA="25")).limite_reservas_por_ip == 25
+
+
+@pytest.mark.parametrize("valor", ["abc", "0", "-2", "1.5", "1001", ""])
+def test_un_tope_de_reservas_invalido_impide_arrancar(valor):
+    if valor == "":
+        assert Config.desde_entorno(entorno(RESERVAS_LIMITE_IP_HORA=valor)).limite_reservas_por_ip == 10
+        return
+    with pytest.raises(ConfigInvalida, match="RESERVAS_LIMITE_IP_HORA"):
+        Config.desde_entorno(entorno(RESERVAS_LIMITE_IP_HORA=valor))
+
+
 def test_la_clave_de_los_hashes_tiene_un_largo_minimo():
     with pytest.raises(ConfigInvalida, match="WEB_CLAVE_HMAC"):
         Config.desde_entorno(entorno(WEB_CLAVE_HMAC="x" * 31))

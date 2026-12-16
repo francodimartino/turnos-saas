@@ -1,0 +1,398 @@
+"""Doble en memoria de lo que las reservas leen y escriben (catálogo, fichas, turnos, outbox y topes por IP).
+
+Devuelve lo mismo que la base real para cada sentencia de `consultas_reservas` y de `turnos_dominio` que corre una
+reserva (las claves son los alias del SQL; donde la base da null, `None`), aplica como la RLS el negocio de la
+transacción abierta y deshace todo lo escrito ante un ROLLBACK (o un `rollback to savepoint`). La lógica del SQL
+(solapes, conteos por hora, grants, triggers) no se prueba contra este doble sino en `test_integracion_reservas`,
+contra Postgres con el rol `web_reservas`.
+"""
+
+import copy
+import json
+import math
+import uuid
+from datetime import datetime, time, timezone
+
+from turnos_dominio import alta, avisos, cambios, consulta
+from turnos_queries.bloqueo import SQL_BLOQUEAR_PROFESIONAL
+
+from web_backend import consultas_reservas as sql
+from web_backend.tests.soporte_acceso import NO_MANEJADA, EstadoAcceso
+
+UTC = timezone.utc  # noqa: UP017 - datetime.UTC no existe en Python 3.10
+VENTANA_SEG = 3600
+
+
+class ErrorDeBase(Exception):
+    """Un error de la base con su SQLSTATE (23P01 es el choque del exclusion constraint)."""
+
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__(sqlstate)
+        self.sqlstate = sqlstate
+
+
+class EstadoReservas:
+    def __init__(self, acceso: EstadoAcceso, ahora: datetime) -> None:
+        self.acceso = acceso
+        self.ahora = ahora
+        # id de ficha -> lo que la base guarda de ella (los datos de la ficha creada por el acceso se completan acá)
+        self.fichas: dict[uuid.UUID, dict] = {}
+        # (negocio, profesional, servicio) -> pareja que se puede reservar
+        self.catalogo: dict[tuple[uuid.UUID, uuid.UUID, uuid.UUID], dict] = {}
+        self.reglas: dict[uuid.UUID, list[tuple[int, time, time]]] = {}
+        self.settings: dict[uuid.UUID, dict[str, str]] = {}
+        self.bookings: list[dict] = []
+        self.reservas_ip: list[dict] = []
+        self.outbox: list[dict] = []
+        self.canales_extra: dict[uuid.UUID, list[str]] = {}  # canales verificados además del email del acceso
+        self.pila_savepoints: list[tuple] = []
+        self.inicio_tx: tuple = self._estado()
+
+    # -- datos de prueba ------------------------------------------------------------------------------------------
+
+    def agregar_pareja(
+        self, tenant, profesional, servicio, *, nombre_s="Corte", nombre_p="Ana", duracion=30, modo="auto", activo=True
+    ) -> None:
+        self.catalogo[(tenant, profesional, servicio)] = {
+            "servicio": nombre_s,
+            "profesional": nombre_p,
+            "duracion": duracion,
+            "modo": modo,
+            "activo": activo,
+        }
+        # Agenda de los lunes de 9 a 18 (0 = domingo en la base).
+        self.reglas.setdefault(profesional, []).append((1, time(9, 0), time(18, 0)))
+
+    def ficha(self, ficha_id: uuid.UUID) -> dict | None:
+        """La ficha con sus datos; las que creó el acceso por código nacen sin nombre, teléfono ni política."""
+        if ficha_id not in self.fichas:
+            for (tenant, email), existente in self.acceso.fichas.items():
+                if existente == ficha_id:
+                    self.fichas[ficha_id] = {
+                        "tenant_id": tenant,
+                        "email": email,
+                        "name": None,
+                        "phone": None,
+                        "politica_version": None,
+                        "politica_aceptada_at": None,
+                        "deleted_at": None,
+                    }
+        return self.fichas.get(ficha_id)
+
+    def crear_ficha_ajena(self, tenant, *, nombre, telefono, email=None) -> uuid.UUID:
+        ficha_id = uuid.uuid4()
+        self.fichas[ficha_id] = {
+            "tenant_id": tenant,
+            "email": email,
+            "name": nombre,
+            "phone": telefono,
+            "politica_version": None,
+            "politica_aceptada_at": None,
+            "deleted_at": None,
+        }
+        return ficha_id
+
+    # -- deshacer -------------------------------------------------------------------------------------------------
+
+    def _estado(self) -> tuple:
+        return copy.deepcopy((self.fichas, self.bookings, self.reservas_ip, self.outbox)), len(self.acceso.auditoria)
+
+    def _restaurar(self, instantanea: tuple) -> None:
+        datos, auditoria = instantanea
+        self.fichas, self.bookings, self.reservas_ip, self.outbox = copy.deepcopy(datos)
+        del self.acceso.auditoria[auditoria:]
+
+    def comenzar(self) -> None:
+        self.inicio_tx = self._estado()
+
+    def deshacer(self) -> None:
+        self._restaurar(self.inicio_tx)
+
+    def savepoint(self) -> None:
+        self.pila_savepoints.append(self._estado())
+
+    def volver_al_savepoint(self) -> None:
+        self._restaurar(self.pila_savepoints.pop())
+
+    def liberar_savepoint(self) -> None:
+        self.pila_savepoints.pop()
+
+    # -- sentencias -----------------------------------------------------------------------------------------------
+
+    def _contexto(self) -> uuid.UUID | None:
+        t = self.acceso.tenant_del_contexto
+        return uuid.UUID(t) if t else None
+
+    def _visible(self, tenant) -> bool:
+        return tenant == self._contexto()
+
+    def execute(self, consulta_sql: str, args: tuple) -> bool:
+        """Locks y savepoints: no cambian datos. Devuelve si la sentencia era de las que maneja este doble."""
+        if consulta_sql == alta.SQL_BLOQUEAR_CLIENTE:
+            self.acceso.bloqueos.append("cliente:" + ":".join(args))
+            return True
+        if consulta_sql == SQL_BLOQUEAR_PROFESIONAL:
+            self.acceso.bloqueos.append("profesional:" + ":".join(args))
+            return True
+        if consulta_sql == "savepoint crear_turno":
+            self.savepoint()
+            return True
+        if consulta_sql == "rollback to savepoint crear_turno":
+            self.volver_al_savepoint()
+            return True
+        if consulta_sql == "release savepoint crear_turno":
+            self.liberar_savepoint()
+            return True
+        return False
+
+    def fetchrow(self, consulta_sql: str, args: tuple):
+        if consulta_sql == sql.SQL_FICHA_DE_SESION:
+            ficha = self.ficha(args[1])
+            if ficha is None or not self._visible(args[0]) or ficha["tenant_id"] != args[0] or ficha["deleted_at"]:
+                return None
+            return {"name": ficha["name"], "phone": ficha["phone"], "politica_version": ficha["politica_version"]}
+        if consulta_sql == sql.SQL_DATOS_RESERVA:
+            return self._datos_reserva(*args)
+        if consulta_sql == sql.SQL_LIMITES:
+            if not self._visible(args[0]):
+                return None
+            s = self.settings.get(args[0], {})
+            return {
+                "activos": s.get("booking_max_active_per_customer"),
+                "por_hora": s.get("booking_max_per_hour"),
+                "aviso_minimo": s.get("booking_min_notice_minutes"),
+            }
+        if consulta_sql == sql.SQL_COMPLETAR_FICHA:
+            return self._completar_ficha(*args)
+        if consulta_sql == sql.SQL_ACEPTAR_POLITICA:
+            return self._aceptar_politica(*args)
+        if consulta_sql == sql.SQL_ESPERA_TOPE_IP:
+            return self._espera_ip(*args)
+        if consulta_sql == sql.SQL_REGISTRAR_RESERVA_IP:
+            return self._registrar_ip(*args)
+        if consulta_sql == alta.SQL_CONTAR_RESERVAS:
+            return self._contar(*args)
+        if consulta_sql == alta.SQL_INSERTAR_TURNO:
+            return self._insertar_turno(*args)
+        if consulta_sql == avisos.SQL_FICHA_PARA_AVISO:
+            return self._ficha_para_aviso(args[0])
+        return NO_MANEJADA
+
+    def fetch(self, consulta_sql: str, args: tuple):
+        if consulta_sql == sql.SQL_MIS_TURNOS:
+            return self._mis_turnos(*args)
+        if consulta_sql == alta.SQL_LIBERAR_VENCIDOS:
+            return self._liberar_vencidos(*args)
+        if consulta_sql == consulta._SQL_REGLAS:
+            return [{"day_of_week": d, "start_time": a, "end_time": b} for d, a, b in self.reglas.get(args[0], [])]
+        if consulta_sql == consulta._SQL_OCUPADOS:
+            return self._ocupados(*args)
+        return NO_MANEJADA
+
+    def fetchval(self, consulta_sql: str, args: tuple):
+        if consulta_sql == consulta._SQL_SERVICIO:
+            for (tenant, profesional, servicio), p in self.catalogo.items():
+                if servicio == args[0] and profesional == args[1] and self._visible(tenant) and p["activo"]:
+                    return p["duracion"]
+            return None
+        if consulta_sql == cambios.SQL_HORAS_APROBACION:
+            return self.settings.get(args[0], {}).get("booking_approval_timeout_hours")
+        if "public.enqueue_notification" in consulta_sql:
+            return self._encolar_cliente(*args)
+        if "public.encolar_aviso_negocio" in consulta_sql:
+            return self._encolar_negocio(*args)
+        return NO_MANEJADA
+
+    # -- implementación -------------------------------------------------------------------------------------------
+
+    def _datos_reserva(self, tenant, profesional, servicio, modos):
+        p = self.catalogo.get((tenant, profesional, servicio))
+        if p is None or not self._visible(tenant) or not p["activo"] or p["modo"] not in modos:
+            return None
+        return {
+            "servicio": p["servicio"],
+            "profesional": p["profesional"],
+            "duration_minutes": p["duracion"],
+            "modo": p["modo"],
+        }
+
+    def _completar_ficha(self, tenant, ficha_id, nombre, telefono):
+        ficha = self.ficha(ficha_id)
+        if ficha is None or ficha["tenant_id"] != tenant or not self._visible(tenant):
+            return None
+        ficha["name"] = (ficha["name"] or "").strip() or nombre
+        ficha["phone"] = (ficha["phone"] or "").strip() or telefono
+        return {"id": ficha_id}
+
+    def _aceptar_politica(self, tenant, ficha_id, version):
+        ficha = self.ficha(ficha_id)
+        if ficha is None or ficha["tenant_id"] != tenant or not self._visible(tenant):
+            return None
+        ficha["politica_version"] = version
+        ficha["politica_aceptada_at"] = self.ahora
+        return {"id": ficha_id}
+
+    def _espera_ip(self, tenant, ip_hash, limite):
+        self.acceso.orden.append("conteo")
+        recientes = sorted(
+            (
+                r
+                for r in self.reservas_ip
+                if self._visible(r["tenant_id"])
+                and r["tenant_id"] == tenant
+                and r["ip_hash"] == ip_hash
+                and r["edad_seg"] < VENTANA_SEG
+            ),
+            key=lambda r: r["edad_seg"],
+        )
+        if len(recientes) < limite:
+            return None
+        return {"espera_seg": max(1, math.ceil(VENTANA_SEG - recientes[limite - 1]["edad_seg"]))}
+
+    def _registrar_ip(self, tenant, ip_hash):
+        if not self._visible(tenant):
+            raise PermissionError("la RLS rechaza el alta de otro negocio")
+        self.reservas_ip.append({"id": uuid.uuid4(), "tenant_id": tenant, "ip_hash": ip_hash, "edad_seg": 0})
+        return {"id": self.reservas_ip[-1]["id"]}
+
+    def _contar(self, tenant, ficha_id, ahora, desde_hora):
+        propios = [b for b in self.bookings if b["tenant_id"] == tenant and b["end_customer_id"] == ficha_id]
+        activos = sum(1 for b in propios if b["status"] in ("pending", "confirmed") and b["inicio"] > ahora)
+        ultima_hora = sum(1 for b in propios if b["created_at"] > desde_hora)
+        return (activos, ultima_hora)
+
+    def _ocupa(self, b: dict) -> bool:
+        vencido = b["status"] == "pending" and b["pending_expires_at"] <= self.ahora
+        return b["status"] != "cancelled" and not vencido
+
+    def _insertar_turno(self, tenant, ficha_id, servicio, profesional, inicio, fin, estado, vence, pack):
+        if not self._visible(tenant):
+            raise PermissionError("la RLS rechaza el alta de otro negocio")
+        for b in self.bookings:
+            # El exclusion constraint cuenta todo turno no cancelado, aunque sea un pendiente ya vencido.
+            if (
+                b["professional_id"] == profesional
+                and b["status"] != "cancelled"
+                and b["inicio"] < fin
+                and inicio < b["fin"]
+            ):
+                raise ErrorDeBase("23P01")
+        fila = {
+            "id": uuid.uuid4(),
+            "tenant_id": tenant,
+            "end_customer_id": ficha_id,
+            "service_id": servicio,
+            "professional_id": profesional,
+            "inicio": inicio,
+            "fin": fin,
+            "status": estado,
+            "pending_expires_at": vence,
+            "created_at": self.ahora,
+        }
+        self.bookings.append(fila)
+        return {"id": fila["id"], "status": estado, "pending_expires_at": vence}
+
+    def _liberar_vencidos(self, profesional, inicio, fin):
+        filas = []
+        for b in self.bookings:
+            if (
+                b["professional_id"] == profesional
+                and b["status"] == "pending"
+                and b["pending_expires_at"] <= self.ahora
+                and b["inicio"] < fin
+                and inicio < b["fin"]
+            ):
+                b["status"] = "cancelled"
+                filas.append(
+                    {
+                        "tenant_id": b["tenant_id"],
+                        "booking_id": b["id"],
+                        "channel": None,
+                        "channel_user_id": None,
+                        "notify": False,
+                        "end_customer_id": b["end_customer_id"],
+                        "starts_at": b["inicio"],
+                        "service_name": "Corte",
+                    }
+                )
+        return filas
+
+    def _ocupados(self, profesional, desde, hasta, _excluir):
+        return [
+            {"inicio": b["inicio"], "fin": b["fin"]}
+            for b in self.bookings
+            if b["professional_id"] == profesional and self._ocupa(b) and b["inicio"] < hasta and desde < b["fin"]
+        ]
+
+    def _ficha_para_aviso(self, ficha_id):
+        ficha = self.ficha(ficha_id)
+        if ficha is None or not self._visible(ficha["tenant_id"]):
+            return None
+        canales = ["email"] * sum(1 for c in self.acceso.canales.values() if c["ficha"] == ficha_id)
+        canales += self.canales_extra.get(ficha_id, [])
+        telegrams = canales.count("telegram")
+        orden = {"telegram": 0, "whatsapp": 1}
+        return {
+            "anonimizada": ficha["deleted_at"] is not None,
+            "verificados": len(canales),
+            "telegrams": telegrams,
+            "canal_origen": min(canales, key=lambda c: orden.get(c, 2)) if canales else None,
+            "identificador_telegram": "chat-de-prueba" if telegrams else None,
+        }
+
+    def _encolar_cliente(self, ficha_id, canal, plantilla, params, demora):
+        fila = {
+            "id": uuid.uuid4(),
+            "destino": "cliente",
+            "tenant_id": self._contexto(),
+            "end_customer_id": ficha_id,
+            "channel": canal,
+            "template": plantilla,
+            "params": json.loads(params),
+            "demora": demora,
+        }
+        self.outbox.append(fila)
+        return fila["id"]
+
+    def _encolar_negocio(self, plantilla, params, demora):
+        fila = {
+            "id": uuid.uuid4(),
+            "destino": "negocio",
+            "tenant_id": self._contexto(),
+            "end_customer_id": None,
+            "channel": None,
+            "template": plantilla,
+            "params": json.loads(params),
+            "demora": demora,
+        }
+        self.outbox.append(fila)
+        return fila["id"]
+
+    def _mis_turnos(self, tenant, ficha_id, tope):
+        if not self._visible(tenant):
+            return []
+        filas = sorted(
+            (
+                b
+                for b in self.bookings
+                if b["tenant_id"] == tenant
+                and b["end_customer_id"] == ficha_id
+                and b["status"] in ("pending", "confirmed")
+                and b["fin"] > self.ahora
+            ),
+            key=lambda b: (b["inicio"], str(b["id"])),
+        )
+        resultado = []
+        for b in filas[:tope]:
+            pareja = self.catalogo[(tenant, b["professional_id"], b["service_id"])]
+            resultado.append(
+                {
+                    "id": b["id"],
+                    "servicio": pareja["servicio"],
+                    "profesional": pareja["profesional"],
+                    "inicio": b["inicio"],
+                    "fin": b["fin"],
+                    "estado": b["status"],
+                }
+            )
+        return resultado
