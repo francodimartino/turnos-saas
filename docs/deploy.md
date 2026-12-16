@@ -141,6 +141,7 @@ los clientes con código por email usa Resend, Turnstile y una clave propia de h
 | `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cantidad de proxies propios delante del servicio (por defecto 1). No se usa con `CF-Connecting-IP` | Opcional, no está en el Blueprint | No |
 | `CODIGOS_LIMITE_EMAIL_HORA` | Códigos que se pueden pedir por hora para un mismo email (por defecto 5, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
 | `CODIGOS_LIMITE_IP_HORA` | Códigos que se pueden pedir por hora desde una misma IP (por defecto 20, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
+| `RESERVAS_LIMITE_IP_HORA` | Reservas que se pueden crear por hora desde una misma IP en un negocio (por defecto 10, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
 | `SENTRY_DSN` | Proyecto `turnos-web-backend`; vacío = Sentry apagado | Ver "Compartidas" | Sí |
 | `HTTP_MAX_BODY_BYTES` | Tope del cuerpo de una petición (por defecto 16384, entero >= 1; uno inválido impide arrancar) | Opcional, no está en el Blueprint | No |
 
