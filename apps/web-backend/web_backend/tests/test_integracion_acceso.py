@@ -31,7 +31,7 @@ from web_backend.tests.test_integracion import _borrar, _negocio, _PoolDeUnaCone
 EMAIL = "Ana.Perez@Ejemplo.test"
 EMAIL_NORMALIZADO = "ana.perez@ejemplo.test"
 IP = "203.0.113.10"
-TABLAS = ("audit_log", "sesiones_web", "codigos_web", "canales_cliente", "end_customers")
+TABLAS = ("audit_log", "sesiones_web", "codigos_web", "fallos_codigo_web", "canales_cliente", "end_customers")
 
 
 @pytest.fixture
@@ -72,9 +72,9 @@ async def _pedir(app, slug, *, email=EMAIL, ip=IP):
     )
 
 
-async def _canjear(app, slug, codigo, *, email=EMAIL):
+async def _canjear(app, slug, codigo, *, email=EMAIL, ip=IP):
     return await http(app).post(
-        f"/negocios/{slug}/sesion", json={"email": email, "codigo": codigo}, headers=_encabezados()
+        f"/negocios/{slug}/sesion", json={"email": email, "codigo": codigo}, headers=_encabezados(ip)
     )
 
 
@@ -254,11 +254,11 @@ async def test_un_codigo_vencido_no_abre_sesion(servicio, escenario, db_superuse
 async def test_el_sexto_intento_no_se_acepta_ni_con_el_codigo_correcto(servicio, escenario, db_superuser):
     await _pedir(servicio, escenario["slug_a"])
     correcto = servicio.state.cliente_email.ultimo_codigo()
-    for n in range(1, 6):
-        r = await _canjear(servicio, escenario["slug_a"], _equivocado(correcto))
+    for n in range(1, 6):  # cada intento desde otra IP: el tope por IP no es lo que se prueba acá
+        r = await _canjear(servicio, escenario["slug_a"], _equivocado(correcto), ip=f"192.0.2.{n}")
         assert r.status_code == 401
         assert await db_superuser.fetchval("select intentos from public.codigos_web") == n
-    sexto = await _canjear(servicio, escenario["slug_a"], correcto)
+    sexto = await _canjear(servicio, escenario["slug_a"], correcto, ip="192.0.2.9")
     assert sexto.status_code == 401 and sexto.json()["detail"]["codigo"] == "codigo_invalido"
     assert await db_superuser.fetchval("select intentos from public.codigos_web") == 5
     assert await db_superuser.fetchval("select usado_at from public.codigos_web") is None
@@ -269,9 +269,9 @@ async def test_el_sexto_intento_no_se_acepta_ni_con_el_codigo_correcto(servicio,
 async def test_el_quinto_intento_todavia_se_acepta(servicio, escenario):
     await _pedir(servicio, escenario["slug_a"])
     correcto = servicio.state.cliente_email.ultimo_codigo()
-    for _ in range(4):
-        await _canjear(servicio, escenario["slug_a"], _equivocado(correcto))
-    assert (await _canjear(servicio, escenario["slug_a"], correcto)).status_code == 200
+    for n in range(4):
+        await _canjear(servicio, escenario["slug_a"], _equivocado(correcto), ip=f"192.0.2.{n + 1}")
+    assert (await _canjear(servicio, escenario["slug_a"], correcto, ip="192.0.2.9")).status_code == 200
 
 
 async def test_solo_vale_el_codigo_mas_reciente(servicio, escenario):

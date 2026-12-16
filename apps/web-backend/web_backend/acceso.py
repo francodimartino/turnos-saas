@@ -1,7 +1,8 @@
 """Acceso de clientes por código enviado a su email (ARCHITECTURE.md §2.12): sin FastAPI.
 
   pedir_codigo     genera el código, guarda solo su hash y respeta los topes por email y por IP
-  verificar_codigo gasta un intento, compara en tiempo constante y, si coincide, crea la sesión (y la ficha si falta)
+  verificar_codigo gasta un intento, compara en tiempo constante y, si coincide, crea la sesión (y la ficha si falta);
+                   una misma IP no puede gastar más de unos pocos de los intentos de un código ni muchos por hora
   sesion_vigente   la sesión de un token, si no está revocada ni vencida
   cerrar_sesion    revoca la sesión al instante
   reautenticar     canjea un código nuevo en una sesión abierta y renueva su verificación reciente
@@ -73,10 +74,26 @@ class TopeExcedido(Exception):
         self.espera_seg = espera_seg
 
 
+class TopeDeFallosExcedido(Exception):
+    """Una IP se pasó de los intentos fallidos de canje. No dice cuál de los dos topes ni si había un código."""
+
+    def __init__(self, espera_seg: int) -> None:
+        super().__init__("tope de intentos fallidos de canje excedido")
+        self.espera_seg = espera_seg
+
+
 @dataclass(frozen=True)
 class LimitesDeCodigos:
     por_email: int
     por_ip: int
+
+
+@dataclass(frozen=True)
+class LimitesDeFallos:
+    """Intentos fallidos que admite una misma IP: sobre el código vigente de un email y por hora y negocio."""
+
+    por_codigo: int
+    por_hora: int
 
 
 @dataclass(frozen=True)
@@ -214,14 +231,49 @@ async def _ficha_del_email(conn: Any, tenant_id: uuid.UUID, email: str) -> tuple
     return fila["id"], False
 
 
-async def _canjear_codigo(conn: Any, *, tenant_id: uuid.UUID, email: str, codigo: str, clave: str) -> bool:
+async def _esperas_de_fallos(
+    conn: Any, tenant_id: uuid.UUID, email_h: str, ip_h: str, limites: LimitesDeFallos
+) -> list[int | None]:
+    por_codigo = await conn.fetchrow(sql.SQL_ESPERA_TOPE_FALLOS_CODIGO, tenant_id, email_h, ip_h, limites.por_codigo)
+    por_hora = await conn.fetchrow(sql.SQL_ESPERA_TOPE_FALLOS_HORA, tenant_id, ip_h, limites.por_hora)
+    return [None if f is None else int(f["espera_seg"]) for f in (por_codigo, por_hora)]
+
+
+async def _canjear_codigo(
+    conn: Any, *, tenant_id: uuid.UUID, email: str, codigo: str, clave: str, ip: str, limites: LimitesDeFallos
+) -> bool:
     """Gasta el código más reciente pedido para el email: `True` solo si es el correcto y queda usado.
 
     Devuelve `False` por cualquier motivo de rechazo (no hay código, vencido, usado, sin intentos o equivocado): quien
     llama responde siempre lo mismo. Un código equivocado gasta un intento; el sexto ya no se compara. Un código se usa
     una sola vez. No lanza ante un rechazo para que el intento gastado quede confirmado con la transacción.
+
+    Cada rechazo, haya o no un código pedido, deja una fila de fallo de la IP. `TopeDeFallosExcedido` si la IP ya
+    falló `limites.por_codigo` veces sobre el código vigente de este email (o la hora, sin código) o `limites.por_hora`
+    veces en el negocio: en ese caso no se compara nada, no se gasta ningún intento del código y no se escribe nada.
+    Una IP desconocida no es una persona: no se cuenta ni se limita, y valen solo los 5 intentos del código.
     """
     email_h = hash_email(clave, tenant_id, email)
+    ip_h = None if ip == IP_DESCONOCIDA else hash_ip(clave, tenant_id, ip)
+    if ip_h is not None:
+        # Un solo lock, tomado antes de contar y de tocar el código, con su propio espacio de claves (`fallos:`): no
+        # comparte clave con los de `pedir_codigo` (`email:` e `ip:`, que esta transacción nunca toma), y quien tiene
+        # la fila del código la tomó después de este lock, nunca antes: no hay ciclo posible.
+        await conn.fetchval(sql.SQL_BLOQUEAR_PEDIDOS, f"fallos:{tenant_id}:{ip_h}")
+        excedidas = [e for e in await _esperas_de_fallos(conn, tenant_id, email_h, ip_h, limites) if e is not None]
+        if excedidas:
+            raise TopeDeFallosExcedido(max(excedidas))
+
+    if await _comparar_y_gastar(conn, tenant_id=tenant_id, email=email, email_h=email_h, codigo=codigo, clave=clave):
+        return True
+    if ip_h is not None:
+        await conn.fetchval(sql.SQL_REGISTRAR_FALLO, tenant_id, email_h, ip_h)
+    return False
+
+
+async def _comparar_y_gastar(
+    conn: Any, *, tenant_id: uuid.UUID, email: str, email_h: str, codigo: str, clave: str
+) -> bool:
     fila = await conn.fetchrow(sql.SQL_ULTIMO_CODIGO, tenant_id, email_h)
     calculado = hash_codigo(clave, tenant_id, email, codigo)
 
@@ -253,13 +305,17 @@ async def verificar_codigo(
     email: str,
     codigo: str,
     clave: str,
+    ip: str,
+    limites: LimitesDeFallos,
 ) -> SesionNueva | None:
     """Verifica el código más reciente pedido para el email y, si es correcto, abre la sesión.
 
-    Devuelve `None` por cualquier motivo de rechazo (ver `_canjear_codigo`). La sesión nueva nace con la verificación
-    de este código como la última.
+    Devuelve `None` por cualquier motivo de rechazo y `TopeDeFallosExcedido` si la IP se pasó de los intentos fallidos
+    (ver `_canjear_codigo`). La sesión nueva nace con la verificación de este código como la última.
     """
-    if not await _canjear_codigo(conn, tenant_id=tenant_id, email=email, codigo=codigo, clave=clave):
+    if not await _canjear_codigo(
+        conn, tenant_id=tenant_id, email=email, codigo=codigo, clave=clave, ip=ip, limites=limites
+    ):
         return None
 
     ficha_id, creada = await _ficha_del_email(conn, tenant_id, email)
@@ -308,18 +364,29 @@ async def cerrar_sesion(conn: Any, tenant_id: uuid.UUID, sesion: SesionVigente) 
 
 
 async def reautenticar(
-    conn: Any, *, tenant_id: uuid.UUID, sesion: SesionVigente, email: str, codigo: str, clave: str
+    conn: Any,
+    *,
+    tenant_id: uuid.UUID,
+    sesion: SesionVigente,
+    email: str,
+    codigo: str,
+    clave: str,
+    ip: str,
+    limites: LimitesDeFallos,
 ) -> bool:
     """Canjea un código nuevo en una sesión abierta; si es el correcto, su verificación vuelve a ser de ahora.
 
     El email tiene que ser el de la ficha de la sesión: con el de otra persona no se compara ni se gasta ningún intento
-    (los códigos de esa otra persona no se tocan). `False` ante cualquier rechazo, igual que `verificar_codigo`.
+    (los códigos de esa otra persona no se tocan y tampoco cuenta como fallo de la IP). `False` ante cualquier rechazo y
+    `TopeDeFallosExcedido` ante el tope de la IP, igual que `verificar_codigo`: los fallos de las dos vías suman juntos.
     """
     ficha = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
     if ficha is None or ficha["id"] != sesion.end_customer_id:
         return False
     await _fijar_actor(conn, sesion.end_customer_id)
-    if not await _canjear_codigo(conn, tenant_id=tenant_id, email=email, codigo=codigo, clave=clave):
+    if not await _canjear_codigo(
+        conn, tenant_id=tenant_id, email=email, codigo=codigo, clave=clave, ip=ip, limites=limites
+    ):
         return False
     renovada = await conn.fetchrow(sql_datos.SQL_MARCAR_VERIFICACION, sesion.id, tenant_id)
     if renovada is None:

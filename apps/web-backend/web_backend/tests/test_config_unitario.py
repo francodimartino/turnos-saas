@@ -169,6 +169,35 @@ def test_un_tope_invalido_impide_arrancar(variable, valor):
         Config.desde_entorno(entorno(**{variable: valor}))
 
 
+def test_los_topes_de_fallos_por_ip_tienen_defecto_y_se_configuran_por_variable_de_entorno():
+    c = Config.desde_entorno(entorno())
+    assert (c.limite_fallos_por_ip_codigo, c.limite_fallos_por_ip_hora) == (3, 20)
+    c = Config.desde_entorno(entorno(CODIGO_LIMITE_FALLOS_IP="2", CODIGO_LIMITE_FALLOS_IP_HORA="50"))
+    assert (c.limite_fallos_por_ip_codigo, c.limite_fallos_por_ip_hora) == (2, 50)
+
+
+@pytest.mark.parametrize("valor", ["1", "4"])
+def test_los_bordes_validos_del_tope_por_codigo(valor):
+    assert Config.desde_entorno(entorno(CODIGO_LIMITE_FALLOS_IP=valor)).limite_fallos_por_ip_codigo == int(valor)
+
+
+@pytest.mark.parametrize("valor", ["5", "6", "100", "0", "-1", "abc", "1.5"])
+def test_un_tope_por_codigo_mayor_o_igual_a_los_intentos_del_codigo_o_invalido_impide_arrancar(valor):
+    with pytest.raises(ConfigInvalida, match="CODIGO_LIMITE_FALLOS_IP"):
+        Config.desde_entorno(entorno(CODIGO_LIMITE_FALLOS_IP=valor))
+
+
+@pytest.mark.parametrize("valor", ["0", "-2", "abc", "1.5", "1001"])
+def test_un_tope_por_hora_de_fallos_invalido_impide_arrancar(valor):
+    with pytest.raises(ConfigInvalida, match="CODIGO_LIMITE_FALLOS_IP_HORA"):
+        Config.desde_entorno(entorno(CODIGO_LIMITE_FALLOS_IP_HORA=valor))
+
+
+@pytest.mark.parametrize("valor", ["1", "1000"])
+def test_los_bordes_validos_del_tope_por_hora_de_fallos(valor):
+    assert Config.desde_entorno(entorno(CODIGO_LIMITE_FALLOS_IP_HORA=valor)).limite_fallos_por_ip_hora == int(valor)
+
+
 def test_la_clave_de_los_hashes_tiene_un_largo_minimo():
     with pytest.raises(ConfigInvalida, match="WEB_CLAVE_HMAC"):
         Config.desde_entorno(entorno(WEB_CLAVE_HMAC="x" * 31))

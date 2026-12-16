@@ -103,6 +103,8 @@ def test_las_vigencias_y_la_ventana_del_sql_son_las_constantes_del_codigo():
     assert f"interval '{consultas_acceso.VIGENCIA_SESION}'" in consultas_acceso.SQL_CREAR_SESION
     for sql in (consultas_acceso.SQL_ESPERA_TOPE_EMAIL, consultas_acceso.SQL_ESPERA_TOPE_IP):
         assert sql.count(f"interval '{consultas_acceso.VENTANA_TOPES}'") == 2
+    for sql in (consultas_acceso.SQL_ESPERA_TOPE_FALLOS_CODIGO, consultas_acceso.SQL_ESPERA_TOPE_FALLOS_HORA):
+        assert sql.count(f"interval '{consultas_acceso.VENTANA_TOPES}'") == 2
 
 
 def test_el_sql_del_acceso_solo_escribe_las_columnas_que_el_rol_puede_escribir():
@@ -112,6 +114,7 @@ def test_el_sql_del_acceso_solo_escribe_las_columnas_que_el_rol_puede_escribir()
             "insert": {"tenant_id", "email_hash", "codigo_hash", "expira_at", "ip_hash", "end_customer_id"},
             "update": {"intentos", "usado_at"},
         },
+        "fallos_codigo_web": {"insert": {"tenant_id", "email_hash", "ip_hash"}},
         "sesiones_web": {
             "insert": {"tenant_id", "end_customer_id", "token_hash", "expira_at"},
             "update": {"revocada_at"},
@@ -136,7 +139,7 @@ def test_el_sql_del_acceso_solo_escribe_las_columnas_que_el_rol_puede_escribir()
             encontradas += 1
         if "do update" in sql:
             assert set(re.findall(r"set (\w+) =", sql)) <= permitidas["canales_cliente"]["update"], nombre
-    assert encontradas == 7
+    assert encontradas == 8
     todas = " ".join(getattr(consultas_acceso, n) for n in dir(consultas_acceso) if n.startswith("SQL_"))
     assert not re.search(r"select\s+\*", todas, re.IGNORECASE) and "delete from" not in todas.lower()
 

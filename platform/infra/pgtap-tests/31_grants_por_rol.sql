@@ -45,7 +45,8 @@ insert into esperado values
   ('platform_admin_readonly', 'notifications_log', 'SELECT'),
   ('web_reservas', 'canales_cliente', 'SELECT'),
   ('web_reservas', 'sesiones_web', 'SELECT'),
-  ('web_reservas', 'codigos_web', 'SELECT');
+  ('web_reservas', 'codigos_web', 'SELECT'),
+  ('web_reservas', 'fallos_codigo_web', 'SELECT');
 
 create temp table casos as
 select
@@ -64,10 +65,10 @@ cross join unnest(array[
   'tenants', 'tenant_users', 'permissions', 'tenant_user_permissions', 'platform_settings',
   'platform_admins', 'tenant_integrations', 'end_customers', 'audit_log', 'inbound_messages',
   'bot_sessions', 'notifications_log', 'payments', 'oauth_state_nonces', 'notification_outbox',
-  'canales_cliente', 'sesiones_web', 'codigos_web', 'avisos_negocio_config']) as t(tabla)
+  'canales_cliente', 'sesiones_web', 'codigos_web', 'avisos_negocio_config', 'fallos_codigo_web']) as t(tabla)
 left join esperado e on e.rol = r.rol and e.tabla = t.tabla;
 
--- 8 roles x 19 tablas + 16 chequeos puntuales
+-- 8 roles x 20 tablas + 16 chequeos puntuales
 select plan((select count(*)::int from casos) + 16);
 
 select is(real, esperado, 'privilegios de tabla: ' || descr) from casos order by n;

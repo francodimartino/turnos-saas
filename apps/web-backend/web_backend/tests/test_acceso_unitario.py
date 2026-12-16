@@ -708,10 +708,10 @@ async def test_el_sexto_intento_no_se_acepta_ni_con_el_codigo_correcto():
     cliente = http(app)
     await _pedir(cliente)
     correcto = app.state.cliente_email.ultimo_codigo()
-    for n in range(1, 6):
-        r = await _entrar(cliente, _equivocado(correcto))
+    for n in range(1, 6):  # cada intento desde otra IP: el tope por IP no es lo que se prueba acá
+        r = await _entrar(cliente, _equivocado(correcto), ip=f"192.0.2.{n}")
         assert r.status_code == 401 and pool.conn.acceso.codigos[0]["intentos"] == n
-    sexto = await _entrar(cliente, correcto)
+    sexto = await _entrar(cliente, correcto, ip="192.0.2.9")
     assert sexto.status_code == 401 and sexto.json()["detail"]["codigo"] == "codigo_invalido"
     assert pool.conn.acceso.codigos[0]["intentos"] == 5 and pool.conn.acceso.codigos[0]["usado"] is False
     assert pool.conn.acceso.sesiones == [] and "set-cookie" not in sexto.headers
@@ -724,9 +724,9 @@ async def test_el_quinto_intento_todavia_se_acepta_si_el_codigo_es_correcto():
     cliente = http(app)
     await _pedir(cliente)
     correcto = app.state.cliente_email.ultimo_codigo()
-    for _ in range(4):
-        await _entrar(cliente, _equivocado(correcto))
-    assert (await _entrar(cliente, correcto)).status_code == 200
+    for n in range(4):
+        await _entrar(cliente, _equivocado(correcto), ip=f"192.0.2.{n + 1}")
+    assert (await _entrar(cliente, correcto, ip="192.0.2.9")).status_code == 200
 
 
 async def test_solo_vale_el_codigo_mas_reciente():
@@ -747,13 +747,13 @@ async def test_todos_los_rechazos_del_codigo_son_la_misma_respuesta():
     sin_codigo = await _entrar(cliente, "123456", email="nadie@ejemplo.test")
     await _pedir(cliente)
     correcto = app.state.cliente_email.ultimo_codigo()
-    equivocado = await _entrar(cliente, _equivocado(correcto))
+    equivocado = await _entrar(cliente, _equivocado(correcto), ip="192.0.2.1")
     pool.conn.acceso.codigos[0]["vencido"] = True
-    vencido = await _entrar(cliente, correcto)
+    vencido = await _entrar(cliente, correcto, ip="192.0.2.2")
     pool.conn.acceso.codigos[0].update(vencido=False, usado=True)
-    usado = await _entrar(cliente, correcto)
+    usado = await _entrar(cliente, correcto, ip="192.0.2.3")
     pool.conn.acceso.codigos[0].update(usado=False, intentos=5)
-    agotado = await _entrar(cliente, correcto)
+    agotado = await _entrar(cliente, correcto, ip="192.0.2.4")
     respuestas = [sin_codigo, equivocado, vencido, usado, agotado]
     assert {r.status_code for r in respuestas} == {401}
     assert len({r.text for r in respuestas}) == 1 and all("set-cookie" not in r.headers for r in respuestas)

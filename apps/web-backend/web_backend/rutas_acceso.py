@@ -11,6 +11,8 @@ sesiones son de ese negocio y un token de otro no vale acá. El pedido de códig
 email. Cualquier rechazo del código (inexistente, vencido, usado, sin intentos o equivocado) es el mismo 401
 `codigo_invalido`. Una sesión ausente, revocada, vencida o de otro negocio es 401 `sesion_invalida` y borra la
 cookie. Los topes pasados son 429 `demasiados_pedidos` con `Retry-After`, igual para el de email que para el de IP.
+Canjear (en `/sesion` y en `/sesion/reautenticar`) tiene sus propios topes de intentos fallidos por IP: pasados, 429
+`demasiados_intentos` con `Retry-After`, igual con o sin un código pedido y para cualquiera de los dos topes.
 El captcha inválido es 400 `turnstile_invalido`; si Turnstile no responde, 503 `turnstile_no_disponible`; si el
 proveedor de email falla, 503 `envio_no_disponible` (el mismo para todos los emails). Reautenticar sin una sesión
 vigente es el 401 `sesion_invalida` de siempre (y no gasta el código); con la sesión, un código que no sirve es el mismo
@@ -59,6 +61,17 @@ ESPERA_SERVICIO_EXTERNO_SEG = 5
 def _con_espera(error: HTTPException, segundos: int) -> HTTPException:
     error.headers = {"Retry-After": str(segundos)}
     return error
+
+
+def _demasiados_intentos(tope: acceso.TopeDeFallosExcedido) -> HTTPException:
+    return _con_espera(
+        error_http(429, "demasiados_intentos", "Hiciste demasiados intentos. Probá de nuevo más tarde."),
+        tope.espera_seg,
+    )
+
+
+def _limites_de_fallos(config: Any) -> acceso.LimitesDeFallos:
+    return acceso.LimitesDeFallos(config.limite_fallos_por_ip_codigo, config.limite_fallos_por_ip_hora)
 
 
 def _email_invalido() -> HTTPException:
@@ -133,10 +146,20 @@ async def iniciar_sesion(
         raise _email_invalido() from None
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
-        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-            sesion = await acceso.verificar_codigo(
-                conn, tenant_id=resuelto.tenant_id, email=email, codigo=datos.codigo, clave=config.clave_hmac
-            )
+        ip = ip_real(request, config.ip)
+        try:
+            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                sesion = await acceso.verificar_codigo(
+                    conn,
+                    tenant_id=resuelto.tenant_id,
+                    email=email,
+                    codigo=datos.codigo,
+                    clave=config.clave_hmac,
+                    ip=ip,
+                    limites=_limites_de_fallos(config),
+                )
+        except acceso.TopeDeFallosExcedido as tope:
+            raise _demasiados_intentos(tope) from None
     if sesion is None:
         raise error_http(401, "codigo_invalido", "El código no es válido o venció. Pedí uno nuevo.")
     cookie_sesion.poner(response, resuelto.tenant_id, sesion.token, sesion.expira_en_seg)
@@ -179,19 +202,25 @@ async def reautenticar(slug: Slug, datos: ReautenticarIn, request: Request, pool
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
         token = request.cookies.get(cookie_sesion.nombre(resuelto.tenant_id))
-        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-            sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
-            # Sin sesión no se toca el código: un rechazo acá no gasta intentos de nadie.
-            renovada = False
-            if sesion is not None:
-                renovada = await acceso.reautenticar(
-                    conn,
-                    tenant_id=resuelto.tenant_id,
-                    sesion=sesion,
-                    email=email,
-                    codigo=datos.codigo,
-                    clave=config.clave_hmac,
-                )
+        ip = ip_real(request, config.ip)
+        try:
+            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
+                # Sin sesión no se toca el código: un rechazo acá no gasta intentos de nadie.
+                renovada = False
+                if sesion is not None:
+                    renovada = await acceso.reautenticar(
+                        conn,
+                        tenant_id=resuelto.tenant_id,
+                        sesion=sesion,
+                        email=email,
+                        codigo=datos.codigo,
+                        clave=config.clave_hmac,
+                        ip=ip,
+                        limites=_limites_de_fallos(config),
+                    )
+        except acceso.TopeDeFallosExcedido as tope:
+            raise _demasiados_intentos(tope) from None
     if sesion is None:
         raise _sin_sesion(resuelto.tenant_id)
     if not renovada:
