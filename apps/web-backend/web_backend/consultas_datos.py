@@ -1,0 +1,44 @@
+"""SQL de los datos propios de la persona (rol `web_reservas`): todo parametrizado, nunca armado con texto del cliente.
+
+Corre dentro de la transacción de un negocio (`app.current_tenant_id` fijado), así que la RLS limita todo a ese negocio;
+el `tenant_id` y el id de la ficha se repiten en cada filtro como segunda capa. Las columnas que lee y escribe cada
+sentencia son exactamente las que el rol puede leer y escribir (ver las migraciones de grants).
+"""
+
+# Los datos de la propia ficha, solo las columnas que se muestran. Una ficha anonimizada ya no se devuelve.
+SQL_DATOS_PROPIOS = """
+select name as nombre, phone as telefono, email, politica_version, politica_aceptada_at
+from public.end_customers
+where tenant_id = $1 and id = $2 and deleted_at is null
+"""
+
+# Los canales de la ficha (el email verificado de la web y, si los tiene, los de chat), del más antiguo al más nuevo.
+SQL_CANALES_PROPIOS = """
+select canal, identificador, verificado_at is not null as verificado
+from public.canales_cliente
+where tenant_id = $1 and end_customer_id = $2
+order by created_at, id
+"""
+
+# Anonimiza la ficha con la función de la base: deriva el actor `web` del rol, exige el contexto del negocio, deja
+# en blanco los datos, borra canales, sesiones y códigos ligados a la ficha, cancela los turnos pendientes futuros y
+# deja la constancia en `audit_log` sin los valores originales.
+SQL_ANONIMIZAR = "select public.anonymize_end_customer($1)"
+
+# La persona acaba de verificar un código nuevo: la sesión pasa a tener una verificación de ahora (reloj de la base).
+SQL_MARCAR_VERIFICACION = """
+update public.sesiones_web set codigo_verificado_at = now()
+where id = $1 and tenant_id = $2 and revocada_at is null
+returning id
+"""
+
+# Al verificar un email, los códigos que se pidieron para él antes de que existiera la ficha pasan a estar ligados a
+# ella: así el borrado de la ficha también los borra. Devuelve cuántos ligó.
+SQL_VINCULAR_CODIGOS = """
+with ligados as (
+  update public.codigos_web set end_customer_id = $3
+  where tenant_id = $1 and email_hash = $2 and end_customer_id is null
+  returning id
+)
+select count(*)::int from ligados
+"""

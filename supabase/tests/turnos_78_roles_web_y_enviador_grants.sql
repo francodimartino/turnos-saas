@@ -65,11 +65,11 @@ insert into esperado_tabla values
   ('web_reservas', 'booking_packs', 'UPDATE', array['used_sessions']),
   ('web_reservas', 'sesiones_web', 'SELECT', null),
   ('web_reservas', 'sesiones_web', 'INSERT', array['tenant_id', 'end_customer_id', 'token_hash', 'expira_at']),
-  ('web_reservas', 'sesiones_web', 'UPDATE', array['revocada_at']),
+  ('web_reservas', 'sesiones_web', 'UPDATE', array['revocada_at', 'codigo_verificado_at']),
   ('web_reservas', 'codigos_web', 'SELECT', null),
   ('web_reservas', 'codigos_web', 'INSERT',
     array['tenant_id', 'email_hash', 'codigo_hash', 'expira_at', 'ip_hash', 'end_customer_id']),
-  ('web_reservas', 'codigos_web', 'UPDATE', array['intentos', 'usado_at']);
+  ('web_reservas', 'codigos_web', 'UPDATE', array['intentos', 'usado_at', 'end_customer_id']);
 -- enviador: ninguna fila (no tiene privilegio alguno sobre tablas)
 
 create temp table fn_esperado (rol text, fn text);
@@ -189,6 +189,9 @@ insert into denegado values
   ('web_reservas', $q$update public.canales_cliente set identificador = 'otro'$q$, 'web_reservas solo actualiza canales_cliente.verificado_at'),
   ('web_reservas', $q$update public.sesiones_web set token_hash = repeat('c', 64)$q$, 'web_reservas solo actualiza sesiones_web.revocada_at'),
   ('web_reservas', 'update public.sesiones_web set expira_at = now()', 'web_reservas no cambia sesiones_web.expira_at'),
+  ('web_reservas', 'update public.sesiones_web set created_at = now()', 'web_reservas no cambia sesiones_web.created_at'),
+  ('web_reservas', 'update public.sesiones_web set end_customer_id = gen_random_uuid()', 'web_reservas no cambia sesiones_web.end_customer_id'),
+  ('web_reservas', $q$update public.codigos_web set email_hash = repeat('c', 64)$q$, 'web_reservas no cambia codigos_web.email_hash'),
   ('web_reservas', 'update public.codigos_web set expira_at = now()', 'web_reservas no cambia codigos_web.expira_at'),
   ('web_reservas', $q$update public.codigos_web set codigo_hash = repeat('c', 64)$q$, 'web_reservas no cambia codigos_web.codigo_hash'),
   ('web_reservas', 'update public.booking_packs set total_sessions = 99', 'web_reservas solo actualiza booking_packs.used_sessions'),
@@ -251,7 +254,7 @@ insert into denegado values
   ('enviador', $q$select public.write_audit_log('accion')$q$, 'enviador no ejecuta write_audit_log'),
   ('enviador', 'select public.podar_codigos_web_vencidos()', 'enviador no ejecuta podar_codigos_web_vencidos');
 
-select plan(33 + (select count(*)::int from denegado));
+select plan(35 + (select count(*)::int from denegado));
 
 -- ---------------------------------------------------------------------------
 -- Atributos de los roles
@@ -357,6 +360,13 @@ select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000078a1',
 select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000078a1',
   $q$update public.sesiones_web set revocada_at = now() where token_hash = repeat('d', 64)$q$),
   'ok 1', 'web_reservas revoca una sesión');  -- 22
+select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000078a1',
+  $q$update public.sesiones_web set codigo_verificado_at = now() where token_hash = repeat('d', 64)$q$),
+  'ok 1', 'web_reservas renueva la verificación de una sesión');  -- 22a
+select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000078a1',
+  $q$update public.codigos_web set end_customer_id = '00000000-0000-0000-0000-0000000078c1'
+      where email_hash = repeat('a', 64) and end_customer_id is null$q$),
+  'ok 1', 'web_reservas liga un código a la ficha');  -- 22b
 select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000078a1',
   $q$insert into public.end_customers (tenant_id, name, phone, email, politica_version, politica_aceptada_at)
      values ('00000000-0000-0000-0000-0000000078a1', 'Nueva', '+5491100007801', 'nueva@a.test', 'v1', now())$q$),

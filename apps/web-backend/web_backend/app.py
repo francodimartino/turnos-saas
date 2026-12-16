@@ -39,6 +39,7 @@ from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
 from web_backend.entrada import MiddlewareLargoUrl, MiddlewareSinCuerpoEnLecturas
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
 from web_backend.rutas_acceso import router as router_acceso
+from web_backend.rutas_datos import router as router_datos
 from web_backend.rutas_negocio import router as router_negocio
 
 SERVICIO = "web-backend"
@@ -229,6 +230,7 @@ def crear_app(
 
     app.include_router(router_negocio)
     app.include_router(router_acceso)
+    app.include_router(router_datos)
 
     # El último en agregarse es el más externo:
     # logs > headers > CORS > límite de body > origen > cuerpo en lecturas > URL > rutas.
@@ -239,7 +241,7 @@ def crear_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[config.web_origin],
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type"],
         allow_credentials=True,  # la sesión viaja en una cookie
     )

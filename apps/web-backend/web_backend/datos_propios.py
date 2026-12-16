@@ -1,0 +1,65 @@
+"""Ver y borrar los propios datos (ARCHITECTURE.md §2.12, "Datos personales"): sin FastAPI.
+
+  leer    los datos de la propia ficha y sus canales, solo las columnas que la persona puede ver
+  borrar  anonimiza la ficha con `anonymize_end_customer`, que corre con el rol de la web
+
+El borrado no repite en Python lo que ya hace la función de la base: ella deja en blanco nombre, teléfono, email y
+política, borra canales, sesiones y códigos de la ficha (también los que se ligaron a ella al verificar el email),
+cancela los turnos pendientes futuros y deja la constancia en `audit_log` como acción de la web, sin los valores
+originales. Quien llama ya comprobó la sesión y que su verificación es reciente (`acceso.verificacion_reciente`).
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from web_backend import consultas_acceso
+from web_backend import consultas_datos as sql
+
+
+@dataclass(frozen=True)
+class Canal:
+    canal: str
+    identificador: str
+    verificado: bool
+
+
+@dataclass(frozen=True)
+class Politica:
+    version: str
+    aceptada_at: datetime
+
+
+@dataclass(frozen=True)
+class DatosPropios:
+    nombre: str | None
+    telefono: str | None
+    email: str | None
+    canales: list[Canal]
+    politica: Politica | None
+
+
+async def leer(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> DatosPropios | None:
+    """Los datos de la ficha de la sesión, o `None` si ya no existe o está anonimizada."""
+    fila = await conn.fetchrow(sql.SQL_DATOS_PROPIOS, tenant_id, ficha_id)
+    if fila is None:
+        return None
+    canales = await conn.fetch(sql.SQL_CANALES_PROPIOS, tenant_id, ficha_id)
+    politica = None
+    if fila["politica_version"] is not None and fila["politica_aceptada_at"] is not None:
+        politica = Politica(fila["politica_version"], fila["politica_aceptada_at"])
+    return DatosPropios(
+        nombre=fila["nombre"],
+        telefono=fila["telefono"],
+        email=fila["email"],
+        canales=[Canal(c["canal"], c["identificador"], bool(c["verificado"])) for c in canales],
+        politica=politica,
+    )
+
+
+async def borrar(conn: Any, ficha_id: uuid.UUID) -> None:
+    """Anonimiza la ficha. La sesión desaparece con ella: desde ese instante el token no vale."""
+    # Desde acá la ficha es el actor de la constancia de `audit_log`.
+    await conn.fetchval(consultas_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
+    await conn.fetchval(sql.SQL_ANONIMIZAR, ficha_id)

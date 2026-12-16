@@ -11,6 +11,7 @@ import math
 import uuid
 
 from web_backend import consultas_acceso as sql
+from web_backend import consultas_datos as sql_datos
 
 VENTANA_SEG = 3600
 UN_DIA = 86400
@@ -20,13 +21,33 @@ class EstadoAcceso:
     def __init__(self) -> None:
         self.codigos: list[dict] = []  # del más viejo al más nuevo
         self.fichas: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
+        # (negocio, identificador) -> canal de una ficha: el email verificado y, si el test los agrega, los de chat.
         self.canales: dict[tuple[uuid.UUID, str], dict] = {}
+        # ficha -> lo que la base guarda además del email (que sale de `fichas`): nombre, teléfono y política aceptada.
+        self.datos: dict[uuid.UUID, dict] = {}
+        self.anonimizados: list[uuid.UUID] = []
+        # Reloj de la base en segundos: el tiempo que "pasó" lo mueve `avanzar`; las marcas de las filas lo usan.
+        self.reloj_seg: float = 0.0
         self.sesiones: list[dict] = []
         self.auditoria: list[dict] = []
         self.bloqueos: list[str] = []
         self.orden: list[str] = []  # "lock" y "conteo", en el orden en que ocurren
         self.tenant_del_contexto: str | None = None
         self.actor_del_contexto: str | None = None
+
+    def avanzar(self, segundos: float) -> None:
+        """Hace pasar tiempo en la base: cambia lo que calcula con `now()` (por ejemplo la edad de la verificación)."""
+        self.reloj_seg += segundos
+
+    def agregar_canal(
+        self, tenant: uuid.UUID, ficha: uuid.UUID, canal: str, identificador: str, *, verificado: bool
+    ) -> None:
+        self.canales[(tenant, identificador)] = {
+            "ficha": ficha,
+            "id": uuid.uuid4(),
+            "canal": canal,
+            "verificado": verificado,
+        }
 
     # -- contexto de la transacción -------------------------------------------------------------------------------
 
@@ -72,6 +93,20 @@ class EstadoAcceso:
             return self._sesion_vigente(*args)
         if consulta == sql.SQL_REVOCAR_SESION:
             return self._revocar(*args)
+        if consulta == sql_datos.SQL_DATOS_PROPIOS:
+            return self._datos_propios(*args)
+        if consulta == sql_datos.SQL_MARCAR_VERIFICACION:
+            return self._marcar_verificacion(*args)
+        return NO_MANEJADA
+
+    def fetch(self, consulta: str, args: tuple):
+        if consulta == sql_datos.SQL_CANALES_PROPIOS:
+            tenant, ficha = args
+            return [
+                {"canal": c["canal"], "identificador": identificador, "verificado": c["verificado"]}
+                for (t, identificador), c in self.canales.items()
+                if t == tenant and c["ficha"] == ficha and self._contexto_es(tenant)
+            ]
         return NO_MANEJADA
 
     def fetchval(self, consulta: str, args: tuple):
@@ -84,6 +119,10 @@ class EstadoAcceso:
             return None
         if consulta == sql.SQL_INSERTAR_CODIGO:
             return self._insertar_codigo(*args)
+        if consulta == sql_datos.SQL_VINCULAR_CODIGOS:
+            return self._vincular_codigos(*args)
+        if consulta == sql_datos.SQL_ANONIMIZAR:
+            return self._anonimizar(*args)
         if "write_audit_log" in consulta:
             return self._auditar(*args)
         return NO_MANEJADA
@@ -147,13 +186,14 @@ class EstadoAcceso:
         if (tenant, email) in self.fichas:
             return None
         self.fichas[(tenant, email)] = uuid.uuid4()
+        self.datos[self.fichas[(tenant, email)]] = {}
         return {"id": self.fichas[(tenant, email)]}
 
     def _verificar_canal(self, tenant, ficha, email):
         existente = self.canales.get((tenant, email))
         if existente is not None and existente["ficha"] != ficha:
             return None
-        self.canales[(tenant, email)] = {"ficha": ficha, "id": uuid.uuid4()}
+        self.canales[(tenant, email)] = {"ficha": ficha, "id": uuid.uuid4(), "canal": "email", "verificado": True}
         return {"id": self.canales[(tenant, email)]["id"]}
 
     def _crear_sesion(self, tenant, ficha, token_hash):
@@ -166,6 +206,7 @@ class EstadoAcceso:
             "token_hash": token_hash,
             "revocada": False,
             "vencida": False,
+            "verificada_seg": self.reloj_seg,  # el código del ingreso cuenta como la primera verificación
         }
         self.sesiones.append(fila)
         return {"id": fila["id"]}
@@ -173,8 +214,58 @@ class EstadoAcceso:
     def _sesion_vigente(self, tenant, token_hash):
         for s in self.sesiones:
             if self._visible(s, tenant) and s["token_hash"] == token_hash and not s["revocada"] and not s["vencida"]:
-                return {"id": s["id"], "end_customer_id": s["end_customer_id"], "expira_en_seg": 30 * UN_DIA - 5}
+                return {
+                    "id": s["id"],
+                    "end_customer_id": s["end_customer_id"],
+                    "expira_en_seg": 30 * UN_DIA - 5,
+                    "verificada_hace_seg": math.floor(self.reloj_seg - s["verificada_seg"]),
+                }
         return None
+
+    def _marcar_verificacion(self, sesion_id, tenant):
+        for s in self.sesiones:
+            if s["id"] == sesion_id and self._visible(s, tenant) and not s["revocada"]:
+                s["verificada_seg"] = self.reloj_seg
+                return {"id": sesion_id}
+        return None
+
+    def _datos_propios(self, tenant, ficha):
+        if not self._contexto_es(tenant) or ficha not in self.datos or self.datos[ficha].get("borrada"):
+            return None
+        email = next((e for (t, e), f in self.fichas.items() if t == tenant and f == ficha), None)
+        extra = self.datos[ficha]
+        return {
+            "nombre": extra.get("nombre"),
+            "telefono": extra.get("telefono"),
+            "email": email,
+            "politica_version": extra.get("politica_version"),
+            "politica_aceptada_at": extra.get("politica_aceptada_at"),
+        }
+
+    def _vincular_codigos(self, tenant, email_hash, ficha):
+        ligados = [
+            c
+            for c in self.codigos
+            if self._visible(c, tenant) and c["email_hash"] == email_hash and c["end_customer_id"] is None
+        ]
+        for c in ligados:
+            c["end_customer_id"] = ficha
+        return len(ligados)
+
+    def _anonimizar(self, ficha):
+        """`anonymize_end_customer`: lo que hace la función de la base con el rol de la web (probada en integración)."""
+        tenant = self.tenant_del_contexto
+        propia = next(((t, e) for (t, e), f in self.fichas.items() if f == ficha and str(t) == tenant), None)
+        if tenant is None or propia is None:
+            raise PermissionError("tenant mismatch: end_customer inexistente o de otro tenant")
+        del self.fichas[propia]
+        self.datos[ficha] = {"borrada": True}
+        self.canales = {k: c for k, c in self.canales.items() if c["ficha"] != ficha}
+        self.sesiones = [s for s in self.sesiones if s["end_customer_id"] != ficha]
+        self.codigos = [c for c in self.codigos if c["end_customer_id"] != ficha]
+        self.anonimizados.append(ficha)
+        self._auditar("anonymize_end_customer", "end_customers", ficha, json.dumps({"bookings_cancelled": 0}), None)
+        self.auditoria[-1]["actor_tipo"] = "web"
 
     def _revocar(self, sesion_id, tenant):
         for s in self.sesiones:

@@ -1,9 +1,9 @@
 """Topes de la petición que no cubre `MiddlewareLimiteBody` (ARCHITECTURE.md §3.7).
 
 ASGI puro. `turnos_seguridad_http.MiddlewareLimiteBody` acota el cuerpo, pero solo cuando la ruta lo lee (por ejemplo
-para validar un JSON): una ruta de lectura (`GET`, `HEAD`) no lo lee nunca, así que un cuerpo en streaming sin
-`Content-Length` no pasaría por ese límite. Por eso `MiddlewareSinCuerpoEnLecturas` rechaza con 413 todo cuerpo con
-`Transfer-Encoding` en esos métodos; el que declara `Content-Length` ya lo corta el límite de body.
+para validar un JSON): una ruta que no lee cuerpo (`GET`, `HEAD`, `DELETE`) no lo lee nunca, así que un cuerpo en
+streaming sin `Content-Length` no pasaría por ese límite. Por eso `MiddlewareSinCuerpoEnLecturas` rechaza con 413 todo
+cuerpo con `Transfer-Encoding` en esos métodos; el que declara `Content-Length` ya lo corta el límite de body.
 
 `MiddlewareLargoUrl` acota lo otro que manda el cliente sin cuerpo: la ruta y el query. Una URL más larga que
 `MAX_BYTES_URL` no llega a ninguna ruta: 414 con el mismo formato de error que el resto, sin repetir lo recibido.
@@ -45,11 +45,11 @@ class MiddlewareLargoUrl:
 _CUERPO_413 = json.dumps(
     {"detail": {"codigo": "cuerpo_demasiado_grande", "mensaje": "Este recurso no admite un cuerpo en la petición."}}
 ).encode()
-METODOS_DE_LECTURA = frozenset({"GET", "HEAD"})
+METODOS_DE_LECTURA = frozenset({"GET", "HEAD", "DELETE"})
 
 
 class MiddlewareSinCuerpoEnLecturas:
-    """Rechaza (413) un cuerpo con `Transfer-Encoding` en `GET` y `HEAD`: esas rutas no leen el cuerpo."""
+    """Rechaza (413) un cuerpo con `Transfer-Encoding` en `GET`, `HEAD` y `DELETE`: esas rutas no leen el cuerpo."""
 
     def __init__(self, app):
         self.app = app

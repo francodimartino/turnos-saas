@@ -103,9 +103,11 @@ returning id
 """
 
 # Una sesión vale si no está revocada ni vencida. Se busca por el hash del token y el negocio de la ruta: un token de
-# otro negocio no se encuentra. `expira_en_seg` lo calcula la base con su reloj.
+# otro negocio no se encuentra. `expira_en_seg` y `verificada_hace_seg` (cuánto pasó desde el último código verificado
+# de la sesión: el del ingreso o el de la última re-autenticación) los calcula la base con su reloj.
 SQL_SESION_VIGENTE = """
-select id, end_customer_id, floor(extract(epoch from (expira_at - now())))::int as expira_en_seg
+select id, end_customer_id, floor(extract(epoch from (expira_at - now())))::int as expira_en_seg,
+       floor(extract(epoch from (now() - codigo_verificado_at)))::int as verificada_hace_seg
 from public.sesiones_web
 where tenant_id = $1 and token_hash = $2 and revocada_at is null and expira_at > now()
 """

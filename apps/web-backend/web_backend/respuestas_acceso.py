@@ -1,4 +1,9 @@
-"""Modelos de respuesta del acceso por código, sin FastAPI. Nunca llevan el token, el código ni el email."""
+"""Modelos de respuesta del acceso por código y de los datos propios, sin FastAPI.
+
+Ninguna lleva el token ni el código; el email solo viaja en `MisDatosOut`, y es el de la propia persona.
+"""
+
+from datetime import datetime
 
 from pydantic import BaseModel
 
@@ -24,3 +29,31 @@ class SesionActualOut(BaseModel):
 
 class SesionCerradaOut(BaseModel):
     estado: str
+
+
+class ReautenticadaOut(BaseModel):
+    """La verificación reciente se renovó: vale `vigencia_minutos` para ver o borrar los propios datos."""
+
+    estado: str
+    vigencia_minutos: int
+
+
+class CanalOut(BaseModel):
+    canal: str
+    identificador: str
+    verificado: bool
+
+
+class PoliticaOut(BaseModel):
+    version: str
+    aceptada_at: datetime
+
+
+class MisDatosOut(BaseModel):
+    """Solo lo que la persona dio y la web guarda de ella: nunca ids internos, otros negocios ni otras personas."""
+
+    nombre: str | None
+    telefono: str | None
+    email: str | None
+    canales: list[CanalOut]
+    politica: PoliticaOut | None
