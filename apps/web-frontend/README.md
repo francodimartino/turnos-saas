@@ -33,9 +33,12 @@ Rutas:
   y junta los que coinciden, guardando quién tiene cada uno; si algún pedido falla se muestran los demás con un aviso. Al
   pasar la medianoche del negocio se vuelve a consultar con el día nuevo. Al cambiar servicio o profesional se descarta lo
   elegido después y los pedidos en vuelo.
-- **`src/compartido/horarios/`**: el selector de día y hora (`SelectorDeHorarios`), el formato de fechas en la zona del negocio
-  y los mensajes de error de horarios. El selector solo recibe el estado de la consulta, así que lo usan por igual la reserva y
-  el cambio de horario de un turno propio. Los datos de la elección nunca van a la URL ni a ningún almacenamiento.
+- **`src/paginas/negocio/horarios/`**: el selector de día y hora (`SelectorDeHorarios`), el formato de fechas en la zona del
+  negocio y los mensajes de error de horarios. El selector no conoce el endpoint: recibe el estado de la consulta
+  (`useHorarios` la hace). Hoy solo lo usa esta página; si otra pantalla lo necesita, pasa a `src/compartido/`.
+- **Elección y nueva consulta**: al volver a pedir los horarios (Reintentar, cambio de día a medianoche) el horario elegido se
+  revalida contra la respuesta nueva: si sigue libre se conserva con sus profesionales actuales; si no, se limpia con un aviso.
+  Los datos de la elección nunca van a la URL ni a ningún almacenamiento.
 
 ## Cliente de API
 

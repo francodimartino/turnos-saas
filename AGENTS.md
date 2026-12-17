@@ -22,7 +22,7 @@ platform/                 Paquetes Python platform_* (tenancy, auth, secrets, ad
   admin-frontend-template/  Copia exacta de apps/admin-frontend (no se edita: `python scripts/sincronizar_admin_frontend.py`)
 apps/
   dashboard-frontend/     Vite+React (Vercel); src/paginas/<área>/ y src/compartido/ (lo usado por 2+ áreas), igual que admin-frontend
-  web-frontend/           Vite+React (Vercel), web pública de reservas (`agendemos.ar`, ARCHITECTURE.md §2.12); hoy landing, privacidad provisoria y la página `/<slug>`, que consulta a `apps/web-backend` con un cliente de API tipado desde su contrato (`src/api/`); mismas carpetas `src/paginas/` y `src/compartido/`
+  web-frontend/           Vite+React (Vercel), web pública de reservas (`agendemos.ar`, ARCHITECTURE.md §2.12); hoy landing, privacidad provisoria y la página `/<slug>`, que muestra el negocio con su logo y colores y deja elegir servicio, profesional y día con los horarios libres que consulta a `apps/web-backend` (cliente de API tipado desde su contrato, `src/api/`); todavía no confirma la reserva; mismas carpetas `src/paginas/` y `src/compartido/`
   dashboard-backend/      FastAPI (Render), usa platform_*
   web-backend/            FastAPI (Render), servicio público de la web de reservas con su propio rol de Postgres (`web_reservas`): página y horarios libres de cada negocio y acceso de clientes por código enviado por email (código, Turnstile, topes por email e IP, sesión revocable en cookie); usa `turnos_*` y `platform_*`
   admin-frontend/         Única fuente del frontend admin (Vercel, deploy separado); la plantilla se regenera desde acá

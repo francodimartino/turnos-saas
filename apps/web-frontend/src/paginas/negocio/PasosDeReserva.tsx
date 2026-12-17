@@ -1,7 +1,7 @@
-import { useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Negocio } from "../../api/negocios";
-import { fechaEnZona, fechaLarga, horaEnZona, instanteDe, zonaValida } from "../../compartido/horarios/fechas";
-import type { Horario } from "../../compartido/horarios/tipos";
+import { fechaEnZona, fechaLarga, horaEnZona, instanteDe, zonaValida } from "./horarios/fechas";
+import type { Horario } from "./horarios/tipos";
 import { formatearDuracion, formatearPrecio } from "./formatos";
 import { HorariosDelServicio } from "./HorariosDelServicio";
 import { OpcionRadio } from "./OpcionRadio";
@@ -18,11 +18,21 @@ interface Elecciones {
 
 type Servicio = Negocio["servicios"][number];
 
+/** Mensaje cuando el horario elegido dejó de estar libre al volver a consultar. */
+export const AVISO_HORARIO_OCUPADO = "El horario que habías elegido ya no está libre. Elegí otro.";
+
 /** Servicio, profesional y día y hora de un turno, en ese orden: cada paso se habilita cuando están los anteriores. */
 export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
   const idBase = useId();
   const zona = zonaValida(negocio.zona_horaria);
   const [elecciones, setElecciones] = useState<Elecciones>({ servicioId: null, profesionalId: null, horario: null });
+
+  const horarioElegido = useRef<Horario | null>(null);
+  const [avisoHorario, setAvisoHorario] = useState<string | null>(null);
+
+  useEffect(() => {
+    horarioElegido.current = elecciones.horario;
+  }, [elecciones.horario]);
 
   const servicio = negocio.servicios.find((s) => s.id === elecciones.servicioId) ?? null;
   const equipo = useMemo(
@@ -33,6 +43,21 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
     if (elecciones.profesionalId === null) return [];
     return elecciones.profesionalId === CUALQUIERA ? equipo : equipo.filter((p) => p.id === elecciones.profesionalId);
   }, [equipo, elecciones.profesionalId]);
+
+  // Al volver a pedir los horarios (reintento, cambio de día a medianoche) la elección se revalida contra la respuesta nueva:
+  // si el horario sigue libre se conserva con sus profesionales actuales; si no, se limpia y se avisa.
+  const revalidarHorario = useCallback((libres: readonly Horario[]) => {
+    const actual = horarioElegido.current;
+    if (actual === null) return;
+    const instante = instanteDe(actual.inicio)?.getTime();
+    const vigente = libres.find((h) => instanteDe(h.inicio)?.getTime() === instante);
+    if (vigente === undefined) {
+      setAvisoHorario(AVISO_HORARIO_OCUPADO);
+      setElecciones((e) => ({ ...e, horario: null }));
+    } else if (vigente.profesionales.join() !== actual.profesionales.join()) {
+      setElecciones((e) => ({ ...e, horario: vigente }));
+    }
+  }, []);
 
   if (negocio.servicios.length === 0) {
     return (
@@ -46,10 +71,17 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
   const elegirServicio = (s: Servicio) => {
     const unico = negocio.profesionales.filter((p) => s.profesionales.includes(p.id));
     // Un servicio con un solo profesional no necesita que lo elijan: queda elegido y se pasa directo al día y la hora.
+    setAvisoHorario(null);
     setElecciones({ servicioId: s.id, profesionalId: unico.length === 1 ? (unico[0]?.id ?? null) : null, horario: null });
   };
-  const elegirProfesional = (id: string) => setElecciones((e) => ({ ...e, profesionalId: id, horario: null }));
-  const elegirHorario = (horario: Horario) => setElecciones((e) => ({ ...e, horario }));
+  const elegirProfesional = (id: string) => {
+    setAvisoHorario(null);
+    setElecciones((e) => ({ ...e, profesionalId: id, horario: null }));
+  };
+  const elegirHorario = (horario: Horario) => {
+    setAvisoHorario(null);
+    setElecciones((e) => ({ ...e, horario }));
+  };
 
   const faltante =
     servicio === null ? "el servicio" : elecciones.profesionalId === null ? "el profesional" : elecciones.horario === null ? "el día y el horario" : null;
@@ -146,12 +178,14 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
             zonaHoraria={zona}
             elegido={elecciones.horario?.inicio ?? null}
             onElegir={elegirHorario}
+            onActualizados={revalidarHorario}
           />
         )}
       </section>
 
       <section className="resumen" aria-labelledby={`${idBase}-resumen`} aria-live="polite">
         <h2 id={`${idBase}-resumen`}>Tu turno</h2>
+        {avisoHorario !== null && <p className="resumen-aviso">{avisoHorario}</p>}
         {faltante !== null ? (
           <p>Falta elegir {faltante}.</p>
         ) : (

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { verHuecos, type Huecos } from "../../api/negocios";
-import { mensajeDeErrorDeHorarios } from "../../compartido/horarios/errores";
-import { fechaEnZona, instanteDe, msHastaMedianoche, sumarDias } from "../../compartido/horarios/fechas";
-import type { EstadoDeHorarios, Horario } from "../../compartido/horarios/tipos";
+import { mensajeDeErrorDeHorarios } from "./horarios/errores";
+import { fechaEnZona, instanteDe, msHastaMedianoche, sumarDias } from "./horarios/fechas";
+import type { EstadoDeHorarios, Horario } from "./horarios/tipos";
 
 /** Días que abarca la consulta: el máximo que acepta el backend en un pedido, contando hoy. */
 export const DIAS_CONSULTADOS = 31;

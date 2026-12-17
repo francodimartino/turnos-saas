@@ -492,6 +492,58 @@ describe("página del negocio: 'Cualquiera'", () => {
   });
 });
 
+describe("página del negocio: revalidar el horario elegido al volver a consultar", () => {
+  /** Lucía siempre responde con `deLucia`; Mateo falla la primera vez y después responde con `deMateo`. */
+  function conReintento(deLucia: string[][], deMateo: string[]) {
+    let lucia = 0;
+    let mateoYaFallo = false;
+    instalarBackend({
+      [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
+      [RUTA_HUECOS]: (url) => {
+        if (new URL(url).searchParams.get("profesional_id") === IDS.mateo) {
+          if (!mateoYaFallo) {
+            mateoYaFallo = true;
+            return errorDePrueba(503, "servicio_ocupado");
+          }
+          return { cuerpo: huecosDePrueba(deMateo) };
+        }
+        return { cuerpo: huecosDePrueba(deLucia[Math.min(lucia++, deLucia.length - 1)] ?? []) };
+      },
+    });
+  }
+
+  async function elegirDiezConAvisoParcial() {
+    abrir();
+    await elegir(/Corte de pelo/);
+    await elegir(/Cualquiera/);
+    await screen.findByRole("alert");
+    await elegir("10:00");
+    expect(resumen()).toHaveTextContent("ProfesionalLucía Fernández");
+  }
+
+  it("si el horario sigue libre se conserva y se actualizan sus profesionales", async () => {
+    const lucia = ["2026-12-18T10:00:00-03:00", "2026-12-18T11:00:00-03:00"];
+    conReintento([lucia], ["2026-12-18T10:00:00-03:00"]);
+    await elegirDiezConAvisoParcial();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(resumen()).toHaveTextContent("DisponiblesLucía Fernández, Mateo Ruiz"));
+    expect(screen.queryByText(/ya no está libre/)).not.toBeInTheDocument();
+  });
+
+  it("si el horario ya no está libre se limpia la elección y se avisa", async () => {
+    conReintento([["2026-12-18T10:00:00-03:00", "2026-12-18T11:00:00-03:00"], ["2026-12-18T11:00:00-03:00"]], ["2026-12-18T12:00:00-03:00"]);
+    await elegirDiezConAvisoParcial();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("El horario que habías elegido ya no está libre. Elegí otro.")).toBeInTheDocument();
+    expect(resumen()).toHaveTextContent("Falta elegir el día y el horario.");
+    expect(resumen()).not.toHaveTextContent("10:00 hs");
+    // Al elegir otro horario el aviso desaparece.
+    await elegir("11:00");
+    expect(screen.queryByText(/ya no está libre/)).not.toBeInTheDocument();
+    expect(resumen()).toHaveTextContent("11:00 hs");
+  });
+});
+
 describe("página del negocio: errores al pedir horarios", () => {
   it.each([
     ["404 no_encontrado", errorDePrueba(404, "no_encontrado"), /servicio o profesional ya no está disponible/],

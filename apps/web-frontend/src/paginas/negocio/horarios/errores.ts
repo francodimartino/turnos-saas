@@ -1,4 +1,4 @@
-import { ErrorApi, ErrorRed } from "../../api/cliente";
+import { ErrorApi, ErrorRed } from "../../../api/cliente";
 
 const GENERICO = "No pudimos cargar los horarios. Probá de nuevo en unos instantes.";
 
@@ -16,7 +16,7 @@ const POR_CODIGO: Readonly<Record<string, string>> = {
   error_interno: "Algo salió mal de nuestro lado.",
 };
 
-/** Texto para la persona ante un error al pedir horarios (el mismo para reservar y para mover un turno). */
+/** Texto para la persona ante un error al pedir horarios . */
 export function mensajeDeErrorDeHorarios(e: unknown): string {
   if (e instanceof ErrorRed) {
     if (e.causa === "sin_conexion") return "No hay conexión con el servidor. Revisá tu internet e intentá de nuevo.";

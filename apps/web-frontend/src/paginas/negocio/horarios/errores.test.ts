@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ErrorApi, ErrorRed } from "../../api/cliente";
+import { ErrorApi, ErrorRed } from "../../../api/cliente";
 import { mensajeDeErrorDeHorarios } from "./errores";
 
 const api = (estado: number, codigo: string, reintentarEnSeg: number | null = null) =>
