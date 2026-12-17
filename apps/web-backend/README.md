@@ -232,6 +232,8 @@ sacará la web los tipos de la API.
   (`parametros_invalidos`, con `campos`) en todo 422, `ErrorFueraDePlazoOut` (`fuera_de_plazo`, con `horas_plazo`) en el 409
   de cancelar, mover y pedir horarios, y `ErrorRedirigidoOut` (`slug_redirigido`, con `slug_vigente`) en el 301. Un test
   provoca errores en todas las rutas y verifica que cada estado devuelto está declarado y que el cuerpo cumple el modelo.
+- **Cuerpos inválidos.** Un cuerpo que no se puede leer (bytes que no son UTF-8), mal formado, vacío, sin tipo JSON o que no cumple el modelo es siempre 422 `parametros_invalidos`, en las rutas con modelo de FastAPI y en las que lo leen a mano; el 400 es solo `turnstile_invalido`. Una ruta con barra final es un 404 (no hay redirección).
+- **Fuera del contrato por ruta.** Los 404 y 405 del enrutador tienen la misma forma pero no se declaran en cada operación; el preflight de CORS lo responde el middleware con texto plano (`OK` o `Disallowed CORS origin`). Un test fija esas excepciones.
 - **CORS.** `Retry-After` está expuesto (`Access-Control-Expose-Headers`): sin eso el navegador no se lo entregaría a la
   web, que vive en otro origen, y no podría mostrar cuánto esperar tras un 429.
 

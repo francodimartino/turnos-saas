@@ -165,12 +165,26 @@ def crear_app(
                 await contenedor.pool.close()
                 contenedor.pool = None
 
-    app = FastAPI(title="turnos-saas web-backend", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    # Sin `redirect_slashes`: la barra final sería un 307 fuera de la forma única; es un 404 como cualquier otro.
+    app = FastAPI(
+        title="turnos-saas web-backend",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        redirect_slashes=False,
+    )
     app.state.config = config
     app.state.pool = contenedor
     app.state.reloj = reloj
     app.state.turnstile = turnstile
     app.state.cliente_email = cliente_email
+
+    def _parametros_invalidos(campos: list[str]) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content=cuerpo_error("parametros_invalidos", "Los parámetros del pedido no son válidos.", campos=campos),
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _validacion(_request: Request, error: RequestValidationError):
@@ -180,16 +194,17 @@ def crear_app(
             nombre = str(e["loc"][-1]) if e["loc"] else "pedido"
             if nombre not in campos:
                 campos.append(nombre)
-        return JSONResponse(
-            status_code=422,
-            content=cuerpo_error("parametros_invalidos", "Los parámetros del pedido no son válidos.", campos=campos),
-        )
+        return _parametros_invalidos(campos)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(_request: Request, error: StarletteHTTPException):
         detalle = error.detail
         if isinstance(detalle, dict) and "codigo" in detalle:
             return JSONResponse(status_code=error.status_code, content={"detail": detalle}, headers=error.headers)
+        if error.status_code == 400:
+            # FastAPI responde 400 cuando el cuerpo no se puede leer (por ejemplo, bytes que no son UTF-8): es un cuerpo
+            # inválido como cualquier otro. El 400 de este servicio es solo `turnstile_invalido`, que lleva código.
+            return _parametros_invalidos(["pedido"])
         codigo, mensaje = _ERRORES_GENERICOS.get(
             error.status_code, ("solicitud_invalida", "La solicitud no es válida.")
         )

@@ -9,7 +9,19 @@ cada uno (los comunes a toda ruta y los propios de cada una), y de lo observado 
   (así no se declara una cookie que la respuesta no trae).
 
 `test_quitar_un_estado_o_un_encabezado_declarado_de_cualquier_ruta_hace_fallar_la_verificacion` aplica esa mutación al
-contrato de todas las rutas, una por una.
+contrato de todas las rutas, una por una. Las rutas con cuerpo reciben además cuerpos hostiles (bytes que no son UTF-8,
+JSON mal formado, muy profundo, con NaN o Infinity, con surrogates sueltos o claves repetidas, vacío, sin tipo de
+contenido o con otro): ninguno da 500 y los que no son válidos dan 422 `parametros_invalidos`.
+
+Respuestas que NO se declaran por ruta, porque no pertenecen a ninguna ruta, y lo que el test fija de cada una:
+
+- 404 y 405 del enrutador (ruta o método que no existen, también con barra final: no hay redirección 307): tienen la
+  forma única (`no_encontrado`, `metodo_no_permitido`) pero no se declaran en cada operación.
+- Preflight de CORS (`OPTIONS` con `Origin`): lo responde el middleware de CORS con texto plano, no JSON (`OK` con 200
+  para el origen de la web, `Disallowed CORS origin` con 400 para otro), sin datos del servicio. Es un contrato entre el
+  navegador y el middleware, no de la API, y no se declara.
+- La excepción: nada más queda fuera. Lo demás (413, 414, 403 de origen, 500, 503) sale de middlewares pero se declara
+  y se provoca en cada ruta.
 """
 
 import copy
@@ -22,7 +34,7 @@ import httpx
 import pytest
 from pydantic import TypeAdapter
 
-from web_backend.tests.soporte import AHORA, PROFESIONAL_1, SERVICIO_1, app_de_prueba, http
+from web_backend.tests.soporte import AHORA, ORIGEN, PROFESIONAL_1, SERVICIO_1, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import _con_cookie, _equivocado, _pedir, _sesion_abierta
 from web_backend.tests.test_acceso_unitario import _entrar as _canjear
 from web_backend.tests.test_cambios_unitario import LUNES_12 as OTRO_HORARIO
@@ -294,6 +306,43 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     return r
 
 
+CUERPOS_HOSTILES: dict[str, bytes] = {
+    "no_utf8": b"\xff",
+    "mal_formado": b'{"email": ',
+    "profundidad": b"[" * 5000 + b"]" * 5000,
+    "nan": b'{"email": NaN, "codigo": Infinity}',
+    "infinito": b'{"inicio": -Infinity}',
+    "surrogate_suelto": b'{"email": "\\ud800", "codigo": "\\udc00"}',
+    "claves_repetidas": b'{"email": "a@ejemplo.test", "email": "b@ejemplo.test", "codigo": "123456", "codigo": "1"}',
+    "vacio": b"",
+    "no_es_objeto": b"[1, 2]",
+}
+CON_CUERPO = [CODIGOS, SESION, REAUTENTICAR, RESERVAR, MOVER]
+
+
+async def _hostiles() -> list[tuple[tuple[str, str], str, httpx.Response]]:
+    """Cuerpos que nadie debería mandar, a cada ruta con cuerpo, con y sin sesión y con distintos tipos de contenido."""
+    respuestas = []
+    for ruta in CON_CUERPO:
+        app, _ = _escenario()
+        cookie = await _entrar(app)
+        for con_sesion in (False, True):
+            base = _base(ruta, **(cookie if con_sesion else {}))
+            base.pop("json", None)
+            for nombre, cuerpo in CUERPOS_HOSTILES.items():
+                encabezados = {**base["headers"], "Content-Type": "application/json"}
+                pedido = _con(base, content=cuerpo, headers=encabezados)
+                respuestas.append((ruta, nombre, await _pedir_a(app, pedido)))
+            otros = {"sin_tipo": None, "texto": "text/plain", "formulario": "application/x-www-form-urlencoded"}
+            for nombre, tipo in otros.items():
+                encabezados = {k: v for k, v in base["headers"].items() if k.lower() != "content-type"}
+                if tipo:
+                    encabezados["Content-Type"] = tipo
+                pedido = _con(base, content=b'{"email": "ana@ejemplo.test"}', headers=encabezados)
+                respuestas.append((ruta, nombre, await _pedir_a(app, pedido)))
+    return respuestas
+
+
 def _observar(ruta: tuple[str, str], respuesta: httpx.Response) -> Observada:
     cuerpo = respuesta.json() if respuesta.content else None
     codigo = cuerpo["detail"].get("codigo") if isinstance(cuerpo, dict) and "detail" in cuerpo else None
@@ -310,6 +359,8 @@ async def recorrer() -> list[Observada]:
         for respuesta in await _comunes(ruta):
             observadas.append(_observar(ruta, respuesta))
     for ruta, respuesta in await _especificas():
+        observadas.append(_observar(ruta, respuesta))
+    for ruta, _, respuesta in await _hostiles():
         observadas.append(_observar(ruta, respuesta))
     return observadas
 
@@ -440,3 +491,51 @@ def test_quitar_un_estado_o_un_encabezado_declarado_de_cualquier_ruta_hace_falla
         mutaciones += 1
     print(f"\nmutaciones detectadas: {mutaciones} en {len(TABLA)} rutas")
     assert mutaciones > 150
+
+
+async def test_los_cuerpos_hostiles_dan_422_o_401_y_nunca_500():
+    hostiles = await _hostiles()
+    assert len(hostiles) == len(CON_CUERPO) * 2 * (len(CUERPOS_HOSTILES) + 3)
+    for ruta, nombre, respuesta in hostiles:
+        o = _observar(ruta, respuesta)
+        assert o.estado != 500, (ruta, nombre)
+        if o.estado == 401:
+            assert o.codigo == "sesion_invalida" and ruta in (RESERVAR, MOVER, REAUTENTICAR), (ruta, nombre)
+        elif o.estado == 422:
+            assert o.codigo == "parametros_invalidos", (ruta, nombre)
+        else:
+            # Lo único válido que puede salir de estos cuerpos: JSON que el modelo acepta (claves repetidas: vale la
+            # última) o un cuerpo que supera el tope.
+            assert o.estado in {202, 413} or (o.estado == 401), (ruta, nombre, o.estado)
+    # No UTF-8 en las rutas con modelo de FastAPI: 422 y no el 400 genérico.
+    for ruta in (CODIGOS, SESION, REAUTENTICAR):
+        r = next(r for q, n, r in hostiles if q == ruta and n == "no_utf8")
+        assert r.status_code == 422 and r.json()["detail"]["codigo"] == "parametros_invalidos"
+
+
+async def test_el_400_solo_existe_como_turnstile_invalido(observadas):
+    assert {o.codigo for o in observadas if o.estado == 400} == {"turnstile_invalido"}
+
+
+async def test_las_respuestas_que_no_son_de_una_ruta_tienen_la_forma_documentada():
+    app, _ = _escenario()
+    cliente = http(app)
+    for metodo, url in (
+        ("GET", "/inexistente"),
+        ("GET", "/negocios/sol/"),
+        ("POST", "/negocios/sol"),
+        ("POST", "/health"),
+    ):
+        r = await cliente.request(metodo, url, headers=_encabezados())
+        assert r.status_code in {404, 405}, (metodo, url, r.status_code)
+        assert r.json()["detail"]["codigo"] in {"no_encontrado", "metodo_no_permitido"}
+        assert "location" not in r.headers
+    permitido = await cliente.options(
+        "/negocios/sol", headers={"Origin": ORIGEN, "Access-Control-Request-Method": "GET"}
+    )
+    ajeno = await cliente.options(
+        "/negocios/sol", headers={"Origin": "https://otro.ejemplo.test", "Access-Control-Request-Method": "GET"}
+    )
+    assert (permitido.status_code, permitido.text) == (200, "OK")
+    assert (ajeno.status_code, ajeno.text) == (400, "Disallowed CORS origin")
+    assert "access-control-allow-origin" not in ajeno.headers
