@@ -46,7 +46,7 @@ jobs:
           ARCHIVOS="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
           echo "Archivos cambiados:"; echo "$ARCHIVOS"
           WORKFLOW='^\.github/(workflows/ci\.yml|scripts/supabase-start\.sh)$'
-          if echo "$ARCHIVOS" | grep -Eq "^apps/[^/]+-frontend/|^platform/admin-frontend-template/|^contratos/|^apps/(dashboard|admin)-backend/|(^|/)package(-lock)?\.json$|$WORKFLOW"; then
+          if echo "$ARCHIVOS" | grep -Eq "^apps/[^/]+-frontend/|^platform/admin-frontend-template/|^contratos/|^apps/(dashboard|admin|web)-backend/|(^|/)package(-lock)?\.json$|$WORKFLOW"; then
             echo "frontends=true" >> "$GITHUB_OUTPUT"
           else
             echo "frontends=false" >> "$GITHUB_OUTPUT"
