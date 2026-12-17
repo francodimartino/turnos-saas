@@ -1,4 +1,5 @@
 import { Marco } from "../compartido/Marco";
+import { EMAIL_CONTACTO } from "../contacto";
 
 const PASOS = [
   {
@@ -46,8 +47,8 @@ export function Landing() {
       <section aria-labelledby="contacto">
         <h2 id="contacto">Contacto</h2>
         <p>
-          Si querés sumar tu negocio, escribinos por el mismo medio por el que llegaste a esta página y te contamos
-          cómo empezar.
+          Si querés sumar tu negocio, escribinos a <a href={`mailto:${EMAIL_CONTACTO}`}>{EMAIL_CONTACTO}</a> y te
+          contamos cómo empezar.
         </p>
       </section>
     </Marco>
