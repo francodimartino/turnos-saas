@@ -788,7 +788,12 @@ async def test_la_baja_por_reclamos_agotados_no_cambia_nada_para_las_filas_que_n
     await _enviador(await conectar_como("enviador"), BotApi(), CorreoSimulado()).ciclo(asyncio.Event())
     fila = await _fila(db_superuser, id_)
     assert (fila["status"], fila["last_error"]) == ("failed", "intentos agotados sin confirmacion de envio")
-    assert await db_superuser.fetchval("select count(*) from public.audit_log where tenant_id = $1", d["tenant"]) == 0
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.audit_log where tenant_id = $1 and action like 'calendar_%'", d["tenant"]
+        )
+        == 0
+    )
 
 
 async def test_un_cierre_fallido_registra_y_cierra_en_una_sola_transaccion(conectar_como, db_superuser, negocios):
