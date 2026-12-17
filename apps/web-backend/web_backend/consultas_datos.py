@@ -25,6 +25,15 @@ order by created_at, id
 # deja la constancia en `audit_log` sin los valores originales.
 SQL_ANONIMIZAR = "select public.anonymize_end_customer($1)"
 
+# Los turnos de la ficha que tienen un evento en Google Calendar (con el nombre de la persona): al borrar sus datos, el
+# servicio enviador reescribe cada uno anonimizado. Se leen antes de anonimizar, con el contexto del negocio.
+SQL_TURNOS_CON_EVENTO = """
+select id from public.bookings
+where end_customer_id = $1 and google_calendar_event_id is not null
+order by id
+limit 500
+"""
+
 # La persona acaba de verificar un código nuevo: la sesión pasa a tener una verificación de ahora (reloj de la base).
 SQL_MARCAR_VERIFICACION = """
 update public.sesiones_web set codigo_verificado_at = now()

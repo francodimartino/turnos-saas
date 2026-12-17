@@ -123,11 +123,13 @@ class Mundo:
         self.turnos = {}  # id del turno -> dict como `turno_de_calendario` (lo que se guarda y se vuelve a leer)
         self.calendario_conectado = set()  # profesionales con integración de Google Calendar
         self.refresh_tokens = {}  # id de integración -> secret (json) con el refresh token
-        self.guardados = []  # (tenant del contexto, id de la fila, id del evento) de cada `guardar_evento_calendar`
+        self.guardados = []  # (tenant del contexto, id de la fila, id del evento, id previo) de cada guardado
         self.fallos_calendario = []  # (tenant del contexto, id de la fila, motivo, id del evento) de cada fallo
         self.falla_guardar_evento = None
         self.demora_guardar_evento = 0.0
         self.falla_leer_turno = None
+        self.falla_find_integration = None
+        self.falla_leer_turno_siempre_desde = None  # tras esta cantidad de lecturas, `leer_turno_calendar` falla
         self.cambios_al_leer = []  # funciones que cambian los turnos tras la próxima lectura (una por lectura)
 
     def poner(self, fila_, destinos):
@@ -231,6 +233,8 @@ class Conexion(TransaccionPorExecute):
             self.m.cierres.append((*args, self.contexto))
             return args[0] not in self.m.cierres_perdidos
         if "find_integration" in sql:
+            if self.m.falla_find_integration is not None:
+                raise self.m.falla_find_integration
             if args[0] == "google_calendar":
                 return (
                     args[1] if args[1] in self.m.calendario_conectado else None
@@ -243,7 +247,7 @@ class Conexion(TransaccionPorExecute):
                 raise self.m.falla_guardar_evento
             self.m.guardados.append((self.contexto, *args))
             turno = self.m.turnos.get(self.m.turno_de_fila.get(args[0]))
-            if turno is None or turno["evento_id"] == args[1]:
+            if turno is None or turno["evento_id"] != args[2] or turno["evento_id"] == args[1]:
                 return False
             turno["evento_id"] = args[1]
             return True

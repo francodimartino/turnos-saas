@@ -241,11 +241,26 @@ async def test_borrar_anonimiza_la_ficha_trata_los_turnos_futuros_como_la_anonim
             ficha,
         )
         turnos, otra = await _agenda_con_turnos(db_superuser, tenant, ficha)
+        await db_superuser.execute(
+            "update public.bookings set google_calendar_event_id = 'evento-de-google' where id = $1",
+            turnos["confirmado"],
+        )
         cliente = http(servicio)
         ruta = f"/negocios/{slug}/mis-datos"
 
         r = await cliente.delete(ruta, headers=_con_origen(token, tenant))
         assert r.status_code == 204 and r.content == b"" and _borrada(r, tenant)
+
+        # El turno confirmado tiene un evento en Google con su nombre: queda la sincronización para que el enviador lo
+        # reescriba anonimizado, en la misma transacción del borrado.
+        sincronizaciones = await db_superuser.fetch(
+            "select destino, params->>'booking_id' as turno, status from public.notification_outbox "
+            "where tenant_id = $1 and template = 'sincronizacion_calendar'",
+            tenant,
+        )
+        assert [(f["destino"], f["turno"], f["status"]) for f in sincronizaciones] == [
+            ("negocio", str(turnos["confirmado"]), "pending")
+        ]
 
         fila = await db_superuser.fetchrow(
             "select name, phone, email, politica_version, politica_aceptada_at, deleted_at "

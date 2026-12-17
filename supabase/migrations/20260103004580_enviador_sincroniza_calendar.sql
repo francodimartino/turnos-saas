@@ -18,18 +18,22 @@
 --    Sin filas si la fila del outbox no existe, no es de este tenant o no es de sincronización, o si el turno no
 --    existe.
 --
--- 2) guardar_evento_calendar(p_outbox_id, p_evento_id)
---    Guarda en bookings.google_calendar_event_id el id del evento (o lo borra con NULL, cuando el evento se retiró).
---    Solo cambia el turno que nombra la fila del outbox. Devuelve true si cambió algo; false si ya tenía ese valor o
---    si la fila no es de este tenant, no es de sincronización o ya no está pending. Un id vacío o de más de 1024
+-- 2) guardar_evento_calendar(p_outbox_id, p_evento_id, p_evento_previo)
+--    Guarda en bookings.google_calendar_event_id el id del evento (o lo borra con NULL, cuando el evento se retiró),
+--    pero solo si el turno sigue teniendo el id que el enviador leyó (p_evento_previo, NULL si no tenía): si el bot o
+--    el dashboard guardaron otro mientras el enviador hablaba con Google, no lo pisa y devuelve false, y el enviador
+--    retira el evento que creó de más y converge al guardado.
+--    Solo cambia el turno que nombra la fila del outbox. Devuelve true si cambió algo; false si ya tenía ese valor, si
+--    cambió desde la lectura o si la fila no es de este tenant, no es de sincronización o ya no está pending. Un id vacío o de más de 1024
 --    caracteres (el tope de Google) es un parámetro inválido.
 --
 -- 3) registrar_fallo_calendar(p_outbox_id, p_motivo, p_evento_id)
 --    Deja visible en audit_log, con el actor 'system', que la sincronización no se pudo hacer: `calendar_sync_failed`
 --    sobre el turno (metadata {estado, motivo}, igual que cuando falla desde el dashboard) y, si se pasa
 --    p_evento_id (un evento que se quiso borrar y quedó en Google con los datos de la persona), también
---    `calendar_scrub_failed` con {event_id, motivo}, que es lo que el panel de administración lista y el job de
---    purga reintenta. p_motivo es un código corto (letras minúsculas, números y guion bajo, hasta 40): nunca texto
+--    `calendar_scrub_failed` con {event_id, motivo} (y integration_id si el profesional tiene integración, así el
+--    reintento del job de purga puede limpiar el evento aunque ningún turno lo tenga guardado), que es lo que el panel
+--    de administración lista y ese job reintenta. p_motivo es un código corto (letras minúsculas, números y guion bajo, hasta 40): nunca texto
 --    libre ni datos de la persona. Devuelve true si registró.
 
 -- ---------------------------------------------------------------------------
@@ -84,7 +88,7 @@ grant execute on function public.leer_turno_calendar(uuid) to enviador;
 -- ---------------------------------------------------------------------------
 -- 2) guardar_evento_calendar
 -- ---------------------------------------------------------------------------
-create function public.guardar_evento_calendar(p_outbox_id uuid, p_evento_id text)
+create function public.guardar_evento_calendar(p_outbox_id uuid, p_evento_id text, p_evento_previo text)
 returns boolean
 language plpgsql
 volatile
@@ -113,14 +117,15 @@ begin
      and b.tenant_id = o.tenant_id
      and b.id = case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
                      then (o.params ->> 'booking_id')::uuid end
+     and b.google_calendar_event_id is not distinct from p_evento_previo
      and b.google_calendar_event_id is distinct from p_evento_id;
   get diagnostics v_filas = row_count;
   return v_filas = 1;
 end
 $$;
 
-revoke all on function public.guardar_evento_calendar(uuid, text) from public, anon, authenticated, service_role;
-grant execute on function public.guardar_evento_calendar(uuid, text) to enviador;
+revoke all on function public.guardar_evento_calendar(uuid, text, text) from public, anon, authenticated, service_role;
+grant execute on function public.guardar_evento_calendar(uuid, text, text) to enviador;
 
 -- ---------------------------------------------------------------------------
 -- 3) registrar_fallo_calendar
@@ -136,6 +141,8 @@ declare
   v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
   v_booking_id uuid;
   v_estado text;
+  v_profesional uuid;
+  v_integracion uuid;
 begin
   if v_ctx is null then
     raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
@@ -147,8 +154,8 @@ begin
     raise exception 'id de evento invalido' using errcode = 'invalid_parameter_value';
   end if;
 
-  select b.id, b.status::text
-    into v_booking_id, v_estado
+  select b.id, b.status::text, b.professional_id
+    into v_booking_id, v_estado, v_profesional
     from public.notification_outbox o
     join public.bookings b
       on b.tenant_id = o.tenant_id
@@ -167,9 +174,13 @@ begin
     v_ctx, 'system', null, 'calendar_sync_failed', 'bookings', v_booking_id,
     jsonb_build_object('estado', v_estado, 'motivo', p_motivo));
   if p_evento_id is not null then
+    select ti.id into v_integracion
+      from public.tenant_integrations ti
+     where ti.tenant_id = v_ctx and ti.integration_type = 'google_calendar' and ti.professional_id = v_profesional;
     perform public.audit_log_append(
       v_ctx, 'system', null, 'calendar_scrub_failed', null, null,
-      jsonb_build_object('event_id', p_evento_id, 'motivo', p_motivo));
+      jsonb_build_object('event_id', p_evento_id, 'motivo', p_motivo)
+        || case when v_integracion is null then '{}'::jsonb else jsonb_build_object('integration_id', v_integracion) end);
   end if;
   return true;
 end

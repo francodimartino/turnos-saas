@@ -152,7 +152,7 @@ def test_la_migracion_de_las_entregas_solo_agrega_un_execute_para_el_enviador():
 
 FUNCIONES_DE_CALENDAR = (
     "leer_turno_calendar(uuid)",
-    "guardar_evento_calendar(uuid, text)",
+    "guardar_evento_calendar(uuid, text, text)",
     "registrar_fallo_calendar(uuid, text, text)",
 )
 

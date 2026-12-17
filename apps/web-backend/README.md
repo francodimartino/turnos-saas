@@ -62,7 +62,7 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 | `GET /negocios/{slug}/mis-turnos` | Exige la sesión del negocio. `{turnos[{id, servicio, profesional, inicio, fin, estado}]}`: solo los turnos pendientes o confirmados que todavía no terminaron de la persona de la sesión (hasta 50, del más próximo al más lejano). |
 | `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`; el mismo tope de intentos fallidos por IP que el ingreso (429 `demasiados_intentos`). |
 | `GET /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. `{nombre, telefono, email, canales[{canal, identificador, verificado}], politica: {version, aceptada_at} \| null}` de la propia ficha, nada más. |
-| `DELETE /negocios/{slug}/mis-datos` | Mismas exigencias. Anonimiza la propia ficha con `anonymize_end_customer` (con el rol de la web), lo que borra sus canales, sesiones y códigos, y borra la cookie. 204 sin cuerpo; una segunda vez es 401, porque la sesión ya no existe. |
+| `DELETE /negocios/{slug}/mis-datos` | Mismas exigencias. Anonimiza la propia ficha con `anonymize_end_customer` (con el rol de la web), lo que borra sus canales, sesiones y códigos, y borra la cookie. Por cada turno suyo con un evento en Google Calendar encola, en la misma transacción, la sincronización con Calendar: el servicio enviador reescribe el evento anonimizado. 204 sin cuerpo; una segunda vez es 401, porque la sesión ya no existe. |
 | `GET /health` | `{"estado": "ok"}` o 503 `{"estado": "no_disponible"}`. |
 
 Un slug inexistente, de un negocio suspendido o dado de baja, reservado o con forma inválida da el mismo
@@ -146,7 +146,7 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **Avisos.** En la misma transacción de la reserva se encolan en el outbox el aviso al cliente
   (`encolar_aviso_segun_canales`) y el aviso al negocio (`encolar_aviso_negocio`). Este servicio no envía nada por la
   reserva: los envía el servicio enviador. Si el turno quedó confirmado se encola además, en la misma transacción, la
-  sincronización con Google Calendar (`encolar_sincronizacion_calendar`: la fila solo lleva el id del turno y el
+  sincronización con Google Calendar (`encolar_sincronizacion_calendario`: la fila solo lleva el id del turno y el
   servicio enviador crea el evento leyendo el estado del turno al procesarla); un pedido pendiente de aprobación no la
   encola, porque un pendiente nunca va al calendario.
 - **Tope por IP.** Hasta `RESERVAS_LIMITE_IP_HORA` reservas por hora desde una misma IP en un negocio; la siguiente es

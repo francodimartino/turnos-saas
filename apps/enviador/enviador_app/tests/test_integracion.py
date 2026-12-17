@@ -654,10 +654,59 @@ async def test_si_no_se_pudo_borrar_el_evento_la_limpieza_fallida_queda_visible_
         "select actor_type, metadata from public.audit_log where tenant_id = $1 and action = 'calendar_scrub_failed'",
         d["tenant"],
     )
+    integracion = await db_superuser.fetchval(
+        "select id from public.tenant_integrations where tenant_id = $1 and integration_type = 'google_calendar'",
+        d["tenant"],
+    )
     assert [(a["actor_type"], json.loads(a["metadata"])) for a in limpiezas] == [
-        ("system", {"event_id": "evento-viejo", "motivo": "http_500"})
+        ("system", {"event_id": "evento-viejo", "motivo": "http_500", "integration_id": str(integracion)})
     ]
     assert await _evento_de(db_superuser, d) == "evento-viejo"  # el id sigue: el reintento de limpiezas lo encuentra
+
+
+async def test_si_el_bot_guarda_su_evento_mientras_el_enviador_crea_el_propio_queda_uno_solo(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    google = GoogleSimulado()
+
+    async def el_bot_mueve_el_turno_y_guarda_su_evento():
+        google.eventos["evento-del-bot"] = {}
+        await db_superuser.execute(
+            "update public.bookings set google_calendar_event_id = 'evento-del-bot' where id = $1", d["booking"]
+        )
+
+    google.tras_crear = el_bot_mueve_el_turno_y_guarda_su_evento
+    id_ = await _encolar_sincronizacion(db_superuser, d)
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    assert (await _fila(db_superuser, id_))["status"] == "sent"
+    assert list(google.eventos) == ["evento-del-bot"]  # el evento creado de más se retiró
+    assert await _evento_de(db_superuser, d) == "evento-del-bot"  # y no se pisó el id que guardó el bot
+
+
+async def test_una_creacion_dudosa_que_no_se_logra_deja_el_evento_posible_visible_con_su_integracion(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    google = GoogleSimulado()
+    google.error_de_red = httpx.ReadTimeout("tardó")
+    await _encolar_sincronizacion(db_superuser, d, intentos=4)
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    integracion = await db_superuser.fetchval(
+        "select id from public.tenant_integrations where tenant_id = $1 and integration_type = 'google_calendar'",
+        d["tenant"],
+    )
+    (limpieza,) = await db_superuser.fetch(
+        "select metadata from public.audit_log where tenant_id = $1 and action = 'calendar_scrub_failed'",
+        d["tenant"],
+    )
+    assert json.loads(limpieza["metadata"]) == {
+        "event_id": str(d["booking"]).replace("-", ""),
+        "motivo": "error_red",
+        "integration_id": str(integracion),
+    }  # con la integración, el reintento de limpiezas puede anonimizar el evento aunque ningún turno lo tenga
 
 
 async def test_dos_negocios_sincronizan_cada_uno_su_turno_con_su_integracion(conectar_como, db_superuser, negocios):

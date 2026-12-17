@@ -6,6 +6,7 @@ token revocado). Lo que depende de SQL está en los tests de integración.
 """
 
 import asyncio
+import json
 import logging
 import uuid
 
@@ -90,7 +91,7 @@ async def test_un_turno_confirmado_sin_evento_lo_crea_con_su_id_lo_guarda_y_cier
     assert g.metodos() == ["POST"] and list(g.eventos) == [esperado]
     cuerpo = g.eventos[esperado]
     assert cuerpo["summary"] == "Corte de pelo — Ana Perez" and cuerpo["id"] == esperado
-    assert t["evento_id"] == esperado and m.guardados == [(str(TENANT), f["id"], esperado)]
+    assert t["evento_id"] == esperado and m.guardados == [(str(TENANT), f["id"], esperado, None)]
     assert _cierre(m, f) == ("sent", None, None, str(TENANT))
     assert m.entregas == {(f["id"], "calendar"): ("sent", None)}
 
@@ -118,7 +119,7 @@ async def test_un_turno_cancelado_con_evento_lo_borra_y_deja_el_turno_sin_id():
     g.eventos["evento-viejo"] = {}
     salida = await _procesar(proc, f)
     assert salida.tipo == "enviada" and g.metodos() == ["DELETE"] and g.eventos == {}
-    assert t["evento_id"] is None and m.guardados == [(str(TENANT), f["id"], None)]
+    assert t["evento_id"] is None and m.guardados == [(str(TENANT), f["id"], None, "evento-viejo")]
     assert _cierre(m, f)[0] == "sent"
 
 
@@ -138,11 +139,84 @@ async def test_un_evento_huerfano_de_una_creacion_que_murio_se_borra_al_cancelar
     assert g.eventos == {} and _cierre(m, f)[0] == "sent"
 
 
-async def test_si_la_limpieza_del_huerfano_falla_la_fila_se_cierra_igual():
+async def test_si_falla_borrar_el_huerfano_la_fila_reintenta_y_al_agotarse_deja_la_limpieza_visible():
+    # Google creó el evento pero se perdió la respuesta; la persona cancela con Google caído
     f, m, t, g, proc = _escenario(estado="cancelled")
+    huerfano = id_evento_de_turno(t["booking_id"])
+    g.eventos[huerfano] = {"summary": "Corte de pelo — Ana Perez"}
     g.errores = [500]
     salida = await _procesar(proc, f)
-    assert salida.tipo == "enviada" and m.fallos_calendario == [] and _cierre(m, f)[0] == "sent"
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "http_500") and _cierre(m, f)[0] == "pending"
+    assert m.fallos_calendario == [] and huerfano in g.eventos
+    ultima, m2, t2, g2, proc2 = _escenario(estado="cancelled", intentos=MAX_INTENTOS)
+    g2.errores = [500]
+    salida = await _procesar(proc2, ultima)
+    assert (salida.tipo, salida.motivo) == ("fallo", "http_500")
+    assert m2.fallos_calendario == [(str(TENANT), ultima["id"], "http_500", id_evento_de_turno(t2["booking_id"]))]
+
+
+async def test_si_se_borra_el_huerfano_en_un_reintento_la_fila_termina_bien():
+    f, m, t, g, proc = _escenario(estado="cancelled", intentos=2)
+    huerfano = id_evento_de_turno(t["booking_id"])
+    g.eventos[huerfano] = {}
+    assert (await _procesar(proc, f)).tipo == "enviada" and g.eventos == {} and m.fallos_calendario == []
+
+
+async def test_un_turno_cancelado_con_el_calendar_desconectado_y_un_evento_guardado_queda_visible():
+    f, m, t, g, proc = _escenario(conectado=False, estado="cancelled", evento_id="evento-viejo")
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "sin_integracion")  # permanente: reintentar no lo arregla
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "sin_integracion", "evento-viejo")]
+    assert g.pedidos == [] and t["evento_id"] == "evento-viejo"
+
+
+async def test_una_cancelacion_en_el_ultimo_reclamo_cuando_falla_buscar_la_integracion_deja_el_evento_visible():
+    f, m, t, g, proc = _escenario(estado="cancelled", evento_id="evento-viejo", intentos=MAX_INTENTOS)
+    m.falla_find_integration = RuntimeError("base caída")
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "fallo"
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "error_inesperado", "evento-viejo")]
+
+
+async def test_cerrar_agotada_de_una_cancelacion_deja_visible_el_evento_guardado():
+    f, m, t, g, proc = _escenario(estado="cancelled", evento_id="evento-viejo", intentos=MAX_INTENTOS)
+    assert await proc.cerrar_agotada(f) is True
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", "evento-viejo")]
+    assert _cierre(m, f)[0] == "failed"
+
+
+async def test_cerrar_agotada_de_una_cancelacion_sin_id_guardado_reporta_el_id_determinístico():
+    f, m, t, g, proc = _escenario(estado="cancelled", intentos=MAX_INTENTOS)
+    await proc.cerrar_agotada(f)
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", id_evento_de_turno(t["booking_id"]))]
+
+
+async def test_cerrar_agotada_si_no_puede_leer_el_turno_reporta_el_id_determinístico_del_turno_de_la_fila():
+    f, m, t, g, proc = _escenario(estado="cancelled", evento_id="evento-viejo", intentos=MAX_INTENTOS)
+    m.falla_leer_turno = RuntimeError("base caída")
+    await proc.cerrar_agotada(f)
+    del_turno_de_la_fila = uuid.UUID(json.loads(f["params"])["booking_id"])
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", id_evento_de_turno(del_turno_de_la_fila))]
+
+
+async def test_cerrar_agotada_de_una_creacion_no_reporta_nada_si_el_turno_sigue_confirmado_con_evento():
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo", intentos=MAX_INTENTOS)
+    await proc.cerrar_agotada(f)
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", None)]
+
+
+async def test_una_creacion_que_pudo_dejar_un_evento_y_falla_en_el_ultimo_reclamo_lo_deja_visible():
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS)
+    g.error_de_red = httpx.ReadTimeout("tardó")  # la respuesta se perdió: Google pudo haberlo creado
+    assert (await _procesar(proc, f)).tipo == "fallo"
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "error_red", id_evento_de_turno(t["booking_id"]))]
+
+
+async def test_un_token_vencido_en_una_creacion_no_reporta_un_evento_porque_nunca_se_creo():
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS)
+    g.token_valido = False
+    await _procesar(proc, f)
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "token_vencido", None)]
 
 
 @pytest.mark.parametrize("estado", ["pending", "completed"])
@@ -151,15 +225,6 @@ async def test_un_turno_pendiente_o_terminado_nunca_va_al_calendario(estado):
     salida = await _procesar(proc, f)
     assert salida.tipo == "enviada" and g.pedidos == [] and g.pedidos_de_token == 0 and m.guardados == []
     assert _cierre(m, f)[0] == "sent"
-
-
-async def test_un_cambio_de_horario_pendiente_no_mueve_el_evento_que_sigue_en_el_horario_vigente():
-    # `leer_turno_calendar` devuelve el horario vigente: la propuesta que espera al negocio no figura
-    f, m, t, g, proc = _escenario(evento_id="evento-viejo")
-    g.eventos["evento-viejo"] = {"start": {"dateTime": t["inicio"].isoformat()}}
-    await _procesar(proc, f)
-    assert g.eventos["evento-viejo"]["start"]["dateTime"] == t["inicio"].isoformat()
-    assert g.creados == 0 and "DELETE" not in g.metodos()
 
 
 async def test_un_cliente_anonimizado_no_deja_su_nombre_en_el_evento():
@@ -233,7 +298,7 @@ async def test_si_el_evento_se_borro_a_mano_se_crea_de_nuevo_con_otro_id_estable
     nuevo = id_evento_de_turno(t["booking_id"], "evento-viejo")
     assert salida.tipo == "enviada" and g.metodos() == ["PUT", "POST"]
     assert list(g.eventos) == [nuevo] and t["evento_id"] == nuevo != "evento-viejo"
-    assert m.guardados == [(str(TENANT), f["id"], nuevo)]
+    assert m.guardados == [(str(TENANT), f["id"], nuevo, "evento-viejo")]
 
 
 async def test_borrar_un_evento_que_ya_no_existe_no_es_un_error():
@@ -303,7 +368,8 @@ async def test_el_ultimo_intento_con_google_caido_deja_la_fila_failed_y_el_fallo
     salida = await _procesar(proc, f)
     assert (salida.tipo, salida.motivo) == ("fallo", "http_502")
     assert _cierre(m, f)[:2] == ("failed", "http_502")
-    assert m.fallos_calendario == [(str(TENANT), f["id"], "http_502", None)]
+    # Google pudo crear el evento antes de fallar: queda visible el id determinístico por si quedó con su nombre
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "http_502", id_evento_de_turno(t["booking_id"]))]
 
 
 async def test_un_rechazo_permanente_de_google_no_reintenta():
@@ -433,8 +499,8 @@ async def test_si_el_turno_se_cancela_mientras_se_crea_el_evento_se_vuelve_a_apl
     assert (await _procesar(proc, f)).tipo == "enviada"
     assert g.creados == 1 and g.eventos == {} and t["evento_id"] is None
     assert m.guardados == [
-        (str(TENANT), f["id"], id_evento_de_turno(t["booking_id"])),
-        (str(TENANT), f["id"], None),
+        (str(TENANT), f["id"], id_evento_de_turno(t["booking_id"]), None),
+        (str(TENANT), f["id"], None, id_evento_de_turno(t["booking_id"])),
     ]
 
 
@@ -499,3 +565,112 @@ async def test_una_fila_de_calendar_no_necesita_el_bot_de_telegram():
     f, m, t, g, proc = _escenario()
     m.integraciones.clear()
     assert (await _procesar(proc, f)).tipo == "enviada"
+
+
+# --- Carrera con otro proceso que guarda un evento propio (bot o dashboard) -----------------------------------------
+
+
+async def test_si_otro_proceso_guarda_un_evento_mientras_se_crea_el_propio_se_retira_el_sobrante_y_se_converge():
+    f, m, t, g, proc = _escenario()
+    propio = id_evento_de_turno(t["booking_id"])
+
+    async def el_bot_mueve_el_turno_y_crea_su_evento():
+        g.eventos["evento-del-bot"] = {}
+        t["evento_id"] = "evento-del-bot"
+
+    g.tras_crear = el_bot_mueve_el_turno_y_crea_su_evento
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada"
+    assert list(g.eventos) == ["evento-del-bot"]  # el creado acá se retiró: un solo evento
+    assert propio not in g.eventos and t["evento_id"] == "evento-del-bot"
+    assert g.metodos() == ["POST", "DELETE", "PUT"]  # crea, retira el sobrante y deja al día el que quedó guardado
+    assert m.guardados == [(str(TENANT), f["id"], propio, None)]  # el intento de guardar no pisó al otro
+    assert m.fallos_calendario == []
+
+
+async def test_si_no_se_puede_retirar_el_sobrante_queda_visible_con_su_id():
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS)
+    propio = id_evento_de_turno(t["booking_id"])
+
+    async def el_bot_guarda_el_suyo():
+        t["evento_id"] = "evento-del-bot"
+        g.errores = [503]  # el DELETE del sobrante falla
+
+    g.tras_crear = el_bot_guarda_el_suyo
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "http_503")
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "http_503", propio)]
+
+
+async def test_si_otra_instancia_guarda_el_mismo_id_determinístico_no_se_retira_nada():
+    f, m, t, g, proc = _escenario()
+    propio = id_evento_de_turno(t["booking_id"])
+
+    async def la_otra_instancia_guarda_el_mismo():
+        t["evento_id"] = propio
+
+    g.tras_crear = la_otra_instancia_guarda_el_mismo
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert "DELETE" not in g.metodos() and list(g.eventos) == [propio]
+
+
+# --- Datos de la persona: anonimización con la creación en curso o con la fila pendiente ----------------------------
+
+
+async def test_si_la_persona_borra_sus_datos_mientras_se_crea_el_evento_se_reescribe_anonimizado():
+    f, m, t, g, proc = _escenario()
+
+    async def borra_sus_datos():
+        t.update(cliente=None, cliente_anonimizado=True)
+
+    g.tras_crear = borra_sus_datos
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    (cuerpo,) = g.eventos.values()
+    assert "Ana" not in str(cuerpo) and "anonimizado" in cuerpo["summary"]
+    assert g.metodos() == ["POST", "PUT"]  # la segunda pasada reescribe el evento ya creado
+
+
+async def test_si_se_perdio_el_id_y_la_persona_borra_sus_datos_el_reintento_reescribe_el_evento_anonimizado():
+    f, m, t, g, proc = _escenario()
+    m.falla_guardar_evento = RuntimeError("base caída")
+    assert (await _procesar(proc, f)).tipo == "reprogramada"
+    (antes,) = g.eventos.values()
+    assert "Ana" in antes["summary"]  # el evento existe en Google con su nombre y la base no sabe su id
+    m.falla_guardar_evento = None
+    t.update(cliente=None, cliente_anonimizado=True)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    (despues,) = g.eventos.values()
+    assert "Ana" not in str(despues) and "anonimizado" in despues["summary"]
+
+
+async def test_si_la_persona_borra_sus_datos_con_la_fila_pendiente_el_evento_nace_anonimizado():
+    f, m, t, g, proc = _escenario(cliente=None, cliente_anonimizado=True)
+    await _procesar(proc, f)
+    (cuerpo,) = g.eventos.values()
+    assert "Ana" not in str(cuerpo)
+
+
+async def test_si_el_turno_desaparece_la_fila_se_descarta_sin_cerrarse_como_sincronizada():
+    f, m, t, g, proc = _escenario()
+    m.turnos.clear()
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("descartada", "turno_inexistente") and g.pedidos == []
+
+
+async def test_un_turno_terminado_con_evento_de_una_persona_que_borro_sus_datos_reescribe_el_evento_anonimizado():
+    f, m, t, g, proc = _escenario(estado="completed", evento_id="evento-viejo", cliente=None, cliente_anonimizado=True)
+    g.eventos["evento-viejo"] = {"summary": "Corte de pelo — Ana Perez"}
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert g.metodos() == ["PUT"] and "Ana" not in str(g.eventos["evento-viejo"])
+    assert "anonimizado" in g.eventos["evento-viejo"]["summary"]
+
+
+async def test_un_turno_terminado_de_una_persona_que_no_borro_sus_datos_no_se_toca():
+    f, m, t, g, proc = _escenario(estado="completed", evento_id="evento-viejo")
+    assert (await _procesar(proc, f)).tipo == "enviada" and g.pedidos == []
+
+
+async def test_un_turno_terminado_anonimizado_cuyo_evento_ya_no_existe_no_crea_uno_nuevo():
+    f, m, t, g, proc = _escenario(estado="completed", evento_id="evento-viejo", cliente=None, cliente_anonimizado=True)
+    assert (await _procesar(proc, f)).tipo == "enviada"  # Google responde 404 al PUT
+    assert g.metodos() == ["PUT"] and g.eventos == {} and t["evento_id"] is None

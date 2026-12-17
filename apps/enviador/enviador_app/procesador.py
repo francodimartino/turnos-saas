@@ -249,7 +249,8 @@ class ProcesadorOutbox:
             return False
         salio_alguno = any(e["estado"] == "sent" for e in entregas)
         if fila["template"] == PLANTILLA_SINCRONIZACION_CALENDARIO and not salio_alguno:
-            await self._dejar_fallo_de_calendario(fila, "plazo_agotado", None)
+            evento = await self._sincronizador.evento_a_limpiar(fila)
+            await self._dejar_fallo_de_calendario(fila, "plazo_agotado", evento)
         return await self._cerrar(fila, "sent" if salio_alguno else "failed", CODIGO_PLAZO)
 
     async def _registrar_entrega(self, fila: Any, clave: str, estado: str, codigo: str | None) -> bool:
