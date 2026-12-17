@@ -37,11 +37,14 @@ def mensaje_vencimiento(inicio: datetime, servicio: str) -> str:
 
 
 # --- Textos del dashboard y del bot al cancelar o mover (aprobar y rechazar, solo el dashboard) ----------------------
+# Avisos al cliente por un turno cancelado o movido: los encolan el bot, el dashboard y la web de reservas.
+PLANTILLA_TURNO_CANCELADO = "turno_cancelado"
+PLANTILLA_TURNO_MOVIDO = "turno_movido"
 PLANTILLAS_DASHBOARD = {
     "turno_confirmado": "Tu turno de {servicio} del {cuando} fue confirmado.",
     "turno_rechazado": "Tu solicitud de turno de {servicio} del {cuando} fue rechazada por el negocio.",
-    "turno_cancelado": "Tu turno de {servicio} del {cuando} fue cancelado.",
-    "turno_movido": "Tu turno de {servicio} fue movido para el {cuando}.",
+    PLANTILLA_TURNO_CANCELADO: "Tu turno de {servicio} del {cuando} fue cancelado.",
+    PLANTILLA_TURNO_MOVIDO: "Tu turno de {servicio} fue movido para el {cuando}.",
 }
 
 # --- Textos del cambio de horario (al cliente) ---------------------------------------------------------------------

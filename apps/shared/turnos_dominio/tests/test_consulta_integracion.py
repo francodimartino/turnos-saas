@@ -320,3 +320,19 @@ async def test_excluir_turno_libera_el_horario_propio_y_sus_solapes_sin_tocar_el
     async with tenant_tx(pool_bot, e["a"]) as conn:
         huecos = await calcular_huecos(conn, e["p1"], e["s30"], DIA, paso_minutos=30, excluir_turno=propio)
     assert _horas(huecos) == [(9, 0), (9, 30), (10, 0), (10, 30), (11, 30)]
+
+
+async def test_duracion_minutos_cambia_lo_que_dura_cada_hueco_y_el_ultimo_tiene_que_caber_contra_ocupados_y_cierre(
+    pool_bot, escenario, db_superuser
+):
+    e = escenario
+    await _booking(db_superuser, e, "p1", dt(10, 30), dt(11))  # de otra persona
+    async with tenant_tx(pool_bot, e["a"]) as conn:
+        de_una_hora = await calcular_huecos(conn, e["p1"], e["s30"], DIA, paso_minutos=30, duracion_minutos=60)
+        de_quince = await calcular_huecos(conn, e["p1"], e["s30"], DIA, paso_minutos=15, duracion_minutos=15)
+        del_servicio = await calcular_huecos(conn, e["p1"], e["s30"], DIA, paso_minutos=30)
+    assert {h.fin - h.inicio for h in de_una_hora} == {timedelta(hours=1)}
+    assert {h.fin - h.inicio for h in de_quince} == {timedelta(minutes=15)}
+    assert {h.fin - h.inicio for h in del_servicio} == {timedelta(minutes=30)}
+    # Con una hora de duración no entra en 10:00 (pisa el turno de las 10:30) ni en 11:30 (pasaría el cierre de las 12).
+    assert _horas(de_una_hora) == [(9, 0), (9, 30), (11, 0)]
