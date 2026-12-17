@@ -768,6 +768,33 @@ async def test_si_el_apagado_libera_la_fila_en_el_ultimo_intento_el_reclamo_sigu
     ]
 
 
+async def test_dos_reclamos_a_la_vez_no_duplican_el_registro_de_una_fila_de_calendar_bloqueada(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    await db_superuser.execute("update public.bookings set status = 'cancelled' where id = $1", d["booking"])
+    id_ = await _encolar_sincronizacion(db_superuser, d, intentos=5)
+    otro = await conectar_como("enviador")
+    tx = db_superuser.transaction()
+    await tx.start()
+    await db_superuser.fetchval("select id from public.notification_outbox where id = $1 for update", id_)
+    try:  # otra sesión tiene la fila: el reclamo la salta, no la cierra ni la registra
+        await otro.fetch("select * from public.claim_notification_outbox(10, 300, 5)")
+        assert (
+            await db_superuser.fetchval("select status from public.notification_outbox where id = $1", id_)
+        ) == "pending"
+    finally:
+        await tx.rollback()
+    await otro.fetch("select * from public.claim_notification_outbox(10, 300, 5)")
+    await otro.fetch("select * from public.claim_notification_outbox(10, 300, 5)")
+    assert (await _fila(db_superuser, id_))["status"] == "failed"
+    cantidad = await db_superuser.fetchval(
+        "select count(*) from public.audit_log where tenant_id = $1 and action = 'calendar_sync_failed'", d["tenant"]
+    )
+    assert cantidad == 1  # una sola vez, aunque el reclamo se haya repetido
+
+
 async def test_una_baja_por_reclamos_agotados_de_un_negocio_sin_calendar_no_deja_una_limpieza_imposible(
     conectar_como, db_superuser, negocios
 ):

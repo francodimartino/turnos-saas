@@ -94,6 +94,9 @@ class TurnoDeCalendario:
     servicio: str
     cliente: str | None
     cliente_anonimizado: bool
+    # La regla de la base (`leer_turno_calendar`): el evento puede tener un nombre que ya no debe estar, porque el turno
+    # está cancelado o la ficha anonimizada, en cualquier estado del turno. Acá no se recalcula.
+    a_limpiar: bool
 
     @classmethod
     def desde_fila(cls, fila: Any) -> "TurnoDeCalendario":
@@ -107,6 +110,7 @@ class TurnoDeCalendario:
             servicio=fila["servicio"],
             cliente=fila["cliente"],
             cliente_anonimizado=bool(fila["cliente_anonimizado"]),
+            a_limpiar=bool(fila["a_limpiar"]),
         )
 
 
@@ -169,8 +173,9 @@ async def aplicar_turno(servicio: ServicioCalendario, turno: TurnoDeCalendario) 
 
 
 def _es_evento_a_anonimizar(turno: TurnoDeCalendario) -> bool:
-    """Un turno terminado (`completed`) cuyo evento sigue con el nombre de una persona que borró sus datos."""
-    return turno.estado == "completed" and turno.cliente_anonimizado and bool(turno.evento_id)
+    """Un turno que ya no va al calendario (terminado, o cualquier otro estado que no sea confirmado ni cancelado) cuyo
+    evento sigue con el nombre de una persona que borró sus datos."""
+    return turno.estado not in ESTADOS_QUE_VAN_AL_CALENDARIO and turno.cliente_anonimizado and bool(turno.evento_id)
 
 
 async def _anonimizar(servicio: ServicioCalendario, turno: TurnoDeCalendario) -> ResultadoSync:
@@ -279,9 +284,10 @@ class SincronizadorCalendario:
         return await self._ante_guardado_ajeno(base, outbox, servicio, turno, resultado)
 
     def _sin_calendario(self, turno: TurnoDeCalendario) -> tuple[ResultadoCalendario, str | None, bool]:
-        """El profesional no tiene Calendar conectado. Un turno cancelado con un evento guardado deja ese evento, con el
-        nombre de la persona, en un calendario que ya no se puede tocar: queda visible, no se cierra como si nada."""
-        if turno.estado == "cancelled" and turno.evento_id:
+        """El profesional no tiene Calendar conectado. Un evento guardado que puede tener un nombre que ya no debe estar
+        (turno cancelado o ficha anonimizada) queda en un calendario que ya no se puede tocar: queda visible, no se
+        cierra como si nada."""
+        if turno.a_limpiar and turno.evento_id:
             raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=turno.evento_id)
         return ResultadoCalendario("sin_calendar", turno.evento_id), turno.evento_id, False
 
@@ -354,10 +360,12 @@ class SincronizadorCalendario:
 def _a_limpiar(turno: TurnoDeCalendario, motivo: str) -> str | None:
     """El evento que podría quedar en Google con los datos de la persona si esta pasada falla y no se reintenta bien.
 
-    Un turno cancelado: el que tiene guardado o, sin id guardado, el determinístico (una creación pudo morir antes de
-    guardarlo). Un turno confirmado sin id guardado: el determinístico, si la falla pudo ocurrir después de que Google
-    lo creó (se perdió la respuesta, 5xx, plazo); no si Google ni llegó a recibir el pedido (token, 4xx)."""
-    if turno.estado == "cancelled":
+    Si la base dice que el evento puede tener un nombre que ya no debe estar (`a_limpiar`: turno cancelado o ficha
+    anonimizada, en cualquier estado del turno): el que el turno guardó o, sin id guardado, el determinístico (una
+    creación pudo morir antes de guardarlo). Un turno confirmado sin id guardado: el determinístico, si la falla pudo
+    ocurrir después de que Google lo creó (se perdió la respuesta, 5xx, plazo); no si Google ni llegó a recibir el
+    pedido (token, 4xx)."""
+    if turno.a_limpiar:
         return turno.evento_id or id_evento_de_turno(turno.turno_id)
     if turno.estado == "confirmed" and not turno.evento_id and _pudo_haber_creado(motivo):
         return id_evento_de_turno(turno.turno_id)

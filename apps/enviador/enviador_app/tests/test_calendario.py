@@ -712,3 +712,108 @@ async def test_un_turno_terminado_anonimizado_cuyo_evento_ya_no_existe_no_crea_u
     f, m, t, g, proc = _escenario(estado="completed", evento_id="evento-viejo", cliente=None, cliente_anonimizado=True)
     assert (await _procesar(proc, f)).tipo == "enviada"  # Google responde 404 al PUT
     assert g.metodos() == ["PUT"] and g.eventos == {} and t["evento_id"] is None
+
+
+# --- Un evento con un nombre que ya no debe estar: turno cancelado O ficha anonimizada, en cualquier estado ----------
+# La regla la decide la base (`a_limpiar`); acá se prueba que el enviador la usa igual en cada salida de una fila.
+
+CASOS_A_LIMPIAR = [
+    pytest.param({"estado": "cancelled"}, id="cancelado"),
+    pytest.param({"estado": "confirmed", "cliente": None, "cliente_anonimizado": True}, id="confirmado-anonimizado"),
+    pytest.param({"estado": "completed", "cliente": None, "cliente_anonimizado": True}, id="terminado-anonimizado"),
+]
+
+
+def _escenario_a_limpiar(turno, **opciones):
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo", **turno, **opciones)
+    g.eventos["evento-viejo"] = {"summary": "Corte de pelo — Ana Perez"}
+    return f, m, t, g, proc
+
+
+@pytest.mark.parametrize("turno", CASOS_A_LIMPIAR)
+@pytest.mark.parametrize(
+    ("falla", "motivo"),
+    [("token", "token_vencido"), ("cinco_xx", "http_503"), ("permanente", "http_400"), ("red", "error_red")],
+)
+async def test_si_google_falla_en_el_ultimo_reclamo_queda_visible_el_evento_con_el_nombre(turno, falla, motivo):
+    f, m, t, g, proc = _escenario_a_limpiar(turno, intentos=MAX_INTENTOS)
+    if falla == "token":
+        g.token_valido = False
+    elif falla == "red":
+        g.error_de_red = httpx.ReadTimeout("tardó")
+    else:
+        g.errores = [503 if falla == "cinco_xx" else 400]
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", motivo)
+    assert m.fallos_calendario == [(str(TENANT), f["id"], motivo, "evento-viejo")]
+    assert _cierre(m, f)[:2] == ("failed", motivo)
+
+
+@pytest.mark.parametrize("turno", CASOS_A_LIMPIAR)
+async def test_si_google_falla_en_un_reclamo_intermedio_solo_se_reintenta(turno):
+    f, m, t, g, proc = _escenario_a_limpiar(turno, intentos=2)
+    g.errores = [503]
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "reprogramada" and m.fallos_calendario == [] and _cierre(m, f)[0] == "pending"
+
+
+@pytest.mark.parametrize("turno", CASOS_A_LIMPIAR)
+async def test_con_el_calendar_desconectado_el_evento_con_el_nombre_queda_visible_y_la_fila_no_se_cierra_sent(turno):
+    f, m, t, g, proc = _escenario_a_limpiar(turno, conectado=False)
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "sin_integracion")
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "sin_integracion", "evento-viejo")]
+    assert g.pedidos == []
+
+
+@pytest.mark.parametrize("turno", CASOS_A_LIMPIAR)
+async def test_si_falla_buscar_la_integracion_en_el_ultimo_reclamo_queda_visible_el_evento_con_el_nombre(turno):
+    f, m, t, g, proc = _escenario_a_limpiar(turno, intentos=MAX_INTENTOS)
+    m.falla_find_integration = RuntimeError("base caída")
+    assert (await _procesar(proc, f)).tipo == "fallo"
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "error_inesperado", "evento-viejo")]
+
+
+@pytest.mark.parametrize("turno", CASOS_A_LIMPIAR)
+async def test_si_la_fila_se_corta_por_plazo_en_el_ultimo_reclamo_la_base_infiere_el_evento_con_el_nombre(turno):
+    f, m, t, g, proc = _escenario_a_limpiar(turno, intentos=MAX_INTENTOS)
+    assert await proc.cerrar_agotada(f) is True
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", None)] and m.inferidos == [True]
+
+
+@pytest.mark.parametrize("turno", CASOS_A_LIMPIAR)
+async def test_si_se_pudo_hablar_con_google_el_evento_queda_limpio_y_sin_registro(turno):
+    f, m, t, g, proc = _escenario_a_limpiar(turno)
+    assert (await _procesar(proc, f)).tipo == "enviada" and m.fallos_calendario == []
+    if turno["estado"] == "cancelled":
+        assert g.eventos == {}
+    else:
+        assert "Ana" not in str(g.eventos["evento-viejo"]) and "anonimizado" in g.eventos["evento-viejo"]["summary"]
+
+
+async def test_una_ficha_anonimizada_sin_evento_guardado_que_pudo_crearse_deja_el_id_determinístico():
+    turno = {"estado": "confirmed", "cliente": None, "cliente_anonimizado": True}
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS, **turno)
+    g.error_de_red = httpx.ReadTimeout("tardó")
+    await _procesar(proc, f)
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "error_red", id_evento_de_turno(t["booking_id"]))]
+
+
+async def test_un_turno_vigente_de_una_ficha_vigente_no_deja_limpieza_ni_con_el_calendar_desconectado():
+    f, m, t, g, proc = _escenario(conectado=False, evento_id="evento-viejo", intentos=MAX_INTENTOS)
+    assert (await _procesar(proc, f)).tipo == "enviada" and m.fallos_calendario == []
+    f2, m2, t2, g2, proc2 = _escenario(evento_id="evento-viejo", intentos=MAX_INTENTOS)
+    g2.token_valido = False
+    await _procesar(proc2, f2)
+    assert m2.fallos_calendario == [(str(TENANT), f2["id"], "token_vencido", None)]  # el evento está al día y guardado
+
+
+async def test_si_la_ficha_se_anonimiza_mientras_la_fila_espera_su_reintento_el_evento_se_reescribe_anonimizado():
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo", intentos=1)
+    g.eventos["evento-viejo"] = {"summary": "Corte de pelo — Ana Perez"}
+    g.errores = [503]
+    assert (await _procesar(proc, f)).tipo == "reprogramada"
+    t.update(cliente=None, cliente_anonimizado=True)  # la persona borra sus datos mientras la fila espera
+    f["attempts"] = 2
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert "Ana" not in str(g.eventos["evento-viejo"])

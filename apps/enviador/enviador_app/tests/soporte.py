@@ -202,7 +202,12 @@ class Conexion(TransaccionPorExecute):
             if self.m.falla_leer_turno is not None:
                 raise self.m.falla_leer_turno
             turno = self.m.turnos.get(self.m.turno_de_fila.get(args[0]))
-            leido = [] if turno is None else [dict(turno)]
+            # `a_limpiar` es la regla de la base: turno cancelado o ficha anonimizada, en cualquier estado
+            leido = (
+                []
+                if turno is None
+                else [{**turno, "a_limpiar": turno["estado"] == "cancelled" or turno["cliente_anonimizado"]}]
+            )
             if self.m.cambios_al_leer:
                 self.m.cambios_al_leer.pop(0)(self.m)
             return leido
@@ -408,6 +413,11 @@ class GoogleSimulado:
         if req.method == "PUT":
             if evento in self.eventos:
                 self.eventos[evento] = cuerpo
+                return httpx.Response(200, json={"id": evento})
+            return httpx.Response(410 if evento in self.borrados else 404, json={"error": {"message": "no existe"}})
+        if req.method == "PATCH":  # lo que hace `anonimizar_eventos`
+            if evento in self.eventos:
+                self.eventos[evento] = {**self.eventos[evento], **cuerpo}
                 return httpx.Response(200, json={"id": evento})
             return httpx.Response(410 if evento in self.borrados else 404, json={"error": {"message": "no existe"}})
         if req.method == "DELETE":

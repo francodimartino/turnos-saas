@@ -14,7 +14,11 @@
 --    Una fila con lo que hace falta para armar el evento: id, estado, profesional, id del evento ya guardado, horario
 --    VIGENTE (time_range: un cambio de horario pendiente de aprobación no lo toca, así que el evento sigue en el
 --    horario original hasta que se aprueba), nombre del servicio, nombre del cliente (nulo si la ficha está
---    anonimizada), si la ficha está anonimizada y si el negocio está activo. Nunca devuelve teléfono ni email.
+--    anonimizada), si la ficha está anonimizada, si el negocio está activo y `a_limpiar`: la regla única de cuándo un
+--    evento puede tener un nombre que ya no debe estar (turno cancelado O ficha anonimizada, en cualquier estado del
+--    turno). Esa regla es de la base: el enviador la lee, no la recalcula. Una ficha absorbida por una unión de fichas
+--    no cuenta: sus turnos pasan a la ficha principal y esta función lee la ficha vigente del turno. Nunca devuelve
+--    teléfono ni email.
 --    Sin filas si la fila del outbox no existe, no es de este tenant o no es de sincronización, o si el turno no
 --    existe.
 --
@@ -34,8 +38,9 @@
 --    persona, `calendar_scrub_failed` con {event_id, motivo, integration_id}, que es lo que el panel de administración
 --    lista y el job de purga reintenta (un 404 o 410 de Google cuenta como resuelta). Ese evento es p_evento_id; con
 --    p_inferir_evento (el enviador no sabe en qué estado quedó el turno) se infiere: el guardado o el determinístico
---    (el id del turno sin guiones, el mismo que usa el enviador) si el turno está cancelado, y el determinístico si
---    está confirmado y no tiene evento guardado.
+--    (el id del turno sin guiones, el mismo que usa el enviador) si el evento puede tener un nombre que ya no debe estar
+--    (turno cancelado o ficha anonimizada, en cualquier estado del turno: la misma regla `a_limpiar` de
+--    leer_turno_calendar), y el determinístico si está confirmado y no tiene evento guardado.
 --    Un id que no es el guardado en el turno solo se registra si el profesional tiene integración de Google Calendar:
 --    sin Calendar conectado no pudo crearse nada, y la limpieza no se podría resolver nunca. El id guardado en el turno
 --    sí se registra siempre (un evento real de un calendario ya desconectado). Solo actúa sobre una fila `pending` de
@@ -52,7 +57,7 @@
 -- ---------------------------------------------------------------------------
 create function public.leer_turno_calendar(p_outbox_id uuid)
 returns table (booking_id uuid, estado text, profesional_id uuid, evento_id text, inicio timestamptz, fin timestamptz,
-               servicio text, cliente text, cliente_anonimizado boolean, tenant_activo boolean)
+               servicio text, cliente text, cliente_anonimizado boolean, tenant_activo boolean, a_limpiar boolean)
 language plpgsql
 stable
 security definer
@@ -76,7 +81,8 @@ begin
          s.name::text,
          case when ec.deleted_at is null then ec.name::text end,
          (ec.deleted_at is not null),
-         (t.status = 'active')
+         (t.status = 'active'),
+         (b.status = 'cancelled' or ec.deleted_at is not null)
     from public.notification_outbox o
     join public.tenants t on t.id = o.tenant_id
     join public.bookings b
@@ -156,16 +162,19 @@ declare
   v_estado text;
   v_profesional uuid;
   v_guardado text;
+  v_limpiar boolean;
   v_integracion uuid;
   v_evento text := p_evento_id;
 begin
-  select o.tenant_id, b.id, b.status::text, b.professional_id, b.google_calendar_event_id
-    into v_tenant, v_booking_id, v_estado, v_profesional, v_guardado
+  select o.tenant_id, b.id, b.status::text, b.professional_id, b.google_calendar_event_id,
+         (b.status = 'cancelled' or ec.deleted_at is not null)
+    into v_tenant, v_booking_id, v_estado, v_profesional, v_guardado, v_limpiar
     from public.notification_outbox o
     join public.bookings b
       on b.tenant_id = o.tenant_id
      and b.id = case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
                      then (o.params ->> 'booking_id')::uuid end
+    join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
    where o.id = p_outbox_id
      and o.destino = 'negocio'
      and o.template = 'sincronizacion_calendar';
@@ -175,7 +184,7 @@ begin
 
   if p_inferir_evento then
     v_evento := case
-      when v_estado = 'cancelled' then coalesce(v_guardado, replace(v_booking_id::text, '-', ''))
+      when v_limpiar then coalesce(v_guardado, replace(v_booking_id::text, '-', ''))
       when v_estado = 'confirmed' and v_guardado is null then replace(v_booking_id::text, '-', '')
     end;
   end if;
@@ -275,6 +284,9 @@ security definer
 set search_path = ''
 as $$
 #variable_conflict use_column
+declare
+  v_fila record;
+  v_registradas uuid[] := '{}';
 begin
   if p_limit is null or p_limit not between 1 and 500
      or p_lease_seconds is null or p_lease_seconds not between 30 and 86400
@@ -293,14 +305,26 @@ begin
      and exists (select 1 from jsonb_each(o.entregas) e where e.value ->> 'estado' = 'sent');
 
   -- una sincronización de Calendar que agotó los reclamos sin que nadie la cerrara (el proceso murió en el último
-  -- intento, lo apagaron o la base falló) no puede pasar a `failed` sin dejar su registro
-  perform public.calendar_registrar_fallo(o.id, 'reclamos_agotados', null, true)
-    from public.notification_outbox o
-   where o.status = 'pending'
-     and o.next_attempt_at <= now()
-     and o.attempts >= p_max_attempts
-     and o.destino = 'negocio'
-     and o.template = 'sincronizacion_calendar';
+  -- intento, lo apagaron o la base falló) no puede pasar a `failed` sin dejar su registro. Cada fila se bloquea y se
+  -- registra aparte: si registrar una falla, esa fila no se cierra (la retoma el reclamo siguiente) y las demás, y los
+  -- avisos de todos los negocios, siguen su camino.
+  for v_fila in
+    select o.id
+      from public.notification_outbox o
+     where o.status = 'pending'
+       and o.next_attempt_at <= now()
+       and o.attempts >= p_max_attempts
+       and o.destino = 'negocio'
+       and o.template = 'sincronizacion_calendar'
+       for update skip locked
+  loop
+    begin
+      perform public.calendar_registrar_fallo(v_fila.id, 'reclamos_agotados', null, true);
+      v_registradas := v_registradas || v_fila.id;
+    exception when others then
+      raise warning 'calendar_registrar_fallo fallo (sqlstate %)', sqlstate;
+    end;
+  end loop;
 
   -- vencidas que ya agotaron los reclamos y no entregaron nada: dead-letter, no se reprocesan
   update public.notification_outbox o
@@ -309,7 +333,8 @@ begin
          processed_at = now()
    where o.status = 'pending'
      and o.next_attempt_at <= now()
-     and o.attempts >= p_max_attempts;
+     and o.attempts >= p_max_attempts
+     and (o.template <> 'sincronizacion_calendar' or o.destino <> 'negocio' or o.id = any (v_registradas));
 
   return query
   with elegidas as (
