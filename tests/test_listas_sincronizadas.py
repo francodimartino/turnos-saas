@@ -7,10 +7,12 @@ Cubiertas en otros tests: CAMPOS_EXTRA_PERMITIDOS, paquetes del pip install, mó
 pgTAP, archivos .py de mypy `files`, contratos y permisos.
 """
 
+import ast
 import importlib.util
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -97,6 +99,13 @@ def test_listas_de_paquetes_detecta_raiz_sin_listar_y_listada_inexistente(tmp_pa
 # --- FRONTENDS: verificar.py / matriz del CI / dependabot -----------------------------------------------------------
 
 
+def _frontends_de_texto(fuente: str) -> set[str]:
+    """`FRONTENDS` de scripts/verificar.py, evaluada sobre el texto (para probar versiones rotas del archivo)."""
+    lista = re.search(r"^FRONTENDS\s*=\s*(\[.*?\])", fuente, re.MULTILINE | re.DOTALL)
+    assert lista, "no se encontró FRONTENDS en scripts/verificar.py"
+    return set(ast.literal_eval(lista.group(1)))
+
+
 def _frontends_verificar() -> set[str]:
     spec = importlib.util.spec_from_file_location("verificar", RAIZ / "scripts" / "verificar.py")
     assert spec is not None and spec.loader is not None
@@ -145,7 +154,95 @@ def test_frontends_detecta_un_frontend_que_falta_en_la_matriz_del_ci():
     assert _frontends_ci(roto) != _frontends_verificar()
 
 
+@pytest.mark.parametrize("quitar", ["verificar", "ci", "dependabot"])
+def test_frontends_quitar_web_frontend_de_cualquiera_de_los_tres_lugares_rompe_la_sincronia(quitar):
+    """Por separado: sacar `web-frontend` de FRONTENDS, de la matriz del CI o de dependabot deja de coincidir."""
+    verificar = _leer("scripts/verificar.py")
+    ci = _leer(".github/workflows/ci.yml")
+    dependabot = _leer(".github/dependabot.yml")
+    # La sincronía de partida vale (el test de arriba), y web-frontend está en los tres.
+    assert "apps/web-frontend" in _frontends_de_texto(verificar)
+    assert "apps/web-frontend" in _frontends_ci(ci)
+    assert "apps/web-frontend" in _frontends_dependabot(dependabot)
+    if quitar == "verificar":
+        verificar_roto = verificar.replace(', "apps/web-frontend"]', "]")
+        assert verificar_roto != verificar
+        verificar = verificar_roto
+    elif quitar == "ci":
+        ci_roto = ci.replace("admin-frontend, web-frontend]", "admin-frontend]")
+        assert ci_roto != ci
+        ci = ci_roto
+    else:
+        dependabot_roto = re.sub(
+            r'  - package-ecosystem: npm\n    directory: "/apps/web-frontend"\n(?:    [^\n]*\n)+', "", dependabot
+        )
+        assert dependabot_roto != dependabot
+        dependabot = dependabot_roto
+    tres = [_frontends_de_texto(verificar), _frontends_ci(ci), _frontends_dependabot(dependabot)]
+    assert not all(lugar == tres[0] for lugar in tres)
+
+
+def test_cada_carpeta_con_package_json_tiene_su_entrada_en_dependabot_y_en_verificar():
+    """Todo frontend de `apps/` está en los tres lugares; la plantilla del admin es copia y no tiene entrada."""
+    en_disco = {p.parent.relative_to(RAIZ).as_posix() for p in (RAIZ / "apps").glob("*/package.json")}
+    assert en_disco  # hay frontends
+    assert en_disco == _frontends_verificar()
+    assert en_disco == _frontends_dependabot(_leer(".github/dependabot.yml"))
+
+
+def test_dependabot_cubre_python_con_un_solo_pyproject_y_grupos_de_minor_y_patch():
+    """Hay un único `pyproject.toml` (todas las apps y paquetes Python se instalan desde él) y dependabot lo
+    cubre en `/`; si apareciera otro, hace falta otra entrada con su directorio."""
+    manifiestos = {
+        p.parent.relative_to(RAIZ).as_posix()
+        for p in RAIZ.rglob("pyproject.toml")
+        if not {"node_modules", ".venv", ".git", ".local"} & set(p.relative_to(RAIZ).parts)
+    }
+    config = yaml.safe_load(_leer(".github/dependabot.yml"))
+    pip = {u["directory"].strip("/") or "." for u in config["updates"] if u["package-ecosystem"] == "pip"}
+    assert manifiestos == pip
+    for u in config["updates"]:
+        assert set(next(iter(u["groups"].values()))["update-types"]) == {"minor", "patch"}, u["directory"]
+
+
 # --- Checks requeridos de los frontends: matriz del CI vs AGENTS.md y ARCHITECTURE.md -------------------------
+
+
+def _checks_del_ci() -> set[str]:
+    """Nombre de cada check que publica el CI (los de matriz, uno por elemento), sin el job auxiliar de cambios."""
+    jobs = yaml.safe_load(_leer(".github/workflows/ci.yml"))["jobs"]
+    checks: set[str] = set()
+    for clave, job in jobs.items():
+        if clave == "cambios":
+            continue
+        apps = job.get("strategy", {}).get("matrix", {}).get("app")
+        if apps:
+            checks |= {f"{job['name']} ({app})" for app in apps}
+        else:
+            checks.add(job["name"])
+    return checks
+
+
+def _checks_listados(doc: str, marcador: str) -> set[str]:
+    """Los nombres entre comillas invertidas de la oración que sigue a `marcador`, hasta el primer punto."""
+    texto = _leer(doc)
+    assert texto.count(marcador) == 1, (doc, marcador)
+    oracion = re.split(r"\.(?:\s|$)", texto.split(marcador, 1)[1], maxsplit=1)[0]
+    return set(re.findall(r"`([^`]+)`", oracion))
+
+
+@pytest.mark.parametrize(
+    ("doc", "marcador"),
+    [("AGENTS.md", "Checks: "), ("ARCHITECTURE.md", "Checks que deben estar en verde antes de mergear: ")],
+)
+def test_los_checks_requeridos_de_la_documentacion_son_exactamente_los_del_ci(doc, marcador):
+    assert _checks_listados(doc, marcador) == _checks_del_ci()
+
+
+def test_la_lista_de_checks_detecta_un_check_que_falta_o_sobra():
+    ci = _checks_del_ci()
+    assert "Lint y typecheck (frontends) (web-frontend)" in ci
+    assert _checks_listados("AGENTS.md", "Checks: ") - {"Escaneo de secretos"} != ci
 
 
 def test_los_checks_de_cada_frontend_figuran_en_la_lista_de_checks_requeridos():

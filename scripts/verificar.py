@@ -3,7 +3,7 @@
 Uso: python scripts/verificar.py tests | build
 
 - tests: `ruff check .`, `ruff format --check .` y `mypy` (lint, formato y tipos del CI), pytest,
-  los contratos (`contrato_permisos.py --verificar` y `contrato_openapi.py --verificar`), `npm test` y
+  los contratos (`contrato_permisos.py --verificar` y `contrato_openapi.py --verificar`), `npm run lint`, `npm test` y
   `npm run api:verificar` (tipos de la API al día con el contrato) de cada frontend con package.json y,
   si hay Supabase local levantado, `supabase test db`.
 - build: typecheck, `npm run api:verificar` y build de cada frontend con package.json (no hace nada si no hay).
@@ -57,7 +57,11 @@ def tests_frontends() -> int:
         print("npm no está disponible")
         return 1
     for carpeta in carpetas:
-        rc = instalar_dependencias(carpeta, npm) or correr([npm, "test", "--if-present"], cwd=carpeta)
+        rc = (
+            instalar_dependencias(carpeta, npm)
+            or correr([npm, "run", "lint", "--if-present"], cwd=carpeta)
+            or correr([npm, "test", "--if-present"], cwd=carpeta)
+        )
         if rc == 0:
             rc = verificar_tipos_api(carpeta, npm)
         if rc != 0:
