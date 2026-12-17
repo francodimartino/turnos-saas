@@ -27,7 +27,8 @@ from turnos_negocio import ZONA_HORARIA
 from web_backend import cambios_turno, huecos, reservas
 from web_backend.dependencias import abrir_negocio, fijar_tenant_para_logs, pool_actual, reloj_actual
 from web_backend.esquemas_reservas import MovimientoIn
-from web_backend.peticion import leer_cuerpo, sesion_de_la_cookie
+from web_backend.peticion import cuerpo_json, leer_cuerpo, sesion_de_la_cookie
+from web_backend.respuestas_error import errores
 from web_backend.respuestas_negocio import HuecoOut, HuecosOut
 from web_backend.respuestas_reservas import CancelacionOut, MovimientoOut
 from web_backend.rutas_negocio import Slug, resolver_negocio
@@ -51,7 +52,11 @@ def _http(error: cambios_turno.ErrorCambio | reservas.ErrorReserva | huecos.Erro
     return http
 
 
-@router.post("/negocios/{slug}/reservas/{reserva_id}/cancelar", response_model=CancelacionOut)
+@router.post(
+    "/negocios/{slug}/reservas/{reserva_id}/cancelar",
+    response_model=CancelacionOut,
+    responses=errores(401, 409, escribe=True, cambio_de_turno=True),
+)
 async def cancelar_turno(slug: Slug, reserva_id: str, request: Request, pool: Pool, reloj: Reloj):
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
@@ -70,7 +75,12 @@ async def cancelar_turno(slug: Slug, reserva_id: str, request: Request, pool: Po
     return CancelacionOut(id=cancelado.id, estado="cancelled", inicio=cancelado.inicio, fin=cancelado.fin)
 
 
-@router.post("/negocios/{slug}/reservas/{reserva_id}/mover", response_model=MovimientoOut)
+@router.post(
+    "/negocios/{slug}/reservas/{reserva_id}/mover",
+    response_model=MovimientoOut,
+    responses=errores(401, 409, escribe=True, cambio_de_turno=True),
+    openapi_extra=cuerpo_json(MovimientoIn),
+)
 async def mover_turno(slug: Slug, reserva_id: str, request: Request, pool: Pool, reloj: Reloj):
     await request.body()  # el cuerpo se lee (con su tope) antes de tomar una conexión; se valida después de la sesión
     resuelto = await resolver_negocio(pool, slug)
@@ -108,7 +118,11 @@ def _fecha(request: Request, nombre: str):
     return huecos.parsear_fecha(texto)
 
 
-@router.get("/negocios/{slug}/reservas/{reserva_id}/huecos", response_model=HuecosOut)
+@router.get(
+    "/negocios/{slug}/reservas/{reserva_id}/huecos",
+    response_model=HuecosOut,
+    responses=errores(401, 409, cambio_de_turno=True),
+)
 async def horarios_para_mover(slug: Slug, reserva_id: str, request: Request, pool: Pool, reloj: Reloj):
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):

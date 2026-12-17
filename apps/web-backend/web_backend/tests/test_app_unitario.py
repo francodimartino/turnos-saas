@@ -42,6 +42,13 @@ async def test_el_origen_de_la_web_recibe_su_cabecera_cors():
     assert r.headers["access-control-allow-credentials"] == "true"  # la sesión viaja en una cookie
 
 
+async def test_la_web_puede_leer_el_tiempo_de_espera_de_un_429():
+    # Sin `Access-Control-Expose-Headers` el navegador no le entrega `Retry-After` al código de la web de otro origen.
+    app, _ = app_de_prueba()
+    r = await http(app).get("/negocios/sol", headers={"Origin": ORIGEN})
+    assert "retry-after" in r.headers["access-control-expose-headers"].lower()
+
+
 @pytest.mark.parametrize(
     "origen",
     [

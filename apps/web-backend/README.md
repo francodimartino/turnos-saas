@@ -29,6 +29,7 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 - `rutas_negocio.py`: router de módulo, solo traduce HTTP. El dominio no conoce FastAPI: `negocio.py` (resolver el slug,
   armar la página, armar la URL del logo) y `huecos.py` (rango y cálculo con `turnos_dominio.calcular_huecos`); el SQL vive en
   `consultas.py`. `respuestas_negocio.py` son los modelos de salida.
+- `respuestas_error.py` y `contrato.py`: las respuestas de error declaradas para el contrato (`errores` arma el `responses=` de cada ruta) y los cuerpos que se leen a mano, que el contrato incluye igual (ver "Contrato OpenAPI").
 - `rutas_acceso.py`: router del acceso por código, solo traduce HTTP. Las reglas están en `acceso.py` (códigos, hashes,
   topes, sesión; sin FastAPI), las llamadas externas (captcha y email) en `externos.py`, el SQL en `consultas_acceso.py`,
   la cookie en `cookie_sesion.py` y los cuerpos y respuestas en `esquemas_acceso.py` y `respuestas_acceso.py`.
@@ -59,7 +60,7 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 | `POST /negocios/{slug}/reservas/{reserva_id}/cancelar` | Exige la sesión del negocio y que el turno sea de esa persona. 200 `{id, estado: "cancelled", inicio, fin}`. Aplica el plazo del negocio (`cancelacion_plazo_horas`, 24 por defecto): pasado el plazo es 409 `fuera_de_plazo` con `horas_plazo`, para que la web diga que contacte al negocio. Encola el aviso al cliente y al negocio en la misma transacción. |
 | `POST /negocios/{slug}/reservas/{reserva_id}/mover` | Misma sesión y mismo plazo. Cuerpo `{inicio}` (con zona horaria). 200 `{id, resultado, inicio, fin, inicio_propuesto, fin_propuesto, cambio_vence_en}`: con `resultado: "movido"` el turno ya está en `inicio`; con `"pendiente_de_aprobacion"` (turno confirmado de un servicio con aprobación) el original sigue reservado y el nuevo horario espera al negocio hasta `cambio_vence_en`. Un pedido pendiente de aprobación se mueve directo. Avisa al negocio (y al cliente solo si se movió directo). |
 | `GET /negocios/{slug}/reservas/{reserva_id}/huecos?desde=&hasta=` | Exige la sesión y que el turno sea de esa persona. Misma forma que `GET /negocios/{slug}/huecos`, pero el servicio y el profesional son los del turno, el propio turno no cuenta como ocupado (se puede correrlo a un horario que se solape con el actual), su horario actual no se ofrece y cada horario dura lo que dura el turno (mover conserva la duración), aunque el negocio haya cambiado la del servicio después de reservar; `mover` valida el mismo intervalo. Solo para un turno que todavía se puede cambiar: 409 si está fuera de plazo, ya no está vigente o tiene un cambio esperando al negocio. |
-| `GET /negocios/{slug}/mis-turnos` | Exige la sesión del negocio. `{turnos[{id, servicio, profesional, inicio, fin, estado}]}`: solo los turnos pendientes o confirmados que todavía no terminaron de la persona de la sesión (hasta 50, del más próximo al más lejano). |
+| `GET /negocios/{slug}/mis-turnos` | Exige la sesión del negocio. `{turnos[{id, servicio, profesional, inicio, fin, estado, inicio_propuesto, fin_propuesto, cambio_vence_en}]}`: solo los turnos pendientes o confirmados que todavía no terminaron de la persona de la sesión (hasta 50, del más próximo al más lejano). Los tres últimos campos son el cambio de horario que espera la aprobación del negocio (el horario pedido y hasta cuándo vence); son `null` si no hay ninguno o si ya venció. |
 | `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`; el mismo tope de intentos fallidos por IP que el ingreso (429 `demasiados_intentos`). |
 | `GET /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. `{nombre, telefono, email, canales[{canal, identificador, verificado}], politica: {version, aceptada_at} \| null}` de la propia ficha, nada más. |
 | `DELETE /negocios/{slug}/mis-datos` | Mismas exigencias. Anonimiza la propia ficha con `anonymize_end_customer` (con el rol de la web), lo que borra sus canales, sesiones y códigos, y borra la cookie. 204 sin cuerpo; una segunda vez es 401, porque la sesión ya no existe. |
@@ -210,6 +211,29 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 503 | `borrado_no_disponible` | La base no pudo anonimizar la ficha (por ejemplo, falta la clave que pseudonimiza su canal de chat): no se tocó nada y la sesión sigue. |
 | 503 | `turnstile_no_disponible`, `envio_no_disponible` | Turnstile o el proveedor de email no responden (con `Retry-After`). |
 | 500 | `error_interno` | Excepción no prevista: respuesta genérica; el detalle va solo a Sentry, sin datos personales. |
+
+## Contrato OpenAPI
+
+El contrato está versionado en `contratos/web-backend.openapi.json` (se genera con `python scripts/contrato_openapi.py`, con
+las dependencias de `requirements-dev.lock`; `/docs`, `/redoc` y `/openapi.json` siguen apagados en el servicio) y de él
+sacará la web los tipos de la API.
+
+- **Respuestas de éxito.** Cada ruta declara su modelo (`response_model`), con todos los campos obligatorios (lo opcional
+  va como `null`) y sin ids internos: no sale el id del negocio ni el de la ficha, ni tokens ni hashes. Un test recorre todas
+  las rutas y falla si alguna no lo declara o si un modelo de respuesta trae un dato interno. Además de los 200, el
+  contrato declara el 201 y el 202, el 204 de borrar los datos y el 301 de un slug anterior (con `Location`), y los
+  encabezados `Set-Cookie` (la sesión viaja solo por cookie) y `Retry-After`.
+- **Cuerpos de entrada.** Viven en `esquemas_acceso.py` y `esquemas_reservas.py`. Reservar y mover leen y validan el cuerpo
+  a mano, después de la sesión (un pedido sin sesión es 401 aunque el cuerpo esté mal); el contrato los declara igual con
+  `openapi_extra` (`peticion.cuerpo_json`) y un test fija que el orden no se invierta.
+- **Errores.** Toda ruta declara los errores que puede recibir cualquier pedido (404, 413, 414, 422, 500, 503 y, si
+  escribe, 403) y los propios. Todos tienen la forma `{"detail": {"codigo", "mensaje"}}` (`ErrorOut`). Los tres que llevan
+  un dato más tienen su modelo, que extiende esa forma sin cambiarla y con el `codigo` fijo: `ErrorParametrosOut`
+  (`parametros_invalidos`, con `campos`) en todo 422, `ErrorFueraDePlazoOut` (`fuera_de_plazo`, con `horas_plazo`) en el 409
+  de cancelar, mover y pedir horarios, y `ErrorRedirigidoOut` (`slug_redirigido`, con `slug_vigente`) en el 301. Un test
+  provoca errores en todas las rutas y verifica que cada estado devuelto está declarado y que el cuerpo cumple el modelo.
+- **CORS.** `Retry-After` está expuesto (`Access-Control-Expose-Headers`): sin eso el navegador no se lo entregaría a la
+  web, que vive en otro origen, y no podría mostrar cuánto esperar tras un 429.
 
 ## Datos personales en logs y Sentry
 

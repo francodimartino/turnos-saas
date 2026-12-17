@@ -23,6 +23,9 @@ class TurnoPropioOut(BaseModel):
     inicio: datetime
     fin: datetime
     estado: str
+    inicio_propuesto: datetime | None  # el horario pedido, solo si espera la aprobación del negocio y no venció
+    fin_propuesto: datetime | None
+    cambio_vence_en: datetime | None  # hasta cuándo espera la respuesta del negocio
 
 
 class MisTurnosOut(BaseModel):

@@ -1,0 +1,123 @@
+"""Las respuestas de error del servicio, declaradas para el contrato OpenAPI, sin FastAPI.
+
+Toda respuesta de error tiene la misma forma, la de `turnos_http`: `{"detail": {"codigo", "mensaje"}}`. El `codigo` es
+estable y lo usa la web; el `mensaje` es texto para la persona. Tres respuestas llevan además un dato propio, y cada
+una tiene su modelo, que extiende la forma común sin cambiarla (el `codigo` va fijo, para que quien lee el contrato
+distinga el caso):
+
+  parametros_invalidos  `campos`: los nombres de los parámetros con problema (422)
+  fuera_de_plazo        `horas_plazo`: el plazo del negocio para cambiar un turno (409)
+  slug_redirigido       `slug_vigente`: la dirección actual del negocio (301, con el encabezado `Location`)
+
+`errores` arma el `responses=` de cada ruta: los errores que cualquier pedido puede recibir (el negocio no existe, un
+parámetro fuera de tope, una URL o un cuerpo demasiado grandes, la base ocupada) más los propios de esa ruta.
+"""
+
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+
+class DetalleErrorOut(BaseModel):
+    codigo: str
+    mensaje: str
+
+
+class ErrorOut(BaseModel):
+    detail: DetalleErrorOut
+
+
+class DetalleParametrosOut(DetalleErrorOut):
+    codigo: Literal["parametros_invalidos"]
+    campos: list[str]
+
+
+class ErrorParametrosOut(BaseModel):
+    detail: DetalleParametrosOut
+
+
+class DetalleFueraDePlazoOut(DetalleErrorOut):
+    codigo: Literal["fuera_de_plazo"]
+    horas_plazo: int
+
+
+class ErrorFueraDePlazoOut(BaseModel):
+    detail: DetalleFueraDePlazoOut
+
+
+class DetalleRedirigidoOut(DetalleErrorOut):
+    codigo: Literal["slug_redirigido"]
+    slug_vigente: str
+
+
+class ErrorRedirigidoOut(BaseModel):
+    detail: DetalleRedirigidoOut
+
+
+class SaludOut(BaseModel):
+    """`ok` si el servicio y la base responden; `no_disponible` (con 503) si no."""
+
+    estado: str
+
+
+_ESPERA = {
+    "Retry-After": {
+        "description": "Segundos que hay que esperar antes de reintentar.",
+        "schema": {"type": "integer"},
+    }
+}
+COOKIE_DE_SESION = {
+    "Set-Cookie": {
+        "description": "La cookie de sesión de este negocio (`HttpOnly`): el token nunca viaja en el cuerpo.",
+        "schema": {"type": "string"},
+    }
+}
+COOKIE_BORRADA = {
+    "Set-Cookie": {"description": "Borra la cookie de sesión de este negocio.", "schema": {"type": "string"}}
+}
+UBICACION = {"Location": {"description": "El mismo pedido hecho a la dirección vigente.", "schema": {"type": "string"}}}
+
+_DESCRIPCIONES = {
+    301: "El negocio cambió su dirección: el cuerpo trae la vigente.",
+    400: "El captcha no es válido.",
+    401: "No hay una sesión vigente de este negocio, o el código no sirve. Con sesión inválida borra la cookie.",
+    403: "El origen del pedido no es el de la web, o hace falta verificar un código reciente.",
+    404: "El negocio, el turno o el recurso pedido no existe o no es de esta persona.",
+    409: "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...).",
+    413: "El cuerpo supera el tope, o la ruta no admite cuerpo.",
+    414: "La dirección del pedido supera el largo permitido.",
+    422: "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido.",
+    429: "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+    500: "Error interno, sin detalles.",
+    503: "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+}
+
+ESTADOS_COMUNES = (404, 413, 414, 422, 500, 503)
+
+
+def errores(*propios: int, escribe: bool = False, cambio_de_turno: bool = False) -> dict[int | str, dict[str, Any]]:
+    """El `responses=` de una ruta: los errores comunes, los `propios` y, si `escribe`, el de origen ajeno (403).
+
+    `cambio_de_turno` agrega al 409 la forma del fuera de plazo (con las horas del plazo del negocio).
+    """
+    estados = {*ESTADOS_COMUNES, *propios}
+    if escribe:
+        estados.add(403)
+    resultado: dict[int | str, dict[str, Any]] = {}
+    for estado in sorted(estados):
+        modelo: Any = ErrorOut
+        if estado == 422:
+            modelo = ErrorOut | ErrorParametrosOut
+        elif estado == 409 and cambio_de_turno:
+            modelo = ErrorOut | ErrorFueraDePlazoOut
+        elif estado == 301:
+            modelo = ErrorRedirigidoOut
+        respuesta: dict[str, Any] = {"model": modelo, "description": _DESCRIPCIONES[estado]}
+        if estado in (429, 503):
+            respuesta["headers"] = _ESPERA
+        elif estado == 401:
+            respuesta["headers"] = COOKIE_BORRADA
+        elif estado == 301:
+            respuesta["headers"] = UBICACION
+        resultado[estado] = respuesta
+    return resultado

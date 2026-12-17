@@ -38,6 +38,17 @@ SERVICIO_2 = uuid.UUID("11111111-0000-4000-8000-000000000002")
 PROFESIONAL_1 = uuid.UUID("22222222-0000-4000-8000-000000000001")
 PROFESIONAL_2 = uuid.UUID("22222222-0000-4000-8000-000000000002")
 LOGO_A = f"{TENANT_A}/logo-{'a' * 32}.png"
+CAMPOS_DE_TURNO_PROPIO = {
+    "id",
+    "servicio",
+    "profesional",
+    "inicio",
+    "fin",
+    "estado",
+    "inicio_propuesto",
+    "fin_propuesto",
+    "cambio_vence_en",
+}
 # Generada en cada corrida: no es una credencial.
 CLAVE_HMAC = secrets.token_hex(24)
 

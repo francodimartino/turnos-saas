@@ -45,7 +45,7 @@ apps/
   enviador/enviador_app/  Servicio siempre activo (Render, rol `enviador`): procesa el outbox y envía los avisos por Telegram y email; FastAPI mínimo con `GET /health` y el bucle del outbox en su ciclo de vida
   jobs/                   Render Cron Jobs: `jobs_comun` (compartido), `jobs_purga` (purga diaria) y `jobs_vencimiento` (cada 15 min: vence turnos y cambios de horario pendientes, encola sus avisos y poda; no envía nada, los envía el enviador)
 supabase/migrations/      Migraciones SQL (plataforma, luego dominio turnos, luego las que conectan ambos)
-contratos/                Contrato OpenAPI versionado de cada backend (`dashboard-backend.openapi.json`, `admin-backend.openapi.json`), generado por `scripts/contrato_openapi.py`, y `permisos.json` (`scripts/contrato_permisos.py`); el frontend deriva `tipos-api.mjs`
+contratos/                Contrato OpenAPI versionado de cada backend (`dashboard-backend.openapi.json`, `admin-backend.openapi.json`, `web-backend.openapi.json`), generado por `scripts/contrato_openapi.py`, y `permisos.json` (`scripts/contrato_permisos.py`); el frontend deriva `tipos-api.mjs`
 scripts/                  Herramientas del repo (verificar, local, setup_proyecto, contratos, sincronizar_admin_frontend)
 tests/                    Tests estáticos y de integración que cruzan paquetes
 ```

@@ -35,9 +35,11 @@ from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBo
 from turnos_sesion import MiddlewareOrigen
 
 from web_backend.config import Config
+from web_backend.contrato import declarar_cuerpos
 from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
 from web_backend.entrada import MiddlewareLargoUrl, MiddlewareSinCuerpoEnLecturas
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
+from web_backend.respuestas_error import SaludOut
 from web_backend.rutas_acceso import router as router_acceso
 from web_backend.rutas_cambios import router as router_cambios
 from web_backend.rutas_datos import router as router_datos
@@ -217,7 +219,7 @@ def crear_app(
     for clase_error in ERRORES_SERVICIO_OCUPADO:
         app.add_exception_handler(clase_error, _servicio_ocupado)
 
-    @app.get("/health")
+    @app.get("/health", response_model=SaludOut, responses={503: {"model": SaludOut}})
     async def health():
         """200 solo si el servicio responde y Postgres contesta; 503 sin detalles internos en cualquier otro caso."""
         try:
@@ -230,6 +232,7 @@ def crear_app(
             return JSONResponse(status_code=503, content={"estado": "no_disponible"})
         return {"estado": "ok"}
 
+    declarar_cuerpos(app)
     app.include_router(router_negocio)
     app.include_router(router_acceso)
     app.include_router(router_reservas)
@@ -247,6 +250,7 @@ def crear_app(
         allow_origins=[config.web_origin],
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type"],
+        expose_headers=["Retry-After"],  # la web muestra cuánto esperar tras un 429
         allow_credentials=True,  # la sesión viaja en una cookie
     )
     app.add_middleware(MiddlewareHeadersSeguridad)

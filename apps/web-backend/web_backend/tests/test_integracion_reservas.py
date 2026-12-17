@@ -22,7 +22,7 @@ from turnos_negocio import ZONA_HORARIA  # noqa: E402
 from web_backend.app import crear_app  # noqa: E402
 from web_backend.politica import VERSION_POLITICA  # noqa: E402
 from web_backend.reservas import hash_ip_reserva  # noqa: E402
-from web_backend.tests.soporte import CLAVE_HMAC, config_prueba, http  # noqa: E402
+from web_backend.tests.soporte import CAMPOS_DE_TURNO_PROPIO, CLAVE_HMAC, config_prueba, http  # noqa: E402
 from web_backend.tests.soporte_acceso import EmailFalso, TurnstileFalso  # noqa: E402
 from web_backend.tests.test_integracion import (  # noqa: E402
     _borrar,
@@ -409,7 +409,7 @@ async def test_mis_turnos_lista_solo_los_de_la_ficha_y_del_negocio(servicio, esc
     assert [t["servicio"] for t in de_ana] == ["Corte"] and [t["inicio"][11:16] for t in de_ana] == ["10:00"]
     assert [t["inicio"][11:16] for t in de_beto] == ["11:00"]
     assert [t["servicio"] for t in de_ana_en_b] == ["Barba"]
-    assert all(set(t) == {"id", "servicio", "profesional", "inicio", "fin", "estado"} for t in de_ana)
+    assert all(set(t) == CAMPOS_DE_TURNO_PROPIO for t in de_ana)
     # Las fichas de la misma persona en dos negocios son distintas.
     assert (await _ficha(db_superuser, escenario["a"]))["id"] != (await _ficha(db_superuser, escenario["b"]))["id"]
 
