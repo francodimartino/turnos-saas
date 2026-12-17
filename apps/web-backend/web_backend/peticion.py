@@ -9,6 +9,7 @@ La sesión se comprueba antes que el cuerpo: un pedido sin sesión es 401 aunque
 ninguna pista sobre lo que la ruta espera.
 """
 
+import uuid
 from typing import Any, TypeVar
 
 from fastapi import HTTPException, Request
@@ -37,9 +38,9 @@ def cuerpo_json(modelo: type[BaseModel]) -> dict[str, Any]:
     }
 
 
-def sin_sesion(resuelto: SlugResuelto) -> HTTPException:
+def sin_sesion(tenant_id: uuid.UUID) -> HTTPException:
     error = error_http(401, "sesion_invalida", "La sesión no es válida o venció. Ingresá de nuevo.")
-    error.headers = {"Set-Cookie": cookie_sesion.encabezado_de_borrado(resuelto.tenant_id)}
+    error.headers = {"Set-Cookie": cookie_sesion.encabezado_de_borrado(tenant_id)}
     return error
 
 
@@ -47,7 +48,7 @@ async def sesion_de_la_cookie(conn: Any, request: Request, resuelto: SlugResuelt
     token = request.cookies.get(cookie_sesion.nombre(resuelto.tenant_id))
     sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
     if sesion is None:
-        raise sin_sesion(resuelto)
+        raise sin_sesion(resuelto.tenant_id)
     return sesion
 
 

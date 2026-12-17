@@ -22,7 +22,6 @@ Los endpoints que cambian datos (`POST`) exigen `Origin` propio (`MiddlewareOrig
 traduce HTTP: las reglas están en `acceso`, las llamadas externas en `externos` y el SQL en `consultas_acceso`.
 """
 
-import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -39,6 +38,7 @@ from web_backend.dependencias import (
     turnstile_actual,
 )
 from web_backend.esquemas_acceso import IniciarSesionIn, PedirCodigoIn, ReautenticarIn
+from web_backend.peticion import sin_sesion
 from web_backend.respuestas_acceso import (
     CodigoPedidoOut,
     ReautenticadaOut,
@@ -77,12 +77,6 @@ def _limites_de_fallos(config: Any) -> acceso.LimitesDeFallos:
 
 def _email_invalido() -> HTTPException:
     return error_http(422, "email_invalido", "El email no es válido.")
-
-
-def _sin_sesion(tenant_id: uuid.UUID) -> HTTPException:
-    error = error_http(401, "sesion_invalida", "La sesión no es válida o venció. Ingresá de nuevo.")
-    error.headers = {"Set-Cookie": cookie_sesion.encabezado_de_borrado(tenant_id)}
-    return error
 
 
 @router.post(
@@ -147,7 +141,7 @@ async def pedir_codigo(
 @router.post(
     "/negocios/{slug}/sesion",
     response_model=SesionIniciadaOut,
-    responses={**errores(401, 429, escribe=True), 200: {"headers": COOKIE_DE_SESION}},
+    responses={**errores(401, 429, escribe=True, borra_cookie_en_401=False), 200: {"headers": COOKIE_DE_SESION}},
 )
 async def iniciar_sesion(
     slug: Slug, datos: IniciarSesionIn, request: Request, response: Response, pool: Pool, config: Configuracion
@@ -186,7 +180,7 @@ async def ver_sesion(slug: Slug, request: Request, pool: Pool):
         async with abrir_negocio(pool, resuelto.tenant_id) as conn:
             sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
     if sesion is None:
-        raise _sin_sesion(resuelto.tenant_id)
+        raise sin_sesion(resuelto.tenant_id)
     return SesionActualOut(autenticada=True, expira_en_seg=sesion.expira_en_seg)
 
 
@@ -204,7 +198,7 @@ async def cerrar_sesion(slug: Slug, request: Request, response: Response, pool: 
             if sesion is not None:
                 await acceso.cerrar_sesion(conn, resuelto.tenant_id, sesion)
     if sesion is None:
-        raise _sin_sesion(resuelto.tenant_id)
+        raise sin_sesion(resuelto.tenant_id)
     cookie_sesion.borrar(response, resuelto.tenant_id)
     return SesionCerradaOut(estado="sesion_cerrada")
 
@@ -242,7 +236,7 @@ async def reautenticar(slug: Slug, datos: ReautenticarIn, request: Request, pool
         except acceso.TopeDeFallosExcedido as tope:
             raise _demasiados_intentos(tope) from None
     if sesion is None:
-        raise _sin_sesion(resuelto.tenant_id)
+        raise sin_sesion(resuelto.tenant_id)
     if not renovada:
         raise error_http(401, "codigo_invalido", "El código no es válido o venció. Pedí uno nuevo.")
     return ReautenticadaOut(estado="reautenticada", vigencia_minutos=acceso.VIGENCIA_VERIFICACION_SEG // 60)

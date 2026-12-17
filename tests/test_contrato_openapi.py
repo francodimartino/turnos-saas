@@ -28,7 +28,7 @@ def generado():
     return _cargar_generador().generar()
 
 
-def test_se_generan_los_contratos_de_los_dos_backends(generado):
+def test_se_generan_los_contratos_de_los_tres_backends(generado):
     assert sorted(generado) == NOMBRES
     for texto in generado.values():
         esquema = json.loads(texto)

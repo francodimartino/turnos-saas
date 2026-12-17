@@ -1,0 +1,442 @@
+"""Cada respuesta que el servicio da está declarada en el contrato, con su forma y sus encabezados.
+
+Hay una tabla explícita de los estados no exitosos y los códigos que lleva cada ruta. El recorrido provoca de verdad
+cada uno (los comunes a toda ruta y los propios de cada una), y de lo observado se comprueba:
+
+- los estados declarados de cada ruta son exactamente los de la tabla (quitar uno o agregar uno falla);
+- cada estado devuelto está declarado, y su cuerpo cumple el modelo declarado para ese estado;
+- los encabezados `Set-Cookie`, `Retry-After` y `Location` que llegan están declarados, y los declarados llegan
+  (así no se declara una cookie que la respuesta no trae).
+
+`test_quitar_un_estado_o_un_encabezado_declarado_de_cualquier_ruta_hace_fallar_la_verificacion` aplica esa mutación al
+contrato de todas las rutas, una por una.
+"""
+
+import copy
+import uuid
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import TypeAdapter
+
+from web_backend.tests.soporte import AHORA, PROFESIONAL_1, SERVICIO_1, app_de_prueba, http
+from web_backend.tests.test_acceso_unitario import _con_cookie, _equivocado, _pedir, _sesion_abierta
+from web_backend.tests.test_acceso_unitario import _entrar as _canjear
+from web_backend.tests.test_cambios_unitario import LUNES_12 as OTRO_HORARIO
+from web_backend.tests.test_cambios_unitario import _cancelar, _con_turno, _huecos, _mover
+from web_backend.tests.test_contrato_unitario import _rutas
+from web_backend.tests.test_datos_propios_unitario import _con_codigo_nuevo, _reautenticar
+from web_backend.tests.test_reservas_unitario import (
+    EMAIL,
+    LUNES_10,
+    LUNES_11,
+    _cuerpo,
+    _encabezados,
+    _entrar,
+    _escenario,
+    _reservar,
+)
+
+RESERVA = str(uuid.uuid4())
+ATACANTE = "192.0.2.66"
+ENCABEZADOS_A_COMPARAR = ("set-cookie", "retry-after", "location")
+
+COMUNES = {
+    404: {"no_disponible"},
+    413: {"cuerpo_demasiado_grande"},
+    414: {"url_demasiado_larga"},
+    422: {"parametros_invalidos"},
+    500: {"error_interno"},
+    503: {"base_no_disponible"},
+}
+ORIGEN_AJENO = {403: {"origen_no_permitido"}}
+SESION_INVALIDA = {401: {"sesion_invalida"}}
+NEGOCIO = ("get", "/negocios/{slug}")
+HUECOS = ("get", "/negocios/{slug}/huecos")
+CODIGOS = ("post", "/negocios/{slug}/codigos")
+SESION = ("post", "/negocios/{slug}/sesion")
+VER_SESION = ("get", "/negocios/{slug}/sesion")
+CERRAR = ("post", "/negocios/{slug}/sesion/cerrar")
+REAUTENTICAR = ("post", "/negocios/{slug}/sesion/reautenticar")
+RESERVAR = ("post", "/negocios/{slug}/reservas")
+MIS_TURNOS = ("get", "/negocios/{slug}/mis-turnos")
+CANCELAR = ("post", "/negocios/{slug}/reservas/{reserva_id}/cancelar")
+MOVER = ("post", "/negocios/{slug}/reservas/{reserva_id}/mover")
+HUECOS_DE_TURNO = ("get", "/negocios/{slug}/reservas/{reserva_id}/huecos")
+VER_DATOS = ("get", "/negocios/{slug}/mis-datos")
+BORRAR_DATOS = ("delete", "/negocios/{slug}/mis-datos")
+SALUD = ("get", "/health")
+
+# Los estados no exitosos de cada ruta y los códigos de error que el recorrido tiene que provocar en cada uno.
+TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
+    NEGOCIO: {**COMUNES, 301: {"slug_redirigido"}},
+    HUECOS: {**COMUNES, 301: {"slug_redirigido"}},
+    CODIGOS: {**COMUNES, **ORIGEN_AJENO, 400: {"turnstile_invalido"}, 429: {"demasiados_pedidos"}},
+    SESION: {**COMUNES, **ORIGEN_AJENO, 401: {"codigo_invalido"}, 429: {"demasiados_intentos"}},
+    VER_SESION: {**COMUNES, **SESION_INVALIDA},
+    CERRAR: {**COMUNES, **ORIGEN_AJENO, **SESION_INVALIDA},
+    REAUTENTICAR: {
+        **COMUNES,
+        **ORIGEN_AJENO,
+        401: {"sesion_invalida", "codigo_invalido"},
+        429: {"demasiados_intentos"},
+    },
+    RESERVAR: {
+        **COMUNES,
+        **ORIGEN_AJENO,
+        **SESION_INVALIDA,
+        409: {"horario_ocupado"},
+        429: {"demasiadas_reservas"},
+    },
+    MIS_TURNOS: {**COMUNES, **SESION_INVALIDA},
+    CANCELAR: {
+        **COMUNES,
+        **ORIGEN_AJENO,
+        **SESION_INVALIDA,
+        404: {"no_disponible", "no_encontrado"},
+        409: {"fuera_de_plazo"},
+    },
+    MOVER: {
+        **COMUNES,
+        **ORIGEN_AJENO,
+        **SESION_INVALIDA,
+        404: {"no_disponible", "no_encontrado"},
+        409: {"fuera_de_plazo"},
+    },
+    HUECOS_DE_TURNO: {
+        **COMUNES,
+        **SESION_INVALIDA,
+        404: {"no_disponible", "no_encontrado"},
+        409: {"fuera_de_plazo"},
+    },
+    VER_DATOS: {**COMUNES, **SESION_INVALIDA, 403: {"requiere_codigo_reciente"}},
+    BORRAR_DATOS: {
+        **COMUNES,
+        **SESION_INVALIDA,
+        403: {"origen_no_permitido", "requiere_codigo_reciente"},
+    },
+    SALUD: {503: {"no_disponible"}},
+}
+
+# Pedido válido de cada ruta: lo que hay que mandarle para que llegue a donde falla por lo que se quiere provocar.
+CUERPOS_VALIDOS: dict[tuple[str, str], Any] = {
+    CODIGOS: {"email": EMAIL, "turnstile_token": "captcha"},
+    SESION: {"email": EMAIL, "codigo": "123456"},
+    REAUTENTICAR: {"email": EMAIL, "codigo": "123456"},
+    RESERVAR: _cuerpo(),
+    MOVER: {"inicio": LUNES_11},
+}
+PARAMS_VALIDOS: dict[tuple[str, str], dict[str, str]] = {
+    HUECOS: {
+        "servicio_id": str(SERVICIO_1),
+        "profesional_id": str(PROFESIONAL_1),
+        "desde": "2026-11-09",
+        "hasta": "2026-11-09",
+    },
+    HUECOS_DE_TURNO: {"desde": "2026-11-09", "hasta": "2026-11-09"},
+}
+RUTAS_CON_SESION = [CERRAR, VER_SESION, RESERVAR, MIS_TURNOS, CANCELAR, MOVER, HUECOS_DE_TURNO, VER_DATOS, BORRAR_DATOS]
+ESCRIBEN = [clave for clave in TABLA if clave[0] in {"post", "delete"} and clave != SALUD]
+RUTAS_DE_NEGOCIO = [clave for clave in TABLA if clave != SALUD]
+
+
+@dataclass
+class Observada:
+    """Una respuesta provocada: la ruta, el estado, el código de error y los encabezados que llegaron."""
+
+    ruta: tuple[str, str]
+    estado: int
+    codigo: str | None
+    cuerpo: Any
+    encabezados: dict[str, str] = field(default_factory=dict)
+
+
+def _url(ruta: tuple[str, str], slug: str = "sol") -> str:
+    return ruta[1].replace("{slug}", slug).replace("{reserva_id}", RESERVA)
+
+
+def _base(ruta: tuple[str, str], **mas: str) -> dict[str, Any]:
+    """Argumentos de `request` de un pedido válido de la ruta."""
+    encabezados = {**_encabezados(), **mas}
+    pedido: dict[str, Any] = {"method": ruta[0].upper(), "url": _url(ruta), "headers": encabezados}
+    if ruta in CUERPOS_VALIDOS:
+        pedido["json"] = CUERPOS_VALIDOS[ruta]
+    if ruta in PARAMS_VALIDOS:
+        pedido["params"] = PARAMS_VALIDOS[ruta]
+    return pedido
+
+
+def _con(pedido: dict[str, Any], **cambios: Any) -> dict[str, Any]:
+    return {**pedido, **cambios}
+
+
+async def _pedir_a(app, pedido: dict[str, Any]) -> httpx.Response:
+    return await http(app).request(**pedido)
+
+
+# --- Provocaciones ---------------------------------------------------------------------------------------------
+# Cada una es (ruta, función async que devuelve la respuesta). Las comunes se arman para todas las rutas.
+
+
+async def _comunes(ruta: tuple[str, str]) -> list[httpx.Response]:
+    pedido = _base(ruta)
+    respuestas = []
+    app, _ = _escenario()
+    respuestas.append(await _pedir_a(app, _con(pedido, url=_url(ruta, "no-existe"))))  # 404
+    respuestas.append(await _pedir_a(app, _con(pedido, url=_url(ruta, "x" * 300))))  # 422
+    respuestas.append(
+        await _pedir_a(app, _con(pedido, params={**pedido.get("params", {}), "relleno": "a" * 3000}))
+    )  # 414
+    # 413: el cuerpo declarado supera el tope, aunque la ruta no lo lea.
+    sin_json = {k: v for k, v in pedido.items() if k != "json"}
+    respuestas.append(await _pedir_a(app, _con(sin_json, content=b"x" * 20000)))
+    if ruta in ESCRIBEN:
+        ajeno = {**pedido["headers"], "Origin": "https://otro.ejemplo.test"}
+        respuestas.append(await _pedir_a(app, _con(pedido, headers=ajeno)))  # 403
+    for error in (RuntimeError("falla imprevista"), OSError("base caída")):  # 500 y 503
+        app, pool = _escenario()
+        pool.conn.error = error
+        respuestas.append(await _pedir_a(app, pedido))
+    return respuestas
+
+
+async def _sin_sesion(ruta: tuple[str, str]) -> httpx.Response:
+    app, _ = _escenario()
+    return await _pedir_a(app, _base(ruta))
+
+
+async def _con_sesion(ruta: tuple[str, str], pedido_extra: dict[str, Any] | None = None) -> httpx.Response:
+    app, _ = _escenario()
+    cookie = await _entrar(app)
+    pedido = _base(ruta, **cookie)
+    return await _pedir_a(app, {**pedido, **(pedido_extra or {})})
+
+
+async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
+    r: list[tuple[tuple[str, str], httpx.Response]] = []
+    # 301: un slug anterior.
+    for ruta in (NEGOCIO, HUECOS):
+        app, _ = _escenario()
+        r.append((ruta, await _pedir_a(app, _con(_base(ruta), url=_url(ruta, "sol-viejo")))))
+    # 401 sin sesión.
+    for ruta in RUTAS_CON_SESION + [REAUTENTICAR]:
+        r.append((ruta, await _sin_sesion(ruta)))
+    # 400: el captcha no pasa.
+    app, _ = _escenario()
+    app.state.turnstile.valido = False
+    r.append((CODIGOS, await _pedir(http(app))))
+    # 429: tope de códigos por email.
+    app, _ = _escenario(limite_codigos_por_email=1)
+    await _pedir(http(app))
+    r.append((CODIGOS, await _pedir(http(app))))
+    # 401 codigo_invalido y 429 demasiados_intentos al ingresar.
+    app, _ = _escenario()
+    cliente = http(app)
+    await _pedir(cliente)
+    codigo = app.state.cliente_email.ultimo_codigo()
+    for _ in range(3):
+        r.append((SESION, await _canjear(cliente, _equivocado(codigo), ip=ATACANTE)))
+    r.append((SESION, await _canjear(cliente, codigo, ip=ATACANTE)))
+    # 200: el ingreso bien hecho (con su cookie).
+    r.append((SESION, await _canjear(cliente, codigo)))
+    # Re-autenticar: 401 codigo_invalido y 429 demasiados_intentos, con sesión.
+    app, pool = _escenario()
+    token = await _sesion_abierta(app)
+    cliente = http(app)
+    codigo = await _con_codigo_nuevo(app, cliente)
+    pool.conn.acceso.avanzar(11 * 60)
+    for _ in range(3):
+        r.append((REAUTENTICAR, await _reautenticar(cliente, token, _equivocado(codigo), ip=ATACANTE)))
+    r.append((REAUTENTICAR, await _reautenticar(cliente, token, codigo, ip=ATACANTE)))
+    # Cerrar la sesión (200 con cookie borrada) y ver que ya no vale.
+    app, _ = _escenario()
+    cookie = await _entrar(app)
+    r.append((CERRAR, await _pedir_a(app, _base(CERRAR, **cookie))))
+    # Reservar: 409 por horario ocupado y 429 por tope de reservas por hora.
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    await _reservar(app, cookie)
+    otra = await _entrar(app, email="otra.persona@ejemplo.test")
+    r.append((RESERVAR, await _reservar(app, otra)))
+    app, pool = _escenario()
+    pool.conn.reservas.settings[next(iter(pool.conn.reservas.catalogo))[0]] = {"booking_max_per_hour": "1"}
+    cookie = await _entrar(app)
+    await _reservar(app, cookie, inicio=LUNES_10)
+    r.append((RESERVAR, await _reservar(app, cookie, inicio=LUNES_11)))
+    # Cambios de turno: 409 fuera de plazo y 404 de un turno que no es de la persona.
+    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=23))
+    r.append((CANCELAR, await _cancelar(app, cookie, turno)))
+    r.append((MOVER, await _mover(app, cookie, turno, OTRO_HORARIO)))
+    r.append((HUECOS_DE_TURNO, await _huecos(app, cookie, turno)))
+    for ruta, llamada in (
+        (CANCELAR, lambda a, c: _cancelar(a, c, RESERVA)),
+        (MOVER, lambda a, c: _mover(a, c, RESERVA, OTRO_HORARIO)),
+        (HUECOS_DE_TURNO, lambda a, c: _huecos(a, c, RESERVA)),
+    ):
+        r.append((ruta, await llamada(app, cookie)))
+    # Los propios datos: 403 sin código reciente (ver y borrar) y el borrado bien hecho (204 con cookie borrada).
+    for ruta in (VER_DATOS, BORRAR_DATOS):
+        app, pool = _escenario()
+        token = await _sesion_abierta(app)
+        pool.conn.acceso.avanzar(11 * 60)
+        r.append((ruta, await _pedir_a(app, _base(ruta, **_con_cookie(token)))))
+    app, pool = _escenario()
+    token = await _sesion_abierta(app)
+    r.append((BORRAR_DATOS, await _pedir_a(app, _base(BORRAR_DATOS, **_con_cookie(token)))))
+    # /health sin base.
+    app, pool = _escenario()
+    pool.conn.error = OSError("base caída")
+    pool.error_al_adquirir = OSError("base caída")
+    r.append((SALUD, await http(app).get("/health")))
+    return r
+
+
+def _observar(ruta: tuple[str, str], respuesta: httpx.Response) -> Observada:
+    cuerpo = respuesta.json() if respuesta.content else None
+    codigo = cuerpo["detail"].get("codigo") if isinstance(cuerpo, dict) and "detail" in cuerpo else None
+    if isinstance(cuerpo, dict) and "estado" in cuerpo and ruta == SALUD:
+        codigo = cuerpo["estado"]
+    encabezados = {n: respuesta.headers[n] for n in ENCABEZADOS_A_COMPARAR if n in respuesta.headers}
+    return Observada(ruta, respuesta.status_code, codigo, cuerpo, encabezados)
+
+
+async def recorrer() -> list[Observada]:
+    """Provoca las respuestas de todas las rutas y las devuelve."""
+    observadas = []
+    for ruta in RUTAS_DE_NEGOCIO:
+        for respuesta in await _comunes(ruta):
+            observadas.append(_observar(ruta, respuesta))
+    for ruta, respuesta in await _especificas():
+        observadas.append(_observar(ruta, respuesta))
+    return observadas
+
+
+# --- Verificaciones --------------------------------------------------------------------------------------------
+
+
+def _operacion(contrato: dict, ruta: tuple[str, str]) -> dict:
+    return contrato["paths"][ruta[1]][ruta[0]]
+
+
+def verificar_estados_declarados(contrato: dict) -> None:
+    """Los estados no exitosos que cada ruta declara son exactamente los de la tabla."""
+    assert {(m, r) for r, ops in contrato["paths"].items() for m in ops} == set(TABLA)
+    for ruta, esperados in TABLA.items():
+        declarados = {int(e) for e in _operacion(contrato, ruta)["responses"] if int(e) >= 300}
+        assert declarados == set(esperados), f"{ruta}: declara {sorted(declarados)}, la tabla {sorted(esperados)}"
+
+
+def verificar_observadas(contrato: dict, observadas: list[Observada]) -> None:
+    """Todo lo devuelto está declarado, y todo lo declarado (estado y encabezado) se vio al menos una vez."""
+    vistos: dict[tuple[str, str], dict[int, set[str | None]]] = {}
+    encabezados_vistos: dict[tuple[tuple[str, str], int], set[str]] = {}
+    for o in observadas:
+        declaradas = _operacion(contrato, o.ruta)["responses"]
+        assert str(o.estado) in declaradas, f"{o.ruta}: devolvió {o.estado} ({o.codigo}) y no lo declara"
+        declarados = {n.lower() for n in declaradas[str(o.estado)].get("headers", {})}
+        sobrantes = set(o.encabezados) - declarados
+        assert not sobrantes, f"{o.ruta} {o.estado}: la respuesta trae {sorted(sobrantes)} y no lo declara"
+        vistos.setdefault(o.ruta, {}).setdefault(o.estado, set()).add(o.codigo)
+        encabezados_vistos.setdefault((o.ruta, o.estado), set()).update(o.encabezados)
+    for ruta, operacion in ((r, _operacion(contrato, r)) for r in TABLA):
+        for estado, respuesta in operacion["responses"].items():
+            if int(estado) < 300 and "headers" not in respuesta:
+                continue
+            for encabezado in respuesta.get("headers", {}):
+                assert encabezado.lower() in encabezados_vistos.get((ruta, int(estado)), set()), (
+                    f"{ruta} {estado}: declara {encabezado} y ninguna respuesta lo trajo"
+                )
+    for ruta, esperados in TABLA.items():
+        for estado, codigos in esperados.items():
+            provocados = vistos.get(ruta, {}).get(estado, set())
+            assert codigos <= provocados, f"{ruta} {estado}: no se provocó {sorted(codigos - provocados)}"
+
+
+def verificar_formas(app, observadas: list[Observada]) -> None:
+    """El cuerpo de cada error cumple el modelo que la ruta declara para ese estado."""
+    modelos = {(m.lower(), r.path): r for r in _rutas(app) for m in r.methods if m != "HEAD"}
+    for o in observadas:
+        if o.estado < 300 and o.estado != 301:
+            continue
+        declarado = modelos[o.ruta].responses[o.estado]["model"]
+        TypeAdapter(declarado).validate_python(o.cuerpo)
+        if o.ruta != SALUD:
+            assert set(o.cuerpo) == {"detail"} and {"codigo", "mensaje"} <= set(o.cuerpo["detail"]), o
+
+
+@pytest.fixture(scope="module")
+async def observadas() -> list[Observada]:
+    return await recorrer()
+
+
+@pytest.fixture(scope="module")
+def app():
+    return app_de_prueba()[0]
+
+
+@pytest.fixture(scope="module")
+def contrato(app) -> dict:
+    return app.openapi()
+
+
+def test_la_tabla_cubre_todas_las_rutas_y_los_estados_declarados_son_los_de_la_tabla(contrato):
+    verificar_estados_declarados(contrato)
+
+
+def test_el_recorrido_provoca_cada_estado_y_codigo_de_la_tabla_y_todo_lo_devuelto_esta_declarado(contrato, observadas):
+    assert len(observadas) > 100
+    verificar_observadas(contrato, observadas)
+
+
+def test_el_cuerpo_de_cada_error_cumple_el_modelo_declarado_para_su_estado(app, observadas):
+    verificar_formas(app, observadas)
+
+
+def test_el_500_de_una_excepcion_real_cumple_la_forma_unica(observadas):
+    quinientos = [o for o in observadas if o.estado == 500]
+    assert {o.ruta for o in quinientos} == set(RUTAS_DE_NEGOCIO)
+    for o in quinientos:
+        assert o.cuerpo == {"detail": {"codigo": "error_interno", "mensaje": "Error interno del servidor."}}
+
+
+def test_el_borrado_de_cookie_solo_se_declara_donde_ocurre(contrato, observadas):
+    por_codigo = {(o.ruta, o.estado, o.codigo): o for o in observadas}
+    # La cookie se borra con la sesión inválida y con ninguna otra respuesta 401.
+    for (_, estado, codigo), o in por_codigo.items():
+        if estado == 401:
+            assert ("set-cookie" in o.encabezados) == (codigo == "sesion_invalida"), o
+    assert "headers" not in _operacion(contrato, SESION)["responses"]["401"]
+    for ruta in RUTAS_CON_SESION + [REAUTENTICAR]:
+        assert "Set-Cookie" in _operacion(contrato, ruta)["responses"]["401"]["headers"]
+
+
+def test_quitar_un_estado_o_un_encabezado_declarado_de_cualquier_ruta_hace_fallar_la_verificacion(contrato, observadas):
+    mutaciones = 0
+    for ruta in TABLA:
+        for estado, respuesta in _operacion(contrato, ruta)["responses"].items():
+            if int(estado) >= 300:
+                roto = copy.deepcopy(contrato)
+                del _operacion(roto, ruta)["responses"][estado]
+                with pytest.raises(AssertionError):
+                    verificar_estados_declarados(roto)
+                with pytest.raises(AssertionError):
+                    verificar_observadas(roto, observadas)
+                mutaciones += 1
+            for encabezado in respuesta.get("headers", {}):
+                roto = copy.deepcopy(contrato)
+                del _operacion(roto, ruta)["responses"][estado]["headers"][encabezado]
+                with pytest.raises(AssertionError):
+                    verificar_observadas(roto, observadas)
+                mutaciones += 1
+    # Un estado nuevo que el servicio no devuelve tampoco se acepta.
+    for ruta in TABLA:
+        roto = copy.deepcopy(contrato)
+        _operacion(roto, ruta)["responses"]["418"] = {"description": "no existe"}
+        with pytest.raises(AssertionError):
+            verificar_estados_declarados(roto)
+        mutaciones += 1
+    print(f"\nmutaciones detectadas: {mutaciones} en {len(TABLA)} rutas")
+    assert mutaciones > 150

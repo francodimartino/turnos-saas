@@ -80,7 +80,7 @@ UBICACION = {"Location": {"description": "El mismo pedido hecho a la dirección 
 _DESCRIPCIONES = {
     301: "El negocio cambió su dirección: el cuerpo trae la vigente.",
     400: "El captcha no es válido.",
-    401: "No hay una sesión vigente de este negocio, o el código no sirve. Con sesión inválida borra la cookie.",
+    401: "No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve.",
     403: "El origen del pedido no es el de la web, o hace falta verificar un código reciente.",
     404: "El negocio, el turno o el recurso pedido no existe o no es de esta persona.",
     409: "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...).",
@@ -95,10 +95,14 @@ _DESCRIPCIONES = {
 ESTADOS_COMUNES = (404, 413, 414, 422, 500, 503)
 
 
-def errores(*propios: int, escribe: bool = False, cambio_de_turno: bool = False) -> dict[int | str, dict[str, Any]]:
+def errores(
+    *propios: int, escribe: bool = False, cambio_de_turno: bool = False, borra_cookie_en_401: bool = True
+) -> dict[int | str, dict[str, Any]]:
     """El `responses=` de una ruta: los errores comunes, los `propios` y, si `escribe`, el de origen ajeno (403).
 
     `cambio_de_turno` agrega al 409 la forma del fuera de plazo (con las horas del plazo del negocio).
+    `borra_cookie_en_401` declara el `Set-Cookie` del 401 `sesion_invalida`; una ruta cuyo 401 no es ese (el código
+    equivocado al ingresar) no lo declara.
     """
     estados = {*ESTADOS_COMUNES, *propios}
     if escribe:
@@ -115,7 +119,7 @@ def errores(*propios: int, escribe: bool = False, cambio_de_turno: bool = False)
         respuesta: dict[str, Any] = {"model": modelo, "description": _DESCRIPCIONES[estado]}
         if estado in (429, 503):
             respuesta["headers"] = _ESPERA
-        elif estado == 401:
+        elif estado == 401 and borra_cookie_en_401:
             respuesta["headers"] = COOKIE_BORRADA
         elif estado == 301:
             respuesta["headers"] = UBICACION

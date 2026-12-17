@@ -88,7 +88,7 @@ async def reservar(slug: Slug, request: Request, pool: Pool, config: Configuraci
                     ahora=reloj(),
                 )
         except reservas.FichaNoDisponible:
-            raise sin_sesion(resuelto) from None
+            raise sin_sesion(resuelto.tenant_id) from None
         except reservas.ErrorReserva as error:
             raise _http(error) from None
     return ReservaOut(

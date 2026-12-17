@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel
 
 from web_backend import (
     esquemas_acceso,
@@ -21,8 +21,7 @@ from web_backend import (
     rutas_negocio,
     rutas_reservas,
 )
-from web_backend.entrada import MAX_BYTES_URL
-from web_backend.tests.soporte import ORIGEN, app_de_prueba, http
+from web_backend.tests.soporte import app_de_prueba, http
 from web_backend.tests.test_reservas_unitario import _encabezados
 
 RESERVA = str(uuid.uuid4())
@@ -237,67 +236,6 @@ def test_el_servicio_responde_ademas_301_204_y_los_errores_de_cambio_con_su_form
 
 def _ruta_concreta(ruta: str, slug: str = "sol") -> str:
     return ruta.replace("{slug}", slug).replace("{reserva_id}", RESERVA)
-
-
-def _estados_declarados(route: APIRoute, contrato: dict) -> dict[int, Any]:
-    op = contrato["paths"][route.path][next(iter(m.lower() for m in route.methods if m != "HEAD"))]
-    return {int(e): r for e, r in op["responses"].items()}
-
-
-def _validar_forma(cuerpo: Any, estado: int, ruta: APIRoute) -> None:
-    """El cuerpo es uno de los modelos que la ruta declara para ese estado."""
-    declarado = ruta.responses[estado]["model"]
-    TypeAdapter(declarado).validate_python(cuerpo)
-
-
-def _provocaciones(route: APIRoute) -> list[dict]:
-    """Pedidos que hacen fallar a la ruta de formas distintas. Cada uno trae método, URL, encabezados y cuerpo."""
-    metodo = next(m for m in route.methods if m != "HEAD")
-    escribe = metodo in {"POST", "DELETE"}
-    ok = {"Content-Type": "application/json"}
-    base: dict[str, Any] = {"method": metodo, "headers": {**_encabezados(), **ok}}
-    pedidos = [
-        {**base, "url": _ruta_concreta(route.path, "no-existe"), "content": b"{}"},  # negocio que no existe
-        {**base, "url": _ruta_concreta(route.path), "content": b"{}"},  # sin sesión, o cuerpo vacío
-        {**base, "url": _ruta_concreta(route.path, "x" * 300), "content": b"{}"},  # slug fuera de tope
-        {**base, "url": _ruta_concreta(route.path) + "?" + "a" * (MAX_BYTES_URL + 1)},  # URL larga
-        {**base, "url": _ruta_concreta(route.path), "content": b"no es json"},  # cuerpo ilegible
-    ]
-    if escribe:
-        pedidos.append(
-            {
-                **base,
-                "headers": {**base["headers"], "Origin": "https://otro.ejemplo"},
-                "url": _ruta_concreta(route.path),
-            }
-        )
-    if not route.path.startswith("/negocios/{slug}/reservas") or metodo == "GET":
-        pedidos.append({**base, "url": _ruta_concreta(route.path), "params": {"servicio_id": "no", "desde": "x"}})
-    if metodo in {"GET", "DELETE"}:
-        pedidos.append(
-            {**base, "headers": {**base["headers"], "Transfer-Encoding": "chunked"}, "url": _ruta_concreta(route.path)}
-        )
-    return pedidos
-
-
-async def test_cada_error_que_da_cada_ruta_esta_declarado_y_tiene_la_forma_unica(app, contrato):
-    visto = 0
-    for route in _rutas(app):
-        if route.path == "/health":
-            continue
-        declarados = _estados_declarados(route, contrato)
-        for pedido in _provocaciones(route):
-            r = await http(app).request(**pedido)
-            if r.status_code < 400 and r.status_code != 301:
-                continue
-            visto += 1
-            assert r.status_code in declarados, f"{route.path} {pedido['method']}: {r.status_code} sin declarar"
-            cuerpo = r.json()
-            assert set(cuerpo) == {"detail"}, f"{route.path}: {cuerpo}"
-            assert {"codigo", "mensaje"} <= set(cuerpo["detail"])
-            _validar_forma(cuerpo, r.status_code, route)
-    assert visto > 40
-    assert ORIGEN not in str(contrato)
 
 
 async def test_la_redireccion_y_el_fuera_de_plazo_reales_cumplen_el_modelo_declarado(app):
