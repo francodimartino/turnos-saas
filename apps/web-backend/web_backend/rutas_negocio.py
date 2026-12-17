@@ -31,6 +31,7 @@ from web_backend.dependencias import (
     pool_actual,
     reloj_actual,
 )
+from web_backend.respuestas_error import errores
 from web_backend.respuestas_negocio import HuecoOut, HuecosOut, NegocioOut, ProfesionalOut, ServicioOut
 
 router = APIRouter(tags=["negocios"])
@@ -73,7 +74,7 @@ def _redireccion(destino: str, slug_vigente: str) -> JSONResponse:
     )
 
 
-@router.get("/negocios/{slug}", response_model=NegocioOut)
+@router.get("/negocios/{slug}", response_model=NegocioOut, responses=errores(301))
 async def ver_negocio(slug: Slug, request: Request, pool: Pool, config: Configuracion):
     resuelto = await resolver_negocio(pool, slug)
     if resuelto.reemplazado:
@@ -109,7 +110,7 @@ async def ver_negocio(slug: Slug, request: Request, pool: Pool, config: Configur
     )
 
 
-@router.get("/negocios/{slug}/huecos", response_model=HuecosOut)
+@router.get("/negocios/{slug}/huecos", response_model=HuecosOut, responses=errores(301))
 async def ver_huecos(
     slug: Slug,
     request: Request,

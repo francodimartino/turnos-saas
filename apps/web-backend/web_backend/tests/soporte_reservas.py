@@ -536,7 +536,7 @@ class EstadoReservas:
         self.outbox.append(fila)
         return fila["id"]
 
-    def _mis_turnos(self, tenant, ficha_id, tope):
+    def _mis_turnos(self, tenant, ficha_id, tope, ahora):
         if not self._visible(tenant):
             return []
         filas = sorted(
@@ -553,6 +553,7 @@ class EstadoReservas:
         resultado = []
         for b in filas[:tope]:
             pareja = self.catalogo[(tenant, b["professional_id"], b["service_id"])]
+            vigente = b["starts_at_propuesto"] is not None and b["cambio_pendiente_expira_at"] > ahora
             resultado.append(
                 {
                     "id": b["id"],
@@ -561,6 +562,9 @@ class EstadoReservas:
                     "inicio": b["inicio"],
                     "fin": b["fin"],
                     "estado": b["status"],
+                    "inicio_propuesto": b["starts_at_propuesto"] if vigente else None,
+                    "fin_propuesto": b["ends_at_propuesto"] if vigente else None,
+                    "cambio_vence_en": b["cambio_pendiente_expira_at"] if vigente else None,
                 }
             )
         return resultado

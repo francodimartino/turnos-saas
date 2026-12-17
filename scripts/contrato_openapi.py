@@ -1,8 +1,9 @@
 """Genera el contrato OpenAPI de los backends sin exponerlo.
 
-Arma `dashboard-backend` y `admin-backend` con piezas falsas (pool, Supabase Auth y verificador de prueba: sin red, sin
-base y sin variables de entorno) y vuelca `app.openapi()` en `contratos/<backend>.openapi.json`. Las apps reales
-siguen sin servir `/openapi.json`, `/docs` ni `/redoc`: el esquema se obtiene en proceso, no por HTTP.
+Arma `dashboard-backend`, `admin-backend` y `web-backend` con piezas falsas (pool, Supabase Auth, verificadores y
+clientes de prueba: sin red, sin base y sin variables de entorno) y vuelca `app.openapi()` en
+`contratos/<backend>.openapi.json`. Las apps reales siguen sin servir `/openapi.json`, `/docs` ni `/redoc`: el
+esquema se obtiene en proceso, no por HTTP.
 
 Formato: JSON con claves ordenadas, sangría de 2 espacios, UTF-8 y salto de línea final (la salida es estable: el
 mismo código produce el mismo archivo byte a byte; sin la descripción de cada modelo, que viene de su docstring).
@@ -53,10 +54,12 @@ def generar() -> dict[str, str]:
     _habilitar_importaciones()
     from admin_backend.tests.soporte import app_de_prueba as app_admin
     from dashboard_backend.tests.soporte import app_de_prueba as app_dashboard
+    from web_backend.tests.soporte import app_de_prueba as app_web
 
     return {
         "admin-backend.openapi.json": _a_texto(app_admin()[0].openapi()),
         "dashboard-backend.openapi.json": _a_texto(app_dashboard()[0].openapi()),
+        "web-backend.openapi.json": _a_texto(app_web()[0].openapi()),
     }
 
 

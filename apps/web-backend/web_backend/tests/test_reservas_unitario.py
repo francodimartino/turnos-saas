@@ -11,6 +11,7 @@ from web_backend.politica import VERSION_POLITICA
 from web_backend.reservas import hash_ip_reserva
 from web_backend.tests.soporte import (
     AHORA,
+    CAMPOS_DE_TURNO_PROPIO,
     CLAVE_HMAC,
     ORIGEN,
     PROFESIONAL_1,
@@ -727,7 +728,7 @@ async def test_mis_turnos_lista_solo_los_de_la_persona_con_datos_minimos_y_en_or
     assert r.status_code == 200
     turnos = r.json()["turnos"]
     assert [t["inicio"][:16] for t in turnos] == ["2026-11-09T10:00", "2026-11-09T11:00"]
-    assert all(set(t) == {"id", "servicio", "profesional", "inicio", "fin", "estado"} for t in turnos)
+    assert all(set(t) == CAMPOS_DE_TURNO_PROPIO for t in turnos)
     assert "Beto" not in r.text and OTRO_EMAIL not in r.text and TELEFONO_E164 not in r.text
     de_beto = (await http(app).get("/negocios/sol/mis-turnos", headers=beto)).json()["turnos"]
     assert [t["inicio"][:16] for t in de_beto] == ["2026-11-09T12:00"]

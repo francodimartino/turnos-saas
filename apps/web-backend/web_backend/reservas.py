@@ -167,6 +167,9 @@ class TurnoPropio:
     inicio: datetime
     fin: datetime
     estado: str
+    inicio_propuesto: datetime | None  # el horario pedido que espera al negocio; nulo si no hay o ya venció
+    fin_propuesto: datetime | None
+    cambio_vence_en: datetime | None
 
 
 def parsear_inicio(texto: str) -> datetime:
@@ -386,9 +389,16 @@ async def _avisar(conn: Any, ficha_id: uuid.UUID, creado: alta.TurnoCreado, inic
     )
 
 
-async def mis_turnos(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> list[TurnoPropio]:
-    """Los turnos vigentes (pendientes o confirmados que no terminaron) de la ficha, del más próximo al más lejano."""
-    filas = await conn.fetch(sql.SQL_MIS_TURNOS, tenant_id, ficha_id, sql.TOPE_MIS_TURNOS)
+def _local(instante: datetime | None) -> datetime | None:
+    return None if instante is None else instante.astimezone(ZONA_HORARIA)
+
+
+async def mis_turnos(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, ahora: datetime) -> list[TurnoPropio]:
+    """Los turnos vigentes (pendientes o confirmados que no terminaron) de la ficha, del más próximo al más lejano.
+
+    Cada uno informa el cambio de horario que espera al negocio; uno ya vencido (a `ahora`) no se informa como vigente.
+    """
+    filas = await conn.fetch(sql.SQL_MIS_TURNOS, tenant_id, ficha_id, sql.TOPE_MIS_TURNOS, ahora)
     return [
         TurnoPropio(
             f["id"],
@@ -397,6 +407,9 @@ async def mis_turnos(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> li
             f["inicio"].astimezone(ZONA_HORARIA),
             f["fin"].astimezone(ZONA_HORARIA),
             f["estado"],
+            _local(f["inicio_propuesto"]),
+            _local(f["fin_propuesto"]),
+            _local(f["cambio_vence_en"]),
         )
         for f in filas
     ]
