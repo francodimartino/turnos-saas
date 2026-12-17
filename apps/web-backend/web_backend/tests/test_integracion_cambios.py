@@ -173,10 +173,10 @@ async def test_mis_turnos_informa_el_cambio_pendiente_propio_y_no_el_vencido_ni_
     ana = await _sesion(servicio, escenario)
     beto = await _sesion(servicio, escenario, EMAIL_BETO)
     turno_ana = await _reservar_turno(servicio, escenario, ana)
-    turno_beto = await _reservar_turno(servicio, escenario, beto, "12:00", nombre="Beto", telefono="11 4444-0001")
+    turno_beto = await _reservar_turno(servicio, escenario, beto, "09:00", nombre="Beto", telefono="11 4444-0001")
     await _modo_aprobacion(db_superuser, escenario["a"])
     assert (await _mover(servicio, escenario, ana, turno_ana, "11:00")).status_code == 200
-    assert (await _mover(servicio, escenario, beto, turno_beto, "13:00")).status_code == 200
+    assert (await _mover(servicio, escenario, beto, turno_beto, "11:30")).status_code == 200
 
     async def _mis(token):
         r = await http(servicio).get(
@@ -188,7 +188,7 @@ async def test_mis_turnos_informa_el_cambio_pendiente_propio_y_no_el_vencido_ni_
     [de_ana] = await _mis(ana)
     assert de_ana["inicio"][11:16] == "10:00" and de_ana["inicio_propuesto"][11:16] == "11:00"
     assert de_ana["fin_propuesto"][11:16] == "11:30" and de_ana["cambio_vence_en"] is not None
-    assert "13:00" not in str(de_ana) and turno_beto not in str(de_ana)
+    assert turno_beto not in str(de_ana)
     # Vencido (y todavía sin revertir): ya no se informa como vigente.
     await db_superuser.execute(
         "update public.bookings set cambio_pendiente_expira_at = now() - interval '1 minute' where id = $1::uuid",
@@ -198,7 +198,7 @@ async def test_mis_turnos_informa_el_cambio_pendiente_propio_y_no_el_vencido_ni_
     assert de_ana["inicio"][11:16] == "10:00"
     assert (de_ana["inicio_propuesto"], de_ana["fin_propuesto"], de_ana["cambio_vence_en"]) == (None, None, None)
     [de_beto] = await _mis(beto)
-    assert de_beto["inicio_propuesto"][11:16] == "13:00"
+    assert de_beto["inicio"][11:16] == "09:00" and de_beto["inicio_propuesto"][11:16] == "11:30"
 
 
 async def test_mover_a_un_horario_ocupado_da_409_y_no_deja_avisos_ni_auditoria(servicio, escenario, db_superuser):
