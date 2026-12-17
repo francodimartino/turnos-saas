@@ -128,7 +128,7 @@ def usos_en_python(codigo: str) -> list[str]:
         "select c.channel from public.end_customers as c",
         "select e.channel_user_id from public.bookings b join public.end_customers e on e.id = b.end_customer_id",
         "update public.end_customers x set name = null from public.bookings b where x.channel = 'telegram'",
-        "delete from public.bot_sessions bs using public.end_customers cli where cli.channel_user_id = bs.channel_user_id",
+        "delete from public.bot_sessions bs using public.end_customers cli where cli.channel_user_id = bs.channel",
         "select 'notification_outbox' as t, channel_user_id from public.end_customers",
         "select id from public.end_customers where name = 'bot_sessions' and channel = 'telegram'",
         "select ec.channel from public.end_customers ec",
@@ -160,7 +160,7 @@ def test_detecta_el_uso_real_de_las_columnas_borradas(sql):
         "select channel_user_hash from public.end_customers where id = $1",
         "select c.channel_user_hash, c.name from public.end_customers c where c.id = $1",
         "select o.channel from public.notification_outbox o join public.end_customers c on c.id = o.end_customer_id",
-        "select jsonb_build_array('phone', 'channel_user_id') -- audit_log\n; insert into public.audit_log (action) values ('x')",
+        "select jsonb_build_array('channel_user_id') from public.end_customers e join public.audit_log a on true",
         "insert into public.end_customers (id, tenant_id, channel_user_hash, deleted_at) values ($1, $2, $3, now())",
         "select id, (select cc.canal from public.canales_cliente cc where cc.end_customer_id = end_customers.id "
         "limit 1) as channel from public.end_customers",
