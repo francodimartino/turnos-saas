@@ -43,7 +43,7 @@ describe("restricciones de seguridad del frontend", () => {
     }
   });
 
-  it("la CSP es exactamente la esperada: el propio origen, el backend de la web y el envío de errores a Sentry", () => {
+  it("la CSP es exactamente la esperada: el propio origen, el backend de la web, el logo en Supabase Storage y el envío de errores a Sentry", () => {
     const vercel = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
       headers: { headers: { key: string; value: string }[] }[];
     };
@@ -51,10 +51,26 @@ describe("restricciones de seguridad del frontend", () => {
       .flatMap((h) => h.headers)
       .find((h) => h.key === "Content-Security-Policy")?.value;
     expect(csp).toBe(
-      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
+      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://tpbvxikgynwqvwsrjuyx.supabase.co; font-src 'self'; " +
         "connect-src 'self' https://reservas-api.agendemos.ar https://*.ingest.us.sentry.io; " +
         "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     );
     expect(csp).not.toMatch(/unsafe-/);
+  });
+
+  it("img-src admite un único host externo y exacto (el bucket público de logos), sin comodines ni https: abierto", () => {
+    const vercel = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
+      headers: { headers: { key: string; value: string }[] }[];
+    };
+    const csp = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    const imagenes = csp
+      .split(";")
+      .map((d) => d.trim().split(/\s+/))
+      .find(([nombre]) => nombre === "img-src")!
+      .slice(1);
+    expect(imagenes.filter((v) => v.startsWith("'") || v.endsWith(":"))).toEqual(["'self'", "data:"]);
+    const externos = imagenes.filter((v) => !v.startsWith("'") && !v.endsWith(":"));
+    expect(externos).toHaveLength(1);
+    expect(externos[0]).toMatch(/^https:\/\/[a-z0-9]{20}\.supabase\.co$/);
   });
 });

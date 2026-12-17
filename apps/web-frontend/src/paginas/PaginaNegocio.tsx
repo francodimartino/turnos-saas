@@ -1,11 +1,16 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Navigate, useParams } from "react-router-dom";
+import type { Negocio } from "../api/negocios";
 import { Marco } from "../compartido/Marco";
 import { PaginaDeAviso } from "../compartido/PaginaDeAviso";
 import { clasificarSlug } from "../slugs/reservados";
 import { NoDisponible } from "./NoDisponible";
 import { NoEncontrada } from "./NoEncontrada";
+import { EncabezadoNegocio } from "./negocio/EncabezadoNegocio";
+import { PasosDeReserva } from "./negocio/PasosDeReserva";
+import { temaDelNegocio, variablesDelTema } from "./negocio/colores";
 import { useNegocio } from "./useNegocio";
+import "./negocio/negocio.css";
 
 /** Ruta `/<slug>`: un nombre reservado o con formato inválido nunca se trata como negocio ni se consulta al backend. */
 export function PaginaNegocio() {
@@ -24,9 +29,12 @@ function ConsultaDeNegocio({ slug }: { slug: string }) {
     case "cargando":
       return (
         <Marco>
-          <p role="status" className="cargando">
-            Cargando…
-          </p>
+          <div role="status" className="negocio-cargando">
+            <span className="solo-lectores">Cargando…</span>
+            <div className="esqueleto esqueleto-encabezado" aria-hidden="true" />
+            <div className="esqueleto esqueleto-opcion" aria-hidden="true" />
+            <div className="esqueleto esqueleto-opcion" aria-hidden="true" />
+          </div>
         </Marco>
       );
     case "no_disponible":
@@ -53,9 +61,19 @@ function ConsultaDeNegocio({ slug }: { slug: string }) {
       if (estado.negocio.slug !== slug) return <Navigate to={`/${estado.negocio.slug}`} replace />;
       return (
         <Marco>
-          <h1>{estado.negocio.nombre}</h1>
-          <p>Muy pronto vas a poder reservar tu turno desde acá.</p>
+          <ContenidoDelNegocio negocio={estado.negocio} />
         </Marco>
       );
   }
+}
+
+/** Página del negocio con sus colores: los valida y los aplica como variables de estilo. */
+function ContenidoDelNegocio({ negocio }: { negocio: Negocio }) {
+  const tema = useMemo(() => temaDelNegocio(negocio.color_principal, negocio.color_secundario), [negocio.color_principal, negocio.color_secundario]);
+  return (
+    <div className="pagina-negocio" style={variablesDelTema(tema)}>
+      <EncabezadoNegocio negocio={negocio} />
+      <PasosDeReserva negocio={negocio} />
+    </div>
+  );
 }

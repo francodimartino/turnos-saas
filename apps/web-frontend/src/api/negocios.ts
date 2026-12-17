@@ -10,3 +10,30 @@ export type Negocio = Esquemas["NegocioOut"];
 export function verNegocio(slug: string, senal?: AbortSignal): Promise<Negocio> {
   return solicitar<Negocio>(`/negocios/${encodeURIComponent(slug)}`, { senal });
 }
+
+export type Huecos = Esquemas["HuecosOut"];
+
+export interface ConsultaDeHuecos {
+  servicioId: string;
+  profesionalId: string;
+  /** Primer día (`AAAA-MM-DD`, calendario del negocio). */
+  desde: string;
+  /** Último día incluido (`AAAA-MM-DD`). */
+  hasta: string;
+}
+
+/**
+ * `GET /negocios/{slug}/huecos`: los horarios libres de un profesional para un servicio. El backend acepta hasta 31
+ * días por pedido, desde hoy y hasta 90 días adelante, y exige un profesional.
+ */
+export function verHuecos(slug: string, consulta: ConsultaDeHuecos, senal?: AbortSignal): Promise<Huecos> {
+  return solicitar<Huecos>(`/negocios/${encodeURIComponent(slug)}/huecos`, {
+    consulta: {
+      servicio_id: consulta.servicioId,
+      profesional_id: consulta.profesionalId,
+      desde: consulta.desde,
+      hasta: consulta.hasta,
+    },
+    senal,
+  });
+}

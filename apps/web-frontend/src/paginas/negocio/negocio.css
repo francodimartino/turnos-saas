@@ -1,0 +1,279 @@
+/* Página de un negocio: encabezado con su logo y colores, y los pasos para elegir el turno. */
+
+.pagina-negocio {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.pagina-negocio h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  overflow-wrap: anywhere;
+}
+
+.pagina-negocio h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.75rem;
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.encabezado-negocio {
+  box-sizing: border-box;
+  padding: 1.25rem;
+  border: 2px solid var(--acento);
+  border-bottom: 0.5rem solid var(--secundario);
+  border-radius: 1rem;
+  background: var(--principal);
+  color: var(--texto-principal);
+}
+
+.encabezado-contenido {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.encabezado-textos {
+  min-width: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.logo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 4.5rem;
+  height: 4.5rem;
+  padding: 0.3rem;
+  border-radius: 1rem;
+  background: #fff;
+  overflow: hidden;
+}
+
+.logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.logo-inicial {
+  font-size: 2rem;
+  font-weight: 700;
+  color: #1f2933;
+}
+
+.direccion,
+.atienden {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.direccion {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.direccion svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+
+.atienden-rotulo {
+  font-weight: 700;
+}
+
+.pasos-de-reserva {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.paso,
+.resumen {
+  box-sizing: border-box;
+  padding: 1rem;
+  border: 1px solid #d9e2ec;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.paso-numero {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 2px solid #1f2933;
+  background: var(--secundario);
+  color: var(--texto-secundario);
+  font-size: 1rem;
+}
+
+.paso-ayuda {
+  margin: 0;
+  color: #52606d;
+}
+
+.grupo-opciones {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.opciones {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.6rem;
+}
+
+.opcion {
+  position: relative;
+  display: block;
+}
+
+.opcion input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.opcion-caja {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  height: 100%;
+  min-height: 3.5rem;
+  padding: 0.7rem 1rem;
+  border: 2px solid #52606d;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: #1f2933;
+}
+
+.opcion-contenido {
+  min-width: 0;
+  display: grid;
+  gap: 0.1rem;
+}
+
+.opcion-titulo {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.opcion-detalle {
+  font-size: 0.95rem;
+}
+
+.opcion-tilde {
+  flex: none;
+  visibility: hidden;
+}
+
+.opcion input:checked + .opcion-caja {
+  background: var(--principal);
+  border-color: var(--acento);
+  color: var(--texto-principal);
+  box-shadow: inset 0 0 0 1px var(--acento);
+}
+
+.opcion input:checked + .opcion-caja .opcion-tilde {
+  visibility: visible;
+}
+
+.opcion input:focus-visible + .opcion-caja {
+  outline: 3px solid var(--acento);
+  outline-offset: 3px;
+}
+
+.opcion-deshabilitada input {
+  cursor: not-allowed;
+}
+
+.opcion-deshabilitada .opcion-caja {
+  border-style: dashed;
+  background: #eef1f5;
+  color: #52606d;
+}
+
+.resumen {
+  border-left: 0.5rem solid var(--secundario);
+}
+
+.resumen h2 {
+  margin-bottom: 0.5rem;
+}
+
+.resumen p {
+  margin: 0;
+}
+
+.resumen-datos {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.75rem;
+}
+
+.resumen-datos dt {
+  font-weight: 700;
+}
+
+.resumen-datos dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.resumen-nota {
+  color: #52606d;
+}
+
+.negocio-cargando {
+  display: grid;
+  gap: 1rem;
+}
+
+.esqueleto-encabezado {
+  height: 8.5rem;
+}
+
+.esqueleto-opcion {
+  height: 4.5rem;
+}
+
+@media (min-width: 40rem) {
+  .pagina-negocio h1 {
+    font-size: 2rem;
+  }
+
+  .encabezado-negocio {
+    padding: 1.75rem;
+  }
+
+  .logo {
+    width: 6rem;
+    height: 6rem;
+  }
+
+  .paso,
+  .resumen {
+    padding: 1.25rem 1.5rem;
+  }
+}

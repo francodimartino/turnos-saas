@@ -34,7 +34,7 @@ describe("/<slug>: consulta al backend", () => {
     responder(ENCONTRADO);
     expect(await screen.findByRole("heading", { level: 1, name: "Barbería del Centro" })).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getByText(/Muy pronto vas a poder reservar/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Corte de pelo/ })).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("Barbería del Centro — Agendemos"));
   });
 

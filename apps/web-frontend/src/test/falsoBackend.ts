@@ -88,3 +88,47 @@ export const NO_DISPONIBLE: RespuestaFalsa = {
   status: 404,
   cuerpo: { detail: { codigo: "no_disponible", mensaje: "Este negocio no está disponible." } },
 };
+
+/** Un horario libre como lo devuelve el backend: inicio y fin con el desfase de Buenos Aires (-03:00). */
+export function huecoDePrueba(inicio: string, minutos = 30): Esquemas["HuecoOut"] {
+  const fin = new Date(new Date(inicio).getTime() + minutos * 60_000 - 3 * 3_600_000).toISOString().replace(/\.\d{3}Z$/, "-03:00");
+  return { inicio, fin };
+}
+
+/** Un `GET /negocios/{slug}/huecos` con esos inicios (por ejemplo `"2026-12-18T10:00:00-03:00"`). */
+export function huecosDePrueba(inicios: readonly string[], zona = "America/Argentina/Buenos_Aires"): Esquemas["HuecosOut"] {
+  return { zona_horaria: zona, huecos: inicios.map((i) => huecoDePrueba(i)) };
+}
+
+/** El error que el backend da con `{detail: {codigo, mensaje}}`. */
+export function errorDePrueba(status: number, codigo: string, headers?: Record<string, string>): RespuestaFalsa {
+  return { status, cuerpo: { detail: { codigo, mensaje: "Mensaje del servidor." } }, headers };
+}
+
+export const IDS = {
+  lucia: "5c1b0f1e-7d44-4a52-8f0a-2a9b3e6d4c21",
+  mateo: "6d2c1a2f-8e55-4b63-9a1b-3b0c4f7e5d32",
+  sofia: "7e3d2b30-9f66-4c74-8b2c-4c1d508f6e43",
+  corte: "8a0f2f0e-3b8e-4c43-9b53-1d6c5c1f7a10",
+  color: "9b1a3a1f-4c9f-4d54-8c64-2e7d6d2a8b21",
+  peinado: "ac2b4b20-5da0-4e65-9d75-3f8e7e3b9c32",
+  sinEquipo: "bd3c5c31-6eb1-4f76-8e86-4a9f8f4cad43",
+} as const;
+
+/** Un negocio con tres profesionales y cuatro servicios: uno con un solo profesional y otro sin ninguno. */
+export function negocioConEquipo(cambios: Partial<Esquemas["NegocioOut"]> = {}): Esquemas["NegocioOut"] {
+  return negocioDePrueba({
+    servicios: [
+      { id: IDS.corte, nombre: "Corte de pelo", duracion_minutos: 30, precio: 8500, profesionales: [IDS.lucia, IDS.mateo] },
+      { id: IDS.color, nombre: "Color", duracion_minutos: 90, precio: 24000.5, profesionales: [IDS.lucia] },
+      { id: IDS.peinado, nombre: "Peinado", duracion_minutos: 60, precio: 0, profesionales: [IDS.mateo, IDS.sofia] },
+      { id: IDS.sinEquipo, nombre: "Masaje", duracion_minutos: 45, precio: 12000, profesionales: [] },
+    ],
+    profesionales: [
+      { id: IDS.lucia, nombre: "Lucía Fernández", servicios: [IDS.corte, IDS.color] },
+      { id: IDS.mateo, nombre: "Mateo Ruiz", servicios: [IDS.corte, IDS.peinado] },
+      { id: IDS.sofia, nombre: "Sofía Paz", servicios: [IDS.peinado] },
+    ],
+    ...cambios,
+  });
+}
