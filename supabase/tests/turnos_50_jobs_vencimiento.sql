@@ -69,13 +69,13 @@ insert into public.professionals (id, tenant_id, name) values
 insert into public.services (id, tenant_id, name, duration_minutes, price) values
   ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', 'Corte', 30, 100),
   ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000a3', 'Corte', 30, 100);
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1', 'telegram', 'u1'),
-  ('00000000-0000-0000-0000-0000000000c3', '00000000-0000-0000-0000-0000000000a3', 'telegram', 'u3');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1'),
+  ('00000000-0000-0000-0000-0000000000c3', '00000000-0000-0000-0000-0000000000a3');
 insert into public.end_customers (id, tenant_id) values
   ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000a1');
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000c4', '00000000-0000-0000-0000-0000000000a2', 'telegram', 'u4');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000c4', '00000000-0000-0000-0000-0000000000a2');
 
 -- el aviso se encola para toda ficha vigente con algún canal verificado en canales_cliente (no por el canal heredado)
 insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values

@@ -2,7 +2,7 @@
 
 Cada canal (hoy Telegram, en dev/piloto; WhatsApp Business queda diferido) implementa esta interfaz; el resto
 del sistema no sabe qué proveedor hay detrás. `destinatario` es el identificador del chat en ese canal
-(`end_customers.channel_user_id`).
+(el identificador de `canales_cliente`).
 """
 
 from abc import ABC, abstractmethod

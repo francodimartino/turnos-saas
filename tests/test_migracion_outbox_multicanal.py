@@ -88,15 +88,6 @@ def test_el_aviso_al_negocio_exige_booking_id():
     assert "el aviso al negocio exige params.booking_id" in sql
 
 
-def test_el_reclamo_del_job_solo_toma_avisos_del_cliente_con_un_unico_canal_verificado_telegram():
-    sql = _sql()
-    cuerpo = sql[sql.index("create function public.reclamar_avisos_telegram") :]
-    assert "for update of q skip locked" in cuerpo
-    assert cuerpo.count("q.destino = 'cliente'") == 1 and cuerpo.count("o.destino = 'cliente'") == 2
-    assert cuerpo.count("cc.canal = 'telegram' and cc.verificado_at is not null") == 3
-    assert cuerpo.count("and cc.verificado_at is not null) = 1") == 3  # único canal verificado
-
-
 def test_unir_fichas_ya_no_descarta_avisos_por_su_canal_de_origen():
     unir = MIGRACIONES / "20260103004460_unir_avisos_multicanal.sql"
     original = MIGRACIONES / "20260103004400_unir_end_customers.sql"
@@ -107,18 +98,6 @@ def test_unir_fichas_ya_no_descarta_avisos_por_su_canal_de_origen():
     assert "canal_sin_identificador" not in nuevo and "'failed'" not in nuevo
     assert "update public.notification_outbox o set end_customer_id = p_principal" in nuevo
     assert "canal_sin_identificador" in _sql(original)  # la versión anterior sí lo hacía: por eso se reemplaza
-
-
-def test_el_reclamo_cierra_sent_la_fila_con_telegram_ya_entregado_antes_de_reclamar_o_ir_a_failed():
-    sql = _sql()
-    cuerpo = sql[sql.index("create function public.reclamar_avisos_telegram") :]
-    cierre = cuerpo.index("set status = 'sent'")
-    dead_letter = cuerpo.index("set status = 'failed'")
-    reclamo = cuerpo.index("return query")
-    assert cierre < dead_letter < reclamo  # se cierra antes de poder reclamarla o mandarla a failed
-    sentencia = cuerpo[cierre:dead_letter]
-    assert "(o.entregas -> ('cc:' || cc.id::text)) ->> 'estado', '') = 'sent'" in sentencia
-    assert "cc.canal = 'telegram'" in sentencia and "o.status = 'pending'" in sentencia
 
 
 def test_unir_fichas_conserva_la_aceptacion_de_la_politica_y_no_pierde_lo_anterior():

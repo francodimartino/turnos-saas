@@ -269,31 +269,22 @@ def test_slugs_reservados_detecta_diferencia():
     assert set(_reservados_web(roto)) != _reservados_migracion()
 
 
-# --- Plantillas de turno del reclamo del job de vencimiento ---------------------------------------------------------
+# --- Plantillas de turno del CHECK del outbox -------------------------------------------------------------------------
 
 
-def _plantillas_de_turno_en_sql() -> tuple[list[frozenset[str]], frozenset[str]]:
-    """(listas de plantillas de `reclamar_avisos_telegram`, las del cliente del CHECK sin las de cambio de horario)."""
+def _plantillas_de_turno_del_check() -> frozenset[str]:
+    """Las plantillas del cliente del CHECK de `notification_outbox`, sin las de cambio de horario."""
     sql = re.sub(r"--[^\n]*", "", _leer("supabase/migrations/20260103004000_outbox_multicanal.sql"))
-    funcion = sql[sql.index("create function public.reclamar_avisos_telegram") :]
-    en_funcion = [
-        frozenset(re.findall(r"'([a-z_]+)'", lista)) for lista in re.findall(r"template in \(([^)]*)\)", funcion)
-    ]
     check = re.search(r"destino = 'cliente' and template in \(([^)]*)\)", sql)
     assert check, "falta el CHECK de plantillas del cliente"
     del_cliente = frozenset(re.findall(r"'([a-z_]+)'", check.group(1)))
-    return en_funcion, frozenset(p for p in del_cliente if not p.startswith("cambio_horario_"))
+    return frozenset(p for p in del_cliente if not p.startswith("cambio_horario_"))
 
 
-def test_las_plantillas_de_turno_del_reclamo_coinciden_con_las_conocidas_y_con_el_check_de_la_tabla():
+def test_las_plantillas_de_turno_del_check_de_la_tabla_coinciden_con_las_conocidas():
     from turnos_negocio import plantillas_conocidas
 
-    en_funcion, del_check = _plantillas_de_turno_en_sql()
-    assert len(en_funcion) == 3, "el reclamo tiene tres listas de plantillas (cierre sent, dead-letter y reclamo)"
-    conocidas = plantillas_conocidas()
-    assert del_check == conocidas, "plantillas del cliente del CHECK (sin cambio de horario) vs turnos_negocio"
-    for lista in en_funcion:
-        assert lista == conocidas, "cada lista de reclamar_avisos_telegram debe ser igual a plantillas_conocidas()"
+    assert _plantillas_de_turno_del_check() == plantillas_conocidas()
 
 
 def test_las_plantillas_y_canales_de_los_avisos_coinciden_con_el_check_de_la_tabla():

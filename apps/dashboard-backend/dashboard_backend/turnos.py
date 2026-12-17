@@ -32,8 +32,7 @@ select b.id, b.tenant_id, b.end_customer_id, b.service_id, b.professional_id,
        coalesce(b.pending_expires_at <= now(), false) as vencido,
        b.google_calendar_event_id,
        b.starts_at_propuesto, b.ends_at_propuesto, b.cambio_pendiente_expira_at,
-       ec.name as customer_name, ec.phone as customer_phone, ec.channel as customer_channel,
-       ec.channel_user_id as customer_channel_user_id, ec.deleted_at as customer_deleted_at,
+       ec.name as customer_name, ec.phone as customer_phone, ec.deleted_at as customer_deleted_at,
        s.name as service_name, p.name as professional_name,
        tu.auth_user_id as professional_auth_user_id
 from public.bookings b
@@ -89,8 +88,6 @@ _PLANTILLAS = {**PLANTILLAS_DASHBOARD, **PLANTILLAS_CAMBIO_HORARIO}  # los texto
 _OCULTOS = {
     "tenant_id",
     "vencido",
-    "customer_channel",
-    "customer_channel_user_id",
     "customer_deleted_at",
     "professional_auth_user_id",
 }

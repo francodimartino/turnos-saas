@@ -59,11 +59,9 @@ async def escenario(db_superuser):
             f"it-alta-{letra}-{sufijo}",
         )
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id) "
-            "values ($1, $2, 'telegram', $3)",
+            "insert into public.end_customers (id, tenant_id) values ($1, $2)",
             d["cliente"],
             d["tenant"],
-            f"chat-{uuid.uuid4().hex[:8]}",
         )
         await db_superuser.execute(
             "insert into public.services (id, tenant_id, name, duration_minutes, price) "

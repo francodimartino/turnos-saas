@@ -214,10 +214,8 @@ async def test_servicio_usado_por_un_turno_no_se_borra_pero_si_se_desactiva(a, e
     sid = await _servicio(a)
     pid = await _profesional(a)
     cliente = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, channel, channel_user_id) values ($1, 'telegram', $2) "
-        "returning id",
+        "insert into public.end_customers (tenant_id) values ($1) returning id",
         escenario["tenant"]["a"],
-        f"it-{uuid.uuid4().hex[:8]}",
     )
     await db_superuser.execute(
         "insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status, "

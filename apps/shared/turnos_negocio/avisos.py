@@ -145,8 +145,8 @@ def inicio_del_aviso(fila: Any, destino: Any) -> datetime:
 
 
 def plantillas_conocidas() -> frozenset[str]:
-    """Plantillas de turno que no son de cambio de horario ni del negocio: las que listan las tres listas de
-    `reclamar_avisos_telegram` (función SQL que hoy no llama ningún proceso) y el CHECK del outbox sin las de cambio."""
+    """Plantillas de turno que no son de cambio de horario ni del negocio: las del CHECK del outbox
+    sin las de cambio."""
     return frozenset(
         {PLANTILLA_VENCIMIENTO, PLANTILLA_RESERVA_CONFIRMADA, PLANTILLA_RESERVA_PENDIENTE, *PLANTILLAS_DASHBOARD}
     )

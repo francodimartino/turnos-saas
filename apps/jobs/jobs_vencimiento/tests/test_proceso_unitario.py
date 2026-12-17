@@ -105,7 +105,6 @@ async def test_el_job_no_reclama_ni_resuelve_ni_envia_el_outbox():
     texto = " ".join(base.sqls)
     for funcion in (
         "claim_notification_outbox",
-        "reclamar_avisos_telegram",
         "resolve_outbox_delivery",
         "complete_notification_outbox",
         "record_notification_attempt",
@@ -214,7 +213,7 @@ def test_el_job_no_importa_nada_de_envio_ni_de_credenciales():
 
 def test_el_job_no_llama_a_las_funciones_del_outbox_que_ahora_son_del_enviador():
     fuente = "\n".join(_fuentes_del_job().values())
-    for nombre in ("claim_notification_outbox", "reclamar_avisos_telegram", "resolve_outbox_delivery"):
+    for nombre in ("claim_notification_outbox", "resolve_outbox_delivery"):
         assert not re.search(rf"""["'`(\s]{nombre}\(|public\.{nombre}""", fuente), nombre
 
 

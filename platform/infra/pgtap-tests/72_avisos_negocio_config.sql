@@ -91,9 +91,9 @@ insert into public.tenant_users (id, tenant_id, is_owner, is_active) values
 insert into public.tenant_user_permissions (tenant_id, tenant_user_id, permission_key) values
   ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b2', 'approve_bookings'),
   ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b4', 'approve_bookings');
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000072e1', '00000000-0000-0000-0000-0000000072a1', 'telegram', 'avisos-u1'),
-  ('00000000-0000-0000-0000-0000000072e2', '00000000-0000-0000-0000-0000000072a2', 'telegram', 'avisos-u2');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000072e1', '00000000-0000-0000-0000-0000000072a1'),
+  ('00000000-0000-0000-0000-0000000072e2', '00000000-0000-0000-0000-0000000072a2');
 -- Filas propias de cada tenant (la de A no suma destinatarios: b3 no recibe).
 insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email) values
   ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b3', false, true),

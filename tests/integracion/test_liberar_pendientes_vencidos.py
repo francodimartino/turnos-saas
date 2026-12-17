@@ -43,10 +43,15 @@ async def escenario(db_superuser):
     )
     for clave, usuario in (("cliente1", "u-uno"), ("cliente2", "u-dos")):
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id) "
-            "values ($1, $2, 'telegram', $3)",
+            "insert into public.end_customers (id, tenant_id) values ($1, $2)",
             d[clave],
             d["tenant"],
+        )
+        await db_superuser.execute(
+            "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
+            "values ($1, $2, 'telegram', $3, now())",
+            d["tenant"],
+            d[clave],
             usuario,
         )
     await db_superuser.execute(

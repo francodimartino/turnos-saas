@@ -89,11 +89,9 @@ async def escenario(db_superuser):
         for cliente in (d["cliente"], d["otro_cliente"]):
             chat = f"chat-{uuid.uuid4().hex[:8]}"
             await db_superuser.execute(
-                "insert into public.end_customers (id, tenant_id, channel, channel_user_id) "
-                "values ($1, $2, 'telegram', $3)",
+                "insert into public.end_customers (id, tenant_id) values ($1, $2)",
                 cliente,
                 d["tenant"],
-                chat,
             )
             await db_superuser.execute(
                 "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "

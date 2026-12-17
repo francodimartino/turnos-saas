@@ -68,12 +68,17 @@ async def escenario(db_superuser):
             f"Servicio-{k}",
         )
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id, name) "
-            "values ($1, $2, 'telegram', $3, $4)",
+            "insert into public.end_customers (id, tenant_id, name) values ($1, $2, $3)",
             d["cliente"],
             d["tenant"],
-            f"u-{k}",
             f"Cliente-{k}",
+        )
+        await db_superuser.execute(
+            "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
+            "values ($1, $2, 'telegram', $3, now())",
+            d["tenant"],
+            d["cliente"],
+            f"u-{k}",
         )
         await db_superuser.execute(
             "insert into public.booking_packs (id, tenant_id, end_customer_id, service_id, total_sessions, origin) "
@@ -117,6 +122,7 @@ async def escenario(db_superuser):
                 "booking_packs",
                 "professionals",
                 "services",
+                "canales_cliente",
                 "end_customers",
                 "audit_log",
                 "tenant_integrations",

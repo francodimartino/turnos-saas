@@ -617,11 +617,8 @@ async def _unir(app, escenario, principal, absorbida, quien="completo", tenant="
 async def test_unir_mueve_todo_a_la_principal_y_anonimiza_la_absorbida(dashboard, escenario, db_superuser):
     app, _, _ = app_clientes(pool=_PoolDeUnaConexion(dashboard), fabrica=fabrica_de(CalendarioReal()))
     a = escenario["a"]
-    principal = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, channel, channel_user_id, phone, name, email) "
-        "values ($1, 'telegram', 'tg-it-principal', '+5491155500201', 'Principal', "
-        "'principal@correo.com') returning id",
-        a,
+    principal = await _ficha(
+        db_superuser, a, "+5491155500201", "Principal", "principal@correo.com", [("telegram", "tg-it-principal", True)]
     )
     absorbida = await _ficha(
         db_superuser, a, "+5491155500202", "Absorbida", "absorbida@correo.com", [("email", "viejo@correo.com", True)]
@@ -826,11 +823,7 @@ async def test_los_avisos_pendientes_de_cualquier_canal_pasan_a_la_principal_y_s
 ):
     app, _, _ = app_clientes(pool=_PoolDeUnaConexion(dashboard), fabrica=fabrica_de(CalendarioReal()))
     a = escenario["a"]
-    principal = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, channel, channel_user_id, phone, name) "
-        "values ($1, 'whatsapp', 'wa-it-1', '+5491155500304', 'Con WhatsApp') returning id",
-        a,
-    )
+    principal = await _ficha(db_superuser, a, "+5491155500304", "Con WhatsApp", None, [("whatsapp", "wa-it-1", True)])
     absorbida = await _ficha(db_superuser, a, "+5491155500305", "Con avisos")
     avisos = {}
     for canal in ("telegram", "whatsapp"):

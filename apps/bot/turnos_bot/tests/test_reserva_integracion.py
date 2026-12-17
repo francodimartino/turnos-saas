@@ -510,9 +510,9 @@ async def _alta_como_dashboard(conn, tenant_id, cliente, local, inicio, retener=
 
 async def _cliente_del_dashboard(db, tenant_id) -> uuid.UUID:
     return await db.fetchval(
-        "insert into public.end_customers (tenant_id, channel, channel_user_id, phone, name) "
-        "values ($1, 'telegram', $2, $3, 'Cliente del dashboard') returning id",
-        tenant_id, f"dash-{uuid.uuid4().hex[:8]}", f"+54911666{uuid.uuid4().int % 10**7:07d}",
+        "insert into public.end_customers (tenant_id, phone, name) "
+        "values ($1, $2, 'Cliente del dashboard') returning id",
+        tenant_id, f"+54911666{uuid.uuid4().int % 10**7:07d}",
     )  # fmt: skip
 
 

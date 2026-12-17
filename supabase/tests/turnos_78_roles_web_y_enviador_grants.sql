@@ -178,7 +178,6 @@ insert into denegado values
   ('web_reservas', 'select billing_notes from public.tenants', 'web_reservas no lee tenants.billing_notes'),
   ('web_reservas', 'select status from public.tenants', 'web_reservas no lee tenants.status'),
   ('web_reservas', 'select * from public.tenants', 'web_reservas no lee todas las columnas de tenants'),
-  ('web_reservas', 'select channel_user_id from public.end_customers', 'web_reservas no lee end_customers.channel_user_id'),
   ('web_reservas', 'select channel_user_hash from public.end_customers', 'web_reservas no lee end_customers.channel_user_hash'),
   ('web_reservas', 'select extra_data from public.end_customers', 'web_reservas no lee end_customers.extra_data'),
   ('web_reservas', 'select * from public.end_customers', 'web_reservas no lee todas las columnas de end_customers'),
@@ -187,7 +186,7 @@ insert into denegado values
   ('web_reservas', $q$update public.tenants set settings = '{}'::jsonb$q$, 'web_reservas no escribe tenants'),
   ('web_reservas', 'update public.end_customers set deleted_at = now()', 'web_reservas no escribe end_customers.deleted_at'),
   ('web_reservas', $q$update public.end_customers set extra_data = '{}'::jsonb$q$, 'web_reservas no escribe end_customers.extra_data'),
-  ('web_reservas', $q$update public.end_customers set channel = 'telegram'$q$, 'web_reservas no escribe end_customers.channel'),
+  ('web_reservas', $q$update public.end_customers set channel_user_hash = 'x'$q$, 'web_reservas no escribe end_customers.channel_user_hash'),
   ('web_reservas', 'delete from public.end_customers', 'web_reservas no borra end_customers'),
   ('web_reservas', 'delete from public.bookings', 'web_reservas no borra bookings'),
   ('web_reservas', 'delete from public.canales_cliente', 'web_reservas no borra canales_cliente'),
@@ -225,9 +224,9 @@ insert into denegado values
       values ('00000000-0000-0000-0000-0000000078a1', '00000000-0000-0000-0000-0000000078c1', repeat('a', 64),
               now() + interval '1 day', now())$q$,
     'web_reservas no inserta sesiones_web.created_at'),
-  ('web_reservas', $q$insert into public.end_customers (tenant_id, channel, channel_user_id)
-      values ('00000000-0000-0000-0000-0000000078a1', 'telegram', 'x')$q$,
-    'web_reservas no inserta end_customers.channel'),
+  ('web_reservas', $q$insert into public.end_customers (tenant_id, channel_user_hash)
+      values ('00000000-0000-0000-0000-0000000078a1', 'x')$q$,
+    'web_reservas no inserta end_customers.channel_user_hash'),
   ('web_reservas', $q$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, created_at)
       values ('00000000-0000-0000-0000-0000000078a1', '00000000-0000-0000-0000-0000000078c1', 'email', 'x@a.test', now())$q$,
     'web_reservas no inserta canales_cliente.created_at'),
@@ -270,7 +269,6 @@ insert into denegado values
   -- enviador: funciones sin EXECUTE
   ('enviador', $q$select public.enqueue_notification(gen_random_uuid(), 'telegram', 'turno_confirmado')$q$, 'enviador no ejecuta enqueue_notification'),
   ('enviador', $q$select public.encolar_aviso_negocio('aviso_negocio_reserva', '{}'::jsonb)$q$, 'enviador no ejecuta encolar_aviso_negocio'),
-  ('enviador', 'select * from public.reclamar_avisos_telegram(10, 300, 5)', 'enviador no ejecuta reclamar_avisos_telegram'),
   ('enviador', 'select public.prune_notification_outbox()', 'enviador no ejecuta prune_notification_outbox'),
   ('enviador', $q$select * from public.resolver_slug_tenant('roles-web-a')$q$, 'enviador no ejecuta resolver_slug_tenant'),
   ('enviador', 'select public.anonymize_end_customer(gen_random_uuid())', 'enviador no ejecuta anonymize_end_customer'),

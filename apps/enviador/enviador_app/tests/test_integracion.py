@@ -118,11 +118,9 @@ async def negocios(db_superuser, conectar_como):
             d["tenant"],
         )
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id) "
-            "values ($1, $2, 'telegram', $3)",
+            "insert into public.end_customers (id, tenant_id) values ($1, $2)",
             d["cliente"],
             d["tenant"],
-            d["chat"],
         )
         for canal, identificador in (("telegram", d["chat"]), ("email", d["correo"])):
             await db_superuser.execute(

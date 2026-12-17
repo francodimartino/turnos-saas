@@ -46,10 +46,10 @@ insert into public.services (id, tenant_id, name, duration_minutes, price) value
   ('00000000-0000-0000-0000-0000000066e1', '00000000-0000-0000-0000-0000000066a1', 'Corte', 30, 100),
   ('00000000-0000-0000-0000-0000000066e2', '00000000-0000-0000-0000-0000000066a2', 'Corte', 30, 100),
   ('00000000-0000-0000-0000-0000000066e3', '00000000-0000-0000-0000-0000000066a3', 'Corte', 30, 100);
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000066c1', '00000000-0000-0000-0000-0000000066a1', 'telegram', 'cu1'),
-  ('00000000-0000-0000-0000-0000000066c2', '00000000-0000-0000-0000-0000000066a2', 'telegram', 'cu2'),
-  ('00000000-0000-0000-0000-0000000066c3', '00000000-0000-0000-0000-0000000066a3', 'telegram', 'cu3');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000066c1', '00000000-0000-0000-0000-0000000066a1'),
+  ('00000000-0000-0000-0000-0000000066c2', '00000000-0000-0000-0000-0000000066a2'),
+  ('00000000-0000-0000-0000-0000000066c3', '00000000-0000-0000-0000-0000000066a3');
 -- Canales verificados: el aviso del cambio vencido se encola según canales_cliente, no según el canal heredado.
 -- c1: Telegram y email; c2 (tenant B): solo email; c3 (tenant suspendido): Telegram.
 insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
