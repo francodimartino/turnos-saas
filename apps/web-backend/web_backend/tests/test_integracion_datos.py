@@ -414,17 +414,16 @@ async def _clave_de_canales(db, *, presente: bool):
 
 async def _ficha_con_telegram(db, tenant):
     ficha = await db.fetchval(
-        "insert into public.end_customers (tenant_id, email, channel, channel_user_id) "
-        "values ($1, $2, 'telegram', $3) returning id",
+        "insert into public.end_customers (tenant_id, email) values ($1, $2) returning id",
         tenant,
         EMAIL_NORMALIZADO,
-        "tg-" + secrets.token_hex(4),
     )
     await db.execute(
         "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
-        "select $1, $2, 'telegram', channel_user_id, now() from public.end_customers where id = $2",
+        "values ($1, $2, 'telegram', $3, now())",
         tenant,
         ficha,
+        "tg-" + secrets.token_hex(4),
     )
     return ficha
 
@@ -443,9 +442,9 @@ async def test_borrar_una_ficha_con_email_y_telegram_verificados_borra_todo_y_de
         r = await cliente.delete(ruta, headers=_con_origen(token, tenant))
         assert r.status_code == 204 and _borrada(r, tenant)
     fila = await db_superuser.fetchrow(
-        "select email, channel_user_id, channel_user_hash, deleted_at from public.end_customers where id = $1", ficha
+        "select email, channel_user_hash, deleted_at from public.end_customers where id = $1", ficha
     )
-    assert fila["email"] is None and fila["channel_user_id"] is None and fila["deleted_at"] is not None
+    assert fila["email"] is None and fila["deleted_at"] is not None
     assert fila["channel_user_hash"] is not None  # el pseudónimo que permite el recontacto, sin el identificador
     for tabla in ("canales_cliente", "sesiones_web", "codigos_web"):
         assert await db_superuser.fetchval(f"select count(*) from public.{tabla} where tenant_id = $1", tenant) == 0

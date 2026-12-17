@@ -8,8 +8,8 @@ insert into public.tenants (id, name, slug) values ('00000000-0000-0000-0000-000
 insert into public.professionals (id, tenant_id, name) values ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000a1', 'Prof 1');
 insert into public.services (id, tenant_id, name, duration_minutes, price) values
   ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', 'Corte', 30, 100);
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1', 'telegram', 'u1');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1');
 
 insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status, pending_expires_at) values
   ('00000000-0000-0000-0000-000000000301', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b1', tstzrange('2030-09-01 10:00+00', '2030-09-01 10:30+00'), 'pending', '2030-09-01 08:00+00'),

@@ -50,10 +50,16 @@ async def escenario(db_superuser, clave_hmac):
     )
     for tenant, cliente, marca in ((tenant_a, cliente_a, "a"), (tenant_b, cliente_b, "b")):
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name, extra_data) "
-            "values ($1, $2, 'telegram', $3, '+5491100000000', 'Nombre', '{\"k\": 1}')",
+            "insert into public.end_customers (id, tenant_id, phone, name, extra_data) "
+            "values ($1, $2, '+5491100000000', 'Nombre', '{\"k\": 1}')",
             cliente,
             tenant,
+        )
+        await db_superuser.execute(
+            "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
+            "values ($1, $2, 'telegram', $3, now())",
+            tenant,
+            cliente,
             f"tg-{marca}-{sufijo}",
         )
         await db_superuser.execute(
@@ -128,11 +134,10 @@ async def test_anonimizar_deriva_el_actor_del_rol_y_audita_sin_valores(
         await tx.commit()
 
     fila = await db_superuser.fetchrow(
-        "select phone, name, extra_data, channel_user_id, channel_user_hash, deleted_at "
-        "from public.end_customers where id = $1",
+        "select phone, name, extra_data, channel_user_hash, deleted_at from public.end_customers where id = $1",
         escenario["cliente_a"],
     )
-    assert fila["phone"] is None and fila["name"] is None and fila["channel_user_id"] is None
+    assert fila["phone"] is None and fila["name"] is None
     assert json.loads(fila["extra_data"]) == {}
     assert fila["channel_user_hash"] and len(fila["channel_user_hash"]) == 64
     assert fila["deleted_at"] is not None
@@ -168,10 +173,10 @@ async def test_anonimizar_es_idempotente_y_conserva_el_hash(conectar_como, db_su
         finally:
             await tx.commit()
         fila = await db_superuser.fetchrow(
-            "select channel_user_hash, channel_user_id from public.end_customers where id = $1",
+            "select channel_user_hash from public.end_customers where id = $1",
             escenario["cliente_a"],
         )
-        assert fila["channel_user_id"] is None
+        assert fila["channel_user_hash"]
         if "primero" not in escenario:
             escenario["primero"] = fila["channel_user_hash"]
     assert fila["channel_user_hash"] == escenario["primero"]
@@ -211,7 +216,8 @@ async def test_anonimizar_rol_no_listado_falla(conectar_como, escenario, rol):
 
 
 async def _sembrar_acceso_web(db_superuser, escenario):
-    """A la ficha de cada negocio le suma email, política aceptada, dos canales, una sesión y un código ligado."""
+    """A la ficha de cada negocio le suma email, política aceptada, dos canales más (ya tiene Telegram), una sesión
+    y un código ligado."""
     sufijo = escenario["sufijo"]
     for tenant, cliente, marca in (
         (escenario["a"], escenario["cliente_a"], "a"),
@@ -292,7 +298,7 @@ async def test_web_reservas_anonimiza_su_ficha_y_borra_email_canales_sesiones_y_
     )
     assert otra["email"] == f"b-{escenario['sufijo']}@mail.test" and otra["politica_version"] == "v1"
     assert await _filas_de_acceso_web(db_superuser, escenario["cliente_b"]) == {
-        "canales_cliente": 2,
+        "canales_cliente": 3,
         "sesiones_web": 1,
         "codigos_web": 1,
     }
@@ -312,7 +318,7 @@ async def test_web_reservas_con_el_contexto_de_a_no_anonimiza_una_ficha_de_b_ni_
             await tx.rollback()
     assert await db_superuser.fetchval("select email from public.end_customers where id = $1", escenario["cliente_b"])
     assert await _filas_de_acceso_web(db_superuser, escenario["cliente_b"]) == {
-        "canales_cliente": 2,
+        "canales_cliente": 3,
         "sesiones_web": 1,
         "codigos_web": 1,
     }
@@ -410,10 +416,10 @@ async def test_cascada_de_purga_como_purge_job(conectar_como, db_superuser, esce
     assert auth_ids == []  # sin tenant_users en este escenario
 
     fila = await db_superuser.fetchrow(
-        "select phone, name, channel_user_id, channel_user_hash from public.end_customers where id = $1",
+        "select phone, name, channel_user_hash from public.end_customers where id = $1",
         escenario["cliente_a"],
     )
-    assert fila["phone"] is None and fila["name"] is None and fila["channel_user_id"] is None
+    assert fila["phone"] is None and fila["name"] is None
     assert fila["channel_user_hash"]
     assert await db_superuser.fetchval("select count(*) from vault.secrets where id = $1", secreto) == 0
     actores = await db_superuser.fetch(
@@ -479,7 +485,7 @@ async def test_la_purga_borra_los_datos_de_la_web_y_devuelve_la_ruta_del_logo(co
         assert await db_superuser.fetchval(f"select count(*) from public.{tabla} where tenant_id = $1", tenant) == 0
     # el otro negocio conserva todo
     assert await _filas_de_acceso_web(db_superuser, escenario["cliente_b"]) == {
-        "canales_cliente": 2,
+        "canales_cliente": 3,
         "sesiones_web": 1,
         "codigos_web": 1,
     }

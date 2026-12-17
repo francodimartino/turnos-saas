@@ -180,10 +180,8 @@ async def escenario(db_superuser):
     )
     # Un turno de 10:00 a 10:30 del lunes y un bloqueo de todo el local de 11:00 a 11:15.
     cliente = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, channel, channel_user_id) "
-        "values ($1, 'telegram', $2) returning id",
+        "insert into public.end_customers (tenant_id) values ($1) returning id",
         a,
-        uuid.uuid4().hex,
     )
     await db_superuser.execute(
         "insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status) "

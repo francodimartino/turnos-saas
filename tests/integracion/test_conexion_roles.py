@@ -71,10 +71,15 @@ async def escenario(db_superuser, clave_hmac):
             tenant,
         )
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name) "
-            "values ($1, $2, 'telegram', $3, '+5491100000000', 'Nombre')",
+            "insert into public.end_customers (id, tenant_id, phone, name) values ($1, $2, '+5491100000000', 'Nombre')",
             cliente,
             tenant,
+        )
+        await db_superuser.execute(
+            "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
+            "values ($1, $2, 'telegram', $3, now())",
+            tenant,
+            cliente,
             f"tg-{clave}-{sufijo}",
         )
         await db_superuser.execute(

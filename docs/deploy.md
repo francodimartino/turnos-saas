@@ -496,6 +496,19 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
    cambio de `purge_tenant_data` y el job de purga se despliegan juntos**: la versión vieja del job no entiende la
    respuesta nueva de la función, así que la migración y el redeploy de `turnos-job-purga` van en la misma ventana y sin
    una purga en el medio (en el primer deploy no hay versión vieja: el job nace con la versión nueva).
+   **La última migración (`20260103004600`) borra las columnas `channel` y `channel_user_id` de `end_customers`** (el
+   canal vive solo en `canales_cliente`), la función `reclamar_avisos_telegram` y el trigger que copiaba el canal, y no se
+   puede deshacer: antes se hace un backup. Aborta sin borrar nada, con la cantidad de fichas afectadas, si alguna ficha
+   con canal viejo no tiene su fila en `canales_cliente`. `supabase db push` aplica **todas** las pendientes juntas, y el
+   código nuevo necesita las anteriores, así que hay dos casos:
+   - **Primer deploy, base vacía.** No hay datos ni servicios viejos: se aplican todas con `supabase db push` **antes**
+     de desplegar el código, y la verificación de esta migración no encuentra nada que perder.
+   - **Base con datos y servicios viejos corriendo.** Hay que aplicar primero todas las anteriores a esta, desplegar el
+     código nuevo (ya no lee las columnas) y recién después aplicar esta. La CLI no tiene un parámetro para parar en una
+     migración concreta (a confirmar con `supabase db push --help` de la versión instalada), así que el procedimiento es:
+     desde un checkout del commit anterior al merge de esta migración (que no tiene el archivo `20260103004600`) correr
+     `supabase db push --dry-run` y después `supabase db push`; desplegar los servicios; y, desde `main` ya con la
+     migración, `supabase db push --dry-run` (debe listar solo `20260103004600`) y `supabase db push`.
 2. **Cuenta del dueño y setup.** Crear en Supabase (Authentication > Users) la cuenta del primer administrador de la
    plataforma, y correr, con las contraseñas de los 8 roles generadas al azar en el gestor de contraseñas:
    `SETUP_DATABASE_URL=<...> python scripts/setup_proyecto.py --email <email> --pedir-passwords`. Inserta el primer

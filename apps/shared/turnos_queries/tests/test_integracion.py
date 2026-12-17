@@ -80,8 +80,7 @@ async def escenario(db_superuser):
             d["tenant"],
         )
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id, name) "
-            "values ($1, $2, 'telegram', 'u', 'Cliente')",
+            "insert into public.end_customers (id, tenant_id, name) values ($1, $2, 'Cliente')",
             d["cliente"],
             d["tenant"],
         )
@@ -231,11 +230,9 @@ async def test_busqueda_de_clientes_trata_porcentaje_guion_bajo_y_barra_como_lit
         ("C\\barra", "+5491100000003"),
     ):
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id, name, phone) "
-            "values ($1, $2, 'telegram', $3, $4, $5)",
+            "insert into public.end_customers (id, tenant_id, name, phone) values ($1, $2, $3, $4)",
             uuid.uuid4(),
             a["tenant"],
-            nombre,
             nombre,
             phone,
         )

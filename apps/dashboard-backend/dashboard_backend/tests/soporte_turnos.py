@@ -47,8 +47,6 @@ def fila_turno(tenant_id, **cambios):
         "google_calendar_event_id": None,
         "customer_name": "Cliente de prueba",
         "customer_phone": "+5491155500101",
-        "customer_channel": "telegram",
-        "customer_channel_user_id": CHAT_ID,
         "customer_deleted_at": None,
         "service_name": "Corte",
         "professional_name": "Profesional de prueba",
@@ -100,7 +98,7 @@ class ConnTurnos(ConnFalsa):
         self.detalle: dict | None = None
         self.vencidos_liberables: list[dict] = []  # lo que devuelve `release_expired_pending_overlaps`
         # Fichas con sus canales verificados, tal como las lee `SQL_FICHA_PARA_AVISO`; sin entrada se deduce del
-        # canal heredado de la fila del turno o del liberado (la base copió ese canal a `canales_cliente`).
+        # Telegram con `CHAT_ID` para la fila de un turno (salvo que esté anonimizado) o el canal del liberado.
         self.fichas: dict[uuid.UUID, dict | None] = {}
 
     def _ficha(self, cliente):
@@ -109,8 +107,10 @@ class ConnTurnos(ConnFalsa):
         for fila in (*self.turnos.values(), *self.vencidos_liberables):
             if fila.get("end_customer_id") == cliente:
                 borrado = fila.get("customer_deleted_at") is not None
-                canal = fila.get("customer_channel", fila.get("channel"))
-                ident = fila.get("customer_channel_user_id", fila.get("channel_user_id"))
+                if fila in self.turnos.values():
+                    canal, ident = "telegram", CHAT_ID
+                else:
+                    canal, ident = fila.get("channel"), fila.get("channel_user_id")
                 return ficha_de_canales([] if borrado or canal is None else [(canal, ident)], anonimizada=borrado)
         return None
 

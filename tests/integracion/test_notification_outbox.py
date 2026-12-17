@@ -22,8 +22,7 @@ async def escenario(db_superuser):
         "insert into public.tenants (id, name, slug) values ($1, 'Outbox', $2)", tenant, f"it-outbox-{tenant.hex[:8]}"
     )
     await db_superuser.execute(
-        "insert into public.end_customers (id, tenant_id, channel, channel_user_id) "
-        "values ($1, $2, 'telegram', 'u-outbox')",
+        "insert into public.end_customers (id, tenant_id) values ($1, $2)",
         cliente,
         tenant,
     )

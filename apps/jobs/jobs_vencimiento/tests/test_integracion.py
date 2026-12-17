@@ -79,16 +79,10 @@ class Mundo:
             await self.db.execute("update public.tenants set status = $2 where id = $1", d["tenant"], estado)
         return d
 
-    async def ficha(self, t: dict, canales=(), *, heredado: str | None = None, anonimizada: bool = False) -> uuid.UUID:
-        """Una ficha con los `canales` [(canal, identificador, verificado)] y, opcional, el Telegram heredado."""
+    async def ficha(self, t: dict, canales=(), *, anonimizada: bool = False) -> uuid.UUID:
+        """Una ficha con los `canales` [(canal, identificador, verificado)]."""
         cliente = uuid.uuid4()
-        await self.db.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id) values ($1, $2, $3, $4)",
-            cliente,
-            t["tenant"],
-            "telegram" if heredado else None,
-            heredado,
-        )
+        await self.db.execute("insert into public.end_customers (id, tenant_id) values ($1, $2)", cliente, t["tenant"])
         for canal, identificador, verificado in canales:
             await self.db.execute(
                 "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
@@ -220,7 +214,7 @@ async def test_cada_ficha_con_algun_canal_verificado_recibe_su_aviso_con_el_mejo
     conectar_como, db_superuser, mundo
 ):
     t = await mundo.tenant()
-    solo_telegram = await mundo.ficha(t, [("telegram", "tg-1", True)], heredado="tg-1")
+    solo_telegram = await mundo.ficha(t, [("telegram", "tg-1", True)])
     telegram_y_email = await mundo.ficha(t, [("email", "a@example.com", True), ("telegram", "tg-2", True)])
     solo_email = await mundo.ficha(t, [("email", "b@example.com", True)])
     solo_whatsapp = await mundo.ficha(t, [("whatsapp", "wa-1", True)])
@@ -250,7 +244,7 @@ async def test_ficha_anonimizada_sin_canales_o_con_canal_sin_verificar_no_recibe
     conectar_como, db_superuser, mundo
 ):
     t = await mundo.tenant()
-    anonimizada = await mundo.ficha(t, [("telegram", "tg-an", True)], heredado="tg-an")
+    anonimizada = await mundo.ficha(t, [("telegram", "tg-an", True)])
     sin_canales = await mundo.ficha(t)
     sin_verificar = await mundo.ficha(t, [("email", "d@example.com", False)])
     cancelados = []
@@ -267,7 +261,7 @@ async def test_ficha_anonimizada_sin_canales_o_con_canal_sin_verificar_no_recibe
 
 async def test_tenant_suspendido_cancela_sin_encolar(conectar_como, db_superuser, mundo):
     t = await mundo.tenant(estado="suspended")
-    cliente = await mundo.ficha(t, [("telegram", "tg-s", True)], heredado="tg-s")
+    cliente = await mundo.ficha(t, [("telegram", "tg-s", True)])
     turno, _ = await mundo.pendiente_vencido(t, cliente)
     await _correr(conectar_como)
     assert await _estado(db_superuser, turno) == "cancelled"
@@ -310,7 +304,7 @@ async def test_dos_tenants_con_vencidos_cada_aviso_queda_en_su_tenant(conectar_c
 async def test_el_job_no_reclama_ni_envia_ni_registra_envios(conectar_como, db_superuser, mundo):
     """La fila queda como nació: sin reclamo (ni intentos ni arriendo) y sin registro de envío."""
     t = await mundo.tenant()
-    cliente = await mundo.ficha(t, [("telegram", "tg-n", True)], heredado="tg-n")
+    cliente = await mundo.ficha(t, [("telegram", "tg-n", True)])
     await mundo.pendiente_vencido(t, cliente)
     await _correr(conectar_como)
     (antes,) = await _filas(db_superuser, t["tenant"], PLANTILLA_VENCIMIENTO)

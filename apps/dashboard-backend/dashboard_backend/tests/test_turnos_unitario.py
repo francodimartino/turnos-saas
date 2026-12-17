@@ -421,14 +421,7 @@ async def test_un_fallo_de_calendar_no_revierte_el_turno_ni_devuelve_500_y_queda
 
 async def test_un_cliente_anonimizado_no_recibe_aviso_ni_se_pierde_el_cambio():
     app, conn, _, bot = app_turnos()
-    fila = _turno(
-        conn,
-        customer_deleted_at=INICIO,
-        customer_channel=None,
-        customer_channel_user_id=None,
-        customer_name=None,
-        customer_phone=None,
-    )
+    fila = _turno(conn, customer_deleted_at=INICIO, customer_name=None, customer_phone=None)
     r = await http(app).post(f"/turnos/{fila['id']}/aprobar", headers=_h())
     assert r.status_code == 200
     assert r.json()["aviso"] == "cliente_anonimizado"
@@ -438,7 +431,8 @@ async def test_un_cliente_anonimizado_no_recibe_aviso_ni_se_pierde_el_cambio():
 
 async def test_un_cliente_sin_canal_no_recibe_aviso():
     app, conn, _, bot = app_turnos()
-    fila = _turno(conn, customer_channel=None, customer_channel_user_id=None)
+    fila = _turno(conn)
+    conn.fichas[fila["end_customer_id"]] = ficha_de_canales([])
     r = await http(app).post(f"/turnos/{fila['id']}/aprobar", headers=_h())
     assert r.status_code == 200
     assert r.json()["aviso"] == "sin_canal"
@@ -602,17 +596,7 @@ async def test_ficha_solo_telegram_se_avisa_al_instante_y_la_fila_se_cierra(ruta
 async def test_con_otro_canal_verificado_la_fila_se_encola_y_queda_pending_sin_envio(ruta, plantilla, cambios, canales):
     canales, canal_esperado = canales
     app, conn, _, bot = app_turnos()
-    # Una ficha solo email tiene el canal heredado nulo (`end_customers.channel`): la base lo devuelve null.
-    solo_chat = [c for c in canales if c[0] in ("telegram", "whatsapp")]
-    heredado = (
-        {"customer_channel": solo_chat[0][0], "customer_channel_user_id": solo_chat[0][1]}
-        if solo_chat
-        else {
-            "customer_channel": None,
-            "customer_channel_user_id": None,
-        }
-    )
-    fila = _turno(conn, **cambios, **heredado)
+    fila = _turno(conn, **cambios)
     conn.fichas[fila["end_customer_id"]] = ficha_de_canales(canales)
     r = await _cambiar(app, fila, ruta)
     assert r.status_code == 200, r.text
@@ -626,7 +610,7 @@ async def test_con_otro_canal_verificado_la_fila_se_encola_y_queda_pending_sin_e
 @pytest.mark.parametrize(("ruta", "plantilla", "cambios"), CAMBIOS)
 async def test_ficha_anonimizada_no_encola_y_el_cambio_se_hace(ruta, plantilla, cambios):
     app, conn, _, bot = app_turnos()
-    fila = _turno(conn, **cambios, customer_deleted_at=INICIO, customer_channel=None, customer_channel_user_id=None)
+    fila = _turno(conn, **cambios, customer_deleted_at=INICIO)
     r = await _cambiar(app, fila, ruta)
     assert r.status_code == 200, r.text
     assert r.json()["aviso"] == "cliente_anonimizado" and not _outbox(conn, "enqueue_notification")
@@ -636,7 +620,8 @@ async def test_ficha_anonimizada_no_encola_y_el_cambio_se_hace(ruta, plantilla, 
 @pytest.mark.parametrize(("ruta", "plantilla", "cambios"), CAMBIOS)
 async def test_ficha_sin_ningun_canal_verificado_no_encola_y_el_cambio_se_hace(ruta, plantilla, cambios):
     app, conn, _, bot = app_turnos()
-    fila = _turno(conn, **cambios, customer_channel=None, customer_channel_user_id=None)
+    fila = _turno(conn, **cambios)
+    conn.fichas[fila["end_customer_id"]] = ficha_de_canales([])
     r = await _cambiar(app, fila, ruta)
     assert r.status_code == 200, r.text
     assert r.json()["aviso"] == "sin_canal" and not _outbox(conn, "enqueue_notification")
@@ -1093,8 +1078,8 @@ async def test_mover_sobre_un_pendiente_vencido_lo_libera_mueve_y_avisa_por_el_o
     assert len(_outbox(conn, "enqueue_notification")) == 2  # el del liberado y el "turno_movido" del cliente
 
 
-def _liberado_sin_canal_heredado(conn, canales, anonimizada=False):
-    """Un pending vencido cuya ficha no tiene canal heredado: la base no la devuelve y se busca en el turno."""
+def _liberado_sin_canal_de_chat(conn, canales, anonimizada=False):
+    """Un pending vencido cuya ficha no tiene canal de chat: la base no la devuelve y se busca en el turno."""
     cliente = uuid.uuid4()
     liberado = vencido_liberable(
         TENANT, channel=None, channel_user_id=None, notify=False, end_customer_id=None, cliente_del_turno=cliente
@@ -1109,7 +1094,7 @@ async def test_el_vencimiento_al_liberar_se_encola_para_fichas_con_otros_canales
     canales, canal_esperado = canales
     app, conn, _, bot = app_turnos()
     _alta_ok(conn)
-    cliente, liberado = _liberado_sin_canal_heredado(conn, canales)
+    cliente, liberado = _liberado_sin_canal_de_chat(conn, canales)
     r = await http(app).post("/turnos", json=_cuerpo_alta(), headers=_h())
     assert r.status_code == 201, r.text
     ((_, args),) = _avisos_de_vencimiento(conn)
@@ -1118,10 +1103,10 @@ async def test_el_vencimiento_al_liberar_se_encola_para_fichas_con_otros_canales
     assert not bot.mensajes and not _outbox(conn, "complete_notification_outbox")  # queda pending
 
 
-async def test_el_vencimiento_de_una_ficha_solo_telegram_sin_canal_heredado_se_envia_al_instante():
+async def test_el_vencimiento_de_una_ficha_solo_telegram_sin_notify_de_la_base_se_envia_al_instante():
     app, conn, _, bot = app_turnos()
     _alta_ok(conn)
-    _liberado_sin_canal_heredado(conn, [("telegram", "777000222")])
+    _liberado_sin_canal_de_chat(conn, [("telegram", "777000222")])
     r = await http(app).post("/turnos", json=_cuerpo_alta(), headers=_h())
     assert r.status_code == 201, r.text
     ((_, args),) = _avisos_de_vencimiento(conn)
@@ -1133,7 +1118,7 @@ async def test_el_vencimiento_de_una_ficha_solo_telegram_sin_canal_heredado_se_e
 async def test_el_vencimiento_al_liberar_no_encola_para_fichas_anonimizadas_o_sin_canal(canales, anonimizada):
     app, conn, _, bot = app_turnos()
     _alta_ok(conn)
-    _liberado_sin_canal_heredado(conn, canales, anonimizada=anonimizada)
+    _liberado_sin_canal_de_chat(conn, canales, anonimizada=anonimizada)
     r = await http(app).post("/turnos", json=_cuerpo_alta(), headers=_h())
     assert r.status_code == 201, r.text
     assert not _avisos_de_vencimiento(conn) and not bot.mensajes
@@ -1142,7 +1127,7 @@ async def test_el_vencimiento_al_liberar_no_encola_para_fichas_anonimizadas_o_si
 async def test_mover_sobre_un_pendiente_vencido_de_una_ficha_con_email_encola_el_vencimiento_sin_enviarlo():
     app, conn, _, bot = app_turnos()
     fila = _turno(conn, status="confirmed", pending_expires_at=None)
-    cliente, _ = _liberado_sin_canal_heredado(conn, [("telegram", "777000222"), ("email", "otro@ejemplo.ar")])
+    cliente, _ = _liberado_sin_canal_de_chat(conn, [("telegram", "777000222"), ("email", "otro@ejemplo.ar")])
     r = await http(app).post(f"/turnos/{fila['id']}/mover", json={"start_at": NUEVO_INICIO.isoformat()}, headers=_h())
     assert r.status_code == 200, r.text
     ((_, args),) = _avisos_de_vencimiento(conn)
