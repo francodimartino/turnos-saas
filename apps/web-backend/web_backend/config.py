@@ -20,6 +20,9 @@ Acceso de clientes con código por email (ARCHITECTURE.md §2.12):
   RESEND_API_KEY           clave de Resend para enviar el código.
   EMAIL_REMITENTE          remitente `@agendemos.ar` (o `Nombre <dirección>`).
   CODIGOS_LIMITE_EMAIL_HORA  códigos que se pueden pedir por hora para un mismo email (defecto 5; entero 1 a 1000).
+  CODIGOS_LIMITE_EMAIL_TOTAL_HORA  códigos que se pueden pedir por hora para un mismo email sumando todos los negocios
+                           (defecto 10; entero 1 a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor
+                           impide arrancar).
   CODIGOS_LIMITE_IP_HORA   códigos que se pueden pedir por hora desde una misma IP (defecto 20; entero 1 a 1000).
   CODIGO_LIMITE_FALLOS_IP  intentos fallidos que una misma IP puede gastar sobre el código vigente de un email
                            (defecto 3; entero de 1 a 4: siempre menor que los 5 intentos que admite cada código, para
@@ -63,6 +66,7 @@ LIMITE_BODY_DEFECTO = 16 * 1024
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 MIN_LARGO_CLAVE_HMAC = 32
 LIMITE_CODIGOS_EMAIL_DEFECTO = 5
+LIMITE_CODIGOS_EMAIL_TOTAL_DEFECTO = 10
 LIMITE_CODIGOS_IP_DEFECTO = 20
 LIMITE_CODIGOS_MAXIMO = 1000
 LIMITE_FALLOS_IP_CODIGO_DEFECTO = 3
@@ -93,6 +97,15 @@ def _limite_por_hora(entorno: Mapping[str, str], nombre: str, defecto: int) -> i
     return valor
 
 
+def _validar_limite_total_de_codigos(por_email: int, total: int) -> None:
+    if not 1 <= total <= LIMITE_CODIGOS_MAXIMO:
+        raise ConfigInvalida(f"CODIGOS_LIMITE_EMAIL_TOTAL_HORA debe estar entre 1 y {LIMITE_CODIGOS_MAXIMO}")
+    if total < por_email:
+        raise ConfigInvalida(
+            f"CODIGOS_LIMITE_EMAIL_TOTAL_HORA no puede ser menor que CODIGOS_LIMITE_EMAIL_HORA ({total} < {por_email})"
+        )
+
+
 def _validar_limites_de_fallos(por_codigo: int, por_hora: int) -> None:
     if not 1 <= por_codigo < MAX_INTENTOS:
         raise ConfigInvalida(
@@ -119,6 +132,7 @@ class Config:
     ip: ConfigIp = ConfigIp()
     limite_codigos_por_email: int = LIMITE_CODIGOS_EMAIL_DEFECTO
     limite_codigos_por_ip: int = LIMITE_CODIGOS_IP_DEFECTO
+    limite_codigos_por_email_total: int = LIMITE_CODIGOS_EMAIL_TOTAL_DEFECTO
     limite_fallos_por_ip_codigo: int = LIMITE_FALLOS_IP_CODIGO_DEFECTO
     limite_fallos_por_ip_hora: int = LIMITE_FALLOS_IP_HORA_DEFECTO
     limite_reservas_por_ip: int = LIMITE_RESERVAS_IP_DEFECTO
@@ -129,6 +143,7 @@ class Config:
 
     def __post_init__(self) -> None:
         # También al construirla a mano: ninguna combinación inválida llega a funcionar.
+        _validar_limite_total_de_codigos(self.limite_codigos_por_email, self.limite_codigos_por_email_total)
         _validar_limites_de_fallos(self.limite_fallos_por_ip_codigo, self.limite_fallos_por_ip_hora)
 
     @classmethod
@@ -172,6 +187,9 @@ class Config:
                 entorno, "CODIGOS_LIMITE_EMAIL_HORA", LIMITE_CODIGOS_EMAIL_DEFECTO
             ),
             limite_codigos_por_ip=_limite_por_hora(entorno, "CODIGOS_LIMITE_IP_HORA", LIMITE_CODIGOS_IP_DEFECTO),
+            limite_codigos_por_email_total=_limite_por_hora(
+                entorno, "CODIGOS_LIMITE_EMAIL_TOTAL_HORA", LIMITE_CODIGOS_EMAIL_TOTAL_DEFECTO
+            ),
             limite_fallos_por_ip_codigo=entero(
                 entorno.get("CODIGO_LIMITE_FALLOS_IP"), "CODIGO_LIMITE_FALLOS_IP", LIMITE_FALLOS_IP_CODIGO_DEFECTO
             ),

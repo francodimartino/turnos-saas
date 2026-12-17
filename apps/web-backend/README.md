@@ -18,7 +18,7 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   credenciales) para armar la URL pública del logo, y `DB_STATEMENT_CACHE_SIZE` (`0` si se conecta por el pooler de
   Supabase en modo transacción). El servicio no tiene ninguna clave de Storage ni de Supabase. Del
   acceso por código: `WEB_CLAVE_HMAC`, `TURNSTILE_SECRET_KEY`, `RESEND_API_KEY`, `EMAIL_REMITENTE`,
-  `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_IP_HORA`, `CODIGO_LIMITE_FALLOS_IP`, `CODIGO_LIMITE_FALLOS_IP_HORA`,
+  `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, `CODIGOS_LIMITE_IP_HORA`, `CODIGO_LIMITE_FALLOS_IP`, `CODIGO_LIMITE_FALLOS_IP_HORA`,
   `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo). De las reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por
   hora desde una misma IP en un negocio; defecto 10, entero de 1 a 1000).
 - `app.py`: fábrica de la app. Middlewares, de afuera hacia adentro: log de la petición (sin query ni cuerpo), headers de
@@ -81,6 +81,16 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   hora); la respuesta es la misma para los dos y no dice el contador. Un pedido rechazado no cuenta. La IP sale del
   encabezado de `LOGIN_IP_HEADER` (`CF-Connecting-IP` detrás de Cloudflare; con `X-Forwarded-For`,
   `LOGIN_PROXIES_CONFIABLES`) y solo se guarda su HMAC.
+- **Tope general por email, sumando todos los negocios** (`CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, 10 por defecto; entero de 1
+  a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor impide arrancar). Sin él, una persona podría
+  recibir 5 códigos por hora de cada negocio. Se cuenta en `pedidos_codigo_web_global`, una tabla que no es de ningún
+  negocio y que el rol `web_reservas` no puede leer ni escribir: solo ejecuta `registrar_pedido_codigo_global`, que
+  cuenta y registra en un paso y devuelve únicamente si se admite y cuánto esperar. Guarda un HMAC del email con un
+  dominio propio y sin el negocio (no coincide con el `email_hash` de `codigos_web`), y cada llamada borra los
+  registros de más de una hora de todos los emails. Se consulta después de los topes por negocio y de sus locks y es lo
+  último que toma un lock, así que no puede formar un deadlock con ellos. Al pasarse, la misma respuesta 429 que los
+  otros topes. Un pedido rechazado por cualquiera de los tres no cuenta en ninguno; si el envío falla, el pedido sí
+  cuenta.
 - **Topes de intentos fallidos por IP** (al canjear, en `POST /sesion` y en `POST /sesion/reautenticar`, que comparten el
   mismo conteo). Cada código admite 5 intentos en total; quien conozca el email de otra persona podría gastarlos desde su
   conexión y dejarla sin entrar, y un tope solo por hora no alcanza (5 intentos entran en cualquier tope razonable). Por
