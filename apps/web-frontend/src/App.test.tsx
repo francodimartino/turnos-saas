@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { NoDisponible } from "./paginas/NoDisponible";
+import { EMAIL_CONTACTO } from "./contacto";
 import { VERSION_POLITICA } from "./politica";
 
 function irA(ruta: string) {
@@ -20,6 +21,14 @@ describe("páginas públicas", () => {
     expect(screen.getByRole("heading", { name: "Cómo funciona" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Contacto" })).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
+  });
+
+  it("/ ofrece el email de contacto como enlace mailto accesible", () => {
+    irA("/");
+    const enlace = screen.getByRole("link", { name: EMAIL_CONTACTO });
+    expect(EMAIL_CONTACTO).toBe("hola@agendemos.ar");
+    expect(enlace).toBeVisible();
+    expect(enlace).toHaveAttribute("href", "mailto:hola@agendemos.ar");
   });
 
   it("/privacidad muestra el aviso de texto provisorio y la versión de la política", () => {
