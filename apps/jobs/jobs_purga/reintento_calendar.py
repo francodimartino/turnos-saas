@@ -10,7 +10,9 @@ paso del job de purga vuelve a intentarlo cada día con las funciones de base `l
    el evento con un tope de tiempo por evento y otro para toda la corrida;
 3. otra transacción corta registra el resultado.
 
-Un fallo de una limpieza no corta las demás. Sin integración (credenciales ya borradas) no hay nada que probar
+Un evento que Google dice que no existe (404 o 410) cuenta como limpio: no hay nada que borrar, y una limpieza que
+registra un id que quizá nunca llegó a crearse no puede quedar alertando para siempre. Un fallo de una limpieza no
+corta las demás. Sin integración (credenciales ya borradas) no hay nada que probar
 con Google, pero sí se registra un reintento fallido con motivo `sin_integracion` en cada corrida: suma intentos y
 llega al umbral como cualquier otra. Superado el umbral se alerta con un mensaje aparte que pide descartarla a
 mano (`discard_calendar_scrub`), y NO hace fallar el job: el reintento diario no puede arreglarla. Sin Google
@@ -43,6 +45,7 @@ log = logging.getLogger("jobs_purga")
 
 MOTIVO_CALENDAR_NO_CONFIGURADO = "calendar_no_configurado"
 MOTIVO_TIMEOUT = "timeout"
+MOTIVO_EVENTO_NO_ENCONTRADO = "evento_no_encontrado"  # lo que devuelve `anonimizar_eventos` ante un 404 o 410
 MOTIVO_INESPERADO = "error_inesperado"
 MOTIVO_SIN_INTEGRACION = "sin_integracion"
 
@@ -119,7 +122,9 @@ async def _limpiar(
     except Exception as error:  # noqa: BLE001 - un fallo no corta el resto
         log.error("calendar_reintento_inesperado", extra={"motivo": type(error).__name__})
         return MOTIVO_INESPERADO
-    return fallidos[0].motivo if fallidos else None
+    if fallidos and fallidos[0].motivo != MOTIVO_EVENTO_NO_ENCONTRADO:
+        return fallidos[0].motivo
+    return None  # limpio, o el evento ya no existe en Google (404 o 410): no hay nada que limpiar
 
 
 async def _registrar(pool: Any, fila: Any, resuelta: bool, motivo: str | None) -> bool:

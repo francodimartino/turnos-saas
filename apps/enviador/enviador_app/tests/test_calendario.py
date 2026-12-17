@@ -6,7 +6,6 @@ token revocado). Lo que depende de SQL está en los tests de integración.
 """
 
 import asyncio
-import json
 import logging
 import uuid
 
@@ -178,31 +177,70 @@ async def test_una_cancelacion_en_el_ultimo_reclamo_cuando_falla_buscar_la_integ
     assert m.fallos_calendario == [(str(TENANT), f["id"], "error_inesperado", "evento-viejo")]
 
 
-async def test_cerrar_agotada_de_una_cancelacion_deja_visible_el_evento_guardado():
+async def test_cerrar_agotada_de_una_fila_de_calendar_la_cierra_failed_y_registra_en_una_sola_llamada():
     f, m, t, g, proc = _escenario(estado="cancelled", evento_id="evento-viejo", intentos=MAX_INTENTOS)
     assert await proc.cerrar_agotada(f) is True
-    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", "evento-viejo")]
-    assert _cierre(m, f)[0] == "failed"
+    # la base infiere el evento (guardado, determinístico o ninguno) y comprueba la integración: acá no se decide
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", None)] and m.inferidos == [True]
+    assert _cierre(m, f) == ("failed", "plazo_agotado", None, str(TENANT)) and len(m.cierres) == 1
 
 
-async def test_cerrar_agotada_de_una_cancelacion_sin_id_guardado_reporta_el_id_determinístico():
+async def test_cerrar_agotada_con_la_entrega_de_calendar_ya_enviada_cierra_sent_sin_registrar_un_fallo():
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS)
+    m.entregas[(f["id"], "calendar")] = ("sent", None)
+    assert await proc.cerrar_agotada(f) is True
+    assert m.fallos_calendario == [] and _cierre(m, f)[0] == "sent"
+
+
+async def test_cerrar_agotada_con_reclamos_disponibles_no_registra_ni_cierra_nada():
+    f, m, t, g, proc = _escenario(intentos=2)
+    assert await proc.cerrar_agotada(f) is False and m.fallos_calendario == [] and m.cierres == []
+
+
+@pytest.mark.parametrize("falla", ["error", "plazo"])
+async def test_cerrar_agotada_si_no_se_pudo_registrar_el_fallo_la_fila_no_se_cierra(falla):
+    f, m, t, g, _ = _escenario(estado="cancelled", intentos=MAX_INTENTOS)
+    if falla == "error":
+        m.falla_registrar_fallo = RuntimeError("base caída")
+    else:
+        m.demora_registrar_fallo = 3600
+    proc = _procesador(m, g, plazo_registro_seg=0.05)
+    assert await proc.cerrar_agotada(f) is False
+    assert m.cierres == [] and m.fallos_calendario == []  # sigue pending: la baja del reclamo deja el registro
+
+
+@pytest.mark.parametrize("falla", ["error", "plazo", "fila_ya_cerrada"])
+async def test_el_ultimo_intento_no_cierra_la_fila_si_no_se_pudo_registrar_el_fallo(falla):
+    f, m, t, g, _ = _escenario(estado="cancelled", intentos=MAX_INTENTOS)
+    g.errores = [500]
+    if falla == "error":
+        m.falla_registrar_fallo = RuntimeError("base caída")
+    elif falla == "plazo":
+        m.demora_registrar_fallo = 3600
+    else:
+        m.cierres_perdidos.add(f["id"])
+    proc = _procesador(m, g, plazo_registro_seg=0.05)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada"  # no se contó como fallo registrado: no hay constancia
+    if falla != "fila_ya_cerrada":
+        assert m.cierres == [] and m.fallos_calendario == []
+    assert t["evento_id"] is None
+
+
+async def test_si_falla_leer_el_turno_la_fila_no_se_cierra_y_la_retoma_el_reclamo():
     f, m, t, g, proc = _escenario(estado="cancelled", intentos=MAX_INTENTOS)
-    await proc.cerrar_agotada(f)
-    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", id_evento_de_turno(t["booking_id"]))]
+    m.falla_resolver = True
+    with pytest.raises(RuntimeError):
+        await _procesar(proc, f)
+    assert m.cierres == [] and m.fallos_calendario == []
 
 
-async def test_cerrar_agotada_si_no_puede_leer_el_turno_reporta_el_id_determinístico_del_turno_de_la_fila():
-    f, m, t, g, proc = _escenario(estado="cancelled", evento_id="evento-viejo", intentos=MAX_INTENTOS)
-    m.falla_leer_turno = RuntimeError("base caída")
-    await proc.cerrar_agotada(f)
-    del_turno_de_la_fila = uuid.UUID(json.loads(f["params"])["booking_id"])
-    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", id_evento_de_turno(del_turno_de_la_fila))]
+async def test_los_motivos_de_calendar_entran_enteros_en_el_codigo_de_la_entrega():
+    from enviador_app import calendario
+    from enviador_app.procesador import MAX_CODIGO_ERROR
 
-
-async def test_cerrar_agotada_de_una_creacion_no_reporta_nada_si_el_turno_sigue_confirmado_con_evento():
-    f, m, t, g, proc = _escenario(evento_id="evento-viejo", intentos=MAX_INTENTOS)
-    await proc.cerrar_agotada(f)
-    assert m.fallos_calendario == [(str(TENANT), f["id"], "plazo_agotado", None)]
+    motivos = [v for k, v in vars(calendario).items() if k.startswith("MOTIVO_") and isinstance(v, str)]
+    assert motivos and all(len(m) <= MAX_CODIGO_ERROR for m in motivos), motivos
 
 
 async def test_una_creacion_que_pudo_dejar_un_evento_y_falla_en_el_ultimo_reclamo_lo_deja_visible():
@@ -253,10 +291,10 @@ async def test_sin_calendar_conectado_tampoco_hace_falta_la_configuracion_de_goo
 async def test_con_calendar_conectado_pero_sin_configuracion_de_google_la_fila_reintenta_y_despues_falla_visible():
     f, m, t, g, proc = _escenario(google=None)
     salida = await _procesar(proc, f)
-    assert (salida.tipo, salida.motivo) == ("reprogramada", "calendario_no_configurado")
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "sin_config_google")
     f2, m2, t2, g2, proc2 = _escenario(google=None, intentos=MAX_INTENTOS)
     assert (await _procesar(proc2, f2)).tipo == "fallo"
-    assert [(c[2], c[3]) for c in m2.fallos_calendario] == [("calendario_no_configurado", None)]
+    assert [(c[2], c[3]) for c in m2.fallos_calendario] == [("sin_config_google", None)]
 
 
 async def test_el_turno_inexistente_descarta_la_fila_sin_hablar_con_google():
@@ -275,15 +313,16 @@ async def test_si_la_entrega_ya_figura_enviada_cierra_la_fila_sin_volver_a_habla
     assert _cierre(m, f)[0] == "sent"
 
 
-async def test_un_negocio_inactivo_descarta_la_fila_como_las_demas():
+async def test_un_negocio_inactivo_sincroniza_igual_para_no_dejar_eventos_con_el_nombre_de_una_persona():
     f = _fila()
     m = Mundo()
-    t = m.con_turno(f)
+    t = m.con_turno(f, estado="cancelled", evento_id="evento-viejo")
     m.con_calendario(t)
     m.destinos[f["id"]][0]["tenant_active"] = False
     g = GoogleSimulado(m)
+    g.eventos["evento-viejo"] = {}
     salida = await _procesar(_procesador(m, g), f)
-    assert (salida.tipo, salida.motivo) == ("descartada", "tenant_inactivo") and g.pedidos == []
+    assert salida.tipo == "enviada" and g.eventos == {} and t["evento_id"] is None
 
 
 # --- El evento se borró a mano en Google --------------------------------------------------------------------------
@@ -324,7 +363,6 @@ async def test_un_token_vencido_reintenta_y_en_el_ultimo_intento_falla_visible_s
     assert (salida.tipo, salida.motivo) == ("fallo", "token_vencido")
     assert _cierre(m, ultima)[:2] == ("failed", "token_vencido")
     assert m.fallos_calendario == [(str(TENANT), ultima["id"], "token_vencido", None)]
-    assert m.entregas[(ultima["id"], "calendar")] == ("failed", "token_vencido")
 
 
 async def test_un_5xx_de_google_reintenta_con_espera_creciente_hasta_el_tope():

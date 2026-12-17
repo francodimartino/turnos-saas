@@ -707,6 +707,108 @@ async def test_una_creacion_dudosa_que_no_se_logra_deja_el_evento_posible_visibl
     }  # con la integración, el reintento de limpiezas puede anonimizar el evento aunque ningún turno lo tenga
 
 
+async def test_una_fila_de_calendar_que_agota_los_reclamos_sin_cerrarse_deja_su_registro_al_darse_de_baja(
+    conectar_como, db_superuser, negocios
+):
+    """El proceso murió (o lo apagaron) en el último intento: el reclamo la da de baja y no puede dejarla muda."""
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    await db_superuser.execute("update public.bookings set status = 'cancelled' where id = $1", d["booking"])
+    id_ = await _encolar_sincronizacion(db_superuser, d, intentos=5)
+    env = _enviador_con_google(await conectar_como("enviador"), GoogleSimulado())
+    await env.ciclo(asyncio.Event())
+    fila = await _fila(db_superuser, id_)
+    assert (fila["status"], fila["attempts"]) == ("failed", 5)  # no se volvió a procesar: la dio de baja el reclamo
+    integracion = await db_superuser.fetchval(
+        "select id from public.tenant_integrations where tenant_id = $1 and integration_type = 'google_calendar'",
+        d["tenant"],
+    )
+    auditoria = await db_superuser.fetch(
+        "select action, entity_id, metadata from public.audit_log "
+        "where tenant_id = $1 and action in ('calendar_sync_failed', 'calendar_scrub_failed') order by action",
+        d["tenant"],
+    )
+    assert [(a["action"], a["entity_id"], json.loads(a["metadata"])) for a in auditoria] == [
+        (
+            "calendar_scrub_failed",
+            None,
+            {
+                "event_id": str(d["booking"]).replace("-", ""),
+                "motivo": "reclamos_agotados",
+                "integration_id": str(integracion),
+            },
+        ),
+        ("calendar_sync_failed", d["booking"], {"estado": "cancelled", "motivo": "reclamos_agotados"}),
+    ]
+
+
+async def test_si_el_apagado_libera_la_fila_en_el_ultimo_intento_el_reclamo_siguiente_la_da_de_baja_con_su_registro(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    await db_superuser.execute("update public.bookings set status = 'cancelled' where id = $1", d["booking"])
+    id_ = await _encolar_sincronizacion(db_superuser, d, intentos=4)
+    enviador = await conectar_como("enviador")
+    reclamadas = await enviador.fetch("select * from public.claim_notification_outbox(10, 300, 5)")
+    assert [r["id"] for r in reclamadas] == [id_] and reclamadas[0]["attempts"] == 5  # es el último reclamo
+    async with enviador.transaction():  # el apagado la devuelve a `pending`, disponible ya
+        await enviador.execute("select set_config('app.current_tenant_id', $1, true)", str(d["tenant"]))
+        assert await enviador.fetchval(
+            "select public.complete_notification_outbox($1, 'pending', 'enviador_detenido', 0)", id_
+        )
+    await enviador.fetch("select * from public.claim_notification_outbox(10, 300, 5)")
+    assert (await _fila(db_superuser, id_))["status"] == "failed"
+    acciones = await db_superuser.fetch(
+        "select action from public.audit_log where tenant_id = $1 order by action", d["tenant"]
+    )
+    assert [a["action"] for a in acciones if a["action"].startswith("calendar_")] == [
+        "calendar_scrub_failed",
+        "calendar_sync_failed",
+    ]
+
+
+async def test_una_baja_por_reclamos_agotados_de_un_negocio_sin_calendar_no_deja_una_limpieza_imposible(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await db_superuser.execute("update public.bookings set status = 'cancelled' where id = $1", d["booking"])
+    await _encolar_sincronizacion(db_superuser, d, intentos=5)
+    await _enviador_con_google(await conectar_como("enviador"), GoogleSimulado()).ciclo(asyncio.Event())
+    acciones = await db_superuser.fetch("select action from public.audit_log where tenant_id = $1", d["tenant"])
+    assert [a["action"] for a in acciones] == ["calendar_sync_failed"]
+
+
+async def test_la_baja_por_reclamos_agotados_no_cambia_nada_para_las_filas_que_no_son_de_calendar(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios()
+    id_ = await _encolar_negocio(db_superuser, d)
+    await db_superuser.execute("update public.notification_outbox set attempts = 5 where id = $1", id_)
+    await _enviador(await conectar_como("enviador"), BotApi(), CorreoSimulado()).ciclo(asyncio.Event())
+    fila = await _fila(db_superuser, id_)
+    assert (fila["status"], fila["last_error"]) == ("failed", "intentos agotados sin confirmacion de envio")
+    assert await db_superuser.fetchval("select count(*) from public.audit_log where tenant_id = $1", d["tenant"]) == 0
+
+
+async def test_un_cierre_fallido_registra_y_cierra_en_una_sola_transaccion(conectar_como, db_superuser, negocios):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    id_ = await _encolar_sincronizacion(db_superuser, d, intentos=4)
+    google = GoogleSimulado()
+    google.errores = [503]
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    fila = await _fila(db_superuser, id_)
+    assert (fila["status"], fila["last_error"]) == ("failed", "http_503")
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.audit_log where tenant_id = $1 and action = 'calendar_sync_failed'",
+            d["tenant"],
+        )
+        == 1
+    )
+
+
 async def test_dos_negocios_sincronizan_cada_uno_su_turno_con_su_integracion(conectar_como, db_superuser, negocios):
     a, b = await negocios(bot=False), await negocios(bot=False)
     await _con_calendar(conectar_como, a, refresh="refresh-de-a")

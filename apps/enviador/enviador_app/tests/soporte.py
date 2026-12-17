@@ -126,6 +126,9 @@ class Mundo:
         self.guardados = []  # (tenant del contexto, id de la fila, id del evento, id previo) de cada guardado
         self.fallos_calendario = []  # (tenant del contexto, id de la fila, motivo, id del evento) de cada fallo
         self.falla_guardar_evento = None
+        self.falla_registrar_fallo = None  # `registrar_fallo_calendar` falla: la fila no se cierra
+        self.demora_registrar_fallo = 0.0
+        self.inferidos = []  # el `p_inferir_evento` de cada fallo registrado
         self.demora_guardar_evento = 0.0
         self.falla_leer_turno = None
         self.falla_find_integration = None
@@ -252,8 +255,15 @@ class Conexion(TransaccionPorExecute):
             turno["evento_id"] = args[1]
             return True
         if "registrar_fallo_calendar" in sql:
-            self.m.fallos_calendario.append((self.contexto, *args))
-            return True
+            if self.m.demora_registrar_fallo:
+                await asyncio.sleep(self.m.demora_registrar_fallo)
+            if self.m.falla_registrar_fallo is not None:
+                raise self.m.falla_registrar_fallo
+            # la función de la base cierra la fila `failed` y deja el registro en la misma transacción
+            self.m.fallos_calendario.append((self.contexto, *args[:3]))
+            self.m.inferidos.append(args[3])
+            self.m.cierres.append((args[0], "failed", args[1], None, self.contexto))
+            return args[0] not in self.m.cierres_perdidos
         if "get_integration_secret" in sql:
             if args[0] in self.m.refresh_tokens:
                 return self.m.refresh_tokens[args[0]]

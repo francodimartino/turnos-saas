@@ -325,3 +325,20 @@ async def test_conexion_bajo_demanda_abre_una_transaccion_del_tenant_por_consult
 
     assert base.sentencias.count("BEGIN") == 2 and base.sentencias.count("COMMIT") == 2
     assert base.tomadas == 0
+
+
+async def test_un_evento_que_google_dice_que_no_existe_cuenta_como_limpio_y_no_alerta():
+    # el id determinístico de una creación que quizá nunca llegó a Google: 404 o 410 al anonimizarlo
+    base, fabrica, llamadas, rep = _armar(
+        [_fila("nunca-existio", intentos=9, dias=30, motivo="http_503")], {"nunca-existio": "evento_no_encontrado"}
+    )
+    r = await _correr(base, fabrica, rep)
+    assert r.resueltas == 1 and r.reintentos_fallidos == 0 and r.persistentes == 0 and r.ok
+    assert [(x[1], x[2], x[3]) for x in base.registros] == [("nunca-existio", True, None)]
+    assert rep.mensajes == [] and rep.excepciones == []
+
+
+async def test_otro_fallo_de_google_sigue_siendo_un_reintento_fallido():
+    base, fabrica, _, rep = _armar([_fila("e1")], {"e1": "sin_permiso"})
+    r = await _correr(base, fabrica, rep)
+    assert r.resueltas == 0 and r.reintentos_fallidos == 1

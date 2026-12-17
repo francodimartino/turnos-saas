@@ -92,7 +92,7 @@ insert into fn_esperado values
   ('enviador', ('public.consultar_entregas_outbox(uuid)'::regprocedure)::text),
   ('enviador', ('public.leer_turno_calendar(uuid)'::regprocedure)::text),
   ('enviador', ('public.guardar_evento_calendar(uuid, text, text)'::regprocedure)::text),
-  ('enviador', ('public.registrar_fallo_calendar(uuid, text, text)'::regprocedure)::text),
+  ('enviador', ('public.registrar_fallo_calendar(uuid, text, text, boolean)'::regprocedure)::text),
   ('enviador', ('public.find_integration(text, uuid)'::regprocedure)::text),
   ('enviador', ('public.get_integration_secret(uuid)'::regprocedure)::text),
   ('enviador',

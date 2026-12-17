@@ -27,14 +27,25 @@
 --    cambió desde la lectura o si la fila no es de este tenant, no es de sincronización o ya no está pending. Un id vacío o de más de 1024
 --    caracteres (el tope de Google) es un parámetro inválido.
 --
--- 3) registrar_fallo_calendar(p_outbox_id, p_motivo, p_evento_id)
---    Deja visible en audit_log, con el actor 'system', que la sincronización no se pudo hacer: `calendar_sync_failed`
---    sobre el turno (metadata {estado, motivo}, igual que cuando falla desde el dashboard) y, si se pasa
---    p_evento_id (un evento que se quiso borrar y quedó en Google con los datos de la persona), también
---    `calendar_scrub_failed` con {event_id, motivo} (y integration_id si el profesional tiene integración, así el
---    reintento del job de purga puede limpiar el evento aunque ningún turno lo tenga guardado), que es lo que el panel
---    de administración lista y ese job reintenta. p_motivo es un código corto (letras minúsculas, números y guion bajo, hasta 40): nunca texto
---    libre ni datos de la persona. Devuelve true si registró.
+-- 3) registrar_fallo_calendar(p_outbox_id, p_motivo, p_evento_id, p_inferir_evento)
+--    Cierra la fila `failed` Y deja visible en audit_log, en una sola transacción y con el actor 'system', que la
+--    sincronización no se pudo hacer: una fila de Calendar no termina `failed` sin su registro. `calendar_sync_failed`
+--    sobre el turno (metadata {estado, motivo}) y, si hay un evento que pudo quedar en Google con el nombre de la
+--    persona, `calendar_scrub_failed` con {event_id, motivo, integration_id}, que es lo que el panel de administración
+--    lista y el job de purga reintenta (un 404 o 410 de Google cuenta como resuelta). Ese evento es p_evento_id; con
+--    p_inferir_evento (el enviador no sabe en qué estado quedó el turno) se infiere: el guardado o el determinístico
+--    (el id del turno sin guiones, el mismo que usa el enviador) si el turno está cancelado, y el determinístico si
+--    está confirmado y no tiene evento guardado.
+--    Un id que no es el guardado en el turno solo se registra si el profesional tiene integración de Google Calendar:
+--    sin Calendar conectado no pudo crearse nada, y la limpieza no se podría resolver nunca. El id guardado en el turno
+--    sí se registra siempre (un evento real de un calendario ya desconectado). Solo actúa sobre una fila `pending` de
+--    sincronización del tenant; devuelve true si la cerró. p_motivo es un código corto (minúsculas, números y guion
+--    bajo, hasta 40): nunca texto libre ni datos de la persona.
+--
+-- 4) claim_notification_outbox (mismo cuerpo que en 20260103004490, misma firma y mismos grants)
+--    Las filas de sincronización de Calendar que agotan los reclamos (el proceso murió o se apagó en el último
+--    intento, o falló la lectura de la base) dejan el mismo registro con calendar_registrar_fallo (función interna,
+--    sin EXECUTE) antes de pasar a `failed`. Las demás filas se tratan exactamente igual que antes.
 
 -- ---------------------------------------------------------------------------
 -- 1) leer_turno_calendar
@@ -128,9 +139,75 @@ revoke all on function public.guardar_evento_calendar(uuid, text, text) from pub
 grant execute on function public.guardar_evento_calendar(uuid, text, text) to enviador;
 
 -- ---------------------------------------------------------------------------
+-- calendar_registrar_fallo (interna, sin EXECUTE para ningún rol de aplicación)
+-- ---------------------------------------------------------------------------
+create function public.calendar_registrar_fallo(
+  p_outbox_id uuid, p_motivo text, p_evento_id text, p_inferir_evento boolean
+)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_tenant uuid;
+  v_booking_id uuid;
+  v_estado text;
+  v_profesional uuid;
+  v_guardado text;
+  v_integracion uuid;
+  v_evento text := p_evento_id;
+begin
+  select o.tenant_id, b.id, b.status::text, b.professional_id, b.google_calendar_event_id
+    into v_tenant, v_booking_id, v_estado, v_profesional, v_guardado
+    from public.notification_outbox o
+    join public.bookings b
+      on b.tenant_id = o.tenant_id
+     and b.id = case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                     then (o.params ->> 'booking_id')::uuid end
+   where o.id = p_outbox_id
+     and o.destino = 'negocio'
+     and o.template = 'sincronizacion_calendar';
+  if v_booking_id is null then
+    return false;
+  end if;
+
+  if p_inferir_evento then
+    v_evento := case
+      when v_estado = 'cancelled' then coalesce(v_guardado, replace(v_booking_id::text, '-', ''))
+      when v_estado = 'confirmed' and v_guardado is null then replace(v_booking_id::text, '-', '')
+    end;
+  end if;
+  select ti.id into v_integracion
+    from public.tenant_integrations ti
+   where ti.tenant_id = v_tenant and ti.integration_type = 'google_calendar' and ti.professional_id = v_profesional;
+  if v_evento is not null and v_integracion is null and v_evento is distinct from v_guardado then
+    v_evento := null;
+  end if;
+
+  perform public.audit_log_append(
+    v_tenant, 'system', null, 'calendar_sync_failed', 'bookings', v_booking_id,
+    jsonb_build_object('estado', v_estado, 'motivo', p_motivo));
+  if v_evento is not null then
+    perform public.audit_log_append(
+      v_tenant, 'system', null, 'calendar_scrub_failed', null, null,
+      jsonb_build_object('event_id', v_evento, 'motivo', p_motivo)
+        || case when v_integracion is null then '{}'::jsonb else jsonb_build_object('integration_id', v_integracion) end);
+  end if;
+  return true;
+end
+$$;
+
+revoke all on function public.calendar_registrar_fallo(uuid, text, text, boolean)
+  from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
 -- 3) registrar_fallo_calendar
 -- ---------------------------------------------------------------------------
-create function public.registrar_fallo_calendar(p_outbox_id uuid, p_motivo text, p_evento_id text default null)
+create function public.registrar_fallo_calendar(
+  p_outbox_id uuid, p_motivo text, p_evento_id text default null, p_inferir_evento boolean default false
+)
 returns boolean
 language plpgsql
 volatile
@@ -139,10 +216,7 @@ set search_path = ''
 as $$
 declare
   v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
-  v_booking_id uuid;
-  v_estado text;
-  v_profesional uuid;
-  v_integracion uuid;
+  v_id uuid;
 begin
   if v_ctx is null then
     raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
@@ -154,37 +228,103 @@ begin
     raise exception 'id de evento invalido' using errcode = 'invalid_parameter_value';
   end if;
 
-  select b.id, b.status::text, b.professional_id
-    into v_booking_id, v_estado, v_profesional
+  select o.id into v_id
     from public.notification_outbox o
-    join public.bookings b
-      on b.tenant_id = o.tenant_id
-     and b.id = case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-                     then (o.params ->> 'booking_id')::uuid end
    where o.id = p_outbox_id
      and o.tenant_id = v_ctx
      and o.status = 'pending'
      and o.destino = 'negocio'
-     and o.template = 'sincronizacion_calendar';
-  if v_booking_id is null then
+     and o.template = 'sincronizacion_calendar'
+     for update;
+  if v_id is null then
     return false;
   end if;
 
-  perform public.audit_log_append(
-    v_ctx, 'system', null, 'calendar_sync_failed', 'bookings', v_booking_id,
-    jsonb_build_object('estado', v_estado, 'motivo', p_motivo));
-  if p_evento_id is not null then
-    select ti.id into v_integracion
-      from public.tenant_integrations ti
-     where ti.tenant_id = v_ctx and ti.integration_type = 'google_calendar' and ti.professional_id = v_profesional;
-    perform public.audit_log_append(
-      v_ctx, 'system', null, 'calendar_scrub_failed', null, null,
-      jsonb_build_object('event_id', p_evento_id, 'motivo', p_motivo)
-        || case when v_integracion is null then '{}'::jsonb else jsonb_build_object('integration_id', v_integracion) end);
-  end if;
+  perform public.calendar_registrar_fallo(v_id, p_motivo, p_evento_id, coalesce(p_inferir_evento, false));
+  update public.notification_outbox o
+     set status = 'failed', last_error = left(p_motivo, 500), processed_at = now()
+   where o.id = v_id;
   return true;
 end
 $$;
 
-revoke all on function public.registrar_fallo_calendar(uuid, text, text) from public, anon, authenticated, service_role;
-grant execute on function public.registrar_fallo_calendar(uuid, text, text) to enviador;
+revoke all on function public.registrar_fallo_calendar(uuid, text, text, boolean)
+  from public, anon, authenticated, service_role;
+grant execute on function public.registrar_fallo_calendar(uuid, text, text, boolean) to enviador;
+
+-- ---------------------------------------------------------------------------
+-- 4) claim_notification_outbox: las filas de Calendar que agotan los reclamos dejan su registro
+-- ---------------------------------------------------------------------------
+create or replace function public.claim_notification_outbox(
+  p_limit integer default 20,
+  p_lease_seconds integer default 300,
+  p_max_attempts integer default 5
+)
+returns table (
+  id uuid,
+  tenant_id uuid,
+  end_customer_id uuid,
+  channel text,
+  template text,
+  params jsonb,
+  attempts integer
+)
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if p_limit is null or p_limit not between 1 and 500
+     or p_lease_seconds is null or p_lease_seconds not between 30 and 86400
+     or p_max_attempts is null or p_max_attempts not between 2 and 20 then
+    raise exception 'parametros invalidos' using errcode = 'invalid_parameter_value';
+  end if;
+
+  -- vencidas que agotaron los reclamos pero ya entregaron por algún canal: cumplidas, no fallidas
+  update public.notification_outbox o
+     set status = 'sent',
+         last_error = 'intentos agotados con entrega parcial',
+         processed_at = now()
+   where o.status = 'pending'
+     and o.next_attempt_at <= now()
+     and o.attempts >= p_max_attempts
+     and exists (select 1 from jsonb_each(o.entregas) e where e.value ->> 'estado' = 'sent');
+
+  -- una sincronización de Calendar que agotó los reclamos sin que nadie la cerrara (el proceso murió en el último
+  -- intento, lo apagaron o la base falló) no puede pasar a `failed` sin dejar su registro
+  perform public.calendar_registrar_fallo(o.id, 'reclamos_agotados', null, true)
+    from public.notification_outbox o
+   where o.status = 'pending'
+     and o.next_attempt_at <= now()
+     and o.attempts >= p_max_attempts
+     and o.destino = 'negocio'
+     and o.template = 'sincronizacion_calendar';
+
+  -- vencidas que ya agotaron los reclamos y no entregaron nada: dead-letter, no se reprocesan
+  update public.notification_outbox o
+     set status = 'failed',
+         last_error = 'intentos agotados sin confirmacion de envio',
+         processed_at = now()
+   where o.status = 'pending'
+     and o.next_attempt_at <= now()
+     and o.attempts >= p_max_attempts;
+
+  return query
+  with elegidas as (
+    select q.id
+      from public.notification_outbox q
+     where q.status = 'pending' and q.next_attempt_at <= now()
+     order by q.next_attempt_at, q.id
+     limit p_limit
+       for update skip locked
+  )
+  update public.notification_outbox o
+     set attempts = o.attempts + 1,
+         next_attempt_at = now() + make_interval(secs => p_lease_seconds)
+    from elegidas e
+   where o.id = e.id
+  returning o.id, o.tenant_id, o.end_customer_id, o.channel, o.template, o.params, o.attempts;
+end
+$$;

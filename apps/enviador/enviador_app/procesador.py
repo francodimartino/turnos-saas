@@ -87,7 +87,7 @@ log = logging.getLogger("enviador_app.procesador")
 # destinatario ocupa su clave (hasta 45) más su resultado (hasta unos 150 con el código corto de error): 100 caben con
 # margen. Los que excedan el tope no se envían ni se registran: se reporta.
 MAX_DESTINATARIOS_POR_FILA = 100
-MAX_CODIGO_ERROR = 24
+MAX_CODIGO_ERROR = 24  # los motivos de Calendar (`calendario.MOTIVO_*`) entran enteros
 # Primera espera antes de reintentar una sincronización con Calendar que falló de forma transitoria: crece por 4 en cada
 # reclamo (30 s, 2 min, 8 min...) y nunca pasa de `reintento_seg`.
 ESPERA_CALENDARIO_INICIAL_SEG = 30
@@ -249,8 +249,9 @@ class ProcesadorOutbox:
             return False
         salio_alguno = any(e["estado"] == "sent" for e in entregas)
         if fila["template"] == PLANTILLA_SINCRONIZACION_CALENDARIO and not salio_alguno:
-            evento = await self._sincronizador.evento_a_limpiar(fila)
-            await self._dejar_fallo_de_calendario(fila, "plazo_agotado", evento)
+            # se cierra y se registra en una sola función de la base: si no pudo, la fila queda `pending` y el reclamo
+            # que la da de baja deja el mismo registro
+            return await self._cerrar_calendario_fallida(fila, "plazo_agotado", None, inferir_evento=True)
         return await self._cerrar(fila, "sent" if salio_alguno else "failed", CODIGO_PLAZO)
 
     async def _registrar_entrega(self, fila: Any, clave: str, estado: str, codigo: str | None) -> bool:
@@ -294,10 +295,11 @@ class ProcesadorOutbox:
         if not destinos:
             return await self._descartar(fila, "turno_inexistente")  # sin turno, o la fila ya no estaba `pending`
         turno = destinos[0]
+        if fila["template"] == PLANTILLA_SINCRONIZACION_CALENDARIO:
+            # también para un negocio inactivo: un evento con el nombre de una persona se retira igual
+            return await self._procesar_calendario(fila, turno)
         if not turno["tenant_active"]:
             return await self._descartar(fila, "tenant_inactivo")
-        if fila["template"] == PLANTILLA_SINCRONIZACION_CALENDARIO:
-            return await self._procesar_calendario(fila, turno)
         if turno["anonimizada"]:
             return await self._descartar(fila, "cliente_sin_destinatario")
         entregables = [d for d in destinos if d["channel"] in CANALES_ENVIABLES]
@@ -501,20 +503,41 @@ class ProcesadorOutbox:
         if not fallo.permanente and fila["attempts"] < self._max_intentos:
             cerrada = await self._cerrar(fila, "pending", fallo.motivo, self._espera_calendario(fila["attempts"]))
             return SalidaFila("reprogramada" if cerrada else "cerrada", fallo.motivo, [canal])
-        await self._dejar_fallo_de_calendario(fila, fallo.motivo, fallo.evento_a_limpiar)
-        await self._registrar_entrega_a_salvo(fila, CANAL_CALENDARIO, "failed", codigo)
-        cerrada = await self._cerrar(fila, "failed", fallo.motivo)
+        cerrada = await self._cerrar_calendario_fallida(fila, fallo.motivo, fallo.evento_a_limpiar)
         return SalidaFila("fallo" if cerrada else "cerrada", fallo.motivo, [canal])
 
-    async def _dejar_fallo_de_calendario(self, fila: Any, motivo: str, evento: str | None) -> None:
-        """Deja en `audit_log` que la sincronización no se pudo hacer (y el evento que quedó en Google, si había que
-        borrarlo): lo que el negocio y el panel ven. Sin propagar fallos y con plazo propio."""
+    async def _cerrar_calendario_fallida(
+        self, fila: Any, motivo: str, evento: str | None, *, inferir_evento: bool = False
+    ) -> bool:
+        """Cierra la fila `failed` y deja en `audit_log` que la sincronización no se pudo hacer (y el evento que pudo
+        quedar en Google con el nombre de la persona), todo en una sola función de la base: una fila de Calendar no
+        termina `failed` sin su registro. Si la escritura falla o vence su plazo no se cierra nada (la fila sigue
+        `pending` y, al agotar los reclamos, la baja del reclamo deja el mismo registro). `False` si no se cerró."""
 
-        async def escribir() -> None:
+        async def escribir() -> bool:
             async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
-                await conn.fetchval("select public.registrar_fallo_calendar($1, $2, $3)", fila["id"], motivo, evento)
+                return bool(
+                    await conn.fetchval(
+                        "select public.registrar_fallo_calendar($1, $2, $3, $4)",
+                        fila["id"],
+                        motivo,
+                        evento,
+                        inferir_evento,
+                    )
+                )
 
-        await self._acotado(escribir())
+        try:
+            return await asyncio.wait_for(escribir(), self._plazo_registro)
+        except Exception as error:  # noqa: BLE001 - la fila queda pending: la retoma el reclamo
+            log.warning(
+                "calendario_fallo_sin_registrar",
+                extra={
+                    "tenant_id": str(fila["tenant_id"]),
+                    "outbox_id": str(fila["id"]),
+                    "error": type(error).__name__,
+                },
+            )
+            return False
 
     # --- Un canal --------------------------------------------------------------------------------------------------
 

@@ -13,7 +13,7 @@ import uuid
 
 from platform_calendar import AccionSync, ErrorConfiguracionCalendar
 from platform_tenancy import tenant_tx
-from turnos_negocio.calendario import evento_de_turno
+from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno
 
 from turnos_bot.compartido import accion_de_calendario
 from turnos_bot.despachador import AccionPosterior, Recursos
@@ -31,10 +31,12 @@ join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_cus
 where b.id = $1 and b.tenant_id = $2
 """
 
-# El id solo se guarda si cambió: otra sincronización concurrente que ya lo dejó igual no se pisa.
+# El id solo se guarda si el turno sigue con el que se leyó ($4, nulo si no tenía): otra sincronización concurrente (el
+# enviador) que ya guardó el suyo no se pisa.
 SQL_GUARDAR_EVENTO = (
     "update public.bookings set google_calendar_event_id = $3::text "
-    "where id = $1 and tenant_id = $2 and google_calendar_event_id is distinct from $3::text"
+    "where id = $1 and tenant_id = $2 and google_calendar_event_id is not distinct from $4::text "
+    "and google_calendar_event_id is distinct from $3::text"
 )
 
 
@@ -66,10 +68,11 @@ async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uui
                 inicio=fila["inicio"],
                 fin=fila["fin"],
                 id_externo=evento_actual,
+                id_a_crear=id_evento_de_turno(booking_id),  # el mismo id que usan el dashboard y el enviador
             )
             resultado = await servicio.sincronizar_evento(fila["professional_id"], evento)
         if resultado.accion is not AccionSync.SIN_CONEXION and resultado.event_id != evento_actual:
-            await conn.execute(SQL_GUARDAR_EVENTO, booking_id, tenant_id, resultado.event_id)
+            await conn.execute(SQL_GUARDAR_EVENTO, booking_id, tenant_id, resultado.event_id, evento_actual)
 
 
 def sincronizar_cambio(tenant_id: uuid.UUID, booking_id: uuid.UUID) -> AccionPosterior:

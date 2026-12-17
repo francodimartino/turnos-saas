@@ -153,7 +153,7 @@ def test_la_migracion_de_las_entregas_solo_agrega_un_execute_para_el_enviador():
 FUNCIONES_DE_CALENDAR = (
     "leer_turno_calendar(uuid)",
     "guardar_evento_calendar(uuid, text, text)",
-    "registrar_fallo_calendar(uuid, text, text)",
+    "registrar_fallo_calendar(uuid, text, text, boolean)",
 )
 
 
@@ -164,16 +164,24 @@ def test_la_migracion_de_calendar_solo_agrega_tres_execute_para_el_enviador():
         nombre = firma.split("(")[0]
         assert f"create function public.{nombre}(" in sql
         assert f"revoke all on function public.{firma} from public, anon, authenticated, service_role" in sql
-    assert sql.count("security definer") == 3 and sql.count("set search_path = ''") == 3
+    # tres funciones del enviador, la interna del registro del fallo (sin EXECUTE) y el reclamo, que ya existía
+    assert sql.count("security definer") == 5 and sql.count("set search_path = ''") == 5
+    assert "revoke all on function public.calendar_registrar_fallo(uuid, text, text, boolean) from" in sql
+    assert "grant execute on function public.calendar_registrar_fallo" not in sql
     # sin privilegios de tabla ni cambios a lo existente: todo es `create function`, `revoke` y `grant execute`
-    assert "alter table" not in sql and "create or replace" not in sql and "drop " not in sql
+    # lo único que recrea es el reclamo del outbox (misma firma: conserva sus grants, que esta migración no toca)
+    assert "alter table" not in sql and "drop " not in sql
+    assert sql.count("create or replace") == 1 and "create or replace function public.claim_notification_outbox(" in sql
+    assert "grant execute on function public.claim_notification_outbox" not in sql
     assert "grant select" not in sql and "grant update" not in sql and "grant insert" not in sql
 
 
 def test_las_funciones_de_calendar_exigen_contexto_de_tenant_y_una_fila_de_sincronizacion_pendiente():
     sql = _sql(CALENDAR_ENVIADOR)
     assert sql.count("contexto de tenant requerido") == 3
-    assert sql.count("o.template = 'sincronizacion_calendar'") == 3 and sql.count("o.status = 'pending'") == 3
+    # las tres leen o escriben solo a través de una fila pending de sincronización del tenant del contexto
+    assert sql.count("o.tenant_id = v_ctx") == 3 and sql.count("o.status = 'pending'") >= 4
+    assert sql.count("o.template = 'sincronizacion_calendar'") >= 4
 
 
 def test_los_grants_de_las_tablas_de_la_web_son_exactos():

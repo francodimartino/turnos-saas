@@ -2,7 +2,7 @@
 -- registrar_fallo_calendar. Solo `enviador` las ejecuta, con contexto de tenant, y solo actúan sobre el turno que
 -- nombra una fila `pending` de sincronización del outbox de ese tenant.
 begin;
-select plan(43);
+select plan(60);
 
 do $$
 declare
@@ -88,7 +88,33 @@ insert into public.bookings (id, tenant_id, end_customer_id, service_id, profess
   ('00000000-0000-0000-0000-0000000077f8', '00000000-0000-0000-0000-000000007701',
    '00000000-0000-0000-0000-0000000077c1', '00000000-0000-0000-0000-0000000077e1',
    '00000000-0000-0000-0000-0000000077d1', tstzrange('2030-10-01 15:00+00', '2030-10-01 15:30+00'),
-   'confirmed', null, 'evento-f8');
+   'confirmed', null, 'evento-f8'),
+  -- f9: confirmado sin evento; f10: cancelado con evento; f11: confirmado con evento; f12: cancelado sin evento;
+  -- f13: confirmado con evento; f14: otro turno (su fila no es de Calendar). Todos de A y del profesional d1.
+  ('00000000-0000-0000-0000-0000000077f9', '00000000-0000-0000-0000-000000007701',
+   '00000000-0000-0000-0000-0000000077c1', '00000000-0000-0000-0000-0000000077e1',
+   '00000000-0000-0000-0000-0000000077d1', tstzrange('2030-10-01 16:00+00', '2030-10-01 16:30+00'),
+   'confirmed', null, null),
+  ('00000000-0000-0000-0000-000000007710', '00000000-0000-0000-0000-000000007701',
+   '00000000-0000-0000-0000-0000000077c1', '00000000-0000-0000-0000-0000000077e1',
+   '00000000-0000-0000-0000-0000000077d1', tstzrange('2030-10-01 16:00+00', '2030-10-01 16:30+00'),
+   'cancelled', null, 'evento-f10'),
+  ('00000000-0000-0000-0000-000000007711', '00000000-0000-0000-0000-000000007701',
+   '00000000-0000-0000-0000-0000000077c1', '00000000-0000-0000-0000-0000000077e1',
+   '00000000-0000-0000-0000-0000000077d1', tstzrange('2030-10-01 17:00+00', '2030-10-01 17:30+00'),
+   'confirmed', null, 'evento-f11'),
+  ('00000000-0000-0000-0000-000000007712', '00000000-0000-0000-0000-000000007701',
+   '00000000-0000-0000-0000-0000000077c1', '00000000-0000-0000-0000-0000000077e1',
+   '00000000-0000-0000-0000-0000000077d1', tstzrange('2030-10-01 17:00+00', '2030-10-01 17:30+00'),
+   'cancelled', null, null),
+  ('00000000-0000-0000-0000-000000007713', '00000000-0000-0000-0000-000000007701',
+   '00000000-0000-0000-0000-0000000077c1', '00000000-0000-0000-0000-0000000077e1',
+   '00000000-0000-0000-0000-0000000077d1', tstzrange('2030-10-01 18:00+00', '2030-10-01 18:30+00'),
+   'confirmed', null, 'evento-f13'),
+  ('00000000-0000-0000-0000-000000007714', '00000000-0000-0000-0000-000000007701',
+   '00000000-0000-0000-0000-0000000077c1', '00000000-0000-0000-0000-0000000077e1',
+   '00000000-0000-0000-0000-0000000077d1', tstzrange('2030-10-01 19:00+00', '2030-10-01 19:30+00'),
+   'confirmed', null, null);
 update public.bookings
    set starts_at_propuesto = '2030-10-02 16:00+00', ends_at_propuesto = '2030-10-02 16:30+00',
        cambio_pendiente_expira_at = now() + interval '1 day'
@@ -102,6 +128,14 @@ insert into public.tenant_integrations (id, tenant_id, integration_type, profess
 -- Filas del outbox: s1..s4 sincronizan f1..f4; s5 es de B (f5); s6, del inactivo; a1 es un aviso al negocio de f1
 -- (no es de sincronización); c1 sincroniza f1 pero ya está sent.
 insert into public.notification_outbox (id, tenant_id, destino, template, params, status, processed_at) values
+  ('00000000-0000-0000-0000-000000770009', '00000000-0000-0000-0000-000000007702', 'negocio',
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f5"}', 'pending', null),
+  ('00000000-0000-0000-0000-00000077000a', '00000000-0000-0000-0000-000000007701', 'negocio',
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f9"}', 'pending', null),
+  ('00000000-0000-0000-0000-00000077000b', '00000000-0000-0000-0000-000000007701', 'negocio',
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-000000007710"}', 'pending', null),
+  ('00000000-0000-0000-0000-00000077000c', '00000000-0000-0000-0000-000000007701', 'negocio',
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-000000007711"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770001', '00000000-0000-0000-0000-000000007701', 'negocio',
    'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f1"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770002', '00000000-0000-0000-0000-000000007701', 'negocio',
@@ -256,6 +290,51 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-00000000770
   $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 'error_red')$$),
   'err 42501', 'dashboard_service no la ejecuta');  -- 38
 
+-- registrar_fallo_calendar cierra la fila y registra en la misma transacción
+select is((select status || ':' || last_error || ':' || (processed_at is not null)::text
+             from public.notification_outbox where id = '00000000-0000-0000-0000-000000770001'),
+  'failed:token_vencido:true', 'cierra la fila failed con el motivo, junto con el registro');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 'error_red')$$),
+  'false', 'una fila que ya no está pending no se vuelve a registrar');
+-- B no tiene Calendar conectado: un id que el turno no guardó no pudo crearse y no deja una limpieza imposible
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007702',
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770005', 'error_red', 'evento-que-nunca-existio')$$),
+  'true', 'sin Calendar conectado registra el fallo');
+select is((select count(*) filter (where action = 'calendar_sync_failed') || ':'
+                  || count(*) filter (where action = 'calendar_scrub_failed')
+             from public.audit_log where tenant_id = '00000000-0000-0000-0000-000000007702'),
+  '1:0', 'pero no deja una limpieza para un id que no pudo crearse');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007702',
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770009', 'sin_integracion', 'evento-f5')$$),
+  'true', 'el id que el turno sí guardó se registra aunque el negocio ya no tenga Calendar');
+select is((select count(*) || ':' || count(*) filter (where metadata ? 'integration_id')
+             from public.audit_log
+            where tenant_id = '00000000-0000-0000-0000-000000007702' and action = 'calendar_scrub_failed'),
+  '1:0', 'sin integración en la metadata: es un evento real de un calendario desconectado');
+-- inferencia del evento (cuando el enviador no sabe en qué estado quedó el turno)
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077000a', 'plazo_agotado', null, true)$$),
+  'true', 'infiere el evento de un turno confirmado sin evento guardado');
+select is((select metadata ->> 'event_id' from public.audit_log
+            where tenant_id = '00000000-0000-0000-0000-000000007701' and action = 'calendar_scrub_failed'
+              and metadata ->> 'motivo' = 'plazo_agotado' and metadata ->> 'event_id' like '%f9'),
+  '000000000000000000000000000077f9', 'es el id determinístico del turno (su id sin guiones)');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077000b', 'plazo_agotado', null, true)$$),
+  'true', 'infiere el evento de un turno cancelado');
+select is((select count(*) from public.audit_log
+            where tenant_id = '00000000-0000-0000-0000-000000007701' and action = 'calendar_scrub_failed'
+              and metadata ->> 'event_id' = 'evento-f10'),
+  1::bigint, 'y es el que el turno tenía guardado');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077000c', 'plazo_agotado', null, true)$$),
+  'true', 'registra el fallo de un turno confirmado que ya tiene su evento');
+select is((select count(*) from public.audit_log
+            where tenant_id = '00000000-0000-0000-0000-000000007701' and action = 'calendar_scrub_failed'
+              and metadata ->> 'event_id' = 'evento-f11'),
+  0::bigint, 'pero no una limpieza: el evento está al día y guardado');
+
 -- Las tres son SECURITY DEFINER con search_path vacío y EXECUTE solo para el enviador
 select is((select count(*) from pg_proc p
             where p.pronamespace = 'public'::regnamespace
@@ -277,6 +356,33 @@ select is((select count(*) from pg_proc p
               and p.proname in ('leer_turno_calendar', 'guardar_evento_calendar', 'registrar_fallo_calendar')
               and a.privilege_type = 'EXECUTE' and a.grantee = 0),
   0::bigint, 'ninguna tiene EXECUTE para PUBLIC');  -- 41
+
+-- claim_notification_outbox: una fila de Calendar que agota los reclamos deja su registro; las demás, igual que antes
+insert into public.notification_outbox (id, tenant_id, destino, template, params, attempts) values
+  ('00000000-0000-0000-0000-00000077000d', '00000000-0000-0000-0000-000000007701', 'negocio',
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-000000007712"}', 5),
+  ('00000000-0000-0000-0000-00000077000e', '00000000-0000-0000-0000-000000007701', 'negocio',
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-000000007713"}', 5),
+  ('00000000-0000-0000-0000-00000077000f', '00000000-0000-0000-0000-000000007701', 'negocio',
+   'aviso_negocio_reserva', '{"booking_id": "00000000-0000-0000-0000-000000007714"}', 5);
+select ok(pg_temp.como('enviador', '', $$select count(*) from public.claim_notification_outbox(50, 300, 5)$$) ~ '^[0-9]+$',
+  'el enviador reclama y da de baja las filas que agotaron los reclamos');
+select is((select string_agg(status || ':' || last_error, ',' order by id) from public.notification_outbox
+            where id in ('00000000-0000-0000-0000-00000077000d', '00000000-0000-0000-0000-00000077000e',
+                         '00000000-0000-0000-0000-00000077000f')),
+  'failed:intentos agotados sin confirmacion de envio,failed:intentos agotados sin confirmacion de envio,'
+  || 'failed:intentos agotados sin confirmacion de envio', 'las tres pasan a failed con el mismo motivo de siempre');
+select is((select count(*) from public.audit_log
+            where action = 'calendar_sync_failed' and metadata ->> 'motivo' = 'reclamos_agotados'
+              and entity_id in ('00000000-0000-0000-0000-000000007712', '00000000-0000-0000-0000-000000007713')),
+  2::bigint, 'las dos filas de Calendar dejan calendar_sync_failed');
+select is((select string_agg(metadata ->> 'event_id' || '/' || coalesce(metadata ->> 'integration_id', '-'), ',')
+             from public.audit_log
+            where action = 'calendar_scrub_failed' and metadata ->> 'motivo' = 'reclamos_agotados'),
+  '00000000000000000000000000007712/00000000-0000-0000-0000-0000000077a9',
+  'la cancelada sin evento deja la limpieza del id determinístico, con su integración; la confirmada con evento, ninguna');
+select is((select count(*) from public.audit_log where entity_id = '00000000-0000-0000-0000-000000007714'), 0::bigint,
+  'la fila que no es de Calendar no deja ningún registro: se trata igual que antes');
 
 select * from finish();
 rollback;

@@ -29,7 +29,6 @@ del cliente ni el texto del evento: solo ids internos y un motivo corto.
 """
 
 import asyncio
-import json
 import logging
 import time
 import uuid
@@ -68,7 +67,7 @@ ESTADOS_QUE_VAN_AL_CALENDARIO = ("confirmed", "cancelled")
 _SQL_LEER = "select * from public.leer_turno_calendar($1)"
 _SQL_GUARDAR = "select public.guardar_evento_calendar($1, $2, $3)"
 
-MOTIVO_NO_CONFIGURADO = "calendario_no_configurado"
+MOTIVO_NO_CONFIGURADO = "sin_config_google"
 MOTIVO_TOKEN_VENCIDO = "token_vencido"  # noqa: S105 - código de un motivo, no una credencial
 MOTIVO_RED = "error_red"
 MOTIVO_PLAZO = "plazo_calendario"
@@ -244,21 +243,6 @@ class SincronizadorCalendario:
             esperado = None if reintentar else replace(turno, evento_id=evento)
         raise FalloCalendario(MOTIVO_CAMBIANTE)  # el turno no deja de cambiar: la pasada siguiente lo retoma
 
-    async def evento_a_limpiar(self, fila: Any) -> str | None:
-        """El evento que podría quedar en Google con los datos de la persona si esta fila se cierra `failed` sin
-        sincronizar (se cortó por plazo en el último reclamo). Lee el turno con un plazo propio; si no puede leerlo no
-        sabe en qué estado está, así que da por posible el evento determinístico del turno: mejor un aviso de más que un
-        evento con el nombre de la persona que nadie ve."""
-        base = ConexionBajoDemanda(lambda: tenant_tx(self._pool, fila["tenant_id"]))
-        try:
-            turno = await asyncio.wait_for(self._leer(base, fila["id"]), self._plazo_registro)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001 - sin poder leer el turno, se reporta el evento posible
-            turno_id = _turno_de_la_fila(fila)
-            return None if turno_id is None else id_evento_de_turno(turno_id)
-        return None if turno is None else _a_limpiar(turno, MOTIVO_PLAZO)
-
     async def _leer(self, base: ConexionBajoDemanda, outbox: uuid.UUID) -> TurnoDeCalendario | None:
         fila = await base.fetchrow(_SQL_LEER, outbox)
         return None if fila is None else TurnoDeCalendario.desde_fila(fila)
@@ -365,16 +349,6 @@ class SincronizadorCalendario:
             raise FalloCalendario(
                 MOTIVO_EVENTO_SIN_GUARDAR, evento_a_limpiar=evento if previo is None and evento else None
             ) from None
-
-
-def _turno_de_la_fila(fila: Any) -> uuid.UUID | None:
-    """El id del turno que nombra la fila (lo único que lleva), o `None` si los parámetros no lo traen."""
-    params = fila["params"]
-    try:
-        datos = json.loads(params) if isinstance(params, str) else params
-        return uuid.UUID(str(datos["booking_id"]))
-    except (KeyError, TypeError, ValueError):
-        return None
 
 
 def _a_limpiar(turno: TurnoDeCalendario, motivo: str) -> str | None:

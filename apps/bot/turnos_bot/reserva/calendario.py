@@ -12,7 +12,7 @@ import uuid
 
 from platform_calendar import AccionSync, ErrorConfiguracionCalendar
 from platform_tenancy import tenant_tx
-from turnos_negocio.calendario import evento_de_turno
+from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno
 
 from turnos_bot.compartido import accion_de_calendario
 from turnos_bot.despachador import AccionPosterior, Recursos
@@ -55,6 +55,7 @@ async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uui
             cliente_anonimizado=False,
             inicio=fila["inicio"],
             fin=fila["fin"],
+            id_a_crear=id_evento_de_turno(booking_id),  # el mismo id que usan el dashboard y el enviador
         )
         resultado = await servicio.sincronizar_evento(fila["professional_id"], evento)
         if resultado.accion is AccionSync.CREADO and resultado.event_id:
