@@ -763,21 +763,30 @@ def _turno_con_evento(pool, ficha, evento="evento-de-google", status="confirmed"
     return turno
 
 
-async def test_borrar_encola_la_sincronizacion_de_cada_turno_con_evento_para_que_el_enviador_lo_reescriba_anonimizado():
+async def test_borrar_encola_la_sincronizacion_de_cada_turno_con_evento_o_confirmado_para_reescribirlo_anonimizado():
     app, pool = app_de_prueba()
     token = await _sesion_abierta(app)
     ficha = _ficha(pool)
     con_evento = [_turno_con_evento(pool, ficha), _turno_con_evento(pool, ficha, "otro", status="completed")]
-    sin_evento = pool.conn.reservas.agregar_turno(
-        TENANT_A, ficha, uuid.uuid4(), uuid.uuid4(), datetime.fromisoformat("2026-11-10T13:00:00+00:00")
-    )
     ajeno = _turno_con_evento(pool, uuid.uuid4(), "de-otra-persona")
+    # confirmado sin id guardado: una creación pudo llegar a Google sin que se guardara su id
+    sin_id = pool.conn.reservas.agregar_turno(
+        TENANT_A, ficha, uuid.uuid4(), uuid.uuid4(), datetime.fromisoformat("2026-11-12T13:00:00+00:00")
+    )
+    pendiente = pool.conn.reservas.agregar_turno(
+        TENANT_A,
+        ficha,
+        uuid.uuid4(),
+        uuid.uuid4(),
+        datetime.fromisoformat("2026-11-13T13:00:00+00:00"),
+        status="pending",
+    )
     assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
     filas = pool.conn.reservas.outbox
     assert {(f["destino"], f["template"], f["params"]["booking_id"]) for f in filas} == {
-        ("negocio", "sincronizacion_calendar", str(t["id"])) for t in con_evento
+        ("negocio", "sincronizacion_calendar", str(t["id"])) for t in [*con_evento, sin_id]
     }
-    assert str(sin_evento["id"]) not in str(filas) and str(ajeno["id"]) not in str(filas)
+    assert str(pendiente["id"]) not in str(filas) and str(ajeno["id"]) not in str(filas)
     assert all(f["tenant_id"] == TENANT_A and f["demora"] == 0 for f in filas)
 
 

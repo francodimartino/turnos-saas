@@ -245,7 +245,8 @@ class EstadoReservas:
             return [
                 {"id": b["id"]}
                 for b in self.bookings
-                if b["end_customer_id"] == args[0] and b.get("google_calendar_event_id") is not None
+                if b["end_customer_id"] == args[0]
+                and (b.get("google_calendar_event_id") is not None or b["status"] == "confirmed")
             ]
         if consulta_sql == consulta._SQL_REGLAS:
             return [{"day_of_week": d, "start_time": a, "end_time": b} for d, a, b in self.reglas.get(args[0], [])]

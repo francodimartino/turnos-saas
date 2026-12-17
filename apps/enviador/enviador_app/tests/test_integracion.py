@@ -657,7 +657,15 @@ async def test_si_no_se_pudo_borrar_el_evento_la_limpieza_fallida_queda_visible_
         d["tenant"],
     )
     assert [(a["actor_type"], json.loads(a["metadata"])) for a in limpiezas] == [
-        ("system", {"event_id": "evento-viejo", "motivo": "http_500", "integration_id": str(integracion)})
+        (
+            "system",
+            {
+                "event_id": "evento-viejo",
+                "motivo": "http_500",
+                "integration_id": str(integracion),
+                "booking_id": str(d["booking"]),
+            },
+        )
     ]
     assert await _evento_de(db_superuser, d) == "evento-viejo"  # el id sigue: el reintento de limpiezas lo encuentra
 
@@ -704,6 +712,7 @@ async def test_una_creacion_dudosa_que_no_se_logra_deja_el_evento_posible_visibl
         "event_id": str(d["booking"]).replace("-", ""),
         "motivo": "error_red",
         "integration_id": str(integracion),
+        "booking_id": str(d["booking"]),
     }  # con la integración, el reintento de limpiezas puede anonimizar el evento aunque ningún turno lo tenga
 
 
@@ -736,6 +745,7 @@ async def test_una_fila_de_calendar_que_agota_los_reclamos_sin_cerrarse_deja_su_
                 "event_id": str(d["booking"]).replace("-", ""),
                 "motivo": "reclamos_agotados",
                 "integration_id": str(integracion),
+                "booking_id": str(d["booking"]),
             },
         ),
         ("calendar_sync_failed", d["booking"], {"estado": "cancelled", "motivo": "reclamos_agotados"}),

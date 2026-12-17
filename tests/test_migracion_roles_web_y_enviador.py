@@ -159,13 +159,19 @@ FUNCIONES_DE_CALENDAR = (
 
 def test_la_migracion_de_calendar_solo_agrega_tres_execute_para_el_enviador():
     sql = _sql(CALENDAR_ENVIADOR)
-    _comparar(_grants(sql), _funciones(ENVIADOR, *FUNCIONES_DE_CALENDAR))
+    # lo del enviador y, para el job de purga, solo la consulta que decide si una limpieza sigue valiendo
+    esperado = _funciones(ENVIADOR, *FUNCIONES_DE_CALENDAR) | _funciones(
+        "purge_job", "calendar_scrub_debe_limpiarse(uuid, text)"
+    )
+    _comparar(_grants(sql), esperado)
     for firma in FUNCIONES_DE_CALENDAR:
         nombre = firma.split("(")[0]
         assert f"create function public.{nombre}(" in sql
         assert f"revoke all on function public.{firma} from public, anon, authenticated, service_role" in sql
-    # tres funciones del enviador, la interna del registro del fallo (sin EXECUTE) y el reclamo, que ya existía
-    assert sql.count("security definer") == 5 and sql.count("set search_path = ''") == 5
+    # tres del enviador, la regla y el registro del fallo (sin EXECUTE), la del job de purga y el reclamo
+    assert sql.count("security definer") == 7 and sql.count("set search_path = ''") == 7
+    assert "revoke all on function public.calendar_turno_a_limpiar(uuid, uuid) from" in sql
+    assert "grant execute on function public.calendar_turno_a_limpiar" not in sql
     assert "revoke all on function public.calendar_registrar_fallo(uuid, text, text, boolean) from" in sql
     assert "grant execute on function public.calendar_registrar_fallo" not in sql
     # sin privilegios de tabla ni cambios a lo existente: todo es `create function`, `revoke` y `grant execute`

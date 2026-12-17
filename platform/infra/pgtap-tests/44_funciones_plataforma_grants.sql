@@ -34,7 +34,8 @@ insert into definer_esperadas values
   ('tenants_validar_slug'), ('tenants_borrar_slugs_anteriores'), ('resolver_slug_tenant'), ('cambiar_slug_tenant'),
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('encolar_aviso_negocio'),
   ('consultar_entregas_outbox'),
-  ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_registrar_fallo');
+  ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_registrar_fallo'),
+  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -44,7 +45,8 @@ insert into definer_esperadas values
 -- podar_codigos_web_del_tenant, podar_codigos_web_vencidos (esta se concede
 -- cuando exista quien la llame), avisos_negocio_destinatarios_email, avisos_negocio_verificar_tenant,
 -- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox),
--- calendar_registrar_fallo (la usan registrar_fallo_calendar y claim_notification_outbox).
+-- calendar_registrar_fallo (la usan registrar_fallo_calendar y claim_notification_outbox), calendar_turno_a_limpiar (la
+-- regla de qué evento puede tener un nombre que ya no debe estar: la usan las funciones de Calendar).
 create temp table esperado (fn text, rol text);
 insert into esperado values
   ('custom_access_token_hook', 'supabase_auth_admin'),
@@ -88,6 +90,7 @@ insert into esperado values
   ('encolar_aviso_negocio', 'bot_service'), ('encolar_aviso_negocio', 'dashboard_service'),
   ('encolar_aviso_negocio', 'web_reservas'),
   ('consultar_entregas_outbox', 'enviador'),
+  ('calendar_scrub_debe_limpiarse', 'purge_job'),
   ('leer_turno_calendar', 'enviador'), ('guardar_evento_calendar', 'enviador'),
   ('registrar_fallo_calendar', 'enviador'),
   ('revert_expired_booking_changes', 'scheduler_job'),

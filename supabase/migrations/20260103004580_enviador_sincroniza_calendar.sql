@@ -47,10 +47,37 @@
 --    sincronización del tenant; devuelve true si la cerró. p_motivo es un código corto (minúsculas, números y guion
 --    bajo, hasta 40): nunca texto libre ni datos de la persona.
 --
+-- 5) calendar_scrub_debe_limpiarse(p_tenant_id, p_event_id)
+--    Para el job de purga: antes de tocar el evento de una limpieza registrada por el enviador, vuelve a evaluar la regla
+--    sobre el turno guardado en el registro (`booking_id`). Detalle en su definición. Solo EXECUTE para purge_job.
+--
 -- 4) claim_notification_outbox (mismo cuerpo que en 20260103004490, misma firma y mismos grants)
 --    Las filas de sincronización de Calendar que agotan los reclamos (el proceso murió o se apagó en el último
 --    intento, o falló la lectura de la base) dejan el mismo registro con calendar_registrar_fallo (función interna,
 --    sin EXECUTE) antes de pasar a `failed`. Las demás filas se tratan exactamente igual que antes.
+
+-- ---------------------------------------------------------------------------
+-- calendar_turno_a_limpiar (interna, sin EXECUTE para ningún rol de aplicación): LA regla
+-- ---------------------------------------------------------------------------
+-- Un evento puede tener un nombre que ya no debe estar si el turno está cancelado O la ficha vigente del turno está
+-- anonimizada, en cualquier estado del turno. Sin turno (ya no existe), se limpia: el criterio de privacidad. Es la
+-- única copia de la regla: la usan leer_turno_calendar, calendar_registrar_fallo y calendar_scrub_debe_limpiarse.
+create function public.calendar_turno_a_limpiar(p_tenant_id uuid, p_booking_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (select b.status = 'cancelled' or ec.deleted_at is not null
+       from public.bookings b
+       join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
+      where b.tenant_id = p_tenant_id and b.id = p_booking_id),
+    true)
+$$;
+
+revoke all on function public.calendar_turno_a_limpiar(uuid, uuid) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 1) leer_turno_calendar
@@ -82,7 +109,7 @@ begin
          case when ec.deleted_at is null then ec.name::text end,
          (ec.deleted_at is not null),
          (t.status = 'active'),
-         (b.status = 'cancelled' or ec.deleted_at is not null)
+         public.calendar_turno_a_limpiar(b.tenant_id, b.id)
     from public.notification_outbox o
     join public.tenants t on t.id = o.tenant_id
     join public.bookings b
@@ -167,14 +194,13 @@ declare
   v_evento text := p_evento_id;
 begin
   select o.tenant_id, b.id, b.status::text, b.professional_id, b.google_calendar_event_id,
-         (b.status = 'cancelled' or ec.deleted_at is not null)
+         public.calendar_turno_a_limpiar(b.tenant_id, b.id)
     into v_tenant, v_booking_id, v_estado, v_profesional, v_guardado, v_limpiar
     from public.notification_outbox o
     join public.bookings b
       on b.tenant_id = o.tenant_id
      and b.id = case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
                      then (o.params ->> 'booking_id')::uuid end
-    join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
    where o.id = p_outbox_id
      and o.destino = 'negocio'
      and o.template = 'sincronizacion_calendar';
@@ -201,7 +227,7 @@ begin
   if v_evento is not null then
     perform public.audit_log_append(
       v_tenant, 'system', null, 'calendar_scrub_failed', null, null,
-      jsonb_build_object('event_id', v_evento, 'motivo', p_motivo)
+      jsonb_build_object('event_id', v_evento, 'motivo', p_motivo, 'booking_id', v_booking_id)
         || case when v_integracion is null then '{}'::jsonb else jsonb_build_object('integration_id', v_integracion) end);
   end if;
   return true;
@@ -353,3 +379,41 @@ begin
   returning o.id, o.tenant_id, o.end_customer_id, o.channel, o.template, o.params, o.attempts;
 end
 $$;
+
+-- ---------------------------------------------------------------------------
+-- 5) calendar_scrub_debe_limpiarse(p_tenant_id, p_event_id): lo consulta el job de purga antes de tocar un evento
+-- ---------------------------------------------------------------------------
+-- Una limpieza registrada por el enviador puede ser de un evento que pudo quedar con un nombre (un turno vigente cuya
+-- creación falló: el evento puede existir, sano y de alguien que no pidió borrar nada). El registro guarda el turno
+-- (`booking_id`) y el job vuelve a preguntar, justo antes de tocar el evento, si sigue valiendo la regla: solo se le
+-- quita el nombre si en ese momento el turno está cancelado o la ficha anonimizada. Si no, no se toca y la limpieza
+-- se da por resuelta. Sin turno (ya no existe) o sin `booking_id` en el registro (las limpiezas de la anonimización y
+-- de la purga, que ya partieron de un borrado de datos) se limpia. Solo EXECUTE para purge_job.
+create function public.calendar_scrub_debe_limpiarse(p_tenant_id uuid, p_event_id text)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_booking text;
+begin
+  select a.metadata ->> 'booking_id'
+    into v_booking
+    from public.audit_log a
+   where a.tenant_id = p_tenant_id
+     and a.action in ('calendar_scrub_failed', 'calendar_scrub_retry_failed')
+     and a.metadata ->> 'event_id' = p_event_id
+     and a.metadata ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+   order by a.chain_seq desc
+   limit 1;
+  if v_booking is null then
+    return true;
+  end if;
+  return public.calendar_turno_a_limpiar(p_tenant_id, v_booking::uuid);
+end
+$$;
+
+revoke all on function public.calendar_scrub_debe_limpiarse(uuid, text) from public, anon, authenticated, service_role;
+grant execute on function public.calendar_scrub_debe_limpiarse(uuid, text) to purge_job;

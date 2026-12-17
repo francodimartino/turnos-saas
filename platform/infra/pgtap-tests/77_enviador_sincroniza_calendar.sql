@@ -2,13 +2,13 @@
 -- registrar_fallo_calendar. Solo `enviador` las ejecuta, con contexto de tenant, y solo actúan sobre el turno que
 -- nombra una fila `pending` de sincronización del outbox de ese tenant.
 begin;
-select plan(74);
+select plan(82);
 
 do $$
 declare
   v_rol text;
 begin
-  foreach v_rol in array array['enviador', 'scheduler_job', 'bot_service', 'dashboard_service', 'web_reservas'] loop
+  foreach v_rol in array array['enviador', 'scheduler_job', 'bot_service', 'dashboard_service', 'web_reservas', 'purge_job'] loop
     execute format('grant %I to current_user with inherit false, set true', v_rol);
   end loop;
 end
@@ -139,6 +139,13 @@ insert into public.bookings (id, tenant_id, end_customer_id, service_id, profess
    '00000000-0000-0000-0000-0000000077c2', '00000000-0000-0000-0000-0000000077e1',
    '00000000-0000-0000-0000-0000000077d1', tstzrange('2030-10-01 23:00+00', '2030-10-01 23:30+00'),
    'confirmed', null, 'evento-f18');
+-- f19: confirmado de la ficha vigente, sin evento
+insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
+                             pending_expires_at, google_calendar_event_id) values
+  ('00000000-0000-0000-0000-000000007719', '00000000-0000-0000-0000-000000007701',
+   '00000000-0000-0000-0000-0000000077c1', '00000000-0000-0000-0000-0000000077e1',
+   '00000000-0000-0000-0000-0000000077d1', tstzrange('2030-10-02 09:00+00', '2030-10-02 09:30+00'),
+   'confirmed', null, null);
 -- la unión de fichas movió f16 a la ficha vigente (la absorbida c2 queda anonimizada)
 update public.bookings set end_customer_id = '00000000-0000-0000-0000-0000000077c1'
  where id = '00000000-0000-0000-0000-000000007716';
@@ -157,6 +164,8 @@ insert into public.notification_outbox (id, tenant_id, destino, template, params
    'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f9"}', 'pending', null),
   ('00000000-0000-0000-0000-00000077000b', '00000000-0000-0000-0000-000000007701', 'negocio',
    'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-000000007710"}', 'pending', null),
+  ('00000000-0000-0000-0000-00000077001b', '00000000-0000-0000-0000-000000007701', 'negocio',
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-000000007719"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770015', '00000000-0000-0000-0000-000000007701', 'negocio',
    'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-000000007715"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770016', '00000000-0000-0000-0000-000000007701', 'negocio',
@@ -445,6 +454,42 @@ select ok(pg_temp.como('enviador', '', $$select count(*) from public.claim_notif
   'el reclamo siguiente retoma la fila que había quedado sin cerrar');
 select is((select status from public.notification_outbox where id = '00000000-0000-0000-0000-000000770017'),
   'failed', 'y la cierra con su registro');
+
+-- calendar_scrub_debe_limpiarse: el job de purga vuelve a evaluar la regla antes de tocar un evento
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077001b', 'error_red', 'evento-sano')$$),
+  'true', 'un fallo final en un turno confirmado de una ficha vigente registra el evento posible');
+select is((select metadata ->> 'booking_id' from public.audit_log
+            where action = 'calendar_scrub_failed' and metadata ->> 'event_id' = 'evento-sano'),
+  '00000000-0000-0000-0000-000000007719', 'y la limpieza guarda el turno para reevaluar la regla');
+select is(pg_temp.como('purge_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
+  'false', 'mientras el turno sigue confirmado y la ficha vigente, no se le toca el evento');
+update public.bookings set status = 'cancelled' where id = '00000000-0000-0000-0000-000000007719';
+select is(pg_temp.como('purge_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
+  'true', 'si después se cancela el turno, sí se limpia');
+select is(pg_temp.como('purge_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-f4')$$),
+  'true', 'si la ficha está anonimizada, sí se limpia');
+do $$
+begin
+  perform public.audit_log_append('00000000-0000-0000-0000-000000007701', 'system', null, 'calendar_scrub_failed', null,
+    null, '{"event_id": "de-la-anonimizacion", "motivo": "http_500"}'::jsonb);
+  perform public.audit_log_append('00000000-0000-0000-0000-000000007701', 'system', null, 'calendar_scrub_failed', null,
+    null, '{"event_id": "de-un-turno-borrado", "motivo": "http_500",
+            "booking_id": "00000000-0000-0000-0000-000000007799"}'::jsonb);
+end
+$$;
+select is(pg_temp.como('purge_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'de-la-anonimizacion')$$),
+  'true', 'una limpieza sin turno en el registro (la de una anonimización) se limpia');
+select is(pg_temp.como('purge_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'de-un-turno-borrado')$$),
+  'true', 'si el turno ya no existe se limpia: el criterio de privacidad');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
+  'err 42501', 'solo el job de purga la ejecuta');
 
 -- claim_notification_outbox: una fila de Calendar que agota los reclamos deja su registro; las demás, igual que antes
 insert into public.notification_outbox (id, tenant_id, destino, template, params, attempts) values
