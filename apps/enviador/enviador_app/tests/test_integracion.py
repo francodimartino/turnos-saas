@@ -744,7 +744,7 @@ async def test_el_enviador_no_puede_tocar_un_turno_que_ninguna_fila_de_sincroniz
         await enviador.execute("select set_config('app.current_tenant_id', $1, true)", str(a["tenant"]))
         # con el contexto de A, la fila de B no devuelve el turno ni deja guardar un id en él
         assert await enviador.fetch("select * from public.leer_turno_calendar($1)", id_b) == []
-        assert await enviador.fetchval("select public.guardar_evento_calendar($1, 'robado')", id_b) is False
+        assert await enviador.fetchval("select public.guardar_evento_calendar($1, 'robado', null)", id_b) is False
     assert await _evento_de(db_superuser, b) is None
 
 
