@@ -29,7 +29,7 @@ apps/
   admin-backend/          FastAPI (Render, deploy separado), usa platform_admin
   bot/turnos_bot/         FastAPI: webhooks Telegram/WhatsApp (Render); sesión tipada y versionada (`modelo_sesion.py`)
   shared/turnos_queries/  Consultas compartidas entre dashboard-backend y admin-backend
-  shared/turnos_dominio/  Dominio de turnos: disponibilidad, alta/movimiento de turnos y encolado de avisos al cliente y al negocio, compartido por bot y dashboard, sin dependencia de ningún canal
+  shared/turnos_dominio/  Dominio de turnos: disponibilidad, alta/movimiento de turnos y encolado de avisos al cliente y al negocio y de la sincronización con Google Calendar, compartido por bot y dashboard, sin dependencia de ningún canal
   shared/turnos_http/     Errores HTTP de los backends FastAPI (`{detail: {codigo, mensaje}}`: `error_http`, `no_encontrado`, `respuesta_error`, `http_desde_error_auth`); no importa código de las apps
   shared/turnos_sesion/   Cookies de sesión (`CookiesSesion`: `poner`/`borrar`, prefijo `dash`/`adm`) y `MiddlewareSesionCookie` (cookie de acceso a `Bearer` + defensa CSRF por `Origin`), `MiddlewareOrigen` (solo la defensa por `Origin`, sin excepción por `Authorization`, para un servicio con su propia sesión en cookie) y las dependencias de sesión (`DependenciasSesion`: contexto de log por request; `dependencias_de`, `sesion_de_app`) y las rutas `/auth/*` como router de módulo (`rutas_auth.router`, parametrizado por `ServiciosAuth` en `app.state.auth`); no importa código de las apps
   shared/turnos_config/   Parsers de configuración de arranque de los backends (`obligatoria`, `booleano`, `entero`, `entero_o_none`, `remitente_email`, `validar_origen`, `validar_url_supabase`, `samesite`, `encabezado_ip`, `ConfigInvalida`); no importa código de las apps
@@ -42,7 +42,7 @@ apps/
   shared/turnos_email/  Cliente de Resend por HTTP (remitente @agendemos.ar)
   shared/turnos_negocio/  Zona horaria única y textos de turnos (aviso de vencimiento, evento de calendario: `calendario.py` arma el `EventoCalendario` de `platform_calendar`)
   (regla: todo paquete compartido de `apps/shared/` lleva el prefijo común `turnos_`)
-  enviador/enviador_app/  Servicio siempre activo (Render, rol `enviador`): procesa el outbox y envía los avisos por Telegram y email; FastAPI mínimo con `GET /health` y el bucle del outbox en su ciclo de vida
+  enviador/enviador_app/  Servicio siempre activo (Render, rol `enviador`): procesa el outbox, envía los avisos por Telegram y email y sincroniza Google Calendar de los turnos que cambia la web; FastAPI mínimo con `GET /health` y el bucle del outbox en su ciclo de vida
   jobs/                   Render Cron Jobs: `jobs_comun` (compartido), `jobs_purga` (purga diaria) y `jobs_vencimiento` (cada 15 min: vence turnos y cambios de horario pendientes, encola sus avisos y poda; no envía nada, los envía el enviador)
 supabase/migrations/      Migraciones SQL (plataforma, luego dominio turnos, luego las que conectan ambos)
 contratos/                Contrato OpenAPI versionado de cada backend (`dashboard-backend.openapi.json`, `admin-backend.openapi.json`), generado por `scripts/contrato_openapi.py`, y `permisos.json` (`scripts/contrato_permisos.py`); el frontend deriva `tipos-api.mjs`

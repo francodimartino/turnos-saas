@@ -21,7 +21,9 @@ Qué vive acá: lo que significa "turno" y "hueco libre" para el negocio, sin sa
 - `avisos`: los avisos que se encolan en el outbox dentro de la transacción del cambio: `encolar_aviso_cliente`
   y `encolar_aviso_negocio` (con `AvisoInvalido` y sus derivados ante un dato inválido), `encolar_aviso_segun_canales`
   (lee los canales verificados de la ficha, encola y dice si corresponde el envío inmediato: solo con un único
-  Telegram verificado) y `encolar_avisos_liberados` (vencimiento al liberar un horario) con `pedido_de_envio`. Encolar
+  Telegram verificado) y `encolar_avisos_liberados` (vencimiento al liberar un horario) con `pedido_de_envio`, y
+  `encolar_sincronizacion_calendario` (la sincronización de Google Calendar del turno, que la web encola y atiende el
+  enviador). Encolar
   no envía ni resuelve destinatarios; el detalle está en el docstring del módulo.
 - `limites`: `LimitesReserva`, sus defaults y `ReservaRechazada`.
 
@@ -61,6 +63,7 @@ from turnos_dominio.avisos import (
     encolar_aviso_negocio,
     encolar_aviso_segun_canales,
     encolar_avisos_liberados,
+    encolar_sincronizacion_calendario,
     leer_ficha_para_aviso,
     pedido_de_envio,
 )
@@ -129,6 +132,7 @@ __all__ = [
     "encolar_aviso_negocio",
     "encolar_aviso_segun_canales",
     "encolar_avisos_liberados",
+    "encolar_sincronizacion_calendario",
     "huecos_libres",
     "leer_ficha_para_aviso",
     "liberar_vencidos_solapados",

@@ -18,6 +18,7 @@ MIGRACIONES = RAIZ / "supabase" / "migrations"
 ROLES_Y_GRANTS = MIGRACIONES / "20260103004100_roles_web_y_enviador.sql"
 GRANTS_TABLAS_WEB = MIGRACIONES / "20260103004470_grants_web_sesiones_codigos_y_politica.sql"
 ENTREGAS_ENVIADOR = MIGRACIONES / "20260103004490_entregas_outbox_enviador.sql"
+CALENDAR_ENVIADOR = MIGRACIONES / "20260103004580_enviador_sincroniza_calendar.sql"
 
 WEB = "web_reservas"
 ENVIADOR = "enviador"
@@ -147,6 +148,32 @@ def test_la_migracion_de_las_entregas_solo_agrega_un_execute_para_el_enviador():
     assert (
         "claim_notification_outbox" in sql and "grant execute on function public.claim_notification_outbox" not in sql
     )
+
+
+FUNCIONES_DE_CALENDAR = (
+    "leer_turno_calendar(uuid)",
+    "guardar_evento_calendar(uuid, text)",
+    "registrar_fallo_calendar(uuid, text, text)",
+)
+
+
+def test_la_migracion_de_calendar_solo_agrega_tres_execute_para_el_enviador():
+    sql = _sql(CALENDAR_ENVIADOR)
+    _comparar(_grants(sql), _funciones(ENVIADOR, *FUNCIONES_DE_CALENDAR))
+    for firma in FUNCIONES_DE_CALENDAR:
+        nombre = firma.split("(")[0]
+        assert f"create function public.{nombre}(" in sql
+        assert f"revoke all on function public.{firma} from public, anon, authenticated, service_role" in sql
+    assert sql.count("security definer") == 3 and sql.count("set search_path = ''") == 3
+    # sin privilegios de tabla ni cambios a lo existente: todo es `create function`, `revoke` y `grant execute`
+    assert "alter table" not in sql and "create or replace" not in sql and "drop " not in sql
+    assert "grant select" not in sql and "grant update" not in sql and "grant insert" not in sql
+
+
+def test_las_funciones_de_calendar_exigen_contexto_de_tenant_y_una_fila_de_sincronizacion_pendiente():
+    sql = _sql(CALENDAR_ENVIADOR)
+    assert sql.count("contexto de tenant requerido") == 3
+    assert sql.count("o.template = 'sincronizacion_calendar'") == 3 and sql.count("o.status = 'pending'") == 3
 
 
 def test_los_grants_de_las_tablas_de_la_web_son_exactos():

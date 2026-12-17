@@ -33,7 +33,8 @@ insert into definer_esperadas values
   ('podar_reservas_web_ip_del_tenant'), ('borrar_reservas_web_ip_de_tenant_purgado'),
   ('tenants_validar_slug'), ('tenants_borrar_slugs_anteriores'), ('resolver_slug_tenant'), ('cambiar_slug_tenant'),
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('encolar_aviso_negocio'),
-  ('reclamar_avisos_telegram'), ('consultar_entregas_outbox');
+  ('reclamar_avisos_telegram'), ('consultar_entregas_outbox'),
+  ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -87,6 +88,8 @@ insert into esperado values
   ('encolar_aviso_negocio', 'bot_service'), ('encolar_aviso_negocio', 'dashboard_service'),
   ('encolar_aviso_negocio', 'web_reservas'),
   ('consultar_entregas_outbox', 'enviador'),
+  ('leer_turno_calendar', 'enviador'), ('guardar_evento_calendar', 'enviador'),
+  ('registrar_fallo_calendar', 'enviador'),
   ('revert_expired_booking_changes', 'scheduler_job'),
   ('unir_end_customers', 'dashboard_service'),
   ('discard_calendar_scrub', 'platform_admin'),

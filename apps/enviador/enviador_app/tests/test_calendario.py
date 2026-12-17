@@ -1,0 +1,501 @@
+"""Sincronización de Google Calendar desde el outbox: un test por camino, con la base y Google simulados.
+
+La base falsa responde lo mismo que `leer_turno_calendar`, `guardar_evento_calendar` y `registrar_fallo_calendar`, y
+Google lo mismo que su API (409 al crear un id que existe, 404 o 410 al tocar uno que no, invalid_grant al refrescar un
+token revocado). Lo que depende de SQL está en los tests de integración.
+"""
+
+import asyncio
+import logging
+import uuid
+
+import httpx
+import pytest
+from platform_calendar import ConfigGoogle
+from turnos_negocio.calendario import id_evento_de_turno
+
+from enviador_app.procesador import CredencialesDelLote, ProcesadorOutbox
+from enviador_app.tests.soporte import (
+    CorreoSimulado,
+    GoogleSimulado,
+    Mundo,
+    Reportes,
+    fila,
+    sin_espera,
+)
+
+MAX_INTENTOS = 5
+REINTENTO = 300
+TENANT = uuid.uuid4()
+GOOGLE = ConfigGoogle(
+    client_id="id-de-prueba.apps.example.test",
+    client_secret="valor-de-prueba-del-cliente",
+    redirect_uri="https://app.example.test/calendar/callback",
+)
+
+
+async def _hasta(condicion):
+    """Cede el control hasta que el simulador llegó a lo que el test espera."""
+    while not condicion():  # noqa: ASYNC110 - el simulador no tiene un evento al que esperar
+        await asyncio.sleep(0)
+
+
+def _fila(intentos=1, tenant=TENANT):
+    return fila(tenant, "sincronizacion_calendar", intentos, negocio=True)
+
+
+def _escenario(*, conectado=True, intentos=1, google=GOOGLE, **turno):
+    f = _fila(intentos)
+    m = Mundo()
+    t = m.con_turno(f, **turno)
+    if conectado:
+        m.con_calendario(t)
+    g = GoogleSimulado(m)
+    return f, m, t, g, _procesador(m, g, google=google)
+
+
+def _procesador(m, g, *, google=GOOGLE, **opciones):
+    return ProcesadorOutbox(
+        m,
+        cliente_http=g.cliente,
+        cliente_email=CorreoSimulado(mundo=m),
+        base_url_telegram="https://api.telegram.org",
+        backoff=(),
+        esperar=sin_espera,
+        max_intentos=MAX_INTENTOS,
+        reintento_seg=REINTENTO,
+        reportar=Reportes(),
+        google=google,
+        **opciones,
+    )
+
+
+async def _procesar(proc, f):
+    return await proc.procesar(f, CredencialesDelLote())
+
+
+def _cierre(m, f):
+    (c,) = [c for c in m.cierres if c[0] == f["id"]]
+    return c[1], c[2], c[3], c[4]  # status, error, reintento, tenant del contexto
+
+
+# --- Lo que se le hace al calendario según el estado del turno ----------------------------------------------------
+
+
+async def test_un_turno_confirmado_sin_evento_lo_crea_con_su_id_lo_guarda_y_cierra_la_fila():
+    f, m, t, g, proc = _escenario()
+    salida = await _procesar(proc, f)
+    esperado = id_evento_de_turno(t["booking_id"])
+    assert (salida.tipo, salida.motivo) == ("enviada", None)
+    assert g.metodos() == ["POST"] and list(g.eventos) == [esperado]
+    cuerpo = g.eventos[esperado]
+    assert cuerpo["summary"] == "Corte de pelo — Ana Perez" and cuerpo["id"] == esperado
+    assert t["evento_id"] == esperado and m.guardados == [(str(TENANT), f["id"], esperado)]
+    assert _cierre(m, f) == ("sent", None, None, str(TENANT))
+    assert m.entregas == {(f["id"], "calendar"): ("sent", None)}
+
+
+async def test_no_se_trata_como_un_aviso_de_turno():
+    f, m, t, g, proc = _escenario()
+    correo = CorreoSimulado(mundo=m)
+    proc._cliente_email = correo
+    await _procesar(proc, f)
+    assert correo.enviados == [] and m.registros == [] and m.lecturas_de_secret == []
+
+
+async def test_un_turno_confirmado_con_evento_lo_reescribe_en_el_horario_nuevo_sin_crear_otro():
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo")
+    g.eventos["evento-viejo"] = {}
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada"
+    assert g.metodos() == ["PUT"] and g.creados == 0
+    assert g.eventos["evento-viejo"]["start"]["dateTime"] == t["inicio"].isoformat()
+    assert m.guardados == [] and t["evento_id"] == "evento-viejo"  # el id no cambió: no hay nada que guardar
+
+
+async def test_un_turno_cancelado_con_evento_lo_borra_y_deja_el_turno_sin_id():
+    f, m, t, g, proc = _escenario(estado="cancelled", evento_id="evento-viejo")
+    g.eventos["evento-viejo"] = {}
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada" and g.metodos() == ["DELETE"] and g.eventos == {}
+    assert t["evento_id"] is None and m.guardados == [(str(TENANT), f["id"], None)]
+    assert _cierre(m, f)[0] == "sent"
+
+
+async def test_un_turno_cancelado_sin_evento_previo_no_deja_un_evento_huerfano_ni_falla():
+    f, m, t, g, proc = _escenario(estado="cancelled")
+    salida = await _procesar(proc, f)
+    # intenta borrar el id determinístico (por si una creación murió antes de guardar el suyo): no existe
+    assert salida.tipo == "enviada" and g.pedidos == [("DELETE", id_evento_de_turno(t["booking_id"]), {})]
+    assert m.guardados == [] and _cierre(m, f)[0] == "sent"
+
+
+async def test_un_evento_huerfano_de_una_creacion_que_murio_se_borra_al_cancelar():
+    f, m, t, g, proc = _escenario(estado="cancelled")
+    huerfano = id_evento_de_turno(t["booking_id"])
+    g.eventos[huerfano] = {}
+    await _procesar(proc, f)
+    assert g.eventos == {} and _cierre(m, f)[0] == "sent"
+
+
+async def test_si_la_limpieza_del_huerfano_falla_la_fila_se_cierra_igual():
+    f, m, t, g, proc = _escenario(estado="cancelled")
+    g.errores = [500]
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada" and m.fallos_calendario == [] and _cierre(m, f)[0] == "sent"
+
+
+@pytest.mark.parametrize("estado", ["pending", "completed"])
+async def test_un_turno_pendiente_o_terminado_nunca_va_al_calendario(estado):
+    f, m, t, g, proc = _escenario(estado=estado)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada" and g.pedidos == [] and g.pedidos_de_token == 0 and m.guardados == []
+    assert _cierre(m, f)[0] == "sent"
+
+
+async def test_un_cambio_de_horario_pendiente_no_mueve_el_evento_que_sigue_en_el_horario_vigente():
+    # `leer_turno_calendar` devuelve el horario vigente: la propuesta que espera al negocio no figura
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo")
+    g.eventos["evento-viejo"] = {"start": {"dateTime": t["inicio"].isoformat()}}
+    await _procesar(proc, f)
+    assert g.eventos["evento-viejo"]["start"]["dateTime"] == t["inicio"].isoformat()
+    assert g.creados == 0 and "DELETE" not in g.metodos()
+
+
+async def test_un_cliente_anonimizado_no_deja_su_nombre_en_el_evento():
+    f, m, t, g, proc = _escenario(cliente=None, cliente_anonimizado=True)
+    await _procesar(proc, f)
+    (cuerpo,) = g.eventos.values()
+    assert "anonimizado" in cuerpo["summary"] and "Ana" not in str(cuerpo)
+
+
+# --- Sin Calendar, turno inexistente, ya hecho ---------------------------------------------------------------------
+
+
+async def test_un_negocio_sin_calendar_conectado_completa_la_fila_sin_error_y_sin_hablar_con_google():
+    f, m, t, g, proc = _escenario(conectado=False)
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("enviada", None)
+    assert g.pedidos == [] and g.pedidos_de_token == 0 and m.guardados == [] and m.fallos_calendario == []
+    assert _cierre(m, f) == ("sent", None, None, str(TENANT))
+
+
+async def test_sin_calendar_conectado_tampoco_hace_falta_la_configuracion_de_google():
+    f, m, t, g, proc = _escenario(conectado=False, google=None)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+
+
+async def test_con_calendar_conectado_pero_sin_configuracion_de_google_la_fila_reintenta_y_despues_falla_visible():
+    f, m, t, g, proc = _escenario(google=None)
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "calendario_no_configurado")
+    f2, m2, t2, g2, proc2 = _escenario(google=None, intentos=MAX_INTENTOS)
+    assert (await _procesar(proc2, f2)).tipo == "fallo"
+    assert [(c[2], c[3]) for c in m2.fallos_calendario] == [("calendario_no_configurado", None)]
+
+
+async def test_el_turno_inexistente_descarta_la_fila_sin_hablar_con_google():
+    f, m, t, g, proc = _escenario()
+    m.turnos.clear()
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("descartada", "turno_inexistente")
+    assert g.pedidos == [] and _cierre(m, f)[0] == "failed"
+
+
+async def test_si_la_entrega_ya_figura_enviada_cierra_la_fila_sin_volver_a_hablar_con_google():
+    f, m, t, g, proc = _escenario()
+    m.entregas[(f["id"], "calendar")] = ("sent", None)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada" and g.pedidos == [] and g.pedidos_de_token == 0
+    assert _cierre(m, f)[0] == "sent"
+
+
+async def test_un_negocio_inactivo_descarta_la_fila_como_las_demas():
+    f = _fila()
+    m = Mundo()
+    t = m.con_turno(f)
+    m.con_calendario(t)
+    m.destinos[f["id"]][0]["tenant_active"] = False
+    g = GoogleSimulado(m)
+    salida = await _procesar(_procesador(m, g), f)
+    assert (salida.tipo, salida.motivo) == ("descartada", "tenant_inactivo") and g.pedidos == []
+
+
+# --- El evento se borró a mano en Google --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("estado_google", ["404", "410"])
+async def test_si_el_evento_se_borro_a_mano_se_crea_de_nuevo_con_otro_id_estable(estado_google):
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo")
+    if estado_google == "410":
+        g.borrados.add("evento-viejo")
+    salida = await _procesar(proc, f)
+    nuevo = id_evento_de_turno(t["booking_id"], "evento-viejo")
+    assert salida.tipo == "enviada" and g.metodos() == ["PUT", "POST"]
+    assert list(g.eventos) == [nuevo] and t["evento_id"] == nuevo != "evento-viejo"
+    assert m.guardados == [(str(TENANT), f["id"], nuevo)]
+
+
+async def test_borrar_un_evento_que_ya_no_existe_no_es_un_error():
+    f, m, t, g, proc = _escenario(estado="cancelled", evento_id="evento-viejo")
+    salida = await _procesar(proc, f)  # Google responde 404 al DELETE
+    assert salida.tipo == "enviada" and t["evento_id"] is None and m.fallos_calendario == []
+
+
+# --- Fallas de Google: reintento con espera creciente, y visible al final -------------------------------------------
+
+
+async def test_un_token_vencido_reintenta_y_en_el_ultimo_intento_falla_visible_sin_perder_el_turno():
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo")
+    g.token_valido = False
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "token_vencido")
+    assert _cierre(m, f) == ("pending", "token_vencido", 30, str(TENANT)) and m.fallos_calendario == []
+    assert t["estado"] == "confirmed" and t["evento_id"] == "evento-viejo"
+    ultima = _fila(MAX_INTENTOS)
+    m.turno_de_fila[ultima["id"]] = t["booking_id"]
+    m.poner(ultima, m.destinos[f["id"]])
+    salida = await _procesar(proc, ultima)
+    assert (salida.tipo, salida.motivo) == ("fallo", "token_vencido")
+    assert _cierre(m, ultima)[:2] == ("failed", "token_vencido")
+    assert m.fallos_calendario == [(str(TENANT), ultima["id"], "token_vencido", None)]
+    assert m.entregas[(ultima["id"], "calendar")] == ("failed", "token_vencido")
+
+
+async def test_un_5xx_de_google_reintenta_con_espera_creciente_hasta_el_tope():
+    esperas = []
+    for intentos in (1, 2, 3, 4):
+        f, m, t, g, proc = _escenario(intentos=intentos)
+        g.errores = [503]
+        salida = await _procesar(proc, f)
+        assert (salida.tipo, salida.motivo) == ("reprogramada", "http_503")
+        esperas.append(_cierre(m, f)[2])
+        assert t["evento_id"] is None and m.guardados == []
+    assert esperas == [30, 120, 300, 300]  # 30 s por 4 en cada reclamo, sin pasar de la espera de una fila reprogramada
+
+
+async def test_un_error_de_red_de_google_reintenta():
+    f, m, t, g, proc = _escenario()
+    g.error_de_red = httpx.ConnectError("sin red")
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "error_red") and _cierre(m, f)[0] == "pending"
+
+
+async def test_un_timeout_de_google_reintenta():
+    f, m, t, g, proc = _escenario()
+    g.error_de_red = httpx.ReadTimeout("tardó")
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "error_red")
+
+
+async def test_si_google_no_contesta_dentro_del_plazo_de_la_llamada_se_corta_y_reintenta():
+    f, m, t, g, _ = _escenario()
+    g.demora = 3600
+    proc = _procesador(m, g, plazo_calendario_seg=0.05)
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "plazo_calendario")
+    assert m.guardados == [] and t["evento_id"] is None
+
+
+async def test_el_ultimo_intento_con_google_caido_deja_la_fila_failed_y_el_fallo_visible():
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS)
+    g.errores = [502]
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "http_502")
+    assert _cierre(m, f)[:2] == ("failed", "http_502")
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "http_502", None)]
+
+
+async def test_un_rechazo_permanente_de_google_no_reintenta():
+    f, m, t, g, proc = _escenario()
+    g.errores = [400]
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "http_400")
+    assert _cierre(m, f)[:2] == ("failed", "http_400") and len(m.fallos_calendario) == 1
+
+
+async def test_si_no_se_pudo_borrar_el_evento_al_final_queda_visible_la_limpieza_con_el_id_del_evento():
+    f, m, t, g, proc = _escenario(estado="cancelled", evento_id="evento-viejo", intentos=MAX_INTENTOS)
+    g.eventos["evento-viejo"] = {}
+    g.errores = [500]
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "fallo"
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "http_500", "evento-viejo")]
+    assert t["evento_id"] == "evento-viejo"  # el id sigue guardado: el reintento de limpiezas lo encuentra
+
+
+async def test_si_falla_la_lectura_del_turno_la_fila_reintenta():
+    f, m, t, g, proc = _escenario()
+    m.falla_leer_turno = RuntimeError("base caída")
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "error_inesperado") and g.pedidos == []
+
+
+# --- Idempotencia: muerte entre crear el evento y guardar su id; dos instancias -------------------------------------
+
+
+async def test_si_falla_guardar_el_id_el_reintento_no_duplica_el_evento():
+    f, m, t, g, proc = _escenario()
+    m.falla_guardar_evento = RuntimeError("base caída")
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "evento_sin_guardar")
+    assert g.creados == 1 and t["evento_id"] is None  # el evento existe en Google y la base no sabe su id
+    m.falla_guardar_evento = None
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada"
+    assert g.creados == 1 and len(g.eventos) == 1  # el reintento lo reencontró (409) y lo dejó al día
+    assert g.metodos() == ["POST", "POST", "PUT"] and t["evento_id"] == id_evento_de_turno(t["booking_id"])
+
+
+async def test_si_el_proceso_muere_justo_despues_de_crear_el_evento_el_reintento_no_lo_duplica():
+    f, m, t, g, proc = _escenario()
+
+    async def muerte():
+        await asyncio.sleep(3600)  # Google ya creó el evento; el proceso se corta antes de recibir la respuesta
+
+    g.tras_crear = muerte
+    tarea = asyncio.ensure_future(_procesar(proc, f))
+    await _hasta(lambda: g.creados > 0)
+    tarea.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarea
+    assert m.cierres == [] and t["evento_id"] is None and len(g.eventos) == 1
+    g.tras_crear = None
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert g.creados == 1 and len(g.eventos) == 1 and t["evento_id"] == id_evento_de_turno(t["booking_id"])
+
+
+async def test_un_corte_a_mitad_de_la_llamada_no_cierra_la_fila_ni_guarda_nada():
+    f, m, t, g, proc = _escenario()
+    g.demora = 3600
+    tarea = asyncio.ensure_future(_procesar(proc, f))
+    await _hasta(lambda: g.pedidos_de_token > 0)
+    await asyncio.sleep(0.01)
+    tarea.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarea
+    assert m.cierres == [] and m.guardados == [] and m.fallos_calendario == [] and m.tx_abiertas == 0
+
+
+async def test_un_corte_mientras_se_guarda_el_id_deja_la_escritura_terminar():
+    f, m, t, g, proc = _escenario()
+    m.demora_guardar_evento = 0.05
+    tarea = asyncio.ensure_future(_procesar(proc, f))
+    await _hasta(lambda: g.creados > 0)
+    await asyncio.sleep(0.01)  # ya está escribiendo el id
+    tarea.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarea
+    assert t["evento_id"] == id_evento_de_turno(t["booking_id"])  # la escritura terminó antes de que siguiera el corte
+    assert m.tx_abiertas == 0
+
+
+async def test_dos_instancias_con_la_misma_fila_dejan_un_solo_evento():
+    f, m, t, g, _ = _escenario()
+    g.demora = 0.02
+    a, b = _procesador(m, g), _procesador(m, g)
+    salidas = await asyncio.gather(_procesar(a, f), _procesar(b, f))
+    assert [s.tipo for s in salidas] == ["enviada", "enviada"]
+    assert g.creados == 1 and list(g.eventos) == [id_evento_de_turno(t["booking_id"])]
+    assert t["evento_id"] == id_evento_de_turno(t["booking_id"])
+
+
+async def test_dos_cambios_seguidos_leen_el_estado_actual_y_no_duplican_ni_se_pisan():
+    f1, m, t, g, proc = _escenario()
+    f2 = _fila()
+    m.turno_de_fila[f2["id"]] = t["booking_id"]
+    m.poner(f2, m.destinos[f1["id"]])
+    t["inicio"] = t["inicio"].replace(hour=18)  # el segundo cambio ya se aplicó cuando se procesa el primero
+    assert (await _procesar(proc, f1)).tipo == "enviada"
+    assert (await _procesar(proc, f2)).tipo == "enviada"
+    assert g.creados == 1 and len(g.eventos) == 1
+    (cuerpo,) = g.eventos.values()
+    assert cuerpo["start"]["dateTime"] == t["inicio"].isoformat()
+
+
+async def test_un_turno_cancelado_antes_de_procesar_su_creacion_no_crea_nada():
+    f1, m, t, g, proc = _escenario()
+    f2 = _fila()
+    m.turno_de_fila[f2["id"]] = t["booking_id"]
+    m.poner(f2, m.destinos[f1["id"]])
+    t["estado"] = "cancelled"  # cuando se procesan las dos filas, el turno ya está cancelado
+    assert (await _procesar(proc, f1)).tipo == "enviada" and (await _procesar(proc, f2)).tipo == "enviada"
+    assert g.creados == 0 and g.eventos == {} and "POST" not in g.metodos()
+
+
+async def test_si_el_turno_se_cancela_mientras_se_crea_el_evento_se_vuelve_a_aplicar_y_no_queda_huerfano():
+    f, m, t, g, proc = _escenario()
+
+    async def cancelan_mientras_tanto():
+        t["estado"] = "cancelled"
+
+    g.tras_crear = cancelan_mientras_tanto
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert g.creados == 1 and g.eventos == {} and t["evento_id"] is None
+    assert m.guardados == [
+        (str(TENANT), f["id"], id_evento_de_turno(t["booking_id"])),
+        (str(TENANT), f["id"], None),
+    ]
+
+
+async def test_un_turno_que_no_deja_de_cambiar_reintenta_en_la_pasada_siguiente():
+    f, m, t, g, proc = _escenario()
+    contador = {"n": 0}
+
+    def mueve(mundo):
+        contador["n"] += 1
+        t["inicio"] = t["inicio"].replace(minute=contador["n"])
+
+    m.cambios_al_leer = [mueve] * 10
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "turno_cambiante")
+    assert g.creados == 1  # sigue sin duplicarse
+
+
+# --- Dos negocios ---------------------------------------------------------------------------------------------------
+
+
+async def test_dos_negocios_usan_cada_uno_su_contexto_y_su_calendario():
+    otro = uuid.uuid4()
+    m = Mundo()
+    fa, fb = _fila(), _fila(tenant=otro)
+    ta, tb = m.con_turno(fa), m.con_turno(fb)
+    m.con_calendario(ta, token="refresh-a")
+    m.con_calendario(tb, token="refresh-b")
+    g = GoogleSimulado(m)
+    proc = _procesador(m, g)
+    await asyncio.gather(_procesar(proc, fa), _procesar(proc, fb))
+    assert {c[0] for c in m.guardados} == {str(TENANT), str(otro)}
+    assert {c[1]: c[0] for c in m.guardados} == {fa["id"]: str(TENANT), fb["id"]: str(otro)}
+    assert ta["evento_id"] == id_evento_de_turno(ta["booking_id"])
+    assert tb["evento_id"] == id_evento_de_turno(tb["booking_id"])
+    assert _cierre(m, fa)[3] == str(TENANT) and _cierre(m, fb)[3] == str(otro)
+    assert g.pedidos_de_token == 2  # un token por integración: no se comparte entre negocios
+
+
+# --- Llamadas externas fuera de transacción y sin datos de la persona ----------------------------------------------
+
+
+async def test_ninguna_llamada_a_google_ocurre_dentro_de_una_transaccion():
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo")
+    g.eventos["evento-viejo"] = {}
+    await _procesar(proc, f)
+    assert g.pedidos and m.http_con_tx and set(m.http_con_tx) == {0}
+
+
+async def test_los_logs_no_llevan_el_nombre_ni_el_texto_del_evento(caplog):
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS)
+    g.errores = [500]
+    f2, _, _, _, proc2 = _escenario()
+    with caplog.at_level(logging.DEBUG):
+        await _procesar(proc, f)
+        await _procesar(proc2, f2)
+    texto = " ".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
+    assert "Ana" not in texto and "Perez" not in texto and "Corte de pelo" not in texto
+    assert "valor-de-prueba-del-cliente" not in texto and "acceso-de-prueba" not in texto
+
+
+async def test_una_fila_de_calendar_no_necesita_el_bot_de_telegram():
+    f, m, t, g, proc = _escenario()
+    m.integraciones.clear()
+    assert (await _procesar(proc, f)).tipo == "enviada"

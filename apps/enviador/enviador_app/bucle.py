@@ -53,7 +53,6 @@ class Contadores:
     reprogramadas: int = 0
     descartadas: int = 0
     cerradas: int = 0
-    omitidas: int = 0
     liberadas: int = 0
     fallos: int = 0
     por_canal: dict[str, dict[str, int]] = field(default_factory=dict)  # canal -> {"sent": n, "failed": m}
@@ -225,9 +224,6 @@ class Enviador:
         elif salida.tipo == "cerrada":
             c.cerradas += 1
             log.warning("outbox_cerrada", extra=extra)
-        elif salida.tipo == "omitida":
-            c.omitidas += 1
-            log.warning("outbox_omitida", extra=extra)
         else:
             c.fallos += 1
             self._reportar("falló un aviso del outbox", motivo=salida.etiqueta, tenant_id=etiquetas["tenant_id"])

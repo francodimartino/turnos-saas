@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from platform_calendar import (
+    ErrorApiCalendar,
     ErrorCalendar,
     ErrorOAuth,
     EventoCalendario,
@@ -90,3 +91,48 @@ async def test_refresh_token_revocado_levanta_error_oauth_sin_tokens(config, alm
     with pytest.raises(ErrorOAuth) as e:
         await s.sincronizar_evento(PROF, _evento())
     assert google.refresh_emitido not in str(e.value)
+
+
+async def test_crear_con_un_id_pedido_lo_manda_y_devuelve_ese_id(config, almacen, google):
+    s, _ = await _conectado(config, almacen, google)
+    r = await s.sincronizar_evento(PROF, _evento_con_id_a_crear("abc123"))
+    assert r.accion.value == "creado" and r.event_id == "abc123"
+    assert google.cuerpos_json("POST")[-1]["id"] == "abc123"
+
+
+async def test_crear_de_nuevo_con_el_mismo_id_no_duplica_y_deja_el_evento_al_dia(config, almacen, google):
+    s, _ = await _conectado(config, almacen, google)
+    await s.sincronizar_evento(PROF, _evento_con_id_a_crear("abc123"))
+    nuevo = INICIO + timedelta(days=2)
+    r = await s.sincronizar_evento(PROF, _evento_con_id_a_crear("abc123", inicio=nuevo))
+    assert r.event_id == "abc123"
+    assert google.creados == 1  # el segundo intento no crea otro evento
+    metodo, url, _, _ = google.pedidos[-1]
+    assert metodo == "PUT" and url.endswith("/calendars/primary/events/abc123")
+    assert google.cuerpos_json("PUT")[-1]["start"]["dateTime"] == nuevo.isoformat()
+    assert "id" not in google.cuerpos_json("PUT")[-1]
+
+
+async def test_si_el_id_pedido_existe_pero_ya_no_se_puede_actualizar_el_error_se_propaga(config, almacen, google):
+    s, _ = await _conectado(config, almacen, google)
+    google.ids_existentes.add("abc123")
+    google.eventos_status["abc123"] = 410
+    with pytest.raises(ErrorApiCalendar):
+        await s.sincronizar_evento(PROF, _evento_con_id_a_crear("abc123"))
+
+
+async def test_el_id_externo_manda_sobre_el_id_pedido(config, almacen, google):
+    s, _ = await _conectado(config, almacen, google)
+    r = await s.sincronizar_evento(PROF, _evento_con_id_a_crear("abc123", id_externo="evtX"))
+    assert r.event_id == "evtX" and google.pedidos[-1][0] == "PUT"
+
+
+def _evento_con_id_a_crear(id_a_crear, inicio=INICIO, id_externo=None):
+    return EventoCalendario(
+        titulo="Corte de pelo — Ana Pérez",
+        descripcion="Servicio: Corte de pelo\nCliente: Ana Pérez",
+        inicio=inicio,
+        fin=inicio + timedelta(minutes=45),
+        id_externo=id_externo,
+        id_a_crear=id_a_crear,
+    )

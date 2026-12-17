@@ -105,9 +105,11 @@ async def test_cancelar_cancela_el_turno_avisa_al_cliente_y_al_negocio_y_audita_
     assert avisos == [
         ("cliente", "turno_cancelado", str(turno)),
         ("negocio", "aviso_negocio_cancelacion", str(turno)),
+        ("negocio", "sincronizacion_calendar", str(turno)),
     ]
     assert pool.conn.reservas.outbox[0]["end_customer_id"] == _ficha(pool)
-    assert "sincronizacion_calendar" not in str(pool.conn.reservas.outbox)
+    sincronizacion = pool.conn.reservas.outbox[2]
+    assert sincronizacion["params"] == {"booking_id": str(turno)} and sincronizacion["demora"] == 0
     (auditoria,) = _de_turnos(pool)
     assert auditoria["accion"] == "booking_cancelled_by_customer" and auditoria["entidad"] == "bookings"
     assert auditoria["actor"] == str(_ficha(pool)) and auditoria["tenant"] == str(TENANT_A)
@@ -118,6 +120,18 @@ async def test_se_puede_cancelar_un_pedido_pendiente_de_aprobacion():
     app, pool, cookie, turno = await _con_turno(modo="approval", estado="pending")
     assert (await _cancelar(app, cookie, turno)).status_code == 200
     assert _booking(pool, turno)["status"] == "cancelled"
+    # un pendiente nunca estuvo en el calendario: no hay nada que sincronizar
+    assert "sincronizacion_calendar" not in str(pool.conn.reservas.outbox)
+
+
+async def test_si_falla_encolar_la_sincronizacion_se_deshace_la_cancelacion():
+    app, pool, cookie, turno = await _con_turno()
+    pool.conn.reservas.plantillas_que_fallan.add("sincronizacion_calendar")
+    antes = _instantanea(pool)
+    r = await _cancelar(app, cookie, turno)
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "base_no_disponible"
+    _sin_cambios(pool, antes)
+    assert _booking(pool, turno)["status"] == "confirmed"
 
 
 async def test_cancelar_sin_sesion_es_401_y_borra_la_cookie_antes_de_mirar_el_id():
@@ -234,7 +248,7 @@ async def test_el_doble_clic_en_cancelar_cancela_una_sola_vez_y_avisa_una_sola_v
     segunda = await _cancelar(app, cookie, turno)
     assert (primera.status_code, segunda.status_code) == (200, 409)
     assert segunda.json()["detail"]["codigo"] == "turno_no_modificable"
-    assert len(pool.conn.reservas.outbox) == 2 and _acciones(pool) == ["booking_cancelled_by_customer"]
+    assert len(pool.conn.reservas.outbox) == 3 and _acciones(pool) == ["booking_cancelled_by_customer"]
 
 
 async def test_un_deadlock_que_persiste_es_503_para_reintentar_y_no_deja_nada():
@@ -279,12 +293,17 @@ async def test_mover_sin_aprobacion_mueve_directo_avisa_y_audita():
     assert cuerpo["inicio_propuesto"] is None and cuerpo["cambio_vence_en"] is None
     movido = _booking(pool, turno)
     assert (movido["inicio"], movido["fin"]) == (LUNES_12, LUNES_12 + timedelta(minutes=30))
-    avisos = [(f["destino"], f["template"], _instante(f)) for f in pool.conn.reservas.outbox]
-    assert avisos == [("cliente", "turno_movido", LUNES_12), ("negocio", "aviso_negocio_movimiento", LUNES_12)]
+    avisos = [(f["destino"], f["template"]) for f in pool.conn.reservas.outbox]
+    assert avisos == [
+        ("cliente", "turno_movido"),
+        ("negocio", "aviso_negocio_movimiento"),
+        ("negocio", "sincronizacion_calendar"),
+    ]
+    assert [_instante(f) for f in pool.conn.reservas.outbox[:2]] == [LUNES_12, LUNES_12]
+    assert pool.conn.reservas.outbox[2]["params"] == {"booking_id": str(turno)}
     (auditoria,) = _de_turnos(pool)
     assert auditoria["accion"] == "booking_moved_by_customer" and auditoria["actor"] == str(_ficha(pool))
     assert auditoria["metadata"]["canal"] == "web"
-    assert "sincronizacion_calendar" not in str(pool.conn.reservas.outbox)
 
 
 async def test_mover_un_turno_confirmado_de_un_servicio_con_aprobacion_deja_el_original_y_pide_el_cambio():
@@ -312,6 +331,18 @@ async def test_un_pedido_pendiente_se_mueve_directo_aunque_el_servicio_pida_apro
     r = await _mover(app, cookie, turno, LUNES_12)
     assert r.status_code == 200 and r.json()["resultado"] == "movido"
     assert _booking(pool, turno)["inicio"] == LUNES_12
+    # un pendiente nunca estuvo en el calendario: moverlo no encola nada para Calendar
+    assert "sincronizacion_calendar" not in str(pool.conn.reservas.outbox)
+
+
+async def test_si_falla_encolar_la_sincronizacion_se_deshace_el_movimiento():
+    app, pool, cookie, turno = await _con_turno()
+    pool.conn.reservas.plantillas_que_fallan.add("sincronizacion_calendar")
+    antes = _instantanea(pool)
+    r = await _mover(app, cookie, turno, LUNES_12)
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "base_no_disponible"
+    _sin_cambios(pool, antes)
+    assert _booking(pool, turno)["inicio"] == LUNES_10
 
 
 async def test_mover_a_un_horario_ocupado_es_409_y_no_deja_avisos_ni_auditoria():
@@ -371,7 +402,7 @@ async def test_el_doble_clic_en_mover_mueve_una_sola_vez():
     segunda = await _mover(app, cookie, turno, LUNES_12)
     assert (primera.status_code, segunda.status_code) == (200, 422)
     assert segunda.json()["detail"]["codigo"] == "horario_sin_cambios"
-    assert len(pool.conn.reservas.outbox) == 2 and _acciones(pool) == ["booking_moved_by_customer"]
+    assert len(pool.conn.reservas.outbox) == 3 and _acciones(pool) == ["booking_moved_by_customer"]
 
 
 async def test_pedir_dos_veces_el_cambio_a_aprobar_es_409_cambio_ya_pendiente():

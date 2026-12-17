@@ -52,6 +52,7 @@ class EstadoReservas:
         self.pila_savepoints: list[tuple] = []
         # Fragmento de SQL -> SQLSTATE que la base levanta al correr una sentencia que lo contenga (deadlock, caída...).
         self.fallas: dict[str, str] = {}
+        self.plantillas_que_fallan: set[str] = set()  # encolar una de estas plantillas corta la conexión
         self.inicio_tx: tuple = self._estado()
 
     # -- datos de prueba ------------------------------------------------------------------------------------------
@@ -523,6 +524,8 @@ class EstadoReservas:
         return fila["id"]
 
     def _encolar_negocio(self, plantilla, params, demora):
+        if plantilla in self.plantillas_que_fallan:
+            raise asyncpg.InterfaceError("conexión caída")
         fila = {
             "id": uuid.uuid4(),
             "destino": "negocio",

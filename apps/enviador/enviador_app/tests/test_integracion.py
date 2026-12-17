@@ -20,12 +20,13 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
 import pytest
+from platform_calendar import ConfigGoogle
 from platform_notifications import BACKOFF_POR_DEFECTO
 from platform_secrets import crear_almacen
 
 from enviador_app.bucle import Enviador
 from enviador_app.procesador import MAX_DESTINATARIOS_POR_FILA, ProcesadorOutbox
-from enviador_app.tests.soporte import CorreoSimulado, Reportes, error_email, sin_espera
+from enviador_app.tests.soporte import CorreoSimulado, GoogleSimulado, Reportes, error_email, sin_espera
 
 pytestmark = pytest.mark.integracion
 
@@ -64,11 +65,12 @@ class BotApi:
         return httpx.Response(200, json={"ok": True})
 
 
-def _enviador(conn, bot, correo, *, lote=50, max_intentos=5):
+def _enviador(conn, bot, correo, *, lote=50, max_intentos=5, http=None, google=None):
     pool = PoolDeUnaConexion(conn)
     proc = ProcesadorOutbox(
         pool,
-        cliente_http=bot.cliente,
+        cliente_http=http or bot.cliente,
+        google=google,
         cliente_email=correo,
         base_url_telegram="https://api.telegram.org",
         backoff=BACKOFF_POR_DEFECTO,
@@ -461,15 +463,239 @@ async def test_el_registro_de_entregas_de_la_cantidad_maxima_de_destinatarios_ca
     assert env.contadores.por_canal == {"email": {"sent": 0, "failed": MAX_DESTINATARIOS_POR_FILA}}
 
 
-async def test_la_sincronizacion_con_calendar_no_se_envia_y_no_se_cierra(conectar_como, db_superuser, negocios):
-    d = await negocios()
-    id_ = await _encolar_negocio(db_superuser, d, "sincronizacion_calendar")
-    bot, correo = BotApi(), CorreoSimulado()
-    env = _enviador(await conectar_como("enviador"), bot, correo)
+GOOGLE = ConfigGoogle(
+    client_id="id-de-prueba.apps.example.test",
+    client_secret="valor-de-prueba-del-cliente",
+    redirect_uri="https://app.example.test/calendar/callback",
+)
+
+
+async def _con_calendar(conectar_como, d, refresh="refresh-de-prueba"):
+    """El profesional del negocio conectó Google Calendar: integración y refresh token en Vault, como el dashboard."""
+    dashboard = await conectar_como("dashboard_service")
+    async with dashboard.transaction():
+        await dashboard.execute("select set_config('app.current_tenant_id', $1, true)", str(d["tenant"]))
+        await dashboard.fetchval(
+            "select public.store_professional_integration('google_calendar', $1, '{}'::jsonb, $2)",
+            d["prof"],
+            json.dumps({"refresh_token": refresh}),
+        )
+
+
+async def _encolar_sincronizacion(db, d, *, intentos=0, turno=None):
+    return await db.fetchval(
+        "insert into public.notification_outbox (tenant_id, destino, template, params, attempts, next_attempt_at) "
+        "values ($1, 'negocio', 'sincronizacion_calendar', jsonb_build_object('booking_id', $2::text), $3, "
+        "now() - interval '1 minute') returning id",
+        d["tenant"],
+        str(turno or d["booking"]),
+        intentos,
+    )
+
+
+async def _evento_de(db, d):
+    return await db.fetchval("select google_calendar_event_id from public.bookings where id = $1", d["booking"])
+
+
+def _enviador_con_google(conn, google, **opciones):
+    return _enviador(conn, BotApi(), CorreoSimulado(), http=google.cliente, google=GOOGLE, **opciones)
+
+
+async def test_la_sincronizacion_con_calendar_crea_el_evento_guarda_su_id_y_cierra_la_fila(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    id_ = await _encolar_sincronizacion(db_superuser, d)
+    google, bot, correo = GoogleSimulado(), BotApi(), CorreoSimulado()
+    env = _enviador(await conectar_como("enviador"), bot, correo, http=google.cliente, google=GOOGLE)
     await env.ciclo(asyncio.Event())
     fila = await _fila(db_superuser, id_)
-    assert fila["status"] == "pending" and bot.pedidos == [] and correo.enviados == []
-    assert env.contadores.omitidas == 1
+    assert fila["status"] == "sent" and fila["attempts"] == 1 and fila["last_error"] is None
+    assert json.loads(fila["entregas"])["calendar"]["estado"] == "sent"
+    assert list(google.eventos) == [str(d["booking"]).replace("-", "")]  # el id del evento sale del turno
+    assert await _evento_de(db_superuser, d) == str(d["booking"]).replace("-", "")
+    assert bot.pedidos == [] and correo.enviados == []  # no se trata como un aviso de turno
+    assert env.contadores.enviadas == 1 and env.contadores.fallos == 0
+
+
+async def test_reprocesar_la_sincronizacion_sin_el_id_guardado_no_duplica_el_evento(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    google = GoogleSimulado()
+    env = _enviador_con_google(await conectar_como("enviador"), google)
+    await _encolar_sincronizacion(db_superuser, d)
+    await env.ciclo(asyncio.Event())
+    # el proceso murió antes de guardar el id: la base no lo sabe, Google sí
+    await db_superuser.execute("update public.bookings set google_calendar_event_id = null where id = $1", d["booking"])
+    id2 = await _encolar_sincronizacion(db_superuser, d)
+    await env.ciclo(asyncio.Event())
+    assert (await _fila(db_superuser, id2))["status"] == "sent"
+    assert google.creados == 1 and len(google.eventos) == 1
+    assert await _evento_de(db_superuser, d) == str(d["booking"]).replace("-", "")
+
+
+async def test_un_turno_cancelado_borra_el_evento_y_deja_el_turno_sin_id(conectar_como, db_superuser, negocios):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    google = GoogleSimulado()
+    env = _enviador_con_google(await conectar_como("enviador"), google)
+    await _encolar_sincronizacion(db_superuser, d)
+    await env.ciclo(asyncio.Event())
+    assert len(google.eventos) == 1
+    await db_superuser.execute("update public.bookings set status = 'cancelled' where id = $1", d["booking"])
+    id2 = await _encolar_sincronizacion(db_superuser, d)
+    await env.ciclo(asyncio.Event())
+    assert (await _fila(db_superuser, id2))["status"] == "sent"
+    assert google.eventos == {} and await _evento_de(db_superuser, d) is None
+
+
+async def test_un_turno_pendiente_nunca_va_al_calendario(conectar_como, db_superuser, negocios):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    pendiente = uuid.uuid4()
+    await db_superuser.execute(
+        "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, "
+        "status, pending_expires_at) values ($1, $2, $3, $4, $5, "
+        "tstzrange($6::timestamptz, $6::timestamptz + interval '30 minutes'), 'pending', now() + interval '1 day')",
+        pendiente,
+        d["tenant"],
+        d["cliente"],
+        d["servicio"],
+        d["prof"],
+        INICIO + timedelta(hours=5),
+    )
+    id_ = await _encolar_sincronizacion(db_superuser, d, turno=pendiente)
+    google = GoogleSimulado()
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    assert (await _fila(db_superuser, id_))["status"] == "sent"
+    assert google.pedidos == [] and google.pedidos_de_token == 0
+
+
+async def test_un_cambio_de_horario_pendiente_deja_el_evento_en_el_horario_original(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    await db_superuser.execute(
+        "update public.bookings set starts_at_propuesto = $2, ends_at_propuesto = $2 + interval '30 minutes', "
+        "cambio_pendiente_expira_at = now() + interval '1 day' where id = $1",
+        d["booking"],
+        INICIO + timedelta(hours=3),
+    )
+    await _encolar_sincronizacion(db_superuser, d)
+    google = GoogleSimulado()
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    (evento,) = google.eventos.values()
+    assert evento["start"]["dateTime"] == INICIO.isoformat()  # el horario propuesto espera la aprobación
+
+
+async def test_un_negocio_sin_calendar_conectado_completa_la_fila_sin_error(conectar_como, db_superuser, negocios):
+    d = await negocios(bot=False)
+    id_ = await _encolar_sincronizacion(db_superuser, d)
+    google = GoogleSimulado()
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    fila = await _fila(db_superuser, id_)
+    assert fila["status"] == "sent" and fila["last_error"] is None and google.pedidos == []
+
+
+async def test_google_caido_reprograma_la_fila_y_en_el_ultimo_reclamo_deja_el_fallo_visible(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    google = GoogleSimulado()
+    google.errores = [503, 503]
+    env = _enviador_con_google(await conectar_como("enviador"), google)
+    primera = await _encolar_sincronizacion(db_superuser, d)
+    await env.ciclo(asyncio.Event())
+    fila = await _fila(db_superuser, primera)
+    assert (fila["status"], fila["last_error"], fila["en_el_futuro"]) == ("pending", "http_503", True)
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.audit_log where action = 'calendar_sync_failed' and tenant_id = $1",
+            d["tenant"],
+        )
+        == 0
+    )  # todavía quedan reclamos: no es un fallo
+    ultima = await _encolar_sincronizacion(db_superuser, d, intentos=4)  # este reclamo es el quinto
+    await env.ciclo(asyncio.Event())
+    fila = await _fila(db_superuser, ultima)
+    assert (fila["status"], fila["last_error"]) == ("failed", "http_503")
+    auditoria = await db_superuser.fetch(
+        "select actor_type, entity_id, metadata from public.audit_log "
+        "where tenant_id = $1 and action = 'calendar_sync_failed'",
+        d["tenant"],
+    )
+    assert [(a["actor_type"], a["entity_id"], json.loads(a["metadata"])) for a in auditoria] == [
+        ("system", d["booking"], {"estado": "confirmed", "motivo": "http_503"})
+    ]
+    assert env.contadores.fallos == 1 and await _evento_de(db_superuser, d) is None
+
+
+async def test_si_no_se_pudo_borrar_el_evento_la_limpieza_fallida_queda_visible_con_su_id(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    await db_superuser.execute(
+        "update public.bookings set status = 'cancelled', google_calendar_event_id = 'evento-viejo' where id = $1",
+        d["booking"],
+    )
+    google = GoogleSimulado()
+    google.eventos["evento-viejo"] = {}
+    google.errores = [500]
+    await _encolar_sincronizacion(db_superuser, d, intentos=4)
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    limpiezas = await db_superuser.fetch(
+        "select actor_type, metadata from public.audit_log where tenant_id = $1 and action = 'calendar_scrub_failed'",
+        d["tenant"],
+    )
+    assert [(a["actor_type"], json.loads(a["metadata"])) for a in limpiezas] == [
+        ("system", {"event_id": "evento-viejo", "motivo": "http_500"})
+    ]
+    assert await _evento_de(db_superuser, d) == "evento-viejo"  # el id sigue: el reintento de limpiezas lo encuentra
+
+
+async def test_dos_negocios_sincronizan_cada_uno_su_turno_con_su_integracion(conectar_como, db_superuser, negocios):
+    a, b = await negocios(bot=False), await negocios(bot=False)
+    await _con_calendar(conectar_como, a, refresh="refresh-de-a")
+    await _con_calendar(conectar_como, b, refresh="refresh-de-b")
+    ids = [await _encolar_sincronizacion(db_superuser, d) for d in (a, b)]
+    google = GoogleSimulado()
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    assert [(await _fila(db_superuser, i))["status"] for i in ids] == ["sent", "sent"]
+    assert sorted(google.eventos) == sorted(str(d["booking"]).replace("-", "") for d in (a, b))
+    for d in (a, b):
+        assert await _evento_de(db_superuser, d) == str(d["booking"]).replace("-", "")
+
+
+async def test_dos_instancias_no_sincronizan_dos_veces_la_misma_fila(conectar_como, db_superuser, negocios):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    id_ = await _encolar_sincronizacion(db_superuser, d)
+    google = GoogleSimulado()
+    uno = _enviador_con_google(await conectar_como("enviador"), google, lote=3)
+    otro = _enviador_con_google(await conectar_como("enviador"), google, lote=3)
+    await asyncio.gather(uno.ciclo(asyncio.Event()), otro.ciclo(asyncio.Event()))
+    assert uno.contadores.reclamadas + otro.contadores.reclamadas == 1
+    assert (await _fila(db_superuser, id_))["attempts"] == 1 and google.creados == 1
+
+
+async def test_el_enviador_no_puede_tocar_un_turno_que_ninguna_fila_de_sincronizacion_nombre(
+    conectar_como, db_superuser, negocios
+):
+    a, b = await negocios(bot=False), await negocios(bot=False)
+    id_b = await _encolar_sincronizacion(db_superuser, b)
+    enviador = await conectar_como("enviador")
+    async with enviador.transaction():
+        await enviador.execute("select set_config('app.current_tenant_id', $1, true)", str(a["tenant"]))
+        # con el contexto de A, la fila de B no devuelve el turno ni deja guardar un id en él
+        assert await enviador.fetch("select * from public.leer_turno_calendar($1)", id_b) == []
+        assert await enviador.fetchval("select public.guardar_evento_calendar($1, 'robado')", id_b) is False
+    assert await _evento_de(db_superuser, b) is None
 
 
 def _dsn_del_rol(url_base, rol, password):

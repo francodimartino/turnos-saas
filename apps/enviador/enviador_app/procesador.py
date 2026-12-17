@@ -17,7 +17,11 @@ Cierre de la fila (varios canales por fila):
   (visible en el panel);
 - sin a quién avisar (turno inexistente, tenant inactivo, ficha anonimizada, sin canal verificado ni email del
   negocio, plantilla desconocida): `failed` con el motivo, sin contar como fallo del servicio;
-- la sincronización con Calendar no se envía acá: la fila no se cierra.
+- una fila de sincronización con Google Calendar no envía nada: la atiende `SincronizadorCalendario` (un solo "canal"
+  `calendar`, su resultado también queda en `entregas`) y sigue el mismo cierre: `sent` si el calendario quedó al día
+  (o el profesional no conectó Calendar), `pending` con espera creciente si Google falló de forma transitoria, y
+  `failed` visible (`audit_log`: `calendar_sync_failed`, más `calendar_scrub_failed` si un evento que había que borrar
+  quedó en Google) al agotar los reclamos o ante un rechazo permanente.
 
 Cortes (plazo de la fila, apagado): todo el envío de una fila tiene un tope (`plazo_fila_seg`, que `Config` exige mayor
 que el peor caso de un canal con sus reintentos) y los envíos de todas las filas de un lote comparten un tope de
@@ -28,7 +32,12 @@ llamadas externas simultáneas (`concurrencia_envios`). Al cortar un canal:
 - si ni siquiera había empezado (esperaba su cupo de envío o la lectura del token) no deja rastro, salvo en el último
   reclamo, donde no hay pasada siguiente: ahí queda `failed` con el código `plazo`.
 Las escrituras que dejan constancia (el intento en `notifications_log` y la entrega en `entregas`) no se interrumpen a
-la mitad: terminan o vencen su propio plazo (`plazo_registro_seg`) y la transacción se deshace.
+la mitad: terminan o vencen su propio plazo (`plazo_registro_seg`) y la transacción se deshace. Un segundo corte
+mientras un canal espera ese cierre no lo suelta: se espera hasta el final antes de leer las entregas o cerrar la
+fila. La limpieza de los canales que no llegaron a empezar (último reclamo) se hace en paralelo y con un tope total
+de dos plazos de registro, para no pasarse del margen de cierre del bucle.
+Si el proveedor aceptó el mensaje pero la escritura de `sent` en `notifications_log` venció su plazo sin que cortaran,
+se vuelve a escribir al terminar el envío: el log no queda `pending` de un mensaje que salió.
 
 Las llamadas externas van fuera de toda transacción: cada operación de base (resolver, leer el token, registrar el
 envío, registrar la entrega, cerrar) abre y cierra la suya con el contexto de tenant de la fila. Nada de lo que se
@@ -43,6 +52,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
+from platform_calendar import ConfigGoogle
 from platform_notifications import (
     BotAdapter,
     CanalVigilado,
@@ -59,9 +69,17 @@ from platform_notifications import (
 )
 from platform_secrets import crear_almacen
 from platform_tenancy import tenant_tx
-from turnos_negocio import asunto_aviso_turno, inicio_del_aviso, mensaje_aviso_turno
+from turnos_negocio import (
+    PLANTILLA_SINCRONIZACION_CALENDARIO,
+    asunto_aviso_turno,
+    inicio_del_aviso,
+    mensaje_aviso_turno,
+)
 
-from enviador_app.canales import CANAL_TELEGRAM, CANALES_ENVIABLES, AdaptadorEmail, ClienteDeEmail
+from enviador_app.calendario import MOTIVO_INESPERADO, FalloCalendario, SincronizadorCalendario
+from enviador_app.canales import CANAL_CALENDARIO, CANAL_TELEGRAM, CANALES_ENVIABLES, AdaptadorEmail, ClienteDeEmail
+from enviador_app.config import PLAZO_CALENDARIO_SEG
+from enviador_app.espera import esperar_hasta_el_final
 
 log = logging.getLogger("enviador_app.procesador")
 
@@ -70,6 +88,14 @@ log = logging.getLogger("enviador_app.procesador")
 # margen. Los que excedan el tope no se envían ni se registran: se reporta.
 MAX_DESTINATARIOS_POR_FILA = 100
 MAX_CODIGO_ERROR = 24
+# Primera espera antes de reintentar una sincronización con Calendar que falló de forma transitoria: crece por 4 en cada
+# reclamo (30 s, 2 min, 8 min...) y nunca pasa de `reintento_seg`.
+ESPERA_CALENDARIO_INICIAL_SEG = 30
+# Limpieza de los canales cortados en el último reclamo: cuántos se escriben a la vez y cuántos plazos de registro dura
+# todo el conjunto como máximo.
+LIMPIEZA_SIMULTANEA = 10
+TOPE_LIMPIEZA_PLAZOS = 2
+FACTOR_ESPERA_CALENDARIO = 4
 Reportar = Callable[..., None]
 
 
@@ -89,7 +115,7 @@ class ResultadoCanal:
 @dataclass
 class SalidaFila:
     """Qué pasó con una fila: `enviada`, `reprogramada`, `descartada` (sin a quién avisar), `cerrada` (otro proceso la
-    cerró antes o el cierre falló), `omitida` (no es de este servicio: queda `pending`) o `fallo`."""
+    cerró antes o el cierre falló) o `fallo`."""
 
     tipo: str
     motivo: str | None = None  # el texto que queda en `last_error` de la fila: puede traer el mensaje del proveedor
@@ -123,6 +149,7 @@ class CredencialesDelLote:
 
 CODIGO_SIN_INTEGRACION = "sin_integracion"
 CODIGO_PLAZO = "plazo"
+CODIGO_LECTURA_TOKEN = "lectura_token"  # noqa: S105 - código de un motivo, no una credencial
 _CODIGO_HTTP_PERMANENTE = re.compile(r"http_4\d\d")
 
 
@@ -158,6 +185,9 @@ class ProcesadorOutbox:
         plazo_fila_seg: float = 300.0,
         concurrencia_envios: int = 10,
         plazo_registro_seg: float = 5.0,
+        google: ConfigGoogle | None = None,
+        plazo_calendario_seg: float = PLAZO_CALENDARIO_SEG,
+        sincronizador: SincronizadorCalendario | None = None,
     ) -> None:
         self._pool = pool
         self._cliente_http = cliente_http
@@ -173,6 +203,13 @@ class ProcesadorOutbox:
         # Llamadas externas simultáneas de todo el lote: las filas se acotan por su cantidad, pero una fila puede
         # tener decenas de destinatarios y cada uno es un pedido a Telegram o a Resend.
         self._cupos_envio = asyncio.Semaphore(max(1, concurrencia_envios))
+        self._sincronizador = sincronizador or SincronizadorCalendario(
+            pool,
+            google=google,
+            cliente_http=cliente_http,
+            plazo_llamada_seg=plazo_calendario_seg,
+            plazo_registro_seg=plazo_registro_seg,
+        )
 
     # --- Base de datos: una transacción corta por operación, con el contexto de tenant de la fila -----------------
 
@@ -211,6 +248,8 @@ class ProcesadorOutbox:
             log.warning("outbox_sin_cerrar", extra={"tenant_id": str(fila["tenant_id"]), "error": type(error).__name__})
             return False
         salio_alguno = any(e["estado"] == "sent" for e in entregas)
+        if fila["template"] == PLANTILLA_SINCRONIZACION_CALENDARIO and not salio_alguno:
+            await self._dejar_fallo_de_calendario(fila, "plazo_agotado", None)
         return await self._cerrar(fila, "sent" if salio_alguno else "failed", CODIGO_PLAZO)
 
     async def _registrar_entrega(self, fila: Any, clave: str, estado: str, codigo: str | None) -> bool:
@@ -256,12 +295,12 @@ class ProcesadorOutbox:
         turno = destinos[0]
         if not turno["tenant_active"]:
             return await self._descartar(fila, "tenant_inactivo")
+        if fila["template"] == PLANTILLA_SINCRONIZACION_CALENDARIO:
+            return await self._procesar_calendario(fila, turno)
         if turno["anonimizada"]:
             return await self._descartar(fila, "cliente_sin_destinatario")
         entregables = [d for d in destinos if d["channel"] in CANALES_ENVIABLES]
         if not entregables:
-            if any(d["channel"] == "calendar" for d in destinos):
-                return SalidaFila("omitida", "sincronizacion_calendar")
             return await self._descartar(fila, "sin_destinatarios")
         texto = mensaje_aviso_turno(
             fila["template"],
@@ -315,16 +354,11 @@ class ProcesadorOutbox:
         try:
             _, sin_terminar = await asyncio.wait(tareas, timeout=self._plazo_fila)
         except asyncio.CancelledError:  # el bucle cortó la fila: ningún canal queda corriendo solo
-            for tarea in tareas:
-                tarea.cancel()
-            # cada canal cortado cierra lo suyo (su fila de `notifications_log` y su entrega) antes de que siga
-            await asyncio.gather(*tareas, return_exceptions=True)
-            await self._dejar_rastro_de_los_cortados(fila, list(tareas.values()), bitacora)
+            # cada canal cortado cierra lo suyo (su fila de `notifications_log` y su entrega) antes de que siga, y otro
+            # corte mientras tanto no lo suelta
+            await esperar_hasta_el_final(asyncio.ensure_future(self._cortar(fila, tareas, set(tareas), bitacora)))
             raise
-        for tarea in sin_terminar:
-            tarea.cancel()
         if sin_terminar:
-            await asyncio.gather(*sin_terminar, return_exceptions=True)
             log.error(
                 "outbox_fila_con_plazo_vencido",
                 extra={
@@ -333,7 +367,7 @@ class ProcesadorOutbox:
                     "fallidos": len(sin_terminar),
                 },
             )
-            await self._dejar_rastro_de_los_cortados(fila, list(tareas.values()), bitacora)
+            await esperar_hasta_el_final(asyncio.ensure_future(self._cortar(fila, tareas, sin_terminar, bitacora)))
         resultados = []
         for tarea, d in tareas.items():
             if tarea in sin_terminar or tarea.cancelled():
@@ -345,33 +379,57 @@ class ProcesadorOutbox:
                 resultados.append(tarea.result())
         return resultados
 
+    async def _cortar(
+        self, fila: Any, tareas: dict[Any, Any], cortadas: set[Any], bitacora: dict[str, ResultadoCanal]
+    ) -> None:
+        """Corta los canales que no terminaron, espera a que cada uno cierre lo suyo y deja el rastro de los que ni
+        siquiera habían empezado. Corre como una tarea propia: otro corte al que espera no lo interrumpe."""
+        for tarea in cortadas:
+            tarea.cancel()
+        await asyncio.gather(*cortadas, return_exceptions=True)
+        await self._dejar_rastro_de_los_cortados(fila, list(tareas.values()), bitacora)
+
     async def _dejar_rastro_de_los_cortados(
         self, fila: Any, destinos: list[Any], bitacora: dict[str, ResultadoCanal]
     ) -> None:
         """Un canal cortado mientras esperaba su cupo de envío o la lectura del token no escribió nada. Con reclamos
         disponibles no hace falta: la pasada siguiente lo envía. En el último reclamo no hay pasada siguiente: queda
-        `failed` (`plazo`) en `entregas` y, en un aviso al cliente, en `notifications_log`."""
+        `failed` (`plazo`) en `entregas` y, en un aviso al cliente, en `notifications_log`.
+
+        Se hace en paralelo (`LIMPIEZA_SIMULTANEA` a la vez) y con un tope total de `TOPE_LIMPIEZA_PLAZOS` plazos de
+        registro: con decenas de destinatarios, uno tras otro se pasarían del margen que el bucle le deja a la fila
+        para cerrar. Lo que no alcanzó a escribirse no deja rastro: figura `failed` (`plazo`) en el resultado de la
+        fila, sin registrar."""
         if fila["attempts"] < self._max_intentos:
             return
-        for d in destinos:
-            if d["clave"] in bitacora:
-                continue
-            observador = self._observador(fila)
-            await self._acotado(
-                observador.registrar(
-                    end_customer_id=fila["end_customer_id"],
-                    channel=d["channel"],
-                    template=fila["template"],
-                    status="failed",
-                    retry_count=0,
-                    last_error="plazo_agotado",
-                    notification_id=None,
+        sin_rastro = [d for d in destinos if d["clave"] not in bitacora]
+        if not sin_rastro:
+            return
+        cupos = asyncio.Semaphore(LIMPIEZA_SIMULTANEA)
+
+        async def dejar_rastro(d: Any) -> None:
+            async with cupos:
+                await self._acotado(
+                    self._observador(fila).registrar(
+                        end_customer_id=fila["end_customer_id"],
+                        channel=d["channel"],
+                        template=fila["template"],
+                        status="failed",
+                        retry_count=0,
+                        last_error="plazo_agotado",
+                        notification_id=None,
+                    )
                 )
-            )
-            registrada = await self._registrar_entrega_a_salvo(fila, d["clave"], "failed", CODIGO_PLAZO)
-            bitacora[d["clave"]] = ResultadoCanal(
-                d["channel"], d["clave"], "failed", "plazo_agotado", CODIGO_PLAZO, registrada=registrada
-            )
+                registrada = await self._registrar_entrega_a_salvo(fila, d["clave"], "failed", CODIGO_PLAZO)
+                bitacora[d["clave"]] = ResultadoCanal(
+                    d["channel"], d["clave"], "failed", "plazo_agotado", CODIGO_PLAZO, registrada=registrada
+                )
+
+        tareas = [asyncio.ensure_future(dejar_rastro(d)) for d in sin_rastro]
+        _, sin_terminar = await asyncio.wait(tareas, timeout=TOPE_LIMPIEZA_PLAZOS * self._plazo_registro)
+        for tarea in sin_terminar:
+            tarea.cancel()
+        await asyncio.gather(*tareas, return_exceptions=True)
 
     async def _cerrar_fila(
         self, fila: Any, resultados: list[ResultadoCanal], ya_entregados: int, con_fallo_permanente: int
@@ -394,6 +452,68 @@ class ProcesadorOutbox:
         if not cerrada:
             return SalidaFila("cerrada", motivo or None, resultados)
         return SalidaFila(tipo, motivo or None, resultados)
+
+    # --- Sincronización con Google Calendar --------------------------------------------------------------------------
+
+    async def _procesar_calendario(self, fila: Any, destino: Any) -> SalidaFila:
+        """Deja el evento del turno como está el turno ahora (ver `calendario`) y cierra la fila."""
+        exito = ResultadoCanal(CANAL_CALENDARIO, CANAL_CALENDARIO, "sent")
+        if destino["entregado"]:
+            # una pasada anterior ya lo dejó al día y murió antes de cerrar la fila: no se vuelve a hablar con Google
+            cerrada = await self._cerrar(fila, "sent", None)
+            return SalidaFila("enviada" if cerrada else "cerrada", None, [exito])
+        try:
+            resultado = await self._sincronizador.sincronizar(fila)
+        except FalloCalendario as fallo:
+            return await self._fallo_de_calendario(fila, fallo)
+        except Exception as error:  # noqa: BLE001 - un error inesperado se trata como un fallo transitorio de Calendar
+            log.error(
+                "calendario_error_inesperado", extra={"outbox_id": str(fila["id"]), "error": type(error).__name__}
+            )
+            return await self._fallo_de_calendario(fila, FalloCalendario(MOTIVO_INESPERADO))
+        if resultado.tipo == "sin_turno":
+            return await self._descartar(fila, "turno_inexistente")
+        log.info(
+            "calendario_sincronizado",
+            extra={"tenant_id": str(fila["tenant_id"]), "outbox_id": str(fila["id"]), "resultado": resultado.tipo},
+        )
+        await self._registrar_entrega_a_salvo(fila, CANAL_CALENDARIO, "sent", None)
+        cerrada = await self._cerrar(fila, "sent", None)
+        return SalidaFila("enviada" if cerrada else "cerrada", None, [exito])
+
+    def _espera_calendario(self, intentos: int) -> int:
+        return min(
+            self._reintento_seg, ESPERA_CALENDARIO_INICIAL_SEG * FACTOR_ESPERA_CALENDARIO ** max(0, intentos - 1)
+        )
+
+    async def _fallo_de_calendario(self, fila: Any, fallo: FalloCalendario) -> SalidaFila:
+        """Un fallo transitorio con reclamos disponibles reprograma la fila con espera creciente; un rechazo
+        permanente o el último reclamo la dejan `failed` y visible."""
+        codigo = fallo.motivo[:MAX_CODIGO_ERROR]
+        canal = ResultadoCanal(
+            CANAL_CALENDARIO, CANAL_CALENDARIO, "failed", fallo.motivo, codigo, permanente=fallo.permanente
+        )
+        log.warning(
+            "calendario_fallido",
+            extra={"tenant_id": str(fila["tenant_id"]), "outbox_id": str(fila["id"]), "motivo": fallo.motivo},
+        )
+        if not fallo.permanente and fila["attempts"] < self._max_intentos:
+            cerrada = await self._cerrar(fila, "pending", fallo.motivo, self._espera_calendario(fila["attempts"]))
+            return SalidaFila("reprogramada" if cerrada else "cerrada", fallo.motivo, [canal])
+        await self._dejar_fallo_de_calendario(fila, fallo.motivo, fallo.evento_a_limpiar)
+        await self._registrar_entrega_a_salvo(fila, CANAL_CALENDARIO, "failed", codigo)
+        cerrada = await self._cerrar(fila, "failed", fallo.motivo)
+        return SalidaFila("fallo" if cerrada else "cerrada", fallo.motivo, [canal])
+
+    async def _dejar_fallo_de_calendario(self, fila: Any, motivo: str, evento: str | None) -> None:
+        """Deja en `audit_log` que la sincronización no se pudo hacer (y el evento que quedó en Google, si había que
+        borrarlo): lo que el negocio y el panel ven. Sin propagar fallos y con plazo propio."""
+
+        async def escribir() -> None:
+            async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
+                await conn.fetchval("select public.registrar_fallo_calendar($1, $2, $3)", fila["id"], motivo, evento)
+
+        await self._acotado(escribir())
 
     # --- Un canal --------------------------------------------------------------------------------------------------
 
@@ -435,10 +555,12 @@ class ProcesadorOutbox:
         try:
             registrada = bool(await asyncio.shield(tarea))
         except asyncio.CancelledError:
-            await asyncio.gather(tarea, return_exceptions=True)
-            if bitacora is not None and resultado is not None:
-                escrita = not tarea.cancelled() and tarea.exception() is None and bool(tarea.result())
-                bitacora[clave] = replace(resultado, registrada=escrita)
+            try:
+                await esperar_hasta_el_final(tarea)  # otro corte mientras tanto no deja la escritura suelta
+            finally:
+                if bitacora is not None and resultado is not None and tarea.done():
+                    escrita = not tarea.cancelled() and tarea.exception() is None and bool(tarea.result())
+                    bitacora[clave] = replace(resultado, registrada=escrita)
             raise
         except Exception as error:  # noqa: BLE001 - plazo vencido: la entrega no quedó registrada
             log.warning(
@@ -504,7 +626,21 @@ class ProcesadorOutbox:
         observador = self._observador(fila)
         adapter: BotAdapter
         if canal == CANAL_TELEGRAM:
-            real, sin_bot = await self._adapter_telegram(tenant, credenciales.de(tenant))
+            try:
+                real, sin_bot = await self._adapter_telegram(tenant, credenciales.de(tenant))
+            except Exception as fallo_base:  # noqa: BLE001 - la base falló al leer el token: transitorio, pero visible
+                extra = {"tenant_id": str(tenant), "error": type(fallo_base).__name__}
+                log.warning("lectura_de_token_fallida", extra=extra)
+                await observador.registrar(
+                    end_customer_id=cliente,
+                    channel=canal,
+                    template=fila["template"],
+                    status="failed",
+                    retry_count=0,
+                    last_error=CODIGO_LECTURA_TOKEN,
+                    notification_id=None,
+                )
+                return ResultadoCanal(canal, clave, "failed", CODIGO_LECTURA_TOKEN, CODIGO_LECTURA_TOKEN)
             if real is None:
                 # sin bot utilizable no hay envío, pero el fallo tiene que verse en el panel (`notifications_log`)
                 await observador.registrar(
@@ -528,9 +664,13 @@ class ProcesadorOutbox:
             except asyncio.CancelledError:
                 # Cortaron el envío (plazo de la fila o apagado). Si el proveedor ya aceptó el mensaje, la entrega y el
                 # log quedan `sent`; si no, `failed` (transitorio): nunca `pending` ni un mensaje enviado como fallido.
-                await asyncio.shield(self._cerrar_cortado(fila, destino, observador, bitacora))
+                await esperar_hasta_el_final(
+                    asyncio.ensure_future(self._cerrar_cortado(fila, destino, observador, bitacora))
+                )
                 raise
         if observador.estado == "sent":
+            # si la escritura de `sent` venció su plazo sin que cortaran, el log quedó `pending` de un mensaje que salió
+            await self._acotado(observador.confirmar_enviado())
             return ResultadoCanal(canal, clave, "sent")
         error = vigilado.ultimo_error
         return ResultadoCanal(
