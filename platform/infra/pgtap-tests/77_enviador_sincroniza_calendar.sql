@@ -235,20 +235,20 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
 -- a_limpiar: la regla de la base (turno cancelado O ficha anonimizada, en cualquier estado del turno)
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
   $$select a_limpiar::text from public.leer_turno_calendar('00000000-0000-0000-0000-000000770003')$$),
-  't', 'un turno cancelado se limpia');
+  'true', 'un turno cancelado se limpia');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
   $$select a_limpiar::text from public.leer_turno_calendar('00000000-0000-0000-0000-000000770004')$$),
-  't', 'un turno confirmado de una ficha anonimizada se limpia');
+  'true', 'un turno confirmado de una ficha anonimizada se limpia');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
   $$select a_limpiar::text from public.leer_turno_calendar('00000000-0000-0000-0000-000000770015')$$),
-  't', 'un turno terminado de una ficha anonimizada se limpia');
+  'true', 'un turno terminado de una ficha anonimizada se limpia');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
   $$select a_limpiar::text from public.leer_turno_calendar('00000000-0000-0000-0000-000000770001')$$),
-  'f', 'un turno confirmado de una ficha vigente no se limpia');
+  'false', 'un turno confirmado de una ficha vigente no se limpia');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
   $$select a_limpiar::text || ':' || cliente_anonimizado::text
       from public.leer_turno_calendar('00000000-0000-0000-0000-000000770016')$$),
-  'f:f', 'el turno que una unión de fichas pasó a la ficha vigente no se limpia aunque la absorbida esté anonimizada');
+  'false:false', 'el turno que una unión de fichas pasó a la ficha vigente no se limpia aunque la absorbida esté anonimizada');
 
 -- guardar_evento_calendar -----------------------------------------------------------------------------------------
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
