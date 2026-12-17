@@ -27,8 +27,21 @@ MIGRACION_QUE_BORRA = "20260103004600_borrar_canal_viejo_de_end_customers.sql"
 
 COLUMNAS = r"(?:channel_user_id|channel)"
 
-# Uso calificado: el alias que usa todo el repo para end_customers, o el nombre de la tabla.
+# Uso calificado con el nombre de la tabla o con `ec` (el alias de casi todo el repo); los demás alias se resuelven
+# leyendo la sentencia: `from|join|update|using|into end_customers [as] alias`.
 _CALIFICADA = re.compile(rf"\b(?:ec|end_customers)\.{COLUMNAS}\b", re.I)
+_NO_ES_ALIAS = (
+    "where|set|on|join|left|right|inner|cross|full|natural|lateral|using|values|returning|order|group|limit|offset|"
+    "for|union|select|having|window|except|intersect|do|when|then|and|or"
+)
+_ALIAS_DE_END_CUSTOMERS = re.compile(
+    rf"\b(?:from|join|update|using|into)\s+(?:public\.)?end_customers\b(?:\s+(?:as\s+)?(?!(?:{_NO_ES_ALIAS})\b)(\w+))?",
+    re.I,
+)
+_LITERAL = re.compile(r"'(?:[^']|'')*'")
+# Excepción explícita y acotada: la etiqueta `channel_user_id` que la auditoría de la anonimización deja en la lista de
+# campos anonimizados (`fields_anonymized`) es un nombre de campo del registro, no una columna de `end_customers`.
+_ETIQUETA_DE_AUDITORIA = re.compile(r"""(['"])channel_user_id\1""")
 _INSERT = re.compile(r"insert\s+into\s+(?:public\.)?end_customers\s*\(([^)]*)\)", re.I)
 _SIN_CALIFICAR = re.compile(rf"(?<![\w.]){COLUMNAS}\b(?!\s*\()", re.I)
 _ALIAS_DE_SALIDA = re.compile(rf"\bas\s+{COLUMNAS}\b", re.I)
@@ -48,14 +61,25 @@ def _sin_comentarios_sql(texto: str) -> str:
     return "\n".join(re.sub(r"--.*$", "", linea) for linea in texto.splitlines())
 
 
+def _alias_de_end_customers(sentencia: str) -> set[str]:
+    return {m.group(1) for m in _ALIAS_DE_END_CUSTOMERS.finditer(sentencia) if m.group(1)}
+
+
 def usos_en_sentencia(sentencia: str) -> list[str]:
     """Usos de las columnas borradas de `end_customers` dentro de UNA sentencia SQL."""
     if _AUSENCIA.search(sentencia):
         return []
+    if re.search(r"\baudit_log", sentencia, re.I):
+        sentencia = _ETIQUETA_DE_AUDITORIA.sub("''", sentencia)
     usos = [m.group(0) for m in _CALIFICADA.finditer(sentencia)]
+    for alias in _alias_de_end_customers(sentencia) - {"ec", "end_customers"}:
+        usos += [m.group(0) for m in re.finditer(rf"\b{re.escape(alias)}\.{COLUMNAS}\b", sentencia, re.I)]
     for m in _INSERT.finditer(sentencia):
         usos += [c.strip() for c in m.group(1).split(",") if re.fullmatch(COLUMNAS, c.strip(), re.I)]
-    if re.search(r"\bend_customers\b", sentencia, re.I) and not _DUENOS_DE_CHANNEL.search(sentencia):
+    # los literales no cuentan para decidir si hay otra tabla: nombrarla dentro de un texto no apaga la detección
+    if re.search(r"\bend_customers\b", sentencia, re.I) and not _DUENOS_DE_CHANNEL.search(
+        _LITERAL.sub("''", sentencia)
+    ):
         sin_alias = _ALIAS_DE_SALIDA.sub("", sentencia)
         usos += [m.group(0) for m in _SIN_CALIFICAR.finditer(sin_alias)]
     return usos
@@ -100,6 +124,13 @@ def usos_en_python(codigo: str) -> list[str]:
     "sql",
     [
         "select ec.channel_user_id from public.end_customers ec where ec.id = $1",
+        "select c.channel_user_id from public.end_customers c where c.id = $1",
+        "select c.channel from public.end_customers as c",
+        "select e.channel_user_id from public.bookings b join public.end_customers e on e.id = b.end_customer_id",
+        "update public.end_customers x set name = null from public.bookings b where x.channel = 'telegram'",
+        "delete from public.bot_sessions bs using public.end_customers cli where cli.channel_user_id = bs.channel_user_id",
+        "select 'notification_outbox' as t, channel_user_id from public.end_customers",
+        "select id from public.end_customers where name = 'bot_sessions' and channel = 'telegram'",
         "select ec.channel from public.end_customers ec",
         "insert into public.end_customers (id, tenant_id, channel, channel_user_id) values ($1, $2, 'telegram', 'x')",
         "insert into end_customers (tenant_id, channel_user_id) values ($1, $2)",
@@ -127,6 +158,9 @@ def test_detecta_el_uso_real_de_las_columnas_borradas(sql):
         "select * from public.release_expired_pending_overlaps($1, $2)",
         "select ec.id, ec.name from public.end_customers ec where ec.id = $1",
         "select channel_user_hash from public.end_customers where id = $1",
+        "select c.channel_user_hash, c.name from public.end_customers c where c.id = $1",
+        "select o.channel from public.notification_outbox o join public.end_customers c on c.id = o.end_customer_id",
+        "select jsonb_build_array('phone', 'channel_user_id') -- audit_log\n; insert into public.audit_log (action) values ('x')",
         "insert into public.end_customers (id, tenant_id, channel_user_hash, deleted_at) values ($1, $2, $3, now())",
         "select id, (select cc.canal from public.canales_cliente cc where cc.end_customer_id = end_customers.id "
         "limit 1) as channel from public.end_customers",
@@ -301,6 +335,8 @@ def test_la_migracion_borra_reclamar_avisos_telegram_y_ya_no_existe_ni_se_llama(
                     "tests/test_migracion_outbox_multicanal.py",  # leen migraciones históricas
                     "tests/test_migracion_scheduler_job_recorte.py",
                     "supabase/tests/turnos_83_borrar_canal_viejo.sql",
+                    "tests/integracion/test_borrar_canal_viejo_migracion.py",  # la recrea a propósito
+                    "docs/deploy.md",  # avisa que la migración la borra
                 }
             ):
                 continue

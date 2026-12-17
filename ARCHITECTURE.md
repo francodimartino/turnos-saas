@@ -268,7 +268,7 @@ platform_admins (
 -- bootstrap: la primera fila (Franco) se inserta con service_role vía un script
 -- de setup inicial del proyecto (que también siembra en Vault la clave HMAC de §2.3 y,
 -- en producción, el App Secret de WhatsApp de §2.6 — sin la clave, pseudonymize_channel_user
--- devuelve NULL y la anonimización falla cerrada por el check de end_customers), no desde ningún panel — no hay quién más lo dé de alta
+-- devuelve NULL y la anonimización falla cerrada: la propia función de anonimizar lanza `check_violation`), no desde ningún panel — no hay quién más lo dé de alta
 -- la primera vez. Agregar un segundo platform_admin más adelante sí puede hacerse
 -- desde el panel admin, por un platform_admin ya existente.
 -- invariante (mismo patrón que el último owner de un tenant, §2.9): no se puede
@@ -568,7 +568,7 @@ $$ language plpgsql stable security definer set search_path = public, pg_temp;
 create or replace function anonymize_end_customer(p_id uuid)
 returns void as $$
 declare
-  v_tenant_id uuid; v_channel text; v_channel_user_id text;
+  v_tenant_id uuid; v_channel text; v_channel_user_id text; v_hash text;
   v_pedido_canal text := nullif(current_setting('app.requesting_channel', true), '');
   v_pedido_id text := nullif(current_setting('app.requesting_channel_user_id', true), '');
   v_caller_tenant uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
@@ -603,12 +603,19 @@ begin
     raise exception 'tenant mismatch: no se puede anonimizar un end_customer de otro tenant';
   end if;
 
+  -- falla cerrada: con canal de chat y sin poder calcular el pseudónimo (falta la clave en Vault o hay más de una)
+  -- no se anonimiza nada
+  if v_channel_user_id is not null then
+    v_hash := pseudonymize_channel_user(v_tenant_id, v_channel, v_channel_user_id);
+    if v_hash is null then
+      raise exception 'no se pudo calcular el pseudónimo del canal' using errcode = 'check_violation';
+    end if;
+  end if;
+
   update end_customers
   set phone = null, name = null, email = null, politica_version = null, politica_aceptada_at = null,
       extra_data = '{}'::jsonb, deleted_at = now(),
-      -- idempotente: sin canal de chat se conserva el pseudónimo que ya tuviera; si hay canal y no se puede calcular el
-      -- pseudónimo (falta la clave en Vault o hay más de una) la función falla con check_violation y no anonimiza nada
-      channel_user_hash = coalesce(pseudonymize_channel_user(v_tenant_id, v_channel, v_channel_user_id), channel_user_hash)
+      channel_user_hash = coalesce(v_hash, channel_user_hash)  -- idempotente: sin canal se conserva el que ya tuviera
   where id = p_id;
 
   -- copias de PII fuera de end_customers (§2.10). La rama de payments referencia

@@ -4,6 +4,7 @@ La base de prueba ya tiene la migración aplicada, así que cada test, dentro de
 deshace, recrea las dos columnas, carga fichas "de antes" y corre el archivo de la migración entero.
 """
 
+import re
 import uuid
 from pathlib import Path
 
@@ -20,20 +21,90 @@ MIGRACION = (
     / "20260103004600_borrar_canal_viejo_de_end_customers.sql"
 )
 
+MIGRACIONES = MIGRACION.parent
+
 _COLUMNAS = (
     "select column_name from information_schema.columns where table_schema = 'public' and table_name = 'end_customers'"
 )
 
 
+def _bloque(archivo: str, patron: str) -> str:
+    """Sentencia tomada tal cual de una migración (no una copia escrita en el test)."""
+    m = re.search(patron, (MIGRACIONES / archivo).read_text(encoding="utf-8"), re.S | re.I)
+    assert m, f"no se encontró {patron!r} en {archivo}"
+    return m.group(0)
+
+
+async def _recrear_esquema_previo(conn):
+    """Lo que la migración borra, tal como lo dejaban las migraciones anteriores (columnas, unicidad, check, índice,
+    trigger y las dos funciones)."""
+    await conn.execute(
+        """
+        alter table public.end_customers
+          add column channel text null check (channel in ('telegram', 'whatsapp')),
+          add column channel_user_id text null;
+        alter table public.end_customers
+          add constraint end_customers_tenant_id_channel_channel_user_id_key
+            unique (tenant_id, channel, channel_user_id),
+          add constraint end_customers_canal_identificador_check
+            check ((channel is null) = (channel_user_id is null and channel_user_hash is null));
+        create index end_customers_tenant_channel_hash_idx
+          on public.end_customers (tenant_id, channel, channel_user_hash);
+        """
+    )
+    await conn.execute(
+        _bloque(
+            "20260103003910_bot_usa_canales_cliente.sql",
+            r"create function public\.reflejar_canal_en_end_customer\(\).*?\n\$\$;",
+        )
+    )
+    await conn.execute(
+        _bloque(
+            "20260103003910_bot_usa_canales_cliente.sql",
+            r"create trigger canales_cliente_reflejar_en_end_customer.*?;",
+        )
+    )
+    await conn.execute(
+        _bloque("20260103004000_outbox_multicanal.sql", r"create function public\.reclamar_avisos_telegram\(.*?\n\$\$;")
+    )
+
+
+async def _lo_que_borra_la_migracion(conn) -> dict:
+    return {
+        "columnas": sorted(
+            (await _columnas(conn)) & {"channel", "channel_user_id"},
+        ),
+        "unicidad": await conn.fetchval(
+            "select count(*) from pg_constraint where conrelid = 'public.end_customers'::regclass "
+            "and conname = 'end_customers_tenant_id_channel_channel_user_id_key'"
+        ),
+        "check": await conn.fetchval(
+            "select count(*) from pg_constraint where conrelid = 'public.end_customers'::regclass "
+            "and conname = 'end_customers_canal_identificador_check'"
+        ),
+        "indice": await conn.fetchval(
+            "select count(*) from pg_indexes where indexname = 'end_customers_tenant_channel_hash_idx'"
+        ),
+        "trigger": await conn.fetchval(
+            "select count(*) from pg_trigger where tgname = 'canales_cliente_reflejar_en_end_customer'"
+        ),
+        "funciones": sorted(
+            r["proname"]
+            for r in await conn.fetch(
+                "select proname from pg_proc where pronamespace = 'public'::regnamespace "
+                "and proname in ('reflejar_canal_en_end_customer', 'reclamar_avisos_telegram')"
+            )
+        ),
+    }
+
+
 @pytest.fixture
 async def antes(db_superuser):
-    """Transacción abierta con las columnas viejas recreadas y un tenant; siempre se deshace."""
+    """Transacción abierta con el esquema previo recreado y un tenant; siempre se deshace."""
     tx = db_superuser.transaction()
     await tx.start()
     try:
-        await db_superuser.execute(
-            "alter table public.end_customers add column channel text, add column channel_user_id text"
-        )
+        await _recrear_esquema_previo(db_superuser)
         tenant = uuid.uuid4()
         await db_superuser.execute(
             "insert into public.tenants (id, name, slug) values ($1, 'Migra', $2)", tenant, f"it-mig-{tenant.hex[:8]}"
@@ -111,7 +182,26 @@ async def test_con_todas_las_fichas_cubiertas_borra_las_columnas_y_conserva_lo_d
     dormida = await _ficha(conn, tenant, canal="telegram", hash_="hash-dormida")
     sin_canal = await _ficha(conn, tenant)
 
+    previo = await _lo_que_borra_la_migracion(conn)
+    assert previo == {
+        "columnas": ["channel", "channel_user_id"],
+        "unicidad": 1,
+        "check": 1,
+        "indice": 1,
+        "trigger": 1,
+        "funciones": ["reclamar_avisos_telegram", "reflejar_canal_en_end_customer"],
+    }
+
     await _correr(conn)
+
+    assert await _lo_que_borra_la_migracion(conn) == {
+        "columnas": [],
+        "unicidad": 0,
+        "check": 0,
+        "indice": 0,
+        "trigger": 0,
+        "funciones": [],
+    }
 
     columnas = await _columnas(conn)
     assert "channel" not in columnas and "channel_user_id" not in columnas
