@@ -50,8 +50,8 @@ insert into public.professionals (id, tenant_id, name) values
   ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000a1', 'PA');
 insert into public.services (id, tenant_id, name, duration_minutes, price) values
   ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', 'Corte', 30, 100);
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1', 'telegram', 'u1');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1');
 insert into public.tenant_integrations (id, tenant_id, integration_type, professional_id) values
   ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000a1', 'google_calendar',
    '00000000-0000-0000-0000-0000000000b1');

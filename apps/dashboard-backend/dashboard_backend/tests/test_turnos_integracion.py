@@ -67,11 +67,9 @@ async def _tenant(db, sufijo, letra, usuarios):
     cliente, servicio, profesional = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     chat = f"chat-{uuid.uuid4().hex[:8]}"
     await db.execute(
-        "insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name) "
-        "values ($1, $2, 'telegram', $3, $4, 'Cliente de prueba')",
+        "insert into public.end_customers (id, tenant_id, phone, name) values ($1, $2, $3, 'Cliente de prueba')",
         cliente,
         t,
-        chat,
         f"+54911555{uuid.uuid4().int % 10**7:07d}",
     )
     await db.execute(
@@ -534,8 +532,8 @@ async def test_los_turnos_de_un_cliente_anonimizado_se_marcan_y_no_se_le_avisa(d
     a = escenario["a"]
     app, calendario, bot = app_con_pool(_PoolDeUnaConexion(dashboard))
     anonimo = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, channel, channel_user_hash, deleted_at) "
-        "values ($1, 'telegram', 'hash-de-prueba', now()) returning id",
+        "insert into public.end_customers (tenant_id, channel_user_hash, deleted_at) "
+        "values ($1, 'hash-de-prueba', now()) returning id",
         a["tenant"],
     )
     turno = await _turno(db_superuser, a, estado="confirmed", cliente=anonimo, evento="evt-5")
@@ -629,11 +627,9 @@ async def _pendiente(db, datos, inicio, *, vencido):
     cliente = uuid.uuid4()
     chat = f"chat-{uuid.uuid4().hex[:8]}"
     await db.execute(
-        "insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name) "
-        "values ($1, $2, 'telegram', $3, $4, 'Cliente con pendiente')",
+        "insert into public.end_customers (id, tenant_id, phone, name) values ($1, $2, $3, 'Cliente con pendiente')",
         cliente,
         datos["tenant"],
-        chat,
         f"+54911556{uuid.uuid4().int % 10**7:07d}",
     )
     await db.execute(
@@ -681,7 +677,9 @@ async def test_alta_sobre_un_pendiente_vencido_lo_libera_crea_el_turno_y_avisa_p
     (aviso,) = await _avisos_vencimiento(db_superuser, cliente)
     assert aviso["status"] == "sent"  # enviado tras el commit y cerrado por el outbox
     assert str(vencido) in str(aviso["params"])
-    chat = await db_superuser.fetchval("select channel_user_id from public.end_customers where id = $1", cliente)
+    chat = await db_superuser.fetchval(
+        "select identificador from public.canales_cliente where end_customer_id = $1 and canal = 'telegram'", cliente
+    )
     assert [m["chat_id"] for m in bot.mensajes] == [chat]
 
 

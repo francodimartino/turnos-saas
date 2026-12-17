@@ -45,8 +45,7 @@ async def escenario(db_superuser):
             d["tenant"],
         )
         await db_superuser.execute(
-            "insert into public.end_customers (id, tenant_id, channel, channel_user_id) "
-            "values ($1, $2, 'telegram', 'u')",
+            "insert into public.end_customers (id, tenant_id) values ($1, $2)",
             d["cliente"],
             d["tenant"],
         )

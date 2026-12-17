@@ -81,10 +81,10 @@ select is((select count(*) from public.list_tenants_due_for_purge()), 2::bigint,
 -- ---------------------------------------------------------------------------
 -- purge_tenant_data: la base re-valida (rechaza active, suspended e inactive sin vencer)
 -- ---------------------------------------------------------------------------
-insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name, extra_data) values
-  ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000d1', 'telegram', 'act-1', '+5491100000001', 'Activo 1', '{"k": 1}'),
-  ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000d2', 'telegram', 'sus-1', '+5491100000002', 'Suspendido 1', '{}'),
-  ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000d3', 'telegram', 'rec-1', '+5491100000003', 'Reciente 1', '{}');
+insert into public.end_customers (id, tenant_id, phone, name, extra_data) values
+  ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000d1', '+5491100000001', 'Activo 1', '{"k": 1}'),
+  ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000d2', '+5491100000002', 'Suspendido 1', '{}'),
+  ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000d3', '+5491100000003', 'Reciente 1', '{}');
 
 select throws_ok($$select * from public.purge_tenant_data('00000000-0000-0000-0000-0000000000d1')$$,  -- 8
   '23514', 'purga rechazada: el tenant no está inactive ni en purga', 'rechaza un tenant active');
@@ -114,9 +114,12 @@ insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner) values
   ('00000000-0000-0000-0000-0000000000ba', '00000000-0000-0000-0000-0000000000d4', '00000000-0000-0000-0000-0000000000aa', false),
   ('00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000d4', null, false);
 
-insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name, extra_data) values
-  ('00000000-0000-0000-0000-0000000000f4', '00000000-0000-0000-0000-0000000000d4', 'telegram', 'ven-1', '+5491100000004', 'Vencido 1', '{"k": 1}'),
-  ('00000000-0000-0000-0000-0000000000f5', '00000000-0000-0000-0000-0000000000d4', 'whatsapp', 'ven-2', '+5491100000005', 'Vencido 2', '{}');
+insert into public.end_customers (id, tenant_id, phone, name, extra_data) values
+  ('00000000-0000-0000-0000-0000000000f4', '00000000-0000-0000-0000-0000000000d4', '+5491100000004', 'Vencido 1', '{"k": 1}'),
+  ('00000000-0000-0000-0000-0000000000f5', '00000000-0000-0000-0000-0000000000d4', '+5491100000005', 'Vencido 2', '{}');
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
+  ('00000000-0000-0000-0000-0000000000d4', '00000000-0000-0000-0000-0000000000f4', 'telegram', 'ven-1', now()),
+  ('00000000-0000-0000-0000-0000000000d4', '00000000-0000-0000-0000-0000000000f5', 'whatsapp', 'ven-2', now());
 insert into public.end_customers (id, tenant_id, phone, name) values
   ('00000000-0000-0000-0000-0000000000f6', '00000000-0000-0000-0000-0000000000d4', '+5491100000006', 'Manual');
 insert into public.bot_sessions (tenant_id, channel, channel_user_id) values
@@ -140,12 +143,11 @@ select is(pg_temp.como('purge_job',  -- 15
   'purge_tenant_data (como purge_job) devuelve los auth_user_id de sus tenant_users');
 select is((select count(*) from public.end_customers  -- 16
             where tenant_id = '00000000-0000-0000-0000-0000000000d4'
-              and (phone is not null or name is not null or extra_data <> '{}'::jsonb or channel_user_id is not null
+              and (phone is not null or name is not null or extra_data <> '{}'::jsonb
                    or deleted_at is null)), 0::bigint,
   'todos los end_customers del tenant quedaron anonimizados (incluida el alta manual)');
 select is((select count(*) from public.end_customers  -- 17
-            where tenant_id = '00000000-0000-0000-0000-0000000000d4' and channel is not null
-              and channel_user_hash ~ '^[0-9a-f]{64}$'), 2::bigint,
+            where tenant_id = '00000000-0000-0000-0000-0000000000d4' and channel_user_hash ~ '^[0-9a-f]{64}$'), 2::bigint,
   'los end_customers con canal conservan el hash para el recontacto');
 select is((select count(*) from public.notifications_log  -- 18
             where tenant_id = '00000000-0000-0000-0000-0000000000d4' and last_error is not null), 0::bigint,

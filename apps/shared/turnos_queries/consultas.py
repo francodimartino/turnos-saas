@@ -57,8 +57,16 @@ join public.professionals p on p.id = b.professional_id and p.tenant_id = $1
 where b.tenant_id = $1 and b.id = $2
 """
 
+# `channel`: el canal de chat verificado de la ficha (telegram, si no whatsapp), de `canales_cliente`; null si no tiene
+# (una ficha anonimizada tampoco: sus canales se borran).
 SQL_LISTAR_CLIENTES = """
-select ec.id, ec.tenant_id, ec.channel, ec.phone, ec.name, ec.deleted_at, ec.created_at
+select ec.id, ec.tenant_id,
+       (select cc.canal from public.canales_cliente cc
+         where cc.tenant_id = $1 and cc.end_customer_id = ec.id
+           and cc.canal in ('telegram', 'whatsapp') and cc.verificado_at is not null
+         order by (cc.canal = 'telegram') desc, cc.created_at, cc.id
+         limit 1) as channel,
+       ec.phone, ec.name, ec.deleted_at, ec.created_at
 from public.end_customers ec
 where ec.tenant_id = $1
   and ($2::text is null or ec.name ilike '%' || $2::text || '%' escape '\\'

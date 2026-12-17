@@ -52,12 +52,19 @@ insert into public.tenants (id, name, slug) values
   ('00000000-0000-0000-0000-0000000000b1', 'A', 'anon-a'),
   ('00000000-0000-0000-0000-0000000000b2', 'B', 'anon-b');
 
-insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name, extra_data) values
-  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1', 'telegram', 'tg-c1', '+5491111111111', 'Ana Pérez', '{"alergia": "x"}'),
-  ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000b1', 'whatsapp', 'wa-c2', '+5491122222222', 'Beto', '{}'),
-  ('00000000-0000-0000-0000-0000000000c3', '00000000-0000-0000-0000-0000000000b2', 'telegram', 'tg-c3', '+5491133333333', 'Carla', '{"k": 1}'),
-  ('00000000-0000-0000-0000-0000000000c4', '00000000-0000-0000-0000-0000000000b2', 'telegram', 'tg-c4', '+5491144444444', 'Dani', '{}'),
-  ('00000000-0000-0000-0000-0000000000c5', '00000000-0000-0000-0000-0000000000b1', null, null, '+5491155555555', 'Manual', '{}');
+insert into public.end_customers (id, tenant_id, phone, name, extra_data) values
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1', '+5491111111111', 'Ana Pérez', '{"alergia": "x"}'),
+  ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000b1', '+5491122222222', 'Beto', '{}'),
+  ('00000000-0000-0000-0000-0000000000c3', '00000000-0000-0000-0000-0000000000b2', '+5491133333333', 'Carla', '{"k": 1}'),
+  ('00000000-0000-0000-0000-0000000000c4', '00000000-0000-0000-0000-0000000000b2', '+5491144444444', 'Dani', '{}'),
+  ('00000000-0000-0000-0000-0000000000c5', '00000000-0000-0000-0000-0000000000b1', '+5491155555555', 'Manual', '{}');
+
+-- el canal de chat de cada ficha vive en canales_cliente (c5 es un alta manual sin canal)
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
+  ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000c1', 'telegram', 'tg-c1', now()),
+  ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000c2', 'whatsapp', 'wa-c2', now()),
+  ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000c3', 'telegram', 'tg-c3', now()),
+  ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000c4', 'telegram', 'tg-c4', now());
 
 insert into public.bot_sessions (tenant_id, channel, channel_user_id) values
   ('00000000-0000-0000-0000-0000000000b1', 'telegram', 'tg-c1'),
@@ -128,10 +135,10 @@ select pg_temp.ctx('00000000-0000-0000-0000-0000000000b1');
 select lives_ok(  -- 13
   $$select public.anonymize_end_customer_core('00000000-0000-0000-0000-0000000000c1', 'staff', '00000000-0000-0000-0000-00000000aaaa')$$,
   'staff anonimiza un end_customer de su tenant');
-select is((select phone is null and name is null and extra_data = '{}'::jsonb and channel_user_id is null  -- 14
+select is((select phone is null and name is null and extra_data = '{}'::jsonb  -- 14
                   and deleted_at is not null
              from public.end_customers where id = '00000000-0000-0000-0000-0000000000c1'),
-  true, 'phone/name/extra_data/channel_user_id anonimizados y deleted_at marcado');
+  true, 'phone/name/extra_data anonimizados y deleted_at marcado');
 select is((select channel_user_hash from public.end_customers where id = '00000000-0000-0000-0000-0000000000c1'),  -- 15
   (select h from hash_esperado), 'channel_user_hash = HMAC del identificador original');
 select is((select count(*) from public.notifications_log  -- 16
@@ -159,21 +166,21 @@ select ok((select metadata -> 'fields_anonymized' from public.audit_log where ac
   @> '["phone", "name", "extra_data", "channel_user_id", "notifications_log.last_error"]'::jsonb,
   'audit_log deja los nombres de los campos anonimizados');
 
--- idempotente: la segunda llamada conserva el hash (channel_user_id ya es null)
+-- idempotente: la segunda llamada conserva el hash (la ficha ya no tiene canales)
 select lives_ok(  -- 24
   $$select public.anonymize_end_customer_core('00000000-0000-0000-0000-0000000000c1', 'staff', null)$$,
   'segunda llamada: no falla');
 select is((select channel_user_hash from public.end_customers where id = '00000000-0000-0000-0000-0000000000c1'),  -- 25
   (select h from hash_esperado), 'segunda llamada: conserva el hash');
-select is((select channel_user_id is null and channel = 'telegram'  -- 26
-             from public.end_customers where id = '00000000-0000-0000-0000-0000000000c1'),
-  true, 'segunda llamada: sigue sin channel_user_id y conserva el canal');
+select is((select count(*) from public.canales_cliente  -- 26
+            where end_customer_id = '00000000-0000-0000-0000-0000000000c1'), 0::bigint,
+  'segunda llamada: la ficha sigue sin canales');
 
 -- alta manual sin canal: se anonimiza sin hash
 select lives_ok(  -- 27
   $$select public.anonymize_end_customer_core('00000000-0000-0000-0000-0000000000c5', 'bot', null)$$,
   'un end_customer sin canal (alta manual) también se anonimiza');
-select is((select phone is null and name is null and channel is null and channel_user_hash is null  -- 28
+select is((select phone is null and name is null and channel_user_hash is null  -- 28
              from public.end_customers where id = '00000000-0000-0000-0000-0000000000c5'),
   true, 'sin canal no hay hash');
 select is((select actor_type from public.audit_log  -- 29
@@ -197,13 +204,15 @@ select throws_ok(  -- 33
   $$select public.anonymize_end_customer_core('00000000-0000-0000-0000-00000000dead', 'platform_admin', null)$$,
   'P0002', 'end_customer inexistente', 'un id inexistente falla');
 
--- sin la clave de Vault falla cerrada: el check de end_customers impide dejar la fila sin identificador
-insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone) values
-  ('00000000-0000-0000-0000-0000000000c6', '00000000-0000-0000-0000-0000000000b2', 'telegram', 'tg-c6', '+5491166666666');
+-- sin la clave de Vault falla cerrada: la función no deja la fila anonimizada sin su pseudónimo
+insert into public.end_customers (id, tenant_id, phone) values
+  ('00000000-0000-0000-0000-0000000000c6', '00000000-0000-0000-0000-0000000000b2', '+5491166666666');
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
+  ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000c6', 'telegram', 'tg-c6', now());
 delete from vault.secrets where name = 'channel_user_hmac_key';
 select ok(pg_temp.como('postgres', null,  -- 34
   $$select public.anonymize_end_customer_core('00000000-0000-0000-0000-0000000000c6', 'platform_admin', null)::text$$)
-  like 'err 23514%', 'sin la clave HMAC en Vault: falla cerrada (check de end_customers)');
+  like 'err 23514%', 'sin la clave HMAC en Vault: falla cerrada (check_violation)');
 select is((select phone from public.end_customers where id = '00000000-0000-0000-0000-0000000000c6'),  -- 35
   '+5491166666666', 'y no deja la fila a medio anonimizar');
 

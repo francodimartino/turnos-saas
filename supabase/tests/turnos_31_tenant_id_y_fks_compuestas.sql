@@ -15,9 +15,9 @@ insert into public.professionals (id, tenant_id, name) values
 insert into public.services (id, tenant_id, name, duration_minutes, price) values
   ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', 'Servicio A', 30, 100),
   ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000a2', 'Servicio B', 30, 100);
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1', 'telegram', 'u1'),
-  ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000a2', 'telegram', 'u2');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1'),
+  ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000a2');
 
 -- ---------------------------------------------------------------------------
 -- El trigger corrige un tenant_id mentiroso (tenant B) en cada tabla hija de datos de A

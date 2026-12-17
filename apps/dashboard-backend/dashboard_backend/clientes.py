@@ -29,7 +29,14 @@ SQL_LIBERAR_SAVEPOINT = "release savepoint escritura_cliente"
 # base pueden diferir en caracteres no ASCII y romper la unicidad por minúsculas.
 _FORMA_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
-_COLUMNAS = "id, tenant_id, channel, phone, name, email, extra_data, deleted_at, created_at"
+# `channel`: el canal de chat verificado de la ficha (telegram, si no whatsapp), de `canales_cliente`; null si no tiene.
+_CANAL_DE_CHAT = (
+    "(select cc.canal from public.canales_cliente cc"
+    " where cc.tenant_id = end_customers.tenant_id and cc.end_customer_id = end_customers.id"
+    " and cc.canal in ('telegram', 'whatsapp') and cc.verificado_at is not null"
+    " order by (cc.canal = 'telegram') desc, cc.created_at, cc.id limit 1) as channel"
+)
+_COLUMNAS = f"id, tenant_id, {_CANAL_DE_CHAT}, phone, name, email, extra_data, deleted_at, created_at"
 
 SQL_SETTINGS = "select settings from public.tenants where id = $1"
 

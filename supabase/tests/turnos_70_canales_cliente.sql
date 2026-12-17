@@ -1,4 +1,4 @@
--- Canales del cliente: aislamiento por tenant, unicidad, copia desde end_customers, email y grants exactos.
+-- Canales del cliente: aislamiento por tenant, unicidad, email y grants exactos.
 begin;
 select plan(27);
 
@@ -35,41 +35,31 @@ insert into public.tenants (id, name, slug) values
   ('00000000-0000-0000-0000-0000000000a1', 'A', 'canales-a'),
   ('00000000-0000-0000-0000-0000000000b1', 'B', 'canales-b');
 
--- Datos previos: una ficha de Telegram, una anonimizada (sin identificador en claro) y una alta manual en el
--- tenant A; la misma persona de Telegram en el tenant B.
-insert into public.end_customers (id, tenant_id, channel, channel_user_id, channel_user_hash, name, created_at) values
-  ('00000000-0000-0000-0000-00000000c001', '00000000-0000-0000-0000-0000000000a1', 'telegram', '555', null, 'Ana',
+-- Una ficha de Telegram, una anonimizada (solo con pseudónimo) y una alta manual en el tenant A; la misma persona
+-- de Telegram en el tenant B.
+insert into public.end_customers (id, tenant_id, channel_user_hash, name, created_at) values
+  ('00000000-0000-0000-0000-00000000c001', '00000000-0000-0000-0000-0000000000a1', null, 'Ana',
    '2026-01-05 10:00+00'),
-  ('00000000-0000-0000-0000-00000000c002', '00000000-0000-0000-0000-0000000000a1', 'telegram', null, 'hash-anonimo', null,
+  ('00000000-0000-0000-0000-00000000c002', '00000000-0000-0000-0000-0000000000a1', 'hash-anonimo', null,
    '2026-01-06 10:00+00'),
-  ('00000000-0000-0000-0000-00000000c003', '00000000-0000-0000-0000-0000000000a1', null, null, null, 'Alta manual',
+  ('00000000-0000-0000-0000-00000000c003', '00000000-0000-0000-0000-0000000000a1', null, 'Alta manual',
    '2026-01-07 10:00+00'),
-  ('00000000-0000-0000-0000-00000000c004', '00000000-0000-0000-0000-0000000000b1', 'telegram', '555', null, 'Ana en B',
+  ('00000000-0000-0000-0000-00000000c004', '00000000-0000-0000-0000-0000000000b1', null, 'Ana en B',
    '2026-01-08 10:00+00');
 
--- La copia de la migración, sobre datos previos (se vacía la tabla para simular el estado anterior).
-delete from public.canales_cliente;
-create function pg_temp.copiar() returns void language sql as $$
-  insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at, created_at)
-  select tenant_id, id, channel, channel_user_id, created_at, created_at
-    from public.end_customers
-   where channel is not null and channel_user_id is not null
-  on conflict (tenant_id, canal, identificador) do nothing
-$$;
-select pg_temp.copiar();
+-- Los canales de chat verificados de las dos fichas de Telegram (la anonimizada y la manual no tienen).
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at, created_at) values
+  ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000c001', 'telegram', '555',
+   '2026-01-05 10:00+00', '2026-01-05 10:00+00'),
+  ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000c004', 'telegram', '555',
+   '2026-01-08 10:00+00', '2026-01-08 10:00+00');
 
 select is((select count(*) from public.canales_cliente), 2::bigint,  -- 1
-  'se copian solo las fichas con identificador en claro (la anonimizada y la manual no)');
-select is(
-  (select count(*) from public.canales_cliente cc
-     join public.end_customers ec on ec.tenant_id = cc.tenant_id and ec.id = cc.end_customer_id
-    where cc.canal = ec.channel and cc.identificador = ec.channel_user_id
-      and cc.verificado_at = ec.created_at and cc.created_at = ec.created_at),
-  2::bigint, 'la copia es idéntica: canal, identificador, ficha y fecha de verificación');  -- 2
-select pg_temp.copiar();
-select is((select count(*) from public.canales_cliente), 2::bigint, 're-ejecutar la copia no duplica');  -- 3
-select is((select count(*) from public.end_customers where channel is not null), 3::bigint,  -- 4
-  'las columnas channel y channel_user_id siguen intactas');
+  'cada ficha de Telegram tiene su canal; la anonimizada y la manual no');
+select hasnt_column('public', 'end_customers', 'channel', 'end_customers ya no guarda el canal');  -- 2
+select hasnt_column('public', 'end_customers', 'channel_user_id', 'end_customers ya no guarda el identificador');  -- 3
+select is((select channel_user_hash from public.end_customers where id = '00000000-0000-0000-0000-00000000c002'),  -- 4
+  'hash-anonimo', 'la ficha anonimizada conserva su pseudónimo');
 
 -- Unicidad por tenant: la misma persona en dos tenants son dos filas; repetida en el mismo, error.
 select is((select count(*) from public.canales_cliente where canal = 'telegram' and identificador = '555'), 2::bigint,  -- 5

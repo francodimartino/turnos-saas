@@ -1,6 +1,6 @@
 -- Migración de plataforma 2: estructura y enums-como-texto (§1.7.7, §2.10).
 begin;
-select plan(35);
+select plan(34);
 
 select has_table('public', t, 'existe la tabla ' || t)
 from unnest(array['tenant_integrations', 'end_customers', 'audit_log', 'inbound_messages',
@@ -8,8 +8,8 @@ from unnest(array['tenant_integrations', 'end_customers', 'audit_log', 'inbound_
 
 insert into public.tenants (id, name, slug) values
   ('00000000-0000-0000-0000-0000000000a1', 'A', 'ops-a');
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1', 'telegram', 'u1');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1');
 
 -- tenant_integrations.integration_type
 select throws_ok(
@@ -20,12 +20,6 @@ select throws_ok(
   $$insert into public.tenant_integrations (tenant_id, integration_type)
     values ('00000000-0000-0000-0000-0000000000a1', null)$$,
   '23502', null, 'tenant_integrations.integration_type rechaza NULL');
-
--- end_customers.channel
-select throws_ok(
-  $$insert into public.end_customers (tenant_id, channel, channel_user_id)
-    values ('00000000-0000-0000-0000-0000000000a1', 'sms', 'x')$$,
-  '23514', null, 'end_customers.channel rechaza valores fuera del check');
 
 -- audit_log.actor_type
 select throws_ok(

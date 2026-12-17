@@ -68,11 +68,9 @@ async def _tenant(db, sufijo, letra):
     cliente, servicio, profesional = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     chat = f"chat-{uuid.uuid4().hex[:8]}"
     await db.execute(
-        "insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name) "
-        "values ($1, $2, 'telegram', $3, $4, 'Cliente de prueba')",
+        "insert into public.end_customers (id, tenant_id, phone, name) values ($1, $2, $3, 'Cliente de prueba')",
         cliente,
         t,
-        chat,
         f"+54911555{uuid.uuid4().int % 10**7:07d}",
     )
     await db.execute(

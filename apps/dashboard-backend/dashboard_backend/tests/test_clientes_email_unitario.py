@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from dashboard_backend.clientes import ErrorEmailInvalido, normalizar_email
+from dashboard_backend.clientes import SQL_CANALES, ErrorEmailInvalido, normalizar_email
 from dashboard_backend.tests.soporte import ORIGEN, http, token
 from dashboard_backend.tests.soporte_clientes import app_clientes
 
@@ -288,7 +288,7 @@ async def test_el_listado_vacio_no_consulta_emails_ni_canales():
     app, conn, _ = app_clientes()
     r = await http(app).get("/clientes", headers=_h())
     assert r.status_code == 200
-    assert not conn.sentencias_que_contienen("canales_cliente")
+    assert not conn.sentencias_que_contienen(SQL_CANALES)
 
 
 async def test_el_email_no_aparece_en_los_logs_al_cargarlo(caplog):

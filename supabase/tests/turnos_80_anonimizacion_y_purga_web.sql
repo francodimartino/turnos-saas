@@ -161,7 +161,7 @@ select is((select politica_version from public.end_customers where id = '0000000
 select is((select politica_aceptada_at from public.end_customers where id = '00000000-0000-0000-0000-000000008101'), null,
   'la anonimización anula politica_aceptada_at');  -- 20
 select ok((select phone is null and name is null and extra_data = '{}'::jsonb and deleted_at is not null
-             and channel_user_id is null and channel_user_hash is not null
+             and channel_user_hash is not null
              from public.end_customers where id = '00000000-0000-0000-0000-000000008101'),
   'sigue anonimizando teléfono, nombre y datos extra, y conserva el pseudónimo del canal');  -- 21
 select is((select count(*) from public.canales_cliente where end_customer_id = '00000000-0000-0000-0000-000000008101'),

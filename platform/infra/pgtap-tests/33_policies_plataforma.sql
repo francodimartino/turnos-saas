@@ -91,9 +91,9 @@ insert into public.tenant_users (id, tenant_id, is_owner) values
   ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000a1', true),
   ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000a2', true),
   ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000a1', false);
-insert into public.end_customers (id, tenant_id, channel, channel_user_id) values
-  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', 'telegram', 'u1'),
-  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000a2', 'telegram', 'u2');
+insert into public.end_customers (id, tenant_id) values
+  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1'),
+  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000a2');
 insert into public.tenant_integrations (tenant_id, integration_type, config) values
   ('00000000-0000-0000-0000-0000000000a1', 'telegram_bot', '{"webhook_key": "pol-k-a"}'),
   ('00000000-0000-0000-0000-0000000000a2', 'telegram_bot', '{"webhook_key": "pol-k-b"}');

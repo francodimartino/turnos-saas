@@ -7,10 +7,8 @@ teléfonos y nombres son inventados.
 import asyncio
 import itertools
 import json
-import re
 import uuid
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import httpx
 import pytest
@@ -179,9 +177,9 @@ async def test_primer_contacto_crea_el_end_customer_con_telefono_e164_y_nombre(p
     await bot.texto(a, "1001", "Ana Prueba")
     fila = await _fila(db_superuser, a.tenant_id, "1001")
     assert (fila["phone"], fila["name"], fila["deleted_at"]) == (TEL, "Ana Prueba", None)
-    # el canal nace verificado; la base lo refleja en las columnas viejas para quienes todavía las leen
+    # el canal nace verificado y la ficha no guarda pseudónimo (solo lo tiene una ficha anonimizada)
     assert await _canales(db_superuser, fila["id"]) == [("telegram", "1001", True)]
-    assert (fila["channel"], fila["channel_user_id"], fila["channel_user_hash"]) == ("telegram", "1001", None)
+    assert fila["channel_user_hash"] is None
     # cada escritura dejó su constancia con la propia persona como actor, sin el teléfono ni el nombre
     (alta,) = await _auditorias(db_superuser, a.tenant_id, "create_end_customer")
     assert (alta["actor_type"], alta["actor_id"], alta["entity_id"]) == ("bot", fila["id"], fila["id"])
@@ -342,8 +340,8 @@ async def test_borrar_mis_datos_confirma_anonimiza_y_limpia_calendar_despues_del
     textos = _textos(await bot.boton(a, "1007", flujo.CB_BORRAR_SI))
     assert textos == [flujo.TEXTO_BORRADO]
     fila = await db_superuser.fetchrow("select * from public.end_customers where id = $1", cliente)
-    assert (fila["phone"], fila["name"], fila["channel_user_id"]) == (None, None, None)
-    assert fila["deleted_at"] is not None and fila["channel_user_hash"] and fila["channel"] == "telegram"
+    assert (fila["phone"], fila["name"]) == (None, None)
+    assert fila["deleted_at"] is not None and fila["channel_user_hash"]
     assert await _canales(db_superuser, cliente) == []  # los canales se borran con la ficha
     # el turno pending futuro se canceló (lo hace la función SQL) y el confirmado quedó
     estados = {
@@ -398,12 +396,7 @@ async def test_recontacto_reactivar_restaura_el_canal_borra_el_hash_y_pide_de_nu
 
     llamadas = await bot.boton(a, "1009", flujo.CB_REACTIVAR)
     fila = await db_superuser.fetchrow("select * from public.end_customers where id = $1", id_)
-    assert (fila["channel"], fila["channel_user_id"], fila["channel_user_hash"], fila["deleted_at"]) == (
-        "telegram",
-        "1009",
-        None,
-        None,
-    )
+    assert (fila["channel_user_hash"], fila["deleted_at"]) == (None, None)
     assert await _canales(db_superuser, id_) == [("telegram", "1009", True)]
     (constancia,) = await _auditorias(db_superuser, a.tenant_id, "reactivate_end_customer")
     assert (constancia["actor_type"], constancia["actor_id"], constancia["entity_id"]) == ("bot", id_, id_)
@@ -432,7 +425,7 @@ async def test_recontacto_empezar_de_cero_crea_fila_nueva_y_la_vieja_queda_dormi
     nueva = await _fila(db_superuser, a.tenant_id, "1010")
     assert nueva["id"] != vieja and nueva["phone"] == "+5491100000044"
     dormida = await db_superuser.fetchrow("select * from public.end_customers where id = $1", vieja)
-    assert dormida["channel_user_id"] is None and dormida["deleted_at"] is not None and dormida["phone"] is None
+    assert dormida["channel_user_hash"] and dormida["deleted_at"] is not None and dormida["phone"] is None
     assert await _canales(db_superuser, vieja) == []
     assert await _canales(db_superuser, nueva["id"]) == [("telegram", "1010", True)]
 
@@ -563,11 +556,6 @@ async def test_reactivar_solo_con_el_usuario_que_corresponde_al_pseudonimo(pool_
     assert await _canales(db_superuser, ficha) == []
 
 
-MIGRACION_BOT = (
-    Path(__file__).resolve().parents[4] / "supabase" / "migrations" / "20260103003910_bot_usa_canales_cliente.sql"
-)
-
-
 async def test_dos_cuentas_con_el_mismo_telefono_se_serializan_y_la_segunda_no_toma_la_ficha(
     pool_bot, db_superuser, tenants
 ):
@@ -602,46 +590,6 @@ async def test_dos_cuentas_con_el_mismo_telefono_se_serializan_y_la_segunda_no_t
     assert ficha1 is not None and ficha1.id == manual
     assert ficha2 is None  # la ficha ya tiene canal de chat: no se la lleva otra cuenta
     assert await _canales(db_superuser, manual) == [("telegram", "1030", True)]
-
-
-async def test_la_copia_idempotente_de_la_migracion_da_canal_a_las_fichas_del_bot_anterior(db_superuser, tenants):
-    a, _ = tenants
-    # ficha como la dejaba el bot anterior: solo con las columnas viejas
-    vieja = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, channel, channel_user_id, phone, name) "
-        "values ($1, 'telegram', '1040', $2, 'Del Bot Anterior') returning id",
-        a.tenant_id,
-        TEL,
-    )
-    assert await _canales(db_superuser, vieja) == []
-    copia = re.search(
-        r"^insert into public\.canales_cliente .*?on conflict \(tenant_id, canal, identificador\) do nothing;",
-        MIGRACION_BOT.read_text(encoding="utf-8"),
-        re.S | re.M,
-    )
-    assert copia is not None
-    await db_superuser.execute(copia.group(0))
-    await db_superuser.execute(copia.group(0))  # re-ejecutable: no duplica
-    assert await _canales(db_superuser, vieja) == [("telegram", "1040", True)]
-
-
-async def test_un_canal_sin_verificar_no_se_refleja_en_las_columnas_viejas_hasta_verificarse(db_superuser, tenants):
-    a, _ = tenants
-    ficha = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, phone) values ($1, $2) returning id", a.tenant_id, TEL
-    )
-    await db_superuser.execute(
-        "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador) "
-        "values ($1, $2, 'telegram', '1050')",
-        a.tenant_id,
-        ficha,
-    )
-    leer = "select channel, channel_user_id from public.end_customers where id = $1"
-    assert tuple(await db_superuser.fetchrow(leer, ficha)) == (None, None)
-    await db_superuser.execute(
-        "update public.canales_cliente set verificado_at = now() where end_customer_id = $1", ficha
-    )
-    assert tuple(await db_superuser.fetchrow(leer, ficha)) == ("telegram", "1050")
 
 
 async def test_borrar_con_dos_cuentas_borra_las_sesiones_de_ambas_y_el_recontacto_vale_para_la_que_lo_pidio(

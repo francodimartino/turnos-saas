@@ -57,8 +57,8 @@ select public.anonymize_end_customer_core('00000000-0000-0000-0000-0000000000a2'
 select is((select channel_user_hash from public.end_customers where id = '00000000-0000-0000-0000-0000000000a1'),  -- 1
   public.pseudonymize_channel_user('00000000-0000-0000-0000-0000000000f1', 'telegram', 'tg-a1'),
   'el pseudónimo sale del canal de Telegram de canales_cliente');
-select is((select channel from public.end_customers where id = '00000000-0000-0000-0000-0000000000a1'),  -- 2
-  'telegram', 'la ficha queda con su canal para el recontacto');
+select is((select deleted_at is not null from public.end_customers where id = '00000000-0000-0000-0000-0000000000a1'),  -- 2
+  true, 'la ficha queda anonimizada (dormida) con su pseudónimo para el recontacto');
 select is((select count(*) from public.canales_cliente where end_customer_id = '00000000-0000-0000-0000-0000000000a1'),  -- 3
   0::bigint, 'los canales de la ficha se borran (Telegram y email)');
 select is((select count(*) from public.bot_sessions where tenant_id = '00000000-0000-0000-0000-0000000000f1'),  -- 4
@@ -67,8 +67,8 @@ select is((select count(*) from public.bot_sessions where tenant_id = '00000000-
   1::bigint, 'la sesión del mismo usuario en otro tenant no se toca');
 select is((select count(*) from public.canales_cliente where tenant_id = '00000000-0000-0000-0000-0000000000f2'),  -- 6
   1::bigint, 'los canales del otro tenant no se tocan');
-select is((select channel from public.end_customers where id = '00000000-0000-0000-0000-0000000000a2'),  -- 7
-  null, 'una ficha solo con email no tiene canal de chat ni pseudónimo');
+select is((select deleted_at is not null from public.end_customers where id = '00000000-0000-0000-0000-0000000000a2'),  -- 7
+  true, 'una ficha solo con email también se anonimiza, sin canal de chat');
 select is((select channel_user_hash from public.end_customers where id = '00000000-0000-0000-0000-0000000000a2'),  -- 8
   null, 'sin canal de chat no se calcula pseudónimo');
 

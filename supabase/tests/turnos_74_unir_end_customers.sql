@@ -58,26 +58,26 @@ insert into public.services (id, tenant_id, name, duration_minutes, price) value
   ('00000000-0000-0000-0000-0000000074e1', '00000000-0000-0000-0000-0000000074a1', 'Corte', 30, 100);
 
 -- Fichas del tenant A: 01 principal y 02 absorbida (caso completo); 03 y 07 con Telegram distinto (conflicto);
--- 05 y 06 (datos vacíos); 10 y 11 (uniones cruzadas); 12 y 13 (canal en las columnas viejas). 20 es del tenant B.
-insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name, email, extra_data) values
-  ('00000000-0000-0000-0000-000000074001', '00000000-0000-0000-0000-0000000074a1', 'telegram', 'tg-1', '+5491100000001', 'Principal', 'p@mail.test', '{}'),
-  ('00000000-0000-0000-0000-000000074002', '00000000-0000-0000-0000-0000000074a1', null, null, '+5491100000002', 'Absorbida', 'a@mail.test', '{}'),
-  ('00000000-0000-0000-0000-000000074003', '00000000-0000-0000-0000-0000000074a1', 'telegram', 'tg-3', '+5491100000003', 'Tres', null, '{}'),
-  ('00000000-0000-0000-0000-000000074005', '00000000-0000-0000-0000-0000000074a1', null, null, null, 'Cinco', null, '{"k": "p"}'),
-  ('00000000-0000-0000-0000-000000074006', '00000000-0000-0000-0000-0000000074a1', null, null, '+5491100000006', 'Seis', 'e6@mail.test', '{"k": "a", "j": "a"}'),
-  ('00000000-0000-0000-0000-000000074007', '00000000-0000-0000-0000-0000000074a1', 'telegram', 'tg-7', '+5491100000007', 'Siete', null, '{}'),
-  ('00000000-0000-0000-0000-000000074010', '00000000-0000-0000-0000-0000000074a1', null, null, '+5491100000010', 'Diez', null, '{}'),
-  ('00000000-0000-0000-0000-000000074011', '00000000-0000-0000-0000-0000000074a1', null, null, '+5491100000011', 'Once', null, '{}'),
-  ('00000000-0000-0000-0000-000000074012', '00000000-0000-0000-0000-0000000074a1', 'telegram', 'tg-12', '+5491100000012', 'Doce', null, '{}'),
-  ('00000000-0000-0000-0000-000000074013', '00000000-0000-0000-0000-0000000074a1', null, null, '+5491100000013', 'Trece', null, '{}'),
-  ('00000000-0000-0000-0000-000000074020', '00000000-0000-0000-0000-0000000074a2', null, null, '+5491100000020', 'Otro negocio', 'b@mail.test', '{}');
-insert into public.end_customers (id, tenant_id, channel, channel_user_id, phone, name, email) values
-  ('00000000-0000-0000-0000-000000074030', '00000000-0000-0000-0000-0000000074a1', null, null, '+5491100000030', 'Treinta', null),
-  ('00000000-0000-0000-0000-000000074031', '00000000-0000-0000-0000-0000000074a1', null, null, '+5491100000030', 'Treinta y uno', null),
-  ('00000000-0000-0000-0000-000000074032', '00000000-0000-0000-0000-0000000074a1', null, null, null, 'Treinta y dos', null),
-  ('00000000-0000-0000-0000-000000074033', '00000000-0000-0000-0000-0000000074a1', null, null, '+5491100000033', 'Treinta y tres', 'e33@mail.test'),
-  ('00000000-0000-0000-0000-000000074034', '00000000-0000-0000-0000-0000000074a1', 'whatsapp', 'wa-34', '+5491100000034', 'Treinta y cuatro', null),
-  ('00000000-0000-0000-0000-000000074035', '00000000-0000-0000-0000-0000000074a1', null, null, '+5491100000035', 'Treinta y cinco', null);
+-- 05 y 06 (datos vacíos); 10 y 11 (uniones cruzadas); 12 y 13 (canal de chat solo en la absorbida). 20 es del tenant B.
+insert into public.end_customers (id, tenant_id, phone, name, email, extra_data) values
+  ('00000000-0000-0000-0000-000000074001', '00000000-0000-0000-0000-0000000074a1', '+5491100000001', 'Principal', 'p@mail.test', '{}'),
+  ('00000000-0000-0000-0000-000000074002', '00000000-0000-0000-0000-0000000074a1', '+5491100000002', 'Absorbida', 'a@mail.test', '{}'),
+  ('00000000-0000-0000-0000-000000074003', '00000000-0000-0000-0000-0000000074a1', '+5491100000003', 'Tres', null, '{}'),
+  ('00000000-0000-0000-0000-000000074005', '00000000-0000-0000-0000-0000000074a1', null, 'Cinco', null, '{"k": "p"}'),
+  ('00000000-0000-0000-0000-000000074006', '00000000-0000-0000-0000-0000000074a1', '+5491100000006', 'Seis', 'e6@mail.test', '{"k": "a", "j": "a"}'),
+  ('00000000-0000-0000-0000-000000074007', '00000000-0000-0000-0000-0000000074a1', '+5491100000007', 'Siete', null, '{}'),
+  ('00000000-0000-0000-0000-000000074010', '00000000-0000-0000-0000-0000000074a1', '+5491100000010', 'Diez', null, '{}'),
+  ('00000000-0000-0000-0000-000000074011', '00000000-0000-0000-0000-0000000074a1', '+5491100000011', 'Once', null, '{}'),
+  ('00000000-0000-0000-0000-000000074012', '00000000-0000-0000-0000-0000000074a1', '+5491100000012', 'Doce', null, '{}'),
+  ('00000000-0000-0000-0000-000000074013', '00000000-0000-0000-0000-0000000074a1', '+5491100000013', 'Trece', null, '{}'),
+  ('00000000-0000-0000-0000-000000074020', '00000000-0000-0000-0000-0000000074a2', '+5491100000020', 'Otro negocio', 'b@mail.test', '{}');
+insert into public.end_customers (id, tenant_id, phone, name, email) values
+  ('00000000-0000-0000-0000-000000074030', '00000000-0000-0000-0000-0000000074a1', '+5491100000030', 'Treinta', null),
+  ('00000000-0000-0000-0000-000000074031', '00000000-0000-0000-0000-0000000074a1', '+5491100000030', 'Treinta y uno', null),
+  ('00000000-0000-0000-0000-000000074032', '00000000-0000-0000-0000-0000000074a1', null, 'Treinta y dos', null),
+  ('00000000-0000-0000-0000-000000074033', '00000000-0000-0000-0000-0000000074a1', '+5491100000033', 'Treinta y tres', 'e33@mail.test'),
+  ('00000000-0000-0000-0000-000000074034', '00000000-0000-0000-0000-0000000074a1', '+5491100000034', 'Treinta y cuatro', null),
+  ('00000000-0000-0000-0000-000000074035', '00000000-0000-0000-0000-0000000074a1', '+5491100000035', 'Treinta y cinco', null);
 insert into public.notification_outbox (id, tenant_id, end_customer_id, channel, template) values
   ('00000000-0000-0000-0000-000000074201', '00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074035', 'telegram', 'turno_confirmado'),
   ('00000000-0000-0000-0000-000000074202', '00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074035', 'whatsapp', 'turno_confirmado');
@@ -86,7 +86,8 @@ insert into public.canales_cliente (tenant_id, end_customer_id, canal, identific
   ('00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074002', 'email', 'a@mail.test', now()),
   ('00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074002', 'whatsapp', 'wa-2', null),
   ('00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074003', 'telegram', 'tg-3', now()),
-  ('00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074007', 'telegram', 'tg-7', now());
+  ('00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074007', 'telegram', 'tg-7', now()),
+  ('00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074012', 'telegram', 'tg-12', now());
 
 -- Turnos: uno de la principal; de la absorbida, tres confirmados/completados (uno con cambio de horario pendiente) y un
 -- pendiente; uno de la ficha 03.
@@ -161,18 +162,19 @@ select is((select email || '|' || phone || '|' || name || '|' || extra_data::tex
 select is((select count(*)::int from public.end_customers where lower(email) = 'e6@mail.test'), 1,  -- 18
   'el email no queda repetido entre las dos fichas');
 
--- Canal en las columnas viejas (channel, channel_user_id) de la absorbida: 12 se absorbe en 13
+-- Canal de chat solo en la absorbida: 12 se absorbe en 13
 select pg_temp.unir('00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074013', '00000000-0000-0000-0000-000000074012');
 select is((select canal || ':' || identificador from public.canales_cliente  -- 19
             where end_customer_id = '00000000-0000-0000-0000-000000074013'), 'telegram:tg-12',
-  'el canal de las columnas viejas de la absorbida pasa a canales_cliente de la principal');
-select is((select channel_user_id is null and channel_user_hash is not null  -- 20
+  'el canal de chat de la absorbida pasa a la principal');
+select is((select deleted_at is not null and channel_user_hash is null
+                  and not exists (select 1 from public.canales_cliente where end_customer_id = '00000000-0000-0000-0000-000000074012')
              from public.end_customers where id = '00000000-0000-0000-0000-000000074012'), true,
-  'la absorbida queda con el hash y sin el identificador en claro');
+  'la absorbida queda anonimizada, sin canales y sin pseudónimo (su canal ya es de la principal)');
 
-select is((select channel || ':' || channel_user_id from public.end_customers  -- 20b
-            where id = '00000000-0000-0000-0000-000000074013'), 'telegram:tg-12',
-  'la principal sin canal de chat refleja el que recibió, para lo que todavía lee las columnas viejas');
+select is((select channel_user_hash is null and deleted_at is null from public.end_customers  -- 20b
+            where id = '00000000-0000-0000-0000-000000074013'), true,
+  'la principal sigue vigente y sin pseudónimo');
 
 -- Marcas de datos descartados: solo cuando los dos tienen el dato y es distinto
 select pg_temp.unir('00000000-0000-0000-0000-0000000074a1', '00000000-0000-0000-0000-000000074030', '00000000-0000-0000-0000-000000074031');

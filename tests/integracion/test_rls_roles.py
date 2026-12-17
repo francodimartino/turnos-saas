@@ -27,8 +27,7 @@ async def dos_tenants(db_superuser):
         f"it-rls-b-{sufijo}",
     )
     await db_superuser.execute(
-        "insert into public.end_customers (tenant_id, channel, channel_user_id) "
-        "values ($1, 'telegram', 'ua'), ($2, 'telegram', 'ub')",
+        "insert into public.end_customers (tenant_id) values ($1), ($2)",
         tenant_a,
         tenant_b,
     )

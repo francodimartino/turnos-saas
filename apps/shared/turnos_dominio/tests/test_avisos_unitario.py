@@ -209,7 +209,7 @@ async def test_liberado_con_otro_canal_se_encola_sin_envio_inmediato_aunque_noti
     assert aviso.end_customer_id == cliente and conn.llamadas[0][4] == 0
 
 
-async def test_liberado_de_ficha_solo_telegram_sin_canal_heredado_igual_se_envia_al_instante():
+async def test_liberado_de_ficha_solo_telegram_sin_notify_de_la_base_igual_se_envia_al_instante():
     lib = liberado(channel=None, channel_user_id=None, notify=False, end_customer_id=None)
     cliente = uuid.uuid4()
     conn = ConnOutbox({cliente: SOLO_TELEGRAM}, cliente_del_turno=cliente)
