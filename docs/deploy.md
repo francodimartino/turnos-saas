@@ -545,6 +545,11 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     cron `purga-diaria-tenants` se crea solo en la primera corrida de la purga (el job lo declara en su check-in); lo
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
+16. **Backup externo (antes de abrir a clientes).** El workflow "Backup externo" está deshabilitado hasta este paso. Hacer el
+    alta de la sección "Backup externo" (bucket de R2, claves de age, regla de 30 días), cargar los secrets `BACKUP_*`
+    con `gh secret set`, habilitarlo con `gh workflow enable "Backup externo"`, correrlo a mano (Actions > Backup
+    externo > Run workflow) y comprobar que termina en verde y que hay un objeto cifrado en el bucket. No se abre a
+    clientes sin esta copia comprobada.
 
 ## Rotación de las credenciales nuevas
 
