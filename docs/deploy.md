@@ -150,7 +150,7 @@ los clientes con código por email usa Resend, Turnstile y una clave propia de h
 | `HTTP_MAX_BODY_BYTES` | Tope del cuerpo de una petición (por defecto 16384, entero >= 1; uno inválido impide arrancar) | Opcional, no está en el Blueprint | No |
 
 La secret de Turnstile se carga en par con la site key pública del `web-frontend`, que todavía no existe en ese
-frontend (hoy solo usa `VITE_SENTRY_DSN`): la site key se agrega cuando el frontend cargue el widget.
+frontend (hoy usa `VITE_API_URL` y `VITE_SENTRY_DSN`): la site key se agrega cuando el frontend cargue el widget.
 
 ### turnos-enviador
 
@@ -203,8 +203,8 @@ Se cargan en Vercel > Settings > Environment Variables (entorno Production).
 
 | Variable | Para qué | De dónde sale |
 |---|---|---|
-| `VITE_API_URL` | Origen del backend del frontend: `https://api.<dominio>` (dashboard) o `https://admin-api.<dominio>` (admin) | **Depende del dominio** |
-| `VITE_SENTRY_DSN` | DSN del proyecto `turnos-dashboard-frontend` / `turnos-admin-frontend`; vacío = Sentry apagado. `web-frontend` solo usa esta variable hoy (no tiene `VITE_API_URL` ni Turnstile): mientras no se cree su proyecto de Sentry (a crear), se deja vacía | Sentry > Client Keys |
+| `VITE_API_URL` | Origen del backend del frontend: `https://api.<dominio>` (dashboard), `https://admin-api.<dominio>` (admin) o `https://reservas-api.agendemos.ar` (web). Solo el origen, `https` y sin barra final ni ruta; en `web-frontend` el build de Vercel falla si falta o es inválida | **Depende del dominio** |
+| `VITE_SENTRY_DSN` | DSN del proyecto `turnos-dashboard-frontend` / `turnos-admin-frontend`; vacío = Sentry apagado. `web-frontend` usa `VITE_API_URL` y esta variable (todavía no tiene Turnstile): mientras no se cree su proyecto de Sentry (a crear), `VITE_SENTRY_DSN` se deja vacía | Sentry > Client Keys |
 | `VITE_TURNSTILE_SITE_KEY` | Site key (pública) del widget de Turnstile en el login del frontend (y en aceptar invitación, en el dashboard); vacía = no se carga el widget. **Va en par con `TURNSTILE_SECRET_KEY`** del backend de ese frontend: cargar las dos a la vez, y como Vite la incrusta al compilar, hace falta redeploy del frontend | Cloudflare > Turnstile > widget (el de ese frontend) |
 
 ### Fuera de los servicios: setup inicial
@@ -417,7 +417,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   en la consola. Si el proyecto de Supabase cambia, se actualiza ese host. El admin-frontend no lo lleva ni lo necesita.
 - [ ] La CSP de `apps/dashboard-frontend/vercel.json` y `apps/admin-frontend/vercel.json` tiene hoy `connect-src 'self' https:`
   (abierto porque el dominio no estaba definido); la de `apps/web-frontend/vercel.json` ya está acotada
-  (`connect-src 'self' https://*.ingest.us.sentry.io`) y se le suma el origen `https://reservas-api.agendemos.ar` (el backend de la web, ya en el Blueprint) cuando el frontend tenga cliente de API; hoy no llama a ningún backend. Con el dominio, acotar `connect-src` al backend de ese frontend (`https://api.<dominio>` o
+  (`connect-src 'self' https://reservas-api.agendemos.ar https://*.ingest.us.sentry.io`: el backend de la web, ya en el Blueprint, y la ingesta de Sentry). Con el dominio, acotar `connect-src` al backend de ese frontend (`https://api.<dominio>` o
   `https://admin-api.<dominio>`) y al host de ingesta de Sentry, redeploy y comprobar en la consola del navegador que
   el login y el envío de errores a Sentry siguen funcionando.
 
@@ -539,7 +539,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
    agregar su dominio personalizado y crear el CNAME en Cloudflare que Render indica (verificación y certificado).
 9. **Vercel.** Un proyecto por frontend (Root Directory `apps/dashboard-frontend`, `apps/admin-frontend` y `apps/web-frontend`; el resto
    viene de `vercel.json`). En dashboard y admin: cargar `VITE_API_URL`, `VITE_SENTRY_DSN` y `VITE_TURNSTILE_SITE_KEY` y asignar el dominio
-   (`app.` / `admin.`). En `web-frontend`: solo `VITE_SENTRY_DSN` (opcional) y el dominio raíz `agendemos.ar`. Después, el
+   (`app.` / `admin.`). En `web-frontend`: `VITE_API_URL=https://reservas-api.agendemos.ar` (obligatoria), `VITE_SENTRY_DSN` (opcional) y el dominio raíz `agendemos.ar`. Después, el
    primer deploy a producción de cada uno (`vercel deploy --prod` o desde el panel: el deploy al push está desactivado).
    `web-frontend` todavía no se desplegó.
 10. **Cloudflare DNS y perímetro.** Los registros de los frontends y los de Resend en "solo DNS" (sin proxy); los de los

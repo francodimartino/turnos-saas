@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clasificarSlug, SLUGS_RESERVADOS } from "./reservados";
+import { clasificarSlug, MAX_LARGO_SLUG, SLUGS_RESERVADOS } from "./reservados";
 
 describe("slugs reservados", () => {
   it("incluye los nombres de la landing y los técnicos", () => {
@@ -21,6 +21,18 @@ describe("slugs reservados", () => {
     expect(clasificarSlug("barberia-del-centro")).toBe("negocio");
     expect(clasificarSlug("estudio2")).toBe("negocio");
     for (const malo of ["Barberia", "con espacio", "-guion", "guion-", "dos--guiones", "a_b", "ñandú"]) {
+      expect(clasificarSlug(malo)).toBe("invalido");
+    }
+  });
+
+  it("el largo máximo es el del backend: 100 caracteres sí, 101 no", () => {
+    expect(MAX_LARGO_SLUG).toBe(100);
+    expect(clasificarSlug("a".repeat(100))).toBe("negocio");
+    expect(clasificarSlug("a".repeat(101))).toBe("invalido");
+  });
+
+  it("un slug con acento codificado en la URL, con mayúsculas o con guiones mal puestos es inválido", () => {
+    for (const malo of [decodeURIComponent("caf%C3%A9"), "Cafe", "a--b", "-a", "a-", "a b", "a/b", ""]) {
       expect(clasificarSlug(malo)).toBe("invalido");
     }
   });

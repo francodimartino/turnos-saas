@@ -113,3 +113,25 @@ a:focus-visible {
   border-radius: 0.5rem;
   text-decoration: none;
 }
+
+button.boton {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.boton-secundario {
+  background: #fff;
+  color: #0b4f8a;
+  border: 2px solid #0b4f8a;
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.cargando {
+  color: #52606d;
+}
