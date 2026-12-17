@@ -163,7 +163,8 @@ async def test_mover_un_turno_de_un_servicio_con_aprobacion_deja_el_original_y_p
     avisos = await _avisos(db_superuser, escenario["a"], turno)
     assert ("negocio", "aviso_negocio_aprobacion", "pending") in avisos
     assert ("cliente", "turno_movido", "pending") not in avisos
-    assert ("negocio", "sincronizacion_calendar", "pending") not in avisos  # el evento sigue en el horario original
+    # el turno ya traía la sincronización de su reserva: el pedido de cambio no suma otra (el evento no se mueve)
+    assert avisos.count(("negocio", "sincronizacion_calendar", "pending")) == 1
     # Pedirlo dos veces no pisa el primer pedido.
     r = await _mover(servicio, escenario, token, turno, "11:30")
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "cambio_ya_pendiente"

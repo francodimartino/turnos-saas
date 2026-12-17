@@ -34,13 +34,13 @@ end
 $$;
 
 -- Datos: A (turnos confirmado, cancelado, pendiente y de una ficha anonimizada) y B (aislamiento).
-insert into public.tenants (id, name, slug, status) values
-  ('00000000-0000-0000-0000-000000007701', 'A', 'sinc-cal-a', 'active'),
-  ('00000000-0000-0000-0000-000000007702', 'B', 'sinc-cal-b', 'active'),
-  ('00000000-0000-0000-0000-000000007703', 'Inactivo', 'sinc-cal-i', 'inactive');
+insert into public.tenants (id, name, slug, status, deactivated_at) values
+  ('00000000-0000-0000-0000-000000007701', 'A', 'sinc-cal-a', 'active', null),
+  ('00000000-0000-0000-0000-000000007702', 'B', 'sinc-cal-b', 'active', null),
+  ('00000000-0000-0000-0000-000000007703', 'Inactivo', 'sinc-cal-i', 'inactive', now() - interval '100 days');
 insert into public.end_customers (id, tenant_id, name) values
   ('00000000-0000-0000-0000-0000000077c1', '00000000-0000-0000-0000-000000007701', 'Ana Perez'),
-  ('00000000-0000-0000-0000-0000000077c2', '00000000-0000-0000-0000-000000007701', 'Beto Gomez'),
+  ('00000000-0000-0000-0000-0000000077c2', '00000000-0000-0000-0000-000000007701', null),
   ('00000000-0000-0000-0000-0000000077c3', '00000000-0000-0000-0000-000000007702', 'Cora Diaz'),
   ('00000000-0000-0000-0000-0000000077c4', '00000000-0000-0000-0000-000000007703', 'Dani Ruiz');
 update public.end_customers set deleted_at = now() where id = '00000000-0000-0000-0000-0000000077c2';
@@ -96,25 +96,25 @@ update public.bookings
 
 -- Filas del outbox: s1..s4 sincronizan f1..f4; s5 es de B (f5); s6, del inactivo; a1 es un aviso al negocio de f1
 -- (no es de sincronización); c1 sincroniza f1 pero ya está sent.
-insert into public.notification_outbox (id, tenant_id, destino, template, params, status) values
+insert into public.notification_outbox (id, tenant_id, destino, template, params, status, processed_at) values
   ('00000000-0000-0000-0000-000000770001', '00000000-0000-0000-0000-000000007701', 'negocio',
-   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f1"}', 'pending'),
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f1"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770002', '00000000-0000-0000-0000-000000007701', 'negocio',
-   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f2"}', 'pending'),
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f2"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770003', '00000000-0000-0000-0000-000000007701', 'negocio',
-   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f3"}', 'pending'),
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f3"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770004', '00000000-0000-0000-0000-000000007701', 'negocio',
-   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f4"}', 'pending'),
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f4"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770005', '00000000-0000-0000-0000-000000007702', 'negocio',
-   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f5"}', 'pending'),
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f5"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770006', '00000000-0000-0000-0000-000000007703', 'negocio',
-   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f6"}', 'pending'),
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f6"}', 'pending', null),
   ('00000000-0000-0000-0000-000000770008', '00000000-0000-0000-0000-000000007701', 'negocio',
-   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f8"}', 'pending'),
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f8"}', 'pending', null),
   ('00000000-0000-0000-0000-0000000770a1', '00000000-0000-0000-0000-000000007701', 'negocio',
-   'aviso_negocio_reserva', '{"booking_id": "00000000-0000-0000-0000-0000000077f1"}', 'pending'),
+   'aviso_negocio_reserva', '{"booking_id": "00000000-0000-0000-0000-0000000077f1"}', 'pending', null),
   ('00000000-0000-0000-0000-0000000770c1', '00000000-0000-0000-0000-000000007701', 'negocio',
-   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f1"}', 'sent');
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000077f1"}', 'sent', now());
 
 -- leer_turno_calendar ---------------------------------------------------------------------------------------------
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',

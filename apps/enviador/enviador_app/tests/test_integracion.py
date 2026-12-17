@@ -580,7 +580,8 @@ async def test_un_cambio_de_horario_pendiente_deja_el_evento_en_el_horario_origi
     d = await negocios(bot=False)
     await _con_calendar(conectar_como, d)
     await db_superuser.execute(
-        "update public.bookings set starts_at_propuesto = $2, ends_at_propuesto = $2 + interval '30 minutes', "
+        "update public.bookings set starts_at_propuesto = $2::timestamptz, "
+        "ends_at_propuesto = $2::timestamptz + interval '30 minutes', "
         "cambio_pendiente_expira_at = now() + interval '1 day' where id = $1",
         d["booking"],
         INICIO + timedelta(hours=3),
