@@ -287,6 +287,21 @@ confirmar el día del deploy**, mirando el panel.
 El backend no confía en la IP de `CF-Connecting-IP` hasta que el acceso directo a `*.onrender.com` esté bloqueado (ver
 el checklist).
 
+### Email de contacto comercial: `hola@agendemos.ar`
+
+La landing publica `hola@agendemos.ar` como contacto para los negocios que quieran sumarse (constante única en
+`apps/web-frontend/src/contacto.ts`). **Esa casilla todavía no existe**: hay que crearla, o crear un reenvío a una casilla
+existente, en el primer deploy y antes de abrir la landing al público. Resend solo **envía**; para **recibir** correo en
+`agendemos.ar` hace falta un proveedor de casillas o de reenvío (por ejemplo, el enrutamiento de email de Cloudflare o
+el de un proveedor de casillas). Compatibilidad con los registros de Resend, a confirmar el día del deploy:
+
+- Resend normalmente pide su SPF y MX en un subdominio de envío (no en la raíz), por lo que no pisarían los MX de
+  recepción de la raíz. **A confirmar el día del deploy** con lo que muestre el panel de Resend.
+- Una zona admite **un solo** registro SPF (TXT) por nombre: si el proveedor de recepción exige un `include:` en el SPF
+  de la raíz, se agrega al registro existente, no se crea un segundo. **A confirmar** con el proveedor elegido.
+- Los MX de recepción van en la raíz, en solo DNS (sin proxy). Se prueba enviando un correo a `hola@agendemos.ar` desde
+  una casilla ajena y comprobando que llega y que el SPF/DKIM de los envíos de Resend siguen en `pass`.
+
 ### Email: SPF y DKIM de Resend
 
 Todos los emails del producto salen por Resend con remitente `@agendemos.ar` (`EMAIL_REMITENTE` del enviador, que solo
@@ -440,6 +455,9 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 - [ ] El dominio `agendemos.ar` figura como verificado en Resend, con SPF y DKIM en `pass` en un mensaje real de prueba
   recibido por una casilla ajena. `RESEND_API_KEY` solo está en el panel de Render del enviador y del web-backend.
+- [ ] La casilla `hola@agendemos.ar` (o su reenvío) está creada y un mensaje enviado desde una casilla ajena llega; los
+  MX de recepción de la raíz no rompen el SPF ni el DKIM de Resend (a confirmar el día del deploy). El enlace de la
+  sección Contacto de la landing abre el cliente de correo con esa dirección.
 
 **Bot de Telegram**
 
@@ -462,9 +480,10 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Backup externo**
 
-- [ ] Secrets `BACKUP_*` cargados, regla de ciclo de vida de 30 días activa en el bucket de R2 y una corrida manual del
-  workflow "Backup externo" en verde con su objeto cifrado en el bucket (ver "Backup externo"). Restauración de prueba
-  hecha.
+- [ ] El workflow "Backup externo" está hoy **deshabilitado**. Secrets `BACKUP_*` cargados, workflow habilitado
+  (`gh workflow enable "Backup externo"`), regla de ciclo de vida de 30 días activa en el bucket de R2 y una corrida
+  manual en verde con su objeto cifrado en el bucket (ver "Backup externo"). Restauración de prueba hecha. Todo esto
+  **antes de abrir a clientes**.
 
 ## Primer deploy, paso a paso
 
@@ -494,6 +513,8 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 5. **Resend.** Crear la cuenta, agregar el dominio `agendemos.ar`, cargar en Cloudflare (solo DNS) los registros SPF y DKIM
    que muestra el panel y esperar a que figure verificado (ver "Email: SPF y DKIM de Resend"). Generar la clave de API
    (la carga Franco en el panel de Render, nunca por chat). Si se va a usar Resend para las invitaciones de Supabase Auth, generar **otra** clave para ese SMTP y cargarla solo en el panel de Supabase.
+   **Casilla de contacto.** Crear `hola@agendemos.ar` o su reenvío a una casilla existente (ver "Email de contacto
+   comercial") y comprobar que recibe un mensaje de prueba, sin romper los registros de Resend.
 6. **Render.** New > Blueprint, repo `turnos-saas`, rama `main`: crea los 5 web services y los 2 Cron Jobs. Render pide
    cada variable `sync: false`; se cargan con las tablas de arriba (las que dependen del dominio, con el dominio ya
    decidido). Confirmar que todos los servicios quedaron con Auto-Deploy desactivado. El primer build se dispara al
@@ -529,6 +550,11 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     cron `purga-diaria-tenants` se crea solo en la primera corrida de la purga (el job lo declara en su check-in); lo
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
+16. **Backup externo (antes de abrir a clientes).** El workflow "Backup externo" está deshabilitado hasta este paso. Hacer el
+    alta de la sección "Backup externo" (bucket de R2, claves de age, regla de 30 días), cargar los secrets `BACKUP_*`
+    con `gh secret set`, habilitarlo con `gh workflow enable "Backup externo"`, correrlo a mano (Actions > Backup
+    externo > Run workflow) y comprobar que termina en verde y que hay un objeto cifrado en el bucket. No se abre a
+    clientes sin esta copia comprobada.
 
 ## Rotación de las credenciales nuevas
 
@@ -585,7 +611,11 @@ se rota de inmediato sin esperar al calendario.
 
 ## Backup externo
 
-Además de los backups de Supabase (§3.7 de `ARCHITECTURE.md`), el workflow `.github/workflows/backup.yml` saca todas las
+**Estado actual: el workflow está deshabilitado** (fallaba todas las noches porque todavía no está configurado el
+almacenamiento) y no hay ninguna copia externa hasta que se complete el alta de abajo, antes de abrir a clientes.
+
+Además de los backups de Supabase (§3.7 de `ARCHITECTURE.md`), el workflow `.github/workflows/backup.yml`, una vez
+habilitado, saca todas las
 noches (05:17 UTC; también se puede lanzar a mano desde Actions) un `pg_dump` de la base, lo **cifra con age** dentro del
 runner y sube solo el archivo cifrado a un bucket de Cloudflare R2 (API compatible con S3) que es propio, fuera de
 Supabase. El dump nunca toca el disco sin cifrar y no se guarda como artefacto del workflow. Usa el cliente de Postgres
@@ -618,6 +648,7 @@ Cada secret se carga en una terminal aparte con `gh secret set NOMBRE`, que pide
    pública (`age1...`). Guardar `clave-backup.txt` (la privada) en un gestor de contraseñas y en una copia offline;
    **sin ella los backups no se pueden abrir**, y no debe estar nunca en el repo ni en GitHub.
 4. Cargar los seis secrets de la tabla con `gh secret set`.
+   Habilitar el workflow, que hoy está deshabilitado: `gh workflow enable "Backup externo"`.
 5. **Retención de 30 días**: el workflow no borra nada (así el token del bucket no necesita permiso de borrado). La
    retención la aplica el bucket: R2 > bucket > Settings > Object lifecycle rules > agregar regla "Delete uploaded
    objects after" **30 días** sobre el prefijo `turnos-saas/`. Verificar que la regla aparece activa.
