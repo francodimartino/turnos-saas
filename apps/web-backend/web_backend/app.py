@@ -35,9 +35,11 @@ from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBo
 from turnos_sesion import MiddlewareOrigen
 
 from web_backend.config import Config
+from web_backend.contrato import declarar_cuerpos
 from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
 from web_backend.entrada import MiddlewareLargoUrl, MiddlewareSinCuerpoEnLecturas
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
+from web_backend.respuestas_error import SaludOut
 from web_backend.rutas_acceso import router as router_acceso
 from web_backend.rutas_cambios import router as router_cambios
 from web_backend.rutas_datos import router as router_datos
@@ -163,12 +165,26 @@ def crear_app(
                 await contenedor.pool.close()
                 contenedor.pool = None
 
-    app = FastAPI(title="turnos-saas web-backend", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    # Sin `redirect_slashes`: la barra final sería un 307 fuera de la forma única; es un 404 como cualquier otro.
+    app = FastAPI(
+        title="turnos-saas web-backend",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        redirect_slashes=False,
+    )
     app.state.config = config
     app.state.pool = contenedor
     app.state.reloj = reloj
     app.state.turnstile = turnstile
     app.state.cliente_email = cliente_email
+
+    def _parametros_invalidos(campos: list[str]) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content=cuerpo_error("parametros_invalidos", "Los parámetros del pedido no son válidos.", campos=campos),
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _validacion(_request: Request, error: RequestValidationError):
@@ -178,16 +194,17 @@ def crear_app(
             nombre = str(e["loc"][-1]) if e["loc"] else "pedido"
             if nombre not in campos:
                 campos.append(nombre)
-        return JSONResponse(
-            status_code=422,
-            content=cuerpo_error("parametros_invalidos", "Los parámetros del pedido no son válidos.", campos=campos),
-        )
+        return _parametros_invalidos(campos)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(_request: Request, error: StarletteHTTPException):
         detalle = error.detail
         if isinstance(detalle, dict) and "codigo" in detalle:
             return JSONResponse(status_code=error.status_code, content={"detail": detalle}, headers=error.headers)
+        if error.status_code == 400:
+            # FastAPI responde 400 cuando el cuerpo no se puede leer (por ejemplo, bytes que no son UTF-8): es un cuerpo
+            # inválido como cualquier otro. El 400 de este servicio es solo `turnstile_invalido`, que lleva código.
+            return _parametros_invalidos(["pedido"])
         codigo, mensaje = _ERRORES_GENERICOS.get(
             error.status_code, ("solicitud_invalida", "La solicitud no es válida.")
         )
@@ -217,7 +234,7 @@ def crear_app(
     for clase_error in ERRORES_SERVICIO_OCUPADO:
         app.add_exception_handler(clase_error, _servicio_ocupado)
 
-    @app.get("/health")
+    @app.get("/health", response_model=SaludOut, responses={503: {"model": SaludOut}})
     async def health():
         """200 solo si el servicio responde y Postgres contesta; 503 sin detalles internos en cualquier otro caso."""
         try:
@@ -230,6 +247,7 @@ def crear_app(
             return JSONResponse(status_code=503, content={"estado": "no_disponible"})
         return {"estado": "ok"}
 
+    declarar_cuerpos(app)
     app.include_router(router_negocio)
     app.include_router(router_acceso)
     app.include_router(router_reservas)
@@ -247,6 +265,7 @@ def crear_app(
         allow_origins=[config.web_origin],
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type"],
+        expose_headers=["Retry-After"],  # la web muestra cuánto esperar tras un 429
         allow_credentials=True,  # la sesión viaja en una cookie
     )
     app.add_middleware(MiddlewareHeadersSeguridad)

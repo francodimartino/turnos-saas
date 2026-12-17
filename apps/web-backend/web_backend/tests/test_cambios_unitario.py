@@ -837,3 +837,54 @@ async def test_con_otra_anticipacion_minima_el_listado_y_la_confirmacion_coincid
     assert (await _huecos(app, cookie, turno, desde="2026-11-02", hasta="2026-11-02")).json()["huecos"] == []
     r = await _mover(app, cookie, turno, cuerpo={"inicio": primero})
     assert r.status_code == 422 and r.json()["detail"]["codigo"] == "anticipacion_insuficiente"
+
+
+# --- El cambio de horario pendiente, en el listado de los turnos propios ---------------------------------------------
+
+
+async def _mis_turnos(app, cookie) -> list[dict]:
+    r = await http(app).get("/negocios/sol/mis-turnos", headers=cookie)
+    assert r.status_code == 200, r.text
+    return r.json()["turnos"]
+
+
+async def test_mis_turnos_informa_el_cambio_que_espera_la_aprobacion_del_negocio():
+    app, pool, cookie, turno = await _con_turno(modo="approval")
+    assert (await _mover(app, cookie, turno, LUNES_12)).status_code == 200
+    [propio] = await _mis_turnos(app, cookie)
+    assert propio["inicio"].startswith("2026-11-09T10:00:00") and propio["fin"].startswith("2026-11-09T10:30:00")
+    assert propio["inicio_propuesto"].startswith("2026-11-09T12:00:00")
+    assert propio["fin_propuesto"].startswith("2026-11-09T12:30:00")
+    assert datetime.fromisoformat(propio["cambio_vence_en"]) == _booking(pool, turno)["cambio_pendiente_expira_at"]
+
+
+async def test_mis_turnos_sin_cambio_pendiente_informa_los_tres_datos_nulos():
+    app, _, cookie, _ = await _con_turno()
+    [propio] = await _mis_turnos(app, cookie)
+    assert (propio["inicio_propuesto"], propio["fin_propuesto"], propio["cambio_vence_en"]) == (None, None, None)
+
+
+async def test_un_cambio_ya_vencido_no_se_informa_como_vigente():
+    app, pool, cookie, turno = await _con_turno(modo="approval")
+    assert (await _mover(app, cookie, turno, LUNES_12)).status_code == 200
+    _booking(pool, turno)["cambio_pendiente_expira_at"] = AHORA - timedelta(seconds=1)
+    [propio] = await _mis_turnos(app, cookie)
+    assert (propio["inicio_propuesto"], propio["fin_propuesto"], propio["cambio_vence_en"]) == (None, None, None)
+    assert propio["inicio"].startswith("2026-11-09T10:00:00")
+
+
+async def test_mis_turnos_no_muestra_el_cambio_pendiente_de_otra_persona():
+    app, pool, cookie, turno = await _con_turno(modo="approval")
+    beto = await _entrar(app, email=OTRO_EMAIL)
+    ajeno = pool.conn.reservas.agregar_turno(
+        TENANT_A, _ficha(pool, OTRO_EMAIL), SERVICIO_1, PROFESIONAL_1, LUNES_12 + UNA_HORA * 3
+    )
+    ajeno["starts_at_propuesto"] = LUNES_12 + UNA_HORA * 5
+    ajeno["ends_at_propuesto"] = LUNES_12 + UNA_HORA * 5 + timedelta(minutes=30)
+    ajeno["cambio_pendiente_expira_at"] = AHORA + UNA_HORA
+    [propio] = await _mis_turnos(app, cookie)
+    assert propio["id"] == str(turno)
+    assert (propio["inicio_propuesto"], propio["fin_propuesto"], propio["cambio_vence_en"]) == (None, None, None)
+    [de_beto] = await _mis_turnos(app, beto)
+    assert de_beto["inicio_propuesto"] is not None
+    assert de_beto["id"] not in str(await _mis_turnos(app, cookie))

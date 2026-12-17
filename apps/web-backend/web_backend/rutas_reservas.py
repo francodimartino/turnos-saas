@@ -30,7 +30,8 @@ from web_backend.dependencias import (
     reloj_actual,
 )
 from web_backend.esquemas_reservas import ReservaIn
-from web_backend.peticion import leer_cuerpo, sesion_de_la_cookie, sin_sesion
+from web_backend.peticion import cuerpo_json, leer_cuerpo, sesion_de_la_cookie, sin_sesion
+from web_backend.respuestas_error import errores
 from web_backend.respuestas_reservas import MisTurnosOut, ReservaOut, TurnoPropioOut
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
@@ -60,7 +61,13 @@ def _pedido(datos: ReservaIn) -> reservas.PedidoDeReserva:
     )
 
 
-@router.post("/negocios/{slug}/reservas", status_code=201, response_model=ReservaOut)
+@router.post(
+    "/negocios/{slug}/reservas",
+    status_code=201,
+    response_model=ReservaOut,
+    responses=errores(401, 409, 429, escribe=True),
+    openapi_extra=cuerpo_json(ReservaIn),
+)
 async def reservar(slug: Slug, request: Request, pool: Pool, config: Configuracion, reloj: Reloj):
     await request.body()  # el cuerpo se lee (con su tope) antes de tomar una conexión; se valida después de la sesión
     resuelto = await resolver_negocio(pool, slug)
@@ -81,7 +88,7 @@ async def reservar(slug: Slug, request: Request, pool: Pool, config: Configuraci
                     ahora=reloj(),
                 )
         except reservas.FichaNoDisponible:
-            raise sin_sesion(resuelto) from None
+            raise sin_sesion(resuelto.tenant_id) from None
         except reservas.ErrorReserva as error:
             raise _http(error) from None
     return ReservaOut(
@@ -95,17 +102,25 @@ async def reservar(slug: Slug, request: Request, pool: Pool, config: Configuraci
     )
 
 
-@router.get("/negocios/{slug}/mis-turnos", response_model=MisTurnosOut)
-async def ver_mis_turnos(slug: Slug, request: Request, pool: Pool):
+@router.get("/negocios/{slug}/mis-turnos", response_model=MisTurnosOut, responses=errores(401))
+async def ver_mis_turnos(slug: Slug, request: Request, pool: Pool, reloj: Reloj):
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
         async with abrir_negocio(pool, resuelto.tenant_id) as conn:
             sesion = await sesion_de_la_cookie(conn, request, resuelto)
-            propios = await reservas.mis_turnos(conn, resuelto.tenant_id, sesion.end_customer_id)
+            propios = await reservas.mis_turnos(conn, resuelto.tenant_id, sesion.end_customer_id, reloj())
     return MisTurnosOut(
         turnos=[
             TurnoPropioOut(
-                id=t.id, servicio=t.servicio, profesional=t.profesional, inicio=t.inicio, fin=t.fin, estado=t.estado
+                id=t.id,
+                servicio=t.servicio,
+                profesional=t.profesional,
+                inicio=t.inicio,
+                fin=t.fin,
+                estado=t.estado,
+                inicio_propuesto=t.inicio_propuesto,
+                fin_propuesto=t.fin_propuesto,
+                cambio_vence_en=t.cambio_vence_en,
             )
             for t in propios
         ]

@@ -22,19 +22,15 @@ from turnos_http import error_http, no_encontrado
 
 from web_backend import acceso, cookie_sesion, datos_propios
 from web_backend.dependencias import abrir_negocio, fijar_tenant_para_logs, pool_actual
+from web_backend.peticion import sin_sesion
 from web_backend.respuestas_acceso import CanalOut, MisDatosOut, PoliticaOut
+from web_backend.respuestas_error import COOKIE_BORRADA, errores
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
 router = APIRouter(tags=["datos propios"])
 _log = logging.getLogger("web_backend")
 
 Pool = Annotated[Any, Depends(pool_actual)]
-
-
-def _sin_sesion(tenant_id: uuid.UUID) -> HTTPException:
-    error = error_http(401, "sesion_invalida", "La sesión no es válida o venció. Ingresá de nuevo.")
-    error.headers = {"Set-Cookie": cookie_sesion.encabezado_de_borrado(tenant_id)}
-    return error
 
 
 def _sin_verificacion_reciente() -> HTTPException:
@@ -50,13 +46,13 @@ async def _sesion_con_verificacion_reciente(conn: Any, request: Request, tenant_
     token = request.cookies.get(cookie_sesion.nombre(tenant_id))
     sesion = await acceso.sesion_vigente(conn, tenant_id, token)
     if sesion is None:
-        raise _sin_sesion(tenant_id)
+        raise sin_sesion(tenant_id)
     if not acceso.verificacion_reciente(sesion):
         raise _sin_verificacion_reciente()
     return sesion
 
 
-@router.get("/negocios/{slug}/mis-datos", response_model=MisDatosOut)
+@router.get("/negocios/{slug}/mis-datos", response_model=MisDatosOut, responses=errores(401, 403))
 async def ver_mis_datos(slug: Slug, request: Request, pool: Pool):
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
@@ -78,7 +74,12 @@ async def ver_mis_datos(slug: Slug, request: Request, pool: Pool):
     )
 
 
-@router.delete("/negocios/{slug}/mis-datos", status_code=204, response_class=Response)
+@router.delete(
+    "/negocios/{slug}/mis-datos",
+    status_code=204,
+    response_class=Response,
+    responses={**errores(401, escribe=True), 204: {"headers": COOKIE_BORRADA}},
+)
 async def borrar_mis_datos(slug: Slug, request: Request, pool: Pool):
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):

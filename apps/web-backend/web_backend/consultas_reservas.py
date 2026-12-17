@@ -71,14 +71,21 @@ returning id
 """
 
 # Datos mínimos de los turnos de una ficha: los que siguen vigentes (pendientes o confirmados que todavía no
-# terminaron). `$3` es el tope de filas.
+# terminaron), con el cambio de horario que espera al negocio (nulo si no hay o si ya venció). `$3` es el tope de filas
+# y `$4` el instante actual.
 TOPE_MIS_TURNOS = 50
 SQL_MIS_TURNOS = """
 select b.id, s.name as servicio, p.name as profesional,
-       lower(b.time_range) as inicio, upper(b.time_range) as fin, b.status as estado
+       lower(b.time_range) as inicio, upper(b.time_range) as fin, b.status as estado,
+       case when vigente.si then b.starts_at_propuesto end as inicio_propuesto,
+       case when vigente.si then b.ends_at_propuesto end as fin_propuesto,
+       case when vigente.si then b.cambio_pendiente_expira_at end as cambio_vence_en
 from public.bookings b
 join public.services s on s.id = b.service_id
 join public.professionals p on p.id = b.professional_id
+cross join lateral (
+    select b.starts_at_propuesto is not null and b.cambio_pendiente_expira_at > $4::timestamptz as si
+) vigente
 where b.tenant_id = $1 and s.tenant_id = $1 and p.tenant_id = $1
   and b.end_customer_id = $2
   and b.status in ('pending', 'confirmed')
