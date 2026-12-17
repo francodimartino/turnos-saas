@@ -103,6 +103,17 @@ describe("/<slug>: consulta al backend", () => {
     irA("/Barberia");
     expect(backend.llamadas).toHaveLength(0);
   });
+
+  it("un slug de 101 caracteres no consulta al backend ni ofrece reintentar; uno de 100 sí consulta", async () => {
+    const backend = instalarBackend({ [`GET /negocios/${"a".repeat(100)}`]: [NO_DISPONIBLE] });
+    irA(`/${"a".repeat(101)}`);
+    expect(screen.getByRole("heading", { name: "No encontramos esta página" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+    expect(backend.llamadas).toHaveLength(0);
+    irA(`/${"a".repeat(100)}`);
+    expect(await screen.findByRole("heading", { name: "Esta página no está disponible" })).toBeInTheDocument();
+    expect(backend.llamadas).toHaveLength(1);
+  });
 });
 
 describe("/<slug> anterior", () => {
