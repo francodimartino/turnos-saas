@@ -112,6 +112,26 @@ async def test_sin_sesion_no_se_reserva_y_se_borra_la_cookie():
     assert pool.conn.reservas.bookings == [] and pool.conn.reservas.outbox == []
 
 
+@pytest.mark.parametrize("cuerpo", [{}, {"servicio_id": "no es un id"}, {"inicio": 5, "otro": 1}, None])
+async def test_sin_sesion_un_cuerpo_invalido_es_401_y_no_422(cuerpo):
+    app, pool = _escenario()
+    cliente = http(app)
+    if cuerpo is None:
+        r = await cliente.post("/negocios/sol/reservas", content=b"{no es json", headers=_encabezados())
+    else:
+        r = await cliente.post("/negocios/sol/reservas", json=cuerpo, headers=_encabezados())
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida"
+    assert pool.conn.reservas.bookings == [] and pool.conn.reservas.outbox == []
+
+
+async def test_con_sesion_un_cuerpo_invalido_es_422_parametros_invalidos():
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    r = await http(app).post("/negocios/sol/reservas", json={"inicio": 5}, headers={**_encabezados(), **cookie})
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "parametros_invalidos"
+    _no_escribio_nada(pool)
+
+
 async def test_una_sesion_revocada_no_reserva():
     app, pool = _escenario()
     cookie = await _entrar(app)
@@ -274,6 +294,7 @@ async def test_sin_nombre_o_sin_telefono_en_la_ficha_ni_en_el_pedido_no_se_reser
         ("nombre", "Ana\nPérez", "nombre_invalido"),
         ("inicio", "mañana a las diez", "inicio_invalido"),
         ("inicio", "2026-11-09T10:00:00", "inicio_invalido"),  # sin zona horaria
+        ("inicio", "9999-12-31T23:59:59-03:00", "inicio_invalido"),  # su hora local no existe
     ],
 )
 async def test_los_datos_invalidos_son_422_con_su_codigo_y_no_se_repiten_en_la_respuesta(campo, valor, codigo):

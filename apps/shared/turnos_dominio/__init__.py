@@ -5,7 +5,9 @@ Qué vive acá: lo que significa "turno" y "hueco libre" para el negocio, sin sa
 - `huecos`: lógica pura del cálculo de disponibilidad (reglas semanales - ocupados -> huecos), sin base de
   datos ni framework (`ReglaSemanal`, `Ventana`, `huecos_libres`).
 - `consulta`: lectura de la base y `calcular_huecos(conn, profesional, servicio, rango)` (con `excluir_turno`
-  opcional: el turno que se mueve no cuenta como ocupado). La conexión viene de `platform_tenancy.tenant_tx`: la RLS
+  y `duracion_minutos` opcionales: el turno que se mueve no cuenta como ocupado y los huecos duran lo que dura él).
+  `horario_libre` es la comprobación de confirmar (reservar y mover, web y bot): si un inicio es de los que se ofrecen.
+  La conexión viene de `platform_tenancy.tenant_tx`: la RLS
   limita todo al tenant del contexto.
 - `alta`: escritura de `bookings` compartida por los canales: `crear_turno` (un INSERT) y `mover_turno` (un
   UPDATE de `time_range`), con el lock por (tenant, profesional), el savepoint y la traducción del choque
@@ -82,7 +84,7 @@ from turnos_dominio.cambios import (
     mover_turno_cliente,
     rechazar_cambio_horario,
 )
-from turnos_dominio.consulta import calcular_huecos
+from turnos_dominio.consulta import calcular_huecos, horario_libre
 from turnos_dominio.huecos import ReglaSemanal, Ventana, huecos_libres
 from turnos_dominio.limites import LimitesReserva, ReservaRechazada
 
@@ -121,6 +123,7 @@ __all__ = [
     "TurnoCreado",
     "Ventana",
     "calcular_huecos",
+    "horario_libre",
     "crear_turno",
     "encolar_aviso_cliente",
     "encolar_aviso_negocio",

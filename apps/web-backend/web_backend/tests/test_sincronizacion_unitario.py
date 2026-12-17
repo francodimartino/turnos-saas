@@ -4,7 +4,7 @@ import ast
 import re
 from pathlib import Path
 
-from web_backend import consultas, consultas_acceso, consultas_reservas, huecos, negocio, reservas
+from web_backend import cambios_turno, consultas, consultas_acceso, consultas_reservas, huecos, negocio, reservas
 
 PAQUETE = Path(__file__).resolve().parent.parent
 README = (PAQUETE.parent / "README.md").read_text(encoding="utf-8")
@@ -38,12 +38,19 @@ def _codigos_emitidos_por_el_codigo() -> set[str]:
     clases_de_reservas = [
         c for c in vars(reservas).values() if isinstance(c, type) and issubclass(c, reservas.ErrorReserva)
     ]
-    codigos |= {c.codigo for c in [*clases, *clases_de_reservas]}
+    clases_de_cambios = [
+        c for c in vars(cambios_turno).values() if isinstance(c, type) and issubclass(c, cambios_turno.ErrorCambio)
+    ]
+    codigos |= {c.codigo for c in [*clases, *clases_de_reservas, *clases_de_cambios]}
     return {c for c in codigos if isinstance(c, str)}
 
 
 def test_el_readme_documenta_cada_codigo_de_error_que_el_servicio_arma():
-    faltan = _codigos_emitidos_por_el_codigo() - {"pedido_invalido", "reserva_invalida"} - _codigos_del_readme()
+    faltan = (
+        _codigos_emitidos_por_el_codigo()
+        - {"pedido_invalido", "reserva_invalida", "cambio_invalido"}
+        - _codigos_del_readme()
+    )
     assert not faltan, f"códigos que el servicio emite y el README no documenta: {sorted(faltan)}"
 
 
@@ -55,13 +62,14 @@ def test_cada_codigo_del_readme_existe_en_el_codigo():
 
 def test_el_readme_nombra_las_rutas_que_existen():
     from web_backend.rutas_acceso import router as acceso
+    from web_backend.rutas_cambios import router as cambios
     from web_backend.rutas_datos import router as datos
     from web_backend.rutas_negocio import router as negocio
     from web_backend.rutas_reservas import router as reservas_router
 
     rutas = {
         (metodo, r.path)
-        for router in (negocio, acceso, datos, reservas_router)
+        for router in (negocio, acceso, datos, reservas_router, cambios)
         for r in router.routes
         for metodo in r.methods
     }
@@ -74,6 +82,9 @@ def test_el_readme_nombra_las_rutas_que_existen():
         ("POST", "/negocios/{slug}/sesion/cerrar"),
         ("POST", "/negocios/{slug}/reservas"),
         ("GET", "/negocios/{slug}/mis-turnos"),
+        ("POST", "/negocios/{slug}/reservas/{reserva_id}/cancelar"),
+        ("POST", "/negocios/{slug}/reservas/{reserva_id}/mover"),
+        ("GET", "/negocios/{slug}/reservas/{reserva_id}/huecos"),
         ("POST", "/negocios/{slug}/sesion/reautenticar"),
         ("GET", "/negocios/{slug}/mis-datos"),
         ("DELETE", "/negocios/{slug}/mis-datos"),

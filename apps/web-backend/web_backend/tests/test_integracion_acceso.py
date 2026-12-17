@@ -549,3 +549,126 @@ async def test_pedidos_cruzados_simultaneos_no_se_bloquean_entre_si_ni_dan_error
     ]
     respuestas = await asyncio.gather(*pedidos)
     assert {r.status_code for r in respuestas} == {202}
+
+
+# --- Tope general por email entre negocios --------------------------------------------------------------------------
+
+
+async def test_el_tope_general_suma_los_negocios_con_el_rol_real_y_no_deja_nada_del_rechazado(
+    conectar_como, escenario, db_superuser
+):
+    apps = await _apps_concurrentes(conectar_como, 1, limite_codigos_por_email=3, limite_codigos_por_email_total=4)
+    app = apps[0]
+    estados = [
+        (await _pedir(app, slug, email=EMAIL, ip=f"198.51.100.{n + 1}")).status_code
+        for n, slug in enumerate([escenario["slug_a"]] * 3 + [escenario["slug_b"]] * 2)
+    ]
+    # El cuarto, de otro negocio, es el último que entra; el quinto se pasa del tope general.
+    assert estados == [202, 202, 202, 202, 429]
+    r = await _pedir(app, escenario["slug_b"], email=EMAIL, ip="198.51.100.77")
+    assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
+    assert 1 <= int(r.headers["retry-after"]) <= 3600
+    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 4
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.codigos_web where tenant_id = any($1)", [escenario["a"], escenario["b"]]
+        )
+        == 4
+    )
+    assert len(app.state.cliente_email.enviados) == 4
+
+
+async def test_un_pedido_rechazado_por_el_negocio_o_la_ip_no_cuenta_en_el_tope_general(
+    conectar_como, escenario, db_superuser
+):
+    apps = await _apps_concurrentes(conectar_como, 1, limite_codigos_por_email=1, limite_codigos_por_ip=1)
+    app = apps[0]
+    assert (await _pedir(app, escenario["slug_a"], email=EMAIL, ip="198.51.100.1")).status_code == 202
+    assert (await _pedir(app, escenario["slug_a"], email=EMAIL, ip="198.51.100.2")).status_code == 429  # el negocio
+    assert (
+        await _pedir(app, escenario["slug_a"], email="otra@ejemplo.test", ip="198.51.100.1")
+    ).status_code == 429  # IP
+    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 1
+
+
+async def test_el_hash_guardado_no_coincide_con_el_de_codigos_web_ni_deja_el_email(
+    conectar_como, escenario, db_superuser
+):
+    app = (await _apps_concurrentes(conectar_como, 1))[0]
+    assert (await _pedir(app, escenario["slug_a"])).status_code == 202
+    guardado = await db_superuser.fetchval("select email_hash from public.pedidos_codigo_web_global")
+    assert guardado == acceso.hash_email_global(CLAVE_HMAC, EMAIL_NORMALIZADO)
+    de_codigos = await db_superuser.fetchval(
+        "select email_hash from public.codigos_web where tenant_id = $1", escenario["a"]
+    )
+    assert guardado != de_codigos
+    assert EMAIL_NORMALIZADO not in guardado
+
+
+async def test_la_web_no_lee_ni_escribe_el_registro_general_solo_ejecuta_la_funcion(conectar_como, escenario):
+    conn = await conectar_como("web_reservas")
+    pool = _PoolDeUnaConexion(conn)
+    for sql in (
+        "select count(*) from public.pedidos_codigo_web_global",
+        "select email_hash from public.pedidos_codigo_web_global",
+        "insert into public.pedidos_codigo_web_global (email_hash) values (repeat('a', 64))",
+        "update public.pedidos_codigo_web_global set created_at = now()",
+        "delete from public.pedidos_codigo_web_global",
+    ):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with tenant_tx(pool, escenario["a"]) as tx:
+                await tx.execute(sql)
+    async with tenant_tx(pool, escenario["a"]) as tx:
+        fila = await tx.fetchrow("select * from public.registrar_pedido_codigo_global(repeat('b', 64), 1)")
+    assert dict(fila) == {"admitido": True, "espera_seg": 0}
+    async with tenant_tx(pool, escenario["b"]) as tx:  # desde otro negocio, el mismo hash ya llegó al tope
+        fila = await tx.fetchrow("select * from public.registrar_pedido_codigo_global(repeat('b', 64), 1)")
+    assert fila["admitido"] is False and 1 <= fila["espera_seg"] <= 3600
+
+
+async def test_los_registros_de_mas_de_una_hora_se_borran_al_llamar_aunque_sean_de_otro_email(
+    conectar_como, escenario, db_superuser
+):
+    await db_superuser.execute(
+        "insert into public.pedidos_codigo_web_global (email_hash, created_at) values "
+        "(repeat('1', 64), now() - interval '61 minutes'), (repeat('2', 64), now() - interval '59 minutes')"
+    )
+    conn = await conectar_como("web_reservas")
+    async with tenant_tx(_PoolDeUnaConexion(conn), escenario["a"]) as tx:
+        await tx.fetchrow("select * from public.registrar_pedido_codigo_global(repeat('3', 64), 5)")
+    restantes = await db_superuser.fetch("select email_hash from public.pedidos_codigo_web_global order by 1")
+    assert [f["email_hash"] for f in restantes] == ["2" * 64, "3" * 64]
+
+
+async def test_pedidos_simultaneos_del_mismo_email_en_negocios_distintos_respetan_el_tope_general(
+    conectar_como, escenario, db_superuser
+):
+    apps = await _apps_concurrentes(conectar_como, 8, limite_codigos_por_email=3, limite_codigos_por_email_total=4)
+    slugs = [escenario["slug_a"], escenario["slug_b"]]
+    respuestas = await asyncio.gather(
+        *[_pedir(app, slugs[n % 2], ip=f"198.51.100.{n + 1}") for n, app in enumerate(apps)]
+    )
+    estados = sorted(r.status_code for r in respuestas)
+    assert estados == [202] * 4 + [429] * 4  # nunca 500 ni deadlock; entran exactamente los 4 del tope general
+    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 4
+
+
+async def test_pedidos_cruzados_entre_negocios_con_emails_e_ips_compartidos_no_dan_deadlock_ni_error(
+    conectar_como, escenario, db_superuser
+):
+    """Los locks por negocio (email, IP) y el general van siempre en ese orden: pedidos que comparten email o IP en
+    cruz, entre los dos negocios y a la vez que canjes (lock `fallos:`), terminan sin deadlock y sin un solo 500."""
+    apps = await _apps_concurrentes(conectar_como, 16)  # una conexión por pedido y por canje: nadie la comparte
+    slugs = [escenario["slug_a"], escenario["slug_b"]]
+    pedidos = [
+        _pedir(app, slugs[(n // 2) % 2], email=f"e{n % 2}@ejemplo.test", ip=f"198.51.100.{n % 3 + 1}")
+        for n, app in enumerate(apps[:12])
+    ]
+    canjes = [
+        _canjear(app, slugs[n % 2], "000000", email=f"e{n % 2}@ejemplo.test", ip="198.51.100.9")
+        for n, app in enumerate(apps[12:])
+    ]
+    respuestas = await asyncio.gather(*pedidos, *canjes)
+    assert {r.status_code for r in respuestas[: len(pedidos)]} == {202}
+    assert {r.status_code for r in respuestas[len(pedidos) :]} <= {200, 401}  # 200 solo si el código al azar acierta
+    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 12

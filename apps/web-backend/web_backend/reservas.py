@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from platform_audit import registrar
-from turnos_dominio import Ventana, alta, calcular_huecos
+from turnos_dominio import alta, horario_libre
 from turnos_dominio import limites as lim
 from turnos_dominio.avisos import encolar_aviso_negocio, encolar_aviso_segun_canales, encolar_avisos_liberados
 from turnos_dominio.cambios import horas_aprobacion_cambio
@@ -180,6 +180,10 @@ def parsear_inicio(texto: str) -> datetime:
         raise InicioInvalido from None
     if inicio.tzinfo is None or inicio.utcoffset() is None:
         raise InicioInvalido
+    try:
+        inicio.astimezone(ZONA_HORARIA)
+    except OverflowError:  # un instante en el borde del calendario no tiene hora local del negocio
+        raise InicioInvalido from None
     return inicio
 
 
@@ -254,15 +258,15 @@ async def _exigir_tope_por_ip(conn: Any, tenant_id: uuid.UUID, ip_hash: str | No
 async def _exigir_horario_libre(
     conn: Any, pedido: PedidoDeReserva, duracion: int, limites: LimitesReserva, ahora: datetime
 ) -> None:
-    rango = Ventana(pedido.inicio, pedido.inicio + timedelta(minutes=duracion))
-    libres = await calcular_huecos(
+    libre = await horario_libre(
         conn,
-        pedido.profesional_id,
-        pedido.servicio_id,
-        rango,
+        profesional_id=pedido.profesional_id,
+        servicio_id=pedido.servicio_id,
+        inicio=pedido.inicio,
+        duracion_minutos=duracion,
         no_antes_de=ahora + timedelta(minutes=limites.anticipacion_minutos),
     )
-    if not any(h.inicio == pedido.inicio for h in libres):
+    if not libre:
         raise HorarioOcupado
 
 

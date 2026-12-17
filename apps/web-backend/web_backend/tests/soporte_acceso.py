@@ -22,6 +22,9 @@ class EstadoAcceso:
         self.codigos: list[dict] = []  # del más viejo al más nuevo
         # Intentos fallidos de canje (`fallos_codigo_web`): una fila por rechazo, con la IP y el email solo como hash.
         self.fallos: list[dict] = []
+        # Pedidos admitidos para el tope general por email (`pedidos_codigo_web_global`): sin negocio y sin RLS; la web
+        # solo los toca por `registrar_pedido_codigo_global`.
+        self.pedidos_globales: list[dict] = []
         self._secuencia = 0  # orden de alta de códigos y fallos (en la base, `created_at`)
         self.fichas: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
         # (negocio, identificador) -> canal de una ficha: el email verificado y, si el test los agrega, los de chat.
@@ -69,6 +72,8 @@ class EstadoAcceso:
             return self._espera(args, "email_hash")
         if consulta == sql.SQL_ESPERA_TOPE_IP:
             return self._espera(args, "ip_hash")
+        if consulta == sql.SQL_TOPE_GLOBAL_EMAIL:
+            return self._registrar_pedido_global(*args)
         if consulta == sql.SQL_ESPERA_TOPE_FALLOS_CODIGO:
             return self._espera_fallos(args, por_codigo=True)
         if consulta == sql.SQL_ESPERA_TOPE_FALLOS_HORA:
@@ -181,6 +186,18 @@ class EstadoAcceso:
         if len(recientes) < limite:
             return None
         return {"espera_seg": max(1, math.ceil(VENTANA_SEG - recientes[limite - 1]["edad_seg"]))}
+
+    def _registrar_pedido_global(self, email_hash: str, limite: int):
+        """`registrar_pedido_codigo_global`: poda lo de más de una hora, cuenta y, si hay lugar, registra el pedido."""
+        self.orden.append("conteo_global")
+        self.pedidos_globales = [p for p in self.pedidos_globales if p["edad_seg"] < VENTANA_SEG]
+        recientes = sorted(
+            (p for p in self.pedidos_globales if p["email_hash"] == email_hash), key=lambda p: p["edad_seg"]
+        )
+        if len(recientes) >= limite:
+            return {"admitido": False, "espera_seg": max(1, math.ceil(VENTANA_SEG - recientes[limite - 1]["edad_seg"]))}
+        self.pedidos_globales.append({"email_hash": email_hash, "edad_seg": 0})
+        return {"admitido": True, "espera_seg": 0}
 
     def _registrar_fallo(self, tenant, email_hash, ip_hash):
         if not self._contexto_es(tenant):
