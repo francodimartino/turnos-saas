@@ -44,11 +44,6 @@ describe("páginas públicas", () => {
     expect(screen.queryByText("Esta página no está disponible")).not.toBeInTheDocument();
   });
 
-  it("/<slug> muestra siempre la página no disponible", () => {
-    irA("/barberia-del-centro");
-    expect(screen.getByRole("heading", { name: "Esta página no está disponible" })).toBeInTheDocument();
-  });
-
   it("un slug con formato inválido o una ruta más larga no es un negocio", () => {
     irA("/Barberia");
     expect(screen.getByRole("heading", { name: "No encontramos esta página" })).toBeInTheDocument();

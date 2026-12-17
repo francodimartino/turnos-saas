@@ -36,33 +36,25 @@ describe("restricciones de seguridad del frontend", () => {
     }
   });
 
-  it("la única variable VITE_ es el DSN público de Sentry", () => {
+  it("las únicas variables VITE_ son el origen del backend y el DSN público de Sentry", () => {
     for (const f of [...fuentes, join(RAIZ, ".env.example")]) {
       const usadas = readFileSync(f, "utf8").match(/VITE_[A-Z0-9_]+/g) ?? [];
-      for (const v of usadas) expect(v, `${v} en ${f}`).toBe("VITE_SENTRY_DSN");
+      for (const v of usadas) expect(["VITE_API_URL", "VITE_SENTRY_DSN"], `${v} en ${f}`).toContain(v);
     }
   });
 
-  it("la CSP solo admite el propio origen y el envío de errores a Sentry", () => {
+  it("la CSP es exactamente la esperada: el propio origen, el backend de la web y el envío de errores a Sentry", () => {
     const vercel = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
       headers: { headers: { key: string; value: string }[] }[];
     };
     const csp = vercel.headers
       .flatMap((h) => h.headers)
       .find((h) => h.key === "Content-Security-Policy")?.value;
-    expect(csp).toBeDefined();
-    const directivas = Object.fromEntries(
-      csp!.split(";").map((d) => {
-        const [nombre, ...valores] = d.trim().split(/\s+/);
-        return [nombre, valores];
-      }),
-    ) as Record<string, string[]>;
-    expect(directivas["default-src"]).toEqual(["'self'"]);
-    expect(directivas["script-src"]).toEqual(["'self'"]);
-    expect(directivas["style-src"]).toEqual(["'self'"]);
-    expect(directivas["connect-src"]).toEqual(["'self'", "https://*.ingest.us.sentry.io"]);
-    expect(directivas["frame-ancestors"]).toEqual(["'none'"]);
-    expect(directivas["object-src"]).toEqual(["'none'"]);
+    expect(csp).toBe(
+      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
+        "connect-src 'self' https://reservas-api.agendemos.ar https://*.ingest.us.sentry.io; " +
+        "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    );
     expect(csp).not.toMatch(/unsafe-/);
   });
 });

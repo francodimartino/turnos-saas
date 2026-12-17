@@ -269,6 +269,34 @@ def test_slugs_reservados_detecta_diferencia():
     assert set(_reservados_web(roto)) != _reservados_migracion()
 
 
+def _regla_de_slug_web(texto: str) -> tuple[str, int]:
+    patron = re.search(r"const FORMATO_SLUG = /\^(.*?)\$/;", texto)
+    largo = re.search(r"export const MAX_LARGO_SLUG = (\d+);", texto)
+    assert patron and largo, "faltan FORMATO_SLUG o MAX_LARGO_SLUG en reservados.ts"
+    return patron.group(1), int(largo.group(1))
+
+
+def _regla_de_slug_backend(texto: str) -> tuple[str, int]:
+    patron = re.search(r'PATRON_SLUG = re\.compile\(r"(.*?)\\Z"\)', texto)
+    largo = re.search(r"MAX_LARGO_SLUG = (\d+)", texto)
+    assert patron and largo, "faltan PATRON_SLUG o MAX_LARGO_SLUG en negocio.py"
+    return patron.group(1).replace("(?:", "("), int(largo.group(1))
+
+
+def test_regla_de_formato_del_slug_del_web_frontend_coincide_con_el_web_backend():
+    web = _regla_de_slug_web(_leer("apps/web-frontend/src/slugs/reservados.ts"))
+    backend = _regla_de_slug_backend(_leer("apps/web-backend/web_backend/negocio.py"))
+    assert web == backend
+
+
+def test_regla_de_slug_detecta_diferencia():
+    texto = _leer("apps/web-frontend/src/slugs/reservados.ts")
+    roto = texto.replace("MAX_LARGO_SLUG = 100", "MAX_LARGO_SLUG = 40")
+    assert roto != texto
+    backend = _regla_de_slug_backend(_leer("apps/web-backend/web_backend/negocio.py"))
+    assert _regla_de_slug_web(roto) != backend
+
+
 # --- Plantillas de turno del CHECK del outbox -------------------------------------------------------------------------
 
 
