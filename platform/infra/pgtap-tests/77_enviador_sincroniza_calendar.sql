@@ -124,7 +124,7 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
                           cliente_anonimizado, tenant_activo)
       from public.leer_turno_calendar('00000000-0000-0000-0000-000000770001')$$),
   '00000000-0000-0000-0000-0000000077f1|confirmed|00000000-0000-0000-0000-0000000077d1|evento-f1|'
-  || '2030-10-01 10:00|2030-10-01 10:30|Corte|Ana Perez|false|true',
+  || '2030-10-01 10:00|2030-10-01 10:30|Corte|Ana Perez|f|t',
   'devuelve el estado vigente del turno con lo necesario para armar el evento');  -- 1
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
   $$select evento_id from public.leer_turno_calendar('00000000-0000-0000-0000-000000770002')$$),
@@ -224,7 +224,7 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
 select is((select concat_ws('|', actor_type, metadata ->> 'event_id', metadata ->> 'motivo', entity is null)
              from public.audit_log where action = 'calendar_scrub_failed'
                                                   and tenant_id = '00000000-0000-0000-0000-000000007701'),
-  'system|evento-f3|error_red|true', 'la limpieza fallida lleva solo el id del evento y el motivo');  -- 32
+  'system|evento-f3|error_red|t', 'la limpieza fallida lleva solo el id del evento y el motivo');  -- 32
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
   $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 'Con Espacios y Datos')$$),
   'err 22023', 'un motivo con texto libre es un parámetro inválido');  -- 33
