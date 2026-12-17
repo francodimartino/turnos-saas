@@ -23,3 +23,11 @@ class ReservaIn(BaseModel):
     telefono: str | None = Field(default=None, max_length=MAX_LARGO_TELEFONO)
     acepta_politica: bool = False
     version_politica: str | None = Field(default=None, max_length=MAX_LARGO_VERSION)
+
+
+class MovimientoIn(BaseModel):
+    """El horario nuevo de un turno. El turno es el de la ruta; nada más del pedido elige qué se mueve."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    inicio: str = Field(min_length=1, max_length=MAX_LARGO_INICIO)

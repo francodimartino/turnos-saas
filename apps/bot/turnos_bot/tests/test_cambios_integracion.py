@@ -671,3 +671,217 @@ async def test_la_sesion_de_mover_se_guarda_tipada_y_versionada(pool_bot, db_sup
     guardado = json.loads(estado) if isinstance(estado, str) else estado
     assert guardado["version"] == 2
     assert guardado["cambio"] == {"version": 1, "paso": "horario", "booking_id": str(turno), "pagina": 0}
+
+
+# --- el intervalo que se escribe es el que se ofreció y se revalida al confirmar ---------------------------------
+#
+# Cálculo real de huecos y dominio real, con el rol `bot_service`: nada reemplazado. La agenda del día de la prueba es
+# de 10:00 a 12:00 (hora de Buenos Aires) y el servicio dura 30 minutos salvo que el test lo cambie.
+
+
+def _en(minutos: int) -> datetime:
+    """Un instante del día de atención: `minutos` después de las 10:00."""
+    return _dia_de_atencion()[0] + timedelta(minutes=minutos)
+
+
+def _epoch(minutos: int) -> int:
+    return int(_en(minutos).timestamp())
+
+
+async def _sembrar_turno_de(db, e, loc, usuario: str, minutos: int, desde: int = 0) -> uuid.UUID:
+    """Un turno confirmado de `minutos` de duración que empieza `desde` minutos después de las 10:00."""
+    return await db.fetchval(
+        "insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status) "
+        "values ($1, $2, $3, $4, tstzrange($5, $6), 'confirmed') returning id",
+        e.tenant_id, await _cliente(db, e, usuario), loc.s_auto, loc.profesional,
+        _en(desde), _en(desde + minutos),
+    )  # fmt: skip
+
+
+async def _duracion_del_servicio(db, loc, minutos: int) -> None:
+    await db.execute("update public.services set duration_minutes = $2 where id = $1", loc.s_auto, minutos)
+
+
+async def _bloquear(db, e, loc, desde: int, hasta: int) -> None:
+    await db.execute(
+        "insert into public.availability_blocks (tenant_id, professional_id, time_range) "
+        "values ($1, $2, tstzrange($3, $4))",
+        e.tenant_id, loc.profesional, _en(desde), _en(hasta),
+    )  # fmt: skip
+
+
+async def _ofrecidos(bot, e, usuario: str, turno) -> list[int]:
+    llamadas = await bot.boton(e, usuario, f"cam:m:{turno}")
+    return [int(b.removeprefix("cam:h:")) for b in botones(llamadas) if b.startswith("cam:h:")]
+
+
+async def _arrancar(pool_bot, db, locales, usuario: str, minutos_turno: int, minutos_servicio: int):
+    (a, la), _ = locales
+    bot = Bot(pool_bot)
+    await bot.alta(a, usuario, TEL_1)
+    turno = await _sembrar_turno_de(db, a, la, usuario, minutos_turno)
+    await _duracion_del_servicio(db, la, minutos_servicio)
+    return a, la, bot, turno
+
+
+async def _rechazado(db, e, bot, usuario: str, antes: list, llamadas: list[dict]) -> None:
+    """El horario no se aceptó: se ofrecen otros y no se escribió nada (ni turno, ni auditoría, ni avisos)."""
+    assert flujo.TEXTO_HORARIO_NO_DISPONIBLE in textos(llamadas), textos(llamadas)
+    await _sin_cambios(db, e, antes)
+    assert await _outbox(db, e.tenant_id, "cliente") == []
+
+
+async def test_si_el_servicio_ahora_dura_mas_el_turno_se_ofrece_y_se_mueve_con_su_duracion(
+    pool_bot, db_superuser, locales
+):
+    a, la, bot, turno = await _arrancar(pool_bot, db_superuser, locales, "5001", 30, 60)
+    ofrecidos = await _ofrecidos(bot, a, "5001", turno)
+    assert _epoch(90) in ofrecidos  # 11:30 a 12:00: entra justo en el cierre con los 30 minutos del turno
+    assert "cam:ok" in botones(await bot.boton(a, "5001", f"cam:h:{_epoch(90)}"))
+    llamadas = await bot.boton(a, "5001", "cam:ok")
+    assert "Listo, moví tu turno" in textos(llamadas)
+    (fila,) = await bookings(db_superuser, a.tenant_id)
+    assert (fila["inicio"], fila["fin"]) == (_en(90), _en(120))
+
+
+async def test_si_el_servicio_ahora_dura_mas_un_bloqueo_se_respeta_con_la_duracion_del_turno(
+    pool_bot, db_superuser, locales
+):
+    a, la, bot, turno = await _arrancar(pool_bot, db_superuser, locales, "5002", 30, 60)
+    await _bloquear(db_superuser, a, la, 60, 90)  # 11:00 a 11:30
+    ofrecidos = await _ofrecidos(bot, a, "5002", turno)
+    assert _epoch(30) in ofrecidos and _epoch(90) in ofrecidos  # 10:30 a 11:00 y 11:30 a 12:00 entran
+    assert _epoch(45) not in ofrecidos and _epoch(60) not in ofrecidos and _epoch(75) not in ofrecidos
+    antes = await bookings(db_superuser, a.tenant_id)
+    llamadas = await bot.boton(a, "5002", f"cam:h:{_epoch(60)}")  # un botón viejo: sobre el bloqueo
+    await _rechazado(db_superuser, a, bot, "5002", antes, llamadas)
+
+
+async def test_si_el_servicio_ahora_dura_menos_el_turno_largo_no_pisa_el_cierre_y_se_mueve_con_su_duracion(
+    pool_bot, db_superuser, locales
+):
+    a, la, bot, turno = await _arrancar(pool_bot, db_superuser, locales, "5003", 60, 15)
+    ofrecidos = await _ofrecidos(bot, a, "5003", turno)
+    assert _epoch(60) in ofrecidos  # 11:00 a 12:00: la hora completa entra justo en el cierre
+    assert _epoch(75) not in ofrecidos and _epoch(90) not in ofrecidos  # pasarían las 12:00
+    antes = await bookings(db_superuser, a.tenant_id)
+    llamadas = await bot.boton(a, "5003", f"cam:h:{_epoch(90)}")  # un botón viejo: pasado el cierre
+    await _rechazado(db_superuser, a, bot, "5003", antes, llamadas)
+    await bot.boton(a, "5003", f"cam:m:{turno}")
+    await bot.boton(a, "5003", f"cam:h:{_epoch(60)}")
+    assert "Listo, moví tu turno" in textos(await bot.boton(a, "5003", "cam:ok"))
+    (fila,) = await bookings(db_superuser, a.tenant_id)
+    assert (fila["inicio"], fila["fin"]) == (_en(60), _en(120))
+
+
+async def test_si_el_servicio_ahora_dura_menos_el_turno_largo_no_se_mueve_sobre_un_bloqueo(
+    pool_bot, db_superuser, locales
+):
+    a, la, bot, turno = await _arrancar(pool_bot, db_superuser, locales, "5004", 60, 15)
+    await _bloquear(db_superuser, a, la, 90, 120)  # 11:30 a 12:00
+    ofrecidos = await _ofrecidos(bot, a, "5004", turno)
+    assert _epoch(30) in ofrecidos  # 10:30 a 11:30 termina justo donde empieza el bloqueo
+    assert _epoch(45) not in ofrecidos and _epoch(60) not in ofrecidos
+    antes = await bookings(db_superuser, a.tenant_id)
+    llamadas = await bot.boton(a, "5004", f"cam:h:{_epoch(60)}")
+    await _rechazado(db_superuser, a, bot, "5004", antes, llamadas)
+
+
+@pytest.mark.parametrize(("minutos_turno", "minutos_servicio"), [(30, 60), (60, 15), (30, 30)])
+async def test_todo_horario_ofrecido_se_acepta_al_confirmar_con_el_mismo_fin(
+    pool_bot, db_superuser, locales, minutos_turno, minutos_servicio
+):
+    a, la, bot, turno = await _arrancar(pool_bot, db_superuser, locales, "5005", minutos_turno, minutos_servicio)
+    ofrecidos = await _ofrecidos(bot, a, "5005", turno)
+    assert ofrecidos
+    for epoch in ofrecidos:
+        await bot.boton(a, "5005", f"cam:m:{turno}")
+        await bot.boton(a, "5005", f"cam:h:{epoch}")
+        assert "Listo, moví tu turno" in textos(await bot.boton(a, "5005", "cam:ok")), epoch
+        (fila,) = await bookings(db_superuser, a.tenant_id)
+        nuevo = datetime.fromtimestamp(epoch, UTC)
+        assert (fila["inicio"], fila["fin"]) == (nuevo, nuevo + timedelta(minutes=minutos_turno))
+
+
+async def _confirmando_tras(pool_bot, db, locales, usuario: str, cambio):
+    """Elige un horario (11:00), hace `cambio(db, a, la)` antes de confirmar y confirma. Devuelve lo necesario."""
+    a, la, bot, turno = await _arrancar(pool_bot, db, locales, usuario, 30, 30)
+    assert _epoch(60) in await _ofrecidos(bot, a, usuario, turno)
+    await bot.boton(a, usuario, f"cam:h:{_epoch(60)}")
+    await cambio(db, a, la)
+    antes = await bookings(db, a.tenant_id)
+    return a, bot, antes, await bot.boton(a, usuario, "cam:ok")
+
+
+async def _bloqueo_nuevo(db, a, la):
+    await _bloquear(db, a, la, 60, 90)
+
+
+async def _agenda_recortada(db, a, la):
+    await db.execute(
+        "update public.availability_rules set end_time = '11:00' where professional_id = $1", la.profesional
+    )
+
+
+async def _agenda_borrada(db, a, la):
+    await db.execute("delete from public.availability_rules where professional_id = $1", la.profesional)
+
+
+async def _profesional_de_baja(db, a, la):
+    await db.execute("update public.professionals set is_active = false where id = $1", la.profesional)
+
+
+async def _servicio_de_baja(db, a, la):
+    await db.execute("update public.services set is_active = false where id = $1", la.s_auto)
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [_bloqueo_nuevo, _agenda_recortada, _agenda_borrada, _profesional_de_baja, _servicio_de_baja],
+    ids=["bloqueo", "agenda_recortada", "agenda_borrada", "profesional_de_baja", "servicio_de_baja"],
+)
+async def test_lo_que_cambia_entre_elegir_y_confirmar_se_revalida_y_no_escribe_nada(
+    pool_bot, db_superuser, locales, cambio
+):
+    a, bot, antes, llamadas = await _confirmando_tras(pool_bot, db_superuser, locales, "5006", cambio)
+    await _rechazado(db_superuser, a, bot, "5006", antes, llamadas)
+    # La persona sigue con su turno original y no quedó nada a medias en la sesión que impida volver a empezar.
+    (fila,) = await bookings(db_superuser, a.tenant_id)
+    assert fila["inicio"] == _en(0) and fila["starts_at_propuesto"] is None
+
+
+async def test_un_servicio_con_aprobacion_tambien_revalida_al_confirmar_y_no_deja_un_cambio_propuesto(
+    pool_bot, db_superuser, locales
+):
+    (a, la), _ = locales
+    bot = Bot(pool_bot)
+    await bot.alta(a, "5007", TEL_1)
+    turno = await db_superuser.fetchval(
+        "insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status) "
+        "values ($1, $2, $3, $4, tstzrange($5, $6), 'confirmed') returning id",
+        a.tenant_id, await _cliente(db_superuser, a, "5007"), la.s_aprobacion, la.profesional, _en(0), _en(30),
+    )  # fmt: skip
+    assert _epoch(60) in await _ofrecidos(bot, a, "5007", turno)
+    await bot.boton(a, "5007", f"cam:h:{_epoch(60)}")
+    await _bloquear(db_superuser, a, la, 60, 90)
+    antes = await bookings(db_superuser, a.tenant_id)
+    llamadas = await bot.boton(a, "5007", "cam:ok")
+    await _rechazado(db_superuser, a, bot, "5007", antes, llamadas)
+    (fila,) = await bookings(db_superuser, a.tenant_id)
+    assert fila["starts_at_propuesto"] is None
+
+
+async def test_los_errores_de_la_politica_no_quedan_tapados_por_el_horario_que_ya_no_esta_libre(
+    pool_bot, db_superuser, locales
+):
+    async def plazo_corto_y_bloqueo(db, a, la):
+        await _bloquear(db, a, la, 60, 90)
+        await db.execute(
+            "update public.tenants set settings = settings || '{\"cancelacion_plazo_horas\": 720}'::jsonb "
+            "where id = $1",
+            a.tenant_id,
+        )
+
+    a, bot, antes, llamadas = await _confirmando_tras(pool_bot, db_superuser, locales, "5008", plazo_corto_y_bloqueo)
+    assert "ya no se puede mover" in textos(llamadas) and flujo.TEXTO_HORARIO_NO_DISPONIBLE not in textos(llamadas)
+    await _sin_cambios(db_superuser, a, antes)

@@ -78,6 +78,8 @@ class ConnFalsa:
         return "SELECT 1"
 
 
+SAVEPOINT = ("savepoint confirmar_mover", ())
+LIBERAR_SAVEPOINT = ("release savepoint confirmar_mover", ())
 ACTOR = ("select set_config('app.current_actor_id', $1, true)", (str(CLIENTE.id),))
 
 
@@ -99,11 +101,14 @@ class Escenario:
         self.pedidos_huecos: list[tuple] = []
         self.error_cancelar: Exception | None = None
         self.error_mover: Exception | None = None
+        self.libre_al_confirmar = True  # lo que dice la comprobación de confirmar (`horario_libre`)
+        self.pedidos_libre: list[dict] = []
         self.resultado_mover: TurnoMovido | None = None
         monkeypatch.setattr(flujo.repositorio, "turno_propio", self._turno_propio)
         monkeypatch.setattr(flujo, "cancelar_turno_cliente", self._cancelar)
         monkeypatch.setattr(flujo, "mover_turno_cliente", self._mover)
         monkeypatch.setattr(flujo, "calcular_huecos", self._calcular_huecos)
+        monkeypatch.setattr(flujo, "horario_libre", self._horario_libre)
         monkeypatch.setattr(flujo, "encolar_aviso_negocio", self._aviso_negocio)
         monkeypatch.setattr(flujo, "anticipacion_minima_minutos", self._anticipacion)
         monkeypatch.setattr(flujo, "plazo_cancelacion_horas", self._plazo)
@@ -134,6 +139,10 @@ class Escenario:
         self.pedidos_huecos.append((profesional_id, servicio_id, rango, no_antes_de))
         piso = max(rango.inicio, no_antes_de or rango.inicio)
         return [h for h in self.huecos if h.inicio >= piso and h.fin <= rango.fin]
+
+    async def _horario_libre(self, conn, **datos):
+        self.pedidos_libre.append(datos)
+        return self.libre_al_confirmar
 
     async def _aviso_negocio(self, conn, **datos):
         self.avisos_negocio.append(datos)
@@ -387,7 +396,7 @@ async def test_confirmar_un_movimiento_directo_mueve_avisa_y_sincroniza(esc):
         "canal": "bot",
         "ahora": AHORA,
     }
-    assert esc.conn.ejecutados == [ACTOR]
+    assert esc.conn.ejecutados == [ACTOR, SAVEPOINT, LIBERAR_SAVEPOINT]
     assert esc.avisos_negocio == [
         {"plantilla": PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO, "booking_id": TURNO.id, "inicio": elegido}
     ]
@@ -678,13 +687,18 @@ async def test_un_horario_que_se_solapa_con_el_actual_se_ofrece_y_se_confirma(es
 async def test_el_propio_turno_se_excluye_de_los_ocupados_al_pedir_los_huecos(esc, monkeypatch):
     vistos = []
 
-    async def huecos(conn, profesional, servicio, rango, no_antes_de=None, excluir_turno=None):
+    duraciones = []
+
+    async def huecos(conn, profesional, servicio, rango, no_antes_de=None, excluir_turno=None, duracion_minutos=None):
         vistos.append(excluir_turno)
+        duraciones.append(duracion_minutos)
         return [hueco(80)]
 
     monkeypatch.setattr(flujo, "calcular_huecos", huecos)
     await hasta_confirmar(esc)
     assert vistos == [TURNO.id, TURNO.id]  # al ofrecer y al validar el horario elegido
+    # Mover conserva la duración del turno, no la actual del servicio: los huecos se piden con ella, las dos veces.
+    assert duraciones == [int((FIN - INICIO).total_seconds() // 60)] * 2
 
 
 # --- un solo flujo activo ------------------------------------------------------------------------------------
@@ -754,3 +768,41 @@ def test_el_repositorio_solo_considera_modificables_los_pendientes_y_confirmados
     for estado, esperado in estados.items():
         assert turno(estado).modificable is esperado
     assert set(repositorio.ESTADOS_MODIFICABLES) == {"pending", "confirmed"}
+
+
+# --- revalidar al confirmar -----------------------------------------------------------------------------------
+
+
+async def test_al_confirmar_se_revalida_el_intervalo_completo_con_la_duracion_del_turno(esc):
+    await hasta_confirmar(esc)
+    elegido = esc.huecos[0].inicio
+    await esc.enviar(dato="cam:ok")
+    (pedido,) = esc.pedidos_libre
+    assert (pedido["profesional_id"], pedido["servicio_id"], pedido["inicio"]) == (PROFESIONAL, SERVICIO, elegido)
+    assert pedido["duracion_minutos"] == int((FIN - INICIO).total_seconds() // 60)
+    assert pedido["excluir_turno"] == TURNO.id and pedido["no_antes_de"] == AHORA + timedelta(minutes=esc.anticipacion)
+
+
+async def test_si_el_horario_ya_no_esta_libre_al_confirmar_se_deshace_y_se_vuelven_a_ofrecer_horarios(esc):
+    await hasta_confirmar(esc)
+    esc.libre_al_confirmar = False
+    esc.huecos = [hueco(100)]  # lo que se ofrece ahora
+    ctx = await esc.enviar(dato="cam:ok")
+    assert flujo.TEXTO_HORARIO_NO_DISPONIBLE in textos(ctx)
+    assert horarios_de(ctx) == [dato_horario(hueco(100))]
+    # Lo que el dominio escribió se deshizo (rollback al savepoint) y nada se avisó ni se agendó.
+    assert [s for s, _ in esc.conn.ejecutados[-2:]] == [
+        "rollback to savepoint confirmar_mover",
+        "release savepoint confirmar_mover",
+    ]
+    assert esc.avisos_negocio == [] and ctx.posteriores == []
+    assert esc.sesion.cambio is not None and esc.sesion.cambio.inicio is None
+
+
+async def test_los_errores_de_la_politica_no_quedan_tapados_por_un_horario_que_ya_no_esta_libre(esc):
+    await hasta_confirmar(esc)
+    esc.libre_al_confirmar = False
+    esc.error_mover = PlazoVencido(24)
+    ctx = await esc.enviar(dato="cam:ok")
+    assert "ya no se puede mover" in textos(ctx) and flujo.TEXTO_HORARIO_NO_DISPONIBLE not in textos(ctx)
+    assert esc.pedidos_libre == []  # el dominio rechazó antes: ni se llegó a comprobar la agenda

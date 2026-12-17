@@ -42,6 +42,14 @@ offset ($3::int - 1)
 limit 1
 """
 
+# Tope general por email, sumando todos los negocios. Lo único que la web puede hacer con ese registro (que no es de
+# ningún negocio y no puede leer) es llamar a esta función: cuenta los pedidos de la última hora de un HMAC del email
+# sin el negocio y, si hay lugar, registra el nuevo. Devuelve solo si se admitió y cuántos segundos esperar. Se llama
+# después de los dos topes por negocio y de sus locks, y es lo último que toma un lock (el suyo, `global:` dentro de la
+# función): el orden fijo (email, IP, global) no puede cerrar un ciclo con los demás pedidos. Un pedido que ya pasó por
+# acá y falla después termina con la transacción y no deja nada.
+SQL_TOPE_GLOBAL_EMAIL = "select admitido, espera_seg from public.registrar_pedido_codigo_global($1, $2)"
+
 # Tope de intentos fallidos al canjear un código, por IP. `fallos_codigo_web` tiene una fila por canje rechazado (haya o
 # no un código pedido: la respuesta no puede revelarlo). El canje toma un lock por (negocio, IP), con el prefijo
 # `fallos:` (otro espacio de claves que el de los pedidos, que no se toma nunca en la misma transacción), antes de

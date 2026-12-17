@@ -39,6 +39,7 @@ from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
 from web_backend.entrada import MiddlewareLargoUrl, MiddlewareSinCuerpoEnLecturas
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
 from web_backend.rutas_acceso import router as router_acceso
+from web_backend.rutas_cambios import router as router_cambios
 from web_backend.rutas_datos import router as router_datos
 from web_backend.rutas_negocio import router as router_negocio
 from web_backend.rutas_reservas import router as router_reservas
@@ -232,6 +233,7 @@ def crear_app(
     app.include_router(router_negocio)
     app.include_router(router_acceso)
     app.include_router(router_reservas)
+    app.include_router(router_cambios)
     app.include_router(router_datos)
 
     # El último en agregarse es el más externo:

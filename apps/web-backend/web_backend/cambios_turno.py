@@ -1,0 +1,368 @@
+"""Cancelar y mover un turno propio desde la web y ofrecer horarios para moverlo (ARCHITECTURE.md §2.12): sin FastAPI.
+
+  cancelar              cancela el turno de la ficha de la sesión
+  mover                 lo mueve a otro horario: directo, o pidiéndole el cambio al negocio
+  horarios_para_mover   los horarios libres donde se lo puede mover
+
+`conn` es la conexión de la transacción del negocio ya abierta (`app.current_tenant_id` fijado). La persona es la ficha
+de la sesión: el turno se busca siempre por negocio y por esa ficha, así que uno de otra persona, de otro negocio o que
+no existe da el mismo error (`TurnoInexistente`).
+
+La política es la de `turnos_dominio.cambios`, la misma del bot y del panel: el plazo del negocio para cambiar un turno,
+si mover es directo o queda pendiente de aprobación, el choque de horario, la anticipación mínima y el cambio ya
+pedido. Este módulo no la repite: llama al dominio, traduce cada error a su estado y código HTTP y encola los avisos,
+en la misma transacción que el cambio (si algo falla no queda nada: ni el cambio, ni los avisos, ni la auditoría).
+
+El horario nuevo, además, tiene que ser uno de los que `horarios_para_mover` ofrece (la agenda del profesional, la
+grilla, los bloqueos, profesional y servicio activos): si no, 409 `horario_ocupado` y no se escribe nada. Se comprueba
+después de la política del dominio, así que sus errores (plazo, cambio pendiente, pasado...) no quedan tapados.
+
+Avisos: la cancelación avisa al cliente y al negocio; un movimiento directo, también. Un movimiento que queda esperando
+al negocio le avisa solo a él: a la persona le alcanza con la respuesta, que dice que el horario original sigue
+reservado. Los avisos de los pendientes vencidos que el movimiento libera los encola el dominio. Nada se envía desde
+acá: los manda el servicio enviador. Tampoco se encola la sincronización con Calendar: hoy ningún proceso atiende esas
+filas.
+
+Cada cambio deja su fila en `audit_log` con el canal `web` y como actor a la ficha (la fija `fijar_actor`).
+"""
+
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Literal
+
+from turnos_dominio import (
+    CambioYaPendiente,
+    ErrorDeTurno,
+    HorarioPasado,
+    HorarioSinCambios,
+    OperacionParaReintentar,
+    PlazoVencido,
+    ReservaRechazada,
+    TurnoCancelado,
+    TurnoMovido,
+    TurnoNoEncontrado,
+    Ventana,
+    calcular_huecos,
+    cancelar_turno_cliente,
+    encolar_aviso_negocio,
+    encolar_aviso_segun_canales,
+    horario_libre,
+    mover_turno_cliente,
+)
+from turnos_dominio import HorarioOcupado as _HorarioOcupadoDelDominio
+from turnos_dominio import limites as lim
+from turnos_dominio.cambios import anticipacion_minima_minutos, exigir_plazo, plazo_cancelacion_horas
+from turnos_negocio import (
+    PLANTILLA_AVISO_NEGOCIO_APROBACION,
+    PLANTILLA_AVISO_NEGOCIO_CANCELACION,
+    PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO,
+    PLANTILLA_TURNO_CANCELADO,
+    PLANTILLA_TURNO_MOVIDO,
+    ZONA_HORARIA,
+)
+
+from web_backend import consultas_acceso as sql_acceso
+from web_backend import consultas_reservas as sql
+from web_backend.esquemas_reservas import PATRON_UUID
+from web_backend.huecos import MAX_DIAS_ADELANTE
+
+CANAL: Literal["web"] = "web"
+RESULTADO_MOVIDO = "movido"
+RESULTADO_PENDIENTE = "pendiente_de_aprobacion"
+ESPERA_REINTENTO_SEG = 1
+
+_FORMA_ID = re.compile(PATRON_UUID)
+
+
+class ErrorCambio(Exception):
+    """Un cambio de turno que no se puede atender. `estado`, `codigo` y `mensaje` son los que ve el cliente."""
+
+    estado = 422
+    codigo = "cambio_invalido"
+    mensaje = "El cambio no es válido."
+    espera_seg: int | None = None
+    extra: dict[str, Any] = {}  # noqa: RUF012 - solo lectura
+
+
+class TurnoInexistente(ErrorCambio):
+    estado = 404
+    codigo = "no_encontrado"
+    mensaje = "El turno no existe."
+
+
+class TurnoNoVigente(ErrorCambio):
+    estado = 409
+    codigo = "turno_no_modificable"
+    mensaje = "Ese turno ya estaba cancelado o ya no se puede modificar."
+
+
+class FueraDePlazo(ErrorCambio):
+    estado = 409
+    codigo = "fuera_de_plazo"
+
+    def __init__(self, horas_plazo: int) -> None:
+        super().__init__(f"plazo de {horas_plazo} horas vencido")
+        self.horas_plazo = horas_plazo
+        self.extra = {"horas_plazo": horas_plazo}
+        if horas_plazo > 0:
+            motivo = f"hace falta hacerlo con al menos {horas_plazo} horas de anticipación"
+        else:
+            motivo = "el turno ya empezó o pasó"
+        self.mensaje = f"Este turno ya no se puede cambiar por acá: {motivo}. Comunicate con el negocio."
+
+
+class HorarioOcupado(ErrorCambio):
+    estado = 409
+    codigo = "horario_ocupado"
+    mensaje = "Ese horario ya no está disponible. Elegí otro."
+
+
+class HorarioEnElPasado(ErrorCambio):
+    codigo = "horario_pasado"
+    mensaje = "Ese horario ya pasó. Elegí uno futuro."
+
+
+class AnticipacionInsuficiente(ErrorCambio):
+    codigo = "anticipacion_insuficiente"
+    mensaje = "Ese horario es demasiado próximo: elegí uno con más anticipación."
+
+
+class FechaFueraDeRango(ErrorCambio):
+    codigo = "fecha_fuera_de_rango"
+    mensaje = f"Solo se puede mover un turno hasta {MAX_DIAS_ADELANTE} días adelante."
+
+
+class HorarioSinCambio(ErrorCambio):
+    codigo = "horario_sin_cambios"
+    mensaje = "Ese ya es el horario de tu turno."
+
+
+class CambioPedido(ErrorCambio):
+    estado = 409
+    codigo = "cambio_ya_pendiente"
+    mensaje = "Ya pediste mover este turno y el negocio todavía no respondió. Tu horario original se mantiene."
+
+
+class ParaReintentar(ErrorCambio):
+    estado = 503
+    codigo = "operacion_para_reintentar"
+    mensaje = "No pudimos hacerlo en este momento. Probá de nuevo en unos segundos."
+    espera_seg = ESPERA_REINTENTO_SEG
+
+
+@dataclass(frozen=True)
+class TurnoCanceladoPropio:
+    id: uuid.UUID
+    inicio: datetime
+    fin: datetime
+
+
+@dataclass(frozen=True)
+class TurnoMovidoPropio:
+    id: uuid.UUID
+    resultado: str  # `movido` o `pendiente_de_aprobacion`
+    inicio: datetime  # el horario vigente del turno (el original si el cambio espera al negocio)
+    fin: datetime
+    inicio_propuesto: datetime | None
+    fin_propuesto: datetime | None
+    vence_en: datetime | None  # hasta cuándo espera la respuesta del negocio
+
+
+def parsear_id(texto: str) -> uuid.UUID:
+    """El id de un turno. Lo que no tiene forma de id es `TurnoInexistente`: igual que uno que no existe."""
+    if not _FORMA_ID.fullmatch(texto):
+        raise TurnoInexistente
+    return uuid.UUID(texto)
+
+
+def exigir_fecha_en_rango(inicio: datetime, ahora: datetime) -> None:
+    """Nadie mueve un turno a una fecha que el negocio no deja reservar (`FechaFueraDeRango`)."""
+    limite = ahora.astimezone(ZONA_HORARIA).date() + timedelta(days=MAX_DIAS_ADELANTE)
+    if inicio.astimezone(ZONA_HORARIA).date() > limite:
+        raise FechaFueraDeRango
+
+
+async def fijar_actor(conn: Any, ficha_id: uuid.UUID) -> None:
+    """Quién actúa en `audit_log` en el resto de la transacción: la propia persona."""
+    await conn.fetchval(sql_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
+
+
+def _traducir(error: Exception) -> ErrorCambio:
+    """El error del dominio como el error HTTP que le toca. Nunca devuelve nada que repita lo que mandó la persona."""
+    if isinstance(error, TurnoNoEncontrado):
+        return TurnoInexistente()
+    if isinstance(error, PlazoVencido):
+        return FueraDePlazo(error.horas_plazo)
+    if isinstance(error, _HorarioOcupadoDelDominio):
+        return HorarioOcupado()
+    if isinstance(error, HorarioPasado):
+        return HorarioEnElPasado()
+    if isinstance(error, HorarioSinCambios):
+        return HorarioSinCambio()
+    if isinstance(error, CambioYaPendiente):
+        return CambioPedido()
+    if isinstance(error, OperacionParaReintentar):
+        return ParaReintentar()
+    if isinstance(error, ReservaRechazada) and error.motivo == lim.MOTIVO_ANTICIPACION:
+        return AnticipacionInsuficiente()
+    if isinstance(error, ErrorDeTurno):  # no vigente, o un cambio que ya no está pendiente ni vigente
+        return TurnoNoVigente()
+    return ErrorCambio()
+
+
+async def cancelar(
+    conn: Any, *, tenant_id: uuid.UUID, ficha_id: uuid.UUID, turno_id: uuid.UUID, ahora: datetime
+) -> TurnoCanceladoPropio:
+    """Cancela el turno de la ficha si falta al menos el plazo del negocio, y avisa al cliente y al negocio."""
+    await fijar_actor(conn, ficha_id)
+    try:
+        cancelado: TurnoCancelado = await cancelar_turno_cliente(
+            conn, tenant_id=tenant_id, end_customer_id=ficha_id, booking_id=turno_id, canal=CANAL, ahora=ahora
+        )
+    except (ErrorDeTurno, ReservaRechazada) as error:
+        raise _traducir(error) from None
+    await encolar_aviso_segun_canales(
+        conn,
+        end_customer_id=ficha_id,
+        plantilla=PLANTILLA_TURNO_CANCELADO,
+        booking_id=turno_id,
+        inicio=cancelado.inicio,
+    )
+    await encolar_aviso_negocio(
+        conn, plantilla=PLANTILLA_AVISO_NEGOCIO_CANCELACION, booking_id=turno_id, inicio=cancelado.inicio
+    )
+    return TurnoCanceladoPropio(
+        turno_id, cancelado.inicio.astimezone(ZONA_HORARIA), cancelado.fin.astimezone(ZONA_HORARIA)
+    )
+
+
+async def mover(
+    conn: Any,
+    *,
+    tenant_id: uuid.UUID,
+    ficha_id: uuid.UUID,
+    turno_id: uuid.UUID,
+    nuevo_inicio: datetime,
+    ahora: datetime,
+) -> TurnoMovidoPropio:
+    """Mueve el turno de la ficha a `nuevo_inicio` (misma duración y profesional), directo o pidiendo aprobación."""
+    exigir_fecha_en_rango(nuevo_inicio, ahora)
+    await fijar_actor(conn, ficha_id)
+    try:
+        movido = await mover_turno_cliente(
+            conn,
+            tenant_id=tenant_id,
+            end_customer_id=ficha_id,
+            booking_id=turno_id,
+            nuevo_inicio=nuevo_inicio,
+            canal=CANAL,
+            ahora=ahora,
+        )
+    except (ErrorDeTurno, ReservaRechazada) as error:
+        raise _traducir(error) from None
+    await _exigir_horario_ofrecido(conn, tenant_id, ficha_id, turno_id, nuevo_inicio, movido, ahora)
+    if movido.resultado == RESULTADO_PENDIENTE:
+        propuesto = movido.inicio_propuesto or nuevo_inicio
+        await encolar_aviso_negocio(
+            conn, plantilla=PLANTILLA_AVISO_NEGOCIO_APROBACION, booking_id=turno_id, inicio=propuesto
+        )
+    else:
+        await encolar_aviso_segun_canales(
+            conn,
+            end_customer_id=ficha_id,
+            plantilla=PLANTILLA_TURNO_MOVIDO,
+            booking_id=turno_id,
+            inicio=movido.inicio,
+        )
+        await encolar_aviso_negocio(
+            conn, plantilla=PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO, booking_id=turno_id, inicio=movido.inicio
+        )
+    return TurnoMovidoPropio(
+        id=turno_id,
+        resultado=movido.resultado,
+        inicio=movido.inicio.astimezone(ZONA_HORARIA),
+        fin=movido.fin.astimezone(ZONA_HORARIA),
+        inicio_propuesto=_local(movido.inicio_propuesto),
+        fin_propuesto=_local(movido.fin_propuesto),
+        vence_en=_local(movido.cambio_pendiente_expira_at),
+    )
+
+
+async def _exigir_horario_ofrecido(
+    conn: Any,
+    tenant_id: uuid.UUID,
+    ficha_id: uuid.UUID,
+    turno_id: uuid.UUID,
+    nuevo_inicio: datetime,
+    movido: TurnoMovido,
+    ahora: datetime,
+) -> None:
+    """El horario nuevo tiene que ser uno de los que `horarios_para_mover` ofrece, si no `HorarioOcupado`.
+
+    El dominio ya validó el turno (propio, vigente, en plazo, sin cambio pendiente), el pasado, la anticipación y el
+    choque con otros turnos; lo que no mira es la agenda: horario de atención, bloqueos, grilla y profesional o servicio
+    activos. Se comprueba después de él, para que sus errores sigan siendo los que ve la persona, y en la misma
+    transacción: si el horario no sirve, `HorarioOcupado` deshace también el movimiento que el dominio escribió.
+    """
+    fila = await conn.fetchrow(sql.SQL_TURNO_PARA_MOVER, tenant_id, turno_id, ficha_id, ahora)
+    if fila is None:
+        raise TurnoInexistente
+    minutos = await anticipacion_minima_minutos(conn, tenant_id)
+    libre = await horario_libre(
+        conn,
+        profesional_id=fila["professional_id"],
+        servicio_id=fila["service_id"],
+        inicio=nuevo_inicio,
+        duracion_minutos=_minutos(movido.fin - movido.inicio),
+        no_antes_de=ahora + timedelta(minutes=minutos),
+        excluir_turno=turno_id,
+    )
+    if not libre:
+        raise HorarioOcupado
+
+
+def _minutos(duracion: timedelta) -> int:
+    return int(duracion.total_seconds() // 60)
+
+
+def _local(instante: datetime | None) -> datetime | None:
+    return None if instante is None else instante.astimezone(ZONA_HORARIA)
+
+
+async def horarios_para_mover(
+    conn: Any, *, tenant_id: uuid.UUID, ficha_id: uuid.UUID, turno_id: uuid.UUID, rango: Ventana, ahora: datetime
+) -> list[Ventana]:
+    """Los horarios libres del profesional del turno, para el servicio del turno, donde se lo puede mover.
+
+    Solo para un turno de la ficha que todavía se puede cambiar: vigente, dentro del plazo del negocio y sin un cambio
+    esperando respuesta. El turno no cuenta como ocupado (se lo puede correr a un horario que se solape con el actual),
+    su horario actual no se ofrece y se respeta la anticipación mínima del negocio. Cada horario dura lo que dura el
+    turno (mover conserva la duración), no la actual del servicio: lo que se ofrece es el intervalo que se escribiría.
+    El profesional y el servicio salen del turno, nunca del pedido: no hay forma de mirar la agenda de otro con esto.
+    """
+    fila = await conn.fetchrow(sql.SQL_TURNO_PARA_MOVER, tenant_id, turno_id, ficha_id, ahora)
+    if fila is None:
+        raise TurnoInexistente
+    limite = fila["pending_expires_at"]
+    vencido = fila["status"] == "pending" and limite is not None and limite <= ahora
+    if fila["status"] not in ("pending", "confirmed") or vencido:
+        raise TurnoNoVigente
+    try:
+        exigir_plazo(fila["inicio"], ahora, await plazo_cancelacion_horas(conn, tenant_id))
+    except PlazoVencido as error:
+        raise FueraDePlazo(error.horas_plazo) from None
+    if fila["cambio_pendiente"]:
+        raise CambioPedido
+    minutos = await anticipacion_minima_minutos(conn, tenant_id)
+    libres = await calcular_huecos(
+        conn,
+        fila["professional_id"],
+        fila["service_id"],
+        rango,
+        no_antes_de=ahora + timedelta(minutes=minutos),
+        excluir_turno=turno_id,
+        duracion_minutos=_minutos(fila["fin"] - fila["inicio"]),
+    )
+    return [h for h in libres if h.inicio != fila["inicio"]]

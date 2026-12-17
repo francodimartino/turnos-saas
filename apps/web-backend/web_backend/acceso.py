@@ -13,8 +13,10 @@ a un servicio externo: el envío del email y la verificación del captcha los ha
 Nada de lo que identifica a la persona se guarda en claro: el email y la IP se guardan como HMAC-SHA-256 con la
 clave del servicio (`WEB_CLAVE_HMAC`, que la base no ve), igual que el código; el token de la cookie, de 256 bits
 aleatorios, solo como SHA-256. Cada hash lleva su propio dominio y el negocio, así el mismo valor no coincide entre
-usos ni entre negocios. El código usa `secrets` y se compara con `hmac.compare_digest`; si no hay un código para
-comparar, igual se compara contra uno de relleno, para que la respuesta no dependa de si el email pidió un código.
+usos ni entre negocios (la única excepción es el email del tope general entre negocios: lleva su propio dominio y no
+el negocio, justamente para poder sumarlo, y no coincide con ningún otro hash). El código usa `secrets` y se compara
+con `hmac.compare_digest`; si no hay un código para comparar, igual se compara contra uno de relleno, para que la
+respuesta no dependa de si el email pidió un código.
 
 Cada escritura deja su fila de `audit_log` por `write_audit_log` (el actor `web` y el negocio salen del rol y del
 contexto de la transacción, no de un parámetro); la metadata nunca lleva email, IP, código ni token.
@@ -84,8 +86,11 @@ class TopeDeFallosExcedido(Exception):
 
 @dataclass(frozen=True)
 class LimitesDeCodigos:
+    """Pedidos de código que admite la última hora: por email y por IP en un negocio, y por email en todos juntos."""
+
     por_email: int
     por_ip: int
+    por_email_total: int
 
 
 @dataclass(frozen=True)
@@ -141,6 +146,11 @@ def hash_email(clave: str, tenant_id: uuid.UUID, email: str) -> str:
     return _hmac(clave, "email", str(tenant_id), email)
 
 
+def hash_email_global(clave: str, email: str) -> str:
+    """El email para el tope entre negocios: dominio propio y sin negocio, así no coincide con `hash_email`."""
+    return _hmac(clave, "email_global", email)
+
+
 def hash_ip(clave: str, tenant_id: uuid.UUID, ip: str) -> str:
     return _hmac(clave, "ip", str(tenant_id), ip)
 
@@ -180,7 +190,9 @@ async def pedir_codigo(
     """Registra un pedido de código y devuelve el código en claro, para que quien llama lo envíe.
 
     Existe o no la ficha del email, el camino es el mismo y siempre deja un código (la primera reserva crea la ficha).
-    `TopeExcedido` si el email o la IP ya pidieron el máximo en la última hora: en ese caso no se escribe nada.
+    `TopeExcedido` si el email o la IP ya pidieron el máximo en la última hora en este negocio, o el email ya pidió el
+    máximo sumando todos los negocios: en ese caso no se escribe nada y el pedido no cuenta en ningún tope (el general
+    se consulta y se anota al final, solo si pasaron los otros).
     """
     email_h = hash_email(clave, tenant_id, email)
     # Una IP desconocida no es una persona: no se cuenta como si lo fuera.
@@ -198,6 +210,10 @@ async def pedir_codigo(
     excedidas = [e for e in esperas if e is not None]
     if excedidas:
         raise TopeExcedido(max(excedidas))
+    # Último lock del pedido (lo toma la función, `global:`): siempre después de los de este negocio.
+    general = await conn.fetchrow(sql.SQL_TOPE_GLOBAL_EMAIL, hash_email_global(clave, email), limites.por_email_total)
+    if not general["admitido"]:
+        raise TopeExcedido(int(general["espera_seg"]))
 
     ficha = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
     ficha_id = None if ficha is None else ficha["id"]
