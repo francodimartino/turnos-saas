@@ -18,6 +18,7 @@ describe("estructura de carpetas de src", () => {
       ["compartido", "horarios", "useHorarios.ts"],
       ["compartido", "acceso", "useAccesoPorCodigo.ts"],
       ["compartido", "acceso", "PasoCodigo.tsx"],
+      ["compartido", "acceso", "AccesoConCodigo.tsx"],
       ["compartido", "acceso", "WidgetTurnstile.tsx"],
       ["compartido", "negocio", "ConsultaDeNegocio.tsx"],
       ["compartido", "negocio", "EncabezadoNegocio.tsx"],
@@ -27,6 +28,7 @@ describe("estructura de carpetas de src", () => {
     expect(existsSync(join(SRC, "paginas", "negocio", "horarios"))).toBe(false);
     expect(existsSync(join(SRC, "paginas", "negocio", "reserva", "WidgetTurnstile.tsx"))).toBe(false);
     expect(existsSync(join(SRC, "paginas", "negocio", "reserva", "PasoCodigo.tsx"))).toBe(false);
+    expect(existsSync(join(SRC, "paginas", "misTurnos", "AccesoMisTurnos.tsx"))).toBe(false);
   });
 
   it("no usa shared/ ni features/ en lugar de compartido/ y paginas/", () => {

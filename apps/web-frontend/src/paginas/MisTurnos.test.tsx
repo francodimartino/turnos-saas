@@ -218,7 +218,7 @@ describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
     const campo = await screen.findByLabelText("Código");
     expect(campo).toHaveAttribute("autocomplete", "one-time-code");
     await userEvent.type(campo, "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByRole("article", { name: "Color" })).toBeInTheDocument();
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: null }]);
     expect(cuerpos(b, INICIAR)).toEqual([{ email: "ana@ejemplo.com", codigo: "123456" }]);
@@ -243,7 +243,7 @@ describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
     await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
     await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent("El código no es válido o venció. Revisalo o pedí uno nuevo.");
     expect(alerta).not.toHaveTextContent(/intento/i);
@@ -483,7 +483,7 @@ describe("cancelar un turno", () => {
     await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
     await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByRole("group", { name: "Confirmar la cancelación" })).toBeInTheDocument();
     expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(1);
   });
@@ -633,7 +633,7 @@ describe("mover un turno", () => {
     await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
     await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByRole("radio", { name: "15:30" })).toBeInTheDocument();
     expect(b.cuantas(HUECOS(ID_COLOR))).toBe(2);
   });
@@ -655,7 +655,7 @@ describe("mover un turno", () => {
     await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
     await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByText("Nuevo horario: martes 22 de diciembre, 15:30 hs.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mover el turno" })).toBeEnabled();
   });
