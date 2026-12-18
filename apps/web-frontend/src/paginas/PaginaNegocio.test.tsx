@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { instalarBackend, negocioDePrueba, NO_DISPONIBLE, ORIGEN_API, type RespuestaFalsa } from "../test/falsoBackend";
+import { asentar, instalarBackend, negocioDePrueba, NO_DISPONIBLE, ORIGEN_API, retenida, type RespuestaFalsa } from "../test/falsoBackend";
 
 function Ubicacion() {
   return <p data-testid="ubicacion">{useLocation().pathname}</p>;
@@ -133,17 +133,18 @@ describe("/<slug> anterior", () => {
 
 describe("/<slug>: respuestas que llegan tarde", () => {
   it("la respuesta vieja de un slug no pisa a la del slug nuevo", async () => {
-    let soltarPrimero: (r: RespuestaFalsa) => void = () => {};
+    const primero = retenida();
     instalarBackend({
-      "GET /negocios/barberia-del-centro": () => new Promise<RespuestaFalsa>((r) => (soltarPrimero = r)),
+      "GET /negocios/barberia-del-centro": primero.manejar,
       "GET /negocios/otro-negocio": [{ cuerpo: negocioDePrueba({ slug: "otro-negocio", nombre: "Otro Negocio" }) }],
     });
     irA("/barberia-del-centro");
     await userEvent.click(screen.getByRole("link", { name: "ir a otro negocio" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Otro Negocio" })).toBeInTheDocument();
 
-    soltarPrimero({ cuerpo: negocioDePrueba() });
-    await waitFor(() => expect(screen.getByTestId("ubicacion")).toHaveTextContent("/otro-negocio"));
+    await primero.soltar({ cuerpo: negocioDePrueba() });
+    await asentar();
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent("/otro-negocio");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Otro Negocio");
     expect(screen.queryByText("Barbería del Centro")).not.toBeInTheDocument();
   });
