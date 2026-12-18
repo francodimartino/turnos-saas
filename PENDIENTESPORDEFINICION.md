@@ -30,6 +30,8 @@
 
 - **Mini sitio pago del negocio** — la página pública muestra reserva, datos del local, logo y colores del negocio. Un mini sitio (redes, fotos de trabajos, descripción) se ofrecería como opción paga aparte; queda para después, atado a definir planes y cobro (monetización, arriba). Contexto: `ARCHITECTURE.md` §2.12, §1.3.
 
+- **Texto definitivo de la política de privacidad** — la web de reservas muestra en `agendemos.ar/privacidad` un texto provisorio con un aviso visible, y la versión vigente es `provisoria-1` (`VERSION_POLITICA`, en `apps/web-frontend/src/politica.ts` y `apps/web-backend/web_backend/politica.py`; un test las compara). Antes de abrir la web al público, Franco redacta la política de Agendemos y se reemplaza el texto y la versión en los dos lugares: quienes ya aceptaron la provisoria vuelven a aceptar la nueva en su próxima reserva. Contexto: `ARCHITECTURE.md` §2.12, §1.5.
+
 - **Dashboard de métricas de negocio** (ej. tenants activos, turnos/ventas de la semana, tasa de notificaciones fallidas) — no entró en el MVP del panel admin (§2.11) ni en observabilidad (§6). Si hace falta, se define cuando surja la necesidad concreta.
 
 ## Secciones del SDD todavía sin ronda de definición
