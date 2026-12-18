@@ -1,24 +1,28 @@
 import { useState, type FormEvent } from "react";
-import { CampoEmail, ID_CAMPO_EMAIL } from "../../compartido/acceso/CampoEmail";
-import { normalizarEmail } from "../../compartido/acceso/codigo";
-import { PasoCodigo } from "../../compartido/acceso/PasoCodigo";
-import { useAccesoPorCodigo } from "../../compartido/acceso/useAccesoPorCodigo";
-import { useTurnstile } from "../../compartido/acceso/WidgetTurnstile";
+import { CampoEmail, ID_CAMPO_EMAIL } from "./CampoEmail";
+import { normalizarEmail } from "./codigo";
+import { PasoCodigo } from "./PasoCodigo";
+import { useAccesoPorCodigo } from "./useAccesoPorCodigo";
+import { useTurnstile } from "./WidgetTurnstile";
 
 interface Props {
   slug: string;
+  /** Para qué se pide el código (primer párrafo del formulario). */
+  introduccion: string;
   /** Aviso de por qué hay que ingresar (por ejemplo, que la sesión venció). */
   aviso: string | null;
-  /** El código abrió la sesión. */
+  /** El código se canjeó bien. */
   onSesion: () => void;
+  /** Cómo se canjea el código; por defecto abre la sesión (ver `useAccesoPorCodigo`). */
+  canjear?: (slug: string, email: string, codigo: string, senal: AbortSignal) => Promise<unknown>;
 }
 
-/** Ingreso a "mis turnos": email, verificación anti-bots y código, los mismos pasos que al reservar. */
-export function AccesoMisTurnos({ slug, aviso, onSesion }: Props) {
+/** Ingreso por código de las pantallas con sesión (mis turnos, mis datos): email, verificación anti-bots y código, los mismos pasos que al reservar. */
+export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, canjear }: Props) {
   const [email, setEmail] = useState("");
   const [errorEmail, setErrorEmail] = useState<string | undefined>(undefined);
   const [mensaje, setMensaje] = useState<string | null>(null);
-  const acceso = useAccesoPorCodigo({ slug, onSesion: async () => onSesion() });
+  const acceso = useAccesoPorCodigo({ slug, onSesion: async () => onSesion(), canjear });
 
   if (acceso.fase.tipo === "codigo") {
     return (
@@ -34,6 +38,7 @@ export function AccesoMisTurnos({ slug, aviso, onSesion }: Props) {
   }
   return (
     <FormularioDeIngreso
+      introduccion={introduccion}
       email={email}
       onEmail={setEmail}
       error={errorEmail}
@@ -61,6 +66,7 @@ export function AccesoMisTurnos({ slug, aviso, onSesion }: Props) {
 
 /** El widget vive solo mientras este paso está en pantalla (el token es de un solo uso). */
 function FormularioDeIngreso({
+  introduccion,
   email,
   onEmail,
   error,
@@ -68,6 +74,7 @@ function FormularioDeIngreso({
   enviando,
   onEnviar,
 }: {
+  introduccion: string;
   email: string;
   onEmail: (v: string) => void;
   error: string | undefined;
@@ -84,7 +91,7 @@ function FormularioDeIngreso({
   };
   return (
     <form className="formulario" noValidate onSubmit={(e) => void alEnviar(e)}>
-      <p>Para ver tus turnos, ingresá con el email con el que reservaste. Te mandamos un código.</p>
+      <p>{introduccion}</p>
       {mensaje !== null && (
         <p role="alert" className="mensaje-error">
           {mensaje}

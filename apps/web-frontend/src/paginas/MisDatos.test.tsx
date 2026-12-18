@@ -1,0 +1,415 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App";
+import type { Esquemas } from "../api/tipos";
+import { errorDePrueba, instalarBackend, negocioConEquipo, type RespuestaFalsa } from "../test/falsoBackend";
+
+const SLUG = "barberia-del-centro";
+const NEGOCIO = `GET /negocios/${SLUG}`;
+const VER = `GET /negocios/${SLUG}/mis-datos`;
+const BORRAR = `DELETE /negocios/${SLUG}/mis-datos`;
+const CODIGOS = `POST /negocios/${SLUG}/codigos`;
+const INICIAR = `POST /negocios/${SLUG}/sesion`;
+const REAUTENTICAR = `POST /negocios/${SLUG}/sesion/reautenticar`;
+const MIS_TURNOS = `GET /negocios/${SLUG}/mis-turnos`;
+
+const EMAIL = "ana.gomez@ejemplo.com";
+
+function datos(cambios: Partial<Esquemas["MisDatosOut"]> = {}): RespuestaFalsa {
+  const cuerpo: Esquemas["MisDatosOut"] = {
+    nombre: "Ana Gómez",
+    telefono: "+5493415551234",
+    email: EMAIL,
+    canales: [
+      { canal: "whatsapp", identificador: "+5493415551234", verificado: true },
+      { canal: "telegram", identificador: "98765", verificado: false },
+    ],
+    politica: { version: "2026-03", aceptada_at: "2026-11-03T14:30:00Z" },
+    ...cambios,
+  };
+  return { cuerpo };
+}
+
+const SIN_SESION = errorDePrueba(401, "sesion_invalida");
+const HACE_FALTA_CODIGO = errorDePrueba(403, "requiere_codigo_reciente");
+const CODIGO_ENVIADO: RespuestaFalsa = { status: 202, cuerpo: { estado: "enviado", vigencia_minutos: 10 } };
+const SESION_INICIADA: RespuestaFalsa = { cuerpo: { estado: "sesion_iniciada", expira_en_seg: 2_592_000 } };
+const REAUTENTICADA: RespuestaFalsa = { cuerpo: { estado: "reautenticada" } };
+const BORRADO: RespuestaFalsa = { status: 204 };
+
+function Ubicacion() {
+  const { pathname, search, hash } = useLocation();
+  return <p data-testid="ubicacion">{`${pathname}${search}${hash}`}</p>;
+}
+
+type Rutas = Parameters<typeof instalarBackend>[0];
+
+function backend(rutas: Rutas) {
+  return instalarBackend({ [NEGOCIO]: [{ cuerpo: negocioConEquipo() }], ...rutas });
+}
+
+function abrir(ruta = `/${SLUG}/mis-datos`) {
+  return render(
+    <MemoryRouter initialEntries={[ruta]}>
+      <App />
+      <Ubicacion />
+    </MemoryRouter>,
+  );
+}
+
+const cuerpos = (b: ReturnType<typeof instalarBackend>, clave: string) => b.llamadas.filter((l) => l.clave === clave).map((l) => l.cuerpo);
+
+/** Pide el código con el email de la ficha y lo escribe: el paso común de ingresar y de verificar de nuevo. */
+async function pedirYEscribirCodigo() {
+  await userEvent.type(await screen.findByLabelText("Email"), EMAIL);
+  await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+  await userEvent.type(await screen.findByLabelText("Código"), "123456");
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  delete window.turnstile;
+  document.title = "";
+});
+
+describe("/<slug>/mis-datos: con un código reciente", () => {
+  it("muestra el nombre, el teléfono, el email, los canales y la política aceptada, con la fecha en la hora del negocio", async () => {
+    const b = backend({ [VER]: [datos()] });
+    abrir();
+    expect(await screen.findByRole("heading", { level: 2, name: "Mis datos" })).toBeInTheDocument();
+    const lista = await screen.findByRole("list", { name: "Tus datos" });
+    expect(lista).toHaveTextContent("Nombre");
+    expect(lista).toHaveTextContent("Ana Gómez");
+    expect(lista).toHaveTextContent("Teléfono+5493415551234");
+    expect(lista).toHaveTextContent(`Email${EMAIL}`);
+    const canales = screen.getByRole("list", { name: "Canales de contacto" });
+    const items = within(canales).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("WhatsApp");
+    expect(items[0]).toHaveTextContent("+5493415551234");
+    expect(items[0]).toHaveTextContent("verificado");
+    expect(items[1]).toHaveTextContent("Telegram");
+    expect(items[1]).toHaveTextContent("98765");
+    expect(items[1]).toHaveTextContent("sin verificar");
+    expect(lista).toHaveTextContent("Política de privacidad aceptada");
+    expect(lista).toHaveTextContent("versión 2026-03");
+    expect(lista).toHaveTextContent("martes 3 de noviembre, 11:30 hs");
+    expect(b.llamadas.find((l) => l.clave === VER)?.credentials).toBe("include");
+    expect(b.llamadas.find((l) => l.clave === VER)?.headers.has("Authorization")).toBe(false);
+    await waitFor(() => expect(document.title).toBe("Mis datos — Barbería del Centro"));
+  });
+
+  it("con el navegador en otra zona horaria la fecha de la política sigue siendo la del negocio", async () => {
+    const original = process.env["TZ"];
+    process.env["TZ"] = "Asia/Tokyo";
+    try {
+      backend({ [VER]: [datos()] });
+      abrir();
+      expect(await screen.findByRole("list", { name: "Tus datos" })).toHaveTextContent("martes 3 de noviembre, 11:30 hs");
+    } finally {
+      if (original === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = original;
+    }
+  });
+
+  it("lo que la ficha no tiene se dice sin inventar nada: sin email, sin canales y sin política", async () => {
+    backend({ [VER]: [datos({ email: null, nombre: null, canales: [], politica: null })] });
+    abrir();
+    const lista = await screen.findByRole("list", { name: "Tus datos" });
+    expect(lista).toHaveTextContent("NombreNo cargado");
+    expect(lista).toHaveTextContent("EmailNo cargado");
+    expect(lista).toHaveTextContent("Política de privacidad aceptadaNo hay una política aceptada");
+    expect(screen.getByText("No tenés canales de contacto cargados.")).toBeInTheDocument();
+  });
+
+  it("mientras carga avisa y un error del servidor se puede reintentar", async () => {
+    // El servidor no responde hasta que el test lo suelta: el estado de carga se ve siempre.
+    let soltar: (r: RespuestaFalsa) => void = () => {};
+    let pedidos = 0;
+    backend({
+      [VER]: () => (++pedidos === 1 ? new Promise<RespuestaFalsa>((r) => (soltar = r)) : datos()),
+    });
+    abrir();
+    expect(await screen.findByText("Cargando tus datos…")).toBeInTheDocument();
+    soltar(errorDePrueba(503, "servicio_ocupado", { "Retry-After": "5" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("El servicio no está disponible en este momento. Probá de nuevo en 5 segundos.");
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("list", { name: "Tus datos" })).toBeInTheDocument();
+  });
+
+  it("un nombre reservado como dirección no se trata como negocio", async () => {
+    const b = backend({});
+    abrir("/privacidad/mis-datos");
+    expect(await screen.findByRole("heading", { name: "No encontramos esta página" })).toBeInTheDocument();
+    expect(b.cuantas(VER)).toBe(0);
+  });
+
+  it("ofrece volver a mis turnos y a la página del negocio", async () => {
+    backend({ [VER]: [datos()] });
+    abrir();
+    await screen.findByRole("list", { name: "Tus datos" });
+    expect(screen.getByRole("link", { name: "Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
+    expect(screen.getByRole("link", { name: "Volver a la página del negocio" })).toHaveAttribute("href", `/${SLUG}`);
+  });
+
+  it("desde mis turnos hay un enlace a mis datos", async () => {
+    backend({ [MIS_TURNOS]: [{ cuerpo: { turnos: [] } }] });
+    abrir(`/${SLUG}/mis-turnos`);
+    expect(await screen.findByRole("link", { name: "Mis datos" })).toHaveAttribute("href", `/${SLUG}/mis-datos`);
+  });
+});
+
+describe("/<slug>/mis-datos: hace falta un código reciente", () => {
+  it("si el servidor responde requiere_codigo_reciente pide uno nuevo con el email, lo canjea por reautenticar y muestra los datos", async () => {
+    const b = backend({
+      [VER]: [HACE_FALTA_CODIGO, datos()],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [REAUTENTICAR]: [REAUTENTICADA],
+    });
+    abrir();
+    expect(await screen.findByText(/confirmes de nuevo tu email/)).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Tus datos" })).not.toBeInTheDocument();
+    await pedirYEscribirCodigo();
+    expect(await screen.findByRole("list", { name: "Tus datos" })).toHaveTextContent("Ana Gómez");
+    expect(cuerpos(b, CODIGOS)).toEqual([{ email: EMAIL, turnstile_token: null }]);
+    expect(cuerpos(b, REAUTENTICAR)).toEqual([{ email: EMAIL, codigo: "123456" }]);
+    expect(b.cuantas(INICIAR)).toBe(0);
+    expect(b.cuantas(VER)).toBe(2);
+    expect(b.llamadas.find((l) => l.clave === REAUTENTICAR)?.credentials).toBe("include");
+  });
+
+  it("con Turnstile activo no deja pedir el código hasta resolver el desafío y manda el token", async () => {
+    let opciones: { callback: (t: string) => void } | null = null;
+    vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+    window.turnstile = {
+      render: vi.fn((_c: HTMLElement, o: { callback: (t: string) => void }) => {
+        opciones = o;
+        return "w1";
+      }),
+      reset: vi.fn(),
+      remove: vi.fn(),
+    };
+    const b = backend({ [VER]: [HACE_FALTA_CODIGO], [CODIGOS]: [CODIGO_ENVIADO] });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), EMAIL);
+    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
+    await waitFor(() => expect(opciones).not.toBeNull());
+    opciones!.callback("token-1");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    await screen.findByLabelText("Código");
+    expect(cuerpos(b, CODIGOS)).toEqual([{ email: EMAIL, turnstile_token: "token-1" }]);
+  });
+
+  it("un código rechazado muestra el mensaje genérico y deja pedir otro", async () => {
+    backend({ [VER]: [HACE_FALTA_CODIGO], [CODIGOS]: [CODIGO_ENVIADO], [REAUTENTICAR]: [errorDePrueba(401, "codigo_invalido")] });
+    abrir();
+    await pedirYEscribirCodigo();
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("El código no es válido o venció. Revisalo o pedí uno nuevo.");
+    expect(alerta).not.toHaveTextContent(/intento/i);
+    expect(screen.getByRole("button", { name: "Pedir un código nuevo" })).toBeEnabled();
+  });
+
+  it("si la sesión se vence mientras tanto (sesion_invalida) pasa al ingreso completo con un aviso", async () => {
+    const b = backend({
+      [VER]: [HACE_FALTA_CODIGO, datos()],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [REAUTENTICAR]: [SIN_SESION],
+      [INICIAR]: [SESION_INICIADA],
+    });
+    abrir();
+    await pedirYEscribirCodigo();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció. Ingresá de nuevo con tu email.");
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(b.cuantas(INICIAR)).toBe(0);
+  });
+});
+
+describe("/<slug>/mis-datos: sin sesión", () => {
+  it("pide el email, manda el código, abre la sesión con POST /sesion y muestra los datos", async () => {
+    const b = backend({ [VER]: [SIN_SESION, datos()], [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [SESION_INICIADA] });
+    abrir();
+    expect(await screen.findByText(/Para ver o borrar tus datos, ingresá con el email con el que reservaste/)).toBeInTheDocument();
+    await pedirYEscribirCodigo();
+    expect(await screen.findByRole("list", { name: "Tus datos" })).toHaveTextContent("Ana Gómez");
+    expect(cuerpos(b, INICIAR)).toEqual([{ email: EMAIL, codigo: "123456" }]);
+    expect(b.cuantas(REAUTENTICAR)).toBe(0);
+  });
+});
+
+describe("borrar mis datos", () => {
+  async function abrirConfirmacion() {
+    await screen.findByRole("list", { name: "Tus datos" });
+    await userEvent.click(screen.getByRole("button", { name: "Borrar mis datos" }));
+    return screen.findByRole("group", { name: "¿Borrar tus datos?" });
+  }
+
+  it("pide confirmación con el texto de qué se borra y no manda nada hasta confirmar; volver la cierra", async () => {
+    const b = backend({ [VER]: [datos()], [BORRAR]: [BORRADO] });
+    abrir();
+    const confirmacion = await abrirConfirmacion();
+    expect(confirmacion).toHaveTextContent("Se borran tu nombre, tu teléfono, tu email y la política de privacidad que aceptaste.");
+    expect(confirmacion).toHaveTextContent("Se borran tus canales de contacto.");
+    expect(confirmacion).toHaveTextContent("Se cierran todas tus sesiones, en este y en otros dispositivos.");
+    expect(confirmacion).toHaveTextContent("Se cancelan tus turnos pendientes de aprobación que todavía no empezaron.");
+    expect(confirmacion).toHaveTextContent("Tus turnos confirmados quedan en la agenda del negocio, sin tus datos.");
+    expect(confirmacion).toHaveTextContent("No se puede deshacer.");
+    expect(b.cuantas(BORRAR)).toBe(0);
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "No, volver" }));
+    expect(screen.queryByRole("group", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Borrar mis datos" })).toHaveFocus();
+    expect(b.cuantas(BORRAR)).toBe(0);
+  });
+
+  it("al confirmar llama al DELETE una sola vez aunque se toque dos veces, vuelve a la página del negocio y avisa que la sesión terminó", async () => {
+    // El servidor no responde hasta que el test lo suelta: el pedido sigue en vuelo durante los dos toques.
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((r) => (soltar = r));
+    const b = backend({
+      [VER]: [datos()],
+      [BORRAR]: async () => {
+        await retenida;
+        return BORRADO;
+      },
+    });
+    abrir();
+    const confirmacion = await abrirConfirmacion();
+    await userEvent.dblClick(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
+    expect(screen.getByRole("button", { name: "Borrando…" })).toBeDisabled();
+    soltar();
+    expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent(new RegExp(`^/${SLUG}$`));
+    expect(await screen.findByRole("heading", { level: 1, name: "Barbería del Centro" })).toBeInTheDocument();
+    expect(b.cuantas(BORRAR)).toBe(1);
+    const llamada = b.llamadas.find((l) => l.clave === BORRAR);
+    expect(llamada?.credentials).toBe("include");
+    expect(llamada?.cuerpo).toBeUndefined();
+    expect(screen.queryByText("Ana Gómez")).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(EMAIL);
+  });
+
+  it("el aviso de borrado no depende de la dirección ni del almacenamiento: al recargar la página del negocio ya no está", async () => {
+    backend({ [VER]: [datos()], [BORRAR]: [BORRADO] });
+    const { unmount } = abrir();
+    await userEvent.click(await screen.findByRole("button", { name: "Borrar mis datos" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Sí, borrar mis datos" }));
+    await screen.findByText("Borramos tus datos y cerramos tu sesión.");
+    unmount();
+    backend({});
+    abrir(`/${SLUG}`);
+    await screen.findByRole("heading", { level: 1, name: "Barbería del Centro" });
+    expect(screen.queryByText("Borramos tus datos y cerramos tu sesión.")).not.toBeInTheDocument();
+  });
+
+  it("con el código vencido (403) pide verificar de nuevo, explica por qué y después de verificar vuelve a los datos sin borrar nada", async () => {
+    const b = backend({
+      [VER]: [datos()],
+      [BORRAR]: [HACE_FALTA_CODIGO, BORRADO],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [REAUTENTICAR]: [REAUTENTICADA],
+    });
+    abrir();
+    const confirmacion = await abrirConfirmacion();
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
+    expect(await screen.findByText(/Pasaron más de 10 minutos desde que confirmaste tu código/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
+    await pedirYEscribirCodigo();
+    expect(await screen.findByRole("list", { name: "Tus datos" })).toBeInTheDocument();
+    expect(cuerpos(b, REAUTENTICAR)).toEqual([{ email: EMAIL, codigo: "123456" }]);
+    // Nada se borra solo: hay que confirmar otra vez.
+    expect(b.cuantas(BORRAR)).toBe(1);
+    expect(screen.queryByRole("group", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Borrar mis datos" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Sí, borrar mis datos" }));
+    expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
+    expect(b.cuantas(BORRAR)).toBe(2);
+  });
+
+  it("con la sesión vencida (401) vuelve al ingreso con un aviso", async () => {
+    backend({ [VER]: [datos()], [BORRAR]: [SIN_SESION] });
+    abrir();
+    const confirmacion = await abrirConfirmacion();
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció. Ingresá de nuevo con tu email.");
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.queryByText("Ana Gómez")).not.toBeInTheDocument();
+  });
+
+  it("si el servidor no puede borrar ahora (503 borrado_no_disponible) lo dice, no borra nada y deja reintentar", async () => {
+    const b = backend({
+      [VER]: [datos()],
+      [BORRAR]: [{ status: 503, cuerpo: { detail: { codigo: "borrado_no_disponible", mensaje: "x" } }, headers: { "Retry-After": "30" } }, BORRADO],
+    });
+    abrir();
+    const confirmacion = await abrirConfirmacion();
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("No pudimos borrar tus datos ahora. Tus datos siguen como estaban. Probá de nuevo en 30 segundos.");
+    expect(screen.getByRole("list", { name: "Tus datos" })).toHaveTextContent("Ana Gómez");
+    await userEvent.click(screen.getByRole("button", { name: "Sí, borrar mis datos" }));
+    expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
+    expect(b.cuantas(BORRAR)).toBe(2);
+  });
+
+  it("sin conexión avisa que no se borró nada y deja reintentar", async () => {
+    let falla = true;
+    backend({
+      [VER]: [datos()],
+      [BORRAR]: () => {
+        if (falla) throw new TypeError("Failed to fetch");
+        return BORRADO;
+      },
+    });
+    abrir();
+    const confirmacion = await abrirConfirmacion();
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor. Revisá tu internet e intentá de nuevo. Tus datos siguen como estaban.");
+    falla = false;
+    await userEvent.click(screen.getByRole("button", { name: "Sí, borrar mis datos" }));
+    expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
+  });
+});
+
+describe("nada personal queda en el navegador ni en la dirección", () => {
+  it("ni mostrando los datos, ni verificando el código, ni borrándolos: almacenamiento, cookies de JavaScript y dirección sin datos personales", async () => {
+    const b = backend({
+      [VER]: [HACE_FALTA_CODIGO, datos()],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [REAUTENTICAR]: [REAUTENTICADA],
+      [BORRAR]: [BORRADO],
+    });
+    const direcciones: string[] = [];
+    const sinPersonales = () => {
+      expect(localStorage.length).toBe(0);
+      expect(sessionStorage.length).toBe(0);
+      expect(document.cookie).toBe("");
+      const ubicacion = screen.getByTestId("ubicacion").textContent ?? "";
+      direcciones.push(ubicacion);
+      for (const dato of ["Ana", "G%C3%B3mez", "Gómez", "ana.gomez", "ejemplo.com", "5493415551234", "98765", "123456"]) {
+        expect(ubicacion).not.toContain(dato);
+        expect(document.location.href).not.toContain(dato);
+      }
+      expect(document.location.search + document.location.hash).toBe("");
+    };
+    abrir();
+    await screen.findByLabelText("Email");
+    sinPersonales();
+    await pedirYEscribirCodigo();
+    await screen.findByRole("list", { name: "Tus datos" });
+    sinPersonales();
+    await userEvent.click(screen.getByRole("button", { name: "Borrar mis datos" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Sí, borrar mis datos" }));
+    await screen.findByText("Borramos tus datos y cerramos tu sesión.");
+    sinPersonales();
+    expect(direcciones).toEqual([`/${SLUG}/mis-datos`, `/${SLUG}/mis-datos`, `/${SLUG}`]);
+    // Los pedidos tampoco llevan datos en la dirección: el email y el código viajan en el cuerpo.
+    for (const llamada of b.llamadas) {
+      expect(new URL(llamada.url).search).toBe("");
+      expect(llamada.headers.has("Authorization")).toBe(false);
+    }
+  });
+});

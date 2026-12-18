@@ -127,6 +127,11 @@ button.boton.boton-secundario {
   border: 2px solid #0b4f8a;
 }
 
+button.boton.boton-peligro {
+  background: #9b1c1c;
+  color: #fff;
+}
+
 .acciones {
   display: flex;
   flex-wrap: wrap;
@@ -165,4 +170,12 @@ button.boton.boton-secundario {
   50% {
     opacity: 0.55;
   }
+}
+
+.aviso-resultado {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-left: 0.5rem solid var(--secundario, #b45309);
+  background: #fff;
+  font-weight: 600;
 }

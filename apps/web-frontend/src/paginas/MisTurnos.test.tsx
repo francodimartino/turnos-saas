@@ -109,6 +109,24 @@ describe("/<slug>/mis-turnos: con sesión", () => {
     await waitFor(() => expect(document.title).toBe("Mis turnos — Barbería del Centro"));
   });
 
+  it("los turnos se muestran por horario de inicio, venga como venga la lista del servidor", async () => {
+    backend({ [MIS_TURNOS]: [lista(T_CORTE, T_CAMBIO, T_COLOR)] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    const nombres = screen.getAllByRole("article").map((a) => within(a).getByRole("heading").textContent);
+    expect(nombres).toEqual(["Color", "Peinado", "Corte de pelo"]);
+  });
+
+  it("dos turnos con el mismo inicio quedan siempre en el mismo orden, el de su id", async () => {
+    const igual = { inicio: "2026-12-21T11:00:00-03:00", fin: "2026-12-21T11:30:00-03:00" };
+    const a = turno({ id: "00000000-0000-4000-8000-00000000000a", servicio: "Barba", ...igual });
+    const b = turno({ id: "00000000-0000-4000-8000-00000000000b", servicio: "Corte de pelo", ...igual });
+    backend({ [MIS_TURNOS]: [lista(b, a)] });
+    abrir();
+    await screen.findByRole("article", { name: "Barba" });
+    expect(screen.getAllByRole("article").map((x) => within(x).getByRole("heading").textContent)).toEqual(["Barba", "Corte de pelo"]);
+  });
+
   it("con el navegador en otra zona horaria los turnos se ven en la hora del negocio", async () => {
     const original = process.env["TZ"];
     process.env["TZ"] = "Asia/Tokyo";
@@ -200,7 +218,7 @@ describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
     const campo = await screen.findByLabelText("Código");
     expect(campo).toHaveAttribute("autocomplete", "one-time-code");
     await userEvent.type(campo, "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByRole("article", { name: "Color" })).toBeInTheDocument();
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: null }]);
     expect(cuerpos(b, INICIAR)).toEqual([{ email: "ana@ejemplo.com", codigo: "123456" }]);
@@ -225,7 +243,7 @@ describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
     await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
     await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent("El código no es válido o venció. Revisalo o pedí uno nuevo.");
     expect(alerta).not.toHaveTextContent(/intento/i);
@@ -342,10 +360,13 @@ describe("cancelar un turno", () => {
   });
 
   it("un doble toque en confirmar manda un solo pedido y mientras tanto nada más actúa", async () => {
+    // El servidor no responde hasta que el test lo suelta: el pedido sigue en vuelo durante los dos toques.
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((r) => (soltar = r));
     const b = backend({
       [MIS_TURNOS]: [lista(T_COLOR, T_CORTE), lista(T_CORTE)],
       [CANCELAR(ID_COLOR)]: async () => {
-        await new Promise((r) => setTimeout(r, 40));
+        await retenida;
         return { cuerpo: {} };
       },
     });
@@ -356,14 +377,14 @@ describe("cancelar un turno", () => {
     expect(screen.getByRole("button", { name: "Cancelando…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeDisabled();
     expect(tarjeta("Corte de pelo").getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    soltar();
     await screen.findByText(/Cancelaste tu turno de Color/);
     expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(1);
   });
 
   it("409 fuera_de_plazo: dice que contacte al negocio con las horas del plazo y no cambia la lista", async () => {
-    const b = backend({ [MIS_TURNOS]: [lista(T_COLOR)], [CANCELAR(ID_COLOR)]: [errorDePrueba(409, "fuera_de_plazo")] });
-    // El servidor manda `horas_plazo` en el detalle.
-    b.llamadas.length = 0;
+    // Sin `horas_plazo` en el detalle: el texto no dice cuántas horas.
+    backend({ [MIS_TURNOS]: [lista(T_COLOR)], [CANCELAR(ID_COLOR)]: [errorDePrueba(409, "fuera_de_plazo")] });
     abrir();
     await screen.findByRole("article", { name: "Color" });
     await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
@@ -466,7 +487,7 @@ describe("cancelar un turno", () => {
     await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
     await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByRole("group", { name: "Confirmar la cancelación" })).toBeInTheDocument();
     expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(1);
   });
@@ -546,15 +567,19 @@ describe("mover un turno", () => {
   });
 
   it("un doble toque en 'Mover el turno' manda un solo pedido", async () => {
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((r) => (soltar = r));
     const b = await abrirMover({
       [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
       [MOVER(ID_COLOR)]: async () => {
-        await new Promise((r) => setTimeout(r, 40));
+        await retenida;
         return { cuerpo: { id: ID_COLOR, resultado: "movido", inicio: HORARIOS[1], fin: HORARIOS[1], inicio_propuesto: null, fin_propuesto: null, cambio_vence_en: null } };
       },
     });
     await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
     await userEvent.dblClick(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(screen.getByRole("button", { name: "Moviendo…" })).toBeDisabled();
+    soltar();
     await screen.findByText(/Listo: tu turno de Color/);
     expect(b.cuantas(MOVER(ID_COLOR))).toBe(1);
   });
@@ -616,7 +641,7 @@ describe("mover un turno", () => {
     await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
     await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByRole("radio", { name: "15:30" })).toBeInTheDocument();
     expect(b.cuantas(HUECOS(ID_COLOR))).toBe(2);
   });
@@ -638,7 +663,7 @@ describe("mover un turno", () => {
     await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
     await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByText("Nuevo horario: martes 22 de diciembre, 15:30 hs.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mover el turno" })).toBeEnabled();
   });

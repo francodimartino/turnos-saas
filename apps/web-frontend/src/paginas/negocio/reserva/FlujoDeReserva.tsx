@@ -253,6 +253,7 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
                 vigenciaMin={acceso.fase.vigenciaMin}
                 mensaje={acceso.mensaje}
                 enviando={ocupado}
+                textoConfirmar="Confirmar y reservar"
                 onConfirmar={(codigo) => void acceso.confirmar(codigo)}
                 onPedirOtro={() => {
                   acceso.pedirOtro();

@@ -6,7 +6,7 @@ import { cerrarSesion } from "../../api/sesion";
 import { cancelarTurno, moverTurno, verMisTurnos, type TurnoPropio } from "../../api/turnos";
 import { describirInstante, instanteDe, zonaValida } from "../../compartido/horarios/fechas";
 import type { Horario } from "../../compartido/horarios/tipos";
-import { AccesoMisTurnos } from "./AccesoMisTurnos";
+import { AccesoConCodigo } from "../../compartido/acceso/AccesoConCodigo";
 import { falloDeTurno, mensajeAlCerrarSesion, mensajeAlListar, type FalloDeTurno } from "./mensajes";
 import { TarjetaDeTurno, type PanelDeTurno } from "./TarjetaDeTurno";
 import "./misTurnos.css";
@@ -21,6 +21,12 @@ type Lista =
 interface Accion {
   turnoId: string;
   panel: PanelDeTurno;
+}
+
+/** Del más próximo al más lejano; a igual inicio, por id: el orden no depende de cómo los mande el servidor. */
+function porInicio(turnos: readonly TurnoPropio[]): TurnoPropio[] {
+  const ms = (t: TurnoPropio) => instanteDe(t.inicio)?.getTime() ?? Number.POSITIVE_INFINITY;
+  return [...turnos].sort((a, b) => ms(a) - ms(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 function texto(iso: string, zona: string): string {
@@ -58,7 +64,7 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
     verMisTurnos(slug, c.signal).then(
       (turnos) => {
         if (c.signal.aborted) return;
-        setLista({ tipo: "listo", turnos });
+        setLista({ tipo: "listo", turnos: porInicio(turnos) });
         // Un panel abierto de un turno que ya no está en la lista se cierra.
         setAccion((a) => (a !== null && turnos.some((t) => t.id === a.turnoId) ? a : null));
       },
@@ -174,9 +180,14 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
       <div className="mis-turnos-cabecera">
         <h2 id="mis-turnos-titulo">Mis turnos</h2>
         {lista.tipo === "listo" && (
-          <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={() => void alCerrarSesion()}>
-            Cerrar sesión
-          </button>
+          <div className="acciones">
+            <Link to={`/${slug}/mis-datos`} className="boton boton-secundario">
+              Mis datos
+            </Link>
+            <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={() => void alCerrarSesion()}>
+              Cerrar sesión
+            </button>
+          </div>
         )}
       </div>
 
@@ -215,8 +226,9 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
       )}
 
       {lista.tipo === "sin_sesion" && (
-        <AccesoMisTurnos
+        <AccesoConCodigo
           slug={slug}
+          introduccion="Para ver tus turnos, ingresá con el email con el que reservaste. Te mandamos un código."
           aviso={avisoDeIngreso}
           onSesion={() => {
             setAvisoDeIngreso(null);

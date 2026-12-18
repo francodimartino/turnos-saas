@@ -21,14 +21,6 @@
   margin: 0;
 }
 
-.aviso-resultado {
-  margin: 0;
-  padding: 0.75rem 1rem;
-  border-left: 0.5rem solid var(--secundario, #b45309);
-  background: #fff;
-  font-weight: 600;
-}
-
 .lista-turnos {
   display: grid;
   gap: 1rem;
@@ -118,11 +110,6 @@
 
 .panel-nota {
   color: #52606d;
-}
-
-button.boton.boton-peligro {
-  background: #9b1c1c;
-  color: #fff;
 }
 
 .mis-turnos-vacio p:first-child {

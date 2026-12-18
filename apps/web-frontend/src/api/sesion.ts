@@ -35,6 +35,14 @@ export function iniciarSesion(slug: string, email: string, codigo: string, senal
   return solicitar<SesionIniciada>(`${rutaNegocio(slug)}/sesion`, { metodo: "POST", cuerpo: { email, codigo }, senal });
 }
 
+/**
+ * `POST /negocios/{slug}/sesion/reautenticar`: con la sesión vigente, canjea un código nuevo para volver a verificar el email
+ * (lo piden ver y borrar los propios datos). El email tiene que ser el de la ficha.
+ */
+export function reautenticar(slug: string, email: string, codigo: string, senal?: AbortSignal): Promise<Esquemas["ReautenticadaOut"]> {
+  return solicitar<Esquemas["ReautenticadaOut"]>(`${rutaNegocio(slug)}/sesion/reautenticar`, { metodo: "POST", cuerpo: { email, codigo }, senal });
+}
+
 /** `POST /negocios/{slug}/sesion/cerrar`: revoca la sesión y el servidor borra la cookie. Sin sesión (401) ya está cerrada. */
 export async function cerrarSesion(slug: string, senal?: AbortSignal): Promise<void> {
   try {

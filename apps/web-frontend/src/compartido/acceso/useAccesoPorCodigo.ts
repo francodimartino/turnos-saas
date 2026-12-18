@@ -8,6 +8,8 @@ interface Parametros {
   slug: string;
   /** Se llama (con la señal de cancelación) cuando el código abrió la sesión; el acceso sigue "enviando" hasta que termine. */
   onSesion: (senal: AbortSignal) => Promise<void>;
+  /** Cómo se canjea el código: por defecto abre la sesión; otra pantalla puede volver a verificar la que ya tiene. */
+  canjear?: (slug: string, email: string, codigo: string, senal: AbortSignal) => Promise<unknown>;
 }
 
 /**
@@ -15,17 +17,19 @@ interface Parametros {
  * sesión, que el servidor deja en una cookie `HttpOnly` (acá nunca se lee). Un solo pedido a la vez: el segundo toque llega
  * antes de que el botón se deshabilite y no hace nada. Lo que se dibuja (el formulario de datos) lo pone cada pantalla.
  */
-export function useAccesoPorCodigo({ slug, onSesion }: Parametros) {
+export function useAccesoPorCodigo({ slug, onSesion, canjear = iniciarSesion }: Parametros) {
   const [fase, setFase] = useState<FaseDeAcceso>({ tipo: "datos" });
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
   const alSesion = useRef(onSesion);
+  const alCanjear = useRef(canjear);
 
   useEffect(() => {
     alSesion.current = onSesion;
-  }, [onSesion]);
+    alCanjear.current = canjear;
+  }, [onSesion, canjear]);
 
   useEffect(() => {
     const c = new AbortController();
@@ -75,7 +79,7 @@ export function useAccesoPorCodigo({ slug, onSesion }: Parametros) {
       return ejecutar(async (senal) => {
         setMensaje(null);
         try {
-          await iniciarSesion(slug, email, codigo, senal);
+          await alCanjear.current(slug, email, codigo, senal);
         } catch (e) {
           if (!senal.aborted) setMensaje(falloAlIngresarCodigo(e).mensaje);
           return;
