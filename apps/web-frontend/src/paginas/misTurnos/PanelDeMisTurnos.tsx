@@ -23,6 +23,12 @@ interface Accion {
   panel: PanelDeTurno;
 }
 
+/** Del más próximo al más lejano; a igual inicio, por id: el orden no depende de cómo los mande el servidor. */
+function porInicio(turnos: readonly TurnoPropio[]): TurnoPropio[] {
+  const ms = (t: TurnoPropio) => instanteDe(t.inicio)?.getTime() ?? Number.POSITIVE_INFINITY;
+  return [...turnos].sort((a, b) => ms(a) - ms(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 function texto(iso: string, zona: string): string {
   const instante = instanteDe(iso);
   return instante === null ? "" : describirInstante(instante, zona);
@@ -58,7 +64,7 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
     verMisTurnos(slug, c.signal).then(
       (turnos) => {
         if (c.signal.aborted) return;
-        setLista({ tipo: "listo", turnos });
+        setLista({ tipo: "listo", turnos: porInicio(turnos) });
         // Un panel abierto de un turno que ya no está en la lista se cierra.
         setAccion((a) => (a !== null && turnos.some((t) => t.id === a.turnoId) ? a : null));
       },
