@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { verHuecos, type Huecos } from "../../api/negocios";
-import { mensajeDeErrorDeHorarios } from "./horarios/errores";
-import { fechaEnZona, instanteDe, msHastaMedianoche, sumarDias } from "./horarios/fechas";
-import type { EstadoDeHorarios, Horario } from "./horarios/tipos";
+import type { Huecos } from "../../api/negocios";
+import { mensajeDeErrorDeHorarios } from "./errores";
+import { fechaEnZona, instanteDe, msHastaMedianoche, sumarDias } from "./fechas";
+import type { EstadoDeHorarios, Horario } from "./tipos";
 
 /** Días que abarca la consulta: el máximo que acepta el backend en un pedido, contando hoy. */
 export const DIAS_CONSULTADOS = 31;
@@ -53,22 +53,30 @@ export function unirHorarios(porProfesional: readonly { profesionalId: string; h
   return [...porInicio.entries()].sort(([a], [b]) => a - b).map(([, h]) => h);
 }
 
+/** De dónde salen los horarios libres: un profesional de un servicio, un turno propio que se quiere mover... */
+export interface FuenteDeHorarios {
+  /** Identifica a la fuente en `Horario.profesionales` (el id del profesional, el del turno...). */
+  id: string;
+  /** Nombre para el aviso cuando esta fuente falla y las demás no. */
+  nombre: string;
+  consultar: (rango: { desde: string; hasta: string }, senal: AbortSignal) => Promise<Huecos>;
+}
+
 interface Parametros {
-  slug: string;
-  servicioId: string;
-  /** Profesionales a consultar: uno, o todos los del servicio si se eligió "cualquiera". */
-  profesionales: readonly { id: string; nombre: string }[];
+  /** Debe ser el mismo arreglo mientras no cambie la elección (es dependencia de la consulta). */
+  fuentes: readonly FuenteDeHorarios[];
   zonaHoraria: string;
 }
 
 /**
- * Horarios libres de un servicio para uno o varios profesionales, de hoy a 30 días adelante en el calendario del negocio.
+ * Horarios libres de una o varias fuentes, de hoy a 30 días adelante en el calendario del negocio.
  *
- * Quien lo usa lo monta con una `key` que cambia con el servicio y los profesionales: así una respuesta vieja nunca
- * pisa a la nueva (el pedido en vuelo se cancela al desmontar). Si algún profesional falla y otros no, se muestran los
- * horarios que llegaron con un aviso; si fallan todos, es un error. Al pasar la medianoche del negocio se consulta de nuevo.
+ * Quien lo usa lo monta con una `key` que cambia con la elección: así una respuesta vieja nunca pisa a la nueva (el
+ * pedido en vuelo se cancela al desmontar). Si una fuente falla y otras no, se muestran los horarios que llegaron con un
+ * aviso; si fallan todas, es un error (con la causa, para quien necesite distinguirla). Al pasar la medianoche del
+ * negocio se consulta de nuevo.
  */
-export function useHorarios({ slug, servicioId, profesionales, zonaHoraria }: Parametros): {
+export function useHorarios({ fuentes, zonaHoraria }: Parametros): {
   estado: EstadoDeHorarios;
   reintentar: () => void;
 } {
@@ -80,17 +88,15 @@ export function useHorarios({ slug, servicioId, profesionales, zonaHoraria }: Pa
   useEffect(() => {
     const control = new AbortController();
     const hasta = sumarDias(hoy, DIAS_CONSULTADOS - 1);
-    const tareas = profesionales.map(
-      (p) => () => verHuecos(slug, { servicioId, profesionalId: p.id, desde: hoy, hasta }, control.signal),
-    );
+    const tareas = fuentes.map((f) => () => f.consultar({ desde: hoy, hasta }, control.signal));
     void correrConLimite<Huecos>(tareas, PEDIDOS_SIMULTANEOS, control.signal).then((resultados) => {
       if (control.signal.aborted) return;
       const juntos: Resultado[] = resultados.map((r) => (r.ok ? { ok: true, huecos: r.valor } : r));
-      const buenos = juntos.flatMap((r, i) => (r.ok ? [{ profesionalId: profesionales[i]!.id, huecos: r.huecos }] : []));
-      const fallidos = juntos.flatMap((r, i) => (r.ok ? [] : [{ nombre: profesionales[i]!.nombre, error: r.error }]));
+      const buenos = juntos.flatMap((r, i) => (r.ok ? [{ profesionalId: fuentes[i]!.id, huecos: r.huecos }] : []));
+      const fallidos = juntos.flatMap((r, i) => (r.ok ? [] : [{ nombre: fuentes[i]!.nombre, error: r.error }]));
       if (buenos.length === 0) {
         const primero = fallidos[0];
-        setGuardado({ clave, estado: { tipo: "error", mensaje: mensajeDeErrorDeHorarios(primero?.error) } });
+        setGuardado({ clave, estado: { tipo: "error", mensaje: mensajeDeErrorDeHorarios(primero?.error), causa: primero?.error } });
         return;
       }
       const aviso =
@@ -100,7 +106,7 @@ export function useHorarios({ slug, servicioId, profesionales, zonaHoraria }: Pa
       setGuardado({ clave, estado: { tipo: "listo", horarios: unirHorarios(buenos), hoy, dias: DIAS_CONSULTADOS, aviso } });
     });
     return () => control.abort();
-  }, [slug, servicioId, profesionales, hoy, intento, clave]);
+  }, [fuentes, hoy, intento, clave]);
 
   // Al empezar un día nuevo en el negocio, los días mostrados dejan de ser los de hoy.
   useEffect(() => {

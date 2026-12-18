@@ -1,7 +1,8 @@
-import { useEffect } from "react";
-import { SelectorDeHorarios } from "./horarios/SelectorDeHorarios";
-import type { Horario } from "./horarios/tipos";
-import { useHorarios } from "./useHorarios";
+import { useEffect, useMemo } from "react";
+import { verHuecos } from "../../api/negocios";
+import { SelectorDeHorarios } from "../../compartido/horarios/SelectorDeHorarios";
+import type { Horario } from "../../compartido/horarios/tipos";
+import { useHorarios } from "../../compartido/horarios/useHorarios";
 
 interface Props {
   slug: string;
@@ -20,7 +21,17 @@ interface Props {
  * servicio y los profesionales: al cambiar cualquiera se descarta todo lo de adentro (día elegido, pedidos en vuelo).
  */
 export function HorariosDelServicio({ slug, servicioId, profesionales, zonaHoraria, elegido, onElegir, onActualizados }: Props) {
-  const { estado, reintentar } = useHorarios({ slug, servicioId, profesionales, zonaHoraria });
+  const fuentes = useMemo(
+    () =>
+      profesionales.map((p) => ({
+        id: p.id,
+        nombre: p.nombre,
+        consultar: (rango: { desde: string; hasta: string }, senal: AbortSignal) =>
+          verHuecos(slug, { servicioId, profesionalId: p.id, ...rango }, senal),
+      })),
+    [slug, servicioId, profesionales],
+  );
+  const { estado, reintentar } = useHorarios({ fuentes, zonaHoraria });
   useEffect(() => {
     if (estado.tipo === "listo") onActualizados(estado.horarios);
   }, [estado, onActualizados]);

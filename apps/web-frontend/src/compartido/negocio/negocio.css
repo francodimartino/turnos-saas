@@ -1,0 +1,119 @@
+/* Encabezado del negocio (logo, nombre, dirección) y base de las páginas con los colores del negocio. */
+
+.pagina-negocio {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.pagina-negocio h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  overflow-wrap: anywhere;
+}
+
+.pagina-negocio h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.75rem;
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.encabezado-negocio {
+  box-sizing: border-box;
+  padding: 1.25rem;
+  border: 2px solid var(--acento);
+  border-bottom: 0.5rem solid var(--secundario);
+  border-radius: 1rem;
+  background: var(--principal);
+  color: var(--texto-principal);
+}
+
+.encabezado-contenido {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.encabezado-textos {
+  min-width: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.logo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 4.5rem;
+  height: 4.5rem;
+  padding: 0.3rem;
+  border-radius: 1rem;
+  background: #fff;
+  overflow: hidden;
+}
+
+.logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.logo-inicial {
+  font-size: 2rem;
+  font-weight: 700;
+  color: #1f2933;
+}
+
+.direccion,
+.atienden {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.direccion {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.direccion svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+
+.atienden-rotulo {
+  font-weight: 700;
+}
+
+.negocio-cargando {
+  display: grid;
+  gap: 1rem;
+}
+
+.esqueleto-encabezado {
+  height: 8.5rem;
+}
+
+.esqueleto-opcion {
+  height: 4.5rem;
+}
+
+@media (min-width: 40rem) {
+  .pagina-negocio h1 {
+    font-size: 2rem;
+  }
+
+  .encabezado-negocio {
+    padding: 1.75rem;
+  }
+
+  .logo {
+    width: 6rem;
+    height: 6rem;
+  }
+}

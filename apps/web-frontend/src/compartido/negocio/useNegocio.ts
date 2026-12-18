@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ErrorApi, ErrorRed } from "../api/cliente";
-import { verNegocio, type Negocio } from "../api/negocios";
+import { ErrorApi, ErrorRed } from "../../api/cliente";
+import { verNegocio, type Negocio } from "../../api/negocios";
 
 export type EstadoNegocio =
   | { tipo: "cargando" }

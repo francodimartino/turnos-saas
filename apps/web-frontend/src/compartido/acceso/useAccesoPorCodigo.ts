@@ -1,0 +1,96 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { iniciarSesion, pedirCodigo } from "../../api/sesion";
+import { falloAlIngresarCodigo, falloAlPedirCodigo, type FalloAlPedirCodigo } from "./mensajes";
+
+export type FaseDeAcceso = { tipo: "datos" } | { tipo: "codigo"; email: string; vigenciaMin: number };
+
+interface Parametros {
+  slug: string;
+  /** Se llama (con la señal de cancelación) cuando el código abrió la sesión; el acceso sigue "enviando" hasta que termine. */
+  onSesion: (senal: AbortSignal) => Promise<void>;
+}
+
+/**
+ * Pasos del acceso por código de un negocio: pedir el código al email (con la verificación anti-bots) y canjearlo por una
+ * sesión, que el servidor deja en una cookie `HttpOnly` (acá nunca se lee). Un solo pedido a la vez: el segundo toque llega
+ * antes de que el botón se deshabilite y no hace nada. Lo que se dibuja (el formulario de datos) lo pone cada pantalla.
+ */
+export function useAccesoPorCodigo({ slug, onSesion }: Parametros) {
+  const [fase, setFase] = useState<FaseDeAcceso>({ tipo: "datos" });
+  const [mensaje, setMensaje] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const enCurso = useRef(false);
+  const control = useRef<AbortController | null>(null);
+  const alSesion = useRef(onSesion);
+
+  useEffect(() => {
+    alSesion.current = onSesion;
+  }, [onSesion]);
+
+  useEffect(() => {
+    const c = new AbortController();
+    control.current = c;
+    return () => c.abort();
+  }, []);
+
+  const ejecutar = useCallback(async (tarea: (senal: AbortSignal) => Promise<void>) => {
+    const senal = control.current?.signal;
+    if (enCurso.current || senal === undefined) return;
+    enCurso.current = true;
+    setEnviando(true);
+    try {
+      await tarea(senal);
+    } finally {
+      enCurso.current = false;
+      if (!senal.aborted) setEnviando(false);
+    }
+  }, []);
+
+  /** Pide el código al `email` (ya normalizado). `null` si se mandó; si no, el fallo, para que la pantalla lo muestre. */
+  const pedir = useCallback(
+    async (email: string, token: string | null): Promise<FalloAlPedirCodigo | null> => {
+      let fallo: FalloAlPedirCodigo | null = null;
+      let enviado = false;
+      await ejecutar(async (senal) => {
+        try {
+          const pedido = await pedirCodigo(slug, email, token, senal);
+          if (senal.aborted) return;
+          enviado = true;
+          setMensaje(null);
+          setFase({ tipo: "codigo", email, vigenciaMin: pedido.vigencia_minutos });
+        } catch (e) {
+          if (!senal.aborted) fallo = falloAlPedirCodigo(e);
+        }
+      });
+      return enviado ? null : (fallo ?? { mensaje: "", campoEmail: false });
+    },
+    [ejecutar, slug],
+  );
+
+  /** Canjea el código; si abre la sesión sigue con `onSesion`. Un rechazo deja su mensaje en `mensaje`. */
+  const confirmar = useCallback(
+    (codigo: string) => {
+      if (fase.tipo !== "codigo") return Promise.resolve();
+      const { email } = fase;
+      return ejecutar(async (senal) => {
+        setMensaje(null);
+        try {
+          await iniciarSesion(slug, email, codigo, senal);
+        } catch (e) {
+          if (!senal.aborted) setMensaje(falloAlIngresarCodigo(e).mensaje);
+          return;
+        }
+        if (!senal.aborted) await alSesion.current(senal);
+      });
+    },
+    [ejecutar, fase, slug],
+  );
+
+  /** Vuelve a los datos para pedir un código nuevo (lo escrito lo guarda quien dibuja los datos). */
+  const pedirOtro = useCallback(() => {
+    setMensaje(null);
+    setFase({ tipo: "datos" });
+  }, []);
+
+  return { fase, mensaje, enviando, pedir, confirmar, pedirOtro };
+}

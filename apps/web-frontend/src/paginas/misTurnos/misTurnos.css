@@ -1,0 +1,139 @@
+/* Mis turnos: lista de turnos propios, cambio pendiente, y los paneles de cancelar y mover. */
+
+.mis-turnos {
+  display: grid;
+  gap: 1rem;
+}
+
+.mis-turnos-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.mis-turnos-cabecera h2 {
+  margin: 0;
+}
+
+.mis-turnos .acciones {
+  margin: 0;
+}
+
+.aviso-resultado {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-left: 0.5rem solid var(--secundario, #b45309);
+  background: #fff;
+  font-weight: 600;
+}
+
+.lista-turnos {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.turno article {
+  box-sizing: border-box;
+  padding: 1rem;
+  border: 1px solid #d9e2ec;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.turno-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.turno-cabecera h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.turno-estado {
+  padding: 0.15rem 0.6rem;
+  border: 2px solid #1f2933;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.turno-estado-pendiente {
+  border-color: #8a5a00;
+  background: #fff4d6;
+  color: #4a3000;
+}
+
+.turno-nota {
+  margin: 0 0 0.75rem;
+}
+
+.turno .resumen-datos {
+  margin-bottom: 0.75rem;
+}
+
+.cambio-pendiente {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 2px dashed #8a5a00;
+  border-radius: 0.5rem;
+  background: #fff4d6;
+  color: #4a3000;
+}
+
+.cambio-pendiente p {
+  margin: 0 0 0.35rem;
+}
+
+.cambio-pendiente p:last-child {
+  margin-bottom: 0;
+}
+
+.panel-turno {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #d9e2ec;
+}
+
+.panel-turno h4 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.panel-turno p {
+  margin: 0;
+}
+
+.panel-nota {
+  color: #52606d;
+}
+
+button.boton.boton-peligro {
+  background: #9b1c1c;
+  color: #fff;
+}
+
+.mis-turnos-vacio p:first-child {
+  margin-top: 0;
+}
+
+.mis-turnos-cargando {
+  display: grid;
+  gap: 1rem;
+}
+
+.esqueleto-turno {
+  height: 8.5rem;
+}
