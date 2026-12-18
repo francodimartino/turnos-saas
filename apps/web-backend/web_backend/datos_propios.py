@@ -3,6 +3,9 @@
   leer    los datos de la propia ficha y sus canales, solo las columnas que la persona puede ver
   borrar  anonimiza la ficha con `anonymize_end_customer`, que corre con el rol de la web
 
+Si la persona tiene turnos con un evento en Google Calendar (con su nombre), el borrado encola, en la misma
+transacción, la sincronización de cada uno: el servicio enviador reescribe el evento ya anonimizado.
+
 El borrado no repite en Python lo que ya hace la función de la base: ella deja en blanco nombre, teléfono, email y
 política, borra canales, sesiones y códigos de la ficha (también los que se ligaron a ella al verificar el email),
 cancela los turnos pendientes futuros y deja la constancia en `audit_log` como acción de la web, sin los valores
@@ -13,6 +16,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+
+from turnos_dominio import encolar_sincronizacion_calendario
 
 from web_backend import consultas_acceso
 from web_backend import consultas_datos as sql
@@ -62,4 +67,8 @@ async def borrar(conn: Any, ficha_id: uuid.UUID) -> None:
     """Anonimiza la ficha. La sesión desaparece con ella: desde ese instante el token no vale."""
     # Desde acá la ficha es el actor de la constancia de `audit_log`.
     await conn.fetchval(consultas_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
+    con_evento = [fila["id"] for fila in await conn.fetch(sql.SQL_TURNOS_CON_EVENTO, ficha_id)]
+    # El evento de Google sigue con su nombre hasta que el enviador lo reescribe anonimizado.
+    for turno_id in con_evento:
+        await encolar_sincronizacion_calendario(conn, booking_id=turno_id)
     await conn.fetchval(sql.SQL_ANONIMIZAR, ficha_id)

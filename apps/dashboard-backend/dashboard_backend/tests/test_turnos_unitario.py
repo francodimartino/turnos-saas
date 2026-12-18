@@ -927,6 +927,17 @@ def test_el_evento_de_calendar_conserva_el_titulo_y_la_descripcion_de_siempre():
     assert (e.inicio, e.fin, e.id_externo) == (INICIO, INICIO + DURACION, fila["google_calendar_event_id"])
 
 
+def test_el_evento_nuevo_se_crea_con_el_id_determinístico_del_turno_y_uno_viejo_se_conserva():
+    """El mismo id que usan el bot y el enviador: crear dos veces el mismo evento no lo duplica."""
+    from turnos_negocio.calendario import id_evento_de_turno
+
+    nuevo = fila_turno(TENANT, google_calendar_event_id=None)
+    assert t.evento_para_calendario(nuevo, INICIO, INICIO + DURACION).id_a_crear == id_evento_de_turno(nuevo["id"])
+    viejo = fila_turno(TENANT, google_calendar_event_id="id-viejo-de-google")
+    e = t.evento_para_calendario(viejo, INICIO, INICIO + DURACION)
+    assert e.id_externo == "id-viejo-de-google"  # un id que el turno ya tenía manda sobre el determinístico
+
+
 def test_las_sentencias_de_escritura_filtran_por_tenant_y_el_turno_se_bloquea_para_actualizar():
     assert "for update of b" in t.SQL_TURNO
     for sql in (

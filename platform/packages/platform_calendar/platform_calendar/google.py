@@ -225,7 +225,17 @@ class CalendarioGoogle(ServicioCalendario):
         }
 
     async def _crear(self, integration_id: uuid.UUID, evento: EventoCalendario) -> str:
-        resp = await self._evento(integration_id, "POST", cuerpo=self._cuerpo_evento(evento))
+        cuerpo = self._cuerpo_evento(evento)
+        if evento.id_a_crear:
+            try:
+                await self._evento(integration_id, "POST", cuerpo={**cuerpo, "id": evento.id_a_crear})
+            except ErrorApiCalendar as e:
+                if e.status != 409:
+                    raise
+                # ya existe: una creación anterior con este mismo id llegó a Google. Se deja al día, sin duplicarlo.
+                await self._evento(integration_id, "PUT", evento.id_a_crear, cuerpo)
+            return evento.id_a_crear
+        resp = await self._evento(integration_id, "POST", cuerpo=cuerpo)
         event_id = resp.get("id")
         if not isinstance(event_id, str) or not event_id:
             raise ErrorCalendar("Google no devolvió el id del evento")

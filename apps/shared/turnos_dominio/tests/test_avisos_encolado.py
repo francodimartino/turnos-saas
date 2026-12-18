@@ -12,6 +12,7 @@ from turnos_dominio import (
     PlantillaDeAvisoInvalida,
     encolar_aviso_cliente,
     encolar_aviso_negocio,
+    encolar_sincronizacion_calendario,
 )
 from turnos_dominio import avisos as modulo_avisos
 
@@ -101,6 +102,27 @@ async def test_inicio_con_otra_zona_se_guarda_con_su_desfase():
     local = INICIO.astimezone(timezone(timedelta(hours=-3)))
     await encolar_aviso_negocio(conn, plantilla="aviso_negocio_reserva", booking_id=TURNO, inicio=local)
     assert json.loads(conn.llamadas[0][1][1])["inicio"] == local.isoformat()
+
+
+# --- sincronización de Calendar ---------------------------------------------------------------------------------------
+
+
+async def test_la_sincronizacion_de_calendar_encola_solo_el_id_del_turno():
+    conn = ConexionFalsa()
+    outbox_id = await encolar_sincronizacion_calendario(conn, booking_id=TURNO)
+    assert isinstance(outbox_id, uuid.UUID)
+    ((sql, args),) = conn.llamadas
+    assert "encolar_aviso_negocio" in sql
+    assert args[0] == "sincronizacion_calendar"
+    assert json.loads(args[1]) == {"booking_id": str(TURNO)}
+    assert args[2] == 0  # inmediata: no hay envío posterior al COMMIT que tenga prioridad
+
+
+async def test_la_sincronizacion_de_calendar_rechaza_una_demora_fuera_de_rango_sin_tocar_la_base():
+    conn = ConexionFalsa()
+    with pytest.raises(AvisoInvalido) as error:
+        await encolar_sincronizacion_calendario(conn, booking_id=TURNO, primer_intento_en_segundos=-1)
+    assert error.value.codigo == "demora_invalida" and conn.llamadas == []
 
 
 # --- al cliente ------------------------------------------------------------------------------------------------------

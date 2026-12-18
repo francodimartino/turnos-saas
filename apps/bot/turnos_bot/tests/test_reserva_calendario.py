@@ -150,3 +150,16 @@ async def test_un_fallo_de_google_no_se_propaga_ni_guarda_nada(montar, caplog):
     assert conn.ejecutados == []
     assert "calendar_sync_fallido" in caplog.text
     assert "Ana Prueba" not in caplog.text and "+5491100000000" not in caplog.text
+
+
+async def test_el_evento_nuevo_se_crea_con_el_id_determinístico_del_turno(montar):
+    """El mismo id que usan el dashboard y el enviador: dos creaciones del mismo evento no lo duplican (409)."""
+    from turnos_negocio.calendario import id_evento_de_turno
+
+    conn = ConnFalsa(fila())
+    montar(conn)
+    servicio = CalendarioFalso(ResultadoSync(AccionSync.CREADO, "evt-123"))
+    await calendario.sincronizar_reserva(TENANT, BOOKING)(recursos(lambda c, h: servicio))
+    ((_, evento),) = servicio.pedidos
+    assert evento.id_a_crear == id_evento_de_turno(BOOKING)
+    assert evento.id_a_crear == BOOKING.hex

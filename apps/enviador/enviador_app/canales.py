@@ -14,6 +14,7 @@ from turnos_email import ErrorEmail
 
 CANAL_TELEGRAM = "telegram"
 CANAL_EMAIL = "email"
+CANAL_CALENDARIO = "calendar"  # no envía nada: es el "destinatario" de una fila de sincronización con Google Calendar
 CANALES_ENVIABLES = (CANAL_TELEGRAM, CANAL_EMAIL)
 
 

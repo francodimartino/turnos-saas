@@ -38,12 +38,17 @@ class Conn(TransaccionPorExecute):
         return self._base.filas
 
     async def fetchval(self, sql, *args):
+        if "calendar_scrub_debe_limpiarse" in sql:
+            if self._base.falla_regla is not None:
+                raise self._base.falla_regla
+            self._base.consultas_de_regla.append(args[1])
+            return args[1] not in self._base.turnos_vigentes  # la base dice si el turno sigue vigente
         if "record_calendar_scrub_result" in sql:
             tenant, evento, resuelta, motivo = args
             if evento in self._base.registro_falla:
                 raise self._base.registro_falla[evento]
             self._base.registros.append((tenant, evento, resuelta, motivo))
-        return
+        return None
 
 
 class Base:
@@ -56,6 +61,9 @@ class Base:
         self.limites = []
         self.sentencias = []
         self.falla_listado = False
+        self.turnos_vigentes = set()  # eventos cuyo turno sigue confirmado con la ficha vigente: no se limpian
+        self.falla_regla = None
+        self.consultas_de_regla = []
         self.tomadas = 0
 
     @asynccontextmanager
@@ -325,3 +333,42 @@ async def test_conexion_bajo_demanda_abre_una_transaccion_del_tenant_por_consult
 
     assert base.sentencias.count("BEGIN") == 2 and base.sentencias.count("COMMIT") == 2
     assert base.tomadas == 0
+
+
+async def test_un_evento_que_google_dice_que_no_existe_cuenta_como_limpio_y_no_alerta():
+    # el id determinístico de una creación que quizá nunca llegó a Google: 404 o 410 al anonimizarlo
+    base, fabrica, llamadas, rep = _armar(
+        [_fila("nunca-existio", intentos=9, dias=30, motivo="http_503")], {"nunca-existio": "evento_no_encontrado"}
+    )
+    r = await _correr(base, fabrica, rep)
+    assert r.resueltas == 1 and r.reintentos_fallidos == 0 and r.persistentes == 0 and r.ok
+    assert [(x[1], x[2], x[3]) for x in base.registros] == [("nunca-existio", True, None)]
+    assert rep.mensajes == [] and rep.excepciones == []
+
+
+async def test_otro_fallo_de_google_sigue_siendo_un_reintento_fallido():
+    base, fabrica, _, rep = _armar([_fila("e1")], {"e1": "sin_permiso"})
+    r = await _correr(base, fabrica, rep)
+    assert r.resueltas == 0 and r.reintentos_fallidos == 1
+
+
+async def test_un_evento_de_un_turno_vigente_no_se_toca_y_la_limpieza_se_da_por_resuelta():
+    base, fabrica, llamadas, rep = _armar([_fila("sano", intentos=3), _fila("con-nombre")])
+    base.turnos_vigentes.add("sano")
+    r = await _correr(base, fabrica, rep)
+    assert [e for _, e in llamadas] == ["con-nombre"]  # a "sano" no se le hace ni PATCH
+    assert r.resueltas == 2 and r.vigentes == 1 and r.ok
+    assert [(x[1], x[2]) for x in base.registros] == [("sano", True), ("con-nombre", True)]
+
+
+async def test_la_regla_se_consulta_antes_de_tocar_cada_evento():
+    base, fabrica, llamadas, rep = _armar([_fila("e1"), _fila("e2", integracion=None)])
+    await _correr(base, fabrica, rep)
+    assert base.consultas_de_regla == ["e1", "e2"]  # también las que no tienen integración
+
+
+async def test_si_la_base_no_puede_decidir_no_se_toca_el_evento_y_no_se_registra_nada():
+    base, fabrica, llamadas, rep = _armar([_fila("e1")])
+    base.falla_regla = RuntimeError("base caída")
+    r = await _correr(base, fabrica, rep)
+    assert llamadas == [] and base.registros == [] and r.errores == 1 and not r.ok

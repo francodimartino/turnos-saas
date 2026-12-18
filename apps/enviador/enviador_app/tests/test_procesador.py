@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import time
 import uuid
 
 import httpx
@@ -319,15 +320,6 @@ async def test_una_plantilla_que_no_es_un_aviso_de_turno_se_descarta():
     m = _mundo((f, [telegram()]))
     proc, tg, _ = _procesador(m)
     assert (await _procesar(proc, f)).motivo == "plantilla_desconocida" and tg.pedidos == []
-
-
-async def test_la_sincronizacion_con_calendar_no_se_envia_ni_se_cierra():
-    f = fila(TENANT, "sincronizacion_calendar", negocio=True)
-    m = _mundo((f, [destino("calendar", None, clave="calendar", destino_fila="negocio")]))
-    proc, tg, correo = _procesador(m)
-    salida = await _procesar(proc, f)
-    assert (salida.tipo, salida.motivo) == ("omitida", "sincronizacion_calendar")
-    assert m.cierres == [] and tg.pedidos == [] and correo.enviados == [] and m.entregas == {}
 
 
 # --- Fila reclamada por otra instancia / cierre -------------------------------------------------------------------
@@ -873,3 +865,103 @@ async def test_si_cancelan_la_fila_entera_con_el_mensaje_ya_aceptado_queda_sent(
         await tarea
     assert m.entregas[(f["id"], "cc:tg")] == ("sent", None) and len(tg.pedidos) == 1
     assert _registros_de(m, "telegram") == ["pending", "sent"]
+
+
+# --- Lectura del token, segundo corte, limpieza acotada y `sent` que vence su plazo ----------------------------------
+
+
+async def test_si_la_lectura_del_token_falla_por_la_base_el_canal_queda_failed_tambien_en_notifications_log():
+    f = fila(TENANT)
+    m = _mundo((f, [telegram(), email()]))
+    m.falla_lectura_token = RuntimeError("base caída")
+    proc, tg, correo = _procesador(m)
+    salida = await _procesar(proc, f)
+    assert tg.pedidos == [] and len(correo.enviados) == 1
+    assert _registros_de(m, "telegram") == ["failed"]  # visible en el panel, no solo en `entregas`
+    assert m.entregas[(f["id"], "cc:tg")] == ("failed", "lectura_token")
+    # un fallo de la base no es permanente: la fila se reprograma y la pasada siguiente lo reintenta
+    assert salida.tipo == "reprogramada" and _cierre(m, f)[0] == "pending"
+    m.falla_lectura_token = None
+    f["attempts"] = 2
+    proc2, tg2, _ = _procesador(m)
+    await _procesar(proc2, f)
+    assert len(tg2.pedidos) == 1 and m.entregas[(f["id"], "cc:tg")] == ("sent", None)
+
+
+async def test_un_segundo_corte_mientras_el_canal_espera_su_cierre_no_lo_suelta():
+    """Cancelan `procesar` dos veces: la segunda llega mientras la escritura de la entrega todavía está en curso."""
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [telegram()]))
+    m.demora_entrega = 0.3
+    proc, tg, _ = _procesador(m, plazo_registro_seg=2.0)
+    tarea = asyncio.ensure_future(_procesar(proc, f))
+    await asyncio.sleep(0.08)  # el mensaje ya salió y se está escribiendo la entrega
+    tarea.cancel()
+    await asyncio.sleep(0.05)  # el primer corte espera el cierre del canal
+    tarea.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarea
+    # al terminar la tarea no queda nada suelto: la entrega y el log ya están escritos y ninguna transacción abierta
+    assert m.entregas[(f["id"], "cc:tg")] == ("sent", None) and _registros_de(m, "telegram") == ["pending", "sent"]
+    assert m.tx_abiertas == 0 and len(tg.pedidos) == 1
+
+
+async def test_un_segundo_corte_tras_vencer_el_plazo_de_la_fila_tampoco_suelta_el_cierre():
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [telegram()]))
+    m.demora_entrega = 0.3
+    proc, tg, _ = _procesador(m, plazo_fila_seg=0.1, plazo_registro_seg=2.0)
+    tarea = asyncio.ensure_future(_procesar(proc, f))
+    await asyncio.sleep(0.2)  # el plazo venció y el canal cortado está cerrando lo suyo
+    tarea.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarea
+    assert m.entregas[(f["id"], "cc:tg")] == ("sent", None) and m.tx_abiertas == 0
+
+
+def _muchos_emails(cantidad):
+    return [destino("email", f"p{i}@ejemplo.test", clave=f"cc:mail{i}") for i in range(cantidad)]
+
+
+async def test_la_limpieza_de_los_canales_cortados_en_el_ultimo_reclamo_se_hace_en_paralelo():
+    f = fila(TENANT, intentos=MAX_INTENTOS)
+    destinos = _muchos_emails(40)
+    m = _mundo((f, destinos))
+    m.demora_entrega = 0.05
+    proc, _, _ = _procesador(
+        m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.05, plazo_registro_seg=1.0, concurrencia_envios=1
+    )
+    inicio = time.monotonic()
+    salida = await _procesar(proc, f)
+    duracion = time.monotonic() - inicio
+    # 39 canales esperaban su cupo y uno estaba en vuelo: uno tras otro serían 40 escrituras de 0,05 s
+    assert duracion < 1.2, duracion
+    assert {c.clave for c in salida.canales} == {d["clave"] for d in destinos}
+    assert all(m.entregas[(f["id"], d["clave"])] == ("failed", "plazo") for d in destinos)
+    assert salida.tipo == "fallo" and m.tx_abiertas == 0
+
+
+async def test_la_limpieza_de_los_canales_cortados_tiene_un_tope_total_aunque_la_base_no_conteste():
+    f = fila(TENANT, intentos=MAX_INTENTOS)
+    m = _mundo((f, _muchos_emails(40)))
+    m.demora_entrega = 3600  # la base no contesta ninguna escritura de entrega
+    proc, _, _ = _procesador(
+        m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.05, plazo_registro_seg=0.1, concurrencia_envios=1
+    )
+    inicio = time.monotonic()
+    salida = await asyncio.wait_for(_procesar(proc, f), 5)
+    duracion = time.monotonic() - inicio
+    assert duracion < 1.5, duracion  # sin el tope serían 40 plazos de 0,1 s uno tras otro
+    assert salida.tipo == "fallo" and m.tx_abiertas == 0
+    assert all(c.estado == "failed" for c in salida.canales)
+
+
+async def test_si_la_escritura_de_sent_vence_su_plazo_sin_corte_se_confirma_igual_al_terminar_el_envio():
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [telegram()]))
+    m.colgar_sent_una_vez = True  # la primera escritura de `sent` en el log no contesta y vence su propio plazo
+    proc, tg, _ = _procesador(m, plazo_registro_seg=0.05)
+    salida = await _procesar(proc, f)
+    assert len(tg.pedidos) == 1 and salida.tipo == "enviada"
+    assert _registros_de(m, "telegram") == ["pending", "sent"]  # el log no queda `pending` de un mensaje que salió
+    assert m.entregas[(f["id"], "cc:tg")] == ("sent", None) and m.tx_abiertas == 0

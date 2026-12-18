@@ -190,6 +190,7 @@ class TurnoMovido:
     fin_propuesto: datetime | None = None
     cambio_pendiente_expira_at: datetime | None = None
     liberados: tuple[AvisoLiberado, ...] = ()  # pending vencidos liberados: su aviso ya está en el outbox
+    estado: str | None = None  # el estado del turno después de moverlo directo (`None` si el cambio quedó pendiente)
 
 
 @dataclass(frozen=True)
@@ -412,7 +413,7 @@ async def _mover_directo(
     if fila["status"] == "pending":
         # nuevo_inicio es futuro (se exigió arriba): el vencimiento acortado nunca queda en el pasado
         await conn.execute(SQL_ACORTAR_VENCIMIENTO, tenant_id, booking_id, nuevo_inicio)
-    return TurnoMovido(booking_id, "movido", nuevo_inicio, nuevo_fin)
+    return TurnoMovido(booking_id, "movido", nuevo_inicio, nuevo_fin, estado=fila["status"])
 
 
 async def _proponer(

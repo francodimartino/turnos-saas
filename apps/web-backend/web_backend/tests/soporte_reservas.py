@@ -17,6 +17,7 @@ import asyncpg
 from turnos_dominio import alta, avisos, cambios, consulta
 from turnos_queries.bloqueo import SQL_BLOQUEAR_PROFESIONAL
 
+from web_backend import consultas_datos as sql_datos
 from web_backend import consultas_reservas as sql
 from web_backend.tests.soporte_acceso import NO_MANEJADA, EstadoAcceso
 
@@ -52,6 +53,7 @@ class EstadoReservas:
         self.pila_savepoints: list[tuple] = []
         # Fragmento de SQL -> SQLSTATE que la base levanta al correr una sentencia que lo contenga (deadlock, caída...).
         self.fallas: dict[str, str] = {}
+        self.plantillas_que_fallan: set[str] = set()  # encolar una de estas plantillas corta la conexión
         self.inicio_tx: tuple = self._estado()
 
     # -- datos de prueba ------------------------------------------------------------------------------------------
@@ -239,6 +241,13 @@ class EstadoReservas:
             return self._mis_turnos(*args)
         if consulta_sql == alta.SQL_LIBERAR_VENCIDOS:
             return self._liberar_vencidos(*args)
+        if consulta_sql == sql_datos.SQL_TURNOS_CON_EVENTO:
+            return [
+                {"id": b["id"]}
+                for b in self.bookings
+                if b["end_customer_id"] == args[0]
+                and (b.get("google_calendar_event_id") is not None or b["status"] == "confirmed")
+            ]
         if consulta_sql == consulta._SQL_REGLAS:
             return [{"day_of_week": d, "start_time": a, "end_time": b} for d, a, b in self.reglas.get(args[0], [])]
         if consulta_sql == consulta._SQL_OCUPADOS:
@@ -523,6 +532,8 @@ class EstadoReservas:
         return fila["id"]
 
     def _encolar_negocio(self, plantilla, params, demora):
+        if plantilla in self.plantillas_que_fallan:
+            raise asyncpg.InterfaceError("conexión caída")
         fila = {
             "id": uuid.uuid4(),
             "destino": "negocio",

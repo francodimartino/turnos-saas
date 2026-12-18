@@ -71,8 +71,8 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 | `SUPABASE_ANON_KEY` | Clave anónima: la usa el proxy de login/MFA | Supabase > Settings > API Keys (`anon` / publishable) | Sí (aunque es pública por diseño, no se versiona) | dashboard-backend, admin-backend |
 | `SUPABASE_SERVICE_ROLE_KEY` | `service_role`: solo para la Auth Admin API (invitar usuarios, eliminar cuentas en la purga) y para el bucket `logos` de Storage: el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio. **No va al bot ni al job de vencimiento.** | Supabase > Settings > API Keys (`service_role` / secret) | Sí. **Una clave `sb_secret_…` distinta por servicio** (misma variable, valor distinto; ver "Claves de la Auth Admin API: una por servicio") | dashboard-backend (invitar al staff), admin-backend (invitar al owner de un tenant nuevo), job-purga |
 | `SENTRY_DSN` | DSN del proyecto de Sentry del servicio; vacío = Sentry apagado | Sentry (org `nesso-jx`) > proyecto > Client Keys. Un proyecto por servicio: `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend`, `turnos-bot`, `turnos-enviador` (a crear) y `turnos-jobs` para los dos Cron Jobs | Sí (no se versiona) | todos |
-| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Cliente OAuth de Google Calendar (mismo para los tres servicios) | Google Cloud Console > Credenciales | `CLIENT_SECRET`: sí. `CLIENT_ID`: no, pero se carga igual por panel | bot, dashboard-backend, job-purga |
-| `GOOGLE_OAUTH_REDIRECT_URI` | URL de retorno de OAuth: `<DASHBOARD_ORIGIN>/calendar/callback`. Misma que se registra en Google. | **Depende del dominio** | No | bot, dashboard-backend, job-purga |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Cliente OAuth de Google Calendar (mismo para los cuatro servicios) | Google Cloud Console > Credenciales | `CLIENT_SECRET`: sí. `CLIENT_ID`: no, pero se carga igual por panel | bot, dashboard-backend, enviador, job-purga |
+| `GOOGLE_OAUTH_REDIRECT_URI` | URL de retorno de OAuth: `<DASHBOARD_ORIGIN>/calendar/callback`. Misma que se registra en Google. | **Depende del dominio** | No | bot, dashboard-backend, enviador, job-purga |
 | `DB_STATEMENT_CACHE_SIZE` | `0` para el pooler en modo transacción (el bot, los jobs y el enviador lo fijan en el código) | Fija en el Blueprint | No | dashboard-backend, admin-backend, web-backend |
 | `LOGIN_IP_HEADER` | Header del que se toma la IP real del cliente para el límite de intentos de login: `CF-Connecting-IP` (Cloudflare en modo proxy) o `X-Forwarded-For`. **Obligatoria en producción**: sin ella se usa la IP del socket, que detrás de Cloudflare/Render es la del proxy, y el límite por IP cuenta a todos los usuarios juntos. Se lee y valida una sola vez al arrancar (cambiarla requiere reiniciar el servicio); cualquier otro valor hace fallar el arranque. Solo es confiable si el acceso directo a `*.onrender.com` está bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No | dashboard-backend, admin-backend, web-backend |
 | `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cuántos proxies propios hay delante de la app (entero >= 1, por defecto 1). No se usa con `CF-Connecting-IP`. **Lo fija Franco el día del deploy** según la cadena real: con `X-Forwarded-For` detrás de Render solo es 1; si además hay Cloudflare delante, 2. Un valor mayor al real deja entrar IPs falsificadas por el cliente; el defecto 1 es el seguro. Se valida al arrancar | Opcional, no está en el Blueprint | No | dashboard-backend, admin-backend, web-backend |
@@ -81,8 +81,9 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 | `HTTP_MAX_BODY_BYTES` | Límite de tamaño del body (413 si se supera). Por defecto 1048576 (1 MiB); un valor inválido o <= 0 cae al defecto. El web-backend tiene su propio defecto, de 16384 (ver su sección) y rechaza un valor inválido en lugar de caer al defecto | Opcional, no está en el Blueprint | No | bot, dashboard-backend, admin-backend, web-backend |
 
 Sin las tres variables de Google compartidas (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`) y, en el dashboard-backend, `CALENDAR_OAUTH_STATE_SECRET`, conectar calendarios responde 503 en el dashboard y el paso de calendario de la
-purga registra `calendar_scrub_failed` (la purga sigue). Se necesitan antes de que el primer tenant conecte su
-calendario, no para arrancar.
+purga registra `calendar_scrub_failed` (la purga sigue). Sin ellas en el enviador, las reservas de la web de un negocio con Calendar
+conectado no llegan al calendario: la fila queda `failed` y visible (`calendar_sync_failed` en `audit_log`). Se necesitan antes de que el
+primer tenant conecte su calendario, no para arrancar.
 
 ### turnos-bot
 
@@ -153,7 +154,7 @@ frontend (hoy usa `VITE_API_URL` y `VITE_SENTRY_DSN`): la site key se agrega cua
 
 ### turnos-enviador
 
-Servicio siempre activo que procesa el outbox de avisos (Telegram y email). Todas las variables se validan al arrancar: una
+Servicio siempre activo que procesa el outbox de avisos (Telegram y email) y sincroniza Google Calendar de los turnos que cambia la web. Todas las variables se validan al arrancar: una
 obligatoria ausente o un valor fuera de rango impide arrancar y el mensaje nombra la variable, nunca su valor.
 
 | Variable | Para qué | De dónde sale | Secreto |
@@ -168,6 +169,9 @@ obligatoria ausente o un valor fuera de rango impide arrancar y el mensaje nombr
 | `ENVIADOR_LOTE` | Filas por reclamo (por defecto 10, entre 1 y 500) | Opcional, no está en el Blueprint | No |
 | `ENVIADOR_CONCURRENCIA` | Filas en simultáneo dentro de un lote (por defecto 5, entre 1 y 50) | Opcional, no está en el Blueprint | No |
 | `ENVIADOR_CONCURRENCIA_ENVIOS` | Llamadas externas simultáneas (Telegram, Resend) de todo el lote (por defecto 10, entre 1 y 100) | Opcional, no está en el Blueprint | No |
+| `GOOGLE_OAUTH_CLIENT_ID` | Cliente OAuth de Google Calendar (el mismo del dashboard-backend y del bot): con las tres variables de Google el enviador sincroniza el calendario de los turnos que cambia la web. Sin ninguna, queda sin Calendar y una fila de un negocio con Calendar conectado falla de forma visible; con algunas pero no todas, no arranca | Google Cloud Console > Credenciales | No |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Secreto del cliente OAuth de Google (solo refresca tokens: no necesita `CALENDAR_OAUTH_STATE_SECRET`) | Google Cloud Console > Credenciales | Sí |
+| `GOOGLE_OAUTH_REDIRECT_URI` | URL de retorno de OAuth: la misma del dashboard-backend (`<DASHBOARD_ORIGIN>/calendar/callback`) | **Depende del dominio** | No |
 | `ENVIADOR_PLAZO_FILA_SEG` | Tope del envío de una fila (por defecto 300 s; tiene que alcanzar para el peor caso de un canal con reintentos) | Opcional, no está en el Blueprint | No |
 | `ENVIADOR_PLAZO_APAGADO_SEG` | Espera a las filas en curso al apagarse (por defecto 20 s); `maxShutdownDelaySeconds` del Blueprint tiene que superarlo más 10 s de margen | Opcional, no está en el Blueprint | No |
 | `OUTBOX_ARRIENDO_SEG` | Lo que una fila reclamada queda fuera del alcance de otra instancia (por defecto 900 s; tiene que superar el peor caso del lote) | Opcional, no está en el Blueprint | No |

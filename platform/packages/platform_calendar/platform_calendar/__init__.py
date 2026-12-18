@@ -13,7 +13,8 @@ de llamar a `completar_autorizacion`, que además vuelve a exigir tenant y usuar
 
 Eventos: el paquete no conoce el negocio de las apps. Cada app arma un `EventoCalendario` (título, descripción,
 inicio, fin e `id_externo`, el id del evento ya creado o `None`) y lo entrega a `sincronizar_evento(profesional,
-evento)`, que lo crea o lo reescribe y devuelve el `ResultadoSync` con el id a guardar; `retirar_evento(profesional,
+evento)`, que lo crea o lo reescribe y devuelve el `ResultadoSync` con el id a guardar (con `id_a_crear` la creación es
+idempotente: repetirla con el mismo id no duplica el evento); `retirar_evento(profesional,
 id_externo)` lo borra. Para quitar datos personales, `anonimizar_eventos(pares, TextoNeutro(titulo, descripcion))`
 reescribe cada evento con el texto neutro que decide la app y sin invitados; no lanza, devuelve los no limpiados.
 """

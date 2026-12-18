@@ -6,7 +6,7 @@ hasta `ENVIADOR_PLAZO_APAGADO_SEG` y se cierran el pool y los clientes HTTP). Un
 SKIP LOCKED y arriendo permite correr más instancias sin que repitan una fila.
 
 Todo lo externo se crea una vez, al arrancar: el pool (rol `enviador`, verificado contra la base), el cliente HTTP de
-Telegram (timeout explícito) y el cliente de Resend (timeouts de `ConfigEmail`).
+Telegram y de Google Calendar (el mismo, con timeout explícito) y el cliente de Resend (timeouts de `ConfigEmail`).
 """
 
 import asyncio
@@ -86,6 +86,7 @@ def crear_app(
                 reportar=reportar,
                 plazo_fila_seg=config.plazo_fila_seg,
                 concurrencia_envios=config.concurrencia_envios,
+                google=config.google,
             )
             app.state.enviador = Enviador(
                 app.state.pool,

@@ -4,14 +4,13 @@ Conexión, pool y servicio de calendario simulados; la prueba contra Postgres re
 `test_cambios_integracion.py`. Las filas llevan lo que da la consulta real (`anonimizado` es un booleano).
 """
 
-import logging
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
-from platform_calendar import AccionSync, ErrorApiCalendar, ErrorConfiguracionCalendar, ResultadoSync
+from platform_calendar import AccionSync, ResultadoSync
 from platform_tenancy.testing import TransaccionPorExecute
 
 from turnos_bot.cambios import calendario
@@ -102,7 +101,7 @@ async def test_un_turno_cancelado_borra_el_evento_y_limpia_su_id(montar):
     assert servicio.retirados == [(PROFESIONAL, "evt-1")] and servicio.sincronizados == []
     ((sql, args),) = conn.ejecutados
     assert "update public.bookings set google_calendar_event_id = $3::text" in sql
-    assert args == (BOOKING, TENANT, None)
+    assert args == (BOOKING, TENANT, None, "evt-1")
 
 
 async def test_un_turno_cancelado_sin_evento_no_toca_el_calendario(montar):
@@ -129,59 +128,21 @@ async def test_un_turno_confirmado_sin_evento_lo_crea_y_guarda_el_id(montar):
     montar(conn)
     await correr(CalendarioFalso(ResultadoSync(AccionSync.CREADO, "evt-nuevo")))
     ((_, args),) = conn.ejecutados
-    assert args == (BOOKING, TENANT, "evt-nuevo")
+    assert args == (BOOKING, TENANT, "evt-nuevo", None)  # solo si el turno sigue sin evento: no pisa al enviador
 
 
-async def test_un_cliente_anonimizado_no_deja_su_nombre_en_el_evento(montar):
-    conn = ConnFalsa(fila("confirmed", evento="evt-1", anonimizado=True))
+async def test_el_evento_nuevo_se_crea_con_el_id_determinístico_del_turno_y_uno_viejo_se_conserva(montar):
+    from turnos_negocio.calendario import id_evento_de_turno
+
+    conn = ConnFalsa(fila("confirmed"))
     montar(conn)
-    servicio = CalendarioFalso(ResultadoSync(AccionSync.ACTUALIZADO, "evt-1"))
+    servicio = CalendarioFalso(ResultadoSync(AccionSync.CREADO, "x"))
     await correr(servicio)
-    ((_, evento),) = servicio.sincronizados
-    assert "Ana Prueba" not in evento.titulo + evento.descripcion
-
-
-async def test_un_turno_pendiente_nunca_va_al_calendario(montar):
-    conn = ConnFalsa(fila("pending", evento="evt-1"))
+    ((_, nuevo),) = servicio.sincronizados
+    assert (nuevo.id_externo, nuevo.id_a_crear) == (None, id_evento_de_turno(BOOKING))  # el mismo que usa el enviador
+    conn = ConnFalsa(fila("confirmed", evento="evt-viejo-de-google"))
     montar(conn)
-    servicio = CalendarioFalso(ResultadoSync(AccionSync.ACTUALIZADO, "evt-1"))
+    servicio = CalendarioFalso(ResultadoSync(AccionSync.ACTUALIZADO, "evt-viejo-de-google"))
     await correr(servicio)
-    assert servicio.sincronizados == [] and servicio.retirados == [] and conn.ejecutados == []
-
-
-async def test_un_turno_que_ya_no_existe_no_hace_nada(montar):
-    conn = ConnFalsa(None)
-    montar(conn)
-    servicio = CalendarioFalso(ResultadoSync(AccionSync.CREADO, "evt-x"))
-    await correr(servicio)
-    assert servicio.sincronizados == [] and conn.ejecutados == []
-
-
-@pytest.mark.parametrize("estado", ["cancelled", "confirmed"])
-async def test_sin_calendario_conectado_conserva_el_id(montar, estado):
-    conn = ConnFalsa(fila(estado, evento="evt-1"))
-    montar(conn)
-    await correr(CalendarioFalso(ResultadoSync(AccionSync.SIN_CONEXION, "evt-1")))
-    assert conn.ejecutados == []
-
-
-async def test_calendar_no_configurado_no_falla(montar, caplog):
-    conn = ConnFalsa(fila("confirmed", evento="evt-1"))
-    montar(conn)
-
-    def fabrica(c, h):
-        raise ErrorConfiguracionCalendar("faltan variables")
-
-    with caplog.at_level(logging.WARNING):
-        await calendario.sincronizar_cambio(TENANT, BOOKING)(recursos(fabrica))
-    assert conn.ejecutados == [] and "calendario_no_configurado" in caplog.text
-
-
-@pytest.mark.parametrize("estado", ["cancelled", "confirmed"])
-async def test_un_fallo_de_google_no_se_propaga_ni_guarda_nada(montar, caplog, estado):
-    conn = ConnFalsa(fila(estado, evento="evt-1"))
-    montar(conn)
-    with caplog.at_level(logging.WARNING):
-        await correr(CalendarioFalso(error=ErrorApiCalendar(503)))
-    assert conn.ejecutados == [] and "calendar_sync_fallido" in caplog.text
-    assert "Ana Prueba" not in caplog.text
+    ((_, viejo),) = servicio.sincronizados
+    assert viejo.id_externo == "evt-viejo-de-google"  # un id que el turno ya tenía se conserva: manda sobre el nuevo

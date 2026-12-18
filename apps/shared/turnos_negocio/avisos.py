@@ -65,6 +65,9 @@ PLANTILLAS_CAMBIO_HORARIO = {
     ),
 }
 
+# Sincronización del evento del turno con Google Calendar: va por el mismo outbox pero no es un aviso (no tiene texto).
+PLANTILLA_SINCRONIZACION_CALENDARIO = "sincronizacion_calendar"
+
 # --- Textos de los avisos al negocio -------------------------------------------------------------------------------
 PLANTILLA_AVISO_NEGOCIO_RESERVA = "aviso_negocio_reserva"
 PLANTILLA_AVISO_NEGOCIO_CANCELACION = "aviso_negocio_cancelacion"

@@ -9,7 +9,8 @@ teléfono solo se guarda en esa ficha. Orden de `reservar`: ficha de la sesión,
 servicio-profesional, límites del negocio, tope por IP y horario libre; si algo de eso falla no se escribió nada.
 Después, en la misma transacción: nombre y teléfono si faltaban, la política aceptada, el turno (con
 `turnos_dominio.alta.crear_turno`: el modo de confirmación del servicio decide `confirmed` o `pending`, y aplica los
-límites del negocio), el aviso al cliente y al negocio en el outbox, el de los pendientes vencidos que se liberan, la
+límites del negocio), el aviso al cliente y al negocio en el outbox (y, si el turno quedó confirmado, la
+sincronización con Google Calendar), el de los pendientes vencidos que se liberan, la
 reserva contada para el tope de su IP y el `audit_log`. Esta capa no envía nada: los avisos los manda el servicio
 enviador. Una reserva que no se completa (cualquier error) no deja nada, ni siquiera la política aceptada.
 
@@ -27,7 +28,12 @@ from typing import Any
 from platform_audit import registrar
 from turnos_dominio import alta, horario_libre
 from turnos_dominio import limites as lim
-from turnos_dominio.avisos import encolar_aviso_negocio, encolar_aviso_segun_canales, encolar_avisos_liberados
+from turnos_dominio.avisos import (
+    encolar_aviso_negocio,
+    encolar_aviso_segun_canales,
+    encolar_avisos_liberados,
+    encolar_sincronizacion_calendario,
+)
 from turnos_dominio.cambios import horas_aprobacion_cambio
 from turnos_dominio.limites import LimitesReserva, ReservaRechazada
 from turnos_negocio import (
@@ -370,7 +376,8 @@ async def reservar(
 
 
 async def _avisar(conn: Any, ficha_id: uuid.UUID, creado: alta.TurnoCreado, inicio: datetime) -> None:
-    """Encola (sin enviar) los avisos de la reserva, en la transacción de la reserva."""
+    """Encola (sin enviar) los avisos de la reserva y, si quedó confirmada, su sincronización con Google Calendar, en la
+    transacción de la reserva."""
     # El vencimiento de los pendientes que esta reserva libera: el aviso queda en el outbox y lo envía el enviador.
     await encolar_avisos_liberados(conn, creado.liberados)
     confirmada = creado.status == "confirmed"
@@ -387,6 +394,8 @@ async def _avisar(conn: Any, ficha_id: uuid.UUID, creado: alta.TurnoCreado, inic
         booking_id=creado.id,
         inicio=inicio,
     )
+    if confirmada:  # un pendiente nunca va al calendario: lo sincroniza quien lo apruebe
+        await encolar_sincronizacion_calendario(conn, booking_id=creado.id)
 
 
 def _local(instante: datetime | None) -> datetime | None:

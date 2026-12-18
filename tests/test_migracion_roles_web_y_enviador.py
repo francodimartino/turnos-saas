@@ -18,6 +18,7 @@ MIGRACIONES = RAIZ / "supabase" / "migrations"
 ROLES_Y_GRANTS = MIGRACIONES / "20260103004100_roles_web_y_enviador.sql"
 GRANTS_TABLAS_WEB = MIGRACIONES / "20260103004470_grants_web_sesiones_codigos_y_politica.sql"
 ENTREGAS_ENVIADOR = MIGRACIONES / "20260103004490_entregas_outbox_enviador.sql"
+CALENDAR_ENVIADOR = MIGRACIONES / "20260103004580_enviador_sincroniza_calendar.sql"
 
 WEB = "web_reservas"
 ENVIADOR = "enviador"
@@ -147,6 +148,46 @@ def test_la_migracion_de_las_entregas_solo_agrega_un_execute_para_el_enviador():
     assert (
         "claim_notification_outbox" in sql and "grant execute on function public.claim_notification_outbox" not in sql
     )
+
+
+FUNCIONES_DE_CALENDAR = (
+    "leer_turno_calendar(uuid)",
+    "guardar_evento_calendar(uuid, text, text)",
+    "registrar_fallo_calendar(uuid, text, text, boolean)",
+)
+
+
+def test_la_migracion_de_calendar_solo_agrega_tres_execute_para_el_enviador():
+    sql = _sql(CALENDAR_ENVIADOR)
+    # lo del enviador y, para el job de purga, solo la consulta que decide si una limpieza sigue valiendo
+    esperado = _funciones(ENVIADOR, *FUNCIONES_DE_CALENDAR) | _funciones(
+        "purge_job", "calendar_scrub_debe_limpiarse(uuid, text)"
+    )
+    _comparar(_grants(sql), esperado)
+    for firma in FUNCIONES_DE_CALENDAR:
+        nombre = firma.split("(")[0]
+        assert f"create function public.{nombre}(" in sql
+        assert f"revoke all on function public.{firma} from public, anon, authenticated, service_role" in sql
+    # tres del enviador, la regla y el registro del fallo (sin EXECUTE), la del job de purga y el reclamo
+    assert sql.count("security definer") == 7 and sql.count("set search_path = ''") == 7
+    assert "revoke all on function public.calendar_turno_a_limpiar(uuid, uuid) from" in sql
+    assert "grant execute on function public.calendar_turno_a_limpiar" not in sql
+    assert "revoke all on function public.calendar_registrar_fallo(uuid, text, text, boolean) from" in sql
+    assert "grant execute on function public.calendar_registrar_fallo" not in sql
+    # sin privilegios de tabla ni cambios a lo existente: todo es `create function`, `revoke` y `grant execute`
+    # lo único que recrea es el reclamo del outbox (misma firma: conserva sus grants, que esta migración no toca)
+    assert "alter table" not in sql and "drop " not in sql
+    assert sql.count("create or replace") == 1 and "create or replace function public.claim_notification_outbox(" in sql
+    assert "grant execute on function public.claim_notification_outbox" not in sql
+    assert "grant select" not in sql and "grant update" not in sql and "grant insert" not in sql
+
+
+def test_las_funciones_de_calendar_exigen_contexto_de_tenant_y_una_fila_de_sincronizacion_pendiente():
+    sql = _sql(CALENDAR_ENVIADOR)
+    assert sql.count("contexto de tenant requerido") == 3
+    # las tres leen o escriben solo a través de una fila pending de sincronización del tenant del contexto
+    assert sql.count("o.tenant_id = v_ctx") == 3 and sql.count("o.status = 'pending'") >= 4
+    assert sql.count("o.template = 'sincronizacion_calendar'") >= 4
 
 
 def test_los_grants_de_las_tablas_de_la_web_son_exactos():

@@ -750,3 +750,59 @@ async def test_un_error_al_borrar_no_deja_email_codigo_token_ni_datos_en_sentry_
     texto = json.dumps(eventos_de_sentry, default=str) + logs.getvalue()
     for dato in (EMAIL_NORMALIZADO, NOMBRE, "5555-0123", CODIGO_DE_PRUEBA, token_de_prueba, token):
         assert dato not in texto, dato
+
+
+# --- Los eventos de Google Calendar de la persona ------------------------------------------------------------------
+
+
+def _turno_con_evento(pool, ficha, evento="evento-de-google", status="confirmed"):
+    turno = pool.conn.reservas.agregar_turno(
+        TENANT_A, ficha, uuid.uuid4(), uuid.uuid4(), datetime.fromisoformat("2026-11-09T13:00:00+00:00"), status=status
+    )
+    turno["google_calendar_event_id"] = evento
+    return turno
+
+
+async def test_borrar_encola_la_sincronizacion_de_cada_turno_con_evento_o_confirmado_para_reescribirlo_anonimizado():
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    ficha = _ficha(pool)
+    con_evento = [_turno_con_evento(pool, ficha), _turno_con_evento(pool, ficha, "otro", status="completed")]
+    ajeno = _turno_con_evento(pool, uuid.uuid4(), "de-otra-persona")
+    # confirmado sin id guardado: una creación pudo llegar a Google sin que se guardara su id
+    sin_id = pool.conn.reservas.agregar_turno(
+        TENANT_A, ficha, uuid.uuid4(), uuid.uuid4(), datetime.fromisoformat("2026-11-12T13:00:00+00:00")
+    )
+    pendiente = pool.conn.reservas.agregar_turno(
+        TENANT_A,
+        ficha,
+        uuid.uuid4(),
+        uuid.uuid4(),
+        datetime.fromisoformat("2026-11-13T13:00:00+00:00"),
+        status="pending",
+    )
+    assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
+    filas = pool.conn.reservas.outbox
+    assert {(f["destino"], f["template"], f["params"]["booking_id"]) for f in filas} == {
+        ("negocio", "sincronizacion_calendar", str(t["id"])) for t in [*con_evento, sin_id]
+    }
+    assert str(pendiente["id"]) not in str(filas) and str(ajeno["id"]) not in str(filas)
+    assert all(f["tenant_id"] == TENANT_A and f["demora"] == 0 for f in filas)
+
+
+async def test_borrar_sin_turnos_con_evento_no_encola_nada():
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
+    assert pool.conn.reservas.outbox == []
+
+
+async def test_si_falla_encolar_la_sincronizacion_el_borrado_se_deshace_entero():
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    _turno_con_evento(pool, _ficha(pool))
+    pool.conn.reservas.plantillas_que_fallan.add("sincronizacion_calendar")
+    r = await http(app).delete(RUTA, headers=_con_origen(token))
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "base_no_disponible"
+    assert pool.conn.acceso.anonimizados == [] and pool.conn.acceso.sesiones[0]["revocada"] is False
+    assert pool.conn.reservas.outbox == []

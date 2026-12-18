@@ -153,7 +153,7 @@ services:
       - key: SENTRY_DSN # proyecto turnos-web-backend
         sync: false
 
-  # Enviador: procesa el outbox de avisos (Telegram y email) en segundos. Servicio siempre activo, no un Cron Job.
+  # Enviador: procesa el outbox de avisos (Telegram y email) y sincroniza Google Calendar, en segundos. Servicio siempre activo, no un Cron Job.
   # Expone /health solo para el health check de Render y el monitor externo. Al apagarse espera hasta 20 s a las filas en
   # curso más un margen (ENVIADOR_PLAZO_APAGADO_SEG y su margen en el código): Render corta a los 30 s por defecto, por
   # eso `maxShutdownDelaySeconds` lo sube.
@@ -177,6 +177,12 @@ services:
       - key: EMAIL_REMITENTE # dirección @agendemos.ar verificada en Resend (a completar con el dominio)
         sync: false
       - key: SENTRY_DSN # proyecto turnos-enviador
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_ID # sincroniza Google Calendar de los turnos de la web; las tres juntas o ninguna
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_OAUTH_REDIRECT_URI
         sync: false
 
   # Cron Job de purga diaria: 06:00 UTC = 03:00 en Argentina. El horario tiene que coincidir con PURGA_CRON (el

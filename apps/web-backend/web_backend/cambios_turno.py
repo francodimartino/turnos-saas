@@ -20,8 +20,11 @@ después de la política del dominio, así que sus errores (plazo, cambio pendie
 Avisos: la cancelación avisa al cliente y al negocio; un movimiento directo, también. Un movimiento que queda esperando
 al negocio le avisa solo a él: a la persona le alcanza con la respuesta, que dice que el horario original sigue
 reservado. Los avisos de los pendientes vencidos que el movimiento libera los encola el dominio. Nada se envía desde
-acá: los manda el servicio enviador. Tampoco se encola la sincronización con Calendar: hoy ningún proceso atiende esas
-filas.
+acá: los manda el servicio enviador. Cancelar un turno confirmado y moverlo directo encolan además la sincronización
+con Google Calendar (`encolar_sincronizacion_calendario`), en la misma transacción: el servicio enviador lee el estado
+del turno al procesarla y deja el evento como corresponde. Un turno pendiente nunca estuvo en el calendario y un cambio
+que espera la aprobación del negocio no lo mueve (el evento sigue en el horario original), así que ninguno de los dos
+la encola.
 
 Cada cambio deja su fila en `audit_log` con el canal `web` y como actor a la ficha (la fija `fijar_actor`).
 """
@@ -48,6 +51,7 @@ from turnos_dominio import (
     cancelar_turno_cliente,
     encolar_aviso_negocio,
     encolar_aviso_segun_canales,
+    encolar_sincronizacion_calendario,
     horario_libre,
     mover_turno_cliente,
 )
@@ -233,6 +237,8 @@ async def cancelar(
     await encolar_aviso_negocio(
         conn, plantilla=PLANTILLA_AVISO_NEGOCIO_CANCELACION, booking_id=turno_id, inicio=cancelado.inicio
     )
+    if cancelado.estado_previo == "confirmed":  # un pendiente nunca estuvo en el calendario
+        await encolar_sincronizacion_calendario(conn, booking_id=turno_id)
     return TurnoCanceladoPropio(
         turno_id, cancelado.inicio.astimezone(ZONA_HORARIA), cancelado.fin.astimezone(ZONA_HORARIA)
     )
@@ -279,6 +285,8 @@ async def mover(
         await encolar_aviso_negocio(
             conn, plantilla=PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO, booking_id=turno_id, inicio=movido.inicio
         )
+        if movido.estado == "confirmed":  # un pendiente se mueve sin tocar el calendario
+            await encolar_sincronizacion_calendario(conn, booking_id=turno_id)
     return TurnoMovidoPropio(
         id=turno_id,
         resultado=movido.resultado,

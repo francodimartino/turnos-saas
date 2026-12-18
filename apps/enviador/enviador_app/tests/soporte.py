@@ -9,7 +9,7 @@ import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from platform_tenancy.testing import TransaccionPorExecute
@@ -63,6 +63,28 @@ def email(**cambios):
     return destino("email", EMAIL_CLIENTE, clave="cc:mail", **cambios)
 
 
+def destino_de_calendario(**cambios):
+    """El único destino de una fila `sincronizacion_calendar`, como lo devuelve `resolve_outbox_delivery`."""
+    return destino("calendar", None, clave="calendar", destino_fila="negocio", **cambios)
+
+
+def turno_de_calendario(**cambios):
+    """Una fila de `leer_turno_calendar`: el estado vigente del turno al que apunta la fila."""
+    base = {
+        "booking_id": uuid.uuid4(),
+        "estado": "confirmed",
+        "profesional_id": uuid.uuid4(),
+        "evento_id": None,
+        "inicio": INICIO,
+        "fin": INICIO + timedelta(minutes=30),
+        "servicio": "Corte de pelo",
+        "cliente": "Ana Perez",
+        "cliente_anonimizado": False,
+        "tenant_activo": True,
+    }
+    return {**base, **cambios}
+
+
 def sin_canal(**cambios):
     """Lo que devuelve la función cuando no hay a quién enviar: una fila con canal e identificador nulos."""
     return destino(None, None, clave=None, **cambios)
@@ -86,6 +108,7 @@ class Mundo:
         self.colgar_sent_una_vez = False  # la primera escritura de `sent` en el log no vuelve (la cancelan ahí)
         self.demora_entrega = 0.0  # lo que tarda `registrar_entrega_outbox` (3600 = no vuelve)
         self.colgar_lectura_token = False
+        self.falla_lectura_token = None  # la base falla al leer el token del bot (no que el negocio no tenga bot)
         self.rol = "enviador"  # lo que responde la base sobre el rol de la conexión
         self.falla_fetchrow = None
         self.lecturas_de_secret = []  # tenant del contexto de cada lectura del token del bot
@@ -94,9 +117,40 @@ class Mundo:
         self.falla_reclamo = []  # excepciones que lanzan los próximos reclamos (una por reclamo)
         self.tx_abiertas = 0  # transacciones abiertas en este momento (BEGIN sin su COMMIT/ROLLBACK)
         self.http_con_tx = []  # cuántas transacciones había abiertas en cada llamada externa (tiene que ser 0)
+        # Calendar: el turno de cada fila `sincronizacion_calendar` (id de la fila -> id del turno), los turnos y lo que
+        # la base respondió o recibió de las tres funciones del enviador.
+        self.turno_de_fila = {}
+        self.turnos = {}  # id del turno -> dict como `turno_de_calendario` (lo que se guarda y se vuelve a leer)
+        self.calendario_conectado = set()  # profesionales con integración de Google Calendar
+        self.refresh_tokens = {}  # id de integración -> secret (json) con el refresh token
+        self.guardados = []  # (tenant del contexto, id de la fila, id del evento, id previo) de cada guardado
+        self.fallos_calendario = []  # (tenant del contexto, id de la fila, motivo, id del evento) de cada fallo
+        self.falla_guardar_evento = None
+        self.falla_registrar_fallo = None  # `registrar_fallo_calendar` falla: la fila no se cierra
+        self.demora_registrar_fallo = 0.0
+        self.inferidos = []  # el `p_inferir_evento` de cada fallo registrado
+        self.demora_guardar_evento = 0.0
+        self.falla_leer_turno = None
+        self.falla_find_integration = None
+        self.falla_leer_turno_siempre_desde = None  # tras esta cantidad de lecturas, `leer_turno_calendar` falla
+        self.cambios_al_leer = []  # funciones que cambian los turnos tras la próxima lectura (una por lectura)
 
     def poner(self, fila_, destinos):
         self.destinos[fila_["id"]] = [] if destinos is None else destinos if isinstance(destinos, list) else [destinos]
+
+    def con_turno(self, fila_, turno=None, **cambios):
+        """Deja la fila `sincronizacion_calendar` apuntando a un turno (el estado que la base devolverá) y con su
+        destino `calendar` para `resolve_outbox_delivery`."""
+        turno = turno or turno_de_calendario(**cambios)
+        self.turno_de_fila[fila_["id"]] = turno["booking_id"]
+        self.turnos[turno["booking_id"]] = turno
+        self.poner(fila_, [destino_de_calendario()])
+        return turno
+
+    def con_calendario(self, turno, token="refresh-de-prueba"):  # noqa: S107 - valor de prueba
+        """El profesional del turno conectó Google Calendar."""
+        self.calendario_conectado.add(turno["profesional_id"])
+        self.refresh_tokens[turno["profesional_id"]] = json.dumps({"refresh_token": token})
 
     def con_bot(self, tenant, token=TOKEN):
         self.integraciones[str(tenant)] = json.dumps({"bot_token": token})
@@ -125,6 +179,10 @@ class Conexion(TransaccionPorExecute):
         if "set_config('app.current_tenant_id'" in sql:
             self.contexto = args[0]
 
+    async def fetchrow(self, sql, *args):
+        filas = await self.fetch(sql, *args)
+        return filas[0] if filas else None
+
     async def fetch(self, sql, *args):
         if "claim_notification_outbox" in sql:
             self.m.reclamos.append(args)
@@ -139,6 +197,20 @@ class Conexion(TransaccionPorExecute):
                 for (id_, clave), (estado, error) in self.m.entregas.items()
                 if id_ == args[0]
             ]
+        if "leer_turno_calendar" in sql:
+            assert self.contexto is not None, "leer_turno_calendar exige el contexto de tenant"
+            if self.m.falla_leer_turno is not None:
+                raise self.m.falla_leer_turno
+            turno = self.m.turnos.get(self.m.turno_de_fila.get(args[0]))
+            # `a_limpiar` es la regla de la base: turno cancelado o ficha anonimizada, en cualquier estado
+            leido = (
+                []
+                if turno is None
+                else [{**turno, "a_limpiar": turno["estado"] == "cancelled" or turno["cliente_anonimizado"]}]
+            )
+            if self.m.cambios_al_leer:
+                self.m.cambios_al_leer.pop(0)(self.m)
+            return leido
         assert "resolve_outbox_delivery" in sql, sql
         assert self.contexto is not None, "resolve_outbox_delivery exige el contexto de tenant"
         if self.m.falla_resolver:
@@ -169,10 +241,41 @@ class Conexion(TransaccionPorExecute):
             self.m.cierres.append((*args, self.contexto))
             return args[0] not in self.m.cierres_perdidos
         if "find_integration" in sql:
+            if self.m.falla_find_integration is not None:
+                raise self.m.falla_find_integration
+            if args[0] == "google_calendar":
+                return (
+                    args[1] if args[1] in self.m.calendario_conectado else None
+                )  # el id de la integración es el del profesional
             return uuid.uuid4() if self.m.integraciones.get(self.contexto) is not None else None
+        if "guardar_evento_calendar" in sql:
+            if self.m.demora_guardar_evento:
+                await asyncio.sleep(self.m.demora_guardar_evento)
+            if self.m.falla_guardar_evento is not None:
+                raise self.m.falla_guardar_evento
+            self.m.guardados.append((self.contexto, *args))
+            turno = self.m.turnos.get(self.m.turno_de_fila.get(args[0]))
+            if turno is None or turno["evento_id"] != args[2] or turno["evento_id"] == args[1]:
+                return False
+            turno["evento_id"] = args[1]
+            return True
+        if "registrar_fallo_calendar" in sql:
+            if self.m.demora_registrar_fallo:
+                await asyncio.sleep(self.m.demora_registrar_fallo)
+            if self.m.falla_registrar_fallo is not None:
+                raise self.m.falla_registrar_fallo
+            # la función de la base cierra la fila `failed` y deja el registro en la misma transacción
+            self.m.fallos_calendario.append((self.contexto, *args[:3]))
+            self.m.inferidos.append(args[3])
+            self.m.cierres.append((args[0], "failed", args[1], None, self.contexto))
+            return args[0] not in self.m.cierres_perdidos
         if "get_integration_secret" in sql:
+            if args[0] in self.m.refresh_tokens:
+                return self.m.refresh_tokens[args[0]]
             if self.m.colgar_lectura_token:
                 await asyncio.sleep(3600)
+            if self.m.falla_lectura_token is not None:
+                raise self.m.falla_lectura_token
             self.m.lecturas_de_secret.append(self.contexto)
             return self.m.integraciones[self.contexto]
         if "record_notification_attempt" in sql:
@@ -254,6 +357,79 @@ class CorreoSimulado:
         error = self.error_siempre or self.errores.get(destino_)
         if error is not None:
             raise error
+
+
+class GoogleSimulado:
+    """Google Calendar simulado (el endpoint de tokens y la API de eventos), con lo que `platform_calendar` espera.
+
+    `eventos` es lo que hay en el calendario (id -> cuerpo). Crear con un id que ya existe da 409, reescribir uno que no
+    existe da 404 (o 410 si estaba en `borrados`) y borrar uno que no existe da 404, igual que Google. Cada pedido queda
+    en `pedidos` (método, id del evento, cuerpo) y, si se da el `mundo`, se anota cuántas transacciones había abiertas.
+    """
+
+    def __init__(self, mundo=None):
+        self.mundo = mundo
+        self.eventos = {}
+        self.borrados = set()
+        self.pedidos = []
+        self.pedidos_de_token = 0
+        self.token_valido = True  # False: el refresh token fue revocado (invalid_grant)
+        self.errores = []  # estados HTTP que devuelven los próximos pedidos a la API de eventos (uno por pedido)
+        self.error_de_red = None
+        self.tras_crear = None  # corrutina que corre después de que Google creó el evento y antes de contestar
+        self.demora = 0.0  # lo que tarda en contestar un pedido de eventos (3600 = no contesta)
+        self.creados = 0
+        self.cliente = httpx.AsyncClient(transport=httpx.MockTransport(self._responder_async))
+
+    async def _responder_async(self, req):
+        if self.mundo is not None:
+            self.mundo.http_con_tx.append(self.mundo.tx_abiertas)
+        if req.url.host == "oauth2.googleapis.com":
+            self.pedidos_de_token += 1
+            if not self.token_valido:
+                return httpx.Response(400, json={"error": "invalid_grant"})
+            return httpx.Response(200, json={"access_token": "acceso-de-prueba", "expires_in": 3600})
+        if self.error_de_red is not None:
+            raise self.error_de_red
+        if self.demora:
+            await asyncio.sleep(self.demora)
+        evento = req.url.path.rsplit("/", 1)[-1]
+        evento = None if evento == "events" else evento
+        cuerpo = json.loads(req.content) if req.content else {}
+        self.pedidos.append((req.method, evento, cuerpo))
+        if self.errores:
+            estado = self.errores.pop(0)
+            if estado is not None:
+                return httpx.Response(estado, json={"error": {"message": "descripcion del proveedor"}})
+        if req.method == "POST":
+            nuevo = cuerpo.get("id") or f"google-{uuid.uuid4().hex[:12]}"
+            if nuevo in self.eventos or nuevo in self.borrados:
+                return httpx.Response(409, json={"error": {"message": "ya existe"}})
+            self.eventos[nuevo] = cuerpo
+            self.creados += 1
+            if self.tras_crear is not None:
+                await self.tras_crear()
+            return httpx.Response(200, json={"id": nuevo})
+        if req.method == "PUT":
+            if evento in self.eventos:
+                self.eventos[evento] = cuerpo
+                return httpx.Response(200, json={"id": evento})
+            return httpx.Response(410 if evento in self.borrados else 404, json={"error": {"message": "no existe"}})
+        if req.method == "PATCH":  # lo que hace `anonimizar_eventos`
+            if evento in self.eventos:
+                self.eventos[evento] = {**self.eventos[evento], **cuerpo}
+                return httpx.Response(200, json={"id": evento})
+            return httpx.Response(410 if evento in self.borrados else 404, json={"error": {"message": "no existe"}})
+        if req.method == "DELETE":
+            if evento in self.eventos:
+                del self.eventos[evento]
+                self.borrados.add(evento)
+                return httpx.Response(204)
+            return httpx.Response(410 if evento in self.borrados else 404, json={"error": {"message": "no existe"}})
+        raise AssertionError(req.method)
+
+    def metodos(self):
+        return [m for m, _, _ in self.pedidos]
 
 
 def error_email(estado=None):

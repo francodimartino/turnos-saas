@@ -35,6 +35,10 @@ Funciones (todas reciben la conexión de la transacción, con contexto de tenant
   movimiento o pedido de aprobación; `turnos_negocio.plantillas_negocio()`), sin canal, destinatario ni ficha. El
   tenant sale del contexto de la conexión. Primer intento inmediato. La llama el bot al cancelar o mover un turno; el
   servicio enviador envía esas filas.
+- `encolar_sincronizacion_calendario(conn, *, booking_id)`: la sincronización del evento de Google Calendar del
+  turno (no es un aviso: sin texto, ficha ni destinatarios). La encola la web de reservas en la transacción del
+  cambio; el servicio enviador la procesa leyendo el estado del turno en ese momento. El bot y el dashboard
+  sincronizan el calendario ellos mismos, después del COMMIT, y no la usan.
 - `encolar_avisos_liberados(conn, liberados)`: el aviso de vencimiento de cada pending vencido liberado al reservar
   (bot y dashboard), por `encolar_aviso_segun_canales`; con `pedido_de_envio` se arma el envío inmediato posterior
   al COMMIT de los que cumplen la regla.
@@ -55,6 +59,7 @@ from typing import Any
 
 from platform_notifications import EnvioPedido, encolar_aviso, encolar_aviso_al_negocio
 from turnos_negocio import (
+    PLANTILLA_SINCRONIZACION_CALENDARIO,
     PLANTILLA_VENCIMIENTO,
     mensaje_vencimiento,
     plantillas_cliente,
@@ -122,6 +127,29 @@ async def encolar_aviso_negocio(
     params = _params_del_turno(booking_id, inicio)
     return await encolar_aviso_al_negocio(
         conn, template=plantilla, params=params, primer_intento_en_segundos=primer_intento_en_segundos
+    )
+
+
+async def encolar_sincronizacion_calendario(
+    conn: Any,
+    *,
+    booking_id: uuid.UUID,
+    primer_intento_en_segundos: int = PRIMER_INTENTO_NEGOCIO_EN_SEGUNDOS,
+) -> uuid.UUID:
+    """Encola en el outbox la sincronización del evento de Google Calendar del turno, en la transacción de `conn`.
+
+    No es un aviso: no lleva texto, ficha ni destinatarios, y la fila solo guarda el id del turno. El estado que se
+    refleja en el calendario (creado, movido, cancelado) lo lee el servicio enviador al procesarla, no al encolar:
+    dos cambios seguidos o un turno cancelado antes de procesar la creación terminan bien sin depender del orden.
+    Quien llama encola solo cuando el cambio puede tocar el calendario (un turno confirmado, un cambio de horario ya
+    aplicado, una cancelación de un turno confirmado) y en la misma transacción del cambio: un rollback no la deja.
+    """
+    _validar_demora(primer_intento_en_segundos)
+    return await encolar_aviso_al_negocio(
+        conn,
+        template=PLANTILLA_SINCRONIZACION_CALENDARIO,
+        params={"booking_id": str(booking_id)},
+        primer_intento_en_segundos=primer_intento_en_segundos,
     )
 
 

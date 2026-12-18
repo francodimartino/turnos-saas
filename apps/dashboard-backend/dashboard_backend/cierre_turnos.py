@@ -92,7 +92,13 @@ async def sincronizar_calendario(
     if motivo is None and resultado is not None and resultado.event_id != fila["google_calendar_event_id"]:
         try:
             async with abrir_tx(pool, sesion) as conn:
-                await conn.execute(t.SQL_GUARDAR_EVENTO, sesion.tenant_id, fila["id"], resultado.event_id)
+                await conn.execute(
+                    t.SQL_GUARDAR_EVENTO,
+                    sesion.tenant_id,
+                    fila["id"],
+                    resultado.event_id,
+                    fila["google_calendar_event_id"],
+                )
         except Exception as exc:  # noqa: BLE001
             motivo = type(exc).__name__
     if motivo is not None:

@@ -10,7 +10,13 @@ paso del job de purga vuelve a intentarlo cada día con las funciones de base `l
    el evento con un tope de tiempo por evento y otro para toda la corrida;
 3. otra transacción corta registra el resultado.
 
-Un fallo de una limpieza no corta las demás. Sin integración (credenciales ya borradas) no hay nada que probar
+Antes de tocar un evento, la base vuelve a evaluar la regla de privacidad sobre el turno que guardó el registro
+(`calendar_scrub_debe_limpiarse`): solo se le quita el nombre si en ese momento el turno está cancelado o la ficha
+anonimizada (o el turno ya no existe). Si el turno sigue vigente, el evento no se toca y la limpieza se da por
+resuelta: un evento de un turno vigente nunca se anonimiza. Un evento que Google dice que no existe (404 o 410)
+cuenta como limpio: no hay nada que borrar, y una limpieza que registra un id que quizá nunca llegó a crearse no puede
+quedar alertando para siempre. Un fallo de una limpieza no
+corta las demás. Sin integración (credenciales ya borradas) no hay nada que probar
 con Google, pero sí se registra un reintento fallido con motivo `sin_integracion` en cada corrida: suma intentos y
 llega al umbral como cualquier otra. Superado el umbral se alerta con un mensaje aparte que pide descartarla a
 mano (`discard_calendar_scrub`), y NO hace fallar el job: el reintento diario no puede arreglarla. Sin Google
@@ -43,6 +49,7 @@ log = logging.getLogger("jobs_purga")
 
 MOTIVO_CALENDAR_NO_CONFIGURADO = "calendar_no_configurado"
 MOTIVO_TIMEOUT = "timeout"
+MOTIVO_EVENTO_NO_ENCONTRADO = "evento_no_encontrado"  # lo que devuelve `anonimizar_eventos` ante un 404 o 410
 MOTIVO_INESPERADO = "error_inesperado"
 MOTIVO_SIN_INTEGRACION = "sin_integracion"
 
@@ -53,6 +60,7 @@ TIMEOUT_EVENTO_SEG = 30.0
 PLAZO_TOTAL_SEG = 600.0  # menor que el max_runtime del monitor de cron (30 min), con margen para la purga
 
 _SQL_LISTAR = "select * from public.list_calendar_scrubs_pending($1)"
+_SQL_DEBE_LIMPIARSE = "select public.calendar_scrub_debe_limpiarse($1, $2)"
 _SQL_REGISTRAR = "select public.record_calendar_scrub_result($1, $2, $3, $4)"
 _SQLSTATE_NO_DATA_FOUND = "P0002"
 
@@ -61,6 +69,7 @@ _SQLSTATE_NO_DATA_FOUND = "P0002"
 class ResultadoLimpiezas:
     pendientes: int = 0
     resueltas: int = 0
+    vigentes: int = 0  # resueltas sin tocar el evento: su turno sigue vigente y su ficha también
     reintentos_fallidos: int = 0
     sin_integracion: int = 0
     sin_configurar: int = 0
@@ -119,7 +128,16 @@ async def _limpiar(
     except Exception as error:  # noqa: BLE001 - un fallo no corta el resto
         log.error("calendar_reintento_inesperado", extra={"motivo": type(error).__name__})
         return MOTIVO_INESPERADO
-    return fallidos[0].motivo if fallidos else None
+    if fallidos and fallidos[0].motivo != MOTIVO_EVENTO_NO_ENCONTRADO:
+        return fallidos[0].motivo
+    return None  # limpio, o el evento ya no existe en Google (404 o 410): no hay nada que limpiar
+
+
+async def _debe_limpiarse(pool: Any, fila: Any) -> bool:
+    """Vuelve a evaluar, en la base y justo antes de tocar el evento, si sigue valiendo la regla de privacidad (el turno
+    está cancelado o la ficha anonimizada). Si no, el evento es de un turno vigente que nadie pidió borrar."""
+    async with pool.acquire() as conn:
+        return bool(await conn.fetchval(_SQL_DEBE_LIMPIARSE, fila["tenant_id"], fila["event_id"]))
 
 
 async def _registrar(pool: Any, fila: Any, resuelta: bool, motivo: str | None) -> bool:
@@ -175,6 +193,18 @@ async def reintentar_limpiezas(
 
     for fila in filas:
         intentos, primero = fila["attempts"], fila["first_failed_at"]
+        try:
+            debe = await _debe_limpiarse(pool, fila)
+            if not debe:  # el turno sigue vigente y su ficha también: no se le toca el evento y la limpieza se resuelve
+                r.vigentes += int(await _registrar(pool, fila, True, None))
+                r.resueltas += 1
+                continue
+        except Exception as error:  # noqa: BLE001 - sin poder decidir no se toca el evento: se reintenta otro día
+            r.errores += 1
+            reportador.capturar_excepcion(error, paso="calendar_scrub_retry_regla", tenant_id=str(fila["tenant_id"]))
+            log.error("calendar_reintento_regla_fallida", extra={"motivo": type(error).__name__})
+            sin_resolver.append((intentos, primero, "regla_fallida"))
+            continue
         if fila["integration_id"] is None:
             r.sin_integracion += 1
             log.warning(

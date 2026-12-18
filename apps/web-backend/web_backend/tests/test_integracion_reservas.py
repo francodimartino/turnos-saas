@@ -187,12 +187,14 @@ async def test_reservar_crea_el_turno_la_politica_los_avisos_y_la_auditoria_en_u
     # Los avisos quedan en el outbox, pendientes, sin enviar nada desde la web.
     avisos = await db_superuser.fetch(
         "select destino, template, end_customer_id, channel, status, params->>'booking_id' as turno "
-        "from public.notification_outbox where tenant_id = $1 order by destino",
+        "from public.notification_outbox where tenant_id = $1 order by destino, template",
         escenario["a"],
     )
+    # y, por ser un turno confirmado, la sincronización de Google Calendar (sin texto ni destinatarios)
     assert [(f["destino"], f["template"], f["status"]) for f in avisos] == [
         ("cliente", "reserva_confirmada", "pending"),
         ("negocio", "aviso_negocio_reserva", "pending"),
+        ("negocio", "sincronizacion_calendar", "pending"),
     ]
     assert {f["turno"] for f in avisos} == {str(turno["id"])}
     assert avisos[0]["end_customer_id"] == ficha["id"] and avisos[0]["channel"] == "email"
@@ -228,6 +230,7 @@ async def test_en_modo_aprobacion_el_turno_queda_pendiente_con_vencimiento(servi
     plantillas = await db_superuser.fetch(
         "select template from public.notification_outbox where tenant_id = $1 order by destino", escenario["a"]
     )
+    # un pendiente no va al calendario: no hay sincronización
     assert [f["template"] for f in plantillas] == ["reserva_pendiente", "aviso_negocio_aprobacion"]
 
 

@@ -132,3 +132,39 @@ def test_el_plazo_de_la_fila_tiene_que_cubrir_el_peor_caso_de_un_canal():
 def test_la_representacion_no_muestra_secretos():
     texto = repr(_config(SENTRY_DSN="https://clave@o1.ingest.sentry.io/2"))
     assert "clave-de-prueba" not in texto and "re_clave_de_prueba" not in texto and "clave@o1" not in texto
+
+
+GOOGLE = {
+    "GOOGLE_OAUTH_CLIENT_ID": "id-de-prueba.apps.example.test",
+    "GOOGLE_OAUTH_CLIENT_SECRET": "valor-de-prueba-del-cliente",
+    "GOOGLE_OAUTH_REDIRECT_URI": "https://app.agendemos.ar/calendar/callback",
+}
+
+
+def test_sin_variables_de_google_calendar_queda_apagado():
+    assert _config().google is None
+
+
+def test_con_las_tres_variables_de_google_arma_la_configuracion_sin_clave_de_state():
+    g = _config(**GOOGLE).google
+    assert (g.client_id, g.redirect_uri, g.state_secret) == (
+        GOOGLE["GOOGLE_OAUTH_CLIENT_ID"],
+        GOOGLE["GOOGLE_OAUTH_REDIRECT_URI"],
+        None,
+    )  # el enviador solo refresca tokens: no inicia ni completa una autorización
+    assert GOOGLE["GOOGLE_OAUTH_CLIENT_SECRET"] not in repr(g)
+
+
+@pytest.mark.parametrize("falta", sorted(GOOGLE))
+def test_con_google_a_medias_no_arranca_y_nombra_la_variable(falta):
+    parcial = {k: v for k, v in GOOGLE.items() if k != falta}
+    with pytest.raises(ConfigInvalida, match=falta) as error:
+        _config(**parcial)
+    assert not any(valor in str(error.value) for valor in GOOGLE.values())
+
+
+def test_el_plazo_de_una_llamada_a_calendar_entra_en_el_plazo_de_la_fila():
+    from enviador_app.config import PLAZO_CALENDARIO_SEG, TIMEOUT_TELEGRAM_SEG
+
+    assert 0 < PLAZO_CALENDARIO_SEG < _config().plazo_fila_seg
+    assert PLAZO_CALENDARIO_SEG > TIMEOUT_TELEGRAM_SEG  # al menos un pedido de token y uno de evento

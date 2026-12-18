@@ -1,0 +1,376 @@
+"""Sincroniza el evento de Google Calendar de un turno: la fila `sincronizacion_calendar` (ARCHITECTURE.md §6.4).
+
+La web de reservas encola esta fila, en la transacción del cambio, cuando reserva un turno confirmado, lo mueve o lo
+cancela. La fila solo nombra el turno: el estado que se refleja en el calendario se lee acá, al procesarla (con
+`leer_turno_calendar`), no al encolar. Así dos cambios seguidos, un turno cancelado antes de procesar su creación o un
+cambio de horario que espera la aprobación del negocio (el horario vigente sigue siendo el original) terminan bien sin
+depender del orden en que se procesen las filas.
+
+Qué se le hace al calendario según el estado del turno (el mismo criterio que el panel y el bot):
+- `confirmed`: crea el evento, o lo reescribe si ya hay uno guardado (movimiento);
+- `cancelled`: lo borra, si había (un evento que ya no existe en Google no es un error);
+- `pending` y `completed`: no toca nada. Un pendiente nunca va al calendario.
+Sin Calendar conectado para el profesional, la fila se completa sin error.
+
+Idempotencia. El evento se crea con un id que sale del turno (`id_evento_de_turno`): si el proceso muere después de que
+Google lo creó y antes de guardar su id, el reintento lo pide con el mismo id, Google responde 409 y `platform_calendar`
+lo deja al día en vez de crear otro. Si el evento se borró a mano en Google (404 o 410 al reescribirlo), se crea de
+nuevo con otro id estable derivado del borrado. Al cancelar un turno sin evento guardado se intenta borrar el id
+determinístico: un evento que quedó huérfano por esa muerte no sobrevive a la cancelación.
+
+Después de aplicar se vuelve a leer el turno: si cambió mientras se hablaba con Google (alguien lo canceló o lo
+movió), se aplica de nuevo, hasta `MAX_PASADAS` veces. Eso cubre dos instancias procesando filas del mismo turno
+a la vez.
+
+Las llamadas a Google tienen timeout explícito (`plazo_llamada_seg` para el conjunto y el del cliente HTTP por pedido)
+y ninguna ocurre dentro de una transacción: cada lectura de la base abre y cierra la suya (`ConexionBajoDemanda`). El id
+del evento se guarda aparte, con una escritura que no se interrumpe a la mitad. Nada de lo que se loguea lleva el nombre
+del cliente ni el texto del evento: solo ids internos y un motivo corto.
+"""
+
+import asyncio
+import logging
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Any, TypeVar
+
+import httpx
+from platform_calendar import (
+    AccionSync,
+    ConfigGoogle,
+    ErrorApiCalendar,
+    ErrorCalendar,
+    ErrorConexionEliminada,
+    ErrorConfiguracionCalendar,
+    ErrorRedCalendar,
+    ErrorTokenVencido,
+    ResultadoSync,
+    ServicioCalendario,
+    crear_calendario,
+)
+from platform_secrets import Secreto, crear_almacen
+from platform_tenancy import ConexionBajoDemanda, tenant_tx
+from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno
+
+from enviador_app.config import PLAZO_CALENDARIO_SEG
+from enviador_app.espera import esperar_hasta_el_final
+
+log = logging.getLogger("enviador_app.calendario")
+T = TypeVar("T")
+
+MAX_PASADAS = 3
+TIPO_INTEGRACION = "google_calendar"  # el tipo con el que el dashboard guarda la integración de cada profesional
+ESTADOS_QUE_VAN_AL_CALENDARIO = ("confirmed", "cancelled")
+_SQL_LEER = "select * from public.leer_turno_calendar($1)"
+_SQL_GUARDAR = "select public.guardar_evento_calendar($1, $2, $3)"
+
+MOTIVO_NO_CONFIGURADO = "sin_config_google"
+MOTIVO_TOKEN_VENCIDO = "token_vencido"  # noqa: S105 - código de un motivo, no una credencial
+MOTIVO_RED = "error_red"
+MOTIVO_PLAZO = "plazo_calendario"
+MOTIVO_INESPERADO = "error_inesperado"
+MOTIVO_EVENTO_SIN_GUARDAR = "evento_sin_guardar"
+MOTIVO_CAMBIANTE = "turno_cambiante"
+MOTIVO_SIN_INTEGRACION = "sin_integracion"
+_MOTIVOS_DE_CREACION_DUDOSA = frozenset(
+    {MOTIVO_RED, MOTIVO_PLAZO, MOTIVO_EVENTO_SIN_GUARDAR, MOTIVO_INESPERADO, MOTIVO_CAMBIANTE}
+)
+_ESTADOS_HTTP_QUE_SE_REINTENTAN = frozenset({401, 403, 408, 425, 429})
+
+
+@dataclass(frozen=True)
+class TurnoDeCalendario:
+    """Lo que `leer_turno_calendar` devuelve: el estado vigente del turno, sin teléfono ni email."""
+
+    turno_id: uuid.UUID
+    estado: str
+    profesional_id: uuid.UUID
+    evento_id: str | None
+    inicio: datetime
+    fin: datetime
+    servicio: str
+    cliente: str | None
+    cliente_anonimizado: bool
+    # La regla de la base (`leer_turno_calendar`): el evento puede tener un nombre que ya no debe estar, porque el turno
+    # está cancelado o la ficha anonimizada, en cualquier estado del turno. Acá no se recalcula.
+    a_limpiar: bool
+
+    @classmethod
+    def desde_fila(cls, fila: Any) -> "TurnoDeCalendario":
+        return cls(
+            turno_id=fila["booking_id"],
+            estado=fila["estado"],
+            profesional_id=fila["profesional_id"],
+            evento_id=fila["evento_id"],
+            inicio=fila["inicio"],
+            fin=fila["fin"],
+            servicio=fila["servicio"],
+            cliente=fila["cliente"],
+            cliente_anonimizado=bool(fila["cliente_anonimizado"]),
+            a_limpiar=bool(fila["a_limpiar"]),
+        )
+
+
+@dataclass(frozen=True)
+class ResultadoCalendario:
+    """Cómo terminó una fila de sincronización: `sincronizado` (se creó, movió o borró el evento, o ya estaba al día),
+    `sin_calendar` (el profesional no conectó Calendar), `ignorado` (el estado del turno no va al calendario) o
+    `sin_turno` (el turno o la fila ya no existen)."""
+
+    tipo: str
+    evento_id: str | None = None
+
+
+class FalloCalendario(Exception):
+    """La sincronización no se pudo hacer. `motivo` es un código corto, sin datos de la persona ni texto de Google.
+
+    `permanente`: reintentar no lo arregla (Google rechazó el pedido por su forma). `evento_a_limpiar`: el id de un
+    evento que se quiso borrar y sigue en Google con los datos de la persona."""
+
+    def __init__(self, motivo: str, *, permanente: bool = False, evento_a_limpiar: str | None = None) -> None:
+        super().__init__(motivo)
+        self.motivo = motivo
+        self.permanente = permanente
+        self.evento_a_limpiar = evento_a_limpiar
+
+
+def _motivo_de(error: Exception) -> tuple[str, bool]:
+    """Motivo corto y si es permanente, a partir de lo que falló al hablar con Google."""
+    if isinstance(error, ErrorTokenVencido):
+        return MOTIVO_TOKEN_VENCIDO, False
+    if isinstance(error, ErrorRedCalendar):
+        return MOTIVO_RED, False
+    if isinstance(error, ErrorConfiguracionCalendar):
+        return MOTIVO_NO_CONFIGURADO, False
+    if isinstance(error, ErrorApiCalendar):
+        permanente = 400 <= error.status < 500 and error.status not in _ESTADOS_HTTP_QUE_SE_REINTENTAN
+        return f"http_{error.status}", permanente
+    if isinstance(error, ErrorCalendar):
+        return "error_calendar", False
+    return MOTIVO_INESPERADO, False
+
+
+async def aplicar_turno(servicio: ServicioCalendario, turno: TurnoDeCalendario) -> ResultadoSync:
+    """Deja el calendario como dice el turno. No guarda nada: devuelve el id que corresponde guardar."""
+    if _es_evento_a_anonimizar(turno):
+        return await _anonimizar(servicio, turno)
+    if turno.estado not in ESTADOS_QUE_VAN_AL_CALENDARIO:
+        return ResultadoSync(AccionSync.IGNORADO, turno.evento_id)
+    if turno.estado == "cancelled":
+        return await _retirar(servicio, turno)
+    evento = _evento(turno, id_externo=turno.evento_id, id_a_crear=id_evento_de_turno(turno.turno_id))
+    try:
+        return await servicio.sincronizar_evento(turno.profesional_id, evento)
+    except ErrorApiCalendar as error:
+        if not turno.evento_id or error.status not in (404, 410):
+            raise
+    # el evento se borró a mano en Google: se crea de nuevo, con otro id que Google acepta y que es estable
+    nuevo = _evento(turno, id_externo=None, id_a_crear=id_evento_de_turno(turno.turno_id, turno.evento_id))
+    return await servicio.sincronizar_evento(turno.profesional_id, nuevo)
+
+
+def _es_evento_a_anonimizar(turno: TurnoDeCalendario) -> bool:
+    """Un turno que ya no va al calendario (terminado, o cualquier otro estado que no sea confirmado ni cancelado) cuyo
+    evento sigue con el nombre de una persona que borró sus datos."""
+    return turno.estado not in ESTADOS_QUE_VAN_AL_CALENDARIO and turno.cliente_anonimizado and bool(turno.evento_id)
+
+
+async def _anonimizar(servicio: ServicioCalendario, turno: TurnoDeCalendario) -> ResultadoSync:
+    """Reescribe el evento sin los datos de la persona. Si el evento ya no existe en Google, no hay nada que limpiar y
+    el turno queda sin id: no se crea uno nuevo para un turno que ya terminó."""
+    try:
+        return await servicio.sincronizar_evento(turno.profesional_id, _evento(turno, id_externo=turno.evento_id))
+    except ErrorApiCalendar as error:
+        if error.status not in (404, 410):
+            raise
+    return ResultadoSync(AccionSync.BORRADO, None)
+
+
+async def _retirar(servicio: ServicioCalendario, turno: TurnoDeCalendario) -> ResultadoSync:
+    # Sin id guardado, una creación que murió antes de guardarlo pudo dejar el evento en Google con el id
+    # determinístico: se lo borra igual. Si el borrado falla, la falla se propaga (reintento y, al final, limpieza
+    # visible): un evento con el nombre de la persona no puede quedar en Google sin que nadie se entere.
+    return await servicio.retirar_evento(turno.profesional_id, turno.evento_id or id_evento_de_turno(turno.turno_id))
+
+
+def _evento(turno: TurnoDeCalendario, *, id_externo: str | None, id_a_crear: str | None = None) -> Any:
+    return evento_de_turno(
+        servicio=turno.servicio,
+        cliente_nombre=turno.cliente,
+        cliente_anonimizado=turno.cliente_anonimizado,
+        inicio=turno.inicio,
+        fin=turno.fin,
+        id_externo=id_externo,
+        id_a_crear=None if id_externo else id_a_crear,
+    )
+
+
+class SincronizadorCalendario:
+    """Atiende una fila `sincronizacion_calendar`. Un proceso, una caché de tokens de acceso por integración."""
+
+    def __init__(
+        self,
+        pool: Any,
+        *,
+        google: ConfigGoogle | None,
+        cliente_http: httpx.AsyncClient,
+        plazo_llamada_seg: float = PLAZO_CALENDARIO_SEG,
+        plazo_registro_seg: float = 5.0,
+        reloj: Callable[[], float] = time.time,
+    ) -> None:
+        self._pool = pool
+        self._google = google
+        self._http = cliente_http
+        self._plazo_llamada = plazo_llamada_seg
+        self._plazo_registro = plazo_registro_seg
+        self._reloj = reloj
+        self._tokens: dict[uuid.UUID, tuple[Secreto, float]] = {}
+
+    async def sincronizar(self, fila: Any) -> ResultadoCalendario:
+        """Deja el calendario como está el turno de la fila. Lanza `FalloCalendario` si no se pudo; `CancelledError` si
+        cortan (plazo de la fila o apagado): nada queda a medias, y el reintento no duplica el evento."""
+        tenant, outbox = fila["tenant_id"], fila["id"]
+        base = ConexionBajoDemanda(lambda: tenant_tx(self._pool, tenant))
+        esperado: TurnoDeCalendario | None = None
+        ultimo: ResultadoCalendario | None = None
+        for _ in range(MAX_PASADAS):
+            turno = await self._leer(base, outbox)
+            if turno is None:
+                return ResultadoCalendario("sin_turno")
+            if esperado is not None and turno == esperado and ultimo is not None:
+                return ultimo  # lo aplicado sigue siendo el estado del turno
+            ultimo, evento, reintentar = await self._aplicar(base, outbox, turno)
+            if ultimo.tipo != "sincronizado":
+                return ultimo
+            esperado = None if reintentar else replace(turno, evento_id=evento)
+        raise FalloCalendario(MOTIVO_CAMBIANTE)  # el turno no deja de cambiar: la pasada siguiente lo retoma
+
+    async def _leer(self, base: ConexionBajoDemanda, outbox: uuid.UUID) -> TurnoDeCalendario | None:
+        fila = await base.fetchrow(_SQL_LEER, outbox)
+        return None if fila is None else TurnoDeCalendario.desde_fila(fila)
+
+    async def _aplicar(
+        self, base: ConexionBajoDemanda, outbox: uuid.UUID, turno: TurnoDeCalendario
+    ) -> tuple[ResultadoCalendario, str | None, bool]:
+        """Una pasada: habla con Google y guarda el id del evento. Devuelve el resultado, el id que quedó guardado y si
+        hay que volver a leer el turno y aplicar de nuevo (otro proceso guardó un evento distinto mientras tanto)."""
+        if turno.estado not in ESTADOS_QUE_VAN_AL_CALENDARIO and not _es_evento_a_anonimizar(turno):
+            return ResultadoCalendario("ignorado", turno.evento_id), turno.evento_id, False
+        almacen = crear_almacen(base)
+        try:
+            integracion = await almacen.buscar(TIPO_INTEGRACION, turno.profesional_id)
+        except Exception as error:  # noqa: BLE001 - la base no respondió: se reintenta
+            motivo, permanente = _motivo_de(error)
+            raise FalloCalendario(motivo, permanente=permanente, evento_a_limpiar=_a_limpiar(turno, motivo)) from None
+        if integracion is None:
+            return self._sin_calendario(turno)
+        if self._google is None:
+            raise FalloCalendario(MOTIVO_NO_CONFIGURADO, evento_a_limpiar=_a_limpiar(turno, MOTIVO_NO_CONFIGURADO))
+        servicio = crear_calendario(self._google, almacen, self._http, self._reloj, self._tokens)
+        try:
+            resultado = await self._con_google(aplicar_turno(servicio, turno), turno)
+        except ErrorConexionEliminada:
+            return self._sin_calendario(turno)  # lo desconectaron en el medio
+        if resultado.accion in (AccionSync.SIN_CONEXION, AccionSync.IGNORADO):
+            tipo = "sin_calendar" if resultado.accion is AccionSync.SIN_CONEXION else "ignorado"
+            return ResultadoCalendario(tipo, turno.evento_id), turno.evento_id, False
+        if resultado.event_id == turno.evento_id:
+            return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
+        if await self._guardar(base, outbox, resultado.event_id, turno.evento_id):
+            return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
+        return await self._ante_guardado_ajeno(base, outbox, servicio, turno, resultado)
+
+    def _sin_calendario(self, turno: TurnoDeCalendario) -> tuple[ResultadoCalendario, str | None, bool]:
+        """El profesional no tiene Calendar conectado. Un evento guardado que puede tener un nombre que ya no debe estar
+        (turno cancelado o ficha anonimizada) queda en un calendario que ya no se puede tocar: queda visible, no se
+        cierra como si nada."""
+        if turno.a_limpiar and turno.evento_id:
+            raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=turno.evento_id)
+        return ResultadoCalendario("sin_calendar", turno.evento_id), turno.evento_id, False
+
+    async def _con_google(self, operacion: Awaitable[T], turno: TurnoDeCalendario, evento: str | None = None) -> T:
+        """Corre una operación contra Google con el tope del conjunto y traduce lo que falle a un `FalloCalendario`
+        (con el evento que podría quedar en Google, para dejarlo visible si no se reintenta con éxito)."""
+        try:
+            return await asyncio.wait_for(operacion, self._plazo_llamada)
+        except ErrorConexionEliminada:
+            raise
+        except asyncio.TimeoutError:  # noqa: UP041 - en 3.10 no es el mismo tipo que TimeoutError
+            raise FalloCalendario(MOTIVO_PLAZO, evento_a_limpiar=evento or _a_limpiar(turno, MOTIVO_PLAZO)) from None
+        except Exception as error:  # noqa: BLE001 - cualquier fallo de Google o de la base se traduce a un motivo
+            motivo, permanente = _motivo_de(error)
+            raise FalloCalendario(
+                motivo, permanente=permanente, evento_a_limpiar=evento or _a_limpiar(turno, motivo)
+            ) from None
+
+    async def _ante_guardado_ajeno(
+        self,
+        base: ConexionBajoDemanda,
+        outbox: uuid.UUID,
+        servicio: ServicioCalendario,
+        turno: TurnoDeCalendario,
+        resultado: ResultadoSync,
+    ) -> tuple[ResultadoCalendario, str | None, bool]:
+        """No se guardó el id: el turno ya no tenía el que se leyó. O alguien guardó este mismo id (otra instancia con
+        el id determinístico: nada que hacer) o guardó otro (el bot o el dashboard movieron el turno mientras acá se
+        creaba el evento): el evento creado acá es uno de más, con el nombre de la persona. Se lo retira y se vuelve a
+        leer el turno para converger al evento que quedó guardado."""
+        actual = await self._leer(base, outbox)
+        if actual is not None and actual.evento_id == resultado.event_id:
+            return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
+        if resultado.accion is AccionSync.CREADO and resultado.event_id:
+            sobrante = resultado.event_id
+            try:
+                await self._con_google(servicio.retirar_evento(turno.profesional_id, sobrante), turno, sobrante)
+            except ErrorConexionEliminada:
+                raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=sobrante) from None
+            log.warning("evento_sobrante_retirado", extra={"outbox_id": str(outbox)})
+        guardado = actual.evento_id if actual is not None else None
+        return ResultadoCalendario("sincronizado", guardado), guardado, True
+
+    async def _guardar(
+        self, base: ConexionBajoDemanda, outbox: uuid.UUID, evento: str | None, previo: str | None
+    ) -> bool:
+        """Guarda el id del evento solo si el turno sigue con el id que se leyó (`previo`), con una escritura que no se
+        interrumpe a la mitad: si cortan a quien espera, termina (o vence su plazo y se deshace) antes de que siga el
+        corte. Un id que no se guardó no se pierde: el evento tiene un id determinístico y el reintento lo reencuentra
+        en vez de crear otro. `False` si el turno ya no tenía `previo` o ya tenía `evento`."""
+        tarea = asyncio.ensure_future(
+            asyncio.wait_for(base.fetchval(_SQL_GUARDAR, outbox, evento, previo), self._plazo_registro)
+        )
+        try:
+            return bool(await asyncio.shield(tarea))
+        except asyncio.CancelledError:
+            try:
+                await esperar_hasta_el_final(tarea)
+            finally:
+                if tarea.done() and not tarea.cancelled():
+                    tarea.exception()  # la da por leída: el corte sigue su camino y esta escritura ya no importa
+            raise
+        except Exception as error:  # noqa: BLE001 - plazo vencido o base caída
+            log.warning("evento_sin_guardar", extra={"outbox_id": str(outbox), "error": type(error).__name__})
+            raise FalloCalendario(
+                MOTIVO_EVENTO_SIN_GUARDAR, evento_a_limpiar=evento if previo is None and evento else None
+            ) from None
+
+
+def _a_limpiar(turno: TurnoDeCalendario, motivo: str) -> str | None:
+    """El evento que podría quedar en Google con los datos de la persona si esta pasada falla y no se reintenta bien.
+
+    Si la base dice que el evento puede tener un nombre que ya no debe estar (`a_limpiar`: turno cancelado o ficha
+    anonimizada, en cualquier estado del turno): el que el turno guardó o, sin id guardado, el determinístico (una
+    creación pudo morir antes de guardarlo). Un turno confirmado sin id guardado: el determinístico, si la falla pudo
+    ocurrir después de que Google lo creó (se perdió la respuesta, 5xx, plazo); no si Google ni llegó a recibir el
+    pedido (token, 4xx)."""
+    if turno.a_limpiar:
+        return turno.evento_id or id_evento_de_turno(turno.turno_id)
+    if turno.estado == "confirmed" and not turno.evento_id and _pudo_haber_creado(motivo):
+        return id_evento_de_turno(turno.turno_id)
+    return None
+
+
+def _pudo_haber_creado(motivo: str) -> bool:
+    return motivo in _MOTIVOS_DE_CREACION_DUDOSA or motivo.startswith("http_5")

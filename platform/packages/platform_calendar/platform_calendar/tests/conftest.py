@@ -55,6 +55,7 @@ class GoogleSimulado:
         self.access_emitido = "at-" + secrets.token_hex(8)
         self.eventos_status = {}  # event_id -> status HTTP forzado
         self.creados = 0
+        self.ids_existentes = set()  # ids pedidos por quien crea que ya existen: crear de nuevo da 409
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         cuerpo = request.content.decode() if request.content else ""
@@ -79,6 +80,13 @@ class GoogleSimulado:
         if forzado is not None:
             return httpx.Response(forzado, json={"error": {"message": "x"}})
         if request.method == "POST":
+            pedido = json.loads(cuerpo) if cuerpo else {}
+            if "id" in pedido:
+                if pedido["id"] in self.ids_existentes:
+                    return httpx.Response(409, json={"error": {"message": "x"}})
+                self.ids_existentes.add(pedido["id"])
+                self.creados += 1
+                return httpx.Response(200, json={"id": pedido["id"]})
             self.creados += 1
             return httpx.Response(200, json={"id": f"evt{self.creados}"})
         if request.method == "DELETE":

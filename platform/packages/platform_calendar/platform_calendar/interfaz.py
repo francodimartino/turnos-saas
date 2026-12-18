@@ -26,6 +26,11 @@ class EventoCalendario:
     datos personales muestra) y los entrega acá. `inicio` y `fin` llevan zona horaria. `id_externo` es el id del
     evento ya creado en el calendario (`None` si todavía no se creó); lo devuelve `sincronizar_evento` para que la
     app lo guarde.
+
+    `id_a_crear` hace idempotente la creación: si no hay `id_externo`, el evento se crea con ese id (el calendario lo
+    deja elegir; en Google, de 5 a 1024 caracteres entre `a-v` y `0-9`). Si ya existe un evento con ese id (una
+    creación anterior que murió antes de que la app guardara el resultado), no se crea otro: se reescribe con este
+    contenido y se devuelve el mismo id. Con `id_externo` no se usa.
     """
 
     titulo: str
@@ -33,6 +38,7 @@ class EventoCalendario:
     inicio: datetime  # con zona horaria
     fin: datetime  # con zona horaria
     id_externo: str | None = None
+    id_a_crear: str | None = None
 
 
 class TextoNeutro(NamedTuple):

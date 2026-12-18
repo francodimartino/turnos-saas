@@ -377,6 +377,7 @@ async def test_encola_el_aviso_al_cliente_y_al_negocio_y_no_envia_nada():
     assert [(f["destino"], f["template"]) for f in outbox] == [
         ("cliente", "reserva_confirmada"),
         ("negocio", "aviso_negocio_reserva"),
+        ("negocio", "sincronizacion_calendar"),
     ]
     for fila in outbox:
         assert fila["params"]["booking_id"] == str(reserva["id"]) and fila["tenant_id"] == TENANT_A
@@ -389,8 +390,42 @@ async def test_encola_el_aviso_al_cliente_y_al_negocio_y_no_envia_nada():
     # Los avisos se encolaron antes del COMMIT de la misma transacción.
     sentencias = pool.conn.sentencias()
     encolados = [i for i, s in enumerate(sentencias) if "enqueue_notification" in s or "encolar_aviso_negocio" in s]
-    assert len(encolados) == 2 and sentencias.index("COMMIT", encolados[-1]) > encolados[-1]
+    assert len(encolados) == 3 and sentencias.index("COMMIT", encolados[-1]) > encolados[-1]
     assert sentencias[encolados[-1] :].count("BEGIN") == 0
+
+
+async def test_una_reserva_confirmada_deja_la_sincronizacion_de_calendar_con_solo_el_id_del_turno():
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    assert (await _reservar(app, cookie)).status_code == 201
+    reserva = pool.conn.reservas.bookings[0]
+    (fila,) = [f for f in pool.conn.reservas.outbox if f["template"] == "sincronizacion_calendar"]
+    assert (fila["destino"], fila["tenant_id"], fila["end_customer_id"], fila["channel"]) == (
+        "negocio",
+        TENANT_A,
+        None,
+        None,
+    )
+    assert fila["params"] == {"booking_id": str(reserva["id"])} and fila["demora"] == 0
+
+
+async def test_un_pedido_pendiente_de_aprobacion_no_encola_la_sincronizacion_de_calendar():
+    app, pool = _escenario()
+    pool.conn.reservas.catalogo[(TENANT_A, PROFESIONAL_1, SERVICIO_1)]["modo"] = "approval"
+    cookie = await _entrar(app)
+    assert (await _reservar(app, cookie)).status_code == 201
+    assert "sincronizacion_calendar" not in str(pool.conn.reservas.outbox)
+
+
+async def test_si_falla_encolar_la_sincronizacion_no_queda_ni_la_reserva_ni_los_avisos():
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    pool.conn.reservas.plantillas_que_fallan.add("sincronizacion_calendar")
+    marca = len(pool.conn.acceso.auditoria)
+    r = await _reservar(app, cookie)
+    assert r.status_code == 503, r.text
+    assert pool.conn.reservas.bookings == [] and pool.conn.reservas.outbox == []
+    assert len(pool.conn.acceso.auditoria) == marca
 
 
 async def test_un_horario_ocupado_da_409_y_no_deja_nada_de_esa_reserva():

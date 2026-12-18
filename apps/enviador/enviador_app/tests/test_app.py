@@ -46,6 +46,20 @@ def test_health_responde_ok_sin_exponer_datos():
     assert r.headers["x-content-type-options"] == "nosniff"
 
 
+def test_la_configuracion_de_google_llega_al_sincronizador_de_calendar_y_sin_ella_queda_apagado():
+    app, _ = _app()
+    with TestClient(app):
+        assert app.state.enviador._procesador._sincronizador._google is None
+    app, _ = _app(
+        GOOGLE_OAUTH_CLIENT_ID="id-de-prueba",
+        GOOGLE_OAUTH_CLIENT_SECRET="valor-de-prueba",
+        GOOGLE_OAUTH_REDIRECT_URI="https://app.example.test/calendar/callback",
+    )
+    with TestClient(app):
+        google = app.state.enviador._procesador._sincronizador._google
+        assert google is not None and google.client_id == "id-de-prueba"
+
+
 def test_no_hay_documentacion_ni_otras_rutas():
     app, _ = _app()
     with TestClient(app) as cliente:

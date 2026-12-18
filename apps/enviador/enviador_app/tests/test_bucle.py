@@ -107,23 +107,23 @@ async def test_procesa_cada_fila_reclamada_y_cuenta_el_resultado():
 
 async def test_cada_tipo_de_salida_tiene_su_contador_y_su_log(caplog):
     m = Mundo()
-    m.cola = filas = _filas(6)
-    tipos = ["enviada", "reprogramada", "descartada", "cerrada", "omitida", "fallo"]
+    m.cola = filas = _filas(5)
+    tipos = ["enviada", "reprogramada", "descartada", "cerrada", "fallo"]
     proc = ProcesadorFalso({f["id"]: SalidaFila(t, f"motivo_{t}") for f, t in zip(filas, tipos, strict=True)})
     reportes = Reportes()
-    env = _enviador(m, proc, reportes, lote=6)
+    env = _enviador(m, proc, reportes, lote=5)
     with caplog.at_level(logging.INFO):
         await env.ciclo(asyncio.Event())
     c = env.contadores
-    assert (c.enviadas, c.reprogramadas, c.descartadas, c.cerradas, c.omitidas, c.fallos) == (1, 1, 1, 1, 1, 1)
+    assert (c.enviadas, c.reprogramadas, c.descartadas, c.cerradas, c.fallos) == (1, 1, 1, 1, 1)
     eventos = {r.getMessage(): r for r in caplog.records}
-    for evento in ("outbox_enviada", "outbox_reprogramada", "outbox_descartada", "outbox_cerrada", "outbox_omitida"):
+    for evento in ("outbox_enviada", "outbox_reprogramada", "outbox_descartada", "outbox_cerrada"):
         assert str(TENANT) == eventos[evento].tenant_id
     assert eventos["outbox_fallo"].motivo == "motivo_fallo"
     # solo el fallo se reporta, con el tenant y el motivo
     assert reportes.items == [("falló un aviso del outbox", {"motivo": "motivo_fallo", "tenant_id": str(TENANT)})]
     resumen = eventos["lote_procesado"]
-    assert (resumen.reclamadas, resumen.enviadas, resumen.fallos, resumen.omitidas) == (6, 1, 1, 1)
+    assert (resumen.reclamadas, resumen.enviadas, resumen.fallos) == (5, 1, 1)
 
 
 async def test_una_excepcion_en_una_fila_no_corta_a_las_demas_y_se_reporta_sin_datos(caplog):
