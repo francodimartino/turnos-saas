@@ -16,6 +16,17 @@ describe("retenida", () => {
     expect(b.cuantas("GET /negocios/x")).toBe(1);
   });
 
+  it("fallar espera a que el pedido llegue y recién entonces hace fallar el fetch", async () => {
+    const r = retenida();
+    instalarBackend({ "GET /negocios/x": r.manejar });
+    let fallo: unknown = null;
+    const fallando = r.fallar().then(() => "fallado");
+    const pedido = fetch("https://reservas-api.test/negocios/x").catch((e: unknown) => (fallo = e));
+    expect(await fallando).toBe("fallado");
+    await pedido;
+    expect(fallo).toBeInstanceOf(TypeError);
+  });
+
   it("el pedido no se responde mientras no se suelta", async () => {
     const r = retenida();
     instalarBackend({ "GET /negocios/x": r.manejar });

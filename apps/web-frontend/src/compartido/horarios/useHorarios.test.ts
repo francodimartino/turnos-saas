@@ -8,7 +8,7 @@ describe("correrConLimite", () => {
     let enVuelo = 0;
     let maximo = 0;
     // Las tareas esperan una puerta que el test abre cuando ya hay tres en vuelo: no depende de cuánto tarda cada una.
-    let abrirPuerta: () => void = () => {};
+    let abrirPuerta!: () => void;
     const puerta = new Promise<void>((r) => (abrirPuerta = r));
     const tareas = Array.from({ length: 8 }, (_, i) => async () => {
       enVuelo++;

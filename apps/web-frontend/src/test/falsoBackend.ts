@@ -99,13 +99,20 @@ export interface Retenida {
   llego: Promise<void>;
   /** Espera a que el pedido llegue y recién ahí lo responde (por defecto, 200 con cuerpo vacío). */
   soltar: (respuesta?: RespuestaFalsa) => Promise<void>;
+  /** Espera a que el pedido llegue y recién ahí lo hace fallar como una caída de la red (el `fetch` se rechaza). */
+  fallar: (error?: Error) => Promise<void>;
 }
 
 export function retenida(): Retenida {
-  let responder: (r: RespuestaFalsa) => void = () => {};
-  let avisar: () => void = () => {};
+  // Los ejecutores de las promesas corren al crearlas: las tres funciones quedan asignadas antes de usarse.
+  let avisar!: () => void;
+  let responder!: (r: RespuestaFalsa) => void;
+  let rechazar!: (e: Error) => void;
   const llego = new Promise<void>((r) => (avisar = r));
-  const pendiente = new Promise<RespuestaFalsa>((r) => (responder = r));
+  const pendiente = new Promise<RespuestaFalsa>((resolver, rechazo) => {
+    responder = resolver;
+    rechazar = rechazo;
+  });
   return {
     manejar: () => {
       avisar();
@@ -115,6 +122,10 @@ export function retenida(): Retenida {
     soltar: async (respuesta = {}) => {
       await llego;
       responder(respuesta);
+    },
+    fallar: async (error = new TypeError("Failed to fetch")) => {
+      await llego;
+      rechazar(error);
     },
   };
 }
