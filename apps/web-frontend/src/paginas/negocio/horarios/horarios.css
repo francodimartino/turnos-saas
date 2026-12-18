@@ -1,0 +1,174 @@
+/*
+ * Selector de día y hora. Los colores del negocio llegan como variables (--principal, --texto-principal, --acento);
+ * si no hay, se usan los de la marca. El borde de lo no elegido es gris oscuro (más de 3:1 contra el fondo) y lo elegido
+ * se distingue por relleno, borde de acento y tilde, no solo por el color.
+ */
+
+.horarios,
+.horas-del-dia {
+  display: grid;
+  gap: 1rem;
+}
+
+.horas-del-dia {
+  gap: 0.5rem;
+}
+
+.horarios .grupo-opciones,
+.horas-del-dia .grupo-opciones {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.subtitulo {
+  margin: 0 0 0.5rem;
+  padding: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.franja {
+  padding: 0;
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+  color: #323f4b;
+}
+
+.tira-de-dias {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.4rem;
+  margin: -0.4rem;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+}
+
+.dia,
+.hora {
+  position: relative;
+  display: block;
+  flex: none;
+}
+
+.dia {
+  scroll-snap-align: center;
+}
+
+.dia input,
+.hora input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.dia-caja,
+.hora-caja {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #52606d;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: #1f2933;
+}
+
+.dia-caja {
+  flex-direction: column;
+  width: 4rem;
+  min-height: 5rem;
+  line-height: 1.2;
+}
+
+.dia-semana,
+.dia-mes {
+  font-size: 0.85rem;
+  text-transform: capitalize;
+}
+
+.dia-numero {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.dia-sin-horarios .dia-caja {
+  border-style: dashed;
+  background: #eef1f5;
+  color: #52606d;
+}
+
+.dia-sin-horarios .dia-numero {
+  font-weight: 500;
+}
+
+.horas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr));
+  gap: 0.5rem;
+}
+
+.hora-caja {
+  min-height: 2.75rem;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dia input:checked + .dia-caja,
+.hora input:checked + .hora-caja {
+  background: var(--principal, #0b4f8a);
+  border-color: var(--acento, #0b4f8a);
+  color: var(--texto-principal, #fff);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--acento, #0b4f8a);
+}
+
+.dia input:focus-visible + .dia-caja,
+.hora input:focus-visible + .hora-caja {
+  outline: 3px solid var(--acento, #0b4f8a);
+  outline-offset: 3px;
+}
+
+.horarios-vacio p,
+.horarios-error p {
+  margin: 0 0 0.75rem;
+}
+
+.aviso-horarios p {
+  margin: 0 0 0.75rem;
+}
+
+.horarios-esqueleto {
+  display: grid;
+  gap: 1rem;
+  /* Mismo alto que la tira de días y una fila de horarios: al llegar la respuesta nada se corre. */
+  min-height: 11.5rem;
+}
+
+.esqueleto-dias {
+  display: flex;
+  gap: 0.5rem;
+  overflow: hidden;
+}
+
+.esqueleto-dias .esqueleto {
+  flex: none;
+  width: 4rem;
+  height: 5rem;
+}
+
+.esqueleto-horas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr));
+  gap: 0.5rem;
+}
+
+.esqueleto-horas .esqueleto {
+  height: 2.75rem;
+}

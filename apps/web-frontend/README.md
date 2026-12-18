@@ -8,11 +8,37 @@ Rutas:
 - `/`: landing comercial para negocios (propuesta, cómo funciona y contacto).
 - `/privacidad`: texto **provisorio** de la política de privacidad, con un aviso visible. La versión de la política es
   la constante `VERSION_POLITICA` de `src/politica.ts`; se cambia ahí cuando se reemplace el texto.
-- `/<slug>`: la página de un negocio. Consulta `GET /negocios/{slug}` y muestra "cargando", el nombre del negocio, "esta
-  página no está disponible" (el backend responde 404) o un error con el botón "Reintentar" (sin conexión, 5xx o una
-  respuesta que no es JSON). Un nombre reservado (`/precios`, `/contacto`...) o con formato inválido nunca se trata como
-  negocio, no se consulta y muestra "no encontramos esta página". Un slug anterior lleva al vigente y la barra de
-  direcciones queda con el vigente (ver "Cliente de API").
+- `/<slug>`: la página de un negocio. Consulta `GET /negocios/{slug}` y muestra "cargando" (con el lugar del
+  encabezado y las opciones reservado, para que nada salte), "esta página no está disponible" (el backend responde 404) o
+  un error con el botón "Reintentar" (sin conexión, 5xx o una respuesta que no es JSON). Un nombre reservado
+  (`/precios`, `/contacto`...) o con formato inválido nunca se trata como negocio, no se consulta y muestra "no encontramos
+  esta página". Un slug anterior lleva al vigente y la barra de direcciones queda con el vigente (ver "Cliente de API").
+  Con el negocio cargado muestra el logo (o la inicial si no tiene o no carga), nombre, dirección y quiénes atienden, y
+  tres pasos: servicio (precio y duración), profesional (o "Cualquiera") y día y hora. Todavía no se puede reservar: al
+  elegir un horario se ve el resumen del turno con el aviso de que la reserva no se confirma desde esta página, y no hay
+  botón de reservar.
+
+## Página del negocio
+
+- **Colores** (`src/paginas/negocio/colores.ts`): los dos colores del negocio se validan como `#RRGGBB` antes de usarse; uno
+  inválido o ausente cae al de la marca. Se aplican solo como variables CSS (`--principal`, `--secundario`...), nunca como
+  texto de estilo. El texto sobre cada color es blanco o negro, el de más contraste (siempre AA, 4,5:1), y el "acento"
+  (bordes, foco, estado elegido) es el principal oscurecido hasta 4,5:1 sobre el fondo de la página. Lo elegido se distingue
+  por relleno, borde y tilde, no solo por el color.
+- **Logo**: solo una URL `https`; la CSP (`vercel.json`) permite en `img-src` únicamente el host exacto del proyecto de
+  Supabase Storage (`https://<proyecto>.supabase.co`); si cambia el proyecto hay que actualizarlo ahí y en
+  `src/seguridad.test.ts`.
+- **Horarios**: se piden de hoy a 30 días adelante (el máximo de un pedido del backend) y se muestran en la zona horaria del
+  negocio, nunca la del navegador. "Cualquiera" pide los horarios de cada profesional del servicio (hasta 3 pedidos a la vez)
+  y junta los que coinciden, guardando quién tiene cada uno; si algún pedido falla se muestran los demás con un aviso. Al
+  pasar la medianoche del negocio se vuelve a consultar con el día nuevo. Al cambiar servicio o profesional se descarta lo
+  elegido después y los pedidos en vuelo.
+- **`src/paginas/negocio/horarios/`**: el selector de día y hora (`SelectorDeHorarios`), el formato de fechas en la zona del
+  negocio y los mensajes de error de horarios. El selector no conoce el endpoint: recibe el estado de la consulta
+  (`useHorarios` la hace). Hoy solo lo usa esta página; si otra pantalla lo necesita, pasa a `src/compartido/`.
+- **Elección y nueva consulta**: al volver a pedir los horarios (Reintentar, cambio de día a medianoche) el horario elegido se
+  revalida contra la respuesta nueva: si sigue libre se conserva con sus profesionales actuales; si no, se limpia con un aviso.
+  Los datos de la elección nunca van a la URL ni a ningún almacenamiento.
 
 ## Cliente de API
 
@@ -25,7 +51,7 @@ Rutas:
   `Authorization`: la sesión es una cookie `HttpOnly` por negocio que el JavaScript nunca lee. Los errores del backend
   (`{detail: {codigo, mensaje}}`) salen como `ErrorApi` (`estado`, `codigo`, `campos`, `horasPlazo`, `slugVigente` y
   `reintentarEnSeg`, de `Retry-After`); la red caída, el tiempo agotado y una respuesta que no es JSON, como `ErrorRed`.
-- `negocios.ts`: `verNegocio(slug)`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
+- `negocios.ts`: `verNegocio(slug)` y `verHuecos(slug, consulta)`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
   vigente (el 301 lleva CORS), así que `Negocio.slug` es siempre el vigente y la pantalla reemplaza la dirección.
 - `entorno.ts`: valida `VITE_API_URL`.
 
@@ -53,8 +79,8 @@ Requiere Node 20.19 o superior.
 - **Nada de datos de personas en el navegador**: ni `localStorage` ni `sessionStorage` (lo impide eslint y
   `src/seguridad.test.ts`). La sesión va en una cookie `HttpOnly` del backend.
 - **Estructura**: `src/paginas/` (una por pantalla) y `src/compartido/` (lo usado por 2 o más páginas).
-- **CSP** (`vercel.json`): el propio origen, el backend de la web (`https://reservas-api.agendemos.ar`) y el envío de
-  errores a Sentry; sin `unsafe-inline` ni `unsafe-eval`. `src/seguridad.test.ts` fija la política exacta.
+- **CSP** (`vercel.json`): el propio origen, el backend de la web (`https://reservas-api.agendemos.ar`), el host de Supabase Storage para el logo y el
+  envío de errores a Sentry; sin `unsafe-inline` ni `unsafe-eval`. `src/seguridad.test.ts` fija la política exacta.
 
 ## Variables de entorno
 
