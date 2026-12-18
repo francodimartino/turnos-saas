@@ -360,10 +360,13 @@ describe("cancelar un turno", () => {
   });
 
   it("un doble toque en confirmar manda un solo pedido y mientras tanto nada más actúa", async () => {
+    // El servidor no responde hasta que el test lo suelta: el pedido sigue en vuelo durante los dos toques.
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((r) => (soltar = r));
     const b = backend({
       [MIS_TURNOS]: [lista(T_COLOR, T_CORTE), lista(T_CORTE)],
       [CANCELAR(ID_COLOR)]: async () => {
-        await new Promise((r) => setTimeout(r, 40));
+        await retenida;
         return { cuerpo: {} };
       },
     });
@@ -374,6 +377,7 @@ describe("cancelar un turno", () => {
     expect(screen.getByRole("button", { name: "Cancelando…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeDisabled();
     expect(tarjeta("Corte de pelo").getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    soltar();
     await screen.findByText(/Cancelaste tu turno de Color/);
     expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(1);
   });
@@ -563,15 +567,19 @@ describe("mover un turno", () => {
   });
 
   it("un doble toque en 'Mover el turno' manda un solo pedido", async () => {
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((r) => (soltar = r));
     const b = await abrirMover({
       [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
       [MOVER(ID_COLOR)]: async () => {
-        await new Promise((r) => setTimeout(r, 40));
+        await retenida;
         return { cuerpo: { id: ID_COLOR, resultado: "movido", inicio: HORARIOS[1], fin: HORARIOS[1], inicio_propuesto: null, fin_propuesto: null, cambio_vence_en: null } };
       },
     });
     await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
     await userEvent.dblClick(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(screen.getByRole("button", { name: "Moviendo…" })).toBeDisabled();
+    soltar();
     await screen.findByText(/Listo: tu turno de Color/);
     expect(b.cuantas(MOVER(ID_COLOR))).toBe(1);
   });

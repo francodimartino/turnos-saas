@@ -126,9 +126,15 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
   });
 
   it("mientras carga avisa y un error del servidor se puede reintentar", async () => {
-    backend({ [VER]: [errorDePrueba(503, "servicio_ocupado", { "Retry-After": "5" }), datos()] });
+    // El servidor no responde hasta que el test lo suelta: el estado de carga se ve siempre.
+    let soltar: (r: RespuestaFalsa) => void = () => {};
+    let pedidos = 0;
+    backend({
+      [VER]: () => (++pedidos === 1 ? new Promise<RespuestaFalsa>((r) => (soltar = r)) : datos()),
+    });
     abrir();
     expect(await screen.findByText("Cargando tus datos…")).toBeInTheDocument();
+    soltar(errorDePrueba(503, "servicio_ocupado", { "Retry-After": "5" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("El servicio no está disponible en este momento. Probá de nuevo en 5 segundos.");
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByRole("list", { name: "Tus datos" })).toBeInTheDocument();
@@ -260,10 +266,13 @@ describe("borrar mis datos", () => {
   });
 
   it("al confirmar llama al DELETE una sola vez aunque se toque dos veces, vuelve a la página del negocio y avisa que la sesión terminó", async () => {
+    // El servidor no responde hasta que el test lo suelta: el pedido sigue en vuelo durante los dos toques.
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((r) => (soltar = r));
     const b = backend({
       [VER]: [datos()],
       [BORRAR]: async () => {
-        await new Promise((r) => setTimeout(r, 40));
+        await retenida;
         return BORRADO;
       },
     });
@@ -271,6 +280,7 @@ describe("borrar mis datos", () => {
     const confirmacion = await abrirConfirmacion();
     await userEvent.dblClick(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
     expect(screen.getByRole("button", { name: "Borrando…" })).toBeDisabled();
+    soltar();
     expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
     expect(screen.getByTestId("ubicacion")).toHaveTextContent(new RegExp(`^/${SLUG}$`));
     expect(await screen.findByRole("heading", { level: 1, name: "Barbería del Centro" })).toBeInTheDocument();
