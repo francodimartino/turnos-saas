@@ -17,6 +17,7 @@ Rutas:
   tres pasos: servicio (precio y duración), profesional (o "Cualquiera") y día y hora. Al elegir un horario se ve el
   resumen del turno con el botón "Reservar este horario" (ver "Reserva con código por email").
 - `/<slug>/mis-turnos`: los turnos de la persona en ese negocio (ver "Mis turnos"). Mismas reglas de slug que `/<slug>`.
+- `/<slug>/mis-datos`: ver y borrar los datos propios (ver "Mis datos"). Mismas reglas de slug.
 
 ## Página del negocio
 
@@ -87,6 +88,27 @@ cookie de sesión (`HttpOnly`).
   o el horario elegido para mover) sigue abierto; nada se confirma solo.
 - Un solo pedido a la vez: mientras hay uno en vuelo ningún botón actúa.
 
+## Mis datos
+
+`src/paginas/misDatos/` (`PanelDeMisDatos.tsx`) muestra lo que el negocio guarda de la persona y deja borrarlo:
+
+- **Datos.** `GET /negocios/{slug}/mis-datos`: nombre, teléfono, email, canales de contacto (con si están verificados) y la
+  política de privacidad aceptada (versión y fecha en la hora del negocio). Lo que falta se dice ("No cargado").
+- **Código reciente.** Ver o borrar exige, además de la sesión, un código verificado hace menos de 10 minutos. Si el
+  servidor responde 403 `requiere_codigo_reciente`, no es un error: la pantalla pide el email, el Turnstile y un código
+  nuevo y lo canjea con `POST /sesion/reautenticar` (`reautenticar` en `src/api/sesion.ts`); después vuelve a pedir los
+  datos. Sin sesión (401 `sesion_invalida`) hace el ingreso completo (`POST /sesion`). Los dos usan
+  `src/compartido/acceso/AccesoConCodigo.tsx`, el mismo de "Mis turnos".
+- **Borrar.** "Borrar mis datos" abre una confirmación que dice qué se borra (nombre, teléfono, email, política y canales),
+  que se cierran todas las sesiones, que se cancelan los turnos pendientes de aprobación que todavía no empezaron y que los
+  confirmados quedan en la agenda sin los datos. Recién con "Sí, borrar mis datos" llama a `DELETE /negocios/{slug}/mis-datos`
+  (un solo pedido aunque se toque dos veces) y vuelve a `/<slug>`, que avisa que se borraron los datos y se cerró la sesión.
+  Si el código venció justo antes de borrar (403) se verifica de nuevo y se vuelve a los datos: el borrado no se confirma
+  solo. Un 503 `borrado_no_disponible` o la red caída avisan que los datos siguen como estaban y dejan reintentar.
+- **Privacidad.** Los datos viven solo en el estado de la pantalla: nada va a `localStorage`, `sessionStorage`, cookies de
+  JavaScript, la URL ni Sentry. El aviso de borrado viaja en el estado de la navegación (solo "se borraron") y se limpia al
+  mostrarse.
+
 ## Cliente de API
 
 `src/api/` es la única puerta al `web-backend`:
@@ -98,8 +120,8 @@ cookie de sesión (`HttpOnly`).
   `Authorization`: la sesión es una cookie `HttpOnly` por negocio que el JavaScript nunca lee. Los errores del backend
   (`{detail: {codigo, mensaje}}`) salen como `ErrorApi` (`estado`, `codigo`, `campos`, `horasPlazo`, `slugVigente` y
   `reintentarEnSeg`, de `Retry-After`); la red caída, el tiempo agotado y una respuesta que no es JSON, como `ErrorRed`.
-- `negocios.ts`: `verNegocio(slug)` y `verHuecos(slug, consulta)`. `sesion.ts`: `consultarSesion`, `pedirCodigo`, `iniciarSesion` y
-  `cerrarSesion`. `reservas.ts`: `reservar`. `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
+- `negocios.ts`: `verNegocio(slug)` y `verHuecos(slug, consulta)`. `sesion.ts`: `consultarSesion`, `pedirCodigo`, `iniciarSesion`,
+  `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos` y `borrarMisDatos`. `reservas.ts`: `reservar`. `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
   vigente (el 301 lleva CORS), así que `Negocio.slug` es siempre el vigente y la pantalla reemplaza la dirección.
 - `entorno.ts`: valida `VITE_API_URL`.
 

@@ -6,7 +6,7 @@ import { cerrarSesion } from "../../api/sesion";
 import { cancelarTurno, moverTurno, verMisTurnos, type TurnoPropio } from "../../api/turnos";
 import { describirInstante, instanteDe, zonaValida } from "../../compartido/horarios/fechas";
 import type { Horario } from "../../compartido/horarios/tipos";
-import { AccesoMisTurnos } from "./AccesoMisTurnos";
+import { AccesoConCodigo } from "../../compartido/acceso/AccesoConCodigo";
 import { falloDeTurno, mensajeAlCerrarSesion, mensajeAlListar, type FalloDeTurno } from "./mensajes";
 import { TarjetaDeTurno, type PanelDeTurno } from "./TarjetaDeTurno";
 import "./misTurnos.css";
@@ -180,9 +180,14 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
       <div className="mis-turnos-cabecera">
         <h2 id="mis-turnos-titulo">Mis turnos</h2>
         {lista.tipo === "listo" && (
-          <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={() => void alCerrarSesion()}>
-            Cerrar sesión
-          </button>
+          <div className="acciones">
+            <Link to={`/${slug}/mis-datos`} className="boton boton-secundario">
+              Mis datos
+            </Link>
+            <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={() => void alCerrarSesion()}>
+              Cerrar sesión
+            </button>
+          </div>
         )}
       </div>
 
@@ -221,8 +226,9 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
       )}
 
       {lista.tipo === "sin_sesion" && (
-        <AccesoMisTurnos
+        <AccesoConCodigo
           slug={slug}
+          introduccion="Para ver tus turnos, ingresá con el email con el que reservaste. Te mandamos un código."
           aviso={avisoDeIngreso}
           onSesion={() => {
             setAvisoDeIngreso(null);

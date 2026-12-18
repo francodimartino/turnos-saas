@@ -10,10 +10,12 @@ interface Props {
   onConfirmar: (codigo: string) => void;
   /** Volver a pedir un código (con la verificación anti-bots). */
   onPedirOtro: () => void;
+  /** Texto del botón que confirma (cada pantalla dice para qué es el código). */
+  textoConfirmar?: string;
 }
 
 /** Los 6 dígitos que llegaron por email. Lo escrito se conserva si el código falla: se corrige y se vuelve a enviar. */
-export function PasoCodigo({ email, vigenciaMin, mensaje, enviando, onConfirmar, onPedirOtro }: Props) {
+export function PasoCodigo({ email, vigenciaMin, mensaje, enviando, onConfirmar, onPedirOtro, textoConfirmar = "Confirmar" }: Props) {
   const [codigo, setCodigo] = useState("");
   const campo = useRef<HTMLInputElement>(null);
   const completo = codigo.length === 6;
@@ -56,7 +58,7 @@ export function PasoCodigo({ email, vigenciaMin, mensaje, enviando, onConfirmar,
       </div>
       <div className="acciones">
         <button type="submit" className="boton" disabled={!completo || enviando}>
-          {enviando ? "Confirmando…" : "Confirmar y reservar"}
+          {enviando ? "Confirmando…" : textoConfirmar}
         </button>
         <button type="button" className="boton boton-secundario" disabled={enviando} onClick={onPedirOtro}>
           Pedir un código nuevo

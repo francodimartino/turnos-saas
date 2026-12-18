@@ -1,0 +1,77 @@
+/* Mis datos: los datos de la ficha y la confirmación del borrado. */
+
+.mis-datos {
+  display: grid;
+  gap: 1rem;
+}
+
+.mis-datos h2,
+.mis-datos h3 {
+  margin: 0;
+}
+
+.mis-datos-cargando {
+  display: grid;
+  gap: 1rem;
+}
+
+.esqueleto-datos {
+  height: 8.5rem;
+}
+
+.datos-propios {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.datos-propios li {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #d9e2ec;
+  border-radius: 0.75rem;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.datos-propios strong {
+  color: #3e4c59;
+  font-size: 0.95rem;
+}
+
+.datos-canal-estado {
+  color: #3e4c59;
+  font-size: 0.95rem;
+}
+
+.mis-datos .acciones {
+  margin: 0;
+}
+
+.borrar-datos {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 2px solid #9b1c1c;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.borrar-datos h3:focus {
+  outline: 3px solid #9b1c1c;
+  outline-offset: 3px;
+}
+
+.borrar-datos ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.borrar-datos p {
+  margin: 0;
+}

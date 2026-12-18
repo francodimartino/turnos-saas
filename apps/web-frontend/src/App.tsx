@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import { Landing } from "./paginas/Landing";
 import { NoEncontrada } from "./paginas/NoEncontrada";
+import { MisDatos } from "./paginas/MisDatos";
 import { MisTurnos } from "./paginas/MisTurnos";
 import { PaginaNegocio } from "./paginas/PaginaNegocio";
 import { Privacidad } from "./paginas/Privacidad";
@@ -12,6 +13,7 @@ export function App() {
       <Route path="/privacidad" element={<Privacidad />} />
       <Route path="/:slug" element={<PaginaNegocio />} />
       <Route path="/:slug/mis-turnos" element={<MisTurnos />} />
+      <Route path="/:slug/mis-datos" element={<MisDatos />} />
       <Route path="*" element={<NoEncontrada />} />
     </Routes>
   );
