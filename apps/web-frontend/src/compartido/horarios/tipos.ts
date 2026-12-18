@@ -8,7 +8,7 @@ export interface Horario {
 
 export type EstadoDeHorarios =
   | { tipo: "cargando" }
-  | { tipo: "error"; mensaje: string }
+  | { tipo: "error"; mensaje: string; /** El error original, para quien deba distinguir un caso (por ejemplo la sesión vencida). */ causa: unknown }
   | {
       tipo: "listo";
       horarios: readonly Horario[];

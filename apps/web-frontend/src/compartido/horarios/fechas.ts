@@ -81,3 +81,8 @@ export function instanteDe(texto: string): Date | null {
   const instante = new Date(texto);
   return Number.isNaN(instante.getTime()) ? null : instante;
 }
+
+/** "viernes 18 de diciembre, 10:00 hs": el instante en el calendario y el reloj del negocio. */
+export function describirInstante(instante: Date, zona: string): string {
+  return `${fechaLarga(fechaEnZona(instante, zona))}, ${horaEnZona(instante, zona)} hs`;
+}

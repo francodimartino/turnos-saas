@@ -1,4 +1,4 @@
-import { PaginaDeAviso } from "../compartido/PaginaDeAviso";
+import { PaginaDeAviso } from "./PaginaDeAviso";
 
 /** Página de un negocio que no se puede mostrar: no existe, está dado de baja o todavía no atiende por la web. */
 export function NoDisponible() {

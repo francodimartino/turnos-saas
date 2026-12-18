@@ -1,5 +1,7 @@
 import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { CampoEmail, ID_CAMPO_EMAIL } from "../../../compartido/acceso/CampoEmail";
+import "../../../compartido/acceso/formularios.css";
 import type { CampoDelFormulario, DatosDelFormulario, ErroresDelFormulario } from "./datos";
 
 interface Props {
@@ -25,7 +27,7 @@ interface Props {
 const ID_DE: Record<CampoDelFormulario, string> = {
   nombre: "reserva-nombre",
   telefono: "reserva-telefono",
-  email: "reserva-email",
+  email: ID_CAMPO_EMAIL,
   aceptaPolitica: "reserva-politica",
 };
 
@@ -51,7 +53,7 @@ export function FormularioDeDatos({ datos, onDatos, errores, conEmail, mensaje, 
   });
 
   return (
-    <form ref={formulario} onSubmit={alEnviar} noValidate className="formulario-reserva">
+    <form ref={formulario} onSubmit={alEnviar} noValidate className="formulario">
       {mensaje !== null && (
         <p role="alert" className="mensaje-error">
           {mensaje}
@@ -92,29 +94,7 @@ export function FormularioDeDatos({ datos, onDatos, errores, conEmail, mensaje, 
           </p>
         )}
       </div>
-      {conEmail && (
-        <div className="campo">
-          <label htmlFor="reserva-email">Email</label>
-          <input
-            id="reserva-email"
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            autoCapitalize="none"
-            spellCheck={false}
-            maxLength={254}
-            value={datos.email}
-            onChange={(e) => onDatos({ ...datos, email: e.target.value })}
-            {...comunes("email")}
-          />
-          <p className="campo-ayuda">Te mandamos ahí un código para confirmar que sos vos.</p>
-          {errores.email !== undefined && (
-            <p id={idError("email")} className="campo-error">
-              {errores.email}
-            </p>
-          )}
-        </div>
-      )}
+      {conEmail && <CampoEmail valor={datos.email} onCambio={(email) => onDatos({ ...datos, email })} error={errores.email} />}
       <div className="campo campo-casilla">
         <label className="casilla" htmlFor="reserva-politica">
           <input

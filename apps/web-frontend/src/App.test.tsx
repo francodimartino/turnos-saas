@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
-import { NoDisponible } from "./paginas/NoDisponible";
+import { NoDisponible } from "./compartido/NoDisponible";
 import { EMAIL_CONTACTO } from "./contacto";
 import { VERSION_POLITICA } from "./politica";
 

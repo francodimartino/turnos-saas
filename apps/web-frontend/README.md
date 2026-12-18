@@ -16,6 +16,7 @@ Rutas:
   Con el negocio cargado muestra el logo (o la inicial si no tiene o no carga), nombre, dirección y quiénes atienden, y
   tres pasos: servicio (precio y duración), profesional (o "Cualquiera") y día y hora. Al elegir un horario se ve el
   resumen del turno con el botón "Reservar este horario" (ver "Reserva con código por email").
+- `/<slug>/mis-turnos`: los turnos de la persona en ese negocio (ver "Mis turnos"). Mismas reglas de slug que `/<slug>`.
 
 ## Página del negocio
 
@@ -32,9 +33,10 @@ Rutas:
   y junta los que coinciden, guardando quién tiene cada uno; si algún pedido falla se muestran los demás con un aviso. Al
   pasar la medianoche del negocio se vuelve a consultar con el día nuevo. Al cambiar servicio o profesional se descarta lo
   elegido después y los pedidos en vuelo.
-- **`src/paginas/negocio/horarios/`**: el selector de día y hora (`SelectorDeHorarios`), el formato de fechas en la zona del
-  negocio y los mensajes de error de horarios. El selector no conoce el endpoint: recibe el estado de la consulta
-  (`useHorarios` la hace). Hoy solo lo usa esta página; si otra pantalla lo necesita, pasa a `src/compartido/`.
+- **`src/compartido/horarios/`**: el selector de día y hora (`SelectorDeHorarios`), el formato de fechas en la zona del
+  negocio, los mensajes de error de horarios y `useHorarios`, que recibe una o más fuentes de horarios (cada profesional del
+  servicio al reservar; el turno al moverlo) y las consulta de a 3. El selector no conoce el endpoint: recibe el estado de la
+  consulta. Lo usan la página del negocio y "mis turnos".
 - **Elección y nueva consulta**: al volver a pedir los horarios (Reintentar, cambio de día a medianoche) el horario elegido se
   revalida contra la respuesta nueva: si sigue libre se conserva con sus profesionales actuales; si no, se limpia con un aviso.
   Los datos de la elección nunca van a la URL ni a ningún almacenamiento.
@@ -50,7 +52,8 @@ Rutas:
    `/privacidad` en otra pestaña para no perder lo escrito; se manda `VERSION_POLITICA`). El teléfono se normaliza a E.164
    argentino con las mismas reglas del servidor (`telefono.ts`, contrastado caso por caso con `normalizar_e164`) y el email
    se recorta y pasa a minúsculas antes de enviar; los errores se muestran antes de pedir nada.
-3. **Turnstile** (`WidgetTurnstile.tsx`, copia del que usan el dashboard y el admin: no hay paquete compartido entre apps) y
+3. **Turnstile** (`src/compartido/acceso/WidgetTurnstile.tsx`, copia del que usan el dashboard y el admin: no hay paquete
+   compartido entre apps) y
    `POST /codigos`. El token es de un solo uso: si el pedido falla, el desafío se reinicia.
 4. **Código** de 6 dígitos (`inputmode="numeric"`, `autocomplete="one-time-code"`; acepta "123 456") y `POST /sesion`. Ante
    cualquier rechazo (401) el mensaje es el mismo, sin intentos restantes ni motivo; el 429 `demasiados_intentos` tiene su
@@ -63,6 +66,27 @@ Cada botón se deshabilita mientras su pedido está en vuelo y un segundo toque 
 memoria de la pantalla: nada va a `localStorage`, `sessionStorage`, la URL ni Sentry, y el código del frontend nunca lee la
 cookie de sesión (`HttpOnly`).
 
+## Mis turnos
+
+`src/paginas/misTurnos/` (`PanelDeMisTurnos.tsx`) trabaja con la sesión del negocio (cookie `HttpOnly`):
+
+- **Lista.** `GET /negocios/{slug}/mis-turnos`: un 401 es "hay que ingresar", no un error. Cada turno se ve en la hora del
+  negocio con su estado ("Confirmado" o "Pendiente de aprobación"). Si tiene un cambio de horario esperando al negocio, se
+  ven el horario **vigente** y el **propuesto** (con hasta cuándo vence) y no se ofrece mover hasta que el negocio responda.
+  Sin turnos próximos, ofrece reservar uno. "Cerrar sesión" llama a `POST /sesion/cerrar`.
+- **Ingreso.** Sin sesión o con la sesión vencida: email, Turnstile y código, con los mismos pasos que la reserva
+  (`src/compartido/acceso/`: `useAccesoPorCodigo`, `PasoCodigo`, `CampoEmail`, `WidgetTurnstile`).
+- **Cancelar.** Pide confirmación con el turno a la vista ("Sí, cancelar el turno" / "No, mantener el turno").
+- **Mover.** Los horarios salen de `GET .../reservas/{id}/huecos` (servicio y profesional son los del turno y el propio turno
+  no cuenta como ocupado); el selector es el mismo de la página del negocio. Si el negocio aprueba el cambio
+  (`pendiente_de_aprobacion`), el aviso dice que el horario original se mantiene hasta que responda.
+- **Errores.** `fuera_de_plazo` dice "Fuera de plazo: contactá al negocio" con las horas del plazo; `turno_no_modificable`,
+  `cambio_ya_pendiente` y `no_encontrado` actualizan la lista; `horario_ocupado`, `horario_pasado`, `horario_sin_cambios` y
+  `anticipacion_insuficiente` limpian el horario elegido y vuelven a pedir los horarios; 503 y la red permiten reintentar.
+- **Sesión vencida a mitad de una acción** (401): se pide el código y, al volver, el mismo panel (la confirmación de cancelar
+  o el horario elegido para mover) sigue abierto; nada se confirma solo.
+- Un solo pedido a la vez: mientras hay uno en vuelo ningún botón actúa.
+
 ## Cliente de API
 
 `src/api/` es la única puerta al `web-backend`:
@@ -74,7 +98,8 @@ cookie de sesión (`HttpOnly`).
   `Authorization`: la sesión es una cookie `HttpOnly` por negocio que el JavaScript nunca lee. Los errores del backend
   (`{detail: {codigo, mensaje}}`) salen como `ErrorApi` (`estado`, `codigo`, `campos`, `horasPlazo`, `slugVigente` y
   `reintentarEnSeg`, de `Retry-After`); la red caída, el tiempo agotado y una respuesta que no es JSON, como `ErrorRed`.
-- `negocios.ts`: `verNegocio(slug)` y `verHuecos(slug, consulta)`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
+- `negocios.ts`: `verNegocio(slug)` y `verHuecos(slug, consulta)`. `sesion.ts`: `consultarSesion`, `pedirCodigo`, `iniciarSesion` y
+  `cerrarSesion`. `reservas.ts`: `reservar`. `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
   vigente (el 301 lleva CORS), así que `Negocio.slug` es siempre el vigente y la pantalla reemplaza la dirección.
 - `entorno.ts`: valida `VITE_API_URL`.
 
@@ -101,7 +126,8 @@ Requiere Node 20.19 o superior.
   Python más `codigo` y `token`; el mismo test lo compara.
 - **Nada de datos de personas en el navegador**: ni `localStorage` ni `sessionStorage` (lo impide eslint y
   `src/seguridad.test.ts`). La sesión va en una cookie `HttpOnly` del backend.
-- **Estructura**: `src/paginas/` (una por pantalla) y `src/compartido/` (lo usado por 2 o más páginas).
+- **Estructura**: `src/paginas/` (una por pantalla) y `src/compartido/` (lo usado por 2 o más páginas: el selector de horarios,
+  el acceso por código, `ConsultaDeNegocio` y el encabezado con los colores del negocio).
 - **CSP** (`vercel.json`): el propio origen, el backend de la web (`https://reservas-api.agendemos.ar`), el host de Supabase Storage para el logo, Turnstile
   (`https://challenges.cloudflare.com` solo en `script-src` y `frame-src`) y el envío de errores a Sentry; sin `unsafe-inline` ni `unsafe-eval`. `src/seguridad.test.ts` fija la política exacta.
 

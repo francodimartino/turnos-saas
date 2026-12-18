@@ -1,0 +1,744 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App";
+import type { Esquemas } from "../api/tipos";
+import { errorDePrueba, huecosDePrueba, instalarBackend, negocioConEquipo, NO_DISPONIBLE, type RespuestaFalsa } from "../test/falsoBackend";
+
+const SLUG = "barberia-del-centro";
+const NEGOCIO = `GET /negocios/${SLUG}`;
+const MIS_TURNOS = `GET /negocios/${SLUG}/mis-turnos`;
+const CERRAR = `POST /negocios/${SLUG}/sesion/cerrar`;
+const CODIGOS = `POST /negocios/${SLUG}/codigos`;
+const INICIAR = `POST /negocios/${SLUG}/sesion`;
+
+const ID_COLOR = "c4d5e6f7-0a1b-4c2d-8e3f-a1b2c3d4e5f6";
+const ID_CORTE = "d5e6f708-1b2c-4d3e-9f40-b2c3d4e5f607";
+const ID_CAMBIO = "e6f70819-2c3d-4e4f-a051-c3d4e5f60718";
+const CANCELAR = (id: string) => `POST /negocios/${SLUG}/reservas/${id}/cancelar`;
+const MOVER = (id: string) => `POST /negocios/${SLUG}/reservas/${id}/mover`;
+const HUECOS = (id: string) => `GET /negocios/${SLUG}/reservas/${id}/huecos`;
+
+const AHORA = new Date("2026-12-17T15:00:00-03:00");
+
+function turno(cambios: Partial<Esquemas["TurnoPropioOut"]> = {}): Esquemas["TurnoPropioOut"] {
+  return {
+    id: ID_COLOR,
+    servicio: "Color",
+    profesional: "Lucía Fernández",
+    inicio: "2026-12-21T11:00:00-03:00",
+    fin: "2026-12-21T12:30:00-03:00",
+    estado: "confirmed",
+    inicio_propuesto: null,
+    fin_propuesto: null,
+    cambio_vence_en: null,
+    ...cambios,
+  };
+}
+
+const T_COLOR = turno();
+const T_CORTE = turno({ id: ID_CORTE, servicio: "Corte de pelo", profesional: "Mateo Ruiz", inicio: "2026-12-23T16:30:00-03:00", fin: "2026-12-23T17:00:00-03:00", estado: "pending" });
+const T_CAMBIO = turno({
+  id: ID_CAMBIO,
+  servicio: "Peinado",
+  inicio: "2026-12-22T10:00:00-03:00",
+  fin: "2026-12-22T11:00:00-03:00",
+  inicio_propuesto: "2026-12-24T15:00:00-03:00",
+  fin_propuesto: "2026-12-24T16:00:00-03:00",
+  cambio_vence_en: "2026-12-19T12:00:00-03:00",
+});
+
+const lista = (...turnos: Esquemas["TurnoPropioOut"][]): RespuestaFalsa => ({ cuerpo: { turnos } });
+const SIN_SESION = errorDePrueba(401, "sesion_invalida");
+const CODIGO_ENVIADO: RespuestaFalsa = { status: 202, cuerpo: { estado: "enviado", vigencia_minutos: 10 } };
+const SESION_INICIADA: RespuestaFalsa = { cuerpo: { estado: "sesion_iniciada", expira_en_seg: 2_592_000 } };
+
+function Ubicacion() {
+  return <p data-testid="ubicacion">{useLocation().pathname}</p>;
+}
+
+type Rutas = Parameters<typeof instalarBackend>[0];
+
+function backend(rutas: Rutas) {
+  return instalarBackend({ [NEGOCIO]: [{ cuerpo: negocioConEquipo() }], ...rutas });
+}
+
+function abrir(ruta = `/${SLUG}/mis-turnos`) {
+  return render(
+    <MemoryRouter initialEntries={[ruta]}>
+      <App />
+      <Ubicacion />
+      <Link to="/otro">otro</Link>
+    </MemoryRouter>,
+  );
+}
+
+const cuerpos = (b: ReturnType<typeof instalarBackend>, clave: string) => b.llamadas.filter((l) => l.clave === clave).map((l) => l.cuerpo);
+
+/** La tarjeta de un turno, por el nombre de su servicio. */
+const tarjeta = (servicio: string) => within(screen.getByRole("article", { name: servicio }));
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: AHORA });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  delete window.turnstile;
+  document.title = "";
+});
+
+describe("/<slug>/mis-turnos: con sesión", () => {
+  it("lista los turnos en la hora del negocio, con su estado, y ofrece reservar otro y cerrar sesión", async () => {
+    const b = backend({ [MIS_TURNOS]: [lista(T_COLOR, T_CORTE)] });
+    abrir();
+    expect(await screen.findByRole("heading", { level: 2, name: "Mis turnos" })).toBeInTheDocument();
+    const color = await screen.findByRole("article", { name: "Color" });
+    expect(color).toHaveTextContent("lunes 21 de diciembre, 11:00 hs");
+    expect(color).toHaveTextContent("Lucía Fernández");
+    expect(color).toHaveTextContent("Confirmado");
+    const corte = screen.getByRole("article", { name: "Corte de pelo" });
+    expect(corte).toHaveTextContent("miércoles 23 de diciembre, 16:30 hs");
+    expect(corte).toHaveTextContent("Pendiente de aprobación");
+    expect(corte).toHaveTextContent("El negocio todavía tiene que aprobar este turno.");
+    expect(screen.getByRole("link", { name: "Reservar otro turno" })).toHaveAttribute("href", `/${SLUG}`);
+    expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeEnabled();
+    expect(b.llamadas.find((l) => l.clave === MIS_TURNOS)?.credentials).toBe("include");
+    await waitFor(() => expect(document.title).toBe("Mis turnos — Barbería del Centro"));
+  });
+
+  it("con el navegador en otra zona horaria los turnos se ven en la hora del negocio", async () => {
+    const original = process.env["TZ"];
+    process.env["TZ"] = "Asia/Tokyo";
+    try {
+      backend({ [MIS_TURNOS]: [lista(turno({ inicio: "2026-12-22T01:30:00Z" }))] });
+      abrir();
+      expect(await screen.findByRole("article", { name: "Color" })).toHaveTextContent("lunes 21 de diciembre, 22:30 hs");
+    } finally {
+      if (original === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = original;
+    }
+  });
+
+  it("un turno con cambio pendiente muestra el horario vigente y el propuesto en espera, y no ofrece mover", async () => {
+    backend({ [MIS_TURNOS]: [lista(T_CAMBIO)] });
+    abrir();
+    const t = await screen.findByRole("article", { name: "Peinado" });
+    expect(t).toHaveTextContent("Horario vigentemartes 22 de diciembre, 10:00 hs");
+    expect(t).toHaveTextContent("Cambio en espera: pediste moverlo al jueves 24 de diciembre, 15:00 hs");
+    expect(t).toHaveTextContent("El negocio tiene que aprobarlo (hasta el sábado 19 de diciembre, 12:00 hs)");
+    expect(t).toHaveTextContent("tu turno sigue en su horario vigente");
+    expect(within(t).queryByRole("button", { name: "Mover" })).not.toBeInTheDocument();
+    expect(within(t).getByRole("button", { name: "Cancelar" })).toBeEnabled();
+  });
+
+  it("sin turnos próximos lo dice y ofrece reservar uno", async () => {
+    backend({ [MIS_TURNOS]: [lista()] });
+    abrir();
+    expect(await screen.findByText("No tenés turnos próximos en Barbería del Centro.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Reservar un turno" })).toHaveAttribute("href", `/${SLUG}`);
+  });
+
+  it("mientras carga muestra un estado de carga", async () => {
+    let soltar: (r: RespuestaFalsa) => void = () => {};
+    backend({ [MIS_TURNOS]: () => new Promise<RespuestaFalsa>((r) => (soltar = r)) });
+    abrir();
+    expect(await screen.findByText("Cargando tus turnos…")).toBeInTheDocument();
+    soltar(lista(T_COLOR));
+    expect(await screen.findByRole("article", { name: "Color" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["500 error_interno", errorDePrueba(500, "error_interno"), /No pudimos cargar tus turnos/],
+    ["503 base_no_disponible", errorDePrueba(503, "base_no_disponible", { "Retry-After": "4" }), /4 segundos/],
+  ] satisfies [string, RespuestaFalsa, RegExp][])("%s al listar: avisa y reintentar vuelve a pedir", async (_n, error, mensaje) => {
+    const b = backend({ [MIS_TURNOS]: [error, lista(T_COLOR)] });
+    abrir();
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("article", { name: "Color" })).toBeInTheDocument();
+    expect(b.cuantas(MIS_TURNOS)).toBe(2);
+  });
+
+  it("sin conexión al listar lo dice", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (entrada: string) => {
+        if (String(entrada).endsWith("/mis-turnos")) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify(negocioConEquipo()), { status: 200 });
+      }),
+    );
+    abrir();
+    expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
+  });
+
+  it("nada de lo mostrado queda en el navegador ni en la dirección", async () => {
+    backend({ [MIS_TURNOS]: [lista(T_COLOR)] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(document.location.search + document.location.hash).toBe("");
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent(`/${SLUG}/mis-turnos`);
+  });
+});
+
+describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
+  it("pide el email, manda el código y al canjearlo muestra los turnos", async () => {
+    const b = backend({
+      [MIS_TURNOS]: [SIN_SESION, lista(T_COLOR)],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
+    });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), "Ana@Ejemplo.com");
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cerrar sesión" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    const campo = await screen.findByLabelText("Código");
+    expect(campo).toHaveAttribute("autocomplete", "one-time-code");
+    await userEvent.type(campo, "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    expect(await screen.findByRole("article", { name: "Color" })).toBeInTheDocument();
+    expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: null }]);
+    expect(cuerpos(b, INICIAR)).toEqual([{ email: "ana@ejemplo.com", codigo: "123456" }]);
+    expect(b.cuantas(MIS_TURNOS)).toBe(2);
+  });
+
+  it("un email vacío o inválido se explica antes de enviar", async () => {
+    const b = backend({ [MIS_TURNOS]: [SIN_SESION] });
+    abrir();
+    await userEvent.click(await screen.findByRole("button", { name: "Enviarme el código" }));
+    expect(await screen.findByText("Escribí tu email.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveFocus();
+    await userEvent.type(screen.getByLabelText("Email"), "ana@");
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    expect(await screen.findByText(/El email no es válido/)).toBeInTheDocument();
+    expect(b.cuantas(CODIGOS)).toBe(0);
+  });
+
+  it("un código rechazado muestra el mensaje genérico, sin intentos restantes", async () => {
+    backend({ [MIS_TURNOS]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [errorDePrueba(401, "codigo_invalido")] });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    await userEvent.type(await screen.findByLabelText("Código"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("El código no es válido o venció. Revisalo o pedí uno nuevo.");
+    expect(alerta).not.toHaveTextContent(/intento/i);
+    expect(screen.getByRole("button", { name: "Pedir un código nuevo" })).toBeEnabled();
+  });
+
+  it("si piden demasiados códigos, dice cuánto esperar y conserva el email", async () => {
+    backend({ [MIS_TURNOS]: [SIN_SESION], [CODIGOS]: [errorDePrueba(429, "demasiados_pedidos", { "Retry-After": "90" })] });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pediste demasiados códigos. Probá de nuevo en 2 minutos");
+    expect(screen.getByLabelText("Email")).toHaveValue("ana@ejemplo.com");
+  });
+
+  it("pedir un código nuevo vuelve al email conservado", async () => {
+    const b = backend({ [MIS_TURNOS]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO, CODIGO_ENVIADO] });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Pedir un código nuevo" }));
+    expect(await screen.findByLabelText("Email")).toHaveValue("ana@ejemplo.com");
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    expect(await screen.findByLabelText("Código")).toBeInTheDocument();
+    expect(b.cuantas(CODIGOS)).toBe(2);
+  });
+
+  it("con Turnstile activo no deja enviar hasta resolver el desafío y manda el token", async () => {
+    let opciones: { callback: (t: string) => void } | null = null;
+    vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+    window.turnstile = {
+      render: vi.fn((_c: HTMLElement, o: { callback: (t: string) => void }) => {
+        opciones = o;
+        return "w1";
+      }),
+      reset: vi.fn(),
+      remove: vi.fn(),
+    };
+    const b = backend({ [MIS_TURNOS]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
+    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
+    await waitFor(() => expect(opciones).not.toBeNull());
+    opciones!.callback("token-1");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    await screen.findByLabelText("Código");
+    expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: "token-1" }]);
+  });
+});
+
+describe("cerrar sesión", () => {
+  it("cierra la sesión y vuelve al ingreso con el aviso", async () => {
+    const b = backend({ [MIS_TURNOS]: [lista(T_COLOR)], [CERRAR]: [{ cuerpo: { estado: "sesion_cerrada" } }] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    expect(await screen.findByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Cerraste tu sesión.");
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    expect(b.cuantas(CERRAR)).toBe(1);
+  });
+
+  it("si la sesión ya estaba vencida (401) también queda cerrada", async () => {
+    backend({ [MIS_TURNOS]: [lista(T_COLOR)], [CERRAR]: [SIN_SESION] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    expect(await screen.findByLabelText("Email")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["500", errorDePrueba(500, "error_interno"), /No pudimos cerrar la sesión. Probá de nuevo/],
+    ["503", errorDePrueba(503, "servicio_ocupado", { "Retry-After": "3" }), /No pudimos cerrar la sesión. Probá de nuevo en 3 segundos/],
+  ] satisfies [string, RespuestaFalsa, RegExp][])("un %s al cerrar avisa y deja la lista", async (_n, error, mensaje) => {
+    backend({ [MIS_TURNOS]: [lista(T_COLOR)], [CERRAR]: [error] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(mensaje);
+    expect(screen.getByRole("article", { name: "Color" })).toBeInTheDocument();
+  });
+});
+
+describe("cancelar un turno", () => {
+  it("pide confirmación con el turno a la vista; 'No' no cancela nada", async () => {
+    const b = backend({ [MIS_TURNOS]: [lista(T_COLOR)], [CANCELAR(ID_COLOR)]: [{ cuerpo: {} }] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    const confirmacion = screen.getByRole("group", { name: "Confirmar la cancelación" });
+    expect(confirmacion).toHaveTextContent("¿Querés cancelar este turno?");
+    expect(confirmacion).toHaveTextContent("Vas a cancelar Color con Lucía Fernández, lunes 21 de diciembre, 11:00 hs. No se puede deshacer.");
+    expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(0);
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "No, mantener el turno" }));
+    expect(screen.queryByRole("group", { name: "Confirmar la cancelación" })).not.toBeInTheDocument();
+    expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(0);
+  });
+
+  it("al confirmar cancela, avisa y actualiza la lista", async () => {
+    const b = backend({
+      [MIS_TURNOS]: [lista(T_COLOR, T_CORTE), lista(T_CORTE)],
+      [CANCELAR(ID_COLOR)]: [{ cuerpo: { id: ID_COLOR, estado: "cancelled", inicio: T_COLOR.inicio, fin: T_COLOR.fin } }],
+    });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByText("Cancelaste tu turno de Color del lunes 21 de diciembre, 11:00 hs.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Color" })).not.toBeInTheDocument());
+    expect(screen.getByRole("article", { name: "Corte de pelo" })).toBeInTheDocument();
+    expect(b.cuantas(MIS_TURNOS)).toBe(2);
+    expect(b.llamadas.find((l) => l.clave === CANCELAR(ID_COLOR))?.credentials).toBe("include");
+  });
+
+  it("un doble toque en confirmar manda un solo pedido y mientras tanto nada más actúa", async () => {
+    const b = backend({
+      [MIS_TURNOS]: [lista(T_COLOR, T_CORTE), lista(T_CORTE)],
+      [CANCELAR(ID_COLOR)]: async () => {
+        await new Promise((r) => setTimeout(r, 40));
+        return { cuerpo: {} };
+      },
+    });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    await userEvent.dblClick(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(screen.getByRole("button", { name: "Cancelando…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeDisabled();
+    expect(tarjeta("Corte de pelo").getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    await screen.findByText(/Cancelaste tu turno de Color/);
+    expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(1);
+  });
+
+  it("409 fuera_de_plazo: dice que contacte al negocio con las horas del plazo y no cambia la lista", async () => {
+    const b = backend({ [MIS_TURNOS]: [lista(T_COLOR)], [CANCELAR(ID_COLOR)]: [errorDePrueba(409, "fuera_de_plazo")] });
+    // El servidor manda `horas_plazo` en el detalle.
+    b.llamadas.length = 0;
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Fuera de plazo: contactá al negocio.");
+    expect(screen.getByRole("article", { name: "Color" })).toBeInTheDocument();
+  });
+
+  it("409 fuera_de_plazo con horas_plazo las incluye", async () => {
+    backend({
+      [MIS_TURNOS]: [lista(T_COLOR)],
+      [CANCELAR(ID_COLOR)]: [{ status: 409, cuerpo: { detail: { codigo: "fuera_de_plazo", mensaje: "x", horas_plazo: 24 } } }],
+    });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Fuera de plazo: contactá al negocio. Solo se puede cancelar un turno hasta 24 horas antes.");
+  });
+
+  it("409 fuera_de_plazo con 1 hora de plazo dice 'hora'", async () => {
+    backend({
+      [MIS_TURNOS]: [lista(T_COLOR)],
+      [CANCELAR(ID_COLOR)]: [{ status: 409, cuerpo: { detail: { codigo: "fuera_de_plazo", mensaje: "x", horas_plazo: 1 } } }],
+    });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("hasta 1 hora antes");
+  });
+
+  it.each([
+    ["409 turno_no_modificable", errorDePrueba(409, "turno_no_modificable"), /ya no se puede modificar/],
+    ["409 cambio_ya_pendiente", errorDePrueba(409, "cambio_ya_pendiente"), /cambio de horario esperando la respuesta del negocio/],
+    ["404 no_encontrado", errorDePrueba(404, "no_encontrado"), /No encontramos ese turno/],
+  ] satisfies [string, RespuestaFalsa, RegExp][])("%s: lo explica y actualiza la lista", async (_n, error, mensaje) => {
+    const b = backend({ [MIS_TURNOS]: [lista(T_COLOR, T_CORTE), lista(T_CORTE)], [CANCELAR(ID_COLOR)]: [error] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(mensaje);
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Color" })).not.toBeInTheDocument());
+    expect(b.cuantas(MIS_TURNOS)).toBe(2);
+  });
+
+  it.each([
+    ["503 operacion_para_reintentar", errorDePrueba(503, "operacion_para_reintentar", { "Retry-After": "1" }), /1 segundo/],
+    ["500 error_interno", errorDePrueba(500, "error_interno"), /No pudimos completar la operación/],
+  ] satisfies [string, RespuestaFalsa, RegExp][])("%s: avisa y se puede reintentar", async (_n, error, mensaje) => {
+    const b = backend({ [MIS_TURNOS]: [lista(T_COLOR), lista()], [CANCELAR(ID_COLOR)]: [error, { cuerpo: {} }] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByText(/Cancelaste tu turno de Color/)).toBeInTheDocument();
+    expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(2);
+  });
+
+  it("sin conexión al cancelar lo dice y se puede reintentar", async () => {
+    let cortada = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (entrada: string, init?: RequestInit) => {
+        const url = String(entrada);
+        if (init?.method === "POST") {
+          if (cortada) throw new TypeError("Failed to fetch");
+          return new Response("{}", { status: 200 });
+        }
+        if (url.endsWith("/mis-turnos")) return new Response(JSON.stringify({ turnos: [T_COLOR] }), { status: 200 });
+        return new Response(JSON.stringify(negocioConEquipo()), { status: 200 });
+      }),
+    );
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
+    cortada = false;
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByText(/Cancelaste tu turno de Color/)).toBeInTheDocument();
+  });
+
+  it("si la sesión vence al confirmar, pide el código y al volver la confirmación sigue abierta (no se cancela sola)", async () => {
+    const b = backend({
+      [MIS_TURNOS]: [lista(T_COLOR), lista(T_COLOR)],
+      [CANCELAR(ID_COLOR)]: [errorDePrueba(401, "sesion_invalida")],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
+    });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cancelar el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció. Pedí un código nuevo para seguir.");
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    await userEvent.type(await screen.findByLabelText("Código"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    expect(await screen.findByRole("group", { name: "Confirmar la cancelación" })).toBeInTheDocument();
+    expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(1);
+  });
+});
+
+describe("mover un turno", () => {
+  const HORARIOS = ["2026-12-22T10:00:00-03:00", "2026-12-22T15:30:00-03:00", "2026-12-28T09:00:00-03:00"];
+
+  async function abrirMover(rutas: Rutas, turnos = [T_COLOR, T_CORTE]) {
+    const b = backend({ [MIS_TURNOS]: [lista(...turnos), lista(...turnos)], ...rutas });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Mover" }));
+    return b;
+  }
+
+  it("los horarios salen del endpoint del turno (no del de la página) y usan el mismo selector", async () => {
+    const b = await abrirMover({ [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }) });
+    expect(await screen.findByRole("heading", { level: 5, name: "Horarios del martes 22 de diciembre" })).toBeInTheDocument();
+    const [pedido] = b.llamadas.filter((l) => l.clave === HUECOS(ID_COLOR));
+    const consulta = new URL(pedido!.url).searchParams;
+    expect(Object.fromEntries(consulta)).toEqual({ desde: "2026-12-17", hasta: "2027-01-16" });
+    expect(pedido?.credentials).toBe("include");
+    expect(b.cuantas(`GET /negocios/${SLUG}/huecos`)).toBe(0);
+    expect(screen.getByRole("group", { name: "Día" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mover el turno" })).toBeDisabled();
+  });
+
+  it("mover con el horario elegido: movido, avisa y actualiza la lista", async () => {
+    const b = await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [
+        {
+          cuerpo: {
+            id: ID_COLOR,
+            resultado: "movido",
+            inicio: "2026-12-22T15:30:00-03:00",
+            fin: "2026-12-22T17:00:00-03:00",
+            inicio_propuesto: null,
+            fin_propuesto: null,
+            cambio_vence_en: null,
+          } satisfies Esquemas["MovimientoOut"],
+        },
+      ],
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    expect(screen.getByText("Nuevo horario: martes 22 de diciembre, 15:30 hs.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(await screen.findByText("Listo: tu turno de Color ahora es el martes 22 de diciembre, 15:30 hs.")).toBeInTheDocument();
+    expect(cuerpos(b, MOVER(ID_COLOR))).toEqual([{ inicio: "2026-12-22T15:30:00-03:00" }]);
+    expect(screen.queryByRole("heading", { name: "Elegí el nuevo día y hora" })).not.toBeInTheDocument();
+    await waitFor(() => expect(b.cuantas(MIS_TURNOS)).toBe(2));
+  });
+
+  it("mover con aprobación: dice que el horario original se mantiene hasta que el negocio responda", async () => {
+    await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [
+        {
+          cuerpo: {
+            id: ID_COLOR,
+            resultado: "pendiente_de_aprobacion",
+            inicio: "2026-12-21T11:00:00-03:00",
+            fin: "2026-12-21T12:30:00-03:00",
+            inicio_propuesto: "2026-12-22T15:30:00-03:00",
+            fin_propuesto: "2026-12-22T17:00:00-03:00",
+            cambio_vence_en: "2026-12-19T12:00:00-03:00",
+          } satisfies Esquemas["MovimientoOut"],
+        },
+      ],
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    const aviso = await screen.findByRole("status");
+    expect(aviso).toHaveTextContent("Pedimos mover tu turno de Color al martes 22 de diciembre, 15:30 hs.");
+    expect(aviso).toHaveTextContent("Tu turno sigue en su horario original (lunes 21 de diciembre, 11:00 hs) hasta que el negocio responda.");
+  });
+
+  it("un doble toque en 'Mover el turno' manda un solo pedido", async () => {
+    const b = await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: async () => {
+        await new Promise((r) => setTimeout(r, 40));
+        return { cuerpo: { id: ID_COLOR, resultado: "movido", inicio: HORARIOS[1], fin: HORARIOS[1], inicio_propuesto: null, fin_propuesto: null, cambio_vence_en: null } };
+      },
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.dblClick(screen.getByRole("button", { name: "Mover el turno" }));
+    await screen.findByText(/Listo: tu turno de Color/);
+    expect(b.cuantas(MOVER(ID_COLOR))).toBe(1);
+  });
+
+  it("'No mover' cierra el panel sin pedir nada", async () => {
+    const b = await abrirMover({ [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }) });
+    await screen.findByRole("radio", { name: "15:30" });
+    await userEvent.click(screen.getByRole("button", { name: "No mover" }));
+    expect(screen.queryByRole("heading", { name: "Elegí el nuevo día y hora" })).not.toBeInTheDocument();
+    expect(b.cuantas(MOVER(ID_COLOR))).toBe(0);
+  });
+
+  it("409 fuera_de_plazo al pedir los horarios: lo dice con las horas y no ofrece el selector", async () => {
+    await abrirMover({
+      [HUECOS(ID_COLOR)]: [{ status: 409, cuerpo: { detail: { codigo: "fuera_de_plazo", mensaje: "x", horas_plazo: 48 } } }],
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Fuera de plazo: contactá al negocio. Solo se puede mover un turno hasta 48 horas antes.");
+    expect(screen.queryByRole("group", { name: "Día" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["409 turno_no_modificable", errorDePrueba(409, "turno_no_modificable"), /ya no se puede modificar/],
+    ["409 cambio_ya_pendiente", errorDePrueba(409, "cambio_ya_pendiente"), /cambio de horario esperando/],
+    ["404 no_encontrado", errorDePrueba(404, "no_encontrado"), /No encontramos ese turno/],
+  ] satisfies [string, RespuestaFalsa, RegExp][])("%s al pedir los horarios: lo explica y 'Actualizar mis turnos' recarga la lista", async (_n, error, mensaje) => {
+    const b = await abrirMover({ [HUECOS(ID_COLOR)]: [error] });
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    await userEvent.click(screen.getByRole("button", { name: "Actualizar mis turnos" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(mensaje);
+    await waitFor(() => expect(b.cuantas(MIS_TURNOS)).toBe(2));
+  });
+
+  it("500 al pedir los horarios ofrece reintentar", async () => {
+    const b = await abrirMover({ [HUECOS(ID_COLOR)]: [errorDePrueba(500, "error_interno"), { cuerpo: huecosDePrueba(HORARIOS) }] });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Algo salió mal de nuestro lado");
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("radio", { name: "15:30" })).toBeInTheDocument();
+    expect(b.cuantas(HUECOS(ID_COLOR))).toBe(2);
+  });
+
+  it("sin horarios libres lo dice", async () => {
+    await abrirMover({ [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba([]) }) });
+    expect(await screen.findByText(/No hay horarios libres en los próximos 31 días/)).toBeInTheDocument();
+  });
+
+  it("401 al pedir los horarios: pide el código y al volver el panel de mover sigue abierto", async () => {
+    const b = backend({
+      [MIS_TURNOS]: [lista(T_COLOR), lista(T_COLOR)],
+      [HUECOS(ID_COLOR)]: [errorDePrueba(401, "sesion_invalida"), { cuerpo: huecosDePrueba(HORARIOS) }],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
+    });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Mover" }));
+    expect(await screen.findByText("Tu sesión venció. Pedí un código nuevo para seguir.")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    await userEvent.type(await screen.findByLabelText("Código"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    expect(await screen.findByRole("radio", { name: "15:30" })).toBeInTheDocument();
+    expect(b.cuantas(HUECOS(ID_COLOR))).toBe(2);
+  });
+
+  it("401 al mover: pide el código y conserva el horario elegido", async () => {
+    backend({
+      [MIS_TURNOS]: [lista(T_COLOR), lista(T_COLOR)],
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [errorDePrueba(401, "sesion_invalida")],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
+    });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    await userEvent.click(tarjeta("Color").getByRole("button", { name: "Mover" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció");
+    await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
+    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
+    await userEvent.type(await screen.findByLabelText("Código"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    expect(await screen.findByText("Nuevo horario: martes 22 de diciembre, 15:30 hs.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mover el turno" })).toBeEnabled();
+  });
+
+  it.each([
+    ["409 horario_ocupado", errorDePrueba(409, "horario_ocupado"), "Ese horario se acaba de ocupar. Elegí otro."],
+    ["422 horario_pasado", errorDePrueba(422, "horario_pasado"), "Ese horario ya pasó. Elegí otro."],
+    ["422 horario_sin_cambios", errorDePrueba(422, "horario_sin_cambios"), "Elegiste el mismo horario que ya tenés. Elegí otro para moverlo."],
+    ["422 anticipacion_insuficiente", errorDePrueba(422, "anticipacion_insuficiente"), "Ese horario ya no se puede reservar. Elegí otro."],
+    ["422 fecha_fuera_de_rango", errorDePrueba(422, "fecha_fuera_de_rango"), "Ese horario ya no se puede reservar. Elegí otro."],
+  ] satisfies [string, RespuestaFalsa, string][])("%s: avisa, limpia el horario y vuelve a pedir los horarios", async (_n, error, mensaje) => {
+    const b = await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [error],
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(await screen.findByText(mensaje)).toBeInTheDocument();
+    await waitFor(() => expect(b.cuantas(HUECOS(ID_COLOR))).toBe(2));
+    expect(await screen.findByRole("radio", { name: "15:30" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Mover el turno" })).toBeDisabled();
+  });
+
+  it("409 fuera_de_plazo al mover: lo dice con las horas", async () => {
+    await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [{ status: 409, cuerpo: { detail: { codigo: "fuera_de_plazo", mensaje: "x", horas_plazo: 24 } } }],
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(await screen.findByText("Fuera de plazo: contactá al negocio. Solo se puede mover un turno hasta 24 horas antes.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["409 turno_no_modificable", errorDePrueba(409, "turno_no_modificable"), /ya no se puede modificar/],
+    ["409 cambio_ya_pendiente", errorDePrueba(409, "cambio_ya_pendiente"), /cambio de horario esperando/],
+    ["404 no_encontrado", errorDePrueba(404, "no_encontrado"), /No encontramos ese turno/],
+  ] satisfies [string, RespuestaFalsa, RegExp][])("%s al mover: avisa y actualiza la lista", async (_n, error, mensaje) => {
+    const b = await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [error],
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(mensaje);
+    await waitFor(() => expect(b.cuantas(MIS_TURNOS)).toBe(2));
+  });
+
+  it.each([
+    ["503 operacion_para_reintentar", errorDePrueba(503, "operacion_para_reintentar", { "Retry-After": "1" }), /1 segundo/],
+    ["500 error_interno", errorDePrueba(500, "error_interno"), /No pudimos completar la operación/],
+  ] satisfies [string, RespuestaFalsa, RegExp][])("%s al mover: avisa y se puede reintentar con el mismo horario", async (_n, error, mensaje) => {
+    const b = await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [error, { cuerpo: { id: ID_COLOR, resultado: "movido", inicio: HORARIOS[1], fin: HORARIOS[1], inicio_propuesto: null, fin_propuesto: null, cambio_vence_en: null } }],
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(await screen.findByText(/Listo: tu turno de Color/)).toBeInTheDocument();
+    expect(cuerpos(b, MOVER(ID_COLOR))[1]).toEqual(cuerpos(b, MOVER(ID_COLOR))[0]);
+  });
+});
+
+describe("rutas y negocios", () => {
+  it("un slug anterior lleva al vigente en la misma pantalla", async () => {
+    instalarBackend({
+      "GET /negocios/barberia-vieja": [{ cuerpo: negocioConEquipo({ slug: "barberia-nueva", nombre: "Barbería Nueva" }) }],
+      "GET /negocios/barberia-nueva": [{ cuerpo: negocioConEquipo({ slug: "barberia-nueva", nombre: "Barbería Nueva" }) }],
+      "GET /negocios/barberia-nueva/mis-turnos": [lista(T_COLOR)],
+    });
+    abrir("/barberia-vieja/mis-turnos");
+    expect(await screen.findByRole("article", { name: "Color" })).toBeInTheDocument();
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent("/barberia-nueva/mis-turnos");
+  });
+
+  it("un negocio que no está disponible muestra la página de aviso", async () => {
+    instalarBackend({ [NEGOCIO]: [NO_DISPONIBLE] });
+    abrir();
+    expect(await screen.findByRole("heading", { name: "Esta página no está disponible" })).toBeInTheDocument();
+  });
+
+  it("un nombre reservado o inválido no consulta al backend", () => {
+    const b = instalarBackend({});
+    abrir("/precios/mis-turnos");
+    expect(screen.getByRole("heading", { name: "No encontramos esta página" })).toBeInTheDocument();
+    expect(b.llamadas).toHaveLength(0);
+  });
+
+  it("desde la página del negocio hay un enlace a mis turnos", async () => {
+    backend({});
+    abrir(`/${SLUG}`);
+    expect(await screen.findByRole("link", { name: "¿Ya reservaste? Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
+  });
+
+  it("los colores del negocio se aplican igual que en su página", async () => {
+    backend({ [NEGOCIO]: [{ cuerpo: negocioConEquipo({ color_principal: "#d81b60" }) }], [MIS_TURNOS]: [lista(T_COLOR)] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    expect(document.querySelector<HTMLElement>(".pagina-negocio")?.style.getPropertyValue("--principal")).toBe("#D81B60");
+  });
+});

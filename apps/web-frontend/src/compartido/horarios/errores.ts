@@ -1,4 +1,4 @@
-import { ErrorApi, ErrorRed } from "../../../api/cliente";
+import { ErrorApi, ErrorRed } from "../../api/cliente";
 
 const GENERICO = "No pudimos cargar los horarios. Probá de nuevo en unos instantes.";
 

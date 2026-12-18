@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { ErrorApi } from "../../../api/cliente";
 import { reservar, type Reserva } from "../../../api/reservas";
-import { consultarSesion, iniciarSesion, pedirCodigo } from "../../../api/sesion";
+import { consultarSesion } from "../../../api/sesion";
+import { PasoCodigo } from "../../../compartido/acceso/PasoCodigo";
+import { useAccesoPorCodigo } from "../../../compartido/acceso/useAccesoPorCodigo";
+import { useTurnstile } from "../../../compartido/acceso/WidgetTurnstile";
 import type { Negocio } from "../../../api/negocios";
 import { VERSION_POLITICA } from "../../../politica";
-import { fechaEnZona, fechaLarga, horaEnZona, instanteDe } from "../horarios/fechas";
-import type { Horario } from "../horarios/tipos";
+import { describirInstante, fechaEnZona, fechaLarga, horaEnZona, instanteDe } from "../../../compartido/horarios/fechas";
+import type { Horario } from "../../../compartido/horarios/tipos";
 import { ResumenDelTurno } from "../ResumenDelTurno";
+import { normalizarEmail } from "../../../compartido/acceso/codigo";
 import {
-  normalizarEmail,
   normalizarNombre,
   validarDatos,
   type CampoDelFormulario,
@@ -16,10 +20,8 @@ import {
   type ErroresDelFormulario,
 } from "./datos";
 import { FormularioDeDatos } from "./FormularioDeDatos";
-import { falloAlIngresarCodigo, falloAlPedirCodigo, falloAlReservar, type FalloAlReservar } from "./mensajes";
-import { PasoCodigo } from "./PasoCodigo";
+import { falloAlReservar, type FalloAlReservar } from "./mensajes";
 import { normalizarTelefono } from "./telefono";
-import { useTurnstile } from "./WidgetTurnstile";
 import "./reserva.css";
 
 type Servicio = Negocio["servicios"][number];
@@ -29,7 +31,6 @@ type Paso =
   | { tipo: "error_sesion" }
   /** Sin sesión: nombre, teléfono, email y aceptación, con la verificación anti-bots. */
   | { tipo: "datos" }
-  | { tipo: "codigo"; email: string; vigenciaMin: number }
   /** Con sesión: solo falta confirmar. */
   | { tipo: "confirmar" }
   /** Con sesión, pero la ficha necesita nombre, teléfono o la aceptación de la política. */
@@ -58,7 +59,6 @@ const TITULOS: Record<Paso["tipo"], string> = {
   comprobando: "Confirmá tu reserva",
   error_sesion: "Confirmá tu reserva",
   datos: "Tus datos",
-  codigo: "Ingresá el código",
   confirmar: "Confirmá tu reserva",
   datos_ficha: "Tus datos",
   reservando: "Confirmando tu reserva",
@@ -80,6 +80,9 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
   const [enviando, setEnviando] = useState(false);
   const [enfocar, setEnfocar] = useState<{ campo: CampoDelFormulario } | null>(null);
   const [intentoDeSesion, setIntentoDeSesion] = useState(0);
+  // El acceso por código (pedir el código y canjearlo) es el mismo de otras pantallas; al abrir la sesión sigue con la reserva.
+  const reservarAlTenerSesion = useRef<(senal: AbortSignal) => Promise<void>>(async () => {});
+  const acceso = useAccesoPorCodigo({ slug, onSesion: (senal) => reservarAlTenerSesion.current(senal) });
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
@@ -103,11 +106,6 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
     );
     return () => c.abort();
   }, [slug, intentoDeSesion]);
-
-  // Cada paso lleva el foco a su título: el lector de pantalla anuncia dónde está.
-  useEffect(() => {
-    titulo.current?.focus();
-  }, [paso.tipo]);
 
   const ir = useCallback((siguiente: Paso, texto: string | null = null) => {
     setErrores({});
@@ -173,13 +171,27 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
     } catch (e) {
       if (senal.aborted) return;
       const falla = falloAlReservar(e);
-      if (falla.tipo === "sesion") ir({ tipo: "datos" }, falla.mensaje);
+      if (falla.tipo === "sesion") {
+        acceso.pedirOtro();
+        ir({ tipo: "datos" }, falla.mensaje);
+      }
       else if (falla.tipo === "datos") {
         ir({ tipo: "datos_ficha" });
         conErrores(falla.campo === null ? {} : { [falla.campo]: falla.mensaje }, falla.mensaje);
       } else ir({ tipo: "falla", falla });
     }
   };
+
+  useEffect(() => {
+    reservarAlTenerSesion.current = hacerReserva;
+  });
+  const ocupado = enviando || acceso.enviando;
+  const claveDeFoco = paso.tipo === "datos" ? `datos-${acceso.fase.tipo}` : paso.tipo;
+
+  // Cada paso lleva el foco a su título: el lector de pantalla anuncia dónde está.
+  useEffect(() => {
+    titulo.current?.focus();
+  }, [claveDeFoco]);
 
   const alPedirCodigo = async (token: string | null): Promise<boolean> => {
     const encontrados = validarDatos(datos, { email: true });
@@ -189,34 +201,11 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
     }
     setErrores({});
     setMensaje(null);
-    const email = normalizarEmail(datos.email) ?? "";
-    let enviado = false;
-    await ejecutar(async (senal) => {
-      try {
-        const pedido = await pedirCodigo(slug, email, token, senal);
-        if (senal.aborted) return;
-        enviado = true;
-        ir({ tipo: "codigo", email, vigenciaMin: pedido.vigencia_minutos });
-      } catch (e) {
-        if (senal.aborted) return;
-        const fallo = falloAlPedirCodigo(e);
-        conErrores(fallo.campoEmail ? { email: fallo.mensaje } : {}, fallo.campoEmail ? null : fallo.mensaje);
-      }
-    });
-    return enviado;
+    const fallo = await acceso.pedir(normalizarEmail(datos.email) ?? "", token);
+    if (fallo === null) return true;
+    conErrores(fallo.campoEmail ? { email: fallo.mensaje } : {}, fallo.campoEmail ? null : fallo.mensaje);
+    return false;
   };
-
-  const alConfirmarCodigo = (email: string, codigo: string) =>
-    ejecutar(async (senal) => {
-      setMensaje(null);
-      try {
-        await iniciarSesion(slug, email, codigo, senal);
-      } catch (e) {
-        if (!senal.aborted) setMensaje(falloAlIngresarCodigo(e).mensaje);
-        return;
-      }
-      if (!senal.aborted) await hacerReserva(senal);
-    });
 
   const alConfirmarFicha = () => {
     const encontrados = validarDatos(datos, { email: false });
@@ -228,7 +217,7 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
   };
 
   const cambiar = (
-    <button type="button" className="boton boton-secundario" disabled={enviando} onClick={onCambiarHorario}>
+    <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={onCambiarHorario}>
       Cambiar el horario
     </button>
   );
@@ -256,38 +245,42 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
           </>
         );
       case "datos":
+        if (acceso.fase.tipo === "codigo") {
+          return (
+            <>
+              <PasoCodigo
+                email={acceso.fase.email}
+                vigenciaMin={acceso.fase.vigenciaMin}
+                mensaje={acceso.mensaje}
+                enviando={ocupado}
+                onConfirmar={(codigo) => void acceso.confirmar(codigo)}
+                onPedirOtro={() => {
+                  acceso.pedirOtro();
+                  ir({ tipo: "datos" });
+                }}
+              />
+              <p className="acciones">{cambiar}</p>
+            </>
+          );
+        }
         return (
           <DatosConVerificacion
             datos={datos}
             onDatos={onDatos}
             errores={errores}
             mensaje={mensaje}
-            enviando={enviando}
+            enviando={ocupado}
             enfocar={enfocar}
             onEnviar={alPedirCodigo}
             cambiar={cambiar}
           />
-        );
-      case "codigo":
-        return (
-          <>
-            <PasoCodigo
-              email={paso.email}
-              vigenciaMin={paso.vigenciaMin}
-              mensaje={mensaje}
-              enviando={enviando}
-              onConfirmar={(codigo) => void alConfirmarCodigo(paso.email, codigo)}
-              onPedirOtro={() => ir({ tipo: "datos" })}
-            />
-            <p className="acciones">{cambiar}</p>
-          </>
         );
       case "confirmar":
         return (
           <>
             <p>Ya ingresaste a este negocio con tu email. Revisá el turno y confirmalo.</p>
             <p className="acciones">
-              <button type="button" className="boton" disabled={enviando} onClick={() => void ejecutar(hacerReserva)}>
+              <button type="button" className="boton" disabled={ocupado} onClick={() => void ejecutar(hacerReserva)}>
                 Confirmar la reserva
               </button>
               {cambiar}
@@ -303,7 +296,7 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
               errores={errores}
               conEmail={false}
               mensaje={mensaje}
-              enviando={enviando}
+              enviando={ocupado}
               textoBoton="Confirmar la reserva"
               textoEnviando="Reservando…"
               enfocar={enfocar}
@@ -319,16 +312,16 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
           </p>
         );
       case "falla":
-        return <FallaDeReserva falla={paso.falla} onElegirOtro={onElegirOtro} onReintentar={() => void ejecutar(hacerReserva)} cambiar={cambiar} enviando={enviando} />;
+        return <FallaDeReserva falla={paso.falla} onElegirOtro={onElegirOtro} onReintentar={() => void ejecutar(hacerReserva)} cambiar={cambiar} enviando={ocupado} />;
       case "listo":
-        return <ResultadoDeReserva reserva={paso.reserva} zona={zona} onTerminar={onTerminar} />;
+        return <ResultadoDeReserva reserva={paso.reserva} slug={slug} zona={zona} onTerminar={onTerminar} />;
     }
   })();
 
   return (
     <section className="paso flujo-reserva" aria-labelledby="flujo-titulo">
       <h2 id="flujo-titulo" ref={titulo} tabIndex={-1}>
-        {paso.tipo === "listo" ? (paso.reserva.estado === "pending" ? "Solicitud enviada" : "Reserva confirmada") : TITULOS[paso.tipo]}
+        {paso.tipo === "listo" ? (paso.reserva.estado === "pending" ? "Solicitud enviada" : "Reserva confirmada") : paso.tipo === "datos" && acceso.fase.tipo === "codigo" ? "Ingresá el código" : TITULOS[paso.tipo]}
       </h2>
       {paso.tipo !== "listo" && <ResumenDelTurno negocio={negocio} servicio={servicio} horario={horario} zona={zona} />}
       {cuerpo}
@@ -426,7 +419,7 @@ function FallaDeReserva({
   );
 }
 
-function ResultadoDeReserva({ reserva, zona, onTerminar }: { reserva: Reserva; zona: string; onTerminar: () => void }) {
+function ResultadoDeReserva({ reserva, slug, zona, onTerminar }: { reserva: Reserva; slug: string; zona: string; onTerminar: () => void }) {
   const inicio = instanteDe(reserva.inicio);
   const vence = reserva.vence_en === null ? null : instanteDe(reserva.vence_en);
   const pendiente = reserva.estado === "pending";
@@ -445,9 +438,7 @@ function ResultadoDeReserva({ reserva, zona, onTerminar }: { reserva: Reserva; z
         {inicio !== null && (
           <>
             <dt>Día y hora</dt>
-            <dd>
-              {fechaLarga(fechaEnZona(inicio, zona))}, {horaEnZona(inicio, zona)} hs
-            </dd>
+            <dd>{describirInstante(inicio, zona)}</dd>
           </>
         )}
       </dl>
@@ -458,6 +449,9 @@ function ResultadoDeReserva({ reserva, zona, onTerminar }: { reserva: Reserva; z
         </p>
       )}
       <p className="acciones">
+        <Link to={`/${slug}/mis-turnos`} className="boton">
+          Ver mis turnos
+        </Link>
         <button type="button" className="boton boton-secundario" onClick={onTerminar}>
           Hacer otra reserva
         </button>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { soloDigitosDelCodigo } from "./datos";
+import { soloDigitosDelCodigo } from "./codigo";
+import "./formularios.css";
 
 interface Props {
   email: string;
@@ -28,7 +29,7 @@ export function PasoCodigo({ email, vigenciaMin, mensaje, enviando, onConfirmar,
   };
 
   return (
-    <form onSubmit={alEnviar} noValidate className="formulario-reserva">
+    <form onSubmit={alEnviar} noValidate className="formulario">
       <p>
         Te mandamos un código de 6 números a <strong className="email-destino">{email}</strong>. Vale {vigenciaMin} minutos.
       </p>

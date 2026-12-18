@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { diaCorto, fechaEnZona, fechaLarga, horaEnZona, instanteDe, mesCorto, msHastaMedianoche, numeroDeDia, sumarDias, zonaValida } from "./fechas";
+import { describirInstante, diaCorto, fechaEnZona, fechaLarga, horaEnZona, instanteDe, mesCorto, msHastaMedianoche, numeroDeDia, sumarDias, zonaValida } from "./fechas";
 
 const BA = "America/Argentina/Buenos_Aires";
 const ZONA_ORIGINAL = process.env["TZ"];
@@ -47,6 +47,13 @@ describe("fecha y hora en la zona del negocio", () => {
   it("una zona desconocida cae a la de Argentina", () => {
     expect(zonaValida("Marte/Olympus")).toBe(BA);
     expect(zonaValida("America/Argentina/Cordoba")).toBe("America/Argentina/Cordoba");
+  });
+});
+
+describe("describirInstante", () => {
+  it("escribe el día y la hora del negocio, no los del navegador", () => {
+    process.env["TZ"] = "Asia/Tokyo";
+    expect(describirInstante(new Date("2026-12-18T01:30:00Z"), BA)).toBe("jueves 17 de diciembre, 22:30 hs");
   });
 });
 

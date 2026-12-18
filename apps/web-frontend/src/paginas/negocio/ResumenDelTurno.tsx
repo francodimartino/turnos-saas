@@ -1,6 +1,6 @@
 import type { Negocio } from "../../api/negocios";
-import { fechaEnZona, fechaLarga, horaEnZona, instanteDe } from "./horarios/fechas";
-import type { Horario } from "./horarios/tipos";
+import { describirInstante, instanteDe } from "../../compartido/horarios/fechas";
+import type { Horario } from "../../compartido/horarios/tipos";
 import { formatearDuracion, formatearPrecio } from "./formatos";
 
 type Servicio = Negocio["servicios"][number];
@@ -22,9 +22,7 @@ export function ResumenDelTurno({ negocio, servicio, horario, zona }: { negocio:
       {instante !== null && (
         <>
           <dt>Día y hora</dt>
-          <dd>
-            {fechaLarga(fechaEnZona(instante, zona))}, {horaEnZona(instante, zona)} hs
-          </dd>
+          <dd>{describirInstante(instante, zona)}</dd>
         </>
       )}
     </dl>

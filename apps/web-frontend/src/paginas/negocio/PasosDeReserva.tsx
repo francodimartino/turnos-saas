@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { Negocio } from "../../api/negocios";
-import { instanteDe, zonaValida } from "./horarios/fechas";
-import type { Horario } from "./horarios/tipos";
+import { instanteDe, zonaValida } from "../../compartido/horarios/fechas";
+import type { Horario } from "../../compartido/horarios/tipos";
 import { formatearDuracion, formatearPrecio } from "./formatos";
 import { DATOS_VACIOS, type DatosDelFormulario } from "./reserva/datos";
 import { FlujoDeReserva } from "./reserva/FlujoDeReserva";
@@ -231,6 +232,10 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
           )
         )}
       </section>
+
+      <p className="enlace-mis-turnos">
+        <Link to={`/${negocio.slug}/mis-turnos`}>¿Ya reservaste? Ver mis turnos</Link>
+      </p>
     </div>
   );
 }

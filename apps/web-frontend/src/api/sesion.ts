@@ -34,3 +34,12 @@ export function pedirCodigo(slug: string, email: string, turnstileToken: string 
 export function iniciarSesion(slug: string, email: string, codigo: string, senal?: AbortSignal): Promise<SesionIniciada> {
   return solicitar<SesionIniciada>(`${rutaNegocio(slug)}/sesion`, { metodo: "POST", cuerpo: { email, codigo }, senal });
 }
+
+/** `POST /negocios/{slug}/sesion/cerrar`: revoca la sesión y el servidor borra la cookie. Sin sesión (401) ya está cerrada. */
+export async function cerrarSesion(slug: string, senal?: AbortSignal): Promise<void> {
+  try {
+    await solicitar<Esquemas["SesionCerradaOut"]>(`${rutaNegocio(slug)}/sesion/cerrar`, { metodo: "POST", senal });
+  } catch (e) {
+    if (!(e instanceof ErrorApi && e.estado === 401)) throw e;
+  }
+}

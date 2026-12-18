@@ -10,6 +10,8 @@ interface Props {
   elegido: string | null;
   onElegir: (horario: Horario) => void;
   onReintentar: () => void;
+  /** Nivel del título "Horarios del ..." (3 por defecto; más hondo si el selector va dentro de otra sección). */
+  nivelDeTitulo?: 3 | 5;
 }
 
 const FRANJAS = [
@@ -28,7 +30,7 @@ interface HorarioConHora {
  * Día y hora de un turno: una tira de días (de hoy hacia adelante) y los horarios libres del día elegido, en la zona
  * horaria del negocio. No sabe de dónde vienen los horarios: quien lo usa le pasa el estado de la consulta.
  */
-export function SelectorDeHorarios({ estado, zonaHoraria, elegido, onElegir, onReintentar }: Props) {
+export function SelectorDeHorarios({ estado, zonaHoraria, elegido, onElegir, onReintentar, nivelDeTitulo = 3 }: Props) {
   if (estado.tipo === "cargando") return <Esqueleto />;
   if (estado.tipo === "error") {
     return (
@@ -40,7 +42,7 @@ export function SelectorDeHorarios({ estado, zonaHoraria, elegido, onElegir, onR
       </div>
     );
   }
-  return <Calendario estado={estado} zonaHoraria={zonaHoraria} elegido={elegido} onElegir={onElegir} onReintentar={onReintentar} />;
+  return <Calendario estado={estado} zonaHoraria={zonaHoraria} elegido={elegido} onElegir={onElegir} onReintentar={onReintentar} nivelDeTitulo={nivelDeTitulo} />;
 }
 
 function Esqueleto() {
@@ -67,8 +69,10 @@ function Calendario({
   elegido,
   onElegir,
   onReintentar,
+  nivelDeTitulo = 3,
 }: Props & { estado: Extract<EstadoDeHorarios, { tipo: "listo" }> }) {
   const idGrupo = useId();
+  const Titulo = nivelDeTitulo === 3 ? "h3" : "h5";
   const [fechaElegida, setFechaElegida] = useState<string | null>(null);
 
   const { dias, porDia } = useMemo(() => {
@@ -134,7 +138,7 @@ function Calendario({
       </fieldset>
       {fecha !== null && (
         <div className="horas-del-dia" aria-live="polite">
-          <h3 className="subtitulo">Horarios del {fechaLarga(fecha)}</h3>
+          <Titulo className="subtitulo">Horarios del {fechaLarga(fecha)}</Titulo>
           {delDia.length === 0 ? (
             <div className="horarios-vacio">
               <p>No hay horarios libres ese día.</p>
