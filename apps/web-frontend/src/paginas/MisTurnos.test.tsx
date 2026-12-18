@@ -109,6 +109,24 @@ describe("/<slug>/mis-turnos: con sesión", () => {
     await waitFor(() => expect(document.title).toBe("Mis turnos — Barbería del Centro"));
   });
 
+  it("los turnos se muestran por horario de inicio, venga como venga la lista del servidor", async () => {
+    backend({ [MIS_TURNOS]: [lista(T_CORTE, T_CAMBIO, T_COLOR)] });
+    abrir();
+    await screen.findByRole("article", { name: "Color" });
+    const nombres = screen.getAllByRole("article").map((a) => within(a).getByRole("heading").textContent);
+    expect(nombres).toEqual(["Color", "Peinado", "Corte de pelo"]);
+  });
+
+  it("dos turnos con el mismo inicio quedan siempre en el mismo orden, el de su id", async () => {
+    const igual = { inicio: "2026-12-21T11:00:00-03:00", fin: "2026-12-21T11:30:00-03:00" };
+    const a = turno({ id: "00000000-0000-4000-8000-00000000000a", servicio: "Barba", ...igual });
+    const b = turno({ id: "00000000-0000-4000-8000-00000000000b", servicio: "Corte de pelo", ...igual });
+    backend({ [MIS_TURNOS]: [lista(b, a)] });
+    abrir();
+    await screen.findByRole("article", { name: "Barba" });
+    expect(screen.getAllByRole("article").map((x) => within(x).getByRole("heading").textContent)).toEqual(["Barba", "Corte de pelo"]);
+  });
+
   it("con el navegador en otra zona horaria los turnos se ven en la hora del negocio", async () => {
     const original = process.env["TZ"];
     process.env["TZ"] = "Asia/Tokyo";
@@ -361,9 +379,8 @@ describe("cancelar un turno", () => {
   });
 
   it("409 fuera_de_plazo: dice que contacte al negocio con las horas del plazo y no cambia la lista", async () => {
-    const b = backend({ [MIS_TURNOS]: [lista(T_COLOR)], [CANCELAR(ID_COLOR)]: [errorDePrueba(409, "fuera_de_plazo")] });
-    // El servidor manda `horas_plazo` en el detalle.
-    b.llamadas.length = 0;
+    // Sin `horas_plazo` en el detalle: el texto no dice cuántas horas.
+    backend({ [MIS_TURNOS]: [lista(T_COLOR)], [CANCELAR(ID_COLOR)]: [errorDePrueba(409, "fuera_de_plazo")] });
     abrir();
     await screen.findByRole("article", { name: "Color" });
     await userEvent.click(tarjeta("Color").getByRole("button", { name: "Cancelar" }));
