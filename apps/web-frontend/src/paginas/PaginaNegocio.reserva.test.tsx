@@ -282,7 +282,7 @@ describe("página del negocio: elegir servicio, profesional, día y hora", () =>
     expect(dias[30]).toHaveAccessibleName("sábado 16 de enero, sin horarios");
   });
 
-  it("elegir un horario muestra el resumen y dice con honestidad que todavía no se confirma", async () => {
+  it("elegir un horario muestra el resumen y el botón para reservarlo", async () => {
     instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }], [RUTA_HUECOS]: huecosPorProfesional(HORARIOS) });
     abrir();
     await elegir(/Color/);
@@ -291,8 +291,7 @@ describe("página del negocio: elegir servicio, profesional, día y hora", () =>
     expect(resumen()).toHaveTextContent("Color (1 h 30 min, $ 24.000,50)");
     expect(resumen()).toHaveTextContent("Lucía Fernández");
     expect(resumen()).toHaveTextContent("viernes 18 de diciembre, 15:30 hs");
-    expect(resumen()).toHaveTextContent("Todavía no se puede confirmar la reserva desde esta página.");
-    expect(within(resumen()).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(resumen()).getByRole("button", { name: "Reservar este horario" })).toBeEnabled();
     expect(screen.getByRole("radio", { name: "15:30" })).toBeChecked();
   });
 

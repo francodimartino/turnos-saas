@@ -149,8 +149,8 @@ los clientes con código por email usa Resend, Turnstile y una clave propia de h
 | `SENTRY_DSN` | Proyecto `turnos-web-backend`; vacío = Sentry apagado | Ver "Compartidas" | Sí |
 | `HTTP_MAX_BODY_BYTES` | Tope del cuerpo de una petición (por defecto 16384, entero >= 1; uno inválido impide arrancar) | Opcional, no está en el Blueprint | No |
 
-La secret de Turnstile se carga en par con la site key pública del `web-frontend`, que todavía no existe en ese
-frontend (hoy usa `VITE_API_URL` y `VITE_SENTRY_DSN`): la site key se agrega cuando el frontend cargue el widget.
+La secret de Turnstile se carga en par con la site key pública del `web-frontend` (`VITE_TURNSTILE_SITE_KEY`, ver
+"Frontends"): el frontend muestra el widget al pedir el código por email y el backend lo exige.
 
 ### turnos-enviador
 
@@ -204,8 +204,8 @@ Se cargan en Vercel > Settings > Environment Variables (entorno Production).
 | Variable | Para qué | De dónde sale |
 |---|---|---|
 | `VITE_API_URL` | Origen del backend del frontend: `https://api.<dominio>` (dashboard), `https://admin-api.<dominio>` (admin) o `https://reservas-api.agendemos.ar` (web). Solo el origen, `https` y sin barra final ni ruta; en `web-frontend` el build de Vercel falla si falta o es inválida | **Depende del dominio** |
-| `VITE_SENTRY_DSN` | DSN del proyecto `turnos-dashboard-frontend` / `turnos-admin-frontend`; vacío = Sentry apagado. `web-frontend` usa `VITE_API_URL` y esta variable (todavía no tiene Turnstile): mientras no se cree su proyecto de Sentry (a crear), `VITE_SENTRY_DSN` se deja vacía | Sentry > Client Keys |
-| `VITE_TURNSTILE_SITE_KEY` | Site key (pública) del widget de Turnstile en el login del frontend (y en aceptar invitación, en el dashboard); vacía = no se carga el widget. **Va en par con `TURNSTILE_SECRET_KEY`** del backend de ese frontend: cargar las dos a la vez, y como Vite la incrusta al compilar, hace falta redeploy del frontend | Cloudflare > Turnstile > widget (el de ese frontend) |
+| `VITE_SENTRY_DSN` | DSN del proyecto `turnos-dashboard-frontend` / `turnos-admin-frontend`; vacío = Sentry apagado. `web-frontend` usa `VITE_API_URL`, esta variable y `VITE_TURNSTILE_SITE_KEY`: mientras no se cree su proyecto de Sentry (a crear), `VITE_SENTRY_DSN` se deja vacía | Sentry > Client Keys |
+| `VITE_TURNSTILE_SITE_KEY` | Site key (pública) del widget de Turnstile en el login del frontend (y en aceptar invitación, en el dashboard; en el `web-frontend`, al pedir el código por email para reservar); vacía = no se carga el widget (en el `web-frontend` con la secret cargada en el backend, nadie podría pedir códigos). **Va en par con `TURNSTILE_SECRET_KEY`** del backend de ese frontend: cargar las dos a la vez, y como Vite la incrusta al compilar, hace falta redeploy del frontend | Cloudflare > Turnstile > widget (el de ese frontend) |
 
 ### Fuera de los servicios: setup inicial
 
@@ -538,7 +538,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 8. **Dominios de los backends.** En cada servicio de Render con dominio (`api.`, `admin-api.`, `reservas-api.`, `bot.`),
    agregar su dominio personalizado y crear el CNAME en Cloudflare que Render indica (verificación y certificado).
 9. **Vercel.** Un proyecto por frontend (Root Directory `apps/dashboard-frontend`, `apps/admin-frontend` y `apps/web-frontend`; el resto
-   viene de `vercel.json`). En dashboard y admin: cargar `VITE_API_URL`, `VITE_SENTRY_DSN` y `VITE_TURNSTILE_SITE_KEY` y asignar el dominio
+   viene de `vercel.json`). En dashboard, admin y web: cargar `VITE_API_URL`, `VITE_SENTRY_DSN` y `VITE_TURNSTILE_SITE_KEY` y asignar el dominio
    (`app.` / `admin.`). En `web-frontend`: `VITE_API_URL=https://reservas-api.agendemos.ar` (obligatoria), `VITE_SENTRY_DSN` (opcional) y el dominio raíz `agendemos.ar`. Después, el
    primer deploy a producción de cada uno (`vercel deploy --prod` o desde el panel: el deploy al push está desactivado).
    `web-frontend` todavía no se desplegó.
@@ -607,7 +607,7 @@ Las contraseñas de los demás roles se rotan igual y con el mismo corte en su s
 | `RESEND_API_KEY` del enviador y del web-backend | Panel de Render de cada uno (pueden ser claves distintas, y conviene que lo sean) | Crear una clave nueva en Resend, cargarla en Render, redeployar el servicio, comprobar un envío de prueba (el aviso en el enviador, el código en el web-backend) y recién entonces revocar la anterior en Resend. No toca el SMTP de Supabase si éste usa su propia clave |
 | Clave de Resend del SMTP de Supabase (a configurar; recomendada propia) | Panel de Supabase (Authentication > Emails > SMTP Settings) | Crear otra clave en Resend, cambiarla en Supabase, invitar a una cuenta de prueba y comprobar que llega, y recién entonces revocar la anterior. **Si en cambio se decide reutilizar una de esas claves, Supabase entra en su rotación**: hay que actualizar también el SMTP de Supabase antes de revocar la anterior, o las invitaciones dejan de salir |
 | `WEB_CLAVE_HMAC` | Panel de Render del web-backend | Con corte breve: al cambiarla, los códigos pendientes dejan de valer (la persona pide otro). Cargar la nueva, redeployar el servicio y comprobar que un código nuevo se pide y se canjea. No hay dos claves vigentes a la vez |
-| Claves de Turnstile | `TURNSTILE_SECRET_KEY` en el backend (hoy en el web-backend, el dashboard-backend y el admin-backend) y la site key pública del frontend de ese widget en Vercel (`VITE_TURNSTILE_SITE_KEY`; la del `web-frontend` se agrega cuando cargue el widget) | Se rotan **en par** (ver "Frontends"). Mientras backend y frontend no tengan el mismo widget el flujo protegido falla (el login, o el pedido del código en la web), así que se prepara todo y se hace de una vez; **a confirmar en el panel de Cloudflare** si la secret anterior sigue vigente un tiempo tras rotarla. Cargar la secret en el backend, la site key en Vercel, redeploy del frontend y probar el flujo que protege |
+| Claves de Turnstile | `TURNSTILE_SECRET_KEY` en el backend (hoy en el web-backend, el dashboard-backend y el admin-backend) y la site key pública del frontend de ese widget en Vercel (`VITE_TURNSTILE_SITE_KEY`, también en el `web-frontend`) | Se rotan **en par** (ver "Frontends"). Mientras backend y frontend no tengan el mismo widget el flujo protegido falla (el login, o el pedido del código en la web), así que se prepara todo y se hace de una vez; **a confirmar en el panel de Cloudflare** si la secret anterior sigue vigente un tiempo tras rotarla. Cargar la secret en el backend, la site key en Vercel, redeploy del frontend y probar el flujo que protege |
 
 La clave de la Auth Admin API sigue el procedimiento de su sección. Ante la sospecha de filtración de cualquiera de ellas,
 se rota de inmediato sin esperar al calendario.

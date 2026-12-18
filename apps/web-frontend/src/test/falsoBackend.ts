@@ -11,7 +11,7 @@ export interface RespuestaFalsa {
 }
 
 /** Puede devolver una promesa para retener la respuesta y observar el estado en vuelo. */
-export type ManejadorFalso = (url: string) => RespuestaFalsa | Promise<RespuestaFalsa>;
+export type ManejadorFalso = (url: string, cuerpo: unknown) => RespuestaFalsa | Promise<RespuestaFalsa>;
 
 export interface Llamada {
   clave: string;
@@ -19,6 +19,8 @@ export interface Llamada {
   url: string;
   credentials: RequestCredentials | undefined;
   headers: Headers;
+  /** Cuerpo JSON enviado (`undefined` si no hubo). */
+  cuerpo: unknown;
 }
 
 /**
@@ -33,13 +35,14 @@ export function instalarBackend(rutas: Record<string, ManejadorFalso | Respuesta
   const falso = vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
     const url = String(entrada);
     const clave = `${init?.method ?? "GET"} ${new URL(url).pathname}`;
-    llamadas.push({ clave, url, credentials: init?.credentials, headers: new Headers(init?.headers) });
+    const cuerpo: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    llamadas.push({ clave, url, credentials: init?.credentials, headers: new Headers(init?.headers), cuerpo });
 
     const manejador = rutas[clave];
     if (!manejador) return respuesta({ status: 404, cuerpo: { detail: { codigo: "no_disponible", mensaje: "Este negocio no está disponible." } } });
     let r: RespuestaFalsa;
     if (typeof manejador === "function") {
-      r = await manejador(url);
+      r = await manejador(url, cuerpo);
     } else {
       const i = contadores[clave] ?? 0;
       contadores[clave] = i + 1;

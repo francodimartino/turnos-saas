@@ -1,0 +1,121 @@
+/* Reserva del horario elegido: formulario, código y resultado. Usa las variables de color del negocio. */
+
+.flujo-reserva h2 {
+  margin-top: 0;
+}
+
+.flujo-reserva:focus-within h2:focus {
+  outline: none;
+}
+
+.formulario-reserva {
+  display: grid;
+  gap: 1rem;
+}
+
+.campo {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.campo label {
+  font-weight: 700;
+}
+
+.campo input[type="text"],
+.campo input[type="tel"],
+.campo input[type="email"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid #52606d;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #1f2933;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.campo input[aria-invalid="true"] {
+  border-color: #9b1c1c;
+}
+
+.campo input:focus-visible,
+.casilla input:focus-visible {
+  outline: 3px solid var(--acento, #0b4f8a);
+  outline-offset: 2px;
+}
+
+.campo-ayuda {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #52606d;
+}
+
+.campo-error {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #9b1c1c;
+}
+
+.mensaje-error {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 2px solid #9b1c1c;
+  border-radius: 0.5rem;
+  background: #fdecea;
+  color: #6b1010;
+}
+
+.campo-casilla .casilla {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  font-weight: 400;
+}
+
+.casilla input {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--acento, #0b4f8a);
+}
+
+.campo-codigo {
+  font-size: 1.75rem !important;
+  letter-spacing: 0.4em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.email-destino {
+  overflow-wrap: anywhere;
+}
+
+.flujo-reserva .acciones {
+  margin: 0;
+}
+
+.flujo-reserva .resumen-datos {
+  margin-bottom: 1rem;
+}
+
+.resultado {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 0.5rem solid var(--secundario, #b45309);
+  background: #f5f7fa;
+  font-weight: 700;
+}
+
+.turnstile {
+  min-height: 4.1rem;
+}
+
+.flujo-reserva > .mensaje-error {
+  margin-bottom: 1rem;
+}

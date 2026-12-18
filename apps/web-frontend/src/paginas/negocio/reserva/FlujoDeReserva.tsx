@@ -1,0 +1,467 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ErrorApi } from "../../../api/cliente";
+import { reservar, type Reserva } from "../../../api/reservas";
+import { consultarSesion, iniciarSesion, pedirCodigo } from "../../../api/sesion";
+import type { Negocio } from "../../../api/negocios";
+import { VERSION_POLITICA } from "../../../politica";
+import { fechaEnZona, fechaLarga, horaEnZona, instanteDe } from "../horarios/fechas";
+import type { Horario } from "../horarios/tipos";
+import { ResumenDelTurno } from "../ResumenDelTurno";
+import {
+  normalizarEmail,
+  normalizarNombre,
+  validarDatos,
+  type CampoDelFormulario,
+  type DatosDelFormulario,
+  type ErroresDelFormulario,
+} from "./datos";
+import { FormularioDeDatos } from "./FormularioDeDatos";
+import { falloAlIngresarCodigo, falloAlPedirCodigo, falloAlReservar, type FalloAlReservar } from "./mensajes";
+import { PasoCodigo } from "./PasoCodigo";
+import { normalizarTelefono } from "./telefono";
+import { useTurnstile } from "./WidgetTurnstile";
+import "./reserva.css";
+
+type Servicio = Negocio["servicios"][number];
+
+type Paso =
+  | { tipo: "comprobando" }
+  | { tipo: "error_sesion" }
+  /** Sin sesión: nombre, teléfono, email y aceptación, con la verificación anti-bots. */
+  | { tipo: "datos" }
+  | { tipo: "codigo"; email: string; vigenciaMin: number }
+  /** Con sesión: solo falta confirmar. */
+  | { tipo: "confirmar" }
+  /** Con sesión, pero la ficha necesita nombre, teléfono o la aceptación de la política. */
+  | { tipo: "datos_ficha" }
+  | { tipo: "reservando" }
+  | { tipo: "falla"; falla: FalloAlReservar }
+  | { tipo: "listo"; reserva: Reserva };
+
+interface Props {
+  slug: string;
+  negocio: Negocio;
+  servicio: Servicio;
+  horario: Horario;
+  zona: string;
+  datos: DatosDelFormulario;
+  onDatos: (datos: DatosDelFormulario) => void;
+  /** Vuelve a la elección del día y la hora conservando el horario elegido. */
+  onCambiarHorario: () => void;
+  /** Vuelve a la elección sin horario (se ocupó o venció), con el motivo. */
+  onElegirOtro: (motivo: string) => void;
+  /** Termina (reserva hecha): empieza de nuevo. */
+  onTerminar: () => void;
+}
+
+const TITULOS: Record<Paso["tipo"], string> = {
+  comprobando: "Confirmá tu reserva",
+  error_sesion: "Confirmá tu reserva",
+  datos: "Tus datos",
+  codigo: "Ingresá el código",
+  confirmar: "Confirmá tu reserva",
+  datos_ficha: "Tus datos",
+  reservando: "Confirmando tu reserva",
+  falla: "No pudimos reservar",
+  listo: "Reserva hecha",
+};
+
+const ORDEN_DE_CAMPOS: CampoDelFormulario[] = ["nombre", "telefono", "email", "aceptaPolitica"];
+
+/**
+ * Reserva del horario elegido: si ya hay sesión en el negocio solo se confirma; si no, datos y aceptación de la política
+ * -> verificación anti-bots -> código por email -> reserva. Lo escrito vive solo en memoria (lo guarda quien monta este
+ * componente) y la sesión es una cookie `HttpOnly` que nunca se lee acá.
+ */
+export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, onDatos, onCambiarHorario, onElegirOtro, onTerminar }: Props) {
+  const [paso, setPaso] = useState<Paso>({ tipo: "comprobando" });
+  const [errores, setErrores] = useState<ErroresDelFormulario>({});
+  const [mensaje, setMensaje] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [enfocar, setEnfocar] = useState<{ campo: CampoDelFormulario } | null>(null);
+  const [intentoDeSesion, setIntentoDeSesion] = useState(0);
+  const enCurso = useRef(false);
+  const control = useRef<AbortController | null>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const c = new AbortController();
+    control.current = c;
+    return () => c.abort();
+  }, []);
+
+  // ¿Ya hay sesión en este negocio? Si la hay se saltea el código.
+  useEffect(() => {
+    const c = new AbortController();
+    consultarSesion(slug, c.signal).then(
+      (hay) => {
+        if (!c.signal.aborted) setPaso({ tipo: hay ? "confirmar" : "datos" });
+      },
+      () => {
+        if (!c.signal.aborted) setPaso({ tipo: "error_sesion" });
+      },
+    );
+    return () => c.abort();
+  }, [slug, intentoDeSesion]);
+
+  // Cada paso lleva el foco a su título: el lector de pantalla anuncia dónde está.
+  useEffect(() => {
+    titulo.current?.focus();
+  }, [paso.tipo]);
+
+  const ir = useCallback((siguiente: Paso, texto: string | null = null) => {
+    setErrores({});
+    setMensaje(texto);
+    setPaso(siguiente);
+  }, []);
+
+  /** Un solo pedido a la vez: el segundo toque llega antes de que el botón se deshabilite y no hace nada. */
+  const ejecutar = async (tarea: (senal: AbortSignal) => Promise<void>) => {
+    const senal = control.current?.signal;
+    if (enCurso.current || senal === undefined) return;
+    enCurso.current = true;
+    setEnviando(true);
+    try {
+      await tarea(senal);
+    } finally {
+      enCurso.current = false;
+      if (!senal.aborted) setEnviando(false);
+    }
+  };
+
+  const conErrores = (campos: ErroresDelFormulario, texto: string | null = null) => {
+    setErrores(campos);
+    setMensaje(texto);
+    const primero = ORDEN_DE_CAMPOS.find((c) => campos[c] !== undefined);
+    if (primero !== undefined) setEnfocar({ campo: primero });
+  };
+
+  const hacerReserva = async (senal: AbortSignal) => {
+    const instante = instanteDe(horario.inicio);
+    if (instante === null || instante.getTime() <= Date.now()) {
+      ir({ tipo: "falla", falla: { tipo: "vencido", mensaje: "Ese horario ya pasó. Elegí otro." } });
+      return;
+    }
+    ir({ tipo: "reservando" });
+    const nombre = normalizarNombre(datos.nombre);
+    const telefono = normalizarTelefono(datos.telefono);
+    // Con "cualquiera" hay varios profesionales con ese horario: si el primero se ocupó recién, se prueba con el siguiente.
+    const candidatos = horario.profesionales;
+    try {
+      for (let i = 0; i < candidatos.length; i++) {
+        try {
+          const reserva = await reservar(
+            slug,
+            {
+              servicio_id: servicio.id,
+              profesional_id: candidatos[i] ?? "",
+              inicio: horario.inicio,
+              nombre,
+              telefono,
+              acepta_politica: datos.aceptaPolitica,
+              version_politica: datos.aceptaPolitica ? VERSION_POLITICA : null,
+            },
+            senal,
+          );
+          if (!senal.aborted) ir({ tipo: "listo", reserva });
+          return;
+        } catch (e) {
+          if (e instanceof ErrorApi && e.codigo === "horario_ocupado" && i < candidatos.length - 1) continue;
+          throw e;
+        }
+      }
+    } catch (e) {
+      if (senal.aborted) return;
+      const falla = falloAlReservar(e);
+      if (falla.tipo === "sesion") ir({ tipo: "datos" }, falla.mensaje);
+      else if (falla.tipo === "datos") {
+        ir({ tipo: "datos_ficha" });
+        conErrores(falla.campo === null ? {} : { [falla.campo]: falla.mensaje }, falla.mensaje);
+      } else ir({ tipo: "falla", falla });
+    }
+  };
+
+  const alPedirCodigo = async (token: string | null): Promise<boolean> => {
+    const encontrados = validarDatos(datos, { email: true });
+    if (Object.keys(encontrados).length > 0) {
+      conErrores(encontrados);
+      return false;
+    }
+    setErrores({});
+    setMensaje(null);
+    const email = normalizarEmail(datos.email) ?? "";
+    let enviado = false;
+    await ejecutar(async (senal) => {
+      try {
+        const pedido = await pedirCodigo(slug, email, token, senal);
+        if (senal.aborted) return;
+        enviado = true;
+        ir({ tipo: "codigo", email, vigenciaMin: pedido.vigencia_minutos });
+      } catch (e) {
+        if (senal.aborted) return;
+        const fallo = falloAlPedirCodigo(e);
+        conErrores(fallo.campoEmail ? { email: fallo.mensaje } : {}, fallo.campoEmail ? null : fallo.mensaje);
+      }
+    });
+    return enviado;
+  };
+
+  const alConfirmarCodigo = (email: string, codigo: string) =>
+    ejecutar(async (senal) => {
+      setMensaje(null);
+      try {
+        await iniciarSesion(slug, email, codigo, senal);
+      } catch (e) {
+        if (!senal.aborted) setMensaje(falloAlIngresarCodigo(e).mensaje);
+        return;
+      }
+      if (!senal.aborted) await hacerReserva(senal);
+    });
+
+  const alConfirmarFicha = () => {
+    const encontrados = validarDatos(datos, { email: false });
+    if (Object.keys(encontrados).length > 0) {
+      conErrores(encontrados);
+      return;
+    }
+    void ejecutar(hacerReserva);
+  };
+
+  const cambiar = (
+    <button type="button" className="boton boton-secundario" disabled={enviando} onClick={onCambiarHorario}>
+      Cambiar el horario
+    </button>
+  );
+
+  const cuerpo = (() => {
+    switch (paso.tipo) {
+      case "comprobando":
+        return (
+          <p role="status" className="cargando">
+            Revisando si ya ingresaste…
+          </p>
+        );
+      case "error_sesion":
+        return (
+          <>
+            <p role="alert" className="mensaje-error">
+              No pudimos revisar tu sesión. Revisá tu conexión e intentá de nuevo.
+            </p>
+            <p className="acciones">
+              <button type="button" className="boton" onClick={() => setIntentoDeSesion((n) => n + 1)}>
+                Reintentar
+              </button>
+              {cambiar}
+            </p>
+          </>
+        );
+      case "datos":
+        return (
+          <DatosConVerificacion
+            datos={datos}
+            onDatos={onDatos}
+            errores={errores}
+            mensaje={mensaje}
+            enviando={enviando}
+            enfocar={enfocar}
+            onEnviar={alPedirCodigo}
+            cambiar={cambiar}
+          />
+        );
+      case "codigo":
+        return (
+          <>
+            <PasoCodigo
+              email={paso.email}
+              vigenciaMin={paso.vigenciaMin}
+              mensaje={mensaje}
+              enviando={enviando}
+              onConfirmar={(codigo) => void alConfirmarCodigo(paso.email, codigo)}
+              onPedirOtro={() => ir({ tipo: "datos" })}
+            />
+            <p className="acciones">{cambiar}</p>
+          </>
+        );
+      case "confirmar":
+        return (
+          <>
+            <p>Ya ingresaste a este negocio con tu email. Revisá el turno y confirmalo.</p>
+            <p className="acciones">
+              <button type="button" className="boton" disabled={enviando} onClick={() => void ejecutar(hacerReserva)}>
+                Confirmar la reserva
+              </button>
+              {cambiar}
+            </p>
+          </>
+        );
+      case "datos_ficha":
+        return (
+          <>
+            <FormularioDeDatos
+              datos={datos}
+              onDatos={onDatos}
+              errores={errores}
+              conEmail={false}
+              mensaje={mensaje}
+              enviando={enviando}
+              textoBoton="Confirmar la reserva"
+              textoEnviando="Reservando…"
+              enfocar={enfocar}
+              onEnviar={alConfirmarFicha}
+            />
+            <p className="acciones">{cambiar}</p>
+          </>
+        );
+      case "reservando":
+        return (
+          <p role="status" className="cargando">
+            Estamos confirmando tu reserva…
+          </p>
+        );
+      case "falla":
+        return <FallaDeReserva falla={paso.falla} onElegirOtro={onElegirOtro} onReintentar={() => void ejecutar(hacerReserva)} cambiar={cambiar} enviando={enviando} />;
+      case "listo":
+        return <ResultadoDeReserva reserva={paso.reserva} zona={zona} onTerminar={onTerminar} />;
+    }
+  })();
+
+  return (
+    <section className="paso flujo-reserva" aria-labelledby="flujo-titulo">
+      <h2 id="flujo-titulo" ref={titulo} tabIndex={-1}>
+        {paso.tipo === "listo" ? (paso.reserva.estado === "pending" ? "Solicitud enviada" : "Reserva confirmada") : TITULOS[paso.tipo]}
+      </h2>
+      {paso.tipo !== "listo" && <ResumenDelTurno negocio={negocio} servicio={servicio} horario={horario} zona={zona} />}
+      {cuerpo}
+    </section>
+  );
+}
+
+/** Datos con la verificación anti-bots: el widget vive solo mientras este paso está en pantalla (el token es de un solo uso). */
+function DatosConVerificacion({
+  datos,
+  onDatos,
+  errores,
+  mensaje,
+  enviando,
+  enfocar,
+  onEnviar,
+  cambiar,
+}: {
+  datos: DatosDelFormulario;
+  onDatos: (d: DatosDelFormulario) => void;
+  errores: ErroresDelFormulario;
+  mensaje: string | null;
+  enviando: boolean;
+  enfocar: { campo: CampoDelFormulario } | null;
+  onEnviar: (token: string | null) => Promise<boolean>;
+  cambiar: ReactNode;
+}) {
+  const turnstile = useTurnstile();
+  const enviar = async () => {
+    const enviado = await onEnviar(turnstile.token);
+    // El token se usa una sola vez: tras un intento que no salió, hace falta uno nuevo.
+    if (!enviado) turnstile.reiniciar();
+  };
+  return (
+    <>
+      <FormularioDeDatos
+        datos={datos}
+        onDatos={onDatos}
+        errores={errores}
+        conEmail
+        mensaje={mensaje}
+        enviando={enviando}
+        textoBoton="Enviarme el código"
+        textoEnviando="Enviando el código…"
+        bloqueado={turnstile.activo && turnstile.token === null}
+        extra={turnstile.widget}
+        enfocar={enfocar}
+        onEnviar={() => void enviar()}
+      />
+      <p className="acciones">{cambiar}</p>
+    </>
+  );
+}
+
+function FallaDeReserva({
+  falla,
+  onElegirOtro,
+  onReintentar,
+  cambiar,
+  enviando,
+}: {
+  falla: FalloAlReservar;
+  onElegirOtro: (motivo: string) => void;
+  onReintentar: () => void;
+  cambiar: ReactNode;
+  enviando: boolean;
+}) {
+  return (
+    <>
+      <p role="alert" className="mensaje-error">
+        {falla.mensaje}
+      </p>
+      <p className="acciones">
+        {(falla.tipo === "ocupado" || falla.tipo === "vencido") && (
+          <button type="button" className="boton" onClick={() => onElegirOtro(falla.mensaje)}>
+            Elegir otro horario
+          </button>
+        )}
+        {falla.tipo === "reintentar" && (
+          <>
+            <button type="button" className="boton" disabled={enviando} onClick={onReintentar}>
+              Reintentar
+            </button>
+            {cambiar}
+          </>
+        )}
+        {falla.tipo === "politica" && (
+          <button type="button" className="boton" onClick={() => window.location.reload()}>
+            Recargar la página
+          </button>
+        )}
+        {falla.tipo === "informar" && cambiar}
+      </p>
+    </>
+  );
+}
+
+function ResultadoDeReserva({ reserva, zona, onTerminar }: { reserva: Reserva; zona: string; onTerminar: () => void }) {
+  const inicio = instanteDe(reserva.inicio);
+  const vence = reserva.vence_en === null ? null : instanteDe(reserva.vence_en);
+  const pendiente = reserva.estado === "pending";
+  return (
+    <>
+      <p role="status" className="resultado">
+        {pendiente
+          ? "Tu solicitud está pendiente de aprobación del negocio: el turno todavía no está confirmado."
+          : "Tu turno está confirmado."}
+      </p>
+      <dl className="resumen-datos">
+        <dt>Servicio</dt>
+        <dd>{reserva.servicio}</dd>
+        <dt>Profesional</dt>
+        <dd>{reserva.profesional}</dd>
+        {inicio !== null && (
+          <>
+            <dt>Día y hora</dt>
+            <dd>
+              {fechaLarga(fechaEnZona(inicio, zona))}, {horaEnZona(inicio, zona)} hs
+            </dd>
+          </>
+        )}
+      </dl>
+      {pendiente && vence !== null && (
+        <p>
+          Si el negocio no la responde antes del {fechaLarga(fechaEnZona(vence, zona))} a las {horaEnZona(vence, zona)} hs, el horario se
+          libera.
+        </p>
+      )}
+      <p className="acciones">
+        <button type="button" className="boton boton-secundario" onClick={onTerminar}>
+          Hacer otra reserva
+        </button>
+      </p>
+    </>
+  );
+}
