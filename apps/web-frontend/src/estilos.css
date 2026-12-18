@@ -120,7 +120,8 @@ button.boton {
   cursor: pointer;
 }
 
-.boton-secundario {
+.boton-secundario,
+button.boton.boton-secundario {
   background: #fff;
   color: #0b4f8a;
   border: 2px solid #0b4f8a;

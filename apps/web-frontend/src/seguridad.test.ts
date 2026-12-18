@@ -36,14 +36,14 @@ describe("restricciones de seguridad del frontend", () => {
     }
   });
 
-  it("las únicas variables VITE_ son el origen del backend y el DSN público de Sentry", () => {
+  it("las únicas variables VITE_ son el origen del backend, el DSN público de Sentry y la site key pública de Turnstile", () => {
     for (const f of [...fuentes, join(RAIZ, ".env.example")]) {
       const usadas = readFileSync(f, "utf8").match(/VITE_[A-Z0-9_]+/g) ?? [];
-      for (const v of usadas) expect(["VITE_API_URL", "VITE_SENTRY_DSN"], `${v} en ${f}`).toContain(v);
+      for (const v of usadas) expect(["VITE_API_URL", "VITE_SENTRY_DSN", "VITE_TURNSTILE_SITE_KEY"], `${v} en ${f}`).toContain(v);
     }
   });
 
-  it("la CSP es exactamente la esperada: el propio origen, el backend de la web, el logo en Supabase Storage y el envío de errores a Sentry", () => {
+  it("la CSP es exactamente la esperada: el propio origen, el backend de la web, el logo en Supabase Storage, Turnstile (solo script y frame) y el envío de errores a Sentry", () => {
     const vercel = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
       headers: { headers: { key: string; value: string }[] }[];
     };
@@ -51,11 +51,31 @@ describe("restricciones de seguridad del frontend", () => {
       .flatMap((h) => h.headers)
       .find((h) => h.key === "Content-Security-Policy")?.value;
     expect(csp).toBe(
-      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://tpbvxikgynwqvwsrjuyx.supabase.co; font-src 'self'; " +
+      "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: https://tpbvxikgynwqvwsrjuyx.supabase.co; font-src 'self'; " +
         "connect-src 'self' https://reservas-api.agendemos.ar https://*.ingest.us.sentry.io; " +
         "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     );
     expect(csp).not.toMatch(/unsafe-/);
+  });
+
+  it("Turnstile solo está permitido en script-src y frame-src, sin aflojar el resto", () => {
+    const vercel = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
+      headers: { headers: { key: string; value: string }[] }[];
+    };
+    const csp = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    const directivas = Object.fromEntries(
+      csp.split(";").map((d) => {
+        const [nombre = "", ...valores] = d.trim().split(/\s+/);
+        return [nombre, valores];
+      }),
+    ) as Record<string, string[]>;
+    const CF = "https://challenges.cloudflare.com";
+    expect(directivas["script-src"]).toEqual(["'self'", CF]);
+    expect(directivas["frame-src"]).toEqual([CF]);
+    for (const nombre of ["default-src", "style-src", "img-src", "font-src", "connect-src"]) {
+      expect(directivas[nombre], nombre).not.toContain(CF);
+    }
+    expect(directivas["frame-ancestors"]).toEqual(["'none'"]);
   });
 
   it("img-src admite un único host externo y exacto (el bucket público de logos), sin comodines ni https: abierto", () => {

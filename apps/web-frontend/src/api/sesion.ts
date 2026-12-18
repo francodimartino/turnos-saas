@@ -1,0 +1,36 @@
+import { ErrorApi, solicitar } from "./cliente";
+import type { Esquemas } from "./tipos";
+
+export type CodigoPedido = Esquemas["CodigoPedidoOut"];
+export type SesionIniciada = Esquemas["SesionIniciadaOut"];
+
+const rutaNegocio = (slug: string) => `/negocios/${encodeURIComponent(slug)}`;
+
+/**
+ * `GET /negocios/{slug}/sesion`: ¿la persona ya tiene sesión en este negocio? La sesión es una cookie `HttpOnly` que el
+ * navegador manda sola: acá solo se pregunta, nunca se lee. Un 401 `sesion_invalida` es "no hay sesión" (no un error);
+ * cualquier otro fallo sigue siendo un error.
+ */
+export async function consultarSesion(slug: string, senal?: AbortSignal): Promise<boolean> {
+  try {
+    const sesion = await solicitar<Esquemas["SesionActualOut"]>(`${rutaNegocio(slug)}/sesion`, { senal });
+    return sesion.autenticada;
+  } catch (e) {
+    if (e instanceof ErrorApi && e.estado === 401) return false;
+    throw e;
+  }
+}
+
+/** `POST /negocios/{slug}/codigos`: manda un código de 6 dígitos al email. Responde igual exista o no el email. */
+export function pedirCodigo(slug: string, email: string, turnstileToken: string | null, senal?: AbortSignal): Promise<CodigoPedido> {
+  return solicitar<CodigoPedido>(`${rutaNegocio(slug)}/codigos`, {
+    metodo: "POST",
+    cuerpo: { email, turnstile_token: turnstileToken },
+    senal,
+  });
+}
+
+/** `POST /negocios/{slug}/sesion`: canjea el código por una sesión; el backend la deja en una cookie. */
+export function iniciarSesion(slug: string, email: string, codigo: string, senal?: AbortSignal): Promise<SesionIniciada> {
+  return solicitar<SesionIniciada>(`${rutaNegocio(slug)}/sesion`, { metodo: "POST", cuerpo: { email, codigo }, senal });
+}

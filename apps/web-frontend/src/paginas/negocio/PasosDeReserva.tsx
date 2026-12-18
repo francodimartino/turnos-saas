@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Negocio } from "../../api/negocios";
-import { fechaEnZona, fechaLarga, horaEnZona, instanteDe, zonaValida } from "./horarios/fechas";
+import { instanteDe, zonaValida } from "./horarios/fechas";
 import type { Horario } from "./horarios/tipos";
 import { formatearDuracion, formatearPrecio } from "./formatos";
+import { DATOS_VACIOS, type DatosDelFormulario } from "./reserva/datos";
+import { FlujoDeReserva } from "./reserva/FlujoDeReserva";
+import { ResumenDelTurno } from "./ResumenDelTurno";
 import { HorariosDelServicio } from "./HorariosDelServicio";
 import { OpcionRadio } from "./OpcionRadio";
 
@@ -29,6 +32,9 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
 
   const horarioElegido = useRef<Horario | null>(null);
   const [avisoHorario, setAvisoHorario] = useState<string | null>(null);
+  const [reservando, setReservando] = useState(false);
+  // Lo escrito en el formulario vive solo acá, en memoria: sobrevive a volver a elegir el horario y no va a ningún almacenamiento.
+  const [datos, setDatos] = useState<DatosDelFormulario>(DATOS_VACIOS);
 
   useEffect(() => {
     horarioElegido.current = elecciones.horario;
@@ -82,6 +88,31 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
     setAvisoHorario(null);
     setElecciones((e) => ({ ...e, horario }));
   };
+
+  if (reservando && servicio !== null && elecciones.horario !== null) {
+    return (
+      <FlujoDeReserva
+        slug={negocio.slug}
+        negocio={negocio}
+        servicio={servicio}
+        horario={elecciones.horario}
+        zona={zona}
+        datos={datos}
+        onDatos={setDatos}
+        onCambiarHorario={() => setReservando(false)}
+        onElegirOtro={(mensaje) => {
+          setAvisoHorario(mensaje);
+          setElecciones((e) => ({ ...e, horario: null }));
+          setReservando(false);
+        }}
+        onTerminar={() => {
+          setAvisoHorario(null);
+          setElecciones({ servicioId: null, profesionalId: null, horario: null });
+          setReservando(false);
+        }}
+      />
+    );
+  }
 
   const faltante =
     servicio === null ? "el servicio" : elecciones.profesionalId === null ? "el profesional" : elecciones.horario === null ? "el día y el horario" : null;
@@ -191,38 +222,15 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
         ) : (
           servicio !== null &&
           elecciones.horario !== null && (
-            <ResumenDelTurno negocio={negocio} servicio={servicio} horario={elecciones.horario} zona={zona} />
+            <>
+              <ResumenDelTurno negocio={negocio} servicio={servicio} horario={elecciones.horario} zona={zona} />
+              <button type="button" className="boton" onClick={() => setReservando(true)}>
+                Reservar este horario
+              </button>
+            </>
           )
         )}
       </section>
     </div>
-  );
-}
-
-function ResumenDelTurno({ negocio, servicio, horario, zona }: { negocio: Negocio; servicio: Servicio; horario: Horario; zona: string }) {
-  const instante = instanteDe(horario.inicio);
-  const nombres = negocio.profesionales.filter((p) => horario.profesionales.includes(p.id)).map((p) => p.nombre);
-  const precio = formatearPrecio(servicio.precio);
-  return (
-    <>
-      <dl className="resumen-datos">
-        <dt>Servicio</dt>
-        <dd>
-          {servicio.nombre} ({formatearDuracion(servicio.duracion_minutos)}
-          {precio !== null && `, ${precio}`})
-        </dd>
-        <dt>{nombres.length > 1 ? "Disponibles" : "Profesional"}</dt>
-        <dd>{nombres.join(", ")}</dd>
-        {instante !== null && (
-          <>
-            <dt>Día y hora</dt>
-            <dd>
-              {fechaLarga(fechaEnZona(instante, zona))}, {horaEnZona(instante, zona)} hs
-            </dd>
-          </>
-        )}
-      </dl>
-      <p className="resumen-nota">Todavía no se puede confirmar la reserva desde esta página.</p>
-    </>
   );
 }

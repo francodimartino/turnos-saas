@@ -14,9 +14,8 @@ Rutas:
   (`/precios`, `/contacto`...) o con formato inválido nunca se trata como negocio, no se consulta y muestra "no encontramos
   esta página". Un slug anterior lleva al vigente y la barra de direcciones queda con el vigente (ver "Cliente de API").
   Con el negocio cargado muestra el logo (o la inicial si no tiene o no carga), nombre, dirección y quiénes atienden, y
-  tres pasos: servicio (precio y duración), profesional (o "Cualquiera") y día y hora. Todavía no se puede reservar: al
-  elegir un horario se ve el resumen del turno con el aviso de que la reserva no se confirma desde esta página, y no hay
-  botón de reservar.
+  tres pasos: servicio (precio y duración), profesional (o "Cualquiera") y día y hora. Al elegir un horario se ve el
+  resumen del turno con el botón "Reservar este horario" (ver "Reserva con código por email").
 
 ## Página del negocio
 
@@ -39,6 +38,30 @@ Rutas:
 - **Elección y nueva consulta**: al volver a pedir los horarios (Reintentar, cambio de día a medianoche) el horario elegido se
   revalida contra la respuesta nueva: si sigue libre se conserva con sus profesionales actuales; si no, se limpia con un aviso.
   Los datos de la elección nunca van a la URL ni a ningún almacenamiento.
+
+## Reserva con código por email
+
+`src/paginas/negocio/reserva/` (`FlujoDeReserva.tsx`) lleva el horario elegido hasta la reserva:
+
+1. **Sesión.** `GET /negocios/{slug}/sesion` (`consultarSesion` en `src/api/sesion.ts`): un 401 es "no hay sesión". Con sesión
+   se saltea el código y solo se confirma; si la ficha no tiene nombre, teléfono o la aceptación de la política (422
+   `datos_requeridos` o `consentimiento_requerido`) se pide ese formulario, sin email.
+2. **Datos y consentimiento** (sin sesión): nombre, teléfono, email y la casilla de la política (sin marcar, con enlace a
+   `/privacidad` en otra pestaña para no perder lo escrito; se manda `VERSION_POLITICA`). El teléfono se normaliza a E.164
+   argentino con las mismas reglas del servidor (`telefono.ts`, contrastado caso por caso con `normalizar_e164`) y el email
+   se recorta y pasa a minúsculas antes de enviar; los errores se muestran antes de pedir nada.
+3. **Turnstile** (`WidgetTurnstile.tsx`, copia del que usan el dashboard y el admin: no hay paquete compartido entre apps) y
+   `POST /codigos`. El token es de un solo uso: si el pedido falla, el desafío se reinicia.
+4. **Código** de 6 dígitos (`inputmode="numeric"`, `autocomplete="one-time-code"`; acepta "123 456") y `POST /sesion`. Ante
+   cualquier rechazo (401) el mensaje es el mismo, sin intentos restantes ni motivo; el 429 `demasiados_intentos` tiene su
+   texto con la espera. En los dos casos se puede pedir un código nuevo y lo escrito se conserva.
+5. **Reserva** (`POST /reservas`). Con "Cualquiera", si el primer profesional se ocupó recién se prueba con el siguiente. Si
+   el horario ya pasó, se avisa sin pedirle nada al servidor. Un horario ocupado o fuera de rango lleva de vuelta a elegir
+   (con los horarios nuevos y lo escrito intacto). El resultado distingue "confirmado" de "pendiente de aprobación".
+
+Cada botón se deshabilita mientras su pedido está en vuelo y un segundo toque no manda otro. Lo escrito vive solo en la
+memoria de la pantalla: nada va a `localStorage`, `sessionStorage`, la URL ni Sentry, y el código del frontend nunca lee la
+cookie de sesión (`HttpOnly`).
 
 ## Cliente de API
 
@@ -79,8 +102,8 @@ Requiere Node 20.19 o superior.
 - **Nada de datos de personas en el navegador**: ni `localStorage` ni `sessionStorage` (lo impide eslint y
   `src/seguridad.test.ts`). La sesión va en una cookie `HttpOnly` del backend.
 - **Estructura**: `src/paginas/` (una por pantalla) y `src/compartido/` (lo usado por 2 o más páginas).
-- **CSP** (`vercel.json`): el propio origen, el backend de la web (`https://reservas-api.agendemos.ar`), el host de Supabase Storage para el logo y el
-  envío de errores a Sentry; sin `unsafe-inline` ni `unsafe-eval`. `src/seguridad.test.ts` fija la política exacta.
+- **CSP** (`vercel.json`): el propio origen, el backend de la web (`https://reservas-api.agendemos.ar`), el host de Supabase Storage para el logo, Turnstile
+  (`https://challenges.cloudflare.com` solo en `script-src` y `frame-src`) y el envío de errores a Sentry; sin `unsafe-inline` ni `unsafe-eval`. `src/seguridad.test.ts` fija la política exacta.
 
 ## Variables de entorno
 
@@ -90,3 +113,6 @@ Públicas (Vite las incrusta al compilar):
   Solo el origen, `https` (`http` solo hacia localhost). Si es inválida falla `vite build` y `vite`; si falta, falla el
   build de Vercel y la página al abrirse. Copiá `.env.example` a `.env.local` para desarrollar.
 - `VITE_SENTRY_DSN`: vacío = Sentry apagado.
+- `VITE_TURNSTILE_SITE_KEY`: site key pública del widget de Turnstile que se muestra al pedir el código por email. Va en par con
+  `TURNSTILE_SECRET_KEY` del `web-backend`. Vacía = no se carga el widget ni se manda token (solo para desarrollo local: con la
+  secret en el backend, nadie podría pedir códigos).
