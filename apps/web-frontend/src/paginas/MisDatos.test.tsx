@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { Esquemas } from "../api/tipos";
-import { errorDePrueba, instalarBackend, negocioConEquipo, type RespuestaFalsa } from "../test/falsoBackend";
+import { errorDePrueba, instalarBackend, negocioConEquipo, retenida, type RespuestaFalsa } from "../test/falsoBackend";
 
 const SLUG = "barberia-del-centro";
 const NEGOCIO = `GET /negocios/${SLUG}`;
@@ -126,15 +126,15 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
   });
 
   it("mientras carga avisa y un error del servidor se puede reintentar", async () => {
-    // El servidor no responde hasta que el test lo suelta: el estado de carga se ve siempre.
-    let soltar: (r: RespuestaFalsa) => void = () => {};
+    // El servidor no responde hasta que el test lo suelta, y solo después de que el pedido llegó.
+    const carga = retenida();
     let pedidos = 0;
     backend({
-      [VER]: () => (++pedidos === 1 ? new Promise<RespuestaFalsa>((r) => (soltar = r)) : datos()),
+      [VER]: () => (++pedidos === 1 ? carga.manejar() : datos()),
     });
     abrir();
     expect(await screen.findByText("Cargando tus datos…")).toBeInTheDocument();
-    soltar(errorDePrueba(503, "servicio_ocupado", { "Retry-After": "5" }));
+    await carga.soltar(errorDePrueba(503, "servicio_ocupado", { "Retry-After": "5" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("El servicio no está disponible en este momento. Probá de nuevo en 5 segundos.");
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByRole("list", { name: "Tus datos" })).toBeInTheDocument();
@@ -267,20 +267,13 @@ describe("borrar mis datos", () => {
 
   it("al confirmar llama al DELETE una sola vez aunque se toque dos veces, vuelve a la página del negocio y avisa que la sesión terminó", async () => {
     // El servidor no responde hasta que el test lo suelta: el pedido sigue en vuelo durante los dos toques.
-    let soltar: () => void = () => {};
-    const retenida = new Promise<void>((r) => (soltar = r));
-    const b = backend({
-      [VER]: [datos()],
-      [BORRAR]: async () => {
-        await retenida;
-        return BORRADO;
-      },
-    });
+    const borrado = retenida();
+    const b = backend({ [VER]: [datos()], [BORRAR]: borrado.manejar });
     abrir();
     const confirmacion = await abrirConfirmacion();
     await userEvent.dblClick(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
     expect(screen.getByRole("button", { name: "Borrando…" })).toBeDisabled();
-    soltar();
+    await borrado.soltar(BORRADO);
     expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
     expect(screen.getByTestId("ubicacion")).toHaveTextContent(new RegExp(`^/${SLUG}$`));
     expect(await screen.findByRole("heading", { level: 1, name: "Barbería del Centro" })).toBeInTheDocument();

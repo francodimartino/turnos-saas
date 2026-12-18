@@ -94,7 +94,7 @@ export function negocioDePrueba(cambios: Partial<Esquemas["NegocioOut"]> = {}): 
  */
 export interface Retenida {
   /** Se usa como manejador de la ruta; devuelve la respuesta cuando el test la suelta. */
-  manejar: ManejadorFalso;
+  manejar: () => Promise<RespuestaFalsa>;
   /** Se cumple cuando el pedido llegó al backend simulado. */
   llego: Promise<void>;
   /** Espera a que el pedido llegue y recién ahí lo responde (por defecto, 200 con cuerpo vacío). */
