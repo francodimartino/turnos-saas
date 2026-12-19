@@ -69,10 +69,10 @@ cross join unnest(array[
   'platform_admins', 'tenant_integrations', 'end_customers', 'audit_log', 'inbound_messages',
   'bot_sessions', 'notifications_log', 'payments', 'oauth_state_nonces', 'notification_outbox',
   'canales_cliente', 'sesiones_web', 'codigos_web', 'avisos_negocio_config', 'reservas_web_ip',
-  'fallos_codigo_web', 'pedidos_codigo_web_global']) as t(tabla)
+  'fallos_codigo_web', 'pedidos_codigo_web_global', 'claves_reserva_web']) as t(tabla)
 left join esperado e on e.rol = r.rol and e.tabla = t.tabla;
 
--- 8 roles x 22 tablas + 16 chequeos puntuales
+-- 8 roles x 23 tablas + 16 chequeos puntuales
 select plan((select count(*)::int from casos) + 16);
 
 select is(real, esperado, 'privilegios de tabla: ' || descr) from casos order by n;
