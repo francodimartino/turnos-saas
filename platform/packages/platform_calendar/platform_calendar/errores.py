@@ -25,6 +25,11 @@ class ErrorConexionEliminada(ErrorCalendar):
     """La integración de calendario del profesional no existe (se eliminó o es de otro tenant)."""
 
 
+class ErrorLecturaIntegracion(ErrorCalendar):
+    """No se pudo leer la integración de calendario por una falla de la base: no dice si la integración existe, y
+    reintentar más tarde puede funcionar."""
+
+
 class ErrorRedCalendar(ErrorCalendar):
     """No se pudo contactar a Google (red, timeout)."""
 

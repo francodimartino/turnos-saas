@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 import httpx
-from platform_secrets import ErrorSecretos, Secreto
+from platform_secrets import AccesoSecretoDenegado, ErrorSecretos, Secreto
 from platform_secrets.interfaz import AlmacenSecretos
 
 from platform_calendar.config import ConfigGoogle
@@ -22,6 +22,7 @@ from platform_calendar.errores import (
     ErrorConexionEliminada,
     ErrorConfiguracionCalendar,
     ErrorEstadoOAuth,
+    ErrorLecturaIntegracion,
     ErrorOAuth,
     ErrorRedCalendar,
     ErrorTokenVencido,
@@ -171,8 +172,10 @@ class CalendarioGoogle(ServicioCalendario):
             return en_cache[0]
         try:
             secreto = await self._almacen.obtener(integration_id)
-        except ErrorSecretos:
+        except AccesoSecretoDenegado:
             raise ErrorConexionEliminada("la integración de calendario no existe") from None
+        except ErrorSecretos:  # la base falló: no sabemos si existe, no se la da por eliminada
+            raise ErrorLecturaIntegracion("no se pudo leer la integración de calendario") from None
         if secreto is None:
             raise ErrorConexionEliminada("la integración de calendario no tiene credenciales")
         try:

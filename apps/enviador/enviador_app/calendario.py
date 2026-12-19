@@ -45,6 +45,7 @@ from platform_calendar import (
     ErrorCalendar,
     ErrorConexionEliminada,
     ErrorConfiguracionCalendar,
+    ErrorLecturaIntegracion,
     ErrorRedCalendar,
     ErrorTokenVencido,
     ResultadoSync,
@@ -70,6 +71,7 @@ _SQL_GUARDAR = "select public.guardar_evento_calendar($1, $2, $3)"
 MOTIVO_NO_CONFIGURADO = "sin_config_google"
 MOTIVO_TOKEN_VENCIDO = "token_vencido"  # noqa: S105 - código de un motivo, no una credencial
 MOTIVO_RED = "error_red"
+MOTIVO_BASE = "error_base"  # la base falló al leer la integración o su token: se reintenta
 MOTIVO_PLAZO = "plazo_calendario"
 MOTIVO_INESPERADO = "error_inesperado"
 MOTIVO_EVENTO_SIN_GUARDAR = "evento_sin_guardar"
@@ -143,6 +145,8 @@ def _motivo_de(error: Exception) -> tuple[str, bool]:
         return MOTIVO_TOKEN_VENCIDO, False
     if isinstance(error, ErrorRedCalendar):
         return MOTIVO_RED, False
+    if isinstance(error, ErrorLecturaIntegracion):
+        return MOTIVO_BASE, False
     if isinstance(error, ErrorConfiguracionCalendar):
         return MOTIVO_NO_CONFIGURADO, False
     if isinstance(error, ErrorApiCalendar):

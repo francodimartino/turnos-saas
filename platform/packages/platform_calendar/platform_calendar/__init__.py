@@ -34,6 +34,7 @@ from platform_calendar.errores import (
     ErrorConexionEliminada,
     ErrorConfiguracionCalendar,
     ErrorEstadoOAuth,
+    ErrorLecturaIntegracion,
     ErrorOAuth,
     ErrorRedCalendar,
     ErrorTokenVencido,
@@ -68,6 +69,7 @@ def crear_calendario(
 __all__ = [
     "AccionSync",
     "ConfigGoogle",
+    "ErrorLecturaIntegracion",
     "ErrorApiCalendar",
     "ErrorCalendar",
     "ErrorConexionEliminada",

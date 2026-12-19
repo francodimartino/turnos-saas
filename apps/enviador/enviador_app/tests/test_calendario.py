@@ -9,6 +9,7 @@ import asyncio
 import logging
 import uuid
 
+import asyncpg
 import httpx
 import pytest
 from platform_calendar import ConfigGoogle
@@ -817,3 +818,79 @@ async def test_si_la_ficha_se_anonimiza_mientras_la_fila_espera_su_reintento_el_
     f["attempts"] = 2
     assert (await _procesar(proc, f)).tipo == "enviada"
     assert "Ana" not in str(g.eventos["evento-viejo"])
+
+
+# --- Leer el token de Google: error transitorio de la base vs integración inexistente -----------------------------
+
+
+def _sin_lectura_de_token(m, error):
+    """La base falla (o niega) al leer el secret de la integración, aunque `buscar` la encontró."""
+    m.refresh_tokens.clear()
+    m.falla_lectura_token = error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncpg.ConnectionDoesNotExistError("conexión cortada"),
+        asyncpg.CannotConnectNowError("la base arranca"),
+        asyncpg.QueryCanceledError("tiempo agotado"),
+        asyncpg.DeadlockDetectedError("deadlock"),
+    ],
+)
+async def test_un_error_transitorio_de_la_base_al_leer_el_token_reprograma_la_fila_y_no_la_cierra_como_enviada(error):
+    f, m, t, g, proc = _escenario()
+    _sin_lectura_de_token(m, error)
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "error_base")
+    assert _cierre(m, f) == ("pending", "error_base", 30, str(TENANT))
+    assert m.fallos_calendario == [] and g.pedidos == [] and g.pedidos_de_token == 0
+
+
+async def test_agotados_los_reintentos_un_error_transitorio_de_la_base_deja_la_fila_failed_y_visible():
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS)
+    _sin_lectura_de_token(m, asyncpg.ConnectionDoesNotExistError("conexión cortada"))
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "error_base")
+    assert _cierre(m, f)[:2] == ("failed", "error_base")
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "error_base", None)]
+
+
+async def test_un_error_transitorio_de_la_base_en_un_turno_cancelado_con_evento_deja_el_evento_visible_al_agotarse():
+    f, m, t, g, proc = _escenario(estado="cancelled", evento_id="evento-viejo", intentos=MAX_INTENTOS)
+    _sin_lectura_de_token(m, asyncpg.ConnectionDoesNotExistError("conexión cortada"))
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "error_base")
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "error_base", "evento-viejo")]
+
+
+async def test_si_la_base_se_recupera_en_el_reintento_la_fila_termina_bien():
+    f, m, t, g, proc = _escenario()
+    _sin_lectura_de_token(m, asyncpg.ConnectionDoesNotExistError("conexión cortada"))
+    assert (await _procesar(proc, f)).tipo == "reprogramada"
+    m.falla_lectura_token = None
+    m.con_calendario(t)
+    reintento = _fila(2)
+    m.turno_de_fila[reintento["id"]] = t["booking_id"]
+    m.poner(reintento, m.destinos[f["id"]])
+    assert (await _procesar(proc, reintento)).tipo == "enviada"
+    assert t["evento_id"] == id_evento_de_turno(t["booking_id"])
+
+
+async def test_una_integracion_inexistente_al_leer_el_token_cierra_la_fila_sin_error_ni_alerta(caplog):
+    f, m, t, g, proc = _escenario()
+    _sin_lectura_de_token(m, asyncpg.InsufficientPrivilegeError("integración inexistente o de otro tenant"))
+    with caplog.at_level(logging.WARNING):
+        salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("enviada", None)
+    assert _cierre(m, f) == ("sent", None, None, str(TENANT))
+    assert m.fallos_calendario == [] and g.pedidos == [] and "calendario_fallido" not in caplog.text
+
+
+async def test_el_motivo_del_error_de_la_base_queda_en_el_log_sin_datos_de_la_persona(caplog):
+    f, m, t, g, proc = _escenario()
+    _sin_lectura_de_token(m, asyncpg.ConnectionDoesNotExistError("conexión cortada"))
+    with caplog.at_level(logging.WARNING):
+        await _procesar(proc, f)
+    (registro,) = [r for r in caplog.records if r.getMessage() == "calendario_fallido"]
+    assert registro.motivo == "error_base" and "Perez" not in caplog.text
