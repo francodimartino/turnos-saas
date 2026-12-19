@@ -959,3 +959,119 @@ def unused_tcp_port_para_enviador():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+# --- Aislamiento entre negocios con el rol real `enviador` (sin superusuario) -----------------------------------------
+
+
+async def _segundo_profesional(db, d):
+    """Otro profesional del mismo negocio con un turno propio (a otra hora, para no pisar el del primero)."""
+    d2 = {"prof": uuid.uuid4(), "booking": uuid.uuid4(), "tenant": d["tenant"]}
+    await db.execute(
+        "insert into public.professionals (id, tenant_id, name) values ($1, $2, 'P2')", d2["prof"], d["tenant"]
+    )
+    await db.execute(
+        "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, "
+        "status) values ($1, $2, $3, $4, $5, tstzrange($6::timestamptz, $6::timestamptz + interval '30 minutes'), "
+        "'confirmed')",
+        d2["booking"],
+        d["tenant"],
+        d["cliente"],
+        d["servicio"],
+        d2["prof"],
+        INICIO + timedelta(hours=3),
+    )
+    return d2
+
+
+async def test_un_aviso_del_negocio_a_cuyo_turno_pertenece_a_otro_negocio_no_se_envia_y_queda_cerrado_con_su_motivo(
+    conectar_como, db_superuser, negocios
+):
+    a, b = await negocios(), await negocios()
+    ajeno = await _encolar(db_superuser, {**a, "booking": b["booking"]})  # el turno es de B, la fila es de A
+    propio = await _encolar(db_superuser, a)
+    bot, correo = BotApi(), CorreoSimulado()
+    await _enviador(await conectar_como("enviador"), bot, correo).ciclo(asyncio.Event())
+    fila_ajena = await _fila(db_superuser, ajeno)
+    assert (fila_ajena["status"], fila_ajena["last_error"]) == ("failed", "turno_inexistente")
+    assert (await _fila(db_superuser, propio))["status"] == "sent"
+    assert [(t, c) for t, c in bot.pedidos] == [(a["token"], a["chat"])]  # nada salió con los datos del turno de B
+    assert b["token"] not in {t for t, _ in bot.pedidos} and b["chat"] not in {c for _, c in bot.pedidos}
+
+
+async def test_una_sincronizacion_de_calendar_cuyo_turno_es_de_otro_negocio_no_toca_google_y_queda_cerrada(
+    conectar_como, db_superuser, negocios
+):
+    a, b = await negocios(bot=False), await negocios(bot=False)
+    await _con_calendar(conectar_como, a)
+    await _con_calendar(conectar_como, b)
+    id_ = await _encolar_sincronizacion(db_superuser, a, turno=b["booking"])
+    google = GoogleSimulado()
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    fila_ = await _fila(db_superuser, id_)
+    assert (fila_["status"], fila_["last_error"]) == ("failed", "turno_inexistente")
+    assert google.pedidos == [] and google.pedidos_de_token == 0
+    assert await _evento_de(db_superuser, b) is None
+
+
+async def test_el_token_de_google_es_el_del_profesional_del_turno_y_no_el_de_otro_profesional_ni_de_otro_negocio(
+    conectar_como, db_superuser, negocios
+):
+    a, b = await negocios(bot=False), await negocios(bot=False)
+    segundo = await _segundo_profesional(db_superuser, a)
+    await _con_calendar(conectar_como, a, refresh="refresh-del-primer-profesional")
+    await _con_calendar(conectar_como, {**a, "prof": segundo["prof"]}, refresh="refresh-del-segundo-profesional")
+    await _con_calendar(conectar_como, b, refresh="refresh-del-otro-negocio")
+    id_ = await _encolar_sincronizacion(db_superuser, a, turno=segundo["booking"])
+    google = GoogleSimulado()
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    assert (await _fila(db_superuser, id_))["status"] == "sent"
+    assert google.refresh_usados == ["refresh-del-segundo-profesional"]
+    assert list(google.eventos) == [str(segundo["booking"]).replace("-", "")]
+
+
+async def test_un_profesional_sin_calendar_conectado_no_usa_el_token_de_otro_profesional_del_negocio(
+    conectar_como, db_superuser, negocios
+):
+    a = await negocios(bot=False)
+    segundo = await _segundo_profesional(db_superuser, a)
+    await _con_calendar(conectar_como, a, refresh="refresh-del-primer-profesional")  # el segundo no conectó nada
+    id_ = await _encolar_sincronizacion(db_superuser, a, turno=segundo["booking"])
+    google = GoogleSimulado()
+    await _enviador_con_google(await conectar_como("enviador"), google).ciclo(asyncio.Event())
+    assert (await _fila(db_superuser, id_))["status"] == "sent"
+    assert google.refresh_usados == [] and google.pedidos == []
+
+
+async def test_con_el_contexto_de_un_negocio_el_rol_enviador_no_ve_ni_modifica_lo_del_otro(
+    conectar_como, db_superuser, negocios
+):
+    a, b = await negocios(bot=False), await negocios(bot=False)
+    await _con_calendar(conectar_como, b)
+    id_b = await _encolar(db_superuser, b)
+    integracion_b = await db_superuser.fetchval(
+        "select id from public.tenant_integrations where tenant_id = $1 and professional_id = $2",
+        b["tenant"],
+        b["prof"],
+    )
+    enviador = await conectar_como("enviador")
+    async with enviador.transaction():
+        await enviador.execute("select set_config('app.current_tenant_id', $1, true)", str(a["tenant"]))
+        assert await enviador.fetch("select * from public.resolve_outbox_delivery($1)", id_b) == []
+        assert await enviador.fetch("select * from public.consultar_entregas_outbox($1)", id_b) == []
+        assert (
+            await enviador.fetchval("select public.registrar_entrega_outbox($1, 'cc:tg', 'sent', null)", id_b) is False
+        )
+        assert (
+            await enviador.fetchval("select public.complete_notification_outbox($1, 'sent', null, null)", id_b) is False
+        )
+        assert await enviador.fetchval("select public.find_integration('google_calendar', $1)", b["prof"]) is None
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):  # la integración existe, pero es de otro negocio
+            async with enviador.transaction():
+                await enviador.fetchval("select public.get_integration_secret($1)", integracion_b)
+    async with enviador.transaction():
+        await enviador.execute("select set_config('app.current_tenant_id', $1, true)", str(a["tenant"]))
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):  # ninguna tabla se lee directo: solo funciones
+            await enviador.fetch("select id from public.bookings where tenant_id = $1", b["tenant"])
+    fila_ = await _fila(db_superuser, id_b)
+    assert (fila_["status"], fila_["attempts"]) == ("pending", 0) and json.loads(fila_["entregas"] or "{}") == {}
