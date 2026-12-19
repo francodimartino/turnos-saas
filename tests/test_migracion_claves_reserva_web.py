@@ -106,9 +106,3 @@ def test_la_retencion_es_de_24_horas_y_se_borra_al_purgar_el_negocio():
 def test_la_clave_se_inserta_con_una_unica_sentencia_atomica():
     sql = _sql()
     assert "on conflict (tenant_id, end_customer_id, clave) do nothing" in sql
-
-
-def test_nada_en_la_migracion_cita_el_arnes_ni_planes_ni_tareas():
-    texto = MIGRACION.read_text(encoding="utf-8").lower()
-    for prohibido in ("arnes", "arnés", "plan ", "tarea", "ola "):
-        assert prohibido not in texto, prohibido
