@@ -349,11 +349,13 @@ class CorreoSimulado:
         self.error_siempre = error_siempre  # el mismo error para cualquier dirección
         self.mundo = mundo
         self.enviados = []
+        self.claves = []  # la clave de idempotencia de cada envío, en el orden de `enviados`
 
-    async def enviar(self, destino_, asunto, texto, html=None):
+    async def enviar(self, destino_, asunto, texto, html=None, *, clave_idempotencia=None):
         if self.mundo is not None:
             self.mundo.http_con_tx.append(self.mundo.tx_abiertas)
         self.enviados.append((destino_, asunto, texto))
+        self.claves.append(clave_idempotencia)
         error = self.error_siempre or self.errores.get(destino_)
         if error is not None:
             raise error

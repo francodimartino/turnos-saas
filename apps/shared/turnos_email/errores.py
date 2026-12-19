@@ -12,6 +12,6 @@ class ErrorEmail(Exception):
 
     @property
     def reintentable(self) -> bool:
-        """Solo 429 y 5xx. Un 4xx es permanente; red/timeout no se reintentan acá (podrían duplicar el email)."""
+        """Solo 429 y 5xx. Un 4xx es permanente; red/timeout no se reintentan acá (el outbox, con la misma clave)."""
         estado = self.estado_http
         return estado is not None and (estado == 429 or 500 <= estado < 600)

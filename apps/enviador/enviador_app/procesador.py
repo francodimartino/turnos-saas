@@ -77,7 +77,14 @@ from turnos_negocio import (
 )
 
 from enviador_app.calendario import MOTIVO_INESPERADO, FalloCalendario, SincronizadorCalendario
-from enviador_app.canales import CANAL_CALENDARIO, CANAL_TELEGRAM, CANALES_ENVIABLES, AdaptadorEmail, ClienteDeEmail
+from enviador_app.canales import (
+    CANAL_CALENDARIO,
+    CANAL_TELEGRAM,
+    CANALES_ENVIABLES,
+    AdaptadorEmail,
+    ClienteDeEmail,
+    clave_de_envio,
+)
 from enviador_app.config import PLAZO_CALENDARIO_SEG
 from enviador_app.espera import esperar_hasta_el_final
 
@@ -679,7 +686,7 @@ class ProcesadorOutbox:
                 return ResultadoCanal(canal, clave, "failed", sin_bot, CODIGO_SIN_INTEGRACION, permanente=True)
             adapter = real
         else:
-            adapter = AdaptadorEmail(self._cliente_email, asunto)
+            adapter = AdaptadorEmail(self._cliente_email, asunto, clave_de_envio(fila["id"], clave))
         vigilado = CanalVigilado(adapter)
         pedido = EnvioPedido(cliente, destino["channel_user_id"], texto, template=fila["template"])
         async with self._cupos_envio:

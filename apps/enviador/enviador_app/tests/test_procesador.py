@@ -617,7 +617,7 @@ async def test_un_canal_con_fallo_transitorio_registrado_si_se_reintenta():
 
 
 class CorreoColgado(CorreoSimulado):
-    async def enviar(self, destino_, asunto, texto, html=None):
+    async def enviar(self, destino_, asunto, texto, html=None, *, clave_idempotencia=None):
         self.enviados.append((destino_, asunto, texto))
         await asyncio.sleep(3600)
 
@@ -689,7 +689,7 @@ class CorreoMedido(CorreoSimulado):
         self.en_curso = 0
         self.maximo = 0
 
-    async def enviar(self, destino_, asunto, texto, html=None):
+    async def enviar(self, destino_, asunto, texto, html=None, *, clave_idempotencia=None):
         self.en_curso += 1
         self.maximo = max(self.maximo, self.en_curso)
         try:
@@ -965,3 +965,63 @@ async def test_si_la_escritura_de_sent_vence_su_plazo_sin_corte_se_confirma_igua
     assert len(tg.pedidos) == 1 and salida.tipo == "enviada"
     assert _registros_de(m, "telegram") == ["pending", "sent"]  # el log no queda `pending` de un mensaje que salió
     assert m.entregas[(f["id"], "cc:tg")] == ("sent", None) and m.tx_abiertas == 0
+
+
+# --- Idempotencia del email ------------------------------------------------------------------------------------------
+
+
+class _CorreoQueExpiraUnaVez(CorreoSimulado):
+    """Falla con un timeout (`ErrorEmail` sin estado) en el primer envío y acepta los siguientes."""
+
+    async def enviar(self, destino_, asunto, texto, html=None, *, clave_idempotencia=None):
+        await super().enviar(destino_, asunto, texto, html, clave_idempotencia=clave_idempotencia)
+        if len(self.enviados) == 1:
+            raise error_email(None)
+
+
+async def test_un_timeout_del_email_seguido_del_reintento_manda_la_misma_clave():
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [email()]))
+    correo = _CorreoQueExpiraUnaVez(mundo=m)
+    proc, _, _ = _procesador(m, correo=correo)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada"
+    assert len(correo.enviados) == 2
+    assert correo.claves[0] == correo.claves[1] == f"{f['id']}:cc:mail"
+
+
+async def test_el_reclamo_siguiente_de_la_fila_reusa_la_clave_del_primero():
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [email()]))
+    correo = CorreoSimulado({EMAIL_CLIENTE: error_email(500)}, mundo=m)
+    proc, _, _ = _procesador(m, correo=correo)
+    assert (await _procesar(proc, f)).tipo == "reprogramada"
+    f2 = {**f, "attempts": 2}
+    await _procesar(proc, f2)
+    assert len(set(correo.claves)) == 1 and correo.claves[0] == f"{f['id']}:cc:mail"
+
+
+async def test_cada_destinatario_de_una_fila_tiene_su_propia_clave():
+    f = fila(TENANT, "aviso_negocio_reserva", negocio=True)
+    m = _mundo(
+        (
+            f,
+            [
+                destino("email", EMAIL_NEGOCIO, clave="tu:1:email", destino_fila="negocio"),
+                destino("email", "socia@negocio.test", clave="tu:2:email", destino_fila="negocio"),
+            ],
+        )
+    )
+    proc, _, correo = _procesador(m)
+    await _procesar(proc, f)
+    assert sorted(correo.claves) == sorted([f"{f['id']}:tu:1:email", f"{f['id']}:tu:2:email"])
+
+
+async def test_la_clave_de_idempotencia_no_lleva_la_direccion_ni_se_loguea(caplog):
+    caplog.set_level(logging.DEBUG)
+    f = fila(TENANT, intentos=1)
+    m = _mundo((f, [email()]))
+    proc, _, correo = _procesador(m)
+    await _procesar(proc, f)
+    assert EMAIL_CLIENTE not in correo.claves[0]
+    assert correo.claves[0] not in caplog.text

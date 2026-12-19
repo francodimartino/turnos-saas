@@ -1,7 +1,11 @@
 """Cliente de Resend por HTTP (httpx). Se crea una vez al arrancar y se reutiliza.
 
-Reintenta solo ante 429 y 5xx. Un fallo de red o un timeout NO se reintenta: el email pudo haber sido aceptado y,
-sin clave de idempotencia, reintentar lo duplicaría; el outbox decide más arriba qué hacer con ese `ErrorEmail`.
+Reintenta solo ante 429 y 5xx. Un fallo de red o un timeout NO se reintenta acá: el email pudo haber sido aceptado y
+el outbox decide más arriba qué hacer con ese `ErrorEmail`. Para que ese reintento no duplique el aviso, `enviar`
+acepta una `clave_idempotencia` que viaja en el encabezado `Idempotency-Key` de Resend: con la misma clave, Resend
+devuelve el resultado del primer envío en vez de mandar otro mail (la clave rige 24 horas, hasta 256 caracteres). La
+clave es de quien llama: tiene que ser estable entre reintentos del mismo mensaje y distinta entre mensajes, y no debe
+llevar datos personales. Sin clave, un reintento tras un timeout sí puede duplicar el email.
 `timeout_total` es un plazo real de todo `enviar`, esperas de reintento incluidas (`asyncio.wait_for`). Si la espera
 de un reintento (`Retry-After` o backoff) no entra en el plazo que queda, no se espera: se lanza enseguida el último
 `ErrorEmail` real (429 o 5xx, reintentable). `tope_espera` por defecto es menor que `timeout_total` para que al
@@ -25,6 +29,12 @@ _log = logging.getLogger(__name__)
 
 Dormir = Callable[[float], Awaitable[None]]
 
+MAX_CLAVE_IDEMPOTENCIA = 256  # el tope de Resend
+
+
+def _clave_valida(clave: str) -> bool:
+    return 0 < len(clave) <= MAX_CLAVE_IDEMPOTENCIA and clave.isascii() and clave.isprintable()
+
 
 class ClienteEmail:
     def __init__(
@@ -46,8 +56,22 @@ class ClienteEmail:
     async def cerrar(self) -> None:
         await self._http.aclose()
 
-    async def enviar(self, destino: str, asunto: str, texto: str, html: str | None = None) -> None:
-        """Envía un email. Lanza `ErrorEmail` si falla; reintenta solo ante 429 y 5xx, dentro del plazo total."""
+    async def enviar(
+        self,
+        destino: str,
+        asunto: str,
+        texto: str,
+        html: str | None = None,
+        *,
+        clave_idempotencia: str | None = None,
+    ) -> None:
+        """Envía un email. Lanza `ErrorEmail` si falla; reintenta solo ante 429 y 5xx, dentro del plazo total.
+
+        `clave_idempotencia` (opcional) viaja igual en todos los intentos. Una clave que Resend no admitiría (vacía,
+        de más de 256 caracteres o con caracteres no imprimibles) es un error de quien llama: `ValueError`, sin envío.
+        """
+        if clave_idempotencia is not None and not _clave_valida(clave_idempotencia):
+            raise ValueError("clave_idempotencia inválida")
         cuerpo: dict[str, object] = {
             "from": self._config.remitente,
             "to": [destino],
@@ -56,17 +80,18 @@ class ClienteEmail:
         }
         if html is not None:
             cuerpo["html"] = html
+        cabeceras = {} if clave_idempotencia is None else {"Idempotency-Key": clave_idempotencia}
         limite = time.monotonic() + self._config.timeout_total
         try:
-            await asyncio.wait_for(self._con_reintentos(cuerpo, limite), self._config.timeout_total)
+            await asyncio.wait_for(self._con_reintentos(cuerpo, cabeceras, limite), self._config.timeout_total)
         except asyncio.TimeoutError:  # noqa: UP041 - en 3.10 no es el mismo tipo que TimeoutError
             _log.warning("Falló el envío de email", extra={"motivo": "plazo_total", "reintentable": False})
             raise ErrorEmail() from None
 
-    async def _con_reintentos(self, cuerpo: dict[str, object], limite: float) -> None:
+    async def _con_reintentos(self, cuerpo: dict[str, object], cabeceras: dict[str, str], limite: float) -> None:
         intento = 0
         while True:
-            error = await self._intentar(cuerpo)
+            error = await self._intentar(cuerpo, cabeceras)
             if error is None:
                 return
             if not error.reintentable or intento >= self._config.max_reintentos:
@@ -85,9 +110,9 @@ class ClienteEmail:
                 raise error
             await self._dormir(espera)
 
-    async def _intentar(self, cuerpo: dict[str, object]) -> ErrorEmail | None:
+    async def _intentar(self, cuerpo: dict[str, object], cabeceras: dict[str, str]) -> ErrorEmail | None:
         try:
-            respuesta = await self._http.post("/emails", json=cuerpo)
+            respuesta = await self._http.post("/emails", json=cuerpo, headers=cabeceras)
         except httpx.HTTPError:
             # El mensaje de httpx puede traer datos del pedido: solo se conserva que no hubo respuesta.
             return ErrorEmail()
