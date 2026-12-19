@@ -4,16 +4,18 @@ import pytest
 from platform_notifications import ErrorEnvio
 from turnos_email import ErrorEmail
 
-from enviador_app.canales import AdaptadorEmail
+from enviador_app.canales import AdaptadorEmail, clave_de_envio
 
 
 class ClienteQueFalla:
     def __init__(self, error):
         self.error = error
         self.llamadas = []
+        self.claves = []
 
-    async def enviar(self, destino, asunto, texto, html=None):
+    async def enviar(self, destino, asunto, texto, html=None, *, clave_idempotencia=None):
         self.llamadas.append((destino, asunto, texto))
+        self.claves.append(clave_idempotencia)
         if self.error is not None:
             raise self.error
 
@@ -47,3 +49,16 @@ async def test_el_error_del_proveedor_se_traduce_con_su_estado(estado, reintenta
 async def test_un_error_que_no_es_del_cliente_de_email_se_propaga_tal_cual():
     with pytest.raises(RuntimeError):
         await AdaptadorEmail(ClienteQueFalla(RuntimeError("x")), "Asunto").send_message("a@b.test", "c")
+
+
+async def test_el_adaptador_pasa_la_clave_de_idempotencia_al_cliente():
+    cliente = ClienteQueFalla(None)
+    await AdaptadorEmail(cliente, "Asunto", "k-1").send_message("ana@ejemplo.test", "Cuerpo")
+    assert cliente.claves == ["k-1"]
+
+
+def test_la_clave_de_envio_sale_de_ids_y_no_de_la_direccion():
+    clave = clave_de_envio("11111111-1111-1111-1111-111111111111", "cc:22222222-2222-2222-2222-222222222222")
+    assert clave == "11111111-1111-1111-1111-111111111111:cc:22222222-2222-2222-2222-222222222222"
+    assert len(clave) <= 256 and "@" not in clave
+    assert clave_de_envio("a", "tu:b:email") != clave_de_envio("a", "tu:c:email")

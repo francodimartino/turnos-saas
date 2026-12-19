@@ -38,7 +38,7 @@ SECRETOS = (EMAIL_CLIENTE, EMAIL_NEGOCIO, CHAT, TOKEN, CODIGO, NOMBRE, TELEFONO,
 class CorreoRoto(CorreoSimulado):
     """Una librería que arma su excepción con todo lo sensible a mano: nada de eso puede llegar al log ni a Sentry."""
 
-    async def enviar(self, destino_, asunto, texto, html=None):
+    async def enviar(self, destino_, asunto, texto, html=None, *, clave_idempotencia=None):
         raise RuntimeError(f"fallo con {destino_} code={CODIGO} token={TOKEN} nombre={NOMBRE} tel={TELEFONO} {texto}")
 
 

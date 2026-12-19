@@ -216,3 +216,75 @@ async def test_el_mismo_cliente_http_sirve_para_varios_envios_y_se_cierra():
     assert c._http is http and not http.is_closed
     await c.cerrar()
     assert http.is_closed
+
+
+CLAVE = "5b0f2c1e-aaaa-bbbb-cccc-000000000001:cc:7d1c0000-0000-0000-0000-000000000002"
+
+
+async def test_con_clave_de_idempotencia_manda_el_encabezado_de_resend():
+    pedidos = []
+
+    def m(req):
+        pedidos.append(req)
+        return httpx.Response(200)
+
+    await _cliente(m).enviar(DESTINO, ASUNTO, TEXTO, clave_idempotencia=CLAVE)
+    assert pedidos[0].headers["idempotency-key"] == CLAVE
+
+
+async def test_sin_clave_no_manda_el_encabezado():
+    pedidos = []
+
+    def m(req):
+        pedidos.append(req)
+        return httpx.Response(200)
+
+    await _cliente(m).enviar(DESTINO, ASUNTO, TEXTO)
+    assert "idempotency-key" not in pedidos[0].headers
+
+
+async def test_los_reintentos_ante_5xx_llevan_la_misma_clave():
+    claves = []
+
+    def m(req):
+        claves.append(req.headers["idempotency-key"])
+        return httpx.Response(503 if len(claves) < 3 else 200)
+
+    await _cliente(m).enviar(DESTINO, ASUNTO, TEXTO, clave_idempotencia=CLAVE)
+    assert claves == [CLAVE, CLAVE, CLAVE]
+
+
+async def test_un_timeout_seguido_de_un_nuevo_envio_manda_la_misma_clave():
+    claves = []
+
+    def m(req):
+        claves.append(req.headers["idempotency-key"])
+        if len(claves) == 1:
+            raise httpx.ReadTimeout("lento")
+        return httpx.Response(200)
+
+    cliente = _cliente(m)
+    with pytest.raises(ErrorEmail):
+        await cliente.enviar(DESTINO, ASUNTO, TEXTO, clave_idempotencia=CLAVE)
+    await cliente.enviar(DESTINO, ASUNTO, TEXTO, clave_idempotencia=CLAVE)
+    assert claves == [CLAVE, CLAVE]
+
+
+@pytest.mark.parametrize("clave", ["", "x" * 257, "con\nsalto"])
+async def test_una_clave_invalida_se_rechaza_antes_de_enviar(clave):
+    llamadas = []
+
+    def m(req):
+        llamadas.append(1)
+        return httpx.Response(200)
+
+    with pytest.raises(ValueError):
+        await _cliente(m).enviar(DESTINO, ASUNTO, TEXTO, clave_idempotencia=clave)
+    assert not llamadas
+
+
+async def test_la_clave_no_aparece_en_los_logs(caplog):
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(ErrorEmail):
+        await _cliente(lambda r: httpx.Response(422)).enviar(DESTINO, ASUNTO, TEXTO, clave_idempotencia=CLAVE)
+    assert CLAVE not in caplog.text and "5b0f2c1e" not in caplog.text
