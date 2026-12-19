@@ -1,0 +1,4 @@
+Contact: mailto:seguridad@agendemos.ar
+Expires: 2027-10-31T23:59:59.000Z
+Preferred-Languages: es, en
+Canonical: https://agendemos.ar/.well-known/security.txt

@@ -17,6 +17,10 @@
           "value": "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: https://tpbvxikgynwqvwsrjuyx.supabase.co; font-src 'self'; connect-src 'self' https://reservas-api.agendemos.ar https://*.ingest.us.sentry.io; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         }
       ]
+    },
+    {
+      "source": "/.well-known/security.txt",
+      "headers": [{ "key": "Content-Type", "value": "text/plain; charset=utf-8" }]
     }
   ]
 }
