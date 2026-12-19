@@ -17,6 +17,10 @@ clientes (las funciones solo le devuelven ids de turno y de fila).
 Cada paso se aísla: si uno falla se reporta (solo el tipo del error, sin datos personales) y los demás siguen, y el
 job termina con código 1 para que Render envíe el email de fallo (§6.2). Un turno vencido nunca pierde su aviso por un
 fallo posterior: la fila ya está en el outbox.
+
+Cada turno vencido o cambio revertido deja en la misma sentencia su fila de `audit_log` con el negocio de ese
+turno, y la corrida loguea un evento `vencimiento_negocio` por negocio con vencimientos (su `tenant_id` y solo
+contadores).
 """
 
 import logging
@@ -70,11 +74,48 @@ def _fallo(r: Resultado, reportar: Reportar, descripcion: str, error: Exception)
     log.error("vencimiento_fallo", extra={"descripcion": descripcion, "motivo": type(error).__name__})
 
 
-async def _vencer(pool: Any, sql: str) -> tuple[int, int]:
-    """Corre una función de vencimiento y devuelve (cuántos vencieron, de ellos cuántos quedaron con aviso encolado)."""
+async def _vencer(pool: Any, sql: str) -> tuple[list[Any], int, int]:
+    """Corre una función de vencimiento y devuelve (las filas, cuántos vencieron, de ellos cuántos quedaron con aviso
+    encolado). Cada fila trae el negocio de su turno: la base audita cada vencimiento con ese `tenant_id`."""
     async with pool.acquire() as conn:
         filas = await conn.fetch(sql)
-    return len(filas), sum(1 for fila in filas if fila["outbox_id"] is not None)
+    return filas, len(filas), sum(1 for fila in filas if fila["outbox_id"] is not None)
+
+
+@dataclass
+class _PorNegocio:
+    vencidos: int = 0
+    avisos_encolados: int = 0
+    cambios_vencidos: int = 0
+    cambios_avisos_encolados: int = 0
+
+
+def _loguear_por_negocio(turnos: list[Any], cambios: list[Any]) -> None:
+    """Un evento por negocio con vencimientos, con su `tenant_id` y solo contadores (ni turnos ni fichas)."""
+    por_negocio: dict[str, _PorNegocio] = {}
+    for filas, es_cambio in ((turnos, False), (cambios, True)):
+        for fila in filas:
+            c = por_negocio.setdefault(str(fila["tenant_id"]), _PorNegocio())
+            con_aviso = int(fila["outbox_id"] is not None)
+            if es_cambio:
+                c.cambios_vencidos += 1
+                c.cambios_avisos_encolados += con_aviso
+            else:
+                c.vencidos += 1
+                c.avisos_encolados += con_aviso
+    for tenant_id, c in sorted(por_negocio.items()):
+        log.info(
+            "vencimiento_negocio",
+            extra={
+                "tenant_id": tenant_id,
+                "vencidos": c.vencidos,
+                "avisos_encolados": c.avisos_encolados,
+                "sin_aviso": c.vencidos - c.avisos_encolados,
+                "cambios_vencidos": c.cambios_vencidos,
+                "cambios_avisos_encolados": c.cambios_avisos_encolados,
+                "cambios_sin_aviso": c.cambios_vencidos - c.cambios_avisos_encolados,
+            },
+        )
 
 
 async def ejecutar(
@@ -85,13 +126,15 @@ async def ejecutar(
 ) -> Resultado:
     """Una corrida del job. `pool` es un pool asyncpg conectado como `scheduler_job`."""
     r = Resultado()
+    turnos: list[Any] = []
+    cambios: list[Any] = []
     try:
-        r.vencidos, r.avisos_encolados = await _vencer(pool, "select * from public.expire_pending_bookings()")
+        turnos, r.vencidos, r.avisos_encolados = await _vencer(pool, "select * from public.expire_pending_bookings()")
     except Exception as error:  # noqa: BLE001 - sin vencer no hay nada que avisar, pero el resto de la corrida sigue
         _fallo(r, reportar, "no se pudo vencer turnos", error)
     r.sin_aviso = r.vencidos - r.avisos_encolados
     try:
-        r.cambios_vencidos, r.cambios_avisos_encolados = await _vencer(
+        cambios, r.cambios_vencidos, r.cambios_avisos_encolados = await _vencer(
             pool, "select * from public.revert_expired_booking_changes()"
         )
     except Exception as error:  # noqa: BLE001
@@ -109,6 +152,7 @@ async def ejecutar(
             )
     except Exception as error:  # noqa: BLE001
         _fallo(r, reportar, "no se pudo podar el outbox de avisos", error)
+    _loguear_por_negocio(turnos, cambios)
     log.info(
         "vencimiento_terminado",
         extra={
