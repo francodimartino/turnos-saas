@@ -640,6 +640,25 @@ se rota de inmediato sin esperar al calendario.
 - **Revertir:** Render > servicio > Events/Deploys > "Rollback" al deploy anterior; Vercel > Deployments > "Promote to
   Production" sobre el anterior. Una migración ya aplicada no se revierte sola: se corrige con otra migración.
 
+### Procedimiento de rollback
+
+1. **Render** (cada servicio por separado): panel > servicio > Events/Deploys > el deploy anterior que estaba sano >
+   "Rollback". Por CLI: `render deploys list <service-id>` para ubicarlo y `render deploys rollback <service-id>`.
+2. **Vercel** (cada frontend): panel > Deployments > el deploy de producción anterior > "Promote to Production". Por
+   CLI: `vercel rollback`.
+3. Verificar el arranque del servicio revertido (sección "Verificación de arranque") y anotar el rollback en el registro.
+4. Si el deploy fallido incluía una migración, no se deshace: se corrige con una migración nueva antes de volver a
+   desplegar el código.
+
+### Registro de deploys
+
+Cada deploy y cada rollback se anota en un registro único (un issue fijado del repo, o un archivo en el gestor de
+documentos del equipo) con: fecha y hora, servicio, commit desplegado, deploy anterior (al que se vuelve si hay
+rollback), quién lo ejecutó, migraciones aplicadas y resultado de la verificación de arranque. Los historiales de
+Render (Events/Deploys) y Vercel (Deployments) son la fuente de los datos; el registro propio conserva el contexto y
+el motivo de cada reversión.
+
+
 ## Backup externo
 
 **Estado actual: el workflow está deshabilitado** (fallaba todas las noches porque todavía no está configurado el

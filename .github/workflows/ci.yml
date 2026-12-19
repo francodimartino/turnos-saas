@@ -86,6 +86,8 @@ jobs:
         run: |
           pip install -r requirements-dev.lock
           pip install --no-deps -e .
+      - name: Política de workflows (sin pull_request_target, permisos de solo lectura)
+        run: python .github/scripts/politica_workflows.py .github/workflows
       - name: Lint (ruff)
         run: ruff check .
       - name: Formato (ruff format)
