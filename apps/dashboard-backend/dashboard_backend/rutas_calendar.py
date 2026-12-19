@@ -7,12 +7,14 @@ Esta conexión la hace el negocio desde el dashboard, no Franco.
   GET    /calendar/callback                      sin efecto: redirige al dashboard (no escribe, no llama a Google)
   POST   /calendar/callback  `{code, state}`     vuelta de Google: valida, guarda y devuelve JSON
   GET    /profesionales/{id}/calendar            `{conectado, conectado_desde, google_configurado}`
-  DELETE /profesionales/{id}/calendar            desconecta y borra el secret de Vault (idempotente)
+  DELETE /profesionales/{id}/calendar            revoca el token en Google, desconecta y borra el secret de Vault
+                                                 (idempotente; si Google falla, desconecta igual y lo deja auditado)
 
 Este módulo solo traduce HTTP: la autorización, el flujo del callback y el SQL están en `conexion_calendar`, que no
 conoce FastAPI. La fábrica de Calendar y el origen del dashboard salen de `app.state` con `Depends`. Las rutas que
 hablan con Google (iniciar y el callback) usan transacciones cortas y una conexión bajo demanda, así que ninguna
-retiene una conexión del pool mientras espera a Google; `desconectar` usa una sola transacción porque no hace red.
+retiene una conexión del pool mientras espera a Google. `desconectar` lee el token y borra la integración en una
+transacción y, ya confirmada, revoca el token en Google con una conexión bajo demanda.
 
 Permiso (el mismo en las rutas de conexión): el profesional vinculado (`professionals.tenant_user_id` = el usuario de la
 sesión) conecta, ve y desconecta SU calendario sin permisos extra; para el de cualquier otro profesional del tenant
@@ -126,7 +128,7 @@ Origen = Annotated[str, Depends(origen_dashboard)]
 Tx = Annotated[Transaccion, Depends(transaccion)]
 
 
-def _conexion_corta(request: Request, identidad: IdentidadJWT) -> Any:
+def conexion_corta(request: Request, identidad: IdentidadJWT) -> Any:
     """Función que entrega conexiones que toman el pool solo durante cada consulta."""
     pool = dependencias_de(request).obtener_pool
     return lambda: ConexionBajoDemanda(lambda: tenant_tx(pool(), identidad.tenant_id, identidad.user_id))
@@ -153,7 +155,7 @@ async def iniciar(professional_id: uuid.UUID, request: Request, identidad: Ident
             409, "profesional_inactivo", "Ese profesional está inactivo: no se puede conectar su calendario."
         )
     try:
-        async with fabrica(_conexion_corta(request, identidad)()) as servicio:
+        async with fabrica(conexion_corta(request, identidad)()) as servicio:
             url = servicio.url_autorizacion(sesion.tenant_id, professional_id, sesion.user_id)
     except ErrorConfiguracionCalendar:
         raise _no_configurado() from None
@@ -172,7 +174,7 @@ async def callback_json(datos: CuerpoCallback, request: Request, identidad: Iden
     try:
         resultado, profesional = await calendar.resolver(
             dependencias_de(request).abrir_sesion,
-            _conexion_corta(request, identidad),
+            conexion_corta(request, identidad),
             fabrica,
             identidad,
             datos.code,
@@ -192,7 +194,7 @@ async def estado(professional_id: uuid.UUID, request: Request, identidad: Identi
     async with dependencias_de(request).abrir_sesion(identidad) as tx:
         await _autorizar_o_http(tx, professional_id)
         integracion = await calendar.leer_integracion(tx.conn, tx.sesion, professional_id)
-    configurado = await calendar.configurado(fabrica, _conexion_corta(request, identidad))
+    configurado = await calendar.configurado(fabrica, conexion_corta(request, identidad))
     return {
         "profesional_id": str(professional_id),
         "conectado": integracion is not None,
@@ -202,7 +204,13 @@ async def estado(professional_id: uuid.UUID, request: Request, identidad: Identi
 
 
 @router.delete("/profesionales/{professional_id}/calendar", response_model=DesconexionOut)
-async def desconectar(professional_id: uuid.UUID, tx: Tx, fabrica: Fabrica) -> Any:
-    await _autorizar_o_http(tx, professional_id)
-    habia = await calendar.desconectar(tx.conn, fabrica, professional_id)
+async def desconectar(professional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica) -> Any:
+    abrir_sesion = dependencias_de(request).abrir_sesion
+    # La transacción borra la integración; Google se llama recién después de confirmarla (ver `retirar`).
+    async with abrir_sesion(identidad) as tx:
+        await _autorizar_o_http(tx, professional_id)
+        habia, retiro = await calendar.retirar(tx.conn, fabrica, professional_id)
+    await calendar.revocar_retiro(
+        abrir_sesion, conexion_corta(request, identidad), fabrica, identidad, professional_id, retiro
+    )
     return {"profesional_id": str(professional_id), "conectado": False, "habia_conexion": habia}
