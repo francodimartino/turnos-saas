@@ -218,6 +218,16 @@ async def test_cuando_cambia_la_politica_se_vuelve_a_pedir_la_aceptacion():
     assert _ficha(pool)["politica_version"] == VERSION_POLITICA
 
 
+async def test_quien_acepto_la_politica_provisoria_vuelve_a_ver_el_consentimiento():
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    _ficha(pool)["politica_version"] = "provisoria-1"
+    r = await _reservar(app, cookie, acepta_politica=False)
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "consentimiento_requerido"
+    assert (await _reservar(app, cookie)).status_code == 201
+    assert _ficha(pool)["politica_version"] == VERSION_POLITICA
+
+
 # --- La ficha y el teléfono ----------------------------------------------------------------------------------------
 
 

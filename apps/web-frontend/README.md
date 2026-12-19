@@ -6,8 +6,10 @@ prevista para Vercel (§5.3); todavía no se desplegó.
 Rutas:
 
 - `/`: landing comercial para negocios (propuesta, cómo funciona y contacto).
-- `/privacidad`: texto **provisorio** de la política de privacidad, con un aviso visible. La versión de la política es
-  la constante `VERSION_POLITICA` de `src/politica.ts`; se cambia ahí cuando se reemplace el texto.
+- `/privacidad`: la política de privacidad (datos, finalidades, proveedores, plazos y derechos de la Ley 25.326). La
+  versión es la constante `VERSION_POLITICA` de `src/politica.ts`, y los plazos y proveedores que menciona salen de
+  `PLAZOS` y `PROVEEDORES` en el mismo archivo; se cambian ahí cuando cambie el texto o el servicio (un test de pytest
+  compara los plazos con los del web-backend).
 - `/<slug>`: la página de un negocio. Consulta `GET /negocios/{slug}` y muestra "cargando" (con el lugar del
   encabezado y las opciones reservado, para que nada salte), "esta página no está disponible" (el backend responde 404) o
   un error con el botón "Reintentar" (sin conexión, 5xx o una respuesta que no es JSON). Un nombre reservado
