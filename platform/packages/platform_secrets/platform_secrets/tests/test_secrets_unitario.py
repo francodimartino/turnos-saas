@@ -11,6 +11,7 @@ from platform_secrets import (
     AccesoSecretoDenegado,
     AlmacenSecretos,
     ErrorSecretos,
+    ErrorSecretosTransitorio,
     Secreto,
     crear_almacen,
 )
@@ -148,3 +149,33 @@ async def test_guardar_y_eliminar_profesional_usan_las_funciones_de_profesional(
     conn.resultado = True
     assert await almacen.eliminar_profesional(prof) is True
     assert "public.delete_professional_integration" in conn.llamadas[1][0]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncpg.ConnectionDoesNotExistError("conexión cortada"),
+        asyncpg.CannotConnectNowError("la base arranca"),
+        asyncpg.TooManyConnectionsError("sin conexiones"),
+        asyncpg.QueryCanceledError("tiempo agotado"),
+        asyncpg.DeadlockDetectedError("deadlock"),
+        asyncpg.SerializationError("no serializable"),
+    ],
+)
+async def test_un_error_transitorio_de_la_base_levanta_error_transitorio_distinguible_del_acceso_denegado(error):
+    with pytest.raises(ErrorSecretosTransitorio) as exc:
+        await crear_almacen(ConexionFalsa(error=error)).obtener(uuid.uuid4())
+    assert isinstance(exc.value, ErrorSecretos) and not isinstance(exc.value, AccesoSecretoDenegado)
+    assert exc.value.__cause__ is None
+
+
+async def test_la_interfaz_de_la_conexion_cerrada_tambien_es_transitoria():
+    with pytest.raises(ErrorSecretosTransitorio):
+        await crear_almacen(ConexionFalsa(error=asyncpg.InterfaceError("connection is closed"))).obtener(uuid.uuid4())
+
+
+async def test_un_error_permanente_de_la_base_no_se_marca_como_transitorio():
+    error = asyncpg.InvalidParameterValueError("tipo no soportado")
+    with pytest.raises(ErrorSecretos) as exc:
+        await crear_almacen(ConexionFalsa(error=error)).obtener(uuid.uuid4())
+    assert not isinstance(exc.value, ErrorSecretosTransitorio)
