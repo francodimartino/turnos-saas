@@ -20,7 +20,7 @@
     "@sentry/react": "10.76.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-router-dom": "7.18.4"
+    "react-router-dom": "7.18.8"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
