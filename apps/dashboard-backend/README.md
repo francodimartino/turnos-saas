@@ -241,7 +241,7 @@ desde el dashboard, no Franco (§2.11.5).
 | `GET /calendar/callback?code&state` | Vuelta de Google: valida, guarda y redirige (303) a `DASHBOARD_ORIGIN/profesionales?google_calendar=<resultado>&profesional=<id>`. |
 | `POST /calendar/callback` `{code, state}` | Lo mismo, con JSON (`{resultado, profesional_id}`) o el error 4xx/5xx del resultado. |
 | `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado}`; nunca credenciales. |
-| `DELETE /profesionales/{id}/calendar` | Desconecta y borra el secret de Vault; idempotente (`habia_conexion`). |
+| `DELETE /profesionales/{id}/calendar` | Revoca el token en Google, desconecta y borra el secret de Vault; idempotente (`habia_conexion`). |
 
 - **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) maneja SU calendario sin
   permisos extra; el de cualquier otro profesional del tenant exige `manage_staff` (el owner vivo siempre lo tiene).
@@ -265,7 +265,31 @@ desde el dashboard, no Franco (§2.11.5).
   no manda la cookie de sesión (401). O se corre con `lax`, o la `GOOGLE_OAUTH_REDIRECT_URI` apunta a una página del
   dashboard que hace el `POST /calendar/callback` (mismo sitio, sí lleva cookie).
 - El canje del código con Google ocurre dentro de la transacción de la request (timeout de 10 s del cliente HTTP).
-- Desconectar borra la credencial de acá; la autorización en la cuenta de Google del profesional solo se revoca desde Google.
+- **Revocación en Google:** al desconectar un calendario, o al borrar un profesional que lo tenía conectado, se revoca el
+  `refresh_token` en `https://oauth2.googleapis.com/revoke` y recién después se borra la integración y su secret. El
+  scope pedido es solo `calendar.events`.
+
+### Operación: revocación que falló
+
+Si Google no responde (red caída, 400, 5xx), la desconexión local se completa igual y **no se reintenta
+automáticamente**: reintentar obligaría a guardar el token en una tabla aparte, justo lo que se quiere borrar. La
+falla queda en `audit_log` y el permiso puede seguir vivo del lado de Google hasta que se quite a mano.
+
+- **Encontrar las fallas** (el `motivo` es `error_red`, `http_<estado>` o `error_inesperado`; nunca incluye el token):
+
+  ```sql
+  select created_at, tenant_id, entity_id as profesional_id, metadata->>'motivo' as motivo
+  from public.audit_log
+  where action = 'google_calendar_revocation_failed'
+  order by created_at desc;
+  ```
+
+  Los logs de la app traen la misma falla como `calendar_revocacion` con `resultado=revocacion_fallida`.
+- **Revocar a mano:** la persona dueña de la cuenta de Google entra a <https://myaccount.google.com/permissions>
+  (Seguridad > Conexiones de terceros), elige la app del turnero y toca "Quitar acceso". Es la vía normal: el
+  profesional puede quitar el acceso desde su propia cuenta cuando quiera.
+- **Si nadie lo hace:** Google vence solo los refresh tokens que no se usan durante 6 meses. Como la integración ya
+  está borrada, nada en el sistema vuelve a usar ese token.
 
 ## Cómo viajan los tokens hacia el navegador
 
