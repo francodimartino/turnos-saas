@@ -20,6 +20,7 @@ import re
 from pathlib import Path
 
 import pytest
+from git_aislado import run_git
 
 RAIZ = Path(__file__).resolve().parents[1]
 MIGRACIONES = RAIZ / "supabase" / "migrations"
@@ -197,17 +198,78 @@ _EXCLUIDOS = (
 )
 
 
+def archivos_versionados(raiz: Path, sufijos: tuple[str, ...], carpetas: tuple[str, ...]) -> list[Path]:
+    """Archivos que git versiona (`git ls-files`) bajo `carpetas` y con algún `sufijo`, ordenados y sin repetir.
+
+    Lo ignorado por git (copias locales que arma el CI, cachés) no se recorre: no es parte del repo.
+    """
+    salida = run_git(
+        "ls-files", "-z", "--cached", "--", *(carpeta or "." for carpeta in carpetas), cwd=raiz, check=False, text=False
+    )
+    if salida.returncode != 0:
+        raise RuntimeError(f"git ls-files falló en {raiz}: {salida.stderr.decode('utf-8', 'replace').strip()}")
+    rutas = {r for r in salida.stdout.decode("utf-8").split("\0") if r}
+    return sorted(raiz / r for r in rutas if r.endswith(sufijos) and (raiz / r).is_file())
+
+
 def _archivos(sufijo: str) -> list[Path]:
-    encontrados = []
-    for raiz in _RAICES:
-        base = RAIZ / raiz
-        if not base.exists():
-            continue
-        for ruta in base.rglob(f"*{sufijo}"):
-            rel = ruta.relative_to(RAIZ).as_posix()
-            if not any(x in f"/{rel}" or rel.startswith(x) for x in _EXCLUIDOS):
-                encontrados.append(ruta)
-    return sorted(encontrados)
+    return [
+        ruta
+        for ruta in archivos_versionados(RAIZ, (sufijo,), _RAICES)
+        if not any(
+            x in f"/{ruta.relative_to(RAIZ).as_posix()}" or ruta.relative_to(RAIZ).as_posix().startswith(x)
+            for x in _EXCLUIDOS
+        )
+    ]
+
+
+def _git(cwd: Path, *args: str) -> None:
+    run_git(*args, cwd=cwd)
+
+
+def _repo_de_prueba(tmp_path: Path) -> Path:
+    _git(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("supabase/tests/platform_*.sql\n", encoding="utf-8")
+    (tmp_path / "supabase" / "tests").mkdir(parents=True)
+    (tmp_path / "supabase" / "tests" / "platform_copia.sql").write_text("select channel from end_customers;", "utf-8")
+    (tmp_path / "supabase" / "tests" / "turnos_ok.sql").write_text("select 1;", encoding="utf-8")
+    (tmp_path / "supabase" / "tests" / "turnos_viejo.sql").write_text(
+        "select ec.channel from end_customers ec;", "utf-8"
+    )
+    (tmp_path / "con espacio.sql").write_text("select 2;", encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    return tmp_path
+
+
+def test_un_archivo_ignorado_con_el_patron_viejo_no_se_recorre(tmp_path):
+    repo = _repo_de_prueba(tmp_path)
+    nombres = {r.relative_to(repo).as_posix() for r in archivos_versionados(repo, (".sql",), ("supabase/tests",))}
+    assert "supabase/tests/platform_copia.sql" not in nombres
+    assert nombres == {"supabase/tests/turnos_ok.sql", "supabase/tests/turnos_viejo.sql"}
+
+
+def test_un_archivo_versionado_con_el_patron_viejo_si_se_detecta(tmp_path):
+    repo = _repo_de_prueba(tmp_path)
+    archivos = archivos_versionados(repo, (".sql",), ("supabase/tests",))
+    hallazgos = {r.name: usos_en_sql(r.read_text(encoding="utf-8")) for r in archivos}
+    assert hallazgos["turnos_ok.sql"] == [] and hallazgos["turnos_viejo.sql"] != []
+
+
+def test_sin_archivos_versionados_o_con_raiz_inexistente_devuelve_vacio(tmp_path):
+    _git(tmp_path, "init", "-q")
+    assert archivos_versionados(tmp_path, (".sql",), ("supabase/tests",)) == []
+    assert archivos_versionados(tmp_path, (".sql",), ("no_existe",)) == []
+
+
+def test_un_archivo_borrado_del_disco_pero_versionado_no_rompe(tmp_path):
+    repo = _repo_de_prueba(tmp_path)
+    (repo / "con espacio.sql").unlink()
+    assert [r.name for r in archivos_versionados(repo, (".sql",), ("",))].count("con espacio.sql") == 0
+
+
+def test_fuera_de_un_repo_git_falla_con_un_error_claro(tmp_path):
+    with pytest.raises(RuntimeError, match="git ls-files"):
+        archivos_versionados(tmp_path, (".sql",), ("supabase/tests",))
 
 
 def test_el_repo_tiene_archivos_para_revisar():
@@ -319,27 +381,23 @@ def test_la_migracion_borra_reclamar_avisos_telegram_y_ya_no_existe_ni_se_llama(
     assert "drop function if exists public.reclamar_avisos_telegram(integer, integer, integer);" in sql
     assert "public.reclamar_avisos_telegram" not in _funciones_vigentes()
     llamadores = []
-    for raiz in ("apps", "platform", "scripts", "tests", "supabase/tests", "docs", "ARCHITECTURE.md", "AGENTS.md"):
-        base = RAIZ / raiz
-        archivos = [base] if base.is_file() else [p for p in base.rglob("*") if p.is_file()]
-        for ruta in archivos:
-            rel = ruta.relative_to(RAIZ).as_posix()
-            if (
-                ruta.suffix not in {".py", ".sql", ".md"}
-                or "node_modules" in rel
-                or "rls-policy-templates" in rel
-                or rel.startswith("supabase/tests/platform_")  # copias que arma el CI
-                or rel
-                in {
-                    "tests/test_end_customers_sin_canal_viejo.py",
-                    "tests/test_migracion_outbox_multicanal.py",  # leen migraciones históricas
-                    "tests/test_migracion_scheduler_job_recorte.py",
-                    "supabase/tests/turnos_83_borrar_canal_viejo.sql",
-                    "tests/integracion/test_borrar_canal_viejo_migracion.py",  # la recrea a propósito
-                    "docs/deploy.md",  # avisa que la migración la borra
-                }
-            ):
-                continue
-            if "reclamar_avisos_telegram" in ruta.read_text(encoding="utf-8", errors="ignore"):
-                llamadores.append(rel)
+    carpetas = ("apps", "platform", "scripts", "tests", "supabase/tests", "docs", "ARCHITECTURE.md", "AGENTS.md")
+    for ruta in archivos_versionados(RAIZ, (".py", ".sql", ".md"), carpetas):
+        rel = ruta.relative_to(RAIZ).as_posix()
+        if (
+            "node_modules" in rel
+            or "rls-policy-templates" in rel
+            or rel
+            in {
+                "tests/test_end_customers_sin_canal_viejo.py",
+                "tests/test_migracion_outbox_multicanal.py",  # leen migraciones históricas
+                "tests/test_migracion_scheduler_job_recorte.py",
+                "supabase/tests/turnos_83_borrar_canal_viejo.sql",
+                "tests/integracion/test_borrar_canal_viejo_migracion.py",  # la recrea a propósito
+                "docs/deploy.md",  # avisa que la migración la borra
+            }
+        ):
+            continue
+        if "reclamar_avisos_telegram" in ruta.read_text(encoding="utf-8", errors="ignore"):
+            llamadores.append(rel)
     assert llamadores == []
