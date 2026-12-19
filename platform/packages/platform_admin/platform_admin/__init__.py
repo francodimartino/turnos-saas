@@ -30,7 +30,7 @@ from platform_admin.integraciones import (
     IntegracionSinUso,
     ResultadoIntegracion,
     cargar_integracion_tenant,
-    listar_integraciones_calendar_sin_uso,
+    listar_integraciones_de_calendario_sin_uso,
 )
 from platform_admin.notificaciones import (
     NotificacionConProblema,
@@ -84,7 +84,7 @@ __all__ = [
     "IntegracionNoSoportada",
     "IntegracionSinUso",
     "LimpiezaNoPendiente",
-    "listar_integraciones_calendar_sin_uso",
+    "listar_integraciones_de_calendario_sin_uso",
     "ResultadoCadena",
     "descartar_limpieza_calendar",
     "verificar_cadena_audit",

@@ -140,7 +140,7 @@ async def integraciones_calendar_sin_uso(
     dias: int = Query(pa.integraciones.DIAS_SIN_USO_POR_DEFECTO, ge=1, le=pa.integraciones.DIAS_SIN_USO_MAXIMO),
     limit: int = Query(200, ge=1, le=pa.auditoria.LIMITE_MAXIMO),
 ) -> list[IntegracionSinUsoOut]:
-    filas = await pa.listar_integraciones_calendar_sin_uso(
+    filas = await pa.listar_integraciones_de_calendario_sin_uso(
         obtener_pool(), actor_id=admin.user_id, dias=dias, limit=limit
     )
     return [

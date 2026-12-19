@@ -29,7 +29,7 @@ async def test_lista_con_actor_verificado_y_sin_exponer_credenciales(monkeypatch
         visto.update(kw)
         return [_integracion(120)]
 
-    monkeypatch.setattr(pa, "listar_integraciones_calendar_sin_uso", listar)
+    monkeypatch.setattr(pa, "listar_integraciones_de_calendario_sin_uso", listar)
     app, _, _ = app_de_prueba()
     admin_id = uuid.uuid4()
     async with http(app) as c:
@@ -48,7 +48,7 @@ async def test_valores_por_defecto_90_dias_y_200_filas(monkeypatch):
         visto.update(kw)
         return []
 
-    monkeypatch.setattr(pa, "listar_integraciones_calendar_sin_uso", listar)
+    monkeypatch.setattr(pa, "listar_integraciones_de_calendario_sin_uso", listar)
     app, _, _ = app_de_prueba()
     async with http(app) as c:
         r = await c.get(RUTA, headers=bearer())
@@ -63,7 +63,7 @@ async def test_parametros_invalidos_son_422_y_nunca_500(monkeypatch, consulta):
     async def listar(pool, **kw):
         raise AssertionError("no debe llegar al dominio")
 
-    monkeypatch.setattr(pa, "listar_integraciones_calendar_sin_uso", listar)
+    monkeypatch.setattr(pa, "listar_integraciones_de_calendario_sin_uso", listar)
     app, _, _ = app_de_prueba()
     async with http(app) as c:
         r = await c.get(f"{RUTA}?{consulta}", headers=bearer())
@@ -74,7 +74,7 @@ async def test_un_dato_invalido_del_dominio_es_422(monkeypatch):
     async def listar(pool, **kw):
         raise pa.DatosInvalidos("dias inválido")
 
-    monkeypatch.setattr(pa, "listar_integraciones_calendar_sin_uso", listar)
+    monkeypatch.setattr(pa, "listar_integraciones_de_calendario_sin_uso", listar)
     app, _, _ = app_de_prueba()
     async with http(app) as c:
         r = await c.get(RUTA, headers=bearer())

@@ -242,7 +242,7 @@ _SQL_SIN_USO = (
 )
 
 
-async def listar_integraciones_calendar_sin_uso(
+async def listar_integraciones_de_calendario_sin_uso(
     pool: Any,
     *,
     actor_id: Any = None,
