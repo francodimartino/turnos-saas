@@ -131,7 +131,7 @@ cookie de sesión (`HttpOnly`).
 
 ```
 npm ci            # instala con el lockfile (versiones fijas)
-npm run dev       # servidor de desarrollo en http://localhost:5173
+npm run dev       # servidor de desarrollo en http://localhost:5175
 npm run lint      # eslint
 npm run typecheck # tsc --noEmit
 npm run build     # typecheck + build de producción en dist/
