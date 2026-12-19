@@ -4,7 +4,7 @@
 -- pasar de nulo a un valor no tocan nada; la ficha de otro negocio u otra ficha del mismo negocio tampoco.
 -- Se prueba con los roles reales (dashboard_service y web_reservas), sin superusuario.
 begin;
-select plan(44);
+select plan(45);
 
 do $$
 declare
@@ -244,9 +244,10 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a
   'un email con mayúsculas en la ficha y en minúsculas en el canal: se quitan canal y sesiones');
 
 -- Un canal de email que no es el de la columna no se toca; la unicidad impide el mismo identificador en otra ficha
-select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a1', $q$with u as (update public.end_customers set email = 'nueve@mail.com' where id = '00000000-0000-0000-0000-000000008509' returning 1) select count(*)::text from u$q$)
-          || '/' || (select string_agg(identificador, ',' order by identificador) from public.canales_cliente where end_customer_id = '00000000-0000-0000-0000-000000008509'),
-  '1/extra@mail.com', 'solo se quita el canal del email anterior: el otro canal de email de la ficha se conserva');
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a1', $q$with u as (update public.end_customers set email = 'nueve@mail.com' where id = '00000000-0000-0000-0000-000000008509' returning 1) select count(*)::text from u$q$),
+  '1', 'el panel cambia el email de la ficha con dos canales de email');
+select is((select string_agg(identificador, ',' order by identificador) from public.canales_cliente where end_customer_id = '00000000-0000-0000-0000-000000008509'),
+  'extra@mail.com', 'solo se quita el canal del email anterior: el otro canal de email de la ficha se conserva');
 select throws_ok($$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador)
   values ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008507', 'email', 'extra@mail.com')$$, '23505', null,
   'el mismo canal de email no puede colgar de dos fichas del mismo negocio: no hay a quién más tocar');
