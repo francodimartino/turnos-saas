@@ -204,7 +204,7 @@ async def test_cambiar_el_email_cierra_la_sesion_web_y_el_aviso_deja_de_ir_al_em
     assert await _destinatarios(db_superuser, escenario, aviso) == [("email", escenario["ana"])]
     forma_antes = set((await _detalle(panel, escenario, ficha)).keys())
 
-    r = await _patch(panel, escenario, ficha, {"email": " Ana.Nueva@Ejemplo.test "})
+    r = await _patch(panel, escenario, ficha, {"email": f" {escenario['nuevo'].upper()} "})
 
     assert r.status_code == 200, r.text
     assert set(r.json().keys()) == forma_antes
@@ -261,7 +261,7 @@ async def test_no_cierra_nada_si_el_email_no_cambia_de_verdad(panel, web, escena
     ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
 
     # Mismo email (con otras mayúsculas y espacios), otro campo y sin enviar el email: ninguno cambia el email.
-    for cuerpo in ({"email": " ANA.PEREZ@ejemplo.test "}, {"name": "Ana P."}, {"phone": "+54 9 11 5550-0110"}):
+    for cuerpo in ({"email": f" {escenario['ana'].upper()} "}, {"name": "Ana P."}, {"phone": "+54 9 11 5550-0110"}):
         r = await _patch(panel, escenario, ficha, cuerpo)
         assert r.status_code == 200, r.text
         assert (await _mis_datos(web, escenario, cookie)).status_code == 200
@@ -277,7 +277,7 @@ async def test_el_email_de_otra_ficha_del_negocio_es_409_y_no_cierra_nada(panel,
     ana = await _ficha_de(db_superuser, escenario, escenario["ana"])
     luis = await _ficha_de(db_superuser, escenario, escenario["luis"])
 
-    r = await _patch(panel, escenario, luis, {"email": "ANA.Perez@Ejemplo.test"})
+    r = await _patch(panel, escenario, luis, {"email": escenario["ana"].upper()})
 
     assert r.status_code == 409, r.text
     assert r.json()["detail"] == {
@@ -346,7 +346,8 @@ async def test_una_ficha_inexistente_ajena_o_anonimizada_es_404_o_409_sin_500(pa
     )
     await _entrar(web, escenario, escenario["ana"])
     anonimizada = await _ficha_de(db_superuser, escenario, escenario["ana"])
-    await db_superuser.execute("select public.anonymize_end_customer($1)", anonimizada)
+    r = await http(panel).post(f"/clientes/{anonimizada}/anonimizar", headers=_headers(escenario))
+    assert r.status_code < 300, r.text
 
     assert (await _patch(panel, escenario, uuid.uuid4(), {"email": escenario["nuevo"]})).status_code == 404
     assert (await _patch(panel, escenario, ajena, {"email": escenario["nuevo"]})).status_code == 404
