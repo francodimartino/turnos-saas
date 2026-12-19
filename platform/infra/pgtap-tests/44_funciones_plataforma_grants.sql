@@ -26,7 +26,8 @@ insert into definer_esperadas values
   ('prune_notification_outbox'), ('resolve_outbox_delivery'), ('revert_expired_booking_changes'),
   ('avisos_negocio_destinatarios_email'), ('avisos_negocio_verificar_tenant'), ('avisos_negocio_exigir_destinatario'),
   ('reactivate_end_customer'), ('unir_end_customers'),
-  ('borrar_sesiones_web_de_ficha_anonimizada'), ('borrar_datos_web_de_tenant_purgado'),
+  ('borrar_sesiones_web_de_ficha_anonimizada'), ('cerrar_acceso_de_ficha_con_email_cambiado'),
+  ('borrar_datos_web_de_tenant_purgado'),
   ('podar_codigos_web_del_tenant'), ('podar_codigos_web_vencidos'),
   ('podar_fallos_codigo_web_del_tenant'), ('borrar_fallos_codigo_web_de_tenant_purgado'),
   ('registrar_pedido_codigo_global'),
@@ -39,7 +40,7 @@ insert into definer_esperadas values
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
--- professionals_baja_secret_calendar, borrar_sesiones_web_de_ficha_anonimizada,
+-- professionals_baja_secret_calendar, borrar_sesiones_web_de_ficha_anonimizada, cerrar_acceso_de_ficha_con_email_cambiado,
 -- borrar_datos_web_de_tenant_purgado, podar_fallos_codigo_web_del_tenant, borrar_fallos_codigo_web_de_tenant_purgado,
 -- borrar_datos_web_de_tenant_purgado, podar_reservas_web_ip_del_tenant, borrar_reservas_web_ip_de_tenant_purgado,
 -- podar_codigos_web_del_tenant, podar_codigos_web_vencidos (esta se concede
