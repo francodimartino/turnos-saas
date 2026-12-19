@@ -1,15 +1,3 @@
 {
-  "excepciones": [
-    {"id": "PYSEC-2026-4320", "motivo": "certifi: raíz emSign ECC G3 en el almacén de CA. Las conexiones salientes son solo a proveedores conocidos (Resend, Telegram, Supabase); se resuelve al subir certifi a 2026.10.18 o superior.", "vence": "2027-01-15"},
-    {"id": "CVE-2026-126360", "motivo": "opentelemetry-api: ReDoS al extraer la cabecera traceparent. Se resuelve al subir a 1.45.2 o superior; riesgo acotado a latencia de una petición.", "vence": "2027-01-15"},
-    {"id": "GHSA-ghv9-86vm-4v8m", "motivo": "cross-spawn solo en herramientas de desarrollo (eslint, vitest) y exige Windows; el CI corre en Linux. Se resuelve al regenerar el lock.", "vence": "2027-01-15"},
-    {"id": "GHSA-m6qr-m48x-3xhh", "motivo": "cross-spawn solo en herramientas de desarrollo y exige Windows; el CI corre en Linux. Se resuelve al regenerar el lock.", "vence": "2027-01-15"},
-    {"id": "GHSA-w3gc-668g-rf8f", "motivo": "cross-spawn solo en herramientas de desarrollo y exige Windows; el CI corre en Linux. Se resuelve al regenerar el lock.", "vence": "2027-01-15"},
-    {"id": "GHSA-2rq8-3rm6-2w8f", "motivo": "react-router: DoS de la expansión del manifiesto de rutas, aplica al modo framework/SSR; las apps son SPA con rutas estáticas. Se resuelve al subir react-router-dom a 7.18.5 o superior.", "vence": "2027-01-15"},
-    {"id": "GHSA-qhgm-jj2j-75wj", "motivo": "react-router: contaminación de prototipo en el deserializador turbo-stream, que las SPA no usan. Se resuelve al subir react-router-dom a 7.18.5 o superior.", "vence": "2027-01-15"},
-    {"id": "GHSA-587h-7wmj-h5pm", "motivo": "vite/launch-editor: solo el servidor de desarrollo, que no se despliega (se publica el build estático). Se resuelve al subir vite a 7.3.8 o superior.", "vence": "2027-01-15"},
-    {"id": "GHSA-p4f5-76q4-ffq7", "motivo": "vite: ejecución remota en el servidor de desarrollo expuesto a la red; no se despliega ni se expone en el CI. Se resuelve al subir vite a 7.3.8 o superior.", "vence": "2027-01-15"},
-    {"id": "GHSA-37g9-w4hg-h9qr", "motivo": "ws: dependencia transitiva de jsdom (solo tests); no hay servidor WebSocket. Se resuelve al regenerar el lock.", "vence": "2027-01-15"},
-    {"id": "GHSA-mrhx-c7xc-m3w5", "motivo": "zod: dependencia de herramientas de desarrollo (no llega al bundle); sin entrada de usuarios. Se resuelve al regenerar el lock.", "vence": "2027-01-15"}
-  ]
+  "excepciones": []
 }

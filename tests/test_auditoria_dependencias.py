@@ -246,7 +246,7 @@ def test_excepciones_vacias_son_validas(tmp_path):
 
 def test_el_archivo_de_excepciones_del_repo_es_valido():
     excepciones = aud.cargar_excepciones(EXCEPCIONES, dt.date.fromisoformat(HOY))
-    assert excepciones and all(e.motivo for e in excepciones)
+    assert all(e.motivo for e in excepciones)
 
 
 def _workflow(nombre: str) -> dict:
