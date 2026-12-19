@@ -15,7 +15,7 @@ from typing import Any
 
 import asyncpg
 
-from platform_secrets.errores import AccesoSecretoDenegado, ErrorSecretos
+from platform_secrets.errores import AccesoSecretoDenegado, ErrorSecretos, ErrorSecretosTransitorio
 from platform_secrets.interfaz import AlmacenSecretos, Secreto
 
 
@@ -26,9 +26,22 @@ def _texto(secret: "str | Secreto") -> str:
     return valor
 
 
-def _traducir(error: asyncpg.PostgresError) -> ErrorSecretos:
+# Clases de SQLSTATE que dicen "ahora no" y no "no existe": conexión (08), transacción abortada por deadlock o
+# serialización (40), recursos agotados (53), cancelación o apagado (57) y error del sistema (58).
+_CLASES_TRANSITORIAS = ("08", "40", "53", "57", "58")
+
+
+def _es_transitorio(error: Exception) -> bool:
+    if isinstance(error, asyncpg.InterfaceError):  # conexión cerrada o en medio de otra operación
+        return True
+    return str(getattr(error, "sqlstate", None) or "").startswith(_CLASES_TRANSITORIAS)
+
+
+def _traducir(error: Exception) -> ErrorSecretos:
     if isinstance(error, asyncpg.InsufficientPrivilegeError):
         return AccesoSecretoDenegado("acceso denegado a la integración o al secret")
+    if _es_transitorio(error):
+        return ErrorSecretosTransitorio(f"la base no respondió (sqlstate {getattr(error, 'sqlstate', None)})")
     return ErrorSecretos(f"error de secrets (sqlstate {getattr(error, 'sqlstate', None)})")
 
 
@@ -39,7 +52,7 @@ class AlmacenVault(AlmacenSecretos):
     async def _llamar(self, sql: str, *args: Any) -> Any:
         try:
             return await self._conn.fetchval(sql, *args)
-        except asyncpg.PostgresError as error:
+        except (asyncpg.PostgresError, asyncpg.InterfaceError) as error:
             raise _traducir(error) from None
 
     async def obtener(self, integration_id: uuid.UUID) -> Secreto | None:

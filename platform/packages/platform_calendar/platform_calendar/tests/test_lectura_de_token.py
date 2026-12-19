@@ -5,7 +5,7 @@ import uuid
 import pytest
 from platform_secrets import AccesoSecretoDenegado, ErrorSecretos, ErrorSecretosTransitorio
 
-from platform_calendar import ErrorAlmacenCalendar, ErrorCalendar, ErrorConexionEliminada, crear_calendario
+from platform_calendar import ErrorCalendar, ErrorConexionEliminada, ErrorLecturaIntegracion, crear_calendario
 
 
 class _AlmacenQueFalla:
@@ -30,7 +30,7 @@ async def test_una_integracion_inexistente_es_conexion_eliminada(config, google)
 
 @pytest.mark.parametrize("error", [ErrorSecretosTransitorio("base caída"), ErrorSecretos("error de secrets")])
 async def test_un_error_de_la_base_no_se_confunde_con_una_integracion_inexistente(config, google, error):
-    with pytest.raises(ErrorAlmacenCalendar) as exc:
+    with pytest.raises(ErrorLecturaIntegracion) as exc:
         await _leer(config, google, error)
     assert not isinstance(exc.value, ErrorConexionEliminada) and isinstance(exc.value, ErrorCalendar)
     assert exc.value.__cause__ is None
@@ -42,6 +42,6 @@ async def test_un_error_de_la_base_no_deja_nada_en_la_cache(config, google):
     servicio = crear_calendario(
         config, _AlmacenQueFalla(ErrorSecretosTransitorio("base caída")), google.cliente(), cache_tokens=cache
     )
-    with pytest.raises(ErrorAlmacenCalendar):
+    with pytest.raises(ErrorLecturaIntegracion):
         await servicio.token_de_acceso(uuid.uuid4())
     assert cache == {}

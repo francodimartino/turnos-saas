@@ -6,7 +6,7 @@ Vault vive en `vault_supabase` y no se importa desde fuera de este paquete.
 
 from typing import Any
 
-from platform_secrets.errores import AccesoSecretoDenegado, ErrorSecretos
+from platform_secrets.errores import AccesoSecretoDenegado, ErrorSecretos, ErrorSecretosTransitorio
 from platform_secrets.interfaz import AlmacenSecretos, Secreto
 from platform_secrets.vault_supabase import AlmacenVault
 
@@ -20,6 +20,7 @@ __all__ = [
     "AccesoSecretoDenegado",
     "AlmacenSecretos",
     "ErrorSecretos",
+    "ErrorSecretosTransitorio",
     "Secreto",
     "crear_almacen",
 ]
