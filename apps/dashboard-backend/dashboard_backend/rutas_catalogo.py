@@ -42,15 +42,21 @@ Este módulo solo traduce HTTP: las reglas, el SQL y la auditoría están en `ca
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from platform_auth import Permiso
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from platform_auth import IdentidadJWT, Permiso
 from turnos_http import http_desde_error_auth, no_encontrado
 
 from dashboard_backend import catalogo_asignaciones, catalogo_profesionales, catalogo_servicios, conexion_calendar
 from dashboard_backend.catalogo_asignaciones import ErrorAsignacionInexistente
 from dashboard_backend.catalogo_profesionales import ErrorProfesionalInexistente, ErrorSoloOwner
 from dashboard_backend.catalogo_servicios import ErrorServicioInexistente
-from dashboard_backend.dependencias import Transaccion, transaccion, transaccion_con_permiso
+from dashboard_backend.dependencias import (
+    Transaccion,
+    dependencias_de,
+    identidad_actual,
+    transaccion,
+    transaccion_con_permiso,
+)
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_catalogo import (
     ProfesionalIn,
@@ -60,7 +66,7 @@ from dashboard_backend.esquemas_catalogo import (
     ServicioParche,
 )
 from dashboard_backend.respuestas_catalogo import AsignacionOut, ProfesionalOut, ServicioOut
-from dashboard_backend.rutas_calendar import fabrica_calendario
+from dashboard_backend.rutas_calendar import conexion_corta, fabrica_calendario
 
 router = APIRouter(tags=["catalogo"])
 
@@ -72,6 +78,7 @@ Lectura = Annotated[Transaccion, Depends(transaccion)]
 EditaPrecios = Annotated[Transaccion, Depends(tx_edita_precios)]
 GestionaPersonal = Annotated[Transaccion, Depends(tx_gestiona_personal)]
 Fabrica = Annotated[Any, Depends(fabrica_calendario)]
+Identidad = Annotated[IdentidadJWT, Depends(identidad_actual)]
 Limite = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0, le=2_147_483_647)]
 
@@ -187,17 +194,23 @@ async def modificar_profesional(profesional_id: uuid.UUID, datos: ProfesionalPar
 
 
 @router.delete("/profesionales/{profesional_id}", status_code=204, response_class=Response)
-async def borrar_profesional(profesional_id: uuid.UUID, tx: GestionaPersonal, fabrica: Fabrica):
+async def borrar_profesional(profesional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica):
+    dependencias = dependencias_de(request)
+    retiro = None
     try:
         with traducir_errores_db(en_borrado=True):
-            # Un profesional inexistente o de otro negocio es 404 sin tocar Google.
-            await catalogo_profesionales.existe_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
-            # Si tenía Google Calendar conectado, se revoca el token y se borra la integración con su secret. Va
-            # antes del borrado: `tenant_integrations` referencia al profesional y bloquearía el borrado.
-            await conexion_calendar.desconectar(tx.conn, fabrica, profesional_id)
-            await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+            async with dependencias.abrir_con_permiso(identidad, Permiso.GESTIONAR_PERSONAL) as tx:
+                # Un profesional inexistente o de otro negocio es 404 sin tocar nada.
+                await catalogo_profesionales.existe_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+                # La integración de Calendar se borra antes que el profesional (la referencia por FK) y su token se
+                # revoca recién después de confirmar la transacción: si el borrado falla, Google no se toca.
+                _, retiro = await conexion_calendar.retirar(tx.conn, fabrica, profesional_id)
+                await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
     except ErrorProfesionalInexistente:
         raise no_encontrado(PROFESIONAL) from None
+    await conexion_calendar.revocar_retiro(
+        dependencias.abrir_sesion, conexion_corta(request, identidad), fabrica, identidad, profesional_id, retiro
+    )
 
 
 # --- professional_services ----------------------------------------------------------------------------------

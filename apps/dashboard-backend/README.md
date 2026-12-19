@@ -265,9 +265,11 @@ desde el dashboard, no Franco (§2.11.5).
   no manda la cookie de sesión (401). O se corre con `lax`, o la `GOOGLE_OAUTH_REDIRECT_URI` apunta a una página del
   dashboard que hace el `POST /calendar/callback` (mismo sitio, sí lleva cookie).
 - El canje del código con Google ocurre dentro de la transacción de la request (timeout de 10 s del cliente HTTP).
-- **Revocación en Google:** al desconectar un calendario, o al borrar un profesional que lo tenía conectado, se revoca el
-  `refresh_token` en `https://oauth2.googleapis.com/revoke` y recién después se borra la integración y su secret. El
-  scope pedido es solo `calendar.events`.
+- **Revocación en Google:** al desconectar un calendario, o al borrar un profesional que lo tenía conectado, la
+  transacción lee el `refresh_token` y borra la integración y su secret (con un lock por profesional, así dos pedidos
+  simultáneos no revocan dos veces). Recién después de confirmar la transacción se revoca el token en
+  `https://oauth2.googleapis.com/revoke`: si el borrado falla y se deshace, Google no se toca. El scope pedido es solo
+  `calendar.events`.
 
 ### Operación: revocación que falló
 

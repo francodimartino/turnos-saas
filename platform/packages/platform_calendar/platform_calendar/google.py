@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 import httpx
-from platform_secrets import ErrorSecretos, Secreto
+from platform_secrets import AccesoSecretoDenegado, ErrorSecretos, Secreto
 from platform_secrets.interfaz import AlmacenSecretos
 
 from platform_calendar.config import ConfigGoogle
@@ -166,28 +166,26 @@ class CalendarioGoogle(ServicioCalendario):
     def descartar_token(self, integration_id: uuid.UUID) -> None:
         self._tokens.pop(integration_id, None)
 
-    async def revocar_acceso(self, integration_id: uuid.UUID) -> bool:
+    async def refresh_token_de(self, integration_id: uuid.UUID) -> Secreto | None:
         try:
             secreto = await self._almacen.obtener(integration_id)
-        except ErrorSecretos:
-            secreto = None
-        refresh = None
-        if secreto is not None:
-            try:
-                refresh = json.loads(secreto.revelar())["refresh_token"]
-            except Exception:
-                refresh = None
-        if not isinstance(refresh, str) or not refresh:
-            self.descartar_token(integration_id)
-            return False
+        except AccesoSecretoDenegado:
+            return None
+        if secreto is None:
+            return None
         try:
-            resp = await self._http.post(URL_REVOCACION, data={"token": refresh})
+            refresh = json.loads(secreto.revelar())["refresh_token"]
+        except Exception:
+            return None
+        return Secreto(refresh) if isinstance(refresh, str) and refresh else None
+
+    async def revocar_token(self, refresh_token: Secreto) -> None:
+        try:
+            resp = await self._http.post(URL_REVOCACION, data={"token": refresh_token.revelar()})
         except httpx.HTTPError:
             raise ErrorRedCalendar("no se pudo contactar a Google") from None
         if resp.status_code != 200:
             raise ErrorApiCalendar(resp.status_code)
-        self.descartar_token(integration_id)  # revocar el refresh_token invalida también el token de acceso
-        return True
 
     async def token_de_acceso(self, integration_id: uuid.UUID) -> Secreto:
         en_cache = self._tokens.get(integration_id)

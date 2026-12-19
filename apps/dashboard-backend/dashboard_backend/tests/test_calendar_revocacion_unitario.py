@@ -42,6 +42,9 @@ class ConnConProfesionales(ConnCalendar):
             raise pgx.InsufficientPrivilegeError("detalle interno")
         if self.auditoria_falla and "write_audit_log" in sql and args and args[0] == ACCION_FALLO:
             raise ConnectionError("la base no responde")
+        if "pg_advisory_xact_lock" in sql:
+            self.ejecutado.append((sql, args))
+            return None
         if sql == cp.SQL_EXISTE_PROFESIONAL:
             self.ejecutado.append((sql, args))
             tenant_id, professional_id = args
@@ -74,7 +77,9 @@ def _entorno(google=None, fabrica=None):
 
     def _atender(request):
         if str(request.url).endswith("/revoke"):
-            google.confirmado_al_revocar.append("COMMIT" in conn.sentencias())
+            # Confirmada = ninguna transacción (ni savepoint) quedó abierta cuando Google recibió el pedido.
+            s = conn.sentencias()
+            google.confirmado_al_revocar.append(s.count("BEGIN") == s.count("COMMIT") + s.count("ROLLBACK"))
         return atender(request)
 
     google._atender = _atender
@@ -271,7 +276,7 @@ async def test_si_el_borrado_del_profesional_falla_google_no_se_llama():
     r = await _borrar(app, prof)
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "en_uso"
     assert google.pedidos == []
-    assert "ROLLBACK" in conn.sentencias() and "COMMIT" not in conn.sentencias()
+    assert "ROLLBACK" in conn.sentencias()
     assert _fallos(conn) == []
 
 

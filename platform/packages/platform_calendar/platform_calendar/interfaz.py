@@ -118,12 +118,18 @@ class ServicioCalendario(ABC):
         """
 
     @abstractmethod
-    async def revocar_acceso(self, integration_id: uuid.UUID) -> bool:
-        """Revoca en Google el refresh_token de la integración y descarta su token de acceso cacheado.
+    async def refresh_token_de(self, integration_id: uuid.UUID) -> Secreto | None:
+        """El refresh_token de la integración, o `None` si no existe o sus credenciales no se pueden leer.
 
-        Devuelve `False` si la integración no tiene credenciales legibles (no hay nada que revocar). Levanta
-        `ErrorRedCalendar` si no se pudo contactar a Google y `ErrorApiCalendar` si respondió con error. Los mensajes
-        nunca incluyen el token. No borra nada de la base: eso lo hace quien desconecta.
+        Sirve para leerlo antes de borrar la integración y revocarlo en Google después (`revocar_token`).
+        """
+
+    @abstractmethod
+    async def revocar_token(self, refresh_token: Secreto) -> None:
+        """Revoca el refresh_token en Google. No necesita que la integración exista.
+
+        Levanta `ErrorRedCalendar` si no se pudo contactar a Google y `ErrorApiCalendar` si respondió con error.
+        Los mensajes nunca incluyen el token. No toca la base ni la caché de tokens de acceso (`descartar_token`).
         """
 
     @abstractmethod
