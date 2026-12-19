@@ -133,7 +133,7 @@ describe("reservar con sesión en el negocio", () => {
     await escribirDatos();
     await userEvent.click(screen.getByRole("button", { name: "Confirmar la reserva" }));
     expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
-    expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ nombre: "Ana Pérez", telefono: "+5491155500101", acepta_politica: true, version_politica: "provisoria-1" });
+    expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ nombre: "Ana Pérez", telefono: "+5491155500101", acepta_politica: true, version_politica: "2026-12-18" });
     expect(b.cuantas(CODIGOS)).toBe(0);
   });
 
@@ -241,7 +241,7 @@ describe("reservar sin sesión: el código por email", () => {
         nombre: "Ana Pérez",
         telefono: "+5491155500101",
         acepta_politica: true,
-        version_politica: "provisoria-1",
+        version_politica: "2026-12-18",
       },
     ]);
     expect(b.llamadas.map((l) => l.clave).filter((c) => c.startsWith("POST") || c === SESION)).toEqual([SESION, CODIGOS, INICIAR, RESERVAS]);

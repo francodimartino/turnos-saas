@@ -31,10 +31,10 @@ describe("páginas públicas", () => {
     expect(enlace).toHaveAttribute("href", "mailto:hola@agendemos.ar");
   });
 
-  it("/privacidad muestra el aviso de texto provisorio y la versión de la política", () => {
+  it("/privacidad muestra la política y su versión, sin aviso de texto provisorio", () => {
     irA("/privacidad");
     expect(screen.getByRole("heading", { level: 1, name: "Política de privacidad" })).toBeInTheDocument();
-    expect(screen.getByText("TEXTO PROVISORIO: reemplazar por la política redactada")).toBeVisible();
+    expect(screen.queryByText(/provisorio/i)).not.toBeInTheDocument();
     expect(screen.getByTestId("version-politica")).toHaveTextContent(VERSION_POLITICA);
   });
 
