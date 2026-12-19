@@ -4,7 +4,7 @@
 -- pasar de nulo a un valor no tocan nada; la ficha de otro negocio u otra ficha del mismo negocio tampoco.
 -- Se prueba con los roles reales (dashboard_service y web_reservas), sin superusuario.
 begin;
-select plan(24);
+select plan(44);
 
 do $$
 declare
@@ -117,12 +117,39 @@ select is(pg_temp.canales('00000000-0000-0000-0000-000000008501', 'email'), 0::b
   'el canal de email viejo ya no existe: ni el viejo ni el nuevo reciben avisos hasta verificarse');  -- 11
 select is(pg_temp.codigos_vivos('00000000-0000-0000-0000-000000008501'), 0::bigint,
   'los códigos pendientes ligados a la ficha quedaron usados: no sirven para entrar con el email nuevo');  -- 12
-select is((select count(*) from public.codigos_web
-            where tenant_id = '00000000-0000-0000-0000-0000000085a1' and email_hash = repeat('n', 64) and usado_at is null
-              and expira_at > now()), 0::bigint,
-  'no hay código vigente para el hash del email nuevo');  -- 13
+-- Flujo de acceso con la web: el código se busca por el hash del email que escribe la persona (misma consulta que el
+-- backend: el más reciente de ese tenant y ese hash). El hash del email viejo es repeat('a', 64) y el del nuevo,
+-- repeat('9', 64); no hay ningún código sembrado para este último.
+select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000085a1',
+  $q$select count(*)::text from public.codigos_web where tenant_id = '00000000-0000-0000-0000-0000000085a1' and email_hash = repeat('9', 64)$q$),
+  '0', 'pedir o verificar con el email nuevo no encuentra el código del email viejo: no entra a la ficha');
+select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000085a1',
+  $q$select (usado_at is not null)::text from public.codigos_web where tenant_id = '00000000-0000-0000-0000-0000000085a1' and email_hash = repeat('a', 64)
+      order by created_at desc, codigo_hash limit 1$q$),
+  'true', 'el código pendiente del email viejo quedó usado: tampoco sirve con el email viejo');
+select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000085a1',
+  $q$select count(*)::text from public.canales_cliente where identificador = 'nuevo@mail.com' and verificado_at is not null$q$),
+  '0', 'el email nuevo no tiene canal verificado hasta que la persona entre con un código');
 select is((select email from public.end_customers where id = '00000000-0000-0000-0000-000000008501'), 'nuevo@mail.com',
   'el email nuevo queda como dato de la ficha, sin canal verificado');  -- 14
+
+-- Avisos: el destinatario de un aviso al cliente son sus canales verificados (outbox_destinatarios). Con el email
+-- nuevo sin verificar, la ficha 01 no tiene destinatario de email; la 02 (control, sin cambio) sí.
+insert into public.notification_outbox (id, tenant_id, end_customer_id, channel, template) values
+  ('00000000-0000-0000-0000-000000858001', '00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008501', 'email', 'reserva_pendiente'),
+  ('00000000-0000-0000-0000-000000858002', '00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008502', 'email', 'reserva_pendiente');
+select is((select count(*) from public.outbox_destinatarios('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000858001')
+            where canal = 'email'), 0::bigint,
+  'después del cambio el email nuevo no recibe avisos: sin destinatario de email para la ficha');
+select is((select count(*) from public.outbox_destinatarios('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000858002')
+            where canal = 'email'), 1::bigint, 'control: la ficha sin cambio sigue recibiendo avisos por email');
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at)
+  values ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008501', 'email', 'nuevo@mail.com', now());
+select is((select count(*) from public.outbox_destinatarios('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000858001')
+            where canal = 'email' and identificador = 'nuevo@mail.com'), 1::bigint,
+  'una vez que la persona verifica el email nuevo, vuelve a recibir avisos');
+delete from public.canales_cliente where identificador = 'nuevo@mail.com' and tenant_id = '00000000-0000-0000-0000-0000000085a1';
+delete from public.notification_outbox where id in ('00000000-0000-0000-0000-000000858001', '00000000-0000-0000-0000-000000858002');
 
 -- Lo demás no se toca
 select is(pg_temp.sesiones('00000000-0000-0000-0000-000000008502') || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008502', 'email')
@@ -161,6 +188,106 @@ select is(pg_temp.sesiones('00000000-0000-0000-0000-000000008502') || '/' || pg_
 select is(pg_temp.como(null, '00000000-0000-0000-0000-0000000085a1',
   $q$select (public.unir_end_customers_core('00000000-0000-0000-0000-000000008505', '00000000-0000-0000-0000-000000008501', 'staff', '00000000-0000-0000-0000-0000000085f1')->>'canales')$q$),
   '0', 'unir dos fichas con email sigue funcionando');  -- 24
+
+
+-- ---------------------------------------------------------------------------
+-- Casos límite y roles. Fichas nuevas: 06 y 07 (se cruzan el email), 08 (email con mayúsculas), 09 (dos canales de
+-- email), 10 (email inválido), 11 (dos cambios seguidos), 12 (bot_service), 13 (web_reservas), 14 (negocio equivocado).
+-- ---------------------------------------------------------------------------
+insert into public.end_customers (id, tenant_id, name, email) values
+  ('00000000-0000-0000-0000-000000008506', '00000000-0000-0000-0000-0000000085a1', 'Seis', 'cruz1@mail.com'),
+  ('00000000-0000-0000-0000-000000008507', '00000000-0000-0000-0000-0000000085a1', 'Siete', 'cruz2@mail.com'),
+  ('00000000-0000-0000-0000-000000008508', '00000000-0000-0000-0000-0000000085a1', 'Ocho', 'Mixto@Mail.com'),
+  ('00000000-0000-0000-0000-000000008509', '00000000-0000-0000-0000-0000000085a1', 'Nueve', 'dup@mail.com'),
+  ('00000000-0000-0000-0000-000000008510', '00000000-0000-0000-0000-0000000085a1', 'Diez', 'sp@mail.com'),
+  ('00000000-0000-0000-0000-000000008511', '00000000-0000-0000-0000-0000000085a1', 'Once', 'dos@mail.com'),
+  ('00000000-0000-0000-0000-000000008512', '00000000-0000-0000-0000-0000000085a1', 'Doce', 'bot@mail.com'),
+  ('00000000-0000-0000-0000-000000008513', '00000000-0000-0000-0000-0000000085a1', 'Trece', 'web@mail.com'),
+  ('00000000-0000-0000-0000-000000008514', '00000000-0000-0000-0000-0000000085a1', 'Catorce', 'catorce@mail.com');
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
+  ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008506', 'email', 'cruz1@mail.com', now()),
+  ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008507', 'email', 'cruz2@mail.com', now()),
+  ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008508', 'email', 'mixto@mail.com', now()),
+  ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008509', 'email', 'dup@mail.com', now()),
+  ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008509', 'email', 'extra@mail.com', now()),
+  ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008510', 'email', 'sp@mail.com', now()),
+  ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008512', 'email', 'bot@mail.com', now()),
+  ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008513', 'email', 'web@mail.com', now()),
+  ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008514', 'email', 'catorce@mail.com', now());
+insert into public.sesiones_web (tenant_id, end_customer_id, token_hash, expira_at)
+  select '00000000-0000-0000-0000-0000000085a1', e.id, repeat(to_hex(row_number() over (order by e.id) + 100), 32), now() + interval '5 days'
+    from public.end_customers e where e.id in ('00000000-0000-0000-0000-000000008506', '00000000-0000-0000-0000-000000008507', '00000000-0000-0000-0000-000000008508', '00000000-0000-0000-0000-000000008509', '00000000-0000-0000-0000-000000008510', '00000000-0000-0000-0000-000000008511', '00000000-0000-0000-0000-000000008512', '00000000-0000-0000-0000-000000008513', '00000000-0000-0000-0000-000000008514');
+
+-- Email vacío, solo espacios o con espacios: la base lo rechaza y la transacción de ese UPDATE no cierra nada
+select throws_ok($$update public.end_customers set email = '' where id = '00000000-0000-0000-0000-000000008510'$$, '23514', null,
+  'un email vacío se rechaza');
+select throws_ok($$update public.end_customers set email = '   ' where id = '00000000-0000-0000-0000-000000008510'$$, '23514', null,
+  'un email de solo espacios se rechaza');
+select throws_ok($$update public.end_customers set email = ' sp2@mail.com ' where id = '00000000-0000-0000-0000-000000008510'$$, '23514', null,
+  'un email con espacios se rechaza');
+select is(pg_temp.sesiones('00000000-0000-0000-0000-000000008510') || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008510', 'email'), '1/1',
+  'un cambio rechazado no cierra la sesión ni quita el canal (se deshace todo)');
+
+-- Dos fichas del mismo negocio que se cruzan el email (con un paso intermedio, por la unicidad del email)
+select pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a1', $q$update public.end_customers set email = 'paso@mail.com' where id = '00000000-0000-0000-0000-000000008506' returning 1$q$);
+select pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a1', $q$update public.end_customers set email = 'cruz1@mail.com' where id = '00000000-0000-0000-0000-000000008507' returning 1$q$);
+select pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a1', $q$update public.end_customers set email = 'cruz2@mail.com' where id = '00000000-0000-0000-0000-000000008506' returning 1$q$);
+select is(
+  (select string_agg(e.email || ':' || pg_temp.sesiones(e.id) || ':' || pg_temp.canales(e.id, 'email'), ',' order by e.id)
+     from public.end_customers e where e.id in ('00000000-0000-0000-0000-000000008506', '00000000-0000-0000-0000-000000008507')),
+  'cruz2@mail.com:0:0,cruz1@mail.com:0:0',
+  'las dos fichas intercambiaron el email: cada una quedó sin sesiones ni canal, sin errores');
+
+-- El canal guardado está en minúsculas (check de la tabla) y la ficha lo tiene con mayúsculas: se quita igual
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a1', $q$with u as (update public.end_customers set email = 'ocho@mail.com' where id = '00000000-0000-0000-0000-000000008508' returning 1) select count(*)::text from u$q$)
+          || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008508', 'email') || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008508'), '1/0/0',
+  'un email con mayúsculas en la ficha y en minúsculas en el canal: se quitan canal y sesiones');
+
+-- Un canal de email que no es el de la columna no se toca; la unicidad impide el mismo identificador en otra ficha
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a1', $q$with u as (update public.end_customers set email = 'nueve@mail.com' where id = '00000000-0000-0000-0000-000000008509' returning 1) select count(*)::text from u$q$)
+          || '/' || (select string_agg(identificador, ',' order by identificador) from public.canales_cliente where end_customer_id = '00000000-0000-0000-0000-000000008509'),
+  '1/extra@mail.com', 'solo se quita el canal del email anterior: el otro canal de email de la ficha se conserva');
+select throws_ok($$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador)
+  values ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008507', 'email', 'extra@mail.com')$$, '23505', null,
+  'el mismo canal de email no puede colgar de dos fichas del mismo negocio: no hay a quién más tocar');
+
+-- Concurrencia: dos UPDATE del email de la misma ficha. Un UPDATE bloquea la fila hasta su commit y el trigger corre
+-- dentro de esa transacción, así que el segundo espera y después compara contra el email que dejó el primero (en
+-- READ COMMITTED reevalúa la fila): cada cambio cierra lo que haya en ese momento. No hay forma de abrir dos sesiones
+-- de base dentro de una prueba pgTAP, así que se prueba la secuencia equivalente: lo que se abre entre los dos
+-- cambios (la persona del email nuevo entra con un código) lo cierra el segundo.
+select pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a1', $q$update public.end_customers set email = 'dos-a@mail.com' where id = '00000000-0000-0000-0000-000000008511' returning 1$q$);
+insert into public.sesiones_web (tenant_id, end_customer_id, token_hash, expira_at)
+  values ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008511', repeat('f', 64), now() + interval '5 days');
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at)
+  values ('00000000-0000-0000-0000-0000000085a1', '00000000-0000-0000-0000-000000008511', 'email', 'dos-a@mail.com', now());
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a1',
+  $q$with u as (update public.end_customers set email = 'dos-b@mail.com' where id = '00000000-0000-0000-0000-000000008511' returning 1) select count(*)::text from u$q$) || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008511') || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008511', 'email'),
+  '1/0/0', 'un segundo cambio cierra lo que se abrió tras el primero (los UPDATE se serializan por el lock de la fila)');
+
+-- Otros roles de escritura: bot_service y web_reservas tienen UPDATE sobre email y el trigger también corre con ellos
+select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000085a1',
+  $q$with u as (update public.end_customers set email = 'bot2@mail.com' where id = '00000000-0000-0000-0000-000000008512' returning 1) select count(*)::text from u$q$) || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008512') || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008512', 'email'),
+  '1/0/0', 'bot_service cambia el email: el trigger cierra sesiones y quita el canal');
+select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000085a1',
+  $q$with u as (update public.end_customers set email = 'web2@mail.com' where id = '00000000-0000-0000-0000-000000008513' returning 1) select count(*)::text from u$q$) || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008513') || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008513', 'email'),
+  '1/0/0', 'web_reservas cambia el email: el trigger cierra sesiones y quita el canal');
+
+-- Negocio equivocado: con el contexto del otro negocio no se actualiza la fila y el trigger no corre
+select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000085b1',
+  $q$with u as (update public.end_customers set email = 'x1@mail.com' where id = '00000000-0000-0000-0000-000000008514' returning 1) select count(*)::text from u$q$)
+  || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008514', 'email') || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008514'),
+  '0/1/1', 'bot_service del otro negocio no actualiza la ficha ajena ni el trigger le toca sesión o canal');
+select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000085b1',
+  $q$with u as (update public.end_customers set email = 'x2@mail.com' where id = '00000000-0000-0000-0000-000000008514' returning 1) select count(*)::text from u$q$)
+  || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008514', 'email') || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008514'),
+  '0/1/1', 'web_reservas del otro negocio tampoco');
+
+-- Lo que esos roles no pueden hacer por su cuenta: leer o borrar sesiones sin pasar por el trigger
+select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000085a1', 'select count(*) from public.sesiones_web'), 'err 42501',
+  'bot_service no lee sesiones_web');
+select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000085a1', 'delete from public.sesiones_web'), 'err 42501',
+  'web_reservas no borra sesiones_web: el cierre solo ocurre por el trigger definer');
 
 select * from finish();
 rollback;
