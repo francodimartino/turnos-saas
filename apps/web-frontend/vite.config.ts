@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
-    server: { port: 5173 },
+    server: { port: 5175 },
     test: {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],

@@ -22,7 +22,7 @@ BASE = {
     "EMAIL_REMITENTE": "Agendemos <no-responder@agendemos.ar>",
     "LOGIN_IP_HEADER": "CF-Connecting-IP",
 }
-LOCAL = {"WEB_ORIGIN": "http://localhost:5174", "TURNSTILE_SECRET_KEY": None, "LOGIN_IP_HEADER": None}
+LOCAL = {"WEB_ORIGIN": "http://localhost:5175", "TURNSTILE_SECRET_KEY": None, "LOGIN_IP_HEADER": None}
 
 
 def entorno(**cambios):

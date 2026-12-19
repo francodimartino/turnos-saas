@@ -15,7 +15,7 @@ producción, no usa cuentas reales y todo lo que se crea es de prueba: se puede 
 
 Los puertos que usa son propios de este proyecto, así que **no molesta a otros proyectos Supabase** que tengas
 corriendo: 55420 a 55424 (base de datos y Supabase), 8110 a 8112 (servicios), 8120 (simulador de Telegram) y 5173 y 5174
-(pantallas web). Si alguno está ocupado, el comando avisa con un error.
+(pantallas web). Si alguno está ocupado, el comando avisa con un error. La web pública de reservas, si la corrés a mano, usa el 5175 (`WEB_ORIGIN` del web-backend), para no chocar con esas dos pantallas.
 
 ## Levantar todo
 
