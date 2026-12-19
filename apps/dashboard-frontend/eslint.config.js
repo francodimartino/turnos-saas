@@ -30,6 +30,25 @@ export default tseslint.config(
         "error",
         { name: "localStorage", message: "No se guarda la sesión en localStorage (ver README)." },
       ],
+      // Sin HTML crudo ni texto evaluado (XSS, ARCHITECTURE.md §6.1): React escapa lo que se renderiza y eso no se rodea.
+      "no-eval": "error",
+      "no-implied-eval": "error",
+      "no-new-func": "error",
+      "no-script-url": "error",
+      "no-restricted-syntax": [
+        "error",
+        { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: "No se inserta HTML crudo: renderizá el dato como texto." },
+        { selector: "MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]", message: "No se inserta HTML crudo: renderizá el dato como texto." },
+        { selector: "MemberExpression[object.name='document'][property.name=/^(write|writeln)$/]", message: "document.write inserta HTML crudo." },
+        {
+          selector: "JSXAttribute[name.name='href'] > JSXExpressionContainer > :not(TemplateLiteral[quasis.0.value.raw='mailto:'])",
+          message: "Un href armado con un dato solo puede ser un mailto: con una constante; un destino externo pasa por compartido/navegacion.ts, que exige https.",
+        },
+        {
+          selector: "JSXAttribute[name.name='href'] > JSXExpressionContainer > TemplateLiteral[quasis.0.value.raw='mailto:'] > .expressions:not(Identifier[name=/^[A-Z_]+$/])",
+          message: "El mailto: solo admite una constante del propio sitio.",
+        },
+      ],
       "no-restricted-properties": [
         "error",
         { object: "window", property: "localStorage", message: "No se guarda la sesión en localStorage (ver README)." },
@@ -41,6 +60,9 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: {
       "no-restricted-globals": "off",
+      "no-restricted-syntax": "off",
+      // Los tests mandan un javascript: del servidor para comprobar que el código lo rechaza.
+      "no-script-url": "off",
       // vi.waitFor usa el timeout de Vitest (1 s) y no el asyncUtilTimeout de test/setup.ts: bajo carga vence sin que haya un bug.
       "no-restricted-properties": [
         "error",

@@ -421,11 +421,11 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   el host es de donde el bucket público `logos` sirve el logo guardado. Comprobarlo con `curl -sI https://app.<dominio>/` y,
   en el navegador, que `/apariencia` muestra el logo guardado y la vista previa de un archivo elegido, sin errores de CSP
   en la consola. Si el proyecto de Supabase cambia, se actualiza ese host. El admin-frontend no lo lleva ni lo necesita.
-- [ ] La CSP de `apps/dashboard-frontend/vercel.json` y `apps/admin-frontend/vercel.json` tiene hoy `connect-src 'self' https:`
-  (abierto porque el dominio no estaba definido); la de `apps/web-frontend/vercel.json` ya está acotada
-  (`connect-src 'self' https://reservas-api.agendemos.ar https://*.ingest.us.sentry.io`: el backend de la web, ya en el Blueprint, y la ingesta de Sentry). Con el dominio, acotar `connect-src` al backend de ese frontend (`https://api.<dominio>` o
-  `https://admin-api.<dominio>`) y al host de ingesta de Sentry, redeploy y comprobar en la consola del navegador que
-  el login y el envío de errores a Sentry siguen funcionando.
+- [ ] La CSP de los tres frontends es estricta y está fijada por test (`src/seguridad.test.ts`), sin `unsafe-inline` ni
+  `unsafe-eval`, y `connect-src` solo admite el backend de cada uno (`https://api.agendemos.ar` en el dashboard,
+  `https://admin-api.agendemos.ar` en el admin, `https://reservas-api.agendemos.ar` en la web) y la ingesta de Sentry
+  (`https://*.ingest.us.sentry.io`). Si el dominio de un backend cambia, se actualiza en `vercel.json` y en ese test, y se
+  comprueba en la consola del navegador que el login y el envío de errores a Sentry siguen funcionando.
 
 **Backends (Render)**
 
@@ -567,8 +567,8 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 12. **Comprobar.** `GET https://api.<dominio>/health`, `https://admin-api.<dominio>/health`,
     `https://reservas-api.<dominio>/health` y `https://bot.<dominio>/health` responden 200. Iniciar sesión en cada
     frontend. Disparar a mano un Cron Job de cada tipo desde Render y ver que termina en verde.
-13. **CSP del dashboard-frontend.** Verificar que la CSP ya trae `blob:` en `img-src` (vista previa del logo) y acotar
-    `connect-src` con el dominio (ver el checklist).
+13. **CSP del dashboard-frontend.** Verificar que la CSP ya trae `blob:` en `img-src` (vista previa del logo) y que
+    `connect-src` apunta al dominio real del backend (ver el checklist).
 14. **Webhook de Telegram** (una vez por tenant, después de cargar su integración desde el panel admin, que genera el
     `webhook_key` y guarda `bot_token` y `webhook_secret` en el Vault). Desde una terminal, sin dejar el token en el
     historial:

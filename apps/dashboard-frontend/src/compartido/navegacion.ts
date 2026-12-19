@@ -3,7 +3,7 @@ export function irAUrlExterna(url: string): void {
   window.location.assign(url);
 }
 
-/** Solo se sigue una URL https: nunca `javascript:` ni `data:`, aunque la mande el servidor. */
+/** Solo se sigue una URL https: ningún otro esquema (ni script ni datos), aunque la mande el servidor. */
 export function esUrlHttps(url: string): boolean {
   try {
     return new URL(url).protocol === "https:";

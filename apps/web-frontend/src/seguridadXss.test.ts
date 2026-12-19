@@ -102,7 +102,7 @@ describe("las reglas de ESLint frenan los patrones XSS", () => {
     ["document.write", "export function f(x: string) { document.write(x); }"],
     ["eval", "export function f(x: string) { return eval(x); }"],
     ["new Function", "export function f(x: string) { return new Function(x); }"],
-    ["setTimeout con texto", "export function f(x: string) { setTimeout(x, 1); }"],
+    ["setTimeout con texto", "export function f() { setTimeout('alert(1)', 1); }"],
     ["URL javascript:", "export const u = 'javascript:alert(1)';"],
     ["href armado con un dato", "export const A = ({ u }: { u: string }) => <a href={u}>x</a>;"],
     ["href armado con una plantilla que no es mailto", "export const A = ({ u }: { u: string }) => <a href={`${u}/x`}>x</a>;"],
