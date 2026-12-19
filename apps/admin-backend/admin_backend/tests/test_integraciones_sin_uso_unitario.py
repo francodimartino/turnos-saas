@@ -1,0 +1,99 @@
+"""GET /integraciones/calendar-sin-uso: HTTP <-> dominio, sin base real."""
+
+import datetime
+import uuid
+
+import platform_admin as pa
+import pytest
+
+from admin_backend.tests.soporte import app_de_prueba, bearer, http
+
+RUTA = "/integraciones/calendar-sin-uso"
+AHORA = datetime.datetime(2026, 6, 1, 12, 0, tzinfo=datetime.timezone.utc)  # noqa: UP017
+
+
+def _integracion(dias=120):
+    return pa.IntegracionSinUso(
+        integration_id=uuid.uuid4(),
+        tenant_id=uuid.uuid4(),
+        professional_id=uuid.uuid4(),
+        ultimo_uso=AHORA - datetime.timedelta(days=dias),
+        dias_sin_uso=dias,
+    )
+
+
+async def test_lista_con_actor_verificado_y_sin_exponer_credenciales(monkeypatch):
+    visto = {}
+
+    async def listar(pool, **kw):
+        visto.update(kw)
+        return [_integracion(120)]
+
+    monkeypatch.setattr(pa, "listar_integraciones_calendar_sin_uso", listar)
+    app, _, _ = app_de_prueba()
+    admin_id = uuid.uuid4()
+    async with http(app) as c:
+        r = await c.get(f"{RUTA}?dias=45&limit=10", headers=bearer(user_id=admin_id))
+    assert r.status_code == 200
+    cuerpo = r.json()
+    assert set(cuerpo[0]) == {"integration_id", "tenant_id", "professional_id", "ultimo_uso", "dias_sin_uso"}
+    assert cuerpo[0]["dias_sin_uso"] == 120
+    assert visto["actor_id"] == admin_id and visto["dias"] == 45 and visto["limit"] == 10
+
+
+async def test_valores_por_defecto_90_dias_y_200_filas(monkeypatch):
+    visto = {}
+
+    async def listar(pool, **kw):
+        visto.update(kw)
+        return []
+
+    monkeypatch.setattr(pa, "listar_integraciones_calendar_sin_uso", listar)
+    app, _, _ = app_de_prueba()
+    async with http(app) as c:
+        r = await c.get(RUTA, headers=bearer())
+    assert r.status_code == 200 and r.json() == []
+    assert visto["dias"] == 90 and visto["limit"] == 200
+
+
+@pytest.mark.parametrize(
+    "consulta", ["dias=0", "dias=-3", "dias=3651", "dias=abc", "dias=1.5", "limit=0", "limit=501", "limit=x"]
+)
+async def test_parametros_invalidos_son_422_y_nunca_500(monkeypatch, consulta):
+    async def listar(pool, **kw):
+        raise AssertionError("no debe llegar al dominio")
+
+    monkeypatch.setattr(pa, "listar_integraciones_calendar_sin_uso", listar)
+    app, _, _ = app_de_prueba()
+    async with http(app) as c:
+        r = await c.get(f"{RUTA}?{consulta}", headers=bearer())
+    assert r.status_code == 422
+
+
+async def test_un_dato_invalido_del_dominio_es_422(monkeypatch):
+    async def listar(pool, **kw):
+        raise pa.DatosInvalidos("dias inválido")
+
+    monkeypatch.setattr(pa, "listar_integraciones_calendar_sin_uso", listar)
+    app, _, _ = app_de_prueba()
+    async with http(app) as c:
+        r = await c.get(RUTA, headers=bearer())
+    assert r.status_code == 422
+
+
+async def test_exige_sesion_de_platform_admin_con_aal2():
+    app, _, _ = app_de_prueba()
+    async with http(app) as c:
+        sin_token = await c.get(RUTA)
+        no_admin = await c.get(RUTA, headers=bearer(is_platform_admin=False))
+        aal1 = await c.get(RUTA, headers=bearer(aal="aal1"))
+    assert sin_token.status_code in (401, 403)
+    assert no_admin.status_code in (401, 403)
+    assert aal1.status_code in (401, 403)
+
+
+async def test_no_acepta_escrituras():
+    app, _, _ = app_de_prueba()
+    async with http(app) as c:
+        r = await c.post(RUTA, headers=bearer(), json={})
+    assert r.status_code in (403, 405)

@@ -1,0 +1,172 @@
+"""Integraciones de Calendar sin uso hace mas de 90 dias, contra Postgres real con el rol platform_admin.
+
+Cubre los bordes (89, 90 y 91 dias), dos negocios, que no se exponga ninguna credencial y que el rol de solo
+lectura de plataforma lea la fecha de uso pero no la credencial.
+"""
+
+import uuid
+from contextlib import asynccontextmanager
+
+import pytest
+
+pytestmark = pytest.mark.integracion
+
+asyncpg = pytest.importorskip("asyncpg")
+
+from admin_backend.tests.soporte import app_de_prueba, bearer, http  # noqa: E402
+
+RUTA = "/integraciones/calendar-sin-uso"
+
+
+class _PoolDeUnaConexion:
+    def __init__(self, conn):
+        self._conn = conn
+
+    @asynccontextmanager
+    async def acquire(self):
+        yield self._conn
+
+
+@pytest.fixture
+async def admin_id(db_superuser):
+    admin = uuid.uuid4()
+    await db_superuser.execute(
+        "insert into auth.users (id, email) values ($1, $2)", admin, f"{admin.hex[:12]}@prueba.invalid"
+    )
+    await db_superuser.execute("insert into public.platform_admins (auth_user_id) values ($1)", admin)
+    try:
+        yield admin
+    finally:
+        async with db_superuser.transaction():
+            await db_superuser.execute("set local session_replication_role = replica")
+            await db_superuser.execute("delete from public.audit_log where actor_id = $1", admin)
+            await db_superuser.execute("delete from public.platform_admins where auth_user_id = $1", admin)
+            await db_superuser.execute("delete from auth.users where id = $1", admin)
+
+
+@pytest.fixture
+async def app(conectar_como):
+    admin = await conectar_como("platform_admin")
+    app, _, _ = app_de_prueba(pool=_PoolDeUnaConexion(admin))
+    return app
+
+
+async def _negocio(db, nombre):
+    tenant = uuid.uuid4()
+    await db.execute(
+        "insert into public.tenants (id, name, slug) values ($1, $2, $3)", tenant, nombre, f"it-uso-{tenant.hex[:10]}"
+    )
+    return tenant
+
+
+async def _integracion(db, tenant, antiguedad, *, tipo="google_calendar", con_profesional=True):
+    """Crea una integracion con `last_used_at` = ahora - `antiguedad` (un `timedelta`)."""
+    profesional = None
+    if con_profesional:
+        profesional = uuid.uuid4()
+        await db.execute(
+            "insert into public.professionals (id, tenant_id, name) values ($1, $2, 'Prof uso')", profesional, tenant
+        )
+    integracion = uuid.uuid4()
+    config = '{"webhook_key": "k-' + integracion.hex + '"}' if tipo == "telegram_bot" else "{}"
+    await db.execute(
+        "insert into public.tenant_integrations (id, tenant_id, integration_type, professional_id, config, last_used_at)"
+        " values ($1, $2, $3, $4, $5::jsonb, now() - $6::interval)",
+        integracion,
+        tenant,
+        tipo,
+        profesional,
+        config,
+        antiguedad,
+    )
+    return integracion
+
+
+@pytest.fixture
+async def limpiar(db_superuser):
+    tenants: list[uuid.UUID] = []
+    yield tenants
+    for t in tenants:
+        async with db_superuser.transaction():
+            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("delete from public.audit_log where tenant_id = $1", t)
+            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("delete from public.tenant_integrations where tenant_id = $1", t)
+            await db_superuser.execute("delete from public.professionals where tenant_id = $1", t)
+            await db_superuser.execute("delete from public.tenants where id = $1", t)
+
+
+def _dias(dias, horas=0):
+    import datetime
+
+    return datetime.timedelta(days=dias, hours=horas)
+
+
+async def test_bordes_89_90_y_91_dias_con_dos_negocios(app, admin_id, db_superuser, limpiar):
+    a, b = await _negocio(db_superuser, "Uso A"), await _negocio(db_superuser, "Uso B")
+    limpiar.extend([a, b])
+    i89 = await _integracion(db_superuser, a, _dias(89))
+    # 90 dias menos una hora: todavia no pasaron mas de 90 dias
+    i90 = await _integracion(db_superuser, a, _dias(90) - _dias(0, 1))
+    i91 = await _integracion(db_superuser, a, _dias(91))
+    b200 = await _integracion(db_superuser, b, _dias(200))
+    async with http(app) as c:
+        r = await c.get(RUTA + "?limit=500", headers=bearer(user_id=admin_id))
+    assert r.status_code == 200
+    por_id = {f["integration_id"]: f for f in r.json()}
+    assert str(i89) not in por_id and str(i90) not in por_id
+    assert por_id[str(i91)]["tenant_id"] == str(a) and por_id[str(i91)]["dias_sin_uso"] == 91
+    assert por_id[str(b200)]["tenant_id"] == str(b) and por_id[str(b200)]["dias_sin_uso"] == 200
+
+
+async def test_dias_configurable_y_primero_el_mas_viejo(app, admin_id, db_superuser, limpiar):
+    a = await _negocio(db_superuser, "Uso orden")
+    limpiar.append(a)
+    ids = [await _integracion(db_superuser, a, _dias(d)) for d in (40, 400, 120)]
+    async with http(app) as c:
+        r = await c.get(RUTA + "?dias=30&limit=500", headers=bearer(user_id=admin_id))
+    propias = [f["integration_id"] for f in r.json() if f["tenant_id"] == str(a)]
+    assert propias == [str(ids[1]), str(ids[2]), str(ids[0])]
+
+
+async def test_solo_calendar_con_profesional_y_sin_credenciales(app, admin_id, db_superuser, limpiar):
+    a = await _negocio(db_superuser, "Uso tipos")
+    limpiar.append(a)
+    bot = await _integracion(db_superuser, a, _dias(300), tipo="telegram_bot", con_profesional=False)
+    cal = await _integracion(db_superuser, a, _dias(300))
+    async with http(app) as c:
+        r = await c.get(RUTA + "?limit=500", headers=bearer(user_id=admin_id))
+    ids = {f["integration_id"] for f in r.json()}
+    assert str(cal) in ids and str(bot) not in ids
+    texto = r.text
+    for prohibido in ("secret", "token", "config", "webhook_key"):
+        assert prohibido not in texto
+
+
+async def test_sin_integraciones_viejas_devuelve_lista_sin_error(app, admin_id, db_superuser, limpiar):
+    a = await _negocio(db_superuser, "Uso vacio")
+    limpiar.append(a)
+    await _integracion(db_superuser, a, _dias(1))
+    async with http(app) as c:
+        r = await c.get(RUTA + "?dias=3650&limit=500", headers=bearer(user_id=admin_id))
+    assert r.status_code == 200
+    assert all(f["tenant_id"] != str(a) for f in r.json())
+
+
+async def test_el_rol_de_solo_lectura_lee_la_fecha_pero_no_la_credencial(
+    conectar_como, db_superuser, limpiar
+):
+    a = await _negocio(db_superuser, "Uso readonly")
+    limpiar.append(a)
+    integracion = await _integracion(db_superuser, a, _dias(100))
+    ro = await conectar_como("platform_admin_readonly")
+    async with ro.transaction(readonly=True):
+        await ro.execute("select set_config('app.current_tenant_id', $1, true)", str(a))
+        fila = await ro.fetchrow("select last_used_at from public.tenant_integrations where id = $1", integracion)
+    assert fila is not None and fila["last_used_at"] is not None
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        async with ro.transaction(readonly=True):
+            await ro.fetch("select secret_id from public.tenant_integrations")
+    with pytest.raises(asyncpg.PostgresError):
+        async with ro.transaction(readonly=True):
+            await ro.execute("update public.tenant_integrations set last_used_at = now()")
