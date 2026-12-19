@@ -12,6 +12,7 @@ import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
+from http.cookies import SimpleCookie
 
 import pytest
 
@@ -19,18 +20,16 @@ pytestmark = pytest.mark.integracion
 
 pytest.importorskip("asyncpg")
 
+from web_backend import cookie_sesion  # noqa: E402
 from web_backend.app import crear_app as crear_app_web  # noqa: E402
 from web_backend.tests.soporte import config_prueba as config_web  # noqa: E402
 from web_backend.tests.soporte import http as http_web  # noqa: E402
 from web_backend.tests.soporte_acceso import EmailFalso, TurnstileFalso  # noqa: E402
-from web_backend.tests.test_integracion_acceso import _abrir_sesion, _cookie  # noqa: E402
+from web_backend.tests.test_integracion_acceso import _canjear, _cookie, _pedir  # noqa: E402
 
 from dashboard_backend.tests.soporte import ORIGEN, http, token  # noqa: E402
 from dashboard_backend.tests.soporte_clientes import app_clientes, fabrica_de  # noqa: E402
 
-EMAIL_ANA = "ana.perez@ejemplo.test"
-EMAIL_LUIS = "luis.gomez@ejemplo.test"
-EMAIL_NUEVO = "ana.nueva@ejemplo.test"
 SUFIJO_DOMINIO = "@ejemplo.test"
 TABLAS_DEL_NEGOCIO = (
     "notification_outbox",
@@ -80,7 +79,17 @@ async def escenario(db_superuser):
         "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, true)", tenant, owner
     )
     try:
-        yield {"tenant": tenant, "ajeno": ajeno, "owner": owner, "slug": slug}
+        yield {
+            "tenant": tenant,
+            "ajeno": ajeno,
+            "owner": owner,
+            "slug": slug,
+            # Emails propios de cada prueba: los topes de pedidos de código se cuentan por email y por IP.
+            "ana": f"ana.{sufijo}{SUFIJO_DOMINIO}",
+            "luis": f"luis.{sufijo}{SUFIJO_DOMINIO}",
+            "nuevo": f"nueva.{sufijo}{SUFIJO_DOMINIO}",
+            "ip": ".".join(str(b) for b in (10, *tenant.bytes[:3])),
+        }
     finally:
         tenants = [tenant, ajeno]
         for tabla in TABLAS_DEL_NEGOCIO:
@@ -123,7 +132,13 @@ async def web(conectar_como, escenario):
 
 async def _entrar(web, escenario, email):
     """La persona entra a la web con un código a `email`: devuelve su cookie de sesión."""
-    return _cookie(await _abrir_sesion(web, escenario["slug"], escenario["tenant"], email=email), escenario["tenant"])
+    slug, ip = escenario["slug"], escenario["ip"]
+    assert (await _pedir(web, slug, email=email, ip=ip)).status_code == 202
+    r = await _canjear(web, slug, web.state.cliente_email.ultimo_codigo(), email=email, ip=ip)
+    assert r.status_code == 200, r.text
+    return _cookie(
+        SimpleCookie(r.headers["set-cookie"])[cookie_sesion.nombre(escenario["tenant"])].value, escenario["tenant"]
+    )
 
 
 async def _ficha_de(db, escenario, email):
@@ -182,18 +197,18 @@ async def _sesiones(db, ficha) -> int:
 async def test_cambiar_el_email_cierra_la_sesion_web_y_el_aviso_deja_de_ir_al_email_viejo(
     panel, web, escenario, db_superuser
 ):
-    cookie = await _entrar(web, escenario, EMAIL_ANA)
-    ficha = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
+    cookie = await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
     aviso = await _encolar_aviso(db_superuser, escenario, ficha)
     assert (await _mis_datos(web, escenario, cookie)).status_code == 200
-    assert await _destinatarios(db_superuser, escenario, aviso) == [("email", EMAIL_ANA)]
+    assert await _destinatarios(db_superuser, escenario, aviso) == [("email", escenario["ana"])]
     forma_antes = set((await _detalle(panel, escenario, ficha)).keys())
 
     r = await _patch(panel, escenario, ficha, {"email": " Ana.Nueva@Ejemplo.test "})
 
     assert r.status_code == 200, r.text
     assert set(r.json().keys()) == forma_antes
-    assert r.json()["email"] == EMAIL_NUEVO
+    assert r.json()["email"] == escenario["nuevo"]
     assert r.json()["canales"] == []
     # La web: la sesión de antes ya no existe.
     assert (await _mis_datos(web, escenario, cookie)).status_code == 401
@@ -212,26 +227,26 @@ async def test_cambiar_el_email_cierra_la_sesion_web_y_el_aviso_deja_de_ir_al_em
 async def test_el_email_nuevo_queda_sin_verificar_hasta_que_la_persona_entra_con_un_codigo(
     panel, web, escenario, db_superuser
 ):
-    await _entrar(web, escenario, EMAIL_ANA)
-    ficha = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
+    await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
     aviso = await _encolar_aviso(db_superuser, escenario, ficha)
-    assert (await _patch(panel, escenario, ficha, {"email": EMAIL_NUEVO})).status_code == 200
+    assert (await _patch(panel, escenario, ficha, {"email": escenario["nuevo"]})).status_code == 200
 
     # Antes de entrar: la ficha tiene el email nuevo y ningún canal verificado.
     assert (await _detalle(panel, escenario, ficha))["canales"] == []
     assert await _destinatarios(db_superuser, escenario, aviso) == []
 
     # La persona entra con el email nuevo: es la misma ficha y recién ahí el canal queda verificado.
-    cookie_nueva = await _entrar(web, escenario, EMAIL_NUEVO)
+    cookie_nueva = await _entrar(web, escenario, escenario["nuevo"])
     assert (await _mis_datos(web, escenario, cookie_nueva)).status_code == 200
-    assert await _ficha_de(db_superuser, escenario, EMAIL_NUEVO) == ficha
-    assert await _canales(db_superuser, ficha) == [("email", EMAIL_NUEVO, True)]
-    assert await _destinatarios(db_superuser, escenario, aviso) == [("email", EMAIL_NUEVO)]
+    assert await _ficha_de(db_superuser, escenario, escenario["nuevo"]) == ficha
+    assert await _canales(db_superuser, ficha) == [("email", escenario["nuevo"], True)]
+    assert await _destinatarios(db_superuser, escenario, aviso) == [("email", escenario["nuevo"])]
 
 
 async def test_quitar_el_email_tambien_cierra_el_acceso(panel, web, escenario, db_superuser):
-    cookie = await _entrar(web, escenario, EMAIL_ANA)
-    ficha = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
+    cookie = await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
 
     r = await _patch(panel, escenario, ficha, {"email": None})
 
@@ -242,25 +257,25 @@ async def test_quitar_el_email_tambien_cierra_el_acceso(panel, web, escenario, d
 
 
 async def test_no_cierra_nada_si_el_email_no_cambia_de_verdad(panel, web, escenario, db_superuser):
-    cookie = await _entrar(web, escenario, EMAIL_ANA)
-    ficha = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
+    cookie = await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
 
     # Mismo email (con otras mayúsculas y espacios), otro campo y sin enviar el email: ninguno cambia el email.
     for cuerpo in ({"email": " ANA.PEREZ@ejemplo.test "}, {"name": "Ana P."}, {"phone": "+54 9 11 5550-0110"}):
         r = await _patch(panel, escenario, ficha, cuerpo)
         assert r.status_code == 200, r.text
         assert (await _mis_datos(web, escenario, cookie)).status_code == 200
-        assert await _canales(db_superuser, ficha) == [("email", EMAIL_ANA, True)]
+        assert await _canales(db_superuser, ficha) == [("email", escenario["ana"], True)]
 
 
 # --- errores de dominio, sin 500 y sin cerrar nada ----------------------------------------------------------------
 
 
 async def test_el_email_de_otra_ficha_del_negocio_es_409_y_no_cierra_nada(panel, web, escenario, db_superuser):
-    cookie_ana = await _entrar(web, escenario, EMAIL_ANA)
-    cookie_luis = await _entrar(web, escenario, EMAIL_LUIS)
-    ana = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
-    luis = await _ficha_de(db_superuser, escenario, EMAIL_LUIS)
+    cookie_ana = await _entrar(web, escenario, escenario["ana"])
+    cookie_luis = await _entrar(web, escenario, escenario["luis"])
+    ana = await _ficha_de(db_superuser, escenario, escenario["ana"])
+    luis = await _ficha_de(db_superuser, escenario, escenario["luis"])
 
     r = await _patch(panel, escenario, luis, {"email": "ANA.Perez@Ejemplo.test"})
 
@@ -272,8 +287,8 @@ async def test_el_email_de_otra_ficha_del_negocio_es_409_y_no_cierra_nada(panel,
     }
     for cookie in (cookie_ana, cookie_luis):
         assert (await _mis_datos(web, escenario, cookie)).status_code == 200
-    assert await _canales(db_superuser, luis) == [("email", EMAIL_LUIS, True)]
-    assert await _ficha_de(db_superuser, escenario, EMAIL_LUIS) == luis
+    assert await _canales(db_superuser, luis) == [("email", escenario["luis"], True)]
+    assert await _ficha_de(db_superuser, escenario, escenario["luis"]) == luis
     assert (
         await db_superuser.fetchval(
             "select count(*) from public.audit_log where action = 'customer_updated' and tenant_id = $1",
@@ -299,21 +314,21 @@ async def test_el_email_de_otra_ficha_del_negocio_es_409_y_no_cierra_nada(panel,
     ids=["vacio", "espacios", "sin_arroba", "sin_punto", "con_espacio", "no_ascii", "nul", "salto", "255"],
 )
 async def test_un_email_invalido_es_422_y_no_cierra_nada(panel, web, escenario, db_superuser, email):
-    cookie = await _entrar(web, escenario, EMAIL_ANA)
-    ficha = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
+    cookie = await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
 
     r = await _patch(panel, escenario, ficha, {"email": email})
 
     assert r.status_code == 422, r.text
     assert email.strip() == "" or email not in r.text
     assert (await _mis_datos(web, escenario, cookie)).status_code == 200
-    assert await _canales(db_superuser, ficha) == [("email", EMAIL_ANA, True)]
-    assert await _ficha_de(db_superuser, escenario, EMAIL_ANA) == ficha
+    assert await _canales(db_superuser, ficha) == [("email", escenario["ana"], True)]
+    assert await _ficha_de(db_superuser, escenario, escenario["ana"]) == ficha
 
 
 async def test_un_email_de_254_caracteres_es_valido_y_cierra_el_acceso(panel, web, escenario, db_superuser):
-    cookie = await _entrar(web, escenario, EMAIL_ANA)
-    ficha = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
+    cookie = await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
     largo = "a" * (254 - len(SUFIJO_DOMINIO)) + SUFIJO_DOMINIO
 
     r = await _patch(panel, escenario, ficha, {"email": largo})
@@ -327,27 +342,29 @@ async def test_una_ficha_inexistente_ajena_o_anonimizada_es_404_o_409_sin_500(pa
     ajena = await db_superuser.fetchval(
         "insert into public.end_customers (tenant_id, email) values ($1, $2) returning id",
         escenario["ajeno"],
-        EMAIL_LUIS,
+        escenario["luis"],
     )
-    await _entrar(web, escenario, EMAIL_ANA)
-    anonimizada = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
+    await _entrar(web, escenario, escenario["ana"])
+    anonimizada = await _ficha_de(db_superuser, escenario, escenario["ana"])
     await db_superuser.execute("select public.anonymize_end_customer($1)", anonimizada)
 
-    assert (await _patch(panel, escenario, uuid.uuid4(), {"email": EMAIL_NUEVO})).status_code == 404
-    assert (await _patch(panel, escenario, ajena, {"email": EMAIL_NUEVO})).status_code == 404
-    r = await _patch(panel, escenario, anonimizada, {"email": EMAIL_NUEVO})
+    assert (await _patch(panel, escenario, uuid.uuid4(), {"email": escenario["nuevo"]})).status_code == 404
+    assert (await _patch(panel, escenario, ajena, {"email": escenario["nuevo"]})).status_code == 404
+    r = await _patch(panel, escenario, anonimizada, {"email": escenario["nuevo"]})
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "cliente_anonimizado"
-    assert await db_superuser.fetchval("select email from public.end_customers where id = $1", ajena) == EMAIL_LUIS
+    assert (
+        await db_superuser.fetchval("select email from public.end_customers where id = $1", ajena) == escenario["luis"]
+    )
 
 
 async def test_el_mismo_email_en_otro_negocio_no_choca_ni_toca_sus_sesiones(panel, web, escenario, db_superuser):
-    cookie = await _entrar(web, escenario, EMAIL_ANA)
-    ficha = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
+    cookie = await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
     await db_superuser.execute(
-        "insert into public.end_customers (tenant_id, email) values ($1, $2)", escenario["ajeno"], EMAIL_NUEVO
+        "insert into public.end_customers (tenant_id, email) values ($1, $2)", escenario["ajeno"], escenario["nuevo"]
     )
 
-    r = await _patch(panel, escenario, ficha, {"email": EMAIL_NUEVO})
+    r = await _patch(panel, escenario, ficha, {"email": escenario["nuevo"]})
 
     assert r.status_code == 200, r.text
     assert (await _mis_datos(web, escenario, cookie)).status_code == 401
@@ -356,10 +373,10 @@ async def test_el_mismo_email_en_otro_negocio_no_choca_ni_toca_sus_sesiones(pane
 async def test_dos_ediciones_a_la_vez_con_el_mismo_email_dejan_una_ficha_y_un_409(
     conectar_como, escenario, web, db_superuser
 ):
-    await _entrar(web, escenario, EMAIL_ANA)
-    await _entrar(web, escenario, EMAIL_LUIS)
-    ana = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
-    luis = await _ficha_de(db_superuser, escenario, EMAIL_LUIS)
+    await _entrar(web, escenario, escenario["ana"])
+    await _entrar(web, escenario, escenario["luis"])
+    ana = await _ficha_de(db_superuser, escenario, escenario["ana"])
+    luis = await _ficha_de(db_superuser, escenario, escenario["luis"])
     paneles = []
     for _ in range(2):
         conn = await conectar_como("dashboard_service")
@@ -367,8 +384,8 @@ async def test_dos_ediciones_a_la_vez_con_el_mismo_email_dejan_una_ficha_y_un_40
         paneles.append(app)
 
     respuestas = await asyncio.gather(
-        _patch(paneles[0], escenario, ana, {"email": EMAIL_NUEVO}),
-        _patch(paneles[1], escenario, luis, {"email": EMAIL_NUEVO}),
+        _patch(paneles[0], escenario, ana, {"email": escenario["nuevo"]}),
+        _patch(paneles[1], escenario, luis, {"email": escenario["nuevo"]}),
     )
 
     assert sorted(r.status_code for r in respuestas) == [200, 409], [r.text for r in respuestas]
@@ -378,7 +395,7 @@ async def test_dos_ediciones_a_la_vez_con_el_mismo_email_dejan_una_ficha_y_un_40
         await db_superuser.fetchval(
             "select count(*) from public.end_customers where tenant_id = $1 and lower(email) = $2",
             escenario["tenant"],
-            EMAIL_NUEVO,
+            escenario["nuevo"],
         )
         == 1
     )
@@ -388,10 +405,10 @@ async def test_dos_ediciones_a_la_vez_con_el_mismo_email_dejan_una_ficha_y_un_40
 
 
 async def test_el_audit_log_registra_el_cambio_sin_ningun_email_en_claro(panel, web, escenario, db_superuser):
-    await _entrar(web, escenario, EMAIL_ANA)
-    ficha = await _ficha_de(db_superuser, escenario, EMAIL_ANA)
+    await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
 
-    assert (await _patch(panel, escenario, ficha, {"email": EMAIL_NUEVO})).status_code == 200
+    assert (await _patch(panel, escenario, ficha, {"email": escenario["nuevo"]})).status_code == 200
 
     filas = await db_superuser.fetch(
         "select action, entity, entity_id, actor_type, to_jsonb(a)::text as fila, metadata::text as metadata "
@@ -402,4 +419,4 @@ async def test_el_audit_log_registra_el_cambio_sin_ningun_email_en_claro(panel, 
     fila = filas[0]
     assert (fila["entity"], fila["entity_id"], fila["actor_type"]) == ("end_customers", ficha, "staff")
     assert json.loads(fila["metadata"]) == {"campos": ["email"]}
-    assert EMAIL_ANA not in fila["fila"] and EMAIL_NUEVO not in fila["fila"]
+    assert escenario["ana"] not in fila["fila"] and escenario["nuevo"] not in fila["fila"]
