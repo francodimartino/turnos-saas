@@ -43,9 +43,10 @@ describe("security.txt publicado", () => {
 });
 
 describe("SECURITY.md", () => {
-  it("indica la casilla de la constante única y el reporte privado de GitHub", () => {
+  it("indica la casilla de la constante única como canal principal y el reporte de GitHub como alternativa", () => {
     expect(SECURITY_MD).toContain(EMAIL_SEGURIDAD);
     expect(SECURITY_MD).toMatch(/Report a vulnerability/);
+    expect(SECURITY_MD).toMatch(/mientras el repositorio sea público/);
   });
 
   it("promete respuesta en 72 horas y no ofrece recompensa", () => {

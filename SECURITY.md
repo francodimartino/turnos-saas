@@ -4,8 +4,8 @@
 
 Si encontraste un problema de seguridad, avisanos de forma privada. No abras un issue ni un pull request público.
 
-1. **Canal principal:** el reporte privado de vulnerabilidades de GitHub (pestaña *Security* del repositorio, botón *Report a vulnerability*).
-2. **Alternativa:** un email a `seguridad@agendemos.ar`.
+1. **Canal principal:** un email a `seguridad@agendemos.ar`. Siempre está disponible.
+2. **Alternativa:** mientras el repositorio sea público, el reporte privado de vulnerabilidades de GitHub (pestaña *Security* del repositorio, botón *Report a vulnerability*).
 
 Incluí lo que puedas: qué encontraste, dónde, los pasos para reproducirlo y qué impacto creés que tiene. No incluyas datos personales reales de otras personas.
 
