@@ -318,3 +318,21 @@ def test_dependabot_tiene_cuarentena_de_siete_dias_en_todos_los_ecosistemas():
 def test_cada_frontend_declara_la_cuarentena_de_npm(carpeta):
     npmrc = (RAIZ / carpeta / ".npmrc").read_text(encoding="utf-8")
     assert re.search(r"^min-release-age=7$", npmrc, flags=re.M)
+
+
+def test_main_sin_fecha_explicita_usa_el_reloj(tmp_path, capsys):
+    exc = _excepciones(tmp_path)
+    informe = _escribir(tmp_path, "pip.json", _pip())
+    codigo, out, _ = _correr(capsys, "--excepciones", exc, "--pip", informe)
+    assert codigo == 0 and "sin hallazgos bloqueantes" in out
+
+
+@pytest.mark.parametrize(
+    "carpeta",
+    ["apps/dashboard-frontend", "apps/admin-frontend", "apps/web-frontend", "platform/admin-frontend-template"],
+)
+def test_solo_esbuild_y_fsevents_tienen_script_de_instalacion(carpeta):
+    # Respalda el `npm ci --ignore-scripts` del CI: si aparece otro paquete con script, hay que revisarlo.
+    lock = json.loads((RAIZ / carpeta / "package-lock.json").read_text(encoding="utf-8"))
+    con_script = {ruta for ruta, p in lock["packages"].items() if p.get("hasInstallScript")}
+    assert con_script <= {"node_modules/esbuild", "node_modules/fsevents"}

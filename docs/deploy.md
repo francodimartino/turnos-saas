@@ -441,6 +441,14 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] Los servicios instalan desde `requirements.lock` (ver "Lock de dependencias", donde también está cómo
   regenerarlo); `requirements-dev.lock` es solo del CI y del desarrollo local.
 
+**Auditoría de dependencias**
+
+- `.github/workflows/auditoria-dependencias.yml` audita los locks de Python (`pip-audit`) y los de npm (`npm audit`) en cada PR y una vez por semana. Bloquean las vulnerabilidades altas y críticas (en Python, todas) que no tengan una excepción vigente en `.github/auditoria-excepciones.json`.
+- Cada excepción exige `id`, `motivo` y `vence` (YYYY-MM-DD, hasta 90 días adelante). Al vencer, el job falla: se sube la versión afectada (lo preferible), o se renueva con el motivo actualizado, o se quita.
+- `.github/workflows/scorecard.yml` corre OpenSSF Scorecard cada semana; el informe queda como artefacto de la corrida (se ve en Actions).
+- Instalación sin scripts: los frontends usan `npm ci --ignore-scripts`. Los únicos paquetes con script de instalación en los lockfiles son `esbuild` (trae su binario como paquete opcional por plataforma; el script solo lo valida) y `fsevents` (solo macOS, no se instala en Linux). Con la opción, lint, typecheck, tests y build de los tres frontends pasan; `tests/test_auditoria_dependencias.py` falla si aparece otro paquete con script de instalación sin revisar.
+- Cuarentena de versiones: `cooldown` de 7 días en `dependabot.yml` (las actualizaciones de seguridad no esperan) y `min-release-age=7` en el `.npmrc` de cada frontend (npm 11.10 o superior; las anteriores lo ignoran).
+
 **Supabase**
 
 - [ ] Configuración de Auth del proyecto hosteado cargada y verificada según "Supabase Auth" (Auth Hook, plantilla de

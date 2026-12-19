@@ -196,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
             flujo.reconfigure(encoding="utf-8", errors="replace")
     try:
         try:
-            hoy = dt.date.fromisoformat(args.hoy) if args.hoy else dt.datetime.now(dt.UTC).date()
+            hoy = dt.date.fromisoformat(args.hoy) if args.hoy else dt.datetime.now(dt.timezone.utc).date()  # noqa: UP017 (dt.UTC no existe en 3.10)
         except ValueError as exc:
             raise ErrorAuditoria("fecha_invalida", "--hoy debe ser YYYY-MM-DD") from exc
         if not args.pip and not args.npm:
