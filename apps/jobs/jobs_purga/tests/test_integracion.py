@@ -379,3 +379,15 @@ async def test_con_storage_caido_el_tenant_queda_purging_y_la_corrida_siguiente_
     assert await _correr_job(entorno, storage.borrador()) == 0
     assert storage.borrados == [ruta_v]  # las cuentas ya no estaban: la ruta llegó en la fila sin cuenta
     assert (await _tenant(db_superuser, escenario["v"]))["status"] == "purged"
+
+
+async def test_con_el_bucket_de_logos_inexistente_el_tenant_queda_purging_y_el_job_falla(
+    entorno, db_superuser, escenario
+):
+    await _poner_logo(db_superuser, escenario["v"])
+    storage = StorageFalso()
+    storage.estado = 404  # el borrado y la consulta del bucket responden 404: el bucket no existe
+
+    assert await _correr_job(entorno, storage.borrador()) != 0
+    assert entorno[3].estados == ["in_progress", "error"]
+    assert (await _tenant(db_superuser, escenario["v"]))["status"] == "purging"

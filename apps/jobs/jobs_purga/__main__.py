@@ -49,9 +49,10 @@ async def _correr() -> ResultadoJob:
     config_google = config_google_desde_entorno()  # falla al arrancar si quedó a medias o es insegura
     cliente_auth = SupabaseAuthAdmin.desde_entorno(os.environ)
     borrar_logo = borrador_desde_entorno(os.environ)  # el cliente de Storage se crea una vez, al arrancar
-    # statement_cache_size=0: compatible con el pooler de Supabase en modo transacción (§4.3).
-    pool = await crear_pool(dsn, statement_cache_size=0, servicio="jobs")
+    pool = None
     try:
+        # statement_cache_size=0: compatible con el pooler de Supabase en modo transacción (§4.3).
+        pool = await crear_pool(dsn, statement_cache_size=0, servicio="jobs")
         async with httpx.AsyncClient(timeout=15.0) as http:
             return await ejecutar_job(
                 pool,
@@ -62,8 +63,9 @@ async def _correr() -> ResultadoJob:
                 borrar_logo=borrar_logo,
             )
     finally:
-        await borrar_logo.cerrar()
-        await pool.close()
+        await borrar_logo.cerrar()  # también si falla crear el pool
+        if pool is not None:
+            await pool.close()
 
 
 async def _con_monitor() -> ResultadoJob:

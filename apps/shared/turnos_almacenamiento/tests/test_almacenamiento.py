@@ -384,3 +384,22 @@ async def test_otros_estados_de_error_al_borrar_no_son_objeto_no_encontrado(esta
     with pytest.raises(AlmacenamientoNoDisponible) as e:
         await _cliente(lambda req: httpx.Response(estado)).borrar_ruta(TENANT, f"{TENANT}/logo-{ID}.png")
     assert not isinstance(e.value, ObjetoNoEncontrado)
+
+
+async def test_existe_bucket_consulta_el_bucket_configurado_con_la_clave():
+    pedidos = []
+
+    def handler(req):
+        pedidos.append(req)
+        return httpx.Response(200, json={"id": "logos"})
+
+    assert await _cliente(handler).existe_bucket() is True
+    (req,) = pedidos
+    assert req.method == "GET" and req.url.path.endswith("/storage/v1/bucket/logos")
+    assert req.headers["authorization"] == f"Bearer {CLAVE}"
+
+
+async def test_existe_bucket_es_false_con_404_y_lanza_con_otras_fallas():
+    assert await _cliente(lambda req: httpx.Response(404, json={})).existe_bucket() is False
+    with pytest.raises(AlmacenamientoNoDisponible):
+        await _cliente(lambda req: httpx.Response(500)).existe_bucket()

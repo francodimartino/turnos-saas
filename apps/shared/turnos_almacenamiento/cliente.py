@@ -259,6 +259,14 @@ class ClienteAlmacenamiento:
         if rutas:
             await self._pedir("DELETE", self._url("object", self._bucket), json={"prefixes": rutas})
 
+    async def existe_bucket(self) -> bool:
+        """True si el bucket configurado existe; False si el proveedor responde 404. Otra falla lanza."""
+        try:
+            await self._pedir("GET", self._url("bucket", self._bucket))
+        except ObjetoNoEncontrado:
+            return False
+        return True
+
     async def borrar_ruta(self, tenant_id: Any, ruta: str) -> None:
         """Borra un objeto concreto del logo del negocio (su ruta tiene que ser de ese negocio)."""
         await self._borrar_rutas([_validar_ruta(tenant_id, ruta)])

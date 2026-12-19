@@ -18,6 +18,7 @@ from jobs_purga.logos import (
     BUCKET_LOGOS,
     TIMEOUT_STORAGE_SEG,
     BorradorLogos,
+    BucketLogosInexistente,
     borrador_desde_entorno,
 )
 
@@ -51,10 +52,50 @@ async def test_borra_la_ruta_del_tenant_en_el_bucket_de_logos_con_la_clave():
     assert req.headers["authorization"] == f"Bearer {CLAVE}"
 
 
-async def test_un_404_es_exito_porque_el_logo_ya_estaba_borrado():
+def _storage_con_bucket(peticiones, *, bucket_existe: bool, estado_bucket: int | None = None):
+    """DELETE del objeto responde 404; la consulta del bucket responde según el caso."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        peticiones.append(req)
+        if req.method == "DELETE":
+            return httpx.Response(404, json={"message": "no existe"})
+        if estado_bucket is not None:
+            return httpx.Response(estado_bucket, json={})
+        return httpx.Response(200 if bucket_existe else 404, json={})
+
+    return handler
+
+
+async def test_un_404_de_objeto_con_bucket_existente_es_exito_porque_el_logo_ya_estaba_borrado():
     reqs: list[httpx.Request] = []
-    await _borrador(_respuesta(reqs, 404, {"message": "no existe"}))(TENANT, RUTA)  # no lanza
-    assert len(reqs) == 1
+    await _borrador(_storage_con_bucket(reqs, bucket_existe=True))(TENANT, RUTA)  # no lanza
+    assert [r.method for r in reqs] == ["DELETE", "GET"]
+    assert reqs[1].url.path == f"/storage/v1/bucket/{BUCKET_LOGOS}"
+
+
+async def test_un_404_con_bucket_inexistente_no_es_exito_y_lanza(caplog):
+    reqs: list[httpx.Request] = []
+    with caplog.at_level(logging.DEBUG), pytest.raises(BucketLogosInexistente) as e:
+        await _borrador(_storage_con_bucket(reqs, bucket_existe=False))(TENANT, RUTA)
+    assert isinstance(e.value, AlmacenamientoNoDisponible)
+    assert "logo_ya_borrado" not in caplog.text
+    assert CLAVE not in str(e.value)
+
+
+@pytest.mark.parametrize("estado", [401, 403, 500, 503])
+async def test_si_no_se_puede_confirmar_el_bucket_tras_un_404_lanza_y_no_cuenta_como_exito(estado):
+    with pytest.raises(AlmacenamientoNoDisponible):
+        await _borrador(_storage_con_bucket([], bucket_existe=True, estado_bucket=estado))(TENANT, RUTA)
+
+
+async def test_un_corte_de_red_al_confirmar_el_bucket_lanza():
+    def handler(req):
+        if req.method == "DELETE":
+            return httpx.Response(404, json={})
+        raise httpx.ConnectError("sin red")
+
+    with pytest.raises(AlmacenamientoSinRespuesta):
+        await _borrador(handler)(TENANT, RUTA)
 
 
 @pytest.mark.parametrize("estado", [400, 401, 403, 500, 502, 503])
