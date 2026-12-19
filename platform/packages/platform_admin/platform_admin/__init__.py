@@ -26,7 +26,12 @@ from platform_admin.errores import (
     TransicionInvalida,
 )
 from platform_admin.facturacion import NO_TOCAR, Facturacion, editar_facturacion, obtener_facturacion
-from platform_admin.integraciones import ResultadoIntegracion, cargar_integracion_tenant
+from platform_admin.integraciones import (
+    IntegracionSinUso,
+    ResultadoIntegracion,
+    cargar_integracion_tenant,
+    listar_integraciones_calendar_sin_uso,
+)
 from platform_admin.notificaciones import (
     NotificacionConProblema,
     ProblemasNotificaciones,
@@ -77,7 +82,9 @@ __all__ = [
     "EntradaAudit",
     "Facturacion",
     "IntegracionNoSoportada",
+    "IntegracionSinUso",
     "LimpiezaNoPendiente",
+    "listar_integraciones_calendar_sin_uso",
     "ResultadoCadena",
     "descartar_limpieza_calendar",
     "verificar_cadena_audit",

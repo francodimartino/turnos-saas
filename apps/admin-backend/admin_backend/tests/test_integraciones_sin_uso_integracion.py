@@ -70,7 +70,8 @@ async def _integracion(db, tenant, antiguedad, *, tipo="google_calendar", con_pr
     integracion = uuid.uuid4()
     config = '{"webhook_key": "k-' + integracion.hex + '"}' if tipo == "telegram_bot" else "{}"
     await db.execute(
-        "insert into public.tenant_integrations (id, tenant_id, integration_type, professional_id, config, last_used_at)"
+        "insert into public.tenant_integrations"
+        " (id, tenant_id, integration_type, professional_id, config, last_used_at)"
         " values ($1, $2, $3, $4, $5::jsonb, now() - $6::interval)",
         integracion,
         tenant,
@@ -153,9 +154,7 @@ async def test_sin_integraciones_viejas_devuelve_lista_sin_error(app, admin_id, 
     assert all(f["tenant_id"] != str(a) for f in r.json())
 
 
-async def test_el_rol_de_solo_lectura_lee_la_fecha_pero_no_la_credencial(
-    conectar_como, db_superuser, limpiar
-):
+async def test_el_rol_de_solo_lectura_lee_la_fecha_pero_no_la_credencial(conectar_como, db_superuser, limpiar):
     a = await _negocio(db_superuser, "Uso readonly")
     limpiar.append(a)
     integracion = await _integracion(db_superuser, a, _dias(100))

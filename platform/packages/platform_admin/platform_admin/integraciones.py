@@ -13,16 +13,22 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from platform_secrets import Secreto, crear_almacen
 from platform_tenancy import admin_tx
 
 from platform_admin._json import decodificar
+from platform_admin.auditoria import validar_paginacion
 from platform_admin.errores import BotYaConectado, DatosInvalidos, IntegracionNoSoportada, TenantNoEncontrado
 
 TIPO_TELEGRAM = "telegram_bot"
 _POR_PROFESIONAL = frozenset({"google_calendar"})
+UTC = timezone.utc  # noqa: UP017  (datetime.UTC existe desde 3.11)
+DIAS_SIN_USO_POR_DEFECTO = 90
+DIAS_SIN_USO_MAXIMO = 3650
+_LIMITE_POR_DEFECTO = 200
 _CLAVES_DE_CREDENCIAL = frozenset(
     {
         "bot_token",
@@ -213,3 +219,56 @@ async def _guardar(
         integration_type=integration_type,
         webhook_key=configuracion["webhook_key"],
     )
+
+
+@dataclass(frozen=True)
+class IntegracionSinUso:
+    """Una integración de Calendar sin uso reciente. Nunca lleva la credencial ni la configuración."""
+
+    integration_id: uuid.UUID
+    tenant_id: uuid.UUID
+    professional_id: uuid.UUID
+    ultimo_uso: datetime
+    dias_sin_uso: int
+
+
+# Solo lectura y solo columnas no sensibles: ni `secret_id` ni `config`. `<` estricto: un uso de exactamente
+# `dias` días atrás todavía no es "más de `dias` días".
+_SQL_SIN_USO = (
+    "select id as integration_id, tenant_id, professional_id, last_used_at "
+    "from public.tenant_integrations "
+    "where integration_type = 'google_calendar' and professional_id is not null and last_used_at < $1 "
+    "order by last_used_at asc, id asc limit $2"
+)
+
+
+async def listar_integraciones_calendar_sin_uso(
+    pool: Any,
+    *,
+    actor_id: Any = None,
+    ahora: datetime | None = None,
+    dias: Any = DIAS_SIN_USO_POR_DEFECTO,
+    limit: Any = _LIMITE_POR_DEFECTO,
+) -> list[IntegracionSinUso]:
+    """Integraciones de Google Calendar sin uso hace más de `dias` días (90 por defecto), de todos los negocios.
+
+    Las más viejas primero. `dias` es un entero entre 1 y 3650 y `limit` entre 1 y el máximo del paginado; si no,
+    `DatosInvalidos` sin tocar la base. Es solo lectura: devuelve identificadores y la fecha del último uso, nunca
+    la credencial de Vault.
+    """
+    if isinstance(dias, bool) or not isinstance(dias, int) or not 1 <= dias <= DIAS_SIN_USO_MAXIMO:
+        raise DatosInvalidos(f"dias debe ser un entero entre 1 y {DIAS_SIN_USO_MAXIMO}")
+    validar_paginacion(limit, 0)
+    referencia = ahora or datetime.now(UTC)
+    async with admin_tx(pool, actor_id) as conn:
+        filas = await conn.fetch(_SQL_SIN_USO, referencia - timedelta(days=dias), limit)
+    return [
+        IntegracionSinUso(
+            integration_id=f["integration_id"],
+            tenant_id=f["tenant_id"],
+            professional_id=f["professional_id"],
+            ultimo_uso=f["last_used_at"],
+            dias_sin_uso=(referencia - f["last_used_at"]).days,
+        )
+        for f in filas
+    ]

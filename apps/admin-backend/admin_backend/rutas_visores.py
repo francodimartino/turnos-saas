@@ -14,6 +14,9 @@ Todo exige un platform admin con `aal2` (`deps.sesion`) y corre con el rol Postg
   POST /tenants/{id}/limpiezas-calendar/descartar     descarta una limpieza de Calendar pendiente; body
                                                       `{event_id, motivo}`; 404 si no está pendiente, 422 si falta
                                                       el motivo
+  GET /integraciones/calendar-sin-uso?dias=&limit=    integraciones de Google Calendar sin uso hace más de `dias`
+                                                      días (90 por defecto; 1 a 3650), de todos los negocios, las
+                                                      más viejas primero; solo lectura, sin credenciales
   PUT /tenants/{id}/integraciones/{tipo}              carga la credencial de la integración del tenant
                                                       (solo `telegram_bot`); body `{config?, secret}`
 
@@ -34,7 +37,7 @@ from platform_secrets import Secreto
 from pydantic import BaseModel, ConfigDict
 
 from admin_backend.dependencias import pool_admin, sesion_admin
-from admin_backend.esquemas_salida import CadenaAuditOut, DescarteLimpiezaOut
+from admin_backend.esquemas_salida import CadenaAuditOut, DescarteLimpiezaOut, IntegracionSinUsoOut
 
 _log = logging.getLogger("admin_backend")
 
@@ -128,6 +131,28 @@ async def problemas_notificaciones(
     canal: str | None = None,
 ) -> pa.ProblemasNotificaciones:
     return await pa.visor_problemas_notificaciones(obtener_pool(), actor_id=admin.user_id, limit=limit, canal=canal)
+
+
+@router.get("/integraciones/calendar-sin-uso")
+async def integraciones_calendar_sin_uso(
+    admin: Admin,
+    obtener_pool: Pool,
+    dias: int = Query(pa.integraciones.DIAS_SIN_USO_POR_DEFECTO, ge=1, le=pa.integraciones.DIAS_SIN_USO_MAXIMO),
+    limit: int = Query(200, ge=1, le=pa.auditoria.LIMITE_MAXIMO),
+) -> list[IntegracionSinUsoOut]:
+    filas = await pa.listar_integraciones_calendar_sin_uso(
+        obtener_pool(), actor_id=admin.user_id, dias=dias, limit=limit
+    )
+    return [
+        IntegracionSinUsoOut(
+            integration_id=f.integration_id,
+            tenant_id=f.tenant_id,
+            professional_id=f.professional_id,
+            ultimo_uso=f.ultimo_uso,
+            dias_sin_uso=f.dias_sin_uso,
+        )
+        for f in filas
+    ]
 
 
 @router.put("/tenants/{tenant_id}/integraciones/{tipo}")
