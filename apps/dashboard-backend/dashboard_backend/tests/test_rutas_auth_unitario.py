@@ -426,7 +426,7 @@ async def test_invitacion_con_contrasena_debil_es_422():
 # ---------------------------------------------------------------- refresh y logout
 
 
-async def test_refrescar_rota_las_cookies_con_el_credencial_de_renovacion_de_la_cookie():
+async def test_refrescar_rota_las_cookies_con_el_refresh_token_de_la_cookie():
     app, sb, _ = app_de_prueba()
     nuevo = token(tenant_id=TENANT)
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=nuevo, refresh="refresco-nuevo"))
