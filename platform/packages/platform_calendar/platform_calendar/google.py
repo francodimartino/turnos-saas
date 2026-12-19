@@ -38,6 +38,7 @@ from platform_calendar.interfaz import (
 
 URL_AUTORIZACION = "https://accounts.google.com/o/oauth2/v2/auth"
 URL_TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105 - URL pública del endpoint, no un secreto
+URL_REVOCACION = "https://oauth2.googleapis.com/revoke"
 URL_EVENTOS = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 SCOPE = "https://www.googleapis.com/auth/calendar.events"
 ZONA_HORARIA = "America/Argentina/Buenos_Aires"
@@ -164,6 +165,29 @@ class CalendarioGoogle(ServicioCalendario):
 
     def descartar_token(self, integration_id: uuid.UUID) -> None:
         self._tokens.pop(integration_id, None)
+
+    async def revocar_acceso(self, integration_id: uuid.UUID) -> bool:
+        try:
+            secreto = await self._almacen.obtener(integration_id)
+        except ErrorSecretos:
+            secreto = None
+        refresh = None
+        if secreto is not None:
+            try:
+                refresh = json.loads(secreto.revelar())["refresh_token"]
+            except Exception:
+                refresh = None
+        if not isinstance(refresh, str) or not refresh:
+            self.descartar_token(integration_id)
+            return False
+        try:
+            resp = await self._http.post(URL_REVOCACION, data={"token": refresh})
+        except httpx.HTTPError:
+            raise ErrorRedCalendar("no se pudo contactar a Google") from None
+        if resp.status_code != 200:
+            raise ErrorApiCalendar(resp.status_code)
+        self.descartar_token(integration_id)  # revocar el refresh_token invalida también el token de acceso
+        return True
 
     async def token_de_acceso(self, integration_id: uuid.UUID) -> Secreto:
         en_cache = self._tokens.get(integration_id)

@@ -56,11 +56,16 @@ class GoogleSimulado:
         self.eventos_status = {}  # event_id -> status HTTP forzado
         self.creados = 0
         self.ids_existentes = set()  # ids pedidos por quien crea que ya existen: crear de nuevo da 409
+        self.revocacion_status = 200  # respuesta de /revoke; `None` simula la caída de la red
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         cuerpo = request.content.decode() if request.content else ""
         self.pedidos.append((request.method, str(request.url), request.headers.get("authorization"), cuerpo))
         url = request.url
+        if url.host == "oauth2.googleapis.com" and url.path == "/revoke":
+            if self.revocacion_status is None:
+                raise httpx.ConnectError("sin red", request=request)
+            return httpx.Response(self.revocacion_status, json={})
         if url.host == "oauth2.googleapis.com":
             datos = dict(p.split("=", 1) for p in cuerpo.split("&"))
             if datos["grant_type"] == "authorization_code":

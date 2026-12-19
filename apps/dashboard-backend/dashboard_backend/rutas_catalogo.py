@@ -46,7 +46,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from platform_auth import Permiso
 from turnos_http import http_desde_error_auth, no_encontrado
 
-from dashboard_backend import catalogo_asignaciones, catalogo_profesionales, catalogo_servicios
+from dashboard_backend import catalogo_asignaciones, catalogo_profesionales, catalogo_servicios, conexion_calendar
 from dashboard_backend.catalogo_asignaciones import ErrorAsignacionInexistente
 from dashboard_backend.catalogo_profesionales import ErrorProfesionalInexistente, ErrorSoloOwner
 from dashboard_backend.catalogo_servicios import ErrorServicioInexistente
@@ -60,6 +60,7 @@ from dashboard_backend.esquemas_catalogo import (
     ServicioParche,
 )
 from dashboard_backend.respuestas_catalogo import AsignacionOut, ProfesionalOut, ServicioOut
+from dashboard_backend.rutas_calendar import fabrica_calendario
 
 router = APIRouter(tags=["catalogo"])
 
@@ -70,6 +71,7 @@ tx_gestiona_personal = transaccion_con_permiso(Permiso.GESTIONAR_PERSONAL)
 Lectura = Annotated[Transaccion, Depends(transaccion)]
 EditaPrecios = Annotated[Transaccion, Depends(tx_edita_precios)]
 GestionaPersonal = Annotated[Transaccion, Depends(tx_gestiona_personal)]
+Fabrica = Annotated[Any, Depends(fabrica_calendario)]
 Limite = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0, le=2_147_483_647)]
 
@@ -185,10 +187,12 @@ async def modificar_profesional(profesional_id: uuid.UUID, datos: ProfesionalPar
 
 
 @router.delete("/profesionales/{profesional_id}", status_code=204, response_class=Response)
-async def borrar_profesional(profesional_id: uuid.UUID, tx: GestionaPersonal):
+async def borrar_profesional(profesional_id: uuid.UUID, tx: GestionaPersonal, fabrica: Fabrica):
     try:
         with traducir_errores_db(en_borrado=True):
             await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+            # Si tenía Google Calendar conectado, se revoca el token y se borra la integración con su secret.
+            await conexion_calendar.desconectar(tx.conn, fabrica, profesional_id)
     except ErrorProfesionalInexistente:
         raise no_encontrado(PROFESIONAL) from None
 

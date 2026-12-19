@@ -25,6 +25,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone  # noqa: UP017 (el entorno local puede ser 3.10)
 from typing import Any, cast
 
+from platform_audit import registrar
 from platform_auth import ErrorAuth, IdentidadJWT, Permiso, verificar_permiso
 from platform_calendar import (
     ErrorApiCalendar,
@@ -176,17 +177,56 @@ async def configurado(fabrica: Callable[..., Any], abrir_conexion: Callable[[], 
         return False
 
 
-async def desconectar(conn: Any, fabrica: Callable[..., Any], professional_id: uuid.UUID) -> bool:
-    """Borra la integración del profesional y descarta su token cacheado; devuelve si había conexión.
+ACCION_REVOCACION_FALLIDA = "google_calendar_revocation_failed"
 
-    Idempotente. No llama a Google: la fábrica recibe la conexión de la transacción solo para armar el servicio.
+
+def _motivo_de_fallo(error: Exception) -> str:
+    """Motivo corto y sin datos del fallo de la revocación (nunca el texto del error: podría traer detalles)."""
+    if isinstance(error, ErrorApiCalendar):
+        return f"http_{error.status}"
+    if isinstance(error, ErrorRedCalendar):
+        return "error_red"
+    return "error_inesperado"
+
+
+async def _revocar(conn: Any, fabrica: Callable[..., Any], integracion: uuid.UUID, professional_id: uuid.UUID) -> None:
+    """Revoca en Google el refresh token de la integración. Nunca levanta: una falla se registra y se sigue.
+
+    Si Google no responde bien (red, 400, 5xx) la desconexión local igual se completa; la falla queda en el log
+    (solo el resultado, el motivo y el id del profesional) y en la auditoría para que alguien la reintente a mano
+    desde la consola de Google. Sin Calendar configurado no hay con qué hablar con Google: se sigue sin revocar.
+    """
+    try:
+        async with fabrica(conn) as servicio:
+            await servicio.revocar_acceso(integracion)
+    except ErrorConfiguracionCalendar:
+        _log.warning(
+            "calendar_revocacion",
+            extra={"resultado": "sin_configurar", "profesional_id": str(professional_id)},
+        )
+    except Exception as e:
+        motivo = _motivo_de_fallo(e)
+        _log.warning(
+            "calendar_revocacion",
+            extra={"resultado": "revocacion_fallida", "motivo": motivo, "profesional_id": str(professional_id)},
+        )
+        await registrar(conn, ACCION_REVOCACION_FALLIDA, "professionals", professional_id, {"motivo": motivo})
+
+
+async def desconectar(conn: Any, fabrica: Callable[..., Any], professional_id: uuid.UUID) -> bool:
+    """Revoca el token en Google, borra la integración del profesional y descarta su token cacheado.
+
+    Devuelve si había conexión. Idempotente: sin conexión no se llama a Google. La revocación va primero porque
+    después de borrar la integración ya no queda el refresh token. Si falla, la desconexión local se completa igual
+    (ver `_revocar`). `revocar_acceso` descarta el token de acceso cacheado; si no se pudo revocar, se descarta igual
+    para que ninguna operación posterior use una conexión que ya no existe.
     """
     almacen = crear_almacen(conn)
     integracion = await almacen.buscar(TIPO_INTEGRACION, professional_id)
+    if integracion is not None:
+        await _revocar(conn, fabrica, integracion, professional_id)
     habia = await almacen.eliminar_profesional(professional_id)
     if integracion is not None:
-        # El token de acceso cacheado sigue vigente en memoria hasta una hora: se descarta para que ninguna
-        # operación posterior lo use con una conexión que ya no existe.
         try:
             async with fabrica(conn) as servicio:
                 servicio.descartar_token(integracion)

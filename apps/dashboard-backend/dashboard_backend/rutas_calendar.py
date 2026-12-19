@@ -7,12 +7,15 @@ Esta conexión la hace el negocio desde el dashboard, no Franco.
   GET    /calendar/callback                      sin efecto: redirige al dashboard (no escribe, no llama a Google)
   POST   /calendar/callback  `{code, state}`     vuelta de Google: valida, guarda y devuelve JSON
   GET    /profesionales/{id}/calendar            `{conectado, conectado_desde, google_configurado}`
-  DELETE /profesionales/{id}/calendar            desconecta y borra el secret de Vault (idempotente)
+  DELETE /profesionales/{id}/calendar            revoca el token en Google, desconecta y borra el secret de Vault
+                                                 (idempotente; si Google falla, desconecta igual y lo deja auditado)
 
 Este módulo solo traduce HTTP: la autorización, el flujo del callback y el SQL están en `conexion_calendar`, que no
 conoce FastAPI. La fábrica de Calendar y el origen del dashboard salen de `app.state` con `Depends`. Las rutas que
 hablan con Google (iniciar y el callback) usan transacciones cortas y una conexión bajo demanda, así que ninguna
-retiene una conexión del pool mientras espera a Google; `desconectar` usa una sola transacción porque no hace red.
+retiene una conexión del pool mientras espera a Google. La excepción es `desconectar`: usa una sola transacción
+porque necesita leer el token antes de borrarlo, y retiene la conexión durante una única llamada de revocación, acotada
+por el timeout del cliente.
 
 Permiso (el mismo en las rutas de conexión): el profesional vinculado (`professionals.tenant_user_id` = el usuario de la
 sesión) conecta, ve y desconecta SU calendario sin permisos extra; para el de cualquier otro profesional del tenant
