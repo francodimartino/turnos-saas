@@ -110,8 +110,8 @@ select is(
   (select string_agg(attname::text, ',' order by attnum) from pg_attribute
     where attrelid = 'public.tenant_integrations'::regclass and attnum > 0 and not attisdropped
       and has_column_privilege('platform_admin_readonly', attrelid, attnum, 'SELECT')),
-  'id,tenant_id,integration_type,professional_id,created_at',
-  'platform_admin_readonly: SELECT de tenant_integrations sin secret_id ni config');
+  'id,tenant_id,integration_type,professional_id,created_at,last_used_at',
+  'platform_admin_readonly: SELECT de tenant_integrations sin secret_id ni config (con la fecha de ultimo uso)');
 select ok(not has_any_column_privilege('bot_service', 'public.tenant_integrations', 'SELECT'),
   'bot_service no tiene SELECT sobre ninguna columna de tenant_integrations');
 select ok(not has_any_column_privilege('dashboard_service', 'public.tenant_integrations', 'INSERT,UPDATE'),
