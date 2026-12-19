@@ -2,7 +2,7 @@
 -- para toda ficha vigente con algun canal verificado y con el primer intento inmediato (lo envia el enviador), y
 -- resolve_outbox_delivery entrega a quien envia lo necesario para enviar una fila reclamada.
 begin;
-select plan(13);
+select plan(15);
 
 do $$
 declare
@@ -148,6 +148,15 @@ select is((select count(*)::int from public.notification_outbox o  -- 7
 select is((select count(*)::int from public.expire_pending_bookings() r  -- 8
             where r.booking_id::text like '00000000-0000-0000-0000-0000000061%'), 0,
   'una segunda corrida no vuelve a encolar');
+select is((select count(*)::int from public.audit_log a  -- 8b
+             join public.bookings b on b.id = a.entity_id and b.tenant_id = a.tenant_id
+            where a.action = 'booking_expired' and a.actor_type = 'system' and a.entity = 'bookings'
+              and b.tenant_id in ('00000000-0000-0000-0000-0000000061a1', '00000000-0000-0000-0000-0000000061a2')), 8,
+  'cada turno vencido deja su audit_log con el tenant de su propio turno, tambien el que no tenia a quien avisar');
+select is((select count(*)::int from public.audit_log  -- 8c
+            where action = 'booking_expired'
+              and tenant_id in ('00000000-0000-0000-0000-0000000061a1', '00000000-0000-0000-0000-0000000061a2')), 8,
+  'la segunda corrida no repite la auditoria');
 
 -- resolve_outbox_delivery (exige el contexto de tenant: lo fija quien envia por cada fila reclamada)
 select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000061a1', true);

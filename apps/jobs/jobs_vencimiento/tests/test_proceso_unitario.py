@@ -176,6 +176,51 @@ async def test_el_resumen_de_la_corrida_se_loguea_con_todos_los_contadores_y_sin
     assert str(a) not in json.dumps({k: str(v) for k, v in campos.items()})
 
 
+def _eventos_por_negocio(caplog):
+    return {
+        x.tenant_id: {k: getattr(x, k) for k in ("vencidos", "avisos_encolados", "cambios_vencidos", "sin_aviso")}
+        for x in caplog.records
+        if x.getMessage() == "vencimiento_negocio"
+    }
+
+
+async def test_cada_negocio_con_vencidos_tiene_su_evento_de_log_con_su_tenant_id_y_sus_propios_contadores(caplog):
+    a, b, sin_nada = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    base = BaseFalsa(vencidos=[fila(a), fila(a, con_aviso=False), fila(b)], cambios=[fila(b), fila(b)])
+    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+        await ejecutar(base, reportar=Reportes())
+    assert _eventos_por_negocio(caplog) == {
+        str(a): {"vencidos": 2, "avisos_encolados": 1, "cambios_vencidos": 0, "sin_aviso": 1},
+        str(b): {"vencidos": 1, "avisos_encolados": 1, "cambios_vencidos": 2, "sin_aviso": 0},
+    }
+    assert str(sin_nada) not in caplog.text
+
+
+async def test_sin_vencidos_no_hay_eventos_por_negocio(caplog):
+    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+        await ejecutar(BaseFalsa(), reportar=Reportes())
+    assert _eventos_por_negocio(caplog) == {}
+
+
+async def test_los_eventos_por_negocio_no_llevan_ids_de_turno_ni_de_outbox(caplog):
+    a = uuid.uuid4()
+    fila_a = fila(a)
+    base = BaseFalsa(vencidos=[fila_a])
+    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+        await ejecutar(base, reportar=Reportes())
+    assert str(fila_a["booking_id"]) not in caplog.text and str(fila_a["outbox_id"]) not in caplog.text
+
+
+async def test_si_falla_vencer_los_cambios_igual_se_loguean_por_negocio(caplog):
+    b = uuid.uuid4()
+    base = BaseFalsa(cambios=[fila(b)], fallan={SQL_VENCER})
+    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+        await ejecutar(base, reportar=Reportes())
+    assert _eventos_por_negocio(caplog) == {
+        str(b): {"vencidos": 0, "avisos_encolados": 0, "cambios_vencidos": 1, "sin_aviso": 0}
+    }
+
+
 async def test_un_fallo_se_loguea_con_el_tipo_del_error_y_nunca_con_su_mensaje(caplog):
     base = BaseFalsa(fallan={SQL_VENCER})
     with caplog.at_level(logging.ERROR, logger="jobs_vencimiento"):
