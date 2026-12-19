@@ -302,6 +302,12 @@ el de un proveedor de casillas). Compatibilidad con los registros de Resend, a c
 - Los MX de recepción van en la raíz, en solo DNS (sin proxy). Se prueba enviando un correo a `hola@agendemos.ar` desde
   una casilla ajena y comprobando que llega y que el SPF/DKIM de los envíos de Resend siguen en `pass`.
 
+La casilla de seguridad `seguridad@agendemos.ar` (donde se reportan vulnerabilidades; constante `EMAIL_SEGURIDAD` en
+`apps/web-frontend/src/contacto.ts`, repetida en `SECURITY.md` y en `apps/web-frontend/public/.well-known/security.txt`)
+se crea igual que `hola@`: casilla propia o reenvío a una casilla existente, en el mismo proveedor y antes de abrir la
+web al público, porque `SECURITY.md` y `security.txt` la publican como canal de reporte. Se prueba igual: un mensaje
+enviado a `seguridad@agendemos.ar` desde una casilla ajena tiene que llegar.
+
 ### Email: SPF y DKIM de Resend
 
 Todos los emails del producto salen por Resend con remitente `@agendemos.ar` (`EMAIL_REMITENTE` del enviador, que solo
@@ -466,6 +472,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] La casilla `hola@agendemos.ar` (o su reenvío) está creada y un mensaje enviado desde una casilla ajena llega; los
   MX de recepción de la raíz no rompen el SPF ni el DKIM de Resend (a confirmar el día del deploy). El enlace de la
   sección Contacto de la landing abre el cliente de correo con esa dirección.
+- [ ] La casilla `seguridad@agendemos.ar` (o su reenvío) está creada, como `hola@`, y un mensaje enviado desde una
+  casilla ajena llega (es el canal de reporte de `SECURITY.md` y de `/.well-known/security.txt`).
 
 **Bot de Telegram**
 
@@ -535,7 +543,9 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
    que muestra el panel y esperar a que figure verificado (ver "Email: SPF y DKIM de Resend"). Generar la clave de API
    (la carga Franco en el panel de Render, nunca por chat). Si se va a usar Resend para las invitaciones de Supabase Auth, generar **otra** clave para ese SMTP y cargarla solo en el panel de Supabase.
    **Casilla de contacto.** Crear `hola@agendemos.ar` o su reenvío a una casilla existente (ver "Email de contacto
-   comercial") y comprobar que recibe un mensaje de prueba, sin romper los registros de Resend.
+   comercial") y comprobar que recibe un mensaje de prueba, sin romper los registros de Resend. Hacer lo mismo con
+   `seguridad@agendemos.ar` (casilla de reporte de vulnerabilidades): crearla o reenviarla y probarla con un mensaje
+   desde una casilla ajena.
 6. **Render.** New > Blueprint, repo `turnos-saas`, rama `main`: crea los 5 web services y los 2 Cron Jobs. Render pide
    cada variable `sync: false`; se cargan con las tablas de arriba (las que dependen del dominio, con el dominio ya
    decidido). Confirmar que todos los servicios quedaron con Auto-Deploy desactivado. El primer build se dispara al
