@@ -14,3 +14,4 @@ extend = "../../pyproject.toml"
 [lint.extend-per-file-ignores]
 # Test de integración que usa el repositorio de identidad del bot para armar datos: cruza apps a propósito.
 "dashboard_backend/tests/test_clientes_integracion.py" = ["TID251"]
+"dashboard_backend/tests/test_clientes_cambio_email_integracion.py" = ["TID251"]
