@@ -44,7 +44,8 @@ def instalar_dependencias(carpeta: Path, npm: str) -> int:
     lock = carpeta / "package-lock.json"
     if instalado.exists() and (not lock.exists() or instalado.stat().st_mtime >= lock.stat().st_mtime):
         return 0
-    return correr([npm, "ci" if lock.exists() else "install"], cwd=carpeta)
+    # Sin scripts de instalación, igual que el CI: ningún frontend los necesita.
+    return correr([npm, "ci" if lock.exists() else "install", "--ignore-scripts"], cwd=carpeta)
 
 
 def tests_frontends() -> int:

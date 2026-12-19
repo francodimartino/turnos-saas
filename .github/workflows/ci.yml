@@ -183,7 +183,10 @@ jobs:
         working-directory: apps/${{ matrix.app }}
         run: |
           if [ ! -f package.json ]; then echo "Sin package.json todavía."; exit 0; fi
-          npm ci
+          # Sin scripts de instalación: un paquete comprometido no ejecuta código al instalarse.
+          # Probado: ningún frontend los necesita (esbuild usa su binario por paquete opcional;
+          # fsevents es solo de macOS).
+          npm ci --ignore-scripts
           npm run lint --if-present
           npm run typecheck --if-present
           npm test --if-present

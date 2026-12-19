@@ -7,12 +7,17 @@
 # procedimiento de "Lock de dependencias" en docs/deploy.md.
 # npm: la plantilla platform/admin-frontend-template no tiene entrada propia: es copia de apps/admin-frontend y
 # se regenera con `python scripts/sincronizar_admin_frontend.py` tras aceptar una PR de esa carpeta.
+# Las excepciones de la auditoria de CVEs viven en .github/auditoria-excepciones.json.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: "/"
     schedule:
       interval: weekly
+    # Cuarentena: no se proponen versiones publicadas hace menos de 7 dias
+    # (las actualizaciones de seguridad no esperan).
+    cooldown:
+      default-days: 7
     groups:
       pip-minor-patch:
         update-types: ["minor", "patch"]
@@ -20,6 +25,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # Cuarentena: no se proponen versiones publicadas hace menos de 7 dias
+    # (las actualizaciones de seguridad no esperan).
+    cooldown:
+      default-days: 7
     groups:
       actions-minor-patch:
         update-types: ["minor", "patch"]
@@ -27,6 +36,10 @@ updates:
     directory: "/apps/dashboard-frontend"
     schedule:
       interval: weekly
+    # Cuarentena: no se proponen versiones publicadas hace menos de 7 dias
+    # (las actualizaciones de seguridad no esperan).
+    cooldown:
+      default-days: 7
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]
@@ -34,6 +47,10 @@ updates:
     directory: "/apps/admin-frontend"
     schedule:
       interval: weekly
+    # Cuarentena: no se proponen versiones publicadas hace menos de 7 dias
+    # (las actualizaciones de seguridad no esperan).
+    cooldown:
+      default-days: 7
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]
@@ -41,6 +58,10 @@ updates:
     directory: "/apps/web-frontend"
     schedule:
       interval: weekly
+    # Cuarentena: no se proponen versiones publicadas hace menos de 7 dias
+    # (las actualizaciones de seguridad no esperan).
+    cooldown:
+      default-days: 7
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]

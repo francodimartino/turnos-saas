@@ -111,7 +111,7 @@ select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "SIM", "RET", "PTH", "TID251"]
 python_version = "3.12"
 # Solo las carpetas del proyecto con código Python versionado: `mypy` sin argumentos no recorre carpetas no
 # versionadas de la raíz (como un entorno virtual local). Una carpeta nueva con .py se agrega acá.
-files = ["apps", "platform", "scripts", "tests", "tools", "conftest.py"]
+files = [".github/scripts", "apps", "platform", "scripts", "tests", "tools", "conftest.py"]
 mypy_path = [
     "platform/packages/platform_tenancy",
     "platform/packages/platform_auth",
