@@ -363,7 +363,7 @@ curl -X POST "$SUPABASE_URL/storage/v1/bucket" \
   -d '{"id":"logos","name":"logos","public":true,"file_size_limit":1048576,"allowed_mime_types":["image/png","image/jpeg","image/webp"]}'
 ```
 
-Sin el bucket, subir o borrar el logo responde 503 `almacenamiento_no_disponible`, y la purga de un negocio con logo no pasa a `purged` hasta que el bucket existe (el job reintenta en cada corrida; un 404 al borrar cuenta como éxito). En el entorno local
+Sin el bucket, subir o borrar el logo responde 503 `almacenamiento_no_disponible`, y la purga de un negocio con logo no pasa a `purged` hasta que el bucket existe: el job termina con código 1 y el monitor en fallo, y reintenta en cada corrida (un 404 del objeto dentro de un bucket que existe cuenta como éxito; un 404 con el bucket inexistente, no). En el entorno local
 (`scripts/local.py`) `storage-api` está omitido (`SUPABASE_OMITIDOS`), así que esos endpoints también responden 503
 ahí: es esperado.
 
