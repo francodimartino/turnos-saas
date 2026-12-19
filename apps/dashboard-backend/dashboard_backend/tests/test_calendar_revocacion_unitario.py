@@ -25,6 +25,14 @@ ACCION_FALLO = "google_calendar_revocation_failed"
 class ConnConProfesionales(ConnCalendar):
     """ConnCalendar que además borra profesionales (el SQL de `catalogo_profesionales`)."""
 
+    async def fetchval(self, sql, *args):
+        if sql == cp.SQL_EXISTE_PROFESIONAL:
+            self.ejecutado.append((sql, args))
+            tenant_id, professional_id = args
+            p = self.profesionales.get(professional_id)
+            return 1 if p is not None and p["tenant_id"] == tenant_id else None
+        return await super().fetchval(sql, *args)
+
     async def fetchrow(self, sql, *args):
         if sql == cp.SQL_BORRAR_PROFESIONAL:
             self.ejecutado.append((sql, args))

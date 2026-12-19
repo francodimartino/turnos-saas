@@ -190,9 +190,12 @@ async def modificar_profesional(profesional_id: uuid.UUID, datos: ProfesionalPar
 async def borrar_profesional(profesional_id: uuid.UUID, tx: GestionaPersonal, fabrica: Fabrica):
     try:
         with traducir_errores_db(en_borrado=True):
-            await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
-            # Si tenía Google Calendar conectado, se revoca el token y se borra la integración con su secret.
+            # Un profesional inexistente o de otro negocio es 404 sin tocar Google.
+            await catalogo_profesionales.existe_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+            # Si tenía Google Calendar conectado, se revoca el token y se borra la integración con su secret. Va
+            # antes del borrado: `tenant_integrations` referencia al profesional y bloquearía el borrado.
             await conexion_calendar.desconectar(tx.conn, fabrica, profesional_id)
+            await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
     except ErrorProfesionalInexistente:
         raise no_encontrado(PROFESIONAL) from None
 
