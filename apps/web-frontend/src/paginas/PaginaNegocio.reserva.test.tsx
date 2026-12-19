@@ -4,12 +4,14 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import {
+  asentar,
   errorDePrueba,
   huecosDePrueba,
   IDS,
   instalarBackend,
   negocioConEquipo,
   negocioDePrueba,
+  retenida,
   type RespuestaFalsa,
 } from "../test/falsoBackend";
 
@@ -252,16 +254,16 @@ describe("página del negocio: elegir servicio, profesional, día y hora", () =>
   });
 
   it("muestra un estado de carga mientras espera y luego el primer día con horarios, por franjas", async () => {
-    let soltar: (r: RespuestaFalsa) => void = () => {};
+    const consulta = retenida();
     instalarBackend({
       [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
-      [RUTA_HUECOS]: () => new Promise<RespuestaFalsa>((r) => (soltar = r)),
+      [RUTA_HUECOS]: consulta.manejar,
     });
     abrir();
     await elegir(/Corte de pelo/);
     await elegir("Mateo Ruiz");
     expect(await screen.findByRole("status")).toHaveTextContent("Buscando horarios");
-    soltar({ cuerpo: huecosDePrueba(HORARIOS[IDS.mateo]) });
+    await consulta.soltar({ cuerpo: huecosDePrueba(HORARIOS[IDS.mateo]) });
     expect(await screen.findByRole("heading", { level: 3, name: "Horarios del viernes 18 de diciembre" })).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Mañana" })).toContainElement(screen.getByRole("radio", { name: "10:00" }));
@@ -432,20 +434,24 @@ describe("página del negocio: 'Cualquiera'", () => {
     let enVuelo = 0;
     let maximo = 0;
     let pedidos = 0;
+    // Todos los pedidos esperan la misma puerta; el test la abre cuando ya hay tres en vuelo.
+    const puerta = retenida();
     instalarBackend({
       [RUTA_NEGOCIO]: [{ cuerpo: negocioDePrueba({ servicios: [servicio], profesionales }) }],
       [RUTA_HUECOS]: async () => {
         pedidos++;
         enVuelo++;
         maximo = Math.max(maximo, enVuelo);
-        await new Promise((r) => setTimeout(r, 15));
+        const respuesta = await puerta.manejar();
         enVuelo--;
-        return { cuerpo: huecosDePrueba(["2026-12-18T10:00:00-03:00"]) };
+        return respuesta;
       },
     });
     abrir();
     await elegir(/Corte de pelo/);
     await elegir(/Cualquiera/);
+    await waitFor(() => expect(enVuelo).toBe(3));
+    await puerta.soltar({ cuerpo: huecosDePrueba(["2026-12-18T10:00:00-03:00"]) });
     expect(await screen.findByRole("radio", { name: "10:00" })).toBeInTheDocument();
     expect(pedidos).toBe(8);
     expect(maximo).toBe(3);
@@ -654,11 +660,10 @@ describe("página del negocio: cambiar una elección", () => {
   });
 
   it("la respuesta tardía del profesional anterior no pisa a la del nuevo", async () => {
-    let soltarLucia: (r: RespuestaFalsa) => void = () => {};
+    const lucia = retenida();
     instalarBackend({
       [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
-      [RUTA_HUECOS]: (url) =>
-        new URL(url).searchParams.get("profesional_id") === IDS.lucia ? new Promise<RespuestaFalsa>((r) => (soltarLucia = r)) : horarios(url),
+      [RUTA_HUECOS]: (url) => (new URL(url).searchParams.get("profesional_id") === IDS.lucia ? lucia.manejar() : horarios(url)),
     });
     abrir();
     await elegir(/Corte de pelo/);
@@ -666,18 +671,17 @@ describe("página del negocio: cambiar una elección", () => {
     expect(await screen.findByRole("status")).toBeInTheDocument();
     await elegir("Mateo Ruiz");
     expect(await screen.findByRole("radio", { name: "11:00" })).toBeInTheDocument();
-    soltarLucia({ cuerpo: huecosDePrueba(["2026-12-18T10:00:00-03:00"]) });
-    await new Promise((r) => setTimeout(r, 20));
+    await lucia.soltar({ cuerpo: huecosDePrueba(["2026-12-18T10:00:00-03:00"]) });
+    await asentar();
     expect(screen.queryByRole("radio", { name: "10:00" })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "11:00" })).toBeInTheDocument();
   });
 
   it("la respuesta tardía del servicio anterior no pisa a la del nuevo", async () => {
-    let soltarCorte: (r: RespuestaFalsa) => void = () => {};
+    const corte = retenida();
     instalarBackend({
       [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
-      [RUTA_HUECOS]: (url) =>
-        new URL(url).searchParams.get("servicio_id") === IDS.corte ? new Promise<RespuestaFalsa>((r) => (soltarCorte = r)) : horarios(url),
+      [RUTA_HUECOS]: (url) => (new URL(url).searchParams.get("servicio_id") === IDS.corte ? corte.manejar() : horarios(url)),
     });
     abrir();
     await elegir(/Corte de pelo/);
@@ -685,17 +689,16 @@ describe("página del negocio: cambiar una elección", () => {
     await screen.findByRole("status");
     await elegir(/Color/); // un solo profesional: queda elegido y consulta enseguida
     expect(await screen.findByRole("radio", { name: "10:00" })).toBeInTheDocument();
-    soltarCorte({ cuerpo: huecosDePrueba(["2026-12-18T13:00:00-03:00"]) });
-    await new Promise((r) => setTimeout(r, 20));
+    await corte.soltar({ cuerpo: huecosDePrueba(["2026-12-18T13:00:00-03:00"]) });
+    await asentar();
     expect(screen.queryByRole("radio", { name: "13:00" })).not.toBeInTheDocument();
   });
 
   it("un error tardío del profesional anterior no pisa los horarios del nuevo", async () => {
-    let fallarLucia: (r: RespuestaFalsa) => void = () => {};
+    const lucia = retenida();
     instalarBackend({
       [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
-      [RUTA_HUECOS]: (url) =>
-        new URL(url).searchParams.get("profesional_id") === IDS.lucia ? new Promise<RespuestaFalsa>((r) => (fallarLucia = r)) : horarios(url),
+      [RUTA_HUECOS]: (url) => (new URL(url).searchParams.get("profesional_id") === IDS.lucia ? lucia.manejar() : horarios(url)),
     });
     abrir();
     await elegir(/Corte de pelo/);
@@ -703,8 +706,8 @@ describe("página del negocio: cambiar una elección", () => {
     await screen.findByRole("status");
     await elegir("Mateo Ruiz");
     await screen.findByRole("radio", { name: "11:00" });
-    fallarLucia(errorDePrueba(500, "error_interno"));
-    await new Promise((r) => setTimeout(r, 20));
+    await lucia.soltar(errorDePrueba(500, "error_interno"));
+    await asentar();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "11:00" })).toBeInTheDocument();
   });

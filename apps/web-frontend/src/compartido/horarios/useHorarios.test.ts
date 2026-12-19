@@ -1,3 +1,4 @@
+import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { huecosDePrueba } from "../../test/falsoBackend";
 import { correrConLimite, unirHorarios } from "./useHorarios";
@@ -6,14 +7,20 @@ describe("correrConLimite", () => {
   it("nunca tiene más tareas en vuelo que el límite y respeta el orden de los resultados", async () => {
     let enVuelo = 0;
     let maximo = 0;
+    // Las tareas esperan una puerta que el test abre cuando ya hay tres en vuelo: no depende de cuánto tarda cada una.
+    let abrirPuerta!: () => void;
+    const puerta = new Promise<void>((r) => (abrirPuerta = r));
     const tareas = Array.from({ length: 8 }, (_, i) => async () => {
       enVuelo++;
       maximo = Math.max(maximo, enVuelo);
-      await new Promise((r) => setTimeout(r, 5 + (i % 3)));
+      await puerta;
       enVuelo--;
       return i;
     });
-    const resultados = await correrConLimite(tareas, 3, new AbortController().signal);
+    const corriendo = correrConLimite(tareas, 3, new AbortController().signal);
+    await waitFor(() => expect(enVuelo).toBe(3));
+    abrirPuerta();
+    const resultados = await corriendo;
     expect(maximo).toBe(3);
     expect(resultados).toEqual(Array.from({ length: 8 }, (_, i) => ({ ok: true, valor: i })));
   });

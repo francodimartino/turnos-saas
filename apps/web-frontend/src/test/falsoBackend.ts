@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { vi } from "vitest";
 import type { Esquemas } from "../api/tipos";
 
@@ -84,6 +85,68 @@ export function negocioDePrueba(cambios: Partial<Esquemas["NegocioOut"]> = {}): 
     ],
     ...cambios,
   };
+}
+
+/**
+ * Un pedido cuya respuesta el test retiene: el manejador (`manejar`) deja pendiente el pedido y avisa que llegó, y
+ * `soltar` espera a que haya llegado antes de responderlo. Así nunca se suelta una respuesta que todavía no se pidió, y el
+ * test no depende de cuánto tarda la pantalla en hacer el pedido.
+ */
+export interface Retenida {
+  /** Se usa como manejador de la ruta; devuelve la respuesta cuando el test la suelta. */
+  manejar: () => Promise<RespuestaFalsa>;
+  /** Se cumple cuando el pedido llegó al backend simulado. */
+  llego: Promise<void>;
+  /** Espera a que el pedido llegue y recién ahí lo responde (por defecto, 200 con cuerpo vacío). */
+  soltar: (respuesta?: RespuestaFalsa) => Promise<void>;
+  /** Espera a que el pedido llegue y recién ahí lo hace fallar como una caída de la red (el `fetch` se rechaza). */
+  fallar: (error?: Error) => Promise<void>;
+}
+
+export function retenida(): Retenida {
+  // Los ejecutores de las promesas corren al crearlas: las tres funciones quedan asignadas antes de usarse.
+  let avisar!: () => void;
+  let responder!: (r: RespuestaFalsa) => void;
+  let rechazar!: (e: Error) => void;
+  const llego = new Promise<void>((r) => (avisar = r));
+  const pendiente = new Promise<RespuestaFalsa>((resolver, rechazo) => {
+    responder = resolver;
+    rechazar = rechazo;
+  });
+  return {
+    manejar: () => {
+      avisar();
+      return pendiente;
+    },
+    llego,
+    soltar: async (respuesta = {}) => {
+      await llego;
+      responder(respuesta);
+    },
+    fallar: async (error = new TypeError("Failed to fetch")) => {
+      await llego;
+      rechazar(error);
+    },
+  };
+}
+
+/**
+ * Deja que la pantalla procese lo que ya llegó: cede un turno completo del bucle de eventos (no espera un tiempo) y vacía el
+ * trabajo pendiente de React. Sirve para afirmar que algo NO apareció después de soltar una respuesta tardía.
+ */
+export async function asentar(): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    await act(async () => {
+      await new Promise<void>((resolver) => {
+        const canal = new MessageChannel();
+        canal.port1.onmessage = () => {
+          canal.port1.close();
+          resolver();
+        };
+        canal.port2.postMessage(null);
+      });
+    });
+  }
 }
 
 /** El 404 que el backend da a un slug inexistente, dado de baja o suspendido. */

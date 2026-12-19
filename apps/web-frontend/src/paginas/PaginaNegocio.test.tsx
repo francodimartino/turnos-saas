@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { instalarBackend, negocioDePrueba, NO_DISPONIBLE, ORIGEN_API, type RespuestaFalsa } from "../test/falsoBackend";
+import { asentar, instalarBackend, negocioDePrueba, NO_DISPONIBLE, ORIGEN_API, retenida, type RespuestaFalsa } from "../test/falsoBackend";
 
 function Ubicacion() {
   return <p data-testid="ubicacion">{useLocation().pathname}</p>;
@@ -27,11 +27,11 @@ afterEach(() => {
 
 describe("/<slug>: consulta al backend", () => {
   it("muestra cargando mientras espera y luego el nombre del negocio", async () => {
-    let responder: (r: RespuestaFalsa) => void = () => {};
-    instalarBackend({ "GET /negocios/barberia-del-centro": () => new Promise<RespuestaFalsa>((r) => (responder = r)) });
+    const carga = retenida();
+    instalarBackend({ "GET /negocios/barberia-del-centro": carga.manejar });
     irA("/barberia-del-centro");
     expect(screen.getByRole("status")).toHaveTextContent("Cargando");
-    responder(ENCONTRADO);
+    await carga.soltar(ENCONTRADO);
     expect(await screen.findByRole("heading", { level: 1, name: "Barbería del Centro" })).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Corte de pelo/ })).toBeInTheDocument();
@@ -133,40 +133,33 @@ describe("/<slug> anterior", () => {
 
 describe("/<slug>: respuestas que llegan tarde", () => {
   it("la respuesta vieja de un slug no pisa a la del slug nuevo", async () => {
-    let soltarPrimero: (r: RespuestaFalsa) => void = () => {};
+    const primero = retenida();
     instalarBackend({
-      "GET /negocios/barberia-del-centro": () => new Promise<RespuestaFalsa>((r) => (soltarPrimero = r)),
+      "GET /negocios/barberia-del-centro": primero.manejar,
       "GET /negocios/otro-negocio": [{ cuerpo: negocioDePrueba({ slug: "otro-negocio", nombre: "Otro Negocio" }) }],
     });
     irA("/barberia-del-centro");
     await userEvent.click(screen.getByRole("link", { name: "ir a otro negocio" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Otro Negocio" })).toBeInTheDocument();
 
-    soltarPrimero({ cuerpo: negocioDePrueba() });
-    await waitFor(() => expect(screen.getByTestId("ubicacion")).toHaveTextContent("/otro-negocio"));
+    await primero.soltar({ cuerpo: negocioDePrueba() });
+    await asentar();
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent("/otro-negocio");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Otro Negocio");
     expect(screen.queryByText("Barbería del Centro")).not.toBeInTheDocument();
   });
 
   it("un error tardío del slug anterior no pisa al negocio ya cargado", async () => {
-    let fallarPrimero: () => void = () => {};
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (entrada: string, init?: RequestInit) => {
-        if (String(entrada).endsWith("/barberia-del-centro")) {
-          return new Promise<Response>((_ok, rechazar) => {
-            fallarPrimero = () => rechazar(new TypeError("Failed to fetch"));
-            init?.signal?.addEventListener("abort", () => rechazar(new DOMException("abortado", "AbortError")));
-          });
-        }
-        return new Response(JSON.stringify(negocioDePrueba({ slug: "otro-negocio", nombre: "Otro Negocio" })), { status: 200 });
-      }),
-    );
+    const primero = retenida();
+    instalarBackend({
+      "GET /negocios/barberia-del-centro": primero.manejar,
+      "GET /negocios/otro-negocio": [{ cuerpo: negocioDePrueba({ slug: "otro-negocio", nombre: "Otro Negocio" }) }],
+    });
     irA("/barberia-del-centro");
     await userEvent.click(screen.getByRole("link", { name: "ir a otro negocio" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Otro Negocio" })).toBeInTheDocument();
-    fallarPrimero();
-    await Promise.resolve();
+    await primero.fallar();
+    await asentar();
     const principal = screen.getByRole("main");
     expect(within(principal).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(principal).getByRole("heading", { level: 1 })).toHaveTextContent("Otro Negocio");

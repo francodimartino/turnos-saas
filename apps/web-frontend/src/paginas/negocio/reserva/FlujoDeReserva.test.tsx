@@ -10,6 +10,7 @@ import {
   IDS,
   instalarBackend,
   negocioConEquipo,
+  retenida,
   type RespuestaFalsa,
 } from "../../../test/falsoBackend";
 
@@ -146,15 +147,12 @@ describe("reservar con sesión en el negocio", () => {
   });
 
   it("un doble toque en confirmar manda una sola reserva", async () => {
-    const b = backend({
-      [SESION]: [CON_SESION],
-      [RESERVAS]: async () => {
-        await new Promise((r) => setTimeout(r, 30));
-        return reservaOut();
-      },
-    });
+    // El servidor no responde hasta que el test lo suelta: el pedido sigue en vuelo durante los dos toques.
+    const reserva = retenida();
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: reserva.manejar });
     await llegarAlFormulario();
     await userEvent.dblClick(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+    await reserva.soltar(reservaOut());
     expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
     expect(b.cuantas(RESERVAS)).toBe(1);
   });
@@ -294,23 +292,17 @@ describe("reservar sin sesión: el código por email", () => {
   });
 
   it("los pedidos se mandan de a uno aunque se toque dos veces", async () => {
-    const b = backend({
-      [SESION]: [SIN_SESION],
-      [CODIGOS]: async () => {
-        await new Promise((r) => setTimeout(r, 30));
-        return CODIGO_ENVIADO;
-      },
-      [INICIAR]: async () => {
-        await new Promise((r) => setTimeout(r, 30));
-        return SESION_INICIADA;
-      },
-      [RESERVAS]: [reservaOut()],
-    });
+    // Cada pedido queda en vuelo durante los dos toques y se responde recién cuando el test lo suelta.
+    const codigos = retenida();
+    const iniciar = retenida();
+    const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: codigos.manejar, [INICIAR]: iniciar.manejar, [RESERVAS]: [reservaOut()] });
     await llegarAlFormulario();
     await escribirDatos();
     await userEvent.dblClick(screen.getByRole("button", { name: "Enviarme el código" }));
+    await codigos.soltar(CODIGO_ENVIADO);
     await escribirCodigo("123456");
     await userEvent.dblClick(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await iniciar.soltar(SESION_INICIADA);
     await screen.findByRole("heading", { name: "Reserva confirmada" });
     expect(b.cuantas(CODIGOS)).toBe(1);
     expect(b.cuantas(INICIAR)).toBe(1);
