@@ -148,10 +148,10 @@ async def test_una_excepcion_inesperada_al_revocar_tampoco_es_500():
             def descartar_token(self, _id):
                 return None
 
-            async def refresh_token_de(self, _id):
+            async def credencial_de_renovacion_de(self, _id):
                 return Secreto("rt-x")
 
-            async def revocar_token(self, _token):
+            async def revocar_credencial(self, _token):
                 raise RuntimeError("falla interna con detalle que no debe salir")
 
         yield Roto()

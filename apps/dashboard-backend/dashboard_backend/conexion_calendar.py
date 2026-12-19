@@ -209,7 +209,7 @@ async def _leer_refresh_token(conn: Any, fabrica: Callable[..., Any], integracio
     """
     try:
         async with conn.transaction(), fabrica(conn) as servicio:
-            return await servicio.refresh_token_de(integracion)
+            return await servicio.credencial_de_renovacion_de(integracion)
     except ErrorConfiguracionCalendar:
         _log.warning("calendar_revocacion", extra={"resultado": "sin_configurar"})
     except Exception:
@@ -266,7 +266,7 @@ async def revocar_retiro(
             # El token de acceso cacheado sigue vigente en memoria hasta una hora: se descarta siempre.
             servicio.descartar_token(retiro.integracion)
             if retiro.refresh_token is not None:
-                await servicio.revocar_token(retiro.refresh_token)
+                await servicio.revocar_credencial(retiro.refresh_token)
     except ErrorConfiguracionCalendar:
         _log.warning(
             "calendar_revocacion", extra={"resultado": "sin_configurar", "profesional_id": str(professional_id)}

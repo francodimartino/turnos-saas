@@ -35,9 +35,9 @@ def test_la_url_de_revocacion_es_la_de_google():
     assert URL_REVOCACION == "https://oauth2.googleapis.com/revoke"
 
 
-async def test_lee_el_refresh_token_de_la_integracion(config, almacen, google):
+async def test_lee_el_credencial_de_renovacion_de_la_integracion(config, almacen, google):
     servicio, integ, refresh = await _conectado(config, almacen, google)
-    token = await servicio.refresh_token_de(integ)
+    token = await servicio.credencial_de_renovacion_de(integ)
     assert token is not None and token.revelar() == refresh
     assert refresh not in repr(token)
     assert google.pedidos == []
@@ -45,15 +45,15 @@ async def test_lee_el_refresh_token_de_la_integracion(config, almacen, google):
 
 async def test_sin_credenciales_legibles_no_hay_refresh_token(config, almacen, google):
     servicio = crear_calendario(config, almacen, google.cliente())
-    assert await servicio.refresh_token_de(uuid.uuid4()) is None  # integración inexistente
+    assert await servicio.credencial_de_renovacion_de(uuid.uuid4()) is None  # integración inexistente
     integ = await almacen.guardar_profesional(PROF, {}, Secreto("no-es-json"))
-    assert await servicio.refresh_token_de(integ) is None  # credenciales ilegibles
+    assert await servicio.credencial_de_renovacion_de(integ) is None  # credenciales ilegibles
     assert google.pedidos == []
 
 
 async def test_revoca_el_refresh_token_en_google(config, almacen, google):
     servicio, _, refresh = await _conectado(config, almacen, google)
-    await servicio.revocar_token(Secreto(refresh))
+    await servicio.revocar_credencial(Secreto(refresh))
     pedidos = _revocaciones(google)
     assert len(pedidos) == 1 and pedidos[0][0] == "POST"
     assert parse_qs(pedidos[0][3]) == {"token": [refresh]}
@@ -61,7 +61,7 @@ async def test_revoca_el_refresh_token_en_google(config, almacen, google):
 
 async def test_la_revocacion_no_necesita_que_la_integracion_exista(config, almacen, google):
     servicio = crear_calendario(config, almacen, google.cliente())
-    await servicio.revocar_token(Secreto("rt-ya-borrado"))
+    await servicio.revocar_credencial(Secreto("rt-ya-borrado"))
     assert len(_revocaciones(google)) == 1
 
 
@@ -69,7 +69,7 @@ async def test_fallo_de_red_levanta_error_de_red_sin_filtrar_el_token(config, al
     servicio = crear_calendario(config, almacen, google.cliente())
     google.revocacion_status = None
     with pytest.raises(ErrorRedCalendar) as e:
-        await servicio.revocar_token(Secreto("rt-secreto"))
+        await servicio.revocar_credencial(Secreto("rt-secreto"))
     assert "rt-secreto" not in str(e.value) and e.value.__cause__ is None
 
 
@@ -78,7 +78,7 @@ async def test_respuesta_de_error_de_google_levanta_error_de_api(config, almacen
     servicio = crear_calendario(config, almacen, google.cliente())
     google.revocacion_status = status
     with pytest.raises(ErrorApiCalendar) as e:
-        await servicio.revocar_token(Secreto("rt-secreto"))
+        await servicio.revocar_credencial(Secreto("rt-secreto"))
     assert e.value.status == status and "rt-secreto" not in str(e.value)
 
 
@@ -88,7 +88,7 @@ async def test_timeout_de_google_es_error_de_red(config, almacen):
 
     servicio = crear_calendario(config, almacen, httpx.AsyncClient(transport=httpx.MockTransport(lento)))
     with pytest.raises(ErrorRedCalendar):
-        await servicio.revocar_token(Secreto("rt-x"))
+        await servicio.revocar_credencial(Secreto("rt-x"))
 
 
 async def test_descartar_token_sigue_disponible_para_olvidar_el_acceso_cacheado(config, almacen, google):
