@@ -147,9 +147,7 @@ async def test_uniones_cruzadas_simultaneas_no_se_traban(conectar_como, escenari
     assert None in resultados
 
 
-async def test_union_simultanea_con_un_cambio_de_email_deja_la_ficha_coherente(
-    conectar_como, db_superuser, escenario
-):
+async def test_union_simultanea_con_un_cambio_de_email_deja_la_ficha_coherente(conectar_como, db_superuser, escenario):
     c_unir = await conectar_como("dashboard_service")
     c_email = await conectar_como("dashboard_service")
 
