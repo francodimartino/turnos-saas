@@ -42,7 +42,7 @@ Este módulo solo traduce HTTP: las reglas, el SQL y la auditoría están en `ca
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from platform_auth import Permiso
 from turnos_http import http_desde_error_auth, no_encontrado
 
@@ -50,7 +50,7 @@ from dashboard_backend import catalogo_asignaciones, catalogo_profesionales, cat
 from dashboard_backend.catalogo_asignaciones import ErrorAsignacionInexistente
 from dashboard_backend.catalogo_profesionales import ErrorProfesionalInexistente, ErrorSoloOwner
 from dashboard_backend.catalogo_servicios import ErrorServicioInexistente
-from dashboard_backend.dependencias import Transaccion, transaccion, transaccion_con_permiso
+from dashboard_backend.dependencias import Transaccion, con_transaccion, transaccion, transaccion_con_permiso
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_catalogo import (
     ProfesionalIn,
@@ -67,9 +67,9 @@ router = APIRouter(tags=["catalogo"])
 tx_edita_precios = transaccion_con_permiso(Permiso.EDITAR_PRECIOS)
 tx_gestiona_personal = transaccion_con_permiso(Permiso.GESTIONAR_PERSONAL)
 
-Lectura = Annotated[Transaccion, Depends(transaccion)]
-EditaPrecios = Annotated[Transaccion, Depends(tx_edita_precios)]
-GestionaPersonal = Annotated[Transaccion, Depends(tx_gestiona_personal)]
+Lectura = Annotated[Transaccion, con_transaccion(transaccion)]
+EditaPrecios = Annotated[Transaccion, con_transaccion(tx_edita_precios)]
+GestionaPersonal = Annotated[Transaccion, con_transaccion(tx_gestiona_personal)]
 Limite = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0, le=2_147_483_647)]
 

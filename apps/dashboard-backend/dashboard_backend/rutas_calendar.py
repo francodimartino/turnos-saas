@@ -57,6 +57,7 @@ from turnos_http import error_http, http_desde_error_auth, no_encontrado
 from dashboard_backend import conexion_calendar as calendar
 from dashboard_backend.dependencias import (
     Transaccion,
+    con_transaccion,
     dependencias_de,
     identidad_actual,
     transaccion,
@@ -123,7 +124,7 @@ def origen_dashboard(request: Request) -> str:
 Identidad = Annotated[IdentidadJWT, Depends(identidad_actual)]
 Fabrica = Annotated[Any, Depends(fabrica_calendario)]
 Origen = Annotated[str, Depends(origen_dashboard)]
-Tx = Annotated[Transaccion, Depends(transaccion)]
+Tx = Annotated[Transaccion, con_transaccion(transaccion)]
 
 
 def _conexion_corta(request: Request, identidad: IdentidadJWT) -> Any:

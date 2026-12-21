@@ -201,11 +201,14 @@ async def test_todo_endpoint_que_abre_una_transaccion_la_confirma_antes_de_envia
             recorrer(dep, ruta)
 
     rutas_con_transaccion = 0
-    for ruta in app.routes:
-        dependiente = getattr(ruta, "dependant", None)
-        if dependiente is not None:
-            recorrer(dependiente, ruta.path)
-            rutas_con_transaccion += 1
+    for incluida in app.routes:
+        # Los routers incluidos conservan sus rutas (y el alcance de cada dependencia) en `original_router`.
+        origen = getattr(incluida, "original_router", None)
+        for ruta in origen.routes if origen is not None else [incluida]:
+            dependiente = getattr(ruta, "dependant", None)
+            if dependiente is not None:
+                recorrer(dependiente, ruta.path)
+                rutas_con_transaccion += 1
     assert rutas_con_transaccion > 10
     assert incorrectas == []
 

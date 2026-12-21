@@ -36,6 +36,7 @@ from dashboard_backend import gestion_clientes as g
 from dashboard_backend.dependencias import (
     ACTOR_TYPE,
     Transaccion,
+    con_transaccion,
     dependencias_de,
     identidad_actual,
     pool_actual,
@@ -60,8 +61,8 @@ router = APIRouter(prefix="/clientes", tags=["clientes"])
 tx_ver = transaccion_con_permiso(PERMISO_VER)
 tx_gestionar = transaccion_con_permiso(PERMISO_GESTIONAR)
 
-Ver = Annotated[Transaccion, Depends(tx_ver)]
-Gestionar = Annotated[Transaccion, Depends(tx_gestionar)]
+Ver = Annotated[Transaccion, con_transaccion(tx_ver)]
+Gestionar = Annotated[Transaccion, con_transaccion(tx_gestionar)]
 
 _ERRORES = (TelefonoInvalido, c.ErrorExtraData, c.ErrorEmailInvalido, g.ErrorCliente)
 

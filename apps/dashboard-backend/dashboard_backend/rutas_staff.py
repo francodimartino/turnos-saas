@@ -45,6 +45,7 @@ from turnos_http import error_http, http_desde_error_auth, no_encontrado
 from dashboard_backend import staff
 from dashboard_backend.dependencias import (
     Transaccion,
+    con_transaccion,
     identidad_actual,
     pool_actual,
     sesion_actual,
@@ -95,8 +96,8 @@ def cliente_admin(request: Request, _identidad: Annotated[Any, Depends(identidad
     return cliente
 
 
-GestionaPersonal = Annotated[Transaccion, Depends(tx_gestiona_personal)]
-SoloOwner = Annotated[Transaccion, Depends(tx_solo_owner)]
+GestionaPersonal = Annotated[Transaccion, con_transaccion(tx_gestiona_personal)]
+SoloOwner = Annotated[Transaccion, con_transaccion(tx_solo_owner)]
 Sesion = Annotated[SesionDashboard, Depends(sesion_actual)]
 ClienteAdmin = Annotated[ClienteAuthAdmin, Depends(cliente_admin)]
 Pool = Annotated[Any, Depends(pool_actual)]

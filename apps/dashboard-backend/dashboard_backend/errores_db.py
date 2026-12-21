@@ -21,9 +21,15 @@ restricciones internas), salvo el de los triggers propios, que son mensajes ya r
 (53), apagado o cancelación del servidor (57), error de entrada/salida (58), un error de interfaz del cliente o de red
 (`InterfaceError`, `OSError`) no son un bug ni un dato inválido: reintentar en unos segundos puede funcionar. Esos
 errores, en cualquier punto de cualquier endpoint, responden 503 `servicio_no_disponible` (manejador de `crear_app`),
-con `Retry-After`, sin el texto de la base. Para no perder visibilidad, el manejador los manda a Sentry
-(`capture_exception`) y al log de error: siguen llegando como cualquier otra falla. Los errores de dato y de
-restricción nunca van por ahí: se traducen arriba (4xx) y el resto de los errores de Postgres siguen siendo 500.
+con `Retry-After`, sin el texto de la base ni promesas sobre el estado del dato. Si la falla ocurre al confirmar la
+transacción (COMMIT), la respuesta es 503 `resultado_incierto`: puede haberse guardado o no, y el mensaje pide revisar
+antes de repetir. El COMMIT se hace antes de enviar la respuesta (las dependencias de transacción tienen
+`scope="function"`), así que el panel nunca recibe un 200 de algo que no se guardó. Un deadlock (40P01) o un fallo de
+serialización (40001) deshacen la transacción entera: 409 `conflicto_concurrente`, reintentable, también en el COMMIT.
+`ClientConfigurationError` (un bug del cliente) no cuenta como falla del servicio. Para no perder visibilidad, el
+manejador los manda a Sentry (`capture_exception`) y al log de error: siguen llegando como cualquier otra falla.
+Los errores de dato y de restricción nunca van por ahí: se traducen arriba (4xx) y el resto de los errores de
+Postgres siguen siendo 500.
 """
 
 import asyncio
@@ -33,7 +39,13 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from typing import TypeVar
 
-from asyncpg.exceptions import DeadlockDetectedError, InterfaceError, PostgresError, SerializationError
+from asyncpg.exceptions import (
+    ClientConfigurationError,
+    DeadlockDetectedError,
+    InterfaceError,
+    PostgresError,
+    SerializationError,
+)
 from fastapi import HTTPException
 from turnos_http import error_http
 
@@ -65,9 +77,20 @@ T = TypeVar("T")
 
 
 CODIGO_SERVICIO_NO_DISPONIBLE = "servicio_no_disponible"
-MENSAJE_SERVICIO_NO_DISPONIBLE = (
-    "El servicio no está disponible en este momento. No se modificó nada: reintentá en unos segundos."
-)
+MENSAJE_SERVICIO_NO_DISPONIBLE = "El servicio no está disponible en este momento. Reintentá en unos segundos."
+# La falla ocurrió al confirmar la transacción (COMMIT): puede haberse guardado o no.
+CODIGO_RESULTADO_INCIERTO = "resultado_incierto"
+MENSAJE_RESULTADO_INCIERTO = "No se pudo confirmar si el cambio se guardó. Revisá el dato antes de volver a intentarlo."
+# Deadlock o conflicto de serialización: Postgres deshizo la transacción y repetirla puede funcionar.
+CODIGO_CONFLICTO_CONCURRENTE = "conflicto_concurrente"
+MENSAJE_CONFLICTO_CONCURRENTE = "Otro cambio se cruzó con este y no se guardó. Reintentá."
+CLASES_DE_CONFLICTO_DE_CONCURRENCIA = ("40001", "40P01")
+
+
+class ErrorResultadoIncierto(Exception):
+    """Falló el COMMIT de la transacción de un endpoint: no se sabe si el cambio quedó guardado."""
+
+
 # Clases de SQLSTATE que son una falla del servicio y no del dato: conexión, recursos, apagado y entrada/salida.
 CLASES_DE_FALLA_DEL_SERVICIO = ("08", "53", "57", "58")
 # Clases de excepción que el manejador de la app mira; `es_falla_del_servicio` decide cuáles de ellas son 503.
@@ -78,7 +101,14 @@ def es_falla_del_servicio(error: BaseException) -> bool:
     """True si `error` es la base (o la red hasta ella) no disponible: reintentar puede funcionar."""
     if isinstance(error, PostgresError):
         return (getattr(error, "sqlstate", None) or "")[:2] in CLASES_DE_FALLA_DEL_SERVICIO
+    if isinstance(error, ClientConfigurationError):
+        return False  # un error de programación o de configuración del cliente: es un bug, y tiene que ser 500
     return isinstance(error, InterfaceError | OSError)
+
+
+def es_conflicto_de_concurrencia(error: BaseException) -> bool:
+    """True para deadlock (40P01) y fallo de serialización (40001): la base deshizo la transacción entera."""
+    return isinstance(error, PostgresError) and getattr(error, "sqlstate", None) in CLASES_DE_CONFLICTO_DE_CONCURRENCIA
 
 
 def horario_ocupado() -> HTTPException:
