@@ -125,6 +125,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integraciones/calendar-sin-uso": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Integraciones Calendar Sin Uso */
+        get: operations["integraciones_calendar_sin_uso_integraciones_calendar_sin_uso_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notificaciones/problemas": {
         parameters: {
             query?: never;
@@ -797,6 +814,31 @@ export interface components {
             /** Secret */
             secret?: unknown;
         };
+        /** IntegracionSinUsoOut */
+        IntegracionSinUsoOut: {
+            /** Dias Sin Uso */
+            dias_sin_uso: number;
+            /**
+             * Integration Id
+             * Format: uuid
+             */
+            integration_id: string;
+            /**
+             * Professional Id
+             * Format: uuid
+             */
+            professional_id: string;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /**
+             * Ultimo Uso
+             * Format: date-time
+             */
+            ultimo_uso: string;
+        };
         /** InvitacionOut */
         InvitacionOut: {
             /** Estado Invitacion */
@@ -1254,6 +1296,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    integraciones_calendar_sin_uso_integraciones_calendar_sin_uso_get: {
+        parameters: {
+            query?: {
+                dias?: string | null;
+                limit?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegracionSinUsoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
