@@ -1,19 +1,48 @@
--- Cada vencimiento que hace el job deja su constancia en audit_log, con el negocio de su turno.
+-- El vencimiento trabaja con un solo negocio a la vez y deja su constancia en audit_log.
 --
--- expire_pending_bookings y revert_expired_booking_changes (versión vigente: 20260103004500_vencimiento_encola_para_todo_canal.sql)
--- cambiaban turnos de todos los negocios sin dejar rastro en la auditoría: el único registro era el aviso en el outbox,
--- y ni siquiera existía cuando la ficha no tenía a quién avisar. Ahora, en la misma sentencia que el cambio, cada turno
--- vencido inserta una fila en audit_log:
+-- Hasta ahora expire_pending_bookings() y revert_expired_booking_changes() (versión vigente:
+-- 20260103004500_vencimiento_encola_para_todo_canal.sql) vencían los turnos de TODOS los negocios en una sola sentencia:
+-- una fila problemática de un negocio (un trigger que falla, un dato inesperado) hacía fallar el vencimiento de todos.
+-- Ahora:
+--   * tenants_con_vencimientos() lista los negocios con algún turno pending vencido o cambio de horario pendiente
+--     vencido (solo ids; el job recorre la lista).
+--   * expire_pending_bookings(p_tenant_id) y revert_expired_booking_changes(p_tenant_id) procesan solo los turnos de
+--     ese negocio. Cada llamada es su propia transacción: si falla un negocio, los demás vencen igual.
+--   * Las versiones sin parámetro se eliminan: ningún rol conserva una función que venza a todos los negocios juntos.
+-- Cada turno vencido o cambio revertido inserta, en la misma sentencia, una fila en audit_log con el tenant_id de su
+-- propio turno:
 --   booking_expired         turno pending cancelado por vencer su plazo de aprobación
 --   booking_change_expired  cambio de horario pendiente revertido por vencer su plazo
--- con actor 'system', tenant_id del propio turno, entidad 'bookings', entity_id = el turno y metadata solo con el
--- motivo (nunca datos de la persona). Las inserta la propia función (SECURITY DEFINER: scheduler_job sigue sin ningún
--- privilegio sobre audit_log). Se audita también cuando el negocio no está activo o la ficha no tiene a quién avisar.
+-- con actor 'system', entidad 'bookings', entity_id = el turno y metadata solo con el motivo (nunca datos de la
+-- persona). La inserción la hace la propia función (SECURITY DEFINER: scheduler_job sigue sin ningún privilegio sobre
+-- audit_log). Se audita también cuando el negocio no está activo o la ficha no tiene a quién avisar.
 --
--- Mismas firmas, mismo tipo de retorno y mismos grants (EXECUTE solo para scheduler_job). Migración no destructiva:
--- reemplaza dos funciones; no borra tablas, columnas ni datos.
+-- Mismo tipo de retorno que antes (tenant_id, booking_id, outbox_id) y mismos privilegios: EXECUTE solo para
+-- scheduler_job, también en la función nueva. Migración no destructiva para los datos: reemplaza funciones; no borra
+-- tablas, columnas ni filas.
 
-create or replace function public.expire_pending_bookings()
+drop function public.expire_pending_bookings();
+drop function public.revert_expired_booking_changes();
+
+create function public.tenants_con_vencimientos()
+returns table (tenant_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select b.tenant_id
+    from public.bookings b
+   where (b.status = 'pending' and b.pending_expires_at <= now())
+      or (b.status = 'confirmed' and b.cambio_pendiente_expira_at <= now())
+   group by b.tenant_id
+   order by b.tenant_id
+$$;
+
+revoke all on function public.tenants_con_vencimientos() from public, anon, authenticated, service_role;
+grant execute on function public.tenants_con_vencimientos() to scheduler_job;
+
+create function public.expire_pending_bookings(p_tenant_id uuid)
 returns table (tenant_id uuid, booking_id uuid, outbox_id uuid)
 language sql
 volatile
@@ -23,7 +52,8 @@ as $$
   with vencidos as (
     update public.bookings b
        set status = 'cancelled'
-     where b.status = 'pending'
+     where b.tenant_id = p_tenant_id
+       and b.status = 'pending'
        and b.pending_expires_at <= now()
     returning b.tenant_id, b.id, b.end_customer_id, lower(b.time_range) as inicio
   ),
@@ -67,7 +97,10 @@ as $$
     left join encolados e on e.booking_id = d.booking_id
 $$;
 
-create or replace function public.revert_expired_booking_changes()
+revoke all on function public.expire_pending_bookings(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.expire_pending_bookings(uuid) to scheduler_job;
+
+create function public.revert_expired_booking_changes(p_tenant_id uuid)
 returns table (tenant_id uuid, booking_id uuid, outbox_id uuid)
 language sql
 volatile
@@ -82,7 +115,8 @@ as $$
       from (
         select x.id, x.starts_at_propuesto as propuesto
           from public.bookings x
-         where x.status = 'confirmed'
+         where x.tenant_id = p_tenant_id
+           and x.status = 'confirmed'
            and x.cambio_pendiente_expira_at <= now()
            for update
       ) v
@@ -129,3 +163,6 @@ as $$
     from destinos d
     left join encolados e on e.booking_id = d.booking_id
 $$;
+
+revoke all on function public.revert_expired_booking_changes(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.revert_expired_booking_changes(uuid) to scheduler_job;

@@ -224,16 +224,16 @@ update public.bookings
  where id = '00000000-0000-0000-0000-000000066102';
 
 select ok(  -- 26
-  has_function_privilege('scheduler_job', 'public.revert_expired_booking_changes()', 'execute')
-  and not has_function_privilege('bot_service', 'public.revert_expired_booking_changes()', 'execute')
-  and not has_function_privilege('dashboard_service', 'public.revert_expired_booking_changes()', 'execute'),
+  has_function_privilege('scheduler_job', 'public.revert_expired_booking_changes(uuid)', 'execute')
+  and not has_function_privilege('bot_service', 'public.revert_expired_booking_changes(uuid)', 'execute')
+  and not has_function_privilege('dashboard_service', 'public.revert_expired_booking_changes(uuid)', 'execute'),
   'revert_expired_booking_changes: solo scheduler_job');
 
 create temp table corrida as
 select pg_temp.como_scheduler($q$
   select string_agg(r.booking_id::text || '|' || r.tenant_id::text || '|' || (r.outbox_id is not null)::text,
                     ';' order by r.booking_id)
-    from public.revert_expired_booking_changes() r
+    from public.tenants_con_vencimientos() t cross join lateral public.revert_expired_booking_changes(t.tenant_id) r
    where r.booking_id::text like '00000000-0000-0000-0000-00000006%'
 $q$) as res;
 select is((select res from corrida),  -- 27
@@ -247,7 +247,7 @@ select is((select cambio_pendiente_expira_at is not null from public.bookings  -
             where id = '00000000-0000-0000-0000-000000066102'), true,
   'un cambio todavía vigente no se revierte');
 select is(pg_temp.como_scheduler($q$  -- 30
-  select count(*)::text from public.revert_expired_booking_changes() r
+  select count(*)::text from public.tenants_con_vencimientos() t cross join lateral public.revert_expired_booking_changes(t.tenant_id) r
    where r.booking_id::text like '00000000-0000-0000-0000-00000006%'$q$), '0',
   'una segunda corrida no vuelve a revertir ni avisar');
 

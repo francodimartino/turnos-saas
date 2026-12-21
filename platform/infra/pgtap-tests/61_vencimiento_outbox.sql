@@ -110,7 +110,7 @@ select ok(  -- 1
 select is(  -- 2
   (select string_agg(x.nombre, ',' order by x.n)
      from pg_proc p, unnest(p.proargnames, p.proargmodes) with ordinality as x(nombre, modo, n)
-    where p.oid = 'public.expire_pending_bookings()'::regprocedure and x.modo = 't'),
+    where p.oid = 'public.expire_pending_bookings(uuid)'::regprocedure and x.modo = 't'),
   'tenant_id,booking_id,outbox_id',
   'expire_pending_bookings devuelve solo tenant, turno y fila encolada (sin datos personales)');
 
@@ -118,7 +118,7 @@ select is(  -- 2
 create temp table corrida as
 select pg_temp.como('scheduler_job', $q$
   select string_agg(r.booking_id::text || '|' || (r.outbox_id is not null)::text, ';' order by r.booking_id)
-    from public.expire_pending_bookings() r
+    from public.tenants_con_vencimientos() t cross join lateral public.expire_pending_bookings(t.tenant_id) r
    where r.booking_id::text like '00000000-0000-0000-0000-0000000061%'
 $q$) as res;
 select is((select res from corrida),  -- 3
@@ -145,7 +145,7 @@ select is((select count(*)::int from public.notification_outbox o  -- 7
              join public.bookings b on b.id = (o.params ->> 'booking_id')::uuid and b.tenant_id = o.tenant_id
             where o.template = 'turno_vencido' and b.status = 'cancelled'),
   5, 'cada fila de un tenant apunta a un turno de ese mismo tenant');
-select is((select count(*)::int from public.expire_pending_bookings() r  -- 8
+select is((select count(*)::int from public.tenants_con_vencimientos() t cross join lateral public.expire_pending_bookings(t.tenant_id) r  -- 8
             where r.booking_id::text like '00000000-0000-0000-0000-0000000061%'), 0,
   'una segunda corrida no vuelve a encolar');
 select is((select count(*)::int from public.audit_log a  -- 8b

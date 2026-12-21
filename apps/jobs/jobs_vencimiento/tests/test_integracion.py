@@ -5,6 +5,7 @@ aviso en el outbox (con qué canal y cuándo), que no toca nada más del outbox 
 """
 
 import asyncio
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -572,3 +573,97 @@ async def test_el_job_no_puede_escribir_en_audit_log_por_su_cuenta(conectar_como
         )
     with pytest.raises(asyncpg.InsufficientPrivilegeError):
         await conn.fetchval("select * from public.audit_log limit 1")
+
+
+# --- un negocio por vez ---------------------------------------------------------------------------------------------
+
+
+@asynccontextmanager
+async def _trigger_que_falla_para(db, tenant):
+    """Trigger de prueba: cancelar un pending de `tenant` falla (una fila problemática de ese negocio)."""
+    sufijo = uuid.uuid4().hex[:8]
+    funcion = f"public.zz_falla_vencimiento_{sufijo}"
+    await db.execute(
+        f"create function {funcion}() returns trigger language plpgsql as $$ "
+        f"begin if old.tenant_id = '{tenant}' then raise exception 'falla de prueba'; end if; return new; end $$"
+    )
+    await db.execute(
+        f"create trigger zz_falla_vencimiento_{sufijo} before update on public.bookings for each row "
+        f"when (old.status = 'pending' and new.status = 'cancelled') execute function {funcion}()"
+    )
+    try:
+        yield
+    finally:
+        await db.execute(f"drop trigger zz_falla_vencimiento_{sufijo} on public.bookings")
+        await db.execute(f"drop function {funcion}()")
+
+
+async def test_un_negocio_con_una_fila_que_falla_no_frena_el_vencimiento_de_los_demas(
+    conectar_como, db_superuser, mundo, caplog
+):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    ca, cb = await mundo.ficha(a, [("telegram", "tg-a", True)]), await mundo.ficha(b, [("telegram", "tg-b", True)])
+    turno_a, _ = await mundo.pendiente_vencido(a, ca)
+    cambio_a, _, _ = await mundo.cambio_vencido(a, ca)
+    turno_b, _ = await mundo.pendiente_vencido(b, cb)
+    reportes = Reportes()
+
+    async with _trigger_que_falla_para(db_superuser, a["tenant"]):
+        pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
+        with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+            r = await ejecutar(pool, reportar=reportes)
+
+    assert (r.fallos, r.exit_code, r.vencidos, r.cambios_vencidos) == (1, 1, 1, 1)
+    assert (
+        await _estado(db_superuser, turno_a) == "pending"
+    )  # el turno de A quedó como estaba (su transacción volvió atrás)
+    assert await _estado(db_superuser, turno_b) == "cancelled"
+    assert reportes.items == [("no se pudo vencer turnos", {"motivo": "RaiseError", "tenant_id": str(a["tenant"])})]
+    (fallo,) = [x for x in caplog.records if x.getMessage() == "vencimiento_fallo"]
+    assert fallo.tenant_id == str(a["tenant"]) and "falla de prueba" not in caplog.text
+    assert [f["entity_id"] for f in await _auditoria(db_superuser, "booking_expired", [a["tenant"], b["tenant"]])] == [
+        turno_b
+    ]
+    assert len(await _filas(db_superuser, b["tenant"], PLANTILLA_VENCIMIENTO)) == 1
+    assert await _filas(db_superuser, a["tenant"], PLANTILLA_VENCIMIENTO) == []
+    # el paso siguiente del mismo negocio que falló sí corrió: su cambio de horario se revirtió y quedó auditado
+    (rev,) = await _auditoria(db_superuser, "booking_change_expired", [a["tenant"]])
+    assert (rev["tenant_id"], rev["entity_id"]) == (a["tenant"], cambio_a)
+
+
+async def test_la_funcion_de_un_negocio_no_toca_los_turnos_de_otro(conectar_como, db_superuser, mundo):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    turno_a, _ = await mundo.pendiente_vencido(a, await mundo.ficha(a))
+    turno_b, _ = await mundo.pendiente_vencido(b, await mundo.ficha(b))
+    conn = await conectar_como("scheduler_job")
+
+    filas = await conn.fetch("select * from public.expire_pending_bookings($1)", a["tenant"])
+
+    assert [(f["tenant_id"], f["booking_id"]) for f in filas] == [(a["tenant"], turno_a)]
+    assert await _estado(db_superuser, turno_a) == "cancelled" and await _estado(db_superuser, turno_b) == "pending"
+    assert await conn.fetch("select * from public.expire_pending_bookings($1)", a["tenant"]) == []  # idempotente
+    assert await conn.fetch("select * from public.expire_pending_bookings($1)", uuid.uuid4()) == []  # negocio sin nada
+    assert await conn.fetch("select * from public.expire_pending_bookings($1)", None) == []  # sin negocio: nada
+
+
+async def test_el_listado_trae_solo_los_negocios_con_algo_vencido_sin_repetir(conectar_como, mundo):
+    con_turnos, con_cambio, sin_nada = await mundo.tenant(), await mundo.tenant(), await mundo.tenant()
+    c1, c2, c3 = await mundo.ficha(con_turnos), await mundo.ficha(con_cambio), await mundo.ficha(sin_nada)
+    await mundo.pendiente_vencido(con_turnos, c1)
+    await mundo.pendiente_vencido(con_turnos, c1)
+    await mundo.cambio_vencido(con_cambio, c2)
+    await mundo.pendiente_vigente(sin_nada, c3)
+    conn = await conectar_como("scheduler_job")
+
+    negocios = [f["tenant_id"] for f in await conn.fetch("select tenant_id from public.tenants_con_vencimientos()")]
+
+    propios = {con_turnos["tenant"], con_cambio["tenant"], sin_nada["tenant"]}
+    assert sorted(t for t in negocios if t in propios) == sorted([con_turnos["tenant"], con_cambio["tenant"]])
+    assert len(negocios) == len(set(negocios))
+
+
+async def test_un_negocio_con_solo_turnos_vigentes_no_vence_nada_ni_falla(conectar_como, mundo):
+    a = await mundo.tenant()
+    await mundo.pendiente_vigente(a, await mundo.ficha(a))
+    r = await _correr(conectar_como)
+    assert (r.vencidos, r.cambios_vencidos, r.fallos) == (0, 0, 0)

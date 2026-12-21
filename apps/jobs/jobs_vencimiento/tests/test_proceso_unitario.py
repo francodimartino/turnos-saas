@@ -16,8 +16,9 @@ import pytest
 
 from jobs_vencimiento import Resultado, ejecutar
 
-SQL_VENCER = "select * from public.expire_pending_bookings()"
-SQL_CAMBIOS = "select * from public.revert_expired_booking_changes()"
+SQL_NEGOCIOS = "select tenant_id from public.tenants_con_vencimientos()"
+SQL_VENCER = "select * from public.expire_pending_bookings($1)"
+SQL_CAMBIOS = "select * from public.revert_expired_booking_changes($1)"
 SQL_PODA_SESIONES = "select public.prune_bot_sessions()"
 SQL_PODA_OUTBOX = "select public.prune_notification_outbox($1)"
 MOTIVO_PII = "5491155550001"  # un dato del cliente que jamás tiene que aparecer en un reporte ni en un log
@@ -29,12 +30,14 @@ class ConexionFalsa:
 
     async def fetch(self, sql, *args):
         self.base.sentencias.append((sql, args))
-        if sql in self.base.fallan:
+        if sql in self.base.fallan or (sql, args[0] if args else None) in self.base.fallan_negocio:
             raise RuntimeError(f"roto con {MOTIVO_PII}")
+        if sql == SQL_NEGOCIOS:
+            return [{"tenant_id": t} for t in self.base.negocios]
         if sql == SQL_VENCER:
-            return self.base.vencidos
+            return [f for f in self.base.vencidos if f["tenant_id"] == args[0]]
         if sql == SQL_CAMBIOS:
-            return self.base.cambios
+            return [f for f in self.base.cambios if f["tenant_id"] == args[0]]
         raise AssertionError(f"el job no puede ejecutar: {sql}")
 
     async def fetchval(self, sql, *args):
@@ -52,13 +55,18 @@ class ConexionFalsa:
 
 
 class BaseFalsa:
-    def __init__(self, vencidos=(), cambios=(), sesiones=3, podadas=7, fallan=()):
+    def __init__(self, vencidos=(), cambios=(), sesiones=3, podadas=7, fallan=(), fallan_negocio=()):
         self.vencidos = list(vencidos)
         self.cambios = list(cambios)
         self.sesiones = sesiones
         self.podadas = podadas
-        self.fallan = set(fallan)
+        self.fallan = set(fallan)  # sentencias que fallan para todos los negocios
+        self.fallan_negocio = set(fallan_negocio)  # (sentencia, negocio) que fallan solo para ese negocio
         self.sentencias: list[tuple[str, tuple]] = []
+
+    @property
+    def negocios(self):
+        return list(dict.fromkeys(f["tenant_id"] for f in [*self.vencidos, *self.cambios]))
 
     @asynccontextmanager
     async def acquire(self):
@@ -92,10 +100,11 @@ async def test_vence_cuenta_los_avisos_encolados_y_poda():
     assert reportes.items == []
 
 
-async def test_el_job_solo_ejecuta_las_cuatro_funciones_de_vencimiento_y_poda_en_ese_orden():
-    base = BaseFalsa(vencidos=[fila(uuid.uuid4())], cambios=[fila(uuid.uuid4())])
+async def test_el_job_solo_ejecuta_las_funciones_de_vencimiento_por_negocio_y_la_poda_en_ese_orden():
+    t = uuid.uuid4()
+    base = BaseFalsa(vencidos=[fila(t)], cambios=[fila(t)])
     await ejecutar(base, retencion_outbox_dias=45)
-    assert base.sqls == [SQL_VENCER, SQL_CAMBIOS, SQL_PODA_SESIONES, SQL_PODA_OUTBOX]
+    assert base.sqls == [SQL_NEGOCIOS, SQL_VENCER, SQL_CAMBIOS, SQL_PODA_SESIONES, SQL_PODA_OUTBOX]
     assert base.sentencias[-1][1] == (45,)
 
 
@@ -115,17 +124,51 @@ async def test_el_job_no_reclama_ni_resuelve_ni_envia_el_outbox():
         assert funcion not in texto, funcion
 
 
-async def test_dos_tenants_con_vencidos_se_cuentan_sin_mezclar_y_el_job_no_les_pide_nada_por_tenant():
+async def test_cada_negocio_se_vence_con_su_propia_llamada_y_un_solo_tenant_a_la_vez():
     a, b = uuid.uuid4(), uuid.uuid4()
     base = BaseFalsa(vencidos=[fila(a), fila(a), fila(b)], cambios=[fila(b)])
     r = await ejecutar(base)
     assert (r.vencidos, r.avisos_encolados, r.cambios_vencidos) == (3, 3, 1)
-    assert all(not args for sql, args in base.sentencias if sql in {SQL_VENCER, SQL_CAMBIOS})
+    llamadas = [(sql, args) for sql, args in base.sentencias if sql in {SQL_VENCER, SQL_CAMBIOS}]
+    assert llamadas == [(SQL_VENCER, (a,)), (SQL_CAMBIOS, (a,)), (SQL_VENCER, (b,)), (SQL_CAMBIOS, (b,))]
+
+
+async def test_un_negocio_que_falla_se_reporta_con_su_tenant_y_los_demas_vencen_igual(caplog):
+    a, b = uuid.uuid4(), uuid.uuid4()
+    base = BaseFalsa(vencidos=[fila(a), fila(b), fila(b)], cambios=[fila(a)], fallan_negocio={(SQL_VENCER, a)})
+    reportes = Reportes()
+    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+        r = await ejecutar(base, reportar=reportes)
+    assert (r.vencidos, r.cambios_vencidos, r.fallos, r.exit_code) == (2, 1, 1, 1)  # b venció; a revirtió su cambio
+    assert reportes.items == [("no se pudo vencer turnos", {"motivo": "RuntimeError", "tenant_id": str(a)})]
+    (x,) = [x for x in caplog.records if x.getMessage() == "vencimiento_fallo"]
+    assert (x.tenant_id, x.motivo, x.descripcion) == (str(a), "RuntimeError", "no se pudo vencer turnos")
+    assert MOTIVO_PII not in caplog.text + json.dumps(reportes.items)
+    assert _eventos_por_negocio(caplog)[str(b)]["vencidos"] == 2
+
+
+async def test_si_fallan_todos_los_negocios_cada_uno_se_intenta_y_se_cuenta_su_fallo():
+    a, b = uuid.uuid4(), uuid.uuid4()
+    base = BaseFalsa(vencidos=[fila(a), fila(b)], fallan={SQL_VENCER})
+    reportes = Reportes()
+    r = await ejecutar(base, reportar=reportes)
+    assert r.fallos == 2 and sorted(e["tenant_id"] for _, e in reportes.items) == sorted([str(a), str(b)])
+    assert base.sqls.count(SQL_VENCER) == 2 and SQL_PODA_OUTBOX in base.sqls
+
+
+async def test_si_falla_el_listado_de_negocios_se_reporta_y_la_poda_sigue():
+    base = BaseFalsa(vencidos=[fila(uuid.uuid4())], fallan={SQL_NEGOCIOS})
+    reportes = Reportes()
+    r = await ejecutar(base, reportar=reportes)
+    assert (r.fallos, r.vencidos, r.sesiones_borradas, r.outbox_podadas) == (1, 0, 3, 7)
+    assert reportes.items == [("no se pudo listar los negocios con vencimientos", {"motivo": "RuntimeError"})]
+    assert SQL_VENCER not in base.sqls
 
 
 @pytest.mark.parametrize(
     ("falla", "esperado"),
     [
+        (SQL_NEGOCIOS, "no se pudo listar los negocios con vencimientos"),
         (SQL_VENCER, "no se pudo vencer turnos"),
         (SQL_CAMBIOS, "no se pudo vencer cambios de horario"),
         (SQL_PODA_SESIONES, "no se pudo podar sesiones del bot"),
@@ -133,12 +176,14 @@ async def test_dos_tenants_con_vencidos_se_cuentan_sin_mezclar_y_el_job_no_les_p
     ],
 )
 async def test_un_paso_que_falla_se_reporta_sin_datos_y_no_corta_los_demas(falla, esperado):
-    base = BaseFalsa(vencidos=[fila(uuid.uuid4())], cambios=[fila(uuid.uuid4())], fallan={falla})
+    t = uuid.uuid4()
+    base = BaseFalsa(vencidos=[fila(t)], cambios=[fila(t)], fallan={falla})
     reportes = Reportes()
     r = await ejecutar(base, reportar=reportes)
     assert r.fallos == 1 and r.exit_code == 1 and not r.ok
-    assert reportes.items == [(esperado, {"motivo": "RuntimeError"})]
-    assert len(base.sqls) == 4  # los cuatro pasos corrieron
+    (descripcion, etiquetas) = reportes.items[0]
+    assert descripcion == esperado and etiquetas["motivo"] == "RuntimeError" and len(reportes.items) == 1
+    assert SQL_PODA_SESIONES in base.sqls and SQL_PODA_OUTBOX in base.sqls  # la poda corrió igual
     assert MOTIVO_PII not in json.dumps(reportes.items)
 
 
@@ -222,7 +267,7 @@ async def test_si_falla_vencer_los_cambios_igual_se_loguean_por_negocio(caplog):
 
 
 async def test_un_fallo_se_loguea_con_el_tipo_del_error_y_nunca_con_su_mensaje(caplog):
-    base = BaseFalsa(fallan={SQL_VENCER})
+    base = BaseFalsa(vencidos=[fila(uuid.uuid4())], fallan={SQL_VENCER})
     with caplog.at_level(logging.ERROR, logger="jobs_vencimiento"):
         await ejecutar(base, reportar=Reportes())
     (registro,) = [x for x in caplog.records if x.getMessage() == "vencimiento_fallo"]

@@ -17,7 +17,7 @@ insert into definer_esperadas values
   ('pseudonymize_channel_user'), ('find_dormant_end_customer'), ('anonymize_end_customer'),
   ('record_notification_attempt'), ('consume_oauth_state_nonce'),
   ('list_tenants_due_for_purge'), ('begin_tenant_purge'), ('purge_tenant_data'), ('mark_tenant_purged'),
-  ('prune_inbound_messages'), ('expire_pending_bookings'), ('prune_bot_sessions'),
+  ('prune_inbound_messages'), ('expire_pending_bookings'), ('prune_bot_sessions'), ('tenants_con_vencimientos'),
   ('calendar_scrub_targets'), ('get_tenant_staff_identity'),
   ('professionals_baja_secret_calendar'), ('verify_audit_chain'),
   ('release_expired_pending_overlaps'), ('list_calendar_scrubs_pending'), ('record_calendar_scrub_result'),
@@ -74,6 +74,7 @@ insert into esperado values
   ('purge_tenant_data', 'purge_job'), ('mark_tenant_purged', 'purge_job'),
   ('prune_inbound_messages', 'purge_job'),
   ('expire_pending_bookings', 'scheduler_job'), ('prune_bot_sessions', 'scheduler_job'),
+  ('tenants_con_vencimientos', 'scheduler_job'),
   ('calendar_scrub_targets', 'bot_service'), ('calendar_scrub_targets', 'dashboard_service'),
   ('calendar_scrub_targets', 'platform_admin'), ('calendar_scrub_targets', 'purge_job'),
   ('get_tenant_staff_identity', 'dashboard_service'), ('get_tenant_staff_identity', 'platform_admin'),
@@ -187,7 +188,7 @@ select ok(not has_function_privilege('scheduler_job', 'public.get_integration_se
   'scheduler_job no puede ejecutar get_integration_secret, find_integration ni claim_notification_outbox');
 select is(
   (select string_agg(fn, ',' order by fn) from v_acls where rol = 'scheduler_job'),
-  'expire_pending_bookings,prune_bot_sessions,prune_notification_outbox,revert_expired_booking_changes',
+  'expire_pending_bookings,prune_bot_sessions,prune_notification_outbox,revert_expired_booking_changes,tenants_con_vencimientos',
   'scheduler_job ejecuta exactamente las funciones del job de vencimiento');
 -- purge_job conserva get_integration_secret; platform_admin ya no lo ejecuta ni anonimiza clientes
 select ok(has_function_privilege('purge_job', 'public.get_integration_secret(uuid)', 'execute')
