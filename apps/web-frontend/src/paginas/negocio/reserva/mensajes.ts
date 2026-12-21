@@ -15,6 +15,8 @@ export type FalloAlReservar =
   | { tipo: "politica"; mensaje: string }
   /** Sin salida por ahora (tope de turnos, demasiadas reservas): se informa. */
   | { tipo: "informar"; mensaje: string }
+  /** El intento anterior ya no sirve (el turno terminó o la clave no corresponde): se reserva de nuevo con una clave nueva. */
+  | { tipo: "nueva_clave"; mensaje: string }
   /** Falla transitoria: se puede reintentar el mismo pedido. */
   | { tipo: "reintentar"; mensaje: string };
 
@@ -46,6 +48,14 @@ export function falloAlReservar(e: unknown): FalloAlReservar {
         return { tipo: "informar", mensaje: "Ya tenés el máximo de turnos activos en este negocio. Cancelá uno para reservar otro." };
       case "demasiadas_reservas":
         return { tipo: "informar", mensaje: conEspera("Hiciste demasiadas reservas en poco tiempo.", e) };
+      case "reserva_ya_no_vigente":
+        return { tipo: "nueva_clave", mensaje: "Ese turno ya no está vigente: se canceló, venció o ya pasó. Podés reservar de nuevo." };
+      case "clave_reutilizada":
+      case "clave_idempotencia_invalida":
+        return { tipo: "nueva_clave", mensaje: "No pudimos retomar el intento anterior. Reservá de nuevo." };
+      case "reintentar_reserva":
+      case "reserva_no_completada":
+        return { tipo: "reintentar", mensaje: "No pudimos terminar de confirmar tu reserva. Reintentá: no se va a duplicar el turno." };
       case "no_disponible":
       case "no_encontrado":
         return { tipo: "informar", mensaje: "Ese servicio o profesional ya no está disponible. Actualizá la página para ver los datos al día." };

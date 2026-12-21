@@ -21,6 +21,7 @@ import {
 } from "./datos";
 import { FormularioDeDatos } from "./FormularioDeDatos";
 import { falloAlReservar, type FalloAlReservar } from "./mensajes";
+import { huellaDelPedido, type AlmacenDeIntento } from "./intento";
 import { normalizarTelefono } from "./telefono";
 import "./reserva.css";
 
@@ -51,6 +52,11 @@ interface Props {
   onCambiarHorario: () => void;
   /** Vuelve a la elección sin horario (se ocupó o venció), con el motivo. */
   onElegirOtro: (motivo: string) => void;
+  /**
+   * Intento de reserva en curso (clave de idempotencia): lo guarda quien monta este componente para que sobreviva a
+   * "Cambiar el horario" y volver al mismo horario tras un corte, sin perder la clave.
+   */
+  intento: AlmacenDeIntento;
   /** Termina (reserva hecha): empieza de nuevo. */
   onTerminar: () => void;
 }
@@ -73,7 +79,7 @@ const ORDEN_DE_CAMPOS: CampoDelFormulario[] = ["nombre", "telefono", "email", "a
  * -> verificación anti-bots -> código por email -> reserva. Lo escrito vive solo en memoria (lo guarda quien monta este
  * componente) y la sesión es una cookie `HttpOnly` que nunca se lee acá.
  */
-export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, onDatos, onCambiarHorario, onElegirOtro, onTerminar }: Props) {
+export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, onDatos, onCambiarHorario, onElegirOtro, intento, onTerminar }: Props) {
   const [paso, setPaso] = useState<Paso>({ tipo: "comprobando" });
   const [errores, setErrores] = useState<ErroresDelFormulario>({});
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -145,8 +151,12 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
     const telefono = normalizarTelefono(datos.telefono);
     // Con "cualquiera" hay varios profesionales con ese horario: si el primero se ocupó recién, se prueba con el siguiente.
     const candidatos = horario.profesionales;
+    // Un reintento tras un corte repite la misma clave y el mismo profesional; otro pedido lleva otra clave.
+    let actual = intento.para(
+      huellaDelPedido({ servicioId: servicio.id, inicio: horario.inicio, profesionales: candidatos, nombre, telefono, aceptaPolitica: datos.aceptaPolitica }),
+    );
     try {
-      for (let i = 0; i < candidatos.length; i++) {
+      for (let i = actual.indice; i < candidatos.length; i++) {
         try {
           const reserva = await reservar(
             slug,
@@ -159,18 +169,25 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
               acepta_politica: datos.aceptaPolitica,
               version_politica: datos.aceptaPolitica ? VERSION_POLITICA : null,
             },
+            actual.clave,
             senal,
           );
+          intento.olvidar();
           if (!senal.aborted) ir({ tipo: "listo", reserva });
           return;
         } catch (e) {
-          if (e instanceof ErrorApi && e.codigo === "horario_ocupado" && i < candidatos.length - 1) continue;
+          if (e instanceof ErrorApi && e.codigo === "horario_ocupado" && i < candidatos.length - 1) {
+            actual = intento.avanzar() ?? actual;
+            continue;
+          }
           throw e;
         }
       }
     } catch (e) {
       if (senal.aborted) return;
       const falla = falloAlReservar(e);
+      // Ese intento ya no sirve: el próximo pedido empieza con una clave nueva.
+      if (falla.tipo === "nueva_clave") intento.olvidar();
       if (falla.tipo === "sesion") {
         acceso.pedirOtro();
         ir({ tipo: "datos" }, falla.mensaje);
@@ -400,6 +417,14 @@ function FallaDeReserva({
           <button type="button" className="boton" onClick={() => onElegirOtro(falla.mensaje)}>
             Elegir otro horario
           </button>
+        )}
+        {falla.tipo === "nueva_clave" && (
+          <>
+            <button type="button" className="boton" disabled={enviando} onClick={onReintentar}>
+              Reservar de nuevo
+            </button>
+            {cambiar}
+          </>
         )}
         {falla.tipo === "reintentar" && (
           <>

@@ -68,6 +68,8 @@ interface Opciones {
   cuerpo?: unknown;
   /** Parámetros de la query (los `undefined` se omiten). */
   consulta?: Readonly<Record<string, string | undefined>>;
+  /** Cabeceras extra (por ejemplo `Idempotency-Key`). No se usan para credenciales: la sesión es una cookie. */
+  cabeceras?: Readonly<Record<string, string>>;
   /** Cancela el pedido (por ejemplo cuando la pantalla ya no necesita la respuesta). La cancelación no es un error de red. */
   senal?: AbortSignal;
   tiempoMaximoMs?: number;
@@ -118,7 +120,7 @@ function direccion(ruta: string, consulta: Opciones["consulta"]): string {
  */
 async function ejecutar<T>(
   ruta: string,
-  { metodo = "GET", cuerpo, consulta, senal, tiempoMaximoMs = TIEMPO_MAXIMO_MS }: Opciones,
+  { metodo = "GET", cuerpo, cabeceras, consulta, senal, tiempoMaximoMs = TIEMPO_MAXIMO_MS }: Opciones,
   leer: (leerJson: LectorJson) => Promise<T>,
 ): Promise<T> {
   const control = new AbortController();
@@ -138,7 +140,7 @@ async function ejecutar<T>(
       respuesta = await fetch(direccion(ruta, consulta), {
         method: metodo,
         credentials: "include",
-        headers: cuerpo === undefined ? undefined : { "Content-Type": "application/json" },
+        headers: cuerpo === undefined && cabeceras === undefined ? undefined : { ...(cuerpo === undefined ? {} : { "Content-Type": "application/json" }), ...cabeceras },
         body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
         signal: control.signal,
       });

@@ -35,6 +35,15 @@ describe("pedidos", () => {
     expect(llamadas).toEqual([["POST", "application/json", '{"email":"ana@example.com"}']]);
   });
 
+  it("mandan las cabeceras extra junto con la de JSON y sin pisar Authorization", async () => {
+    const backend = instalarBackend({ "POST /a": [OK] });
+    await solicitar("/a", { metodo: "POST", cuerpo: { x: 1 }, cabeceras: { "Idempotency-Key": "clave-1" } });
+    const cabeceras = backend.llamadas[0]?.headers;
+    expect(cabeceras?.get("Idempotency-Key")).toBe("clave-1");
+    expect(cabeceras?.get("Content-Type")).toBe("application/json");
+    expect(cabeceras?.has("Authorization")).toBe(false);
+  });
+
   it("solicitarSinContenido acepta un 204", async () => {
     const backend = instalarBackend({ "DELETE /a": [{ status: 204 }] });
     await expect(solicitarSinContenido("/a", { metodo: "DELETE" })).resolves.toBeUndefined();

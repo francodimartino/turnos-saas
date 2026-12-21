@@ -5,6 +5,7 @@ import { instanteDe, zonaValida } from "../../compartido/horarios/fechas";
 import type { Horario } from "../../compartido/horarios/tipos";
 import { formatearDuracion, formatearPrecio } from "./formatos";
 import { DATOS_VACIOS, type DatosDelFormulario } from "./reserva/datos";
+import { AlmacenDeIntento } from "./reserva/intento";
 import { FlujoDeReserva } from "./reserva/FlujoDeReserva";
 import { ResumenDelTurno } from "./ResumenDelTurno";
 import { HorariosDelServicio } from "./HorariosDelServicio";
@@ -33,6 +34,8 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
 
   const horarioElegido = useRef<Horario | null>(null);
   const [avisoHorario, setAvisoHorario] = useState<string | null>(null);
+  // La clave del intento de reserva sobrevive a volver a elegir el horario: un reintento tras un corte no duplica el turno.
+  const [intento] = useState(() => new AlmacenDeIntento());
   const [reservando, setReservando] = useState(false);
   // Lo escrito en el formulario vive solo acá, en memoria: sobrevive a volver a elegir el horario y no va a ningún almacenamiento.
   const [datos, setDatos] = useState<DatosDelFormulario>(DATOS_VACIOS);
@@ -100,6 +103,7 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
         zona={zona}
         datos={datos}
         onDatos={setDatos}
+        intento={intento}
         onCambiarHorario={() => setReservando(false)}
         onElegirOtro={(mensaje) => {
           setAvisoHorario(mensaje);

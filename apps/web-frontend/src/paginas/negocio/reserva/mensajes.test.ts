@@ -36,8 +36,33 @@ describe("falloAlReservar", () => {
     ["no_encontrado", 404, "informar"],
     ["no_disponible", 404, "informar"],
     ["origen_no_permitido", 403, "informar"],
+    ["reintentar_reserva", 409, "reintentar"],
+    ["reserva_no_completada", 409, "reintentar"],
+    ["reserva_ya_no_vigente", 409, "nueva_clave"],
+    ["clave_reutilizada", 409, "nueva_clave"],
+    ["clave_idempotencia_invalida", 422, "nueva_clave"],
     ["operacion_para_reintentar", 503, "reintentar"],
     ["error_interno", 500, "reintentar"],
     ["algo_que_no_conocemos", 418, "reintentar"],
   ])("%s -> %s", (codigo, estado, tipo) => expect(falloAlReservar(api(estado, codigo)).tipo).toBe(tipo));
+});
+
+describe("falloAlReservar: reintento seguro", () => {
+  it("reserva_ya_no_vigente explica que el turno ya terminó y que se reserva de nuevo", () => {
+    expect(falloAlReservar(api(409, "reserva_ya_no_vigente"))).toEqual({
+      tipo: "nueva_clave",
+      mensaje: "Ese turno ya no está vigente: se canceló, venció o ya pasó. Podés reservar de nuevo.",
+    });
+  });
+
+  it.each(["reintentar_reserva", "reserva_no_completada"])("%s dice que reintentar no duplica el turno", (codigo) => {
+    const f = falloAlReservar(api(409, codigo));
+    expect(f.tipo).toBe("reintentar");
+    expect(f.mensaje).toMatch(/no se va a duplicar/);
+  });
+
+  it.each(["clave_reutilizada", "clave_idempotencia_invalida"])("%s pide empezar la reserva de nuevo", (codigo) => {
+    const f = falloAlReservar(api(codigo === "clave_reutilizada" ? 409 : 422, codigo));
+    expect(f).toMatchObject({ tipo: "nueva_clave", mensaje: expect.stringMatching(/de nuevo/) });
+  });
 });
