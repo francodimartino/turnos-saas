@@ -156,3 +156,97 @@ async def test_si_la_ficha_se_anonimiza_entre_la_lectura_y_la_escritura_es_409_c
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["codigo"] == "cliente_anonimizado"
     assert not conn.auditoria
+
+
+# --- el COMMIT ocurre antes de responder --------------------------------------------------------------------------
+
+
+async def test_si_falla_el_commit_el_panel_no_ve_un_200_y_responde_503_resultado_incierto(capturadas):
+    app, conn, _ = app_clientes()
+    ficha = _ficha(conn)
+    _fallar_en(conn, "COMMIT", TooManyConnectionsError("detalle interno de la base"))
+
+    r = await _patch(app, ficha, {"name": "Otro"})
+
+    assert r.status_code == 503, r.text
+    assert r.json()["detail"]["codigo"] == "resultado_incierto"
+    assert "detalle interno" not in r.text
+    assert "nada se modificó" not in r.text.lower() and "revirtió" not in r.text.lower()
+    assert [type(e) for e in capturadas] == [TooManyConnectionsError]
+
+
+async def test_el_commit_fallido_tambien_se_informa_en_los_endpoints_de_lectura(capturadas):
+    app, conn, _ = app_clientes()
+    _fallar_en(conn, "COMMIT", ConnectionResetError("x"))
+    r = await http(app).get("/clientes", headers=_h())
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "resultado_incierto"
+
+
+async def test_todo_endpoint_que_abre_una_transaccion_la_confirma_antes_de_enviar_la_respuesta():
+    """La dependencia con `yield` hace el COMMIT al cerrarse: con el alcance por defecto cierra después de responder."""
+    import inspect
+    from typing import get_type_hints
+
+    app, _, _ = app_clientes()
+    incorrectas = []
+
+    def recorrer(dependiente, ruta):
+        for dep in dependiente.dependencies:
+            llamada = dep.call
+            abre_transaccion = inspect.isasyncgenfunction(llamada) and "Transaccion" in str(
+                get_type_hints(llamada).get("return")
+            )
+            if abre_transaccion and getattr(dep, "scope", None) != "function":
+                incorrectas.append((ruta, llamada.__name__))
+            recorrer(dep, ruta)
+
+    rutas_con_transaccion = 0
+    for ruta in app.routes:
+        dependiente = getattr(ruta, "dependant", None)
+        if dependiente is not None:
+            recorrer(dependiente, ruta.path)
+            rutas_con_transaccion += 1
+    assert rutas_con_transaccion > 10
+    assert incorrectas == []
+
+
+# --- errores del cliente y conflictos de concurrencia -------------------------------------------------------------
+
+
+async def test_un_dato_que_asyncpg_no_puede_enviar_es_422_con_codigo_y_no_503():
+    # `asyncpg.exceptions.DataError` es la clase 22 (datos): hereda de PostgresError, no de InterfaceError.
+    from asyncpg.exceptions import DataError
+
+    app, conn, _ = app_clientes()
+    ficha = _ficha(conn)
+    _fallar_en(conn, c.SQL_ACTUALIZAR, DataError("detalle interno"))
+    r = await _patch(app, ficha, {"name": "Otro"})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["codigo"] == "valor_invalido"
+    assert "detalle interno" not in r.text
+
+
+def test_los_errores_de_programacion_o_configuracion_del_cliente_no_son_fallas_del_servicio():
+    from asyncpg.exceptions import ClientConfigurationError, DataError
+
+    from dashboard_backend.errores_db import es_falla_del_servicio
+
+    assert not es_falla_del_servicio(ClientConfigurationError("x"))
+    assert not es_falla_del_servicio(DataError("x"))
+    assert es_falla_del_servicio(InterfaceError("x")) and es_falla_del_servicio(OSError("x"))
+
+
+@pytest.mark.parametrize("donde", [c.SQL_ACTUALIZAR, "COMMIT"], ids=["escritura", "commit"])
+@pytest.mark.parametrize("error", ["deadlock", "serializacion"])
+async def test_un_deadlock_o_conflicto_de_serializacion_es_409_con_codigo_y_se_puede_reintentar(
+    donde, error, capturadas
+):
+    from asyncpg.exceptions import DeadlockDetectedError, SerializationError
+
+    app, conn, _ = app_clientes()
+    ficha = _ficha(conn)
+    _fallar_en(conn, donde, DeadlockDetectedError("x") if error == "deadlock" else SerializationError("x"))
+    r = await _patch(app, ficha, {"name": "Otro"})
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["codigo"] == "conflicto_concurrente"
+    assert capturadas == []
