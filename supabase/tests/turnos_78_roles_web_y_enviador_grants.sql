@@ -69,7 +69,7 @@ insert into esperado_tabla values
   ('web_reservas', 'codigos_web', 'SELECT', null),
   ('web_reservas', 'codigos_web', 'INSERT',
     array['tenant_id', 'email_hash', 'codigo_hash', 'expira_at', 'ip_hash', 'end_customer_id']),
-  ('web_reservas', 'codigos_web', 'UPDATE', array['intentos', 'usado_at', 'end_customer_id']),
+  ('web_reservas', 'codigos_web', 'UPDATE', array['intentos', 'usado_at', 'end_customer_id', 'activado_at']),
   ('web_reservas', 'reservas_web_ip', 'SELECT', null),
   ('web_reservas', 'reservas_web_ip', 'INSERT', array['tenant_id', 'ip_hash']),
   ('web_reservas', 'fallos_codigo_web', 'SELECT', null),
@@ -225,6 +225,9 @@ insert into denegado values
   ('web_reservas', $q$insert into public.codigos_web (tenant_id, email_hash, codigo_hash, expira_at, created_at)
       values ('00000000-0000-0000-0000-0000000078a1', repeat('a', 64), repeat('b', 64), now() + interval '5 minutes', now())$q$,
     'web_reservas no inserta codigos_web.created_at'),
+  ('web_reservas', $q$insert into public.codigos_web (tenant_id, email_hash, codigo_hash, expira_at, activado_at)
+    values ('00000000-0000-0000-0000-0000000078a1', repeat('a', 64), repeat('b', 64), now() + interval '5 minutes', now())$q$,
+    'web_reservas no inserta codigos_web.activado_at'),
   ('web_reservas', $q$insert into public.codigos_web (tenant_id, email_hash, codigo_hash, expira_at, intentos)
       values ('00000000-0000-0000-0000-0000000078a1', repeat('a', 64), repeat('b', 64), now() + interval '5 minutes', 0)$q$,
     'web_reservas no inserta codigos_web.intentos'),
