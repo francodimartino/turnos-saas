@@ -682,7 +682,8 @@ async def test_si_el_envio_falla_el_codigo_anterior_sigue_vigente_y_el_pedido_no
 ):
     from turnos_email import ErrorEmail
 
-    app = (await _apps_concurrentes(conectar_como, 1))[0]
+    # El tope general cuenta los fallidos: se sube para que no tape lo que prueba este test (el del email).
+    app = (await _apps_concurrentes(conectar_como, 1, limite_codigos_por_email_total=20))[0]
     slug = escenario["slug_a"]
     assert (await _pedir(app, slug, email="ana@ejemplo.test", ip="198.51.100.1")).status_code == 202
     app.state.cliente_email.error = ErrorEmail(estado_http=500)
