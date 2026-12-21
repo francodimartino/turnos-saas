@@ -26,6 +26,7 @@ import logging
 import uuid
 from typing import Any
 
+from asyncpg.exceptions import InterfaceError, PostgresError
 from platform_audit import registrar
 from platform_auth import SesionDashboard
 from platform_calendar import ErrorConfiguracionCalendar, EventoNoLimpiado
@@ -57,6 +58,10 @@ class ErrorNombreInvalido(ErrorCliente):
 
 class ErrorCampoNulo(ErrorCliente):
     """`phone` o `name` vinieron explícitamente en `null` en una edición."""
+
+
+class ErrorServicioNoDisponible(ErrorCliente):
+    """La base falló al escribir el cambio (error no atribuible al dato): se revierte todo y se pide reintentar."""
 
 
 class ErrorClienteInexistente(ErrorCliente):
@@ -234,32 +239,38 @@ async def editar(
         await _sin_email_repetido(conn, tenant_id, correo, cliente_id)
     if telefono is not None:
         await _sin_duplicado(conn, tenant_id, telefono, cliente_id)
-    fila = await _escribir_con_unicidad(
-        conn,
-        tenant_id,
-        correo,
-        cliente_id,
-        c.SQL_ACTUALIZAR,
-        tenant_id,
-        cliente_id,
-        telefono is not None,
-        telefono,
-        nombre is not None,
-        nombre,
-        extra is not None,
-        None if extra is None else json.dumps(extra),
-        cambia_email,
-        correo,
-    )
-    cambiados = [
-        nombre_campo
-        for nombre_campo, valor in (("extra_data", extra), ("name", nombre), ("phone", telefono))
-        if valor is not None
-    ]
-    if cambia_email:
-        cambiados.append("email")
-    await registrar(conn, "customer_updated", "end_customers", cliente_id, {"campos": sorted(cambiados)})
-    return await _presentar(conn, tenant_id, fila)
+    try:
+        fila = await _escribir_con_unicidad(
+            conn,
+            tenant_id,
+            correo,
+            cliente_id,
+            c.SQL_ACTUALIZAR,
+            tenant_id,
+            cliente_id,
+            telefono is not None,
+            telefono,
+            nombre is not None,
+            nombre,
+            extra is not None,
+            None if extra is None else json.dumps(extra),
+            cambia_email,
+            correo,
+        )
+        cambiados = [
+            nombre_campo
+            for nombre_campo, valor in (("extra_data", extra), ("name", nombre), ("phone", telefono))
+            if valor is not None
+        ]
+        if cambia_email:
+            cambiados.append("email")
+        await registrar(conn, "customer_updated", "end_customers", cliente_id, {"campos": sorted(cambiados)})
+        return await _presentar(conn, tenant_id, fila)
+    except (PostgresError, InterfaceError, OSError) as e:
+        # Un fallo de la base a mitad del cambio (la escritura, el trigger que cierra el acceso o la auditoría): el
+        # endpoint termina con error y la transacción se revierte entera. Sin texto de la base en la respuesta.
+        _log.error("edicion_cliente_fallida", extra={"error": type(e).__name__})
+        raise ErrorServicioNoDisponible from None
 
 
 async def anonimizar(conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID) -> None:

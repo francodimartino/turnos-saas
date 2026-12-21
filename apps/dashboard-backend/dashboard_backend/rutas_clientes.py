@@ -82,6 +82,12 @@ def _traducir(e: Exception) -> HTTPException:
         return error_http(422, "nombre_invalido", "El nombre es obligatorio")
     if isinstance(e, g.ErrorCampoNulo):
         return error_http(422, "campo_nulo", "phone y name no pueden ser nulos")
+    if isinstance(e, g.ErrorServicioNoDisponible):
+        return error_http(
+            503,
+            "servicio_no_disponible",
+            "No se pudo guardar el cambio. No se modificó nada: reintentá en unos segundos.",
+        )
     if isinstance(e, g.ErrorClienteInexistente):
         return error_http(404, "cliente_no_encontrado", "Cliente no encontrado")
     if isinstance(e, g.ErrorUnionClienteAnonimizado):
