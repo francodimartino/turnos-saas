@@ -15,14 +15,15 @@ import time
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+import asyncpg
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from platform_admin import ClienteAuthAdmin, ErrorDominioAdmin
 from platform_auth import VerificadorJWT
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
-from turnos_http import respuesta_error
+from turnos_http import cuerpo_error, respuesta_error
 from turnos_observabilidad import configurar_logging, iniciar_sentry
 from turnos_proteccion_login import VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody
@@ -41,6 +42,12 @@ from admin_backend.rutas_visores import router as router_visores
 SERVICIO = "admin-backend"
 TIMEOUT_HEALTH_SEG = 3.0
 _log = logging.getLogger("admin_backend")
+
+
+CODIGO_BASE_NO_DISPONIBLE = "base_no_disponible"
+MENSAJE_BASE_NO_DISPONIBLE = "El servicio no está disponible. Reintentá en unos segundos."
+# Base caída, conexión cortada, protocolo roto o rol sin permiso: el cliente no puede hacer nada con el detalle.
+ERRORES_BASE_NO_DISPONIBLE: tuple[type[Exception], ...] = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
 
 
 class _ContenedorPool:
@@ -168,6 +175,22 @@ def crear_app(
         _log.warning("servicio_ocupado: %s", type(error).__name__)
         return JSONResponse(status_code=503, content=cuerpo_servicio_ocupado(), headers={"Retry-After": "5"})
 
+    async def _base_no_disponible(_request: Request, error: BaseException):
+        # Base caída, conexión cortada o protocolo roto: código estable, nunca el detalle.
+        _log.warning(
+            "base_no_disponible",
+            extra={"error_tipo": type(error).__name__, "sqlstate": getattr(error, "sqlstate", None)},
+        )
+        return JSONResponse(
+            status_code=503,
+            content=cuerpo_error(CODIGO_BASE_NO_DISPONIBLE, MENSAJE_BASE_NO_DISPONIBLE),
+            headers={"Retry-After": "5"},
+        )
+
+    for clase_error in ERRORES_BASE_NO_DISPONIBLE:
+        app.add_exception_handler(clase_error, _base_no_disponible)
+    # Los vencimientos del pool son más específicos que `OSError` (`TimeoutError` lo es): Starlette elige el
+    # manejador de la clase exacta antes que el de sus bases.
     for clase_error in ERRORES_SERVICIO_OCUPADO:
         app.add_exception_handler(clase_error, _servicio_ocupado)
 

@@ -232,12 +232,14 @@ class IntegracionSinUso:
     dias_sin_uso: int
 
 
-# Solo lectura y solo columnas no sensibles: ni `secret_id` ni `config`. `<` estricto: un uso de exactamente
+# Solo lectura y solo columnas no sensibles: ni `secret_id` ni `config`. Una fila sin credencial (baja del profesional
+# o purga del negocio) no es un permiso vivo y no se lista. `<` estricto: un uso de exactamente
 # `dias` días atrás todavía no es "más de `dias` días".
 _SQL_SIN_USO = (
     "select id as integration_id, tenant_id, professional_id, last_used_at "
     "from public.tenant_integrations "
-    "where integration_type = 'google_calendar' and professional_id is not null and last_used_at < $1 "
+    "where integration_type = 'google_calendar' and professional_id is not null "
+    "and secret_id is not null and last_used_at < $1 "
     "order by last_used_at asc, id asc limit $2"
 )
 
