@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-MIGRACION = RAIZ / "supabase" / "migrations" / "20260103004620_vencimiento_audita_por_negocio.sql"
+MIGRACION = RAIZ / "supabase" / "migrations" / "20260103004630_vencimiento_audita_por_negocio.sql"
 
 
 def _sql() -> str:
