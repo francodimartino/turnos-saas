@@ -320,6 +320,7 @@ async def test_un_email_invalido_es_422_y_no_cierra_nada(panel, web, escenario, 
     r = await _patch(panel, escenario, ficha, {"email": email})
 
     assert r.status_code == 422, r.text
+    assert r.json()["detail"]["codigo"] == "email_invalido", r.text
     assert email.strip() == "" or email not in r.text
     assert (await _mis_datos(web, escenario, cookie)).status_code == 200
     assert await _canales(db_superuser, ficha) == [("email", escenario["ana"], True)]
@@ -421,3 +422,57 @@ async def test_el_audit_log_registra_el_cambio_sin_ningun_email_en_claro(panel, 
     assert (fila["entity"], fila["entity_id"], fila["actor_type"]) == ("end_customers", ficha, "staff")
     assert json.loads(fila["metadata"]) == {"campos": ["email"]}
     assert escenario["ana"] not in fila["fila"] and escenario["nuevo"] not in fila["fila"]
+
+
+# --- falla de una dependencia durante el cambio -------------------------------------------------------------------
+
+# Un trigger de prueba que falla solo para el negocio de la prueba: simula la base caída a mitad del cambio.
+FALLAS = {
+    "el_trigger_del_cambio": (
+        "end_customers",
+        "after update of email",
+        "new.tenant_id = '{tenant}'::uuid",
+    ),
+    "la_auditoria": (
+        "audit_log",
+        "before insert",
+        "new.tenant_id = '{tenant}'::uuid and new.action = 'customer_updated'",
+    ),
+}
+
+
+@pytest.mark.parametrize("falla", list(FALLAS), ids=list(FALLAS))
+async def test_si_falla_la_base_durante_el_cambio_responde_un_error_con_codigo_y_revierte_todo(
+    panel, web, escenario, db_superuser, falla
+):
+    cookie = await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
+    tabla, momento, condicion = FALLAS[falla]
+    await db_superuser.execute(
+        "create function public.zz_falla_de_prueba() returns trigger language plpgsql as "
+        "$$ begin raise exception 'falla simulada' using errcode = 'XX000'; end $$"
+    )
+    await db_superuser.execute(
+        f"create trigger zz_falla_de_prueba {momento} on public.{tabla} for each row "
+        f"when ({condicion.format(tenant=escenario['tenant'])}) execute function public.zz_falla_de_prueba()"
+    )
+    try:
+        r = await _patch(panel, escenario, ficha, {"email": escenario["nuevo"]})
+    finally:
+        await db_superuser.execute(f"drop trigger zz_falla_de_prueba on public.{tabla}")
+        await db_superuser.execute("drop function public.zz_falla_de_prueba()")
+
+    assert r.status_code == 503, r.text
+    assert r.json()["detail"]["codigo"] == "servicio_no_disponible", r.text
+    assert "falla simulada" not in r.text
+    # Todo se revirtió: el email, la sesión y el canal siguen como estaban.
+    assert (await _mis_datos(web, escenario, cookie)).status_code == 200
+    assert await _canales(db_superuser, ficha) == [("email", escenario["ana"], True)]
+    assert await _ficha_de(db_superuser, escenario, escenario["ana"]) == ficha
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.audit_log where action = 'customer_updated' and tenant_id = $1",
+            escenario["tenant"],
+        )
+        == 0
+    )

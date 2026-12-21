@@ -398,3 +398,34 @@ async def test_edicion_con_email_y_telefono_de_la_misma_ficha_responde_cliente_e
     )
     assert r.status_code == 409
     assert r.json()["detail"]["codigo"] == "cliente_existente"
+
+
+@pytest.mark.parametrize("largo", [254, 255, 5000])
+async def test_editar_con_email_de_cualquier_largo_valida_el_dominio_y_responde_con_codigo(largo):
+    app, conn, _ = app_clientes()
+    fila = _cliente(conn, phone="+5491155500101", name="Cliente")
+    email = "a" * (largo - len("@correo.com")) + "@correo.com"
+    r = await http(app).patch(f"/clientes/{fila['id']}", json={"email": email}, headers=_h(escribe=True))
+    if largo == 254:
+        assert r.status_code == 200, r.text
+    else:
+        assert r.status_code == 422 and r.json()["detail"]["codigo"] == "email_invalido", r.text
+
+
+async def test_si_falla_la_auditoria_al_editar_el_email_responde_503_con_codigo_sin_filtrar_el_error():
+    from asyncpg.exceptions import InternalServerError
+
+    app, conn, _ = app_clientes()
+    fila = _cliente(conn, phone="+5491155500101", name="Cliente")
+    original = conn.fetchval
+
+    async def fetchval(sql, *args):
+        if "write_audit_log" in sql:
+            raise InternalServerError("detalle interno de la base")
+        return await original(sql, *args)
+
+    conn.fetchval = fetchval
+    r = await http(app).patch(f"/clientes/{fila['id']}", json={"email": "nuevo@correo.com"}, headers=_h(escribe=True))
+    assert r.status_code == 503, r.text
+    assert r.json()["detail"]["codigo"] == "servicio_no_disponible"
+    assert "detalle interno" not in r.text
