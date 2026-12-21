@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { claveNueva, huellaDelPedido, intentoPara, siguienteCandidato } from "./intento";
+import { AlmacenDeIntento, claveNueva, huellaDelPedido, intentoPara, siguienteCandidato } from "./intento";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -24,7 +24,8 @@ describe("claveNueva", () => {
   });
 
   it("sin randomUUID (página sin contexto seguro) arma un UUID v4 con getRandomValues", () => {
-    vi.stubGlobal("crypto", { getRandomValues: (b: Uint8Array) => crypto.getRandomValues(b) });
+    const real = globalThis.crypto;
+    vi.stubGlobal("crypto", { getRandomValues: (b: Uint8Array) => real.getRandomValues(b) });
     const c = claveNueva();
     expect(c).toMatch(UUID);
     expect(claveNueva()).not.toBe(c);
@@ -82,5 +83,31 @@ describe("siguienteCandidato", () => {
     expect(siguiente.indice).toBe(1);
     expect(siguiente.huella).toBe("h");
     expect(siguiente.clave).not.toBe(previo.clave);
+  });
+});
+
+describe("AlmacenDeIntento", () => {
+  it("repite la clave mientras el pedido es el mismo y la cambia al cambiar", () => {
+    const almacen = new AlmacenDeIntento();
+    const a = almacen.para("h");
+    expect(almacen.para("h").clave).toBe(a.clave);
+    expect(almacen.para("otro").clave).not.toBe(a.clave);
+  });
+
+  it("olvidar hace que el próximo pedido igual lleve otra clave", () => {
+    const almacen = new AlmacenDeIntento();
+    const a = almacen.para("h");
+    almacen.olvidar();
+    expect(almacen.para("h").clave).not.toBe(a.clave);
+  });
+
+  it("avanzar sin intento no hace nada y con intento pasa al siguiente candidato", () => {
+    const almacen = new AlmacenDeIntento();
+    expect(almacen.avanzar()).toBeNull();
+    const a = almacen.para("h");
+    const b = almacen.avanzar();
+    expect(b?.indice).toBe(1);
+    expect(b?.clave).not.toBe(a.clave);
+    expect(almacen.para("h")).toBe(b);
   });
 });

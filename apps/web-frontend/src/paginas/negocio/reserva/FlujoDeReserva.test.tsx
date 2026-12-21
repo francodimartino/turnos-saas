@@ -869,26 +869,21 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     expect(new Set(claves(b)).size).toBe(1);
   });
 
-  it("un doble toque en Reintentar manda un solo pedido más", async () => {
+  it("un doble toque en Reintentar manda un solo pedido más, con la misma clave", async () => {
     const reserva = retenida();
+    let n = 0;
     const b = backend({
       [SESION]: [CON_SESION],
-      [RESERVAS]: secuencia([RED, RED]),
+      [RESERVAS]: () => (n++ === 0 ? Promise.reject(new TypeError("Failed to fetch")) : reserva.manejar()),
     });
     await llegarAlFormulario();
     await confirmar();
     await screen.findByRole("alert");
-    // Se cambia el manejador por uno que retiene el pedido para que siga en vuelo durante los dos toques.
-    instalarBackend({
-      [NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
-      [HUECOS]: () => ({ cuerpo: huecosDePrueba([INICIO]) }),
-      [SESION]: [CON_SESION],
-      [RESERVAS]: reserva.manejar,
-    });
     await userEvent.dblClick(screen.getByRole("button", { name: "Reintentar" }));
     await reserva.soltar(reservaOut());
     expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
-    expect(b.cuantas(RESERVAS)).toBe(1);
+    expect(b.cuantas(RESERVAS)).toBe(2);
+    expect(new Set(claves(b)).size).toBe(1);
   });
 
   it("un doble toque en confirmar manda un solo pedido, con una sola clave", async () => {

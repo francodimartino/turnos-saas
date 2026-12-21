@@ -64,6 +64,17 @@ Rutas:
 5. **Reserva** (`POST /reservas`). Con "Cualquiera", si el primer profesional se ocupó recién se prueba con el siguiente. Si
    el horario ya pasó, se avisa sin pedirle nada al servidor. Un horario ocupado o fuera de rango lleva de vuelta a elegir
    (con los horarios nuevos y lo escrito intacto). El resultado distingue "confirmado" de "pendiente de aprobación".
+6. **Reintento seguro.** Cada intento lleva una clave UUID (`crypto.randomUUID`, con respaldo de `getRandomValues`) en la
+   cabecera `Idempotency-Key` (`reserva/intento.ts`). Si la respuesta se pierde (corte de red, tiempo agotado o un error que no
+   se entiende), "Reintentar" manda la misma clave y exactamente el mismo cuerpo: si el turno ya se había creado, el servidor
+   devuelve ese mismo turno (`Idempotent-Replayed`) y la pantalla lo muestra como cualquier reserva hecha. La clave cambia
+   solo si cambia el pedido (servicio, horario, profesionales, nombre, teléfono o aceptación), si la reserva termina o si el
+   servidor dice que ya no sirve. Con "Cualquiera" el reintento tras un corte va al mismo profesional que se había mandado
+   (otro sería otro pedido); si un profesional se ocupó de verdad (409 `horario_ocupado`), el siguiente lleva clave nueva. La
+   clave vive solo en memoria, en la pantalla de la reserva, y sobrevive a "Cambiar el horario": volver al mismo horario tras un corte
+   conserva la clave. Errores: 409 `reintentar_reserva` y `reserva_no_completada` se reintentan con la misma clave;
+   409 `reserva_ya_no_vigente` (el turno de esa clave se canceló, venció o ya pasó), 409 `clave_reutilizada` y 422
+   `clave_idempotencia_invalida` explican qué pasó y ofrecen "Reservar de nuevo" con una clave nueva.
 
 Cada botón se deshabilita mientras su pedido está en vuelo y un segundo toque no manda otro. Lo escrito vive solo en la
 memoria de la pantalla: nada va a `localStorage`, `sessionStorage`, la URL ni Sentry, y el código del frontend nunca lee la
@@ -118,12 +129,12 @@ cookie de sesión (`HttpOnly`).
 - `generado/contrato.ts`: tipos generados de `contratos/web-backend.openapi.json` (`npm run api:generar`; no se edita a
   mano). `npm run api:verificar` falla si no coinciden con el contrato y `src/api/contrato.test.ts` también. Orden al
   cambiar una ruta del backend: `python scripts/contrato_openapi.py` y después `npm run api:generar` acá.
-- `cliente.ts`: `solicitar<T>` y `solicitarSinContenido`, con tiempo máximo (15 s), `credentials: "include"` y sin
+- `cliente.ts`: `solicitar<T>` y `solicitarSinContenido`, con tiempo máximo (15 s), `credentials: "include"`, cabeceras extra opcionales (`cabeceras`, por ejemplo `Idempotency-Key`) y sin
   `Authorization`: la sesión es una cookie `HttpOnly` por negocio que el JavaScript nunca lee. Los errores del backend
   (`{detail: {codigo, mensaje}}`) salen como `ErrorApi` (`estado`, `codigo`, `campos`, `horasPlazo`, `slugVigente` y
   `reintentarEnSeg`, de `Retry-After`); la red caída, el tiempo agotado y una respuesta que no es JSON, como `ErrorRed`.
 - `negocios.ts`: `verNegocio(slug)` y `verHuecos(slug, consulta)`. `sesion.ts`: `consultarSesion`, `pedirCodigo`, `iniciarSesion`,
-  `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos` y `borrarMisDatos`. `reservas.ts`: `reservar`. `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
+  `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos` y `borrarMisDatos`. `reservas.ts`: `reservar` (con la clave de idempotencia). `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
   vigente (el 301 lleva CORS), así que `Negocio.slug` es siempre el vigente y la pantalla reemplaza la dirección.
 - `entorno.ts`: valida `VITE_API_URL`.
 
