@@ -493,7 +493,7 @@ async def test_el_job_de_vencimiento_conserva_el_original_y_se_puede_volver_a_mo
     await db_superuser.execute(
         "update public.bookings set cambio_pendiente_expira_at = now() - interval '1 minute' where id = $1", reserva
     )
-    await db_superuser.fetch("select * from public.revert_expired_booking_changes()")
+    await db_superuser.fetch("select * from public.revert_expired_booking_changes($1)", b["tenant"])
     fila = await _fila(db_superuser, reserva)
     assert (fila["inicio"], fila["starts_at_propuesto"]) == (BASE, None)
     movido = await _mover(pool_dashboard, b, reserva, BASE + timedelta(hours=5))

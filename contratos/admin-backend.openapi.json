@@ -713,6 +713,43 @@
         "title": "IntegracionIn",
         "type": "object"
       },
+      "IntegracionSinUsoOut": {
+        "properties": {
+          "dias_sin_uso": {
+            "title": "Dias Sin Uso",
+            "type": "integer"
+          },
+          "integration_id": {
+            "format": "uuid",
+            "title": "Integration Id",
+            "type": "string"
+          },
+          "professional_id": {
+            "format": "uuid",
+            "title": "Professional Id",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "ultimo_uso": {
+            "format": "date-time",
+            "title": "Ultimo Uso",
+            "type": "string"
+          }
+        },
+        "required": [
+          "integration_id",
+          "tenant_id",
+          "professional_id",
+          "ultimo_uso",
+          "dias_sin_uso"
+        ],
+        "title": "IntegracionSinUsoOut",
+        "type": "object"
+      },
       "InvitacionOut": {
         "properties": {
           "estado_invitacion": {
@@ -1635,6 +1672,75 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/integraciones/calendar-sin-uso": {
+      "get": {
+        "operationId": "integraciones_calendar_sin_uso_integraciones_calendar_sin_uso_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dias",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dias"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IntegracionSinUsoOut"
+                  },
+                  "title": "Response Integraciones Calendar Sin Uso Integraciones Calendar Sin Uso Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Integraciones Calendar Sin Uso",
+        "tags": [
+          "visores"
+        ]
       }
     },
     "/notificaciones/problemas": {

@@ -104,3 +104,22 @@ select b.status, b.service_id, b.professional_id,
 from public.bookings b
 where b.tenant_id = $1 and b.id = $2 and b.end_customer_id = $3
 """
+
+# Reclama la clave de idempotencia de la reserva (función de la base, `SECURITY DEFINER`; el rol no toca la tabla). Va
+# en la misma transacción que el alta del turno, con el id que tendrá el turno: `nueva`, `repetida` (con el turno ya
+# creado), `conflicto` (la clave se usó con otro pedido), `reintentar`, o un valor de entrada inválida
+# (`clave_invalida`, `huella_invalida`, `pedido_invalido`, `ficha_inexistente`). Siempre devuelve una fila.
+# `$1` es la ficha, `$2` la clave, `$3` la huella del pedido y `$4` el id del turno.
+SQL_RECLAMAR_CLAVE = "select resultado, turno_id from public.reclamar_clave_reserva_web($1, $2, $3, $4)"
+
+# El turno que una clave repetida ya creó, con lo que hace falta para responder igual que la primera vez. Filtra por la
+# persona: el turno de otra no aparece. `vence_en` es el vencimiento de un pendiente (nulo si no lo es).
+SQL_TURNO_DE_CLAVE = """
+select b.status as estado, s.name as servicio, p.name as profesional,
+       lower(b.time_range) as inicio, upper(b.time_range) as fin, b.pending_expires_at as vence_en
+from public.bookings b
+join public.services s on s.id = b.service_id
+join public.professionals p on p.id = b.professional_id
+where b.tenant_id = $1 and s.tenant_id = $1 and p.tenant_id = $1
+  and b.id = $2 and b.end_customer_id = $3
+"""

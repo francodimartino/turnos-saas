@@ -1212,7 +1212,10 @@ export interface operations {
     reservar_negocios__slug__reservas_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Identifica un intento de reserva (un UUID que genera quien reserva). Repetir el mismo pedido con la misma clave devuelve el mismo turno sin crear otro; la misma clave con otro pedido es 409 `clave_reutilizada`. Las claves se conservan 24 horas. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 slug: string;
             };
@@ -1224,9 +1227,11 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description El turno quedó creado, o ya lo estaba (clave repetida: el mismo turno y `Idempotent-Replayed`). */
             201: {
                 headers: {
+                    /** @description `true` si es el turno que ya había creado un pedido anterior con la misma clave. */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {

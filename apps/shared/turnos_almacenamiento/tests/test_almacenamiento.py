@@ -403,3 +403,113 @@ async def test_existe_bucket_es_false_con_404_y_lanza_con_otras_fallas():
     assert await _cliente(lambda req: httpx.Response(404, json={})).existe_bucket() is False
     with pytest.raises(AlmacenamientoNoDisponible):
         await _cliente(lambda req: httpx.Response(500)).existe_bucket()
+
+
+OTRO = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+
+
+@pytest.mark.parametrize(
+    "ruta",
+    [
+        f"{TENANT}/logo-{ID}.png\n",
+        f"{TENANT}/logo-{ID}.png\x00",
+        f"{TENANT}/logo-{ID}.PNG",
+        f"{TENANT}/LOGO-{ID}.png",
+        f"{TENANT}/logo-{ID.upper()}.png",
+        f"{TENANT}/logo-{ID}.png ",
+        f" {TENANT}/logo-{ID}.png",
+        f"{TENANT}\\logo-{ID}.png",
+        f"{TENANT}//logo-{ID}.png",
+        f"/{TENANT}/logo-{ID}.png",
+        f"./{TENANT}/logo-{ID}.png",
+        f"{TENANT}/%2e%2e/logo-{ID}.png",
+        f"{TENANT}/logo-{ID}.png?x=1",
+        f"{TENANT}/logo-{ID}.png#x",
+        f"{TENANT}x/logo-{ID}.png",
+        f"{TENANT}/logo-{ID[:-1]}٣.png",  # dígito arábigo-índico: no es hexadecimal ASCII
+        f"{TENANT}/logo-{'ñ' * 32}.png",
+        f"{TENANT}/logo-{ID}.png" + "a" * 5000,
+        f"{OTRO}/logo-{ID}.png",
+        f"{OTRO}/../{TENANT}/logo-{ID}.png",
+        f"{TENANT}/../{OTRO}/logo-{ID}.png",
+    ],
+)
+async def test_una_ruta_con_nombre_raro_no_se_borra_ni_llega_a_storage(ruta):
+    reqs: list[httpx.Request] = []
+    with pytest.raises(ErrorAlmacenamiento):
+        await _cliente(_ok(reqs)).borrar_ruta(TENANT, ruta)
+    with pytest.raises(ErrorAlmacenamiento):
+        await _cliente(_ok(reqs)).url_publica_o_firmada(TENANT, ruta)
+    assert reqs == []
+
+
+@pytest.mark.parametrize(
+    "forma",
+    [lambda t: t.hex, lambda t: str(t).upper(), lambda t: "{" + str(t) + "}", lambda t: f"urn:uuid:{t}", lambda t: t],
+    ids=["hex", "mayusculas", "llaves", "urn", "uuid"],
+)
+async def test_el_negocio_en_cualquier_forma_valida_siempre_cae_en_su_carpeta_canonica(forma):
+    reqs: list[httpx.Request] = []
+    ruta = await _cliente(_ok(reqs)).subir(forma(TENANT), PNG)
+    assert _patron("png").match(ruta)
+    assert f"/{TENANT}/" in reqs[0].url.path and str(OTRO) not in str(reqs[0].url)
+
+
+async def test_un_listado_con_nombres_raros_o_de_otras_carpetas_solo_borra_logos_validos_del_negocio():
+    reqs: list[httpx.Request] = []
+    viejo = "2020-01-01T00:00:00+00:00"
+    nombres = [
+        f"logo-{'1' * 32}.png",  # el único válido
+        f"../{OTRO}/logo-{'2' * 32}.png",
+        f"{OTRO}/logo-{'3' * 32}.png",
+        f"logo-{'4' * 32}.png\n",
+        f"logo-{'5' * 32}.svg",
+        "logo-corto.png",
+        "../../etc/passwd",
+        "",
+    ]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        reqs.append(req)
+        if req.url.path.endswith("/list/logos"):
+            return httpx.Response(200, json=[{"name": n, "created_at": viejo} for n in nombres] + [None, 7, {"x": 1}])
+        return httpx.Response(200, json=[])
+
+    borradas = await _cliente(handler).borrar_anteriores(TENANT, None)
+
+    assert borradas == [f"{TENANT}/logo-{'1' * 32}.png"]
+    assert json.loads(reqs[0].content)["prefix"] == str(TENANT)
+    assert json.loads(reqs[1].content) == {"prefixes": borradas}
+
+
+async def test_la_limpieza_de_un_negocio_no_pide_ni_borra_nada_del_otro_aunque_storage_lo_liste():
+    reqs: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        reqs.append(req)
+        if req.url.path.endswith("/list/logos"):
+            return httpx.Response(200, json=[{"name": f"logo-{ID}.png", "created_at": "2020-01-01T00:00:00+00:00"}])
+        return httpx.Response(200, json=[])
+
+    await _cliente(handler).borrar_anteriores(OTRO, None)
+
+    assert str(TENANT) not in "".join(str(r.url) + r.content.decode() for r in reqs)
+    assert json.loads(reqs[1].content) == {"prefixes": [f"{OTRO}/logo-{ID}.png"]}
+
+
+async def test_la_vigente_de_otro_negocio_se_rechaza_antes_de_hablar_con_storage():
+    reqs: list[httpx.Request] = []
+    with pytest.raises(ErrorAlmacenamiento):
+        await _cliente(_ok(reqs)).borrar_anteriores(TENANT, f"{OTRO}/logo-{ID}.png")
+    assert reqs == []
+
+
+async def test_cien_subidas_simultaneas_de_dos_negocios_nunca_repiten_nombre_ni_cruzan_carpeta():
+    reqs: list[httpx.Request] = []
+    c = _cliente(_ok(reqs))
+
+    rutas = await asyncio.gather(*[c.subir(TENANT if i % 2 else OTRO, PNG) for i in range(100)])
+
+    assert len(set(rutas)) == 100
+    assert all(r.startswith(f"{TENANT}/" if i % 2 else f"{OTRO}/") for i, r in enumerate(rutas))
+    assert len(reqs) == 100

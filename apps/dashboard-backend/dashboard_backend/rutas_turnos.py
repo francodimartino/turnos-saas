@@ -48,6 +48,7 @@ from dashboard_backend.cierre_turnos import CambioConfirmado, cerrar
 from dashboard_backend.dependencias import (
     ACTOR_TYPE,
     Transaccion,
+    con_transaccion,
     dependencias_de,
     identidad_actual,
     pool_actual,
@@ -80,8 +81,8 @@ def opciones_avisos(request: Request) -> OpcionesAvisos:
 
 
 Identidad = Annotated[IdentidadJWT, Depends(identidad_actual)]
-Ver = Annotated[Transaccion, Depends(transaccion_con_permiso(PERMISO_VER))]
-Gestionar = Annotated[Transaccion, Depends(transaccion_con_permiso(PERMISO_GESTIONAR))]
+Ver = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(PERMISO_VER))]
+Gestionar = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(PERMISO_GESTIONAR))]
 Pool = Annotated[Any, Depends(pool_actual)]
 Fabrica = Annotated[Any, Depends(fabrica_calendario)]
 Opciones = Annotated[OpcionesAvisos, Depends(opciones_avisos)]

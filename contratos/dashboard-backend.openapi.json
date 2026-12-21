@@ -40,7 +40,6 @@
           "email": {
             "anyOf": [
               {
-                "maxLength": 254,
                 "type": "string"
               },
               {
@@ -909,7 +908,6 @@
           "email": {
             "anyOf": [
               {
-                "maxLength": 254,
                 "type": "string"
               },
               {

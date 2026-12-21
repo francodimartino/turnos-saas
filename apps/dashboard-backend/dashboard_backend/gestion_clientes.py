@@ -13,7 +13,9 @@ canal con identificadores distintos (`ErrorCanalEnConflicto`).
 
 Precedencia de los choques: primero el email, después el teléfono. Si existe una ficha con ese email se responde
 `ErrorEmailExistente` con su id, aunque el teléfono sea de otra ficha; recién sin choque de email se mira el teléfono.
-El nombre se recorta y no puede quedar vacío.
+El nombre se recorta, no puede quedar vacío ni llevar caracteres NUL (`ErrorNombreInvalido`).
+Si la ficha se anonimiza o se une entre la lectura y el UPDATE de `editar`, el UPDATE no devuelve fila y es
+`ErrorClienteAnonimizado`. Las fallas de la base no se traducen acá: las traduce el manejador de `crear_app`.
 
 La anonimización se hace en dos etapas a propósito. `anonimizar` corre dentro de la transacción del endpoint (que
 también cubre la sesión viva y el permiso); recién con el COMMIT hecho, `limpiar_calendario` abre transacciones cortas
@@ -99,6 +101,9 @@ def _nombre(valor: str) -> str:
     nombre = valor.strip()
     if not nombre:
         raise ErrorNombreInvalido
+    if "\x00" in nombre:
+        # Postgres no admite NUL en `text`: se rechaza acá, con su código, antes de llegar a la base.
+        raise ErrorNombreInvalido("El nombre contiene caracteres no válidos")
     return nombre
 
 
@@ -251,6 +256,9 @@ async def editar(
         cambia_email,
         correo,
     )
+    if fila is None:
+        # Otro request anonimizó o unió la ficha (y confirmó) entre la lectura y este UPDATE: ya no es editable.
+        raise ErrorClienteAnonimizado
     cambiados = [
         nombre_campo
         for nombre_campo, valor in (("extra_data", extra), ("name", nombre), ("phone", telefono))

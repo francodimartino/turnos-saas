@@ -14,6 +14,9 @@ Todo exige un platform admin con `aal2` (`deps.sesion`) y corre con el rol Postg
   POST /tenants/{id}/limpiezas-calendar/descartar     descarta una limpieza de Calendar pendiente; body
                                                       `{event_id, motivo}`; 404 si no está pendiente, 422 si falta
                                                       el motivo
+  GET /integraciones/calendar-sin-uso?dias=&limit=    integraciones de Google Calendar sin uso hace más de `dias`
+                                                      días (90 por defecto; 1 a 3650), de todos los negocios, las
+                                                      más viejas primero; solo lectura, sin credenciales
   PUT /tenants/{id}/integraciones/{tipo}              carga la credencial de la integración del tenant
                                                       (solo `telegram_bot`); body `{config?, secret}`
 
@@ -23,6 +26,7 @@ integration_type, webhook_key}`. Nunca se loguea (el log de requests no incluye 
 
 import datetime
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from typing import Annotated, Any
@@ -34,7 +38,7 @@ from platform_secrets import Secreto
 from pydantic import BaseModel, ConfigDict
 
 from admin_backend.dependencias import pool_admin, sesion_admin
-from admin_backend.esquemas_salida import CadenaAuditOut, DescarteLimpiezaOut
+from admin_backend.esquemas_salida import CadenaAuditOut, DescarteLimpiezaOut, IntegracionSinUsoOut
 
 _log = logging.getLogger("admin_backend")
 
@@ -62,6 +66,16 @@ def _respuesta_cadena(res: pa.ResultadoCadena) -> CadenaAuditOut:
         fila_invalida_id=None if res.fila_invalida_id is None else str(res.fila_invalida_id),
         fila_invalida_chain_seq=res.fila_invalida_chain_seq,
     )
+
+
+def _entero(valor: str | None, nombre: str, defecto: int) -> int:
+    """Convierte un parámetro de consulta a entero; ausente usa `defecto`, no numérico es `DatosInvalidos`."""
+    if valor is None:
+        return defecto
+    texto = valor.strip()
+    if re.fullmatch(r"[+-]?[0-9]{1,18}", texto) is None:
+        raise pa.DatosInvalidos(f"{nombre} debe ser un entero")
+    return int(texto)
 
 
 router = APIRouter(tags=["visores"], dependencies=[Depends(sesion_admin)])
@@ -128,6 +142,32 @@ async def problemas_notificaciones(
     canal: str | None = None,
 ) -> pa.ProblemasNotificaciones:
     return await pa.visor_problemas_notificaciones(obtener_pool(), actor_id=admin.user_id, limit=limit, canal=canal)
+
+
+@router.get("/integraciones/calendar-sin-uso")
+async def integraciones_calendar_sin_uso(
+    admin: Admin,
+    obtener_pool: Pool,
+    dias: str | None = None,
+    limit: str | None = None,
+) -> list[IntegracionSinUsoOut]:
+    # Llegan como texto y los valida el dominio (rango incluido): un valor inválido es 422 `datos_invalidos`.
+    filas = await pa.listar_integraciones_de_calendario_sin_uso(
+        obtener_pool(),
+        actor_id=admin.user_id,
+        dias=_entero(dias, "dias", pa.integraciones.DIAS_SIN_USO_POR_DEFECTO),
+        limit=_entero(limit, "limit", 200),
+    )
+    return [
+        IntegracionSinUsoOut(
+            integration_id=f.integration_id,
+            tenant_id=f.tenant_id,
+            professional_id=f.professional_id,
+            ultimo_uso=f.ultimo_uso,
+            dias_sin_uso=f.dias_sin_uso,
+        )
+        for f in filas
+    ]
 
 
 @router.put("/tenants/{tenant_id}/integraciones/{tipo}")

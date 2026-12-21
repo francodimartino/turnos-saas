@@ -5,6 +5,7 @@ aviso en el outbox (con qué canal y cuándo), que no toca nada más del outbox 
 """
 
 import asyncio
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -443,3 +444,226 @@ async def test_la_funcion_sql_aplica_la_regla_compartida_del_dominio(conectar_co
         del_job[nombre] = (bool(filas), filas[0]["channel"] if filas else None)
     assert del_job == del_dominio
     assert del_job["solo_email"] == (True, "email") and del_job["anonimizada"] == (False, None)
+
+
+# --- auditoría por negocio ------------------------------------------------------------------------------------------
+
+
+async def _auditoria(db, accion, tenants):
+    return await db.fetch(
+        "select tenant_id, actor_type, actor_id, action, entity, entity_id, metadata::text as metadata "
+        "from public.audit_log where action = $1 and tenant_id = any($2::uuid[])",
+        accion,
+        tenants,
+    )
+
+
+async def test_cada_turno_vencido_deja_un_audit_log_con_el_tenant_de_su_turno(conectar_como, db_superuser, mundo):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    ca = await mundo.ficha(a, [("telegram", "tg-a", True)])
+    cb = await mundo.ficha(b)  # sin canal: no hay aviso, pero el turno igual se cancela y se audita
+    turno_a, _ = await mundo.pendiente_vencido(a, ca)
+    turno_a2, _ = await mundo.pendiente_vencido(a, ca)
+    turno_b, _ = await mundo.pendiente_vencido(b, cb)
+    vigente_b = await mundo.pendiente_vigente(b, cb)
+
+    await _correr(conectar_como)
+
+    filas = await _auditoria(db_superuser, "booking_expired", [a["tenant"], b["tenant"]])
+    assert sorted((f["tenant_id"], f["entity_id"]) for f in filas) == sorted(
+        [(a["tenant"], turno_a), (a["tenant"], turno_a2), (b["tenant"], turno_b)]
+    )
+    assert {f["entity"] for f in filas} == {"bookings"}
+    assert {f["actor_type"] for f in filas} == {"system"} and {f["actor_id"] for f in filas} == {None}
+    assert vigente_b not in {f["entity_id"] for f in filas}
+
+
+async def test_el_audit_log_del_vencimiento_no_lleva_datos_de_la_persona(conectar_como, db_superuser, mundo):
+    a = await mundo.tenant()
+    c = await mundo.ficha(a, [("email", "persona.privada@example.com", True)])
+    await mundo.pendiente_vencido(a, c)
+
+    await _correr(conectar_como)
+
+    (fila,) = await _auditoria(db_superuser, "booking_expired", [a["tenant"]])
+    assert "persona.privada" not in fila["metadata"] and str(c) not in fila["metadata"]
+
+
+async def test_un_cambio_de_horario_vencido_deja_su_audit_log_con_el_tenant_de_su_turno(
+    conectar_como, db_superuser, mundo
+):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    ca = await mundo.ficha(a, [("telegram", "tg-a", True)])
+    cb = await mundo.ficha(b)
+    turno_a, _, _ = await mundo.cambio_vencido(a, ca)
+    turno_b, _, _ = await mundo.cambio_vencido(b, cb)
+
+    await _correr(conectar_como)
+
+    filas = await _auditoria(db_superuser, "booking_change_expired", [a["tenant"], b["tenant"]])
+    assert sorted((f["tenant_id"], f["entity_id"]) for f in filas) == sorted(
+        [(a["tenant"], turno_a), (b["tenant"], turno_b)]
+    )
+    assert await _auditoria(db_superuser, "booking_expired", [a["tenant"], b["tenant"]]) == []
+
+
+async def test_un_tenant_suspendido_audita_su_turno_cancelado_aunque_no_se_encole_aviso(
+    conectar_como, db_superuser, mundo
+):
+    s = await mundo.tenant("suspended")
+    c = await mundo.ficha(s, [("telegram", "tg-s", True)])
+    turno, _ = await mundo.pendiente_vencido(s, c)
+
+    await _correr(conectar_como)
+
+    assert await _filas(db_superuser, s["tenant"], PLANTILLA_VENCIMIENTO) == []
+    (fila,) = await _auditoria(db_superuser, "booking_expired", [s["tenant"]])
+    assert (fila["tenant_id"], fila["entity_id"]) == (s["tenant"], turno)
+
+
+async def test_una_segunda_corrida_no_repite_la_auditoria(conectar_como, db_superuser, mundo):
+    a = await mundo.tenant()
+    c = await mundo.ficha(a, [("telegram", "tg-a", True)])
+    await mundo.pendiente_vencido(a, c)
+    await mundo.cambio_vencido(a, c)
+
+    await _correr(conectar_como)
+    await _correr(conectar_como)
+
+    assert len(await _auditoria(db_superuser, "booking_expired", [a["tenant"]])) == 1
+    assert len(await _auditoria(db_superuser, "booking_change_expired", [a["tenant"]])) == 1
+
+
+async def test_sin_nada_vencido_no_se_audita_nada(conectar_como, db_superuser, mundo):
+    a = await mundo.tenant()
+    c = await mundo.ficha(a, [("telegram", "tg-a", True)])
+    await mundo.pendiente_vigente(a, c)
+
+    r = await _correr(conectar_como)
+
+    assert (r.vencidos, r.cambios_vencidos) == (0, 0)
+    assert await _auditoria(db_superuser, "booking_expired", [a["tenant"]]) == []
+
+
+async def test_dos_corridas_simultaneas_auditan_cada_turno_una_sola_vez(conectar_como, db_superuser, mundo):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    turnos = []
+    for t in (a, b):
+        c = await mundo.ficha(t, [("telegram", f"tg-{t['tenant'].hex[:6]}", True)])
+        for _ in range(3):
+            turnos.append((await mundo.pendiente_vencido(t, c))[0])
+
+    resultados = await asyncio.gather(
+        *[
+            ejecutar(PoolDeUnaConexion(await conectar_como("scheduler_job")), reportar=lambda *_, **__: None)
+            for _ in range(2)
+        ]
+    )
+
+    assert sum(r.vencidos for r in resultados) == 6 and all(r.fallos == 0 for r in resultados)
+    filas = await _auditoria(db_superuser, "booking_expired", [a["tenant"], b["tenant"]])
+    assert sorted(f["entity_id"] for f in filas) == sorted(turnos)
+
+
+async def test_el_job_no_puede_escribir_en_audit_log_por_su_cuenta(conectar_como):
+    conn = await conectar_como("scheduler_job")
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        await conn.execute(
+            "insert into public.audit_log (tenant_id, actor_type, action) values ($1, 'system', 'x')", uuid.uuid4()
+        )
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        await conn.fetchval("select * from public.audit_log limit 1")
+
+
+# --- un negocio por vez ---------------------------------------------------------------------------------------------
+
+
+@asynccontextmanager
+async def _trigger_que_falla_para(db, tenant):
+    """Trigger de prueba: cancelar un pending de `tenant` falla (una fila problemática de ese negocio)."""
+    sufijo = uuid.uuid4().hex[:8]
+    funcion = f"public.zz_falla_vencimiento_{sufijo}"
+    await db.execute(
+        f"create function {funcion}() returns trigger language plpgsql as $$ "
+        f"begin if old.tenant_id = '{tenant}' then raise exception 'falla de prueba'; end if; return new; end $$"
+    )
+    await db.execute(
+        f"create trigger zz_falla_vencimiento_{sufijo} before update on public.bookings for each row "
+        f"when (old.status = 'pending' and new.status = 'cancelled') execute function {funcion}()"
+    )
+    try:
+        yield
+    finally:
+        await db.execute(f"drop trigger zz_falla_vencimiento_{sufijo} on public.bookings")
+        await db.execute(f"drop function {funcion}()")
+
+
+async def test_un_negocio_con_una_fila_que_falla_no_frena_el_vencimiento_de_los_demas(
+    conectar_como, db_superuser, mundo, caplog
+):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    ca, cb = await mundo.ficha(a, [("telegram", "tg-a", True)]), await mundo.ficha(b, [("telegram", "tg-b", True)])
+    turno_a, _ = await mundo.pendiente_vencido(a, ca)
+    cambio_a, _, _ = await mundo.cambio_vencido(a, ca)
+    turno_b, _ = await mundo.pendiente_vencido(b, cb)
+    reportes = Reportes()
+
+    async with _trigger_que_falla_para(db_superuser, a["tenant"]):
+        pool = PoolDeUnaConexion(await conectar_como("scheduler_job"))
+        with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+            r = await ejecutar(pool, reportar=reportes)
+
+    assert (r.fallos, r.exit_code, r.vencidos, r.cambios_vencidos) == (1, 1, 1, 1)
+    assert (
+        await _estado(db_superuser, turno_a) == "pending"
+    )  # el turno de A quedó como estaba (su transacción volvió atrás)
+    assert await _estado(db_superuser, turno_b) == "cancelled"
+    assert reportes.items == [("no se pudo vencer turnos", {"motivo": "RaiseError", "tenant_id": str(a["tenant"])})]
+    (fallo,) = [x for x in caplog.records if x.getMessage() == "vencimiento_fallo"]
+    assert fallo.tenant_id == str(a["tenant"]) and "falla de prueba" not in caplog.text
+    assert [f["entity_id"] for f in await _auditoria(db_superuser, "booking_expired", [a["tenant"], b["tenant"]])] == [
+        turno_b
+    ]
+    assert len(await _filas(db_superuser, b["tenant"], PLANTILLA_VENCIMIENTO)) == 1
+    assert await _filas(db_superuser, a["tenant"], PLANTILLA_VENCIMIENTO) == []
+    # el paso siguiente del mismo negocio que falló sí corrió: su cambio de horario se revirtió y quedó auditado
+    (rev,) = await _auditoria(db_superuser, "booking_change_expired", [a["tenant"]])
+    assert (rev["tenant_id"], rev["entity_id"]) == (a["tenant"], cambio_a)
+
+
+async def test_la_funcion_de_un_negocio_no_toca_los_turnos_de_otro(conectar_como, db_superuser, mundo):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    turno_a, _ = await mundo.pendiente_vencido(a, await mundo.ficha(a))
+    turno_b, _ = await mundo.pendiente_vencido(b, await mundo.ficha(b))
+    conn = await conectar_como("scheduler_job")
+
+    filas = await conn.fetch("select * from public.expire_pending_bookings($1)", a["tenant"])
+
+    assert [(f["tenant_id"], f["booking_id"]) for f in filas] == [(a["tenant"], turno_a)]
+    assert await _estado(db_superuser, turno_a) == "cancelled" and await _estado(db_superuser, turno_b) == "pending"
+    assert await conn.fetch("select * from public.expire_pending_bookings($1)", a["tenant"]) == []  # idempotente
+    assert await conn.fetch("select * from public.expire_pending_bookings($1)", uuid.uuid4()) == []  # negocio sin nada
+    assert await conn.fetch("select * from public.expire_pending_bookings($1)", None) == []  # sin negocio: nada
+
+
+async def test_el_listado_trae_solo_los_negocios_con_algo_vencido_sin_repetir(conectar_como, mundo):
+    con_turnos, con_cambio, sin_nada = await mundo.tenant(), await mundo.tenant(), await mundo.tenant()
+    c1, c2, c3 = await mundo.ficha(con_turnos), await mundo.ficha(con_cambio), await mundo.ficha(sin_nada)
+    await mundo.pendiente_vencido(con_turnos, c1)
+    await mundo.pendiente_vencido(con_turnos, c1)
+    await mundo.cambio_vencido(con_cambio, c2)
+    await mundo.pendiente_vigente(sin_nada, c3)
+    conn = await conectar_como("scheduler_job")
+
+    negocios = [f["tenant_id"] for f in await conn.fetch("select tenant_id from public.tenants_con_vencimientos()")]
+
+    propios = {con_turnos["tenant"], con_cambio["tenant"], sin_nada["tenant"]}
+    assert sorted(t for t in negocios if t in propios) == sorted([con_turnos["tenant"], con_cambio["tenant"]])
+    assert len(negocios) == len(set(negocios))
+
+
+async def test_un_negocio_con_solo_turnos_vigentes_no_vence_nada_ni_falla(conectar_como, mundo):
+    a = await mundo.tenant()
+    await mundo.pendiente_vigente(a, await mundo.ficha(a))
+    r = await _correr(conectar_como)
+    assert (r.vencidos, r.cambios_vencidos, r.fallos) == (0, 0, 0)

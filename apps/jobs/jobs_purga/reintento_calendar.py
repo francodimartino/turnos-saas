@@ -126,7 +126,10 @@ async def _limpiar(
     except (asyncio.TimeoutError, TimeoutError):  # noqa: UP041 - en 3.10 son clases distintas
         return MOTIVO_TIMEOUT
     except Exception as error:  # noqa: BLE001 - un fallo no corta el resto
-        log.error("calendar_reintento_inesperado", extra={"motivo": type(error).__name__})
+        log.error(
+            "calendar_reintento_inesperado",
+            extra={"tenant_id": str(fila["tenant_id"]), "motivo": type(error).__name__},
+        )
         return MOTIVO_INESPERADO
     if fallidos and fallidos[0].motivo != MOTIVO_EVENTO_NO_ENCONTRADO:
         return fallidos[0].motivo
@@ -202,7 +205,10 @@ async def reintentar_limpiezas(
         except Exception as error:  # noqa: BLE001 - sin poder decidir no se toca el evento: se reintenta otro día
             r.errores += 1
             reportador.capturar_excepcion(error, paso="calendar_scrub_retry_regla", tenant_id=str(fila["tenant_id"]))
-            log.error("calendar_reintento_regla_fallida", extra={"motivo": type(error).__name__})
+            log.error(
+                "calendar_reintento_regla_fallida",
+                extra={"tenant_id": str(fila["tenant_id"]), "motivo": type(error).__name__},
+            )
             sin_resolver.append((intentos, primero, "regla_fallida"))
             continue
         if fila["integration_id"] is None:
@@ -218,7 +224,10 @@ async def reintentar_limpiezas(
                 reportador.capturar_excepcion(
                     error, paso="calendar_scrub_retry_registro", tenant_id=str(fila["tenant_id"])
                 )
-                log.error("calendar_reintento_registro_fallido", extra={"motivo": type(error).__name__})
+                log.error(
+                    "calendar_reintento_registro_fallido",
+                    extra={"tenant_id": str(fila["tenant_id"]), "motivo": type(error).__name__},
+                )
                 continue
             sin_integracion.append((intentos + int(registrada), primero, MOTIVO_SIN_INTEGRACION))
             continue
@@ -236,7 +245,10 @@ async def reintentar_limpiezas(
         except Exception as error:  # noqa: BLE001
             r.errores += 1
             reportador.capturar_excepcion(error, paso="calendar_scrub_retry_registro", tenant_id=str(fila["tenant_id"]))
-            log.error("calendar_reintento_registro_fallido", extra={"motivo": type(error).__name__})
+            log.error(
+                "calendar_reintento_registro_fallido",
+                extra={"tenant_id": str(fila["tenant_id"]), "motivo": type(error).__name__},
+            )
             sin_resolver.append((intentos, primero, motivo or "registro_fallido"))
             continue
         if motivo is None:
