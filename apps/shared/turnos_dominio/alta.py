@@ -77,6 +77,16 @@ values ($1, $2, $3, $4, tstzrange($5::timestamptz, $6::timestamptz, '[)'), $7, $
 returning id, status, pending_expires_at
 """
 
+# Igual, con el id del turno elegido por quien llama (lo necesita el canal que registra el turno en otra tabla en la
+# misma transacción antes de insertarlo, como la clave de idempotencia de las reservas web).
+SQL_INSERTAR_TURNO_CON_ID = """
+insert into public.bookings
+  (tenant_id, end_customer_id, service_id, professional_id, time_range, status, pending_expires_at,
+   booking_pack_id, id)
+values ($1, $2, $3, $4, tstzrange($5::timestamptz, $6::timestamptz, '[)'), $7, $8::timestamptz, $9, $10)
+returning id, status, pending_expires_at
+"""
+
 # Mover = actualizar el rango del mismo turno; un choque lo rechaza el exclusion constraint (23P01).
 SQL_MOVER_TURNO = (
     "update public.bookings set time_range = tstzrange($3::timestamptz, $4::timestamptz, '[)') "
@@ -208,6 +218,7 @@ async def crear_turno(
     liberar_vencidos: bool = False,
     ahora: datetime | None = None,
     concurrencia_como_choque: bool = True,
+    turno_id: uuid.UUID | None = None,
 ) -> TurnoCreado | None:
     """Inserta el turno con el `estado` y el vencimiento que decide el canal.
 
@@ -226,6 +237,8 @@ async def crear_turno(
     al savepoint devuelve la sesión.
     `concurrencia_como_choque=False`: un deadlock o fallo de serialización (40P01/40001) se propaga tras volver al
     savepoint en vez de devolverse como choque, para el canal que reintenta su transacción completa.
+    `turno_id`: el id que tendrá el turno (si no, lo genera la base). Lo usa el canal que necesita conocerlo antes de
+    insertar, para registrarlo en otra tabla en la misma transacción.
     """
     _validar_estado(estado, pending_expires_at)
     await conn.execute("savepoint crear_turno")
@@ -242,8 +255,7 @@ async def crear_turno(
         liberados: tuple[Liberado, ...] = ()
         if liberar_vencidos:
             liberados = await liberar_vencidos_solapados(conn, profesional_id=profesional_id, inicio=inicio, fin=fin)
-        fila = await conn.fetchrow(
-            SQL_INSERTAR_TURNO,
+        argumentos = (
             tenant_id,
             end_customer_id,
             servicio_id,
@@ -254,6 +266,10 @@ async def crear_turno(
             pending_expires_at,
             booking_pack_id,
         )
+        if turno_id is None:
+            fila = await conn.fetchrow(SQL_INSERTAR_TURNO, *argumentos)
+        else:
+            fila = await conn.fetchrow(SQL_INSERTAR_TURNO_CON_ID, *argumentos, turno_id)
     except Exception as error:
         await conn.execute("rollback to savepoint crear_turno")
         if isinstance(error, ReservaRechazada | PackNoDisponible):

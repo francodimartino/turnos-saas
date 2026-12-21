@@ -118,6 +118,21 @@ class ServicioCalendario(ABC):
         """
 
     @abstractmethod
+    async def credencial_de_renovacion_de(self, integration_id: uuid.UUID) -> Secreto | None:
+        """El refresh_token de la integración, o `None` si no existe o sus credenciales no se pueden leer.
+
+        Sirve para leerlo antes de borrar la integración y revocarlo en Google después (`revocar_credencial`).
+        """
+
+    @abstractmethod
+    async def revocar_credencial(self, refresh_token: Secreto) -> None:
+        """Revoca el refresh_token en Google. No necesita que la integración exista.
+
+        Levanta `ErrorRedCalendar` si no se pudo contactar a Google y `ErrorApiCalendar` si respondió con error.
+        Los mensajes nunca incluyen el token. No toca la base ni la caché de tokens de acceso (`descartar_token`).
+        """
+
+    @abstractmethod
     async def borrar_evento(self, integration_id: uuid.UUID, event_id: str) -> None:
         """Borra el evento; si ya no existe, no es error."""
 

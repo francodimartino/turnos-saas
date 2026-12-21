@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-/** Reglas de ARCHITECTURE.md §3.1.5 y §6.1 que no deben romperse sin que falle algo. */
+/** Reglas de ARCHITECTURE.md §3.1.5 y §3.8 que no deben romperse sin que falle algo. */
 
 const RAIZ = join(import.meta.dirname, "..");
 

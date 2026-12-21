@@ -44,47 +44,52 @@ describe("restricciones de seguridad del frontend", () => {
     }
   });
 
-  it("la CSP admite Turnstile solo en script-src y frame-src, sin aflojar el resto", () => {
-    const vercel = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
+  it("la CSP es exactamente la esperada: el propio origen, su backend, Turnstile (solo script y frame) y el envío de errores a Sentry, sin unsafe-*", () => {
+    const config = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
       headers: { headers: { key: string; value: string }[] }[];
     };
-    const csp = vercel.headers
-      .flatMap((h) => h.headers)
-      .find((h) => h.key === "Content-Security-Policy")?.value;
-    expect(csp).toBeDefined();
+    const csp = config.headers.flatMap((h) => h.headers).find((h) => h.key === "Content-Security-Policy")?.value;
+    expect(csp).toBe(
+      "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob: https://tpbvxikgynwqvwsrjuyx.supabase.co; font-src 'self'; " +
+        "connect-src 'self' https://api.agendemos.ar https://*.ingest.us.sentry.io; " +
+        "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    );
+    expect(csp).not.toMatch(/unsafe-/);
+    expect(csp).not.toMatch(/connect-src[^;]*\shttps:(\s|;|$)/);
+  });
+
+  it("Turnstile solo está permitido en script-src y frame-src, sin aflojar el resto", () => {
+    const config = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
+      headers: { headers: { key: string; value: string }[] }[];
+    };
+    const csp = config.headers.flatMap((h) => h.headers).find((h) => h.key === "Content-Security-Policy")?.value ?? "";
     const directivas = Object.fromEntries(
-      csp!.split(";").map((d) => {
-        const [nombre, ...valores] = d.trim().split(/\s+/);
+      csp.split(";").map((d) => {
+        const [nombre = "", ...valores] = d.trim().split(/\s+/);
         return [nombre, valores];
       }),
     ) as Record<string, string[]>;
     const CF = "https://challenges.cloudflare.com";
     expect(directivas["script-src"]).toEqual(["'self'", CF]);
     expect(directivas["frame-src"]).toEqual([CF]);
-    expect(directivas["default-src"]).toEqual(["'self'"]);
-    expect(directivas["connect-src"]).toEqual(["'self'", "https:"]);
-    expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*unsafe-inline/);
+    for (const nombre of ["default-src", "style-src", "img-src", "font-src", "connect-src"]) {
+      expect(directivas[nombre], nombre).not.toContain(CF);
+    }
     expect(directivas["frame-ancestors"]).toEqual(["'none'"]);
   });
 
-  it("la CSP permite en img-src solo el host de Supabase Storage (el logo guardado), sin comodines ni https: abierto", () => {
-    const vercel = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
+  it("img-src admite un único host externo y exacto (el bucket público de logos), sin comodines ni https: abierto", () => {
+    const config = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
       headers: { headers: { key: string; value: string }[] }[];
     };
-    const csp = vercel.headers
-      .flatMap((h) => h.headers)
-      .find((h) => h.key === "Content-Security-Policy")?.value;
-    const imagenes = csp!
+    const csp = config.headers.flatMap((h) => h.headers).find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    const imagenes = csp
       .split(";")
       .map((d) => d.trim().split(/\s+/))
       .find(([nombre]) => nombre === "img-src")!
       .slice(1);
-    const [propios, externos] = [
-      imagenes.filter((v) => v.startsWith("'") || v.endsWith(":")),
-      imagenes.filter((v) => !v.startsWith("'") && !v.endsWith(":")),
-    ];
-    expect(propios).toEqual(["'self'", "data:", "blob:"]);
-    // Un único origen exacto: el host del proyecto de Supabase, con https y sin ruta ni comodín.
+    expect(imagenes.filter((v) => v.startsWith("'") || v.endsWith(":"))).toEqual(["'self'", "data:", "blob:"]);
+    const externos = imagenes.filter((v) => !v.startsWith("'") && !v.endsWith(":"));
     expect(externos).toHaveLength(1);
     expect(externos[0]).toMatch(/^https:\/\/[a-z0-9]{20}\.supabase\.co$/);
   });

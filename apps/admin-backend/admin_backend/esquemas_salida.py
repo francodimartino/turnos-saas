@@ -63,6 +63,16 @@ class DescarteLimpiezaOut(BaseModel):
     estado: str
 
 
+class IntegracionSinUsoOut(BaseModel):
+    """Integración de Calendar sin uso reciente: identificadores y fecha, nunca la credencial."""
+
+    integration_id: uuid.UUID
+    tenant_id: uuid.UUID
+    professional_id: uuid.UUID
+    ultimo_uso: datetime.datetime
+    dias_sin_uso: int
+
+
 class BookingResumenOut(BaseModel):
     id: uuid.UUID
     tenant_id: uuid.UUID

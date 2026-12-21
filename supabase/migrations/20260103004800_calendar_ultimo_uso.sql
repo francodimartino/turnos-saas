@@ -1,0 +1,138 @@
+-- Ultimo uso de las integraciones de Google Calendar.
+--
+-- Un permiso que nadie usa hace meses es una puerta abierta sin motivo: el panel de plataforma avisa de las
+-- integraciones de Calendar sin uso hace mas de 90 dias para que se las pueda revisar y revocar.
+--
+-- Cambios (no destructivos: una columna con default y un create or replace):
+--   * tenant_integrations.last_used_at  (timestamptz, not null, default now()): cuando se leyo por ultima vez la
+--     credencial de la integracion. Las filas existentes arrancan con la fecha de esta migracion: el reloj de los
+--     90 dias empieza ahi, no se inventa un uso anterior.
+--   * get_integration_secret registra el uso al entregar la credencial de una integracion google_calendar, como
+--     mucho una vez por dia (la lectura de cada token renovado no escribe cada vez) y solo si la integracion es del
+--     tenant del contexto (el chequeo de aislamiento ocurre antes). Deja de ser `stable`: ahora escribe.
+--   * store_professional_integration (reconexion) reinicia last_used_at: reconectar es un uso nuevo y no puede
+--     heredar el reloj de una conexion vieja.
+--   * platform_admin_readonly puede leer last_used_at (la columna no es sensible); sigue sin ver secret_id ni
+--     config. platform_admin ya lee la tabla completa.
+
+alter table public.tenant_integrations
+  add column last_used_at timestamptz not null default now();
+
+grant select (last_used_at) on public.tenant_integrations to platform_admin_readonly;
+
+create or replace function public.get_integration_secret(p_integration_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+  v_tenant_id uuid;
+  v_secret_id uuid;
+  v_tipo text;
+begin
+  if v_ctx is null then
+    raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
+  end if;
+
+  select ti.tenant_id, ti.secret_id, ti.integration_type
+    into v_tenant_id, v_secret_id, v_tipo
+    from public.tenant_integrations ti
+   where ti.id = p_integration_id;
+
+  if not found or v_tenant_id <> v_ctx then
+    raise exception 'integración inexistente o de otro tenant' using errcode = 'insufficient_privilege';
+  end if;
+
+  if v_secret_id is null then
+    return null;
+  end if;
+
+  if v_tipo = 'google_calendar' then
+    update public.tenant_integrations ti
+       set last_used_at = now()
+     where ti.id = p_integration_id
+       and ti.tenant_id = v_ctx
+       and ti.last_used_at < now() - interval '1 day';
+  end if;
+
+  return (select ds.decrypted_secret from vault.decrypted_secrets ds where ds.id = v_secret_id);
+end
+$$;
+
+-- Reconexion: misma funcion que la original (OAuth de un profesional), con last_used_at = now() al actualizar la
+-- integracion existente. Conserva los grants (create or replace).
+create or replace function public.store_professional_integration(
+  p_integration_type text,
+  p_professional_id uuid,
+  p_config jsonb,
+  p_secret text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+  v_actor_id uuid := nullif(current_setting('app.current_actor_id', true), '')::uuid;
+  v_config jsonb := coalesce(p_config, '{}'::jsonb);
+  v_id uuid;
+  v_secret_id uuid;
+begin
+  if v_ctx is null then
+    raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
+  end if;
+  if p_integration_type is distinct from 'google_calendar' then
+    raise exception 'solo se admiten integraciones por-profesional de tipo google_calendar'
+      using errcode = 'invalid_parameter_value';
+  end if;
+  if p_secret is null or p_secret = '' then
+    raise exception 'el secret es obligatorio' using errcode = 'invalid_parameter_value';
+  end if;
+  if jsonb_typeof(v_config) <> 'object' then
+    raise exception 'config debe ser un objeto JSON' using errcode = 'invalid_parameter_value';
+  end if;
+
+  perform 1
+    from public.professionals p
+   where p.id = p_professional_id and p.tenant_id = v_ctx and p.is_active
+   for share;
+  if not found then
+    raise exception 'profesional inexistente, inactivo o de otro tenant' using errcode = 'insufficient_privilege';
+  end if;
+
+  select ti.id, ti.secret_id
+    into v_id, v_secret_id
+    from public.tenant_integrations ti
+   where ti.tenant_id = v_ctx
+     and ti.integration_type = p_integration_type
+     and ti.professional_id = p_professional_id
+   for update;
+
+  if found then
+    if v_secret_id is null then
+      v_secret_id := vault.create_secret(
+        p_secret, 'tenant_integration:' || gen_random_uuid()::text, p_integration_type || ' de un profesional');
+    else
+      perform vault.update_secret(v_secret_id, p_secret);
+    end if;
+    update public.tenant_integrations
+       set secret_id = v_secret_id, config = v_config, last_used_at = now()
+     where id = v_id;
+  else
+    v_id := gen_random_uuid();
+    v_secret_id := vault.create_secret(
+      p_secret, 'tenant_integration:' || gen_random_uuid()::text, p_integration_type || ' de un profesional');
+    insert into public.tenant_integrations (id, tenant_id, integration_type, professional_id, secret_id, config)
+    values (v_id, v_ctx, p_integration_type, p_professional_id, v_secret_id, v_config);
+  end if;
+
+  perform public.audit_log_append(
+    v_ctx, 'staff', v_actor_id, 'connect_google_calendar', 'tenant_integrations', v_id,
+    jsonb_build_object('professional_id', p_professional_id));
+
+  return v_id;
+end
+$$;

@@ -39,6 +39,7 @@ from platform_calendar.interfaz import (
 
 URL_AUTORIZACION = "https://accounts.google.com/o/oauth2/v2/auth"
 URL_TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105 - URL pública del endpoint, no un secreto
+URL_REVOCACION = "https://oauth2.googleapis.com/revoke"
 URL_EVENTOS = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 SCOPE = "https://www.googleapis.com/auth/calendar.events"
 ZONA_HORARIA = "America/Argentina/Buenos_Aires"
@@ -165,6 +166,27 @@ class CalendarioGoogle(ServicioCalendario):
 
     def descartar_token(self, integration_id: uuid.UUID) -> None:
         self._tokens.pop(integration_id, None)
+
+    async def credencial_de_renovacion_de(self, integration_id: uuid.UUID) -> Secreto | None:
+        try:
+            secreto = await self._almacen.obtener(integration_id)
+        except AccesoSecretoDenegado:
+            return None
+        if secreto is None:
+            return None
+        try:
+            refresh = json.loads(secreto.revelar())["refresh_token"]
+        except Exception:
+            return None
+        return Secreto(refresh) if isinstance(refresh, str) and refresh else None
+
+    async def revocar_credencial(self, refresh_token: Secreto) -> None:
+        try:
+            resp = await self._http.post(URL_REVOCACION, data={"token": refresh_token.revelar()})
+        except httpx.HTTPError:
+            raise ErrorRedCalendar("no se pudo contactar a Google") from None
+        if resp.status_code != 200:
+            raise ErrorApiCalendar(resp.status_code)
 
     async def token_de_acceso(self, integration_id: uuid.UUID) -> Secreto:
         en_cache = self._tokens.get(integration_id)

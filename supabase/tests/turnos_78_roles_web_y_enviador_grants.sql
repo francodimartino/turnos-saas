@@ -85,6 +85,7 @@ insert into fn_esperado values
   ('web_reservas', ('public.write_audit_log(text, text, uuid, jsonb, uuid)'::regprocedure)::text),
   ('web_reservas', ('public.release_expired_pending_overlaps(uuid, tstzrange)'::regprocedure)::text),
   ('web_reservas', ('public.registrar_pedido_codigo_global(text, integer)'::regprocedure)::text),
+  ('web_reservas', ('public.reclamar_clave_reserva_web(uuid, text, text, uuid)'::regprocedure)::text),
   ('enviador', ('public.claim_notification_outbox(integer, integer, integer)'::regprocedure)::text),
   ('enviador', ('public.complete_notification_outbox(uuid, text, text, integer)'::regprocedure)::text),
   ('enviador', ('public.resolve_outbox_delivery(uuid)'::regprocedure)::text),
@@ -170,7 +171,7 @@ insert into denegado values
   -- web_reservas: funciones sin EXECUTE
   ('web_reservas', 'select public.get_integration_secret(gen_random_uuid())', 'web_reservas no ejecuta get_integration_secret'),
   ('web_reservas', $q$select public.find_integration('telegram_bot')$q$, 'web_reservas no ejecuta find_integration'),
-  ('web_reservas', 'select public.podar_codigos_web_vencidos()', 'web_reservas no ejecuta podar_codigos_web_vencidos'),
+  ('web_reservas', 'select * from public.podar_datos_web_vencidos()', 'web_reservas no ejecuta podar_datos_web_vencidos'),
   ('web_reservas', 'select * from public.claim_notification_outbox()', 'web_reservas no ejecuta claim_notification_outbox'),
   ('web_reservas', 'select * from public.resolve_outbox_delivery(gen_random_uuid())', 'web_reservas no ejecuta resolve_outbox_delivery'),
   ('web_reservas', $q$select public.cambiar_slug_tenant(gen_random_uuid(), 'otro-slug')$q$, 'web_reservas no ejecuta cambiar_slug_tenant'),
@@ -199,6 +200,13 @@ insert into denegado values
   ('web_reservas', 'update public.pedidos_codigo_web_global set created_at = now()', 'web_reservas no actualiza pedidos_codigo_web_global'),
   ('web_reservas', 'delete from public.pedidos_codigo_web_global', 'web_reservas no borra pedidos_codigo_web_global'),
   ('web_reservas', 'delete from public.fallos_codigo_web', 'web_reservas no borra fallos_codigo_web'),
+  ('web_reservas', 'select count(*) from public.claves_reserva_web', 'web_reservas no lee claves_reserva_web'),
+  ('web_reservas', 'update public.claves_reserva_web set huella = repeat(''a'', 64)', 'web_reservas no actualiza claves_reserva_web'),
+  ('web_reservas', 'delete from public.claves_reserva_web', 'web_reservas no borra claves_reserva_web'),
+  ('web_reservas', $q$insert into public.claves_reserva_web (tenant_id, end_customer_id, clave, booking_id, huella)
+      values (gen_random_uuid(), gen_random_uuid(), 'directa-0001', gen_random_uuid(), repeat('a', 64))$q$,
+    'web_reservas no inserta claves_reserva_web: solo por reclamar_clave_reserva_web'),
+  ('web_reservas', 'select public.borrar_claves_reserva_web_de_tenant_purgado()', 'web_reservas no ejecuta el borrado de claves_reserva_web'),
   ('web_reservas', 'update public.fallos_codigo_web set created_at = now()', 'web_reservas no actualiza fallos_codigo_web'),
   ('web_reservas', $q$insert into public.fallos_codigo_web (tenant_id, email_hash, ip_hash, created_at)
      values (gen_random_uuid(), repeat('a', 64), repeat('b', 64), now())$q$,
@@ -247,6 +255,9 @@ insert into denegado values
   ('enviador', 'select count(*) from public.codigos_web', 'enviador no lee codigos_web'),
   ('enviador', 'select count(*) from public.fallos_codigo_web', 'enviador no lee fallos_codigo_web'),
   ('enviador', 'select count(*) from public.pedidos_codigo_web_global', 'enviador no lee pedidos_codigo_web_global'),
+  ('enviador', 'select count(*) from public.claves_reserva_web', 'enviador no lee claves_reserva_web'),
+  ('enviador', $q$select * from public.reclamar_clave_reserva_web(gen_random_uuid(), 'clave-0001-aaaa', repeat('a', 64), gen_random_uuid())$q$,
+    'enviador no ejecuta reclamar_clave_reserva_web'),
   ('enviador', $q$select * from public.registrar_pedido_codigo_global(repeat('a', 64), 1)$q$, 'enviador no ejecuta registrar_pedido_codigo_global'),
   ('enviador', 'select id from public.tenants', 'enviador no lee tenants'),
   ('enviador', 'select count(*) from public.tenant_integrations', 'enviador no lee tenant_integrations'),
@@ -273,7 +284,7 @@ insert into denegado values
   ('enviador', $q$select * from public.resolver_slug_tenant('roles-web-a')$q$, 'enviador no ejecuta resolver_slug_tenant'),
   ('enviador', 'select public.anonymize_end_customer(gen_random_uuid())', 'enviador no ejecuta anonymize_end_customer'),
   ('enviador', $q$select public.write_audit_log('accion')$q$, 'enviador no ejecuta write_audit_log'),
-  ('enviador', 'select public.podar_codigos_web_vencidos()', 'enviador no ejecuta podar_codigos_web_vencidos');
+  ('enviador', 'select * from public.podar_datos_web_vencidos()', 'enviador no ejecuta podar_datos_web_vencidos');
 
 select plan(35 + (select count(*)::int from denegado));
 

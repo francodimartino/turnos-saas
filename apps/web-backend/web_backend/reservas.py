@@ -14,12 +14,19 @@ sincronización con Google Calendar), el de los pendientes vencidos que se liber
 reserva contada para el tope de su IP y el `audit_log`. Esta capa no envía nada: los avisos los manda el servicio
 enviador. Una reserva que no se completa (cualquier error) no deja nada, ni siquiera la política aceptada.
 
+Con una clave de idempotencia (cabecera `Idempotency-Key`, un UUID por intento) el pedido es repetible: la clave se
+reclama en la base, en la misma transacción que el alta, justo después de comprobar la ficha. Un reintento del mismo
+pedido devuelve el turno que ya se creó (sin topes, sin horario libre, sin avisos nuevos); la misma clave con otro
+pedido es `ClaveReutilizada`; si ese turno ya no está vigente, `ReservaYaNoVigente`. Un fallo de la reserva deshace la
+clave con todo lo demás.
+
 Nada de lo que identifica a la persona va en un error ni en un log. La IP se guarda solo como HMAC con la clave del
 servicio (`WEB_CLAVE_HMAC`) y con su propio dominio.
 """
 
 import hashlib
 import hmac
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -55,6 +62,11 @@ from web_backend.politica import VERSION_POLITICA
 MAX_LARGO_NOMBRE = 100
 MAX_LARGO_TELEFONO = 30
 MAX_LARGO_INICIO = 40
+
+# UUID en texto (8-4-4-4-12 hexadecimales): la forma de la cabecera `Idempotency-Key`. `[0-9a-fA-F]` y no `\d`: el motor
+# de patrones acepta otros dígitos. Se usa con `fullmatch` (un salto de línea al final no pasa).
+PATRON_CLAVE_IDEMPOTENCIA = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+VUELTAS_RECLAMO = 2  # un deadlock al reclamar la clave se reintenta una vez
 
 AUDIT_RESERVA_CREADA = "booking_created"
 AUDIT_POLITICA_ACEPTADA = "web_politica_aceptada"
@@ -139,6 +151,35 @@ class HorarioOcupado(ErrorReserva):
     mensaje = "Ese horario ya no está disponible. Elegí otro."
 
 
+class ClaveIdempotenciaInvalida(ErrorReserva):
+    codigo = "clave_idempotencia_invalida"
+    mensaje = "La clave de idempotencia no es válida: tiene que ser un UUID."
+
+
+class ClaveReutilizada(ErrorReserva):
+    estado = 409
+    codigo = "clave_reutilizada"
+    mensaje = "Esa clave ya se usó con otro pedido. Para un pedido distinto, generá una clave nueva."
+
+
+class ReservaYaNoVigente(ErrorReserva):
+    estado = 409
+    codigo = "reserva_ya_no_vigente"
+    mensaje = "El turno de ese intento ya no está vigente. Si querés reservar, hacelo de nuevo con una clave nueva."
+
+
+class ReintentarReserva(ErrorReserva):
+    estado = 409
+    codigo = "reintentar_reserva"
+    mensaje = "No se pudo decidir la reserva por la carga del servicio. Reintentá con la misma clave."
+
+
+class ReservaNoCompletada(ErrorReserva):
+    estado = 409
+    codigo = "reserva_no_completada"
+    mensaje = "La reserva no se pudo completar. Reintentá con la misma clave."
+
+
 class FichaNoDisponible(Exception):
     """La ficha de la sesión ya no existe o fue anonimizada: la sesión no sirve."""
 
@@ -163,6 +204,7 @@ class ReservaCreada:
     inicio: datetime
     fin: datetime
     vence_en: datetime | None
+    repetida: bool = False  # el turno ya estaba creado por una clave de idempotencia repetida
 
 
 @dataclass(frozen=True)
@@ -214,6 +256,33 @@ def normalizar_telefono(texto: str | None) -> str | None:
         return normalizar_e164(texto)
     except _TelefonoInvalido:
         raise TelefonoInvalido from None
+
+
+def validar_clave_idempotencia(texto: str | None) -> str | None:
+    """La clave de idempotencia en minúsculas, o `None` si no se mandó. Tiene que ser un UUID: cualquier otra cosa
+    (incluidos un NUL o un carácter de control, que el driver no acepta) se rechaza antes de llamar a la base."""
+    if texto is None:
+        return None
+    if not PATRON_CLAVE_IDEMPOTENCIA.fullmatch(texto):
+        raise ClaveIdempotenciaInvalida
+    return texto.lower()
+
+
+def huella_del_pedido(clave_hmac: str, tenant_id: uuid.UUID, pedido: PedidoDeReserva) -> str:
+    """Identifica el contenido de un pedido (HMAC con la clave del servicio: no se puede volver a los datos). Dos
+    pedidos con la misma huella son el mismo; el instante se normaliza a la zona del negocio."""
+    partes = (
+        "huella_reserva",
+        str(tenant_id),
+        str(pedido.servicio_id),
+        str(pedido.profesional_id),
+        pedido.inicio.astimezone(ZONA_HORARIA).isoformat(),
+        pedido.nombre or "",
+        pedido.telefono or "",
+        "1" if pedido.acepta_politica else "0",
+        pedido.version_politica or "",
+    )
+    return hmac.new(clave_hmac.encode(), "\x00".join(partes).encode(), hashlib.sha256).hexdigest()
 
 
 def hash_ip_reserva(clave: str, tenant_id: uuid.UUID, ip: str) -> str:
@@ -296,6 +365,82 @@ def _rechazo_de_limite(motivo: str) -> ErrorReserva:
     return DemasiadasReservas(lim.VENTANA_POR_HORA_MINUTOS * 60)
 
 
+async def _reclamar_clave(conn: Any, ficha_id: uuid.UUID, clave: str, huella: str, turno_id: uuid.UUID) -> Any:
+    """Reclama la clave en la base, dentro de un savepoint: un deadlock (40P01) o fallo de serialización (40001), muy
+    improbables (la poda de claves vencidas toca filas de todos los negocios), se reintenta una vez; si persiste es
+    `ReintentarReserva`, nunca un error sin código. Cualquier otro error de la base se propaga."""
+    for vuelta in range(1, VUELTAS_RECLAMO + 1):
+        await conn.execute("savepoint reclamar_clave")
+        try:
+            fila = await conn.fetchrow(sql.SQL_RECLAMAR_CLAVE, ficha_id, clave, huella, turno_id)
+        except Exception as error:
+            await conn.execute("rollback to savepoint reclamar_clave")
+            if getattr(error, "sqlstate", None) not in alta.SQLSTATES_CONCURRENCIA:
+                raise
+            if vuelta == VUELTAS_RECLAMO:
+                raise ReintentarReserva from None
+            continue
+        await conn.execute("release savepoint reclamar_clave")
+        return fila
+    raise ReintentarReserva  # no se llega: la última vuelta devuelve o levanta
+
+
+async def _reserva_ya_creada(
+    conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, turno_id: uuid.UUID, ahora: datetime
+) -> ReservaCreada:
+    """La respuesta de una clave repetida: el mismo turno, con el mismo cuerpo, sin crear ni gastar nada. Si ese turno
+    ya no está vigente (se canceló, venció, terminó) no se presenta como una reserva: `ReservaYaNoVigente`."""
+    fila = await conn.fetchrow(sql.SQL_TURNO_DE_CLAVE, tenant_id, turno_id, ficha_id)
+    if fila is None:
+        raise ReservaNoCompletada
+    vigente = (
+        fila["estado"] in ("pending", "confirmed")
+        and fila["fin"] > ahora
+        and (fila["estado"] != "pending" or fila["vence_en"] is None or fila["vence_en"] > ahora)
+    )
+    if not vigente:
+        raise ReservaYaNoVigente
+    return ReservaCreada(
+        id=turno_id,
+        estado=fila["estado"],
+        servicio=fila["servicio"],
+        profesional=fila["profesional"],
+        inicio=fila["inicio"].astimezone(ZONA_HORARIA),
+        fin=fila["fin"].astimezone(ZONA_HORARIA),
+        vence_en=_local(fila["vence_en"]),
+        repetida=True,
+    )
+
+
+async def _reclamar_o_repetir(
+    conn: Any,
+    *,
+    tenant_id: uuid.UUID,
+    ficha_id: uuid.UUID,
+    clave_idempotencia: str,
+    huella: str,
+    turno_id: uuid.UUID,
+    ahora: datetime,
+) -> ReservaCreada | None:
+    """Reclama la clave. Nueva: `None` y la reserva sigue (con el id ya reservado para su turno). Repetida: el turno
+    que ya se creó. Cualquier otro resultado es un error de dominio."""
+    fila = await _reclamar_clave(conn, ficha_id, clave_idempotencia, huella, turno_id)
+    resultado = None if fila is None else fila["resultado"]
+    if resultado == "nueva":
+        return None
+    if resultado == "repetida":
+        return await _reserva_ya_creada(conn, tenant_id, ficha_id, fila["turno_id"], ahora)
+    if resultado == "conflicto":
+        raise ClaveReutilizada
+    if resultado == "reintentar":
+        raise ReintentarReserva
+    if resultado == "ficha_inexistente":
+        raise FichaNoDisponible
+    # `clave_invalida`, `huella_invalida` y `pedido_invalido` no pueden darse (todo se validó antes): si pasan, no hay
+    # reserva y la persona puede reintentar.
+    raise ReservaNoCompletada
+
+
 async def reservar(
     conn: Any,
     *,
@@ -306,11 +451,32 @@ async def reservar(
     clave: str,
     limite_por_ip: int,
     ahora: datetime,
+    clave_idempotencia: str | None = None,
 ) -> ReservaCreada:
-    """Crea el turno de la ficha de la sesión. `ip` es `None` si no se conoce (no cuenta para el tope por IP)."""
+    """Crea el turno de la ficha de la sesión. `ip` es `None` si no se conoce (no cuenta para el tope por IP).
+
+    `clave_idempotencia` (ya validada con `validar_clave_idempotencia`) hace el pedido repetible: se reclama justo
+    después de comprobar la ficha, antes de cualquier tope o chequeo de horario, porque un reintento del mismo pedido
+    no puede gastar cupo ni chocar con el turno que él mismo creó. Si es la primera vez, la clave y el turno nacen en
+    esta transacción (cualquier error la deshace entera, clave incluida); si ya existía, devuelve el turno creado.
+    """
     ficha = await conn.fetchrow(sql.SQL_FICHA_DE_SESION, tenant_id, ficha_id)
     if ficha is None:
         raise FichaNoDisponible
+    turno_id = None
+    if clave_idempotencia is not None:
+        turno_id = uuid.uuid4()
+        ya_creada = await _reclamar_o_repetir(
+            conn,
+            tenant_id=tenant_id,
+            ficha_id=ficha_id,
+            clave_idempotencia=clave_idempotencia,
+            huella=huella_del_pedido(clave, tenant_id, pedido),
+            turno_id=turno_id,
+            ahora=ahora,
+        )
+        if ya_creada is not None:
+            return ya_creada
     guardar_politica = _exigir_consentimiento(ficha, pedido)
     nombre_nuevo, telefono_nuevo = _datos_que_faltan(ficha, pedido)
 
@@ -354,6 +520,7 @@ async def reservar(
             limites=limites,
             liberar_vencidos=True,
             ahora=ahora,
+            turno_id=turno_id,
         )
     except ReservaRechazada as rechazo:
         raise _rechazo_de_limite(rechazo.motivo) from None

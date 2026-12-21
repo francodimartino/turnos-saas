@@ -10,6 +10,7 @@ import json
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs
 
 import httpx
 from platform_tenancy.testing import TransaccionPorExecute
@@ -133,6 +134,7 @@ class Mundo:
         self.falla_leer_turno = None
         self.falla_find_integration = None
         self.falla_leer_turno_siempre_desde = None  # tras esta cantidad de lecturas, `leer_turno_calendar` falla
+        self.lecturas = []  # (contexto de tenant, id de la fila) de cada lectura de destinatarios o de turno
         self.cambios_al_leer = []  # funciones que cambian los turnos tras la próxima lectura (una por lectura)
 
     def poner(self, fila_, destinos):
@@ -199,6 +201,7 @@ class Conexion(TransaccionPorExecute):
             ]
         if "leer_turno_calendar" in sql:
             assert self.contexto is not None, "leer_turno_calendar exige el contexto de tenant"
+            self.m.lecturas.append((self.contexto, args[0]))
             if self.m.falla_leer_turno is not None:
                 raise self.m.falla_leer_turno
             turno = self.m.turnos.get(self.m.turno_de_fila.get(args[0]))
@@ -213,6 +216,7 @@ class Conexion(TransaccionPorExecute):
             return leido
         assert "resolve_outbox_delivery" in sql, sql
         assert self.contexto is not None, "resolve_outbox_delivery exige el contexto de tenant"
+        self.m.lecturas.append((self.contexto, args[0]))
         if self.m.falla_resolver:
             raise RuntimeError("base caída")
         salida = []
@@ -375,6 +379,7 @@ class GoogleSimulado:
         self.borrados = set()
         self.pedidos = []
         self.pedidos_de_token = 0
+        self.refresh_usados = []  # el refresh token de cada pedido de token a Google, en orden
         self.token_valido = True  # False: el refresh token fue revocado (invalid_grant)
         self.errores = []  # estados HTTP que devuelven los próximos pedidos a la API de eventos (uno por pedido)
         self.error_de_red = None
@@ -388,7 +393,8 @@ class GoogleSimulado:
             self.mundo.http_con_tx.append(self.mundo.tx_abiertas)
         if req.url.host == "oauth2.googleapis.com":
             self.pedidos_de_token += 1
-            if not self.token_valido:
+            self.refresh_usados.append(parse_qs(req.content.decode()).get("refresh_token", [""])[0])
+            if not self.token_valido or not self.refresh_usados[-1]:  # Google rechaza un refresh token vacío
                 return httpx.Response(400, json={"error": "invalid_grant"})
             return httpx.Response(200, json={"access_token": "acceso-de-prueba", "expires_in": 3600})
         if self.error_de_red is not None:
