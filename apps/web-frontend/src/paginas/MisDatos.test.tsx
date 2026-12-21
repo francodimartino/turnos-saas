@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { Esquemas } from "../api/tipos";
-import { errorDePrueba, instalarBackend, negocioConEquipo, retenida, type RespuestaFalsa } from "../test/falsoBackend";
+import { acortarTiempoMaximo, errorDePrueba, instalarBackend, negocioConEquipo, retenida, SIN_RESPUESTA, type RespuestaFalsa } from "../test/falsoBackend";
 
 const SLUG = "barberia-del-centro";
 const NEGOCIO = `GET /negocios/${SLUG}`;
@@ -70,6 +70,7 @@ async function pedirYEscribirCodigo() {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   delete window.turnstile;
   document.title = "";
@@ -364,6 +365,47 @@ describe("borrar mis datos", () => {
     falla = false;
     await userEvent.click(screen.getByRole("button", { name: "Sí, borrar mis datos" }));
     expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
+  });
+});
+
+describe("borrar con el servidor que no contesta a tiempo", () => {
+  it("no afirma que los datos siguen como estaban: dice que no se pudo confirmar y ofrece verificar en Mis datos y Mis turnos", async () => {
+    acortarTiempoMaximo();
+    backend({ [VER]: [datos()], [BORRAR]: SIN_RESPUESTA });
+    abrir();
+    const confirmacion = await abrirConfirmacion();
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("No pudimos confirmar si se borraron tus datos");
+    expect(alerta).toHaveTextContent("puede que ya se hayan borrado");
+    expect(alerta).not.toHaveTextContent(/siguen como estaban/);
+    expect(screen.getByRole("button", { name: "Verificar mis datos" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
+  });
+
+  it("Verificar mis datos los vuelve a pedir: si ya se borraron la sesión terminó y pide ingresar de nuevo", async () => {
+    acortarTiempoMaximo();
+    const b = backend({ [VER]: [datos(), SIN_SESION], [BORRAR]: SIN_RESPUESTA });
+    abrir();
+    const confirmacion = await abrirConfirmacion();
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
+    await screen.findByRole("alert");
+    await userEvent.click(screen.getByRole("button", { name: "Verificar mis datos" }));
+    expect(await screen.findByLabelText("Email")).toBeInTheDocument();
+    expect(b.cuantas(VER)).toBe(2);
+  });
+
+  it("si los datos siguen ahí, Verificar los muestra y deja borrar de nuevo", async () => {
+    acortarTiempoMaximo();
+    backend({ [VER]: [datos()], [BORRAR]: SIN_RESPUESTA });
+    abrir();
+    const confirmacion = await abrirConfirmacion();
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
+    await screen.findByRole("alert");
+    await userEvent.click(screen.getByRole("button", { name: "Verificar mis datos" }));
+    expect(await screen.findByRole("list", { name: "Tus datos" })).toHaveTextContent("Ana Gómez");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Borrar mis datos" })).toBeInTheDocument();
   });
 });
 
