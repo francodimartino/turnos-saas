@@ -21,6 +21,7 @@ SQL_VENCER = "select * from public.expire_pending_bookings($1)"
 SQL_CAMBIOS = "select * from public.revert_expired_booking_changes($1)"
 SQL_PODA_SESIONES = "select public.prune_bot_sessions()"
 SQL_PODA_OUTBOX = "select public.prune_notification_outbox($1)"
+SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves from public.podar_datos_web_vencidos()"
 MOTIVO_PII = "5491155550001"  # un dato del cliente que jamás tiene que aparecer en un reporte ni en un log
 
 
@@ -40,6 +41,14 @@ class ConexionFalsa:
             return [f for f in self.base.cambios if f["tenant_id"] == args[0]]
         raise AssertionError(f"el job no puede ejecutar: {sql}")
 
+    async def fetchrow(self, sql, *args):
+        self.base.sentencias.append((sql, args))
+        if sql in self.base.fallan:
+            raise RuntimeError(f"roto con {MOTIVO_PII}")
+        if sql == SQL_PODA_WEB:
+            return self.base.web
+        raise AssertionError(f"el job no puede ejecutar: {sql}")
+
     async def fetchval(self, sql, *args):
         self.base.sentencias.append((sql, args))
         if sql in self.base.fallan:
@@ -55,7 +64,10 @@ class ConexionFalsa:
 
 
 class BaseFalsa:
-    def __init__(self, vencidos=(), cambios=(), sesiones=3, podadas=7, fallan=(), fallan_negocio=()):
+    def __init__(
+        self, vencidos=(), cambios=(), sesiones=3, podadas=7, fallan=(), fallan_negocio=(), web=None
+    ):
+        self.web = {"codigos": 4, "reservas_ip": 5, "fallos": 6, "claves": 8} if web is None else web
         self.vencidos = list(vencidos)
         self.cambios = list(cambios)
         self.sesiones = sesiones
@@ -104,7 +116,7 @@ async def test_el_job_solo_ejecuta_las_funciones_de_vencimiento_por_negocio_y_la
     t = uuid.uuid4()
     base = BaseFalsa(vencidos=[fila(t)], cambios=[fila(t)])
     await ejecutar(base, retencion_outbox_dias=45)
-    assert base.sqls == [SQL_NEGOCIOS, SQL_VENCER, SQL_CAMBIOS, SQL_PODA_SESIONES, SQL_PODA_OUTBOX]
+    assert base.sqls == [SQL_NEGOCIOS, SQL_VENCER, SQL_CAMBIOS, SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB]
     assert base.sentencias[-1][1] == (45,)
 
 
@@ -173,6 +185,7 @@ async def test_si_falla_el_listado_de_negocios_se_reporta_y_la_poda_sigue():
         (SQL_CAMBIOS, "no se pudo vencer cambios de horario"),
         (SQL_PODA_SESIONES, "no se pudo podar sesiones del bot"),
         (SQL_PODA_OUTBOX, "no se pudo podar el outbox de avisos"),
+        (SQL_PODA_WEB, "no se pudo podar los datos efímeros de la web"),
     ],
 )
 async def test_un_paso_que_falla_se_reporta_sin_datos_y_no_corta_los_demas(falla, esperado):
@@ -183,7 +196,7 @@ async def test_un_paso_que_falla_se_reporta_sin_datos_y_no_corta_los_demas(falla
     assert r.fallos == 1 and r.exit_code == 1 and not r.ok
     (descripcion, etiquetas) = reportes.items[0]
     assert descripcion == esperado and etiquetas["motivo"] == "RuntimeError" and len(reportes.items) == 1
-    assert SQL_PODA_SESIONES in base.sqls and SQL_PODA_OUTBOX in base.sqls  # la poda corrió igual
+    assert {SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB} <= set(base.sqls)  # la poda corrió igual
     assert MOTIVO_PII not in json.dumps(reportes.items)
 
 
@@ -216,9 +229,69 @@ async def test_el_resumen_de_la_corrida_se_loguea_con_todos_los_contadores_y_sin
         "fallos": 0,
         "sesiones_borradas": 3,
         "outbox_podadas": 7,
+        "web_codigos_borrados": 4,
+        "web_reservas_ip_borradas": 5,
+        "web_fallos_borrados": 6,
+        "web_claves_borradas": 8,
     }.items():
         assert campos[clave] == valor, clave
     assert str(a) not in json.dumps({k: str(v) for k, v in campos.items()})
+
+
+async def test_la_poda_global_de_la_web_cuenta_lo_borrado_por_tabla():
+    r = await ejecutar(BaseFalsa(), reportar=Reportes())
+    assert (r.web_codigos_borrados, r.web_reservas_ip_borradas, r.web_fallos_borrados, r.web_claves_borradas) == (
+        4,
+        5,
+        6,
+        8,
+    )
+    assert r.fallos == 0
+
+
+async def test_la_poda_global_corre_aunque_no_haya_nada_que_vencer_ni_negocios():
+    base = BaseFalsa(web={"codigos": 0, "reservas_ip": 0, "fallos": 0, "claves": 0}, sesiones=0, podadas=0)
+    r = await ejecutar(base, reportar=Reportes())
+    assert SQL_PODA_WEB in base.sqls and SQL_VENCER not in base.sqls
+    assert (r.web_codigos_borrados, r.web_claves_borradas, r.fallos, r.exit_code) == (0, 0, 0, 0)
+
+
+async def test_si_la_poda_global_no_devuelve_fila_se_cuenta_cero_y_no_es_un_fallo():
+    r = await ejecutar(BaseFalsa(web={}), reportar=Reportes())
+    assert (r.web_codigos_borrados, r.web_reservas_ip_borradas, r.web_fallos_borrados, r.web_claves_borradas) == (
+        0,
+        0,
+        0,
+        0,
+    )
+    assert r.fallos == 0
+
+
+async def test_si_falla_la_poda_global_el_resto_del_job_sigue_queda_registrada_y_sin_datos(caplog):
+    t = uuid.uuid4()
+    base = BaseFalsa(vencidos=[fila(t)], cambios=[fila(t)], fallan={SQL_PODA_WEB})
+    reportes = Reportes()
+    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+        r = await ejecutar(base, reportar=reportes)
+    assert (r.vencidos, r.cambios_vencidos, r.sesiones_borradas, r.outbox_podadas) == (1, 1, 3, 7)
+    assert (r.fallos, r.exit_code) == (1, 1)
+    assert reportes.items == [("no se pudo podar los datos efímeros de la web", {"motivo": "RuntimeError"})]
+    (x,) = [x for x in caplog.records if x.getMessage() == "vencimiento_fallo"]
+    assert (x.motivo, x.descripcion) == ("RuntimeError", "no se pudo podar los datos efímeros de la web")
+    assert (r.web_codigos_borrados, r.web_claves_borradas) == (0, 0)
+    assert MOTIVO_PII not in caplog.text + json.dumps(reportes.items)
+
+
+async def test_si_falla_lo_anterior_la_poda_global_corre_igual():
+    base = BaseFalsa(vencidos=[fila(uuid.uuid4())], fallan={SQL_NEGOCIOS, SQL_PODA_SESIONES, SQL_PODA_OUTBOX})
+    r = await ejecutar(base, reportar=Reportes())
+    assert r.fallos == 3 and r.web_claves_borradas == 8
+
+
+async def test_la_poda_global_no_recibe_parametros_ni_se_ejecuta_mas_de_una_vez_por_corrida():
+    base = BaseFalsa(vencidos=[fila(uuid.uuid4()), fila(uuid.uuid4())])
+    await ejecutar(base, reportar=Reportes())
+    assert [a for sql, a in base.sentencias if sql == SQL_PODA_WEB] == [()]
 
 
 def _eventos_por_negocio(caplog):
