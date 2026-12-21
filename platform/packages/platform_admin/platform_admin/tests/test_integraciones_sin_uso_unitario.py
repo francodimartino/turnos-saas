@@ -46,7 +46,9 @@ async def test_el_corte_es_estrictamente_mayor_a_los_dias_y_va_parametrizado():
     assert args[0] == AHORA - timedelta(days=90)
     assert "integration_type = 'google_calendar'" in sql
     assert "professional_id is not null" in sql
-    assert "secret_id" not in sql and "config" not in sql  # nunca se lee la credencial ni la configuracion
+    assert "secret_id is not null" in sql  # una fila sin credencial (baja o purga) no es un permiso vivo
+    assert "config" not in sql  # nunca se lee la configuracion
+    assert sql.split(" from ")[0].count("secret_id") == 0  # ni se devuelve la referencia a la credencial
 
 
 async def test_un_uso_de_exactamente_el_umbral_queda_afuera_del_corte():

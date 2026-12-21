@@ -3,7 +3,7 @@
 -- google_calendar y solo si la integracion es del tenant del contexto; lo lee el panel de plataforma sin
 -- exponer la credencial.
 begin;
-select plan(18);
+select plan(21);
 
 do $$
 declare
@@ -136,6 +136,25 @@ select ok(pg_temp.como('platform_admin_readonly', '00000000-0000-0000-0000-00000
 select ok(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000078a1',
   $$update public.tenant_integrations set last_used_at = now() where id = '00000000-0000-0000-0000-0000000078f1' returning 'x'$$)
   like 'err 42501%permission denied%', 'dashboard_service no escribe last_used_at directo');
+
+-- reconexion: store_professional_integration reinicia el reloj del uso
+update public.tenant_integrations set last_used_at = now() - interval '100 days'
+ where id = '00000000-0000-0000-0000-0000000078f1';
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000078a1',
+  $$select public.store_professional_integration('google_calendar', '00000000-0000-0000-0000-0000000078b1', '{}', 'cred-nueva')::text$$),
+  '00000000-0000-0000-0000-0000000078f1', 'reconectar conserva la misma integracion');
+select ok((select last_used_at >= now() - interval '1 minute' from public.tenant_integrations
+            where id = '00000000-0000-0000-0000-0000000078f1'),
+  'reconectar reinicia last_used_at');
+
+-- reconexion de una fila que quedo sin credencial (baja previa)
+update public.tenant_integrations set secret_id = null, last_used_at = now() - interval '300 days'
+ where id = '00000000-0000-0000-0000-0000000078f1';
+select pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000078a1',
+  $$select public.store_professional_integration('google_calendar', '00000000-0000-0000-0000-0000000078b1', '{}', 'cred-otra')::text$$);
+select ok((select last_used_at >= now() - interval '1 minute' and secret_id is not null
+             from public.tenant_integrations where id = '00000000-0000-0000-0000-0000000078f1'),
+  'reconectar una fila sin credencial la deja con credencial y uso reciente');
 
 select * from finish();
 rollback;

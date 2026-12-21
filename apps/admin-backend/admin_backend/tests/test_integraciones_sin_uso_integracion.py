@@ -59,8 +59,10 @@ async def _negocio(db, nombre):
     return tenant
 
 
-async def _integracion(db, tenant, antiguedad, *, tipo="google_calendar", con_profesional=True):
-    """Crea una integracion con `last_used_at` = ahora - `antiguedad` (un `timedelta`)."""
+async def _integracion(db, tenant, antiguedad, *, tipo="google_calendar", con_profesional=True, con_secreto=True):
+    """Crea una integracion con `last_used_at` = ahora - `antiguedad` (un `timedelta`).
+
+    Con `con_secreto=False` queda sin credencial (como tras la baja de un profesional o la purga de un negocio)."""
     profesional = None
     if con_profesional:
         profesional = uuid.uuid4()
@@ -68,15 +70,19 @@ async def _integracion(db, tenant, antiguedad, *, tipo="google_calendar", con_pr
             "insert into public.professionals (id, tenant_id, name) values ($1, $2, 'Prof uso')", profesional, tenant
         )
     integracion = uuid.uuid4()
+    secreto = None
+    if con_secreto:
+        secreto = await db.fetchval("select vault.create_secret('cred-prueba', $1)", f"it-uso-{integracion.hex}")
     config = '{"webhook_key": "k-' + integracion.hex + '"}' if tipo == "telegram_bot" else "{}"
     await db.execute(
         "insert into public.tenant_integrations"
-        " (id, tenant_id, integration_type, professional_id, config, last_used_at)"
-        " values ($1, $2, $3, $4, $5::jsonb, now() - $6::interval)",
+        " (id, tenant_id, integration_type, professional_id, secret_id, config, last_used_at)"
+        " values ($1, $2, $3, $4, $5, $6::jsonb, now() - $7::interval)",
         integracion,
         tenant,
         tipo,
         profesional,
+        secreto,
         config,
         antiguedad,
     )
@@ -94,6 +100,7 @@ async def limpiar(db_superuser):
             await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
             await db_superuser.execute("delete from public.tenant_integrations where tenant_id = $1", t)
             await db_superuser.execute("delete from public.professionals where tenant_id = $1", t)
+            await db_superuser.execute("delete from vault.secrets where name like 'it-uso-%'")
             await db_superuser.execute("delete from public.tenants where id = $1", t)
 
 
@@ -142,6 +149,18 @@ async def test_solo_calendar_con_profesional_y_sin_credenciales(app, admin_id, d
     texto = r.text
     for prohibido in ("secret", "token", "config", "webhook_key"):
         assert prohibido not in texto
+
+
+async def test_una_fila_sin_credencial_no_se_lista_aunque_sea_vieja(app, admin_id, db_superuser, limpiar):
+    """Tras la baja de un profesional o la purga de un negocio la fila queda sin credencial: no hay permiso vivo."""
+    a = await _negocio(db_superuser, "Uso sin credencial")
+    limpiar.append(a)
+    sin = await _integracion(db_superuser, a, _dias(500), con_secreto=False)
+    con = await _integracion(db_superuser, a, _dias(500))
+    async with http(app) as c:
+        r = await c.get(RUTA + "?limit=500", headers=bearer(user_id=admin_id))
+    ids = {f["integration_id"] for f in r.json()}
+    assert str(con) in ids and str(sin) not in ids
 
 
 async def test_sin_integraciones_viejas_devuelve_lista_sin_error(app, admin_id, db_superuser, limpiar):

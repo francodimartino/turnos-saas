@@ -97,3 +97,43 @@ async def test_no_acepta_escrituras():
     async with http(app) as c:
         r = await c.post(RUTA, headers=bearer(), json={})
     assert r.status_code in (403, 405)
+
+
+class _PoolQueFalla:
+    def __init__(self, error):
+        self._error = error
+
+    def acquire(self):
+        raise self._error
+
+
+def _errores_de_base():
+    asyncpg = pytest.importorskip("asyncpg")
+    return [
+        OSError("red caida"),
+        ConnectionRefusedError("rechazada"),
+        ConnectionResetError("cortada"),
+        asyncpg.InterfaceError("conexion cerrada"),
+        asyncpg.CannotConnectNowError("arrancando"),
+        asyncpg.PostgresConnectionError("se cayo"),
+    ]
+
+
+@pytest.mark.parametrize("indice", range(6))
+async def test_base_caida_o_conexion_cortada_es_503_con_codigo_estable_y_sin_detalle(indice):
+    error = _errores_de_base()[indice]
+    app, _, _ = app_de_prueba(pool=_PoolQueFalla(error))
+    async with http(app) as c:
+        r = await c.get(RUTA, headers=bearer())
+    assert r.status_code == 503
+    assert r.json()["detail"]["codigo"] == "base_no_disponible"
+    assert r.headers["retry-after"] == "5"
+    assert "caida" not in r.text and "rechazada" not in r.text and "cortada" not in r.text
+
+
+async def test_el_timeout_del_pool_sigue_siendo_servicio_ocupado():
+    app, _, _ = app_de_prueba(pool=_PoolQueFalla(TimeoutError()))
+    async with http(app) as c:
+        r = await c.get(RUTA, headers=bearer())
+    assert r.status_code == 503
+    assert r.json()["detail"]["codigo"] == "servicio_ocupado"
