@@ -794,3 +794,275 @@ describe("accesibilidad del recorrido", () => {
     expect(within(screen.getByRole("region", { name: "Ingresá el código" })).getByRole("button", { name: "Pedir un código nuevo" })).toBeInTheDocument();
   });
 });
+
+describe("reintento seguro de la reserva (Idempotency-Key)", () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const RED = "red";
+
+  /** Responde en orden; `RED` hace caer el pedido como una conexión cortada (el `fetch` se rechaza). */
+  function secuencia(pasos: (RespuestaFalsa | typeof RED)[]) {
+    let i = 0;
+    return (): RespuestaFalsa | Promise<RespuestaFalsa> => {
+      const paso = pasos[Math.min(i++, pasos.length - 1)];
+      if (paso === RED) return Promise.reject(new TypeError("Failed to fetch"));
+      return paso ?? {};
+    };
+  }
+
+  const pedidos = (b: ReturnType<typeof instalarBackend>) => b.llamadas.filter((l) => l.clave === RESERVAS);
+  const claves = (b: ReturnType<typeof instalarBackend>) => pedidos(b).map((l) => l.headers.get("Idempotency-Key"));
+  const reintentar = () => userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  const confirmar = async () => userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+
+  it("cada reserva manda una clave UUID en Idempotency-Key", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [reservaOut()] });
+    await llegarAlFormulario();
+    await confirmar();
+    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    expect(claves(b)).toHaveLength(1);
+    expect(claves(b)[0]).toMatch(UUID);
+  });
+
+  it("si la conexión se corta, Reintentar manda la misma clave y exactamente el mismo cuerpo", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, RED, reservaOut()]) });
+    await llegarAlFormulario();
+    await confirmar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
+    await reintentar();
+    await waitFor(() => expect(b.cuantas(RESERVAS)).toBe(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
+    await reintentar();
+    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    const [a, segunda, tercera] = claves(b);
+    expect(a).toMatch(UUID);
+    expect(segunda).toBe(a);
+    expect(tercera).toBe(a);
+    const [c1, c2, c3] = cuerpos(b, RESERVAS);
+    expect(c2).toEqual(c1);
+    expect(c3).toEqual(c1);
+  });
+
+  it("un servidor que contesta con un error que no se entiende también reintenta con la misma clave", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [errorDePrueba(500, "error_interno"), reservaOut()] });
+    await llegarAlFormulario();
+    await confirmar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar tu reserva");
+    await reintentar();
+    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    expect(new Set(claves(b)).size).toBe(1);
+    expect(b.cuantas(RESERVAS)).toBe(2);
+  });
+
+  it("la respuesta repetida (Idempotent-Replayed) muestra el mismo turno ya creado", async () => {
+    const b = backend({
+      [SESION]: [CON_SESION],
+      [RESERVAS]: secuencia([RED, { ...reservaOut({ profesional: "Lucía Fernández" }), headers: { "Idempotent-Replayed": "true" } }]),
+    });
+    await llegarAlFormulario();
+    await confirmar();
+    await screen.findByRole("alert");
+    await reintentar();
+    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    expect(screen.getByText("Lucía Fernández")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Tu turno está confirmado.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(new Set(claves(b)).size).toBe(1);
+  });
+
+  it("un doble toque en Reintentar manda un solo pedido más", async () => {
+    const reserva = retenida();
+    const b = backend({
+      [SESION]: [CON_SESION],
+      [RESERVAS]: secuencia([RED, RED]),
+    });
+    await llegarAlFormulario();
+    await confirmar();
+    await screen.findByRole("alert");
+    // Se cambia el manejador por uno que retiene el pedido para que siga en vuelo durante los dos toques.
+    instalarBackend({
+      [NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
+      [HUECOS]: () => ({ cuerpo: huecosDePrueba([INICIO]) }),
+      [SESION]: [CON_SESION],
+      [RESERVAS]: reserva.manejar,
+    });
+    await userEvent.dblClick(screen.getByRole("button", { name: "Reintentar" }));
+    await reserva.soltar(reservaOut());
+    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    expect(b.cuantas(RESERVAS)).toBe(1);
+  });
+
+  it("un doble toque en confirmar manda un solo pedido, con una sola clave", async () => {
+    const reserva = retenida();
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: reserva.manejar });
+    await llegarAlFormulario();
+    await userEvent.dblClick(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+    await reserva.soltar(reservaOut());
+    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    expect(claves(b)).toHaveLength(1);
+    expect(claves(b)[0]).toMatch(UUID);
+  });
+
+  it("al elegir otro horario después de un corte, la clave es otra", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, reservaOut()]) });
+    await llegarAlFormulario();
+    await confirmar();
+    await screen.findByRole("alert");
+    await userEvent.click(screen.getAllByRole("button", { name: "Cambiar el horario" })[0]!);
+    await userEvent.click(await screen.findByRole("radio", { name: "11:00" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
+    await confirmar();
+    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    const [primera, segunda] = claves(b);
+    expect(primera).toMatch(UUID);
+    expect(segunda).toMatch(UUID);
+    expect(segunda).not.toBe(primera);
+    expect((cuerpos(b, RESERVAS)[1] as { inicio: string }).inicio).toBe("2026-12-18T11:00:00-03:00");
+  });
+
+  it("al volver a elegir el mismo horario después de un corte, la clave se conserva", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, reservaOut()]) });
+    await llegarAlFormulario();
+    await confirmar();
+    await screen.findByRole("alert");
+    await userEvent.click(screen.getAllByRole("button", { name: "Cambiar el horario" })[0]!);
+    await userEvent.click(await screen.findByRole("button", { name: "Reservar este horario" }));
+    await confirmar();
+    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    const [primera, segunda] = claves(b);
+    expect(segunda).toBe(primera);
+  });
+
+  it("al hacer otra reserva después de terminar, la clave es otra", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [reservaOut()] });
+    await llegarAlFormulario();
+    await confirmar();
+    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await userEvent.click(screen.getByRole("button", { name: "Hacer otra reserva" }));
+    await userEvent.click(await screen.findByRole("radio", { name: /Color/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "10:00" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
+    await confirmar();
+    await waitFor(() => expect(b.cuantas(RESERVAS)).toBe(2));
+    const [primera, segunda] = claves(b);
+    expect(segunda).toMatch(UUID);
+    expect(segunda).not.toBe(primera);
+  });
+
+  it.each([
+    ["reintentar_reserva", "No se va a duplicar"],
+    ["reserva_no_completada", "No se va a duplicar"],
+  ])("409 %s: se puede reintentar con la misma clave", async (codigo, aviso) => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [errorDePrueba(409, codigo), reservaOut()] });
+    await llegarAlFormulario();
+    await confirmar();
+    expect(await screen.findByRole("alert")).toHaveTextContent(new RegExp(aviso, "i"));
+    await reintentar();
+    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    expect(new Set(claves(b)).size).toBe(1);
+    expect(b.cuantas(RESERVAS)).toBe(2);
+  });
+
+  it("409 reserva_ya_no_vigente: lo explica y 'Reservar de nuevo' manda una clave nueva", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [errorDePrueba(409, "reserva_ya_no_vigente"), reservaOut()] });
+    await llegarAlFormulario();
+    await confirmar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese turno ya no está vigente");
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Reservar de nuevo" }));
+    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    const [primera, segunda] = claves(b);
+    expect(segunda).toMatch(UUID);
+    expect(segunda).not.toBe(primera);
+    expect(cuerpos(b, RESERVAS)[1]).toEqual(cuerpos(b, RESERVAS)[0]);
+  });
+
+  it.each([
+    ["clave_reutilizada", 409],
+    ["clave_idempotencia_invalida", 422],
+  ])("%s: ofrece reservar de nuevo con una clave nueva, sin quedar colgado", async (codigo, estado) => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [errorDePrueba(estado, codigo), reservaOut()] });
+    await llegarAlFormulario();
+    await confirmar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("de nuevo");
+    await userEvent.click(screen.getByRole("button", { name: "Reservar de nuevo" }));
+    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    const [primera, segunda] = claves(b);
+    expect(segunda).not.toBe(primera);
+  });
+
+  it("si la ficha pide datos (422) y se completan, el pedido cambia y la clave también", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [errorDePrueba(422, "datos_requeridos"), reservaOut()] });
+    await llegarAlFormulario();
+    await confirmar();
+    await screen.findByRole("alert");
+    await escribirDatos();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar la reserva" }));
+    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    const [primera, segunda] = claves(b);
+    expect(segunda).not.toBe(primera);
+  });
+
+  it("la clave no se guarda en el navegador", async () => {
+    backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, reservaOut()]) });
+    await llegarAlFormulario();
+    await confirmar();
+    await screen.findByRole("alert");
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    await reintentar();
+    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(document.location.search + document.location.hash).toBe("");
+  });
+
+  describe("con 'Cualquiera'", () => {
+    const AMBOS: Rutas[typeof HUECOS] = () => ({ cuerpo: huecosDePrueba([INICIO]) });
+
+    async function conCualquiera(rutas: Rutas) {
+      const b = backend({ [SESION]: [CON_SESION], [HUECOS]: AMBOS, ...rutas });
+      render(
+        <MemoryRouter initialEntries={[`/${SLUG}`]}>
+          <App />
+        </MemoryRouter>,
+      );
+      await userEvent.click(await screen.findByRole("radio", { name: /Corte de pelo/ }));
+      await userEvent.click(await screen.findByRole("radio", { name: /Cualquiera/ }));
+      await userEvent.click(await screen.findByRole("radio", { name: "10:00" }));
+      await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+      return b;
+    }
+
+    const profesionales = (b: ReturnType<typeof instalarBackend>) => cuerpos(b, RESERVAS).map((c) => (c as { profesional_id: string }).profesional_id);
+
+    it("el reintento tras un corte manda el mismo profesional y la misma clave, sin saltar al siguiente", async () => {
+      const b = await conCualquiera({ [RESERVAS]: secuencia([RED, reservaOut()]) });
+      await screen.findByRole("alert");
+      await reintentar();
+      await screen.findByRole("heading", { name: "Reserva confirmada" });
+      expect(profesionales(b)).toEqual([IDS.lucia, IDS.lucia]);
+      expect(new Set(claves(b)).size).toBe(1);
+    });
+
+    it("si el primero se ocupó, el siguiente profesional va con una clave nueva", async () => {
+      const b = await conCualquiera({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut({ profesional: "Mateo Ruiz" })] });
+      await screen.findByRole("heading", { name: "Reserva confirmada" });
+      expect(profesionales(b)).toEqual([IDS.lucia, IDS.mateo]);
+      const [primera, segunda] = claves(b);
+      expect(segunda).toMatch(UUID);
+      expect(segunda).not.toBe(primera);
+    });
+
+    it("si se cortó al probar con el segundo, el reintento sigue con el segundo y su misma clave", async () => {
+      const b = await conCualquiera({ [RESERVAS]: secuencia([errorDePrueba(409, "horario_ocupado"), RED, reservaOut({ profesional: "Mateo Ruiz" })]) });
+      await screen.findByRole("alert");
+      await reintentar();
+      await screen.findByRole("heading", { name: "Reserva confirmada" });
+      expect(profesionales(b)).toEqual([IDS.lucia, IDS.mateo, IDS.mateo]);
+      const [primera, segunda, tercera] = claves(b);
+      expect(segunda).not.toBe(primera);
+      expect(tercera).toBe(segunda);
+    });
+  });
+});
