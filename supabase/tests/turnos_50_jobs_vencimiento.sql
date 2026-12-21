@@ -108,7 +108,7 @@ create temp table corrida1 as
 select pg_temp.como_scheduler($q$
   select coalesce(string_agg(r.booking_id::text || '|' || r.tenant_id::text || '|' || (r.outbox_id is not null)::text,
                              ';' order by r.booking_id), '')
-    from public.expire_pending_bookings() r
+    from public.tenants_con_vencimientos() t cross join lateral public.expire_pending_bookings(t.tenant_id) r
    where r.booking_id::text like '00000000-0000-0000-0000-0000000005%'
 $q$) as res;
 
@@ -140,7 +140,7 @@ select is((select used_sessions from public.booking_packs where id = '00000000-0
 -- Segunda corrida: idempotente, no devuelve lo ya vencido ni devuelve sesiones de nuevo
 create temp table corrida2 as
 select pg_temp.como_scheduler($q$
-  select count(*)::text from public.expire_pending_bookings() r
+  select count(*)::text from public.tenants_con_vencimientos() t cross join lateral public.expire_pending_bookings(t.tenant_id) r
    where r.booking_id::text like '00000000-0000-0000-0000-0000000005%'
 $q$) as res;
 select is((select res from corrida2), '0', 'una segunda corrida no devuelve nada de lo ya vencido');
@@ -154,7 +154,7 @@ insert into public.bookings (id, tenant_id, end_customer_id, service_id, profess
 create temp table corrida3 as
 select pg_temp.como_scheduler($q$
   select coalesce(string_agg(r.booking_id::text || '|' || (r.outbox_id is not null)::text, ';' order by r.booking_id), '')
-    from public.expire_pending_bookings() r
+    from public.tenants_con_vencimientos() t cross join lateral public.expire_pending_bookings(t.tenant_id) r
    where r.booking_id::text like '00000000-0000-0000-0000-0000000007%'
 $q$) as res;
 select is((select res from corrida3),
@@ -170,7 +170,7 @@ select is(
 select is(
   (select string_agg(x.nombre || ':' || format_type(x.tipo, null), ',' order by x.n)
      from pg_proc p, unnest(p.proargnames, p.proallargtypes, p.proargmodes) with ordinality as x(nombre, tipo, modo, n)
-    where p.oid = 'public.expire_pending_bookings()'::regprocedure and x.modo = 't'),
+    where p.oid = 'public.expire_pending_bookings(uuid)'::regprocedure and x.modo = 't'),
   'tenant_id:uuid,booking_id:uuid,outbox_id:uuid',
   'devuelve solo tenant, turno y fila encolada: ningun dato personal');
 
@@ -184,7 +184,7 @@ insert into public.bookings (id, tenant_id, end_customer_id, service_id, profess
 update public.tenants set status = 'inactive', deactivated_at = now() where id = '00000000-0000-0000-0000-0000000000a2';
 select is(
   pg_temp.como_scheduler($q$
-    select (r.outbox_id is not null)::text from public.expire_pending_bookings() r
+    select (r.outbox_id is not null)::text from public.tenants_con_vencimientos() t cross join lateral public.expire_pending_bookings(t.tenant_id) r
      where r.booking_id = '00000000-0000-0000-0000-000000000508'
   $q$),
   'false', 'sin aviso para un tenant inactive');
@@ -256,9 +256,9 @@ select is(
 -- Privilegios
 -- ---------------------------------------------------------------------------
 select ok(
-  has_function_privilege('scheduler_job', 'public.expire_pending_bookings()', 'execute')
+  has_function_privilege('scheduler_job', 'public.expire_pending_bookings(uuid)', 'execute')
   and has_function_privilege('scheduler_job', 'public.prune_bot_sessions()', 'execute')
-  and has_function_privilege('scheduler_job', 'public.revert_expired_booking_changes()', 'execute')
+  and has_function_privilege('scheduler_job', 'public.revert_expired_booking_changes(uuid)', 'execute')
   and has_function_privilege('scheduler_job', 'public.prune_notification_outbox(integer)', 'execute')
   and not has_function_privilege('scheduler_job', 'public.record_notification_attempt(uuid, text, text, text, integer, text, uuid)', 'execute')
   and not has_function_privilege('scheduler_job', 'public.find_integration(text, uuid)', 'execute')
@@ -268,7 +268,7 @@ select ok(
 -- record_notification_attempt tambien la ejecutan bot_service y dashboard_service (grant agregado en recorte_grants)
 select is(
   (select count(*)::int
-     from unnest(array['public.expire_pending_bookings()', 'public.prune_bot_sessions()',
+     from unnest(array['public.expire_pending_bookings(uuid)', 'public.prune_bot_sessions()',
                        'public.record_notification_attempt(uuid, text, text, text, integer, text, uuid)']) f(sig)
     cross join unnest(array['anon', 'authenticated', 'service_role', 'bot_service', 'dashboard_service',
                             'platform_admin', 'platform_admin_readonly', 'purge_job']) r(rol)
@@ -310,7 +310,7 @@ language plpgsql as $$
 begin
   execute format('set role %I', p_rol);
   begin
-    perform public.expire_pending_bookings();
+    perform public.expire_pending_bookings('00000000-0000-0000-0000-0000000000a1');
   exception when others then
     reset role;
     return 'err ' || sqlstate;

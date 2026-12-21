@@ -391,3 +391,38 @@ async def test_con_el_bucket_de_logos_inexistente_el_tenant_queda_purging_y_el_j
     assert await _correr_job(entorno, storage.borrador()) != 0
     assert entorno[3].estados == ["in_progress", "error"]
     assert (await _tenant(db_superuser, escenario["v"]))["status"] == "purging"
+
+
+async def test_cada_paso_de_la_purga_deja_su_audit_log_y_su_log_con_el_tenant_purgado_y_ninguno_con_otro(
+    entorno, db_superuser, escenario, caplog
+):
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="turnos_observabilidad.eventos"):
+        assert await _correr_job(entorno) == 0
+
+    esperados = [
+        "begin_tenant_purge",
+        "calendar_scrub",
+        "purge_tenant_data",
+        "delete_auth_accounts",
+        "delete_logo",
+        "mark_tenant_purged",
+    ]
+    ajenos = [escenario["a"], escenario["r"], escenario["nuevo"]]
+    auditados = await db_superuser.fetch(
+        "select tenant_id, actor_type, metadata ->> 'step' as paso from public.audit_log "
+        "where action = 'tenant_purge_step' and tenant_id = any($1::uuid[]) order by created_at, id",
+        [escenario["v"], *ajenos],
+    )
+    assert {f["tenant_id"] for f in auditados} == {escenario["v"]}
+    assert {f["actor_type"] for f in auditados} == {"system"}
+    pasos_auditados = [f["paso"] for f in auditados]
+    assert pasos_auditados[0] == "begin_tenant_purge" and pasos_auditados[-1] == "mark_tenant_purged"
+    # `purge_tenant_data` audita por subpasos propios de la base: acá solo los pasos que audita el job
+    assert set(esperados) - {"purge_tenant_data"} <= set(pasos_auditados)
+    pasos_log = [x for x in caplog.records if getattr(x, "evento", None) == "tenant_purge_step"]
+    assert [(x.tenant_id, x.step, x.resultado) for x in pasos_log] == [
+        (str(escenario["v"]), paso, "ok") for paso in esperados
+    ]
+    assert not any(str(t) in caplog.text for t in ajenos)

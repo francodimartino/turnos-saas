@@ -1,6 +1,7 @@
 """Reintento de limpiezas de Calendar sin base: Google, pool y Sentry simulados."""
 
 import asyncio
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -372,3 +373,60 @@ async def test_si_la_base_no_puede_decidir_no_se_toca_el_evento_y_no_se_registra
     base.falla_regla = RuntimeError("base caída")
     r = await _correr(base, fabrica, rep)
     assert llamadas == [] and base.registros == [] and r.errores == 1 and not r.ok
+
+
+def _registros_de_error(caplog):
+    return [x for x in caplog.records if x.levelname in {"ERROR", "WARNING"} and x.name == "jobs_purga"]
+
+
+async def test_cada_resultado_se_registra_con_el_negocio_de_su_fila_y_no_con_otro():
+    a, b = uuid.uuid4(), uuid.uuid4()
+    base, fabrica, _, rep = _armar(
+        [_fila("e1", tenant=a), _fila("e2", tenant=b), _fila("e3", tenant=a)], {"e2": "http_500"}
+    )
+
+    await _correr(base, fabrica, rep)
+
+    assert [(x[0], x[1]) for x in base.registros] == [(a, "e1"), (b, "e2"), (a, "e3")]
+
+
+async def test_un_fallo_inesperado_de_google_se_loguea_con_el_tenant_de_la_fila(caplog):
+    a = uuid.uuid4()
+    base, fabrica, _, rep = _armar([_fila("e1", tenant=a)], {"e1": RuntimeError("boom")})
+    with caplog.at_level(logging.INFO, logger="jobs_purga"):
+        await _correr(base, fabrica, rep)
+    (x,) = [x for x in caplog.records if x.getMessage() == "calendar_reintento_inesperado"]
+    assert x.tenant_id == str(a) and x.motivo == "RuntimeError"
+
+
+async def test_si_la_base_no_puede_decidir_la_regla_el_log_lleva_el_tenant_de_la_fila(caplog):
+    a = uuid.uuid4()
+    base, fabrica, _, rep = _armar([_fila("e1", tenant=a)])
+    base.falla_regla = RuntimeError("base caída")
+    with caplog.at_level(logging.INFO, logger="jobs_purga"):
+        await _correr(base, fabrica, rep)
+    (x,) = [x for x in caplog.records if x.getMessage() == "calendar_reintento_regla_fallida"]
+    assert x.tenant_id == str(a)
+
+
+async def test_si_falla_el_registro_el_log_lleva_el_tenant_de_la_fila_con_o_sin_integracion(caplog):
+    a, b = uuid.uuid4(), uuid.uuid4()
+    base, fabrica, _, rep = _armar([_fila("e1", tenant=a), _fila("e2", tenant=b, integracion=None)])
+    base.registro_falla["e1"] = ErrorSql("08006")
+    base.registro_falla["e2"] = ErrorSql("08006")
+    with caplog.at_level(logging.INFO, logger="jobs_purga"):
+        await _correr(base, fabrica, rep)
+    fallos = [x for x in caplog.records if x.getMessage() == "calendar_reintento_registro_fallido"]
+    assert sorted(x.tenant_id for x in fallos) == sorted([str(a), str(b)])
+
+
+async def test_todo_evento_de_error_o_aviso_por_fila_lleva_tenant_id_y_ningun_dato_de_la_persona(caplog):
+    a, b = uuid.uuid4(), uuid.uuid4()
+    base, fabrica, _, rep = _armar(
+        [_fila("e1", tenant=a), _fila("evt-privado-2", tenant=b, integracion=None)], {"e1": RuntimeError("boom")}
+    )
+    with caplog.at_level(logging.INFO, logger="jobs_purga"):
+        await _correr(base, fabrica, rep)
+    por_fila = [x for x in _registros_de_error(caplog) if x.getMessage() != "calendar_reintento_sin_configurar"]
+    assert por_fila and all(getattr(x, "tenant_id", None) in {str(a), str(b)} for x in por_fila)
+    assert "evt-privado-2" not in caplog.text

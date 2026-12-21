@@ -2,21 +2,27 @@
 §5.4.1, §3.2, §6.1, §6.4).
 
 `scheduler_job` no tiene grants sobre ninguna tabla: todo pasa por funciones SECURITY DEFINER
-(`expire_pending_bookings`, `revert_expired_booking_changes`, `prune_bot_sessions`, `prune_notification_outbox`).
-Este módulo no ejecuta SQL propio sobre tablas.
+(`tenants_con_vencimientos`, `expire_pending_bookings`, `revert_expired_booking_changes`, `prune_bot_sessions`,
+`prune_notification_outbox`). Este módulo no ejecuta SQL propio sobre tablas.
 
-El job vence y encola; no envía nada. Orden: 1) vencer los turnos `pending` cuyo `pending_expires_at` pasó
-(`expire_pending_bookings`): el turno pasa a `cancelled` y, en la misma sentencia, el aviso `turno_vencido` queda
-encolado en el outbox para toda ficha vigente con al menos un canal verificado de un tenant activo, con el primer
-intento inmediato; 2) revertir los cambios de horario pendientes vencidos (`revert_expired_booking_changes`): el
-turno conserva su horario original y el aviso `cambio_horario_vencido` se encola igual; 3) podar las sesiones del bot
-y las filas ya cerradas del outbox. Quien reclama las filas y las envía por todos los canales verificados es el
-servicio enviador: el job no reclama el outbox, no habla con Telegram ni con email y no lee credenciales ni datos de
-clientes (las funciones solo le devuelven ids de turno y de fila).
+El job vence y encola; no envía nada. Un negocio por vez: primero lista los negocios con algo para vencer
+(`tenants_con_vencimientos`) y, por cada uno y en su propia transacción, 1) vence sus turnos `pending` cuyo
+`pending_expires_at` pasó (`expire_pending_bookings(tenant_id)`): el turno pasa a `cancelled` y, en la misma sentencia,
+el aviso `turno_vencido` queda encolado en el outbox para toda ficha vigente con al menos un canal verificado de un
+tenant activo, con el primer intento inmediato; 2) revierte sus cambios de horario pendientes vencidos
+(`revert_expired_booking_changes(tenant_id)`): el turno conserva su horario original y el aviso
+`cambio_horario_vencido` se encola igual. Después, para toda la base, poda las sesiones del bot y las filas ya
+cerradas del outbox. Quien reclama las filas y las envía por todos los canales verificados es el servicio enviador: el
+job no reclama el outbox, no habla con Telegram ni con email y no lee credenciales ni datos de clientes (las funciones
+solo le devuelven ids de turno y de fila).
 
-Cada paso se aísla: si uno falla se reporta (solo el tipo del error, sin datos personales) y los demás siguen, y el
-job termina con código 1 para que Render envíe el email de fallo (§6.2). Un turno vencido nunca pierde su aviso por un
-fallo posterior: la fila ya está en el outbox.
+Cada paso de cada negocio se aísla: si uno falla se reporta y se loguea con su `tenant_id` (solo el tipo del error, sin
+datos personales) y los demás negocios y pasos siguen, y el job termina con código 1 para que Render envíe el email de
+fallo (§6.2). Una fila problemática de un negocio no frena el vencimiento de los demás. Un turno vencido nunca pierde
+su aviso por un fallo posterior: la fila ya está en el outbox.
+
+Cada turno vencido o cambio revertido deja en la misma sentencia su fila de `audit_log` con el negocio de ese turno, y
+la corrida loguea un evento `vencimiento_negocio` por negocio con vencimientos (su `tenant_id` y solo contadores).
 """
 
 import logging
@@ -64,17 +70,61 @@ class Resultado:
         return not self.fallos
 
 
-def _fallo(r: Resultado, reportar: Reportar, descripcion: str, error: Exception) -> None:
+def _fallo(r: Resultado, reportar: Reportar, descripcion: str, error: Exception, tenant_id: Any = None) -> None:
     r.fallos += 1
-    reportar(descripcion, motivo=type(error).__name__)
-    log.error("vencimiento_fallo", extra={"descripcion": descripcion, "motivo": type(error).__name__})
+    campos: dict[str, str] = {"descripcion": descripcion, "motivo": type(error).__name__}
+    etiquetas = {"motivo": type(error).__name__}
+    if tenant_id is not None:
+        campos["tenant_id"] = etiquetas["tenant_id"] = str(tenant_id)
+    reportar(descripcion, **etiquetas)
+    log.error("vencimiento_fallo", extra=campos)
 
 
-async def _vencer(pool: Any, sql: str) -> tuple[int, int]:
-    """Corre una función de vencimiento y devuelve (cuántos vencieron, de ellos cuántos quedaron con aviso encolado)."""
+async def _vencer(pool: Any, sql: str, tenant_id: Any) -> tuple[list[Any], int]:
+    """Corre una función de vencimiento de UN negocio, en su propia transacción, y devuelve (las filas, cuántas con
+    aviso encolado). Cada fila trae el negocio de su turno: la base audita cada vencimiento con ese `tenant_id`."""
     async with pool.acquire() as conn:
-        filas = await conn.fetch(sql)
-    return len(filas), sum(1 for fila in filas if fila["outbox_id"] is not None)
+        filas = await conn.fetch(sql, tenant_id)
+    return filas, sum(1 for fila in filas if fila["outbox_id"] is not None)
+
+
+def _loguear_negocio(tenant_id: Any, turnos: list[Any], cambios: list[Any]) -> None:
+    """Un evento por negocio con vencimientos, con su `tenant_id` y solo contadores (ni turnos ni fichas)."""
+    if not turnos and not cambios:
+        return
+    con_aviso = sum(1 for f in turnos if f["outbox_id"] is not None)
+    cambios_con_aviso = sum(1 for f in cambios if f["outbox_id"] is not None)
+    log.info(
+        "vencimiento_negocio",
+        extra={
+            "tenant_id": str(tenant_id),
+            "vencidos": len(turnos),
+            "avisos_encolados": con_aviso,
+            "sin_aviso": len(turnos) - con_aviso,
+            "cambios_vencidos": len(cambios),
+            "cambios_avisos_encolados": cambios_con_aviso,
+            "cambios_sin_aviso": len(cambios) - cambios_con_aviso,
+        },
+    )
+
+
+async def _vencer_negocio(pool: Any, tenant_id: Any, r: Resultado, reportar: Reportar) -> None:
+    """Vence los turnos y revierte los cambios de UN negocio. Cada paso falla por separado y sin frenar a los demás."""
+    turnos: list[Any] = []
+    cambios: list[Any] = []
+    try:
+        turnos, con_aviso = await _vencer(pool, "select * from public.expire_pending_bookings($1)", tenant_id)
+        r.vencidos += len(turnos)
+        r.avisos_encolados += con_aviso
+    except Exception as error:  # noqa: BLE001 - sin vencer no hay nada que avisar, pero el resto de la corrida sigue
+        _fallo(r, reportar, "no se pudo vencer turnos", error, tenant_id)
+    try:
+        cambios, con_aviso = await _vencer(pool, "select * from public.revert_expired_booking_changes($1)", tenant_id)
+        r.cambios_vencidos += len(cambios)
+        r.cambios_avisos_encolados += con_aviso
+    except Exception as error:  # noqa: BLE001
+        _fallo(r, reportar, "no se pudo vencer cambios de horario", error, tenant_id)
+    _loguear_negocio(tenant_id, turnos, cambios)
 
 
 async def ejecutar(
@@ -86,16 +136,17 @@ async def ejecutar(
     """Una corrida del job. `pool` es un pool asyncpg conectado como `scheduler_job`."""
     r = Resultado()
     try:
-        r.vencidos, r.avisos_encolados = await _vencer(pool, "select * from public.expire_pending_bookings()")
-    except Exception as error:  # noqa: BLE001 - sin vencer no hay nada que avisar, pero el resto de la corrida sigue
-        _fallo(r, reportar, "no se pudo vencer turnos", error)
+        async with pool.acquire() as conn:
+            negocios = [
+                fila["tenant_id"]
+                for fila in await conn.fetch("select tenant_id from public.tenants_con_vencimientos()")
+            ]
+    except Exception as error:  # noqa: BLE001 - sin la lista no se vence nada, pero la poda sigue
+        _fallo(r, reportar, "no se pudo listar los negocios con vencimientos", error)
+        negocios = []
+    for tenant_id in negocios:
+        await _vencer_negocio(pool, tenant_id, r, reportar)
     r.sin_aviso = r.vencidos - r.avisos_encolados
-    try:
-        r.cambios_vencidos, r.cambios_avisos_encolados = await _vencer(
-            pool, "select * from public.revert_expired_booking_changes()"
-        )
-    except Exception as error:  # noqa: BLE001
-        _fallo(r, reportar, "no se pudo vencer cambios de horario", error)
     r.cambios_sin_aviso = r.cambios_vencidos - r.cambios_avisos_encolados
     try:
         async with pool.acquire() as conn:

@@ -26,6 +26,7 @@ REVOCADAS = {
     "reclamar_avisos_telegram(integer, integer, integer)",
 }
 CONSERVADAS = {
+    "tenants_con_vencimientos",
     "expire_pending_bookings",
     "revert_expired_booking_changes",
     "prune_bot_sessions",

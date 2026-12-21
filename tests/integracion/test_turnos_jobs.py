@@ -68,6 +68,10 @@ async def escenario(db_superuser):
         yield d
     finally:
         t = d["tenant"]
+        async with db_superuser.transaction():  # el vencimiento deja audit_log: solo-agregar, se limpia sin su trigger
+            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("delete from public.audit_log where tenant_id = $1", t)
+            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
         for tabla in (
             "notification_outbox",
             "notifications_log",
@@ -86,7 +90,7 @@ async def escenario(db_superuser):
 async def test_expire_pending_bookings_como_scheduler_job(conectar_como, db_superuser, escenario):
     d = escenario
     conn = await conectar_como("scheduler_job")
-    filas = await conn.fetch("select * from public.expire_pending_bookings()")
+    filas = await conn.fetch("select * from public.expire_pending_bookings($1)", d["tenant"])
     propias = [f for f in filas if f["tenant_id"] == d["tenant"]]
     assert len(propias) == 1
     fila = propias[0]
@@ -108,11 +112,19 @@ async def test_expire_pending_bookings_como_scheduler_job(conectar_como, db_supe
         for r in await db_superuser.fetch("select id, status from public.bookings where tenant_id = $1", d["tenant"])
     }
     assert estados == {d["vencido"]: "cancelled", d["futuro"]: "pending"}
+    auditoria = await db_superuser.fetch(
+        "select tenant_id, entity_id, actor_type from public.audit_log where action = 'booking_expired' "
+        "and tenant_id = $1",
+        d["tenant"],
+    )
+    assert [(f["tenant_id"], f["entity_id"], f["actor_type"]) for f in auditoria] == [
+        (d["tenant"], d["vencido"], "system")
+    ]
     usadas = await db_superuser.fetchval("select used_sessions from public.booking_packs where id = $1", d["pack"])
     assert usadas == 0
 
     # idempotente: la sesión del pack no se devuelve dos veces
-    otra = await conn.fetch("select * from public.expire_pending_bookings()")
+    otra = await conn.fetch("select * from public.expire_pending_bookings($1)", d["tenant"])
     assert [f for f in otra if f["tenant_id"] == d["tenant"]] == []
     assert await db_superuser.fetchval("select used_sessions from public.booking_packs where id = $1", d["pack"]) == 0
 
@@ -183,7 +195,12 @@ async def test_scheduler_job_no_lee_tablas_con_conexion_real(conectar_como, esce
 @pytest.mark.parametrize("rol", ["bot_service", "dashboard_service", "platform_admin", "purge_job"])
 async def test_otros_roles_no_ejecutan_las_funciones_del_job(conectar_como, escenario, rol):
     conn = await conectar_como(rol)
-    for sentencia in ("select * from public.expire_pending_bookings()", "select public.prune_bot_sessions()"):
+    for sentencia in (
+        "select * from public.tenants_con_vencimientos()",
+        "select * from public.expire_pending_bookings(gen_random_uuid())",
+        "select * from public.revert_expired_booking_changes(gen_random_uuid())",
+        "select public.prune_bot_sessions()",
+    ):
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await conn.fetch(sentencia)
 
