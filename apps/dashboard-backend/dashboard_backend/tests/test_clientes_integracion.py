@@ -649,12 +649,13 @@ async def test_unir_mueve_todo_a_la_principal_y_anonimiza_la_absorbida(dashboard
     assert r.status_code == 200, r.text
     cuerpo = r.json()
     assert cuerpo["cliente"]["id"] == str(principal)
-    assert cuerpo["cliente"]["email"] == "principal@correo.com"
+    # el canal verificado de la absorbida es el email de la ficha: la columna se alinea a él
+    assert cuerpo["cliente"]["email"] == "viejo@correo.com"
     assert cuerpo["cliente"]["phone"] == "+5491155500201"
     assert cuerpo["absorbida_id"] == str(absorbida)
     assert (cuerpo["turnos"], cuerpo["packs"], cuerpo["canales"], cuerpo["avisos"]) == (1, 1, 1, 1)
     assert {x["canal"] for x in cuerpo["cliente"]["canales"]} == {"telegram", "email"}
-    assert "viejo@correo.com" not in r.text
+    assert "principal@correo.com" not in r.text and "absorbida@correo.com" not in r.text
 
     fila = await db_superuser.fetchrow(
         "select end_customer_id, time_range, starts_at_propuesto from public.bookings where id = $1", turno

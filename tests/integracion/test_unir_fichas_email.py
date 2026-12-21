@@ -138,8 +138,8 @@ async def test_uniones_cruzadas_simultaneas_no_se_traban(conectar_como, escenari
     c2 = await conectar_como("dashboard_service")
     resultados = await asyncio.wait_for(
         asyncio.gather(
-            _unir(c1, escenario["a"], escenario["ficha_a1"], escenario["ficha_a2"]),
-            _unir(c2, escenario["a"], escenario["ficha_a2"], escenario["ficha_a1"]),
+            _unir(c1, escenario["a"], escenario["ficha_p"], escenario["ficha_a1"]),
+            _unir(c2, escenario["a"], escenario["ficha_a1"], escenario["ficha_p"]),
         ),
         timeout=30,
     )
