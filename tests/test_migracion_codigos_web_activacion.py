@@ -1,7 +1,7 @@
 """Chequeo estático de la migración que agrega `activado_at` a `codigos_web` (sin base de datos).
 
 Un pedido de código nace pendiente (sin `activado_at`) y se activa solo cuando el envío salió bien. El comportamiento
-con el rol real está en `apps/web-backend/web_backend/tests/test_integracion_acceso.py` y en `supabase/tests/turnos_78_*`.
+con el rol real está en `test_integracion_acceso.py` (web-backend) y en `supabase/tests/turnos_78_*`.
 """
 
 import re
