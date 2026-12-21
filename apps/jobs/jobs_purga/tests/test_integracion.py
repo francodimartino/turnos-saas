@@ -419,7 +419,8 @@ async def test_cada_paso_de_la_purga_deja_su_audit_log_y_su_log_con_el_tenant_pu
     assert {f["actor_type"] for f in auditados} == {"system"}
     pasos_auditados = [f["paso"] for f in auditados]
     assert pasos_auditados[0] == "begin_tenant_purge" and pasos_auditados[-1] == "mark_tenant_purged"
-    assert set(esperados) <= set(pasos_auditados)
+    # `purge_tenant_data` audita por subpasos propios de la base: acá solo los pasos que audita el job
+    assert set(esperados) - {"purge_tenant_data"} <= set(pasos_auditados)
     pasos_log = [x for x in caplog.records if getattr(x, "evento", None) == "tenant_purge_step"]
     assert [(x.tenant_id, x.step, x.resultado) for x in pasos_log] == [
         (str(escenario["v"]), paso, "ok") for paso in esperados

@@ -68,6 +68,10 @@ async def escenario(db_superuser):
         yield d
     finally:
         t = d["tenant"]
+        async with db_superuser.transaction():  # el vencimiento deja audit_log: solo-agregar, se limpia sin su trigger
+            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("delete from public.audit_log where tenant_id = $1", t)
+            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
         for tabla in (
             "notification_outbox",
             "notifications_log",
@@ -108,6 +112,14 @@ async def test_expire_pending_bookings_como_scheduler_job(conectar_como, db_supe
         for r in await db_superuser.fetch("select id, status from public.bookings where tenant_id = $1", d["tenant"])
     }
     assert estados == {d["vencido"]: "cancelled", d["futuro"]: "pending"}
+    auditoria = await db_superuser.fetch(
+        "select tenant_id, entity_id, actor_type from public.audit_log where action = 'booking_expired' "
+        "and tenant_id = $1",
+        d["tenant"],
+    )
+    assert [(f["tenant_id"], f["entity_id"], f["actor_type"]) for f in auditoria] == [
+        (d["tenant"], d["vencido"], "system")
+    ]
     usadas = await db_superuser.fetchval("select used_sessions from public.booking_packs where id = $1", d["pack"])
     assert usadas == 0
 
