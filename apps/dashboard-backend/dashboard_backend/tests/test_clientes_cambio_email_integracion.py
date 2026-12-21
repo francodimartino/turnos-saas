@@ -187,6 +187,12 @@ async def _canales(db, ficha) -> list[tuple[str, str, bool]]:
     return [(f["canal"], f["identificador"], f["verificado"]) for f in filas]
 
 
+async def _codigos_sin_usar(db, ficha) -> int:
+    return await db.fetchval(
+        "select count(*) from public.codigos_web where end_customer_id = $1 and usado_at is null", ficha
+    )
+
+
 async def _sesiones(db, ficha) -> int:
     return await db.fetchval("select count(*) from public.sesiones_web where end_customer_id = $1", ficha)
 
@@ -200,6 +206,9 @@ async def test_cambiar_el_email_cierra_la_sesion_web_y_el_aviso_deja_de_ir_al_em
     cookie = await _entrar(web, escenario, escenario["ana"])
     ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
     aviso = await _encolar_aviso(db_superuser, escenario, ficha)
+    # Un código pedido y sin canjear: con el cambio de email ya no sirve.
+    assert (await _pedir(web, escenario["slug"], email=escenario["ana"], ip=escenario["ip"])).status_code == 202
+    assert await _codigos_sin_usar(db_superuser, ficha) == 1
     assert (await _mis_datos(web, escenario, cookie)).status_code == 200
     assert await _destinatarios(db_superuser, escenario, aviso) == [("email", escenario["ana"])]
     forma_antes = set((await _detalle(panel, escenario, ficha)).keys())
@@ -216,12 +225,7 @@ async def test_cambiar_el_email_cierra_la_sesion_web_y_el_aviso_deja_de_ir_al_em
     # El outbox: el aviso pendiente no tiene a quién llegar (el email nuevo no es un canal verificado).
     assert await _destinatarios(db_superuser, escenario, aviso) == []
     assert await _canales(db_superuser, ficha) == []
-    assert (
-        await db_superuser.fetchval(
-            "select count(*) from public.codigos_web where tenant_id = $1 and usado_at is null", escenario["tenant"]
-        )
-        == 0
-    )
+    assert await _codigos_sin_usar(db_superuser, ficha) == 0
 
 
 async def test_el_email_nuevo_queda_sin_verificar_hasta_que_la_persona_entra_con_un_codigo(
@@ -450,7 +454,7 @@ async def test_si_falla_la_base_durante_el_cambio_responde_un_error_con_codigo_y
     tabla, momento, condicion = FALLAS[falla]
     await db_superuser.execute(
         "create function public.zz_falla_de_prueba() returns trigger language plpgsql as "
-        "$$ begin raise exception 'falla simulada' using errcode = 'XX000'; end $$"
+        "$$ begin raise exception 'falla simulada' using errcode = '53300'; end $$"
     )
     await db_superuser.execute(
         f"create trigger zz_falla_de_prueba {momento} on public.{tabla} for each row "
@@ -476,3 +480,47 @@ async def test_si_falla_la_base_durante_el_cambio_responde_un_error_con_codigo_y
         )
         == 0
     )
+
+
+async def test_un_nombre_con_nul_es_422_con_codigo_y_no_cierra_nada(panel, web, escenario, db_superuser):
+    cookie = await _entrar(web, escenario, escenario["ana"])
+    ficha = await _ficha_de(db_superuser, escenario, escenario["ana"])
+
+    r = await _patch(panel, escenario, ficha, {"name": "a\u0000b", "email": escenario["nuevo"]})
+
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["codigo"] == "nombre_invalido"
+    assert (await _mis_datos(web, escenario, cookie)).status_code == 200
+    assert await _ficha_de(db_superuser, escenario, escenario["ana"]) == ficha
+
+
+# --- carrera con la anonimización ---------------------------------------------------------------------------------
+
+
+async def test_editar_el_email_a_la_vez_que_se_anonimiza_la_ficha_nunca_es_500(
+    conectar_como, escenario, web, db_superuser
+):
+    paneles = []
+    for _ in range(2):
+        conn = await conectar_como("dashboard_service")
+        app, _, _ = app_clientes(pool=_PoolDeUnaConexion(conn), fabrica=fabrica_de(_CalendarioSinUso()))
+        paneles.append(app)
+    for vuelta in range(5):
+        # Cada vuelta, otra persona (el email de una ficha anonimizada no se reutiliza en el negocio).
+        ana = f"v{vuelta}.{escenario['ana']}"
+        await _entrar(web, escenario, ana)
+        ficha = await _ficha_de(db_superuser, escenario, ana)
+
+        edicion, anonimizacion = await asyncio.gather(
+            _patch(paneles[0], escenario, ficha, {"email": f"v{vuelta}.{escenario['nuevo']}"}),
+            http(paneles[1]).post(f"/clientes/{ficha}/anonimizar", headers=_headers(escenario)),
+        )
+
+        assert anonimizacion.status_code == 200, anonimizacion.text
+        # Si la edición ganó la carrera: 200; si la ficha ya estaba anonimizada: 409 con código. Nunca 500.
+        assert edicion.status_code in (200, 409), edicion.text
+        if edicion.status_code == 409:
+            assert edicion.json()["detail"]["codigo"] == "cliente_anonimizado"
+        assert await db_superuser.fetchval(
+            "select deleted_at is not null from public.end_customers where id = $1", ficha
+        )
