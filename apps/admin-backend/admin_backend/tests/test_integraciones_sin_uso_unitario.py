@@ -57,17 +57,29 @@ async def test_valores_por_defecto_90_dias_y_200_filas(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "consulta", ["dias=0", "dias=-3", "dias=3651", "dias=abc", "dias=1.5", "limit=0", "limit=501", "limit=x"]
+    "consulta",
+    [
+        "dias=0",
+        "dias=-3",
+        "dias=3651",
+        "dias=abc",
+        "dias=1.5",
+        "dias=",
+        "dias=1e2",
+        "dias=%20",
+        "limit=0",
+        "limit=501",
+        "limit=x",
+        "limit=",
+    ],
 )
-async def test_parametros_invalidos_son_422_y_nunca_500(monkeypatch, consulta):
-    async def listar(pool, **kw):
-        raise AssertionError("no debe llegar al dominio")
-
-    monkeypatch.setattr(pa, "listar_integraciones_de_calendario_sin_uso", listar)
-    app, _, _ = app_de_prueba()
+async def test_parametros_invalidos_son_422_con_codigo_y_nunca_500(consulta):
+    app, _, pool = app_de_prueba()
     async with http(app) as c:
         r = await c.get(f"{RUTA}?{consulta}", headers=bearer())
     assert r.status_code == 422
+    assert r.json()["detail"]["codigo"] == "datos_invalidos"
+    assert r.json()["detail"]["mensaje"]
 
 
 async def test_un_dato_invalido_del_dominio_es_422(monkeypatch):
@@ -116,10 +128,15 @@ def _errores_de_base():
         asyncpg.InterfaceError("conexion cerrada"),
         asyncpg.CannotConnectNowError("arrancando"),
         asyncpg.PostgresConnectionError("se cayo"),
+        asyncpg.AdminShutdownError("apagando"),
+        asyncpg.CrashShutdownError("crash"),
+        asyncpg.TooManyConnectionsError("demasiadas"),
+        asyncpg.QueryCanceledError("cancelada"),
+        asyncpg.DiskFullError("disco lleno"),
     ]
 
 
-@pytest.mark.parametrize("indice", range(6))
+@pytest.mark.parametrize("indice", range(11))
 async def test_base_caida_o_conexion_cortada_es_503_con_codigo_estable_y_sin_detalle(indice):
     error = _errores_de_base()[indice]
     app, _, _ = app_de_prueba(pool=_PoolQueFalla(error))
@@ -128,7 +145,20 @@ async def test_base_caida_o_conexion_cortada_es_503_con_codigo_estable_y_sin_det
     assert r.status_code == 503
     assert r.json()["detail"]["codigo"] == "base_no_disponible"
     assert r.headers["retry-after"] == "5"
-    assert "caida" not in r.text and "rechazada" not in r.text and "cortada" not in r.text
+    for detalle in ("caida", "rechazada", "cortada", "apagando", "crash", "demasiadas", "cancelada", "disco"):
+        assert detalle not in r.text
+
+
+@pytest.mark.parametrize(
+    "nombre", ["ReadOnlySQLTransactionError", "InsufficientPrivilegeError", "UniqueViolationError"]
+)
+async def test_un_error_de_base_que_no_es_de_disponibilidad_sigue_siendo_un_defecto_visible(nombre):
+    asyncpg = pytest.importorskip("asyncpg")
+    error = getattr(asyncpg, nombre)("detalle")
+    app, _, _ = app_de_prueba(pool=_PoolQueFalla(error))
+    async with http(app) as c:
+        r = await c.get(RUTA, headers=bearer())
+    assert r.status_code == 500 and "detalle" not in r.text
 
 
 async def test_el_timeout_del_pool_sigue_siendo_servicio_ocupado():

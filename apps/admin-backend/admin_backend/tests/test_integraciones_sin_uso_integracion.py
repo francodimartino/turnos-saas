@@ -4,6 +4,8 @@ Cubre los bordes (89, 90 y 91 dias), dos negocios, que no se exponga ninguna cre
 lectura de plataforma lea la fecha de uso pero no la credencial.
 """
 
+import asyncio
+import contextlib
 import uuid
 from contextlib import asynccontextmanager
 
@@ -98,7 +100,12 @@ async def limpiar(db_superuser):
             await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", t)
             await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            secretos = await db_superuser.fetch(
+                "select secret_id from public.tenant_integrations where tenant_id = $1 and secret_id is not null", t
+            )
             await db_superuser.execute("delete from public.tenant_integrations where tenant_id = $1", t)
+            for fila in secretos:
+                await db_superuser.execute("delete from vault.secrets where id = $1", fila["secret_id"])
             await db_superuser.execute("delete from public.professionals where tenant_id = $1", t)
             await db_superuser.execute("delete from vault.secrets where name like 'it-uso-%'")
             await db_superuser.execute("delete from public.tenants where id = $1", t)
@@ -188,3 +195,113 @@ async def test_el_rol_de_solo_lectura_lee_la_fecha_pero_no_la_credencial(conecta
     with pytest.raises(asyncpg.PostgresError):
         async with ro.transaction(readonly=True):
             await ro.execute("update public.tenant_integrations set last_used_at = now()")
+
+
+# --- Concurrencia: leer la credencial (que registra el uso) mientras otra transaccion toca la misma fila ----------
+
+
+async def _abrir(conectar_como, tenant):
+    """Conexion de `dashboard_service` con una transaccion abierta y el contexto del negocio."""
+    conn = await conectar_como("dashboard_service")
+    tx = conn.transaction()
+    await tx.start()
+    await conn.execute("select set_config('app.current_tenant_id', $1, true)", str(tenant))
+    return conn, tx
+
+
+async def _profesional_conectado(db, tenant):
+    integracion = await _integracion(db, tenant, _dias(100))
+    profesional = await db.fetchval("select professional_id from public.tenant_integrations where id = $1", integracion)
+    return integracion, profesional
+
+
+async def _deshacer(*transacciones):
+    for tx in transacciones:
+        with contextlib.suppress(Exception):  # ya confirmada o cerrada: da igual al limpiar
+            await tx.rollback()
+
+
+async def _esperar_bloqueada(tarea):
+    """La tarea tiene que seguir esperando el lock de la fila: si ya terminó, no hubo concurrencia real."""
+    await asyncio.sleep(0.5)
+    assert not tarea.done()
+
+
+async def test_dos_lecturas_simultaneas_de_una_integracion_vieja_devuelven_la_credencial(
+    conectar_como, db_superuser, limpiar
+):
+    a = await _negocio(db_superuser, "Uso concurrente")
+    limpiar.append(a)
+    integracion, _ = await _profesional_conectado(db_superuser, a)
+    c1, t1 = await _abrir(conectar_como, a)
+    c2, t2 = await _abrir(conectar_como, a)
+    leer = "select public.get_integration_secret($1)"
+    try:
+        primera = await c1.fetchval(leer, integracion)  # toma el lock de la fila al registrar el uso
+        segunda = asyncio.create_task(c2.fetchval(leer, integracion))
+        await _esperar_bloqueada(segunda)
+        await t1.commit()
+        resultado = await asyncio.wait_for(segunda, timeout=10)  # sin bloqueo persistente
+        await t2.commit()
+    except BaseException:
+        await _deshacer(t1, t2)
+        raise
+    assert primera == "cred-prueba" and resultado == "cred-prueba"
+    uso = await db_superuser.fetchval("select last_used_at from public.tenant_integrations where id = $1", integracion)
+    assert (await db_superuser.fetchval("select now() - $1::timestamptz < interval '1 minute'", uso)) is True
+
+
+async def test_lectura_simultanea_con_la_reconexion_del_profesional(conectar_como, db_superuser, limpiar):
+    a = await _negocio(db_superuser, "Uso reconexion")
+    limpiar.append(a)
+    integracion, profesional = await _profesional_conectado(db_superuser, a)
+    c1, t1 = await _abrir(conectar_como, a)
+    c2, t2 = await _abrir(conectar_como, a)
+    try:
+        devuelta = await c1.fetchval(
+            "select public.store_professional_integration('google_calendar', $1, '{}'::jsonb, 'cred-nueva')",
+            profesional,
+        )
+        lectura = asyncio.create_task(c2.fetchval("select public.get_integration_secret($1)", integracion))
+        await _esperar_bloqueada(lectura)
+        await t1.commit()
+        credencial = await asyncio.wait_for(lectura, timeout=10)
+        await t2.commit()
+    except BaseException:
+        await _deshacer(t1, t2)
+        raise
+    assert devuelta == integracion
+    assert credencial in ("cred-prueba", "cred-nueva")
+    fila = await db_superuser.fetchrow(
+        "select now() - last_used_at < interval '1 minute' as reciente, secret_id is not null as con_secreto "
+        "from public.tenant_integrations where id = $1",
+        integracion,
+    )
+    assert fila["reciente"] is True and fila["con_secreto"] is True
+
+
+async def test_lectura_simultanea_con_la_desconexion_del_profesional(conectar_como, db_superuser, limpiar):
+    a = await _negocio(db_superuser, "Uso desconexion")
+    limpiar.append(a)
+    integracion, profesional = await _profesional_conectado(db_superuser, a)
+    c1, t1 = await _abrir(conectar_como, a)
+    c2, t2 = await _abrir(conectar_como, a)
+    try:
+        borrada = await c1.fetchval("select public.delete_professional_integration($1)", profesional)
+        lectura = asyncio.create_task(c2.fetchval("select public.get_integration_secret($1)", integracion))
+        await _esperar_bloqueada(lectura)
+        await t1.commit()
+        # la integracion ya no existe: la lectura termina (sin error ni bloqueo) y no devuelve ninguna credencial
+        try:
+            credencial = await asyncio.wait_for(lectura, timeout=10)
+        except asyncpg.InsufficientPrivilegeError:
+            credencial = None  # tambien es valido: "integracion inexistente"
+        await t2.rollback()
+    except BaseException:
+        await _deshacer(t1, t2)
+        raise
+    assert borrada is True
+    assert credencial in (None, "cred-prueba")
+    assert (
+        await db_superuser.fetchval("select count(*) from public.tenant_integrations where id = $1", integracion) == 0
+    )
