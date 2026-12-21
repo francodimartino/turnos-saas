@@ -1,5 +1,6 @@
-/** Salida del SPA hacia otra URL (la pantalla de consentimiento de Google). Aislado para poder simularlo en tests. */
+/** Salida del SPA hacia otra URL (la pantalla de consentimiento de Google). Solo https: cualquier otra lanza un error y no navega. */
 export function irAUrlExterna(url: string): void {
+  if (!esUrlHttps(url)) throw new Error("Solo se navega hacia una URL https");
   window.location.assign(url);
 }
 

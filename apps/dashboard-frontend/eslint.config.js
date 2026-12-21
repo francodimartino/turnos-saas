@@ -41,8 +41,20 @@ export default tseslint.config(
         { selector: "MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]", message: "No se inserta HTML crudo: renderizá el dato como texto." },
         { selector: "MemberExpression[object.name='document'][property.name=/^(write|writeln)$/]", message: "document.write inserta HTML crudo." },
         {
+          selector: "AssignmentExpression[left.type='MemberExpression'][left.property.name='href']",
+          message: "No se asigna .href por código: el destino de un enlace no se arma con datos.",
+        },
+        {
+          selector: "CallExpression[callee.property.name='setAttribute'][arguments.0.value=/^href$/i]",
+          message: "No se asigna href con setAttribute: el destino de un enlace no se arma con datos.",
+        },
+        {
+          selector: "AssignmentExpression[left.name='location'], AssignmentExpression[left.type='MemberExpression'][left.property.name='location']",
+          message: "No se asigna location por código: la navegación hacia afuera no se arma con datos.",
+        },
+        {
           selector: "JSXAttribute[name.name='href'] > JSXExpressionContainer > :not(TemplateLiteral[quasis.0.value.raw='mailto:'])",
-          message: "Un href armado con un dato solo puede ser un mailto: con una constante; un destino externo pasa por compartido/navegacion.ts, que exige https.",
+          message: "Un href armado con un dato solo puede ser un mailto: con una constante; un destino externo pasa por irAUrlExterna (compartido/navegacion.ts), que exige https.",
         },
         {
           selector: "JSXAttribute[name.name='href'] > JSXExpressionContainer > TemplateLiteral[quasis.0.value.raw='mailto:'] > .expressions:not(Identifier[name=/^[A-Z_]+$/])",

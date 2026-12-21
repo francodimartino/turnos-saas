@@ -154,7 +154,7 @@ Requiere Node 20.19 o superior.
   el acceso por código, `ConsultaDeNegocio` y el encabezado con los colores del negocio).
 - **CSP** (`vercel.json`): el propio origen, el backend de la web (`https://reservas-api.agendemos.ar`), el host de Supabase Storage para el logo, Turnstile
   (`https://challenges.cloudflare.com` solo en `script-src` y `frame-src`) y el envío de errores a Sentry; sin `unsafe-inline` ni `unsafe-eval`. `src/seguridad.test.ts` fija la política exacta.
-- **Sin patrones XSS**: ninguna fuente usa `dangerouslySetInnerHTML`, `innerHTML`, `eval` ni un `href` armado con datos que no sean un `mailto:` con una constante, y un destino externo pasa por `compartido/navegacion.ts`, que exige `https`; lo impiden las reglas de eslint y `src/seguridadXss.test.ts`.
+- **Sin patrones XSS**: ninguna fuente usa `dangerouslySetInnerHTML`, `innerHTML`, `eval` ni un `href` armado con datos que no sean un `mailto:` con una constante, y no se navega hacia destinos armados con datos (no se asigna `.href`, `setAttribute('href', …)` ni `location`, ni se usa `window.open`); lo impiden las reglas de eslint y `src/seguridadXss.test.ts`.
 
 ## Variables de entorno
 
