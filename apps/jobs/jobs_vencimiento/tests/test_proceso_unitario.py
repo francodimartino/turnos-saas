@@ -64,9 +64,7 @@ class ConexionFalsa:
 
 
 class BaseFalsa:
-    def __init__(
-        self, vencidos=(), cambios=(), sesiones=3, podadas=7, fallan=(), fallan_negocio=(), web=None
-    ):
+    def __init__(self, vencidos=(), cambios=(), sesiones=3, podadas=7, fallan=(), fallan_negocio=(), web=None):
         self.web = {"codigos": 4, "reservas_ip": 5, "fallos": 6, "claves": 8} if web is None else web
         self.vencidos = list(vencidos)
         self.cambios = list(cambios)
@@ -117,7 +115,7 @@ async def test_el_job_solo_ejecuta_las_funciones_de_vencimiento_por_negocio_y_la
     base = BaseFalsa(vencidos=[fila(t)], cambios=[fila(t)])
     await ejecutar(base, retencion_outbox_dias=45)
     assert base.sqls == [SQL_NEGOCIOS, SQL_VENCER, SQL_CAMBIOS, SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB]
-    assert base.sentencias[-1][1] == (45,)
+    assert base.sentencias[-2][1] == (45,)
 
 
 async def test_el_job_no_reclama_ni_resuelve_ni_envia_el_outbox():

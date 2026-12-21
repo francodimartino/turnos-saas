@@ -1,0 +1,46 @@
+# Job de vencimiento
+
+Render Cron Job que corre `python -m jobs_vencimiento` **cada 15 minutos** (`*/15 * * * *`), con el rol `scheduler_job`,
+que no tiene grants sobre tablas: solo ejecuta funciones `SECURITY DEFINER`.
+
+## Qué hace en cada corrida
+
+1. Lista los negocios con algo para vencer (`tenants_con_vencimientos`) y, por cada uno y en su propia transacción,
+   vence sus turnos `pending` (`expire_pending_bookings`) y revierte sus cambios de horario pendientes vencidos
+   (`revert_expired_booking_changes`). Los avisos quedan encolados en el outbox; el job no envía nada.
+2. Poda, para toda la base y cada una en su propia transacción:
+   - las sesiones del bot sin actividad (`prune_bot_sessions`);
+   - las filas ya cerradas del outbox (`prune_notification_outbox`, `OUTBOX_RETENCION_DIAS`, 30 por defecto);
+   - los datos efímeros de la web (`podar_datos_web_vencidos`).
+
+## Retención de los datos efímeros de la web
+
+| Tabla | Se conserva |
+|---|---|
+| `codigos_web` | 1 hora desde su creación |
+| `reservas_web_ip` | 1 hora desde su creación |
+| `fallos_codigo_web` | 1 hora desde su creación |
+| `claves_reserva_web` | 24 horas desde su creación |
+
+Un registro de exactamente 1 hora (o 24 horas) todavía se conserva; se borra en la primera corrida posterior a
+superarlo. Como el job corre cada 15 minutos, **un registro vencido se borra, como máximo, 15 minutos después de
+cumplir su retención**, aunque su negocio no tenga tráfico. Si una corrida falla, la siguiente (15 minutos después)
+lo recupera.
+
+La poda toma las filas con `FOR UPDATE SKIP LOCKED`, de a lotes de 1000 y con un máximo de 100 lotes por tabla y por
+corrida (100 mil filas): una fila que otra transacción tiene tomada se salta y queda para la corrida siguiente, y un
+atraso grande se absorbe en varias corridas.
+
+## Fallos y monitoreo
+
+- Cada paso (cada negocio, cada poda) se aísla: si uno falla se reporta a Sentry y se loguea solo con el tipo del error
+  y, si corresponde, el `tenant_id`; los demás siguen, y el job sale con código 1 para que Render avise por email.
+- La poda de la web falla por separado: si no se puede, el resto de la corrida queda hecho y el fallo se registra.
+- El monitor de cron de Sentry es `vencimiento-turnos` (`VENCIMIENTO_CRON`, igual al horario del Cron Job). Sin
+  `SENTRY_DSN` no hay monitor.
+- El log `vencimiento_terminado` trae solo contadores, entre ellos `web_codigos_borrados`, `web_reservas_ip_borradas`,
+  `web_fallos_borrados` y `web_claves_borradas`. Nunca datos personales.
+
+## Variables de entorno
+
+`SCHEDULER_DATABASE_URL` (obligatoria), `SENTRY_DSN`, `VENCIMIENTO_CRON` y `OUTBOX_RETENCION_DIAS` (opcionales).

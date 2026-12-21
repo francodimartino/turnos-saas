@@ -1,7 +1,8 @@
 """Punto de entrada del Render Cron Job: `python -m jobs_vencimiento` (cada 15 minutos).
 
 Vence los turnos pendientes y los cambios de horario pendientes, deja sus avisos encolados en el outbox, poda sesiones
-del bot y filas ya cerradas del outbox. No envía nada: los avisos los envía el servicio enviador.
+del bot, filas ya cerradas del outbox y los datos efímeros de la web vencidos (códigos, registro por IP y fallos de
+código a la hora; claves de reserva a las 24 horas). No envía nada: los avisos los envía el servicio enviador.
 
 Variables de entorno (`VARIABLES_DE_ENTORNO`; un test falla si el código lee una que no figura ahí o en
 `apps/jobs/.env.example`):

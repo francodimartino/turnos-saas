@@ -680,7 +680,7 @@ HUELLA = "a" * 64
 
 
 async def _sembrar_web(db, t: dict, cliente: uuid.UUID, *, vencidas: int = 2) -> None:
-    """`vencidas` filas viejas (2 horas; 3 días las claves) y una vigente en cada tabla efímera de la web del negocio."""
+    """`vencidas` filas viejas (2 horas; 3 días las claves) y una vigente en cada tabla efímera de la web."""
     await db.execute("set session_replication_role = replica")
     try:
         for i in range(vencidas + 1):
@@ -693,7 +693,8 @@ async def _sembrar_web(db, t: dict, cliente: uuid.UUID, *, vencidas: int = 2) ->
                 t["tenant"],
             )
             await db.execute(
-                f"insert into public.reservas_web_ip (tenant_id, ip_hash, created_at) values ($1, repeat('3', 64), now() - {edad})",  # noqa: S608
+                "insert into public.reservas_web_ip (tenant_id, ip_hash, created_at) "
+                f"values ($1, repeat('3', 64), now() - {edad})",  # noqa: S608
                 t["tenant"],
             )
             await db.execute(
