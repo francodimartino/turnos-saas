@@ -189,9 +189,7 @@ class EstadoAcceso:
         if por_codigo:
             tenant, email_hash, ip_hash, limite = args
             codigos = [
-                c
-                for c in self.codigos
-                if self._visible(c, tenant) and c["email_hash"] == email_hash and c["activado"]
+                c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash and c["activado"]
             ]
             desde = max((c["seq_activado"] for c in codigos), default=0)
         else:
@@ -242,9 +240,7 @@ class EstadoAcceso:
 
     def _ultimo_codigo(self, tenant: uuid.UUID, email_hash: str):
         propios = [
-            c
-            for c in self.codigos
-            if self._visible(c, tenant) and c["email_hash"] == email_hash and c["activado"]
+            c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash and c["activado"]
         ]
         if not propios:
             return None

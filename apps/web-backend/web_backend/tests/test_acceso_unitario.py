@@ -486,7 +486,9 @@ async def test_una_excepcion_inesperada_en_el_envio_es_503_con_codigo_y_deja_el_
     assert (await _entrar(cliente, anterior)).status_code == 200
 
 
-@pytest.mark.parametrize("error", [asyncpg.InterfaceError("cortada"), asyncpg.PostgresError("falló"), RuntimeError("x")])
+@pytest.mark.parametrize(
+    "error", [asyncpg.InterfaceError("cortada"), asyncpg.PostgresError("falló"), RuntimeError("x")]
+)
 async def test_si_falla_la_base_al_activar_es_503_con_codigo_y_el_anterior_sigue_vigente(monkeypatch, error):
     async def falla(*_args, **_kwargs):
         raise error

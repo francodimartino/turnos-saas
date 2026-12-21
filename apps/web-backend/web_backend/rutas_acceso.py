@@ -27,6 +27,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from turnos_http import error_http
+from turnos_observabilidad import reportar_a_sentry
 from turnos_proteccion_login import ip_real
 
 from web_backend import acceso, cookie_sesion, externos
@@ -38,7 +39,6 @@ from web_backend.dependencias import (
     pool_actual,
     turnstile_actual,
 )
-from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
 from web_backend.esquemas_acceso import IniciarSesionIn, PedirCodigoIn, ReautenticarIn
 from web_backend.peticion import sin_sesion
 from web_backend.respuestas_acceso import (
@@ -83,12 +83,20 @@ def _email_invalido() -> HTTPException:
     return error_http(422, "email_invalido", "El email no es válido.")
 
 
-async def _descartar_pedido(pool: Any, tenant_id: Any, codigo_id: Any) -> None:
+def _envio_no_disponible() -> HTTPException:
+    return _con_espera(
+        error_http(503, "envio_no_disponible", "No pudimos enviar el código. Probá de nuevo en unos minutos."),
+        ESPERA_SERVICIO_EXTERNO_SEG,
+    )
+
+
+async def _abandonar_pedido(pool: Any, tenant_id: Any, codigo_id: Any) -> None:
+    """Mejora de mejor esfuerzo: sin esto el pedido igual nunca se activa y el código anterior sigue vigente."""
     try:
         async with abrir_negocio(pool, tenant_id) as conn:
-            await acceso.descartar_codigo(conn, tenant_id=tenant_id, codigo_id=codigo_id)
-    except (*ERRORES_BASE_NO_DISPONIBLE, *ERRORES_SERVICIO_OCUPADO):
-        _log.warning("descarte_de_codigo_fallido")
+            await acceso.abandonar_codigo(conn, tenant_id=tenant_id, codigo_id=codigo_id)
+    except Exception:
+        _log.warning("abandono_de_codigo_fallido")
 
 
 @router.post(
@@ -139,17 +147,28 @@ async def pedir_codigo(
                 error_http(429, "demasiados_pedidos", "Pediste demasiados códigos. Probá de nuevo más tarde."),
                 tope.espera_seg,
             ) from None
-        # La transacción ya terminó: el envío nunca ocurre con una conexión de la base abierta.
+        # La transacción ya terminó: el envío nunca ocurre con una conexión de la base abierta. El pedido está pendiente
+        # y no es el código vigente hasta que el envío salga bien; una cancelación o un cierre del proceso en medio del
+        # envío lo dejan sin activar, y el anterior sigue valiendo.
         try:
             await externos.enviar_codigo(correo, email, resuelto.nombre, pedido.codigo)
-        except externos.EnvioNoDisponible:
-            # El pedido ya está confirmado en la base: se descarta en otra transacción para que no cuente para el
-            # email ni anule el código anterior. Si eso también falla, la respuesta sigue siendo la del envío.
-            await _descartar_pedido(pool, resuelto.tenant_id, pedido.id)
-            raise _con_espera(
-                error_http(503, "envio_no_disponible", "No pudimos enviar el código. Probá de nuevo en unos minutos."),
-                ESPERA_SERVICIO_EXTERNO_SEG,
-            ) from None
+        except Exception as error:
+            if not isinstance(error, externos.EnvioNoDisponible):
+                _log.warning("envio_codigo_inesperado")
+                # Solo el tipo: el mensaje de la excepción puede traer el email o la IP.
+                reportar_a_sentry("envio_codigo_inesperado", motivo=type(error).__name__)
+            await _abandonar_pedido(pool, resuelto.tenant_id, pedido.id)
+            raise _envio_no_disponible() from None
+        try:
+            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                activado = await acceso.activar_codigo(conn, tenant_id=resuelto.tenant_id, codigo_id=pedido.id)
+        except Exception as error:
+            _log.warning("activacion_de_codigo_fallida")
+            reportar_a_sentry("activacion_de_codigo_fallida", motivo=type(error).__name__)
+            raise _envio_no_disponible() from None
+        if not activado:
+            _log.warning("activacion_de_codigo_sin_efecto")
+            raise _envio_no_disponible()
     return CodigoPedidoOut(estado="enviado", vigencia_minutos=acceso.VIGENCIA_CODIGO_MIN)
 
 
