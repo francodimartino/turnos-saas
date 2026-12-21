@@ -1683,11 +1683,15 @@
             "name": "dias",
             "required": false,
             "schema": {
-              "default": 90,
-              "maximum": 3650,
-              "minimum": 1,
-              "title": "Dias",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dias"
             }
           },
           {
@@ -1695,11 +1699,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 200,
-              "maximum": 500,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
             }
           }
         ],

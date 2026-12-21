@@ -26,6 +26,7 @@ integration_type, webhook_key}`. Nunca se loguea (el log de requests no incluye 
 
 import datetime
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from typing import Annotated, Any
@@ -65,6 +66,16 @@ def _respuesta_cadena(res: pa.ResultadoCadena) -> CadenaAuditOut:
         fila_invalida_id=None if res.fila_invalida_id is None else str(res.fila_invalida_id),
         fila_invalida_chain_seq=res.fila_invalida_chain_seq,
     )
+
+
+def _entero(valor: str | None, nombre: str, defecto: int) -> int:
+    """Convierte un parámetro de consulta a entero; ausente usa `defecto`, no numérico es `DatosInvalidos`."""
+    if valor is None:
+        return defecto
+    texto = valor.strip()
+    if re.fullmatch(r"[+-]?[0-9]{1,18}", texto) is None:
+        raise pa.DatosInvalidos(f"{nombre} debe ser un entero")
+    return int(texto)
 
 
 router = APIRouter(tags=["visores"], dependencies=[Depends(sesion_admin)])
@@ -137,11 +148,15 @@ async def problemas_notificaciones(
 async def integraciones_calendar_sin_uso(
     admin: Admin,
     obtener_pool: Pool,
-    dias: int = Query(pa.integraciones.DIAS_SIN_USO_POR_DEFECTO, ge=1, le=pa.integraciones.DIAS_SIN_USO_MAXIMO),
-    limit: int = Query(200, ge=1, le=pa.auditoria.LIMITE_MAXIMO),
+    dias: str | None = None,
+    limit: str | None = None,
 ) -> list[IntegracionSinUsoOut]:
+    # Llegan como texto y los valida el dominio (rango incluido): un valor inválido es 422 `datos_invalidos`.
     filas = await pa.listar_integraciones_de_calendario_sin_uso(
-        obtener_pool(), actor_id=admin.user_id, dias=dias, limit=limit
+        obtener_pool(),
+        actor_id=admin.user_id,
+        dias=_entero(dias, "dias", pa.integraciones.DIAS_SIN_USO_POR_DEFECTO),
+        limit=_entero(limit, "limit", 200),
     )
     return [
         IntegracionSinUsoOut(

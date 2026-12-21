@@ -46,12 +46,15 @@ _log = logging.getLogger("admin_backend")
 
 CODIGO_BASE_NO_DISPONIBLE = "base_no_disponible"
 MENSAJE_BASE_NO_DISPONIBLE = "El servicio no está disponible. Reintentá en unos segundos."
-# Base caída, conexión cortada o base arrancando. No incluye `PostgresError` en general: un permiso denegado o una
-# escritura rechazada es un defecto y debe seguir siendo un 500 visible.
+# Base caída, conexión cortada, recursos agotados o servidor interviniendo. Se registran por clase de SQLSTATE y no
+# `PostgresError` en general: 08 (conexión: PostgresConnectionError), 53 (recursos: demasiadas conexiones, disco o
+# memoria) y 57 (intervención del operador: apagado, caída, cancelación 57014, arrancando). Un permiso denegado
+# (42) o una escritura rechazada (25) es un defecto y debe seguir siendo un 500 visible.
 ERRORES_BASE_NO_DISPONIBLE: tuple[type[Exception], ...] = (
     asyncpg.InterfaceError,
     asyncpg.PostgresConnectionError,
-    asyncpg.CannotConnectNowError,
+    asyncpg.InsufficientResourcesError,
+    asyncpg.OperatorInterventionError,
     OSError,
 )
 

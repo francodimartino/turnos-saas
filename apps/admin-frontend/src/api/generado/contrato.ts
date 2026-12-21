@@ -1303,8 +1303,8 @@ export interface operations {
     integraciones_calendar_sin_uso_integraciones_calendar_sin_uso_get: {
         parameters: {
             query?: {
-                dias?: number;
-                limit?: number;
+                dias?: string | null;
+                limit?: string | null;
             };
             header?: never;
             path?: never;
