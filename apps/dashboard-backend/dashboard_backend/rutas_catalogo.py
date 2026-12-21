@@ -52,6 +52,7 @@ from dashboard_backend.catalogo_profesionales import ErrorProfesionalInexistente
 from dashboard_backend.catalogo_servicios import ErrorServicioInexistente
 from dashboard_backend.dependencias import (
     Transaccion,
+    con_transaccion,
     dependencias_de,
     identidad_actual,
     transaccion,
@@ -74,9 +75,9 @@ router = APIRouter(tags=["catalogo"])
 tx_edita_precios = transaccion_con_permiso(Permiso.EDITAR_PRECIOS)
 tx_gestiona_personal = transaccion_con_permiso(Permiso.GESTIONAR_PERSONAL)
 
-Lectura = Annotated[Transaccion, Depends(transaccion)]
-EditaPrecios = Annotated[Transaccion, Depends(tx_edita_precios)]
-GestionaPersonal = Annotated[Transaccion, Depends(tx_gestiona_personal)]
+Lectura = Annotated[Transaccion, con_transaccion(transaccion)]
+EditaPrecios = Annotated[Transaccion, con_transaccion(tx_edita_precios)]
+GestionaPersonal = Annotated[Transaccion, con_transaccion(tx_gestiona_personal)]
 Fabrica = Annotated[Any, Depends(fabrica_calendario)]
 Identidad = Annotated[IdentidadJWT, Depends(identidad_actual)]
 Limite = Annotated[int, Query(ge=1, le=200)]

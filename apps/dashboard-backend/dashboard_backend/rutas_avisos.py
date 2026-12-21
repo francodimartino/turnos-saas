@@ -22,7 +22,7 @@ Este módulo solo traduce HTTP: las reglas, el SQL y la auditoría están en `av
 from typing import Annotated, Any
 
 from asyncpg.exceptions import DeadlockDetectedError, SerializationError
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from platform_auth import Permiso
 from turnos_http import error_http
 
@@ -36,7 +36,7 @@ from dashboard_backend.avisos_negocio import (
     ErrorStaffInexistente,
     ErrorStaffRepetido,
 )
-from dashboard_backend.dependencias import Transaccion, transaccion_con_permiso
+from dashboard_backend.dependencias import Transaccion, con_transaccion, transaccion_con_permiso
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_avisos import AvisosCuerpo
 from dashboard_backend.respuestas_avisos import AvisosOut
@@ -45,7 +45,7 @@ router = APIRouter(tags=["local"])
 
 # Con nombre para poder reemplazarla en `app.dependency_overrides`.
 tx_gestiona_personal = transaccion_con_permiso(Permiso.GESTIONAR_PERSONAL)
-GestionaPersonal = Annotated[Transaccion, Depends(tx_gestiona_personal)]
+GestionaPersonal = Annotated[Transaccion, con_transaccion(tx_gestiona_personal)]
 
 _MENSAJE_SIN_DESTINATARIO = (
     "Con este cambio el local se quedaría sin nadie que reciba los avisos por email. "

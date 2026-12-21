@@ -11,6 +11,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Any
 
+import sentry_sdk
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,6 +33,18 @@ from dashboard_backend.avisos_turnos import OpcionesAvisos
 from dashboard_backend.calendario import FabricaCalendario, ProveedorCalendario
 from dashboard_backend.config import Config
 from dashboard_backend.dependencias import DependenciasDashboard
+from dashboard_backend.errores_db import (
+    CODIGO_CONFLICTO_CONCURRENTE,
+    CODIGO_RESULTADO_INCIERTO,
+    CODIGO_SERVICIO_NO_DISPONIBLE,
+    ERRORES_BASE_NO_DISPONIBLE,
+    MENSAJE_CONFLICTO_CONCURRENTE,
+    MENSAJE_RESULTADO_INCIERTO,
+    MENSAJE_SERVICIO_NO_DISPONIBLE,
+    ErrorResultadoIncierto,
+    es_conflicto_de_concurrencia,
+    es_falla_del_servicio,
+)
 from dashboard_backend.rutas_auth import router as router_auth
 from dashboard_backend.rutas_auth import servicios_auth
 from dashboard_backend.rutas_avisos import router as router_avisos
@@ -183,6 +196,41 @@ def crear_app(
 
     for clase_error in ERRORES_SERVICIO_OCUPADO:
         app.add_exception_handler(clase_error, _servicio_ocupado)
+
+    async def _base_no_disponible(_request, error: BaseException):
+        if es_conflicto_de_concurrencia(error):
+            # La base deshizo la transacción entera: no queda nada a medias y repetirla puede funcionar.
+            _log.warning("conflicto_concurrente", extra={"sqlstate": getattr(error, "sqlstate", None)})
+            return JSONResponse(
+                status_code=409,
+                content={"detail": {"codigo": CODIGO_CONFLICTO_CONCURRENTE, "mensaje": MENSAJE_CONFLICTO_CONCURRENTE}},
+            )
+        incierto = isinstance(error, ErrorResultadoIncierto)
+        causa = (error.__cause__ or error) if incierto else error
+        if not incierto and not es_falla_del_servicio(error):
+            # Un error de Postgres que no es de disponibilidad sigue su camino de siempre (500 genérico y Sentry).
+            raise error
+        # No es un bug ni un dato inválido, pero sí hay que enterarse: va a Sentry y al log de error.
+        sentry_sdk.capture_exception(causa)
+        _log.error(
+            "resultado_incierto" if incierto else "base_no_disponible",
+            extra={"error_tipo": type(causa).__name__, "sqlstate": getattr(causa, "sqlstate", None)},
+        )
+        codigo, mensaje = (
+            (CODIGO_RESULTADO_INCIERTO, MENSAJE_RESULTADO_INCIERTO)
+            if incierto
+            else (CODIGO_SERVICIO_NO_DISPONIBLE, MENSAJE_SERVICIO_NO_DISPONIBLE)
+        )
+        return JSONResponse(
+            status_code=503,
+            content={"detail": {"codigo": codigo, "mensaje": mensaje}},
+            headers={"Retry-After": "5"},
+        )
+
+    # Los vencimientos del pool (`TimeoutError` es un `OSError`) siguen en su manejador: Starlette elige el de la clase
+    # más específica.
+    for clase_error in (*ERRORES_BASE_NO_DISPONIBLE, ErrorResultadoIncierto):
+        app.add_exception_handler(clase_error, _base_no_disponible)
 
     @app.get("/health")
     async def health():

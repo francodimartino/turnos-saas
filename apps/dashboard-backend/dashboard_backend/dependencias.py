@@ -39,6 +39,12 @@ from turnos_http import http_desde_error_auth
 from turnos_sesion import DependenciasSesion, sesion_de_app
 from turnos_sesion import dependencias_de as _dependencias_de
 
+from dashboard_backend.errores_db import (
+    ERRORES_BASE_NO_DISPONIBLE,
+    ErrorResultadoIncierto,
+    es_conflicto_de_concurrencia,
+)
+
 ACTOR_TYPE = "tenant_user"
 
 
@@ -68,14 +74,23 @@ class DependenciasDashboard(DependenciasSesion):
 
         @asynccontextmanager
         async def _abrir(identidad: IdentidadJWT, verificaciones) -> AsyncIterator[Transaccion]:
-            async with tenant_tx(obtener_pool(), identidad.tenant_id, identidad.user_id) as conn:
-                try:
-                    s = await sesion_dashboard_en_vivo(conn, identidad)
-                    await verificaciones(conn, s)
-                except ErrorAuth as e:
-                    raise http_desde_error_auth(e) from None
-                with self.contexto(s):
-                    yield Transaccion(conn, s)
+            # El COMMIT lo hace `tenant_tx` al salir del `async with`: si el cuerpo ya terminó bien y falla ahí, no se
+            # sabe si el cambio quedó guardado (salvo un deadlock o conflicto de serialización, que lo deshacen).
+            cuerpo_terminado = False
+            try:
+                async with tenant_tx(obtener_pool(), identidad.tenant_id, identidad.user_id) as conn:
+                    try:
+                        s = await sesion_dashboard_en_vivo(conn, identidad)
+                        await verificaciones(conn, s)
+                    except ErrorAuth as e:
+                        raise http_desde_error_auth(e) from None
+                    with self.contexto(s):
+                        yield Transaccion(conn, s)
+                    cuerpo_terminado = True
+            except ERRORES_BASE_NO_DISPONIBLE as e:
+                if cuerpo_terminado and not es_conflicto_de_concurrencia(e):
+                    raise ErrorResultadoIncierto from e
+                raise
 
         async def _sin_extra(conn: Any, s: SesionDashboard) -> None:
             return None
@@ -165,6 +180,16 @@ async def transaccion_solo_owner(
     """Equivalente de `deps.tx_solo_owner`: una transacción que exige owner vivo."""
     async with dependencias_de(request).abrir_solo_owner(identidad) as t:
         yield t
+
+
+def con_transaccion(dependencia: Callable[..., Any]) -> Any:
+    """`Depends` de una dependencia que abre una transacción (`Transaccion`): se confirma ANTES de enviar la respuesta.
+
+    Una dependencia con `yield` cierra, por defecto, después de enviar la respuesta: el COMMIT ocurriría ya con el 200
+    en camino y, si fallara, el panel vería un éxito que no se guardó. Con `scope="function"` cierra apenas termina el
+    endpoint: un COMMIT fallido responde 503 `resultado_incierto` y nunca un 200.
+    """
+    return Depends(dependencia, scope="function")
 
 
 def transaccion_con_permiso(clave: Permiso) -> Callable[..., AsyncIterator[Transaccion]]:

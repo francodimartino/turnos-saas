@@ -24,12 +24,12 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Query, Response
 from platform_auth import Permiso
 from turnos_http import no_encontrado
 
 from dashboard_backend import disponibilidad
-from dashboard_backend.dependencias import Transaccion, transaccion, transaccion_con_permiso
+from dashboard_backend.dependencias import Transaccion, con_transaccion, transaccion, transaccion_con_permiso
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_catalogo import BloqueoIn, BloqueoParche, ReglaIn, ReglaParche
 from dashboard_backend.respuestas_disponibilidad import BloqueoOut, ReglaOut
@@ -39,8 +39,8 @@ router = APIRouter(tags=["disponibilidad"])
 # Con nombre para poder reemplazarla en `app.dependency_overrides`.
 tx_gestiona_agenda = transaccion_con_permiso(Permiso.GESTIONAR_AGENDA)
 
-Lectura = Annotated[Transaccion, Depends(transaccion)]
-GestionaAgenda = Annotated[Transaccion, Depends(tx_gestiona_agenda)]
+Lectura = Annotated[Transaccion, con_transaccion(transaccion)]
+GestionaAgenda = Annotated[Transaccion, con_transaccion(tx_gestiona_agenda)]
 Limite = Annotated[int, Query(ge=1, le=500)]
 Offset = Annotated[int, Query(ge=0, le=2_147_483_647)]
 
