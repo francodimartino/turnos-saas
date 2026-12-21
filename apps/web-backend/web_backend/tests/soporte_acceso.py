@@ -83,6 +83,12 @@ class EstadoAcceso:
             return None if ficha is None else {"id": ficha}
         if consulta == sql.SQL_ULTIMO_CODIGO:
             return self._ultimo_codigo(*args)
+        if consulta == sql.SQL_DESCARTAR_CODIGO:
+            codigo = self._codigo(args[0], args[1])
+            if codigo is None or codigo["usado"]:
+                return None
+            codigo["usado"], codigo["intentos"] = True, args[2]
+            return {"id": codigo["id"]}
         if consulta == sql.SQL_SUMAR_INTENTO:
             codigo = self._codigo(args[0], args[1])
             if codigo is None or codigo["intentos"] >= args[2]:
@@ -146,6 +152,11 @@ class EstadoAcceso:
     def _contexto_es(self, tenant: uuid.UUID) -> bool:
         return str(tenant) == self.tenant_del_contexto
 
+    @staticmethod
+    def _descartado(codigo: dict) -> bool:
+        """Un pedido cuyo envío falló: usado y con los intentos agotados (lo que un código real nunca alcanza)."""
+        return codigo["usado"] and codigo["intentos"] >= 5
+
     def _espera(self, args: tuple, columna: str):
         self.orden.append("conteo")
         tenant, clave, limite = args
@@ -153,7 +164,10 @@ class EstadoAcceso:
             (
                 c
                 for c in self.codigos
-                if self._visible(c, tenant) and c[columna] == clave and c["edad_seg"] < VENTANA_SEG
+                if self._visible(c, tenant)
+                and c[columna] == clave
+                and c["edad_seg"] < VENTANA_SEG
+                and (columna == "ip_hash" or not self._descartado(c))
             ),
             key=lambda c: c["edad_seg"],
         )
@@ -166,7 +180,11 @@ class EstadoAcceso:
         self.orden.append("conteo")
         if por_codigo:
             tenant, email_hash, ip_hash, limite = args
-            codigos = [c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash]
+            codigos = [
+                c
+                for c in self.codigos
+                if self._visible(c, tenant) and c["email_hash"] == email_hash and not self._descartado(c)
+            ]
             desde = codigos[-1]["seq"] if codigos else 0
         else:
             tenant, ip_hash, limite = args
@@ -215,7 +233,11 @@ class EstadoAcceso:
         return fila["id"]
 
     def _ultimo_codigo(self, tenant: uuid.UUID, email_hash: str):
-        propios = [c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash]
+        propios = [
+            c
+            for c in self.codigos
+            if self._visible(c, tenant) and c["email_hash"] == email_hash and not self._descartado(c)
+        ]
         if not propios:
             return None
         c = propios[-1]

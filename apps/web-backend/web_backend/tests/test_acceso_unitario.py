@@ -416,11 +416,22 @@ async def test_la_respuesta_a_un_envio_fallido_no_depende_de_si_la_ficha_existe_
     }
 
 
-@pytest.mark.parametrize("email", ["", "   ", "sin-arroba", "a@b", "a@@b.c", "ana @ejemplo.test", "ñ@ejemplo.test"])
-async def test_un_email_invalido_es_422_sin_enviar_ni_registrar_nada(email):
+@pytest.mark.parametrize(
+    ("email", "codigo"),
+    [
+        ("", "parametros_invalidos"),
+        ("   ", "email_invalido"),
+        ("sin-arroba", "email_invalido"),
+        ("a@b", "email_invalido"),
+        ("a@@b.c", "email_invalido"),
+        ("ana @ejemplo.test", "email_invalido"),
+        ("ñ@ejemplo.test", "email_invalido"),
+    ],
+)
+async def test_un_email_invalido_es_422_sin_enviar_ni_registrar_nada(email, codigo):
     app, pool = app_de_prueba()
     r = await _pedir(http(app), email=email)
-    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "email_invalido"
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == codigo
     assert app.state.cliente_email.enviados == [] and pool.conn.acceso.codigos == []
 
 

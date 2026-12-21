@@ -22,6 +22,7 @@ Los endpoints que cambian datos (`POST`) exigen `Origin` propio (`MiddlewareOrig
 traduce HTTP: las reglas están en `acceso`, las llamadas externas en `externos` y el SQL en `consultas_acceso`.
 """
 
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -37,6 +38,7 @@ from web_backend.dependencias import (
     pool_actual,
     turnstile_actual,
 )
+from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
 from web_backend.esquemas_acceso import IniciarSesionIn, PedirCodigoIn, ReautenticarIn
 from web_backend.peticion import sin_sesion
 from web_backend.respuestas_acceso import (
@@ -48,6 +50,8 @@ from web_backend.respuestas_acceso import (
 )
 from web_backend.respuestas_error import COOKIE_BORRADA, COOKIE_DE_SESION, errores
 from web_backend.rutas_negocio import Slug, resolver_negocio
+
+_log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["acceso"])
 
@@ -77,6 +81,14 @@ def _limites_de_fallos(config: Any) -> acceso.LimitesDeFallos:
 
 def _email_invalido() -> HTTPException:
     return error_http(422, "email_invalido", "El email no es válido.")
+
+
+async def _descartar_pedido(pool: Any, tenant_id: Any, codigo_id: Any) -> None:
+    try:
+        async with abrir_negocio(pool, tenant_id) as conn:
+            await acceso.descartar_codigo(conn, tenant_id=tenant_id, codigo_id=codigo_id)
+    except (*ERRORES_BASE_NO_DISPONIBLE, *ERRORES_SERVICIO_OCUPADO):
+        _log.warning("descarte_de_codigo_fallido")
 
 
 @router.post(
@@ -119,7 +131,7 @@ async def pedir_codigo(
         )
         try:
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-                codigo = await acceso.pedir_codigo(
+                pedido = await acceso.pedir_codigo(
                     conn, tenant_id=resuelto.tenant_id, email=email, ip=ip, clave=config.clave_hmac, limites=limites
                 )
         except acceso.TopeExcedido as tope:
@@ -129,8 +141,11 @@ async def pedir_codigo(
             ) from None
         # La transacción ya terminó: el envío nunca ocurre con una conexión de la base abierta.
         try:
-            await externos.enviar_codigo(correo, email, resuelto.nombre, codigo)
+            await externos.enviar_codigo(correo, email, resuelto.nombre, pedido.codigo)
         except externos.EnvioNoDisponible:
+            # El pedido ya está confirmado en la base: se descarta en otra transacción para que no cuente para el
+            # email ni anule el código anterior. Si eso también falla, la respuesta sigue siendo la del envío.
+            await _descartar_pedido(pool, resuelto.tenant_id, pedido.id)
             raise _con_espera(
                 error_http(503, "envio_no_disponible", "No pudimos enviar el código. Probá de nuevo en unos minutos."),
                 ESPERA_SERVICIO_EXTERNO_SEG,

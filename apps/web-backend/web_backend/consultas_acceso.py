@@ -14,6 +14,12 @@ VIGENCIA_SESION = "30 days"
 # que estos conteos sigan viéndolos aunque ya hayan vencido.
 VENTANA_TOPES = "1 hour"
 
+# Un pedido cuyo envío falló queda descartado: usado y con los intentos agotados. Un código real nunca llega a ese
+# estado (se usa solo con menos de 5 intentos gastados y los intentos no suben una vez usado), así que no hace falta
+# otra columna. El descartado sigue en la tabla para que cuente en el tope por IP, pero no cuenta en el del email, no
+# anula al código anterior ni le devuelve los intentos a quien se equivocó. El filtro es `not (usado_at is not null
+# and intentos >= 5)` en cada sentencia que cuenta o busca el código de un email; el 5 es `MAX_INTENTOS` de `acceso`.
+
 # Serializa los pedidos que comparten un tope: se toma un lock por (negocio, email) y, si hay IP, otro por
 # (negocio, IP), siempre en ese orden y siempre antes de contar. Sin el del email, dos pedidos simultáneos del
 # mismo email podrían pasar los dos el tope; sin el de la IP, lo mismo con emails distintos desde una IP. Los locks
@@ -28,6 +34,7 @@ SQL_ESPERA_TOPE_EMAIL = """
 select greatest(1, ceil(extract(epoch from (created_at + interval '1 hour' - now()))))::int as espera_seg
 from public.codigos_web
 where tenant_id = $1 and email_hash = $2 and created_at > now() - interval '1 hour'
+  and not (usado_at is not null and intentos >= 5)
 order by created_at desc
 offset ($3::int - 1)
 limit 1
@@ -65,7 +72,9 @@ select greatest(1, ceil(extract(epoch from (f.created_at + interval '1 hour' - n
 from public.fallos_codigo_web f
 where f.tenant_id = $1 and f.email_hash = $2 and f.ip_hash = $3 and f.created_at > now() - interval '1 hour'
   and f.created_at >= coalesce(
-    (select max(c.created_at) from public.codigos_web c where c.tenant_id = $1 and c.email_hash = $2), '-infinity')
+    (select max(c.created_at) from public.codigos_web c
+     where c.tenant_id = $1 and c.email_hash = $2 and not (c.usado_at is not null and c.intentos >= 5)),
+    '-infinity')
 order by f.created_at desc
 offset ($4::int - 1)
 limit 1
@@ -103,10 +112,17 @@ returning id
 SQL_ULTIMO_CODIGO = """
 select id, codigo_hash, intentos, expira_at <= now() as vencido, usado_at is not null as usado, end_customer_id
 from public.codigos_web
-where tenant_id = $1 and email_hash = $2
+where tenant_id = $1 and email_hash = $2 and not (usado_at is not null and intentos >= 5)
 order by created_at desc
 limit 1
 for update
+"""
+
+# Descarta el pedido cuyo envío falló (ver el comentario de arriba): solo toca columnas que la web ya puede actualizar.
+SQL_DESCARTAR_CODIGO = """
+update public.codigos_web set intentos = $3, usado_at = now()
+where id = $1 and tenant_id = $2 and usado_at is null
+returning id
 """
 
 SQL_SUMAR_INTENTO = """

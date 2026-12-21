@@ -747,4 +747,3 @@ async def test_seis_pedidos_simultaneos_con_el_envio_caido_no_agotan_el_tope_por
     for app in apps:
         app.state.cliente_email.error = None
     assert (await _pedir(apps[0], escenario["slug_a"], ip="192.0.2.77")).status_code == 202
-

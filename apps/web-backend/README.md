@@ -116,8 +116,10 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **Llamadas externas** (Turnstile y Resend): clientes HTTP creados al arrancar y cerrados al apagar, con plazos
   explícitos (Turnstile 5 s por conexión y 8 s en total; Resend 3 s de conexión y 10 s en total, un reintento solo ante 429
   o 5xx) y siempre fuera de una transacción de base. Si Turnstile no responde: 503 `turnstile_no_disponible` (falla
-  cerrado: no se genera nada). Si Resend falla: 503 `envio_no_disponible`, el mismo para todos los emails; el pedido igual
-  contó para el tope y el código ya guardado vence solo.
+  cerrado: no se genera nada). Si Resend falla: 503 `envio_no_disponible`, el mismo para todos los emails; tras cerrar la transacción
+  el pedido se descarta en otra: no cuenta para el tope por email ni anula el código anterior, que sigue vigente (seis
+  fallos seguidos no agotan el tope). Sí cuenta para el tope por IP y el general. Si ni siquiera se puede descartar (la
+  base cae justo ahí), la respuesta es la misma y el pedido queda contado hasta que salga de la hora.
 - **Auditoría.** Cada escritura deja su fila de `audit_log` por `write_audit_log` con el actor `web` (lo deriva la base
   del rol) y el negocio del contexto: `web_codigo_pedido`, `web_codigo_fallido`, `web_codigo_usado`, `web_ficha_creada`,
   `web_canal_email_verificado`, `web_codigos_vinculados`, `web_sesion_creada`, `web_sesion_cerrada` y

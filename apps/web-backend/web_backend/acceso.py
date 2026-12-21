@@ -102,6 +102,14 @@ class LimitesDeFallos:
 
 
 @dataclass(frozen=True)
+class CodigoPedido:
+    """Un pedido registrado: su id (para descartarlo si el envío falla) y el código en claro, para enviarlo."""
+
+    id: uuid.UUID
+    codigo: str
+
+
+@dataclass(frozen=True)
 class SesionNueva:
     token: str
     expira_en_seg: int
@@ -186,8 +194,11 @@ async def pedir_codigo(
     ip: str,
     clave: str,
     limites: LimitesDeCodigos,
-) -> str:
-    """Registra un pedido de código y devuelve el código en claro, para que quien llama lo envíe.
+) -> CodigoPedido:
+    """Registra un pedido de código y devuelve su id y el código en claro, para que quien llama lo envíe.
+
+    Si el envío falla, quien llama tiene que llamar a `descartar_codigo` (en otra transacción): hasta entonces el pedido
+    cuenta en los tres topes y es el código vigente del email.
 
     Existe o no la ficha del email, el camino es el mismo y siempre deja un código (la primera reserva crea la ficha).
     `TopeExcedido` si el email o la IP ya pidieron el máximo en la última hora en este negocio, o el email ya pidió el
@@ -229,7 +240,18 @@ async def pedir_codigo(
         ficha_id,
     )
     await registrar(conn, AUDIT_CODIGO_PEDIDO, "codigos_web", codigo_id)
-    return codigo
+    return CodigoPedido(id=codigo_id, codigo=codigo)
+
+
+async def descartar_codigo(conn: Any, *, tenant_id: uuid.UUID, codigo_id: uuid.UUID) -> bool:
+    """Descarta un pedido cuyo código no se pudo enviar: ya no cuenta para el tope del email ni anula al anterior.
+
+    Sigue contando para el tope por IP (y el general ya lo anotó): lo que falla es el proveedor, no el abuso, pero un
+    atacante no puede usar los fallos para pedir sin límite desde una misma IP. Queda como usado y con los intentos
+    agotados, un estado que un código real nunca alcanza. `False` si el pedido ya no existe o ya se usó.
+    """
+    fila = await conn.fetchrow(sql.SQL_DESCARTAR_CODIGO, codigo_id, tenant_id, MAX_INTENTOS)
+    return fila is not None
 
 
 async def _ficha_del_email(conn: Any, tenant_id: uuid.UUID, email: str) -> tuple[uuid.UUID, bool]:
