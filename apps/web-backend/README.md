@@ -144,6 +144,23 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   `booking_max_active_per_customer`, `booking_max_per_hour`), además de hasta 90 días adelante. Un horario que no está
   libre (ocupado, fuera de la agenda o no alineado a la grilla de 15 minutos) es 409 `horario_ocupado`. Reservar sobre un
   turno pendiente ya vencido lo libera y deja el aviso de vencimiento para quien lo pidió.
+- **Reintento seguro (`Idempotency-Key`).** `POST /negocios/{slug}/reservas` acepta la cabecera `Idempotency-Key`, un UUID
+  que genera quien reserva, uno por intento (formato inválido, vacío o repetida en dos cabeceras: 422
+  `clave_idempotencia_invalida`, sin llegar a la base). Si la respuesta se pierde (corte de red o tiempo agotado después de
+  que el turno ya se creó), repetir el pedido con la misma clave devuelve el mismo turno, con el mismo cuerpo y 201, más
+  `Idempotent-Replayed: true`: no crea otro turno, no gasta cupo (ni el tope por IP, ni los límites del negocio, ni el
+  horario libre: el turno ocupa su propio horario) y no vuelve a encolar avisos. La clave se reclama en la base
+  (`reclamar_clave_reserva_web`) en la misma transacción que crea el turno, justo después de comprobar la ficha: si la
+  reserva falla por cualquier motivo no queda clave y el reintento arranca limpio. La clave es de la persona y del
+  negocio: la misma clave de otra persona o de otro negocio es otro intento, nunca devuelve turnos ajenos. Se compara el
+  pedido (servicio, profesional, horario, nombre, teléfono y consentimiento, con un HMAC): la misma clave con otro pedido
+  es 409 `clave_reutilizada` (por eso quien elige "cualquiera" tiene que reintentar con el mismo profesional que mandó la
+  primera vez: otro no salta al siguiente ni crea un segundo turno). Si el turno de la clave ya no está vigente (se
+  canceló, venció el pendiente o ya pasó), el reintento no lo presenta como reserva: 409 `reserva_ya_no_vigente`, y
+  quien quiera reservar de nuevo usa una clave nueva. Un deadlock o fallo de serialización al reclamar la clave se
+  reintenta una vez y, si persiste, es 409 `reintentar_reserva` (mismo reintento con la misma clave); si la transacción se
+  cierra sin el turno (FK de la clave, 23503) o la base no decide, 409 `reserva_no_completada`. Las claves se conservan 24
+  horas. Sin la cabecera se reserva como siempre.
 - **Avisos.** En la misma transacción de la reserva se encolan en el outbox el aviso al cliente
   (`encolar_aviso_segun_canales`) y el aviso al negocio (`encolar_aviso_negocio`). Este servicio no envía nada por la
   reserva: los envía el servicio enviador. Si el turno quedó confirmado se encola además, en la misma transacción, la
@@ -200,6 +217,10 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 422 | `nombre_invalido`, `telefono_invalido`, `inicio_invalido` | Nombre vacío o con caracteres de control; teléfono que no es un número válido; horario sin zona horaria o mal formado. |
 | 422 | `anticipacion_insuficiente`, `fecha_fuera_de_rango` | El horario está antes de la anticipación mínima del negocio o más allá de 90 días (al reservar y al mover). |
 | 409 | `horario_ocupado` | El horario no está libre. |
+| 422 | `clave_idempotencia_invalida` | La cabecera `Idempotency-Key` no es un UUID (o viene dos veces). |
+| 409 | `clave_reutilizada` | La misma `Idempotency-Key` ya se usó con otro pedido. |
+| 409 | `reserva_ya_no_vigente` | El turno de esa `Idempotency-Key` ya no está vigente (cancelado, vencido o pasado): reservar de nuevo con una clave nueva. |
+| 409 | `reintentar_reserva`, `reserva_no_completada` | La base no pudo decidir la reserva (deadlock persistente) o la transacción se cerró sin el turno: reintentar con la misma clave. |
 | 404 | `no_encontrado` | Al cancelar, mover o pedir horarios de un turno: no existe, es de otra persona o de otro negocio, o el id no tiene forma de id (todos dan la misma respuesta). |
 | 409 | `fuera_de_plazo` | Faltan menos horas que el plazo del negocio para el turno (o ya pasó); trae `horas_plazo`. |
 | 409 | `turno_no_modificable`, `cambio_ya_pendiente` | El turno ya estaba cancelado o terminado; o ya hay un cambio de horario esperando al negocio. |

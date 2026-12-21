@@ -239,6 +239,7 @@ def test_el_modulo_declara_todas_sus_sentencias():
         "SQL_CONSUMIR_PACK",
         "SQL_CONTAR_RESERVAS",
         "SQL_INSERTAR_TURNO",
+        "SQL_INSERTAR_TURNO_CON_ID",
         "SQL_MOVER_TURNO",
         "SQL_LIBERAR_VENCIDOS",
     }
