@@ -672,3 +672,79 @@ async def test_pedidos_cruzados_entre_negocios_con_emails_e_ips_compartidos_no_d
     assert {r.status_code for r in respuestas[: len(pedidos)]} == {202}
     assert {r.status_code for r in respuestas[len(pedidos) :]} <= {200, 401}  # 200 solo si el código al azar acierta
     assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 12
+
+
+# --- Si el envío falla, el pedido no cuenta para el email ni anula el código anterior -------------------------------
+
+
+async def test_si_el_envio_falla_el_codigo_anterior_sigue_vigente_y_el_pedido_no_cuenta_para_el_email(
+    conectar_como, escenario, db_superuser
+):
+    from turnos_email import ErrorEmail
+
+    app = (await _apps_concurrentes(conectar_como, 1))[0]
+    slug = escenario["slug_a"]
+    assert (await _pedir(app, slug, email="ana@ejemplo.test", ip="198.51.100.1")).status_code == 202
+    app.state.cliente_email.error = ErrorEmail(estado_http=500)
+    for n in range(6):
+        r = await _pedir(app, slug, email="ana@ejemplo.test", ip=f"198.51.100.{n + 2}")
+        assert r.status_code == 503 and r.json()["detail"]["codigo"] == "envio_no_disponible"
+    app.state.cliente_email.error = None
+    # Con 1 exitoso y 6 fallidos, al volver el servicio quedan 4 pedidos exitosos libres por email.
+    for n in range(4):
+        assert (await _pedir(app, slug, email="ana@ejemplo.test", ip=f"192.0.2.{n + 1}")).status_code == 202
+    assert (await _pedir(app, slug, email="ana@ejemplo.test", ip="192.0.2.9")).status_code == 429
+    # Los fallidos quedan registrados pero descartados: no valen como código.
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.codigos_web where tenant_id = $1 and usado_at is not null and intentos = 5",
+            escenario["a"],
+        )
+        == 6
+    )
+
+
+async def test_si_el_envio_falla_el_codigo_anterior_todavia_abre_sesion(conectar_como, escenario):
+    from turnos_email import ErrorEmail
+
+    app = (await _apps_concurrentes(conectar_como, 1))[0]
+    slug = escenario["slug_a"]
+    assert (await _pedir(app, slug)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+    app.state.cliente_email.error = ErrorEmail()
+    assert (await _pedir(app, slug)).status_code == 503
+    assert (await _canjear(app, slug, anterior)).status_code == 200
+
+
+async def test_el_envio_fallido_sigue_contando_para_la_ip_y_para_el_tope_general(
+    conectar_como, escenario, db_superuser
+):
+    from turnos_email import ErrorEmail
+
+    app = (await _apps_concurrentes(conectar_como, 1, limite_codigos_por_ip=3, limite_codigos_por_email_total=10))[0]
+    slug = escenario["slug_a"]
+    app.state.cliente_email.error = ErrorEmail()
+    for n in range(3):
+        assert (await _pedir(app, slug, email=f"p{n}@ejemplo.test", ip="192.0.2.5")).status_code == 503
+    app.state.cliente_email.error = None
+    r = await _pedir(app, slug, email="otra@ejemplo.test", ip="192.0.2.5")
+    assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
+    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 3
+
+
+async def test_seis_pedidos_simultaneos_con_el_envio_caido_no_agotan_el_tope_por_email(
+    conectar_como, escenario, db_superuser
+):
+    from turnos_email import ErrorEmail
+
+    apps = await _apps_concurrentes(conectar_como, 6)
+    for app in apps:
+        app.state.cliente_email.error = ErrorEmail()
+    respuestas = await asyncio.gather(
+        *[_pedir(app, escenario["slug_a"], ip=f"198.51.100.{n + 1}") for n, app in enumerate(apps)]
+    )
+    assert [r.status_code for r in respuestas] == [503] * 6
+    for app in apps:
+        app.state.cliente_email.error = None
+    assert (await _pedir(apps[0], escenario["slug_a"], ip="192.0.2.77")).status_code == 202
+
