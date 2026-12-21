@@ -46,8 +46,14 @@ _log = logging.getLogger("admin_backend")
 
 CODIGO_BASE_NO_DISPONIBLE = "base_no_disponible"
 MENSAJE_BASE_NO_DISPONIBLE = "El servicio no está disponible. Reintentá en unos segundos."
-# Base caída, conexión cortada, protocolo roto o rol sin permiso: el cliente no puede hacer nada con el detalle.
-ERRORES_BASE_NO_DISPONIBLE: tuple[type[Exception], ...] = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
+# Base caída, conexión cortada o base arrancando. No incluye `PostgresError` en general: un permiso denegado o una
+# escritura rechazada es un defecto y debe seguir siendo un 500 visible.
+ERRORES_BASE_NO_DISPONIBLE: tuple[type[Exception], ...] = (
+    asyncpg.InterfaceError,
+    asyncpg.PostgresConnectionError,
+    asyncpg.CannotConnectNowError,
+    OSError,
+)
 
 
 class _ContenedorPool:
