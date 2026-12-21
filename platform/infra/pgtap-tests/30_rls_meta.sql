@@ -23,12 +23,13 @@ select is_empty(
         'platform_settings', 'platform_admins', 'tenant_integrations', 'end_customers',
         'audit_log', 'inbound_messages', 'bot_sessions', 'notifications_log', 'payments', 'oauth_state_nonces',
         'notification_outbox', 'canales_cliente', 'sesiones_web', 'codigos_web', 'slugs_anteriores',
-        'avisos_negocio_config', 'reservas_web_ip', 'fallos_codigo_web', 'pedidos_codigo_web_global'
+        'avisos_negocio_config', 'reservas_web_ip', 'fallos_codigo_web', 'pedidos_codigo_web_global',
+        'claves_reserva_web'
       ]) t
      where not exists (
        select 1 from pg_class c
         where c.oid = to_regclass('public.' || t) and c.relrowsecurity)$$,
-  'las 23 tablas de plataforma existen y tienen RLS activada');
+  'las 24 tablas de plataforma existen y tienen RLS activada');
 
 select is_empty(
   $$select t
