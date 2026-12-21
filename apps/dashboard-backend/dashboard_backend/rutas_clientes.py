@@ -41,6 +41,7 @@ from dashboard_backend.dependencias import (
     pool_actual,
     transaccion_con_permiso,
 )
+from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_clientes import AltaCliente, EdicionCliente, UnionClientes
 from dashboard_backend.respuestas_clientes import (
     AnonimizacionOut,
@@ -79,15 +80,9 @@ def _traducir(e: Exception) -> HTTPException:
     if isinstance(e, c.ErrorEmailInvalido):
         return error_http(422, "email_invalido", "El email no es válido")
     if isinstance(e, g.ErrorNombreInvalido):
-        return error_http(422, "nombre_invalido", "El nombre es obligatorio")
+        return error_http(422, "nombre_invalido", str(e) or "El nombre es obligatorio")
     if isinstance(e, g.ErrorCampoNulo):
         return error_http(422, "campo_nulo", "phone y name no pueden ser nulos")
-    if isinstance(e, g.ErrorServicioNoDisponible):
-        return error_http(
-            503,
-            "servicio_no_disponible",
-            "No se pudo guardar el cambio. No se modificó nada: reintentá en unos segundos.",
-        )
     if isinstance(e, g.ErrorClienteInexistente):
         return error_http(404, "cliente_no_encontrado", "Cliente no encontrado")
     if isinstance(e, g.ErrorUnionClienteAnonimizado):
@@ -132,15 +127,16 @@ async def detalle(cliente_id: uuid.UUID, tx: Ver) -> Any:
 @router.post("", status_code=201, response_model=ClienteOut)
 async def alta(datos: AltaCliente, tx: Gestionar) -> Any:
     try:
-        return await g.crear(
-            tx.conn,
-            tx.sesion.tenant_id,
-            datos.phone,
-            datos.name,
-            datos.extra_data,
-            set(datos.model_fields_set),
-            datos.email,
-        )
+        with traducir_errores_db():
+            return await g.crear(
+                tx.conn,
+                tx.sesion.tenant_id,
+                datos.phone,
+                datos.name,
+                datos.extra_data,
+                set(datos.model_fields_set),
+                datos.email,
+            )
     except _ERRORES as e:
         raise _traducir(e) from None
 
@@ -148,16 +144,17 @@ async def alta(datos: AltaCliente, tx: Gestionar) -> Any:
 @router.patch("/{cliente_id}", response_model=ClienteOut)
 async def editar(cliente_id: uuid.UUID, datos: EdicionCliente, tx: Gestionar) -> Any:
     try:
-        return await g.editar(
-            tx.conn,
-            tx.sesion.tenant_id,
-            cliente_id,
-            datos.phone,
-            datos.name,
-            datos.extra_data,
-            set(datos.model_fields_set),
-            datos.email,
-        )
+        with traducir_errores_db():
+            return await g.editar(
+                tx.conn,
+                tx.sesion.tenant_id,
+                cliente_id,
+                datos.phone,
+                datos.name,
+                datos.extra_data,
+                set(datos.model_fields_set),
+                datos.email,
+            )
     except _ERRORES as e:
         raise _traducir(e) from None
 

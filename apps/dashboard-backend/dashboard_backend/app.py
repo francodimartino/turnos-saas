@@ -11,6 +11,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Any
 
+import sentry_sdk
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,6 +33,12 @@ from dashboard_backend.avisos_turnos import OpcionesAvisos
 from dashboard_backend.calendario import FabricaCalendario, ProveedorCalendario
 from dashboard_backend.config import Config
 from dashboard_backend.dependencias import DependenciasDashboard
+from dashboard_backend.errores_db import (
+    CODIGO_SERVICIO_NO_DISPONIBLE,
+    ERRORES_BASE_NO_DISPONIBLE,
+    MENSAJE_SERVICIO_NO_DISPONIBLE,
+    es_falla_del_servicio,
+)
 from dashboard_backend.rutas_auth import router as router_auth
 from dashboard_backend.rutas_auth import servicios_auth
 from dashboard_backend.rutas_avisos import router as router_avisos
@@ -183,6 +190,27 @@ def crear_app(
 
     for clase_error in ERRORES_SERVICIO_OCUPADO:
         app.add_exception_handler(clase_error, _servicio_ocupado)
+
+    async def _base_no_disponible(_request, error: BaseException):
+        if not es_falla_del_servicio(error):
+            # Un error de Postgres que no es de disponibilidad sigue su camino de siempre (500 genérico y Sentry).
+            raise error
+        # No es un bug ni un dato inválido, pero sí hay que enterarse: va a Sentry y al log de error.
+        sentry_sdk.capture_exception(error)
+        _log.error(
+            "base_no_disponible",
+            extra={"error_tipo": type(error).__name__, "sqlstate": getattr(error, "sqlstate", None)},
+        )
+        return JSONResponse(
+            status_code=503,
+            content={"detail": {"codigo": CODIGO_SERVICIO_NO_DISPONIBLE, "mensaje": MENSAJE_SERVICIO_NO_DISPONIBLE}},
+            headers={"Retry-After": "5"},
+        )
+
+    # Los vencimientos del pool (`TimeoutError` es un `OSError`) siguen en su manejador: Starlette elige el de la clase
+    # más específica.
+    for clase_error in ERRORES_BASE_NO_DISPONIBLE:
+        app.add_exception_handler(clase_error, _base_no_disponible)
 
     @app.get("/health")
     async def health():

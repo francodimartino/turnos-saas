@@ -13,7 +13,9 @@ canal con identificadores distintos (`ErrorCanalEnConflicto`).
 
 Precedencia de los choques: primero el email, después el teléfono. Si existe una ficha con ese email se responde
 `ErrorEmailExistente` con su id, aunque el teléfono sea de otra ficha; recién sin choque de email se mira el teléfono.
-El nombre se recorta y no puede quedar vacío.
+El nombre se recorta, no puede quedar vacío ni llevar caracteres NUL (`ErrorNombreInvalido`).
+Si la ficha se anonimiza o se une entre la lectura y el UPDATE de `editar`, el UPDATE no devuelve fila y es
+`ErrorClienteAnonimizado`. Las fallas de la base no se traducen acá: las traduce el manejador de `crear_app`.
 
 La anonimización se hace en dos etapas a propósito. `anonimizar` corre dentro de la transacción del endpoint (que
 también cubre la sesión viva y el permiso); recién con el COMMIT hecho, `limpiar_calendario` abre transacciones cortas
@@ -26,7 +28,6 @@ import logging
 import uuid
 from typing import Any
 
-from asyncpg.exceptions import InterfaceError, PostgresError
 from platform_audit import registrar
 from platform_auth import SesionDashboard
 from platform_calendar import ErrorConfiguracionCalendar, EventoNoLimpiado
@@ -58,10 +59,6 @@ class ErrorNombreInvalido(ErrorCliente):
 
 class ErrorCampoNulo(ErrorCliente):
     """`phone` o `name` vinieron explícitamente en `null` en una edición."""
-
-
-class ErrorServicioNoDisponible(ErrorCliente):
-    """La base falló al escribir el cambio (error no atribuible al dato): se revierte todo y se pide reintentar."""
 
 
 class ErrorClienteInexistente(ErrorCliente):
@@ -104,6 +101,9 @@ def _nombre(valor: str) -> str:
     nombre = valor.strip()
     if not nombre:
         raise ErrorNombreInvalido
+    if "\x00" in nombre:
+        # Postgres no admite NUL en `text`: se rechaza acá, con su código, antes de llegar a la base.
+        raise ErrorNombreInvalido("El nombre contiene caracteres no válidos")
     return nombre
 
 
@@ -239,38 +239,35 @@ async def editar(
         await _sin_email_repetido(conn, tenant_id, correo, cliente_id)
     if telefono is not None:
         await _sin_duplicado(conn, tenant_id, telefono, cliente_id)
-    try:
-        fila = await _escribir_con_unicidad(
-            conn,
-            tenant_id,
-            correo,
-            cliente_id,
-            c.SQL_ACTUALIZAR,
-            tenant_id,
-            cliente_id,
-            telefono is not None,
-            telefono,
-            nombre is not None,
-            nombre,
-            extra is not None,
-            None if extra is None else json.dumps(extra),
-            cambia_email,
-            correo,
-        )
-        cambiados = [
-            nombre_campo
-            for nombre_campo, valor in (("extra_data", extra), ("name", nombre), ("phone", telefono))
-            if valor is not None
-        ]
-        if cambia_email:
-            cambiados.append("email")
-        await registrar(conn, "customer_updated", "end_customers", cliente_id, {"campos": sorted(cambiados)})
-        return await _presentar(conn, tenant_id, fila)
-    except (PostgresError, InterfaceError, OSError) as e:
-        # Un fallo de la base a mitad del cambio (la escritura, el trigger que cierra el acceso o la auditoría): el
-        # endpoint termina con error y la transacción se revierte entera. Sin texto de la base en la respuesta.
-        _log.error("edicion_cliente_fallida", extra={"error": type(e).__name__})
-        raise ErrorServicioNoDisponible from None
+    fila = await _escribir_con_unicidad(
+        conn,
+        tenant_id,
+        correo,
+        cliente_id,
+        c.SQL_ACTUALIZAR,
+        tenant_id,
+        cliente_id,
+        telefono is not None,
+        telefono,
+        nombre is not None,
+        nombre,
+        extra is not None,
+        None if extra is None else json.dumps(extra),
+        cambia_email,
+        correo,
+    )
+    if fila is None:
+        # Otro request anonimizó o unió la ficha (y confirmó) entre la lectura y este UPDATE: ya no es editable.
+        raise ErrorClienteAnonimizado
+    cambiados = [
+        nombre_campo
+        for nombre_campo, valor in (("extra_data", extra), ("name", nombre), ("phone", telefono))
+        if valor is not None
+    ]
+    if cambia_email:
+        cambiados.append("email")
+    await registrar(conn, "customer_updated", "end_customers", cliente_id, {"campos": sorted(cambiados)})
+    return await _presentar(conn, tenant_id, fila)
 
 
 async def anonimizar(conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID) -> None:
