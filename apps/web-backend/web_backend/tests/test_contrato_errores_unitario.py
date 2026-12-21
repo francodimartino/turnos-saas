@@ -41,6 +41,8 @@ from web_backend.tests.test_cambios_unitario import LUNES_12 as OTRO_HORARIO
 from web_backend.tests.test_cambios_unitario import _cancelar, _con_turno, _huecos, _mover
 from web_backend.tests.test_contrato_unitario import _rutas
 from web_backend.tests.test_datos_propios_unitario import _con_codigo_nuevo, _reautenticar
+from web_backend.tests.test_reservas_idempotencia_unitario import OTRA_CLAVE
+from web_backend.tests.test_reservas_idempotencia_unitario import _reservar as _reservar_con_clave
 from web_backend.tests.test_reservas_unitario import (
     EMAIL,
     LUNES_10,
@@ -54,7 +56,7 @@ from web_backend.tests.test_reservas_unitario import (
 
 RESERVA = str(uuid.uuid4())
 ATACANTE = "192.0.2.66"
-ENCABEZADOS_A_COMPARAR = ("set-cookie", "retry-after", "location")
+ENCABEZADOS_A_COMPARAR = ("set-cookie", "retry-after", "location", "idempotent-replayed")
 
 COMUNES = {
     404: {"no_disponible"},
@@ -100,7 +102,14 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
         **COMUNES,
         **ORIGEN_AJENO,
         **SESION_INVALIDA,
-        409: {"horario_ocupado"},
+        409: {
+            "horario_ocupado",
+            "clave_reutilizada",
+            "reserva_ya_no_vigente",
+            "reintentar_reserva",
+            "reserva_no_completada",
+        },
+        422: {"parametros_invalidos", "clave_idempotencia_invalida"},
         429: {"demasiadas_reservas"},
     },
     MIS_TURNOS: {**COMUNES, **SESION_INVALIDA},
@@ -278,6 +287,19 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     cookie = await _entrar(app)
     await _reservar(app, cookie, inicio=LUNES_10)
     r.append((RESERVAR, await _reservar(app, cookie, inicio=LUNES_11)))
+    # Reservar con clave: el reintento (201 con `Idempotent-Replayed`), la clave con otro pedido, el turno que ya no
+    # está vigente, la clave inválida y las dos formas en que la base no deja decidir la reserva.
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    r.append((RESERVAR, await _reservar_con_clave(app, cookie)))
+    r.append((RESERVAR, await _reservar_con_clave(app, cookie)))
+    r.append((RESERVAR, await _reservar_con_clave(app, cookie, inicio=LUNES_11)))
+    r.append((RESERVAR, await _reservar_con_clave(app, cookie, "no-es-un-uuid")))
+    pool.conn.reservas.bookings[0]["status"] = "cancelled"
+    r.append((RESERVAR, await _reservar_con_clave(app, cookie)))
+    for forzado in ("reintentar", "pedido_invalido"):
+        pool.conn.reservas.resultado_forzado_clave = forzado
+        r.append((RESERVAR, await _reservar_con_clave(app, cookie, OTRA_CLAVE, inicio=LUNES_11)))
     # Cambios de turno: 409 fuera de plazo y 404 de un turno que no es de la persona.
     app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=23))
     r.append((CANCELAR, await _cancelar(app, cookie, turno)))

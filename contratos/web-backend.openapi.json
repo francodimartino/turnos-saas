@@ -1874,6 +1874,16 @@
               "title": "Slug",
               "type": "string"
             }
+          },
+          {
+            "description": "Identifica un intento de reserva (un UUID que genera quien reserva). Repetir el mismo pedido con la misma clave devuelve el mismo turno sin crear otro; la misma clave con otro pedido es 409 `clave_reutilizada`. Las claves se conservan 24 horas.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1895,7 +1905,18 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "El turno quedó creado, o ya lo estaba (clave repetida: el mismo turno y `Idempotent-Replayed`).",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` si es el turno que ya había creado un pedido anterior con la misma clave.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {

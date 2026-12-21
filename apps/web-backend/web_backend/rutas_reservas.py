@@ -9,6 +9,12 @@ La persona es siempre la ficha de la sesión; nada del pedido elige otra. `POST`
 (`MiddlewareOrigen`, en `app.py`). Los errores de la reserva son los de `reservas.ErrorReserva`, cada uno con su estado
 y código, sin repetir lo recibido; el tope por IP agrega `Retry-After`.
 
+`POST` acepta la cabecera `Idempotency-Key` (un UUID que genera quien reserva, uno por intento): con ella, repetir el
+mismo pedido (por ejemplo tras un corte de red después de que el turno ya se creó) devuelve el mismo turno con el mismo
+cuerpo y estado 201 más `Idempotent-Replayed: true`, sin crear otro turno ni gastar cupo; con otro pedido es 409
+`clave_reutilizada`; si ese turno ya no está vigente es 409 `reserva_ya_no_vigente`. Sin la cabecera se reserva como
+siempre. La cabecera se valida después de la sesión y antes de tocar la base.
+
 Este módulo solo traduce HTTP: las reglas están en `reservas`, el SQL en `consultas_reservas`. La respuesta no envía
 nada: los avisos quedan en el outbox y los manda el servicio enviador.
 """
@@ -16,7 +22,7 @@ nada: los avisos quedan en el outbox y los manda el servicio enviador.
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from turnos_http import error_http
 from turnos_proteccion_login import ip_real
 
@@ -29,6 +35,7 @@ from web_backend.dependencias import (
     pool_actual,
     reloj_actual,
 )
+from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE
 from web_backend.esquemas_reservas import ReservaIn
 from web_backend.peticion import cuerpo_json, leer_cuerpo, sesion_de_la_cookie, sin_sesion
 from web_backend.respuestas_error import errores
@@ -36,6 +43,30 @@ from web_backend.respuestas_reservas import MisTurnosOut, ReservaOut, TurnoPropi
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
 router = APIRouter(tags=["reservas"])
+
+CABECERA_CLAVE = "Idempotency-Key"
+CABECERA_REPETIDA = "Idempotent-Replayed"
+SQLSTATE_CLAVE_FORANEA = "23503"
+_PARAMETRO_CLAVE = {
+    "name": CABECERA_CLAVE,
+    "in": "header",
+    "required": False,
+    "description": (
+        "Identifica un intento de reserva (un UUID que genera quien reserva). Repetir el mismo pedido con la misma "
+        "clave devuelve el mismo turno sin crear otro; la misma clave con otro pedido es 409 `clave_reutilizada`. "
+        "Las claves se conservan 24 horas."
+    ),
+    "schema": {"type": "string", "format": "uuid"},
+}
+_RESPUESTA_CREADA = {
+    "description": "El turno quedó creado, o ya lo estaba (clave repetida: el mismo turno y `Idempotent-Replayed`).",
+    "headers": {
+        CABECERA_REPETIDA: {
+            "description": "`true` si es el turno que ya había creado un pedido anterior con la misma clave.",
+            "schema": {"type": "string", "enum": ["true"]},
+        }
+    },
+}
 
 Pool = Annotated[Any, Depends(pool_actual)]
 Configuracion = Annotated[Any, Depends(config_actual)]
@@ -61,14 +92,22 @@ def _pedido(datos: ReservaIn) -> reservas.PedidoDeReserva:
     )
 
 
+def _clave_de_la_cabecera(request: Request) -> str | None:
+    """La clave de idempotencia ya validada, o `None` si no vino. Dos cabeceras o una vacía son inválidas."""
+    valores = request.headers.getlist(CABECERA_CLAVE)
+    if len(valores) > 1:
+        raise reservas.ClaveIdempotenciaInvalida
+    return reservas.validar_clave_idempotencia(valores[0] if valores else None)
+
+
 @router.post(
     "/negocios/{slug}/reservas",
     status_code=201,
     response_model=ReservaOut,
-    responses=errores(401, 409, 429, escribe=True),
-    openapi_extra=cuerpo_json(ReservaIn),
+    responses={**errores(401, 409, 429, escribe=True), 201: _RESPUESTA_CREADA},
+    openapi_extra={**cuerpo_json(ReservaIn), "parameters": [_PARAMETRO_CLAVE]},
 )
-async def reservar(slug: Slug, request: Request, pool: Pool, config: Configuracion, reloj: Reloj):
+async def reservar(slug: Slug, request: Request, response: Response, pool: Pool, config: Configuracion, reloj: Reloj):
     await request.body()  # el cuerpo se lee (con su tope) antes de tomar una conexión; se valida después de la sesión
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
@@ -77,6 +116,7 @@ async def reservar(slug: Slug, request: Request, pool: Pool, config: Configuraci
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
                 sesion = await sesion_de_la_cookie(conn, request, resuelto)
                 pedido = _pedido(await leer_cuerpo(request, ReservaIn))
+                clave_idempotencia = _clave_de_la_cabecera(request)
                 creada = await reservas.reservar(
                     conn,
                     tenant_id=resuelto.tenant_id,
@@ -86,11 +126,20 @@ async def reservar(slug: Slug, request: Request, pool: Pool, config: Configuraci
                     clave=config.clave_hmac,
                     limite_por_ip=config.limite_reservas_por_ip,
                     ahora=reloj(),
+                    clave_idempotencia=clave_idempotencia,
                 )
         except reservas.FichaNoDisponible:
             raise sin_sesion(resuelto.tenant_id) from None
         except reservas.ErrorReserva as error:
             raise _http(error) from None
+        except ERRORES_BASE_NO_DISPONIBLE as error:
+            # La clave tiene una FK diferida al turno: si la transacción se cierra sin él, la base responde 23503 al
+            # cerrar. Es un pedido que no se completó (no quedó nada), no una caída: la persona reintenta igual.
+            if getattr(error, "sqlstate", None) == SQLSTATE_CLAVE_FORANEA:
+                raise _http(reservas.ReservaNoCompletada()) from None
+            raise
+    if creada.repetida:
+        response.headers[CABECERA_REPETIDA] = "true"
     return ReservaOut(
         id=creada.id,
         estado=creada.estado,
