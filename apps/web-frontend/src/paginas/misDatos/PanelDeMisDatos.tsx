@@ -9,7 +9,7 @@ import { zonaValida } from "../../compartido/horarios/fechas";
 import { AVISO_DE_BORRADO } from "../avisoDeBorrado";
 import { BorrarDatos } from "./BorrarDatos";
 import { DatosPropios } from "./DatosPropios";
-import { CODIGO_VENCIDO, esSesionInvalida, mensajeAlBorrar, mensajeAlVer, pideCodigoReciente, SESION_VENCIDA } from "./mensajes";
+import { borradoIncierto, CODIGO_VENCIDO, esSesionInvalida, mensajeAlBorrar, mensajeAlVer, pideCodigoReciente, SESION_VENCIDA } from "./mensajes";
 import "./misDatos.css";
 
 type Vista =
@@ -39,6 +39,7 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
   const [confirmando, setConfirmando] = useState(false);
   const [borrando, setBorrando] = useState(false);
   const [errorDeBorrado, setErrorDeBorrado] = useState<string | null>(null);
+  const [borradoDudoso, setBorradoDudoso] = useState(false);
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
   const botonBorrar = useRef<HTMLButtonElement>(null);
@@ -80,6 +81,7 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
   const alVerificar = useCallback(() => {
     setConfirmando(false);
     setErrorDeBorrado(null);
+    setBorradoDudoso(false);
     recargar();
   }, [recargar]);
 
@@ -100,6 +102,7 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
     enCurso.current = true;
     setBorrando(true);
     setErrorDeBorrado(null);
+    setBorradoDudoso(false);
     try {
       await borrarMisDatos(slug, senal);
       if (senal.aborted) return;
@@ -112,6 +115,7 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
       else if (pideCodigoReciente(e)) setVista({ tipo: "verificar", aviso: CODIGO_VENCIDO });
       else {
         setConfirmando(true);
+        setBorradoDudoso(borradoIncierto(e));
         setErrorDeBorrado(mensajeAlBorrar(e));
       }
     } finally {
@@ -154,7 +158,14 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
         <>
           <DatosPropios datos={vista.datos} zona={zona} />
           {confirmando ? (
-            <BorrarDatos borrando={borrando} error={errorDeBorrado} onConfirmar={() => void borrar()} onVolver={() => setConfirmando(false)} />
+            <BorrarDatos
+              borrando={borrando}
+              error={errorDeBorrado}
+              incierto={borradoDudoso}
+              onVerificar={alVerificar}
+              onConfirmar={() => void borrar()}
+              onVolver={() => setConfirmando(false)}
+            />
           ) : (
             <p className="acciones">
               <button

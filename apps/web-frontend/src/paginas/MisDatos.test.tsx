@@ -242,13 +242,13 @@ describe("/<slug>/mis-datos: sin sesión", () => {
   });
 });
 
-describe("borrar mis datos", () => {
-  async function abrirConfirmacion() {
-    await screen.findByRole("list", { name: "Tus datos" });
-    await userEvent.click(screen.getByRole("button", { name: "Borrar mis datos" }));
-    return screen.findByRole("group", { name: "¿Borrar tus datos?" });
-  }
+async function abrirConfirmacion() {
+  await screen.findByRole("list", { name: "Tus datos" });
+  await userEvent.click(screen.getByRole("button", { name: "Borrar mis datos" }));
+  return screen.findByRole("group", { name: "¿Borrar tus datos?" });
+}
 
+describe("borrar mis datos", () => {
   it("pide confirmación con el texto de qué se borra y no manda nada hasta confirmar; volver la cierra", async () => {
     const b = backend({ [VER]: [datos()], [BORRAR]: [BORRADO] });
     abrir();

@@ -4,12 +4,15 @@ interface Props {
   borrando: boolean;
   /** Por qué no se pudo borrar, si falló. */
   error: string | null;
+  /** El borrado pudo haberse hecho sin que lo supiéramos: se ofrece verificar antes de insistir. */
+  incierto: boolean;
+  onVerificar: () => void;
   onConfirmar: () => void;
   onVolver: () => void;
 }
 
 /** La confirmación del borrado: dice qué se borra y qué no, y no hace nada hasta que se la confirma. */
-export function BorrarDatos({ borrando, error, onConfirmar, onVolver }: Props) {
+export function BorrarDatos({ borrando, error, incierto, onVerificar, onConfirmar, onVolver }: Props) {
   const titulo = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -40,6 +43,11 @@ export function BorrarDatos({ borrando, error, onConfirmar, onVolver }: Props) {
         <button type="button" className="boton boton-peligro" disabled={borrando} onClick={onConfirmar}>
           {borrando ? "Borrando…" : "Sí, borrar mis datos"}
         </button>
+        {incierto && (
+          <button type="button" className="boton" disabled={borrando} onClick={onVerificar}>
+            Verificar mis datos
+          </button>
+        )}
         <button type="button" className="boton boton-secundario" disabled={borrando} onClick={onVolver}>
           No, volver
         </button>

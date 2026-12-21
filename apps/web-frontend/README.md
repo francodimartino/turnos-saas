@@ -75,6 +75,8 @@ Rutas:
    conserva la clave. Errores: 409 `reintentar_reserva` y `reserva_no_completada` se reintentan con la misma clave;
    409 `reserva_ya_no_vigente` (el turno de esa clave se canceló, venció o ya pasó), 409 `clave_reutilizada` y 422
    `clave_idempotencia_invalida` explican qué pasó y ofrecen "Reservar de nuevo" con una clave nueva.
+   Si el servidor no contesta a tiempo (tiempo agotado) la pantalla no dice que falló: avisa "No pudimos confirmar tu
+   reserva: puede haberse hecho" y ofrece "Reintentar" (seguro, misma clave), "Ver mis turnos" y "Cambiar el horario".
 
 Cada botón se deshabilita mientras su pedido está en vuelo y un segundo toque no manda otro. Lo escrito vive solo en la
 memoria de la pantalla: nada va a `localStorage`, `sessionStorage`, la URL ni Sentry, y el código del frontend nunca lee la
@@ -117,7 +119,10 @@ cookie de sesión (`HttpOnly`).
   confirmados quedan en la agenda sin los datos. Recién con "Sí, borrar mis datos" llama a `DELETE /negocios/{slug}/mis-datos`
   (un solo pedido aunque se toque dos veces) y vuelve a `/<slug>`, que avisa que se borraron los datos y se cerró la sesión.
   Si el código venció justo antes de borrar (403) se verifica de nuevo y se vuelve a los datos: el borrado no se confirma
-  solo. Un 503 `borrado_no_disponible` o la red caída avisan que los datos siguen como estaban y dejan reintentar.
+  solo. Un 503 `borrado_no_disponible` o la red caída avisan que los datos siguen como estaban y dejan reintentar. Si el
+  servidor no contesta a tiempo (tiempo agotado) no se puede saber si el borrado se hizo: el aviso dice "No pudimos confirmar
+  si se borraron tus datos: puede que ya se hayan borrado" (nunca "siguen como estaban") y ofrece "Verificar mis datos", que
+  vuelve a pedirlos (si ya se borraron, la sesión terminó y pide ingresar), además de "Ver mis turnos".
 - **Privacidad.** Los datos viven solo en el estado de la pantalla: nada va a `localStorage`, `sessionStorage`, cookies de
   JavaScript, la URL ni Sentry. El aviso de borrado viaja en el estado de la navegación (solo "se borraron") y se limpia al
   mostrarse.
