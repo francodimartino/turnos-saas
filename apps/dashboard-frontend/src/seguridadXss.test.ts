@@ -34,6 +34,10 @@ const PROHIBIDOS: [string, RegExp][] = [
   ["srcdoc", /srcDoc|srcdoc/],
 ];
 
+/** Destinos de navegación armados por código: asignar .href, setAttribute de href, asignar location, location.assign/replace y window.open. */
+const DESTINOS_PROHIBIDOS =
+  /\.\s*href\s*=[^=]|setAttribute\s*\(\s*["'`]href["'`]|(^|[^\w.])(window\s*\.\s*|document\s*\.\s*|globalThis\s*\.\s*)?location\s*=[^=]|\blocation\s*\.\s*(assign|replace)|window\s*\.\s*open\s*\(|\bopen\s*\(\s*["'`]http/i;
+
 describe("patrones XSS prohibidos en el código del frontend", () => {
   it("hay fuentes que recorrer (el recorrido no pasa en vacío)", () => {
     expect(fuentes.length).toBeGreaterThan(10);
@@ -69,6 +73,13 @@ describe("patrones XSS prohibidos en el código del frontend", () => {
     expect(PROHIBIDOS.some(([, p]) => p.test("const evaluar = 1; medieval(2); setTimeout(() => 1, 5);"))).toBe(false);
   });
 
+  it("el detector de destinos reconoce asignaciones de navegación", () => {
+    for (const e of ["a.href = u;", "el.setAttribute('href', u);", "window.location = u;", "location = u;", "document.location = u;", "location.assign(u);", "window.open(u);"]) {
+      expect(DESTINOS_PROHIBIDOS.test(e), e).toBe(true);
+    }
+    expect(DESTINOS_PROHIBIDOS.test("const hrefs = 1; window.location.reload(); if (a.href === b) {}")).toBe(false);
+  });
+
   it("un href armado con una expresión solo puede ser un mailto: con una constante del propio sitio", () => {
     for (const f of fuentes) {
       const texto = readFileSync(f, "utf8");
@@ -78,17 +89,19 @@ describe("patrones XSS prohibidos en el código del frontend", () => {
     }
   });
 
-  it("la navegación hacia afuera con location o window.open vive solo en compartido/navegacion.ts, y quien la usa valida https", () => {
+  it("los destinos de navegación no se asignan con datos: ni .href =, ni setAttribute de href, ni location = fuera de compartido/navegacion.ts", () => {
     const navegacion = join("src", "compartido", "navegacion.ts");
     for (const f of fuentes) {
       const texto = readFileSync(f, "utf8");
-      if (f.endsWith(navegacion)) {
-        expect(texto).toMatch(/new URL\(url\)\.protocol === "https:"/);
-        continue;
-      }
-      expect(texto, relative(RAIZ, f)).not.toMatch(/\blocation\s*\.\s*(assign|replace|href\s*=[^=])|window\s*\.\s*open\s*\(|\bopen\s*\(\s*["'`]http/);
-      if (/irAUrlExterna\(/.test(texto)) expect(texto, relative(RAIZ, f)).toMatch(/esUrlHttps\(/);
+      if (f.endsWith(navegacion)) continue;
+      expect(texto, relative(RAIZ, f)).not.toMatch(DESTINOS_PROHIBIDOS);
     }
+  });
+
+  it("irAUrlExterna valida https dentro de la propia función, así ninguna llamada puede saltearlo", () => {
+    const texto = readFileSync(join(RAIZ, "src", "compartido", "navegacion.ts"), "utf8");
+    expect(texto).toMatch(/export function irAUrlExterna\([^)]*\)[^{]*\{[^}]*esUrlHttps\(url\)[^}]*throw[^}]*window\.location\.assign\(url\)/);
+    expect(texto).toMatch(/new URL\(url\)\.protocol === "https:"/);
   });
 });
 
@@ -104,6 +117,11 @@ describe("las reglas de ESLint frenan los patrones XSS", () => {
     ["new Function", "export function f(x: string) { return new Function(x); }"],
     ["setTimeout con texto", "export function f() { setTimeout('alert(1)', 1); }"],
     ["URL javascript:", "export const u = 'javascript:alert(1)';"],
+    ["asignación a .href de un elemento", "export function f(u: string) { const a = document.createElement('a'); a.href = u; a.click(); }"],
+    ["setAttribute href", "export function f(el: HTMLElement, u: string) { el.setAttribute('href', u); }"],
+    ["window.location = dato", "export function f(u: string) { window.location = u as unknown as Location; }"],
+    ["location = dato", "export function f(u: string) { location = u as unknown as Location; }"],
+    ["document.location = dato", "export function f(u: string) { document.location = u as unknown as Location; }"],
     ["href armado con un dato", "export const A = ({ u }: { u: string }) => <a href={u}>x</a>;"],
     ["href armado con una plantilla que no es mailto", "export const A = ({ u }: { u: string }) => <a href={`${u}/x`}>x</a>;"],
   ];
