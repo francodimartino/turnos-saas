@@ -43,6 +43,10 @@ class GoogleSimulado:
         self.red = red
         self.pedidos: list[httpx.Request] = []
 
+    @property
+    def revocaciones(self) -> list[httpx.Request]:
+        return [p for p in self.pedidos if str(p.url) == "https://oauth2.googleapis.com/revoke"]
+
     def _atender(self, request: httpx.Request) -> httpx.Response:
         self.pedidos.append(request)
         if self.red:
@@ -89,8 +93,10 @@ class ConnCalendar(ConnFalsa):
         self.profesionales[i] = {"tenant_id": tenant_id, "is_active": activo, "vinculado_a": vinculado_a}
         return i
 
-    def conectar(self, professional_id) -> None:
-        self.integraciones[professional_id] = {"id": uuid.uuid4(), "config": {}, "secret": None}
+    def conectar(self, professional_id, refresh_token: str | None = None) -> None:
+        """Deja al profesional conectado; con `refresh_token`, la integración trae credenciales legibles."""
+        secreto = None if refresh_token is None else json.dumps({"refresh_token": refresh_token})
+        self.integraciones[professional_id] = {"id": uuid.uuid4(), "config": {}, "secret": secreto}
 
     def sentencias_de_escritura_directa(self) -> list[str]:
         """INSERT/UPDATE/DELETE sobre `tenant_integrations` (no debería haber: se escribe solo por funciones SQL)."""
@@ -135,6 +141,12 @@ class ConnCalendar(ConnFalsa):
             integracion.update(config=json.loads(config), secret=secret)
             self.auditoria.append(("connect_google_calendar", professional_id))
             return integracion["id"]
+        if "get_integration_secret" in sql:
+            self.ejecutado.append((sql, args))
+            for integracion in self.integraciones.values():
+                if integracion["id"] == args[0]:
+                    return integracion["secret"]
+            return None
         if "find_integration" in sql:
             self.ejecutado.append((sql, args))
             integracion = self.integraciones.get(args[1])
