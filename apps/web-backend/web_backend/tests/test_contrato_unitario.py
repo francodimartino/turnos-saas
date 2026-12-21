@@ -234,6 +234,19 @@ def test_el_servicio_responde_ademas_301_204_y_los_errores_de_cambio_con_su_form
         assert "ErrorFueraDePlazoOut" in nombres and "ErrorOut" in nombres
 
 
+def test_reservar_declara_la_cabecera_de_idempotencia_y_sus_respuestas(contrato):
+    ops = {(m, r): op for m, r, op in _operaciones(contrato)}
+    op = ops[("post", "/negocios/{slug}/reservas")]
+    cabecera = [p for p in op["parameters"] if p["in"] == "header" and p["name"] == "Idempotency-Key"]
+    assert len(cabecera) == 1 and cabecera[0]["required"] is False
+    assert cabecera[0]["schema"]["format"] == "uuid"
+    assert "Idempotent-Replayed" in op["responses"]["201"]["headers"]
+    assert {"409", "422"} <= set(op["responses"])
+    # Los demás endpoints no la declaran: solo la reserva es idempotente.
+    otros = [o for (m, r), o in ops.items() if (m, r) != ("post", "/negocios/{slug}/reservas")]
+    assert not any(p["name"] == "Idempotency-Key" for o in otros for p in o.get("parameters", []))
+
+
 def _ruta_concreta(ruta: str, slug: str = "sol") -> str:
     return ruta.replace("{slug}", slug).replace("{reserva_id}", RESERVA)
 

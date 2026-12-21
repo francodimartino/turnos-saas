@@ -28,7 +28,7 @@ insert into definer_esperadas values
   ('reactivate_end_customer'), ('unir_end_customers'),
   ('borrar_sesiones_web_de_ficha_anonimizada'), ('cerrar_acceso_de_ficha_con_email_cambiado'),
   ('borrar_datos_web_de_tenant_purgado'),
-  ('podar_codigos_web_del_tenant'), ('podar_codigos_web_vencidos'),
+  ('podar_codigos_web_del_tenant'), ('podar_datos_web_vencidos'),
   ('podar_fallos_codigo_web_del_tenant'), ('borrar_fallos_codigo_web_de_tenant_purgado'),
   ('registrar_pedido_codigo_global'),
   ('podar_reservas_web_ip_del_tenant'), ('borrar_reservas_web_ip_de_tenant_purgado'),
@@ -45,8 +45,7 @@ insert into definer_esperadas values
 -- borrar_datos_web_de_tenant_purgado, podar_fallos_codigo_web_del_tenant, borrar_fallos_codigo_web_de_tenant_purgado,
 -- borrar_datos_web_de_tenant_purgado, podar_reservas_web_ip_del_tenant, borrar_reservas_web_ip_de_tenant_purgado,
 -- borrar_claves_reserva_web_de_tenant_purgado,
--- podar_codigos_web_del_tenant, podar_codigos_web_vencidos (esta se concede
--- cuando exista quien la llame), avisos_negocio_destinatarios_email, avisos_negocio_verificar_tenant,
+-- podar_codigos_web_del_tenant, avisos_negocio_destinatarios_email, avisos_negocio_verificar_tenant,
 -- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox),
 -- calendar_registrar_fallo (la usan registrar_fallo_calendar y claim_notification_outbox), calendar_turno_a_limpiar (la
 -- regla de qué evento puede tener un nombre que ya no debe estar: la usan las funciones de Calendar).
@@ -105,7 +104,8 @@ insert into esperado values
   ('cambiar_slug_tenant', 'platform_admin'),
   ('resolver_slug_tenant', 'web_reservas'),
   ('registrar_pedido_codigo_global', 'web_reservas'),
-  ('reclamar_clave_reserva_web', 'web_reservas');
+  ('reclamar_clave_reserva_web', 'web_reservas'),
+  ('podar_datos_web_vencidos', 'scheduler_job');
 
 -- Vistas de deteccion sobre pg_proc: se usan sobre el esquema real y, mas abajo, sobre una funcion
 -- de prueba mal hecha para comprobar que el meta-test realmente falla.
@@ -188,7 +188,7 @@ select ok(not has_function_privilege('scheduler_job', 'public.get_integration_se
   'scheduler_job no puede ejecutar get_integration_secret, find_integration ni claim_notification_outbox');
 select is(
   (select string_agg(fn, ',' order by fn) from v_acls where rol = 'scheduler_job'),
-  'expire_pending_bookings,prune_bot_sessions,prune_notification_outbox,revert_expired_booking_changes,tenants_con_vencimientos',
+  'expire_pending_bookings,podar_datos_web_vencidos,prune_bot_sessions,prune_notification_outbox,revert_expired_booking_changes,tenants_con_vencimientos',
   'scheduler_job ejecuta exactamente las funciones del job de vencimiento');
 -- purge_job conserva get_integration_secret; platform_admin ya no lo ejecuta ni anonimiza clientes
 select ok(has_function_privilege('purge_job', 'public.get_integration_secret(uuid)', 'execute')

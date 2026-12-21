@@ -44,21 +44,37 @@ describe("restricciones de seguridad del frontend", () => {
     }
   });
 
-  it("la CSP solo suma challenges.cloudflare.com en script-src y frame-src, sin aflojar el resto", () => {
+  it("la CSP es exactamente la esperada: el propio origen, su backend, Turnstile (solo script y frame) y el envío de errores a Sentry, sin unsafe-*", () => {
+    const config = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
+      headers: { headers: { key: string; value: string }[] }[];
+    };
+    const csp = config.headers.flatMap((h) => h.headers).find((h) => h.key === "Content-Security-Policy")?.value;
+    expect(csp).toBe(
+      "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
+        "connect-src 'self' https://admin-api.agendemos.ar https://*.ingest.us.sentry.io; " +
+        "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    );
+    expect(csp).not.toMatch(/unsafe-/);
+    expect(csp).not.toMatch(/connect-src[^;]*\shttps:(\s|;|$)/);
+  });
+
+  it("Turnstile solo está permitido en script-src y frame-src, sin aflojar el resto", () => {
     const config = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
       headers: { headers: { key: string; value: string }[] }[];
     };
     const csp = config.headers.flatMap((h) => h.headers).find((h) => h.key === "Content-Security-Policy")?.value ?? "";
-    const directivas: Record<string, string[]> = {};
-    for (const d of csp.split(";")) {
-      const [nombre = "", ...fuentesCsp] = d.trim().split(/\s+/);
-      directivas[nombre] = fuentesCsp;
-    }
+    const directivas = Object.fromEntries(
+      csp.split(";").map((d) => {
+        const [nombre = "", ...valores] = d.trim().split(/\s+/);
+        return [nombre, valores];
+      }),
+    ) as Record<string, string[]>;
     const CF = "https://challenges.cloudflare.com";
     expect(directivas["script-src"]).toEqual(["'self'", CF]);
     expect(directivas["frame-src"]).toEqual([CF]);
-    expect(directivas["default-src"]).toEqual(["'self'"]);
+    for (const nombre of ["default-src", "style-src", "img-src", "font-src", "connect-src"]) {
+      expect(directivas[nombre], nombre).not.toContain(CF);
+    }
     expect(directivas["frame-ancestors"]).toEqual(["'none'"]);
-    expect(csp).not.toContain("unsafe-eval");
   });
 });

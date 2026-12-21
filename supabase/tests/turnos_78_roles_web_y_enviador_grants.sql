@@ -171,7 +171,7 @@ insert into denegado values
   -- web_reservas: funciones sin EXECUTE
   ('web_reservas', 'select public.get_integration_secret(gen_random_uuid())', 'web_reservas no ejecuta get_integration_secret'),
   ('web_reservas', $q$select public.find_integration('telegram_bot')$q$, 'web_reservas no ejecuta find_integration'),
-  ('web_reservas', 'select public.podar_codigos_web_vencidos()', 'web_reservas no ejecuta podar_codigos_web_vencidos'),
+  ('web_reservas', 'select * from public.podar_datos_web_vencidos()', 'web_reservas no ejecuta podar_datos_web_vencidos'),
   ('web_reservas', 'select * from public.claim_notification_outbox()', 'web_reservas no ejecuta claim_notification_outbox'),
   ('web_reservas', 'select * from public.resolve_outbox_delivery(gen_random_uuid())', 'web_reservas no ejecuta resolve_outbox_delivery'),
   ('web_reservas', $q$select public.cambiar_slug_tenant(gen_random_uuid(), 'otro-slug')$q$, 'web_reservas no ejecuta cambiar_slug_tenant'),
@@ -284,7 +284,7 @@ insert into denegado values
   ('enviador', $q$select * from public.resolver_slug_tenant('roles-web-a')$q$, 'enviador no ejecuta resolver_slug_tenant'),
   ('enviador', 'select public.anonymize_end_customer(gen_random_uuid())', 'enviador no ejecuta anonymize_end_customer'),
   ('enviador', $q$select public.write_audit_log('accion')$q$, 'enviador no ejecuta write_audit_log'),
-  ('enviador', 'select public.podar_codigos_web_vencidos()', 'enviador no ejecuta podar_codigos_web_vencidos');
+  ('enviador', 'select * from public.podar_datos_web_vencidos()', 'enviador no ejecuta podar_datos_web_vencidos');
 
 select plan(35 + (select count(*)::int from denegado));
 

@@ -321,18 +321,18 @@ select is((select count(*) from public.codigos_web where codigo_hash = 'a8ef7569
   'el código nuevo y vigente se conserva');
 select is((select count(*) from public.codigos_web where codigo_hash = '6959097001d10501ac7d54c0bdb8db61420f658f2922cc26e46d536119a31126'), 1::bigint,
   'los códigos vigentes del tenant no se podan');
-select is(public.podar_codigos_web_vencidos(), 1, 'la poda global devuelve cuántos borró');
+select is((select codigos from public.podar_datos_web_vencidos()), 1, 'la poda global devuelve cuántos códigos borró');
 select is((select count(*) from public.codigos_web where codigo_hash = '880ff7555d80afac2c831045d1c8dbe64baa08a2580f307cd8c8c1d0453d9bc4'), 0::bigint,
   'la poda global borra el de más de una hora de cualquier tenant');
 select is((select count(*) from public.codigos_web where codigo_hash in ('ef68431537237acec9d9bb750717f9e34ca575cd018f35b8a69c15c44e5e41b0', '51c63883f90cbb17659c22e818b82b12b38cb89e5ea98e695388c621de13273a')), 2::bigint,
   'la poda global conserva los vencidos de hace 20 minutos');
 select is((select count(*) from public.codigos_web), 6::bigint, 'la poda global deja los de la última hora');
-select is(public.podar_codigos_web_vencidos(), 0, 'una segunda poda no encuentra nada');
-select ok(not has_function_privilege('bot_service', 'public.podar_codigos_web_vencidos()', 'EXECUTE')
-          and not has_function_privilege('dashboard_service', 'public.podar_codigos_web_vencidos()', 'EXECUTE')
-          and not has_function_privilege('scheduler_job', 'public.podar_codigos_web_vencidos()', 'EXECUTE')
-          and not has_function_privilege('anon', 'public.podar_codigos_web_vencidos()', 'EXECUTE'),
-  'nadie ejecuta la poda global todavía');
+select is((select codigos from public.podar_datos_web_vencidos()), 0, 'una segunda poda no encuentra nada');
+select ok(not has_function_privilege('bot_service', 'public.podar_datos_web_vencidos()', 'EXECUTE')
+          and not has_function_privilege('dashboard_service', 'public.podar_datos_web_vencidos()', 'EXECUTE')
+          and has_function_privilege('scheduler_job', 'public.podar_datos_web_vencidos()', 'EXECUTE')
+          and not has_function_privilege('anon', 'public.podar_datos_web_vencidos()', 'EXECUTE'),
+  'solo el job programado ejecuta la poda global');
 
 -- ---------------------------------------------------------------------------
 -- Anonimización de la ficha y purga del tenant

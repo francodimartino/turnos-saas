@@ -101,6 +101,17 @@ async def test_un_pack_no_disponible_levanta_sin_insertar_y_vuelve_al_savepoint(
     assert conn.sentencias[-1].startswith("rollback to savepoint")
 
 
+async def test_con_un_id_de_turno_lo_inserta_con_ese_id_y_sin_el_no_lo_manda():
+    turno = uuid.uuid4()
+    conn = ConnFalsa(fila=FILA)
+    await alta.crear_turno(conn, **DATOS, estado="confirmed", turno_id=turno)
+    assert alta.SQL_INSERTAR_TURNO_CON_ID in conn.sql and alta.SQL_INSERTAR_TURNO not in conn.sql
+    assert _palabras(conn) == ["savepoint", "lock", "escritura", "release"]
+    sin_id = ConnFalsa(fila=FILA)
+    await alta.crear_turno(sin_id, **DATOS, estado="confirmed")
+    assert alta.SQL_INSERTAR_TURNO in sin_id.sql and alta.SQL_INSERTAR_TURNO_CON_ID not in sin_id.sql
+
+
 async def test_sin_pack_no_se_toca_booking_packs():
     conn = ConnFalsa(fila=FILA)
     await alta.crear_turno(conn, **DATOS, estado="confirmed")
@@ -228,6 +239,7 @@ def test_el_modulo_declara_todas_sus_sentencias():
         "SQL_CONSUMIR_PACK",
         "SQL_CONTAR_RESERVAS",
         "SQL_INSERTAR_TURNO",
+        "SQL_INSERTAR_TURNO_CON_ID",
         "SQL_MOVER_TURNO",
         "SQL_LIBERAR_VENCIDOS",
     }
