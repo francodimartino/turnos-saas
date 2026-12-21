@@ -7,6 +7,7 @@ provoca interbloqueos. También el aislamiento entre dos negocios con los roles 
 
 import asyncio
 import uuid
+from datetime import timedelta
 
 import pytest
 
@@ -61,7 +62,7 @@ async def _sembrar(db, escenario, *, claves_vencidas=3, marca="x"):
     await db.execute("set session_replication_role = replica")
     try:
         for tenant in (escenario["a"], escenario["b"]):
-            for edad in ("2 hours", "5 minutes"):
+            for edad in (timedelta(hours=2), timedelta(minutes=5)):
                 await db.execute(
                     "insert into public.codigos_web (tenant_id, email_hash, codigo_hash, created_at, expira_at) "
                     "values ($1, repeat('1', 64), repeat('2', 64), now() - $2::interval, "
@@ -205,6 +206,7 @@ async def test_podas_y_reservas_simultaneas_no_se_traban_ni_fallan(conectar_como
     tareas = [_podar(c) for c in jobs] + [_reservar(c, i) for i, c in enumerate(webs)]
     resultados = await asyncio.wait_for(asyncio.gather(*tareas), timeout=60)  # una excepción (deadlock) hace fallar
     assert resultados[len(jobs) :] == ["nueva"] * len(webs)
+    await jobs[0].fetchrow(PODAR)  # sin nadie más trabajando: lo que quedó tomado en la carrera se poda ahora
     vencidas = await db_superuser.fetchval(
         "select count(*) from public.claves_reserva_web where created_at < now() - interval '24 hours'"
     )

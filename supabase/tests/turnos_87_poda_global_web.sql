@@ -250,7 +250,7 @@ insert into public.reservas_web_ip (tenant_id, ip_hash, created_at)
 select '00000000-0000-0000-0000-0000000087b1', repeat('9', 64), now() - interval '2 hours'
   from generate_series(1, 1500);
 insert into public.claves_reserva_web (tenant_id, end_customer_id, clave, booking_id, huella, created_at)
-select '00000000-0000-0000-0000-0000000087b1', '00000000-0000-0000-0000-0000000087f2', 'lote-' || g, gen_random_uuid(),
+select '00000000-0000-0000-0000-0000000087b1', '00000000-0000-0000-0000-0000000087f2', 'lote-' || lpad(g::text, 6, '0'), gen_random_uuid(),
        repeat('a', 64), now() - interval '3 days'
   from generate_series(1, 1200) g;
 reset session_replication_role;
