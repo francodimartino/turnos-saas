@@ -35,6 +35,7 @@ from web_backend.tests.test_integracion_acceso import _abrir_sesion, _cookie, _e
 from web_backend.tests.test_integracion_datos import _borrada, _con_origen  # noqa: E402
 
 TABLAS = (
+    "claves_reserva_web",
     "audit_log",
     "notification_outbox",
     "reservas_web_ip",
@@ -611,3 +612,236 @@ async def test_reservas_web_ip_no_guarda_nada_ligado_a_la_persona(servicio, esce
         "select ip_hash from public.reservas_web_ip where tenant_id = $1", escenario["a"]
     )
     assert fila["ip_hash"] == hash_ip_reserva(CLAVE_HMAC, escenario["a"], IP) and IP not in fila["ip_hash"]
+
+
+# --- Reservas idempotentes (cabecera `Idempotency-Key`) ---
+
+CLAVE = "3f2b8c1e-5a4d-4e6f-9b0a-1c2d3e4f5a6b"
+OTRA_CLAVE = "9d1c7a20-6b3e-4f81-8a52-0e4f6b7c8d9a"
+
+
+async def _reservar_con_clave(app, escenario, token, clave=CLAVE, *, slug=None, tenant=None, ip=IP, **cambios):
+    tenant = tenant or escenario["a"]
+    encabezados = {**_encabezados(ip), **_cookie(token, tenant)}
+    if clave is not None:
+        encabezados["Idempotency-Key"] = clave
+    return await http(app).post(
+        f"/negocios/{slug or escenario['slug_a']}/reservas", json=_cuerpo(escenario, **cambios), headers=encabezados
+    )
+
+
+async def _segundo_profesional(db, escenario) -> uuid.UUID:
+    """Otro profesional que atiende el mismo servicio, con la misma agenda (lo que ofrece 'cualquiera')."""
+    p = uuid.uuid4()
+    await db.execute(
+        "insert into public.professionals (id, tenant_id, name) values ($1, $2, 'Bruno')", p, escenario["a"]
+    )
+    await db.execute(
+        "insert into public.professional_services (tenant_id, professional_id, service_id, confirmation_mode) "
+        "values ($1, $2, $3, 'auto')",
+        escenario["a"],
+        p,
+        escenario["servicio_a"],
+    )
+    await db.execute(
+        "insert into public.availability_rules (tenant_id, professional_id, day_of_week, start_time, end_time) "
+        "values ($1, $2, 1, '09:00', '12:00')",
+        escenario["a"],
+        p,
+    )
+    return p
+
+
+async def test_el_reintento_con_la_misma_clave_devuelve_el_mismo_turno_sin_crear_otro(
+    servicio, escenario, db_superuser
+):
+    token = await _sesion(servicio, escenario)
+    primera = await _reservar_con_clave(servicio, escenario, token)
+    assert primera.status_code == 201, primera.text
+    assert "idempotent-replayed" not in primera.headers
+    asentado = [
+        await _contar(db_superuser, t, escenario["a"])
+        for t in ("bookings", "notification_outbox", "reservas_web_ip", "claves_reserva_web")
+    ]
+    assert asentado == [1, 3, 1, 1]
+    repetida = await _reservar_con_clave(servicio, escenario, token)
+    assert repetida.status_code == 201 and repetida.json() == primera.json()
+    assert repetida.headers["idempotent-replayed"] == "true"
+    assert [
+        await _contar(db_superuser, t, escenario["a"])
+        for t in ("bookings", "notification_outbox", "reservas_web_ip", "claves_reserva_web")
+    ] == asentado
+    clave = await db_superuser.fetchrow(
+        "select booking_id, clave from public.claves_reserva_web where tenant_id = $1", escenario["a"]
+    )
+    assert str(clave["booking_id"]) == primera.json()["id"] and clave["clave"] == CLAVE
+
+
+async def test_el_reintento_no_gasta_cupo_aunque_el_tope_por_ip_y_el_de_activos_esten_al_limite(
+    conectar_como, escenario, db_superuser
+):
+    app = await _app(conectar_como, limite_reservas_por_ip=1)
+    await db_superuser.execute(
+        "update public.tenants set settings = settings || '{\"booking_max_active_per_customer\": 1}'::jsonb "
+        "where id = $1",
+        escenario["a"],
+    )
+    token = await _sesion(app, escenario)
+    assert (await _reservar_con_clave(app, escenario, token)).status_code == 201
+    sin_clave = await _reservar_con_clave(app, escenario, token, None, inicio=_inicio("11:00"))
+    assert sin_clave.status_code in (409, 429)
+    repetida = await _reservar_con_clave(app, escenario, token)
+    assert repetida.status_code == 201 and repetida.headers["idempotent-replayed"] == "true"
+    assert await _contar(db_superuser, "bookings", escenario["a"]) == 1
+
+
+async def test_reintento_tras_un_corte_despues_del_commit_con_cualquiera_no_salta_al_siguiente_profesional(
+    servicio, escenario, db_superuser
+):
+    """El turno se confirmó pero la respuesta nunca llegó: el cliente reintenta con la misma clave. Ni con el mismo
+    pedido ni con el siguiente profesional de 'cualquiera' se crea un segundo turno."""
+    segundo = await _segundo_profesional(db_superuser, escenario)
+    token = await _sesion(servicio, escenario)
+    await _reservar_con_clave(servicio, escenario, token)  # la respuesta se pierde: nadie la lee
+    turno = await db_superuser.fetchrow(
+        "select id, professional_id from public.bookings where tenant_id = $1", escenario["a"]
+    )
+    mismo = await _reservar_con_clave(servicio, escenario, token)
+    assert mismo.status_code == 201 and mismo.json()["id"] == str(turno["id"])
+    siguiente = await _reservar_con_clave(servicio, escenario, token, profesional_id=str(segundo))
+    assert siguiente.status_code == 409 and siguiente.json()["detail"]["codigo"] == "clave_reutilizada"
+    filas = await db_superuser.fetch("select professional_id from public.bookings where tenant_id = $1", escenario["a"])
+    assert [f["professional_id"] for f in filas] == [turno["professional_id"]]
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [{"inicio": "otro"}, {"nombre": "Otra Persona"}, {"profesional_id": "otro"}],
+    ids=["inicio", "nombre", "profesional"],
+)
+async def test_la_misma_clave_con_otro_cuerpo_es_409_clave_reutilizada(servicio, escenario, db_superuser, cambio):
+    segundo = await _segundo_profesional(db_superuser, escenario)
+    token = await _sesion(servicio, escenario)
+    primera = await _reservar_con_clave(servicio, escenario, token)
+    cambio = {
+        k: (_inicio("11:00") if k == "inicio" else str(segundo) if k == "profesional_id" else v)
+        for k, v in cambio.items()
+    }
+    r = await _reservar_con_clave(servicio, escenario, token, **cambio)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "clave_reutilizada"
+    assert primera.json()["id"] not in r.text
+    assert await _contar(db_superuser, "bookings", escenario["a"]) == 1
+
+
+async def test_la_clave_de_otra_persona_o_de_otro_negocio_no_devuelve_turnos_ajenos(servicio, escenario, db_superuser):
+    ana = await _sesion(servicio, escenario)
+    beto = await _sesion(servicio, escenario, EMAIL_BETO)
+    de_ana = await _reservar_con_clave(servicio, escenario, ana)
+    de_beto = await _reservar_con_clave(servicio, escenario, beto, inicio=_inicio("11:00"))
+    assert de_beto.status_code == 201 and "idempotent-replayed" not in de_beto.headers
+    assert de_beto.json()["id"] != de_ana.json()["id"]
+    # Otro negocio, la misma clave: su propio turno, nunca el de A.
+    token_b = await _sesion(servicio, escenario, slug=escenario["slug_b"], tenant=escenario["b"])
+    de_b = await _reservar_con_clave(
+        servicio,
+        escenario,
+        token_b,
+        slug=escenario["slug_b"],
+        tenant=escenario["b"],
+        servicio_id=str(escenario["servicio_b"]),
+        profesional_id=str(escenario["profesional_b"]),
+    )
+    assert de_b.status_code == 201 and "idempotent-replayed" not in de_b.headers
+    assert de_b.json()["id"] not in (de_ana.json()["id"], de_beto.json()["id"])
+    assert await _contar(db_superuser, "claves_reserva_web", escenario["a"]) == 2
+    assert await _contar(db_superuser, "claves_reserva_web", escenario["b"]) == 1
+
+
+async def test_reintentos_simultaneos_con_la_misma_clave_crean_un_solo_turno(conectar_como, escenario, db_superuser):
+    apps = await _apps_concurrentes(conectar_como, 5)
+    token = await _sesion(apps[0], escenario)
+    respuestas = await asyncio.gather(*[_reservar_con_clave(app, escenario, token) for app in apps])
+    assert [r.status_code for r in respuestas] == [201] * 5
+    assert len({r.json()["id"] for r in respuestas}) == 1
+    assert sum("idempotent-replayed" not in r.headers for r in respuestas) == 1
+    assert await _contar(db_superuser, "bookings", escenario["a"]) == 1
+    assert await _contar(db_superuser, "claves_reserva_web", escenario["a"]) == 1
+    assert await _contar(db_superuser, "reservas_web_ip", escenario["a"]) == 1
+
+
+async def test_una_reserva_que_falla_no_deja_la_clave(servicio, escenario, db_superuser):
+    ana = await _sesion(servicio, escenario)
+    beto = await _sesion(servicio, escenario, EMAIL_BETO)
+    assert (await _reservar_con_clave(servicio, escenario, ana, OTRA_CLAVE)).status_code == 201
+    r = await _reservar_con_clave(servicio, escenario, beto)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "horario_ocupado"
+    assert await _contar(db_superuser, "claves_reserva_web", escenario["a"]) == 1
+    libre = await _reservar_con_clave(servicio, escenario, beto, inicio=_inicio("11:00"))
+    assert libre.status_code == 201 and await _contar(db_superuser, "claves_reserva_web", escenario["a"]) == 2
+
+
+@pytest.mark.parametrize("estado", ["cancelled", "completed"])
+async def test_si_el_turno_ya_no_esta_vigente_el_reintento_da_409_y_no_lo_presenta_como_reserva(
+    servicio, escenario, db_superuser, estado
+):
+    token = await _sesion(servicio, escenario)
+    primera = await _reservar_con_clave(servicio, escenario, token)
+    await db_superuser.execute("update public.bookings set status = $2 where tenant_id = $1", escenario["a"], estado)
+    r = await _reservar_con_clave(servicio, escenario, token)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "reserva_ya_no_vigente"
+    assert "idempotent-replayed" not in r.headers and primera.json()["id"] not in r.text
+    assert await _contar(db_superuser, "bookings", escenario["a"]) == 1
+
+
+@pytest.mark.parametrize("clave", ["", "abc", CLAVE + "0", CLAVE.replace("-", ""), "x" * 5000])
+async def test_una_clave_invalida_es_422_con_su_codigo_y_no_toca_la_base(servicio, escenario, db_superuser, clave):
+    token = await _sesion(servicio, escenario)
+    r = await _reservar_con_clave(servicio, escenario, token, clave)
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "clave_idempotencia_invalida"
+    assert await _contar(db_superuser, "bookings", escenario["a"]) == 0
+    assert await _contar(db_superuser, "claves_reserva_web", escenario["a"]) == 0
+
+
+async def test_si_el_turno_no_llega_a_insertarse_el_cierre_de_la_transaccion_da_409_y_no_500(
+    servicio, escenario, db_superuser, monkeypatch
+):
+    """La FK de la clave al turno se verifica al cerrar la transacción (23503): es un error de dominio."""
+    from turnos_dominio import alta  # noqa: PLC0415 - solo este test falsea el alta
+
+    async def sin_insertar(conn, **datos):
+        return alta.TurnoCreado(datos["turno_id"], datos["estado"], datos["pending_expires_at"])
+
+    async def sin_avisos(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr("web_backend.reservas.alta.crear_turno", sin_insertar)
+    monkeypatch.setattr("web_backend.reservas._avisar", sin_avisos)
+    token = await _sesion(servicio, escenario)
+    r = await _reservar_con_clave(servicio, escenario, token)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "reserva_no_completada"
+    assert await _contar(db_superuser, "bookings", escenario["a"]) == 0
+    assert await _contar(db_superuser, "claves_reserva_web", escenario["a"]) == 0
+
+
+async def test_la_poda_de_claves_vencidas_no_rompe_la_reserva(servicio, escenario, db_superuser):
+    """La poda global de cada llamada borra las claves de más de 24 horas, también las de otros negocios."""
+    token_b = await _sesion(servicio, escenario, slug=escenario["slug_b"], tenant=escenario["b"])
+    vieja = await _reservar_con_clave(
+        servicio,
+        escenario,
+        token_b,
+        OTRA_CLAVE,
+        slug=escenario["slug_b"],
+        tenant=escenario["b"],
+        servicio_id=str(escenario["servicio_b"]),
+        profesional_id=str(escenario["profesional_b"]),
+    )
+    assert vieja.status_code == 201
+    await db_superuser.execute(
+        "update public.claves_reserva_web set created_at = now() - interval '25 hours' where tenant_id = $1",
+        escenario["b"],
+    )
+    token = await _sesion(servicio, escenario)
+    assert (await _reservar_con_clave(servicio, escenario, token)).status_code == 201
+    assert await _contar(db_superuser, "claves_reserva_web", escenario["b"]) == 0
+    assert await _contar(db_superuser, "claves_reserva_web", escenario["a"]) == 1

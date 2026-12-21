@@ -10,6 +10,7 @@ contra Postgres con el rol `web_reservas`.
 import copy
 import json
 import math
+import re
 import uuid
 from datetime import datetime, time, timedelta, timezone
 
@@ -49,10 +50,16 @@ class EstadoReservas:
         self.bookings: list[dict] = []
         self.reservas_ip: list[dict] = []
         self.outbox: list[dict] = []
+        # (negocio, ficha, clave) -> huella y turno de la clave de idempotencia (la tabla `claves_reserva_web`)
+        self.claves: dict[tuple, dict] = {}
+        # Fuerza lo que responde `reclamar_clave_reserva_web` (por ejemplo `reintentar`), sin tocar la tabla.
+        self.resultado_forzado_clave: str | None = None
         self.canales_extra: dict[uuid.UUID, list[str]] = {}  # canales verificados además del email del acceso
         self.pila_savepoints: list[tuple] = []
         # Fragmento de SQL -> SQLSTATE que la base levanta al correr una sentencia que lo contenga (deadlock, caída...).
         self.fallas: dict[str, str] = {}
+        # Como `fallas`, pero falla una sola vez (un deadlock que el reintento supera).
+        self.fallas_una_vez: dict[str, str] = {}
         self.plantillas_que_fallan: set[str] = set()  # encolar una de estas plantillas corta la conexión
         self.inicio_tx: tuple = self._estado()
 
@@ -125,11 +132,12 @@ class EstadoReservas:
     # -- deshacer -------------------------------------------------------------------------------------------------
 
     def _estado(self) -> tuple:
-        return copy.deepcopy((self.fichas, self.bookings, self.reservas_ip, self.outbox)), len(self.acceso.auditoria)
+        datos = (self.fichas, self.bookings, self.reservas_ip, self.outbox, self.claves)
+        return copy.deepcopy(datos), len(self.acceso.auditoria)
 
     def _restaurar(self, instantanea: tuple) -> None:
         datos, auditoria = instantanea
-        self.fichas, self.bookings, self.reservas_ip, self.outbox = copy.deepcopy(datos)
+        self.fichas, self.bookings, self.reservas_ip, self.outbox, self.claves = copy.deepcopy(datos)
         del self.acceso.auditoria[auditoria:]
 
     def comenzar(self) -> None:
@@ -182,12 +190,22 @@ class EstadoReservas:
             return True
         return False
 
+    @staticmethod
+    def _error_de(falla) -> BaseException:
+        """El error de una falla programada: una excepción ya armada, la conexión caída o un SQLSTATE."""
+        if isinstance(falla, BaseException):
+            return falla
+        if falla == CONEXION_CAIDA:
+            return asyncpg.InterfaceError("conexión caída")
+        return ErrorDeBase(falla)
+
     def _falla(self, consulta_sql: str) -> None:
+        for fragmento in list(self.fallas_una_vez):
+            if fragmento in consulta_sql:
+                raise self._error_de(self.fallas_una_vez.pop(fragmento))
         for fragmento, sqlstate in self.fallas.items():
             if fragmento in consulta_sql:
-                if sqlstate == CONEXION_CAIDA:
-                    raise asyncpg.InterfaceError("conexión caída")
-                raise ErrorDeBase(sqlstate)
+                raise self._error_de(sqlstate)
 
     def fetchrow(self, consulta_sql: str, args: tuple):
         self._falla(consulta_sql)
@@ -231,6 +249,12 @@ class EstadoReservas:
             return self._contar(*args)
         if consulta_sql == alta.SQL_INSERTAR_TURNO:
             return self._insertar_turno(*args)
+        if consulta_sql == alta.SQL_INSERTAR_TURNO_CON_ID:
+            return self._insertar_turno(*args[:9], turno_id=args[9])
+        if consulta_sql == sql.SQL_RECLAMAR_CLAVE:
+            return self._reclamar_clave(*args)
+        if consulta_sql == sql.SQL_TURNO_DE_CLAVE:
+            return self._turno_de_clave(*args)
         if consulta_sql == avisos.SQL_FICHA_PARA_AVISO:
             return self._ficha_para_aviso(args[0])
         return NO_MANEJADA
@@ -341,7 +365,49 @@ class EstadoReservas:
         vencido = b["status"] == "pending" and b["pending_expires_at"] <= self.ahora
         return b["status"] != "cancelled" and not vencido
 
-    def _insertar_turno(self, tenant, ficha_id, servicio, profesional, inicio, fin, estado, vence, pack):
+    def _reclamar_clave(self, ficha_id, clave, huella, turno_id):
+        """Lo que decide `reclamar_clave_reserva_web` (sin la retención de 24 horas, que prueba pgTAP)."""
+        tenant = self._contexto()
+        if tenant is None:
+            raise ErrorDeBase("42501")
+
+        def fila(resultado, turno=None):
+            return {"resultado": resultado, "turno_id": turno}
+
+        if self.resultado_forzado_clave is not None:
+            return fila(self.resultado_forzado_clave)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", clave or ""):
+            return fila("clave_invalida")
+        if not re.fullmatch(r"[0-9a-f]{64}", huella or ""):
+            return fila("huella_invalida")
+        if ficha_id is None or turno_id is None:
+            return fila("pedido_invalido")
+        ficha = self.ficha(ficha_id)
+        if ficha is None or ficha["tenant_id"] != tenant:
+            return fila("ficha_inexistente")
+        existente = self.claves.get((tenant, ficha_id, clave))
+        if existente is None:
+            self.claves[(tenant, ficha_id, clave)] = {"huella": huella, "turno_id": turno_id}
+            return fila("nueva", turno_id)
+        if existente["huella"] == huella:
+            return fila("repetida", existente["turno_id"])
+        return fila("conflicto")
+
+    def _turno_de_clave(self, tenant, turno_id, ficha_id):
+        b = self._turno(tenant, turno_id)
+        if b is None or b["end_customer_id"] != ficha_id:
+            return None
+        pareja = self.catalogo[(tenant, b["professional_id"], b["service_id"])]
+        return {
+            "estado": b["status"],
+            "servicio": pareja["servicio"],
+            "profesional": pareja["profesional"],
+            "inicio": b["inicio"],
+            "fin": b["fin"],
+            "vence_en": b["pending_expires_at"],
+        }
+
+    def _insertar_turno(self, tenant, ficha_id, servicio, profesional, inicio, fin, estado, vence, pack, turno_id=None):
         if not self._visible(tenant):
             raise PermissionError("la RLS rechaza el alta de otro negocio")
         for b in self.bookings:
@@ -354,7 +420,7 @@ class EstadoReservas:
             ):
                 raise ErrorDeBase("23P01")
         fila = {
-            "id": uuid.uuid4(),
+            "id": turno_id or uuid.uuid4(),
             "tenant_id": tenant,
             "end_customer_id": ficha_id,
             "service_id": servicio,
