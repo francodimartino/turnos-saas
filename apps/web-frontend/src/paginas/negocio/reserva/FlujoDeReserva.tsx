@@ -7,7 +7,7 @@ import { cerrarSesion, consultarSesion } from "../../../api/sesion";
 import { mensajeAlCerrarSesion } from "../../../compartido/mensajesDeError";
 import { PasoCodigo } from "../../../compartido/acceso/PasoCodigo";
 import { useAccesoPorCodigo } from "../../../compartido/acceso/useAccesoPorCodigo";
-import { useTurnstile } from "../../../compartido/acceso/WidgetTurnstile";
+import { useTurnstile, type ResultadoDeEnvio } from "../../../compartido/acceso/WidgetTurnstile";
 import type { Negocio } from "../../../api/negocios";
 import { VERSION_POLITICA } from "../../../politica";
 import { describirInstante, fechaEnZona, fechaLarga, horaEnZona, instanteDe } from "../../../compartido/horarios/fechas";
@@ -228,18 +228,18 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
     titulo.current?.focus();
   }, [claveDeFoco]);
 
-  const alPedirCodigo = async (token: string | null): Promise<boolean> => {
+  const alPedirCodigo = async (token: string | null): Promise<ResultadoDeEnvio> => {
     const encontrados = validarDatos(datos, { email: true });
     if (Object.keys(encontrados).length > 0) {
       conErrores(encontrados);
-      return false;
+      return "sin_enviar";
     }
     setErrores({});
     setMensaje(null);
     const fallo = await acceso.pedir(normalizarEmail(datos.email) ?? "", token);
-    if (fallo === null) return true;
+    if (fallo === null) return "enviado";
     conErrores(fallo.campoEmail ? { email: fallo.mensaje } : {}, fallo.campoEmail ? null : fallo.mensaje);
-    return false;
+    return "rechazado";
   };
 
   const alConfirmarFicha = () => {
@@ -396,14 +396,14 @@ function DatosConVerificacion({
   mensaje: string | null;
   enviando: boolean;
   enfocar: { campo: CampoDelFormulario } | null;
-  onEnviar: (token: string | null) => Promise<boolean>;
+  onEnviar: (token: string | null) => Promise<ResultadoDeEnvio>;
   cambiar: ReactNode;
 }) {
   const turnstile = useTurnstile();
   const enviar = async () => {
-    const enviado = await onEnviar(turnstile.token);
-    // El token se usa una sola vez: tras un intento que no salió, hace falta uno nuevo.
-    if (!enviado) turnstile.reiniciar();
+    if (turnstile.activo && turnstile.token === null) return;
+    // El token se gasta al llegar al servidor: una validación local fallida lo conserva, y solo un intento rechazado pide uno nuevo.
+    turnstile.tras(await onEnviar(turnstile.token));
   };
   return (
     <>

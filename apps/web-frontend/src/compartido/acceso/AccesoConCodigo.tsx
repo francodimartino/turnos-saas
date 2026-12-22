@@ -3,7 +3,7 @@ import { CampoEmail, ID_CAMPO_EMAIL } from "./CampoEmail";
 import { normalizarEmail } from "./codigo";
 import { PasoCodigo } from "./PasoCodigo";
 import { useAccesoPorCodigo } from "./useAccesoPorCodigo";
-import { useTurnstile } from "./WidgetTurnstile";
+import { useTurnstile, type ResultadoDeEnvio } from "./WidgetTurnstile";
 
 interface Props {
   slug: string;
@@ -44,21 +44,21 @@ export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, canjear }
       error={errorEmail}
       mensaje={mensaje ?? aviso}
       enviando={acceso.enviando}
-      onEnviar={async (token) => {
+      onEnviar={async (token): Promise<ResultadoDeEnvio> => {
         const normalizado = normalizarEmail(email);
         if (normalizado === null) {
           setErrorEmail(email.trim() === "" ? "Escribí tu email." : "El email no es válido. Revisá que tenga la forma nombre@ejemplo.com.");
           setMensaje(null);
           document.getElementById(ID_CAMPO_EMAIL)?.focus();
-          return false;
+          return "sin_enviar";
         }
         setErrorEmail(undefined);
         setMensaje(null);
         const fallo = await acceso.pedir(normalizado, token);
-        if (fallo === null) return true;
+        if (fallo === null) return "enviado";
         if (fallo.campoEmail) setErrorEmail(fallo.mensaje);
         else setMensaje(fallo.mensaje);
-        return false;
+        return "rechazado";
       }}
     />
   );
@@ -80,14 +80,15 @@ function FormularioDeIngreso({
   error: string | undefined;
   mensaje: string | null;
   enviando: boolean;
-  onEnviar: (token: string | null) => Promise<boolean>;
+  onEnviar: (token: string | null) => Promise<ResultadoDeEnvio>;
 }) {
   const turnstile = useTurnstile();
   const alEnviar = async (e: FormEvent) => {
     e.preventDefault();
     if (enviando) return;
-    // El token se usa una sola vez: tras un intento que no salió, hace falta uno nuevo.
-    if (!(await onEnviar(turnstile.token))) turnstile.reiniciar();
+    if (turnstile.activo && turnstile.token === null) return;
+    // El token se gasta al llegar al servidor: una validación local fallida lo conserva, y solo un intento rechazado pide uno nuevo.
+    turnstile.tras(await onEnviar(turnstile.token));
   };
   return (
     <form className="formulario" noValidate onSubmit={(e) => void alEnviar(e)}>
