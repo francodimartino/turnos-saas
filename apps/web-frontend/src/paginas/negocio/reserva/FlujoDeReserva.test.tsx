@@ -1162,9 +1162,11 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
   it("\"No soy yo\" descarta el intento: la próxima reserva lleva otra clave", async () => {
     const RED = { status: 503, cuerpo: { detail: { codigo: "servicio_no_disponible", mensaje: "x" } } } satisfies RespuestaFalsa;
     const b = backend({
-      [SESION]: [CON_EMAIL, CON_EMAIL, SIN_SESION, CON_EMAIL],
-      [RESERVAS]: [RED, reservaOut()],
+      [SESION]: [CON_EMAIL],
+      [RESERVAS]: [RED, RED, reservaOut()],
       [CERRAR]: [CERRADA],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
     });
     await llegarAlFormulario();
     await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
@@ -1176,8 +1178,16 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
     await userEvent.click(screen.getByRole("button", { name: "Cambiar el horario" }));
     await userEvent.click(await screen.findByRole("button", { name: "Reservar este horario" }));
     await userEvent.click(await screen.findByRole("button", { name: "No soy yo" }));
-    expect(await screen.findByRole("button", { name: "Enviarme el código" })).toBeInTheDocument();
+    await screen.findByRole("button", { name: "Enviarme el código" });
     expect(b.cuantas(CERRAR)).toBe(1);
+    await escribirDatos();
+    await enviarDatos();
+    await escribirCodigo("123456");
+    await confirmarCodigo();
+    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    const claves = claveDe(b);
+    expect(claves).toHaveLength(3);
+    expect(claves[2]).not.toBe(primera);
   });
 
   it("si cerrar la sesión falla, avisa y la pantalla no queda trabada: se puede reintentar o confirmar", async () => {

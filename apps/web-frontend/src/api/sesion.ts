@@ -6,17 +6,23 @@ export type SesionIniciada = Esquemas["SesionIniciadaOut"];
 
 const rutaNegocio = (slug: string) => `/negocios/${encodeURIComponent(slug)}`;
 
+/** Estado de la sesión del negocio. `emailEnmascarado` ya viene enmascarado del servidor: se muestra tal cual. */
+export interface SesionConsultada {
+  autenticada: boolean;
+  emailEnmascarado: string | null;
+}
+
 /**
  * `GET /negocios/{slug}/sesion`: ¿la persona ya tiene sesión en este negocio? La sesión es una cookie `HttpOnly` que el
  * navegador manda sola: acá solo se pregunta, nunca se lee. Un 401 `sesion_invalida` es "no hay sesión" (no un error);
  * cualquier otro fallo sigue siendo un error.
  */
-export async function consultarSesion(slug: string, senal?: AbortSignal): Promise<boolean> {
+export async function consultarSesion(slug: string, senal?: AbortSignal): Promise<SesionConsultada> {
   try {
     const sesion = await solicitar<Esquemas["SesionActualOut"]>(`${rutaNegocio(slug)}/sesion`, { senal });
-    return sesion.autenticada;
+    return { autenticada: sesion.autenticada, emailEnmascarado: sesion.autenticada ? (sesion.email_enmascarado ?? null) : null };
   } catch (e) {
-    if (e instanceof ErrorApi && e.estado === 401) return false;
+    if (e instanceof ErrorApi && e.estado === 401) return { autenticada: false, emailEnmascarado: null };
     throw e;
   }
 }

@@ -68,11 +68,3 @@ export function mensajeAlListar(e: unknown): string {
   if (e instanceof ErrorApi && e.estado === 503) return conEspera("El servicio no está disponible en este momento.", e);
   return "No pudimos cargar tus turnos. Probá de nuevo en unos instantes.";
 }
-
-/** Por qué no se pudo cerrar la sesión. */
-export function mensajeAlCerrarSesion(e: unknown): string {
-  const red = deRed(e);
-  if (red !== null) return `No pudimos cerrar la sesión. ${red}`;
-  if (e instanceof ErrorApi && e.estado === 503) return conEspera("No pudimos cerrar la sesión.", e);
-  return "No pudimos cerrar la sesión. Probá de nuevo en unos instantes.";
-}

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router-dom";
 import { ErrorApi } from "../../../api/cliente";
 import { reservar, type Reserva } from "../../../api/reservas";
-import { consultarSesion } from "../../../api/sesion";
+import { cerrarSesion, consultarSesion } from "../../../api/sesion";
+import { mensajeAlCerrarSesion } from "../../../compartido/mensajesDeError";
 import { PasoCodigo } from "../../../compartido/acceso/PasoCodigo";
 import { useAccesoPorCodigo } from "../../../compartido/acceso/useAccesoPorCodigo";
 import { useTurnstile } from "../../../compartido/acceso/WidgetTurnstile";
@@ -16,6 +17,7 @@ import {
   normalizarNombre,
   validarDatos,
   type CampoDelFormulario,
+  DATOS_VACIOS,
   type DatosDelFormulario,
   type ErroresDelFormulario,
 } from "./datos";
@@ -32,8 +34,8 @@ type Paso =
   | { tipo: "error_sesion" }
   /** Sin sesión: nombre, teléfono, email y aceptación, con la verificación anti-bots. */
   | { tipo: "datos" }
-  /** Con sesión: solo falta confirmar. */
-  | { tipo: "confirmar" }
+  /** Con sesión: solo falta confirmar. `email` es el enmascarado que mandó el servidor (null si no vino). */
+  | { tipo: "confirmar"; email: string | null }
   /** Con sesión, pero la ficha necesita nombre, teléfono o la aceptación de la política. */
   | { tipo: "datos_ficha" }
   | { tipo: "reservando" }
@@ -103,8 +105,8 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
   useEffect(() => {
     const c = new AbortController();
     consultarSesion(slug, c.signal).then(
-      (hay) => {
-        if (!c.signal.aborted) setPaso({ tipo: hay ? "confirmar" : "datos" });
+      (sesion) => {
+        if (!c.signal.aborted) setPaso(sesion.autenticada ? { tipo: "confirmar", email: sesion.emailEnmascarado } : { tipo: "datos" });
       },
       () => {
         if (!c.signal.aborted) setPaso({ tipo: "error_sesion" });
@@ -138,6 +140,21 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
     setMensaje(texto);
     const primero = ORDEN_DE_CAMPOS.find((c) => campos[c] !== undefined);
     if (primero !== undefined) setEnfocar({ campo: primero });
+  };
+
+  /** "No soy yo": cierra la sesión y empieza de cero (datos, intento y su clave). Si el cierre falla, sigue en la misma pantalla con el aviso. */
+  const noSoyYo = async (senal: AbortSignal) => {
+    try {
+      await cerrarSesion(slug, senal);
+    } catch (e) {
+      if (!senal.aborted) setMensaje(mensajeAlCerrarSesion(e));
+      return;
+    }
+    if (senal.aborted) return;
+    intento.olvidar();
+    onDatos(DATOS_VACIOS);
+    acceso.pedirOtro();
+    ir({ tipo: "datos" });
   };
 
   const hacerReserva = async (senal: AbortSignal) => {
@@ -296,10 +313,24 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
       case "confirmar":
         return (
           <>
-            <p>Ya ingresaste a este negocio con tu email. Revisá el turno y confirmalo.</p>
+            {paso.email === null ? (
+              <p className="quien-reserva">Ya ingresaste en este dispositivo</p>
+            ) : (
+              <p className="quien-reserva">
+                Vas a reservar como <strong>{paso.email}</strong>
+              </p>
+            )}
+            {mensaje !== null && (
+              <p role="alert" className="mensaje-error">
+                {mensaje}
+              </p>
+            )}
             <p className="acciones">
               <button type="button" className="boton" disabled={ocupado} onClick={() => void ejecutar(hacerReserva)}>
                 Confirmar la reserva
+              </button>
+              <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={() => void ejecutar(noSoyYo)}>
+                No soy yo
               </button>
               {cambiar}
             </p>

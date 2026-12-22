@@ -24,3 +24,11 @@ export function deRed(e: unknown): string | null {
 export function conEspera(base: string, e: ErrorApi): string {
   return e.reintentarEnSeg === null ? `${base} Probá de nuevo en unos instantes.` : `${base} Probá de nuevo en ${textoEspera(e.reintentarEnSeg)}.`;
 }
+
+/** Por qué no se pudo cerrar la sesión. */
+export function mensajeAlCerrarSesion(e: unknown): string {
+  const red = deRed(e);
+  if (red !== null) return `No pudimos cerrar la sesión. ${red}`;
+  if (e instanceof ErrorApi && e.estado === 503) return conEspera("No pudimos cerrar la sesión.", e);
+  return "No pudimos cerrar la sesión. Probá de nuevo en unos instantes.";
+}

@@ -51,6 +51,11 @@ Rutas:
 1. **Sesión.** `GET /negocios/{slug}/sesion` (`consultarSesion` en `src/api/sesion.ts`): un 401 es "no hay sesión". Con sesión
    se saltea el código y solo se confirma; si la ficha no tiene nombre, teléfono o la aceptación de la política (422
    `datos_requeridos` o `consentimiento_requerido`) se pide ese formulario, sin email.
+   Para que en un dispositivo compartido se sepa con quién se reserva, la pantalla muestra "Vas a reservar como" y el
+   `email_enmascarado` que manda el servidor (se muestra tal cual: la web nunca recibe ni vuelve a enmascarar el email
+   completo); si viene `null` dice "Ya ingresaste en este dispositivo". "No soy yo" llama a `POST /sesion/cerrar`
+   (`cerrarSesion`), descarta lo escrito y el intento con su `Idempotency-Key` y vuelve al ingreso (datos, código); si el cierre falla, avisa
+   en la misma pantalla y deja reintentar o confirmar. Nada de esto usa `sessionStorage` ni `localStorage`.
 2. **Datos y consentimiento** (sin sesión): nombre, teléfono, email y la casilla de la política (sin marcar, con enlace a
    `/privacidad` en otra pestaña para no perder lo escrito; se manda `VERSION_POLITICA`). El teléfono se normaliza a E.164
    argentino con las mismas reglas del servidor (`telefono.ts`, contrastado caso por caso con `normalizar_e164`) y el email
