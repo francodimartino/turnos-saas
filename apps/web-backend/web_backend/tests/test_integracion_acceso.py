@@ -246,7 +246,10 @@ async def test_la_lectura_renueva_el_ultimo_uso_una_vez_por_hora(servicio, escen
     antes = await db_superuser.fetchval("select ultimo_uso_at from public.sesiones_web")
     assert (await http(servicio).get(url, headers=_cookie(token, escenario["a"]))).status_code == 200
     assert await db_superuser.fetchval("select ultimo_uso_at from public.sesiones_web") == antes  # menos de una hora
-    await db_superuser.execute("update public.sesiones_web set ultimo_uso_at = now() - interval '2 hours'")
+    await db_superuser.execute(
+        "update public.sesiones_web set created_at = now() - interval '3 hours', "
+        "expira_at = now() + interval '30 days' - interval '3 hours', ultimo_uso_at = now() - interval '2 hours'"
+    )
     assert (await http(servicio).get(url, headers=_cookie(token, escenario["a"]))).status_code == 200
     assert await db_superuser.fetchval("select now() - ultimo_uso_at < interval '1 minute' from public.sesiones_web")
 
