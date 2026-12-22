@@ -16,6 +16,7 @@ pytestmark = pytest.mark.integracion
 asyncpg = pytest.importorskip("asyncpg")
 
 from platform_calendar import EventoNoLimpiado  # noqa: E402
+from turnos_negocio.calendario import id_evento_de_turno  # noqa: E402
 
 from dashboard_backend.tests.soporte import ORIGEN, http, token  # noqa: E402
 from dashboard_backend.tests.soporte_clientes import app_clientes, fabrica_de  # noqa: E402
@@ -391,7 +392,7 @@ async def test_anonimizar_conserva_los_confirmed_cancela_los_pending_y_limpia_el
     r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escenario, "owner"))
     assert r.status_code == 200, r.text
     assert r.json()["sin_cliente_identificable"] is True
-    assert r.json()["calendario"] == {"estado": "ok", "eventos": 1, "no_limpiados": 0}
+    assert r.json()["calendario"] == {"estado": "ok", "eventos": 2, "no_limpiados": 0}
 
     fila = await db_superuser.fetchrow(
         "select phone, name, extra_data, deleted_at from public.end_customers where id = $1", cid
@@ -403,7 +404,11 @@ async def test_anonimizar_conserva_los_confirmed_cancela_los_pending_y_limpia_el
     }
     assert estados[turnos["confirmado"]] == "confirmed"
     assert estados[turnos["pendiente"]] == "cancelled"
-    assert calendario.pares == [(turnos["integracion"], turnos["evento"])]
+    # el pending cancelado nunca guardó id: se prueba con su id determinístico
+    assert sorted(calendario.pares, key=lambda par: par[1]) == sorted(
+        [(turnos["integracion"], turnos["evento"]), (turnos["integracion"], id_evento_de_turno(turnos["pendiente"]))],
+        key=lambda par: par[1],
+    )
 
     # El borrado deja constancia en audit_log (la hace la función SQL), con el tenant_user como actor.
     audit = await db_superuser.fetchrow(
@@ -434,7 +439,7 @@ async def test_los_eventos_no_limpiados_se_registran_en_audit_log_sin_pii(dashbo
 
     r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escenario, "owner"))
     assert r.status_code == 200
-    assert r.json()["calendario"] == {"estado": "ok", "eventos": 1, "no_limpiados": 1}
+    assert r.json()["calendario"] == {"estado": "ok", "eventos": 2, "no_limpiados": 1}
     filas = await db_superuser.fetch(
         "select entity, entity_id, metadata from public.audit_log where action = 'calendar_scrub_failed' "
         "and tenant_id = $1",
@@ -462,9 +467,13 @@ async def test_sin_google_configurado_se_anonimiza_igual_y_queda_el_motivo_de_co
         "select metadata from public.audit_log where action = 'calendar_scrub_failed' and tenant_id = $1",
         escenario["a"],
     )
-    assert [json.loads(f["metadata"]) for f in filas] == [
-        {"event_id": turnos["evento"], "motivo": "configuracion_calendar"}
-    ]
+    assert sorted((json.loads(f["metadata"]) for f in filas), key=lambda m: m["event_id"]) == sorted(
+        [
+            {"event_id": turnos["evento"], "motivo": "configuracion_calendar"},
+            {"event_id": id_evento_de_turno(turnos["pendiente"]), "motivo": "configuracion_calendar"},
+        ],
+        key=lambda m: m["event_id"],
+    )
 
 
 async def test_los_permisos_viejos_ya_no_alcanzan_para_gestionar_ni_anonimizar(dashboard, escenario):

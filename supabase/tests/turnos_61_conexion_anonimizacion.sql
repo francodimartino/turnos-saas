@@ -129,11 +129,13 @@ select is((select count(*) from public.bookings where tenant_id = '00000000-0000
 select is((select string_agg(t.google_calendar_event_id, ',' order by t.google_calendar_event_id)  -- 18
              from public.calendar_scrub_targets_core(
                '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'staff') t),
-  'evt-x-1,evt-x-2,evt-x-3', 'con end_customer_id devuelve todos los eventos de ese cliente (pasados y futuros)');
+  '00000000000000000000000000000301,00000000000000000000000000000302,evt-x-1,evt-x-2,evt-x-3',
+  'con end_customer_id devuelve todos los eventos de ese cliente (pasados y futuros); los turnos cancelados sin id guardado salen con su id determinístico');
 select is((select string_agg(t.integration_id::text, ',' order by t.google_calendar_event_id)  -- 19
              from public.calendar_scrub_targets_core(
                '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'staff') t),
-  '00000000-0000-0000-0000-0000000000f1,00000000-0000-0000-0000-0000000000f1',
+  '00000000-0000-0000-0000-0000000000f1,00000000-0000-0000-0000-0000000000f1,'
+  || '00000000-0000-0000-0000-0000000000f1,00000000-0000-0000-0000-0000000000f1',
   'cada evento viene con la integración de google_calendar de su profesional');
 select is((select count(*) from public.calendar_scrub_targets_core(  -- 20
               '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'staff') t
@@ -141,7 +143,8 @@ select is((select count(*) from public.calendar_scrub_targets_core(  -- 20
   'sin integración del profesional el par se devuelve con integration_id null (el caller registra calendar_scrub_failed)');
 select is((select string_agg(t.google_calendar_event_id, ',' order by t.google_calendar_event_id)  -- 21
              from public.calendar_scrub_targets_core('00000000-0000-0000-0000-0000000000a1', null, 'bot') t),
-  'evt-x-1,evt-x-2,evt-x-3,evt-y-1', 'sin end_customer_id devuelve todos los del tenant');
+  '00000000000000000000000000000301,00000000000000000000000000000302,evt-x-1,evt-x-2,evt-x-3,evt-y-1',
+  'sin end_customer_id devuelve todos los del tenant');
 select is((select count(*) from public.calendar_scrub_targets_core(  -- 22
               '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c4', 'staff')), 0::bigint,
   'un end_customer de otro tenant no devuelve nada');
@@ -159,7 +162,7 @@ select throws_ok(  -- 25
   '42501', null, 'sin contexto de tenant (vacío) también se rechaza');
 select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000000a2', true);
 select is((select count(*) from public.calendar_scrub_targets_core(  -- 26
-              '00000000-0000-0000-0000-0000000000a1', null, 'platform_admin')), 4::bigint,
+              '00000000-0000-0000-0000-0000000000a1', null, 'platform_admin')), 6::bigint,
   'platform_admin cruza tenants (como anonymize_end_customer)');
 
 -- rechazo 2: purge_job ('system') solo sobre tenants inactive con el período vencido
