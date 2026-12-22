@@ -108,8 +108,8 @@ select is((select array_agg(a.attname::text order by k.ord)
   array['tenant_id', 'end_customer_id', 'clave'], 'la unicidad es por (negocio, ficha, clave)');  -- 3
 select ok((select relrowsecurity from pg_class where oid = 'public.claves_reserva_web'::regclass),
   'la tabla tiene RLS activada');  -- 4
-select policies_are('public', 'claves_reserva_web', array['tenant_isolation'],
-  'solo la policy de aislamiento por negocio');  -- 5
+select policies_are('public', 'claves_reserva_web', array['tenant_isolation', 'dueno_cruza_negocios'],
+  'solo la policy de aislamiento por negocio y la del dueño de la tabla (FORCE RLS)');  -- 5
 select ok((select p.prosecdef
                   and exists (select 1 from unnest(p.proconfig) c where c in ('search_path=""', 'search_path='))
              from pg_proc p

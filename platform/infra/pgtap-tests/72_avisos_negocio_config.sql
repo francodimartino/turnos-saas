@@ -108,8 +108,9 @@ select ok((select relrowsecurity from pg_class where oid = 'public.avisos_negoci
 select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'avisos_negocio_config'  -- 3
                    and policyname = 'tenant_isolation'),
   'avisos_negocio_config tiene la policy tenant_isolation');
-select is((select count(*) from pg_policies where schemaname = 'public' and tablename = 'avisos_negocio_config'),  -- 4
-  1::bigint, 'avisos_negocio_config no tiene más policies que tenant_isolation');
+select is((select count(*) from pg_policies where schemaname = 'public' and tablename = 'avisos_negocio_config'  -- 4
+            and policyname <> 'dueno_cruza_negocios'),
+  1::bigint, 'avisos_negocio_config no tiene más policies que tenant_isolation (salvo la del dueño de la tabla, FORCE RLS)');
 select is(  -- 5
   (select string_agg(attname::text, ',' order by attnum) from pg_attribute
     where attrelid = 'public.avisos_negocio_config'::regclass and attnum > 0 and not attisdropped),

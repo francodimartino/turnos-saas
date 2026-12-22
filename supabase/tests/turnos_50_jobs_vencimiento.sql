@@ -287,7 +287,7 @@ select is(
   (select count(*)::int from pg_proc
     where pronamespace = 'public'::regnamespace
       and proname in ('expire_pending_bookings', 'prune_bot_sessions', 'record_notification_attempt')
-      and (not prosecdef or proconfig is distinct from array['search_path=""'])),
+      and (not prosecdef or not (coalesce(proconfig, '{}'::text[]) @> array['search_path=""']))),
   0, 'las tres son SECURITY DEFINER con search_path vacío');
 
 select is(

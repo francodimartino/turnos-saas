@@ -51,8 +51,9 @@ select is(
   'created_at,email_hash,id', 'pedidos_codigo_web_global no tiene tenant_id: solo id, email_hash y created_at');  -- 1
 select ok((select relrowsecurity from pg_class where oid = 'public.pedidos_codigo_web_global'::regclass),
   'tiene RLS activada');  -- 2
-select is((select count(*) from pg_policies where schemaname = 'public' and tablename = 'pedidos_codigo_web_global'),
-  0::bigint, 'y ninguna policy: nadie que no sea el dueño la ve');  -- 3
+select is((select count(*) from pg_policies where schemaname = 'public' and tablename = 'pedidos_codigo_web_global'
+            and policyname <> 'dueno_cruza_negocios'),
+  0::bigint, 'y ninguna policy salvo la del dueño (FORCE RLS): nadie que no sea el dueño la ve');  -- 3
 select throws_ok($$insert into public.pedidos_codigo_web_global (email_hash) values ('ana@ejemplo.test')$$,
   '23514', null, 'un email en claro se rechaza');  -- 4
 select throws_ok($$insert into public.pedidos_codigo_web_global (email_hash) values (repeat('A', 64))$$,
