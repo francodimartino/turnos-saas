@@ -34,7 +34,7 @@ ROLES_LOGIN = (
 # terminar en un error con diagnóstico, nunca colgar el job hasta el límite del CI.
 # - lock_timeout: la base corta cualquier espera de candado a los 30 s.
 # - idle_in_transaction_session_timeout: la base mata la sesión que dejó una transacción abierta y libera sus candados.
-# - command_timeout: el cliente corta cualquier comando de estas conexiones a los 150 s (la poda de 100.000 filas llega a ~60 s).
+# - command_timeout: el cliente corta cualquier comando de estas conexiones a los 150 s (la poda grande llega a ~60 s).
 # - tope por test (watchdog): si igual algo se cuelga, el proceso vuelca la traza de todos los hilos y termina.
 TOPE_ESPERA_CANDADO = "30s"
 TOPE_TRANSACCION_OCIOSA = "60s"
