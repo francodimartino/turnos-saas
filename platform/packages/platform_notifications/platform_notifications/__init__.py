@@ -23,6 +23,7 @@ from platform_notifications.errores import (
     ErrorEnvio,
     IntegracionNoConfigurada,
 )
+from platform_notifications.esquema_telegram import UpdateInvalido
 from platform_notifications.outbox import (
     CompletadorOutbox,
     CompletadorOutboxFuncion,
@@ -55,6 +56,7 @@ __all__ = [
     "RegistradorIntentos",
     "SinRegistro",
     "TelegramAdapter",
+    "UpdateInvalido",
     "adapter_telegram_del_tenant",
     "base_url_api",
     "completar_sin_lanzar",

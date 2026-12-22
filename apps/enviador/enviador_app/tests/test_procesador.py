@@ -322,6 +322,68 @@ async def test_una_plantilla_que_no_es_un_aviso_de_turno_se_descarta():
     assert (await _procesar(proc, f)).motivo == "plantilla_desconocida" and tg.pedidos == []
 
 
+# --- Payload (`params`) inválido ----------------------------------------------------------------------------------
+
+SECRETO_EN_PARAMS = "dato-personal-que-no-debe-salir"
+PARAMS_INVALIDOS = [
+    pytest.param("{}", id="objeto_vacio"),
+    pytest.param("[]", id="lista"),
+    pytest.param("null", id="nulo"),
+    pytest.param("no es json", id="no_es_json"),
+    pytest.param(json.dumps({"booking_id": SECRETO_EN_PARAMS}), id="booking_id_mal_formado"),
+    pytest.param(json.dumps({"booking_id": 7, "inicio": SECRETO_EN_PARAMS}), id="tipos_erroneos"),
+    pytest.param(json.dumps({"booking_id": str(uuid.uuid4()), "inicio": "2031-03-01T10:00:00"}), id="inicio_sin_zona"),
+    pytest.param(json.dumps({"booking_id": str(uuid.uuid4()), "relleno": "x" * 100_000}), id="enorme"),
+]
+
+
+@pytest.mark.parametrize("params", PARAMS_INVALIDOS)
+@pytest.mark.parametrize("plantilla", ["turno_confirmado", "aviso_negocio_reserva", "sincronizacion_calendar"])
+async def test_un_payload_invalido_va_directo_a_failed_sin_gastar_reintentos_ni_enviar(params, plantilla):
+    f = {**fila(TENANT, plantilla, intentos=1), "params": params}
+    m = _mundo((f, [telegram(), email()]))
+    reportes = Reportes()
+    proc, tg, correo = _procesador(m, reportes=reportes)
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("descartada", "payload_invalido")
+    # `failed` de una vez (nunca `pending` con reintento, aunque queden reclamos) y el motivo no lleva datos
+    assert _cierre(m, f) == ("failed", "payload_invalido", None, str(TENANT))
+    assert tg.pedidos == [] and correo.enviados == [] and m.entregas == {}
+    assert m.lecturas == []  # ni siquiera se consultó el turno ni los destinatarios
+    assert SECRETO_EN_PARAMS not in repr(reportes.items)
+
+
+async def test_el_payload_invalido_se_registra_sin_datos_personales(caplog):
+    f = {**fila(TENANT), "params": json.dumps({"booking_id": SECRETO_EN_PARAMS})}
+    m = _mundo((f, [telegram()]))
+    proc, _, _ = _procesador(m)
+    with caplog.at_level(logging.INFO, logger="enviador_app.procesador"):
+        await _procesar(proc, f)
+    (registro,) = [r for r in caplog.records if r.getMessage() == "outbox_payload_invalido"]
+    assert registro.campos_invalidos == ["booking_id"] and registro.outbox_id == str(f["id"])
+    assert SECRETO_EN_PARAMS not in caplog.text
+
+
+async def test_un_payload_invalido_no_frena_a_la_fila_siguiente():
+    mala = {**fila(TENANT), "params": "{}"}
+    buena = fila(TENANT)
+    m = _mundo((mala, [telegram()]), (buena, [telegram()]))
+    proc, tg, _ = _procesador(m)
+    assert (await _procesar(proc, mala)).motivo == "payload_invalido"
+    assert (await _procesar(proc, buena)).tipo == "enviada"
+    assert tg.chats == [CHAT]
+
+
+async def test_los_campos_de_mas_en_los_params_no_impiden_el_envio():
+    f = {
+        **fila(TENANT),
+        "params": json.dumps({"booking_id": str(uuid.uuid4()), "inicio": "2031-03-01T10:00:00+00:00", "nuevo": [1]}),
+    }
+    m = _mundo((f, [telegram()]))
+    proc, tg, _ = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada" and tg.chats == [CHAT]
+
+
 # --- Fila reclamada por otra instancia / cierre -------------------------------------------------------------------
 
 

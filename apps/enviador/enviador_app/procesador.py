@@ -15,6 +15,8 @@ Cierre de la fila (varios canales por fila):
 - sin reclamos disponibles, o solo con fallos permanentes: `sent` si al menos un canal entregó (el canal que falló
   queda `failed` en `entregas` y, en avisos al cliente, en `notifications_log`), `failed` si ninguno entregó
   (visible en el panel);
+- `params` que no cumplen el esquema (`turnos_negocio.parametros_aviso`): `failed` con `payload_invalido` en la primera
+  pasada, antes de leer nada y sin reintentos; la cola sigue con las demás filas;
 - sin a quién avisar (turno inexistente, tenant inactivo, ficha anonimizada, sin canal verificado ni email del
   negocio, plantilla desconocida): `failed` con el motivo, sin contar como fallo del servicio;
 - una fila de sincronización con Google Calendar no envía nada: la atiende `SincronizadorCalendario` (un solo "canal"
@@ -71,9 +73,10 @@ from platform_secrets import crear_almacen
 from platform_tenancy import tenant_tx
 from turnos_negocio import (
     PLANTILLA_SINCRONIZACION_CALENDARIO,
+    ParametrosDeAvisoInvalidos,
     asunto_aviso_turno,
-    inicio_del_aviso,
     mensaje_aviso_turno,
+    validar_parametros_del_aviso,
 )
 
 from enviador_app.calendario import MOTIVO_INESPERADO, FalloCalendario, SincronizadorCalendario
@@ -156,6 +159,7 @@ class CredencialesDelLote:
 
 CODIGO_SIN_INTEGRACION = "sin_integracion"
 CODIGO_PLAZO = "plazo"
+MOTIVO_PAYLOAD_INVALIDO = "payload_invalido"
 CODIGO_LECTURA_TOKEN = "lectura_token"  # noqa: S105 - código de un motivo, no una credencial
 _CODIGO_HTTP_PERMANENTE = re.compile(r"http_4\d\d")
 
@@ -297,7 +301,28 @@ class ProcesadorOutbox:
     async def _descartar(self, fila: Any, motivo: str) -> SalidaFila:
         return SalidaFila("descartada" if await self._cerrar(fila, "failed", motivo) else "cerrada", motivo)
 
+    async def _descartar_por_payload(self, fila: Any, invalido: ParametrosDeAvisoInvalidos) -> SalidaFila:
+        """`params` que no cumplen el esquema: la fila va directo a `failed` (la cuarentena del outbox), sin gastar
+        reintentos ni tocar a nadie, y la cola sigue. El motivo es fijo; el registro nombra campos, no valores."""
+        log.error(
+            "outbox_payload_invalido",
+            extra={
+                "tenant_id": str(fila["tenant_id"]),
+                "outbox_id": str(fila["id"]),
+                "motivo": MOTIVO_PAYLOAD_INVALIDO,
+                "campos_invalidos": invalido.campos,
+            },
+        )
+        self._reportar(
+            "un aviso del outbox tiene un payload inválido", motivo=MOTIVO_PAYLOAD_INVALIDO, tenant_id=fila["tenant_id"]
+        )
+        return await self._descartar(fila, MOTIVO_PAYLOAD_INVALIDO)
+
     async def procesar(self, fila: Any, credenciales: CredencialesDelLote) -> SalidaFila:
+        try:
+            parametros = validar_parametros_del_aviso(fila)
+        except ParametrosDeAvisoInvalidos as invalido:
+            return await self._descartar_por_payload(fila, invalido)
         destinos, entregas = await self._leer(fila)
         if not destinos:
             return await self._descartar(fila, "turno_inexistente")  # sin turno, o la fila ya no estaba `pending`
@@ -316,7 +341,7 @@ class ProcesadorOutbox:
             fila["template"],
             servicio=turno["service_name"],
             profesional=turno["professional_name"],
-            inicio=inicio_del_aviso(fila, turno),
+            inicio=parametros.inicio or turno["starts_at"],
             vence=turno["pending_expires_at"],
         )
         if texto is None:

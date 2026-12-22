@@ -1,4 +1,7 @@
-"""Implementación sobre Google Calendar API v3 y OAuth2, con `httpx` inyectable (sin SDK)."""
+"""Implementación sobre Google Calendar API v3 y OAuth2, con `httpx` inyectable (sin SDK).
+
+Toda respuesta de Google se valida contra un esquema antes de usarse (`respuestas`): una respuesta ilegible, enorme o
+de otra forma es un `ErrorOAuth` o un `ErrorCalendar`, nunca una excepción suelta."""
 
 import base64
 import hashlib
@@ -35,6 +38,13 @@ from platform_calendar.interfaz import (
     ResultadoSync,
     ServicioCalendario,
     TextoNeutro,
+)
+from platform_calendar.respuestas import (
+    RespuestaEvento,
+    RespuestaIlegible,
+    RespuestaToken,
+    leer_evento,
+    leer_token,
 )
 
 URL_AUTORIZACION = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -130,7 +140,7 @@ class CalendarioGoogle(ServicioCalendario):
         except Exception:
             raise ErrorEstadoOAuth("state inválido o vencido") from None
 
-    async def _pedir_token(self, datos: dict[str, str]) -> dict[str, Any]:
+    async def _pedir_token(self, datos: dict[str, str]) -> RespuestaToken:
         enviado = {**datos, "client_id": self._config.client_id, "client_secret": self._config.client_secret}
         try:
             resp = await self._http.post(URL_TOKEN, data=enviado)
@@ -138,9 +148,9 @@ class CalendarioGoogle(ServicioCalendario):
             raise ErrorRedCalendar("no se pudo contactar a Google") from None
         if resp.status_code == 200:
             try:
-                return dict(resp.json())
-            except ValueError:
-                raise ErrorOAuth("respuesta de Google ilegible") from None
+                return leer_token(resp)
+            except RespuestaIlegible as error:
+                raise ErrorOAuth(str(error)) from None
         if datos["grant_type"] == "refresh_token" and resp.status_code in (400, 401):
             raise ErrorTokenVencido("el refresh_token ya no es válido: hay que reconectar Google")
         raise ErrorOAuth(f"Google rechazó el pedido de token ({resp.status_code})")
@@ -154,8 +164,8 @@ class CalendarioGoogle(ServicioCalendario):
         resp = await self._pedir_token(
             {"grant_type": "authorization_code", "code": code, "redirect_uri": self._config.redirect_uri}
         )
-        refresh = resp.get("refresh_token")
-        if not isinstance(refresh, str) or not refresh:
+        refresh = resp.refresh_token
+        if not refresh:
             raise ErrorOAuth("Google no entregó refresh_token (reconectar con consentimiento)")
         return await self._almacen.guardar_profesional(
             estado.professional_id,
@@ -209,18 +219,17 @@ class CalendarioGoogle(ServicioCalendario):
         except ErrorTokenVencido:
             self.descartar_token(integration_id)  # revocada (invalid_grant): no queda ningún token vivo en la caché
             raise
-        token = resp.get("access_token")
-        if not isinstance(token, str) or not token:
+        if not resp.access_token:
             raise ErrorOAuth("Google no entregó access_token")
-        acceso = Secreto(token)
-        self._tokens[integration_id] = (acceso, self._reloj() + float(resp.get("expires_in", 0)) - MARGEN_TOKEN_SEG)
+        acceso = Secreto(resp.access_token)
+        self._tokens[integration_id] = (acceso, self._reloj() + float(resp.expires_in) - MARGEN_TOKEN_SEG)
         return acceso
 
     # --- Eventos -------------------------------------------------------------------------------------------
 
     async def _evento(
         self, integration_id: uuid.UUID, metodo: str, event_id: str | None = None, cuerpo: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> RespuestaEvento:
         token = await self.token_de_acceso(integration_id)
         url = URL_EVENTOS + ("/" + quote(event_id, safe="") if event_id else "")
         try:
@@ -234,9 +243,9 @@ class CalendarioGoogle(ServicioCalendario):
         if resp.status_code >= 400:
             raise ErrorApiCalendar(resp.status_code)
         try:
-            return dict(resp.json()) if resp.content else {}
-        except ValueError:
-            return {}
+            return leer_evento(resp)
+        except RespuestaIlegible as error:
+            raise ErrorCalendar(str(error)) from None
 
     @staticmethod
     def _cuerpo_evento(e: EventoCalendario) -> dict[str, Any]:
@@ -261,8 +270,8 @@ class CalendarioGoogle(ServicioCalendario):
                 await self._evento(integration_id, "PUT", evento.id_a_crear, cuerpo)
             return evento.id_a_crear
         resp = await self._evento(integration_id, "POST", cuerpo=cuerpo)
-        event_id = resp.get("id")
-        if not isinstance(event_id, str) or not event_id:
+        event_id = resp.id
+        if not event_id:
             raise ErrorCalendar("Google no devolvió el id del evento")
         return event_id
 

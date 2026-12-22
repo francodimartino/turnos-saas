@@ -31,9 +31,16 @@ from turnos_negocio.avisos import (
     plantillas_conocidas,
     plantillas_negocio,
 )
+from turnos_negocio.parametros_aviso import (
+    ParametrosAviso,
+    ParametrosDeAvisoInvalidos,
+    validar_parametros_del_aviso,
+)
 from turnos_negocio.zona import ZONA_HORARIA
 
 __all__ = [
+    "ParametrosAviso",
+    "ParametrosDeAvisoInvalidos",
     "PLANTILLA_AVISO_NEGOCIO_APROBACION",
     "PLANTILLA_AVISO_NEGOCIO_CANCELACION",
     "PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO",
@@ -61,4 +68,5 @@ __all__ = [
     "plantillas_cliente",
     "plantillas_conocidas",
     "plantillas_negocio",
+    "validar_parametros_del_aviso",
 ]
