@@ -54,7 +54,7 @@ Render no tiene salida IPv6, y la conexión directa de Supabase es solo IPv6 en 
 - El código ya usa `statement_cache_size=0`, que el pooler en modo transacción exige (el bot y los jobs lo fijan
   solos; en `dashboard-backend` y `admin-backend` lo fija `DB_STATEMENT_CACHE_SIZE=0`, ya puesto en el Blueprint).
 
-Formato: `postgresql://<rol>.<ref>:<contraseña>@<host-del-pooler>:6543/postgres`. La contraseña es la que se asignó
+Formato: `postgresql://<rol>.<ref>:<contraseña>@<host-del-pooler>:6543/postgres?sslmode=require`. La contraseña es la que se asignó
 al rol en el paso 2 del primer deploy; si tiene caracteres especiales va codificada como URL.
 
 ## Variables de entorno por servicio
