@@ -479,7 +479,8 @@ async def test_un_payload_invalido_va_a_failed_sin_gastar_reintentos_y_no_frena_
     bot.pedidos.clear()
     await env.ciclo(asyncio.Event())
     assert bot.pedidos == []
-    assert all((await _fila(db_superuser, id_))["attempts"] == 1 for id_ in ids_invalidos.values())
+    for id_ in ids_invalidos.values():
+        assert (await _fila(db_superuser, id_))["attempts"] == 1
 
 
 async def test_una_sincronizacion_de_calendar_sin_booking_id_va_a_failed_sin_tocar_google(
