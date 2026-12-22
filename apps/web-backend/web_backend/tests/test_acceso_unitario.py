@@ -1103,6 +1103,73 @@ async def test_una_sesion_revocada_o_vencida_da_401_y_borra_la_cookie(estado):
     assert borrada.value == "" and borrada["max-age"] == "0"
 
 
+async def _sesion_en(segundos_despues):
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    pool.conn.acceso.avanzar(segundos_despues)
+    return app, pool, token
+
+
+async def _estado_de_sesion(app, token):
+    return (await http(app).get("/negocios/sol/sesion", headers=_con_cookie(token))).status_code
+
+
+@pytest.mark.parametrize(
+    ("pasado", "esperado"),
+    [
+        (14 * 86400 - 3600, 200),  # 13 días y 23 horas sin uso
+        (14 * 86400, 401),  # 14 días justos sin uso
+        (14 * 86400 + 1, 401),
+    ],
+)
+async def test_la_sesion_vence_a_los_14_dias_sin_uso(pasado, esperado):
+    app, _, token = await _sesion_en(pasado)
+    assert await _estado_de_sesion(app, token) == esperado
+
+
+async def test_usar_la_sesion_cada_dia_la_mantiene_hasta_los_30_dias_absolutos():
+    app, pool, token = await _sesion_en(0)
+    for _ in range(29):
+        pool.conn.acceso.avanzar(86400)
+        assert await _estado_de_sesion(app, token) == 200  # 1..29 días desde la creación, usada a diario
+    pool.conn.acceso.avanzar(86400 - 1)
+    assert await _estado_de_sesion(app, token) == 200  # 29 días y 23 h 59 min 59 s
+    pool.conn.acceso.avanzar(1)
+    assert await _estado_de_sesion(app, token) == 401  # 30 días justos: vence aunque se haya usado ayer
+
+
+async def test_la_lectura_renueva_el_ultimo_uso_a_lo_sumo_una_vez_por_hora():
+    app, pool, token = await _sesion_en(0)
+    acceso_falso = pool.conn.acceso
+    assert await _estado_de_sesion(app, token) == 200
+    assert acceso_falso.renovaciones == 0  # recién creada: el último uso es de ahora
+    acceso_falso.avanzar(3600)
+    assert await _estado_de_sesion(app, token) == 200
+    assert acceso_falso.renovaciones == 0  # una hora justa: todavía no
+    acceso_falso.avanzar(1)
+    for _ in range(3):
+        assert await _estado_de_sesion(app, token) == 200
+    assert acceso_falso.renovaciones == 1  # la primera lectura pasada la hora la renovó; las demás no escriben
+    acceso_falso.avanzar(3601)
+    assert await _estado_de_sesion(app, token) == 200
+    assert acceso_falso.renovaciones == 2
+
+
+async def test_renovar_el_ultimo_uso_no_renueva_la_verificacion_del_codigo():
+    app, pool, token = await _sesion_en(3 * 3600)
+    assert await _estado_de_sesion(app, token) == 200  # renueva el último uso
+    sesion = pool.conn.acceso.sesiones[0]
+    assert sesion["ultimo_uso_seg"] == pool.conn.acceso.reloj_seg
+    assert sesion["verificada_seg"] == 0  # el código sigue siendo el del ingreso: ver o borrar datos pide uno nuevo
+
+
+async def test_una_sesion_vencida_por_inactividad_o_antiguedad_no_se_renueva():
+    app, pool, token = await _sesion_en(14 * 86400)
+    assert await _estado_de_sesion(app, token) == 401
+    assert pool.conn.acceso.renovaciones == 0
+    assert consultas_acceso.SQL_RENOVAR_USO_SESION not in [sql for sql, _ in pool.conn.ejecutado]
+
+
 @pytest.mark.parametrize("cookie", [None, "", "corto", "x" * 44, "!" * 43, "a.b" * 15])
 async def test_sin_cookie_o_con_un_token_mal_formado_da_401_sin_consultar_la_base(cookie):
     app, pool = app_de_prueba()

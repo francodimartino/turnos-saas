@@ -139,7 +139,7 @@ def test_el_sql_del_acceso_solo_escribe_las_columnas_que_el_rol_puede_escribir()
         "fallos_codigo_web": {"insert": {"tenant_id", "email_hash", "ip_hash"}},
         "sesiones_web": {
             "insert": {"tenant_id", "end_customer_id", "token_hash", "expira_at"},
-            "update": {"revocada_at"},
+            "update": {"revocada_at", "ultimo_uso_at"},
         },
         "end_customers": {"insert": {"tenant_id", "name", "phone", "email"}},
         "canales_cliente": {
@@ -161,7 +161,7 @@ def test_el_sql_del_acceso_solo_escribe_las_columnas_que_el_rol_puede_escribir()
             encontradas += 1
         if "do update" in sql:
             assert set(re.findall(r"set (\w+) =", sql)) <= permitidas["canales_cliente"]["update"], nombre
-    assert encontradas == 10
+    assert encontradas == 11
     todas = " ".join(getattr(consultas_acceso, n) for n in dir(consultas_acceso) if n.startswith("SQL_"))
     assert not re.search(r"select\s+\*", todas, re.IGNORECASE) and "delete from" not in todas.lower()
 

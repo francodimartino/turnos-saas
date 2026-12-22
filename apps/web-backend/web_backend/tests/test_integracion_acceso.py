@@ -227,6 +227,40 @@ async def test_una_sesion_vencida_da_401(servicio, escenario, db_superuser):
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida"
 
 
+async def test_una_sesion_sin_uso_14_dias_da_401_y_a_13_dias_23_horas_vale(servicio, escenario, db_superuser):
+    token = await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
+    url = f"/negocios/{escenario['slug_a']}/sesion"
+    await db_superuser.execute(
+        "update public.sesiones_web set created_at = now() - interval '20 days', "
+        "ultimo_uso_at = now() - interval '13 days 23 hours', expira_at = now() + interval '10 days'"
+    )
+    assert (await http(servicio).get(url, headers=_cookie(token, escenario["a"]))).status_code == 200
+    await db_superuser.execute("update public.sesiones_web set ultimo_uso_at = now() - interval '14 days'")
+    r = await http(servicio).get(url, headers=_cookie(token, escenario["a"]))
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida"
+
+
+async def test_la_lectura_renueva_el_ultimo_uso_una_vez_por_hora(servicio, escenario, db_superuser):
+    token = await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
+    url = f"/negocios/{escenario['slug_a']}/sesion"
+    antes = await db_superuser.fetchval("select ultimo_uso_at from public.sesiones_web")
+    assert (await http(servicio).get(url, headers=_cookie(token, escenario["a"]))).status_code == 200
+    assert await db_superuser.fetchval("select ultimo_uso_at from public.sesiones_web") == antes  # menos de una hora
+    await db_superuser.execute("update public.sesiones_web set ultimo_uso_at = now() - interval '2 hours'")
+    assert (await http(servicio).get(url, headers=_cookie(token, escenario["a"]))).status_code == 200
+    assert await db_superuser.fetchval("select now() - ultimo_uso_at < interval '1 minute' from public.sesiones_web")
+
+
+async def test_una_sesion_de_30_dias_vence_aunque_se_haya_usado_hoy(servicio, escenario, db_superuser):
+    token = await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
+    await db_superuser.execute(
+        "update public.sesiones_web set created_at = now() - interval '30 days', "
+        "expira_at = now(), ultimo_uso_at = now()"
+    )
+    r = await http(servicio).get(f"/negocios/{escenario['slug_a']}/sesion", headers=_cookie(token, escenario["a"]))
+    assert r.status_code == 401
+
+
 # --- Código: intentos, uso único y vencimiento ----------------------------------------------------------------------
 
 

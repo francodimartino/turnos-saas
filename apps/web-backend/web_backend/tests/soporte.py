@@ -15,6 +15,7 @@ from platform_tenancy.testing import TransaccionPorExecute
 from turnos_email import ConfigEmail
 from turnos_proteccion_login import ConfigIp
 
+from web_backend import consultas_acceso as sql_acceso
 from web_backend.app import crear_app
 from web_backend.config import (
     REINTENTOS_EMAIL,
@@ -113,6 +114,8 @@ class ConnFalsa(TransaccionPorExecute):
         elif sql == "ROLLBACK":
             self.reservas.deshacer()
         self.reservas.execute(sql, args)
+        if sql == sql_acceso.SQL_RENOVAR_USO_SESION:
+            self.acceso.renovar_uso(*args)
         if "app.current_tenant_id" in sql:
             self.acceso.fijar_contexto(*args)
         elif sql in ("COMMIT", "ROLLBACK"):

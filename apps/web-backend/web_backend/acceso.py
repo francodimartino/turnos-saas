@@ -387,12 +387,15 @@ async def verificar_codigo(
 
 
 async def sesion_vigente(conn: Any, tenant_id: uuid.UUID, token: str | None) -> SesionVigente | None:
-    """La sesión de un token en este negocio. `None` si el token no existe aquí, está revocado o venció."""
+    """La sesión de un token en este negocio. `None` si el token no existe aquí, está revocado o venció (14 días sin uso
+    o 30 desde su creación). Si el último uso tiene más de una hora, lo renueva: a lo sumo una escritura por hora."""
     if not token_con_forma_valida(token):
         return None
     fila = await conn.fetchrow(sql.SQL_SESION_VIGENTE, tenant_id, hash_token(str(token)))
     if fila is None:
         return None
+    if fila["renovar"]:
+        await conn.execute(sql.SQL_RENOVAR_USO_SESION, fila["id"], tenant_id)
     return SesionVigente(
         fila["id"], fila["end_customer_id"], int(fila["expira_en_seg"]), int(fila["verificada_hace_seg"])
     )

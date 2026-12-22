@@ -170,14 +170,27 @@ values ($1, $2, $3, now() + interval '30 days')
 returning id
 """
 
-# Una sesión vale si no está revocada ni vencida. Se busca por el hash del token y el negocio de la ruta: un token de
-# otro negocio no se encuentra. `expira_en_seg` y `verificada_hace_seg` (cuánto pasó desde el último código verificado
-# de la sesión: el del ingreso o el de la última re-autenticación) los calcula la base con su reloj.
+# Una sesión vale si no está revocada, no venció y se cumplen las dos duraciones: menos de 14 días sin uso y menos de 30
+# días desde que se creó (`sesion_web_vigente` de la base es la única definición). Se busca por el hash del token y el
+# negocio de la ruta: un token de otro negocio no se encuentra. `expira_en_seg` es lo que falta para el tope absoluto,
+# `verificada_hace_seg` cuánto pasó desde el último código verificado de la sesión (el del ingreso o el de la última
+# re-autenticación) y `renovar` si el último uso tiene más de una hora (entonces se registra de nuevo). Todo con el
+# reloj de la base.
 SQL_SESION_VIGENTE = """
-select id, end_customer_id, floor(extract(epoch from (expira_at - now())))::int as expira_en_seg,
-       floor(extract(epoch from (now() - codigo_verificado_at)))::int as verificada_hace_seg
+select id, end_customer_id,
+       floor(extract(epoch from (least(expira_at, created_at + interval '30 days') - now())))::int as expira_en_seg,
+       floor(extract(epoch from (now() - codigo_verificado_at)))::int as verificada_hace_seg,
+       ultimo_uso_at < now() - interval '1 hour' as renovar
 from public.sesiones_web
-where tenant_id = $1 and token_hash = $2 and revocada_at is null and expira_at > now()
+where tenant_id = $1 and token_hash = $2
+  and public.sesion_web_vigente(created_at, ultimo_uso_at, expira_at, revocada_at)
+"""
+
+# Registra el uso de la sesión. A lo sumo una vez por hora: la condición evita escribir (y bloquear la fila) en cada
+# lectura y, si dos lecturas simultáneas la renuevan a la vez, la segunda no cambia nada.
+SQL_RENOVAR_USO_SESION = """
+update public.sesiones_web set ultimo_uso_at = now()
+where id = $1 and tenant_id = $2 and revocada_at is null and ultimo_uso_at < now() - interval '1 hour'
 """
 
 SQL_REVOCAR_SESION = """
