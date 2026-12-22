@@ -12,10 +12,11 @@ La RI de las claves foráneas no pasa por RLS.
 ## Excepciones: funciones que cruzan negocios a propósito
 
 Estas funciones no tienen contexto de negocio (o lo tienen de otro negocio) por diseño. Cada una declara una capacidad
-en su definición (`set app.cruza_negocios = '<capacidad>'`; vale mientras corre la función y lo que ella llame, y se
+en su definición (`set application_name = 'cruza_negocios:<capacidad>'`; vale mientras corre la función y lo que ella llame, y se
 restaura al salir), y cada tabla que esa capacidad necesita tiene una policy solo para el dueño de la tabla
-(`pg_has_role(current_user, <dueño>, 'USAGE')`) que acepta esa capacidad. Un rol de aplicación no es el dueño: fijar la
-variable no le abre nada. Una función nueva que cruce negocios sin declarar la capacidad no ve ninguna fila (falla
+(`pg_has_role(current_user, <dueño>, 'USAGE')`) que acepta esa capacidad. Se usa `application_name` y no una variable personalizada porque Postgres no deja a un rol sin superusuario fijar
+una variable personalizada en la configuración de una función. Un rol de aplicación no es el dueño: fijar el
+valor no le abre nada, y la capacidad en curso se ve en `pg_stat_activity` y en los logs. Una función nueva que cruce negocios sin declarar la capacidad no ve ninguna fila (falla
 cerrada), y una que la declare sin estar en esta lista hace fallar el pgTAP `turnos_94_force_rls.sql`.
 
 Capacidades:
@@ -101,7 +102,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
   las migraciones tiene ese atributo en la plataforma (el `postgres` de Supabase lo suele tener), FORCE no cambia nada para
   él: las policies de esta página son la defensa para el día que el dueño no lo tenga. El pgTAP `turnos_94` lo prueba
   reasignando tablas y funciones a un rol propio sin `BYPASSRLS`.
-- **Función nueva que cruza negocios:** declarar la capacidad en su `create function` (`set app.cruza_negocios = '...'`),
+- **Función nueva que cruza negocios:** declarar la capacidad en su `create function` (`set application_name = 'cruza_negocios:...'`),
   agregarla a la lista de esta página, de `supabase/tests/turnos_94_force_rls.sql` y de una migración que la fije (si se
   redefine con `create or replace`, la configuración se pierde: el pgTAP lo detecta). Si necesita una tabla que su
   capacidad no abre, se agrega la tabla con su motivo.

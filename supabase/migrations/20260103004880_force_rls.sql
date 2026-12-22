@@ -6,8 +6,9 @@
 -- FORCE el dueño queda sujeto a RLS:
 --   * las funciones definer que operan dentro de un negocio siguen igual: exigen app.current_tenant_id y la policy
 --     tenant_isolation (que no tiene `to`, vale para todos los roles) las limita a ese negocio;
---   * las que cruzan negocios a propósito declaran una capacidad con `set app.cruza_negocios = '<capacidad>'` (vale solo
---     mientras corre la función y lo que ella llame), y cada tabla que esa capacidad necesita tiene una policy solo para
+--   * las que cruzan negocios a propósito declaran una capacidad con `set application_name = 'cruza_negocios:<capacidad>'`
+--     (vale solo mientras corre la función y lo que ella llame; no se usa una variable personalizada porque Postgres exige
+--     ser superusuario para fijarla en la configuración de una función), y cada tabla que esa capacidad necesita tiene una policy solo para
 --     el dueño de la tabla que acepta esa capacidad. Es la salida menos amplia: no hay rol con BYPASSRLS, no se baja la
 --     policy de los roles de la aplicación, y una función nueva sin la capacidad no ve ninguna fila (falla cerrada).
 -- El pgTAP turnos_94 prueba todo con un dueño sin BYPASSRLS y falla si aparece una función con la capacidad que no está
@@ -75,7 +76,7 @@ begin
         from pg_proc p
        where p.pronamespace = 'public'::regnamespace and p.proname = r.fn and p.prosecdef
     loop
-      execute format('alter function %s set app.cruza_negocios = %L', v_oid, r.cap);
+      execute format('alter function %s set application_name = %L', v_oid, 'cruza_negocios:' || r.cap);
       v_hallada := true;
     end loop;
     if not v_hallada then
@@ -118,12 +119,14 @@ begin
     execute format('drop policy if exists dueno_cruza_negocios on public.%I', r.tabla);
     execute format('drop policy if exists dueno_resolucion on public.%I', r.tabla);
     if cardinality(r.caps) > 0 then
-      v_condicion := format('%s and current_setting(''app.cruza_negocios'', true) = any (%L::text[])', v_dueno, r.caps);
+      v_condicion := format('%s and current_setting(''application_name'', true) = any (%L::text[])',
+                         v_dueno, (select array_agg('cruza_negocios:' || c) from unnest(r.caps) c));
       execute format('create policy dueno_cruza_negocios on public.%I using (%s) with check (%s)',
                      r.tabla, v_condicion, v_condicion);
     end if;
     if cardinality(r.lectura) > 0 then
-      v_condicion := format('%s and current_setting(''app.cruza_negocios'', true) = any (%L::text[])', v_dueno, r.lectura);
+      v_condicion := format('%s and current_setting(''application_name'', true) = any (%L::text[])',
+                         v_dueno, (select array_agg('cruza_negocios:' || c) from unnest(r.lectura) c));
       execute format('create policy dueno_resolucion on public.%I for select using (%s)', r.tabla, v_condicion);
     end if;
   end loop;
