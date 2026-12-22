@@ -16,7 +16,9 @@ ARCHIVO = RAIZ / "supabase" / "inventario_privilegios.txt"
 
 
 def _cargar_generador():
-    spec = importlib.util.spec_from_file_location("inventario_privilegios", RAIZ / "scripts" / "inventario_privilegios.py")
+    spec = importlib.util.spec_from_file_location(
+        "inventario_privilegios", RAIZ / "scripts" / "inventario_privilegios.py"
+    )
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
     return modulo
