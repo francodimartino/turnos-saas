@@ -485,3 +485,119 @@ async def test_tras_desconectar_no_se_reutiliza_el_token_de_acceso():
     servicio = crear_calendario(google.config, SinCredenciales(), httpx.AsyncClient(), cache_tokens=cache)
     with pytest.raises(ErrorConexionEliminada):  # sin token cacheado, la integración borrada no se resuelve
         await servicio.token_de_acceso(integracion)
+
+
+# --- PKCE, state y fallas de Google: siempre un error de dominio con su código, nunca un 500 ------------------------
+
+
+def _verifier_enviado(google) -> str:
+    return parse_qs(google.pedidos[0].content.decode())["code_verifier"][0]
+
+
+async def test_el_canje_lleva_el_code_verifier_que_corresponde_al_challenge_de_la_url():
+    import base64
+    import hashlib
+
+    app, conn, google = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    url = google.servicio(None).url_autorizacion(TENANT, prof, YO)
+    consulta = httpx.URL(url).params
+    assert consulta["code_challenge_method"] == "S256"
+    r = await http(app).post("/calendar/callback", json={"code": "c", "state": consulta["state"]}, headers=_h())
+    assert r.status_code == 200, r.text
+    desafio = base64.urlsafe_b64encode(hashlib.sha256(_verifier_enviado(google).encode()).digest()).rstrip(b"=")
+    assert desafio.decode() == consulta["code_challenge"]
+
+
+async def test_state_repetido_da_state_invalido_y_el_segundo_no_llama_a_google():
+    app, conn, google = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    cuerpo = {"code": "c", "state": google.state_de(TENANT, prof, YO)}
+    assert (await http(app).post("/calendar/callback", json=cuerpo, headers=_h())).status_code == 200
+    pedidos = len(google.pedidos)
+    r = await http(app).post("/calendar/callback", json=cuerpo, headers=_h())
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "state_invalido"
+    assert len(google.pedidos) == pedidos
+
+
+async def test_state_firmado_sin_verifier_da_state_invalido_sin_llamar_a_google():
+    import base64
+
+    app, conn, google = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    servicio = google.servicio(None)
+    cuerpo_ok = google.state_de(TENANT, prof, YO).split(".")[0]
+    carga = json.loads(base64.urlsafe_b64decode(cuerpo_ok + "=" * (-len(cuerpo_ok) % 4)))
+    del carga["k"]
+    cuerpo = base64.urlsafe_b64encode(json.dumps(carga).encode()).rstrip(b"=").decode()
+    state = cuerpo + "." + servicio._firmar(cuerpo)
+    r = await http(app).post("/calendar/callback", json={"code": "c", "state": state}, headers=_h())
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "state_invalido"
+    assert google.pedidos == [] and conn.integraciones == {}
+
+
+async def test_state_vencido_o_de_otro_usuario_da_state_invalido_sin_500():
+    app, conn, google = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    for state in (
+        google.state_de(TENANT, prof, YO, antes_seg=3600),
+        google.state_de(TENANT, prof, uuid.uuid4()),
+    ):
+        r = await http(app).post("/calendar/callback", json={"code": "c", "state": state}, headers=_h())
+        assert r.status_code == 400 and r.json()["detail"]["codigo"] == "state_invalido"
+    assert google.pedidos == []
+
+
+@pytest.mark.parametrize(
+    ("google", "estado_http", "codigo"),
+    [
+        # la redirect_uri o el verifier no coinciden con lo que Google registró
+        (GoogleSimulado(estado=400, cuerpo={"error": "redirect_uri_mismatch"}), 502, "google_rechazo"),
+        (GoogleSimulado(estado=400, cuerpo={"error": "invalid_grant", "error_description": "bad verifier"}), 502, "google_rechazo"),
+        (GoogleSimulado(estado=401, cuerpo={"error": "invalid_client"}), 502, "google_rechazo"),
+        (GoogleSimulado(estado=500, cuerpo={"error": "internal"}), 502, "google_rechazo"),
+        (GoogleSimulado(cuerpo={"access_token": 123, "refresh_token": ["x"]}), 502, "google_rechazo"),
+        (GoogleSimulado(cuerpo={"refresh_token": "x" * 10_000}), 502, "google_rechazo"),
+        (GoogleSimulado(red=True), 503, "google_no_disponible"),
+    ],
+)
+async def test_fallas_de_google_en_el_canje_son_errores_de_dominio(google, estado_http, codigo):
+    app, conn, google = app_calendar(google=google)
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    r = await http(app).post(
+        "/calendar/callback", json={"code": "c", "state": google.state_de(TENANT, prof, YO)}, headers=_h()
+    )
+    assert r.status_code == estado_http, r.text
+    assert r.json()["detail"]["codigo"] == codigo
+    assert conn.integraciones == {}
+    for secreto in (google.config.client_secret, google.refresh_token):
+        assert secreto not in r.text
+
+
+async def test_si_la_base_falla_al_guardar_es_un_error_de_dominio_y_no_un_500(monkeypatch):
+    from platform_secrets import ErrorSecretos
+
+    async def falla(self, *a, **k):
+        raise ErrorSecretos("la base no respondió")
+
+    app, conn, google = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    servicio_real = google.servicio
+
+    def servicio_con_falla(conn_, reloj=time.time, cache_tokens=None):
+        servicio = servicio_real(conn_, reloj=reloj, cache_tokens=cache_tokens)
+        servicio._almacen.guardar_profesional = lambda *a, **k: falla(None)
+        return servicio
+
+    monkeypatch.setattr(google, "servicio", servicio_con_falla)
+    r = await http(app).post(
+        "/calendar/callback", json={"code": "c", "state": google.state_de(TENANT, prof, YO)}, headers=_h()
+    )
+    assert r.status_code == 503, r.text
+    assert r.json()["detail"]["codigo"] == "calendar_no_guardado"
