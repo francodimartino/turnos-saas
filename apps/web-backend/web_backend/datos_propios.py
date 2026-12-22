@@ -45,6 +45,34 @@ class DatosPropios:
     politica: Politica | None
 
 
+_LARGO_MAXIMO_EMAIL = 254
+
+
+def enmascarar_email(email: str | None) -> str | None:
+    """Oculta el email salvo el primer carácter del local y el dominio completo: `franco@gmail.com` -> `f***@gmail.com`.
+
+    Es lo único del email que sale de `GET /negocios/{slug}/sesion` (el completo exige un código reciente en
+    `/mis-datos`), así que la máscara se arma en el servidor y nunca se devuelve nada que contenga el local entero:
+      - el resultado va siempre en minúsculas, como el email normalizado de la ficha;
+      - un local de un solo carácter se oculta del todo (`a@ejemplo.test` -> `***@ejemplo.test`);
+      - con más de una arroba (dato viejo) el dominio es lo que sigue a la última;
+      - sin email, vacío, sin arroba, con local o dominio vacíos, con espacios o controles dentro o de más de 254
+        caracteres (datos viejos que no son un email): `None`, nunca el valor original ni un error.
+    """
+    if email is None:
+        return None
+    limpio = email.strip().lower()
+    if not limpio or len(limpio) > _LARGO_MAXIMO_EMAIL:
+        return None
+    local, arroba, dominio = limpio.rpartition("@")
+    if not arroba or not local or not dominio:
+        return None
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in limpio):
+        return None
+    primero = local[0] if len(local) > 1 else ""
+    return f"{primero}***@{dominio}"
+
+
 async def leer(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> DatosPropios | None:
     """Los datos de la ficha de la sesión, o `None` si ya no existe o está anonimizada."""
     fila = await conn.fetchrow(sql.SQL_DATOS_PROPIOS, tenant_id, ficha_id)
@@ -61,6 +89,14 @@ async def leer(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> DatosPro
         canales=[Canal(c["canal"], c["identificador"], bool(c["verificado"])) for c in canales],
         politica=politica,
     )
+
+
+async def leer_email_enmascarado(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> str | None:
+    """El email de la ficha de la sesión, ya enmascarado; `None` si no hay ficha vigente, email o forma reconocible."""
+    fila = await conn.fetchrow(sql.SQL_EMAIL_PROPIO, tenant_id, ficha_id)
+    if fila is None:
+        return None
+    return enmascarar_email(fila["email"])
 
 
 async def borrar(conn: Any, ficha_id: uuid.UUID) -> None:

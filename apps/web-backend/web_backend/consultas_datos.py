@@ -12,6 +12,14 @@ from public.end_customers
 where tenant_id = $1 and id = $2 and deleted_at is null
 """
 
+# Solo el email de la ficha de la sesión, para mostrarlo enmascarado (`GET /sesion`).
+# Una ficha anonimizada no se devuelve.
+SQL_EMAIL_PROPIO = """
+select email
+from public.end_customers
+where tenant_id = $1 and id = $2 and deleted_at is null
+"""
+
 # Los canales de la ficha (el email verificado de la web y, si los tiene, los de chat), del más antiguo al más nuevo.
 SQL_CANALES_PROPIOS = """
 select canal, identificador, verificado_at is not null as verificado
