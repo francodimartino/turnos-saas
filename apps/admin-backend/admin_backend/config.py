@@ -39,6 +39,7 @@ from turnos_config import (
     encabezado_ip,
     entero,
     entero_o_none,
+    exigir_tls_en_dsn,
     obligatoria,
     samesite,
     texto_opcional,
@@ -85,8 +86,10 @@ class Config:
 
     @classmethod
     def desde_entorno(cls, entorno: Mapping[str, str]) -> "Config":
-        database_url = obligatoria(entorno, "ADMIN_DATABASE_URL")
-        readonly_url = obligatoria(entorno, "ADMIN_READONLY_DATABASE_URL")
+        database_url = exigir_tls_en_dsn(obligatoria(entorno, "ADMIN_DATABASE_URL"), "ADMIN_DATABASE_URL", entorno)
+        readonly_url = exigir_tls_en_dsn(
+            obligatoria(entorno, "ADMIN_READONLY_DATABASE_URL"), "ADMIN_READONLY_DATABASE_URL", entorno
+        )
         supabase_url = validar_url_supabase(obligatoria(entorno, "SUPABASE_URL"))
         anon = obligatoria(entorno, "SUPABASE_ANON_KEY")
         origen = validar_origen(obligatoria(entorno, "ADMIN_ORIGIN"), "ADMIN_ORIGIN")

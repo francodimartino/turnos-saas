@@ -24,7 +24,7 @@ DSNS = {var: f"postgresql://{rol}:clave@127.0.0.1:54322/postgres" for var, rol i
 
 
 def _entorno(nombre: str) -> dict[str, str]:
-    return va._entorno_de(SERVICIOS[nombre], SUPABASE_URL, DSNS, {})
+    return va._entorno_de(SERVICIOS[nombre], SUPABASE_URL, DSNS, {"PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1"})
 
 
 def test_las_variables_conocidas_de_login_son_validas():

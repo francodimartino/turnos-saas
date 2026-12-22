@@ -24,6 +24,7 @@ import sys
 
 import sentry_sdk
 from platform_tenancy import crear_pool
+from turnos_config import ConfigInvalida, exigir_tls_en_dsn
 from turnos_observabilidad import configurar_logging, iniciar_sentry
 
 from jobs_vencimiento.proceso import (
@@ -72,6 +73,11 @@ def main() -> int:
     dsn = os.environ.get("SCHEDULER_DATABASE_URL")
     if not dsn:
         log.error("falta_configuracion", extra={"variable": "SCHEDULER_DATABASE_URL"})
+        return 1
+    try:
+        exigir_tls_en_dsn(dsn, "SCHEDULER_DATABASE_URL", os.environ)
+    except ConfigInvalida as error:
+        log.error("configuracion_invalida", extra={"variable": "SCHEDULER_DATABASE_URL", "motivo": str(error)})
         return 1
     try:
         codigo = asyncio.run(ejecutar_con_monitor_vencimiento(lambda: _correr(dsn), cron=_cron())).exit_code

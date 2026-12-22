@@ -25,12 +25,13 @@ def _entorno(monkeypatch):
 
 
 @pytest.mark.parametrize("sufijo", ["", "?sslmode=disable"])
-def test_sin_tls_sale_con_error_sin_correr_y_sin_imprimir_la_url(monkeypatch, caplog, _entorno, sufijo):
+def test_sin_tls_sale_con_error_sin_correr_y_sin_imprimir_la_url(monkeypatch, capsys, _entorno, sufijo):
     monkeypatch.setenv("SCHEDULER_DATABASE_URL", URL + sufijo)
     assert principal.main() == 1
     assert _entorno == []
-    assert "SCHEDULER_DATABASE_URL" in caplog.text
-    assert SECRETO not in caplog.text
+    salida = capsys.readouterr().out
+    assert "SCHEDULER_DATABASE_URL" in salida
+    assert SECRETO not in salida
 
 
 def test_con_sslmode_require_llega_a_correr_el_job(monkeypatch, _entorno):
@@ -39,10 +40,10 @@ def test_con_sslmode_require_llega_a_correr_el_job(monkeypatch, _entorno):
     assert _entorno == [1]
 
 
-def test_la_excepcion_de_desarrollo_no_rige_en_produccion(monkeypatch, _entorno, caplog):
+def test_la_excepcion_de_desarrollo_no_rige_en_produccion(monkeypatch, _entorno, capsys):
     monkeypatch.setenv("SCHEDULER_DATABASE_URL", URL)
     monkeypatch.setenv("PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO", "1")
     monkeypatch.setenv("RENDER", "true")
     assert principal.main() == 1
     assert _entorno == []
-    assert "PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO" in caplog.text
+    assert "PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO" in capsys.readouterr().out

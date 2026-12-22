@@ -5,7 +5,8 @@ import pytest
 from turnos_config import ConfigInvalida, exigir_tls_en_dsn
 from turnos_config.tls_base import VARIABLE_EXCEPCION
 
-BASE = "postgresql://rol.ref:clave-secreta@host.pooler.supabase.com:6543/postgres"
+SECRETO = "clave-secreta"
+BASE = f"postgresql://rol.ref:{SECRETO}@host.pooler.supabase.com:6543/postgres"
 
 
 @pytest.mark.parametrize("modo", ["require", "verify-ca", "verify-full"])
@@ -43,16 +44,16 @@ def test_rechaza_lo_que_no_exige_tls(sufijo):
     mensaje = str(error.value)
     assert "X_DATABASE_URL" in mensaje
     assert "sslmode=require" in mensaje
-    assert "clave-secreta" not in mensaje
+    assert SECRETO not in mensaje
     assert "supabase.com" not in mensaje
 
 
 def test_el_mensaje_nunca_lleva_la_url_ni_con_sslmode_disable():
     with pytest.raises(ConfigInvalida) as error:
         exigir_tls_en_dsn(BASE + "?sslmode=disable", "X_DATABASE_URL", {})
-    assert "clave-secreta" not in str(error.value)
+    assert SECRETO not in str(error.value)
     assert error.value.__cause__ is None
-    assert error.value.__suppress_context__ is True
+    assert error.value.__context__ is None
 
 
 def test_un_dsn_vacio_o_ilegible_es_un_error_de_configuracion_sin_valor():

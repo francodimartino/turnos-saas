@@ -87,6 +87,22 @@ purga registra `calendar_scrub_failed` (la purga sigue). Sin ellas en el enviado
 conectado no llegan al calendario: la fila queda `failed` y visible (`calendar_sync_failed` en `audit_log`). Se necesitan antes de que el
 primer tenant conecte su calendario, no para arrancar.
 
+### TLS en la conexión a la base
+
+Todos los `*_DATABASE_URL` de los servicios y de los Cron Jobs terminan en `?sslmode=require`. Cada servicio se niega a
+arrancar si su URL no lo trae (o trae `disable`, `allow`, `prefer`, un `sslmode` repetido o el alias `ssl=`), con un
+mensaje que nombra la variable y nunca la URL. Se eligió `require` y no `verify-full`: el pooler de Supabase presenta
+un certificado de una autoridad propia del proyecto, y `verify-full` exigiría distribuir ese certificado a cada servicio
+(`sslrootcert`); `require` cifra la conexión (sin verificar la identidad del servidor). Si se quiere `verify-full` en el
+futuro, `verify-ca` y `verify-full` ya se aceptan.
+
+La única excepción es la base local: `PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO=1` (valor exacto) la admite sin TLS. Con
+`RENDER` definido (Render lo define siempre) o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arranque
+aunque la URL ya exija TLS: nunca se carga en Render.
+
+Al desplegar por primera vez con esta validación, cada `*_DATABASE_URL` cargada en Render (todas son `sync: false`) tiene
+que terminar en `?sslmode=require` antes del deploy; si no, el servicio no arranca.
+
 ### turnos-bot
 
 | Variable | Para qué | De dónde sale | Secreto |

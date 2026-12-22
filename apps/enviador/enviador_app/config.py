@@ -35,7 +35,7 @@ from urllib.parse import unquote, urlsplit
 
 from platform_calendar import ConfigGoogle, ErrorConfiguracionCalendar, validar_credenciales_por_entorno
 from platform_notifications import BACKOFF_POR_DEFECTO, TOPE_RETRY_AFTER_POR_DEFECTO, base_url_api
-from turnos_config import ConfigInvalida, obligatoria, remitente_email, texto_opcional
+from turnos_config import ConfigInvalida, exigir_tls_en_dsn, obligatoria, remitente_email, texto_opcional
 from turnos_email import ConfigEmail
 
 ROL = "enviador"
@@ -86,7 +86,7 @@ class Config:
 
     @classmethod
     def desde_entorno(cls, entorno: Mapping[str, str]) -> "Config":
-        dsn = _dsn_del_enviador(obligatoria(entorno, VARIABLE_DSN))
+        dsn = _dsn_del_enviador(obligatoria(entorno, VARIABLE_DSN), entorno)
         intervalo = _decimal(entorno, "ENVIADOR_INTERVALO_SEG", 2.0, 0.1, 60.0)
         concurrencia = _entero(entorno, "ENVIADOR_CONCURRENCIA", 5, 1, 50)
         lote = _entero(entorno, "ENVIADOR_LOTE", 10, 1, 500)
@@ -130,7 +130,7 @@ class Config:
         )
 
 
-def _dsn_del_enviador(dsn: str) -> str:
+def _dsn_del_enviador(dsn: str, entorno: Mapping[str, str]) -> str:
     """Rechaza una conexión que no sea del rol `enviador` (o `enviador.<ref>`, el usuario del pooler de Supabase).
 
     La garantía real es `verificar_rol`, que comprueba el rol efectivo en la base al arrancar y en cada `/health`.
@@ -138,7 +138,7 @@ def _dsn_del_enviador(dsn: str) -> str:
     usuario = urlsplit(dsn).username
     if usuario is None or unquote(usuario).split(".", 1)[0] != ROL:
         raise ConfigInvalida(f"{VARIABLE_DSN} debe conectar con el rol {ROL}")
-    return dsn
+    return exigir_tls_en_dsn(dsn, VARIABLE_DSN, entorno)
 
 
 def _config_google(entorno: Mapping[str, str]) -> ConfigGoogle | None:

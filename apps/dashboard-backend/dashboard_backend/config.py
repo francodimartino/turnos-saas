@@ -37,6 +37,7 @@ from turnos_config import (
     encabezado_ip,
     entero,
     entero_o_none,
+    exigir_tls_en_dsn,
     obligatoria,
     samesite,
     texto_opcional,
@@ -83,7 +84,9 @@ class Config:
 
     @classmethod
     def desde_entorno(cls, entorno: Mapping[str, str]) -> "Config":
-        database_url = obligatoria(entorno, "DASHBOARD_DATABASE_URL")
+        database_url = exigir_tls_en_dsn(
+            obligatoria(entorno, "DASHBOARD_DATABASE_URL"), "DASHBOARD_DATABASE_URL", entorno
+        )
         supabase_url = validar_url_supabase(obligatoria(entorno, "SUPABASE_URL"))
         anon = obligatoria(entorno, "SUPABASE_ANON_KEY")
         origen = validar_origen(obligatoria(entorno, "DASHBOARD_ORIGIN"), "DASHBOARD_ORIGIN")

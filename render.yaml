@@ -7,6 +7,8 @@
 #   servicios van en la misma región para que la latencia hacia la base sea homogénea.
 # - Los `*_DATABASE_URL` usan el pooler de Supabase en modo transacción (puerto 6543), con el rol de login
 #   de cada servicio; el código ya fija statement_cache_size=0 para ese pooler.
+#   Cada URL termina en `?sslmode=require`: sin TLS el servicio no arranca (docs/deploy.md, "TLS en la conexión a la base"). Los valores
+#   son `sync: false`, así que la URL real, con su `sslmode`, se carga en el panel de Render. Nunca cargar PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO.
 # - Los Cron Jobs no tienen plan gratuito: `starter` es el mínimo. El enviador es un servicio siempre activo (no un Cron Job): `starter`.
 
 services:

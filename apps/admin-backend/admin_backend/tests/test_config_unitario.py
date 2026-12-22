@@ -47,7 +47,9 @@ def test_la_service_role_no_forma_parte_de_la_config():
 
 
 def test_url_de_solo_lectura_va_aparte_y_no_se_muestra_en_el_repr():
-    c = Config.desde_entorno({**BASE, "ADMIN_READONLY_DATABASE_URL": "postgresql://ro:clave-ro@localhost/db?sslmode=require"})
+    c = Config.desde_entorno(
+        {**BASE, "ADMIN_READONLY_DATABASE_URL": "postgresql://ro:clave-ro@localhost/db?sslmode=require"}
+    )
     assert c.readonly_database_url == "postgresql://ro:clave-ro@localhost/db?sslmode=require"
     assert c.readonly_database_url != c.database_url
     assert "clave-ro" not in repr(c)
