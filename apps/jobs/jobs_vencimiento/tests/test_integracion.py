@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from jobs_comun import clave_candado
 from turnos_dominio import encolar_aviso_segun_canales
 from turnos_negocio import (
     PLANTILLA_CAMBIO_HORARIO_VENCIDO,
@@ -20,7 +21,7 @@ from turnos_negocio import (
     mensaje_vencimiento,
 )
 
-from jobs_vencimiento import ejecutar
+from jobs_vencimiento import ejecutar, ejecutar_unico
 
 pytestmark = pytest.mark.integracion
 
@@ -41,6 +42,23 @@ class PoolDeUnaConexion:
     async def acquire(self):
         async with self._turno:
             yield self._conn
+
+
+class PoolDeConexiones:
+    """Pool de varias conexiones del rol: el candado de instancia única retiene una durante toda la corrida."""
+
+    def __init__(self, *conexiones):
+        self._libres = asyncio.Queue()
+        for c in conexiones:
+            self._libres.put_nowait(c)
+
+    @asynccontextmanager
+    async def acquire(self):
+        conn = await self._libres.get()
+        try:
+            yield conn
+        finally:
+            self._libres.put_nowait(conn)
 
 
 class Reportes:
@@ -773,3 +791,83 @@ async def test_el_job_con_el_rol_real_no_puede_leer_ni_borrar_las_tablas_web_por
             await conn.fetchval(f"select count(*) from public.{tabla}")  # noqa: S608
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await conn.execute(f"delete from public.{tabla}")  # noqa: S608
+
+
+# --- una corrida cortada a la mitad y una sola instancia a la vez --------------------------------------------------
+
+
+async def _pool_de_dos(conectar_como):
+    return PoolDeConexiones(await conectar_como("scheduler_job"), await conectar_como("scheduler_job"))
+
+
+class ProcesoCortado(BaseException):  # noqa: N818 - no es un Exception: ningún `except Exception` del job lo captura
+    """El proceso desaparece en medio de la corrida (como un SIGKILL): nada del job puede atraparlo."""
+
+
+class ConexionQueSeCorta:
+    """La conexión real del rol, que corta el proceso cuando pide vencer los turnos del segundo negocio."""
+
+    def __init__(self, conn):
+        self._conn = conn
+        self.negocios_vencidos = 0
+
+    async def fetch(self, sql, *args):
+        if "expire_pending_bookings" in sql:
+            self.negocios_vencidos += 1
+            if self.negocios_vencidos == 2:
+                raise ProcesoCortado
+        return await self._conn.fetch(sql, *args)
+
+    def __getattr__(self, nombre):
+        return getattr(self._conn, nombre)
+
+
+async def test_si_el_job_se_corta_a_la_mitad_volver_a_correrlo_deja_todo_vencido_y_con_un_solo_aviso_por_turno(
+    conectar_como, db_superuser, mundo
+):
+    negocios = [await mundo.tenant() for _ in range(3)]
+    turnos = {}
+    for t in negocios:
+        cliente = await mundo.ficha(t, [("telegram", f"tg-{uuid.uuid4().hex[:8]}", True)])
+        turnos[t["tenant"]] = [(await mundo.pendiente_vencido(t, cliente))[0] for _ in range(2)]
+
+    conn = await conectar_como("scheduler_job")
+    cortada = ConexionQueSeCorta(conn)
+    with pytest.raises(ProcesoCortado):
+        await ejecutar(PoolDeUnaConexion(cortada), reportar=Reportes())
+    estados = [await _estado(db_superuser, b) for lista in turnos.values() for b in lista]
+    # quedó a medias, pero negocio por negocio: cada uno o está vencido entero o no se tocó
+    assert "cancelled" in estados and "pending" in estados
+
+    reanudada = await _correr(conectar_como)
+    assert reanudada.exit_code == 0
+    for t, lista in turnos.items():
+        for turno in lista:
+            assert await _estado(db_superuser, turno) == "cancelled"
+        filas = await _filas(db_superuser, t, PLANTILLA_VENCIMIENTO)
+        assert len(filas) == len(lista)  # ni aviso perdido ni aviso duplicado
+        assert len({str(f["params"]) for f in filas}) == len(lista)
+
+    repetida = await _correr(conectar_como)
+    assert (repetida.vencidos, repetida.cambios_vencidos, repetida.avisos_encolados) == (0, 0, 0)
+
+
+async def test_con_otra_instancia_corriendo_la_segunda_sale_limpia_sin_vencer_nada_y_despues_corre(
+    conectar_como, db_superuser, mundo
+):
+    t = await mundo.tenant()
+    turno, _ = await mundo.pendiente_vencido(t, await mundo.ficha(t))
+    en_curso = await conectar_como("scheduler_job")  # la primera instancia, a mitad de su corrida
+    async with en_curso.transaction():
+        assert await en_curso.fetchval(
+            "select pg_try_advisory_xact_lock(hashtextextended($1, 0))", clave_candado("vencimiento")
+        )
+        reportes = Reportes()
+        omitida = await ejecutar_unico(await _pool_de_dos(conectar_como), reportar=reportes)
+        assert (omitida.omitida, omitida.exit_code, omitida.vencidos, reportes.items) == (True, 0, 0, [])
+        assert await _estado(db_superuser, turno) == "pending"
+
+    reportes = Reportes()
+    despues = await ejecutar_unico(await _pool_de_dos(conectar_como), reportar=reportes)
+    assert (despues.omitida, despues.exit_code, reportes.items) == (False, 0, [])
+    assert despues.vencidos >= 1 and await _estado(db_superuser, turno) == "cancelled"
