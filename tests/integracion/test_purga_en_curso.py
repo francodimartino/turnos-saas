@@ -15,6 +15,29 @@ pytestmark = pytest.mark.integracion
 asyncpg = pytest.importorskip("asyncpg")
 
 
+@pytest.fixture(autouse=True)
+async def _vigilante(database_url):
+    import sys
+
+    async def _volcar():
+        await asyncio.sleep(45)
+        c = await asyncpg.connect(database_url)
+        filas = await c.fetch(
+            "select a.pid, a.usename, a.state, a.wait_event_type, a.wait_event, left(a.query,120) q, "
+            "pg_blocking_pids(a.pid) b from pg_stat_activity a where a.datname = current_database() and a.pid <> pg_backend_pid()"
+        )
+        for f in filas:
+            sys.__stderr__.write(f"DIAG {dict(f)}\n")
+        sys.__stderr__.flush()
+        await c.close()
+        import os
+        os._exit(3)
+
+    t = asyncio.ensure_future(_volcar())
+    yield
+    t.cancel()
+
+
 @pytest.fixture
 async def tenant_vencido(db_superuser):
     tenant = uuid.uuid4()
