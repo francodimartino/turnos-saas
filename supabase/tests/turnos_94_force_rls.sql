@@ -16,7 +16,7 @@
 --   4. los flujos reales de vencimiento, outbox, poda y resolución de slug siguen funcionando con ese dueño;
 --   5. aislamiento entre dos negocios con los roles reales de la app, con las tablas ya en manos de ese dueño.
 begin;
-select plan(43);
+select plan(64);
 
 select diag('dueño de las tablas: ' || r.rolname || ' (superuser=' || r.rolsuper || ', bypassrls=' || r.rolbypassrls || ')')
   from pg_roles r where r.oid = (select relowner from pg_class where oid = 'public.tenants'::regclass);
@@ -55,6 +55,7 @@ insert into excepciones values
   ('expire_pending_bookings', 'vencimiento', 'Vence los turnos pendientes de un negocio que el job elige sin contexto.'),
   ('revert_expired_booking_changes', 'vencimiento', 'Revierte los cambios de horario vencidos de un negocio que el job elige sin contexto.'),
   ('tenants_con_vencimientos', 'vencimiento', 'Lista los negocios con turnos por vencer: recorre todos los negocios.'),
+  ('consume_oauth_state_nonce', 'purga', 'Poda los nonces vencidos de todos los negocios además de registrar el del negocio en curso.'),
   ('claim_notification_outbox', 'outbox', 'El enviador reclama avisos de todos los negocios; el negocio sale de cada fila.'),
   ('custom_access_token_hook', 'resolucion', 'Resuelve el negocio de una cuenta de Auth antes de que exista contexto.'),
   ('resolve_inbound_tenant', 'resolucion', 'Resuelve el negocio de un mensaje entrante por un identificador no secreto.'),
@@ -84,6 +85,7 @@ insert into cruce values
   ('inbound_messages', array['purga'], '{}'),
   ('notification_outbox', array['purga', 'vencimiento', 'outbox'], '{}'),
   ('notifications_log', array['purga'], '{}'),
+  ('oauth_state_nonces', array['purga'], '{}'),
   ('payments', array['purga'], '{}'),
   ('pedidos_codigo_web_global', array['resolucion'], '{}'),
   ('platform_admins', array['purga'], array['resolucion']),
@@ -184,6 +186,53 @@ select is_empty($$select fn from funciones_con_capacidad_sin_lista$$,
   'una función definer común no se reporta, y sin las de prueba la lista vuelve a coincidir');  -- 11
 drop function public.zz_comun();
 
+-- Auditoría por catálogo: toda función SECURITY DEFINER de public que no está en la lista de excepciones tiene que leer
+-- el negocio del contexto (`app.current_tenant_id`) o figurar acá con el motivo por el que no cruza negocios. Una función
+-- definer nueva que recorre negocios sin declarar la capacidad (como pasó con la poda de nonces) falla este chequeo.
+create temp table definer_sin_cruce (fn text primary key, motivo text not null check (length(trim(motivo)) > 0));
+insert into definer_sin_cruce values
+  ('anonymize_end_customer', 'Delega en el núcleo, que exige el contexto del negocio; el cruce de la purga entra por purge_tenant_data.'),
+  ('audit_log_append', 'Inserta con el negocio que recibe como parámetro; la llaman funciones con contexto o de la lista.'),
+  ('avisos_negocio_destinatarios_email', 'Auxiliar de los disparadores de avisos: opera sobre el negocio de la fila.'),
+  ('avisos_negocio_exigir_destinatario', 'Disparador de avisos: opera sobre el negocio de la fila.'),
+  ('avisos_negocio_verificar_tenant', 'Auxiliar de los disparadores de avisos: opera sobre el negocio de la fila.'),
+  ('borrar_sesiones_web_de_ficha_anonimizada', 'Disparador sobre una ficha: borra las sesiones de esa ficha y de su negocio.'),
+  ('calendar_registrar_fallo', 'La llaman el reclamo del outbox (de la lista) y la función de Calendar con contexto.'),
+  ('calendar_turno_a_limpiar', 'Lee un turno de un negocio dado; la llaman funciones con contexto o de la lista.'),
+  ('cerrar_acceso_de_ficha_con_email_cambiado', 'Disparador sobre una ficha: cierra el acceso de esa ficha y de su negocio.'),
+  ('outbox_destinatarios', 'La llaman funciones del outbox que exigen el contexto del negocio.'),
+  ('podar_codigos_web_del_tenant', 'Disparador: poda por el negocio de la fila insertada.'),
+  ('podar_fallos_codigo_web_del_tenant', 'Disparador: poda por el negocio de la fila insertada.'),
+  ('podar_reservas_web_ip_del_tenant', 'Disparador: poda por el negocio de la fila insertada.'),
+  ('professionals_baja_secret_calendar', 'Disparador sobre un profesional: opera sobre su negocio.'),
+  ('pseudonymize_channel_user', 'No lee tablas de negocios: solo calcula un hash con la clave de Vault.'),
+  ('unir_end_customers', 'Delega en el núcleo, que exige el contexto del negocio.');
+
+create temp view definer_sin_declarar as
+  select p.proname::text as fn
+    from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.prosecdef
+     and not exists (select 1 from excepciones e where e.fn = p.proname)
+     and not exists (select 1 from definer_sin_cruce d where d.fn = p.proname)
+     and p.prosrc !~* 'current_tenant_id';
+
+select is_empty($$select fn from definer_sin_declarar$$,
+  'toda función SECURITY DEFINER lee el contexto de negocio, está en la lista de excepciones o en la de las que no cruzan');  -- +1
+select is_empty(
+  $$select d.fn from definer_sin_cruce d
+     where not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = d.fn and p.prosecdef)
+        or exists (select 1 from excepciones e where e.fn = d.fn)$$,
+  'las funciones que no cruzan existen, son definer y no están además en la lista de excepciones');  -- +2
+create function public.zz_cruza_sin_declarar() returns bigint language sql security definer set search_path = ''
+  as $$ select count(*) from public.tenants $$;
+select is((select string_agg(fn, ',') from definer_sin_declarar), 'zz_cruza_sin_declarar',
+  'una función definer nueva que recorre negocios sin declararlo se detecta');  -- +3
+drop function public.zz_cruza_sin_declarar();
+create function public.zz_con_contexto() returns bigint language sql security definer set search_path = ''
+  as $$ select count(*) from public.tenants where id = nullif(current_setting('app.current_tenant_id', true), '')::uuid $$;
+select is_empty($$select fn from definer_sin_declarar$$, 'una función que lee el contexto de negocio no se reporta');  -- +4
+drop function public.zz_con_contexto();
+
 -- ---------------------------------------------------------------------------
 -- 3. Datos de dos negocios (se cargan antes de cambiar de dueño)
 -- ---------------------------------------------------------------------------
@@ -191,7 +240,7 @@ do $$
 declare
   v_rol text;
 begin
-  foreach v_rol in array array['scheduler_job', 'bot_service', 'dashboard_service', 'web_reservas', 'enviador'] loop
+  foreach v_rol in array array['scheduler_job', 'bot_service', 'dashboard_service', 'web_reservas', 'enviador', 'purge_job'] loop
     execute format('grant %I to current_user with inherit false, set true', v_rol);
   end loop;
 end
@@ -219,6 +268,22 @@ insert into public.bookings (id, tenant_id, end_customer_id, service_id, profess
   ('00000000-0000-0000-0000-000000009452', '00000000-0000-0000-0000-000000009412', '00000000-0000-0000-0000-000000009442',
    '00000000-0000-0000-0000-000000009432', '00000000-0000-0000-0000-000000009422',
    tstzrange('2031-03-02 10:00+00', '2031-03-02 10:30+00'), 'pending', now() - interval '1 minute');
+insert into public.end_customers (id, tenant_id, name, phone) values
+  ('00000000-0000-0000-0000-000000009443', '00000000-0000-0000-0000-000000009411', 'Sin canal', '+5491100009443');
+insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status) values
+  ('00000000-0000-0000-0000-000000009453', '00000000-0000-0000-0000-000000009411', '00000000-0000-0000-0000-000000009441',
+   '00000000-0000-0000-0000-000000009431', '00000000-0000-0000-0000-000000009421',
+   tstzrange('2031-04-01 10:00+00', '2031-04-01 10:30+00'), 'confirmed');
+update public.bookings
+   set starts_at_propuesto = '2031-04-02 10:00+00', ends_at_propuesto = '2031-04-02 10:30+00',
+       cambio_pendiente_expira_at = now() - interval '1 minute'
+ where id = '00000000-0000-0000-0000-000000009453';
+insert into public.tenants (id, name, slug, status, deactivated_at) values
+  ('00000000-0000-0000-0000-000000009413', 'C', 'fuerza-c', 'inactive', now() - interval '100 days');
+insert into public.end_customers (id, tenant_id, name, phone) values
+  ('00000000-0000-0000-0000-000000009444', '00000000-0000-0000-0000-000000009413', 'Cliente C', '+5491100009444');
+insert into public.oauth_state_nonces (tenant_id, nonce, expires_at) values
+  ('00000000-0000-0000-0000-000000009412', 'n-vencido-b', now() - interval '1 hour');
 insert into public.bot_sessions (tenant_id, channel, channel_user_id, updated_at) values
   ('00000000-0000-0000-0000-000000009411', 'telegram', 'fuerza-vieja-a', now() - interval '3 days'),
   ('00000000-0000-0000-0000-000000009412', 'telegram', 'fuerza-vieja-b', now() - interval '3 days');
@@ -232,6 +297,22 @@ create temp table dueno_original as
 create role zz_dueno nologin nobypassrls;
 grant zz_dueno to current_user with inherit true, set true;
 grant usage, create on schema public to zz_dueno;
+
+-- La purga completa borra secretos de Vault (vault.secrets): el rol de prueba necesita ese privilegio. Si la plataforma no
+-- deja a quien corre las migraciones concederlo, la purga completa no se puede ejercer con el dueño de prueba y se
+-- prueba solo lo que no depende de Vault (lista de negocios vencidos y paso a purging); el resto queda cubierto con el
+-- dueño real en turnos_46 y en los tests de integración. Las tablas que toca la capacidad de purga se verifican
+-- estáticamente contra la lista (tests de lista y de policies de arriba).
+create temp table vault_concedido (ok boolean);
+do $$
+begin
+  grant usage on schema vault to zz_dueno;
+  grant select, delete on vault.secrets to zz_dueno;
+  insert into vault_concedido values (true);
+exception when others then
+  insert into vault_concedido values (false);
+end
+$$;
 
 create function pg_temp.cambiar_dueno(p_rol text) returns void language plpgsql as $$
 declare
@@ -356,6 +437,10 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-00000000941
 -- 5. Flujos reales con las funciones en manos del dueño sujeto a RLS
 -- ---------------------------------------------------------------------------
 select is(pg_temp.como_valor('scheduler_job', $q$
+  select count(*)::text from public.tenants_con_vencimientos() t
+   where t.tenant_id in ('00000000-0000-0000-0000-000000009411', '00000000-0000-0000-0000-000000009412')
+$q$), '2', 'vencimiento: tenants_con_vencimientos lista los dos negocios con turnos por vencer');  -- +5
+select is(pg_temp.como_valor('scheduler_job', $q$
   select count(*)::text
     from public.tenants_con_vencimientos() t cross join lateral public.expire_pending_bookings(t.tenant_id) r
    where r.booking_id in ('00000000-0000-0000-0000-000000009451', '00000000-0000-0000-0000-000000009452')
@@ -368,6 +453,53 @@ select is(pg_temp.como_valor('enviador', $q$
   select count(distinct c.tenant_id)::text from public.claim_notification_outbox(20, 300, 5) c
    where c.tenant_id in ('00000000-0000-0000-0000-000000009411', '00000000-0000-0000-0000-000000009412')
 $q$), '2', 'outbox: el enviador reclama los avisos de los dos negocios');  -- 32
+
+select is(pg_temp.como_valor('scheduler_job',
+  $q$select count(*)::text from public.revert_expired_booking_changes('00000000-0000-0000-0000-000000009411')$q$), '1',
+  'vencimiento: revert_expired_booking_changes revierte el cambio pendiente vencido del negocio');  -- +6
+-- El núcleo de la anonimización (la función pública deriva el actor de session_user, que en el test es el rol de la
+-- sesión): lo ejecuta el dueño sujeto a RLS con el contexto del negocio, como lo hacen las funciones definer.
+select is(pg_temp.como('zz_dueno', '00000000-0000-0000-0000-000000009411', '',
+  $$select public.anonymize_end_customer_core('00000000-0000-0000-0000-000000009443', 'staff', null)$$), 'ok 1',
+  'anonimización: el dueño sujeto a RLS anonimiza una ficha de su negocio con su contexto');  -- +7
+select is(pg_temp.como('zz_dueno', '00000000-0000-0000-0000-000000009411', '',
+  $$select public.anonymize_end_customer_core('00000000-0000-0000-0000-000000009442', 'staff', null)$$), 'err 42501',
+  'anonimización: con el contexto del negocio A no se anonimiza una ficha del negocio B');  -- +8
+select is(pg_temp.como_valor('purge_job', $q$
+  select count(*)::text from public.list_tenants_due_for_purge() l
+   where l.tenant_id = '00000000-0000-0000-0000-000000009413'
+$q$), '1', 'purga: list_tenants_due_for_purge devuelve el negocio inactivo con la gracia vencida');  -- +9
+select is(pg_temp.como_valor('purge_job', $q$
+  select 'ok' from (select public.begin_tenant_purge('00000000-0000-0000-0000-000000009413')) x
+$q$), 'ok', 'purga: begin_tenant_purge pasa el negocio a purging sin contexto');  -- +10
+select is(case when (select ok from vault_concedido) then pg_temp.como_valor('purge_job', $q$
+  select count(*)::text from public.purge_tenant_data('00000000-0000-0000-0000-000000009413')
+$q$) else 'sin_vault' end, case when (select ok from vault_concedido) then '0' else 'sin_vault' end,
+  'purga: purge_tenant_data corre completa con el dueño sujeto a RLS (o se omite si la plataforma no concede Vault)');  -- +11
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-000000009411', '',
+  $$select public.consume_oauth_state_nonce('n-fuerza', now() + interval '5 minutes')$$), 'ok 1',
+  'consume_oauth_state_nonce: registra el nonce del negocio y poda los vencidos de todos');  -- +12
+
+-- Prueba negativa por rol: ningún rol de la app gana nada al fijar una capacidad sin contexto de negocio
+create temp table matriz as
+select r.rol, c.cap, t.tabla, o.op,
+       pg_temp.como(r.rol, '', c.cap,
+         case o.op when 'select' then 'select 1 from public.' || t.tabla else 'delete from public.' || t.tabla end) as res
+  from unnest(array['bot_service', 'dashboard_service', 'web_reservas', 'enviador', 'scheduler_job']) r(rol)
+ cross join unnest(array['purga', 'vencimiento', 'outbox', 'resolucion', 'plataforma']) c(cap)
+ cross join unnest(array['tenants', 'bookings', 'end_customers']) t(tabla)
+ cross join unnest(array['select', 'delete']) o(op);
+select is((select count(*)::int from matriz), 150, 'la matriz de roles, capacidades, tablas y operaciones se ejecutó completa');  -- +13
+select is_empty($$select cap, tabla, op, res from matriz where rol = 'bot_service' and res not in ('ok 0', 'err 42501')$$,
+  'bot_service con cualquier capacidad y sin contexto no ve ni modifica nada');  -- +14
+select is_empty($$select cap, tabla, op, res from matriz where rol = 'dashboard_service' and res not in ('ok 0', 'err 42501')$$,
+  'dashboard_service con cualquier capacidad y sin contexto no ve ni modifica nada');  -- +15
+select is_empty($$select cap, tabla, op, res from matriz where rol = 'web_reservas' and res not in ('ok 0', 'err 42501')$$,
+  'web_reservas con cualquier capacidad y sin contexto no ve ni modifica nada');  -- +16
+select is_empty($$select cap, tabla, op, res from matriz where rol = 'enviador' and res not in ('ok 0', 'err 42501')$$,
+  'enviador con cualquier capacidad y sin contexto no ve ni modifica nada');  -- +17
+select is_empty($$select cap, tabla, op, res from matriz where rol = 'scheduler_job' and res not in ('ok 0', 'err 42501')$$,
+  'scheduler_job con cualquier capacidad y sin contexto no ve ni modifica nada');  -- +18
 
 -- Aislamiento entre los dos negocios con los roles reales de la app (las tablas siguen en manos del dueño de prueba)
 select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-000000009411', '',
@@ -404,6 +536,16 @@ select is((select count(*)::int from public.notification_outbox o
   2, 'cada negocio tiene su aviso de vencimiento, reclamado una sola vez');  -- 41
 select is((select count(*)::int from public.bot_sessions where channel_user_id like 'fuerza-vieja-%'), 0,
   'la poda borró las sesiones viejas de los dos negocios');  -- 42
+select is((select deleted_at is not null and name is null from public.end_customers
+            where id = '00000000-0000-0000-0000-000000009443'), true,
+  'la ficha anonimizada quedó anonimizada');  -- +19
+select is((select count(*)::int from public.end_customers
+            where tenant_id = '00000000-0000-0000-0000-000000009413' and (name is not null or phone is not null)),
+  case when (select ok from vault_concedido) then 0 else 1 end,
+  'la purga anonimizó a los clientes del negocio purgado (si la plataforma concedió Vault)');  -- +20
+select is((select string_agg(nonce, ',' order by nonce) from public.oauth_state_nonces
+            where nonce in ('n-fuerza', 'n-vencido-b')), 'n-fuerza',
+  'la poda de nonces borró el vencido del otro negocio y dejó el nuevo');  -- +21
 select is((select relowner::regrole::text from pg_class where oid = 'public.tenants'::regclass), (select rol from dueno_original),
   'las tablas volvieron al dueño original');  -- 43
 

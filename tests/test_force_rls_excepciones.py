@@ -152,3 +152,32 @@ def test_toda_tabla_con_rls_creada_en_las_migraciones_esta_cubierta_por_force():
     for migracion in sorted(MIGRACIONES.glob("*.sql")):
         if migracion.name > MIGRACION.name:
             assert not re.search(r"no\s+force\s+row\s+level\s+security", _texto(migracion), re.I), migracion.name
+
+
+def test_ninguna_funcion_ni_tabla_se_repite_en_las_listas():
+    funciones = re.findall(r"^\s+\('(\w+)', '\w+'\),?$", _texto(MIGRACION), re.M)
+    assert len(funciones) == len(set(funciones))
+    tablas = re.findall(r"^\s+\('(\w+)', array\[", _texto(MIGRACION), re.M)
+    assert len(tablas) == len(set(tablas))
+    pgtap = re.findall(r"^  \('(\w+)', '\w+', '", _texto(PGTAP), re.M)
+    assert len(pgtap) == len(set(pgtap))
+
+
+def test_las_funciones_definer_que_no_cruzan_son_las_mismas_en_el_pgtap_y_el_documento():
+    pgtap = _texto(PGTAP)
+    bloque = pgtap[
+        pgtap.index("create temp table definer_sin_cruce") : pgtap.index("create temp view definer_sin_declarar")
+    ]
+    en_pgtap = dict(re.findall(r"^  \('(\w+)', '(.*?)'\)[,;]$", bloque, re.M))
+    documento = (
+        _texto(DOCUMENTO).split("## Funciones SECURITY DEFINER que no cruzan negocios")[1].split("## Qué hay")[0]
+    )
+    en_documento = dict(re.findall(r"^\| `(\w+)` \| (.+) \|$", documento, re.M))
+    assert en_pgtap
+    assert en_pgtap == en_documento
+    assert not set(en_pgtap) & set(_funciones_migracion())
+
+
+def test_la_poda_de_nonces_esta_declarada_como_purga():
+    assert _funciones_migracion()["consume_oauth_state_nonce"] == "purga"
+    assert _tablas_migracion()["oauth_state_nonces"] == (("purga",), ())
