@@ -11,6 +11,7 @@ import re
 import uuid
 from datetime import timedelta
 from http.cookies import SimpleCookie
+from pathlib import Path
 
 import pytest
 
@@ -23,11 +24,15 @@ from platform_audit import registrar  # noqa: E402
 from platform_tenancy import tenant_tx  # noqa: E402
 
 from web_backend import acceso, cookie_sesion  # noqa: E402
+from web_backend import consultas_acceso as consultas  # noqa: E402
 from web_backend.app import crear_app  # noqa: E402
 from web_backend.tests.soporte import CLAVE_HMAC, ORIGEN, config_prueba, http  # noqa: E402
 from web_backend.tests.soporte_acceso import EmailFalso, TurnstileFalso  # noqa: E402
 from web_backend.tests.test_integracion import _borrar, _negocio, _PoolDeUnaConexion  # noqa: E402
 
+MIGRACION_DURACION = (
+    Path(__file__).resolve().parents[4] / "supabase" / "migrations" / "20260103004890_duracion_sesion_web.sql"
+)
 EMAIL = "Ana.Perez@Ejemplo.test"
 EMAIL_NORMALIZADO = "ana.perez@ejemplo.test"
 IP = "203.0.113.10"
@@ -225,6 +230,131 @@ async def test_una_sesion_vencida_da_401(servicio, escenario, db_superuser):
     )
     r = await http(servicio).get(f"/negocios/{escenario['slug_a']}/sesion", headers=_cookie(token, escenario["a"]))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida"
+
+
+async def test_una_sesion_sin_uso_14_dias_da_401_y_a_13_dias_23_horas_vale(servicio, escenario, db_superuser):
+    token = await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
+    url = f"/negocios/{escenario['slug_a']}/sesion"
+    await db_superuser.execute(
+        "update public.sesiones_web set created_at = now() - interval '20 days', "
+        "ultimo_uso_at = now() - interval '13 days 23 hours', expira_at = now() + interval '10 days'"
+    )
+    assert (await http(servicio).get(url, headers=_cookie(token, escenario["a"]))).status_code == 200
+    await db_superuser.execute("update public.sesiones_web set ultimo_uso_at = now() - interval '14 days'")
+    r = await http(servicio).get(url, headers=_cookie(token, escenario["a"]))
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida"
+
+
+async def test_la_lectura_renueva_el_ultimo_uso_una_vez_por_hora(servicio, escenario, db_superuser):
+    token = await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
+    url = f"/negocios/{escenario['slug_a']}/sesion"
+    antes = await db_superuser.fetchval("select ultimo_uso_at from public.sesiones_web")
+    assert (await http(servicio).get(url, headers=_cookie(token, escenario["a"]))).status_code == 200
+    assert await db_superuser.fetchval("select ultimo_uso_at from public.sesiones_web") == antes  # menos de una hora
+    await db_superuser.execute(
+        "update public.sesiones_web set created_at = now() - interval '3 hours', "
+        "expira_at = now() + interval '30 days' - interval '3 hours', ultimo_uso_at = now() - interval '2 hours'"
+    )
+    assert (await http(servicio).get(url, headers=_cookie(token, escenario["a"]))).status_code == 200
+    assert await db_superuser.fetchval("select now() - ultimo_uso_at < interval '1 minute' from public.sesiones_web")
+
+
+async def test_una_sesion_de_30_dias_vence_aunque_se_haya_usado_hoy(servicio, escenario, db_superuser):
+    token = await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
+    await db_superuser.execute(
+        "update public.sesiones_web set created_at = now() - interval '30 days', "
+        "expira_at = now(), ultimo_uso_at = now()"
+    )
+    r = await http(servicio).get(f"/negocios/{escenario['slug_a']}/sesion", headers=_cookie(token, escenario["a"]))
+    assert r.status_code == 401
+
+
+async def _conexion_en_negocio(conectar_como, tenant):
+    """Una conexión nueva de `web_reservas` con una transacción abierta en el contexto del negocio."""
+    conn = await conectar_como("web_reservas")
+    await conn.execute("begin")
+    await conn.fetchval("select set_config('app.current_tenant_id', $1, true)", str(tenant))
+    return conn
+
+
+async def _sesion_de_hace_horas(db_superuser, horas=2):
+    await db_superuser.execute(
+        "update public.sesiones_web set created_at = now() - make_interval(hours => $1 + 1), "
+        "expira_at = now() + interval '30 days' - make_interval(hours => $1 + 1), "
+        "ultimo_uso_at = now() - make_interval(hours => $1)",
+        horas,
+    )
+
+
+async def test_dos_renovaciones_simultaneas_escriben_una_sola_vez(servicio, escenario, db_superuser, conectar_como):
+    await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
+    await _sesion_de_hace_horas(db_superuser)
+    sesion_id = await db_superuser.fetchval("select id from public.sesiones_web")
+    primera = await _conexion_en_negocio(conectar_como, escenario["a"])
+    segunda = await _conexion_en_negocio(conectar_como, escenario["a"])
+    assert await primera.execute(consultas.SQL_RENOVAR_USO_SESION, sesion_id, escenario["a"]) == "UPDATE 1"
+    # La segunda espera el bloqueo de la fila; al confirmar la primera reevalúa la condición y ya no cumple.
+    pendiente = asyncio.create_task(segunda.execute(consultas.SQL_RENOVAR_USO_SESION, sesion_id, escenario["a"]))
+    await asyncio.sleep(0.5)
+    assert not pendiente.done()
+    await primera.execute("commit")
+    assert await asyncio.wait_for(pendiente, 10) == "UPDATE 0"
+    await segunda.execute("commit")
+    assert await db_superuser.fetchval("select now() - ultimo_uso_at < interval '1 minute' from public.sesiones_web")
+
+
+@pytest.mark.parametrize("revoca_primero", [True, False])
+async def test_una_renovacion_concurrente_con_una_revocacion_no_revive_la_sesion(
+    servicio, escenario, db_superuser, conectar_como, revoca_primero
+):
+    await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
+    await _sesion_de_hace_horas(db_superuser)
+    sesion_id = await db_superuser.fetchval("select id from public.sesiones_web")
+    uno = await _conexion_en_negocio(conectar_como, escenario["a"])
+    otro = await _conexion_en_negocio(conectar_como, escenario["a"])
+    primero, segundo = (uno, otro) if revoca_primero else (otro, uno)
+    sentencias = {uno: consultas.SQL_REVOCAR_SESION, otro: consultas.SQL_RENOVAR_USO_SESION}
+    await primero.execute(sentencias[primero], sesion_id, escenario["a"])
+    pendiente = asyncio.create_task(segundo.execute(sentencias[segundo], sesion_id, escenario["a"]))
+    await asyncio.sleep(0.5)
+    await primero.execute("commit")
+    await asyncio.wait_for(pendiente, 10)
+    await segundo.execute("commit")
+    revocada = await db_superuser.fetchval("select revocada_at is not null from public.sesiones_web")
+    assert revocada  # la revocación nunca se pierde, gane quien gane el bloqueo
+    assert not await db_superuser.fetchval(
+        "select public.sesion_web_vigente(created_at, ultimo_uso_at, expira_at, revocada_at) from public.sesiones_web"
+    )
+
+
+async def test_el_relleno_de_la_migracion_iguala_el_ultimo_uso_a_la_creacion(db_superuser):
+    """Aplica, sobre filas sembradas sin último uso, la sentencia de relleno tal como está escrita en la migración.
+
+    La sentencia se extrae del archivo de la migración con una expresión regular (no se copia a mano): solo se
+    cambia el nombre de la tabla por una temporal, así que un cambio en la migración cambia lo que se prueba acá."""
+    texto = MIGRACION_DURACION.read_text(encoding="utf-8")
+    relleno = re.search(r"alter table public\.sesiones_web\s+alter column ultimo_uso_at type[^;]*;", texto)
+    assert relleno, "la migración no tiene la sentencia de relleno"
+    sentencia = relleno.group(0).replace("public.sesiones_web", "pg_temp.sesiones_previas")
+    async with db_superuser.transaction():
+        await db_superuser.execute("create temp table sesiones_previas (id int, created_at timestamptz not null)")
+        await db_superuser.execute("alter table pg_temp.sesiones_previas add column ultimo_uso_at timestamptz null")
+        await db_superuser.execute(
+            "insert into pg_temp.sesiones_previas (id, created_at) "
+            "select g, now() - make_interval(days => g) from generate_series(1, 5) g"
+        )
+        assert (
+            await db_superuser.fetchval("select count(*) from pg_temp.sesiones_previas where ultimo_uso_at is null")
+            == 5
+        )
+        await db_superuser.execute(sentencia)
+        assert await db_superuser.fetchval("select count(*) from pg_temp.sesiones_previas") == 5
+        assert (
+            await db_superuser.fetchval(
+                "select count(*) from pg_temp.sesiones_previas where ultimo_uso_at is distinct from created_at"
+            )
+            == 0
+        )
 
 
 # --- Código: intentos, uso único y vencimiento ----------------------------------------------------------------------

@@ -266,6 +266,8 @@ def generar_env(supabase: Mapping[str, str], previo: Mapping[str, str] | None = 
         env[f"PASSWORD_{rol.upper()}"] = password
         env[f"SETUP_PASSWORD_{rol.upper()}"] = password
         env[variable] = f"postgresql://{rol}:{quote(password)}@{HOST_DOCKER}:{P_SUPABASE_DB}/postgres"
+    # La base local no tiene TLS: excepción de desarrollo que los servicios rechazan en producción.
+    env["PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO"] = "1"
     return env
 
 

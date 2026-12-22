@@ -199,7 +199,8 @@ def main(argv: list[str] | None = None) -> int:
         var: f"postgresql://{rol}:{quote(passwords[rol])}@{destino.hostname}:{destino.port}{destino.path}"
         for var, rol in ROLES.items()
     }
-    extra = {}
+    # La base de la prueba es local y sin TLS: la excepción de desarrollo que admiten los servicios.
+    extra = {"PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1"}
     if args.desde_fuentes:
         previo = [os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else []
         extra["PYTHONPATH"] = os.pathsep.join([*_raices_de_fuentes(), *previo])

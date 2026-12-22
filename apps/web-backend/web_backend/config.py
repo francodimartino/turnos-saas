@@ -49,6 +49,7 @@ from turnos_config import (
     encabezado_ip,
     entero,
     entero_o_none,
+    exigir_tls_en_dsn,
     obligatoria,
     remitente_email,
     texto_opcional,
@@ -148,7 +149,7 @@ class Config:
 
     @classmethod
     def desde_entorno(cls, entorno: Mapping[str, str]) -> "Config":
-        database_url = obligatoria(entorno, "WEB_DATABASE_URL")
+        database_url = exigir_tls_en_dsn(obligatoria(entorno, "WEB_DATABASE_URL"), "WEB_DATABASE_URL", entorno)
         origen = _origen_web(obligatoria(entorno, "WEB_ORIGIN"))
 
         url = texto_opcional(entorno, "SUPABASE_URL")

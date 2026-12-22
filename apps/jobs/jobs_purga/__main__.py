@@ -26,6 +26,7 @@ import sentry_sdk
 from platform_admin import ReportadorSentry
 from platform_auth import SupabaseAuthAdmin
 from platform_tenancy import crear_pool
+from turnos_config import exigir_tls_en_dsn
 from turnos_observabilidad import configurar_logging, iniciar_sentry
 
 from jobs_purga.logos import borrador_desde_entorno
@@ -47,6 +48,7 @@ async def _correr() -> ResultadoJob:
     dsn = os.environ.get("PURGE_DATABASE_URL")
     if not dsn:
         raise ValueError("Falta la variable PURGE_DATABASE_URL")
+    exigir_tls_en_dsn(dsn, "PURGE_DATABASE_URL", os.environ)  # antes de tocar nada más: sin TLS no arranca
     config_google = config_google_desde_entorno()  # falla al arrancar si quedó a medias o es insegura
     cliente_auth = SupabaseAuthAdmin.desde_entorno(os.environ)
     borrar_logo = borrador_desde_entorno(os.environ)  # el cliente de Storage se crea una vez, al arrancar

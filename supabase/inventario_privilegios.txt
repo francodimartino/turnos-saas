@@ -154,7 +154,7 @@ web_reservas | columnas | public.codigos_web | INSERT(codigo_hash,email_hash,end
 web_reservas | columnas | public.end_customers | INSERT(email,name,phone,politica_aceptada_at,politica_version,tenant_id); SELECT(created_at,deleted_at,email,id,name,phone,politica_aceptada_at,politica_version,tenant_id); UPDATE(email,name,phone,politica_aceptada_at,politica_version)
 web_reservas | columnas | public.fallos_codigo_web | INSERT(email_hash,ip_hash,tenant_id)
 web_reservas | columnas | public.reservas_web_ip | INSERT(ip_hash,tenant_id)
-web_reservas | columnas | public.sesiones_web | INSERT(end_customer_id,expira_at,tenant_id,token_hash); UPDATE(codigo_verificado_at,revocada_at)
+web_reservas | columnas | public.sesiones_web | INSERT(end_customer_id,expira_at,tenant_id,token_hash); UPDATE(codigo_verificado_at,revocada_at,ultimo_uso_at)
 web_reservas | columnas | public.tenants | SELECT(id,name,settings)
 web_reservas | esquema | public | USAGE
 web_reservas | funcion | public.anonymize_end_customer(p_id uuid) | EXECUTE
@@ -164,6 +164,7 @@ web_reservas | funcion | public.reclamar_clave_reserva_web(p_end_customer_id uui
 web_reservas | funcion | public.registrar_pedido_codigo_global(p_email_hash text, p_limite integer) | EXECUTE
 web_reservas | funcion | public.release_expired_pending_overlaps(p_professional_id uuid, p_range tstzrange) | EXECUTE
 web_reservas | funcion | public.resolver_slug_tenant(p_slug text) | EXECUTE
+web_reservas | funcion | public.sesion_web_vigente(p_created_at timestamp with time zone, p_ultimo_uso_at timestamp with time zone, p_expira_at timestamp with time zone, p_revocada_at timestamp with time zone) | EXECUTE
 web_reservas | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
 web_reservas | tabla | public.availability_blocks | SELECT
 web_reservas | tabla | public.availability_rules | SELECT

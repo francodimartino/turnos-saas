@@ -175,5 +175,6 @@ llamar a tu computadora, y para eso hace falta un **túnel** (un servicio que pu
   administrador) y carga el negocio de demo **usando las mismas APIs que usan las pantallas**.
 - `tools/telegram_sim/`: el simulador. Hace de Bot API (el bot lo usa por la variable `TELEGRAM_API_BASE_URL`, que en
   producción no existe y vale la dirección oficial) y manda los mensajes al webhook real del bot con el secret correcto.
+- La base local no tiene TLS y los servicios se niegan a arrancar sin él. Por eso `scripts/local.py` escribe en `.env.local` `PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO=1` y `local/docker-compose.yml` la reenvía a cada servicio que se conecta a la base. Es una excepción solo de desarrollo: nunca se carga en Render, donde hace fallar el arranque.
 - Las cookies de sesión usan `SameSite=Strict`; en `localhost` todo es el mismo sitio entre puertos, así que funciona igual
   que en producción. Solo en local se desactiva `Secure` (porque es `http`).

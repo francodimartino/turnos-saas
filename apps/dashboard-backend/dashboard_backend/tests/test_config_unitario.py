@@ -6,7 +6,7 @@ from turnos_proteccion_login import ConfigIp
 from dashboard_backend.config import Config, ConfigInvalida
 
 BASE = {
-    "DASHBOARD_DATABASE_URL": "postgresql://dashboard_service:x@localhost/postgres",
+    "DASHBOARD_DATABASE_URL": "postgresql://dashboard_service:x@localhost/postgres?sslmode=require",
     "SUPABASE_URL": "https://proyecto.supabase.co",
     "SUPABASE_ANON_KEY": "anon-de-prueba",
     "DASHBOARD_ORIGIN": "https://panel.ejemplo.test",

@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from urllib.parse import unquote, urlsplit
 
 from platform_notifications import base_url_api
+from turnos_config import ConfigInvalida, exigir_tls_en_dsn
 
 ROL_BOT = "bot_service"
 VARIABLE_DSN = "BOT_DATABASE_URL"
@@ -39,7 +40,11 @@ def dsn_desde_entorno(entorno: Mapping[str, str] | None = None) -> str:
     dsn = entorno.get(VARIABLE_DSN)
     if not dsn:
         raise ConfiguracionInvalida(f"falta la variable {VARIABLE_DSN}")
-    return validar_dsn_bot(dsn)
+    dsn = validar_dsn_bot(dsn)
+    try:
+        return exigir_tls_en_dsn(dsn, VARIABLE_DSN, entorno)
+    except ConfigInvalida as error:
+        raise ConfiguracionInvalida(str(error)) from None
 
 
 def dsn_sentry_desde_entorno(entorno: Mapping[str, str] | None = None) -> str | None:

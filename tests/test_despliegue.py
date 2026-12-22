@@ -590,7 +590,7 @@ def test_el_enviador_es_un_servicio_siempre_activo_con_plazo_de_apagado_suficien
     assert servicio["startCommand"].startswith("uvicorn enviador_app.main:crear_app_desde_entorno --factory ")
     # El apagado ordenado espera `plazo_apagado_seg` más un margen; Render tiene que darle al menos eso.
     entorno = {
-        "ENVIADOR_DATABASE_URL": "postgresql://enviador@127.0.0.1/postgres",
+        "ENVIADOR_DATABASE_URL": "postgresql://enviador@127.0.0.1/postgres?sslmode=require",
         "RESEND_API_KEY": "x",
         "EMAIL_REMITENTE": "a@agendemos.ar",
     }

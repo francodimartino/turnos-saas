@@ -36,6 +36,7 @@ class EstadoAcceso:
         # Reloj de la base en segundos: el tiempo que "pasó" lo mueve `avanzar`; las marcas de las filas lo usan.
         self.reloj_seg: float = 0.0
         self.sesiones: list[dict] = []
+        self.renovaciones = 0  # cuántas veces se escribió el último uso de una sesión
         self.auditoria: list[dict] = []
         self.bloqueos: list[str] = []
         self.orden: list[str] = []  # "lock" y "conteo", en el orden en que ocurren
@@ -306,20 +307,37 @@ class EstadoAcceso:
             "revocada": False,
             "vencida": False,
             "verificada_seg": self.reloj_seg,  # el código del ingreso cuenta como la primera verificación
+            "creada_seg": self.reloj_seg,
+            "ultimo_uso_seg": self.reloj_seg,
         }
         self.sesiones.append(fila)
         return {"id": fila["id"]}
 
     def _sesion_vigente(self, tenant, token_hash):
+        """`sesion_web_vigente` de la base: sin revocar, menos de 14 días sin uso y menos de 30 desde la creación."""
         for s in self.sesiones:
-            if self._visible(s, tenant) and s["token_hash"] == token_hash and not s["revocada"] and not s["vencida"]:
-                return {
-                    "id": s["id"],
-                    "end_customer_id": s["end_customer_id"],
-                    "expira_en_seg": 30 * UN_DIA - 5,
-                    "verificada_hace_seg": math.floor(self.reloj_seg - s["verificada_seg"]),
-                }
+            if not (self._visible(s, tenant) and s["token_hash"] == token_hash):
+                continue
+            sin_uso = self.reloj_seg - s["ultimo_uso_seg"]
+            antiguedad = self.reloj_seg - s["creada_seg"]
+            if s["revocada"] or s["vencida"] or sin_uso >= 14 * UN_DIA or antiguedad >= 30 * UN_DIA:
+                return None
+            return {
+                "id": s["id"],
+                "end_customer_id": s["end_customer_id"],
+                "expira_en_seg": math.floor(30 * UN_DIA - antiguedad),
+                "verificada_hace_seg": math.floor(self.reloj_seg - s["verificada_seg"]),
+                "renovar": sin_uso > 3600,
+            }
         return None
+
+    def renovar_uso(self, sesion_id, tenant):
+        """`SQL_RENOVAR_USO_SESION`: solo si el último uso tiene más de una hora."""
+        for s in self.sesiones:
+            vencido = self.reloj_seg - s["ultimo_uso_seg"] > 3600
+            if s["id"] == sesion_id and self._visible(s, tenant) and not s["revocada"] and vencido:
+                s["ultimo_uso_seg"] = self.reloj_seg
+                self.renovaciones += 1
 
     def _marcar_verificacion(self, sesion_id, tenant):
         for s in self.sesiones:

@@ -24,6 +24,7 @@ contexto de la transacción, no de un parámetro); la metadata nunca lleva email
 
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import uuid
@@ -34,6 +35,8 @@ from platform_audit import registrar
 
 from web_backend import consultas_acceso as sql
 from web_backend import consultas_datos as sql_datos
+
+_log = logging.getLogger(__name__)
 
 LARGO_CODIGO = 6
 MAX_INTENTOS = 5
@@ -386,13 +389,32 @@ async def verificar_codigo(
     return SesionNueva(token=token, expira_en_seg=VIGENCIA_SESION_SEG)
 
 
+async def _renovar_uso(conn: Any, sesion_id: uuid.UUID, tenant_id: uuid.UUID) -> None:
+    """Registra el uso de la sesión sin que un fallo de esa escritura tumbe la lectura.
+
+    Va en un savepoint: si el UPDATE falla (base sobrecargada, bloqueo agotado), Postgres deja abortada la transacción
+    y el resto del pedido fallaría con un 500. Se deshace el savepoint, se registra el fallo y la sesión sigue valiendo
+    para este pedido (ya se comprobó que es vigente); el uso se registrará en la próxima lectura."""
+    await conn.execute("savepoint renovar_uso_sesion")
+    try:
+        await conn.execute(sql.SQL_RENOVAR_USO_SESION, sesion_id, tenant_id)
+    except Exception as error:
+        await conn.execute("rollback to savepoint renovar_uso_sesion")
+        _log.warning("renovacion_de_uso_fallida", extra={"error_tipo": type(error).__name__})
+        return
+    await conn.execute("release savepoint renovar_uso_sesion")
+
+
 async def sesion_vigente(conn: Any, tenant_id: uuid.UUID, token: str | None) -> SesionVigente | None:
-    """La sesión de un token en este negocio. `None` si el token no existe aquí, está revocado o venció."""
+    """La sesión de un token en este negocio. `None` si el token no existe aquí, está revocado o venció (14 días sin uso
+    o 30 desde su creación). Si el último uso tiene más de una hora, lo renueva: a lo sumo una escritura por hora."""
     if not token_con_forma_valida(token):
         return None
     fila = await conn.fetchrow(sql.SQL_SESION_VIGENTE, tenant_id, hash_token(str(token)))
     if fila is None:
         return None
+    if fila["renovar"]:
+        await _renovar_uso(conn, fila["id"], tenant_id)
     return SesionVigente(
         fila["id"], fila["end_customer_id"], int(fila["expira_en_seg"]), int(fila["verificada_hace_seg"])
     )
