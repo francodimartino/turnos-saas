@@ -32,6 +32,7 @@ async def _vigilante(database_url):
         sys.__stderr__.flush()
         await c.close()
         import os
+
         os._exit(3)
 
     t = asyncio.ensure_future(_volcar())
