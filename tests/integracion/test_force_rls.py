@@ -60,6 +60,8 @@ async def dueno_sin_bypass(db_superuser):
     original = await db_superuser.fetchval(
         "select relowner::regrole::text from pg_class where oid = 'public.tenants'::regclass"
     )
+    # Un candado ajeno que frene el cambio de dueño tiene que fallar con un error y no colgar la suite
+    await db_superuser.execute("set lock_timeout = '20s'")
     await db_superuser.execute(f"drop role if exists {ROL_DUENO}")
     await db_superuser.execute(f"create role {ROL_DUENO} nologin nobypassrls")
     await db_superuser.execute(f"grant {ROL_DUENO} to current_user with inherit true, set true")
