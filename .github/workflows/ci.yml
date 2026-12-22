@@ -183,6 +183,10 @@ jobs:
       - name: Lint, typecheck y tests
         if: needs.cambios.outputs.frontends == 'true'
         working-directory: apps/${{ matrix.app }}
+        env:
+          # El build de producción del web-frontend exige la site key de Turnstile. Acá no se publica nada: se usa la clave
+          # de prueba pública de Cloudflare (siempre pasa). La real vive en el entorno de producción de Vercel.
+          VITE_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
         run: |
           if [ ! -f package.json ]; then echo "Sin package.json todavía."; exit 0; fi
           # Sin scripts de instalación: un paquete comprometido no ejecuta código al instalarse.

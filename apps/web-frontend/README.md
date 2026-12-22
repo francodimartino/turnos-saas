@@ -186,5 +186,13 @@ Públicas (Vite las incrusta al compilar):
   build de Vercel y la página al abrirse. Copiá `.env.example` a `.env.local` para desarrollar.
 - `VITE_SENTRY_DSN`: vacío = Sentry apagado.
 - `VITE_TURNSTILE_SITE_KEY`: site key pública del widget de Turnstile que se muestra al pedir el código por email. Va en par con
-  `TURNSTILE_SECRET_KEY` del `web-backend`. Vacía = no se carga el widget ni se manda token (solo para desarrollo local: con la
-  secret en el backend, nadie podría pedir códigos).
+  `TURNSTILE_SECRET_KEY` del `web-backend`. **El build de producción (`vite build`, modo `production`) la exige**: si falta, está
+  vacía o tiene espacios en el medio, falla con "Falta VITE_TURNSTILE_SITE_KEY…" (los espacios en los bordes se recortan). El
+  desarrollo (`npm run dev`) y los tests no la exigen: vacía = no se carga el widget ni se manda token (solo para desarrollo
+  local: con la secret en el backend, nadie podría pedir códigos). La regla está en `vite.config.ts` y
+  `validarClaveTurnstile` (`src/api/entorno.ts`), con tests en `src/api/configuracionBuild.test.ts`.
+  - **Vercel**: es un requisito del entorno de producción (Settings > Environment Variables, entorno Production): la site
+    key real del widget de Cloudflare. El build de Vercel (`VERCEL=1`) rechaza además las claves de prueba de Cloudflare.
+  - **CI y verificación local** (`python scripts/verificar.py build`): compilan con la clave de prueba pública de Cloudflare
+    `1x00000000000000000000AA` (siempre pasa; no es un secreto). Para compilar a mano: `VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA npm run build`.
+    Nunca se versiona una clave real.

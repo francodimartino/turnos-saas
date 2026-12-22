@@ -1,13 +1,21 @@
 import react from "@vitejs/plugin-react";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
-import { validarUrlApi } from "./src/api/entorno";
+import { validarClaveTurnstile, validarUrlApi } from "./src/api/entorno";
 
 export default defineConfig(({ mode }) => {
   // Falla al construir o arrancar el servidor si VITE_API_URL es inválida; si falta, solo en el build de Vercel (donde
   // la variable se carga en el panel) y, en cualquier caso, al abrir la página (src/main.tsx).
   const url = loadEnv(mode, import.meta.dirname, "VITE_").VITE_API_URL;
   if (mode !== "test" && (url !== undefined || process.env.VERCEL === "1")) validarUrlApi(url);
+
+  // El build de producción exige la site key de Turnstile: sin ella la web publicada no podría pedir códigos. Desarrollo y
+  // tests no la exigen (vacía = sin widget). En Vercel no se admite una clave de prueba de Cloudflare; el CI y la
+  // verificación local sí pueden usarla.
+  if (mode === "production") {
+    const clave = loadEnv(mode, import.meta.dirname, "VITE_").VITE_TURNSTILE_SITE_KEY;
+    validarClaveTurnstile(clave, process.env.VERCEL === "1");
+  }
 
   return {
     plugins: [react()],
