@@ -18,7 +18,7 @@
 -- 20260103004830_cambio_vencido_original_pasado.sql): no se duplican. revert_expired_booking_changes solo toma turnos
 -- 'confirmed' con cambio vencido, bajo `for update`. Un turno cancelado antes (a mano) ya no tiene propuesta y el job no
 -- lo ve: ni aviso de vencimiento ni auditoría. Si el job corre primero, la cancelación posterior es una transición
--- normal de un turno confirmado y el segundo pedido de cancelar el mismo turno falla con 23514 sin dejar nada a medias.
+-- normal de un turno confirmado y el segundo pedido de cancelar el mismo turno no cambia nada (cancelado a cancelado no es una transición).
 --
 -- Esta migración no cambia datos, tablas ni funciones: deja la decisión escrita en el catálogo, donde la ve quien
 -- revise el trigger o el constraint. No toca privilegios ni la lista de funciones que cruzan negocios. No destructiva.
