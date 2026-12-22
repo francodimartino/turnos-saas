@@ -5,6 +5,7 @@ import json
 import logging
 import time
 import uuid
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -20,6 +21,7 @@ from enviador_app.tests.soporte import (
     CHAT,
     EMAIL_CLIENTE,
     EMAIL_NEGOCIO,
+    INICIO,
     TOKEN,
     CorreoSimulado,
     Esperas,
@@ -320,6 +322,82 @@ async def test_una_plantilla_que_no_es_un_aviso_de_turno_se_descarta():
     m = _mundo((f, [telegram()]))
     proc, tg, _ = _procesador(m)
     assert (await _procesar(proc, f)).motivo == "plantilla_desconocida" and tg.pedidos == []
+
+
+# --- Cambio de horario vencido con el turno cancelado (lo encola el job de vencimiento) ----------------------------
+
+
+def _fila_de_cambio_vencido(template, *, negocio=False):
+    """Una fila con los params exactos que encola `revert_expired_booking_changes` para cada plantilla."""
+    f = fila(TENANT, template, negocio=negocio)
+    params = {"booking_id": str(uuid.uuid4()), "inicio": INICIO.isoformat()}
+    if not negocio:
+        params["inicio_propuesto"] = (INICIO + timedelta(hours=5)).isoformat()
+    return {**f, "params": json.dumps(params)}
+
+
+@pytest.mark.parametrize(
+    ("template", "negocio"),
+    [("cambio_horario_vencido_cancelado", False), ("aviso_negocio_cambio_vencido_cancelado", True)],
+)
+def test_los_params_que_encola_el_job_pasan_la_validacion_del_enviador(template, negocio):
+    from turnos_negocio.parametros_aviso import validar_parametros_del_aviso
+
+    parametros = validar_parametros_del_aviso(_fila_de_cambio_vencido(template, negocio=negocio))
+    assert parametros.inicio == INICIO and (parametros.inicio_propuesto is None) is negocio
+
+
+async def test_el_cambio_vencido_cancelado_sale_por_todos_los_canales_con_el_nombre_del_negocio():
+    f = _fila_de_cambio_vencido("cambio_horario_vencido_cancelado")
+    m = _mundo((f, [telegram(), email()]))
+    proc, tg, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    ((_, cuerpo),) = tg.pedidos
+    ((destinatario, asunto, texto),) = correo.enviados
+    assert (destinatario, asunto) == (EMAIL_CLIENTE, "Tu turno fue cancelado: venció tu cambio de horario")
+    assert cuerpo["text"] == texto
+    assert "Peluquería Sol" in texto and "Corte de pelo" in texto and "cancelado" in texto
+    assert _cierre(m, f) == ("sent", None, None, str(TENANT))
+
+
+async def test_el_cambio_vencido_cancelado_sin_nombre_de_negocio_igual_sale():
+    f = _fila_de_cambio_vencido("cambio_horario_vencido_cancelado")
+    m = _mundo((f, [email(negocio_nombre=None)]))
+    proc, _, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert "en el negocio venció" in correo.enviados[0][2]
+
+
+async def test_el_aviso_al_negocio_del_cambio_vencido_va_al_personal_sin_datos_de_la_persona():
+    f = _fila_de_cambio_vencido("aviso_negocio_cambio_vencido_cancelado", negocio=True)
+    destinatario = destino("email", EMAIL_NEGOCIO, clave="neg:mail", destino_fila="negocio")
+    m = _mundo((f, [destinatario]))
+    proc, tg, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    ((a, asunto, texto),) = correo.enviados
+    assert (a, asunto) == (EMAIL_NEGOCIO, "Se canceló un turno por un cambio de horario vencido")
+    assert "Corte de pelo" in texto and "Ana" in texto and EMAIL_CLIENTE not in texto and tg.pedidos == []
+
+
+async def test_reprocesar_el_cambio_vencido_cancelado_no_repite_lo_ya_entregado():
+    f = _fila_de_cambio_vencido("cambio_horario_vencido_cancelado")
+    m = _mundo((f, [telegram(), email()]))
+    proc, tg, correo = _procesador(m)
+    await _procesar(proc, f)
+    m.poner(f, [telegram(entregado=True), email(entregado=True)])
+    await _procesar(proc, f)
+    assert len(tg.pedidos) == 1 and len(correo.enviados) == 1
+
+
+async def test_el_cambio_vencido_cancelado_de_un_negocio_inactivo_o_ficha_anonimizada_no_sale():
+    f = _fila_de_cambio_vencido("cambio_horario_vencido_cancelado")
+    for cambios, motivo in (
+        ({"tenant_active": False}, "tenant_inactivo"),
+        ({"anonimizada": True}, "cliente_sin_destinatario"),
+    ):
+        m = _mundo((f, [email(**cambios)]))
+        proc, _, correo = _procesador(m)
+        assert (await _procesar(proc, f)).motivo == motivo and correo.enviados == []
 
 
 # --- Payload (`params`) inválido ----------------------------------------------------------------------------------

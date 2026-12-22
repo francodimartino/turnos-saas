@@ -417,10 +417,12 @@ def test_las_plantillas_y_canales_de_los_avisos_coinciden_con_el_check_de_la_tab
     from turnos_dominio.avisos import CANALES_DE_AVISO
     from turnos_negocio import plantillas_cliente, plantillas_negocio
 
-    sql = re.sub(r"--[^\n]*", "", _leer("supabase/migrations/20260103004000_outbox_multicanal.sql"))
+    # el CHECK de plantillas vigente es el de la última migración que lo redefine; el de canales, el de la original
+    sql = re.sub(r"--[^\n]*", "", _leer("supabase/migrations/20260103004830_cambio_vencido_original_pasado.sql"))
+    sql_canales = re.sub(r"--[^\n]*", "", _leer("supabase/migrations/20260103004000_outbox_multicanal.sql"))
     cliente = re.search(r"destino = 'cliente' and template in \(([^)]*)\)", sql)
     negocio = re.search(r"destino = 'negocio' and template in \(([^)]*)\)", sql)
-    canales = re.search(r"channel is not null and channel in \(([^)]*)\)", sql)
+    canales = re.search(r"channel is not null and channel in \(([^)]*)\)", sql_canales)
     assert cliente and negocio and canales, "faltan los CHECK de plantillas o de canal del outbox"
 
     def _valores(texto: str) -> frozenset[str]:
