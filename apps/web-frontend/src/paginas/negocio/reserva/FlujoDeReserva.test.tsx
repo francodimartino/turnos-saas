@@ -23,6 +23,7 @@ const SESION = `GET /negocios/${SLUG}/sesion`;
 const CODIGOS = `POST /negocios/${SLUG}/codigos`;
 const INICIAR = `POST /negocios/${SLUG}/sesion`;
 const RESERVAS = `POST /negocios/${SLUG}/reservas`;
+const CERRAR = `POST /negocios/${SLUG}/sesion/cerrar`;
 
 const AHORA = new Date("2026-12-17T15:00:00-03:00");
 const INICIO = "2026-12-18T10:00:00-03:00";
@@ -1101,5 +1102,117 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
       expect(segunda).not.toBe(primera);
       expect(tercera).toBe(segunda);
     });
+  });
+});
+
+describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => {
+  const CON_EMAIL: RespuestaFalsa = { cuerpo: { autenticada: true, email_enmascarado: "f***@gmail.com", expira_en_seg: 2_000_000 } };
+  const SIN_EMAIL: RespuestaFalsa = { cuerpo: { autenticada: true, email_enmascarado: null, expira_en_seg: 2_000_000 } };
+  const CERRADA: RespuestaFalsa = { cuerpo: { estado: "sesion_cerrada" } };
+  const noSoyYo = () => userEvent.click(screen.getByRole("button", { name: "No soy yo" }));
+  const claveDe = (b: ReturnType<typeof instalarBackend>) => b.llamadas.filter((l) => l.clave === RESERVAS).map((l) => l.headers.get("Idempotency-Key"));
+
+  it("muestra el email enmascarado tal cual viene y reserva a ese nombre", async () => {
+    const b = backend({ [SESION]: [CON_EMAIL], [RESERVAS]: [reservaOut()] });
+    await llegarAlFormulario();
+    expect(await screen.findByText("f***@gmail.com")).toBeInTheDocument();
+    expect(screen.getByText(/Vas a reservar como/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar la reserva" }));
+    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    expect(cuerpos(b, RESERVAS)).toHaveLength(1);
+    expect(b.cuantas(CERRAR)).toBe(0);
+  });
+
+  it("el email y el botón son legibles por lector de pantalla y alcanzables con teclado", async () => {
+    backend({ [SESION]: [CON_EMAIL] });
+    await llegarAlFormulario();
+    const boton = await screen.findByRole("button", { name: "No soy yo" });
+    expect(boton).toBeEnabled();
+    expect(boton.tagName).toBe("BUTTON");
+    expect(screen.getByText("f***@gmail.com").closest("p")).toHaveTextContent("Vas a reservar como f***@gmail.com");
+    await userEvent.tab();
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(document.body).toContainElement(document.activeElement as HTMLElement);
+    boton.focus();
+    expect(boton).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+  });
+
+  it("sin email enmascarado dice que ya ingresó en este dispositivo y ofrece \"No soy yo\"", async () => {
+    backend({ [SESION]: [SIN_EMAIL] });
+    await llegarAlFormulario();
+    expect(await screen.findByText("Ya ingresaste en este dispositivo")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No soy yo" })).toBeInTheDocument();
+    expect(screen.queryByText(/Vas a reservar como/)).not.toBeInTheDocument();
+  });
+
+  it("\"No soy yo\" cierra la sesión y vuelve al ingreso con los datos vacíos", async () => {
+    const b = backend({ [SESION]: [CON_EMAIL], [CERRAR]: [CERRADA] });
+    await llegarAlFormulario();
+    await screen.findByText("f***@gmail.com");
+    await noSoyYo();
+    expect(await screen.findByRole("button", { name: "Enviarme el código" })).toBeInTheDocument();
+    expect(b.cuantas(CERRAR)).toBe(1);
+    expect(screen.queryByText("f***@gmail.com")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("");
+    expect(b.cuantas(RESERVAS)).toBe(0);
+  });
+
+  it("\"No soy yo\" descarta el intento: la próxima reserva lleva otra clave", async () => {
+    const RED = { status: 503, cuerpo: { detail: { codigo: "servicio_no_disponible", mensaje: "x" } } } satisfies RespuestaFalsa;
+    const b = backend({
+      [SESION]: [CON_EMAIL, CON_EMAIL, SIN_SESION, CON_EMAIL],
+      [RESERVAS]: [RED, reservaOut()],
+      [CERRAR]: [CERRADA],
+    });
+    await llegarAlFormulario();
+    await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+    await screen.findByRole("alert");
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await screen.findByRole("alert");
+    const [primera, segunda] = claveDe(b);
+    expect(segunda).toBe(primera);
+    await userEvent.click(screen.getByRole("button", { name: "Cambiar el horario" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Reservar este horario" }));
+    await userEvent.click(await screen.findByRole("button", { name: "No soy yo" }));
+    expect(await screen.findByRole("button", { name: "Enviarme el código" })).toBeInTheDocument();
+    expect(b.cuantas(CERRAR)).toBe(1);
+  });
+
+  it("si cerrar la sesión falla, avisa y la pantalla no queda trabada: se puede reintentar o confirmar", async () => {
+    const b = backend({
+      [SESION]: [CON_EMAIL],
+      [CERRAR]: [{ status: 500, cuerpo: { detail: { codigo: "error_interno", mensaje: "x" } } }, CERRADA],
+      [RESERVAS]: [reservaOut()],
+    });
+    await llegarAlFormulario();
+    await screen.findByText("f***@gmail.com");
+    await noSoyYo();
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cerrar la sesión");
+    expect(screen.getByRole("button", { name: "No soy yo" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Confirmar la reserva" })).toBeEnabled();
+    expect(screen.getByText("f***@gmail.com")).toBeInTheDocument();
+    await noSoyYo();
+    expect(await screen.findByRole("button", { name: "Enviarme el código" })).toBeInTheDocument();
+    expect(b.cuantas(CERRAR)).toBe(2);
+  });
+
+  it("un doble toque en \"No soy yo\" cierra una sola vez", async () => {
+    const b = backend({ [SESION]: [CON_EMAIL], [CERRAR]: [CERRADA] });
+    await llegarAlFormulario();
+    await screen.findByText("f***@gmail.com");
+    const boton = screen.getByRole("button", { name: "No soy yo" });
+    await userEvent.dblClick(boton);
+    await screen.findByRole("button", { name: "Enviarme el código" });
+    expect(b.cuantas(CERRAR)).toBe(1);
+  });
+
+  it("si la sesión ya había vencido (401 al cerrar), vuelve igual al ingreso", async () => {
+    backend({ [SESION]: [CON_EMAIL], [CERRAR]: [SIN_SESION] });
+    await llegarAlFormulario();
+    await screen.findByText("f***@gmail.com");
+    await noSoyYo();
+    expect(await screen.findByRole("button", { name: "Enviarme el código" })).toBeInTheDocument();
   });
 });
