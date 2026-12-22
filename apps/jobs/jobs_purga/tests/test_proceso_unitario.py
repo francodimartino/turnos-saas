@@ -13,6 +13,7 @@ from jobs_purga.proceso import (
     ResultadoJob,
     ejecutar_con_monitor,
     ejecutar_job,
+    ejecutar_job_unico,
     exit_code,
     fabrica_calendario_desde_entorno,
     log_paso_purga,
@@ -298,7 +299,7 @@ async def test_el_job_arma_el_borrador_al_arrancar_lo_usa_y_lo_cierra_al_termina
     monkeypatch.setattr(principal, "borrador_desde_entorno", lambda entorno: borrador)
     monkeypatch.setattr(principal, "crear_pool", crear_pool)
     monkeypatch.setattr(principal, "config_google_desde_entorno", lambda: None)
-    monkeypatch.setattr(principal, "ejecutar_job", job)
+    monkeypatch.setattr(principal, "ejecutar_job_unico", job)
 
     assert await principal._correr() == "resultado"
     assert recibido["borrar_logo"] is borrador and Borrador.cerrado
@@ -333,3 +334,64 @@ async def test_si_la_config_de_storage_es_invalida_el_job_no_arranca(monkeypatch
     monkeypatch.setattr(principal, "config_google_desde_entorno", lambda: None)
     with pytest.raises(Exception, match="https"):
         await principal._correr()
+
+
+# --- una sola instancia a la vez ---------------------------------------------------------------------------
+
+
+class _Conexion:
+    def __init__(self, libre):
+        self._libre = libre
+
+    def transaction(self):
+        return self
+
+    async def __aenter__(self):
+        return None
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def fetchval(self, sql, *args):
+        assert "pg_try_advisory_xact_lock" in sql and args == ("job:purga",)
+        return self._libre
+
+
+class _PoolConCandado:
+    def __init__(self, libre):
+        self._libre = libre
+
+    def acquire(self):
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def _acquire():
+            yield _Conexion(self._libre)
+
+        return _acquire()
+
+
+async def test_con_el_candado_libre_la_purga_corre_y_devuelve_su_resultado(monkeypatch):
+    esperado = ResultadoJob(_resultado(), ResultadoLimpiezas())
+
+    async def job(pool, auth, fabrica, reportador, config, *, borrar_logo):
+        return esperado
+
+    monkeypatch.setattr(proceso, "ejecutar_job", job)
+    resultado = await ejecutar_job_unico(_PoolConCandado(True), "auth", "fabrica", "reportador", borrar_logo="b")
+    assert resultado is esperado and not resultado.omitido
+
+
+async def test_si_otra_instancia_purga_sale_limpia_sin_purgar_nada_y_lo_deja_en_el_log(monkeypatch, caplog):
+    async def job(*args, **kwargs):
+        raise AssertionError("no tiene que correr con otra instancia en curso")
+
+    monkeypatch.setattr(proceso, "ejecutar_job", job)
+    with caplog.at_level(logging.INFO, logger="jobs_purga"):
+        resultado = await ejecutar_job_unico(
+            _PoolConCandado(False), "auth", "fabrica", "reportador", borrar_logo="borrador"
+        )
+    assert resultado.omitido and resultado.ok and exit_code(resultado) == 0
+    assert (resultado.purgados, resultado.fallidos) == (0, 0)
+    (registro,) = [x for x in caplog.records if x.getMessage() == "job_omitido"]
+    assert registro.job == "purga" and registro.motivo == "otra_instancia_en_curso"

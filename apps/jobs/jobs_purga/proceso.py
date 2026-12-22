@@ -9,6 +9,7 @@ La cascada vive en `platform_admin.purgar_tenants_vencidos`; acá solo se arma l
   el tenant como `purged`;
 - el log estructurado `tenant_purge_step` (evento obligatorio, sin PII);
 - el monitor de cron de Sentry: check-in `in_progress` al iniciar y `ok`/`error` al terminar;
+- una sola instancia a la vez (`ejecutar_job_unico`): la segunda sale con código 0 y deja el evento `job_omitido`;
 - el código de salida: 0 solo si la corrida fue limpia, para que Render avise por email cuando falla (§6.2).
 """
 
@@ -19,7 +20,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from jobs_comun import Checkin
+from jobs_comun import Checkin, instancia_unica
 from jobs_comun import ejecutar_con_monitor as monitor_cron
 from platform_admin import BorrarLogo, ReportadorErrores, ResultadoPurga, purgar_tenants_vencidos
 from platform_admin.auth_admin import ClienteAuthEliminacion
@@ -39,6 +40,8 @@ from jobs_purga.reintento_calendar import ConfigReintento, ResultadoLimpiezas, r
 
 log = logging.getLogger("jobs_purga")
 
+# Nombre del candado de una sola instancia (`jobs_comun.instancia_unica`).
+NOMBRE_JOB = "purga"
 MONITOR_SLUG = "purga-diaria-tenants"
 MOTIVO_CALENDAR_SIN_CONFIGURAR = "calendar_no_configurado"
 
@@ -55,6 +58,7 @@ class ResultadoJob:
     purga: ResultadoPurga
     limpiezas: ResultadoLimpiezas
     ancla_ok: bool = True  # False si no se pudieron leer las cabezas de la cadena de auditoría para anclarlas
+    omitido: bool = False  # otra instancia ya corría: esta salió sin hacer nada
 
     @property
     def ok(self) -> bool:
@@ -174,3 +178,24 @@ async def ejecutar_job(
     )
     ancla_ok = await anclar_cadenas(pool, reportador)
     return ResultadoJob(purga, limpiezas, ancla_ok)
+
+
+async def ejecutar_job_unico(
+    pool: Any,
+    cliente_auth: ClienteAuthEliminacion,
+    fabrica_calendario: Callable[[Any], Any],
+    reportador: ReportadorErrores,
+    config_reintento: ConfigReintento | None = None,
+    *,
+    borrar_logo: BorrarLogo,
+) -> ResultadoJob:
+    """`ejecutar_job` solo si ninguna otra instancia de la purga está corriendo: si la hay, sale limpia sin tocar nada.
+
+    `pool` necesita al menos dos conexiones: una la retiene el candado hasta el final de la corrida."""
+    async with instancia_unica(pool, NOMBRE_JOB) as unica:
+        if not unica:
+            log.info("job_omitido", extra={"job": NOMBRE_JOB, "motivo": "otra_instancia_en_curso"})
+            return ResultadoJob(ResultadoPurga(tenants=(), mensajes_podados=None), ResultadoLimpiezas(), omitido=True)
+        return await ejecutar_job(
+            pool, cliente_auth, fabrica_calendario, reportador, config_reintento, borrar_logo=borrar_logo
+        )

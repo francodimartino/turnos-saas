@@ -47,7 +47,7 @@ async def test_si_el_job_falla_se_cierra_el_pool_y_el_cliente_de_storage(entorno
         raise RuntimeError("falla")
 
     monkeypatch.setattr(principal, "crear_pool", crear)
-    monkeypatch.setattr(principal, "ejecutar_job", job_roto)
+    monkeypatch.setattr(principal, "ejecutar_job_unico", job_roto)
     monkeypatch.setattr(principal.ConfigReintento, "desde_entorno", classmethod(lambda cls, env: None))
     with pytest.raises(RuntimeError):
         await principal._correr()

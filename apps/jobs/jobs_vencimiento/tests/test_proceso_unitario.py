@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from jobs_vencimiento import Resultado, ejecutar
+from jobs_vencimiento import Resultado, ejecutar, ejecutar_unico
 
 SQL_NEGOCIOS = "select tenant_id from public.tenants_con_vencimientos()"
 SQL_VENCER = "select * from public.expire_pending_bookings($1)"
@@ -471,3 +471,69 @@ def test_main_usa_vencimiento_cron_y_sin_variable_el_horario_por_defecto(monkeyp
     assert _cron() == "*/10 * * * *"
     monkeypatch.setenv("VENCIMIENTO_CRON", "  ")
     assert _cron() == "*/15 * * * *"
+
+
+# --- una sola instancia a la vez ---------------------------------------------------------------------------
+
+
+class _TransaccionDelCandado:
+    async def __aenter__(self):
+        return None
+
+    async def __aexit__(self, *args):
+        return False
+
+
+class _ConexionConCandado(ConexionFalsa):
+    def transaction(self):
+        return _TransaccionDelCandado()
+
+    async def fetchval(self, sql, *args):
+        if "pg_try_advisory_xact_lock" in sql:
+            self.base.sentencias.append((sql, args))
+            return self.base.candado_libre
+        return await super().fetchval(sql, *args)
+
+
+class BaseConCandado(BaseFalsa):
+    def __init__(self, *args, candado_libre=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.candado_libre = candado_libre
+
+    @asynccontextmanager
+    async def acquire(self):
+        yield _ConexionConCandado(self)
+
+
+async def test_con_el_candado_libre_la_corrida_se_ejecuta_normalmente():
+    t = uuid.uuid4()
+    base = BaseConCandado(vencidos=[fila(t)])
+    r = await ejecutar_unico(base, reportar=Reportes())
+    assert (r.omitida, r.vencidos, r.exit_code) == (False, 1, 0)
+
+
+async def test_si_otra_instancia_corre_sale_limpia_sin_tocar_nada_y_lo_deja_en_el_log(caplog):
+    base = BaseConCandado(vencidos=[fila(uuid.uuid4())], candado_libre=False)
+    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+        r = await ejecutar_unico(base, reportar=Reportes())
+    assert (r.omitida, r.vencidos, r.fallos, r.exit_code, r.ok) == (True, 0, 0, 0, True)
+    assert [s for s in base.sqls if "advisory" not in s] == []  # ni listó negocios ni podó nada
+    (registro,) = [x for x in caplog.records if x.getMessage() == "job_omitido"]
+    assert registro.job == "vencimiento" and registro.motivo == "otra_instancia_en_curso"
+
+
+async def test_un_error_al_tomar_el_candado_no_se_traga_y_la_corrida_no_empieza():
+    base = BaseConCandado()
+
+    class Roto(_ConexionConCandado):
+        async def fetchval(self, sql, *args):
+            raise ConnectionError("sin base")
+
+    @asynccontextmanager
+    async def acquire():
+        yield Roto(base)
+
+    base.acquire = acquire
+    with pytest.raises(ConnectionError):
+        await ejecutar_unico(base, reportar=Reportes())
+    assert base.sqls == []

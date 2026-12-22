@@ -23,6 +23,10 @@ datos personales) y los demás negocios y pasos siguen, y el job termina con có
 fallo (§6.2). Una fila problemática de un negocio no frena el vencimiento de los demás. Un turno vencido nunca pierde
 su aviso por un fallo posterior: la fila ya está en el outbox.
 
+Una sola instancia a la vez (`ejecutar_unico`): un candado de Postgres por job; la segunda sale con código 0 y deja
+el evento `job_omitido`. Una corrida cortada a la mitad no deja negocios a medio vencer (cada negocio y cada paso
+son su propia transacción) y volver a correrla termina el trabajo sin duplicar avisos.
+
 Cada turno vencido o cambio revertido deja en la misma sentencia su fila de `audit_log` con el negocio de ese turno, y
 la corrida loguea un evento `vencimiento_negocio` por negocio con vencimientos (su `tenant_id` y solo contadores).
 """
@@ -32,7 +36,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from jobs_comun import ejecutar_con_monitor
+from jobs_comun import ejecutar_con_monitor, instancia_unica
 from sentry_sdk.crons import capture_checkin
 from turnos_observabilidad import reportar_a_sentry
 
@@ -43,6 +47,8 @@ RETENCION_OUTBOX_DIAS_POR_DEFECTO = 30
 
 # Monitor de cron de Sentry (mismo helper que la purga). El horario tiene que coincidir con el schedule del Cron
 # Job. Margen y duración máxima acotados al intervalo de 15 minutos.
+# Nombre del candado de una sola instancia (`jobs_comun.instancia_unica`).
+NOMBRE_JOB = "vencimiento"
 MONITOR_SLUG = "vencimiento-turnos"
 CRON_POR_DEFECTO = "*/15 * * * *"
 _MARGEN_MINUTOS = 5
@@ -69,6 +75,7 @@ class Resultado:
     web_fallos_borrados: int = 0  # intentos fallidos de código ya fuera de su ventana
     web_claves_borradas: int = 0  # claves de idempotencia de reservas de más de 24 horas
     fallos: int = 0
+    omitida: bool = False  # otra instancia ya corría: esta salió sin hacer nada
 
     @property
     def exit_code(self) -> int:
@@ -198,6 +205,22 @@ async def ejecutar(
         },
     )
     return r
+
+
+async def ejecutar_unico(
+    pool: Any,
+    *,
+    reportar: Reportar = reportar_a_sentry,
+    retencion_outbox_dias: int = RETENCION_OUTBOX_DIAS_POR_DEFECTO,
+) -> Resultado:
+    """`ejecutar` solo si ninguna otra instancia del job está corriendo: si la hay, sale limpia sin tocar nada.
+
+    `pool` necesita al menos dos conexiones: una la retiene el candado hasta el final de la corrida."""
+    async with instancia_unica(pool, NOMBRE_JOB) as unica:
+        if not unica:
+            log.info("job_omitido", extra={"job": NOMBRE_JOB, "motivo": "otra_instancia_en_curso"})
+            return Resultado(omitida=True)
+        return await ejecutar(pool, reportar=reportar, retencion_outbox_dias=retencion_outbox_dias)
 
 
 async def ejecutar_con_monitor_vencimiento(

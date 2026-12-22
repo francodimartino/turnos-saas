@@ -5,6 +5,7 @@ Google Calendar no está configurado (sin variables OAuth): el paso 0 tiene que 
 por configuración y la purga seguir. Todo lo demás es la base real.
 """
 
+import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -12,12 +13,14 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
+from jobs_comun import clave_candado
 from platform_admin import ErrorEliminacionCuenta
 
 from jobs_purga import (
     borrador_desde_entorno,
     ejecutar,
     ejecutar_con_monitor,
+    ejecutar_job_unico,
     exit_code,
     fabrica_calendario_desde_entorno,
 )
@@ -426,3 +429,46 @@ async def test_cada_paso_de_la_purga_deja_su_audit_log_y_su_log_con_el_tenant_pu
         (str(escenario["v"]), paso, "ok") for paso in esperados
     ]
     assert not any(str(t) in caplog.text for t in ajenos)
+
+
+class PoolDeConexiones:
+    """Pool de varias conexiones del rol: el candado de instancia única retiene una durante toda la corrida."""
+
+    def __init__(self, *conexiones):
+        self._libres = asyncio.Queue()
+        for c in conexiones:
+            self._libres.put_nowait(c)
+
+    @asynccontextmanager
+    async def acquire(self):
+        conn = await self._libres.get()
+        try:
+            yield conn
+        finally:
+            self._libres.put_nowait(conn)
+
+
+async def test_con_otra_instancia_corriendo_la_segunda_sale_limpia_sin_purgar_y_despues_purga(
+    conectar_como, db_superuser, escenario, monkeypatch
+):
+    for variable in VARIABLES_GOOGLE:
+        monkeypatch.delenv(variable, raising=False)  # Google Calendar sin configurar
+    auth, reportador = AuthFalso(db_superuser), ReportadorFalso()
+    en_curso = await conectar_como("purge_job")  # la primera instancia, a mitad de su corrida
+    async with en_curso.transaction():
+        assert await en_curso.fetchval(
+            "select pg_try_advisory_xact_lock(hashtextextended($1, 0))", clave_candado("purga")
+        )
+        pool = PoolDeConexiones(await conectar_como("purge_job"), await conectar_como("purge_job"))
+        omitido = await ejecutar_job_unico(
+            pool, auth, fabrica_calendario_desde_entorno(None), reportador, borrar_logo=StorageFalso().borrador()
+        )
+        assert omitido.omitido and exit_code(omitido) == 0 and auth.pedidos == []
+        assert (await _tenant(db_superuser, escenario["v"]))["status"] == "inactive"
+
+    pool = PoolDeConexiones(await conectar_como("purge_job"), await conectar_como("purge_job"))
+    despues = await ejecutar_job_unico(
+        pool, auth, fabrica_calendario_desde_entorno(None), reportador, borrar_logo=StorageFalso().borrador()
+    )
+    assert not despues.omitido and exit_code(despues) == 0, reportador.excepciones
+    assert (await _tenant(db_superuser, escenario["v"]))["status"] == "purged"

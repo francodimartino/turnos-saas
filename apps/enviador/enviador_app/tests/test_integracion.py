@@ -328,6 +328,36 @@ async def test_un_fallo_transitorio_reprograma_y_el_reintento_solo_repite_lo_que
     assert fila["entregas"].count('"sent"') == 2
 
 
+async def test_un_fallo_que_no_cede_se_reintenta_hasta_agotar_los_intentos_y_la_fila_queda_failed_sin_frenar_a_otras(
+    conectar_como, db_superuser, negocios
+):
+    """De punta a punta: reprograma mientras quedan intentos, cierra `failed` al agotarlos y no la vuelve a reclamar."""
+    d, otro = await negocios(), await negocios()
+    caida = await _encolar(db_superuser, d)
+    bot, correo = BotApi(fallar_con=503), CorreoSimulado(error_siempre=error_email(503))
+    env = _enviador(await conectar_como("enviador"), bot, correo, max_intentos=3)
+
+    estados = []
+    for _ in range(3):
+        await env.ciclo(asyncio.Event())
+        fila = await _fila(db_superuser, caida)
+        estados.append((fila["status"], fila["attempts"]))
+        await db_superuser.execute("update public.notification_outbox set next_attempt_at = now() where id = $1", caida)
+    assert estados == [("pending", 1), ("pending", 2), ("failed", 3)]
+    cerrada = await _fila(db_superuser, caida)
+    assert cerrada["last_error"] and "telegram: " in cerrada["last_error"]
+
+    pedidos_antes, correos_antes = len(bot.pedidos), len(correo.enviados)
+    await env.ciclo(asyncio.Event())  # una fila `failed` no vuelve a la cola
+    assert (len(bot.pedidos), len(correo.enviados)) == (pedidos_antes, correos_antes)
+    assert (await _fila(db_superuser, caida))["status"] == "failed"
+
+    nueva = await _encolar(db_superuser, otro)  # el problema de una fila no frena a las demás
+    bot.fallar_con, correo.error_siempre = None, None
+    await env.ciclo(asyncio.Event())
+    assert (await _fila(db_superuser, nueva))["status"] == "sent"
+
+
 async def test_un_canal_permanente_no_se_reintenta_y_el_otro_se_recupera(conectar_como, db_superuser, negocios):
     d = await negocios()
     id_ = await _encolar(db_superuser, d)

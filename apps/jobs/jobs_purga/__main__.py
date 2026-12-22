@@ -11,6 +11,7 @@ Variables de entorno:
 - `CALENDAR_SCRUB_UMBRAL_INTENTOS` (5), `CALENDAR_SCRUB_UMBRAL_DIAS` (7), `CALENDAR_SCRUB_LIMITE` (200),
   `CALENDAR_SCRUB_TIMEOUT_SEG` (30) y `CALENDAR_SCRUB_PLAZO_SEG` (600), opcionales: ver `reintento_calendar`.
 
+Si otra instancia de la purga ya está corriendo, sale con código 0 sin hacer nada (`jobs_comun.instancia_unica`).
 Tras la purga reintenta las limpiezas de Calendar pendientes. Sale con código 1 si algo falló (incluida una
 limpieza que persiste más allá del umbral): así Render manda el email de fallo (§6.2).
 """
@@ -33,7 +34,7 @@ from jobs_purga.proceso import (
     ResultadoJob,
     config_google_desde_entorno,
     ejecutar_con_monitor,
-    ejecutar_job,
+    ejecutar_job_unico,
     exit_code,
     fabrica_calendario,
 )
@@ -54,7 +55,7 @@ async def _correr() -> ResultadoJob:
         # statement_cache_size=0: compatible con el pooler de Supabase en modo transacción (§4.3).
         pool = await crear_pool(dsn, statement_cache_size=0, servicio="jobs")
         async with httpx.AsyncClient(timeout=15.0) as http:
-            return await ejecutar_job(
+            return await ejecutar_job_unico(
                 pool,
                 cliente_auth,
                 fabrica_calendario(config_google, http),
