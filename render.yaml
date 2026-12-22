@@ -32,6 +32,10 @@ services:
         sync: false
       - key: GOOGLE_OAUTH_REDIRECT_URI # <DASHBOARD_ORIGIN>/calendar/callback (a completar con el dominio)
         sync: false
+      - key: CALENDAR_OAUTH_ENTORNO # `produccion` en Render; `desarrollo` en cualquier otro lado
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION # client ids de producción, separados por comas (no son secretos)
+        sync: false
 
   - type: web
     name: turnos-dashboard-backend
@@ -74,6 +78,10 @@ services:
       - key: GOOGLE_OAUTH_CLIENT_SECRET
         sync: false
       - key: GOOGLE_OAUTH_REDIRECT_URI # <DASHBOARD_ORIGIN>/calendar/callback (a completar con el dominio)
+        sync: false
+      - key: CALENDAR_OAUTH_ENTORNO # `produccion` en Render; `desarrollo` en cualquier otro lado
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION # client ids de producción, separados por comas (no son secretos)
         sync: false
       - key: CALENDAR_OAUTH_STATE_SECRET
         sync: false
@@ -184,6 +192,10 @@ services:
         sync: false
       - key: GOOGLE_OAUTH_REDIRECT_URI
         sync: false
+      - key: CALENDAR_OAUTH_ENTORNO # `produccion` en Render; `desarrollo` en cualquier otro lado
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION # client ids de producción, separados por comas (no son secretos)
+        sync: false
 
   # Cron Job de purga diaria: 06:00 UTC = 03:00 en Argentina. El horario tiene que coincidir con PURGA_CRON (el
   # monitor de cron de Sentry) y con CRON_POR_DEFECTO de jobs_purga.
@@ -214,6 +226,10 @@ services:
       - key: GOOGLE_OAUTH_CLIENT_SECRET
         sync: false
       - key: GOOGLE_OAUTH_REDIRECT_URI
+        sync: false
+      - key: CALENDAR_OAUTH_ENTORNO # `produccion` en Render; `desarrollo` en cualquier otro lado
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION # client ids de producción, separados por comas (no son secretos)
         sync: false
 
   # Cron Job de vencimiento de turnos pendientes: cada 15 minutos.

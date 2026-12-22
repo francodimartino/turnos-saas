@@ -28,15 +28,15 @@ select lives_ok(  -- 6
 insert into public.end_customers (id, tenant_id)
 values ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1'),
        ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000a2');
-insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador)
-values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'telegram', 'u1');
+insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at)
+values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'telegram', 'u1', now());
 select throws_ok(  -- 7
-  $$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador)
-    values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'telegram', 'u1')$$,
+  $$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at)
+    values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'telegram', 'u1', now())$$,
   '23505', null, 'no se repite (tenant, canal, identificador)');
 select lives_ok(  -- 8
-  $$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador)
-    values ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000c2', 'telegram', 'u1')$$,
+  $$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at)
+    values ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000c2', 'telegram', 'u1', now())$$,
   'la misma persona puede ser cliente de otro tenant (fila independiente)');
 
 select lives_ok(  -- 9

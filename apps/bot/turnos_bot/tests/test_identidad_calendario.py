@@ -26,6 +26,8 @@ def _variables_google(monkeypatch):
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_ID", "id")
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_SECRET", "secreto")
     monkeypatch.setenv("GOOGLE_OAUTH_REDIRECT_URI", "https://ejemplo.test/cb")
+    monkeypatch.setenv("CALENDAR_OAUTH_ENTORNO", "desarrollo")
+    monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION", "id-de-produccion")
     monkeypatch.delenv("CALENDAR_OAUTH_STATE_SECRET", raising=False)
 
 

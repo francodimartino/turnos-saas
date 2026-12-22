@@ -114,6 +114,38 @@ async def test_cancelar_cancela_el_turno_avisa_y_audita_con_el_actor_web(servici
     assert len(await _auditoria(db_superuser, escenario["a"], "booking_cancelled_by_customer")) == 1
 
 
+async def test_un_turno_que_el_vencimiento_cancelo_figura_cancelado_y_ya_no_se_ofrece_ni_se_modifica(
+    servicio, escenario, db_superuser, conectar_como
+):
+    token = await _sesion(servicio, escenario)
+    turno = await _reservar_turno(servicio, escenario, token)
+    # el horario original ya pasó y el cambio de horario pendiente venció: el job cancela el turno
+    await db_superuser.execute(
+        "update public.bookings set "
+        "time_range = tstzrange(now() - interval '3 hours', now() - interval '150 minutes'), "
+        "starts_at_propuesto = now() + interval '2 days', ends_at_propuesto = now() + interval '2 days 30 minutes', "
+        "cambio_pendiente_expira_at = now() - interval '1 minute' where id = $1::uuid",
+        turno,
+    )
+    job = await conectar_como("scheduler_job")
+    await job.fetch("select * from public.revert_expired_booking_changes($1)", escenario["a"])
+    assert await db_superuser.fetchval("select status from public.bookings where id = $1::uuid", turno) == "cancelled"
+    (auditoria,) = await _auditoria(db_superuser, escenario["a"], "booking_change_expired")
+    assert "cambio_horario_expirado_original_pasado" in auditoria["metadata"]
+
+    mis = await http(servicio).get(
+        f"/negocios/{escenario['slug_a']}/mis-turnos", headers=_cookie(token, escenario["a"])
+    )
+    assert mis.status_code == 200 and turno not in [t["id"] for t in mis.json()["turnos"]]
+    for respuesta in (
+        await _cancelar(servicio, escenario, token, turno),
+        await _mover(servicio, escenario, token, turno, "11:00"),
+    ):
+        assert respuesta.status_code == 409, respuesta.text  # error de dominio, nunca un 500
+        assert respuesta.json()["detail"]["codigo"]
+    assert await _auditoria(db_superuser, escenario["a"], "booking_cancelled_by_customer") == []
+
+
 async def test_cancelar_fuera_del_plazo_da_409_con_las_horas_y_no_deja_nada(servicio, escenario, db_superuser):
     token = await _sesion(servicio, escenario)
     turno = await _reservar_turno(servicio, escenario, token)

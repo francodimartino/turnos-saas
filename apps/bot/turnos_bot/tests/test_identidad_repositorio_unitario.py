@@ -66,13 +66,20 @@ async def test_buscar_activo_sin_canal_devuelve_none():
     assert await repositorio.buscar_activo(ConexionFalsa(), TENANT, "telegram", USUARIO) is None
 
 
-async def test_buscar_activo_verifica_un_canal_declarado_y_lo_audita():
-    conn = ConexionFalsa([_fila(canal_id=uuid.uuid4(), canal_verificado_at=None)])
-    await repositorio.buscar_activo(conn, TENANT, "telegram", USUARIO)
-    (verificar,) = conn.sql("update public.canales_cliente set verificado_at")
-    assert verificar[1][0] == TENANT
-    assert [a[0] for a in conn.auditorias] == [repositorio.ACCION_VERIFICAR_CANAL]
-    assert conn.actor_fijado() == [str(FICHA)]
+async def test_buscar_activo_solo_considera_canales_verificados_y_nunca_adopta_uno_declarado():
+    conn = ConexionFalsa()
+    assert await repositorio.buscar_activo(conn, TENANT, "telegram", USUARIO) is None
+    (consulta,) = conn.sentencias
+    assert "cc.verificado_at is not null" in consulta[0]
+    # ni verifica, ni audita, ni escribe nada: un canal declarado no es de quien escribe
+    assert conn.sql("update ") == [] and conn.sql("insert ") == []
+    assert conn.auditorias == [] and conn.actor_fijado() == []
+
+
+def test_el_bot_no_tiene_ninguna_via_para_verificar_un_canal_existente():
+    codigo = (RAIZ_BOT / "identidad" / "repositorio.py").read_text(encoding="utf-8").lower()
+    assert "update public.canales_cliente" not in codigo
+    assert not hasattr(repositorio, "ACCION_VERIFICAR_CANAL")
 
 
 async def test_crear_inserta_la_ficha_y_su_canal_verificado_y_audita_con_la_persona_como_actor():

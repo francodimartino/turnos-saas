@@ -8,7 +8,8 @@ El enviador corre siempre con el rol `enviador`. Variables:
   el cliente OAuth de Google Calendar, el mismo del dashboard y del bot. Con ellas el enviador sincroniza el calendario
   de los turnos que cambia la web de reservas; sin ninguna, los negocios que conectaron su calendario quedan con esa
   fila fallida (y visible), y una parte sin las otras dos impide arrancar. Solo refresca tokens: no necesita la clave
-  de firma del `state` de OAuth.
+  de firma del `state` de OAuth. Con ellas se cargan también `CALENDAR_OAUTH_ENTORNO` y
+  `GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION`: comprueban al arrancar que desarrollo y producción no comparten cliente.
 - `SENTRY_DSN` (opcional): DSN del proyecto `turnos-enviador`; sin DSN no hay Sentry.
 - `TELEGRAM_API_BASE_URL` (opcional): solo para un simulador local (`platform_notifications.base_url_api`).
 - `ENVIADOR_INTERVALO_SEG` (2): espera entre reclamos cuando hay trabajo; sin trabajo se duplica hasta
@@ -32,7 +33,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
 
-from platform_calendar import ConfigGoogle
+from platform_calendar import ConfigGoogle, ErrorConfiguracionCalendar, validar_credenciales_por_entorno
 from platform_notifications import BACKOFF_POR_DEFECTO, TOPE_RETRY_AFTER_POR_DEFECTO, base_url_api
 from turnos_config import ConfigInvalida, obligatoria, remitente_email, texto_opcional
 from turnos_email import ConfigEmail
@@ -47,7 +48,13 @@ TIMEOUT_TELEGRAM_SEG = 10.0
 # pedido con su propio timeout de `TIMEOUT_TELEGRAM_SEG`): pasado ese tiempo la llamada se corta y cuenta como fallo
 # transitorio. Entra holgado en el plazo de la fila.
 PLAZO_CALENDARIO_SEG = 40.0
-VARIABLES_GOOGLE = ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_OAUTH_REDIRECT_URI")
+VARIABLES_GOOGLE = (
+    "GOOGLE_OAUTH_CLIENT_ID",
+    "GOOGLE_OAUTH_CLIENT_SECRET",
+    "GOOGLE_OAUTH_REDIRECT_URI",
+    "CALENDAR_OAUTH_ENTORNO",
+    "GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION",
+)
 
 
 def peor_caso_de_un_canal(timeout_pedido_seg: float) -> float:
@@ -142,6 +149,10 @@ def _config_google(entorno: Mapping[str, str]) -> ConfigGoogle | None:
     faltan = [nombre for nombre, valor in valores.items() if not valor]
     if faltan:
         raise ConfigInvalida("faltan variables de Google Calendar: " + ", ".join(faltan))
+    try:
+        validar_credenciales_por_entorno(valores)
+    except ErrorConfiguracionCalendar as error:
+        raise ConfigInvalida(str(error)) from None
     return ConfigGoogle(
         client_id=valores["GOOGLE_OAUTH_CLIENT_ID"] or "",
         client_secret=valores["GOOGLE_OAUTH_CLIENT_SECRET"] or "",

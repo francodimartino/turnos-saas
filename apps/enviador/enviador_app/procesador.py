@@ -343,6 +343,7 @@ class ProcesadorOutbox:
             profesional=turno["professional_name"],
             inicio=parametros.inicio or turno["starts_at"],
             vence=turno["pending_expires_at"],
+            negocio=turno["negocio_nombre"],
         )
         if texto is None:
             return await self._descartar(fila, "plantilla_desconocida")

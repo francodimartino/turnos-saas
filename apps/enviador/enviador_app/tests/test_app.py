@@ -54,6 +54,8 @@ def test_la_configuracion_de_google_llega_al_sincronizador_de_calendar_y_sin_ell
         GOOGLE_OAUTH_CLIENT_ID="id-de-prueba",
         GOOGLE_OAUTH_CLIENT_SECRET="valor-de-prueba",
         GOOGLE_OAUTH_REDIRECT_URI="https://app.example.test/calendar/callback",
+        CALENDAR_OAUTH_ENTORNO="desarrollo",
+        GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION="id-de-produccion",
     )
     with TestClient(app):
         google = app.state.enviador._procesador._sincronizador._google

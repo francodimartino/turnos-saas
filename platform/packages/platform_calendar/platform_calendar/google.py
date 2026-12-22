@@ -52,6 +52,7 @@ URL_TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105 - URL pública d
 URL_REVOCACION = "https://oauth2.googleapis.com/revoke"
 URL_EVENTOS = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 SCOPE = "https://www.googleapis.com/auth/calendar.events"
+METODO_PKCE = "S256"
 ZONA_HORARIA = "America/Argentina/Buenos_Aires"
 VIGENCIA_STATE_SEG = 600
 MARGEN_TOKEN_SEG = 60
@@ -92,12 +93,15 @@ class CalendarioGoogle(ServicioCalendario):
 
     # --- OAuth ---------------------------------------------------------------------------------------------
 
-    def _firmar(self, cuerpo: str) -> str:
+    def _exigir_clave(self) -> bytes:
         if self._config.state_secret is None:
             raise ErrorConfiguracionCalendar(
                 "falta CALENDAR_OAUTH_STATE_SECRET: esta instancia no puede iniciar ni completar OAuth"
             )
-        return _b64(hmac.new(self._config.state_secret, cuerpo.encode(), hashlib.sha256).digest())
+        return self._config.state_secret
+
+    def _firmar(self, cuerpo: str) -> str:
+        return _b64(hmac.new(self._exigir_clave(), cuerpo.encode(), hashlib.sha256).digest())
 
     def _state(self, tenant_id: uuid.UUID, professional_id: uuid.UUID, user_id: uuid.UUID) -> str:
         carga = {
@@ -106,11 +110,23 @@ class CalendarioGoogle(ServicioCalendario):
             "u": str(user_id),
             "exp": self._reloj() + VIGENCIA_STATE_SEG,
             "n": secrets.token_hex(16),
+            "k": METODO_PKCE,  # el state se emitió con PKCE: sin esta marca no hay verifier que derivar
         }
         cuerpo = _b64(json.dumps(carga, separators=(",", ":")).encode())
         return cuerpo + "." + self._firmar(cuerpo)
 
+    def _verifier(self, nonce: str) -> str:
+        """`code_verifier` de PKCE (RFC 7636) del state con ese nonce: 43 caracteres base64url.
+
+        Se deriva con HMAC de la clave del `state` y el nonce, así que queda atado al `state` de un solo uso, no se
+        guarda en ningún lado ni viaja al navegador (solo va su hash, el `code_challenge`), y dos `state` nunca
+        comparten verifier.
+        """
+        return _b64(hmac.new(self._exigir_clave(), b"pkce:" + nonce.encode(), hashlib.sha256).digest())
+
     def url_autorizacion(self, tenant_id: uuid.UUID, professional_id: uuid.UUID, user_id: uuid.UUID) -> str:
+        state = self._state(tenant_id, professional_id, user_id)
+        verifier = self._verifier(self.verificar_state(state).nonce)
         params = {
             "client_id": self._config.client_id,
             "redirect_uri": self._config.redirect_uri,
@@ -118,7 +134,9 @@ class CalendarioGoogle(ServicioCalendario):
             "scope": SCOPE,
             "access_type": "offline",
             "prompt": "consent",
-            "state": self._state(tenant_id, professional_id, user_id),
+            "state": state,
+            "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()),
+            "code_challenge_method": METODO_PKCE,
         }
         return URL_AUTORIZACION + "?" + urlencode(params)
 
@@ -134,6 +152,8 @@ class CalendarioGoogle(ServicioCalendario):
             nonce = carga["n"]
             if not isinstance(nonce, str) or not nonce:
                 raise ValueError("nonce")
+            if carga["k"] != METODO_PKCE:
+                raise ValueError("pkce")
             return EstadoOAuth(
                 uuid.UUID(carga["t"]), uuid.UUID(carga["p"]), uuid.UUID(carga["u"]), nonce, float(carga["exp"])
             )
@@ -162,7 +182,12 @@ class CalendarioGoogle(ServicioCalendario):
         if estado.tenant_id != tenant_id_esperado or estado.user_id != user_id_esperado:
             raise ErrorEstadoOAuth("state inválido o vencido")
         resp = await self._pedir_token(
-            {"grant_type": "authorization_code", "code": code, "redirect_uri": self._config.redirect_uri}
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": self._config.redirect_uri,
+                "code_verifier": self._verifier(estado.nonce),
+            }
         )
         refresh = resp.refresh_token
         if not refresh:

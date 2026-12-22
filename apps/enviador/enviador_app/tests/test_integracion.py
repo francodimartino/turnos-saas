@@ -14,7 +14,7 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -32,6 +32,7 @@ pytestmark = pytest.mark.integracion
 
 asyncpg = pytest.importorskip("asyncpg")
 
+UTC = timezone.utc  # noqa: UP017
 INICIO = datetime.fromisoformat("2031-03-01T10:00:00+00:00")
 
 
@@ -543,6 +544,91 @@ async def test_un_aviso_al_negocio_sale_por_email_al_personal_configurado_sin_to
         await db_superuser.fetchval("select count(*) from public.notifications_log where tenant_id = $1", d["tenant"])
         == 0
     )
+
+
+async def _turno_con_cambio_vencido_y_original_pasado(db, d) -> uuid.UUID:
+    """Un turno confirmado cuyo horario original ya pasó y con un cambio de horario pendiente ya vencido."""
+    turno, original = uuid.uuid4(), datetime.now(UTC) - timedelta(hours=3)
+    await db.execute(
+        "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, "
+        "status) values ($1, $2, $3, $4, $5, tstzrange($6::timestamptz, $6::timestamptz + interval '30 minutes'), "
+        "'confirmed')",
+        turno,
+        d["tenant"],
+        d["cliente"],
+        d["servicio"],
+        d["prof"],
+        original,
+    )
+    await db.execute(
+        "update public.bookings set starts_at_propuesto = now() + interval '2 days', "
+        "ends_at_propuesto = now() + interval '2 days 30 minutes', "
+        "cambio_pendiente_expira_at = now() - interval '1 minute' where id = $1",
+        turno,
+    )
+    return turno
+
+
+async def test_el_job_cancela_el_cambio_vencido_y_el_enviador_entrega_cada_aviso_una_sola_vez(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios()
+    await db_superuser.execute("update public.tenants set name = 'Peluquería Sol' where id = $1", d["tenant"])
+    await _negocio_con_personal(db_superuser, d, 2)
+    turno = await _turno_con_cambio_vencido_y_original_pasado(db_superuser, d)
+    # otro negocio con su propio turno vencido: sus avisos no se mezclan con los de `d`
+    otro = await negocios()
+    await _negocio_con_personal(db_superuser, otro, 1)
+    turno_otro = await _turno_con_cambio_vencido_y_original_pasado(db_superuser, otro)
+
+    job = await conectar_como("scheduler_job")
+    for negocio in (d, otro):
+        async with job.transaction():
+            filas = await job.fetch("select * from public.revert_expired_booking_changes($1)", negocio["tenant"])
+        assert len(filas) == 1
+    assert await db_superuser.fetchval("select status from public.bookings where id = $1", turno) == "cancelled"
+
+    bot, correo = BotApi(), CorreoSimulado()
+    enviador = _enviador(await conectar_como("enviador"), bot, correo)
+    await enviador.ciclo(asyncio.Event())
+    await enviador.ciclo(asyncio.Event())  # un segundo ciclo no repite nada
+
+    avisos = {
+        a["template"]: a
+        for a in await db_superuser.fetch(
+            "select template, status, attempts, entregas::text as entregas from public.notification_outbox "
+            "where tenant_id = $1 and params ->> 'booking_id' = $2",
+            d["tenant"],
+            str(turno),
+        )
+    }
+    assert set(avisos) == {
+        "cambio_horario_vencido_cancelado",
+        "aviso_negocio_cambio_vencido_cancelado",
+        "sincronizacion_calendar",
+    }
+    persona = avisos["cambio_horario_vencido_cancelado"]
+    negocio_ = avisos["aviso_negocio_cambio_vencido_cancelado"]
+    assert (persona["status"], persona["attempts"]) == ("sent", 1) and negocio_["status"] == "sent"
+    # a la persona le llegó por Telegram y por email, una vez cada uno; al personal del negocio, por email
+    assert [chat for _, chat in bot.pedidos if chat == d["chat"]] == [d["chat"]]
+    a_la_persona = [c for c in correo.enviados if c[0] == d["correo"]]
+    assert len(a_la_persona) == 1 and "cancelado" in a_la_persona[0][2]
+    assert "Peluquería Sol" in a_la_persona[0][2]
+    al_personal = [c for c in correo.enviados if c[0].startswith("personal-") and d["tenant"].hex[:8] in c[0]]
+    assert len(al_personal) == 2 and all("Se canceló un turno" in c[2] for c in al_personal)
+    # nada del otro negocio llegó a las direcciones de este ni al revés
+    assert not [c for c in correo.enviados if c[0] == d["correo"] and "Peluquería Sol" not in c[2]]
+    estado_otro = await db_superuser.fetchval(
+        "select status from public.notification_outbox where tenant_id = $1 and params ->> 'booking_id' = $2 "
+        "and template = 'cambio_horario_vencido_cancelado'",
+        otro["tenant"],
+        str(turno_otro),
+    )
+    assert estado_otro == "sent"
+    assert [c for c in correo.enviados if c[0] == otro["correo"]] and "Peluquería Sol" not in [
+        c for c in correo.enviados if c[0] == otro["correo"]
+    ][0][2]
 
 
 async def test_el_registro_de_entregas_de_la_cantidad_maxima_de_destinatarios_cabe_en_el_check_de_la_tabla(

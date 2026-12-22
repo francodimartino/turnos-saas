@@ -52,6 +52,10 @@ PLANTILLAS_DASHBOARD = {
 PLANTILLA_CAMBIO_HORARIO_APROBADO = "cambio_horario_aprobado"
 PLANTILLA_CAMBIO_HORARIO_RECHAZADO = "cambio_horario_rechazado"
 PLANTILLA_CAMBIO_HORARIO_VENCIDO = "cambio_horario_vencido"
+# El cambio venció y el horario original ya había pasado: el turno se canceló. Lo encola el job de vencimiento (el
+# origen es el sistema, no una acción de la persona), así que se entrega por todos los canales verificados. El aviso
+# lleva el nombre del negocio y el horario original (`cuando`); sin nombre, "el negocio".
+PLANTILLA_CAMBIO_HORARIO_VENCIDO_CANCELADO = "cambio_horario_vencido_cancelado"
 PLANTILLAS_CAMBIO_HORARIO = {
     PLANTILLA_CAMBIO_HORARIO_APROBADO: (
         "Tu cambio de horario de {servicio} fue aprobado: tu turno quedó para el {cuando}."
@@ -63,6 +67,10 @@ PLANTILLAS_CAMBIO_HORARIO = {
         "Tu pedido de cambio de horario de {servicio} venció sin respuesta del negocio: "
         "tu turno sigue para el {cuando}."
     ),
+    PLANTILLA_CAMBIO_HORARIO_VENCIDO_CANCELADO: (
+        "Tu pedido de cambio de horario de {servicio} en {negocio} venció sin respuesta y el horario original de tu "
+        "turno ({cuando}) ya había pasado: el turno quedó cancelado."
+    ),
 }
 
 # Sincronización del evento del turno con Google Calendar: va por el mismo outbox pero no es un aviso (no tiene texto).
@@ -73,12 +81,17 @@ PLANTILLA_AVISO_NEGOCIO_RESERVA = "aviso_negocio_reserva"
 PLANTILLA_AVISO_NEGOCIO_CANCELACION = "aviso_negocio_cancelacion"
 PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO = "aviso_negocio_movimiento"
 PLANTILLA_AVISO_NEGOCIO_APROBACION = "aviso_negocio_aprobacion"
+PLANTILLA_AVISO_NEGOCIO_CAMBIO_VENCIDO_CANCELADO = "aviso_negocio_cambio_vencido_cancelado"
 PLANTILLAS_AVISO_NEGOCIO = {
     PLANTILLA_AVISO_NEGOCIO_RESERVA: "Nueva reserva: {servicio} con {profesional}, {cuando}.",
     PLANTILLA_AVISO_NEGOCIO_CANCELACION: "Se canceló un turno de {servicio} con {profesional} del {cuando}.",
     PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO: "Se movió un turno de {servicio} con {profesional}: ahora es el {cuando}.",
     PLANTILLA_AVISO_NEGOCIO_APROBACION: (
         "Hay un turno de {servicio} con {profesional}, {cuando}, pendiente de tu aprobación."
+    ),
+    PLANTILLA_AVISO_NEGOCIO_CAMBIO_VENCIDO_CANCELADO: (
+        "Se canceló un turno de {servicio} con {profesional} del {cuando}: el cambio de horario que pidió la persona "
+        "venció sin respuesta y el horario original ya había pasado."
     ),
 }
 
@@ -94,10 +107,12 @@ ASUNTOS_AVISO = {
     PLANTILLA_CAMBIO_HORARIO_APROBADO: "Tu cambio de horario fue aprobado",
     PLANTILLA_CAMBIO_HORARIO_RECHAZADO: "Tu cambio de horario no fue aprobado",
     PLANTILLA_CAMBIO_HORARIO_VENCIDO: "Tu pedido de cambio de horario venció",
+    PLANTILLA_CAMBIO_HORARIO_VENCIDO_CANCELADO: "Tu turno fue cancelado: venció tu cambio de horario",
     PLANTILLA_AVISO_NEGOCIO_RESERVA: "Nueva reserva",
     PLANTILLA_AVISO_NEGOCIO_CANCELACION: "Se canceló un turno",
     PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO: "Se movió un turno",
     PLANTILLA_AVISO_NEGOCIO_APROBACION: "Hay un turno pendiente de aprobación",
+    PLANTILLA_AVISO_NEGOCIO_CAMBIO_VENCIDO_CANCELADO: "Se canceló un turno por un cambio de horario vencido",
     "reserva_confirmada": "Tu turno quedó confirmado",
     "reserva_pendiente": "Recibimos tu solicitud de turno",
 }
@@ -169,19 +184,23 @@ def mensaje_aviso_turno(
     profesional: str | None,
     inicio: datetime,
     vence: datetime | None = None,
+    negocio: str | None = None,
 ) -> str | None:
     """Texto del aviso de `plantilla` para un turno, o `None` si la plantilla no es de turnos.
 
-    `inicio` es el del aviso (el que se encoló), `vence` el límite de aprobación de un turno pendiente. Reproduce
-    los textos que mandan el dashboard y el bot en el envío inmediato y arma los del cambio de horario y los del
-    negocio (en esos, un `profesional` ausente se dice "el profesional"); nunca lleva datos del cliente.
+    `inicio` es el del aviso (el que se encoló), `vence` el límite de aprobación de un turno pendiente y `negocio` el
+    nombre del negocio (lo usa el aviso de un cambio vencido con el turno cancelado; sin él dice "el negocio").
+    Reproduce los textos que mandan el dashboard y el bot en el envío inmediato y arma los del cambio de horario y
+    los del negocio (en esos, un `profesional` ausente se dice "el profesional"); nunca lleva datos del cliente.
     """
     if plantilla == PLANTILLA_VENCIMIENTO:
         return mensaje_vencimiento(inicio, servicio)
     if plantilla in PLANTILLAS_DASHBOARD:
         return PLANTILLAS_DASHBOARD[plantilla].format(servicio=servicio, cuando=cuando_dashboard(inicio))
     if plantilla in PLANTILLAS_CAMBIO_HORARIO:
-        return PLANTILLAS_CAMBIO_HORARIO[plantilla].format(servicio=servicio, cuando=cuando_dashboard(inicio))
+        return PLANTILLAS_CAMBIO_HORARIO[plantilla].format(
+            servicio=servicio, cuando=cuando_dashboard(inicio), negocio=negocio or "el negocio"
+        )
     if plantilla in PLANTILLAS_AVISO_NEGOCIO:
         return PLANTILLAS_AVISO_NEGOCIO[plantilla].format(
             servicio=servicio, profesional=profesional or "el profesional", cuando=cuando_bot(inicio)

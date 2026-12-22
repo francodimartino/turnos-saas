@@ -25,8 +25,7 @@ def _state(url):
 
 
 def test_config_desde_entorno(monkeypatch):
-    for k in ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_OAUTH_REDIRECT_URI"):
-        monkeypatch.setenv(k, "v-" + k)
+    _entorno_google(monkeypatch)
     monkeypatch.setenv("CALENDAR_OAUTH_STATE_SECRET", "clave-de-estado-0123456789")
     c = ConfigGoogle.desde_entorno()
     assert c.client_id == "v-GOOGLE_OAUTH_CLIENT_ID"
@@ -160,8 +159,11 @@ async def test_refresco_de_token_usa_refresh_token_guardado_y_cachea(config, alm
 
 
 def _entorno_google(monkeypatch):
-    for k in ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_OAUTH_REDIRECT_URI"):
+    for k in ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"):
         monkeypatch.setenv(k, "v-" + k)
+    monkeypatch.setenv("GOOGLE_OAUTH_REDIRECT_URI", "https://app.ejemplo.test/calendar/callback")
+    monkeypatch.setenv("CALENDAR_OAUTH_ENTORNO", "desarrollo")
+    monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION", "id-de-produccion")
 
 
 def test_config_sin_state_secret_se_construye_si_no_se_lo_pide(monkeypatch):
@@ -207,6 +209,8 @@ _TODAS_LAS_VARIABLES = (
     "GOOGLE_OAUTH_CLIENT_SECRET",
     "GOOGLE_OAUTH_REDIRECT_URI",
     "CALENDAR_OAUTH_STATE_SECRET",
+    "CALENDAR_OAUTH_ENTORNO",
+    "GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION",
 )
 
 
