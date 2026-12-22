@@ -116,8 +116,14 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **Llamadas externas** (Turnstile y Resend): clientes HTTP creados al arrancar y cerrados al apagar, con plazos
   explícitos (Turnstile 5 s por conexión y 8 s en total; Resend 3 s de conexión y 10 s en total, un reintento solo ante 429
   o 5xx) y siempre fuera de una transacción de base. Si Turnstile no responde: 503 `turnstile_no_disponible` (falla
-  cerrado: no se genera nada). Si Resend falla: 503 `envio_no_disponible`, el mismo para todos los emails; el pedido igual
-  contó para el tope y el código ya guardado vence solo.
+  cerrado: no se genera nada). Si Resend falla: 503 `envio_no_disponible`, el mismo para todos los emails; el pedido nace
+  pendiente (`codigos_web.activado_at` nulo) y se activa en otra transacción solo cuando el envío salió bien: hasta
+  entonces el código anterior sigue vigente (el canje solo mira activados). Si el envío falla (o lanza cualquier cosa
+  inesperada) el pendiente nunca se activa y se marca abandonado; si se cancela o el proceso se corta, queda pendiente.
+  Si falla la base al activar, o el pedido ya no existe, la respuesta es el mismo 503 `envio_no_disponible`. El tope por
+  email cuenta los activados y los pendientes de los últimos dos minutos (un envío en curso: sin eso, pedidos simultáneos
+  pasarían todos el tope); un pendiente abandonado o más viejo no cuenta, así seis fallos seguidos no agotan el tope.
+  Los topes por IP y general sí cuentan todo pedido. Los pendientes los borra la misma poda de una hora.
 - **Auditoría.** Cada escritura deja su fila de `audit_log` por `write_audit_log` con el actor `web` (lo deriva la base
   del rol) y el negocio del contexto: `web_codigo_pedido`, `web_codigo_fallido`, `web_codigo_usado`, `web_ficha_creada`,
   `web_canal_email_verificado`, `web_codigos_vinculados`, `web_sesion_creada`, `web_sesion_cerrada` y

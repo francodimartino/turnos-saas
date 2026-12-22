@@ -672,3 +672,174 @@ async def test_pedidos_cruzados_entre_negocios_con_emails_e_ips_compartidos_no_d
     assert {r.status_code for r in respuestas[: len(pedidos)]} == {202}
     assert {r.status_code for r in respuestas[len(pedidos) :]} <= {200, 401}  # 200 solo si el código al azar acierta
     assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 12
+
+
+# --- Si el envío falla, el pedido no cuenta para el email ni anula el código anterior -------------------------------
+
+
+async def test_si_el_envio_falla_el_codigo_anterior_sigue_vigente_y_el_pedido_no_cuenta_para_el_email(
+    conectar_como, escenario, db_superuser
+):
+    from turnos_email import ErrorEmail
+
+    # El tope general cuenta los fallidos: se sube para que no tape lo que prueba este test (el del email).
+    app = (await _apps_concurrentes(conectar_como, 1, limite_codigos_por_email_total=20))[0]
+    slug = escenario["slug_a"]
+    assert (await _pedir(app, slug, email="ana@ejemplo.test", ip="198.51.100.1")).status_code == 202
+    app.state.cliente_email.error = ErrorEmail(estado_http=500)
+    for n in range(6):
+        r = await _pedir(app, slug, email="ana@ejemplo.test", ip=f"198.51.100.{n + 2}")
+        assert r.status_code == 503 and r.json()["detail"]["codigo"] == "envio_no_disponible"
+    app.state.cliente_email.error = None
+    # Con 1 exitoso y 6 fallidos, al volver el servicio quedan 4 pedidos exitosos libres por email.
+    for n in range(4):
+        assert (await _pedir(app, slug, email="ana@ejemplo.test", ip=f"192.0.2.{n + 1}")).status_code == 202
+    assert (await _pedir(app, slug, email="ana@ejemplo.test", ip="192.0.2.9")).status_code == 429
+    # Los fallidos quedan registrados (cuentan para la IP) pero nunca se activaron: no valen como código.
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.codigos_web where tenant_id = $1 and activado_at is null", escenario["a"]
+        )
+        == 6
+    )
+
+
+async def test_si_el_envio_falla_el_codigo_anterior_todavia_abre_sesion(conectar_como, escenario):
+    from turnos_email import ErrorEmail
+
+    app = (await _apps_concurrentes(conectar_como, 1))[0]
+    slug = escenario["slug_a"]
+    assert (await _pedir(app, slug)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+    app.state.cliente_email.error = ErrorEmail()
+    assert (await _pedir(app, slug)).status_code == 503
+    assert (await _canjear(app, slug, anterior)).status_code == 200
+
+
+async def test_el_envio_fallido_sigue_contando_para_la_ip_y_para_el_tope_general(
+    conectar_como, escenario, db_superuser
+):
+    from turnos_email import ErrorEmail
+
+    app = (await _apps_concurrentes(conectar_como, 1, limite_codigos_por_ip=3, limite_codigos_por_email_total=10))[0]
+    slug = escenario["slug_a"]
+    app.state.cliente_email.error = ErrorEmail()
+    for n in range(3):
+        assert (await _pedir(app, slug, email=f"p{n}@ejemplo.test", ip="192.0.2.5")).status_code == 503
+    app.state.cliente_email.error = None
+    r = await _pedir(app, slug, email="otra@ejemplo.test", ip="192.0.2.5")
+    assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
+    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 3
+
+
+async def test_seis_pedidos_simultaneos_con_el_envio_caido_no_agotan_el_tope_por_email(
+    conectar_como, escenario, db_superuser
+):
+    from turnos_email import ErrorEmail
+
+    apps = await _apps_concurrentes(conectar_como, 6)
+    for app in apps:
+        app.state.cliente_email.error = ErrorEmail()
+    respuestas = await asyncio.gather(
+        *[_pedir(app, escenario["slug_a"], ip=f"198.51.100.{n + 1}") for n, app in enumerate(apps)]
+    )
+    assert [r.status_code for r in respuestas] == [503] * 6
+    for app in apps:
+        app.state.cliente_email.error = None
+    assert (await _pedir(apps[0], escenario["slug_a"], ip="192.0.2.77")).status_code == 202
+
+
+async def test_un_pedido_exitoso_queda_activado_y_uno_fallido_no(conectar_como, escenario, db_superuser):
+    from turnos_email import ErrorEmail
+
+    app = (await _apps_concurrentes(conectar_como, 1))[0]
+    slug = escenario["slug_a"]
+    assert (await _pedir(app, slug)).status_code == 202
+    app.state.cliente_email.error = ErrorEmail()
+    assert (await _pedir(app, slug)).status_code == 503
+    filas = await db_superuser.fetch(
+        "select activado_at is not null as activado, usado_at is not null as usado "
+        "from public.codigos_web where tenant_id = $1 order by created_at",
+        escenario["a"],
+    )
+    assert [(f["activado"], f["usado"]) for f in filas] == [(True, False), (False, True)]
+
+
+async def test_durante_el_envio_el_codigo_anterior_sigue_entrando_con_el_rol_real(conectar_como, escenario):
+    app = (await _apps_concurrentes(conectar_como, 1))[0]
+    slug = escenario["slug_a"]
+    assert (await _pedir(app, slug)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+    vistos: dict = {}
+
+    async def durante(_texto: str) -> None:
+        vistos["anterior"] = (await _canjear(app, slug, anterior)).status_code
+
+    app.state.cliente_email.durante_envio = durante
+    assert (await _pedir(app, slug, ip="192.0.2.9")).status_code == 202
+    assert vistos == {"anterior": 200}
+
+
+async def test_una_cancelacion_durante_el_envio_deja_el_pedido_sin_activar_y_el_anterior_vigente(
+    conectar_como, escenario, db_superuser
+):
+    app = (await _apps_concurrentes(conectar_como, 1))[0]
+    slug = escenario["slug_a"]
+    assert (await _pedir(app, slug)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+
+    async def cancelado(_texto: str) -> None:
+        raise asyncio.CancelledError
+
+    app.state.cliente_email.durante_envio = cancelado
+    with pytest.raises(asyncio.CancelledError):
+        await _pedir(app, slug, ip="192.0.2.9")
+    app.state.cliente_email.durante_envio = None
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.codigos_web where tenant_id = $1 and activado_at is null", escenario["a"]
+        )
+        == 1
+    )
+    assert (await _canjear(app, slug, anterior)).status_code == 200
+
+
+async def test_un_pendiente_de_mas_de_dos_minutos_no_cuenta_para_el_email_pero_si_para_la_ip(
+    conectar_como, escenario, db_superuser
+):
+    app = (await _apps_concurrentes(conectar_como, 1, limite_codigos_por_email=1, limite_codigos_por_ip=2))[0]
+    slug = escenario["slug_a"]
+
+    async def cancelado(_texto: str) -> None:
+        raise asyncio.CancelledError
+
+    app.state.cliente_email.durante_envio = cancelado
+    with pytest.raises(asyncio.CancelledError):
+        await _pedir(app, slug, ip="192.0.2.9")
+    app.state.cliente_email.durante_envio = None
+    assert (await _pedir(app, slug, ip="192.0.2.10")).status_code == 429  # reciente: se asume un envío en curso
+    await db_superuser.execute(
+        "update public.codigos_web set created_at = now() - interval '3 minutes', "
+        "expira_at = now() + interval '7 minutes' where activado_at is null"
+    )
+    assert (await _pedir(app, slug, ip="192.0.2.9")).status_code == 202  # ya no cuenta para el email
+    assert (await _pedir(app, slug, ip="192.0.2.9", email="otra@ejemplo.test")).status_code == 429  # sí para la IP
+
+
+async def test_la_web_no_puede_crear_un_pedido_ya_activado_pero_si_activarlo_despues(conectar_como, escenario):
+    pool = _PoolDeUnaConexion(await conectar_como("web_reservas"))
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        async with tenant_tx(pool, escenario["a"]) as tx:
+            await tx.execute(
+                "insert into public.codigos_web (tenant_id, email_hash, codigo_hash, expira_at, activado_at) "
+                "values ($1, repeat('c', 64), repeat('d', 64), now() + interval '5 minutes', now())",
+                escenario["a"],
+            )
+    async with tenant_tx(pool, escenario["a"]) as tx:
+        codigo_id = await tx.fetchval(
+            "insert into public.codigos_web (tenant_id, email_hash, codigo_hash, expira_at) "
+            "values ($1, repeat('c', 64), repeat('d', 64), now() + interval '5 minutes') returning id",
+            escenario["a"],
+        )
+        assert await acceso.activar_codigo(tx, tenant_id=escenario["a"], codigo_id=codigo_id) is True
+        assert await acceso.activar_codigo(tx, tenant_id=escenario["a"], codigo_id=codigo_id) is False  # una sola vez

@@ -13,6 +13,7 @@ import secrets
 import uuid
 from http.cookies import SimpleCookie
 
+import asyncpg
 import httpx
 import pytest
 from turnos_email import ClienteEmail, ErrorEmail
@@ -322,11 +323,231 @@ async def test_si_resend_falla_la_respuesta_es_503_igual_para_todos_los_emails_y
     assert EMAIL_NORMALIZADO not in existente.text
 
 
-async def test_si_resend_falla_el_pedido_igual_cuenta_para_el_tope_y_no_hay_codigo_enviado():
+async def test_si_resend_falla_no_hay_codigo_enviado_y_el_pedido_nunca_se_activa():
     app, pool = app_de_prueba()
     app.state.cliente_email.error = ErrorEmail(estado_http=500)
     await _pedir(http(app))
-    assert len(pool.conn.acceso.codigos) == 1 and app.state.cliente_email.enviados == []
+    assert app.state.cliente_email.enviados == []
+    (fila,) = pool.conn.acceso.codigos  # queda registrado (cuenta para la IP) pero nunca se activó
+    assert (fila["activado"], fila["usado"]) == (False, True)
+
+
+async def test_si_resend_falla_el_codigo_anterior_sigue_vigente():
+    app, _ = app_de_prueba()
+    cliente = http(app)
+    assert (await _pedir(cliente)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+    app.state.cliente_email.error = ErrorEmail(estado_http=503)
+    r = await _pedir(cliente)
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "envio_no_disponible"
+    app.state.cliente_email.error = None
+    assert (await _entrar(cliente, anterior)).status_code == 200
+
+
+async def test_seis_fallos_seguidos_de_resend_no_agotan_el_tope_por_email_y_al_volver_el_servicio_se_puede_pedir():
+    app, pool = app_de_prueba()
+    cliente = http(app)
+    app.state.cliente_email.error = ErrorEmail(estado_http=500)
+    estados = [(await _pedir(cliente)).status_code for _ in range(6)]
+    assert estados == [503] * 6
+    app.state.cliente_email.error = None
+    assert (await _pedir(cliente)).status_code == 202
+    assert len(app.state.cliente_email.enviados) == 1
+
+
+async def test_con_envios_exitosos_el_tope_de_cinco_por_hora_se_mantiene_aunque_haya_fallos_en_el_medio():
+    app, _ = app_de_prueba()
+    cliente = http(app)
+    cuerpo = []
+    for n in range(7):
+        app.state.cliente_email.error = ErrorEmail() if n in (1, 4) else None
+        cuerpo.append((await _pedir(cliente)).status_code)
+    assert cuerpo == [202, 503, 202, 202, 503, 202, 202]  # cinco exitosos
+    app.state.cliente_email.error = None
+    r = await _pedir(cliente)
+    assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
+
+
+async def test_un_pedido_con_envio_fallido_sigue_contando_para_el_tope_por_ip():
+    app, _ = app_de_prueba(config=config_prueba(limite_codigos_por_ip=3))
+    cliente = http(app)
+    app.state.cliente_email.error = ErrorEmail()
+    for n in range(3):
+        assert (await _pedir(cliente, email=f"p{n}@ejemplo.test")).status_code == 503
+    app.state.cliente_email.error = None
+    r = await _pedir(cliente, email="otra@ejemplo.test")
+    assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
+
+
+async def test_un_pedido_con_envio_fallido_sigue_contando_para_el_tope_general():
+    app, pool = app_de_prueba(config=config_prueba(limite_codigos_por_email=5, limite_codigos_por_email_total=6))
+    cliente = http(app)
+    app.state.cliente_email.error = ErrorEmail()
+    assert [(await _pedir(cliente, ip=f"198.51.100.{n + 1}")).status_code for n in range(6)] == [503] * 6
+    assert len(pool.conn.acceso.pedidos_globales) == 6
+    app.state.cliente_email.error = None
+    r = await _pedir(cliente, ip="198.51.100.50")
+    assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
+
+
+async def test_si_falla_el_abandono_del_pedido_la_respuesta_es_la_del_envio_y_el_anterior_sigue_vigente(monkeypatch):
+    async def base_caida(*_args, **_kwargs):
+        raise asyncpg.InterfaceError("conexión cortada")
+
+    app, _ = app_de_prueba()
+    cliente = http(app)
+    assert (await _pedir(cliente)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+    app.state.cliente_email.error = ErrorEmail()
+    monkeypatch.setattr(acceso, "abandonar_codigo", base_caida)
+    r = await _pedir(cliente)
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "envio_no_disponible"
+    assert "conexión" not in r.text
+    assert (await _entrar(cliente, anterior)).status_code == 200
+
+
+async def test_durante_el_envio_el_codigo_anterior_sigue_entrando_y_el_nuevo_todavia_no():
+    app, pool = app_de_prueba()
+    cliente = http(app)
+    assert (await _pedir(cliente)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+    vistos: dict = {}
+
+    async def durante(_texto: str) -> None:
+        nuevo = re.search(r"\b(\d{6})\b", _texto).group(1)  # type: ignore[union-attr]
+        vistos["nuevo_antes"] = (await _entrar(cliente, nuevo)).status_code if nuevo != anterior else 401
+        vistos["anterior"] = (await _entrar(cliente, anterior)).status_code
+
+    app.state.cliente_email.durante_envio = durante
+    assert (await _pedir(cliente)).status_code == 202
+    assert vistos == {"nuevo_antes": 401, "anterior": 200}
+
+
+async def test_durante_el_envio_el_pedido_pendiente_ocupa_un_lugar_del_tope_por_email_para_no_saltarlo_en_paralelo():
+    app, _ = app_de_prueba(config=config_prueba(limite_codigos_por_email=1))
+    cliente = http(app)
+    vistos: dict = {}
+
+    async def durante(_texto: str) -> None:
+        r = await _pedir(cliente, ip="198.51.100.9")
+        vistos["paralelo"] = (r.status_code, r.json()["detail"]["codigo"])
+
+    app.state.cliente_email.durante_envio = durante
+    assert (await _pedir(cliente)).status_code == 202
+    assert vistos["paralelo"] == (429, "demasiados_pedidos")
+
+
+async def test_un_pedido_pendiente_de_mas_de_dos_minutos_ya_no_cuenta_para_el_email():
+    app, pool = app_de_prueba(config=config_prueba(limite_codigos_por_email=1))
+    cliente = http(app)
+
+    async def cancelado(_texto: str) -> None:
+        raise asyncio.CancelledError
+
+    app.state.cliente_email.durante_envio = cancelado
+    with pytest.raises(asyncio.CancelledError):
+        await _pedir(cliente)
+    app.state.cliente_email.durante_envio = None
+    (fila,) = pool.conn.acceso.codigos
+    assert fila["activado"] is False
+    assert (await _pedir(cliente, ip="198.51.100.8")).status_code == 429  # todavía reciente: se asume en curso
+    fila["edad_seg"] = 121
+    assert (await _pedir(cliente, ip="198.51.100.8")).status_code == 202
+
+
+async def test_una_cancelacion_durante_el_envio_deja_el_codigo_anterior_vigente():
+    app, pool = app_de_prueba()
+    cliente = http(app)
+    assert (await _pedir(cliente)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+
+    async def cancelado(_texto: str) -> None:
+        raise asyncio.CancelledError
+
+    app.state.cliente_email.durante_envio = cancelado
+    with pytest.raises(asyncio.CancelledError):
+        await _pedir(cliente, ip="198.51.100.8")
+    app.state.cliente_email.durante_envio = None
+    assert [c["activado"] for c in pool.conn.acceso.codigos] == [True, False]
+    assert (await _entrar(cliente, anterior)).status_code == 200
+
+
+@pytest.mark.parametrize("error", [RuntimeError("explotó"), ValueError("raro"), TimeoutError()])
+async def test_una_excepcion_inesperada_en_el_envio_es_503_con_codigo_y_deja_el_anterior_vigente(error):
+    app, _ = app_de_prueba()
+    cliente = http(app)
+    assert (await _pedir(cliente)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+    app.state.cliente_email.error = error
+    r = await _pedir(cliente)
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "envio_no_disponible"
+    assert "explotó" not in r.text and "raro" not in r.text
+    app.state.cliente_email.error = None
+    assert (await _entrar(cliente, anterior)).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "error", [asyncpg.InterfaceError("cortada"), asyncpg.PostgresError("falló"), RuntimeError("x")]
+)
+async def test_si_falla_la_base_al_activar_es_503_con_codigo_y_el_anterior_sigue_vigente(monkeypatch, error):
+    async def falla(*_args, **_kwargs):
+        raise error
+
+    app, pool = app_de_prueba()
+    cliente = http(app)
+    assert (await _pedir(cliente)).status_code == 202
+    anterior = app.state.cliente_email.ultimo_codigo()
+    monkeypatch.setattr(acceso, "activar_codigo", falla)
+    r = await _pedir(cliente)
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "envio_no_disponible"
+    assert r.headers["retry-after"] == "5"
+    monkeypatch.undo()
+    assert [c["activado"] for c in pool.conn.acceso.codigos] == [True, False]
+    assert (await _entrar(cliente, anterior)).status_code == 200
+
+
+async def test_si_el_pedido_ya_no_existe_al_activar_es_503_y_no_se_activa_nada():
+    app, pool = app_de_prueba()
+
+    async def borrar(_texto: str) -> None:
+        pool.conn.acceso.codigos.clear()  # la poda lo borró mientras se enviaba
+
+    app.state.cliente_email.durante_envio = borrar
+    r = await _pedir(http(app))
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "envio_no_disponible"
+
+
+async def test_la_respuesta_a_un_envio_fallido_no_depende_de_si_la_ficha_existe_ni_del_estado_de_los_topes():
+    app, pool = app_de_prueba()
+    pool.conn.acceso.fichas[(TENANT_A, EMAIL_NORMALIZADO)] = uuid.uuid4()
+    app.state.cliente_email.error = ErrorEmail()
+    cliente = http(app)
+    respuestas = []
+    for _ in range(7):  # más que el tope por email: los fallos no lo consumen
+        respuestas.append(await _pedir(cliente, email=EMAIL))
+        respuestas.append(await _pedir(cliente, email="desconocida@ejemplo.test"))
+    assert {(r.status_code, json.dumps(r.json(), sort_keys=True)) for r in respuestas} == {
+        (503, json.dumps(respuestas[0].json(), sort_keys=True))
+    }
+
+
+@pytest.mark.parametrize(
+    ("email", "codigo"),
+    [
+        ("", "parametros_invalidos"),
+        ("   ", "email_invalido"),
+        ("sin-arroba", "email_invalido"),
+        ("a@b", "email_invalido"),
+        ("a@@b.c", "email_invalido"),
+        ("ana @ejemplo.test", "email_invalido"),
+        ("ñ@ejemplo.test", "email_invalido"),
+    ],
+)
+async def test_un_email_invalido_es_422_sin_enviar_ni_registrar_nada(email, codigo):
+    app, pool = app_de_prueba()
+    r = await _pedir(http(app), email=email)
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == codigo
+    assert app.state.cliente_email.enviados == [] and pool.conn.acceso.codigos == []
 
 
 def _cliente_email_real(handler) -> ClienteEmail:

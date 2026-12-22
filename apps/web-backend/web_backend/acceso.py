@@ -102,6 +102,14 @@ class LimitesDeFallos:
 
 
 @dataclass(frozen=True)
+class CodigoPedido:
+    """Un pedido registrado: su id (para descartarlo si el envío falla) y el código en claro, para enviarlo."""
+
+    id: uuid.UUID
+    codigo: str
+
+
+@dataclass(frozen=True)
 class SesionNueva:
     token: str
     expira_en_seg: int
@@ -186,8 +194,12 @@ async def pedir_codigo(
     ip: str,
     clave: str,
     limites: LimitesDeCodigos,
-) -> str:
-    """Registra un pedido de código y devuelve el código en claro, para que quien llama lo envíe.
+) -> CodigoPedido:
+    """Registra un pedido de código y devuelve su id y el código en claro, para que quien llama lo envíe.
+
+    El pedido queda pendiente: no es un código vigente (el anterior sigue valiendo) hasta que quien llama lo envíe y
+    lo active con `activar_codigo` en otra transacción. Cuenta en los tres topes (en el del
+    email, solo mientras dure el envío).
 
     Existe o no la ficha del email, el camino es el mismo y siempre deja un código (la primera reserva crea la ficha).
     `TopeExcedido` si el email o la IP ya pidieron el máximo en la última hora en este negocio, o el email ya pidió el
@@ -229,7 +241,27 @@ async def pedir_codigo(
         ficha_id,
     )
     await registrar(conn, AUDIT_CODIGO_PEDIDO, "codigos_web", codigo_id)
-    return codigo
+    return CodigoPedido(id=codigo_id, codigo=codigo)
+
+
+async def activar_codigo(conn: Any, *, tenant_id: uuid.UUID, codigo_id: uuid.UUID) -> bool:
+    """Activa un pedido cuyo código ya se envió: desde acá es el vigente del email y reemplaza al anterior.
+
+    `False` si el pedido ya no existe (la poda lo borró), ya estaba activado o se abandonó: quien llama responde como
+    si el envío hubiera fallado, porque el código recibido no serviría.
+    """
+    fila = await conn.fetchrow(sql.SQL_ACTIVAR_CODIGO, codigo_id, tenant_id)
+    return fila is not None
+
+
+async def abandonar_codigo(conn: Any, *, tenant_id: uuid.UUID, codigo_id: uuid.UUID) -> bool:
+    """Marca como abandonado un pedido cuyo envío falló: deja de ocupar un lugar del tope por email enseguida.
+
+    Es una mejora, no una garantía: un pedido que nunca se activa no vale como código, se lo abandone o no. Sigue
+    contando para el tope por IP (y el general ya lo anotó): los fallos del proveedor no dan pedidos ilimitados.
+    """
+    fila = await conn.fetchrow(sql.SQL_ABANDONAR_CODIGO, codigo_id, tenant_id)
+    return fila is not None
 
 
 async def _ficha_del_email(conn: Any, tenant_id: uuid.UUID, email: str) -> tuple[uuid.UUID, bool]:

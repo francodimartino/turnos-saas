@@ -14,6 +14,11 @@ VIGENCIA_SESION = "30 days"
 # que estos conteos sigan viéndolos aunque ya hayan vencido.
 VENTANA_TOPES = "1 hour"
 
+# Un pedido nace pendiente (sin `activado_at`) y se activa solo cuando el email salió bien: el canje solo mira códigos
+# activados, así que el anterior vale hasta entonces. Para el tope por email cuentan los activados y los pendientes de
+# los últimos dos minutos (un envío en curso: sin eso, pedidos simultáneos pasarían todos el tope); un pendiente más
+# viejo o abandonado (`usado_at` puesto al fallar el envío) no cuenta. Para el tope por IP cuenta todo pedido.
+
 # Serializa los pedidos que comparten un tope: se toma un lock por (negocio, email) y, si hay IP, otro por
 # (negocio, IP), siempre en ese orden y siempre antes de contar. Sin el del email, dos pedidos simultáneos del
 # mismo email podrían pasar los dos el tope; sin el de la IP, lo mismo con emails distintos desde una IP. Los locks
@@ -28,6 +33,7 @@ SQL_ESPERA_TOPE_EMAIL = """
 select greatest(1, ceil(extract(epoch from (created_at + interval '1 hour' - now()))))::int as espera_seg
 from public.codigos_web
 where tenant_id = $1 and email_hash = $2 and created_at > now() - interval '1 hour'
+  and (activado_at is not null or (usado_at is null and created_at > now() - interval '2 minutes'))
 order by created_at desc
 offset ($3::int - 1)
 limit 1
@@ -65,7 +71,9 @@ select greatest(1, ceil(extract(epoch from (f.created_at + interval '1 hour' - n
 from public.fallos_codigo_web f
 where f.tenant_id = $1 and f.email_hash = $2 and f.ip_hash = $3 and f.created_at > now() - interval '1 hour'
   and f.created_at >= coalesce(
-    (select max(c.created_at) from public.codigos_web c where c.tenant_id = $1 and c.email_hash = $2), '-infinity')
+    (select max(c.created_at) from public.codigos_web c
+     where c.tenant_id = $1 and c.email_hash = $2 and c.activado_at is not null),
+    '-infinity')
 order by f.created_at desc
 offset ($4::int - 1)
 limit 1
@@ -103,10 +111,26 @@ returning id
 SQL_ULTIMO_CODIGO = """
 select id, codigo_hash, intentos, expira_at <= now() as vencido, usado_at is not null as usado, end_customer_id
 from public.codigos_web
-where tenant_id = $1 and email_hash = $2
-order by created_at desc
+where tenant_id = $1 and email_hash = $2 and activado_at is not null
+order by activado_at desc
 limit 1
 for update
+"""
+
+# Activa el pedido cuyo email salió bien: desde ahí es el código vigente del email. Una sola vez, y nunca uno
+# abandonado.
+SQL_ACTIVAR_CODIGO = """
+update public.codigos_web set activado_at = now()
+where id = $1 and tenant_id = $2 and activado_at is null and usado_at is null
+returning id
+"""
+
+# Abandona el pedido cuyo envío falló, para que no ocupe un lugar del tope por email los dos minutos siguientes. Es solo
+# una mejora: aunque no se llegue a ejecutar, el pedido nunca se activa y el código anterior sigue valiendo.
+SQL_ABANDONAR_CODIGO = """
+update public.codigos_web set usado_at = now()
+where id = $1 and tenant_id = $2 and activado_at is null and usado_at is null
+returning id
 """
 
 SQL_SUMAR_INTENTO = """
