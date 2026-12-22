@@ -38,22 +38,22 @@ begin
 end
 $$;
 
--- Igual que `como`, pero con la sesión del rol (session_user): las funciones definer deducen el actor de ahí.
-create function pg_temp.como_sesion(p_rol text, p_tenant text, p_sql text) returns text
+-- Corre p_sql como el dueño de las funciones (el rol de pgTAP), con contexto de tenant y de actor. Las puertas públicas
+-- (unir_end_customers, anonymize_end_customer) deducen el actor de session_user, que pgTAP no puede cambiar: se prueba
+-- la función interna que ellas llaman, con los privilegios de su dueño; el recorrido por el rol real lo cubren los tests
+-- de integración de bot y dashboard.
+create function pg_temp.como_dueno(p_tenant text, p_sql text) returns text
 language plpgsql as $$
 declare
   v_res text;
 begin
   perform set_config('app.current_tenant_id', coalesce(p_tenant, ''), true);
   perform set_config('app.current_actor_id', '00000000-0000-0000-0000-0000000089f1', true);
-  execute format('set session authorization %I', p_rol);
   begin
     execute p_sql into v_res;
   exception when others then
-    reset session authorization;
     return 'err ' || sqlstate;
   end;
-  reset session authorization;
   return v_res;
 end
 $$;
@@ -176,17 +176,18 @@ select is((select count(*)::int from pg_proc p
               and p.prosecdef
               and pg_get_userbyid(p.proowner) not in ('bot_service', 'dashboard_service', 'web_reservas')), 3,
   'las funciones que escriben politica_version y deleted_at son SECURITY DEFINER con un dueño que no es un rol de aplicación');
-select is(pg_temp.como_sesion('dashboard_service', '00000000-0000-0000-0000-0000000089a1',
-  $$select public.unir_end_customers('00000000-0000-0000-0000-00000000a001', '00000000-0000-0000-0000-00000000a002')::text like '{%'$$),
-  'true', 'dashboard_service une dos fichas aunque no tenga grant sobre politica_version');
+select is(pg_temp.como_dueno('00000000-0000-0000-0000-0000000089a1',
+  $$select public.unir_end_customers_core('00000000-0000-0000-0000-00000000a001', '00000000-0000-0000-0000-00000000a002', 'staff',
+                                          '00000000-0000-0000-0000-0000000089f1')::text like '{%'$$),
+  'true', 'unir fichas escribe politica_version aunque dashboard_service no tenga ese grant');
 select is((select politica_version || '|' || politica_aceptada_at::text from public.end_customers
             where id = '00000000-0000-0000-0000-00000000a001'),
   'v2|' || '2031-02-02 10:00+00'::timestamptz::text, 'la unión traspasó la aceptación de la política a la ficha principal');
 select is((select deleted_at is not null from public.end_customers where id = '00000000-0000-0000-0000-00000000a002'),
   true, 'la unión anonimizó la ficha absorbida (escribió deleted_at)');
-select is(pg_temp.como_sesion('bot_service', '00000000-0000-0000-0000-0000000089a1',
-  $$select public.anonymize_end_customer('00000000-0000-0000-0000-00000000a003')::text is not null$$),
-  'true', 'bot_service anonimiza una ficha por la función');
+select is(pg_temp.como_dueno('00000000-0000-0000-0000-0000000089a1',
+  $$select public.anonymize_end_customer_core('00000000-0000-0000-0000-00000000a003', 'bot', null)::text is not null$$),
+  'true', 'anonimizar una ficha escribe deleted_at aunque bot_service no tenga ese grant');
 select is((select deleted_at is not null and politica_version is null and politica_aceptada_at is null
              from public.end_customers where id = '00000000-0000-0000-0000-00000000a003'),
   true, 'la anonimización escribió deleted_at y limpió la política');
