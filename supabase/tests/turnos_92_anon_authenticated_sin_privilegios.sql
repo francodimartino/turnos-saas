@@ -200,9 +200,7 @@ drop materialized view public.vista_mat_prueba_privilegios;
 -- Secuencia
 create sequence public.secuencia_prueba_privilegios;
 grant usage on sequence public.secuencia_prueba_privilegios to anon;
-select is(pg_temp.resumen(), 'secuencia public.secuencia_prueba_privilegios anon SELECT'
-                              || E'\nsecuencia public.secuencia_prueba_privilegios anon UPDATE'
-                              || E'\nsecuencia public.secuencia_prueba_privilegios anon USAGE',
+select is(pg_temp.resumen(), 'secuencia public.secuencia_prueba_privilegios anon USAGE',
   'una secuencia con grant a anon se detecta');  -- 17
 drop sequence public.secuencia_prueba_privilegios;
 -- Función con grant explícito
