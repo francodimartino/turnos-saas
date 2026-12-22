@@ -24,7 +24,8 @@ async def _vigilante(database_url):
         c = await asyncpg.connect(database_url)
         filas = await c.fetch(
             "select a.pid, a.usename, a.state, a.wait_event_type, a.wait_event, left(a.query,120) q, "
-            "pg_blocking_pids(a.pid) b from pg_stat_activity a where a.datname = current_database() and a.pid <> pg_backend_pid()"
+            "pg_blocking_pids(a.pid) b from pg_stat_activity a "
+            "where a.datname = current_database() and a.pid <> pg_backend_pid()"
         )
         for f in filas:
             sys.__stderr__.write(f"DIAG {dict(f)}\n")
