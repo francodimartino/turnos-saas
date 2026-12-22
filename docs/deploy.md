@@ -360,6 +360,17 @@ comparar con este cuadro.
 Después de configurarlo: invitar a una cuenta de prueba que no sea del equipo de Supabase y comprobar que llega el correo,
 que el enlace abre `/invitacion` en el dashboard y que se puede elegir contraseña y enrolar el MFA.
 
+## API de datos de Supabase: esquemas expuestos
+
+La app no usa la API de datos de Supabase (PostgREST ni GraphQL): los servicios se conectan directo a Postgres con sus roles propios. Los roles que esa API usa, `anon` (público) y `authenticated` (sesiones de Supabase Auth), **no tienen ningún privilegio** sobre `public`: ni el esquema, ni tablas, ni funciones, ni tipos, ni privilegios por defecto (PUBLIC también cuenta). Lo garantiza el pgTAP `supabase/tests/turnos_92_anon_authenticated_sin_privilegios.sql`, que recorre los esquemas de `[api] schemas` de `supabase/config.toml` y falla si aparece cualquier objeto nuevo con acceso para esos roles. Si se agrega un esquema a esa lista, se agrega también a la del pgTAP (un test de Python lo verifica).
+
+Qué tiene que verse en el panel del proyecto hosteado (Project Settings > Data API, o API Settings > **Exposed schemas**):
+
+- Lo mínimo es lo de `config.toml`: `public` y `graphql_public`. No se agregan otros esquemas.
+- Mejor aún, dejar la lista **vacía de `public`** o desactivar la Data API, ya que nadie la usa: aunque los roles no tienen privilegios, un esquema expuesto de menos es una superficie de menos. Tocarlo no rompe nada de la app.
+- `graphql_public` es administrado por Supabase (su función `graphql` conserva EXECUTE para `anon` y `authenticated` y no se puede revocar desde una migración): es la única excepción del test, y no expone datos porque esos roles no pueden leer ninguna tabla.
+- Verificación manual después de cambiar algo en el panel: `curl -s "$SUPABASE_URL/rest/v1/tenants?select=id" -H "apikey: $SUPABASE_ANON_KEY"` responde error de permisos (`42501`), nunca filas.
+
 ## Bucket `logos` de Storage
 
 El logo de cada negocio vive en el bucket `logos` de Supabase Storage (`<tenant_id>/logo-<id>.<png|jpg|webp>`, un nombre único por subida), **público de solo lectura**: cualquiera puede leer el archivo, pero subir y borrar exige la clave. Solo el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio, ambos con `SUPABASE_SERVICE_ROLE_KEY`. El web-backend arma la URL pública con `SUPABASE_URL` (no secreta) y no tiene ningún secreto de Storage: no sube, no borra ni firma nada. El bucket y la clave son requisito de la purga de un negocio con logo. **El bucket se crea (público) antes de habilitar el logo** y se prueba la lectura anónima, sin ninguna clave: `curl -sI "$SUPABASE_URL/storage/v1/object/public/logos/<tenant_id>/logo-<id>.png"` responde 200 con un logo ya subido. **No lo crea ninguna migración**: el CI levanta Supabase sin
