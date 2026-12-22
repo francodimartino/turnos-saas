@@ -28,9 +28,9 @@ async def tenant(db_superuser):
         yield tenant
     finally:
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", tenant)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             await db_superuser.execute("delete from public.tenants where id = $1", tenant)
 
 
@@ -51,10 +51,10 @@ def _es_lineal(filas) -> bool:
 
 
 async def test_dos_inserciones_concurrentes_del_mismo_tenant_quedan_en_cadena_lineal(
-    database_url, db_superuser, tenant
+    conectar_superuser, db_superuser, tenant
 ):
-    a = await asyncpg.connect(database_url)
-    b = await asyncpg.connect(database_url)
+    a = await conectar_superuser()
+    b = await conectar_superuser()
     try:
         tx = a.transaction()
         await tx.start()
@@ -79,13 +79,13 @@ async def test_dos_inserciones_concurrentes_del_mismo_tenant_quedan_en_cadena_li
     assert await db_superuser.fetchval("select public.verify_audit_chain($1)", tenant) is None
 
 
-async def test_otro_tenant_no_espera_el_lock(database_url, db_superuser, tenant):
+async def test_otro_tenant_no_espera_el_lock(conectar_superuser, db_superuser, tenant):
     otro = uuid.uuid4()
     await db_superuser.execute(
         "insert into public.tenants (id, name, slug) values ($1, 'Otro', $2)", otro, f"it-otro-{otro.hex[:8]}"
     )
-    a = await asyncpg.connect(database_url)
-    b = await asyncpg.connect(database_url)
+    a = await conectar_superuser()
+    b = await conectar_superuser()
     try:
         tx = a.transaction()
         await tx.start()
@@ -103,14 +103,14 @@ async def test_otro_tenant_no_espera_el_lock(database_url, db_superuser, tenant)
         await a.close()
         await b.close()
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", otro)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             await db_superuser.execute("delete from public.tenants where id = $1", otro)
 
 
-async def test_muchas_escrituras_paralelas_no_rompen_la_cadena(database_url, db_superuser, tenant):
-    conexiones = [await asyncpg.connect(database_url) for _ in range(6)]
+async def test_muchas_escrituras_paralelas_no_rompen_la_cadena(conectar_superuser, db_superuser, tenant):
+    conexiones = [await conectar_superuser() for _ in range(6)]
     try:
 
         async def _escribir(i: int, c) -> None:

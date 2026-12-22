@@ -33,6 +33,7 @@ async def tenant_vencido(db_superuser):
             # esperando a toda transacción ajena que haya escrito en audit_log (y bloquea a las que llegan después).
             await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", tenant)
+            await db_superuser.execute("set local session_replication_role = origin")  # las cascadas de FK siguen
             await db_superuser.execute("delete from public.tenants where id = $1", tenant)
 
 

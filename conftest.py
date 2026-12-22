@@ -147,6 +147,23 @@ async def db_superuser_aparte(database_url: str):
 
 
 @pytest.fixture
+async def conectar_superuser(database_url: str):
+    """Fábrica de conexiones de superusuario (con topes) para tests con varias sesiones. Cierra todo al terminar."""
+    abiertas: list = []
+
+    async def _conectar():
+        conn = await _conectar_con_topes(database_url)
+        abiertas.append(conn)
+        return conn
+
+    try:
+        yield _conectar
+    finally:
+        for conn in abiertas:
+            await conn.close()
+
+
+@pytest.fixture
 async def conectar_como(database_url: str, roles_password: str):
     """Fábrica: `conn = await conectar_como("dashboard_service")`. Cierra todo al terminar."""
     abiertas: list = []

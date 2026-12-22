@@ -69,9 +69,9 @@ async def escenario(db_superuser):
     finally:
         t = d["tenant"]
         async with db_superuser.transaction():  # el vencimiento deja audit_log: solo-agregar, se limpia sin su trigger
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", t)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
         for tabla in (
             "notification_outbox",
             "notifications_log",
