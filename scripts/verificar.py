@@ -17,6 +17,7 @@ node_modules o si package-lock.json es más nuevo que lo instalado.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -29,9 +30,22 @@ PYTHON_DEL_LOCK = (3, 12)
 FRONTENDS = ["apps/dashboard-frontend", "apps/admin-frontend", "apps/web-frontend"]
 
 
-def correr(cmd: list[str], cwd: Path = RAIZ) -> int:
+# Site key de prueba de Cloudflare Turnstile (pública, siempre pasa): el build de producción del web-frontend exige
+# VITE_TURNSTILE_SITE_KEY, y esta verificación no publica nada, así que usa la de prueba si no hay otra cargada.
+CLAVE_TURNSTILE_DE_PRUEBA = "1x00000000000000000000AA"
+
+
+def correr(cmd: list[str], cwd: Path = RAIZ, env: dict[str, str] | None = None) -> int:
     print("$", " ".join(cmd), flush=True)
-    return subprocess.call(cmd, cwd=cwd)
+    return subprocess.call(cmd, cwd=cwd, env=env)
+
+
+def entorno_de_build() -> dict[str, str]:
+    """Entorno del build de los frontends: el actual, con la clave de prueba de Turnstile si falta o está vacía."""
+    entorno = dict(os.environ)
+    if not entorno.get("VITE_TURNSTILE_SITE_KEY", "").strip():
+        entorno["VITE_TURNSTILE_SITE_KEY"] = CLAVE_TURNSTILE_DE_PRUEBA
+    return entorno
 
 
 def frontends_con_paquete() -> list[Path]:
@@ -188,7 +202,7 @@ def build() -> int:
             return rc
         rc = correr([npm, "run", "typecheck", "--if-present"], cwd=carpeta) or verificar_tipos_api(carpeta, npm)
         if rc == 0:
-            rc = correr([npm, "run", "build", "--if-present"], cwd=carpeta)
+            rc = correr([npm, "run", "build", "--if-present"], cwd=carpeta, env=entorno_de_build())
         if rc != 0:
             return rc
     return 0

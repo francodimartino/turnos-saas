@@ -33,3 +33,35 @@ export function validarUrlApi(valor: string | undefined): string {
 export function urlApi(): string {
   return validarUrlApi(import.meta.env.VITE_API_URL);
 }
+
+/**
+ * Site key de prueba de Cloudflare Turnstile (pública, la publica Cloudflare): el desafío siempre pasa. Sirve para que el
+ * CI y la verificación local puedan compilar sin una clave real; el build de Vercel la rechaza.
+ */
+export const CLAVE_TURNSTILE_DE_PRUEBA = "1x00000000000000000000AA";
+
+/** Las site keys de prueba de Cloudflare: `1x` (siempre pasa), `2x` (siempre falla) y `3x` (desafío interactivo forzado). */
+const CLAVE_DE_PRUEBA = /^[123]x0{20}[A-Z]{2}$/;
+
+/**
+ * Valida el valor de `VITE_TURNSTILE_SITE_KEY` del build de producción y lo devuelve sin espacios en los bordes. Lanza un
+ * `Error` con el motivo si falta (vacío o solo espacios), si tiene espacios o saltos de línea en el medio, o, con
+ * `rechazarDePrueba`, si es una clave de prueba de Cloudflare.
+ */
+export function validarClaveTurnstile(valor: string | undefined, rechazarDePrueba: boolean): string {
+  const clave = (valor ?? "").trim();
+  if (clave === "") {
+    throw new Error(
+      "Falta VITE_TURNSTILE_SITE_KEY: la site key pública de Cloudflare Turnstile. Sin ella la web no podría pedir códigos " +
+        "por email. Cargala en el entorno de producción de Vercel (en el CI y en local se puede usar la clave de prueba " +
+        `${CLAVE_TURNSTILE_DE_PRUEBA}).`,
+    );
+  }
+  if (/\s/.test(clave)) {
+    throw new Error("VITE_TURNSTILE_SITE_KEY no puede tener espacios ni saltos de línea.");
+  }
+  if (rechazarDePrueba && CLAVE_DE_PRUEBA.test(clave)) {
+    throw new Error("VITE_TURNSTILE_SITE_KEY es una clave de prueba de Cloudflare: en producción tiene que ser la real.");
+  }
+  return clave;
+}

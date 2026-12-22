@@ -192,7 +192,10 @@ jobs:
           npm run lint --if-present
           npm run typecheck --if-present
           npm test --if-present
-          npm run build --if-present
+          # El build de producción del web-frontend exige la site key de Turnstile. Acá no se publica nada: se usa la clave de
+          # prueba pública de Cloudflare (siempre pasa). Solo para el build: con la variable cargada, los tests de los otros
+          # frontends renderizarían el widget. La real vive en el entorno de producción de Vercel.
+          VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA npm run build --if-present
           npm run api:verificar --if-present || {
             echo "::error::Los tipos de la API no coinciden con el contrato. Regenerá el contrato ('python scripts/contrato_openapi.py') y los tipos ('npm run api:generar' en ${{ matrix.app }}), y commitea los tres."
             exit 1
