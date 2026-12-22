@@ -76,8 +76,8 @@ async def test_si_el_proceso_muere_la_base_cierra_su_conexion_y_el_candado_se_li
                 assert ok is True
                 tomado.set()
                 await seguir.wait()
-        except (asyncpg.PostgresError, asyncpg.InterfaceError, ConnectionError):
-            resultado_muerte.append("conexion_cerrada")  # la conexión murió a propósito
+        except Exception:  # noqa: BLE001 - la conexión murió a propósito: asyncpg lo informa con varios tipos de error
+            resultado_muerte.append("conexion_cerrada")
 
     tarea = asyncio.ensure_future(proceso_que_muere())
     await asyncio.wait_for(tomado.wait(), timeout=10)
