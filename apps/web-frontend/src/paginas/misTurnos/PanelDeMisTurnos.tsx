@@ -7,7 +7,8 @@ import { cancelarTurno, moverTurno, verMisTurnos, type TurnoPropio } from "../..
 import { describirInstante, instanteDe, zonaValida } from "../../compartido/horarios/fechas";
 import type { Horario } from "../../compartido/horarios/tipos";
 import { AccesoConCodigo } from "../../compartido/acceso/AccesoConCodigo";
-import { falloDeTurno, mensajeAlCerrarSesion, mensajeAlListar, type FalloDeTurno } from "./mensajes";
+import { mensajeAlCerrarSesion } from "../../compartido/mensajesDeError";
+import { falloDeTurno, mensajeAlListar, type FalloDeTurno } from "./mensajes";
 import { TarjetaDeTurno, type PanelDeTurno } from "./TarjetaDeTurno";
 import "./misTurnos.css";
 
