@@ -3,8 +3,9 @@
 --
 -- 1) sesiones_web.ultimo_uso_at: cuándo se usó por última vez. Las sesiones que ya existen se migran con el último
 --    uso igual a su creación (no se les regala tiempo ni se les quita el que tienen); las nuevas nacen con now().
---    El check impide un último uso anterior a la creación. Hay que desactivar FORCE RLS un instante: el UPDATE de la
---    migración no tiene contexto de negocio y con FORCE no vería ninguna fila.
+--    El check impide un último uso anterior a la creación. El relleno es un ALTER COLUMN ... USING (reescribe cada fila
+--    desde su created_at y, al ser DDL, no depende del contexto de negocio) y no un UPDATE: con FORCE RLS un UPDATE sin
+--    contexto no vería ninguna fila, y desactivar FORCE ni siquiera un instante está permitido.
 -- 2) sesion_web_vigente(...): única definición de "la sesión vale" (no revocada, con expira_at por delante, con menos
 --    de 14 días sin uso y con menos de 30 días desde la creación). SECURITY INVOKER: quien la llama sigue sujeto a
 --    la RLS de la tabla; solo la ejecuta web_reservas.
@@ -14,9 +15,7 @@
 
 alter table public.sesiones_web add column if not exists ultimo_uso_at timestamptz null;
 
-alter table public.sesiones_web no force row level security;
-update public.sesiones_web set ultimo_uso_at = created_at where ultimo_uso_at is null;
-alter table public.sesiones_web force row level security;
+alter table public.sesiones_web alter column ultimo_uso_at type timestamptz using created_at;
 
 alter table public.sesiones_web
   alter column ultimo_uso_at set default now(),
