@@ -248,7 +248,7 @@ describe("reservar sin sesión: el código por email", () => {
         version_politica: "2026-12-18",
       },
     ]);
-    expect(b.llamadas.map((l) => l.clave).filter((c) => c.startsWith("POST") || c === SESION)).toEqual([SESION, CODIGOS, INICIAR, RESERVAS]);
+    expect(b.llamadas.map((l) => l.clave).filter((c) => c.startsWith("POST") || c === SESION)).toEqual([SESION, CODIGOS, INICIAR, RESERVAS, SESION]);
   });
 
   it("nada de lo escrito queda en el navegador ni en la dirección", async () => {
@@ -282,6 +282,60 @@ describe("reservar sin sesión: el código por email", () => {
     // 01:30 UTC del 18 es el jueves 17 a las 22:30 en el negocio.
     expect(screen.getByText(/antes del jueves 17 de diciembre a las 22:30 hs/)).toBeInTheDocument();
     expect(screen.queryByText("Tu turno está confirmado.")).not.toBeInTheDocument();
+  });
+
+  describe("aviso por email en el resultado", () => {
+    const CON_EMAIL: RespuestaFalsa = { cuerpo: { autenticada: true, expira_en_seg: 2_000_000, email_enmascarado: "a***@ejemplo.com" } };
+
+    async function reservarPorCodigo() {
+      await llegarAlFormulario();
+      await escribirDatos();
+      await enviarDatos();
+      await escribirCodigo("123456");
+      await confirmarCodigo();
+    }
+
+    it("pendiente: dice que se avisará por email al enmascarado que mandó el servidor", async () => {
+      backend({
+        [SESION]: [SIN_SESION, CON_EMAIL],
+        [CODIGOS]: [CODIGO_ENVIADO],
+        [INICIAR]: [SESION_INICIADA],
+        [RESERVAS]: [reservaOut({ estado: "pending", vence_en: "2026-12-18T01:30:00Z" })],
+      });
+      await reservarPorCodigo();
+      expect(await screen.findByRole("heading", { name: "Solicitud enviada" })).toBeInTheDocument();
+      expect(screen.getByText("Te avisaremos por email a a***@ejemplo.com cuando el negocio confirme.")).toBeInTheDocument();
+      expect(screen.queryByText(/Ana@Ejemplo\.com/i)).not.toBeInTheDocument();
+    });
+
+    it("confirmado automáticamente: dice que se envió la confirmación", async () => {
+      backend({ [SESION]: [CON_EMAIL], [RESERVAS]: [reservaOut()] });
+      await llegarAlFormulario();
+      await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+      expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+      expect(screen.getByText("Te enviamos la confirmación a a***@ejemplo.com.")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["sin email_enmascarado", { cuerpo: { autenticada: true, expira_en_seg: 2_000_000 } } as RespuestaFalsa],
+      ["email vacío", { cuerpo: { autenticada: true, expira_en_seg: 2_000_000, email_enmascarado: "" } } as RespuestaFalsa],
+      ["falla al consultar la sesión", errorDePrueba(500, "error_interno")],
+    ])("%s: el resultado sale igual, sin la frase del email", async (_nombre, segunda) => {
+      backend({ [SESION]: [CON_SESION, segunda], [RESERVAS]: [reservaOut()] });
+      await llegarAlFormulario();
+      await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+      expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Tu turno está confirmado.");
+      expect(screen.queryByText(/Te enviamos la confirmación|Te avisaremos por email/)).not.toBeInTheDocument();
+    });
+
+    it("si la reserva falla no aparece el aviso", async () => {
+      backend({ [SESION]: [CON_EMAIL], [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
+      await llegarAlFormulario();
+      await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.queryByText(/Te enviamos la confirmación|Te avisaremos por email/)).not.toBeInTheDocument();
+    });
   });
 
   it("al terminar se puede hacer otra reserva desde cero", async () => {

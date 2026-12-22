@@ -75,3 +75,13 @@ export function falloAlReservar(e: unknown): FalloAlReservar {
   }
   return { tipo: "reintentar", mensaje: "No pudimos confirmar tu reserva. Probá de nuevo en unos instantes." };
 }
+
+/**
+ * Aviso por email del resultado de una reserva. `emailEnmascarado` es el que manda el servidor (nunca el completo): se
+ * muestra tal cual. Sin email (ausente, vacío o solo espacios) no hay aviso, para no prometer un envío a nadie.
+ */
+export function avisoDeEmail(estado: string, emailEnmascarado: string | null): string | null {
+  const email = emailEnmascarado?.trim() ?? "";
+  if (email === "") return null;
+  return estado === "pending" ? `Te avisaremos por email a ${email} cuando el negocio confirme.` : `Te enviamos la confirmación a ${email}.`;
+}
