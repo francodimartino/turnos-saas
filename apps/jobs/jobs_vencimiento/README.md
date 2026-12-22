@@ -7,7 +7,8 @@ que no tiene grants sobre tablas: solo ejecuta funciones `SECURITY DEFINER`.
 
 1. Lista los negocios con algo para vencer (`tenants_con_vencimientos`) y, por cada uno y en su propia transacción,
    vence sus turnos `pending` (`expire_pending_bookings`) y revierte sus cambios de horario pendientes vencidos
-   (`revert_expired_booking_changes`). Los avisos quedan encolados en el outbox; el job no envía nada.
+   (`revert_expired_booking_changes`): el turno vuelve a su horario original o, si ese horario ya pasó, se cancela y se
+   avisa a la persona y al negocio. Los avisos quedan encolados en el outbox; el job no envía nada.
 2. Poda, para toda la base y cada una en su propia transacción:
    - las sesiones del bot sin actividad (`prune_bot_sessions`);
    - las filas ya cerradas del outbox (`prune_notification_outbox`, `OUTBOX_RETENCION_DIAS`, 30 por defecto);

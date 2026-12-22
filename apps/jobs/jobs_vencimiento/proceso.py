@@ -11,8 +11,10 @@ El job vence y encola; no envía nada. Un negocio por vez: primero lista los neg
 el aviso `turno_vencido` queda encolado en el outbox para toda ficha vigente con al menos un canal verificado de un
 tenant activo, con el primer intento inmediato; 2) revierte sus cambios de horario pendientes vencidos
 (`revert_expired_booking_changes(tenant_id)`): el turno conserva su horario original y el aviso
-`cambio_horario_vencido` se encola igual. Después, para toda la base, poda las sesiones del bot, las filas ya
-cerradas del outbox y los datos efímeros de la web de todos los negocios, tengan tráfico o no
+`cambio_horario_vencido` se encola igual; si ese horario original ya pasó, el turno se cancela y se encolan
+`cambio_horario_vencido_cancelado` (a la persona) y `aviso_negocio_cambio_vencido_cancelado` (al negocio).
+Después, para toda la base, poda las sesiones del bot, las filas ya cerradas del outbox y los datos efímeros de la
+web de todos los negocios, tengan tráfico o no
 (`podar_datos_web_vencidos`: códigos, registro de reservas por IP y fallos de código a la hora; claves de
 reserva a las 24 horas), cada una en su propia transacción. Quien reclama las filas y las envía por todos los
 canales verificados es el servicio enviador: el job no reclama el outbox, no habla con Telegram ni con email
@@ -65,7 +67,7 @@ class Resultado:
     vencidos: int = 0  # turnos pending pasados a cancelled
     avisos_encolados: int = 0  # de ellos, los que quedaron con su aviso en el outbox
     sin_aviso: int = 0  # los que no tenían a quién avisar (sin canal verificado, ficha anonimizada, tenant inactivo)
-    cambios_vencidos: int = 0  # cambios de horario pendientes revertidos al horario original
+    cambios_vencidos: int = 0  # cambios de horario pendientes vencidos (revertidos o con el turno cancelado)
     cambios_avisos_encolados: int = 0
     cambios_sin_aviso: int = 0
     sesiones_borradas: int = 0
