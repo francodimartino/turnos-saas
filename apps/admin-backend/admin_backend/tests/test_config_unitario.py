@@ -3,11 +3,11 @@ import pytest
 from admin_backend.config import Config, ConfigInvalida
 
 BASE = {
-    "ADMIN_DATABASE_URL": "postgresql://x@localhost/db",
+    "ADMIN_DATABASE_URL": "postgresql://x@localhost/db?sslmode=require",
     "SUPABASE_URL": "https://p.supabase.test",
     "SUPABASE_ANON_KEY": "anon",
     "ADMIN_ORIGIN": "https://admin.ejemplo.test",
-    "ADMIN_READONLY_DATABASE_URL": "postgresql://ro@localhost/db",
+    "ADMIN_READONLY_DATABASE_URL": "postgresql://ro@localhost/db?sslmode=require",
 }
 
 
@@ -47,7 +47,9 @@ def test_la_service_role_no_forma_parte_de_la_config():
 
 
 def test_url_de_solo_lectura_va_aparte_y_no_se_muestra_en_el_repr():
-    c = Config.desde_entorno({**BASE, "ADMIN_READONLY_DATABASE_URL": "postgresql://ro:clave-ro@localhost/db"})
-    assert c.readonly_database_url == "postgresql://ro:clave-ro@localhost/db"
+    c = Config.desde_entorno(
+        {**BASE, "ADMIN_READONLY_DATABASE_URL": "postgresql://ro:clave-ro@localhost/db?sslmode=require"}
+    )
+    assert c.readonly_database_url == "postgresql://ro:clave-ro@localhost/db?sslmode=require"
     assert c.readonly_database_url != c.database_url
     assert "clave-ro" not in repr(c)

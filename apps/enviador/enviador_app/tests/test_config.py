@@ -5,7 +5,7 @@ from turnos_config import ConfigInvalida
 
 from enviador_app.config import Config, peor_caso_de_un_canal
 
-DSN = "postgresql://enviador:clave-de-prueba@h:5432/postgres"
+DSN = "postgresql://enviador:clave-de-prueba@h:5432/postgres?sslmode=require"
 BASE = {
     "ENVIADOR_DATABASE_URL": DSN,
     "RESEND_API_KEY": "re_clave_de_prueba",
@@ -39,7 +39,7 @@ def test_la_politica_de_reintentos_por_defecto_es_de_tres_reintentos_con_espera_
 
 
 def test_acepta_el_usuario_del_pooler_de_supabase():
-    c = _config(ENVIADOR_DATABASE_URL="postgresql://enviador.abcdef:x@h:6543/postgres")
+    c = _config(ENVIADOR_DATABASE_URL="postgresql://enviador.abcdef:x@h:6543/postgres?sslmode=require")
     assert c.dsn.startswith("postgresql://enviador.abcdef:")
 
 

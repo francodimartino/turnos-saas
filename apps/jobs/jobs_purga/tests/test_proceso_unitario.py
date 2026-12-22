@@ -295,7 +295,7 @@ async def test_el_job_arma_el_borrador_al_arrancar_lo_usa_y_lo_cierra_al_termina
         return "resultado"
 
     borrador = Borrador()
-    monkeypatch.setenv("PURGE_DATABASE_URL", "postgresql://purge_job@localhost/db")
+    monkeypatch.setenv("PURGE_DATABASE_URL", "postgresql://purge_job@localhost/db?sslmode=require")
     monkeypatch.setenv("SUPABASE_URL", "https://proy.supabase.co")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "valor-de-prueba")
     monkeypatch.setattr(principal, "borrador_desde_entorno", lambda entorno: borrador)
@@ -312,7 +312,7 @@ async def test_el_job_no_arranca_sin_la_url_o_la_clave_de_supabase_y_el_error_no
     from jobs_purga import __main__ as principal
 
     valor_secreto = f"valor-{uuid.uuid4().hex}"
-    monkeypatch.setenv("PURGE_DATABASE_URL", "postgresql://purge_job@localhost/db")
+    monkeypatch.setenv("PURGE_DATABASE_URL", "postgresql://purge_job@localhost/db?sslmode=require")
     monkeypatch.setenv("SUPABASE_URL", "https://proy.supabase.co")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", valor_secreto)
     monkeypatch.delenv(faltante)
@@ -330,7 +330,7 @@ async def test_el_job_no_arranca_sin_la_url_o_la_clave_de_supabase_y_el_error_no
 async def test_si_la_config_de_storage_es_invalida_el_job_no_arranca(monkeypatch):
     from jobs_purga import __main__ as principal
 
-    monkeypatch.setenv("PURGE_DATABASE_URL", "postgresql://purge_job@localhost/db")
+    monkeypatch.setenv("PURGE_DATABASE_URL", "postgresql://purge_job@localhost/db?sslmode=require")
     monkeypatch.setenv("SUPABASE_URL", "http://proy.supabase.co")  # http fuera de loopback
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "valor-de-prueba")
     monkeypatch.setattr(principal, "config_google_desde_entorno", lambda: None)
