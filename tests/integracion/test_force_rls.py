@@ -69,6 +69,8 @@ async def dueno_sin_bypass(db_superuser):
         yield ROL_DUENO
     finally:
         await db_superuser.execute(_CAMBIAR_DUENO.format(rol=original))
+        await db_superuser.execute(f"reassign owned by {ROL_DUENO} to {original}")
+        await db_superuser.execute(f"revoke all on schema public from {ROL_DUENO}")
         await db_superuser.execute(f"drop role {ROL_DUENO}")
 
 

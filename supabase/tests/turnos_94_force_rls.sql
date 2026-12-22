@@ -407,21 +407,21 @@ select is(pg_temp.como('zz_dueno', '', '', 'select 1 from public.bookings'), 'ok
 select is(pg_temp.como('zz_dueno', '', '', 'select 1 from public.notification_outbox'), 'ok 0',
   'dueño: sin contexto ni capacidad no ve el outbox');  -- 17
 -- Con su contexto de negocio ve solo lo de ese negocio, y no escribe en otro
-select is(pg_temp.como('zz_dueno', '00000000-0000-0000-0000-000000009411', '', 'select 1 from public.end_customers'), 'ok 1',
-  'dueño: con el contexto del negocio A ve solo sus fichas');  -- 18
+select is(pg_temp.como('zz_dueno', '00000000-0000-0000-0000-000000009411', '', 'select 1 from public.end_customers'), 'ok 2',
+  'dueño: con el contexto del negocio A ve solo sus dos fichas');  -- 18
 select is(pg_temp.como('zz_dueno', '00000000-0000-0000-0000-000000009411', '',
   $$insert into public.end_customers (tenant_id, name) values ('00000000-0000-0000-0000-000000009412', 'Intruso')$$), 'err 42501',
   'dueño: con el contexto del negocio A no crea fichas en el negocio B');  -- 19
 -- Cada capacidad abre solo sus tablas
-select is(pg_temp.como('zz_dueno', '', 'purga', 'select 1 from public.tenants'), 'ok 2',
-  'dueño con la capacidad de purga ve los dos negocios');  -- 20
-select is(pg_temp.como('zz_dueno', '', 'vencimiento', 'select 1 from public.bookings'), 'ok 2',
-  'dueño con la capacidad de vencimiento ve los turnos de los dos negocios');  -- 21
+select is(pg_temp.como('zz_dueno', '', 'purga', 'select 1 from public.tenants'), 'ok 3',
+  'dueño con la capacidad de purga ve todos los negocios');  -- 20
+select is(pg_temp.como('zz_dueno', '', 'vencimiento', 'select 1 from public.bookings'), 'ok 3',
+  'dueño con la capacidad de vencimiento ve los turnos de todos los negocios');  -- 21
 select is(pg_temp.como('zz_dueno', '', 'vencimiento', 'select 1 from public.bot_sessions'), 'ok 0',
   'dueño con la capacidad de vencimiento no ve las sesiones del bot');  -- 22
 select is(pg_temp.como('zz_dueno', '', 'resolucion', 'select 1 from public.bookings'), 'ok 0',
   'dueño con la capacidad de resolución no ve los turnos');  -- 23
-select is(pg_temp.como('zz_dueno', '', 'resolucion', 'select 1 from public.tenants'), 'ok 2',
+select is(pg_temp.como('zz_dueno', '', 'resolucion', 'select 1 from public.tenants'), 'ok 3',
   'dueño con la capacidad de resolución lee los negocios');  -- 24
 select is(pg_temp.como('zz_dueno', '', 'resolucion', $$update public.tenants set name = name$$), 'ok 0',
   'dueño con la capacidad de resolución no modifica negocios (es de solo lectura)');  -- 25
@@ -521,8 +521,8 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-00000000941
   $$insert into public.end_customers (tenant_id, phone) values ('00000000-0000-0000-0000-000000009411', '+5491100009412')$$),
   'err 42501', 'dashboard_service: el negocio B no crea fichas en el negocio A');  -- 38
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-000000009411', '',
-  $$select 1 from public.end_customers where tenant_id = '00000000-0000-0000-0000-000000009411'$$), 'ok 1',
-  'dashboard_service: el negocio A sí ve su ficha (control de los casos anteriores)');  -- 39
+  $$select 1 from public.end_customers where tenant_id = '00000000-0000-0000-0000-000000009411'$$), 'ok 2',
+  'dashboard_service: el negocio A sí ve sus fichas (control de los casos anteriores)');  -- 39
 
 -- Se devuelve la propiedad al dueño real y se comprueba lo que dejaron los flujos
 select pg_temp.cambiar_dueno((select rol from dueno_original));
