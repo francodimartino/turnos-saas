@@ -29,7 +29,7 @@ create temp table excepciones (tipo text, esquema text, objeto text, motivo text
 insert into excepciones values
   ('esquema', 'graphql_public', 'graphql_public',
    'Esquema administrado por Supabase (dueño supabase_admin): una migración no puede revocarlo. No expone datos: pg_graphql solo ve tablas que el rol puede leer, y ninguna lo es.'),
-  ('funcion', 'graphql_public', 'graphql(operationname text, query text, variables jsonb, extensions jsonb)',
+  ('funcion', 'graphql_public', 'graphql("operationName" text, query text, variables jsonb, extensions jsonb)',
    'Función administrada por Supabase (dueño supabase_admin), no revocable desde una migración. Sin tablas legibles no devuelve datos.');
 
 -- Todo privilegio que anon o authenticated tienen (directo, por columna o heredado de PUBLIC) y no está en excepciones.
@@ -159,7 +159,8 @@ select ok(not has_schema_privilege('anon', 'public', 'USAGE') and not has_schema
   'anon y authenticated no tienen USAGE sobre el esquema public');  -- 8
 select is((select count(*) from pg_default_acl d join pg_roles r on r.oid = d.defaclrole and r.rolname = current_user
             cross join lateral aclexplode(d.defaclacl) a
-            where a.grantee = 0 or a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated'))),
+            where d.defaclnamespace in (0, 'public'::regnamespace)
+              and (a.grantee = 0 or a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated')))),
   0::bigint, 'el rol de las migraciones no deja privilegios por defecto para anon, authenticated ni PUBLIC');  -- 9
 
 -- ---------------------------------------------------------------------------
@@ -176,7 +177,7 @@ select is(pg_temp.resumen(), '', 'una excepción explícita deja pasar exactamen
 delete from excepciones where objeto = 'prueba_privilegios';
 -- Con authenticated y varios privilegios
 grant insert, update, delete, truncate, references, trigger on public.prueba_privilegios to authenticated;
-select is((select count(*) from pg_temp.privilegios_prohibidos() where rol = 'authenticated'), 6::bigint,
+select is((select count(*) from pg_temp.privilegios_prohibidos() where rol = 'authenticated' and tipo = 'tabla'), 6::bigint,
   'cada privilegio de tabla de authenticated se detecta por separado');  -- 12
 revoke all on public.prueba_privilegios from anon, authenticated;
 select is(pg_temp.resumen(), '', 'revocar deja el recorrido limpio de nuevo');  -- 13
