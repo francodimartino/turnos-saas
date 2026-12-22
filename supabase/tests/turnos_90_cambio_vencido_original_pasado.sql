@@ -268,7 +268,7 @@ select is((select (select count(*) from public.notification_outbox where tenant_
 select is(pg_temp.como('scheduler_job', null, $q$
   select string_agg(right(r.booking_id::text, 3) || ':' || (r.outbox_id is not null)::text, ',' order by r.booking_id)
     from public.tenants_con_vencimientos() t cross join lateral public.revert_expired_booking_changes(t.tenant_id) r
-   where r.booking_id::text like '00000000-0000-0000-0000-0000000009%'
+   where r.booking_id::text like '00000000-0000-0000-0000-000000090%'
 $q$), '911:true,912:true,921:false',  -- 33
   'el resto de los negocios vence cada uno con lo suyo; el suspendido se cancela y audita sin avisar a nadie');
 
@@ -281,7 +281,7 @@ select is((select count(*)::int from public.notification_outbox where tenant_id 
 
 select is((select count(*)::int from public.audit_log a join public.bookings b on b.id = a.entity_id  -- 34
             where a.action = 'booking_change_expired' and a.tenant_id is distinct from b.tenant_id
-              and b.id::text like '00000000-0000-0000-0000-0000000009%'),
+              and b.id::text like '00000000-0000-0000-0000-000000090%'),
   0, 'cada fila de auditoría lleva el negocio de su propio turno');
 
 select * from finish();
