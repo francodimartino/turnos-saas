@@ -6,6 +6,7 @@ tiene que quedar esperando el lock de la fila y, apenas el job confirma, fallar 
 """
 
 import asyncio
+import contextlib
 import uuid
 
 import pytest
@@ -28,19 +29,22 @@ async def tenant_vencido(db_superuser):
         yield tenant
     finally:
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            # Sin los triggers de esta transacción y sin `alter table`: ese pide un candado de tabla que queda
+            # esperando a toda transacción ajena que haya escrito en audit_log (y bloquea a las que llegan después).
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", tenant)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
             await db_superuser.execute("delete from public.tenants where id = $1", tenant)
 
 
 async def test_la_reactivacion_concurrente_espera_el_lock_y_falla_al_confirmarse_la_purga(
-    conectar_como, database_url, tenant_vencido
+    conectar_como, db_superuser_aparte, tenant_vencido
 ):
     job = await conectar_como("purge_job")
-    admin = await asyncpg.connect(database_url)
+    admin = db_superuser_aparte
+    confirmada = False
+    tx = job.transaction()
+    reactivar = None
     try:
-        tx = job.transaction()
         await tx.start()
         await job.execute("select public.begin_tenant_purge($1)", tenant_vencido)
 
@@ -51,20 +55,23 @@ async def test_la_reactivacion_concurrente_espera_el_lock_y_falla_al_confirmarse
         assert not reactivar.done(), "la reactivación tenía que esperar el lock de la purga en curso"
 
         await tx.commit()
+        confirmada = True
         with pytest.raises(asyncpg.CheckViolationError):
             await asyncio.wait_for(reactivar, timeout=10)
     finally:
-        await admin.close()
+        # Pase lo que pase, la transacción de la purga no queda abierta con el lock de la fila y la espera pendiente
+        # se cancela: si no, la limpieza del fixture esperaría a una conexión que ya nadie va a cerrar.
+        if not confirmada:
+            with contextlib.suppress(asyncpg.InterfaceError):  # la transacción ni llegó a empezar
+                await tx.rollback()
+        if reactivar is not None and not reactivar.done():
+            reactivar.cancel()
 
     en_lista = await job.fetchval(
         "select count(*) from public.list_tenants_due_for_purge() where tenant_id = $1", tenant_vencido
     )
     assert en_lista == 1  # sigue en la lista del job: la purga se retoma
-    visto = await asyncpg.connect(database_url)
-    try:
-        assert await visto.fetchval("select status from public.tenants where id = $1", tenant_vencido) == "purging"
-    finally:
-        await visto.close()
+    assert await admin.fetchval("select status from public.tenants where id = $1", tenant_vencido) == "purging"
 
 
 async def test_si_la_reactivacion_gana_la_purga_se_rechaza(conectar_como, db_superuser, tenant_vencido):
