@@ -110,12 +110,12 @@ insert into public.end_customers (id, tenant_id) values
   ('00000000-0000-0000-0000-0000000075c3', '00000000-0000-0000-0000-0000000075a2'),
   ('00000000-0000-0000-0000-0000000075c4', '00000000-0000-0000-0000-0000000075a3');
 -- c1: telegram y email verificados (los dos canales de aviso), whatsapp verificado (resolve_outbox_delivery no lo devuelve) y un
--- telegram sin verificar. c2: un canal verificado pero la ficha está anonimizada. c3 es de B.
+-- email sin verificar. c2: un canal verificado pero la ficha está anonimizada. c3 es de B.
 insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) values
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c1', 'telegram', 'tg-75-1', now()),
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c1', 'email', 'uno@mail.test', now()),
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c1', 'whatsapp', 'wa-75-1', now()),
-  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c1', 'telegram', 'tg-75-1b', null),
+  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c1', 'email', 'sin-verificar@mail.test', null),
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075c2', 'telegram', 'tg-75-2', now()),
   ('00000000-0000-0000-0000-0000000075a2', '00000000-0000-0000-0000-0000000075c3', 'telegram', 'tg-75-3', now());
 update public.end_customers set deleted_at = now() where id = '00000000-0000-0000-0000-0000000075c2';

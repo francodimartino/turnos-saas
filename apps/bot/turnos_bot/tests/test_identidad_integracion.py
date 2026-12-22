@@ -10,6 +10,7 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import asyncpg
 import httpx
 import pytest
 from platform_calendar import EventoNoLimpiado
@@ -500,9 +501,27 @@ async def test_un_canal_de_otro_tenant_nunca_identifica_a_la_persona(pool_bot, d
         assert alta["entity_id"] == ficha["id"]
 
 
-async def test_un_canal_declarado_sin_verificar_se_verifica_al_escribir_desde_el_y_queda_auditado(
+async def test_la_base_no_admite_un_canal_de_telegram_declarado_sin_verificar(pool_bot, db_superuser, tenants):
+    a, _ = tenants
+    ficha = await db_superuser.fetchval(
+        "insert into public.end_customers (tenant_id, phone, name) values ($1, $2, 'Declarada') returning id",
+        a.tenant_id,
+        TEL,
+    )
+    with pytest.raises(asyncpg.CheckViolationError):
+        await db_superuser.execute(
+            "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador) "
+            "values ($1, $2, 'telegram', '1025')",
+            a.tenant_id,
+            ficha,
+        )
+    assert await _canales(db_superuser, ficha) == []
+
+
+async def test_el_bot_no_adopta_un_canal_declarado_y_crea_uno_verificado_desde_quien_escribe(
     pool_bot, db_superuser, tenants
 ):
+    """Un email declarado de la ficha del negocio no se toca: el bot crea una persona nueva con su Telegram."""
     a, _ = tenants
     ficha = await db_superuser.fetchval(
         "insert into public.end_customers (tenant_id, phone, name) values ($1, $2, 'Declarada') returning id",
@@ -511,16 +530,18 @@ async def test_un_canal_declarado_sin_verificar_se_verifica_al_escribir_desde_el
     )
     await db_superuser.execute(
         "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador) "
-        "values ($1, $2, 'telegram', '1025')",
+        "values ($1, $2, 'email', 'declarada@ejemplo.com')",
         a.tenant_id,
         ficha,
     )
     bot = Bot(pool_bot)
-    (texto,) = _textos(await bot.texto(a, "1025", "mis datos"))
-    assert "Declarada" in texto
-    assert await _canales(db_superuser, ficha) == [("telegram", "1025", True)]
-    (constancia,) = await _auditorias(db_superuser, a.tenant_id, "verify_customer_channel")
-    assert constancia["actor_id"] == ficha
+    await _alta_completa(bot, a, "1025", telefono="+5491100009999", nombre="Otra Persona")
+    # la ficha declarada conserva su email sin verificar: el bot no lo toca ni lo audita
+    assert await _canales(db_superuser, ficha) == [("email", "declarada@ejemplo.com", False)]
+    assert await _auditorias(db_superuser, a.tenant_id, "verify_customer_channel") == []
+    nueva = (await _fila(db_superuser, a.tenant_id, "1025"))["id"]
+    assert nueva != ficha
+    assert await _canales(db_superuser, nueva) == [("telegram", "1025", True)]
 
 
 async def test_borrar_con_canales_de_web_y_telegram_los_borra_todos_y_el_recontacto_sigue_andando(

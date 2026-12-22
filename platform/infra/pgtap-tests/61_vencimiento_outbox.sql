@@ -43,7 +43,7 @@ insert into public.services (id, tenant_id, name, duration_minutes, price) value
   ('00000000-0000-0000-0000-0000000061e1', '00000000-0000-0000-0000-0000000061a1', 'Corte', 30, 100),
   ('00000000-0000-0000-0000-0000000061e2', '00000000-0000-0000-0000-0000000061a2', 'Corte', 30, 100);
 -- c1: solo Telegram; c2: sin ningún canal; c3: solo email; c4: Telegram y email; c5: anonimizada con Telegram;
--- c6: solo WhatsApp; c7: un Telegram sin verificar; c8 (tenant B): solo Telegram
+-- c6: solo WhatsApp; c7: un email sin verificar (un Telegram sin verificar ya no puede existir); c8 (tenant B): solo Telegram
 insert into public.end_customers (id, tenant_id) values
   ('00000000-0000-0000-0000-0000000061c1', '00000000-0000-0000-0000-0000000061a1');
 insert into public.end_customers (id, tenant_id) values
@@ -61,7 +61,7 @@ insert into public.canales_cliente (tenant_id, end_customer_id, canal, identific
   ('00000000-0000-0000-0000-0000000061a1', '00000000-0000-0000-0000-0000000061c4', 'telegram', 'v-c4', now()),
   ('00000000-0000-0000-0000-0000000061a1', '00000000-0000-0000-0000-0000000061c5', 'telegram', 'v-c5', now()),
   ('00000000-0000-0000-0000-0000000061a1', '00000000-0000-0000-0000-0000000061c6', 'whatsapp', 'v-c6', now()),
-  ('00000000-0000-0000-0000-0000000061a1', '00000000-0000-0000-0000-0000000061c7', 'telegram', 'v-c7', null),
+  ('00000000-0000-0000-0000-0000000061a1', '00000000-0000-0000-0000-0000000061c7', 'email', 'c7@example.com', null),
   ('00000000-0000-0000-0000-0000000061a2', '00000000-0000-0000-0000-0000000061c8', 'telegram', 'v-c8', now());
 insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
                              pending_expires_at) values

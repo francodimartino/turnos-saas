@@ -65,8 +65,8 @@ select is((select channel_user_hash from public.end_customers where id = '000000
 select is((select count(*) from public.canales_cliente where canal = 'telegram' and identificador = '555'), 2::bigint,  -- 5
   'el mismo identificador en dos tenants son dos filas');
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000000a1',
-  $$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador)
-    values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000c003', 'telegram', '555')
+  $$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at)
+    values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000c003', 'telegram', '555', now())
     returning 'ok'$$), 'err 23505', 'el mismo canal e identificador en un tenant choca con la unicidad');  -- 6
 
 -- Aislamiento
