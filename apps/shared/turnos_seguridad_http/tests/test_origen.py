@@ -6,8 +6,8 @@ import logging
 import httpx
 import pytest
 from fastapi import FastAPI, Request
-
 from turnos_config import ConfigInvalida
+
 from turnos_seguridad_http import ConfigOrigen, MiddlewareHeadersSeguridad, MiddlewareOrigenVerificado
 
 NOMBRE = "X-Origen-Verificado"
@@ -48,7 +48,9 @@ def test_falta_una_de_las_dos_no_arranca(faltante):
         ConfigOrigen.desde_entorno(entorno)
 
 
-@pytest.mark.parametrize("secreto", ["", "   ", "corto", "a" * 31, "con espacio " + "x" * 30, "ñ" * 40, "x" * 31 + "\n"])
+@pytest.mark.parametrize(
+    "secreto", ["", "   ", "corto", "a" * 31, "con espacio " + "x" * 30, "ñ" * 40, "x" * 31 + "\n"]
+)
 def test_secreto_vacio_corto_o_con_caracteres_invalidos_no_arranca(secreto):
     with pytest.raises(ConfigInvalida) as e:
         ConfigOrigen.desde_entorno(_entorno(ORIGEN_CABECERA_SECRETO=secreto))

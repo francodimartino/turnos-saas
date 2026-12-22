@@ -31,7 +31,7 @@ from turnos_email import ClienteEmail
 from turnos_http import cuerpo_error
 from turnos_observabilidad import configurar_logging, contexto_log, iniciar_sentry
 from turnos_proteccion_login import VerificadorTurnstile
-from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody
+from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
 from turnos_sesion import MiddlewareOrigen
 
 from web_backend.config import Config
@@ -255,7 +255,7 @@ def crear_app(
     app.include_router(router_datos)
 
     # El último en agregarse es el más externo:
-    # logs > headers > CORS > límite de body > origen > cuerpo en lecturas > URL > rutas.
+    # logs > headers > cabecera de origen > CORS > límite de body > origen > cuerpo en lecturas > URL > rutas.
     app.add_middleware(MiddlewareLargoUrl)
     app.add_middleware(MiddlewareSinCuerpoEnLecturas)
     app.add_middleware(MiddlewareOrigen, origen_permitido=config.web_origin)
@@ -268,6 +268,8 @@ def crear_app(
         expose_headers=["Retry-After", "Date"],  # 429: cuánto esperar; Date: la web corrige el reloj del navegador
         allow_credentials=True,  # la sesión viaja en una cookie
     )
+    # Más externo que CORS y que todo lo demás, salvo headers de seguridad y logs: el 403 también lleva los headers.
+    app.add_middleware(MiddlewareOrigenVerificado, config=config.origen)
     app.add_middleware(MiddlewareHeadersSeguridad)
     app.add_middleware(_LogDePeticiones)
     return app

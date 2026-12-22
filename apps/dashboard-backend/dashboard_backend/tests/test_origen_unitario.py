@@ -1,4 +1,4 @@
-"""El dashboard-backend exige la cabecera secreta de origen (Cloudflare) y solo entonces confía en `CF-Connecting-IP`."""
+"""El dashboard-backend exige la cabecera secreta de origen (Cloudflare) y solo entonces confía en la IP."""
 
 import dataclasses
 

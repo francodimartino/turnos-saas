@@ -15,6 +15,11 @@ Variables:
   TURNSTILE_SECRET_KEY     opcional; con valor, POST /auth/login y /auth/invitacion/aceptar exigen un
                            `turnstile_token` válido de Cloudflare Turnstile; vacío = captcha apagado (el campo es
                            opcional y se ignora).
+  ORIGEN_CABECERA_NOMBRE / ORIGEN_CABECERA_SECRETO
+                           cabecera secreta que Cloudflare agrega a cada pedido al origen; sin ella, 403 (excepto
+                           GET /health). Obligatorias: sin las dos el servicio no arranca. En desarrollo,
+                           ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1 desactiva la verificación (se rechaza en producción).
+                           Con la verificación activa, `CF-Connecting-IP` solo se confía en pedidos que la pasaron.
   LOGIN_IP_HEADER          opcional; "CF-Connecting-IP" o "X-Forwarded-For": header del que se toma la IP real del
                            cliente (sin esto se usa la IP del socket y los headers se ignoran). Otro valor = error.
   LOGIN_PROXIES_CONFIABLES con X-Forwarded-For, cuántos proxies propios hay delante de la app (defecto 1; entero >= 1).
@@ -46,6 +51,7 @@ from turnos_config import (
 )
 from turnos_proteccion_login import ConfigIp, LimitesLogin
 from turnos_proteccion_login.limitador import LIMITE_EMAIL_DEFECTO, LIMITE_IP_DEFECTO, VENTANA_SEG_DEFECTO
+from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion
 
 _UNA_SEMANA = 7 * 24 * 3600
@@ -71,6 +77,7 @@ class Config:
         por_ip=LIMITE_IP_DEFECTO, por_email=LIMITE_EMAIL_DEFECTO, ventana_seg=VENTANA_SEG_DEFECTO
     )
     config_ip: ConfigIp = ConfigIp()
+    origen: ConfigOrigen = ConfigOrigen()
 
     @property
     def cookies_sesion(self) -> CookiesSesion:
@@ -93,6 +100,7 @@ class Config:
 
         cookie_samesite = samesite(entorno)
         header_ip = encabezado_ip(entorno)
+        origen_cf = ConfigOrigen.desde_entorno(entorno)
         proxies = entero(entorno.get("LOGIN_PROXIES_CONFIABLES"), "LOGIN_PROXIES_CONFIABLES", 1)
         limites = LimitesLogin(
             por_ip=entero(entorno.get("LOGIN_LIMITE_IP"), "LOGIN_LIMITE_IP", LIMITE_IP_DEFECTO),
@@ -112,6 +120,11 @@ class Config:
             sentry_dsn=texto_opcional(entorno, "SENTRY_DSN") or None,
             turnstile_secret=texto_opcional(entorno, "TURNSTILE_SECRET_KEY"),
             login_limites=limites,
-            config_ip=ConfigIp(header=header_ip, proxies_confiables=proxies),
+            config_ip=ConfigIp(
+                header=header_ip,
+                proxies_confiables=proxies,
+                exigir_origen_verificado=origen_cf.activo and header_ip == "cf-connecting-ip",
+            ),
+            origen=origen_cf,
             refresco_limite_ip=entero(entorno.get("LOGIN_LIMITE_REFRESCO"), "LOGIN_LIMITE_REFRESCO", 60),
         )

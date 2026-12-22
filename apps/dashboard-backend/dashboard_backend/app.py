@@ -24,7 +24,7 @@ from turnos_almacenamiento import ClienteAlmacenamiento
 from turnos_http import respuesta_error
 from turnos_observabilidad import configurar_logging, iniciar_sentry
 from turnos_proteccion_login import VerificadorTurnstile
-from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody
+from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
 from turnos_sesion import MiddlewareSesionCookie
 from turnos_sesion.rutas_auth import router as router_auth_compartido
 from turnos_supabase_proxy import ClienteSupabaseAuth, ErrorSupabaseAuth
@@ -256,7 +256,8 @@ def crear_app(
 
     app.include_router(router_turnos)
 
-    # El último en agregarse es el más externo: logs > headers > CORS > límite de body > origen/cookie > rutas.
+    # El último en agregarse es el más externo:
+    # logs > headers > cabecera de origen > CORS > límite de body > origen/cookie > rutas.
     app.add_middleware(
         MiddlewareSesionCookie, origen_permitido=config.dashboard_origin, cookie_acceso=config.cookies_sesion.acceso
     )
@@ -268,6 +269,8 @@ def crear_app(
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
+    # Más externo que CORS y que todo lo demás, salvo headers de seguridad y logs: el 403 también lleva los headers.
+    app.add_middleware(MiddlewareOrigenVerificado, config=config.origen)
     app.add_middleware(MiddlewareHeadersSeguridad)
     app.add_middleware(_LogDePeticiones)
     return app
