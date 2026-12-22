@@ -6,12 +6,14 @@ import pytest
 
 from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
+    PLANTILLA_AVISO_NEGOCIO_CAMBIO_VENCIDO_CANCELADO,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
     PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO,
     PLANTILLA_AVISO_NEGOCIO_RESERVA,
     PLANTILLA_CAMBIO_HORARIO_APROBADO,
     PLANTILLA_CAMBIO_HORARIO_RECHAZADO,
     PLANTILLA_CAMBIO_HORARIO_VENCIDO,
+    PLANTILLA_CAMBIO_HORARIO_VENCIDO_CANCELADO,
     PLANTILLA_RESERVA_CONFIRMADA,
     PLANTILLA_RESERVA_PENDIENTE,
     PLANTILLA_VENCIMIENTO,
@@ -93,6 +95,52 @@ def test_cambio_horario_vencido_dice_que_el_turno_sigue_como_estaba():
     )
 
 
+def test_cambio_horario_vencido_cancelado_dice_que_el_turno_se_cancelo_y_con_que_negocio():
+    texto = mensaje_aviso_turno(
+        PLANTILLA_CAMBIO_HORARIO_VENCIDO_CANCELADO,
+        servicio="Corte",
+        profesional="Ana",
+        inicio=INICIO,
+        negocio="Peluquería Sol",
+    )
+    assert texto == (
+        "Tu pedido de cambio de horario de Corte en Peluquería Sol venció sin respuesta y el horario original de tu "
+        "turno (21/10/2026 12:30) ya había pasado: el turno quedó cancelado."
+    )
+
+
+def test_cambio_horario_vencido_cancelado_sin_nombre_de_negocio_usa_el_generico():
+    texto = mensaje_aviso_turno(
+        PLANTILLA_CAMBIO_HORARIO_VENCIDO_CANCELADO, servicio="Corte", profesional="Ana", inicio=INICIO
+    )
+    assert "en el negocio venció" in texto and "None" not in texto
+
+
+def test_el_nombre_del_negocio_con_llaves_no_rompe_el_texto():
+    texto = mensaje_aviso_turno(
+        PLANTILLA_CAMBIO_HORARIO_VENCIDO_CANCELADO,
+        servicio="Corte",
+        profesional=None,
+        inicio=INICIO,
+        negocio="{servicio} {0} {x}",
+    )
+    assert "{servicio} {0} {x}" in texto
+
+
+def test_aviso_al_negocio_por_cambio_vencido_cancelado_no_lleva_datos_de_la_persona():
+    texto = mensaje_aviso_turno(
+        PLANTILLA_AVISO_NEGOCIO_CAMBIO_VENCIDO_CANCELADO,
+        servicio="Corte",
+        profesional="Ana",
+        inicio=INICIO,
+        negocio="Peluquería Sol",
+    )
+    assert texto == (
+        "Se canceló un turno de Corte con Ana del miércoles 21/10 a las 12:30: el cambio de horario que pidió la "
+        "persona venció sin respuesta y el horario original ya había pasado."
+    )
+
+
 def test_aviso_al_negocio_por_reserva():
     texto = mensaje_aviso_turno(PLANTILLA_AVISO_NEGOCIO_RESERVA, servicio="Corte", profesional="Ana", inicio=INICIO)
     assert texto == "Nueva reserva: Corte con Ana, miércoles 21/10 a las 12:30."
@@ -131,8 +179,9 @@ def test_los_conjuntos_de_plantillas_son_disjuntos_y_el_de_cliente_incluye_los_c
         PLANTILLA_CAMBIO_HORARIO_APROBADO,
         PLANTILLA_CAMBIO_HORARIO_RECHAZADO,
         PLANTILLA_CAMBIO_HORARIO_VENCIDO,
+        PLANTILLA_CAMBIO_HORARIO_VENCIDO_CANCELADO,
     }
-    assert len(plantillas_negocio()) == 4
+    assert len(plantillas_negocio()) == 5
 
 
 def test_plantillas_conocidas_no_incluye_las_de_cambio_de_horario_ni_las_del_negocio():

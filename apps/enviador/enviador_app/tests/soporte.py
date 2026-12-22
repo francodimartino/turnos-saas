@@ -52,6 +52,7 @@ def destino(canal, identificador, *, clave=None, entregado=False, destino_fila="
         "clave": clave or f"cc:{canal}",
         "entregado": entregado,
         "anonimizada": False,
+        "negocio_nombre": "Peluquería Sol",
     }
     return {**base, **cambios}
 

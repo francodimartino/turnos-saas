@@ -246,7 +246,9 @@ def test_cada_migracion_otorga_solo_sobre_objetos_que_ya_existen():
                 creadoras = _funcion_creada_en(objeto.removeprefix("function "))
             else:
                 creadoras = _creadoras(objeto)
-            assert creadoras and all(n < numero for n in creadoras), (ruta.name, objeto, creadoras)
+            # una función puede recrearse en una migración posterior (otro tipo de retorno): alcanza con que ya
+            # existiera, creada por una migración anterior, cuando se otorgó
+            assert creadoras and min(creadoras) < numero, (ruta.name, objeto, creadoras)
 
 
 def test_las_columnas_de_la_politica_se_otorgan_despues_de_crearse():
