@@ -184,9 +184,9 @@ select is(
       cross join unnest(array['SELECT', 'INSERT', 'UPDATE']) as p(priv)
       where has_column_privilege(r.rol, 'public.end_customers', 'email', p.priv)
   ) x),
-  'bot_service:INSERT,bot_service:SELECT,bot_service:UPDATE,dashboard_service:INSERT,dashboard_service:SELECT,'
-    || 'dashboard_service:UPDATE,platform_admin_readonly:SELECT',
-  'grants exactos sobre end_customers.email');  -- 21
+  'bot_service:SELECT,dashboard_service:INSERT,dashboard_service:SELECT,dashboard_service:UPDATE,'
+    || 'platform_admin_readonly:SELECT',
+  'grants exactos sobre end_customers.email (el bot solo lo lee)');  -- 21
 
 select * from finish();
 rollback;

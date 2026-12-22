@@ -50,15 +50,18 @@ select is(  -- 11
         and has_column_privilege(r.rol, a.attrelid, a.attnum, p.priv)
   ) x),
   (select string_agg(r || ':' || p || ':' || c, ',' order by r, p, c) from (
-     select r, p, c
-       from unnest(array['bot_service', 'dashboard_service']) as r
-      cross join unnest(array['SELECT', 'INSERT', 'UPDATE']) as p
+     select r, 'SELECT' as p, c
+       from unnest(array['bot_service', 'dashboard_service', 'platform_admin_readonly']) as r
       cross join unnest(array['channel_user_hash', 'created_at', 'deleted_at', 'email', 'extra_data', 'id', 'name',
                               'phone', 'politica_aceptada_at', 'politica_version', 'tenant_id']) as c
      union all
-     select 'platform_admin_readonly', 'SELECT', c
-       from unnest(array['channel_user_hash', 'created_at', 'deleted_at', 'email', 'extra_data', 'id', 'name',
-                         'phone', 'politica_aceptada_at', 'politica_version', 'tenant_id']) as c
+     select 'bot_service', 'INSERT', c from unnest(array['phone', 'tenant_id']) as c
+     union all
+     select 'bot_service', 'UPDATE', c from unnest(array['name', 'phone']) as c
+     union all
+     select 'dashboard_service', 'INSERT', c from unnest(array['email', 'extra_data', 'name', 'phone', 'tenant_id']) as c
+     union all
+     select 'dashboard_service', 'UPDATE', c from unnest(array['email', 'extra_data', 'name', 'phone']) as c
   ) y),
   'grants exactos de bot_service, dashboard_service y platform_admin_readonly sobre end_customers');
 select is(  -- 12
