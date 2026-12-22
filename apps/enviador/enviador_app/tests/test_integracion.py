@@ -1117,6 +1117,7 @@ def test_el_servicio_arranca_con_el_rol_enviador_responde_health_y_se_apaga_limp
         "EMAIL_REMITENTE": "avisos@agendemos.ar",
         "ENVIADOR_INTERVALO_SEG": "0.2",
         "ENVIADOR_ESPERA_MAXIMA_SEG": "0.5",
+        "PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1",  # la base de la prueba es local y sin TLS
         "ENVIADOR_PLAZO_APAGADO_SEG": "2",
         "PYTHONPATH": os.pathsep.join(p for p in sys.path if p),
     }
