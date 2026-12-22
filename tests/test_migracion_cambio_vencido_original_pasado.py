@@ -35,9 +35,13 @@ def test_su_numero_es_unico_y_posterior_a_la_version_que_reemplaza():
     assert numeros.count("20260103004830") == 1
     assert MIGRACION.name.split("_")[0] > ANTERIOR.name.split("_")[0]
     posteriores = [n for n in numeros if n > MIGRACION.name.split("_")[0]]
-    assert all(
-        "revert_expired_booking_changes" not in _sql(next(MIGRACIONES.glob(f"{n}_*.sql"))) for n in posteriores
-    ), "una migración posterior pisaría esta función"
+    # Solo cuenta redefinirla: una migración posterior puede nombrarla (p. ej. para fijarle una configuración).
+    redefinicion = re.compile(
+        r"(create|drop) (or replace )?function (if exists )?public\.revert_expired_booking_changes\b"
+    )
+    assert all(not redefinicion.search(_sql(next(MIGRACIONES.glob(f"{n}_*.sql")))) for n in posteriores), (
+        "una migración posterior pisaría esta función"
+    )
 
 
 def test_no_borra_datos_y_solo_cambia_la_funcion_y_el_check_de_plantillas():
