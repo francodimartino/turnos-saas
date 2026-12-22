@@ -49,6 +49,7 @@ Capacidades:
 | `expire_pending_bookings` | vencimiento | Vence los turnos pendientes de un negocio que el job elige sin contexto. |
 | `revert_expired_booking_changes` | vencimiento | Revierte los cambios de horario vencidos de un negocio que el job elige sin contexto. |
 | `tenants_con_vencimientos` | vencimiento | Lista los negocios con turnos por vencer: recorre todos los negocios. |
+| `consume_oauth_state_nonce` | purga | Poda los nonces vencidos de todos los negocios además de registrar el del negocio en curso. |
 | `claim_notification_outbox` | outbox | El enviador reclama avisos de todos los negocios; el negocio sale de cada fila. |
 | `custom_access_token_hook` | resolucion | Resuelve el negocio de una cuenta de Auth antes de que exista contexto. |
 | `resolve_inbound_tenant` | resolucion | Resuelve el negocio de un mensaje entrante por un identificador no secreto. |
@@ -83,6 +84,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | `inbound_messages` | purga |  |
 | `notification_outbox` | purga, vencimiento, outbox |  |
 | `notifications_log` | purga |  |
+| `oauth_state_nonces` | purga |  |
 | `payments` | purga |  |
 | `pedidos_codigo_web_global` | resolucion |  |
 | `platform_admins` | purga | resolucion |
@@ -96,12 +98,39 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | `tenant_users` | purga | resolucion |
 | `tenants` | purga, vencimiento, plataforma | resolucion |
 
+## Funciones SECURITY DEFINER que no cruzan negocios
+
+Toda función definer de `public` que no está en la lista de arriba tiene que leer el contexto de negocio (`app.current_tenant_id`) o figurar acá con el motivo por el que no cruza. El pgTAP `turnos_94` lo recorre por catálogo: una función definer nueva que recorra negocios sin declararlo lo hace fallar.
+
+| Función | Motivo |
+|---|---|
+| `anonymize_end_customer` | Delega en el núcleo, que exige el contexto del negocio; el cruce de la purga entra por purge_tenant_data. |
+| `audit_log_append` | Inserta con el negocio que recibe como parámetro; la llaman funciones con contexto o de la lista. |
+| `avisos_negocio_destinatarios_email` | Auxiliar de los disparadores de avisos: opera sobre el negocio de la fila. |
+| `avisos_negocio_exigir_destinatario` | Disparador de avisos: opera sobre el negocio de la fila. |
+| `avisos_negocio_verificar_tenant` | Auxiliar de los disparadores de avisos: opera sobre el negocio de la fila. |
+| `borrar_sesiones_web_de_ficha_anonimizada` | Disparador sobre una ficha: borra las sesiones de esa ficha y de su negocio. |
+| `calendar_registrar_fallo` | La llaman el reclamo del outbox (de la lista) y la función de Calendar con contexto. |
+| `calendar_turno_a_limpiar` | Lee un turno de un negocio dado; la llaman funciones con contexto o de la lista. |
+| `cerrar_acceso_de_ficha_con_email_cambiado` | Disparador sobre una ficha: cierra el acceso de esa ficha y de su negocio. |
+| `outbox_destinatarios` | La llaman funciones del outbox que exigen el contexto del negocio. |
+| `podar_codigos_web_del_tenant` | Disparador: poda por el negocio de la fila insertada. |
+| `podar_fallos_codigo_web_del_tenant` | Disparador: poda por el negocio de la fila insertada. |
+| `podar_reservas_web_ip_del_tenant` | Disparador: poda por el negocio de la fila insertada. |
+| `professionals_baja_secret_calendar` | Disparador sobre un profesional: opera sobre su negocio. |
+| `pseudonymize_channel_user` | No lee tablas de negocios: solo calcula un hash con la clave de Vault. |
+| `unir_end_customers` | Delega en el núcleo, que exige el contexto del negocio. |
+
 ## Qué hay que saber al tocar esto
 
-- **El rol dueño y BYPASSRLS.** Un rol con `BYPASSRLS` (o superusuario) ignora RLS aunque la tabla tenga FORCE. Si el dueño de
-  las migraciones tiene ese atributo en la plataforma (el `postgres` de Supabase lo suele tener), FORCE no cambia nada para
-  él: las policies de esta página son la defensa para el día que el dueño no lo tenga. El pgTAP `turnos_94` lo prueba
-  reasignando tablas y funciones a un rol propio sin `BYPASSRLS`.
+- **El rol dueño y BYPASSRLS.** Un rol con `BYPASSRLS` (o superusuario) ignora RLS aunque la tabla tenga FORCE. El dueño
+  `postgres` de Supabase tiene `BYPASSRLS` (comprobado en el CI local: `superuser=false, bypassrls=true`), así que hoy la
+  protección efectiva son las policies de los roles de la aplicación, que no cambian; FORCE y las policies de esta página
+  cubren a un dueño futuro sin `BYPASSRLS`. El pgTAP `turnos_94` lo prueba reasignando tablas y funciones a un rol propio
+  sin `BYPASSRLS`; no se cambia el dueño real de las tablas.
+- **Qué no se ejerce con ese dueño de prueba.** La purga completa borra secretos de Vault y la pseudonimización usa la clave
+  de Vault: solo se ejercen si la plataforma deja conceder esos privilegios al rol de prueba; si no, queda cubierta con el
+  dueño real y por la verificación estática de las tablas de la capacidad.
 - **Función nueva que cruza negocios:** declarar la capacidad en su `create function` (`set application_name = 'cruza_negocios:...'`),
   agregarla a la lista de esta página, de `supabase/tests/turnos_94_force_rls.sql` y de una migración que la fije (si se
   redefine con `create or replace`, la configuración se pierde: el pgTAP lo detecta). Si necesita una tabla que su
