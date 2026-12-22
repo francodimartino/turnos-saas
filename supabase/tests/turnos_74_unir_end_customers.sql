@@ -137,7 +137,7 @@ select is((select count(*)::int from public.canales_cliente where end_customer_i
 select is((select count(*)::int from public.canales_cliente where end_customer_id = '00000000-0000-0000-0000-000000074002'), 0,  -- 11
   'la absorbida no conserva ningún canal');
 select is((select email || '|' || phone || '|' || name from public.end_customers where id = '00000000-0000-0000-0000-000000074001'),  -- 12
-  'p@mail.test|+5491100000001|Principal', 'la principal conserva su email, teléfono y nombre');
+  'a@mail.test|+5491100000001|Principal', 'la principal conserva su teléfono y nombre; su email se alinea al canal verificado de la absorbida');
 select is((select deleted_at is not null and phone is null and name is null and email is null  -- 13
              from public.end_customers where id = '00000000-0000-0000-0000-000000074002'), true,
   'la absorbida queda anonimizada y sin email');
