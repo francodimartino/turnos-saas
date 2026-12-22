@@ -2,6 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorApi } from "../../api/cliente";
 import { registrarFechaDelServidor } from "../../api/relojDelServidor";
+import type { Huecos } from "../../api/negocios";
 import { huecosDePrueba } from "../../test/falsoBackend";
 import { useHorarios, type FuenteDeHorarios } from "./useHorarios";
 
@@ -18,6 +19,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+type Rango = { desde: string; hasta: string };
+type Consulta = (rango: Rango) => Promise<Huecos>;
+
 const fueraDeRango = () => new ErrorApi(400, "fecha_fuera_de_rango", "fuera de rango");
 
 describe("useHorarios con el reloj del navegador desfasado", () => {
@@ -29,7 +33,7 @@ describe("useHorarios con el reloj del navegador desfasado", () => {
   ])("con el reloj %s y la hora del servidor ya conocida, pide el rango de hoy del negocio", async (_n, desfase) => {
     vi.setSystemTime(new Date(SERVIDOR.getTime() + desfase));
     registrarFechaDelServidor(SERVIDOR.toUTCString());
-    const consultar = vi.fn(async () => huecosDePrueba(["2026-12-22T16:00:00-03:00"]));
+    const consultar = vi.fn<Consulta>(async () => huecosDePrueba(["2026-12-22T16:00:00-03:00"]));
     const fuentes: FuenteDeHorarios[] = [{ id: "p", nombre: "Ana", consultar }];
     const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
     await waitFor(() => expect(result.current.estado.tipo).toBe("listo"));
@@ -45,7 +49,7 @@ describe("useHorarios con el reloj del navegador desfasado", () => {
   ])("con el reloj %s, el primer pedido rechazado enseña la hora del servidor y se reintenta solo con el rango correcto", async (_n, desfase) => {
     vi.setSystemTime(new Date(SERVIDOR.getTime() + desfase));
     const rangos: string[] = [];
-    const consultar = vi.fn(async (rango: { desde: string; hasta: string }) => {
+    const consultar = vi.fn(async (rango: Rango) => {
       rangos.push(rango.desde);
       // El servidor acepta solo desde hoy: contesta con su fecha en la cabecera Date, como cualquier respuesta.
       registrarFechaDelServidor(SERVIDOR.toUTCString());
@@ -63,7 +67,7 @@ describe("useHorarios con el reloj del navegador desfasado", () => {
   it("si fecha_fuera_de_rango persiste con el reloj ya corregido, muestra el error con reintento y no reintenta en bucle", async () => {
     vi.setSystemTime(SERVIDOR);
     registrarFechaDelServidor(SERVIDOR.toUTCString());
-    const consultar = vi.fn(async () => {
+    const consultar = vi.fn<Consulta>(async () => {
       throw fueraDeRango();
     });
     const fuentes: FuenteDeHorarios[] = [{ id: "p", nombre: "Ana", consultar }];
@@ -75,7 +79,7 @@ describe("useHorarios con el reloj del navegador desfasado", () => {
 
   it("sin cabecera Date legible, fecha_fuera_de_rango termina en un error con reintento y no en un bucle", async () => {
     vi.setSystemTime(new Date(SERVIDOR.getTime() - 30 * DIA_MS));
-    const consultar = vi.fn(async () => {
+    const consultar = vi.fn<Consulta>(async () => {
       registrarFechaDelServidor(null);
       registrarFechaDelServidor("no es una fecha");
       throw fueraDeRango();
@@ -88,14 +92,14 @@ describe("useHorarios con el reloj del navegador desfasado", () => {
 
   it("reintentar recalcula el rango con la hora del servidor", async () => {
     vi.setSystemTime(new Date(SERVIDOR.getTime() - 30 * DIA_MS));
-    const consultar = vi.fn(async () => huecosDePrueba(["2026-12-22T16:00:00-03:00"]));
+    const consultar = vi.fn<Consulta>(async () => huecosDePrueba(["2026-12-22T16:00:00-03:00"]));
     const fuentes: FuenteDeHorarios[] = [{ id: "p", nombre: "Ana", consultar }];
     const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
     await waitFor(() => expect(result.current.estado.tipo).toBe("listo"));
-    expect(consultar.mock.calls[0]?.[0].desde).toBe("2026-11-22");
+    expect(consultar.mock.calls[0]?.[0]?.desde).toBe("2026-11-22");
     registrarFechaDelServidor(SERVIDOR.toUTCString());
     result.current.reintentar();
     await waitFor(() => expect(consultar).toHaveBeenCalledTimes(2));
-    expect(consultar.mock.calls[1]?.[0].desde).toBe("2026-12-22");
+    expect(consultar.mock.calls[1]?.[0]?.desde).toBe("2026-12-22");
   });
 });

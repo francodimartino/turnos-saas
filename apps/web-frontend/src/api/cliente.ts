@@ -6,6 +6,7 @@
  */
 
 import { urlApi } from "./entorno";
+import { registrarFechaDelServidor } from "./relojDelServidor";
 
 /** Tiempo máximo de un pedido antes de darlo por perdido. */
 export const TIEMPO_MAXIMO_MS = 15_000;
@@ -147,6 +148,7 @@ async function ejecutar<T>(
     } catch (e) {
       throw falla(e, "sin_conexion");
     }
+    registrarFechaDelServidor(respuesta.headers.get("Date"));
     const leerJson: LectorJson = async () => {
       try {
         return await respuesta.json();
