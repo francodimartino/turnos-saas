@@ -23,7 +23,7 @@ import {
   type ErroresDelFormulario,
 } from "./datos";
 import { FormularioDeDatos } from "./FormularioDeDatos";
-import { falloAlReservar, type FalloAlReservar } from "./mensajes";
+import { avisoDeEmail, falloAlReservar, type FalloAlReservar } from "./mensajes";
 import { huellaDelPedido, type AlmacenDeIntento } from "./intento";
 import { normalizarTelefono } from "./telefono";
 import "./reserva.css";
@@ -41,7 +41,7 @@ type Paso =
   | { tipo: "datos_ficha" }
   | { tipo: "reservando" }
   | { tipo: "falla"; falla: FalloAlReservar }
-  | { tipo: "listo"; reserva: Reserva };
+  | { tipo: "listo"; reserva: Reserva; email: string | null };
 
 interface Props {
   slug: string;
@@ -191,7 +191,12 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
             senal,
           );
           intento.olvidar();
-          if (!senal.aborted) ir({ tipo: "listo", reserva });
+          // La reserva no devuelve el email: se pregunta a la sesión (que lo da enmascarado). Si falla, el resultado sale sin el aviso.
+          const email = await consultarSesion(slug, senal).then(
+            (s) => s.emailEnmascarado,
+            () => null,
+          );
+          if (!senal.aborted) ir({ tipo: "listo", reserva, email });
           return;
         } catch (e) {
           if (e instanceof ErrorApi && e.codigo === "horario_ocupado" && i < candidatos.length - 1) {
@@ -364,7 +369,7 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
       case "falla":
         return <FallaDeReserva slug={slug} falla={paso.falla} onElegirOtro={onElegirOtro} onReintentar={() => void ejecutar(hacerReserva)} cambiar={cambiar} enviando={ocupado} />;
       case "listo":
-        return <ResultadoDeReserva reserva={paso.reserva} slug={slug} zona={zona} onTerminar={onTerminar} />;
+        return <ResultadoDeReserva reserva={paso.reserva} email={paso.email} slug={slug} zona={zona} onTerminar={onTerminar} />;
     }
   })();
 
@@ -490,10 +495,11 @@ function FallaDeReserva({
   );
 }
 
-function ResultadoDeReserva({ reserva, slug, zona, onTerminar }: { reserva: Reserva; slug: string; zona: string; onTerminar: () => void }) {
+function ResultadoDeReserva({ reserva, email, slug, zona, onTerminar }: { reserva: Reserva; email: string | null; slug: string; zona: string; onTerminar: () => void }) {
   const inicio = instanteDe(reserva.inicio);
   const vence = reserva.vence_en === null ? null : instanteDe(reserva.vence_en);
   const pendiente = reserva.estado === "pending";
+  const aviso = avisoDeEmail(reserva.estado, email);
   return (
     <>
       <p role="status" className="resultado">
@@ -501,6 +507,7 @@ function ResultadoDeReserva({ reserva, slug, zona, onTerminar }: { reserva: Rese
           ? "Tu solicitud está pendiente de aprobación del negocio: el turno todavía no está confirmado."
           : "Tu turno está confirmado."}
       </p>
+      {aviso !== null && <p className="aviso-email">{aviso}</p>}
       <dl className="resumen-datos">
         <dt>Servicio</dt>
         <dd>{reserva.servicio}</dd>

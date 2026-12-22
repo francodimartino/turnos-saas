@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ErrorApi, ErrorRed } from "../../../api/cliente";
-import { falloAlReservar } from "./mensajes";
+import { avisoDeEmail, falloAlReservar } from "./mensajes";
 
 const api = (estado: number, codigo: string, reintentarEnSeg: number | null = null) => new ErrorApi(estado, codigo, "texto del servidor", { reintentarEnSeg });
 
@@ -73,5 +73,20 @@ describe("falloAlReservar: reintento seguro", () => {
   it.each(["clave_reutilizada", "clave_idempotencia_invalida"])("%s pide empezar la reserva de nuevo", (codigo) => {
     const f = falloAlReservar(api(codigo === "clave_reutilizada" ? 409 : 422, codigo));
     expect(f).toMatchObject({ tipo: "nueva_clave", mensaje: expect.stringMatching(/de nuevo/) });
+  });
+});
+
+describe("avisoDeEmail", () => {
+  it("pendiente: avisa por email cuando el negocio confirme, con el email tal como vino", () => {
+    expect(avisoDeEmail("pending", "a***@gmail.com")).toBe("Te avisaremos por email a a***@gmail.com cuando el negocio confirme.");
+  });
+
+  it("confirmado: dice que se envió la confirmación", () => {
+    expect(avisoDeEmail("confirmed", "a***@gmail.com")).toBe("Te enviamos la confirmación a a***@gmail.com.");
+  });
+
+  it.each([[null], [""], ["   "]])("sin email (%j) no hay aviso", (email) => {
+    expect(avisoDeEmail("pending", email)).toBeNull();
+    expect(avisoDeEmail("confirmed", email)).toBeNull();
   });
 });
