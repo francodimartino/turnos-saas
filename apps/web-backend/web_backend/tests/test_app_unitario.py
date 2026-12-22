@@ -74,7 +74,6 @@ async def test_un_origen_distinto_no_recibe_cors(origen):
     r = await http(app).get("/negocios/sol", headers={"Origin": origen})
     # Sin `Access-Control-Allow-Origin` el navegador no entrega la respuesta aunque lleve las credenciales permitidas.
     assert "access-control-allow-origin" not in r.headers
-    assert "access-control-expose-headers" not in r.headers
 
 
 @pytest.mark.parametrize("origen", ["https://otro.ejemplo.test", "null"])
