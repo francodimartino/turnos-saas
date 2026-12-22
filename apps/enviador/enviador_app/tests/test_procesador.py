@@ -354,7 +354,10 @@ async def test_el_cambio_vencido_cancelado_sale_por_todos_los_canales_con_el_nom
     assert (await _procesar(proc, f)).tipo == "enviada"
     ((_, cuerpo),) = tg.pedidos
     ((destinatario, asunto, texto),) = correo.enviados
-    assert (destinatario, asunto) == (EMAIL_CLIENTE, "Tu turno fue cancelado: venció tu cambio de horario")
+    assert (destinatario, asunto) == (
+        EMAIL_CLIENTE,
+        "Tu turno fue cancelado: venció tu cambio de horario · Peluquería Sol",
+    )
     assert cuerpo["text"] == texto
     assert "Peluquería Sol" in texto and "Corte de pelo" in texto and "cancelado" in texto
     assert _cierre(m, f) == ("sent", None, None, str(TENANT))
@@ -375,8 +378,81 @@ async def test_el_aviso_al_negocio_del_cambio_vencido_va_al_personal_sin_datos_d
     proc, tg, correo = _procesador(m)
     assert (await _procesar(proc, f)).tipo == "enviada"
     ((a, asunto, texto),) = correo.enviados
-    assert (a, asunto) == (EMAIL_NEGOCIO, "Se canceló un turno por un cambio de horario vencido")
+    assert (a, asunto) == (
+        EMAIL_NEGOCIO,
+        "Se canceló un turno por un cambio de horario vencido · Peluquería Sol",
+    )
     assert "Corte de pelo" in texto and "Ana" in texto and EMAIL_CLIENTE not in texto and tg.pedidos == []
+
+
+_PLANTILLAS_DE_EMAIL = [
+    ("reserva_confirmada", False),
+    ("reserva_pendiente", False),
+    ("turno_confirmado", False),
+    ("turno_rechazado", False),
+    ("turno_cancelado", False),
+    ("turno_movido", False),
+    ("turno_vencido", False),
+    ("cambio_horario_aprobado", False),
+    ("cambio_horario_rechazado", False),
+    ("cambio_horario_vencido", False),
+    ("cambio_horario_vencido_cancelado", False),
+    ("aviso_negocio_reserva", True),
+    ("aviso_negocio_cancelacion", True),
+    ("aviso_negocio_movimiento", True),
+    ("aviso_negocio_aprobacion", True),
+    ("aviso_negocio_cambio_vencido_cancelado", True),
+]
+
+
+@pytest.mark.parametrize(("template", "negocio"), _PLANTILLAS_DE_EMAIL)
+async def test_el_asunto_de_cada_aviso_por_email_lleva_el_nombre_del_negocio_de_la_fila(template, negocio):
+    from turnos_negocio import asunto_aviso_turno
+
+    f = fila(TENANT, template, negocio=negocio)
+    destinatario = (
+        destino("email", EMAIL_NEGOCIO, clave="neg:mail", destino_fila="negocio") if negocio else email()
+    )
+    m = _mundo((f, [destinatario]))
+    proc, _, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    ((_, asunto, _),) = correo.enviados
+    assert asunto == f"{asunto_aviso_turno(template)} · Peluquería Sol"
+
+
+@pytest.mark.parametrize(
+    ("nombre", "esperado"),
+    [
+        (None, "Tu turno fue confirmado"),
+        ("", "Tu turno fue confirmado"),
+        ("Sol\r\nBcc: x@y.test", "Tu turno fue confirmado · Sol Bcc: x@y.test"),
+        ('Sol & "Luna" <b>', 'Tu turno fue confirmado · Sol & "Luna" <b>'),
+        ("Uñas 💅", "Tu turno fue confirmado · Uñas 💅"),
+    ],
+)
+async def test_un_nombre_de_negocio_vacio_o_con_caracteres_especiales_no_rompe_el_envio(nombre, esperado):
+    f = fila(TENANT, "turno_confirmado")
+    m = _mundo((f, [email(negocio_nombre=nombre)]))
+    proc, _, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    ((_, asunto, _),) = correo.enviados
+    assert asunto == esperado
+
+
+async def test_un_nombre_de_negocio_larguisimo_se_acota_en_el_asunto_y_el_aviso_sale():
+    f = fila(TENANT, "turno_confirmado")
+    m = _mundo((f, [email(negocio_nombre="N" * 100_000)]))
+    proc, _, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert len(correo.enviados[0][1]) < 120
+
+
+async def test_el_aviso_por_telegram_no_cambia_con_el_nombre_del_negocio():
+    f = fila(TENANT, "turno_confirmado")
+    m = _mundo((f, [telegram()]))
+    proc, tg, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert correo.enviados == [] and len(tg.pedidos) == 1
 
 
 async def test_reprocesar_el_cambio_vencido_cancelado_no_repite_lo_ya_entregado():
