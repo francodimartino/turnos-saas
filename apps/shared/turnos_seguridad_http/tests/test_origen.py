@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import secrets
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from turnos_config import ConfigInvalida
 from turnos_seguridad_http import ConfigOrigen, MiddlewareHeadersSeguridad, MiddlewareOrigenVerificado
 
 NOMBRE = "X-Origen-Verificado"
-SECRETO = "s3creto-de-prueba-" + "x" * 24
+SECRETO = secrets.token_urlsafe(32)
 
 
 def _entorno(**extra):

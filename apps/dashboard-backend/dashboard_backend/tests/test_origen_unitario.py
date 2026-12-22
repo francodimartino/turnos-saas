@@ -1,6 +1,7 @@
 """El dashboard-backend exige la cabecera secreta de origen (Cloudflare) y solo entonces confía en la IP."""
 
 import dataclasses
+import secrets
 
 import pytest
 from turnos_proteccion_login import ConfigIp
@@ -10,7 +11,7 @@ from dashboard_backend.config import Config, ConfigInvalida
 from dashboard_backend.tests.soporte import app_de_prueba, config_prueba, http
 from dashboard_backend.tests.test_config_unitario import BASE
 
-SECRETO_ORIGEN = "secreto-de-origen-" + "z" * 20
+SECRETO_ORIGEN = secrets.token_urlsafe(32)
 ORIGEN_ENTORNO = {"ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado", "ORIGEN_CABECERA_SECRETO": SECRETO_ORIGEN}
 
 

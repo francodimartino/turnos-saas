@@ -1,6 +1,7 @@
 """El web-backend exige la cabecera secreta de origen (Cloudflare) y solo entonces confía en `CF-Connecting-IP`."""
 
 import dataclasses
+import secrets
 
 import pytest
 from turnos_proteccion_login import ConfigIp
@@ -10,7 +11,7 @@ from web_backend.config import Config, ConfigInvalida
 from web_backend.tests.soporte import app_de_prueba, config_prueba, http
 from web_backend.tests.test_config_unitario import BASE, entorno
 
-SECRETO_ORIGEN = "secreto-de-origen-" + "z" * 20
+SECRETO_ORIGEN = secrets.token_urlsafe(32)
 ORIGEN_ENTORNO = {"ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado", "ORIGEN_CABECERA_SECRETO": SECRETO_ORIGEN}
 
 

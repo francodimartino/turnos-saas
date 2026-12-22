@@ -1,6 +1,7 @@
 """El admin-backend exige la cabecera secreta de origen (Cloudflare) y solo entonces confía en `CF-Connecting-IP`."""
 
 import dataclasses
+import secrets
 
 import pytest
 from platform_auth import VerificadorJWT
@@ -12,7 +13,7 @@ from admin_backend.config import Config, ConfigInvalida
 from admin_backend.tests.soporte import AUD, SECRETO, AuthAdminFalso, PoolFalso, config_prueba, http
 from admin_backend.tests.test_config_unitario import BASE
 
-SECRETO_ORIGEN = "secreto-de-origen-" + "z" * 20
+SECRETO_ORIGEN = secrets.token_urlsafe(32)
 ORIGEN_ENTORNO = {"ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado", "ORIGEN_CABECERA_SECRETO": SECRETO_ORIGEN}
 
 
