@@ -547,6 +547,8 @@ export interface components {
         SesionActualOut: {
             /** Autenticada */
             autenticada: boolean;
+            /** Email Enmascarado */
+            email_enmascarado: string | null;
             /** Expira En Seg */
             expira_en_seg: number;
         };

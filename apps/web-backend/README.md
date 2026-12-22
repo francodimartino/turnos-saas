@@ -54,7 +54,7 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 | `GET /negocios/{slug}/huecos?servicio_id=&profesional_id=&desde=&hasta=` | `{zona_horaria, huecos[{inicio, fin}]}`. Fechas `AAAA-MM-DD` del calendario del negocio, `hasta` inclusive; hasta 31 días por pedido y hasta 90 días desde hoy. La anticipación mínima es `booking_min_notice_minutes` del negocio. |
 | `POST /negocios/{slug}/codigos` | Cuerpo `{email, turnstile_token}`. Verifica Turnstile y solo entonces genera un código de 6 dígitos con `secrets`, guarda su hash (vale 10 minutos) y lo envía por email. 202 `{estado: "enviado", vigencia_minutos: 10}`, igual exista o no el email. |
 | `POST /negocios/{slug}/sesion` | Cuerpo `{email, codigo}`. Canjea el código (un solo uso, hasta 5 intentos) por una sesión: la cookie `web_sesion_<id del negocio>` (`HttpOnly`, `Secure`, `SameSite=Strict`, 30 días) lleva el token; el cuerpo es `{estado: "sesion_iniciada", expira_en_seg}`. La primera vez crea la ficha del email en el negocio y lo deja como canal verificado. Una misma IP tiene un tope de intentos fallidos (429 `demasiados_intentos`, ver "Topes de intentos fallidos por IP"). |
-| `GET /negocios/{slug}/sesion` | `{autenticada: true, expira_en_seg}` si la cookie es una sesión vigente de este negocio; si no, 401 `sesion_invalida` y borra la cookie. |
+| `GET /negocios/{slug}/sesion` | `{autenticada: true, expira_en_seg, email_enmascarado}` si la cookie es una sesión vigente de este negocio; si no, 401 `sesion_invalida` y borra la cookie. `email_enmascarado` es el email de la ficha con la forma `f***@gmail.com` (primer carácter del local, `***` y el dominio completo, todo en minúsculas), calculado en el servidor: sirve para mostrar "reservás como…" en un dispositivo compartido sin exponer el email, que completo solo sale de `GET /mis-datos` con un código de los últimos 10 minutos. Un local de un solo carácter se oculta del todo (`***@ejemplo.test`); un dato que no es un email (sin `@`, vacío, con espacios) o una ficha sin email dan `null`, nunca un error. |
 | `POST /negocios/{slug}/sesion/cerrar` | Revoca la sesión al instante y borra la cookie. 401 si no hay una sesión vigente. |
 | `POST /negocios/{slug}/reservas` | Exige la sesión del negocio. Cuerpo `{servicio_id, profesional_id, inicio, nombre, telefono, acepta_politica, version_politica}` (`inicio` con zona horaria; `nombre` y `telefono` solo si la ficha todavía no los tiene; `acepta_politica` y `version_politica` solo si la persona no aceptó la versión vigente). 201 `{id, estado, servicio, profesional, inicio, fin, vence_en}`: `estado` es `confirmed` o, si el negocio tiene que aprobarla, `pending` con `vence_en`. |
 | `POST /negocios/{slug}/reservas/{reserva_id}/cancelar` | Exige la sesión del negocio y que el turno sea de esa persona. 200 `{id, estado: "cancelled", inicio, fin}`. Aplica el plazo del negocio (`cancelacion_plazo_horas`, 24 por defecto): pasado el plazo es 409 `fuera_de_plazo` con `horas_plazo`, para que la web diga que contacte al negocio. Encola el aviso al cliente y al negocio en la misma transacción y, si el turno estaba confirmado, la sincronización con Google Calendar (borra el evento). |
@@ -116,8 +116,14 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **Llamadas externas** (Turnstile y Resend): clientes HTTP creados al arrancar y cerrados al apagar, con plazos
   explícitos (Turnstile 5 s por conexión y 8 s en total; Resend 3 s de conexión y 10 s en total, un reintento solo ante 429
   o 5xx) y siempre fuera de una transacción de base. Si Turnstile no responde: 503 `turnstile_no_disponible` (falla
-  cerrado: no se genera nada). Si Resend falla: 503 `envio_no_disponible`, el mismo para todos los emails; el pedido igual
-  contó para el tope y el código ya guardado vence solo.
+  cerrado: no se genera nada). Si Resend falla: 503 `envio_no_disponible`, el mismo para todos los emails; el pedido nace
+  pendiente (`codigos_web.activado_at` nulo) y se activa en otra transacción solo cuando el envío salió bien: hasta
+  entonces el código anterior sigue vigente (el canje solo mira activados). Si el envío falla (o lanza cualquier cosa
+  inesperada) el pendiente nunca se activa y se marca abandonado; si se cancela o el proceso se corta, queda pendiente.
+  Si falla la base al activar, o el pedido ya no existe, la respuesta es el mismo 503 `envio_no_disponible`. El tope por
+  email cuenta los activados y los pendientes de los últimos dos minutos (un envío en curso: sin eso, pedidos simultáneos
+  pasarían todos el tope); un pendiente abandonado o más viejo no cuenta, así seis fallos seguidos no agotan el tope.
+  Los topes por IP y general sí cuentan todo pedido. Los pendientes los borra la misma poda de una hora.
 - **Auditoría.** Cada escritura deja su fila de `audit_log` por `write_audit_log` con el actor `web` (lo deriva la base
   del rol) y el negocio del contexto: `web_codigo_pedido`, `web_codigo_fallido`, `web_codigo_usado`, `web_ficha_creada`,
   `web_canal_email_verificado`, `web_codigos_vinculados`, `web_sesion_creada`, `web_sesion_cerrada` y

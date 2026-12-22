@@ -1,6 +1,7 @@
 """Modelos de respuesta del acceso por código y de los datos propios, sin FastAPI.
 
-Ninguna lleva el token ni el código; el email solo viaja en `MisDatosOut`, y es el de la propia persona.
+Ninguna lleva el token ni el código; el email completo solo viaja en `MisDatosOut` (el de la propia persona);
+`SesionActualOut` lo lleva enmascarado.
 """
 
 from datetime import datetime
@@ -23,8 +24,12 @@ class SesionIniciadaOut(BaseModel):
 
 
 class SesionActualOut(BaseModel):
+    """`email_enmascarado` (`f***@gmail.com`) deja mostrar "reservás como..." en un dispositivo compartido sin exponer
+    el email: el completo solo sale en `MisDatosOut`, con un código verificado hace menos de 10 minutos."""
+
     autenticada: bool
     expira_en_seg: int
+    email_enmascarado: str | None
 
 
 class SesionCerradaOut(BaseModel):

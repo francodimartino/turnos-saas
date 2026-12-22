@@ -477,7 +477,9 @@ async def test_los_rechazos_del_acceso_tampoco_filtran_nada_a_los_logs(logs):
     assert IP not in salida and EMAIL.lower() not in salida
 
 
-async def test_una_excepcion_en_el_acceso_no_deja_email_ip_ni_token_en_sentry_ni_en_los_logs(eventos_de_sentry, logs):
+async def test_una_excepcion_inesperada_en_el_envio_es_503_sin_datos_de_la_persona_en_sentry_ni_logs(
+    eventos_de_sentry, logs
+):
     _iniciar_sentry()
     app, _ = app_de_prueba()
     app.state.cliente_email.error = RuntimeError(f"fallo con {EMAIL} desde {IP} token={TOKEN}")
@@ -486,9 +488,9 @@ async def test_una_excepcion_en_el_acceso_no_deja_email_ip_ni_token_en_sentry_ni
         json={"email": EMAIL, "turnstile_token": TOKEN},
         headers={"Origin": ORIGEN_WEB, **ENCABEZADOS_CON_IP},
     )
-    assert r.status_code == 500
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "envio_no_disponible"
     sentry_sdk.flush(timeout=2)
-    assert eventos_de_sentry, "la excepción no llegó a Sentry"
+    assert eventos_de_sentry, "el fallo inesperado no llegó a Sentry"
     texto = json.dumps(eventos_de_sentry, default=str)
     for salida in (texto, logs.getvalue(), r.text):
         _sin_secretos(salida)

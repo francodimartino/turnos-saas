@@ -14,6 +14,7 @@ from web_backend import consultas_acceso as sql
 from web_backend import consultas_datos as sql_datos
 
 VENTANA_SEG = 3600
+VENTANA_PENDIENTE_SEG = 120
 UN_DIA = 86400
 
 
@@ -83,6 +84,19 @@ class EstadoAcceso:
             return None if ficha is None else {"id": ficha}
         if consulta == sql.SQL_ULTIMO_CODIGO:
             return self._ultimo_codigo(*args)
+        if consulta == sql.SQL_ACTIVAR_CODIGO:
+            codigo = self._codigo(args[0], args[1])
+            if codigo is None or codigo["activado"] or codigo["usado"]:
+                return None
+            self._secuencia += 1
+            codigo["activado"], codigo["seq_activado"] = True, self._secuencia
+            return {"id": codigo["id"]}
+        if consulta == sql.SQL_ABANDONAR_CODIGO:
+            codigo = self._codigo(args[0], args[1])
+            if codigo is None or codigo["activado"] or codigo["usado"]:
+                return None
+            codigo["usado"] = True
+            return {"id": codigo["id"]}
         if consulta == sql.SQL_SUMAR_INTENTO:
             codigo = self._codigo(args[0], args[1])
             if codigo is None or codigo["intentos"] >= args[2]:
@@ -107,6 +121,8 @@ class EstadoAcceso:
             return self._revocar(*args)
         if consulta == sql_datos.SQL_DATOS_PROPIOS:
             return self._datos_propios(*args)
+        if consulta == sql_datos.SQL_EMAIL_PROPIO:
+            return self._email_propio(*args)
         if consulta == sql_datos.SQL_MARCAR_VERIFICACION:
             return self._marcar_verificacion(*args)
         return NO_MANEJADA
@@ -146,6 +162,11 @@ class EstadoAcceso:
     def _contexto_es(self, tenant: uuid.UUID) -> bool:
         return str(tenant) == self.tenant_del_contexto
 
+    @staticmethod
+    def _cuenta_para_el_email(codigo: dict) -> bool:
+        """Activado, o pendiente reciente (un envío en curso): un pendiente abandonado o viejo no cuenta."""
+        return codigo["activado"] or (not codigo["usado"] and codigo["edad_seg"] < VENTANA_PENDIENTE_SEG)
+
     def _espera(self, args: tuple, columna: str):
         self.orden.append("conteo")
         tenant, clave, limite = args
@@ -153,7 +174,10 @@ class EstadoAcceso:
             (
                 c
                 for c in self.codigos
-                if self._visible(c, tenant) and c[columna] == clave and c["edad_seg"] < VENTANA_SEG
+                if self._visible(c, tenant)
+                and c[columna] == clave
+                and c["edad_seg"] < VENTANA_SEG
+                and (columna == "ip_hash" or self._cuenta_para_el_email(c))
             ),
             key=lambda c: c["edad_seg"],
         )
@@ -166,8 +190,10 @@ class EstadoAcceso:
         self.orden.append("conteo")
         if por_codigo:
             tenant, email_hash, ip_hash, limite = args
-            codigos = [c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash]
-            desde = codigos[-1]["seq"] if codigos else 0
+            codigos = [
+                c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash and c["activado"]
+            ]
+            desde = max((c["seq"] for c in codigos), default=0)
         else:
             tenant, ip_hash, limite = args
             email_hash, desde = None, 0
@@ -215,10 +241,12 @@ class EstadoAcceso:
         return fila["id"]
 
     def _ultimo_codigo(self, tenant: uuid.UUID, email_hash: str):
-        propios = [c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash]
+        propios = [
+            c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash and c["activado"]
+        ]
         if not propios:
             return None
-        c = propios[-1]
+        c = max(propios, key=lambda x: x["seq_activado"])
         return {
             "id": c["id"],
             "codigo_hash": c["codigo_hash"],
@@ -246,6 +274,8 @@ class EstadoAcceso:
             "intentos": 0,
             "vencido": False,
             "usado": False,
+            "activado": False,  # pendiente hasta que el envío salga bien
+            "seq_activado": 0,
             "edad_seg": 0,
         }
         self.codigos.append(fila)
@@ -310,6 +340,11 @@ class EstadoAcceso:
             "politica_version": extra.get("politica_version"),
             "politica_aceptada_at": extra.get("politica_aceptada_at"),
         }
+
+    def _email_propio(self, tenant, ficha):
+        if not self._contexto_es(tenant) or ficha not in self.datos or self.datos[ficha].get("borrada"):
+            return None
+        return {"email": next((e for (t, e), f in self.fichas.items() if t == tenant and f == ficha), None)}
 
     def _vincular_codigos(self, tenant, email_hash, ficha):
         ligados = [
@@ -400,11 +435,14 @@ class EmailFalso:
     def __init__(self, bitacora: list[str]) -> None:
         self.bitacora = bitacora
         self.error: BaseException | None = None
+        self.durante_envio = None  # corrutina que corre mientras el envío está en curso, con el texto del email
         self.enviados: list[dict] = []
         self.cerrado = False
 
     async def enviar(self, destino: str, asunto: str, texto: str, html: str | None = None) -> None:
         self.bitacora.append("email")
+        if self.durante_envio is not None:
+            await self.durante_envio(texto)
         if self.error is not None:
             raise self.error
         self.enviados.append({"destino": destino, "asunto": asunto, "texto": texto, "html": html})

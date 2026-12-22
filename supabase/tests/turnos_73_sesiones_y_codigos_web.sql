@@ -78,7 +78,7 @@ select is(
 select is(
   (select string_agg(attname::text, ',' order by attname) from pg_attribute
     where attrelid = 'public.codigos_web'::regclass and attnum > 0 and not attisdropped),
-  'codigo_hash,created_at,email_hash,end_customer_id,expira_at,id,intentos,ip_hash,tenant_id,usado_at',
+  'activado_at,codigo_hash,created_at,email_hash,end_customer_id,expira_at,id,intentos,ip_hash,tenant_id,usado_at',
   'codigos_web tiene exactamente estas columnas');
 select is_empty(
   $$select c.relname, a.attname

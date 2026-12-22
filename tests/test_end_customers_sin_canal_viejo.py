@@ -327,7 +327,6 @@ def test_las_funciones_que_recreaba_la_migracion_estan_en_su_ultima_version():
     vigentes = _funciones_vigentes()
     recreadas = (
         "public.anonymize_end_customer_core",
-        "public.unir_end_customers_core",
         "public.release_expired_pending_overlaps",
         "public.find_dormant_end_customer",
         "public.reactivate_end_customer",
