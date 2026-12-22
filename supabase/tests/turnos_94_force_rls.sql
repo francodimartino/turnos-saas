@@ -2,7 +2,7 @@
 --
 -- Con FORCE, el dueño de la tabla (el rol de las migraciones y de las funciones SECURITY DEFINER) queda sujeto a las
 -- policies igual que cualquier rol. Las funciones que cruzan negocios a propósito (purga, vencimiento, reclamo del
--- outbox, resolución por identificador y operaciones de plataforma) lo declaran con `set app.cruza_negocios = '<capacidad>'`
+-- outbox, resolución por identificador y operaciones de plataforma) lo declaran con `set application_name = 'cruza_negocios:<capacidad>'`
 -- en su definición, y cada tabla tiene una policy solo para su dueño que acepta esa capacidad. Lista, motivos y tablas:
 -- docs/force-rls.md; este archivo repite la lista y un test de Python verifica que las dos coincidan.
 --
@@ -102,19 +102,19 @@ create temp view funciones_con_capacidad_sin_lista as
   select p.proname::text as fn
     from pg_proc p
    where p.pronamespace = 'public'::regnamespace
-     and (exists (select 1 from unnest(coalesce(p.proconfig, '{}'::text[])) c where c like 'app.cruza_negocios=%')
+     and (exists (select 1 from unnest(coalesce(p.proconfig, '{}'::text[])) c where c like 'application_name=cruza_negocios:%')
           or p.prosrc ~* 'cruza_negocios')
      and not exists (
        select 1 from excepciones e
         where e.fn = p.proname
-          and coalesce(p.proconfig, '{}'::text[]) @> array['app.cruza_negocios=' || e.cap]);
+          and coalesce(p.proconfig, '{}'::text[]) @> array['application_name=cruza_negocios:' || e.cap]);
 
 create temp view excepciones_sin_funcion as
   select e.fn from excepciones e
    where not exists (
      select 1 from pg_proc p
       where p.pronamespace = 'public'::regnamespace and p.proname = e.fn and p.prosecdef
-        and coalesce(p.proconfig, '{}'::text[]) @> array['app.cruza_negocios=' || e.cap]);
+        and coalesce(p.proconfig, '{}'::text[]) @> array['application_name=cruza_negocios:' || e.cap]);
 
 select is_empty($$select fn from funciones_con_capacidad_sin_lista$$,
   'toda función que cruza negocios está en la lista de excepciones, con su capacidad');  -- 2
@@ -123,7 +123,7 @@ select is_empty($$select fn from excepciones_sin_funcion$$,
 select is_empty(
   $$select p.proname from pg_proc p
      where p.pronamespace = 'public'::regnamespace
-       and exists (select 1 from unnest(coalesce(p.proconfig, '{}'::text[])) c where c like 'app.cruza_negocios=%')
+       and exists (select 1 from unnest(coalesce(p.proconfig, '{}'::text[])) c where c like 'application_name=cruza_negocios:%')
        and not p.prosecdef$$,
   'las funciones con capacidad son SECURITY DEFINER (en una función común la capacidad no tendría quién la use)');  -- 4
 
@@ -153,8 +153,8 @@ select is_empty(
                where p.polrelid = ('public.' || c.tabla)::regclass and p.polname = 'dueno_resolucion') as ql
         from cruce c) x
     cross join unnest(array['purga', 'vencimiento', 'outbox', 'resolucion', 'plataforma']) cap
-    where (cap = any (x.caps)) <> coalesce(x.q ~ ('[{,]' || cap || '[,}]'), false)
-       or (cap = any (x.lectura)) <> coalesce(x.ql ~ ('[{,]' || cap || '[,}]'), false)$$,
+    where (cap = any (x.caps)) <> coalesce(x.q ~ ('[{,]cruza_negocios:' || cap || '[,}]'), false)
+       or (cap = any (x.lectura)) <> coalesce(x.ql ~ ('[{,]cruza_negocios:' || cap || '[,}]'), false)$$,
   'cada tabla tiene policy de cruce solo para sus capacidades (escritura y lectura)');  -- 6
 select is_empty(
   $$select tabla from policies_de_cruce
@@ -170,12 +170,12 @@ select is_empty(
 
 -- Fixtures: una función con la capacidad que no está en la lista se detecta; una común no.
 create function public.zz_cruza_en_config() returns integer language sql security definer set search_path = ''
-  set app.cruza_negocios = 'purga' as $$ select 1 $$;
+  set application_name = 'cruza_negocios:purga' as $$ select 1 $$;
 select is((select string_agg(fn, ',') from funciones_con_capacidad_sin_lista), 'zz_cruza_en_config',
   'una función con la capacidad en su configuración que no está en la lista se detecta');  -- 9
 drop function public.zz_cruza_en_config();
 create function public.zz_cruza_en_cuerpo() returns integer language plpgsql security definer set search_path = ''
-  as $$ begin perform set_config('app.cruza_negocios', 'purga', true); return 1; end $$;
+  as $$ begin perform set_config('application_name', 'cruza_negocios:purga', true); return 1; end $$;
 select is((select string_agg(fn, ',') from funciones_con_capacidad_sin_lista), 'zz_cruza_en_cuerpo',
   'una función que fija la capacidad en su cuerpo también se detecta');  -- 10
 drop function public.zz_cruza_en_cuerpo();
@@ -261,7 +261,9 @@ begin
 end
 $$;
 
--- Ejecuta p_sql como p_rol con el negocio p_ctx ('' = sin contexto) y la capacidad p_marca ('' = ninguna).
+-- Ejecuta p_sql como p_rol con el negocio p_ctx ('' = sin contexto) y la capacidad p_marca ('' = ninguna; se fija en
+-- application_name, que es donde la declaran las funciones). Postgres no deja a un rol sin superusuario fijar en la
+-- configuración de una función una variable personalizada (`app.*`), y application_name es de uso libre.
 -- Devuelve 'ok <filas>' o 'err <sqlstate>'. Siempre vuelve al rol original y limpia las dos variables.
 create function pg_temp.como(p_rol text, p_ctx text, p_marca text, p_sql text) returns text
 language plpgsql as $$
@@ -269,19 +271,19 @@ declare
   v_filas bigint;
 begin
   perform set_config('app.current_tenant_id', coalesce(p_ctx, ''), true);
-  perform set_config('app.cruza_negocios', coalesce(p_marca, ''), true);
+  perform set_config('application_name', case when coalesce(p_marca, '') = '' then '' else 'cruza_negocios:' || p_marca end, true);
   execute format('set role %I', p_rol);
   begin
     execute p_sql;
     get diagnostics v_filas = row_count;
     reset role;
     perform set_config('app.current_tenant_id', '', true);
-    perform set_config('app.cruza_negocios', '', true);
+    perform set_config('application_name', '', true);
     return 'ok ' || v_filas;
   exception when others then
     reset role;
     perform set_config('app.current_tenant_id', '', true);
-    perform set_config('app.cruza_negocios', '', true);
+    perform set_config('application_name', '', true);
     return 'err ' || sqlstate;
   end;
 end
