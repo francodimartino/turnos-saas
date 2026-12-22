@@ -737,7 +737,8 @@ reactivarlo desde Actions si pasara.
    secretos de Vault y las credenciales de integraciones, y correr `scripts/setup_proyecto.py` para los roles de login
    y la clave HMAC.
 5. Seguir el procedimiento posterior a una restauración de `ARCHITECTURE.md` §6.5 (reaplicar anonimizaciones y purgas
-   registradas después del punto de restauración).
+   registradas después del punto de restauración) con `scripts/reaplicar_borrados.py`, tal como lo describe
+   [`docs/restaurar-backup.md`](restaurar-backup.md). La lista de borrados se exporta **antes** de restaurar.
 6. Borrar `base.dump` (sin cifrar) cuando termine.
 
 ## Plan Free de Render
