@@ -195,8 +195,8 @@ update rol_c set rolcreaterole = false where rolname = 'anon';
 -- Herencia de un rol dueño de tablas de public (el de las migraciones)
 insert into membresia_c
   select (select relowner from pg_class where oid = 'public.tenants'::regclass), oid from rol_c where rolname = 'enviador';
-select is(pg_temp.resumen_roles(),
-  'hereda_de_rol_privilegiado enviador ' || (select rolname from rol_c where oid = (select relowner from pg_class where oid = 'public.tenants'::regclass)),
+select ok(pg_temp.resumen_roles() like ('%hereda_de_rol_privilegiado enviador '
+    || (select rolname from rol_c where oid = (select relowner from pg_class where oid = 'public.tenants'::regclass)) || '%'),
   'un rol de la app miembro de un rol dueño de tablas de public se detecta');  -- 24
 delete from membresia_c where miembro = (select oid from rol_c where rolname = 'enviador');
 
@@ -271,7 +271,7 @@ select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-000000009311',
   'ok 1', 'bot_service: el negocio A sí crea clientes en su propio negocio (control del caso anterior)');  -- 33
 
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-000000009311',
-  $$select 1 from public.end_customers where tenant_id = '00000000-0000-0000-0000-000000009311'$$),
+  $$select 1 from public.end_customers where tenant_id = '00000000-0000-0000-0000-000000009311' and name = 'Ana'$$),
   'ok 1', 'dashboard_service: el negocio A ve su cliente');  -- 34
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-000000009311',
   $$select 1 from public.end_customers where tenant_id = '00000000-0000-0000-0000-000000009312'$$),

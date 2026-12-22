@@ -9,7 +9,7 @@ hereda de otros roles y de PUBLIC (se consultan con las funciones `has_*_privile
 más anon, authenticated, service_role y supabase_auth_admin, que también tocan lo de public.
 
 Cualquier cambio de privilegios (una migración nueva, un grant) cambia este archivo: la diferencia es la revisión de
-seguridad. El test de integración `tests/integracion/test_inventario_privilegios.py` falla en el CI si difiere.
+seguridad. El test de integración `tests/integracion/test_inventario_contra_la_base.py` falla en el CI si difiere.
 
 Uso (necesita `DATABASE_URL` apuntando a una base con las migraciones aplicadas, p. ej. `supabase start`):
     python scripts/inventario_privilegios.py              # reescribe supabase/inventario_privilegios.txt
