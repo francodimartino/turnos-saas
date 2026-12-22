@@ -56,6 +56,7 @@ class GoogleSimulado:
         self.eventos_status = {}  # event_id -> status HTTP forzado
         self.creados = 0
         self.ids_existentes = set()  # ids pedidos por quien crea que ya existen: crear de nuevo da 409
+        self.rechazar_codigo = False  # Google rechaza el canje (verifier o redirect_uri que no coinciden)
         self.revocacion_status = 200  # respuesta de /revoke; `None` simula la caída de la red
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -69,7 +70,7 @@ class GoogleSimulado:
         if url.host == "oauth2.googleapis.com":
             datos = dict(p.split("=", 1) for p in cuerpo.split("&"))
             if datos["grant_type"] == "authorization_code":
-                if datos["code"] == "codigo-malo":
+                if datos["code"] == "codigo-malo" or self.rechazar_codigo or "code_verifier" not in datos:
                     return httpx.Response(400, json={"error": "invalid_grant"})
                 resp = {"access_token": self.access_emitido, "expires_in": 3600, "refresh_token": self.refresh_emitido}
                 if datos["code"] == "sin-refresh":

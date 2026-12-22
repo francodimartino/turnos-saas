@@ -20,8 +20,19 @@ VARIABLES = (
     "GOOGLE_OAUTH_CLIENT_SECRET",
     "GOOGLE_OAUTH_REDIRECT_URI",
     "CALENDAR_OAUTH_STATE_SECRET",
+    "CALENDAR_OAUTH_ENTORNO",
+    "GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION",
 )
 INTEGRACION = uuid.uuid4()
+
+
+def _cargar_entorno(monkeypatch, valor="valor-de-prueba-0123456789"):
+    """Todas las variables de Google con valores válidos (entorno de desarrollo, cliente distinto del de producción)."""
+    for v in VARIABLES:
+        monkeypatch.setenv(v, valor)
+    monkeypatch.setenv("GOOGLE_OAUTH_REDIRECT_URI", "https://app.ejemplo.test/calendar/callback")
+    monkeypatch.setenv("CALENDAR_OAUTH_ENTORNO", "desarrollo")
+    monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION", "id-de-produccion")
 
 
 def _config() -> ConfigGoogle:
@@ -143,16 +154,14 @@ def test_sin_ninguna_variable_arranca_sin_calendar(monkeypatch):
 
 
 def test_con_todas_las_variables_devuelve_la_config(monkeypatch):
-    for v in VARIABLES:
-        monkeypatch.setenv(v, "valor-de-prueba-0123456789")
+    _cargar_entorno(monkeypatch)
     config = config_google_desde_entorno()
     assert config is not None and config.state_secret is not None
 
 
 @pytest.mark.parametrize("faltante", VARIABLES)
 def test_variables_a_medias_no_arrancan_y_el_error_nombra_la_variable_sin_su_valor(monkeypatch, faltante):
-    for v in VARIABLES:
-        monkeypatch.setenv(v, "secreto-que-no-debe-aparecer-123")
+    _cargar_entorno(monkeypatch, "secreto-que-no-debe-aparecer-123")
     monkeypatch.delenv(faltante)
     with pytest.raises(ErrorConfiguracionCalendar) as e:
         config_google_desde_entorno()
@@ -181,8 +190,7 @@ def _preparar_main(monkeypatch):
 
 async def test_el_entorno_se_lee_al_arrancar_y_no_dentro_del_request(monkeypatch, clientes):
     main = _preparar_main(monkeypatch)
-    for v in VARIABLES:
-        monkeypatch.setenv(v, "valor-de-prueba-0123456789")
+    _cargar_entorno(monkeypatch)
     app = main.crear_app_desde_entorno()
     for v in VARIABLES:  # el entorno cambia después del arranque
         monkeypatch.delenv(v)

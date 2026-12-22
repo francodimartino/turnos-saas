@@ -30,12 +30,13 @@ from platform_audit import registrar
 from platform_auth import ErrorAuth, IdentidadJWT, Permiso, verificar_permiso
 from platform_calendar import (
     ErrorApiCalendar,
+    ErrorCalendar,
     ErrorConfiguracionCalendar,
     ErrorEstadoOAuth,
     ErrorOAuth,
     ErrorRedCalendar,
 )
-from platform_secrets import AccesoSecretoDenegado, Secreto, crear_almacen
+from platform_secrets import AccesoSecretoDenegado, ErrorSecretos, Secreto, crear_almacen
 
 _log = logging.getLogger("dashboard_backend.calendar")
 
@@ -141,13 +142,19 @@ async def completar(
             await servicio.completar_autorizacion(code, state, tenant_id, identidad.user_id)
         except ErrorEstadoOAuth:
             return "state_invalido", None
+        except ErrorConfiguracionCalendar:
+            raise
         except ErrorOAuth:
+            # Google no aceptó el canje: código vencido o ya usado, `code_verifier` o `redirect_uri` que no coinciden,
+            # respuesta ilegible.
             return "google_rechazo", profesional
-        except (ErrorRedCalendar, ErrorApiCalendar):
+        except (ErrorRedCalendar, ErrorApiCalendar, ErrorCalendar):
             return "google_no_disponible", profesional
         except AccesoSecretoDenegado:
             # La base rechazó el guardado (p. ej. el profesional se desactivó justo ahora).
             return "profesional_invalido", profesional
+        except ErrorSecretos:
+            return "no_guardado", profesional
         return "ok", profesional
 
 

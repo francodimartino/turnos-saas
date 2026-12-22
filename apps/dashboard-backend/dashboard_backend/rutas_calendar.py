@@ -85,6 +85,7 @@ _HTTP_POR_RESULTADO = {
     "profesional_invalido": 409,
     "google_rechazo": 502,
     "google_no_disponible": 503,
+    "no_guardado": 503,
 }
 _MENSAJES = {
     "state_invalido": "El enlace de conexión no es válido o venció. Volvé a iniciar la conexión.",
@@ -93,6 +94,7 @@ _MENSAJES = {
     "profesional_invalido": "Ese profesional no existe o está inactivo.",
     "google_rechazo": "Google no aceptó la conexión. Probá de nuevo.",
     "google_no_disponible": "No pudimos comunicarnos con Google. Probá de nuevo en un rato.",
+    "no_guardado": "No pudimos guardar la conexión. Probá de nuevo en un rato.",
 }
 
 
