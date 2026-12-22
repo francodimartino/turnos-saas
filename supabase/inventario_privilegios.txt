@@ -1,0 +1,178 @@
+# Inventario de privilegios efectivos por rol (incluye lo heredado de otros roles y de PUBLIC).
+# Generado por scripts/inventario_privilegios.py; no se edita a mano.
+# Formato: rol | tipo | objeto | privilegios
+anon | atributos | - | NOLOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,INHERIT
+authenticated | atributos | - | NOLOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,INHERIT
+bot_service | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
+bot_service | columnas | public.booking_packs | UPDATE(used_sessions)
+bot_service | columnas | public.canales_cliente | UPDATE(verificado_at)
+bot_service | columnas | public.end_customers | INSERT(phone,tenant_id); UPDATE(name,phone)
+bot_service | esquema | public | USAGE
+bot_service | funcion | public.anonymize_end_customer(p_id uuid) | EXECUTE
+bot_service | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
+bot_service | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
+bot_service | funcion | public.encolar_aviso_negocio(p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
+bot_service | funcion | public.enqueue_notification(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
+bot_service | funcion | public.find_dormant_end_customer(p_channel text, p_channel_user_id text) | EXECUTE
+bot_service | funcion | public.find_integration(p_integration_type text, p_professional_id uuid) | EXECUTE
+bot_service | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
+bot_service | funcion | public.reactivate_end_customer(p_id uuid, p_channel text, p_channel_user_id text) | EXECUTE
+bot_service | funcion | public.record_notification_attempt(p_end_customer_id uuid, p_channel text, p_template text, p_status text, p_retry_count integer, p_last_error text, p_notification_id uuid) | EXECUTE
+bot_service | funcion | public.release_expired_pending_overlaps(p_professional_id uuid, p_range tstzrange) | EXECUTE
+bot_service | funcion | public.resolve_inbound_tenant(p_channel text, p_external_key text) | EXECUTE
+bot_service | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
+bot_service | tabla | public.availability_blocks | SELECT
+bot_service | tabla | public.availability_rules | SELECT
+bot_service | tabla | public.booking_packs | SELECT
+bot_service | tabla | public.bookings | INSERT,SELECT,UPDATE
+bot_service | tabla | public.bot_sessions | DELETE,INSERT,SELECT,UPDATE
+bot_service | tabla | public.canales_cliente | INSERT,SELECT
+bot_service | tabla | public.end_customers | SELECT
+bot_service | tabla | public.inbound_messages | INSERT
+bot_service | tabla | public.notifications_log | SELECT
+bot_service | tabla | public.professional_services | SELECT
+bot_service | tabla | public.professionals | SELECT
+bot_service | tabla | public.services | SELECT
+bot_service | tabla | public.tenants | SELECT
+dashboard_service | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
+dashboard_service | columnas | public.avisos_negocio_config | INSERT(canal_email,canal_whatsapp,recibe_avisos,tenant_id,tenant_user_id); SELECT(canal_email,canal_whatsapp,recibe_avisos,tenant_id,tenant_user_id); UPDATE(canal_email,canal_whatsapp,recibe_avisos)
+dashboard_service | columnas | public.canales_cliente | UPDATE(end_customer_id,verificado_at)
+dashboard_service | columnas | public.end_customers | INSERT(email,extra_data,name,phone,tenant_id); UPDATE(email,extra_data,name,phone)
+dashboard_service | columnas | public.tenant_integrations | SELECT(created_at,id,integration_type,professional_id,tenant_id)
+dashboard_service | columnas | public.tenant_users | INSERT(auth_user_id,created_at,id,is_active,is_owner,tenant_id); SELECT(auth_user_id,created_at,id,is_active,is_owner,tenant_id); UPDATE(auth_user_id,created_at,id,is_active,is_owner,tenant_id)
+dashboard_service | columnas | public.tenants | UPDATE(settings)
+dashboard_service | esquema | public | USAGE
+dashboard_service | funcion | public.anonymize_end_customer(p_id uuid) | EXECUTE
+dashboard_service | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
+dashboard_service | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
+dashboard_service | funcion | public.consume_oauth_state_nonce(p_nonce text, p_expira timestamp with time zone) | EXECUTE
+dashboard_service | funcion | public.delete_professional_integration(p_professional_id uuid) | EXECUTE
+dashboard_service | funcion | public.encolar_aviso_negocio(p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
+dashboard_service | funcion | public.enqueue_notification(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
+dashboard_service | funcion | public.find_integration(p_integration_type text, p_professional_id uuid) | EXECUTE
+dashboard_service | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
+dashboard_service | funcion | public.get_tenant_staff_identity(p_tenant_id uuid) | EXECUTE
+dashboard_service | funcion | public.record_notification_attempt(p_end_customer_id uuid, p_channel text, p_template text, p_status text, p_retry_count integer, p_last_error text, p_notification_id uuid) | EXECUTE
+dashboard_service | funcion | public.release_expired_pending_overlaps(p_professional_id uuid, p_range tstzrange) | EXECUTE
+dashboard_service | funcion | public.store_professional_integration(p_integration_type text, p_professional_id uuid, p_config jsonb, p_secret text) | EXECUTE
+dashboard_service | funcion | public.unir_end_customers(p_principal uuid, p_absorbida uuid) | EXECUTE
+dashboard_service | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
+dashboard_service | tabla | public.availability_blocks | DELETE,INSERT,SELECT,UPDATE
+dashboard_service | tabla | public.availability_rules | DELETE,INSERT,SELECT,UPDATE
+dashboard_service | tabla | public.avisos_negocio_config | DELETE
+dashboard_service | tabla | public.booking_packs | INSERT,SELECT,UPDATE
+dashboard_service | tabla | public.bookings | INSERT,SELECT,UPDATE
+dashboard_service | tabla | public.canales_cliente | INSERT,SELECT
+dashboard_service | tabla | public.end_customers | SELECT
+dashboard_service | tabla | public.notifications_log | SELECT
+dashboard_service | tabla | public.permissions | SELECT
+dashboard_service | tabla | public.professional_services | DELETE,INSERT,SELECT,UPDATE
+dashboard_service | tabla | public.professionals | DELETE,INSERT,SELECT,UPDATE
+dashboard_service | tabla | public.services | DELETE,INSERT,SELECT,UPDATE
+dashboard_service | tabla | public.tenant_user_permissions | DELETE,INSERT,SELECT
+dashboard_service | tabla | public.tenants | SELECT
+enviador | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
+enviador | esquema | public | USAGE
+enviador | funcion | public.claim_notification_outbox(p_limit integer, p_lease_seconds integer, p_max_attempts integer) | EXECUTE
+enviador | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
+enviador | funcion | public.consultar_entregas_outbox(p_id uuid) | EXECUTE
+enviador | funcion | public.find_integration(p_integration_type text, p_professional_id uuid) | EXECUTE
+enviador | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
+enviador | funcion | public.guardar_evento_calendar(p_outbox_id uuid, p_evento_id text, p_evento_previo text) | EXECUTE
+enviador | funcion | public.leer_turno_calendar(p_outbox_id uuid) | EXECUTE
+enviador | funcion | public.record_notification_attempt(p_end_customer_id uuid, p_channel text, p_template text, p_status text, p_retry_count integer, p_last_error text, p_notification_id uuid) | EXECUTE
+enviador | funcion | public.registrar_entrega_outbox(p_id uuid, p_clave text, p_estado text, p_error text) | EXECUTE
+enviador | funcion | public.registrar_fallo_calendar(p_outbox_id uuid, p_motivo text, p_evento_id text, p_inferir_evento boolean) | EXECUTE
+enviador | funcion | public.resolve_outbox_delivery(p_outbox_id uuid) | EXECUTE
+platform_admin | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
+platform_admin | esquema | public | USAGE
+platform_admin | funcion | public.audit_chain_heads() | EXECUTE
+platform_admin | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
+platform_admin | funcion | public.cambiar_slug_tenant(p_tenant_id uuid, p_slug_nuevo text) | EXECUTE
+platform_admin | funcion | public.discard_calendar_scrub(p_tenant_id uuid, p_event_id text, p_motivo text) | EXECUTE
+platform_admin | funcion | public.get_tenant_staff_identity(p_tenant_id uuid) | EXECUTE
+platform_admin | funcion | public.store_tenant_integration(p_tenant_id uuid, p_integration_type text, p_config jsonb, p_secret text) | EXECUTE
+platform_admin | funcion | public.verify_audit_chain(p_tenant_id uuid) | EXECUTE
+platform_admin | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
+platform_admin | tabla | public.audit_log | SELECT
+platform_admin | tabla | public.notifications_log | SELECT
+platform_admin | tabla | public.platform_admins | SELECT
+platform_admin | tabla | public.platform_settings | INSERT,SELECT,UPDATE
+platform_admin | tabla | public.tenant_integrations | SELECT
+platform_admin | tabla | public.tenant_users | INSERT,SELECT,UPDATE
+platform_admin | tabla | public.tenants | INSERT,SELECT,UPDATE
+platform_admin_readonly | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
+platform_admin_readonly | columnas | public.avisos_negocio_config | SELECT(canal_email,canal_whatsapp,recibe_avisos,tenant_id,tenant_user_id)
+platform_admin_readonly | columnas | public.tenant_integrations | SELECT(created_at,id,integration_type,last_used_at,professional_id,tenant_id)
+platform_admin_readonly | columnas | public.tenant_users | SELECT(auth_user_id,created_at,id,is_active,is_owner,tenant_id)
+platform_admin_readonly | esquema | public | USAGE
+platform_admin_readonly | tabla | public.availability_blocks | SELECT
+platform_admin_readonly | tabla | public.availability_rules | SELECT
+platform_admin_readonly | tabla | public.booking_packs | SELECT
+platform_admin_readonly | tabla | public.bookings | SELECT
+platform_admin_readonly | tabla | public.canales_cliente | SELECT
+platform_admin_readonly | tabla | public.end_customers | SELECT
+platform_admin_readonly | tabla | public.notifications_log | SELECT
+platform_admin_readonly | tabla | public.permissions | SELECT
+platform_admin_readonly | tabla | public.professional_services | SELECT
+platform_admin_readonly | tabla | public.professionals | SELECT
+platform_admin_readonly | tabla | public.services | SELECT
+platform_admin_readonly | tabla | public.tenant_user_permissions | SELECT
+platform_admin_readonly | tabla | public.tenants | SELECT
+purge_job | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
+purge_job | esquema | public | USAGE
+purge_job | funcion | public.audit_chain_heads() | EXECUTE
+purge_job | funcion | public.begin_tenant_purge(p_tenant_id uuid) | EXECUTE
+purge_job | funcion | public.calendar_scrub_debe_limpiarse(p_tenant_id uuid, p_event_id text) | EXECUTE
+purge_job | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
+purge_job | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
+purge_job | funcion | public.list_calendar_scrubs_pending(p_limit integer) | EXECUTE
+purge_job | funcion | public.list_tenants_due_for_purge() | EXECUTE
+purge_job | funcion | public.mark_tenant_purged(p_tenant_id uuid) | EXECUTE
+purge_job | funcion | public.prune_inbound_messages() | EXECUTE
+purge_job | funcion | public.purge_tenant_data(p_tenant_id uuid) | EXECUTE
+purge_job | funcion | public.record_calendar_scrub_result(p_tenant_id uuid, p_event_id text, p_resuelta boolean, p_motivo text) | EXECUTE
+purge_job | funcion | public.unlink_platform_admin_accounts(p_tenant_id uuid) | EXECUTE
+purge_job | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
+scheduler_job | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
+scheduler_job | esquema | public | USAGE
+scheduler_job | funcion | public.expire_pending_bookings(p_tenant_id uuid) | EXECUTE
+scheduler_job | funcion | public.podar_datos_web_vencidos() | EXECUTE
+scheduler_job | funcion | public.prune_bot_sessions() | EXECUTE
+scheduler_job | funcion | public.prune_notification_outbox(p_retencion_dias integer) | EXECUTE
+scheduler_job | funcion | public.revert_expired_booking_changes(p_tenant_id uuid) | EXECUTE
+scheduler_job | funcion | public.tenants_con_vencimientos() | EXECUTE
+service_role | atributos | - | NOLOGIN,NOSUPERUSER,BYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,INHERIT
+service_role | esquema | public | USAGE
+supabase_auth_admin | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,CREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
+supabase_auth_admin | esquema | public | USAGE
+supabase_auth_admin | funcion | public.custom_access_token_hook(event jsonb) | EXECUTE
+web_reservas | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
+web_reservas | columnas | public.booking_packs | SELECT(id,tenant_id,used_sessions); UPDATE(used_sessions)
+web_reservas | columnas | public.canales_cliente | INSERT(canal,end_customer_id,identificador,tenant_id,verificado_at); UPDATE(verificado_at)
+web_reservas | columnas | public.codigos_web | INSERT(codigo_hash,email_hash,end_customer_id,expira_at,ip_hash,tenant_id); UPDATE(activado_at,end_customer_id,intentos,usado_at)
+web_reservas | columnas | public.end_customers | INSERT(email,name,phone,politica_aceptada_at,politica_version,tenant_id); SELECT(created_at,deleted_at,email,id,name,phone,politica_aceptada_at,politica_version,tenant_id); UPDATE(email,name,phone,politica_aceptada_at,politica_version)
+web_reservas | columnas | public.fallos_codigo_web | INSERT(email_hash,ip_hash,tenant_id)
+web_reservas | columnas | public.reservas_web_ip | INSERT(ip_hash,tenant_id)
+web_reservas | columnas | public.sesiones_web | INSERT(end_customer_id,expira_at,tenant_id,token_hash); UPDATE(codigo_verificado_at,revocada_at)
+web_reservas | columnas | public.tenants | SELECT(id,name,settings)
+web_reservas | esquema | public | USAGE
+web_reservas | funcion | public.anonymize_end_customer(p_id uuid) | EXECUTE
+web_reservas | funcion | public.encolar_aviso_negocio(p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
+web_reservas | funcion | public.enqueue_notification(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
+web_reservas | funcion | public.reclamar_clave_reserva_web(p_end_customer_id uuid, p_clave text, p_huella text, p_booking_id uuid) | EXECUTE
+web_reservas | funcion | public.registrar_pedido_codigo_global(p_email_hash text, p_limite integer) | EXECUTE
+web_reservas | funcion | public.release_expired_pending_overlaps(p_professional_id uuid, p_range tstzrange) | EXECUTE
+web_reservas | funcion | public.resolver_slug_tenant(p_slug text) | EXECUTE
+web_reservas | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
+web_reservas | tabla | public.availability_blocks | SELECT
+web_reservas | tabla | public.availability_rules | SELECT
+web_reservas | tabla | public.bookings | INSERT,SELECT,UPDATE
+web_reservas | tabla | public.canales_cliente | SELECT
+web_reservas | tabla | public.codigos_web | SELECT
+web_reservas | tabla | public.fallos_codigo_web | SELECT
+web_reservas | tabla | public.professional_services | SELECT
+web_reservas | tabla | public.professionals | SELECT
+web_reservas | tabla | public.reservas_web_ip | SELECT
+web_reservas | tabla | public.services | SELECT
+web_reservas | tabla | public.sesiones_web | SELECT
