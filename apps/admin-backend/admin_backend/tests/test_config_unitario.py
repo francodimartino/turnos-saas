@@ -3,6 +3,8 @@ import pytest
 from admin_backend.config import Config, ConfigInvalida
 
 BASE = {
+    "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",
+    "ORIGEN_CABECERA_SECRETO": "secreto-de-origen-de-prueba-0123456789",
     "ADMIN_DATABASE_URL": "postgresql://x@localhost/db?sslmode=require",
     "SUPABASE_URL": "https://p.supabase.test",
     "SUPABASE_ANON_KEY": "anon",

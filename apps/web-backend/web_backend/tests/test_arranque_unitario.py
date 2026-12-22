@@ -16,6 +16,8 @@ ENTORNO = {
     "RESEND_API_KEY": "r" * 12,
     "EMAIL_REMITENTE": "no-responder@agendemos.ar",
     "LOGIN_IP_HEADER": "CF-Connecting-IP",
+    "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",
+    "ORIGEN_CABECERA_SECRETO": "secreto-de-origen-de-prueba-0123456789",
 }
 
 

@@ -14,6 +14,8 @@ CLAVE_EMAIL = "re_" + secrets.token_hex(12)
 CLAVE_TURNSTILE = "0x" + secrets.token_hex(12)
 
 BASE = {
+    "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",
+    "ORIGEN_CABECERA_SECRETO": "secreto-de-origen-de-prueba-0123456789",
     "WEB_DATABASE_URL": "postgresql://web_reservas@127.0.0.1/db?sslmode=require",
     "WEB_ORIGIN": "https://agendemos.ar",
     "WEB_CLAVE_HMAC": CLAVE_HMAC,

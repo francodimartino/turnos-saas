@@ -151,6 +151,8 @@ async def test_los_logs_no_incluyen_email_ip_ni_token(caplog):
 
 
 ENTORNO = {
+    "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",
+    "ORIGEN_CABECERA_SECRETO": "secreto-de-origen-de-prueba-0123456789",
     "ADMIN_DATABASE_URL": "postgresql://u:p@localhost/db?sslmode=require",
     "ADMIN_READONLY_DATABASE_URL": "postgresql://ro:p@localhost/db?sslmode=require",
     "SUPABASE_URL": SUPABASE_URL,
