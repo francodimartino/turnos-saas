@@ -71,7 +71,7 @@ select greatest(1, ceil(extract(epoch from (f.created_at + interval '1 hour' - n
 from public.fallos_codigo_web f
 where f.tenant_id = $1 and f.email_hash = $2 and f.ip_hash = $3 and f.created_at > now() - interval '1 hour'
   and f.created_at >= coalesce(
-    (select max(c.activado_at) from public.codigos_web c
+    (select max(c.created_at) from public.codigos_web c
      where c.tenant_id = $1 and c.email_hash = $2 and c.activado_at is not null),
     '-infinity')
 order by f.created_at desc

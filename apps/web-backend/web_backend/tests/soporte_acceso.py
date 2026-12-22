@@ -191,7 +191,7 @@ class EstadoAcceso:
             codigos = [
                 c for c in self.codigos if self._visible(c, tenant) and c["email_hash"] == email_hash and c["activado"]
             ]
-            desde = max((c["seq_activado"] for c in codigos), default=0)
+            desde = max((c["seq"] for c in codigos), default=0)
         else:
             tenant, ip_hash, limite = args
             email_hash, desde = None, 0
