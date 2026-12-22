@@ -151,8 +151,9 @@ cookie de sesión (`HttpOnly`).
   registra) y la del navegador, solo en memoria. `ahoraDelServidor()` es la hora que usan "hoy" en los horarios y el chequeo
   de horario vencido. Con el reloj del navegador desfasado, el primer pedido puede salir con `fecha_fuera_de_rango`: su
   respuesta trae la fecha del servidor y `useHorarios` reconsulta solo con el rango correcto; si el error persiste, se
-  muestra con "Reintentar". Una cabecera ausente o inválida se ignora. Para que el navegador pueda leer `Date` entre
-  orígenes, el backend tiene que listarla en `Access-Control-Expose-Headers` (hoy solo expone `Retry-After`).
+  muestra con "Reintentar". Una cabecera ausente o inválida se ignora. El backend expone `Date` (junto con `Retry-After`)
+  en `Access-Control-Expose-Headers`, así que el navegador la lee en los pedidos entre orígenes; `test_app_unitario.py`
+  del web-backend lo fija y `useHorarios.fecha-servidor.test.ts` prueba el reintento con la fecha del servidor.
 
 ## Comandos
 
