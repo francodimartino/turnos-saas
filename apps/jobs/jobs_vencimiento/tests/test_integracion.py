@@ -175,6 +175,32 @@ class Mundo:
         )
         return turno, inicio, propuesto
 
+    async def cambio_vencido_con_original_pasado(
+        self, t: dict, cliente: uuid.UUID, *, hace: timedelta = timedelta(hours=3)
+    ) -> tuple[uuid.UUID, datetime]:
+        """Un turno confirmado cuyo horario original ya pasó y que tiene un cambio de horario pendiente vencido."""
+        turno, propuesto = uuid.uuid4(), self._inicio()
+        original = datetime.now(UTC) - hace - timedelta(days=self._dia)
+        await self.db.execute(
+            "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, "
+            "status) values ($1, $2, $3, $4, $5, tstzrange($6::timestamptz, $6::timestamptz + interval '30 minutes'), "
+            "'confirmed')",
+            turno,
+            t["tenant"],
+            cliente,
+            t["servicio"],
+            t["prof"],
+            original,
+        )
+        await self.db.execute(
+            "update public.bookings set starts_at_propuesto = $2::timestamptz, "
+            "ends_at_propuesto = $2::timestamptz + interval '30 minutes', "
+            "cambio_pendiente_expira_at = now() - interval '1 minute' where id = $1",
+            turno,
+            propuesto,
+        )
+        return turno, original
+
     async def limpiar(self) -> None:
         if not self.tenants:
             return
@@ -689,6 +715,135 @@ async def test_un_negocio_con_solo_turnos_vigentes_no_vence_nada_ni_falla(conect
     await mundo.pendiente_vigente(a, await mundo.ficha(a))
     r = await _correr(conectar_como)
     assert (r.vencidos, r.cambios_vencidos, r.fallos) == (0, 0, 0)
+
+
+# --- cambio vencido con el horario original ya pasado: el turno se cancela y se avisa ---------------------------------
+
+CAMBIO_CANCELADO = "cambio_horario_vencido_cancelado"
+AVISO_NEGOCIO_CANCELADO = "aviso_negocio_cambio_vencido_cancelado"
+
+
+async def _avisos_del_turno(db, tenant, turno):
+    return await db.fetch(
+        "select destino, template, channel, end_customer_id, status, attempts, params "
+        "from public.notification_outbox where tenant_id = $1 and params ->> 'booking_id' = $2 order by template",
+        tenant,
+        str(turno),
+    )
+
+
+async def test_un_cambio_vencido_con_el_original_pasado_cancela_el_turno_y_avisa_a_la_persona_y_al_negocio(
+    conectar_como, db_superuser, mundo
+):
+    t = await mundo.tenant()
+    cliente = await mundo.ficha(t, [("email", "p@example.com", True), ("telegram", "tg-p", True)])
+    turno, original = await mundo.cambio_vencido_con_original_pasado(t, cliente)
+
+    r = await _correr(conectar_como)
+
+    assert r.cambios_vencidos >= 1 and r.cambios_avisos_encolados >= 1
+    fila = await db_superuser.fetchrow(
+        "select status, starts_at_propuesto, ends_at_propuesto, cambio_pendiente_expira_at, "
+        "lower(time_range) as inicio from public.bookings where id = $1",
+        turno,
+    )
+    assert tuple(fila) == ("cancelled", None, None, None, original)  # el estado del cambio se limpia
+    avisos = {a["template"]: a for a in await _avisos_del_turno(db_superuser, t["tenant"], turno)}
+    assert set(avisos) == {CAMBIO_CANCELADO, AVISO_NEGOCIO_CANCELADO, "sincronizacion_calendar"}
+    persona, negocio = avisos[CAMBIO_CANCELADO], avisos[AVISO_NEGOCIO_CANCELADO]
+    assert (persona["destino"], persona["channel"], persona["end_customer_id"]) == ("cliente", "telegram", cliente)
+    assert (negocio["destino"], negocio["channel"], negocio["end_customer_id"]) == ("negocio", None, None)
+    assert {persona["status"], negocio["status"]} == {"pending"} and {persona["attempts"], negocio["attempts"]} == {0}
+    assert "inicio_propuesto" in str(persona["params"]) and "inicio" in str(negocio["params"])
+    (auditoria,) = await _auditoria(db_superuser, "booking_change_expired", [t["tenant"]])
+    assert auditoria["entity_id"] == turno and "cambio_horario_expirado_original_pasado" in auditoria["metadata"]
+
+
+async def test_el_original_pasado_se_cancela_y_el_futuro_vuelve_a_su_horario(conectar_como, db_superuser, mundo):
+    t = await mundo.tenant()
+    cliente = await mundo.ficha(t, [("telegram", "tg-borde", True)])
+    ya_paso, _ = await mundo.cambio_vencido_con_original_pasado(t, cliente)
+    futuro, _, _ = await mundo.cambio_vencido(t, cliente)
+
+    await _correr(conectar_como)
+
+    assert await _estado(db_superuser, ya_paso) == "cancelled"
+    assert await _estado(db_superuser, futuro) == "confirmed"
+    assert [a["template"] for a in await _avisos_del_turno(db_superuser, t["tenant"], futuro)] == [
+        PLANTILLA_CAMBIO_HORARIO_VENCIDO
+    ]
+
+
+async def test_una_ficha_sin_canales_cancela_y_avisa_solo_al_negocio(conectar_como, db_superuser, mundo):
+    t = await mundo.tenant()
+    cliente = await mundo.ficha(t)
+    turno, _ = await mundo.cambio_vencido_con_original_pasado(t, cliente)
+
+    await _correr(conectar_como)
+
+    assert await _estado(db_superuser, turno) == "cancelled"
+    assert {a["template"] for a in await _avisos_del_turno(db_superuser, t["tenant"], turno)} == {
+        AVISO_NEGOCIO_CANCELADO,
+        "sincronizacion_calendar",
+    }
+
+
+async def test_si_el_job_corre_dos_veces_sale_un_solo_aviso_por_turno(conectar_como, db_superuser, mundo):
+    t = await mundo.tenant()
+    cliente = await mundo.ficha(t, [("telegram", "tg-dos", True)])
+    turno, _ = await mundo.cambio_vencido_con_original_pasado(t, cliente)
+
+    await _correr(conectar_como)
+    antes = await _avisos_del_turno(db_superuser, t["tenant"], turno)
+    segunda = await _correr(conectar_como)
+
+    assert segunda.cambios_vencidos == 0
+    assert len(antes) == 3 and len(await _avisos_del_turno(db_superuser, t["tenant"], turno)) == 3
+    assert len(await _auditoria(db_superuser, "booking_change_expired", [t["tenant"]])) == 1
+
+
+async def test_dos_vencimientos_simultaneos_avisan_y_auditan_cada_turno_una_sola_vez(
+    conectar_como, db_superuser, mundo
+):
+    t = await mundo.tenant()
+    cliente = await mundo.ficha(t, [("telegram", "tg-sim", True)])
+    cancelados = [(await mundo.cambio_vencido_con_original_pasado(t, cliente))[0] for _ in range(3)]
+    revertidos = [(await mundo.cambio_vencido(t, cliente))[0] for _ in range(3)]
+
+    resultados = await asyncio.gather(
+        *[
+            ejecutar(PoolDeUnaConexion(await conectar_como("scheduler_job")), reportar=lambda *_, **__: None)
+            for _ in range(2)
+        ]
+    )
+
+    assert sum(r.cambios_vencidos for r in resultados) == 6 and all(r.fallos == 0 for r in resultados)
+    for turno in cancelados:
+        assert await _estado(db_superuser, turno) == "cancelled"
+        assert len(await _avisos_del_turno(db_superuser, t["tenant"], turno)) == 3
+    for turno in revertidos:
+        assert [a["template"] for a in await _avisos_del_turno(db_superuser, t["tenant"], turno)] == [
+            PLANTILLA_CAMBIO_HORARIO_VENCIDO
+        ]
+    filas = await _auditoria(db_superuser, "booking_change_expired", [t["tenant"]])
+    assert sorted(f["entity_id"] for f in filas) == sorted(cancelados + revertidos)
+
+
+async def test_vencer_un_negocio_no_toca_los_turnos_ni_los_avisos_de_otro(conectar_como, db_superuser, mundo):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    ca = await mundo.ficha(a, [("telegram", "tg-a2", True)])
+    cb = await mundo.ficha(b, [("telegram", "tg-b2", True)])
+    turno_a, _ = await mundo.cambio_vencido_con_original_pasado(a, ca)
+    turno_b, _ = await mundo.cambio_vencido_con_original_pasado(b, cb)
+
+    conn = await conectar_como("scheduler_job")
+    filas = await conn.fetch("select * from public.revert_expired_booking_changes($1)", a["tenant"])
+
+    assert [(f["tenant_id"], f["booking_id"]) for f in filas] == [(a["tenant"], turno_a)]
+    assert await _estado(db_superuser, turno_a) == "cancelled" and await _estado(db_superuser, turno_b) == "confirmed"
+    assert await _avisos_del_turno(db_superuser, b["tenant"], turno_b) == []
+    auditadas = await _auditoria(db_superuser, "booking_change_expired", [a["tenant"], b["tenant"]])
+    assert {f["tenant_id"] for f in auditadas} == {a["tenant"]}
 
 
 # --- poda global de los datos efímeros de la web ----------------------------------------------------------------------
