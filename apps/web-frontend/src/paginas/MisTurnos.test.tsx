@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -292,6 +292,89 @@ describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
     await screen.findByLabelText("Código");
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: "token-1" }]);
+  });
+});
+
+describe("ingreso con Turnstile: el token solo se gasta al llegar al servidor", () => {
+  let opciones: { callback: (t: string) => void; "expired-callback": () => void } | null = null;
+  const reset = vi.fn();
+
+  function activar() {
+    opciones = null;
+    reset.mockClear();
+    vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+    window.turnstile = {
+      render: vi.fn((_c: HTMLElement, o: { callback: (t: string) => void; "expired-callback": () => void }) => {
+        opciones = o;
+        return "w1";
+      }),
+      reset,
+      remove: vi.fn(),
+    };
+  }
+
+  const boton = () => screen.getByRole("button", { name: "Enviarme el código" });
+  const resolver = async (token: string) => {
+    await waitFor(() => expect(opciones).not.toBeNull());
+    act(() => opciones!.callback(token));
+    await waitFor(() => expect(boton()).toBeEnabled());
+  };
+
+  it("un email inválido no gasta el token y el reintento sale con el mismo", async () => {
+    activar();
+    const b = backend({ [MIS_TURNOS]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), "ana@");
+    await resolver("token-1");
+    await userEvent.click(boton());
+    expect(await screen.findByText(/El email no es válido/)).toBeInTheDocument();
+    expect(b.cuantas(CODIGOS)).toBe(0);
+    expect(reset).not.toHaveBeenCalled();
+    expect(boton()).toBeEnabled();
+    await userEvent.clear(screen.getByLabelText("Email"));
+    await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
+    await userEvent.click(boton());
+    await screen.findByLabelText("Código");
+    expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: "token-1" }]);
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("un email vacío tampoco lo gasta", async () => {
+    activar();
+    const b = backend({ [MIS_TURNOS]: [SIN_SESION] });
+    abrir();
+    await screen.findByLabelText("Email");
+    await resolver("token-1");
+    await userEvent.click(boton());
+    expect(await screen.findByText("Escribí tu email.")).toBeInTheDocument();
+    expect(b.cuantas(CODIGOS)).toBe(0);
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("si el servidor rechaza el pedido, el token se gastó: se reinicia y hace falta uno nuevo", async () => {
+    activar();
+    backend({ [MIS_TURNOS]: [SIN_SESION], [CODIGOS]: [errorDePrueba(400, "turnstile_invalido")] });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
+    await resolver("token-1");
+    await userEvent.click(boton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos verificar que sos una persona");
+    expect(reset).toHaveBeenCalledWith("w1");
+    expect(boton()).toBeDisabled();
+  });
+
+  it("un token vencido antes de enviar bloquea el botón hasta que llega el renovado, que es el que se manda", async () => {
+    activar();
+    const b = backend({ [MIS_TURNOS]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
+    await resolver("token-1");
+    act(() => opciones!["expired-callback"]());
+    await waitFor(() => expect(boton()).toBeDisabled());
+    await resolver("token-2");
+    await userEvent.click(boton());
+    await screen.findByLabelText("Código");
+    expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: "token-2" }]);
   });
 });
 

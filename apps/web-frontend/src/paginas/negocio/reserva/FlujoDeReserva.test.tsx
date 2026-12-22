@@ -683,6 +683,7 @@ describe("volver a elegir el horario", () => {
 describe("verificación anti-bots (Turnstile)", () => {
   interface OpcionesFalsas {
     callback: (token: string) => void;
+    "refresh-expired"?: string;
     "expired-callback": () => void;
     "error-callback": () => void;
   }
@@ -751,16 +752,73 @@ describe("verificación anti-bots (Turnstile)", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
   });
 
-  it("si el desafío vence vuelve a bloquear el envío; si el widget falla, lo avisa", async () => {
+  it("una validación local fallida no gasta el token: se corrige el email y se reintenta con el mismo", async () => {
+    activar();
+    const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
+    await llegarAlFormulario();
+    await escribirDatos("ana@");
+    await resolver("token-1");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
+    await enviarDatos();
+    expect(await screen.findByText(/El email no es válido/)).toBeInTheDocument();
+    expect(b.cuantas(CODIGOS)).toBe(0);
+    expect(reset).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled();
+    await userEvent.clear(screen.getByLabelText("Email"));
+    await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
+    await enviarDatos();
+    await screen.findByLabelText("Código");
+    expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: "token-1" }]);
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("si el desafío vence se renueva solo y, mientras tanto, se bloquea el envío", async () => {
+    activar();
+    const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
+    await llegarAlFormulario();
+    await escribirDatos();
+    await resolver("token-1");
+    expect(opciones!["refresh-expired"]).toBe("auto");
+    act(() => opciones!["expired-callback"]());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    act(() => opciones!.callback("token-2"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
+    await enviarDatos();
+    await screen.findByLabelText("Código");
+    expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: "token-2" }]);
+  });
+
+  it("si el widget falla se reinicia una vez solo; si vuelve a fallar, lo avisa sin colgar la pantalla", async () => {
     activar();
     backend({ [SESION]: [SIN_SESION] });
     await llegarAlFormulario();
     await escribirDatos();
     await resolver("token-1");
-    act(() => opciones!["expired-callback"]());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled());
+    act(() => opciones!["error-callback"]());
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/No se pudo completar la verificación anti-bots/)).not.toBeInTheDocument();
     act(() => opciones!["error-callback"]());
     expect(await screen.findByText(/No se pudo completar la verificación anti-bots/)).toBeInTheDocument();
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("Ana Pérez");
+    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
+  });
+
+  it("un token nuevo después de un error limpia el aviso y rearma el reintento automático", async () => {
+    activar();
+    backend({ [SESION]: [SIN_SESION] });
+    await llegarAlFormulario();
+    await escribirDatos();
+    await resolver("token-1");
+    act(() => opciones!["error-callback"]());
+    act(() => opciones!["error-callback"]());
+    await screen.findByText(/No se pudo completar la verificación anti-bots/);
+    act(() => opciones!.callback("token-2"));
+    await waitFor(() => expect(screen.queryByText(/No se pudo completar la verificación anti-bots/)).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled();
+    act(() => opciones!["error-callback"]());
+    expect(reset).toHaveBeenCalledTimes(2);
   });
 
   it("al pasar al código el widget se quita; al pedir otro código vuelve uno nuevo", async () => {

@@ -14,6 +14,7 @@ interface OpcionesRender {
   sitekey: string;
   callback: (token: string) => void;
   "expired-callback": () => void;
+  "refresh-expired": "auto" | "manual" | "never";
   "error-callback": () => void;
 }
 
@@ -53,13 +54,26 @@ function cargarScript(): Promise<ApiTurnstile> {
   return promesaScript;
 }
 
+/**
+ * Qué pasó con un intento de envío, para saber si el token se gastó:
+ * - `enviado`: salió y se aceptó (el token se consumió).
+ * - `sin_enviar`: la validación local lo frenó antes de salir; el token sigue vigente y se conserva.
+ * - `rechazado`: salió al servidor y no prosperó; el token se consumió y hace falta uno nuevo.
+ */
+export type ResultadoDeEnvio = "enviado" | "sin_enviar" | "rechazado";
+
+/** Cuántas veces seguidas se reinicia solo el widget ante un error antes de pedirle a la persona que recargue. */
+const REINTENTOS_ANTE_ERROR = 1;
+
 interface EstadoTurnstile {
   /** Hay site key: hay que mostrar el widget y esperar el token. */
   activo: boolean;
   /** Token vigente, o null si todavía no se resolvió el desafío (o venció). */
   token: string | null;
-  /** Pide un desafío nuevo (el token es de un solo uso: hay que reiniciar tras cada intento). */
+  /** Pide un desafío nuevo (el token es de un solo uso: hay que reiniciar tras un intento que salió al servidor). */
   reiniciar: () => void;
+  /** Aplica el resultado de un envío: solo reinicia si el token se gastó (`rechazado`); una validación local fallida lo conserva. */
+  tras: (resultado: ResultadoDeEnvio) => void;
   /** Pieza visual a incluir en el formulario (null si no está activo). */
   widget: ReactNode;
 }
@@ -71,6 +85,7 @@ export function useTurnstile(): EstadoTurnstile {
   const idWidget = useRef<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [falla, setFalla] = useState<string | null>(null);
+  const erroresSeguidos = useRef(0);
 
   useEffect(() => {
     if (!activo) return;
@@ -80,13 +95,21 @@ export function useTurnstile(): EstadoTurnstile {
         if (cancelado || !contenedor.current) return;
         idWidget.current = api.render(contenedor.current, {
           sitekey: siteKey,
+          "refresh-expired": "auto",
           callback: (t) => {
+            erroresSeguidos.current = 0;
             setToken(t);
             setFalla(null);
           },
+          // Un token vencido se renueva solo (`refresh-expired`): hasta que llega el nuevo no hay token que enviar.
           "expired-callback": () => setToken(null),
           "error-callback": () => {
             setToken(null);
+            if (erroresSeguidos.current < REINTENTOS_ANTE_ERROR && idWidget.current !== null) {
+              erroresSeguidos.current += 1;
+              window.turnstile?.reset(idWidget.current);
+              return;
+            }
             setFalla("No se pudo completar la verificación anti-bots. Recargá la página e intentá de nuevo.");
           },
         });
@@ -107,10 +130,18 @@ export function useTurnstile(): EstadoTurnstile {
     if (idWidget.current !== null) window.turnstile?.reset(idWidget.current);
   }, []);
 
+  const tras = useCallback(
+    (resultado: ResultadoDeEnvio) => {
+      if (resultado === "rechazado") reiniciar();
+    },
+    [reiniciar],
+  );
+
   return {
     activo,
     token,
     reiniciar,
+    tras,
     widget: activo ? (
       <div className="turnstile">
         <div ref={contenedor} data-testid="turnstile" />
