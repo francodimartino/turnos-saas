@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../App";
 import type { Esquemas } from "../../../api/tipos";
 import {
+  acortarTiempoMaximo,
   errorDePrueba,
   huecosDePrueba,
   IDS,
   instalarBackend,
   negocioConEquipo,
   retenida,
+  SIN_RESPUESTA,
   type RespuestaFalsa,
 } from "../../../test/falsoBackend";
 
@@ -89,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   delete window.turnstile;
@@ -840,6 +843,45 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     const [c1, c2, c3] = cuerpos(b, RESERVAS);
     expect(c2).toEqual(c1);
     expect(c3).toEqual(c1);
+  });
+
+  describe("cuando el servidor no contesta a tiempo", () => {
+    const hastaElTiempoAgotado = async (rutas: Rutas) => {
+      acortarTiempoMaximo();
+      const b = backend({ [SESION]: [CON_SESION], ...rutas });
+      await llegarAlFormulario();
+      await confirmar();
+      return b;
+    };
+
+    it("no dice que falló: avisa que no se pudo confirmar y que puede haberse hecho, en un aviso accesible", async () => {
+      await hastaElTiempoAgotado({ [RESERVAS]: SIN_RESPUESTA });
+      const alerta = await screen.findByRole("alert");
+      expect(alerta).toHaveTextContent("No pudimos confirmar tu reserva");
+      expect(alerta).toHaveTextContent("puede haberse hecho");
+      expect(alerta).not.toHaveTextContent(/tardó demasiado|no se pudo reservar/i);
+    });
+
+    it("ofrece Reintentar, Ver mis turnos y Cambiar el horario", async () => {
+      await hastaElTiempoAgotado({ [RESERVAS]: SIN_RESPUESTA });
+      await screen.findByRole("alert");
+      expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
+      expect(screen.getByRole("link", { name: "Ver mis turnos" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Cambiar el horario" })).toBeInTheDocument();
+    });
+
+    it("Reintentar vuelve a mandar la misma clave y el mismo cuerpo, y muestra el turno si ya se había creado", async () => {
+      let n = 0;
+      const b = await hastaElTiempoAgotado({
+        [RESERVAS]: (url, cuerpo) => (n++ === 0 ? SIN_RESPUESTA(url, cuerpo) : { ...reservaOut(), headers: { "Idempotent-Replayed": "true" } }),
+      });
+      await screen.findByRole("alert");
+      expect(screen.getByRole("link", { name: "Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
+      await reintentar();
+      expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+      expect(new Set(claves(b)).size).toBe(1);
+      expect(cuerpos(b, RESERVAS)[1]).toEqual(cuerpos(b, RESERVAS)[0]);
+    });
   });
 
   it("un servidor que contesta con un error que no se entiende también reintenta con la misma clave", async () => {

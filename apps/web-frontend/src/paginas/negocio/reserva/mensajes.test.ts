@@ -7,7 +7,6 @@ const api = (estado: number, codigo: string, reintentarEnSeg: number | null = nu
 describe("falloAlReservar: red y mensajes", () => {
   it.each([
     ["sin_conexion", /No hay conexión/],
-    ["tiempo_agotado", /tardó demasiado/],
     ["respuesta_invalida", /Algo salió mal/],
   ] as const)("%s se puede reintentar", (causa, esperado) => {
     expect(falloAlReservar(new ErrorRed(causa))).toMatchObject({ tipo: "reintentar", mensaje: expect.stringMatching(esperado) });
@@ -15,6 +14,16 @@ describe("falloAlReservar: red y mensajes", () => {
 
   it("nunca muestra el texto que mandó el servidor", () => {
     expect(falloAlReservar(api(500, "error_interno"))).not.toMatchObject({ mensaje: expect.stringMatching(/texto del servidor/) });
+  });
+});
+
+describe("falloAlReservar: tiempo agotado", () => {
+  it("no afirma que la reserva falló: dice que no se pudo confirmar y que puede haberse hecho", () => {
+    const f = falloAlReservar(new ErrorRed("tiempo_agotado"));
+    expect(f.tipo).toBe("incierto");
+    expect(f.mensaje).toMatch(/No pudimos confirmar tu reserva/);
+    expect(f.mensaje).toMatch(/puede haberse hecho/);
+    expect(f.mensaje).toMatch(/no se va a duplicar/);
   });
 });
 

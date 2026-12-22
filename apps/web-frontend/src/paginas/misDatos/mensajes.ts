@@ -1,4 +1,4 @@
-import { ErrorApi } from "../../api/cliente";
+import { ErrorApi, ErrorRed } from "../../api/cliente";
 import { conEspera, deRed, GENERICO } from "../../compartido/mensajesDeError";
 
 export const SESION_VENCIDA = "Tu sesión venció. Ingresá de nuevo con tu email.";
@@ -22,8 +22,16 @@ export function mensajeAlVer(e: unknown): string {
   return "No pudimos cargar tus datos. Probá de nuevo en unos instantes.";
 }
 
-/** Por qué no se pudo borrar: en todos los casos se aclara que no se tocó nada. */
+/** El servidor no contestó a tiempo: el borrado pudo haberse hecho, así que no se sabe cómo quedaron los datos. */
+export function borradoIncierto(e: unknown): boolean {
+  return e instanceof ErrorRed && e.causa === "tiempo_agotado";
+}
+
+/** Por qué no se pudo borrar: se aclara que no se tocó nada salvo ante un tiempo agotado, que no permite afirmarlo. */
 export function mensajeAlBorrar(e: unknown): string {
+  if (borradoIncierto(e)) {
+    return "No pudimos confirmar si se borraron tus datos: puede que ya se hayan borrado. Verificalo en Mis datos antes de volver a intentar.";
+  }
   const red = deRed(e);
   if (red !== null) return `${red} ${SIGUEN}`;
   if (e instanceof ErrorApi) {

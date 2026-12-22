@@ -43,7 +43,7 @@ export function instalarBackend(rutas: Record<string, ManejadorFalso | Respuesta
     if (!manejador) return respuesta({ status: 404, cuerpo: { detail: { codigo: "no_disponible", mensaje: "Este negocio no está disponible." } } });
     let r: RespuestaFalsa;
     if (typeof manejador === "function") {
-      r = await manejador(url, cuerpo);
+      r = await Promise.race([manejador(url, cuerpo), alCancelar(init?.signal)]);
     } else {
       const i = contadores[clave] ?? 0;
       contadores[clave] = i + 1;
@@ -53,6 +53,25 @@ export function instalarBackend(rutas: Record<string, ManejadorFalso | Respuesta
   });
   vi.stubGlobal("fetch", falso);
   return { llamadas, cuantas: (clave: string) => llamadas.filter((l) => l.clave === clave).length };
+}
+
+/** Como el `fetch` real, un pedido cancelado (por quien llama o por el tiempo máximo) se rechaza con un `AbortError`. */
+function alCancelar(senal: AbortSignal | null | undefined): Promise<never> {
+  return new Promise((_, rechazo) => {
+    const cortar = () => rechazo(new DOMException("Cancelado", "AbortError"));
+    if (senal?.aborted) cortar();
+    else senal?.addEventListener("abort", cortar, { once: true });
+  });
+}
+
+/** Un pedido que el backend simulado nunca contesta: solo termina cuando se agota el tiempo máximo. */
+export const SIN_RESPUESTA: ManejadorFalso = () => new Promise<RespuestaFalsa>(() => undefined);
+
+/** Hace que el tiempo máximo de un pedido (15 s) venza enseguida, sin esperar. Se deshace con `vi.restoreAllMocks()`. */
+export function acortarTiempoMaximo(): void {
+  const real = globalThis.setTimeout.bind(globalThis);
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((f: () => void, ms?: number, ...resto: unknown[]) =>
+    real(f, ms === 15_000 ? 1 : ms, ...resto)) as unknown as typeof setTimeout);
 }
 
 function respuesta(r: RespuestaFalsa): Response {

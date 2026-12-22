@@ -1,4 +1,4 @@
-import { ErrorApi } from "../../../api/cliente";
+import { ErrorApi, ErrorRed } from "../../../api/cliente";
 import { conEspera, deRed } from "../../../compartido/mensajesDeError";
 
 /** Qué pasa con la pantalla cuando `POST /reservas` falla. */
@@ -17,10 +17,18 @@ export type FalloAlReservar =
   | { tipo: "informar"; mensaje: string }
   /** El intento anterior ya no sirve (el turno terminó o la clave no corresponde): se reserva de nuevo con una clave nueva. */
   | { tipo: "nueva_clave"; mensaje: string }
+  /** El servidor no contestó a tiempo: la reserva pudo haberse hecho. Reintentar es seguro (misma clave) y Mis turnos lo confirma. */
+  | { tipo: "incierto"; mensaje: string }
   /** Falla transitoria: se puede reintentar el mismo pedido. */
   | { tipo: "reintentar"; mensaje: string };
 
 export function falloAlReservar(e: unknown): FalloAlReservar {
+  if (e instanceof ErrorRed && e.causa === "tiempo_agotado") {
+    return {
+      tipo: "incierto",
+      mensaje: "No pudimos confirmar tu reserva: puede haberse hecho. Reintentá, que no se va a duplicar el turno, o revisá en Mis turnos.",
+    };
+  }
   const red = deRed(e);
   if (red !== null) return { tipo: "reintentar", mensaje: red };
   if (e instanceof ErrorApi) {

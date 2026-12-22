@@ -330,7 +330,7 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
           </p>
         );
       case "falla":
-        return <FallaDeReserva falla={paso.falla} onElegirOtro={onElegirOtro} onReintentar={() => void ejecutar(hacerReserva)} cambiar={cambiar} enviando={ocupado} />;
+        return <FallaDeReserva slug={slug} falla={paso.falla} onElegirOtro={onElegirOtro} onReintentar={() => void ejecutar(hacerReserva)} cambiar={cambiar} enviando={ocupado} />;
       case "listo":
         return <ResultadoDeReserva reserva={paso.reserva} slug={slug} zona={zona} onTerminar={onTerminar} />;
     }
@@ -395,12 +395,14 @@ function DatosConVerificacion({
 }
 
 function FallaDeReserva({
+  slug,
   falla,
   onElegirOtro,
   onReintentar,
   cambiar,
   enviando,
 }: {
+  slug: string;
   falla: FalloAlReservar;
   onElegirOtro: (motivo: string) => void;
   onReintentar: () => void;
@@ -431,6 +433,17 @@ function FallaDeReserva({
             <button type="button" className="boton" disabled={enviando} onClick={onReintentar}>
               Reintentar
             </button>
+            {cambiar}
+          </>
+        )}
+        {falla.tipo === "incierto" && (
+          <>
+            <button type="button" className="boton" disabled={enviando} onClick={onReintentar}>
+              Reintentar
+            </button>
+            <Link to={`/${slug}/mis-turnos`} className="boton boton-secundario">
+              Ver mis turnos
+            </Link>
             {cambiar}
           </>
         )}
