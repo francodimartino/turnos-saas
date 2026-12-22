@@ -183,9 +183,8 @@ select is(
       where has_column_privilege(r.rol, 'public.end_customers', 'politica_version', p.priv)
          or has_column_privilege(r.rol, 'public.end_customers', 'politica_aceptada_at', p.priv)
   ) x),
-  'bot_service:INSERT,bot_service:SELECT,bot_service:UPDATE,dashboard_service:INSERT,dashboard_service:SELECT,'
-    || 'dashboard_service:UPDATE,platform_admin_readonly:SELECT',
-  'grants exactos sobre las columnas de la política en end_customers (los de la tabla, sin extras)');
+  'bot_service:SELECT,dashboard_service:SELECT,platform_admin_readonly:SELECT',
+  'grants exactos sobre las columnas de la política en end_customers: los tres roles solo leen');
 
 -- ---------------------------------------------------------------------------
 -- Aislamiento con roles reales. Los roles de aplicación no tienen grants (son tablas de la web), así que se
@@ -275,12 +274,12 @@ select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000000a1',
   'bot_service del tenant A no lee la política aceptada por una ficha de B');
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000000a1',
   $$with u as (update public.end_customers set politica_version = 'hack', politica_aceptada_at = now()
-                where id = '00000000-0000-0000-0000-00000000b001' returning 1) select count(*)::text from u$$), '0',
-  'dashboard_service del tenant A no actualiza la política de una ficha de B');
+                where id = '00000000-0000-0000-0000-00000000b001' returning 1) select count(*)::text from u$$), 'err 42501',
+  'dashboard_service no actualiza la política de ninguna ficha (permiso denegado por columna)');
 select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000000a1',
   $$with u as (update public.end_customers set politica_version = null, politica_aceptada_at = null
-                where id = '00000000-0000-0000-0000-00000000b001' returning 1) select count(*)::text from u$$), '0',
-  'bot_service del tenant A no borra la política de una ficha de B');
+                where id = '00000000-0000-0000-0000-00000000b001' returning 1) select count(*)::text from u$$), 'err 42501',
+  'bot_service no borra la política de ninguna ficha (permiso denegado por columna)');
 select is(
   (select politica_version = 'v7' and politica_aceptada_at = '2026-03-01 10:00+00'::timestamptz
      from public.end_customers where id = '00000000-0000-0000-0000-00000000b001'),
