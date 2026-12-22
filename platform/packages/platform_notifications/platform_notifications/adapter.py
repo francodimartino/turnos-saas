@@ -54,4 +54,5 @@ class BotAdapter(ABC):
     @staticmethod
     @abstractmethod
     def parsear_update(payload: Any) -> MensajeEntrante | None:
-        """Normaliza el update entrante del proveedor; `None` si no es un mensaje ni un botón soportado."""
+        """Normaliza el update entrante del proveedor; `None` si es válido pero no es un mensaje ni un botón soportado.
+        Un update que no cumple el esquema del proveedor levanta `UpdateInvalido`."""

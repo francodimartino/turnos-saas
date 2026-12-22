@@ -13,6 +13,7 @@ from platform_secrets import Secreto
 
 from platform_notifications.adapter import BotAdapter, Boton, MensajeEntrante
 from platform_notifications.errores import ErrorEnvio
+from platform_notifications.esquema_telegram import ChatTelegram, validar_update
 
 BASE_URL_OFICIAL = "https://api.telegram.org"
 VAR_BASE_URL = "TELEGRAM_API_BASE_URL"
@@ -114,57 +115,45 @@ class TelegramAdapter(BotAdapter):
         return ErrorEnvio(codigo, descripcion, estado_http=respuesta.status_code, retry_after=retry_after)
 
     @staticmethod
-    def _es_privado(chat: Any) -> bool:
+    def _es_privado(chat: ChatTelegram | None) -> bool:
         """Solo se atienden chats privados: grupos, supergrupos y canales se descartan (el bot es 1 a 1)."""
-        return not isinstance(chat, dict) or chat.get("type", "private") == "private"
+        return chat is None or chat.type == "private"
 
     @staticmethod
     def parsear_update(payload: Any) -> MensajeEntrante | None:
-        if not isinstance(payload, dict):
-            return None
-        update_id = str(payload.get("update_id", ""))
-        mensaje = payload.get("message")
-        if isinstance(mensaje, dict) and isinstance(mensaje.get("text"), str):
-            chat, autor = mensaje.get("chat"), mensaje.get("from")
-            if isinstance(chat, dict) and "id" in chat:
-                if not TelegramAdapter._es_privado(chat):
-                    return None
-                chat_id = str(chat["id"])
-                usuario = str(autor["id"]) if isinstance(autor, dict) and "id" in autor else chat_id
-                return MensajeEntrante("telegram", chat_id, usuario, update_id, texto=mensaje["text"])
-        if isinstance(mensaje, dict) and isinstance(mensaje.get("contact"), dict):
-            chat, autor = mensaje.get("chat"), mensaje.get("from")
-            if isinstance(chat, dict) and "id" in chat and isinstance(autor, dict) and "id" in autor:
-                if not TelegramAdapter._es_privado(chat):
-                    return None
-                contacto = mensaje["contact"]
-                telefono = contacto.get("phone_number")
-                # Solo vale el contacto propio: Telegram informa el `user_id` del dueño del contacto, y un
-                # contacto reenviado de otra persona (o sin dueño) no prueba que el número sea del remitente.
-                propio = isinstance(telefono, str) and str(contacto.get("user_id")) == str(autor["id"])
-                return MensajeEntrante(
-                    "telegram",
-                    str(chat["id"]),
-                    str(autor["id"]),
-                    update_id,
-                    telefono_compartido=telefono if propio else None,
-                )
-        callback = payload.get("callback_query")
-        if isinstance(callback, dict) and isinstance(callback.get("data"), str):
-            origen_mensaje = callback.get("message")
-            origen = origen_mensaje.get("chat") if isinstance(origen_mensaje, dict) else None
+        """El mensaje que el bot atiende, `None` si el update es válido pero no se atiende (otro tipo de evento, un
+        chat que no es privado) o `UpdateInvalido` si no cumple el esquema (`esquema_telegram`)."""
+        update = validar_update(payload)
+        update_id = str(update.update_id)
+        mensaje = update.message
+        if mensaje is not None and mensaje.text is not None:
+            if not TelegramAdapter._es_privado(mensaje.chat):
+                return None
+            chat_id = str(mensaje.chat.id)
+            usuario = str(mensaje.de.id) if mensaje.de is not None else chat_id
+            return MensajeEntrante("telegram", chat_id, usuario, update_id, texto=mensaje.text)
+        if mensaje is not None and mensaje.contact is not None and mensaje.de is not None:
+            if not TelegramAdapter._es_privado(mensaje.chat):
+                return None
+            contacto = mensaje.contact
+            # Solo vale el contacto propio: Telegram informa el `user_id` del dueño del contacto, y un
+            # contacto reenviado de otra persona (o sin dueño) no prueba que el número sea del remitente.
+            propio = contacto.user_id is not None and contacto.user_id == mensaje.de.id
+            return MensajeEntrante(
+                "telegram",
+                str(mensaje.chat.id),
+                str(mensaje.de.id),
+                update_id,
+                telefono_compartido=contacto.phone_number if propio else None,
+            )
+        boton = update.callback_query
+        if boton is not None and boton.data is not None:
+            origen = boton.message.chat if boton.message is not None else None
             if not TelegramAdapter._es_privado(origen):
                 return None
-            autor = callback.get("from")
-            if isinstance(autor, dict) and "id" in autor:
-                usuario = str(autor["id"])
-                chat_id = str(origen["id"]) if isinstance(origen, dict) and "id" in origen else usuario
-                return MensajeEntrante(
-                    "telegram",
-                    chat_id,
-                    usuario,
-                    update_id,
-                    callback_data=callback["data"],
-                    callback_id=str(callback["id"]) if "id" in callback else None,
-                )
+            usuario = str(boton.de.id)
+            chat_id = str(origen.id) if origen is not None else usuario
+            return MensajeEntrante(
+                "telegram", chat_id, usuario, update_id, callback_data=boton.data, callback_id=boton.id
+            )
         return None

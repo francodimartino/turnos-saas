@@ -8,10 +8,13 @@ Orden de cada request (no se altera: cada paso depende del anterior):
 2. `tenant_tx`: abre la transacción y fija `app.current_tenant_id` con `set local`.
 3. `get_integration_secret(integration_id)` y comparación en tiempo constante del header
    `X-Telegram-Bot-Api-Secret-Token`: si no coincide, 401 y rollback (no queda ninguna marca).
-4. Deduplicación: `insert into inbound_messages ... on conflict do nothing`; si no insertó, ya se procesó: 200.
-5. Se procesa en la MISMA transacción que la marca: si algo falla, el rollback borra la marca, se responde 500
+4. El update se valida contra un esquema (`platform_notifications.esquema_telegram`): vacío, ilegible, con tipos
+   erróneos o sin campos requeridos se descarta con 200, sin marca y registrado (`motivo=payload_invalido`), nunca con
+   500; los campos de más se ignoran.
+5. Deduplicación: `insert into inbound_messages ... on conflict do nothing`; si no insertó, ya se procesó: 200.
+6. Se procesa en la MISMA transacción que la marca: si algo falla, el rollback borra la marca, se responde 500
    y la reentrega del canal se reprocesa.
-6. Las respuestas se envían después del commit (como `BackgroundTasks`, con reintentos y registro). Los avisos de
+7. Las respuestas se envían después del commit (como `BackgroundTasks`, con reintentos y registro). Los avisos de
    turno (`Respuesta.outbox_turno`) se encolan antes del commit en `notification_outbox`. Si la ficha tiene como
    único canal verificado un Telegram, el envío cierra la fila (`sent`/`failed`); si el proceso muere antes de
    cerrarla, queda `pending` y la envía el servicio enviador. Con cualquier otro canal verificado (email, WhatsApp
@@ -39,6 +42,7 @@ from platform_notifications import (
     RegistradorFuncion,
     RegistradorIntentos,
     TelegramAdapter,
+    UpdateInvalido,
     programar_envio,
 )
 from platform_secrets import AccesoSecretoDenegado, Secreto, crear_almacen
@@ -155,9 +159,11 @@ async def _correr_posteriores(recursos: Recursos, acciones: list) -> None:
 
 
 async def _leer_json(request: Request) -> Any:
+    """El cuerpo decodificado, o `None` si no es JSON legible (vacío, bytes inválidos o anidado que desborda el
+    parser: `RecursionError` no es un `ValueError`)."""
     try:
         return json.loads(await request.body())
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 
@@ -211,7 +217,16 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
                     token, esperado = credencial
                     if not _coincide(request.headers.get(CABECERA_SECRET), esperado):
                         raise _NoAutorizado
-                    mensaje = TelegramAdapter.parsear_update(await _leer_json(request))
+                    try:
+                        mensaje = TelegramAdapter.parsear_update(await _leer_json(request))
+                    except UpdateInvalido as invalido:
+                        # Telegram reintentaría para siempre un cuerpo que no va a cambiar: 200, sin marca y sin
+                        # contenido en el registro (solo el camino de los campos con problema).
+                        logger.warning(
+                            "update_descartado",
+                            extra={"motivo": "payload_invalido", "campos_invalidos": invalido.campos},
+                        )
+                        return Response(status_code=200)
                     if mensaje is None or not mensaje.update_id:
                         logger.info("update_descartado", extra={"motivo": "no_soportado"})
                         return Response(status_code=200)

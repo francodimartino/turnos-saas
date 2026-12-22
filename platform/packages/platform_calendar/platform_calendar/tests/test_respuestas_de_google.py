@@ -93,7 +93,16 @@ async def test_un_token_con_forma_invalida_es_un_error_de_oauth(config, almacen,
     assert integracion not in servicio._tokens  # nada inválido llega a la caché
 
 
-@pytest.mark.parametrize("contenido", [b"", b"no es json", b"\xff\xfe", b"[" * 100_000, b"{" + b'"a":' * 50_000])
+@pytest.mark.parametrize(
+    "contenido",
+    [
+        pytest.param(b"", id="vacio"),
+        pytest.param(b"no es json", id="no_es_json"),
+        pytest.param(b"\xff\xfe", id="bytes_basura"),
+        pytest.param(b"[" * 100_000, id="listas_anidadas"),
+        pytest.param(b"{" + b'"a":' * 50_000, id="objetos_anidados"),
+    ],
+)
 async def test_un_cuerpo_ilegible_o_con_anidado_absurdo_es_un_error_de_oauth(config, almacen, contenido):
     integracion = await _con_integracion(almacen)
     servicio = _servicio(config, almacen, _respuesta_con(contenido=contenido))
@@ -101,7 +110,7 @@ async def test_un_cuerpo_ilegible_o_con_anidado_absurdo_es_un_error_de_oauth(con
         await servicio.token_de_acceso(integracion)
 
 
-async def test_un_cuerpo_enorme_de_token_se_rechaza_sin_leerlo_entero(config, almacen):
+async def test_un_cuerpo_enorme_de_token_se_rechaza(config, almacen):
     integracion = await _con_integracion(almacen)
     enorme = json.dumps({"access_token": "at", "expires_in": 3600, "relleno": "x" * 3_000_000}).encode()
     servicio = _servicio(config, almacen, _respuesta_con(contenido=enorme))
