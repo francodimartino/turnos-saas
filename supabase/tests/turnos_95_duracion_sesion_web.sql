@@ -45,11 +45,13 @@ insert into public.end_customers (id, tenant_id, name) values
   ('00000000-0000-0000-0000-00000000a451', '00000000-0000-0000-0000-0000000045a1', 'Ana'),
   ('00000000-0000-0000-0000-00000000b451', '00000000-0000-0000-0000-0000000045b1', 'Beto');
 
--- Sesiones con fechas fijadas a mano (el superusuario puede escribir created_at y ultimo_uso_at)
+-- Sesiones con fechas fijadas a mano (el superusuario puede escribir created_at y ultimo_uso_at). La '4' lleva un
+-- expira_at posterior, para que solo el tope de 30 días desde la creación pueda vencerla.
 insert into public.sesiones_web
   (tenant_id, end_customer_id, token_hash, created_at, ultimo_uso_at, expira_at, codigo_verificado_at, revocada_at)
 select '00000000-0000-0000-0000-0000000045a1', '00000000-0000-0000-0000-00000000a451', repeat(t, 64),
-       now() - creada, now() - uso, now() - creada + interval '30 days', now() - interval '3 days', revocada
+       now() - creada, now() - uso, case when t = '4' then now() + interval '1 day' else now() - creada + interval '30 days' end,
+       now() - interval '3 days', revocada
   from (values
     ('1', interval '20 days',          interval '13 days 23 hours', null::timestamptz),
     ('2', interval '20 days',          interval '14 days',          null),
