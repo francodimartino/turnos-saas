@@ -75,6 +75,7 @@ from turnos_negocio import (
     PLANTILLA_SINCRONIZACION_CALENDARIO,
     ParametrosDeAvisoInvalidos,
     asunto_aviso_turno,
+    asunto_con_negocio,
     mensaje_aviso_turno,
     validar_parametros_del_aviso,
 )
@@ -368,7 +369,8 @@ class ProcesadorOutbox:
             d for d in entregables if not d["entregado"] and _fallo_permanente_registrado(entregas.get(d["clave"]))
         ]
         pendientes = [d for d in entregables if d not in ya_entregados and d not in con_fallo_permanente]
-        asunto = asunto_aviso_turno(fila["template"]) or "Aviso de turno"
+        # el nombre sale de `resolve_outbox_delivery`, que siempre devuelve el del negocio de la fila
+        asunto = asunto_con_negocio(asunto_aviso_turno(fila["template"]) or "Aviso de turno", turno["negocio_nombre"])
         resultados = await self._enviar_a_todos(fila, pendientes, texto, asunto, credenciales)
         return await self._cerrar_fila(fila, resultados, len(ya_entregados), len(con_fallo_permanente))
 

@@ -535,15 +535,36 @@ async def test_un_aviso_al_negocio_sale_por_email_al_personal_configurado_sin_to
     d = await negocios()
     await _negocio_con_personal(db_superuser, d, 2)
     id_ = await _encolar_negocio(db_superuser, d)
+    nombre = await db_superuser.fetchval("select name from public.tenants where id = $1", d["tenant"])
     bot, correo = BotApi(), CorreoSimulado()
     await _enviador(await conectar_como("enviador"), bot, correo).ciclo(asyncio.Event())
     assert bot.pedidos == [] and len(correo.enviados) == 2
-    assert {a for _, a, _ in correo.enviados} == {"Nueva reserva"}
+    assert {a for _, a, _ in correo.enviados} == {f"Nueva reserva · {nombre}"}
     assert (await _fila(db_superuser, id_))["status"] == "sent"
     assert (
         await db_superuser.fetchval("select count(*) from public.notifications_log where tenant_id = $1", d["tenant"])
         == 0
     )
+
+
+async def test_el_asunto_del_email_lleva_el_nombre_de_su_negocio_saneado_y_nunca_el_del_otro(
+    conectar_como, db_superuser, negocios
+):
+    d, otro = await negocios(), await negocios()
+    await db_superuser.execute(
+        "update public.tenants set name = $2 where id = $1", d["tenant"], 'Sol & "Luna" <b>\r\nBcc: x@y.test 💅'
+    )
+    await db_superuser.execute("update public.tenants set name = 'Otro Negocio' where id = $1", otro["tenant"])
+    await _negocio_con_personal(db_superuser, d, 1)
+    await _negocio_con_personal(db_superuser, otro, 1)
+    await _encolar_negocio(db_superuser, d)
+    await _encolar_negocio(db_superuser, otro)
+    bot, correo = BotApi(), CorreoSimulado()
+    await _enviador(await conectar_como("enviador"), bot, correo).ciclo(asyncio.Event())
+    de_d = [a for dest, a, _ in correo.enviados if d["tenant"].hex[:8] in dest]
+    de_otro = [a for dest, a, _ in correo.enviados if otro["tenant"].hex[:8] in dest]
+    assert de_d == ['Nueva reserva · Sol & "Luna" <b> Bcc: x@y.test 💅']
+    assert de_otro == ["Nueva reserva · Otro Negocio"]
 
 
 async def _turno_con_cambio_vencido_y_original_pasado(db, d) -> uuid.UUID:
