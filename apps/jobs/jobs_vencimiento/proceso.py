@@ -1,9 +1,9 @@
-"""Vencimiento de turnos `pending`, de cambios de horario pendientes y poda de sesiones del bot (ARCHITECTURE.md
-§5.4.1, §3.2, §6.1, §6.4).
+"""Vencimiento de turnos `pending`, de cambios de horario pendientes y poda de sesiones del bot, del outbox y de los
+datos efímeros de la web (ARCHITECTURE.md §5.4.1, §3.2, §6.1, §6.4).
 
 `scheduler_job` no tiene grants sobre ninguna tabla: todo pasa por funciones SECURITY DEFINER
 (`tenants_con_vencimientos`, `expire_pending_bookings`, `revert_expired_booking_changes`, `prune_bot_sessions`,
-`prune_notification_outbox`). Este módulo no ejecuta SQL propio sobre tablas.
+`prune_notification_outbox`, `podar_datos_web_vencidos`). Este módulo no ejecuta SQL propio sobre tablas.
 
 El job vence y encola; no envía nada. Un negocio por vez: primero lista los negocios con algo para vencer
 (`tenants_con_vencimientos`) y, por cada uno y en su propia transacción, 1) vence sus turnos `pending` cuyo
@@ -11,10 +11,12 @@ El job vence y encola; no envía nada. Un negocio por vez: primero lista los neg
 el aviso `turno_vencido` queda encolado en el outbox para toda ficha vigente con al menos un canal verificado de un
 tenant activo, con el primer intento inmediato; 2) revierte sus cambios de horario pendientes vencidos
 (`revert_expired_booking_changes(tenant_id)`): el turno conserva su horario original y el aviso
-`cambio_horario_vencido` se encola igual. Después, para toda la base, poda las sesiones del bot y las filas ya
-cerradas del outbox. Quien reclama las filas y las envía por todos los canales verificados es el servicio enviador: el
-job no reclama el outbox, no habla con Telegram ni con email y no lee credenciales ni datos de clientes (las funciones
-solo le devuelven ids de turno y de fila).
+`cambio_horario_vencido` se encola igual. Después, para toda la base, poda las sesiones del bot, las filas ya
+cerradas del outbox y los datos efímeros de la web de todos los negocios, tengan tráfico o no
+(`podar_datos_web_vencidos`: códigos, registro de reservas por IP y fallos de código a la hora; claves de
+reserva a las 24 horas), cada una en su propia transacción. Quien reclama las filas y las envía por todos los
+canales verificados es el servicio enviador: el job no reclama el outbox, no habla con Telegram ni con email
+y no lee credenciales ni datos de clientes (las funciones solo le devuelven ids de turno y de fila).
 
 Cada paso de cada negocio se aísla: si uno falla se reporta y se loguea con su `tenant_id` (solo el tipo del error, sin
 datos personales) y los demás negocios y pasos siguen, y el job termina con código 1 para que Render envíe el email de
@@ -46,6 +48,9 @@ CRON_POR_DEFECTO = "*/15 * * * *"
 _MARGEN_MINUTOS = 5
 _DURACION_MAXIMA_MINUTOS = 12
 
+# Poda global de los datos efímeros de la web: sin parámetros, devuelve cuántas filas borró de cada tabla.
+SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves from public.podar_datos_web_vencidos()"
+
 Reportar = Callable[..., None]
 
 
@@ -59,6 +64,10 @@ class Resultado:
     cambios_sin_aviso: int = 0
     sesiones_borradas: int = 0
     outbox_podadas: int = 0
+    web_codigos_borrados: int = 0  # poda global de la web: códigos de verificación vencidos
+    web_reservas_ip_borradas: int = 0
+    web_fallos_borrados: int = 0  # intentos fallidos de código ya fuera de su ventana
+    web_claves_borradas: int = 0  # claves de idempotencia de reservas de más de 24 horas
     fallos: int = 0
 
     @property
@@ -160,6 +169,16 @@ async def ejecutar(
             )
     except Exception as error:  # noqa: BLE001
         _fallo(r, reportar, "no se pudo podar el outbox de avisos", error)
+    try:
+        async with pool.acquire() as conn:
+            borrados = await conn.fetchrow(SQL_PODA_WEB)
+        if borrados:
+            r.web_codigos_borrados = int(borrados["codigos"] or 0)
+            r.web_reservas_ip_borradas = int(borrados["reservas_ip"] or 0)
+            r.web_fallos_borrados = int(borrados["fallos"] or 0)
+            r.web_claves_borradas = int(borrados["claves"] or 0)
+    except Exception as error:  # noqa: BLE001 - la poda de la web es independiente: lo anterior ya quedó hecho
+        _fallo(r, reportar, "no se pudo podar los datos efímeros de la web", error)
     log.info(
         "vencimiento_terminado",
         extra={
@@ -172,6 +191,10 @@ async def ejecutar(
             "fallos": r.fallos,
             "sesiones_borradas": r.sesiones_borradas,
             "outbox_podadas": r.outbox_podadas,
+            "web_codigos_borrados": r.web_codigos_borrados,
+            "web_reservas_ip_borradas": r.web_reservas_ip_borradas,
+            "web_fallos_borrados": r.web_fallos_borrados,
+            "web_claves_borradas": r.web_claves_borradas,
         },
     )
     return r

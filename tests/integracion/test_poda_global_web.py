@@ -238,3 +238,28 @@ async def test_aislamiento_entre_negocios_con_los_roles_reales(conectar_como, es
     assert await _contar(db_superuser, "fallos_codigo_web", escenario["b"]) == 2
     assert await _contar(db_superuser, "reservas_web_ip", escenario["b"]) == 2
     assert await _contar(db_superuser, "claves_reserva_web", escenario["b"]) == 4
+
+
+async def test_cada_corrida_borra_como_maximo_cien_lotes_por_tabla_y_la_siguiente_sigue(
+    conectar_como, escenario, db_superuser
+):
+    """Tope de 100 lotes de 1000 filas por tabla y por corrida: lo que sobra lo borra la corrida siguiente."""
+    await db_superuser.execute("set session_replication_role = replica")
+    try:
+        await db_superuser.execute(
+            "insert into public.reservas_web_ip (tenant_id, ip_hash, created_at) "
+            "select $1, repeat('3', 64), now() - interval '2 hours' from generate_series(1, 100500)",
+            escenario["a"],
+        )
+    finally:
+        await db_superuser.execute("set session_replication_role = origin")
+    job = await conectar_como("scheduler_job")
+
+    primera = await job.fetchrow(PODAR)
+    assert primera["reservas_ip"] == 100_000  # 100 lotes de 1000: el tope
+    assert await _contar(db_superuser, "reservas_web_ip", escenario["a"]) == 500
+
+    segunda = await job.fetchrow(PODAR)
+    assert segunda["reservas_ip"] == 500
+    assert await _contar(db_superuser, "reservas_web_ip", escenario["a"]) == 0
+    assert (await job.fetchrow(PODAR))["reservas_ip"] == 0

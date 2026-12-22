@@ -165,6 +165,10 @@ class Mundo:
             await self.db.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", self.tenants)
             await self.db.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
             for tabla in (
+                "claves_reserva_web",
+                "codigos_web",
+                "reservas_web_ip",
+                "fallos_codigo_web",
                 "notification_outbox",
                 "notifications_log",
                 "bookings",
@@ -667,3 +671,105 @@ async def test_un_negocio_con_solo_turnos_vigentes_no_vence_nada_ni_falla(conect
     await mundo.pendiente_vigente(a, await mundo.ficha(a))
     r = await _correr(conectar_como)
     assert (r.vencidos, r.cambios_vencidos, r.fallos) == (0, 0, 0)
+
+
+# --- poda global de los datos efímeros de la web ----------------------------------------------------------------------
+
+TABLAS_WEB = ("codigos_web", "reservas_web_ip", "fallos_codigo_web", "claves_reserva_web")
+HUELLA = "a" * 64
+
+
+async def _sembrar_web(db, t: dict, cliente: uuid.UUID, *, vencidas: int = 2) -> None:
+    """`vencidas` filas viejas (2 horas; 3 días las claves) y una vigente en cada tabla efímera de la web."""
+    await db.execute("set session_replication_role = replica")
+    try:
+        for i in range(vencidas + 1):
+            vieja = i < vencidas
+            edad = "interval '2 hours'" if vieja else "interval '5 minutes'"
+            edad_clave = "interval '3 days'" if vieja else "interval '1 minute'"
+            await db.execute(
+                "insert into public.codigos_web (tenant_id, email_hash, codigo_hash, created_at, expira_at) "
+                f"values ($1, repeat('1', 64), repeat('2', 64), now() - {edad}, now() - {edad} + interval '5 minutes')",  # noqa: S608
+                t["tenant"],
+            )
+            await db.execute(
+                "insert into public.reservas_web_ip (tenant_id, ip_hash, created_at) "
+                f"values ($1, repeat('3', 64), now() - {edad})",  # noqa: S608
+                t["tenant"],
+            )
+            await db.execute(
+                "insert into public.fallos_codigo_web (tenant_id, email_hash, ip_hash, created_at) "
+                f"values ($1, repeat('4', 64), repeat('5', 64), now() - {edad})",  # noqa: S608
+                t["tenant"],
+            )
+            await db.execute(
+                "insert into public.claves_reserva_web (tenant_id, end_customer_id, clave, booking_id, huella, "
+                f"created_at) values ($1, $2, $3, gen_random_uuid(), $4, now() - {edad_clave})",  # noqa: S608
+                t["tenant"],
+                cliente,
+                f"clave-poda-{i:04d}",
+                HUELLA,
+            )
+    finally:
+        await db.execute("set session_replication_role = origin")
+
+
+async def _contar_web(db, t: dict) -> dict:
+    return {
+        tabla: await db.fetchval(f"select count(*) from public.{tabla} where tenant_id = $1", t["tenant"])  # noqa: S608
+        for tabla in TABLAS_WEB
+    }
+
+
+async def test_una_corrida_poda_los_datos_web_vencidos_de_negocios_sin_trafico_y_repetirla_no_borra_mas(
+    conectar_como, db_superuser, mundo, caplog
+):
+    a, b = await mundo.tenant(), await mundo.tenant()
+    ca, cb = await mundo.ficha(a), await mundo.ficha(b)
+    await _sembrar_web(db_superuser, a, ca, vencidas=2)
+    await _sembrar_web(db_superuser, b, cb, vencidas=3)
+
+    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+        r = await _correr(conectar_como)
+
+    # se borró lo de los dos negocios (puede sumarse lo de otros datos de la base de prueba, nunca menos)
+    assert r.web_codigos_borrados >= 5 and r.web_reservas_ip_borradas >= 5
+    assert r.web_fallos_borrados >= 5 and r.web_claves_borradas >= 5
+    for negocio in (a, b):
+        assert await _contar_web(db_superuser, negocio) == dict.fromkeys(TABLAS_WEB, 1)  # solo queda la vigente
+    (resumen,) = [x for x in caplog.records if x.getMessage() == "vencimiento_terminado"]
+    assert resumen.web_claves_borradas == r.web_claves_borradas
+    assert str(a["tenant"]) not in caplog.text and str(b["tenant"]) not in caplog.text
+
+    otra = await _correr(conectar_como)
+    assert (
+        otra.web_codigos_borrados,
+        otra.web_reservas_ip_borradas,
+        otra.web_fallos_borrados,
+        otra.web_claves_borradas,
+    ) == (0, 0, 0, 0)
+    for negocio in (a, b):
+        assert await _contar_web(db_superuser, negocio) == dict.fromkeys(TABLAS_WEB, 1)
+
+
+async def test_sin_datos_web_vencidos_la_poda_no_borra_nada_ni_falla(conectar_como, db_superuser, mundo):
+    a = await mundo.tenant()
+    await _sembrar_web(db_superuser, a, await mundo.ficha(a), vencidas=0)
+    await _correr(conectar_como)  # deja la base sin vencidos de otras pruebas
+    r = await _correr(conectar_como)
+    assert (r.web_codigos_borrados, r.web_reservas_ip_borradas, r.web_fallos_borrados, r.web_claves_borradas) == (
+        0,
+        0,
+        0,
+        0,
+    )
+    assert await _contar_web(db_superuser, a) == dict.fromkeys(TABLAS_WEB, 1)
+
+
+async def test_el_job_con_el_rol_real_no_puede_leer_ni_borrar_las_tablas_web_por_su_cuenta(conectar_como):
+    conn = await conectar_como("scheduler_job")
+    for tabla in TABLAS_WEB:
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await conn.fetchval(f"select count(*) from public.{tabla}")  # noqa: S608
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await conn.execute(f"delete from public.{tabla}")  # noqa: S608

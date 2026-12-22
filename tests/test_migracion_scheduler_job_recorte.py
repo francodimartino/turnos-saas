@@ -31,6 +31,7 @@ CONSERVADAS = {
     "revert_expired_booking_changes",
     "prune_bot_sessions",
     "prune_notification_outbox",
+    "podar_datos_web_vencidos",
 }
 
 
