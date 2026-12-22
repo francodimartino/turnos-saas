@@ -707,7 +707,7 @@ async def _sembrar_web(db, t: dict, cliente: uuid.UUID, *, vencidas: int = 2) ->
                 f"created_at) values ($1, $2, $3, gen_random_uuid(), $4, now() - {edad_clave})",  # noqa: S608
                 t["tenant"],
                 cliente,
-                f"clave-{i}",
+                f"clave-poda-{i:04d}",
                 HUELLA,
             )
     finally:
