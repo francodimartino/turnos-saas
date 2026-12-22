@@ -6,6 +6,7 @@ La prueba con base real (restaurar una copia anterior y reaplicar) está en
 
 import importlib.util
 import json
+import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ UTC = timezone.utc  # noqa: UP017  (compatible con Python 3.10)
 def _cargar():
     spec = importlib.util.spec_from_file_location("reaplicar_borrados", RAIZ / "scripts" / "reaplicar_borrados.py")
     modulo = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = modulo  # los dataclasses del script resuelven sus anotaciones por el módulo
     spec.loader.exec_module(modulo)
     return modulo
 
@@ -152,7 +154,7 @@ async def test_leer_el_plan_pasa_la_fecha_y_arma_el_plan(rb):
     class Auditoria(ConexionFalsa):
         async def fetch(self, sql, *args):
             self.sentencias.append((sql, args))
-            return [_anon(T1, a, 1)] if "anonymize_end_customer" in sql else [_purga(T2, 2)]
+            return [_purga(T2, 2)] if "tenant_purge_step" in sql else [_anon(T1, a, 1)]
 
     con = Auditoria()
     plan = await rb.leer_plan(con, DESDE)
@@ -202,8 +204,8 @@ async def test_aplicar_usa_las_funciones_con_el_negocio_en_contexto(rb):
     ("error", "estado", "motivo"),
     [
         (ErrorBase("42501", "tenant mismatch: end_customer inexistente o de otro tenant"), "omitida", "no_existe"),
-        (ErrorBase("02000", "end_customer inexistente"), "omitida", "no_existe"),
-        (ErrorBase("02000", "tenant inexistente"), "omitida", "no_existe"),
+        (ErrorBase("P0002", "end_customer inexistente"), "omitida", "no_existe"),
+        (ErrorBase("P0002", "tenant inexistente"), "omitida", "no_existe"),
         (ErrorBase("23514", "purga rechazada: el tenant no está inactive ni en purga"), "omitida", "no_purgable"),
         (ErrorBase("55P03", "no se pudo bloquear"), "fallida", "bloqueada"),
         (ErrorBase("42501", "permission denied for function"), "fallida", "sin_permiso"),
@@ -264,7 +266,10 @@ async def test_la_purga_informa_las_cuentas_y_el_logo_que_quedan_para_el_job(rb)
     class Devuelve(ConexionFalsa):
         async def fetch(self, sql, *args):
             self.sentencias.append((sql, args))
-            return [{"auth_user_id": uuid.uuid4(), "logo_ruta": "x/logo.png"}, {"auth_user_id": None, "logo_ruta": None}]
+            return [
+                {"auth_user_id": uuid.uuid4(), "logo_ruta": "x/logo.png"},
+                {"auth_user_id": None, "logo_ruta": None},
+            ]
 
     plan = rb.armar_plan(DESDE, [], [_purga(T1, 1)])
     res = await rb.reaplicar(plan, ConexionFalsa(), Devuelve(), aplicar=True)

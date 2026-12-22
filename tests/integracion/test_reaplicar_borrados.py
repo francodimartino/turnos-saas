@@ -11,6 +11,7 @@ Los bloqueos tienen tope (`lock_timeout`) y cada espera va con `wait_for`: una c
 import asyncio
 import dataclasses
 import importlib.util
+import sys
 import uuid
 from pathlib import Path
 
@@ -29,6 +30,7 @@ TOPE = 60
 def rb():
     spec = importlib.util.spec_from_file_location("reaplicar_borrados", RUTA)
     modulo = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = modulo  # los dataclasses del script resuelven sus anotaciones por el módulo
     spec.loader.exec_module(modulo)
     return modulo
 
@@ -110,7 +112,8 @@ async def copia_restaurada(db_superuser, clave_hmac):
 async def _registrar_en_auditoria(db, tenant, accion, entidad, entidad_id, metadata):
     """Lo que la base anterior a la restauración tiene registrado y la copia restaurada no trae."""
     await db.execute(
-        "select public.audit_log_append($1, 'staff', null, $2, $3, $4, $5::jsonb)",
+        "insert into public.audit_log (tenant_id, actor_type, action, entity, entity_id, metadata) "
+        "values ($1, 'staff', $2, $3, $4, $5::jsonb)",
         tenant,
         accion,
         entidad,
@@ -119,7 +122,7 @@ async def _registrar_en_auditoria(db, tenant, accion, entidad, entidad_id, metad
     )
 
 
-async def _borrados_registrados(db, copia, extra=()):
+async def _borrados_registrados(db, copia):
     p = copia["personas"]
     await _registrar_en_auditoria(
         db, copia["a"], "anonymize_end_customer", "end_customers", p["a_borrada"], '{"fields_anonymized": []}'
@@ -131,10 +134,6 @@ async def _borrados_registrados(db, copia, extra=()):
     await _registrar_en_auditoria(
         db, copia["c"], "tenant_purge_step", "tenants", copia["c"], '{"step": "mark_tenant_purged"}'
     )
-    for tenant, persona in extra:
-        await _registrar_en_auditoria(
-            db, tenant, "anonymize_end_customer", "end_customers", persona, '{"fields_anonymized": []}'
-        )
 
 
 def _de_estos_negocios(plan, copia):
@@ -181,17 +180,23 @@ async def test_reaplicar_anonimiza_a_los_borrados_y_no_toca_a_los_demas(
     borrada = await _persona(db_superuser, p["a_borrada"])
     assert borrada["phone"] is None and borrada["name"] is None
     assert borrada["extra"] == "{}" and borrada["deleted_at"] is not None
-    assert await db_superuser.fetchval(
-        "select count(*) from public.canales_cliente where end_customer_id = $1", p["a_borrada"]
-    ) == 0
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.canales_cliente where end_customer_id = $1", p["a_borrada"]
+        )
+        == 0
+    )
 
     for clave in ("a_vecina", "b"):  # otra persona del mismo negocio y una de otro negocio: intactas
         intacta = await _persona(db_superuser, p[clave])
         assert intacta["phone"] == "+5491100000000" and intacta["name"] == "Nombre"
         assert intacta["deleted_at"] is None
-        assert await db_superuser.fetchval(
-            "select count(*) from public.canales_cliente where end_customer_id = $1", p[clave]
-        ) == 1
+        assert (
+            await db_superuser.fetchval(
+                "select count(*) from public.canales_cliente where end_customer_id = $1", p[clave]
+            )
+            == 1
+        )
 
     # el negocio purgado: sin datos personales y a la espera de que el job diario termine (cuentas, logo, estado)
     assert (await _persona(db_superuser, p["c"]))["phone"] is None
@@ -252,9 +257,7 @@ async def test_un_registro_con_el_negocio_equivocado_no_toca_a_la_persona_de_otr
     assert (await _persona(db_superuser, p["a_vecina"]))["name"] == "Nombre"
 
 
-async def test_el_rol_de_anonimizacion_no_ve_a_las_personas_de_otro_negocio(
-    conectar_como, copia_restaurada
-):
+async def test_el_rol_de_anonimizacion_no_ve_a_las_personas_de_otro_negocio(conectar_como, copia_restaurada):
     copia = copia_restaurada
     anon = await conectar_como("dashboard_service")
     async with anon.transaction():
@@ -285,9 +288,7 @@ async def test_una_fila_bloqueada_falla_con_tope_y_se_reaplica_al_liberarse(
         await tx.start()
         await otro.execute("select 1 from public.end_customers where id = $1 for update", p["a_borrada"])
         try:
-            res = await asyncio.wait_for(
-                rb.reaplicar(plan, anon, purga, aplicar=True, espera_bloqueo="300ms"), TOPE
-            )
+            res = await asyncio.wait_for(rb.reaplicar(plan, anon, purga, aplicar=True, espera_bloqueo="300ms"), TOPE)
         finally:
             await tx.rollback()
     finally:
@@ -319,10 +320,10 @@ async def test_un_negocio_que_ya_no_se_puede_purgar_se_omite(rb, conectar_como, 
     assert (await _persona(db_superuser, copia["personas"]["c"]))["phone"] == "+5491100000000"
 
 
-async def test_sin_registros_posteriores_el_plan_es_vacio_y_no_hace_nada(
-    rb, conectar_como, copia_restaurada
-):
+async def test_sin_registros_posteriores_el_plan_es_vacio_y_no_hace_nada(rb, conectar_como, copia_restaurada):
     plan = await _plan(rb, conectar_como, copia_restaurada)
     assert plan.anonimizaciones == [] and plan.purgas == []
-    res = await rb.reaplicar(plan, await conectar_como("dashboard_service"), await conectar_como("purge_job"), aplicar=True)
+    res = await rb.reaplicar(
+        plan, await conectar_como("dashboard_service"), await conectar_como("purge_job"), aplicar=True
+    )
     assert res.items == [] and res.fallidas == 0
