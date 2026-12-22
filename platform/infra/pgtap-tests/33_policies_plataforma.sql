@@ -256,8 +256,9 @@ select is(
 
 select is(
   (select count(*) from pg_policies
-    where schemaname = 'public' and tablename in ('platform_settings', 'platform_admins')),
-  2::bigint, 'platform_settings y platform_admins no tienen ninguna otra policy');
+    where schemaname = 'public' and tablename in ('platform_settings', 'platform_admins')
+      and policyname not in ('dueno_cruza_negocios', 'dueno_resolucion')),
+  2::bigint, 'platform_settings y platform_admins no tienen ninguna otra policy (salvo las del dueño de la tabla, FORCE RLS)');
 
 select is(
   (select count(*) from pg_policies

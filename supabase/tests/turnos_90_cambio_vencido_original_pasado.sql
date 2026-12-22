@@ -130,7 +130,7 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000090a1',  -- 6
   $q$select count(*)::text from public.revert_expired_booking_changes('00000000-0000-0000-0000-0000000090a1')$q$),
   'err 42501', 'el enviador no puede llamarla');
 select ok(  -- 7
-  (select p.prosecdef and p.proconfig = array['search_path=""']
+  (select p.prosecdef and coalesce(p.proconfig, '{}'::text[]) @> array['search_path=""']
      from pg_proc p where p.oid = 'public.revert_expired_booking_changes(uuid)'::regprocedure),
   'sigue siendo SECURITY DEFINER con search_path vacío');
 select is(pg_get_function_result('public.revert_expired_booking_changes(uuid)'::regprocedure),  -- 8

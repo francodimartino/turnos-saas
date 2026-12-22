@@ -2,7 +2,10 @@
 --   * una tabla de public no tiene RLS (salvo las de `tablas_sin_rls_permitidas`, cada una con su motivo);
 --   * un rol de la aplicación tiene SUPERUSER, BYPASSRLS o CREATEROLE, es dueño de objetos, o es miembro (directo
 --     o por varios niveles) de un rol que tiene esos atributos o es dueño de tablas de public;
---   * una vista de public no es security_invoker (salvo las de `vistas_sin_invoker_permitidas`, con su motivo).
+--   * una vista de public no es security_invoker (salvo las de `vistas_sin_invoker_permitidas`, con su motivo);
+--   * una tabla con `tenant_id` (o la propia `tenants`) no tiene FORCE ROW LEVEL SECURITY (salvo las de
+--     `tablas_sin_force_permitidas`, con su motivo; hoy ninguna). Las funciones que cruzan negocios a propósito no son
+--     excepciones de tabla: lo prueba turnos_94 con su lista (docs/force-rls.md).
 -- Rol de la aplicación = todo rol que no sea del sistema ni de Supabase (`roles_ajenos`, con su motivo): un rol
 -- nuevo entra solo al recorrido, sin tocar este archivo.
 -- Las funciones SECURITY DEFINER (search_path fijo, EXECUTE solo para los roles del allowlist, nada para PUBLIC,
@@ -13,7 +16,7 @@
 -- BYPASSRLS o SUPERUSER no se puede crear sin ser superusuario), así el fixture altera la copia y la regla real
 -- se prueba tal cual. Al final: aislamiento entre dos negocios con roles reales de la app.
 begin;
-select plan(39);
+select plan(45);
 
 -- Copias del catálogo, tomadas antes de cualquier cambio de este test.
 create temp table rol_c as
@@ -49,6 +52,10 @@ create temp table tablas_sin_rls_permitidas (
 create temp table vistas_sin_invoker_permitidas (
   vista text primary key, motivo text not null check (length(trim(motivo)) > 0));
 
+-- Tablas con tenant_id sin FORCE permitidas, con su motivo (hoy ninguna).
+create temp table tablas_sin_force_permitidas (
+  tabla text primary key, motivo text not null check (length(trim(motivo)) > 0));
+
 -- Regla 1: toda tabla de public tiene RLS
 create temp view tablas_sin_rls as
   select c.relname::text as tabla
@@ -65,6 +72,16 @@ create temp view vistas_sin_invoker as
                       where lower(o) in ('security_invoker=true', 'security_invoker=on', 'security_invoker=1',
                                          'security_invoker=yes', 'security_invoker=t'))
      and not exists (select 1 from vistas_sin_invoker_permitidas p where p.vista = c.relname);
+
+-- Regla 4: toda tabla con tenant_id (y la propia tenants, cuya clave es id) tiene FORCE ROW LEVEL SECURITY
+create temp view tablas_sin_force as
+  select c.relname::text as tabla
+    from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relforcerowsecurity
+     and (c.relname = 'tenants'
+          or exists (select 1 from pg_attribute a
+                      where a.attrelid = c.oid and a.attname = 'tenant_id' and a.attnum > 0 and not a.attisdropped))
+     and not exists (select 1 from tablas_sin_force_permitidas p where p.tabla = c.relname);
 
 -- Regla 2: roles de la aplicación
 create temp view roles_app as
@@ -208,6 +225,30 @@ insert into rol_c values (999999, 'zz_rol_nuevo', false, true, false);
 select is(pg_temp.resumen_roles(), 'bypassrls zz_rol_nuevo', 'un rol nuevo que no está exceptuado entra al recorrido');  -- 26
 delete from rol_c where rolname = 'zz_rol_nuevo';
 select is(pg_temp.resumen_roles(), '', 'tras deshacer todos los fixtures de roles, el recorrido está limpio');  -- 27
+
+-- ---------------------------------------------------------------------------
+-- 4b. Fixtures de FORCE ROW LEVEL SECURITY
+-- ---------------------------------------------------------------------------
+select is_empty($$select tabla from tablas_sin_force$$,
+  'toda tabla con tenant_id (y tenants) tiene FORCE ROW LEVEL SECURITY (sin excepciones)');  -- 40
+create table public.zz_sin_force (id integer, tenant_id uuid);
+alter table public.zz_sin_force enable row level security;
+select is((select string_agg(tabla, ',') from tablas_sin_force), 'zz_sin_force',
+  'una tabla con tenant_id y RLS pero sin FORCE se detecta');  -- 41
+alter table public.zz_sin_force force row level security;
+select is_empty($$select tabla from tablas_sin_force$$, 'con FORCE el recorrido queda limpio');  -- 42
+alter table public.zz_sin_force no force row level security;
+insert into tablas_sin_force_permitidas values ('zz_sin_force', 'tabla de prueba con motivo');
+select is_empty($$select tabla from tablas_sin_force$$, 'una tabla sin FORCE con excepción y motivo no se reporta');  -- 43
+select throws_ok($$insert into tablas_sin_force_permitidas values ('otra', ' ')$$, '23514',
+  null, 'una excepción de FORCE sin motivo se rechaza');  -- 44
+delete from tablas_sin_force_permitidas;
+drop table public.zz_sin_force;
+create table public.zz_particionada_negocio (id integer, tenant_id uuid) partition by range (id);
+alter table public.zz_particionada_negocio enable row level security;
+select is((select string_agg(tabla, ',') from tablas_sin_force), 'zz_particionada_negocio',
+  'una tabla particionada con tenant_id sin FORCE también se detecta');  -- 45
+drop table public.zz_particionada_negocio;
 
 -- ---------------------------------------------------------------------------
 -- 5. Aislamiento entre dos negocios con roles reales de la app (no superusuario)

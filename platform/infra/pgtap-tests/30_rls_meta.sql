@@ -1,4 +1,4 @@
--- Meta-test de RLS (§3.1.1): ninguna tabla del schema public puede quedar sin RLS, y nada
+-- Meta-test de RLS (§3.1.1): ninguna tabla del schema public puede quedar sin RLS ni sin FORCE, y nada
 -- hereda grants por defecto de Supabase (anon/authenticated/service_role/PUBLIC).
 -- Los default privileges se miran para el rol que crea las tablas (el dueño de public.tenants, el de las
 -- migraciones): los de supabase_admin solo rigen para objetos que cree supabase_admin.
@@ -42,11 +42,12 @@ select is_empty(
         where c.oid = to_regclass('public.' || t) and c.relrowsecurity)$$,
   'las 7 tablas de turnos existen y tienen RLS activada');
 
--- RLS sin FORCE: las funciones SECURITY DEFINER (dueño de las tablas) siguen operando.
+-- FORCE ROW LEVEL SECURITY: el dueño de las tablas (y de las funciones SECURITY DEFINER) queda sujeto a las policies.
+-- Las funciones que cruzan negocios a propósito lo declaran y tienen su policy de cruce (docs/force-rls.md, turnos_94).
 select is_empty(
   $$select relname from pg_class
-     where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relforcerowsecurity$$,
-  'ninguna tabla usa FORCE ROW LEVEL SECURITY (el dueño de las funciones definer opera sin bypassrls)');
+     where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not relforcerowsecurity$$,
+  'toda tabla de public usa FORCE ROW LEVEL SECURITY (el dueño de las funciones definer queda sujeto a RLS)');
 
 select is_empty(
   $$select c.relname, a.privilege_type
