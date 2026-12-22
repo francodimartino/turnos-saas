@@ -151,7 +151,7 @@ select is((select count(*)::int from public.notification_outbox o  -- 15
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Dos pedidos sobre el mismo turno (en producción se serializan por el candado de la fila: el segundo ve el resultado
--- del primero)
+-- del primero y no cambia nada)
 -- ---------------------------------------------------------------------------------------------------------------
 select is(pg_temp.estado('00000000-0000-0000-0000-000000097975'), 'confirmed:true:true:true',  -- 16
   'después del job, el turno revertido sigue confirmado y sin propuesta');
@@ -159,8 +159,8 @@ select is(pg_temp.cancelar('dashboard_service', '00000000-0000-0000-0000-0000000
   'cancelar después de que el job revirtió el cambio funciona');
 select is(pg_temp.cancelar('dashboard_service', '00000000-0000-0000-0000-0000000097a1', '00000000-0000-0000-0000-000000097976'), '1',  -- 18
   'primer pedido de cancelación sobre el turno 976');
-select is(pg_temp.cancelar('web_reservas', '00000000-0000-0000-0000-0000000097a1', '00000000-0000-0000-0000-000000097976'), 'err 23514',  -- 19
-  'el segundo pedido sobre el mismo turno es un error de dominio (transición inválida), sin dejar nada a medias');
+select is(pg_temp.cancelar('web_reservas', '00000000-0000-0000-0000-0000000097a1', '00000000-0000-0000-0000-000000097976'), '1',  -- 19
+  'el segundo pedido sobre el mismo turno es idempotente (cancelado a cancelado no es transición): no falla ni deja nada a medias');
 select is(pg_temp.estado('00000000-0000-0000-0000-000000097976'), 'cancelled:true:true:true',  -- 20
   'el turno queda cancelado y sin propuesta');
 
