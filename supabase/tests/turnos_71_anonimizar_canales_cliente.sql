@@ -33,8 +33,8 @@ select is((select count(*) from public.canales_cliente where end_customer_id = '
   1::bigint, 'los canales de otras fichas quedan intactos');
 select is((select count(*) from public.canales_cliente where identificador in ('tg-1', 'x@mail.com')),  -- 3
   0::bigint, 'el identificador en claro ya no está en la base');
-select lives_ok($$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador)
-  values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c2', 'telegram', 'tg-1')$$,  -- 4
+select lives_ok($$insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at)
+  values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c2', 'telegram', 'tg-1', now())$$,  -- 4
   'la unicidad queda libre: el identificador puede volver a usarse');
 select ok((select metadata -> 'fields_anonymized' from public.audit_log  -- 5
             where action = 'anonymize_end_customer' and entity_id = '00000000-0000-0000-0000-0000000000c1')

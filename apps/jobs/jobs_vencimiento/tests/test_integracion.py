@@ -448,7 +448,7 @@ async def test_la_funcion_sql_aplica_la_regla_compartida_del_dominio(conectar_co
         "solo_email": ([("email", "r3@example.com", True)], False),
         "solo_whatsapp": ([("whatsapp", "wa-r4", True)], False),
         "dos_telegram": ([("telegram", "tg-r5", True), ("telegram", "tg-r5b", True)], False),
-        "sin_verificar": ([("telegram", "tg-r6", False)], False),
+        "sin_verificar": ([("email", "r6@ejemplo.com", False)], False),
         "sin_canales": ([], False),
         "anonimizada": ([("telegram", "tg-r7", True)], True),
     }
