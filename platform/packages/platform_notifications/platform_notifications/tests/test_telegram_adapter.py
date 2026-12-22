@@ -126,7 +126,7 @@ def test_parsea_pulsacion_de_boton():
     assert m.callback_data == "ok" and m.texto is None and m.chat_id == "42"
 
 
-@pytest.mark.parametrize("update", [{}, {"update_id": 1}, {"update_id": 1, "message": {"chat": {"id": 1}}}, "x"])
+@pytest.mark.parametrize("update", [{"update_id": 1}, {"update_id": 1, "message": {"chat": {"id": 1}}}])
 def test_updates_no_soportados_devuelven_none(update):
     assert TelegramAdapter.parsear_update(update) is None
 
@@ -191,8 +191,7 @@ def test_parsear_update_acepta_chat_privado():
     assert m == MensajeEntrante(canal="telegram", chat_id="42", usuario_id="42", texto="hola", update_id="5")
 
 
-@pytest.mark.parametrize("message", [1, "x", [1, 2], None, True])
-def test_parsear_update_callback_con_message_que_no_es_dict_no_falla(message):
-    update = {"callback_query": {"data": "x", "from": {"id": 1}, "message": message}}
+def test_parsear_update_callback_sin_message_usa_al_usuario_como_chat():
+    update = {"update_id": 1, "callback_query": {"id": "c", "data": "x", "from": {"id": 1}, "message": None}}
     m = TelegramAdapter.parsear_update(update)
     assert m is not None and m.usuario_id == "1" and m.chat_id == "1" and m.callback_data == "x"

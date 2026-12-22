@@ -430,6 +430,76 @@ async def test_sin_destinatarios_o_con_el_negocio_inactivo_la_fila_se_cierra_fai
     assert env.contadores.descartadas == 2 and env.contadores.fallos == 0
 
 
+async def _encolar_con_params(db, d, params_json: str, template="turno_confirmado"):
+    """Una fila `pending` ya vencida con los `params` tal cual (para probar payloads que el sistema no escribiría)."""
+    return await db.fetchval(
+        "insert into public.notification_outbox "
+        "(tenant_id, end_customer_id, channel, template, params, next_attempt_at) "
+        "values ($1, $2, 'telegram', $3, $4::jsonb, now() - interval '1 minute') returning id",
+        d["tenant"],
+        d["cliente"],
+        template,
+        params_json,
+    )
+
+
+async def test_un_payload_invalido_va_a_failed_sin_gastar_reintentos_y_no_frena_al_resto_de_la_cola(
+    conectar_como, db_superuser, negocios
+):
+    a, b = await negocios(), await negocios()
+    validos = {"booking_id": str(a["booking"]), "inicio": INICIO.isoformat()}
+    invalidos = {
+        "vacio": "{}",
+        "booking_id_numerico": json.dumps({"booking_id": 5, "inicio": INICIO.isoformat()}),
+        "inicio_de_otro_tipo": json.dumps({"booking_id": str(a["booking"]), "inicio": ["x"]}),
+        "inicio_sin_zona": json.dumps({"booking_id": str(a["booking"]), "inicio": "2031-03-01T10:00:00"}),
+        "enorme": json.dumps({"booking_id": "x" * 3900}),  # entra en el CHECK de 4000 caracteres de la tabla
+    }
+    ids_invalidos = {k: await _encolar_con_params(db_superuser, a, v) for k, v in invalidos.items()}
+    id_bueno = await _encolar_con_params(db_superuser, b, json.dumps(validos | {"booking_id": str(b["booking"])}))
+    id_con_extras = await _encolar_con_params(
+        db_superuser, a, json.dumps(validos | {"campo_nuevo": {"x": [1]}, "relleno": "y" * 3000})
+    )
+
+    bot, correo = BotApi(), CorreoSimulado()
+    env = _enviador(await conectar_como("enviador"), bot, correo)
+    await env.ciclo(asyncio.Event())
+
+    for nombre, id_ in ids_invalidos.items():
+        fila = await _fila(db_superuser, id_)
+        # `failed` en la primera pasada: un solo reclamo y un motivo fijo, sin ningún dato del payload
+        assert (fila["status"], fila["attempts"], fila["last_error"]) == ("failed", 1, "payload_invalido"), nombre
+    for id_ in (id_bueno, id_con_extras):
+        assert (await _fila(db_superuser, id_))["status"] == "sent"
+    # a la cola le llegaron exactamente los avisos de las filas válidas
+    assert sorted(bot.pedidos) == sorted([(b["token"], b["chat"]), (a["token"], a["chat"])])
+    assert env.contadores.descartadas == len(invalidos) and env.contadores.fallos == 0
+
+    # una segunda pasada no vuelve a tocar las filas cerradas
+    bot.pedidos.clear()
+    await env.ciclo(asyncio.Event())
+    assert bot.pedidos == []
+    assert all((await _fila(db_superuser, id_))["attempts"] == 1 for id_ in ids_invalidos.values())
+
+
+async def test_una_sincronizacion_de_calendar_sin_booking_id_va_a_failed_sin_tocar_google(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios()
+    id_ = await db_superuser.fetchval(
+        "insert into public.notification_outbox (tenant_id, destino, template, params, next_attempt_at) "
+        "values ($1, 'negocio', 'sincronizacion_calendar', '{\"booking_id\": \"no-es-un-uuid\"}'::jsonb, "
+        "now() - interval '1 minute') returning id",
+        d["tenant"],
+    )
+    bot, correo = BotApi(), CorreoSimulado()
+    env = _enviador(await conectar_como("enviador"), bot, correo)
+    await env.ciclo(asyncio.Event())
+    fila = await _fila(db_superuser, id_)
+    assert (fila["status"], fila["attempts"], fila["last_error"]) == ("failed", 1, "payload_invalido")
+    assert bot.pedidos == [] and correo.enviados == []
+
+
 async def _negocio_con_personal(db, d, cuantos):
     await db.execute(
         "insert into public.tenant_users (id, tenant_id, pending_invite_email) "
