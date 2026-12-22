@@ -60,7 +60,7 @@ async def test_un_404_no_oculta_el_error_de_los_demas_eventos(config, almacen, g
     assert [(f.event_id, f.motivo) for f in fallidos] == [("e403", "sin_permiso")]
 
 
-async def test_si_la_conexion_se_elimina_entre_dos_eventos_el_resto_queda_registrado_sin_lanzar(config, almacen, google):
+async def test_si_la_conexion_se_elimina_entre_dos_eventos_queda_registrada_sin_lanzar(config, almacen, google):
     s, integ = await _conectado(config, almacen, google)
     otro_profesional = uuid.uuid4()
     otra = await almacen.guardar_profesional(

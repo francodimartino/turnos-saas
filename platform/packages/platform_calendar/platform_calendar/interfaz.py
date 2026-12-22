@@ -60,7 +60,7 @@ class ResultadoSync:
 class EventoNoLimpiado(NamedTuple):
     """Un evento que no se pudo anonimizar; el llamador lo registra como `calendar_scrub_failed` (sin PII).
 
-    `motivo`: token_vencido | conexion_eliminada | evento_no_encontrado | sin_permiso | error_api | error_red |
+    `motivo`: token_vencido | conexion_eliminada | sin_permiso | error_api | error_red |
     error_inesperado.
     """
 
@@ -157,5 +157,6 @@ class ServicioCalendario(ABC):
     ) -> list[EventoNoLimpiado]:
         """Reescribe cada evento `(integration_id, event_id)` con `texto` y sin invitados.
 
-        No lanza: devuelve los eventos que no se pudieron limpiar, con su motivo.
+        No lanza: devuelve los eventos que no se pudieron limpiar, con su motivo. Un evento que Google dice que
+        no existe (404 o 410) cuenta como limpio: no aparece en el resultado.
         """

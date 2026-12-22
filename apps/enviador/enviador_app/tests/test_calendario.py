@@ -905,15 +905,19 @@ def _desconectado_en_el_medio(m, t):
     m.refresh_tokens.pop(next(iter(m.refresh_tokens), None), None)
 
 
-async def test_si_desconectan_mientras_se_crea_el_evento_de_un_turno_confirmado_el_sobrante_queda_registrado():
-    f, m, t, g, proc = _escenario()
-    sobrante = id_evento_de_turno(t["booking_id"])
-    g.eventos[sobrante] = {"summary": "Corte de pelo — Ana Perez"}  # una creación anterior llegó a Google
-    _desconectado_en_el_medio(m, t)
+async def test_si_desconectan_justo_despues_de_crear_el_evento_y_otro_cambio_el_id_el_sobrante_queda_registrado():
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS)
+    propio = id_evento_de_turno(t["booking_id"])
+
+    async def el_bot_guarda_el_suyo_y_el_profesional_desconecta():
+        t["evento_id"] = "evento-del-bot"
+        m.calendario_conectado.clear()  # el retiro del sobrante ya no encuentra la conexión
+
+    g.tras_crear = el_bot_guarda_el_suyo_y_el_profesional_desconecta
     salida = await _procesar(proc, f)
     assert (salida.tipo, salida.motivo) == ("fallo", "sin_integracion")
-    assert m.fallos_calendario == [(str(TENANT), f["id"], "sin_integracion", sobrante)]
-    assert g.pedidos == [] and _cierre(m, f)[0] == "failed"
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "sin_integracion", propio)]
+    assert g.metodos() == ["POST"] and propio in g.eventos  # no se pudo borrar: queda a la vista, no se pierde
 
 
 async def test_si_desconectan_mientras_se_borra_el_evento_de_un_turno_cancelado_sin_id_el_sobrante_queda_registrado():
