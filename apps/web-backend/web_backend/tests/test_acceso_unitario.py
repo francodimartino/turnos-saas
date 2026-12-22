@@ -1170,6 +1170,32 @@ async def test_una_sesion_vencida_por_inactividad_o_antiguedad_no_se_renueva():
     assert consultas_acceso.SQL_RENOVAR_USO_SESION not in [sql for sql, _ in pool.conn.ejecutado]
 
 
+async def test_si_falla_la_renovacion_del_ultimo_uso_la_lectura_sigue_vigente_y_no_da_500(caplog):
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    pool.conn.acceso.avanzar(3 * 3600)
+    pool.conn.falla_renovacion = True
+    with caplog.at_level("WARNING", logger="web_backend.acceso"):
+        r = await http(app).get("/negocios/sol/sesion", headers=_con_cookie(token))
+    assert r.status_code == 200 and r.json()["autenticada"] is True
+    sentencias = pool.conn.sentencias()
+    # el fallo se aísla en un savepoint: la transacción sigue sirviendo para el resto del pedido
+    assert "savepoint renovar_uso_sesion" in sentencias and "rollback to savepoint renovar_uso_sesion" in sentencias
+    assert "release savepoint renovar_uso_sesion" not in sentencias
+    registro = next(x for x in caplog.records if x.getMessage() == "renovacion_de_uso_fallida")
+    assert registro.error_tipo == "RuntimeError"
+    assert pool.conn.acceso.renovaciones == 0
+
+
+async def test_una_renovacion_exitosa_libera_su_savepoint():
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    pool.conn.acceso.avanzar(3 * 3600)
+    assert (await http(app).get("/negocios/sol/sesion", headers=_con_cookie(token))).status_code == 200
+    sentencias = pool.conn.sentencias()
+    assert "savepoint renovar_uso_sesion" in sentencias and "release savepoint renovar_uso_sesion" in sentencias
+
+
 @pytest.mark.parametrize("cookie", [None, "", "corto", "x" * 44, "!" * 43, "a.b" * 15])
 async def test_sin_cookie_o_con_un_token_mal_formado_da_401_sin_consultar_la_base(cookie):
     app, pool = app_de_prueba()

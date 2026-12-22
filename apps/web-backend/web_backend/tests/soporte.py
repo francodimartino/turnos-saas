@@ -104,6 +104,7 @@ class ConnFalsa(TransaccionPorExecute):
         self.catalogo: list[dict] = [fila_catalogo(SERVICIO_1, PROFESIONAL_1)]
         self.aviso_minimo: str | None = None  # `settings ->> 'booking_min_notice_minutes'`
         self.par_reservable = True
+        self.falla_renovacion = False  # `SQL_RENOVAR_USO_SESION` levanta un error de la base
         self.error: BaseException | None = None  # se lanza en cualquier consulta (base caída, rol sin permiso...)
 
     async def execute(self, sql, *args):
@@ -115,6 +116,8 @@ class ConnFalsa(TransaccionPorExecute):
             self.reservas.deshacer()
         self.reservas.execute(sql, args)
         if sql == sql_acceso.SQL_RENOVAR_USO_SESION:
+            if self.falla_renovacion:
+                raise RuntimeError("la renovación del último uso falló")
             self.acceso.renovar_uso(*args)
         if "app.current_tenant_id" in sql:
             self.acceso.fijar_contexto(*args)
