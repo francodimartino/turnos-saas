@@ -14,6 +14,7 @@ import httpx
 import pytest
 from platform_calendar import EventoNoLimpiado
 from platform_tenancy import tenant_tx
+from turnos_negocio.calendario import id_evento_de_turno
 
 from turnos_bot import crear_app
 from turnos_bot.identidad import flujo, repositorio
@@ -350,7 +351,11 @@ async def test_borrar_mis_datos_confirma_anonimiza_y_limpia_calendar_despues_del
     }
     assert estados == {datos["pendiente"]: "cancelled", datos["confirmado"]: "confirmed"}
     # Calendar: se limpió el evento del cliente, con el borrado ya commiteado
-    assert espia.pares == [(datos["integracion"], datos["evento"])]
+    # (el pending cancelado nunca guardó id: se prueba con su id determinístico)
+    assert sorted(espia.pares, key=lambda par: par[1]) == sorted(
+        [(datos["integracion"], datos["evento"]), (datos["integracion"], id_evento_de_turno(datos["pendiente"]))],
+        key=lambda par: par[1],
+    )
     assert espia.telefono_al_limpiar is None
     # el fallo de limpieza quedó auditado con event_id y motivo, sin PII
     auditoria = await db_superuser.fetch(
