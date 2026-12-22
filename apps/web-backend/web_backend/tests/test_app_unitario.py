@@ -46,7 +46,17 @@ async def test_la_web_puede_leer_el_tiempo_de_espera_de_un_429():
     # Sin `Access-Control-Expose-Headers` el navegador no le entrega `Retry-After` al código de la web de otro origen.
     app, _ = app_de_prueba()
     r = await http(app).get("/negocios/sol", headers={"Origin": ORIGEN})
-    assert "retry-after" in r.headers["access-control-expose-headers"].lower()
+    expuestas = {h.strip().lower() for h in r.headers["access-control-expose-headers"].split(",")}
+    assert "retry-after" in expuestas
+
+
+async def test_la_web_puede_leer_la_fecha_del_servidor_para_corregir_su_reloj():
+    # La web corrige el reloj del navegador con `Date`: de otro origen solo la lee si el backend la expone.
+    # Se expone exactamente `Date` y `Retry-After`, sin abrir otras cabeceras.
+    app, _ = app_de_prueba()
+    r = await http(app).get("/negocios/sol", headers={"Origin": ORIGEN})
+    expuestas = {h.strip().lower() for h in r.headers["access-control-expose-headers"].split(",")}
+    assert expuestas == {"date", "retry-after"}
 
 
 @pytest.mark.parametrize(
@@ -64,6 +74,7 @@ async def test_un_origen_distinto_no_recibe_cors(origen):
     r = await http(app).get("/negocios/sol", headers={"Origin": origen})
     # Sin `Access-Control-Allow-Origin` el navegador no entrega la respuesta aunque lleve las credenciales permitidas.
     assert "access-control-allow-origin" not in r.headers
+    assert "access-control-expose-headers" not in r.headers
 
 
 @pytest.mark.parametrize("origen", ["https://otro.ejemplo.test", "null"])
