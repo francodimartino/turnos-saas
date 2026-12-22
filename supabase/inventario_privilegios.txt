@@ -1,3 +1,4 @@
 # Inventario de privilegios efectivos por rol (incluye lo heredado de otros roles y de PUBLIC).
 # Generado por scripts/inventario_privilegios.py; no se edita a mano.
 # Formato: rol | tipo | objeto | privilegios
+bot_service | atributos | - | LOGIN
