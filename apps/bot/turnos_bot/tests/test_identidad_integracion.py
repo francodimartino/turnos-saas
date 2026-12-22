@@ -10,7 +10,6 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import asyncpg
 import httpx
 import pytest
 from platform_calendar import EventoNoLimpiado

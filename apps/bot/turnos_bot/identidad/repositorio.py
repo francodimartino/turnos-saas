@@ -15,7 +15,6 @@ _COLUMNAS = "ec.id, ec.tenant_id, ec.phone, ec.name, ec.extra_data, ec.deleted_a
 
 ACCION_CREAR_PERSONA = "create_end_customer"
 ACCION_VINCULAR_CANAL = "link_customer_channel"
-ACCION_VERIFICAR_CANAL = "verify_customer_channel"
 ACCION_GUARDAR_DATO = "update_end_customer_data"
 
 
@@ -61,29 +60,21 @@ async def _auditar(conn: Any, accion: str, end_customer_id: uuid.UUID, metadata:
 async def buscar_activo(conn: Any, tenant_id: uuid.UUID, canal: str, usuario: str) -> EndCustomer | None:
     """Ficha viva de la persona dueña de ese canal en este tenant (`deleted_at is null`), o `None`.
 
-    Si el canal estaba declarado pero sin verificar (lo cargó el negocio), escribir desde él lo verifica: la
-    plataforma del canal autentica al remitente.
+    Solo cuentan los canales verificados: el bot nunca adopta un canal declarado por el negocio (ni lo verifica
+    porque alguien escriba desde ese identificador). Un canal de Telegram sin verificar ni siquiera puede existir
+    (lo impide la base); un canal declarado de otro tipo es del negocio, no de quien escribe.
     """
     fila = await conn.fetchrow(
-        f"select {_COLUMNAS}, cc.id as canal_id, cc.verificado_at as canal_verificado_at "
+        f"select {_COLUMNAS} "
         "from public.canales_cliente cc "
         "join public.end_customers ec on ec.tenant_id = cc.tenant_id and ec.id = cc.end_customer_id "
-        "where cc.tenant_id = $1 and cc.canal = $2 and cc.identificador = $3 and ec.deleted_at is null",
+        "where cc.tenant_id = $1 and cc.canal = $2 and cc.identificador = $3 and ec.deleted_at is null "
+        "and cc.verificado_at is not null",
         tenant_id,
         canal,
         usuario,
     )
-    if fila is None:
-        return None
-    if fila["canal_verificado_at"] is None:
-        await conn.execute(
-            "update public.canales_cliente set verificado_at = now() "
-            "where tenant_id = $1 and id = $2 and verificado_at is null",
-            tenant_id,
-            fila["canal_id"],
-        )
-        await _auditar(conn, ACCION_VERIFICAR_CANAL, fila["id"], {"canal": canal})
-    return _a_end_customer(fila)
+    return None if fila is None else _a_end_customer(fila)
 
 
 async def hay_perfil_dormido(conn: Any, canal: str, usuario: str) -> uuid.UUID | None:

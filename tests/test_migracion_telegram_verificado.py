@@ -43,7 +43,7 @@ def test_no_borra_ni_modifica_datos_y_corta_si_hay_filas_sin_verificar():
     sql = _sql()
     for prohibido in ("delete ", "truncate", "drop table", "drop column", "update ", "insert "):
         assert prohibido not in sql, prohibido
-    assert re.search(r"canal = 'telegram' and verificado_at is null", sql)
+    assert re.search(r"cc\.canal = 'telegram' and cc\.verificado_at is null", sql)
     assert "raise exception" in sql
 
 
