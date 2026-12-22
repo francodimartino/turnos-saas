@@ -66,11 +66,31 @@ export function limpiarEvento<T extends Sentry.ErrorEvent>(evento: T): T {
   return evento;
 }
 
+/**
+ * Desde la versión 11 `sendDefaultPii` ya no existe y los datos se controlan con `dataCollection`, cuyos valores por
+ * defecto recolectan usuario, cookies, headers y query. Se apaga todo explícitamente; `satisfies` hace fallar el
+ * build si una versión futura agrega una categoría nueva, para decidirla antes de que se recolecte.
+ */
+export const RECOLECCION_SIN_DATOS = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: false,
+  httpBodies: [],
+  urlQueryParams: false,
+  graphQL: { document: false, variables: false },
+  genAI: { inputs: false, outputs: false },
+  mcp: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  stackFrameVariables: false,
+  frameContextLines: 0,
+} satisfies Sentry.ExhaustiveDataCollection;
+
 export function iniciarSentry(dsn: string | undefined): boolean {
   if (!dsn) return false;
   Sentry.init({
     dsn,
-    sendDefaultPii: false,
+    dataCollection: RECOLECCION_SIN_DATOS,
     // Sin trazas ni replays: capturan URLs y DOM con datos de personas.
     tracesSampleRate: 0,
     beforeSend: limpiarEvento,
