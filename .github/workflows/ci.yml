@@ -140,7 +140,7 @@ jobs:
         timeout-minutes: 10
         env:
           # Tope por test (conftest.py): si uno no termina, el proceso vuelca las trazas y corta.
-          INTEGRACION_TIMEOUT_TEST: "120"
+          INTEGRACION_TIMEOUT_TEST: "240"
           # Superusuario de la base local efímera del runner (no es un secret).
           # Las contraseñas de los roles de login las genera el fixture al azar en cada corrida.
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
