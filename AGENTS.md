@@ -40,7 +40,7 @@ apps/
   shared/turnos_almacenamiento/  Cliente de Supabase Storage por HTTP para el logo del negocio (PNG, JPG o WebP de hasta 1 MB, validado por bytes)
   shared/turnos_telefonos/  Normalización de teléfonos a E.164
   shared/turnos_email/  Cliente de Resend por HTTP (remitente @agendemos.ar)
-  shared/turnos_negocio/  Zona horaria única y textos de turnos (aviso de vencimiento, evento de calendario: `calendario.py` arma el `EventoCalendario` de `platform_calendar`)
+  shared/turnos_negocio/  Zona horaria única y textos de turnos (aviso de vencimiento, asunto de los emails con el nombre del negocio saneado, evento de calendario: `calendario.py` arma el `EventoCalendario` de `platform_calendar`)
   (regla: todo paquete compartido de `apps/shared/` lleva el prefijo común `turnos_`)
   enviador/enviador_app/  Servicio siempre activo (Render, rol `enviador`): procesa el outbox, envía los avisos por Telegram y email y sincroniza Google Calendar de los turnos que cambia la web; FastAPI mínimo con `GET /health` y el bucle del outbox en su ciclo de vida
   jobs/                   Render Cron Jobs: `jobs_comun` (compartido), `jobs_purga` (purga diaria) y `jobs_vencimiento` (cada 15 min: vence turnos y cambios de horario pendientes, encola sus avisos y poda; no envía nada, los envía el enviador)

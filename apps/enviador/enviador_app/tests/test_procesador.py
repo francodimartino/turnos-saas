@@ -93,7 +93,7 @@ async def test_envia_por_telegram_y_por_email_y_cierra_la_fila():
     salida = await _procesar(proc, f)
     assert salida.tipo == "enviada"
     assert tg.chats == [CHAT]
-    assert [(d, a) for d, a, _ in correo.enviados] == [(EMAIL_CLIENTE, "Tu turno fue confirmado")]
+    assert [(d, a) for d, a, _ in correo.enviados] == [(EMAIL_CLIENTE, "Tu turno fue confirmado · Peluquería Sol")]
     assert _cierre(m, f) == ("sent", None, None, str(TENANT))
     assert m.entregas == {(f["id"], "cc:tg"): ("sent", None), (f["id"], "cc:mail"): ("sent", None)}
 
@@ -410,9 +410,7 @@ async def test_el_asunto_de_cada_aviso_por_email_lleva_el_nombre_del_negocio_de_
     from turnos_negocio import asunto_aviso_turno
 
     f = fila(TENANT, template, negocio=negocio)
-    destinatario = (
-        destino("email", EMAIL_NEGOCIO, clave="neg:mail", destino_fila="negocio") if negocio else email()
-    )
+    destinatario = destino("email", EMAIL_NEGOCIO, clave="neg:mail", destino_fila="negocio") if negocio else email()
     m = _mundo((f, [destinatario]))
     proc, _, correo = _procesador(m)
     assert (await _procesar(proc, f)).tipo == "enviada"
@@ -630,7 +628,7 @@ async def test_un_aviso_al_negocio_va_por_email_a_cada_destinatario_y_no_toca_no
     salida = await _procesar(proc, f)
     assert salida.tipo == "enviada" and tg.pedidos == []
     assert sorted(d for d, _, _ in correo.enviados) == sorted([EMAIL_NEGOCIO, otro])
-    assert {a for _, a, _ in correo.enviados} == {"Nueva reserva"}
+    assert {a for _, a, _ in correo.enviados} == {"Nueva reserva · Peluquería Sol"}
     assert "Nueva reserva: Corte de pelo con Ana" in correo.enviados[0][2]
     assert m.registros == []  # no hay ficha de cliente: `record_notification_attempt` no aplica
     assert set(m.entregas) == {(f["id"], "tu:1:email"), (f["id"], "tu:2:email")}

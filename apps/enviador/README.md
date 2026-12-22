@@ -1,0 +1,9 @@
+# Enviador
+
+Servicio siempre activo que procesa el outbox de avisos (`notification_outbox`): envía por Telegram y por email, y sincroniza Google Calendar de los turnos que cambia la web. Corre con el rol de base `enviador`, que solo ejecuta funciones. El diseño está en `ARCHITECTURE.md` (§5.4.1 y §6.4); las variables de entorno, en `.env.example` y `docs/deploy.md`.
+
+## Emails de aviso
+
+- **Asunto**: lleva el nombre del negocio de la fila, después del asunto de la plantilla: `Tu turno fue confirmado · Peluquería Sol`. El nombre sale de `resolve_outbox_delivery` (`negocio_nombre`), que siempre devuelve el del negocio de la fila, así que nunca aparece el de otro negocio.
+- **Saneado** (`turnos_negocio.asunto_con_negocio`): los saltos de línea y demás caracteres de control pasan a espacio (un salto permitiría inyectar encabezados, como un `Bcc`), los caracteres de formato invisibles se quitan, los espacios repetidos se unen y el nombre se corta en 60 caracteres con `…`. Un nombre vacío o sin nada visible deja el asunto como estaba. Los emails son de texto plano, sin HTML: `<`, `&` y las comillas se envían tal cual y no se interpretan.
+- **Reply-To**: no se envía. El negocio no tiene un email de contacto modelado: `tenants` no tiene esa columna y `tenants.settings` solo admite las claves de reserva, cancelación y marca (`logo_ruta` y colores). Agregarlo (columna o clave de `settings`, validación, pantalla del dashboard y que `resolve_outbox_delivery` lo devuelva) es un cambio aparte; mientras tanto, responder a un aviso va al remitente `@agendemos.ar`.
