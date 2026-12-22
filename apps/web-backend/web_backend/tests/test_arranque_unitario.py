@@ -9,7 +9,7 @@ from web_backend.config import ConfigInvalida
 from web_backend.tests.soporte import PoolFalso, app_de_prueba, config_prueba, http
 
 ENTORNO = {
-    "WEB_DATABASE_URL": "postgresql://web_reservas@127.0.0.1/db",
+    "WEB_DATABASE_URL": "postgresql://web_reservas@127.0.0.1/db?sslmode=require",
     "WEB_ORIGIN": "https://agendemos.ar",
     "WEB_CLAVE_HMAC": "c" * 32,
     "TURNSTILE_SECRET_KEY": "t" * 12,

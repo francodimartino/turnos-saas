@@ -14,7 +14,7 @@ from enviador_app.main import crear_app_desde_entorno
 from enviador_app.tests.soporte import EMAIL_CLIENTE, CorreoSimulado, Mundo, Reportes, Telegram
 
 ENTORNO = {
-    "ENVIADOR_DATABASE_URL": "postgresql://enviador:clave-de-prueba@h:5432/postgres",
+    "ENVIADOR_DATABASE_URL": "postgresql://enviador:clave-de-prueba@h:5432/postgres?sslmode=require",
     "RESEND_API_KEY": "re_clave_de_prueba",
     "EMAIL_REMITENTE": "avisos@agendemos.ar",
     "ENVIADOR_INTERVALO_SEG": "0.1",

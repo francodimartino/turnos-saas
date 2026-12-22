@@ -14,7 +14,7 @@ CLAVE_EMAIL = "re_" + secrets.token_hex(12)
 CLAVE_TURNSTILE = "0x" + secrets.token_hex(12)
 
 BASE = {
-    "WEB_DATABASE_URL": "postgresql://web_reservas@127.0.0.1/db",
+    "WEB_DATABASE_URL": "postgresql://web_reservas@127.0.0.1/db?sslmode=require",
     "WEB_ORIGIN": "https://agendemos.ar",
     "WEB_CLAVE_HMAC": CLAVE_HMAC,
     "TURNSTILE_SECRET_KEY": CLAVE_TURNSTILE,

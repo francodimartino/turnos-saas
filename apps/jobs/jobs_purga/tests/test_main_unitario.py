@@ -15,7 +15,7 @@ class _Borrador:
 
 @pytest.fixture
 def entorno(monkeypatch):
-    monkeypatch.setenv("PURGE_DATABASE_URL", "postgresql://purge@localhost/db")
+    monkeypatch.setenv("PURGE_DATABASE_URL", "postgresql://purge@localhost/db?sslmode=require")
     monkeypatch.setattr(principal, "config_google_desde_entorno", lambda: None)
     monkeypatch.setattr(principal.SupabaseAuthAdmin, "desde_entorno", classmethod(lambda cls, env: object()))
     borrador = _Borrador()

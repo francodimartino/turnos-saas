@@ -32,7 +32,7 @@ def test_rechaza_otros_roles(dsn):
 def test_dsn_desde_entorno_exige_la_variable():
     with pytest.raises(ConfiguracionInvalida):
         dsn_desde_entorno({})
-    assert dsn_desde_entorno({"BOT_DATABASE_URL": "postgresql://bot_service:x@h/db"})
+    assert dsn_desde_entorno({"BOT_DATABASE_URL": "postgresql://bot_service:x@h/db?sslmode=require"})
 
 
 async def test_verificar_rol_contra_la_base():

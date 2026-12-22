@@ -5,7 +5,7 @@ from turnos_config import ConfigInvalida
 
 from enviador_app.config import Config, peor_caso_de_un_canal
 
-DSN = "postgresql://enviador:clave-de-prueba@h:5432/postgres"
+DSN = "postgresql://enviador:clave-de-prueba@h:5432/postgres?sslmode=require"
 BASE = {
     "ENVIADOR_DATABASE_URL": DSN,
     "RESEND_API_KEY": "re_clave_de_prueba",
