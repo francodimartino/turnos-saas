@@ -247,14 +247,21 @@ desde el dashboard, no Franco (§2.11.5).
   permisos extra; el de cualquier otro profesional del tenant exige `manage_staff` (el owner vivo siempre lo tiene).
   Profesional de otro tenant o inexistente: 404.
 - **Resultados del callback:** `ok`, `cancelado` (el usuario negó el acceso o no vino `code`), `state_invalido` (firma,
-  vencimiento o tenant distinto al de la sesión), `sin_permiso`, `profesional_invalido` (inexistente o inactivo),
-  `google_rechazo`, `google_no_disponible`. Ante cualquiera distinto de `ok` no se guarda nada; con `state_invalido`,
+  vencimiento, state ya usado, sin marca de PKCE, o tenant o usuario distinto al de la sesión), `sin_permiso`, `profesional_invalido` (inexistente o inactivo),
+  `google_rechazo` (incluye una `redirect_uri` o un `code_verifier` que Google no acepta), `google_no_disponible`,
+  `no_guardado` (la base falló al guardar). Ante cualquiera distinto de `ok` no se guarda nada; con `state_invalido`,
   `sin_permiso` o `profesional_invalido` ni siquiera se llama a Google.
+- **PKCE y cliente por entorno:** la URL lleva `code_challenge` (`S256`) y el canje envía el `code_verifier`, derivado en
+  el servidor del nonce del `state` (nunca llega al navegador ni se guarda). La `redirect_uri` es la de la
+  configuración, exacta y sin comodines. Variables nuevas (se cargan junto con las de Google):
+  `CALENDAR_OAUTH_ENTORNO` (`desarrollo` o `produccion`) y `GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION` (client ids de
+  producción separados por comas). En `produccion` el `GOOGLE_OAUTH_CLIENT_ID` tiene que estar en esa lista; en
+  `desarrollo` no puede estar. Si no se cumple, la app no arranca y el error nombra la variable.
 - **Guardado y auditoría:** solo el `refresh_token`, vía `store_professional_integration` / `delete_professional_integration`
   (sin escritura directa a `tenant_integrations`); esas funciones ya dejan `connect_google_calendar` /
   `disconnect_google_calendar` en `audit_log`, por eso la ruta no audita de nuevo.
 - **Sin configurar Google** (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`,
-  `CALENDAR_OAUTH_STATE_SECRET`): iniciar y el callback responden 503 `calendar_no_configurado`; el estado informa
+  `CALENDAR_OAUTH_STATE_SECRET`, `CALENDAR_OAUTH_ENTORNO`, `GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION`): iniciar y el callback responden 503 `calendar_no_configurado`; el estado informa
   `google_configurado: false` y desconectar sigue funcionando. La configuración se valida **al arrancar**: sin ninguna
   variable la app arranca en ese estado; con alguna pero no todas (o con la clave del `state` de menos de 16
   caracteres) no arranca y el error nombra la variable. El entorno no se vuelve a leer por request.

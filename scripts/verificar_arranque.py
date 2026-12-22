@@ -87,6 +87,8 @@ def _valor_de_prueba(clave: str, supabase_url: str, dsns: dict[str, str]) -> str
         "WEB_CLAVE_HMAC": secrets.token_hex(32),  # la Config exige al menos 32 caracteres
         "EMAIL_REMITENTE": "avisos@agendemos.ar",  # la Config exige una dirección del dominio del producto
         "GOOGLE_OAUTH_REDIRECT_URI": "http://localhost:5173/calendar/callback",
+        "CALENDAR_OAUTH_ENTORNO": "desarrollo",
+        "GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION": "cliente-de-produccion-de-prueba",
         "CALENDAR_OAUTH_STATE_SECRET": secrets.token_urlsafe(32),
         "SENTRY_DSN": "",  # Sentry apagado: la prueba no envía nada a ningún lado
         "LOGIN_IP_HEADER": "CF-Connecting-IP",  # la Config solo acepta este, X-Forwarded-For o vacío

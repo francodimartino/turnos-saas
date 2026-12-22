@@ -27,7 +27,7 @@ import httpx
 from platform_secrets import Secreto
 from platform_secrets.interfaz import AlmacenSecretos
 
-from platform_calendar.config import ConfigGoogle
+from platform_calendar.config import ConfigGoogle, validar_credenciales_por_entorno
 from platform_calendar.errores import (
     ErrorApiCalendar,
     ErrorCalendar,
@@ -85,4 +85,5 @@ __all__ = [
     "ServicioCalendario",
     "TextoNeutro",
     "crear_calendario",
+    "validar_credenciales_por_entorno",
 ]

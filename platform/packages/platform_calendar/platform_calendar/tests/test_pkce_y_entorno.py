@@ -77,7 +77,9 @@ def test_cada_state_tiene_su_verifier_y_depende_de_la_clave(config, almacen, goo
     a = _consulta(s.url_autorizacion(TENANT, PROF, USUARIO))
     b = _consulta(s.url_autorizacion(TENANT, PROF, USUARIO))
     assert a["code_challenge"] != b["code_challenge"]
-    otra = ConfigGoogle(config.client_id, config.client_secret, config.redirect_uri, b"otra-clave-distinta-0123456789ab")
+    otra = ConfigGoogle(
+        config.client_id, config.client_secret, config.redirect_uri, b"otra-clave-distinta-0123456789ab"
+    )
     nonce = s.verificar_state(a["state"]).nonce
     assert _servicio(otra, almacen, google)._verifier(nonce) != s._verifier(nonce)
 
@@ -107,7 +109,9 @@ async def test_state_vencido_de_otro_usuario_o_alterado_no_llega_a_google(config
     with pytest.raises(ErrorEstadoOAuth):
         await s.completar_autorizacion("c", state, TENANT, uuid.uuid4())
     with pytest.raises(ErrorEstadoOAuth):
-        await s.completar_autorizacion("c", state[:-2] + "AA" if not state.endswith("AA") else state[:-2] + "BB", TENANT, USUARIO)
+        await s.completar_autorizacion(
+            "c", state[:-2] + "AA" if not state.endswith("AA") else state[:-2] + "BB", TENANT, USUARIO
+        )
     ahora[0] += 601
     with pytest.raises(ErrorEstadoOAuth):
         await s.completar_autorizacion("c", state, TENANT, USUARIO)
@@ -232,7 +236,9 @@ def test_redirect_uri_con_comodin_relativa_o_con_extras_no_arranca(monkeypatch, 
         ConfigGoogle.desde_entorno()
 
 
-@pytest.mark.parametrize("redirect", ["http://app.ejemplo.test/calendar/callback", "http://localhost/calendar/callback"])
+@pytest.mark.parametrize(
+    "redirect", ["http://app.ejemplo.test/calendar/callback", "http://localhost/calendar/callback"]
+)
 def test_produccion_exige_https(monkeypatch, redirect):
     _entorno(
         monkeypatch,

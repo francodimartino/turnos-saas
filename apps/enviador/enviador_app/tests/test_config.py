@@ -138,6 +138,8 @@ GOOGLE = {
     "GOOGLE_OAUTH_CLIENT_ID": "id-de-prueba.apps.example.test",
     "GOOGLE_OAUTH_CLIENT_SECRET": "valor-de-prueba-del-cliente",
     "GOOGLE_OAUTH_REDIRECT_URI": "https://app.agendemos.ar/calendar/callback",
+    "CALENDAR_OAUTH_ENTORNO": "desarrollo",
+    "GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION": "id-de-produccion",
 }
 
 
@@ -161,6 +163,17 @@ def test_con_google_a_medias_no_arranca_y_nombra_la_variable(falta):
     with pytest.raises(ConfigInvalida, match=falta) as error:
         _config(**parcial)
     assert not any(valor in str(error.value) for valor in GOOGLE.values())
+
+
+def test_el_enviador_no_arranca_si_desarrollo_usa_el_cliente_de_produccion():
+    with pytest.raises(ConfigInvalida, match="GOOGLE_OAUTH_CLIENT_ID") as error:
+        _config(**{**GOOGLE, "GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION": GOOGLE["GOOGLE_OAUTH_CLIENT_ID"]})
+    assert GOOGLE["GOOGLE_OAUTH_CLIENT_ID"] not in str(error.value)
+
+
+def test_el_enviador_no_arranca_si_produccion_usa_un_cliente_que_no_esta_en_la_lista():
+    with pytest.raises(ConfigInvalida, match="GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION"):
+        _config(**{**GOOGLE, "CALENDAR_OAUTH_ENTORNO": "produccion"})
 
 
 def test_el_plazo_de_una_llamada_a_calendar_entra_en_el_plazo_de_la_fila():

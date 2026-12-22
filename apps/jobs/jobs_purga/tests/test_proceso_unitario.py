@@ -24,6 +24,8 @@ ENTORNO_GOOGLE = {
     "GOOGLE_OAUTH_CLIENT_ID": "id-de-prueba",
     "GOOGLE_OAUTH_CLIENT_SECRET": "valor-de-prueba",
     "GOOGLE_OAUTH_REDIRECT_URI": "https://ejemplo.test/callback",
+    "CALENDAR_OAUTH_ENTORNO": "desarrollo",
+    "GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION": "id-de-produccion",
 }
 
 

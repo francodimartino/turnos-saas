@@ -557,7 +557,11 @@ async def test_state_vencido_o_de_otro_usuario_da_state_invalido_sin_500():
     [
         # la redirect_uri o el verifier no coinciden con lo que Google registró
         (GoogleSimulado(estado=400, cuerpo={"error": "redirect_uri_mismatch"}), 502, "google_rechazo"),
-        (GoogleSimulado(estado=400, cuerpo={"error": "invalid_grant", "error_description": "bad verifier"}), 502, "google_rechazo"),
+        (
+            GoogleSimulado(estado=400, cuerpo={"error": "invalid_grant", "error_description": "bad verifier"}),
+            502,
+            "google_rechazo",
+        ),
         (GoogleSimulado(estado=401, cuerpo={"error": "invalid_client"}), 502, "google_rechazo"),
         (GoogleSimulado(estado=500, cuerpo={"error": "internal"}), 502, "google_rechazo"),
         (GoogleSimulado(cuerpo={"access_token": 123, "refresh_token": ["x"]}), 502, "google_rechazo"),
@@ -600,4 +604,4 @@ async def test_si_la_base_falla_al_guardar_es_un_error_de_dominio_y_no_un_500(mo
         "/calendar/callback", json={"code": "c", "state": google.state_de(TENANT, prof, YO)}, headers=_h()
     )
     assert r.status_code == 503, r.text
-    assert r.json()["detail"]["codigo"] == "calendar_no_guardado"
+    assert r.json()["detail"]["codigo"] == "no_guardado"
