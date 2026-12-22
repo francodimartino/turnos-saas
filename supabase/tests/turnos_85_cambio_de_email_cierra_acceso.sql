@@ -266,19 +266,19 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085a
   $q$with u as (update public.end_customers set email = 'dos-b@mail.com' where id = '00000000-0000-0000-0000-000000008511' returning 1) select count(*)::text from u$q$) || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008511') || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008511', 'email'),
   '1/0/0', 'un segundo cambio cierra lo que se abrió tras el primero (los UPDATE se serializan por el lock de la fila)');
 
--- Otros roles de escritura: bot_service y web_reservas tienen UPDATE sobre email y el trigger también corre con ellos
+-- Otros roles: web_reservas tiene UPDATE sobre email y el trigger también corre con él; bot_service ya no lo tiene (turnos_89)
 select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000085a1',
   $q$with u as (update public.end_customers set email = 'bot2@mail.com' where id = '00000000-0000-0000-0000-000000008512' returning 1) select count(*)::text from u$q$) || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008512') || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008512', 'email'),
-  '1/0/0', 'bot_service cambia el email: el trigger cierra sesiones y quita el canal');
+  'err 42501/1/1', 'bot_service no cambia el email (sin grant por columna): ni sesiones ni canal se tocan');
 select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000085a1',
   $q$with u as (update public.end_customers set email = 'web2@mail.com' where id = '00000000-0000-0000-0000-000000008513' returning 1) select count(*)::text from u$q$) || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008513') || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008513', 'email'),
   '1/0/0', 'web_reservas cambia el email: el trigger cierra sesiones y quita el canal');
 
 -- Negocio equivocado: con el contexto del otro negocio no se actualiza la fila y el trigger no corre
-select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000085b1',
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000085b1',
   $q$with u as (update public.end_customers set email = 'x1@mail.com' where id = '00000000-0000-0000-0000-000000008514' returning 1) select count(*)::text from u$q$)
   || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008514', 'email') || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008514'),
-  '0/1/1', 'bot_service del otro negocio no actualiza la ficha ajena ni el trigger le toca sesión o canal');
+  '0/1/1', 'dashboard_service del otro negocio no actualiza la ficha ajena ni el trigger le toca sesión o canal');
 select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000085b1',
   $q$with u as (update public.end_customers set email = 'x2@mail.com' where id = '00000000-0000-0000-0000-000000008514' returning 1) select count(*)::text from u$q$)
   || '/' || pg_temp.canales('00000000-0000-0000-0000-000000008514', 'email') || '/' || pg_temp.sesiones('00000000-0000-0000-0000-000000008514'),

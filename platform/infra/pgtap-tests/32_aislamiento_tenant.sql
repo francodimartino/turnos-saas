@@ -139,7 +139,7 @@ insert into casos (descr, esperado, real) values
       $q$insert into public.end_customers (tenant_id) values ('{B}')$q$)),
   ('bot_service no actualiza end_customers de B', 'ok 0',
     pg_temp.ejecutar('bot_service', 'A', $q$update public.end_customers set name = 'x' where tenant_id = '{B}'$q$)),
-  ('bot_service no puede mover un end_customer propio a B', 'err 42501 new row violates%',
+  ('bot_service no puede mover un end_customer propio a B (tenant_id no es actualizable)', 'err 42501 permission denied%',
     pg_temp.ejecutar('bot_service', 'A', $q$update public.end_customers set tenant_id = '{B}' where tenant_id = '{A}'$q$)),
   ('bot_service inserta end_customers propios', 'ok 1',
     pg_temp.ejecutar('bot_service', 'A',
