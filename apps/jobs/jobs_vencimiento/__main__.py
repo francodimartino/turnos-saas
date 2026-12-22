@@ -13,6 +13,7 @@ Variables de entorno (`VARIABLES_DE_ENTORNO`; un test falla si el código lee un
   al schedule del Cron Job.
 - `OUTBOX_RETENCION_DIAS` (opcional, 30): días que se conservan las filas ya cerradas del outbox (de 1 a 365).
 
+Si otra instancia del job ya está corriendo, sale con código 0 sin hacer nada.
 Sale con código 1 si algo falló: así Render manda el email de fallo (§6.2).
 """
 
@@ -29,8 +30,8 @@ from jobs_vencimiento.proceso import (
     CRON_POR_DEFECTO,
     RETENCION_OUTBOX_DIAS_POR_DEFECTO,
     Resultado,
-    ejecutar,
     ejecutar_con_monitor_vencimiento,
+    ejecutar_unico,
 )
 
 log = logging.getLogger("jobs_vencimiento")
@@ -57,7 +58,7 @@ async def _correr(dsn: str) -> Resultado:
     try:
         # La retención se acota acá a lo que acepta `prune_notification_outbox` (1..365): un valor fuera de rango haría
         # fallar la poda en cada corrida.
-        return await ejecutar(
+        return await ejecutar_unico(
             pool,
             retencion_outbox_dias=_entero("OUTBOX_RETENCION_DIAS", RETENCION_OUTBOX_DIAS_POR_DEFECTO, 1, 365),
         )

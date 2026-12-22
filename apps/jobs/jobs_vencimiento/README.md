@@ -31,6 +31,18 @@ La poda toma las filas con `FOR UPDATE SKIP LOCKED`, de a lotes de 1000 y con un
 corrida (100 mil filas): una fila que otra transacción tiene tomada se salta y queda para la corrida siguiente, y un
 atraso grande se absorbe en varias corridas.
 
+## Una sola instancia a la vez
+
+Al empezar, el job toma un candado de Postgres (`pg_try_advisory_xact_lock`, clave `job:vencimiento`, función de
+`pg_catalog` que `scheduler_job` ya puede ejecutar). Si otra corrida lo tiene, esta no espera: loguea `job_omitido`
+(`job` y `motivo: otra_instancia_en_curso`) y sale con código 0 sin tocar nada. El candado es de transacción y no de
+sesión porque la conexión pasa por el pooler de Supabase en modo transacción; vive en una transacción abierta durante
+toda la corrida (una conexión del pool, que por eso necesita al menos dos) y la base lo libera sola si el proceso muere.
+Si no se puede consultar la base, el job falla con código 1.
+
+Una corrida cortada a la mitad no deja negocios a medio vencer: cada negocio y cada paso son su propia transacción, y
+volver a correrla termina lo que faltó sin duplicar avisos (el vencimiento es idempotente).
+
 ## Fallos y monitoreo
 
 - Cada paso (cada negocio, cada poda) se aísla: si uno falla se reporta a Sentry y se loguea solo con el tipo del error

@@ -805,17 +805,15 @@ class ProcesoCortado(BaseException):  # noqa: N818 - no es un Exception: ningún
 
 
 class ConexionQueSeCorta:
-    """La conexión real del rol, que corta el proceso cuando pide vencer los turnos del segundo negocio."""
+    """La conexión real del rol, que corta el proceso cuando pide vencer los turnos de un negocio puntual."""
 
-    def __init__(self, conn):
+    def __init__(self, conn, tenant_de_corte):
         self._conn = conn
-        self.negocios_vencidos = 0
+        self._tenant_de_corte = tenant_de_corte
 
     async def fetch(self, sql, *args):
-        if "expire_pending_bookings" in sql:
-            self.negocios_vencidos += 1
-            if self.negocios_vencidos == 2:
-                raise ProcesoCortado
+        if "expire_pending_bookings" in sql and args[0] == self._tenant_de_corte:
+            raise ProcesoCortado
         return await self._conn.fetch(sql, *args)
 
     def __getattr__(self, nombre):
@@ -832,12 +830,12 @@ async def test_si_el_job_se_corta_a_la_mitad_volver_a_correrlo_deja_todo_vencido
         turnos[t["tenant"]] = [(await mundo.pendiente_vencido(t, cliente))[0] for _ in range(2)]
 
     conn = await conectar_como("scheduler_job")
-    cortada = ConexionQueSeCorta(conn)
+    cortada = ConexionQueSeCorta(conn, negocios[1]["tenant"])
     with pytest.raises(ProcesoCortado):
         await ejecutar(PoolDeUnaConexion(cortada), reportar=Reportes())
-    estados = [await _estado(db_superuser, b) for lista in turnos.values() for b in lista]
-    # quedó a medias, pero negocio por negocio: cada uno o está vencido entero o no se tocó
-    assert "cancelled" in estados and "pending" in estados
+    assert {await _estado(db_superuser, b) for b in turnos[negocios[1]["tenant"]]} == {"pending"}
+    for lista in turnos.values():  # negocio por negocio: cada uno quedó vencido entero o sin tocar, nunca a medias
+        assert len({await _estado(db_superuser, b) for b in lista}) == 1
 
     reanudada = await _correr(conectar_como)
     assert reanudada.exit_code == 0
