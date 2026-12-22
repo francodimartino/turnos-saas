@@ -2,7 +2,7 @@
 
   POST /negocios/{slug}/codigos        pide un código: verifica Turnstile, respeta los topes y lo envía por email
   POST /negocios/{slug}/sesion         canjea el código por una sesión: la cookie `HttpOnly` lleva el token
-  GET  /negocios/{slug}/sesion         dice si la cookie corresponde a una sesión vigente de este negocio
+  GET  /negocios/{slug}/sesion         dice si la cookie es una sesión vigente de este negocio, con el email enmascarado
   POST /negocios/{slug}/sesion/cerrar  revoca la sesión al instante
   POST /negocios/{slug}/sesion/reautenticar  canjea un código nuevo y renueva la verificación reciente de la sesión
 
@@ -30,7 +30,7 @@ from turnos_http import error_http
 from turnos_observabilidad import reportar_a_sentry
 from turnos_proteccion_login import ip_real
 
-from web_backend import acceso, cookie_sesion, externos
+from web_backend import acceso, cookie_sesion, datos_propios, externos
 from web_backend.dependencias import (
     abrir_negocio,
     config_actual,
@@ -213,9 +213,14 @@ async def ver_sesion(slug: Slug, request: Request, pool: Pool):
         token = request.cookies.get(cookie_sesion.nombre(resuelto.tenant_id))
         async with abrir_negocio(pool, resuelto.tenant_id) as conn:
             sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
+            email_enmascarado = (
+                None
+                if sesion is None
+                else await datos_propios.leer_email_enmascarado(conn, resuelto.tenant_id, sesion.end_customer_id)
+            )
     if sesion is None:
         raise sin_sesion(resuelto.tenant_id)
-    return SesionActualOut(autenticada=True, expira_en_seg=sesion.expira_en_seg)
+    return SesionActualOut(autenticada=True, expira_en_seg=sesion.expira_en_seg, email_enmascarado=email_enmascarado)
 
 
 @router.post(

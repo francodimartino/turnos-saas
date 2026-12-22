@@ -835,6 +835,17 @@
             "title": "Autenticada",
             "type": "boolean"
           },
+          "email_enmascarado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Enmascarado"
+          },
           "expira_en_seg": {
             "title": "Expira En Seg",
             "type": "integer"
@@ -842,7 +853,8 @@
         },
         "required": [
           "autenticada",
-          "expira_en_seg"
+          "expira_en_seg",
+          "email_enmascarado"
         ],
         "title": "SesionActualOut",
         "type": "object"

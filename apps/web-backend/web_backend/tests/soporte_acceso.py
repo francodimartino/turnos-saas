@@ -121,6 +121,8 @@ class EstadoAcceso:
             return self._revocar(*args)
         if consulta == sql_datos.SQL_DATOS_PROPIOS:
             return self._datos_propios(*args)
+        if consulta == sql_datos.SQL_EMAIL_PROPIO:
+            return self._email_propio(*args)
         if consulta == sql_datos.SQL_MARCAR_VERIFICACION:
             return self._marcar_verificacion(*args)
         return NO_MANEJADA
@@ -338,6 +340,11 @@ class EstadoAcceso:
             "politica_version": extra.get("politica_version"),
             "politica_aceptada_at": extra.get("politica_aceptada_at"),
         }
+
+    def _email_propio(self, tenant, ficha):
+        if not self._contexto_es(tenant) or ficha not in self.datos or self.datos[ficha].get("borrada"):
+            return None
+        return {"email": next((e for (t, e), f in self.fichas.items() if t == tenant and f == ficha), None)}
 
     def _vincular_codigos(self, tenant, email_hash, ficha):
         ligados = [
