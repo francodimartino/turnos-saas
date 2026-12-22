@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { ErrorApi } from "../../api/cliente";
 import type { Huecos } from "../../api/negocios";
+import { ahoraDelServidor } from "../../api/relojDelServidor";
 import { mensajeDeErrorDeHorarios } from "./errores";
 import { fechaEnZona, instanteDe, msHastaMedianoche, sumarDias } from "./fechas";
 import type { EstadoDeHorarios, Horario } from "./tipos";
@@ -69,7 +71,7 @@ interface Parametros {
 }
 
 /**
- * Horarios libres de una o varias fuentes, de hoy a 30 días adelante en el calendario del negocio.
+ * Horarios libres de una o varias fuentes, de hoy a 30 días adelante en el calendario del negocio. "Hoy" sale de la hora del servidor (no del reloj del navegador).
  *
  * Quien lo usa lo monta con una `key` que cambia con la elección: así una respuesta vieja nunca pisa a la nueva (el
  * pedido en vuelo se cancela al desmontar). Si una fuente falla y otras no, se muestran los horarios que llegaron con un
@@ -80,7 +82,7 @@ export function useHorarios({ fuentes, zonaHoraria }: Parametros): {
   estado: EstadoDeHorarios;
   reintentar: () => void;
 } {
-  const [hoy, setHoy] = useState(() => fechaEnZona(new Date(), zonaHoraria));
+  const [hoy, setHoy] = useState(() => fechaEnZona(ahoraDelServidor(), zonaHoraria));
   const [intento, setIntento] = useState(0);
   const [guardado, setGuardado] = useState<{ clave: string; estado: Exclude<EstadoDeHorarios, { tipo: "cargando" }> } | null>(null);
   const clave = `${hoy}|${intento}`;
@@ -94,6 +96,15 @@ export function useHorarios({ fuentes, zonaHoraria }: Parametros): {
       const juntos: Resultado[] = resultados.map((r) => (r.ok ? { ok: true, huecos: r.valor } : r));
       const buenos = juntos.flatMap((r, i) => (r.ok ? [{ profesionalId: fuentes[i]!.id, huecos: r.huecos }] : []));
       const fallidos = juntos.flatMap((r, i) => (r.ok ? [] : [{ nombre: fuentes[i]!.nombre, error: r.error }]));
+      // Con el reloj del navegador desfasado el primer pedido sale fuera de rango, pero su respuesta trae la fecha del
+      // servidor: si "hoy" cambió con ella, se vuelve a consultar solo. Si no cambió, el error es otro y se muestra.
+      if (fallidos.some((f) => f.error instanceof ErrorApi && f.error.codigo === "fecha_fuera_de_rango")) {
+        const corregido = fechaEnZona(ahoraDelServidor(), zonaHoraria);
+        if (corregido !== hoy) {
+          setHoy(corregido);
+          return;
+        }
+      }
       if (buenos.length === 0) {
         const primero = fallidos[0];
         setGuardado({ clave, estado: { tipo: "error", mensaje: mensajeDeErrorDeHorarios(primero?.error), causa: primero?.error } });
@@ -106,12 +117,12 @@ export function useHorarios({ fuentes, zonaHoraria }: Parametros): {
       setGuardado({ clave, estado: { tipo: "listo", horarios: unirHorarios(buenos), hoy, dias: DIAS_CONSULTADOS, aviso } });
     });
     return () => control.abort();
-  }, [fuentes, hoy, intento, clave]);
+  }, [fuentes, hoy, intento, clave, zonaHoraria]);
 
   // Al empezar un día nuevo en el negocio, los días mostrados dejan de ser los de hoy.
   useEffect(() => {
-    const espera = msHastaMedianoche(new Date(), zonaHoraria) + MARGEN_MEDIANOCHE_MS;
-    const temporizador = setTimeout(() => setHoy(fechaEnZona(new Date(), zonaHoraria)), espera);
+    const espera = msHastaMedianoche(ahoraDelServidor(), zonaHoraria) + MARGEN_MEDIANOCHE_MS;
+    const temporizador = setTimeout(() => setHoy(fechaEnZona(ahoraDelServidor(), zonaHoraria)), espera);
     return () => clearTimeout(temporizador);
   }, [hoy, zonaHoraria]);
 
@@ -119,7 +130,7 @@ export function useHorarios({ fuentes, zonaHoraria }: Parametros): {
     estado: guardado !== null && guardado.clave === clave ? guardado.estado : { tipo: "cargando" },
     // Reintentar también recalcula "hoy": si la pantalla quedó abierta de un día para otro, el rango vuelve a ser válido.
     reintentar: () => {
-      setHoy(fechaEnZona(new Date(), zonaHoraria));
+      setHoy(fechaEnZona(ahoraDelServidor(), zonaHoraria));
       setIntento((n) => n + 1);
     },
   };

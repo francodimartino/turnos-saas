@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router-dom";
 import { ErrorApi } from "../../../api/cliente";
 import { reservar, type Reserva } from "../../../api/reservas";
+import { ahoraDelServidor } from "../../../api/relojDelServidor";
 import { cerrarSesion, consultarSesion } from "../../../api/sesion";
 import { mensajeAlCerrarSesion } from "../../../compartido/mensajesDeError";
 import { PasoCodigo } from "../../../compartido/acceso/PasoCodigo";
@@ -159,7 +160,7 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
 
   const hacerReserva = async (senal: AbortSignal) => {
     const instante = instanteDe(horario.inicio);
-    if (instante === null || instante.getTime() <= Date.now()) {
+    if (instante === null || instante.getTime() <= ahoraDelServidor().getTime()) {
       ir({ tipo: "falla", falla: { tipo: "vencido", mensaje: "Ese horario ya pasó. Elegí otro." } });
       return;
     }

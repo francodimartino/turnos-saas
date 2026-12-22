@@ -147,6 +147,13 @@ cookie de sesión (`HttpOnly`).
   `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos` y `borrarMisDatos`. `reservas.ts`: `reservar` (con la clave de idempotencia). `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
   vigente (el 301 lleva CORS), así que `Negocio.slug` es siempre el vigente y la pantalla reemplaza la dirección.
 - `entorno.ts`: valida `VITE_API_URL`.
+- `relojDelServidor.ts`: la diferencia entre la hora del servidor (cabecera `Date` de cualquier respuesta, `cliente.ts` la
+  registra) y la del navegador, solo en memoria. `ahoraDelServidor()` es la hora que usan "hoy" en los horarios y el chequeo
+  de horario vencido. Con el reloj del navegador desfasado, el primer pedido puede salir con `fecha_fuera_de_rango`: su
+  respuesta trae la fecha del servidor y `useHorarios` reconsulta solo con el rango correcto; si el error persiste, se
+  muestra con "Reintentar". Una cabecera ausente o inválida se ignora. El backend expone `Date` (junto con `Retry-After`)
+  en `Access-Control-Expose-Headers`, así que el navegador la lee en los pedidos entre orígenes; `test_app_unitario.py`
+  del web-backend lo fija y `useHorarios.fecha-servidor.test.ts` prueba el reintento con la fecha del servidor.
 
 ## Comandos
 
