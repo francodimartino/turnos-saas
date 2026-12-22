@@ -265,7 +265,7 @@ def crear_app(
         allow_origins=[config.web_origin],
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type"],
-        expose_headers=["Retry-After"],  # la web muestra cuánto esperar tras un 429
+        expose_headers=["Retry-After", "Date"],  # 429: cuánto esperar; Date: la web corrige el reloj del navegador
         allow_credentials=True,  # la sesión viaja en una cookie
     )
     app.add_middleware(MiddlewareHeadersSeguridad)
