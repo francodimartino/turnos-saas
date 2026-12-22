@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorApi, ErrorRed, solicitar, solicitarSinContenido, TIEMPO_MAXIMO_MS } from "./cliente";
 import { instalarBackend, ORIGEN_API } from "../test/falsoBackend";
+import { ahoraDelServidor } from "./relojDelServidor";
 
 const OK = { cuerpo: { dato: 1 } };
 
@@ -159,5 +160,33 @@ describe("ErrorRed", () => {
     const e = await resultado;
     expect(e).not.toBeInstanceOf(ErrorRed);
     expect(e).toMatchObject({ name: "AbortError" });
+  });
+});
+
+describe("fecha del servidor", () => {
+  const FECHA = "Tue, 22 Dec 2026 18:00:00 GMT";
+
+  it("toma la cabecera Date de una respuesta correcta", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-22T18:00:00Z"));
+    instalarBackend({ "GET /a": [{ ...OK, headers: { Date: FECHA } }] });
+    await solicitar("/a");
+    expect(ahoraDelServidor().toISOString()).toBe("2026-12-22T18:00:00.000Z");
+  });
+
+  it("también de una respuesta de error del backend", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-22T18:00:00Z"));
+    instalarBackend({ "GET /a": [{ status: 400, cuerpo: { detail: { codigo: "fecha_fuera_de_rango" } }, headers: { Date: FECHA } }] });
+    await expect(solicitar("/a")).rejects.toBeInstanceOf(ErrorApi);
+    expect(ahoraDelServidor().toISOString()).toBe("2026-12-22T18:00:00.000Z");
+  });
+
+  it("sin cabecera Date legible el pedido funciona igual y el reloj queda como estaba", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-22T18:00:00Z"));
+    instalarBackend({ "GET /a": [OK] });
+    await expect(solicitar("/a")).resolves.toEqual({ dato: 1 });
+    expect(ahoraDelServidor().toISOString()).toBe("2026-11-22T18:00:00.000Z");
   });
 });
