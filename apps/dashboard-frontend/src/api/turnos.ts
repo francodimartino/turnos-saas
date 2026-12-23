@@ -58,3 +58,10 @@ export const listarPacks = async () => (await solicitar<Esquemas["ListaPacksOut"
 export type DatosPack = Esquemas["AltaPack"];
 
 export const asignarPack = (d: DatosPack) => solicitar<Pack>("/packs", { metodo: "POST", cuerpo: d });
+
+export type PedidoCancelacionEnBloque = Esquemas["CancelacionEnBloque"];
+export type ResultadoCancelacionEnBloque = Esquemas["CancelacionEnBloqueOut"];
+
+/** Sin `confirmar` solo cuenta los turnos futuros de la ficha con ese email; con `confirmar` los cancela (de a 50 como máximo). */
+export const cancelarPorEmail = (pedido: PedidoCancelacionEnBloque) =>
+  solicitar<ResultadoCancelacionEnBloque>("/turnos/cancelar-por-email", { metodo: "POST", cuerpo: pedido });
