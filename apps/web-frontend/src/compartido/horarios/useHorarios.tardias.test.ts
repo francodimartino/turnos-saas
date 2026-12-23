@@ -58,6 +58,13 @@ function fuenteRetenida(id: string, nombre = id): { fuente: FuenteDeHorarios; pe
   return { fuente, pedidos };
 }
 
+/** Falla el pedido `i` y también su reintento, para que la fuente quede caída de verdad. */
+async function fallarSinRemedio(f: { pedidos: Pedido[] }, i: number, error: unknown) {
+  await act(async () => f.pedidos[i]?.fallar(error));
+  await waitFor(() => expect(f.pedidos.length).toBeGreaterThan(i + 1));
+  await act(async () => f.pedidos[i + 1]?.fallar(error));
+}
+
 const horasDe = (estado: { tipo: string; horarios?: readonly { inicio: string }[] }) =>
   estado.tipo === "listo" ? (estado.horarios ?? []).map((h) => h.inicio.slice(11, 16)) : estado.tipo;
 
@@ -66,7 +73,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
     it("la respuesta de las fuentes viejas, llegada después de la nueva, no la pisa", async () => {
       const vieja = fuenteRetenida(FUENTE_ID);
       const nueva = fuenteRetenida(FUENTE_ID);
-      const { result, rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA }), {
+      const { result, rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }), {
         initialProps: { fuentes: [vieja.fuente] },
       });
       await waitFor(() => expect(vieja.pedidos).toHaveLength(1));
@@ -84,7 +91,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
     it("la respuesta vieja que llega antes de la nueva no se muestra: sigue cargando hasta que llegue la nueva", async () => {
       const vieja = fuenteRetenida(FUENTE_ID);
       const nueva = fuenteRetenida(FUENTE_ID);
-      const { result, rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA }), {
+      const { result, rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }), {
         initialProps: { fuentes: [vieja.fuente] },
       });
       await waitFor(() => expect(vieja.pedidos).toHaveLength(1));
@@ -101,7 +108,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
     it("el error tardío de las fuentes viejas no reemplaza a los horarios de las nuevas", async () => {
       const vieja = fuenteRetenida(FUENTE_ID);
       const nueva = fuenteRetenida(FUENTE_ID);
-      const { result, rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA }), {
+      const { result, rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }), {
         initialProps: { fuentes: [vieja.fuente] },
       });
       await waitFor(() => expect(vieja.pedidos).toHaveLength(1));
@@ -117,7 +124,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
       const cantidad = PEDIDOS_SIMULTANEOS + 2;
       const viejas = Array.from({ length: cantidad }, (_, i) => fuenteRetenida(`v${i}`));
       const nueva = fuenteRetenida("n");
-      const { rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA }), {
+      const { rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }), {
         initialProps: { fuentes: viejas.map((v) => v.fuente) },
       });
       await waitFor(() => expect(viejas.flatMap((v) => v.pedidos)).toHaveLength(PEDIDOS_SIMULTANEOS));
@@ -134,7 +141,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
     it("la respuesta del día anterior, llegada después de la del día nuevo, no la pisa", async () => {
       const { fuente, pedidos } = fuenteRetenida(FUENTE_ID);
       const fuentes = [fuente];
-      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
+      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(pedidos).toHaveLength(1));
       expect(pedidos[0]?.rango.desde).toBe("2026-12-22");
 
@@ -153,7 +160,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
     it("la respuesta del día anterior que llega primero no se muestra", async () => {
       const { fuente, pedidos } = fuenteRetenida(FUENTE_ID);
       const fuentes = [fuente];
-      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
+      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(pedidos).toHaveLength(1));
       vi.setSystemTime(new Date("2026-12-23T18:00:00Z"));
       act(() => result.current.reintentar());
@@ -170,7 +177,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
     it("el error tardío del primer intento no pisa los horarios del segundo", async () => {
       const { fuente, pedidos } = fuenteRetenida(FUENTE_ID);
       const fuentes = [fuente];
-      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
+      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(pedidos).toHaveLength(1));
       act(() => result.current.reintentar());
       await waitFor(() => expect(pedidos).toHaveLength(2));
@@ -184,12 +191,12 @@ describe("useHorarios: respuestas que llegan tarde", () => {
     it("los horarios tardíos del primer intento no reemplazan al error del segundo", async () => {
       const { fuente, pedidos } = fuenteRetenida(FUENTE_ID);
       const fuentes = [fuente];
-      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
+      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(pedidos).toHaveLength(1));
       act(() => result.current.reintentar());
       await waitFor(() => expect(pedidos).toHaveLength(2));
 
-      await act(async () => pedidos[1]?.fallar(new Error("falló")));
+      await fallarSinRemedio({ pedidos }, 1, new Error("falló"));
       expect(result.current.estado.tipo).toBe("error");
       await act(async () => pedidos[0]?.resolver(huecosDePrueba(["2026-12-22T09:00:00-03:00"])));
       expect(result.current.estado.tipo).toBe("error");
@@ -201,7 +208,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
       const { fuente, pedidos } = fuenteRetenida(FUENTE_ID);
       const fuentes = [fuente];
       const errores = vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const { unmount } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
+      const { unmount } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(pedidos).toHaveLength(1));
       expect(pedidos[0]?.senal.aborted).toBe(false);
 
@@ -215,7 +222,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
     it("al desmontar con pedidos en vuelo no sale ninguno de los que faltaban", async () => {
       const fuentes = Array.from({ length: PEDIDOS_SIMULTANEOS + 2 }, (_, i) => fuenteRetenida(`f${i}`));
       const lista = fuentes.map((f) => f.fuente);
-      const { unmount } = renderHook(() => useHorarios({ fuentes: lista, zonaHoraria: ZONA }));
+      const { unmount } = renderHook(() => useHorarios({ fuentes: lista, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(fuentes.flatMap((f) => f.pedidos)).toHaveLength(PEDIDOS_SIMULTANEOS));
 
       unmount();
@@ -226,14 +233,14 @@ describe("useHorarios: respuestas que llegan tarde", () => {
 
   describe("casos límite", () => {
     it("sin fuentes termina en un error de pantalla, sin pedidos y sin romper", async () => {
-      const { result } = renderHook(() => useHorarios({ fuentes: [], zonaHoraria: ZONA }));
+      const { result } = renderHook(() => useHorarios({ fuentes: [], zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(result.current.estado.tipo).toBe("error"));
     });
 
     it("una fuente sin horarios es un listo vacío, no un error", async () => {
       const { fuente, pedidos } = fuenteRetenida(FUENTE_ID);
       const fuentes = [fuente];
-      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
+      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(pedidos).toHaveLength(1));
       await act(async () => pedidos[0]?.resolver(huecosDePrueba([])));
       expect(result.current.estado).toMatchObject({ tipo: "listo", horarios: [], aviso: null });
@@ -243,11 +250,11 @@ describe("useHorarios: respuestas que llegan tarde", () => {
       const a = fuenteRetenida("a", "Ana");
       const b = fuenteRetenida("b", "Beto");
       const fuentes = [a.fuente, b.fuente];
-      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
+      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(a.pedidos.length + b.pedidos.length).toBe(2));
       await act(async () => b.pedidos[0]?.resolver(huecosDePrueba(["2026-12-22T16:00:00-03:00"])));
       expect(result.current.estado.tipo).toBe("cargando");
-      await act(async () => a.pedidos[0]?.fallar(new Error("x")));
+      await fallarSinRemedio(a, 0, new Error("x"));
       expect(result.current.estado).toMatchObject({ tipo: "listo", aviso: expect.stringContaining("Ana") });
       expect(horasDe(result.current.estado)).toEqual(["16:00"]);
     });
@@ -256,12 +263,17 @@ describe("useHorarios: respuestas que llegan tarde", () => {
       const a = fuenteRetenida("a", "Ana");
       const b = fuenteRetenida("b", "Beto");
       const fuentes = [a.fuente, b.fuente];
-      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA }));
+      const { result } = renderHook(() => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(a.pedidos.length + b.pedidos.length).toBe(2));
       const causa = new Error("primera");
       await act(async () => {
         b.pedidos[0]?.fallar(new Error("segunda"));
         a.pedidos[0]?.fallar(causa);
+      });
+      await waitFor(() => expect(a.pedidos.length + b.pedidos.length).toBe(4));
+      await act(async () => {
+        b.pedidos[1]?.fallar(new Error("segunda"));
+        a.pedidos[1]?.fallar(causa);
       });
       expect(result.current.estado).toMatchObject({ tipo: "error", causa });
     });
@@ -269,7 +281,7 @@ describe("useHorarios: respuestas que llegan tarde", () => {
     it("tres fuentes en el borde del límite: salen todas a la vez, y las que sobran esperan a que se libere un lugar", async () => {
       const fuentes = Array.from({ length: PEDIDOS_SIMULTANEOS + 1 }, (_, i) => fuenteRetenida(`f${i}`));
       const lista = fuentes.map((f) => f.fuente);
-      const { result } = renderHook(() => useHorarios({ fuentes: lista, zonaHoraria: ZONA }));
+      const { result } = renderHook(() => useHorarios({ fuentes: lista, zonaHoraria: ZONA, esperaReintentoMs: 0 }));
       await waitFor(() => expect(fuentes.flatMap((f) => f.pedidos)).toHaveLength(PEDIDOS_SIMULTANEOS));
       await act(async () => fuentes[0]?.pedidos[0]?.resolver(huecosDePrueba(["2026-12-22T10:00:00-03:00"])));
       await waitFor(() => expect(fuentes.flatMap((f) => f.pedidos)).toHaveLength(PEDIDOS_SIMULTANEOS + 1));
