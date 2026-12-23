@@ -38,6 +38,11 @@ def test_el_plazo_de_cancelacion_tiene_el_rango_y_el_default_decididos():
     assert dominio.PLAZO_CANCELACION_DEFECTO_HORAS == 24
 
 
+def test_la_anticipacion_maxima_tiene_el_rango_y_el_default_decididos():
+    assert dominio.RANGOS_ENTEROS_SETTINGS[dominio.CLAVE_ANTICIPACION_MAXIMA] == (1, 365)
+    assert dominio.ANTICIPACION_MAXIMA_DEFECTO_DIAS == 90
+
+
 def test_los_colores_son_las_mismas_claves_y_el_mismo_formato():
     sql = _funcion_vigente()
     claves = re.search(r"array\[([^\]]*)\]", sql)
@@ -64,6 +69,7 @@ def test_el_logo_es_la_misma_clave_el_mismo_nombre_y_las_mismas_extensiones():
 CLAVES_DEL_TRIGGER = {
     "booking_approval_timeout_hours",
     "booking_max_active_per_customer",
+    "booking_max_advance_days",
     "booking_max_per_hour",
     "booking_min_notice_minutes",
     "cancelacion_plazo_horas",

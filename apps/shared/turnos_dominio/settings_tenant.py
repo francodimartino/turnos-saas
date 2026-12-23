@@ -22,9 +22,11 @@ MAX_BYTES_SETTINGS = 20_000
 CLAVE_HORAS_APROBACION = "booking_approval_timeout_hours"
 CLAVE_CAMPOS_EXTRA = "end_customer_extra_fields"
 CLAVE_PLAZO_CANCELACION = "cancelacion_plazo_horas"
+CLAVE_ANTICIPACION_MAXIMA = "booking_max_advance_days"
 CLAVES_COLOR = ("color_principal", "color_secundario")
 CLAVE_LOGO = "logo_ruta"
 PLAZO_CANCELACION_DEFECTO_HORAS = 24
+ANTICIPACION_MAXIMA_DEFECTO_DIAS = 90
 
 MAX_LARGO_TEXTO_LOCAL = 500
 MAX_LARGO_HORARIOS = 2000
@@ -34,7 +36,7 @@ MAX_LARGO_CLAVE_EXTRA = 64
 MAX_LARGO_ETIQUETA_EXTRA = 100
 
 # Rangos enteros de los límites de reserva y del plazo de cancelación; son los mismos que hace cumplir el trigger de la
-# base (migraciones `...001700` y `...003600`), que sigue siendo la última palabra.
+# base (migraciones `...001700`, `...003600` y `...005160`), que sigue siendo la última palabra.
 # Acá solo se adelanta el rechazo con un mensaje que nombra la clave.
 RANGOS_ENTEROS_SETTINGS: dict[str, tuple[int, int]] = {
     CLAVE_HORAS_APROBACION: (1, 168),
@@ -42,6 +44,7 @@ RANGOS_ENTEROS_SETTINGS: dict[str, tuple[int, int]] = {
     "booking_max_per_hour": (1, 60),
     "booking_min_notice_minutes": (0, 1440),
     CLAVE_PLAZO_CANCELACION: (0, 720),
+    CLAVE_ANTICIPACION_MAXIMA: (1, 365),
 }
 
 # Color de la marca: '#RRGGBB' (el trigger usa la misma expresión). `\Z` y no `$`: en Python `$` acepta un salto de
