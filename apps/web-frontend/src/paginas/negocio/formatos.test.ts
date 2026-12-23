@@ -23,5 +23,9 @@ describe("formatearPrecio", () => {
     expect(formatearPrecio(24000.5)).toBe("$ 24.000,50");
   });
 
-  it.each([0, -5, Number.NaN, Number.POSITIVE_INFINITY])("no muestra un precio %s", (precio) => expect(formatearPrecio(precio)).toBeNull());
+  it.each([0, -5, -0.5, Number.NaN, Number.POSITIVE_INFINITY, null, undefined])("muestra Consultar con el precio %s", (precio) => expect(formatearPrecio(precio)).toBe("Consultar"));
+  it("formatea valores grandes y con decimales", () => {
+    expect(formatearPrecio(123456789)).toBe("$ 123.456.789");
+    expect(formatearPrecio(0.5)).toBe("$ 0,50");
+  });
 });

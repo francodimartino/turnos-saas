@@ -18,6 +18,8 @@ JWT verificado, nunca algo del body. Las operaciones viven en `platform_admin` y
                                                 owner_nombre opcional: la base no guarda el de una pendiente)
   POST /tenants/{id}/slug                       cambia el slug (body: slug) con `cambiar_slug_tenant`; el viejo queda
                                                 redirigiendo 180 días y la base deja `audit_log` con el actor
+  POST /tenants/{id}/owner/reset-totp           borra el factor TOTP del owner (body: motivo, usuario_id?); queda en
+                                                `audit_log`; el owner vuelve a enrolar en su próximo login
   GET  /tenants/{id}/facturacion                paid_until y billing_notes
   PUT  /tenants/{id}/facturacion                edita lo que venga en el body (null borra)
   GET  /settings                                platform_settings
@@ -41,7 +43,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from turnos_dominio.settings_tenant import validar_ajustes_del_alta
 
 from admin_backend.dependencias import cliente_auth_admin_de, pool_admin, sesion_admin
-from admin_backend.esquemas_salida import CambioSlugOut, InvitacionOut, SettingEditadoOut, SettingsPlataformaOut
+from admin_backend.esquemas_salida import (
+    CambioSlugOut,
+    InvitacionOut,
+    ResetTotpOut,
+    SettingEditadoOut,
+    SettingsPlataformaOut,
+)
 
 
 class AltaTenantIn(BaseModel):
@@ -81,6 +89,16 @@ class CambioSlugIn(BaseModel):
     slug: Any
 
 
+class ResetTotpIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    # `Any` a propósito: la validación (obligatorio, no vacío, hasta 500 caracteres) la hace `platform_admin` y responde
+    # 422 con su código propio (`motivo_invalido`) sin repetir el valor.
+    motivo: Any = None
+    # Opcional: el `tenant_users.id` del owner. Sin él, el owner del negocio; con él, debe ser ese owner.
+    usuario_id: uuid.UUID | None = None
+
+
 class SettingIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -101,6 +119,7 @@ router = APIRouter(tags=["panel"], dependencies=[Depends(sesion_admin)])
 Admin = Annotated[SesionAdmin, Depends(sesion_admin)]
 Pool = Annotated[Callable[[], Any], Depends(pool_admin)]
 ClienteAuth = Annotated[ClienteAuthAdmin, Depends(cliente_auth_admin_de)]
+ClienteFactores = Annotated[pa.ClienteFactoresAuth, Depends(cliente_auth_admin_de)]
 
 
 @router.get("/tenants")
@@ -173,6 +192,29 @@ async def reenviar(
 async def cambiar_slug(tenant_id: uuid.UUID, datos: CambioSlugIn, admin: Admin, obtener_pool: Pool) -> CambioSlugOut:
     res = await pa.cambiar_slug(obtener_pool(), tenant_id, datos.slug, actor_id=admin.user_id)
     return CambioSlugOut(tenant_id=str(res.tenant_id), slug_anterior=res.slug_anterior, slug_nuevo=res.slug_nuevo)
+
+
+@router.post("/tenants/{tenant_id}/owner/reset-totp", response_model=ResetTotpOut)
+async def reset_totp_owner(
+    tenant_id: uuid.UUID,
+    admin: Admin,
+    obtener_pool: Pool,
+    cliente_auth_admin: ClienteFactores,
+    datos: ResetTotpIn | None = None,
+) -> ResetTotpOut:
+    # Sin cuerpo es lo mismo que sin motivo: `motivo_invalido` (422), no un error genérico de validación.
+    datos = datos or ResetTotpIn()
+    res = await pa.resetear_totp_owner(
+        obtener_pool(),
+        cliente_auth_admin,
+        tenant_id,
+        datos.motivo,
+        usuario_id=datos.usuario_id,
+        actor_id=admin.user_id,
+    )
+    return ResetTotpOut(
+        tenant_id=str(res.tenant_id), usuario_id=str(res.usuario_id), factores_eliminados=res.factores_eliminados
+    )
 
 
 @router.get("/tenants/{tenant_id}/facturacion")

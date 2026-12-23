@@ -37,6 +37,10 @@ class ErrorEliminacionCuenta(Exception):
     """Falló la eliminación de una cuenta por la Auth Admin API (red o respuesta que no sea 2xx/404). Sin PII."""
 
 
+class ErrorFactoresMfa(Exception):
+    """Falló la lectura o el borrado de factores MFA por la Auth Admin API (red o respuesta inesperada). Sin PII."""
+
+
 class SupabaseAuthAdmin:
     """Cliente de la Auth Admin API de Supabase con la `service_role` key: invitar y eliminar usuarios.
 
@@ -127,4 +131,47 @@ class SupabaseAuthAdmin:
             return False
         if r.status_code >= 300:
             raise ErrorEliminacionCuenta(f"Auth Admin API respondió {r.status_code}")
+        return True
+
+    async def listar_factores_totp(self, auth_user_id: uuid.UUID) -> list[str]:
+        """Ids de los factores TOTP del usuario (verificados o no). Lista vacía si no tiene o la cuenta no existe.
+
+        Lanza `ErrorFactoresMfa` ante cualquier otro fallo.
+        """
+        if not isinstance(auth_user_id, uuid.UUID):
+            raise ValueError("auth_user_id debe ser un UUID")
+        try:
+            r = await self._enviar("GET", f"/auth/v1/admin/users/{auth_user_id}")
+        except httpx.HTTPError as exc:
+            raise ErrorFactoresMfa(f"Auth Admin API inalcanzable ({type(exc).__name__})") from None
+        if r.status_code == 404:
+            return []
+        if r.status_code != 200:
+            raise ErrorFactoresMfa(f"Auth Admin API respondió {r.status_code}")
+        try:
+            factores = r.json().get("factors") or []
+            ids = [str(uuid.UUID(str(f["id"]))) for f in factores if f.get("factor_type") == "totp"]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise ErrorFactoresMfa("Respuesta inesperada de la Auth Admin API") from None
+        return ids
+
+    async def eliminar_factor(self, auth_user_id: uuid.UUID, factor_id: str) -> bool:
+        """Borra un factor MFA. `True` si se borró; `False` si ya no existía (404: otro reset lo borró antes).
+
+        Lanza `ErrorFactoresMfa` ante cualquier otro fallo.
+        """
+        if not isinstance(auth_user_id, uuid.UUID):
+            raise ValueError("auth_user_id debe ser un UUID")
+        try:
+            factor = uuid.UUID(str(factor_id))
+        except ValueError:
+            raise ValueError("factor_id debe ser un UUID") from None
+        try:
+            r = await self._enviar("DELETE", f"/auth/v1/admin/users/{auth_user_id}/factors/{factor}")
+        except httpx.HTTPError as exc:
+            raise ErrorFactoresMfa(f"Auth Admin API inalcanzable ({type(exc).__name__})") from None
+        if r.status_code == 404:
+            return False
+        if r.status_code >= 300:
+            raise ErrorFactoresMfa(f"Auth Admin API respondió {r.status_code}")
         return True
