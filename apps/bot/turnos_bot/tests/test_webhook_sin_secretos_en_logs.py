@@ -137,12 +137,20 @@ async def test_un_secreto_vacio_o_de_tipo_incorrecto_da_401_no_500(datos_bot, se
     assert r.status_code == 401
 
 
-async def test_dos_requests_concurrentes_con_el_mismo_update_no_dan_500(pool, datos_bot):
+async def test_requests_concurrentes_con_el_mismo_update_ejecutan_el_handler_una_sola_vez(pool, datos_bot):
     import asyncio
 
+    llamados = []
+
+    async def handler(ctx):
+        llamados.append(ctx.mensaje.update_id)
+        ctx.responder("hola")
+        return True
+
     _, webhook_secret = datos_bot
-    cliente, _ = montar(pool)
+    cliente, _ = montar(pool, [handler])
     respuestas = await asyncio.gather(
         *[cliente.post(RUTA, json=update(11), headers={CABECERA: webhook_secret}) for _ in range(5)]
     )
-    assert all(r.status_code in (200, 401) for r in respuestas)
+    assert [r.status_code for r in respuestas] == [200] * 5
+    assert llamados == ["11"]

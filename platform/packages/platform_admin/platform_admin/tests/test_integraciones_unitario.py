@@ -197,14 +197,14 @@ async def test_credencial_de_telegram_valida_con_webhook_secret_de_256_se_guarda
     assert conn.con("public.store_tenant_integration")[0][1][3] == secreto
 
 
-async def test_credencial_de_telegram_con_webhook_secret_de_32_se_guarda():
+async def test_credencial_de_telegram_con_webhook_secret_de_64_se_guarda():
     conn = _conn()
     secreto = json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": "a-_Z" * 16})
     await _cargar(PoolFalso(conn), {}, secreto)
     assert conn.con("public.store_tenant_integration")
 
 
-async def test_el_mensaje_de_webhook_secret_dice_32_a_256_sin_repetir_el_valor():
+async def test_el_mensaje_de_webhook_secret_dice_64_a_256_sin_repetir_el_valor():
     corto = "c" * 63
     with pytest.raises(DatosInvalidos) as exc:
         await _cargar(PoolFalso(), {}, json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": corto}))
