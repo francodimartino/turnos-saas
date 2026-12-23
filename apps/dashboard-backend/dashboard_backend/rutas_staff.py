@@ -42,7 +42,7 @@ from platform_auth import (
 )
 from turnos_http import error_http, http_desde_error_auth, no_encontrado
 
-from dashboard_backend import staff
+from dashboard_backend import eventos, staff
 from dashboard_backend.dependencias import (
     Transaccion,
     con_transaccion,
@@ -125,6 +125,9 @@ async def invitar(datos: Invitacion, sesion: Sesion, cliente: ClienteAdmin, pool
         raise error_http(422, "permiso_desconocido", "Alguno de los permisos indicados no existe.") from None
     except ErrorInvitacion as e:
         _log.warning("invitacion_fallida", extra={"reintentable": e.reintentable})
+        eventos.fallo_integracion(
+            sesion.tenant_id, "auth_admin", "invitacion_no_enviada" if e.reintentable else "invitacion_rechazada"
+        )
         if e.reintentable:
             raise error_http(
                 503,
@@ -135,16 +138,34 @@ async def invitar(datos: Invitacion, sesion: Sesion, cliente: ClienteAdmin, pool
         raise error_http(
             502, "invitacion_rechazada", "No pudimos enviar la invitación a ese email.", reintentable=False
         ) from None
+    eventos.cambio_permisos(
+        sesion, r.tenant_user_id, eventos.MOTIVO_INVITACION if r.creado else eventos.MOTIVO_REINVITACION
+    )
     return JSONResponse(
         status_code=201 if r.creado else 200,
         content={"tenant_user_id": str(r.tenant_user_id), "creado": r.creado},
     )
 
 
+def _evento_del_cambio(tx: Transaccion, staff_id: uuid.UUID) -> Any:
+    """El gancho de `staff`: deja el evento para cuando la transacción se confirme."""
+
+    def al_cambiar(motivo: str) -> None:
+        sesion = tx.sesion
+        if motivo == eventos.MOTIVO_DESACTIVADO:
+            tx.tras_confirmar(lambda: eventos.baja_staff(sesion, staff_id))
+        else:
+            tx.tras_confirmar(lambda: eventos.cambio_permisos(sesion, staff_id, motivo))
+
+    return al_cambiar
+
+
 @router.put("/staff/{staff_id}/permisos", response_model=PermisosStaffOut)
 async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, tx: SoloOwner) -> Any:
     try:
-        return await staff.cambiar_permisos(tx.conn, tx.sesion, staff_id, datos.permission_keys)
+        return await staff.cambiar_permisos(
+            tx.conn, tx.sesion, staff_id, datos.permission_keys, _evento_del_cambio(tx, staff_id)
+        )
     except ErrorStaffInexistente:
         raise no_encontrado("La persona del equipo") from None
     except ErrorPermisoDesconocido as e:
@@ -156,7 +177,7 @@ async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, tx: SoloO
 @router.put("/staff/{staff_id}/owner", response_model=EstadoStaffOut)
 async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, tx: SoloOwner) -> Any:
     try:
-        return await staff.cambiar_owner(tx.conn, tx.sesion, staff_id, datos.is_owner)
+        return await staff.cambiar_owner(tx.conn, tx.sesion, staff_id, datos.is_owner, _evento_del_cambio(tx, staff_id))
     except ErrorStaffInexistente:
         raise no_encontrado("La persona del equipo") from None
     except ErrorStaffInactivo:
@@ -169,7 +190,7 @@ async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, tx: SoloOwner) 
 
 async def _cambiar_activo(tx: Transaccion, staff_id: uuid.UUID, activo: bool) -> Any:
     try:
-        return await staff.cambiar_activo(tx.conn, tx.sesion, staff_id, activo)
+        return await staff.cambiar_activo(tx.conn, tx.sesion, staff_id, activo, _evento_del_cambio(tx, staff_id))
     except ErrorStaffInexistente:
         raise no_encontrado("La persona del equipo") from None
     except ErrorAuth as e:

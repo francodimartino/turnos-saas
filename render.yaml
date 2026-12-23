@@ -26,6 +26,8 @@ services:
         value: 3.12.8
       - key: BOT_DATABASE_URL # rol bot_service
         sync: false
+      - key: BOT_CLAVE_HMAC # clave de los seudónimos de los eventos de seguridad (al menos 32 caracteres; docs/deploy.md)
+        sync: false
       - key: SENTRY_DSN # proyecto turnos-bot
         sync: false
       - key: GOOGLE_OAUTH_CLIENT_ID
@@ -64,6 +66,8 @@ services:
       - key: SUPABASE_JWKS_URL # <SUPABASE_URL>/auth/v1/.well-known/jwks.json; si el proyecto no usa claves asimétricas, ver docs/deploy.md
         sync: false
       - key: DASHBOARD_ORIGIN # origen del dashboard-frontend (a completar con el dominio)
+        sync: false
+      - key: DASHBOARD_CLAVE_HMAC # clave de los seudónimos de los eventos de seguridad (al menos 32 caracteres; docs/deploy.md)
         sync: false
       - key: SESION_ACTIVIDAD_CLAVE # al azar, mínimo 32 caracteres; distinta en cada servicio (docs/deploy.md)
         sync: false
@@ -121,6 +125,8 @@ services:
       - key: SUPABASE_JWKS_URL # <SUPABASE_URL>/auth/v1/.well-known/jwks.json
         sync: false
       - key: ADMIN_ORIGIN # origen del admin-frontend (a completar con el dominio)
+        sync: false
+      - key: ADMIN_CLAVE_HMAC # clave de los seudónimos de los eventos de seguridad (al menos 32 caracteres; docs/deploy.md)
         sync: false
       - key: SESION_ACTIVIDAD_CLAVE # al azar, mínimo 32 caracteres; distinta en cada servicio (docs/deploy.md)
         sync: false

@@ -248,3 +248,35 @@ def test_el_filtro_de_sentry_deja_pasar_los_campos_del_evento():
     evento = ev.construir_evento("login_ok", resultado="ok", recurso="sesion", actor=EMAIL, ip=IP, tenant_id=TENANT)
     salida = sentry_before_send({"extra": evento.campos()}, {})
     assert salida["extra"]["actor_id"] == evento.actor_id and salida["extra"]["huella_ip"] == evento.huella_ip
+
+
+def test_el_filtro_de_sentry_sigue_quitando_email_ip_y_token_de_los_otros_campos_de_un_evento():
+    """Un evento de seguridad que viaja a Sentry junto con otros datos (un extra, el pedido, el mensaje) conserva sus
+    ocho campos, pero el filtro sigue quitando el email, la IP y el token de todo lo demás."""
+    from turnos_observabilidad import sentry_before_send
+
+    token = "tok-" + secrets.token_urlsafe(24)
+    evento = ev.construir_evento("login_fallido", resultado="fallido", recurso="sesion", actor=EMAIL, ip=IP)
+    entrada = {
+        "message": f"login de {EMAIL} desde {IP}",
+        "extra": {
+            **evento.campos(),
+            "email": EMAIL,
+            "ip": IP,
+            "token": token,
+            "url": f"/callback?access_token={token}&estado=1",
+            "nota": f"{EMAIL} entró desde {IP} con {TELEFONO}",
+        },
+        "request": {
+            "headers": {"X-Forwarded-For": IP, "Authorization": f"Bearer {token}"},
+            "data": {"email": EMAIL, "password": token},
+        },
+        "contexts": {"usuario": {"email": EMAIL, "ip_address": IP}},
+        "user": {"email": EMAIL, "ip_address": IP},
+    }
+    salida = sentry_before_send(entrada, {})
+    for campo in ev.CAMPOS_DEL_EVENTO:
+        assert salida["extra"][campo] == evento.campos()[campo]
+    texto = json.dumps(salida)
+    for crudo in (EMAIL, IP, token, "5555-0123"):
+        assert crudo not in texto

@@ -25,7 +25,7 @@ from turnos_almacenamiento import (
 from turnos_dominio.settings_tenant import MAX_BYTES_SETTINGS
 from turnos_http import error_http
 
-from dashboard_backend import marca_local, settings_local
+from dashboard_backend import eventos, marca_local, settings_local
 from dashboard_backend.dependencias import dependencias_de, identidad_actual
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_catalogo import AparienciaParche
@@ -68,12 +68,13 @@ def _http_desde_dominio(error: Exception) -> HTTPException:
     return error_http(404, "no_encontrado", "El local no existe.")
 
 
-def _http_desde_almacenamiento(error: ErrorAlmacenamiento) -> HTTPException:
+def _http_desde_almacenamiento(error: ErrorAlmacenamiento, identidad: IdentidadJWT) -> HTTPException:
     if isinstance(error, TipoNoPermitido):
         return error_http(422, "logo_tipo_invalido", "El logo debe ser una imagen PNG, JPG o WebP.")
     if isinstance(error, ArchivoDemasiadoGrande):
         return error_http(413, "logo_demasiado_grande", "El logo supera el máximo de 1 MB.")
     if isinstance(error, (AlmacenamientoNoDisponible, marca_local.ErrorAlmacenamientoNoConfigurado)):
+        eventos.fallo_integracion(identidad.tenant_id, "almacenamiento", "no_disponible")
         exc = error_http(
             503, "almacenamiento_no_disponible", "No se pudo guardar el logo ahora. Probá de nuevo en unos minutos."
         )
@@ -91,7 +92,7 @@ async def subir_logo(request: Request, identidad: Identidad) -> Any:
                 _abrir_tx(request, identidad), request.app.state.almacenamiento, contenido
             )
     except ErrorAlmacenamiento as e:
-        raise _http_desde_almacenamiento(e) from None
+        raise _http_desde_almacenamiento(e, identidad) from None
     except ERRORES_DOMINIO as e:
         raise _http_desde_dominio(e) from None
     return salida_con_logo(request, identidad.tenant_id, settings)
@@ -103,7 +104,7 @@ async def borrar_logo(request: Request, identidad: Identidad) -> Any:
         with traducir_errores_db():
             settings = await marca_local.borrar_logo(_abrir_tx(request, identidad), request.app.state.almacenamiento)
     except ErrorAlmacenamiento as e:
-        raise _http_desde_almacenamiento(e) from None
+        raise _http_desde_almacenamiento(e, identidad) from None
     except ERRORES_DOMINIO as e:
         raise _http_desde_dominio(e) from None
     return salida_con_logo(request, identidad.tenant_id, settings)

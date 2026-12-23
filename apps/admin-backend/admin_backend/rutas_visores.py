@@ -37,6 +37,7 @@ from platform_auth import SesionAdmin
 from platform_secrets import Secreto
 from pydantic import BaseModel, ConfigDict
 
+from admin_backend import eventos
 from admin_backend.dependencias import pool_admin, sesion_admin
 from admin_backend.esquemas_salida import CadenaAuditOut, DescarteLimpiezaOut, IntegracionSinUsoOut
 
@@ -96,7 +97,7 @@ async def audit_log(
     limit: int = Query(100, ge=1, le=pa.auditoria.LIMITE_MAXIMO),
     offset: int = Query(0, ge=0, le=2_147_483_647),
 ) -> list[pa.EntradaAudit]:
-    return await pa.listar_audit_log(
+    entradas = await pa.listar_audit_log(
         obtener_pool(),
         tenant_id,
         actor_id=admin.user_id,
@@ -107,6 +108,8 @@ async def audit_log(
         limit=limit,
         offset=offset,
     )
+    eventos.acceso_admin_negocio(admin, tenant_id, "audit_log")
+    return entradas
 
 
 @router.get("/tenants/{tenant_id}/audit-log/verificar-cadena")

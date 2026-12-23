@@ -7,7 +7,7 @@ valores por defecto se quedan en su `config.py`.
 Este paquete no importa código de las apps.
 """
 
-from .clave_sesion import clave_de_actividad
+from .clave_sesion import clave_de_actividad, clave_de_eventos
 from .parsers import (
     ConfigInvalida,
     booleano,
@@ -27,6 +27,7 @@ __all__ = [
     "ConfigInvalida",
     "booleano",
     "clave_de_actividad",
+    "clave_de_eventos",
     "encabezado_ip",
     "es_produccion",
     "exigir_tls_en_dsn",

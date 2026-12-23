@@ -52,6 +52,7 @@ from turnos_dominio import encolar_aviso_segun_canales
 from turnos_http import cuerpo_error
 from turnos_observabilidad import contexto_log
 
+from turnos_bot import eventos
 from turnos_bot.despachador import ContextoMensaje, Despachador, Recursos, Respuesta
 from turnos_bot.modelo_sesion import SesionBot
 from turnos_bot.sesiones import borrar_sesion, guardar_sesion, leer_sesion
@@ -89,7 +90,11 @@ router = APIRouter()
 
 
 class _NoAutorizado(Exception):
-    """El secret del header no coincide (o la integración no tiene uno): 401 y rollback."""
+    """El secret del header no coincide (o la integración no tiene uno): 401 y rollback. `motivo` es el del evento."""
+
+    def __init__(self, motivo: str):
+        super().__init__(motivo)
+        self.motivo = motivo
 
 
 class _RegistradorNulo(RegistradorIntentos):
@@ -219,6 +224,7 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
         resuelto = await pool.fetchrow(_RESOLVER, webhook_key)
         if resuelto is None:
             logger.info("update_descartado", extra={"motivo": "tenant_no_activo_o_desconocido"})
+            eventos.acceso_denegado(None, eventos.MOTIVO_CLAVE_DESCONOCIDA)
             return Response(status_code=200)
         tenant_id, integration_id = resuelto["tenant_id"], resuelto["integration_id"]
         with contexto_log(tenant_id=str(tenant_id), actor_type="bot"):
@@ -230,14 +236,14 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
                     try:
                         valor = await crear_almacen(conn).obtener(integration_id)
                     except AccesoSecretoDenegado:
-                        raise _NoAutorizado from None
+                        raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA) from None
                     credencial = _credencial(None if valor is None else valor.revelar())
                     if credencial is None:
                         logger.error("credencial_de_integracion_invalida")
-                        raise _NoAutorizado
+                        raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA)
                     token, esperado = credencial
                     if not _coincide(request.headers.get(CABECERA_SECRET), esperado):
-                        raise _NoAutorizado
+                        raise _NoAutorizado(eventos.MOTIVO_SECRET_INVALIDO)
                     try:
                         mensaje = TelegramAdapter.parsear_update(await _leer_json(request))
                     except UpdateInvalido as invalido:
@@ -258,8 +264,9 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
                     ctx = await _procesar(conn, tenant_id, mensaje, despachador)
                     respuestas, posteriores = ctx.respuestas, ctx.posteriores
                     adapter = TelegramAdapter(token, estado.cliente_http, base_url=_base_url_telegram(estado))
-            except _NoAutorizado:
+            except _NoAutorizado as no_autorizado:
                 logger.warning("secret_invalido")
+                eventos.acceso_denegado(tenant_id, no_autorizado.motivo)
                 return Response(status_code=401)
             logger.info("update_procesado", extra={"update_id": mensaje.update_id, "respuestas": len(respuestas)})
             # Ya hay commit: recién ahora se responde al cliente final.
@@ -280,12 +287,14 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
         # Pool agotado o query colgada: 503 con código estable y Retry-After (como dashboard y admin). La
         # transacción ya se revirtió, así que el canal puede reintentar sin que quede marca de deduplicación.
         logger.warning("servicio_ocupado: %s", type(error).__name__)
+        eventos.fallo_integracion(None, "base_de_datos", "servicio_ocupado")
         return JSONResponse(cuerpo_servicio_ocupado(), status_code=503, headers={"Retry-After": "5"})
     except ERRORES_BASE_NO_DISPONIBLE as error:
         logger.warning(
             "base_no_disponible",
             extra={"error_tipo": type(error).__name__, "sqlstate": getattr(error, "sqlstate", None)},
         )
+        eventos.fallo_integracion(None, "base_de_datos", "no_disponible")
         return JSONResponse(
             cuerpo_error(CODIGO_BASE_NO_DISPONIBLE, MENSAJE_BASE_NO_DISPONIBLE),
             status_code=503,

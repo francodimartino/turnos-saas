@@ -16,9 +16,10 @@ La transacción hace COMMIT al terminar el endpoint y ROLLBACK si este lanza cua
 `HTTPException`). Dentro del endpoint los logs llevan `tenant_id` y `actor_type`.
 """
 
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
@@ -46,6 +47,7 @@ from dashboard_backend.errores_db import (
 )
 
 ACTOR_TYPE = "tenant_user"
+_log = logging.getLogger("dashboard_backend.dependencias")
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,19 @@ class Transaccion:
 
     conn: Any
     sesion: SesionDashboard
+    # Lo que corre recién cuando la transacción se confirmó (los eventos de seguridad de un cambio): nunca antes, ni si
+    # se revirtió.
+    al_confirmar: list[Callable[[], None]] = field(default_factory=list, compare=False, repr=False)
+
+    def tras_confirmar(self, accion: Callable[[], None]) -> None:
+        self.al_confirmar.append(accion)
+
+
+def _correr_tras_confirmar(accion: Callable[[], None]) -> None:
+    try:
+        accion()
+    except Exception as error:  # noqa: BLE001 - el cambio ya está confirmado: un evento que falla no lo deshace
+        _log.error("accion_tras_confirmar_fallida", extra={"error_tipo": type(error).__name__})
 
 
 class DependenciasDashboard(DependenciasSesion):
@@ -77,6 +92,7 @@ class DependenciasDashboard(DependenciasSesion):
             # El COMMIT lo hace `tenant_tx` al salir del `async with`: si el cuerpo ya terminó bien y falla ahí, no se
             # sabe si el cambio quedó guardado (salvo un deadlock o conflicto de serialización, que lo deshacen).
             cuerpo_terminado = False
+            pendientes: list[Callable[[], None]] = []
             try:
                 async with tenant_tx(obtener_pool(), identidad.tenant_id, identidad.user_id) as conn:
                     try:
@@ -85,8 +101,10 @@ class DependenciasDashboard(DependenciasSesion):
                     except ErrorAuth as e:
                         raise http_desde_error_auth(e) from None
                     with self.contexto(s):
-                        yield Transaccion(conn, s)
+                        yield Transaccion(conn, s, pendientes)
                     cuerpo_terminado = True
+                for accion in pendientes:
+                    _correr_tras_confirmar(accion)
             except ERRORES_BASE_NO_DISPONIBLE as e:
                 if cuerpo_terminado and not es_conflicto_de_concurrencia(e):
                     raise ErrorResultadoIncierto from e

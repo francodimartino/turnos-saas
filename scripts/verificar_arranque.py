@@ -85,6 +85,9 @@ def _valor_de_prueba(clave: str, supabase_url: str, dsns: dict[str, str]) -> str
         "ADMIN_ORIGIN": "http://localhost:5174",
         "WEB_ORIGIN": "http://localhost:5175",
         "WEB_CLAVE_HMAC": secrets.token_hex(32),  # la Config exige al menos 32 caracteres
+        "DASHBOARD_CLAVE_HMAC": secrets.token_hex(32),  # ídem: clave de los seudónimos de los eventos de seguridad
+        "ADMIN_CLAVE_HMAC": secrets.token_hex(32),
+        "BOT_CLAVE_HMAC": secrets.token_hex(32),
         "EMAIL_REMITENTE": "avisos@agendemos.ar",  # la Config exige una dirección del dominio del producto
         "GOOGLE_OAUTH_REDIRECT_URI": "http://localhost:5173/calendar/callback",
         "CALENDAR_OAUTH_ENTORNO": "desarrollo",

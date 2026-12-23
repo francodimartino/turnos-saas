@@ -12,6 +12,13 @@ que `purge_job` ya puede ejecutar). Si otra corrida lo tiene, esta no espera: lo
 porque la conexión pasa por el pooler de Supabase en modo transacción; vive en una transacción abierta durante toda la
 corrida (una conexión del pool, que por eso necesita al menos dos) y la base lo libera sola si el proceso muere.
 
+## Eventos de seguridad
+
+Cada corrida deja un `ejecucion_job` (recurso `purga`: `ok`, o `fallido` con motivo `con_fallos` o `caido`, u `ok` con
+`otra_instancia_en_curso`). Cada negocio vencido deja un `borrado_datos` (recurso `negocio:<id>`; `ok`, o `fallido` con
+el paso que cortó la cascada como motivo) y, si falló un paso que habla con un servicio externo (calendario, cuentas de
+Auth, logo), un `fallo_integracion`. Solo ids de negocio, sin actor ni IP.
+
 ## Reanudar una corrida cortada
 
 Un negocio se purga paso a paso y cada paso es idempotente: si la corrida se corta, el negocio queda `purging` y la

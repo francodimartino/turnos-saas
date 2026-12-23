@@ -1,0 +1,87 @@
+"""Los eventos de seguridad del dashboard-backend (ARCHITECTURE.md §6.3), sin FastAPI.
+
+Cada función emite un evento del catálogo de `turnos_observabilidad` con los datos de este servicio: el negocio, quién
+actuó y qué se tocó. Nunca llevan email, teléfono, IP ni nombres. Los emite el lugar que conoce el resultado, una sola
+vez por hecho y, si el cambio vive en una transacción, recién cuando esta se confirmó (`Transaccion.tras_confirmar`).
+
+El `actor_id` es siempre el seudónimo del **id de usuario de Supabase Auth** de quien actúa (`SesionDashboard.user_id`,
+el `sub` del token): el mismo que usan el login, el segundo factor y los accesos denegados de `turnos_sesion.eventos`.
+Una persona del equipo (objetivo de un cambio) se nombra por su id de `tenant_users`, que va como recurso. La única
+excepción es el `login_fallido` por credenciales incorrectas, que todavía no tiene usuario
+(ver `turnos_sesion.eventos`).
+
+  login_ok / login_fallido / mfa_fallido   las rutas `/auth/*` (`turnos_sesion.rutas_auth`) y la aceptación de una
+                                           invitación (recurso `invitacion`)
+  acceso_denegado            el 401, el 403 y el 404 con código de error propio (un recurso de otro negocio no se
+                             distingue de uno que no existe); los emite el manejador de errores de `app.py`
+  cambio_permisos            los permisos o el rol de owner de una persona del equipo, su reactivación y su invitación
+  baja_staff                 la desactivación de una persona del equipo
+  borrado_datos              la anonimización de un cliente
+  fallo_integracion          Supabase Auth, la Auth Admin API, Google Calendar, el almacenamiento del logo, Turnstile
+                             y la base: lo que no respondió
+
+`acceso_admin_negocio` y `ejecucion_job` no ocurren en este servicio.
+"""
+
+import uuid
+from typing import Any
+
+from turnos_observabilidad import Resultado, TipoEvento, emitir_evento_seguridad
+
+RECURSO_STAFF = "staff"
+RECURSO_CLIENTE = "cliente"
+
+MOTIVO_PERMISOS = "permisos_cambiados"
+MOTIVO_OWNER_OTORGADO = "owner_otorgado"
+MOTIVO_OWNER_REVOCADO = "owner_revocado"
+MOTIVO_REACTIVADO = "staff_reactivado"
+MOTIVO_INVITACION = "invitacion"
+MOTIVO_REINVITACION = "reinvitacion"
+MOTIVO_DESACTIVADO = "staff_desactivado"
+
+
+def cambio_permisos(sesion: Any, staff_id: uuid.UUID, motivo: str) -> None:
+    emitir_evento_seguridad(
+        TipoEvento.CAMBIO_PERMISOS,
+        resultado=Resultado.OK,
+        recurso=RECURSO_STAFF,
+        recurso_id=staff_id,
+        actor=sesion.user_id,
+        tenant_id=sesion.tenant_id,
+        motivo=motivo,
+    )
+
+
+def baja_staff(sesion: Any, staff_id: uuid.UUID) -> None:
+    emitir_evento_seguridad(
+        TipoEvento.BAJA_STAFF,
+        resultado=Resultado.OK,
+        recurso=RECURSO_STAFF,
+        recurso_id=staff_id,
+        actor=sesion.user_id,
+        tenant_id=sesion.tenant_id,
+        motivo=MOTIVO_DESACTIVADO,
+    )
+
+
+def borrado_datos(sesion: Any, cliente_id: uuid.UUID) -> None:
+    emitir_evento_seguridad(
+        TipoEvento.BORRADO_DATOS,
+        resultado=Resultado.OK,
+        recurso=RECURSO_CLIENTE,
+        recurso_id=cliente_id,
+        actor=sesion.user_id,
+        tenant_id=sesion.tenant_id,
+        motivo="anonimizacion",
+    )
+
+
+def fallo_integracion(tenant_id: Any, integracion: str, motivo: str) -> None:
+    """`integracion`: `base_de_datos`, `supabase_auth`, `auth_admin`, `google_calendar`, `almacenamiento`..."""
+    emitir_evento_seguridad(
+        TipoEvento.FALLO_INTEGRACION,
+        resultado=Resultado.FALLIDO,
+        recurso=integracion,
+        tenant_id=tenant_id,
+        motivo=motivo,
+    )

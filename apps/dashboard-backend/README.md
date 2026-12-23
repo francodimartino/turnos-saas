@@ -321,6 +321,17 @@ falla queda en `audit_log` y el permiso puede seguir vivo del lado de Google has
 - CORS: un único origen (`DASHBOARD_ORIGIN`), con credenciales; sin comodines.
 - Rate limiting y Turnstile del login se aplican en Cloudflare (§3.7); este servicio solo traduce el 429 de Supabase.
 
+## Eventos de seguridad
+
+Cada hecho de seguridad deja un log JSON con el formato fijo de `turnos_observabilidad` (`evento`, `actor_id`,
+`tenant_id`, `recurso`, `resultado`, `request_id`, `huella_ip`, `motivo`), sin email, teléfono, IP ni nombres. El
+`actor_id` es el seudónimo del id de usuario de Supabase Auth (HMAC con `DASHBOARD_CLAVE_HMAC`; en Render es
+obligatoria). Emite: `login_ok`, `login_fallido` y `mfa_fallido` (las rutas `/auth/*`), `acceso_denegado` (401, 403 y el
+404 de un recurso de otro negocio, que responde igual que uno inexistente), `cambio_permisos` y `baja_staff`
+(permisos, owner, invitación, desactivación y reactivación del equipo, recién cuando la transacción se confirmó),
+`borrado_datos` (anonimizar un cliente) y `fallo_integracion` (Supabase Auth, Auth Admin API, Turnstile, Google
+Calendar, almacenamiento y base). Las respuestas HTTP no cambian. Ver `dashboard_backend/eventos.py`.
+
 ## Tests
 
 `pytest apps/dashboard-backend` (sin instalar nada ni exportar `PYTHONPATH`). Supabase Auth va simulado (tokens y

@@ -80,6 +80,15 @@ loguea email, IP ni token. Variables (validadas al arrancar; ver `admin_backend/
 | `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO` | no definida | `1` desactiva la verificación anterior en desarrollo; se rechaza en producción (`RENDER` definido o `CALENDAR_OAUTH_ENTORNO=produccion`) |
 | `TURNSTILE_SECRET_KEY` | vacío | vacío = captcha apagado; con valor el login exige `turnstile_token` |
 
+## Eventos de seguridad
+
+Cada hecho de seguridad deja un log JSON con el formato fijo de `turnos_observabilidad`, sin email, teléfono, IP ni
+nombres. El `actor_id` es el seudónimo del id de usuario de Supabase Auth del administrador (HMAC con
+`ADMIN_CLAVE_HMAC`; en Render es obligatoria). Emite: `login_ok`, `login_fallido` y `mfa_fallido` (las rutas `/auth/*`),
+`acceso_denegado` (401 y 403), `acceso_admin_negocio` (la impersonación de solo lectura y la lectura del `audit_log` de
+un negocio) y `fallo_integracion` (Supabase Auth, Auth Admin API y base). Las respuestas HTTP no cambian. Ver
+`admin_backend/eventos.py`.
+
 ## Tests
 
 `pytest apps/admin-backend` (sin instalar nada ni exportar `PYTHONPATH`). Supabase Auth y la Auth Admin API van

@@ -23,12 +23,14 @@ import os
 import sys
 
 import sentry_sdk
+from jobs_comun import eventos
 from platform_tenancy import crear_pool
 from turnos_config import ConfigInvalida, exigir_tls_en_dsn
 from turnos_observabilidad import configurar_logging, iniciar_sentry
 
 from jobs_vencimiento.proceso import (
     CRON_POR_DEFECTO,
+    NOMBRE_JOB,
     RETENCION_OUTBOX_DIAS_POR_DEFECTO,
     Resultado,
     ejecutar_con_monitor_vencimiento,
@@ -83,6 +85,7 @@ def main() -> int:
         codigo = asyncio.run(ejecutar_con_monitor_vencimiento(lambda: _correr(dsn), cron=_cron())).exit_code
     except Exception as error:  # noqa: BLE001 - cualquier caída del job: reportar y salir con error
         log.error("job_vencimiento_caido", extra={"motivo": type(error).__name__})
+        eventos.ejecucion_job(NOMBRE_JOB, ok=False, motivo=eventos.MOTIVO_CAIDO)
         sentry_sdk.capture_exception(error)
         codigo = 1
     sentry_sdk.flush(timeout=5)

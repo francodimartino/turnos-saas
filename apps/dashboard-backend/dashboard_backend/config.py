@@ -12,6 +12,9 @@ Variables:
   SESION_ACTIVIDAD_CLAVE   clave que firma la cookie de actividad de la sesión (al azar, mínimo 32 caracteres).
                            Obligatoria en producción; en desarrollo, si falta, se genera una por proceso.
                            Rotarla corta todas las sesiones.
+  DASHBOARD_CLAVE_HMAC     clave (al menos 32 caracteres) con la que se seudonimizan el actor y la IP de los eventos de
+                           seguridad (nunca salen en claro). Obligatoria en producción; en desarrollo, si falta, se
+                           genera una por proceso. Rotarla solo impide comparar seudónimos de antes y de después.
   COOKIE_REFRESH_MAX_AGE   segundos de vida de la cookie del refresh token (defecto el máximo de la sesión).
   DB_STATEMENT_CACHE_SIZE  "0" si se conecta por el pooler de Supabase en modo transacción (ver platform_tenancy).
   SENTRY_DSN               opcional; vacío = Sentry apagado.
@@ -45,6 +48,7 @@ from turnos_config import (
     ConfigInvalida,
     booleano,
     clave_de_actividad,
+    clave_de_eventos,
     encabezado_ip,
     entero,
     entero_o_none,
@@ -78,6 +82,7 @@ class Config:
     cookie_samesite: str = "strict"
     cookie_refresh_max_age: int = POLITICA_SESION.maximo_seg
     sesion_actividad_clave: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
+    clave_hmac: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
     reloj_sesion: Callable[[], float] = field(default=time.time, repr=False, compare=False)
     statement_cache_size: int | None = None
     sentry_dsn: str | None = field(default=None, repr=False)
@@ -129,6 +134,7 @@ class Config:
             cookie_secure=booleano(entorno.get("COOKIE_SECURE"), "COOKIE_SECURE", True),
             cookie_samesite=cookie_samesite,
             sesion_actividad_clave=clave_de_actividad(entorno),
+            clave_hmac=clave_de_eventos(entorno, "DASHBOARD_CLAVE_HMAC"),
             cookie_refresh_max_age=entero(
                 entorno.get("COOKIE_REFRESH_MAX_AGE"), "COOKIE_REFRESH_MAX_AGE", POLITICA_SESION.maximo_seg
             ),

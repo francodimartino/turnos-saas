@@ -195,7 +195,9 @@ def test_la_clave_de_la_cookie_de_actividad_tiene_largo_minimo():
 def test_la_clave_configurada_se_usa_y_en_desarrollo_se_genera_una_por_proceso():
     clave = secrets.token_urlsafe(32)
     assert (
-        Config.desde_entorno({**_ENTORNO, "RENDER": "true", "SESION_ACTIVIDAD_CLAVE": clave}).sesion_actividad_clave
+        Config.desde_entorno(
+            {**_ENTORNO, "RENDER": "true", "SESION_ACTIVIDAD_CLAVE": clave, "DASHBOARD_CLAVE_HMAC": clave}
+        ).sesion_actividad_clave
         == clave
     )
     a, b = Config.desde_entorno(_ENTORNO), Config.desde_entorno(_ENTORNO)
