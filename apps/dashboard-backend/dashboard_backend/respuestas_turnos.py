@@ -70,6 +70,31 @@ class TurnoCambiadoOut(TurnoBaseOut):
     aviso: str
 
 
+class TurnoCanceladoEnBloqueOut(BaseModel):
+    """Un turno cancelado dentro de una cancelación en bloque: qué pasó con Calendar y con el aviso al cliente."""
+
+    id: uuid.UUID
+    calendario: CalendarioOut
+    aviso: str
+
+
+class CancelacionEnBloqueOut(BaseModel):
+    """`POST /turnos/cancelar-por-email`. Sin `confirmada` es la vista previa: `cantidad` y nada más cambia.
+
+    `cantidad` cuenta todos los turnos futuros vivos de la ficha; se cancelan como mucho `tope` por pedido
+    (`canceladas`), `omitidas` son los que otra operación ya había cerrado cuando se los fue a cancelar y `restantes`
+    los que quedan para un nuevo pedido.
+    """
+
+    confirmada: bool
+    cantidad: int
+    tope: int
+    canceladas: int
+    omitidas: int
+    restantes: int
+    turnos: list[TurnoCanceladoEnBloqueOut]
+
+
 class ListaTurnosOut(BaseModel):
     turnos: list[TurnoListadoOut]
     limite: int

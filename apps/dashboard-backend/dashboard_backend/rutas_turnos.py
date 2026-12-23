@@ -11,6 +11,10 @@ Permisos (§2.4), chequeados en vivo dentro de la misma transacción del endpoin
                                                   (`professionals.tenant_user_id`); solo sobre turnos `pending`
   POST /turnos/{id}/cancelar | /mover | /completar `approve_bookings`  (el negocio es el único que cancela y mueve
                                                   en el piloto; mover y completar solo sobre `confirmed`)
+  POST /turnos/cancelar-por-email                 `approve_bookings`  (cancela en bloque los turnos futuros de la ficha
+                                                  con ese email: primero la vista previa con la cantidad, después la
+                                                  confirmación con motivo y esa cantidad; hasta
+                                                  `TOPE_CANCELACION_EN_BLOQUE` por pedido)
   POST /packs                                     `approve_bookings`  (siempre `origin='manual_grant'`)
 
 No hay DELETE: los turnos se cancelan. Un turno o cliente de otro tenant es indistinguible de uno inexistente (404).
@@ -55,8 +59,9 @@ from dashboard_backend.dependencias import (
     transaccion_con_permiso,
 )
 from dashboard_backend.errores_db import reintentar_transaccion, traducir_errores_db
-from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, MoverTurno
+from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, CancelacionEnBloque, MoverTurno
 from dashboard_backend.respuestas_turnos import (
+    CancelacionEnBloqueOut,
     ListaPacksOut,
     ListaTurnosOut,
     PackOut,
@@ -279,6 +284,37 @@ async def cancelar(
         validos=("pending", "confirmed"), verbo="cancelar", nuevo="cancelled",
         accion_audit="booking_cancelled", plantilla="turno_cancelado",
     )  # fmt: skip
+
+
+@router.post("/turnos/cancelar-por-email", response_model=CancelacionEnBloqueOut)
+async def cancelar_por_email(
+    request: Request,
+    datos: CancelacionEnBloque,
+    identidad: Identidad,
+    tareas: BackgroundTasks,
+    pool: Pool,
+    opciones: Opciones,
+    fabrica: Fabrica,
+):
+    deps = dependencias_de(request)
+    sesion, hecha = await _transaccional(
+        lambda: deps.abrir_con_permiso(identidad, PERMISO_GESTIONAR),
+        lambda tx: g.cancelar_en_bloque(tx.conn, tx.sesion, datos),
+        repetir=True,
+    )
+    turnos = []
+    for cambio in hecha.canceladas:  # uno por uno, con el cambio ya confirmado: un fallo de Calendar no frena al resto
+        cerrado = await _cerrar(pool, opciones, fabrica, sesion, tareas, cambio)
+        turnos.append({"id": cambio.fila["id"], "calendario": cerrado["calendario"], "aviso": cerrado["aviso"]})
+    return {
+        "confirmada": hecha.confirmada,
+        "cantidad": hecha.cantidad,
+        "tope": g.TOPE_CANCELACION_EN_BLOQUE,
+        "canceladas": len(turnos),
+        "omitidas": hecha.omitidas,
+        "restantes": max(hecha.cantidad - len(turnos) - hecha.omitidas, 0) if hecha.confirmada else 0,
+        "turnos": turnos,
+    }
 
 
 @router.post("/turnos/{turno_id}/completar", response_model=TurnoCambiadoOut)
