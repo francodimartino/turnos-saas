@@ -561,6 +561,17 @@
           ],
           "permiso": "approve_bookings"
         },
+        "POST /turnos/cancelar-por-email": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings",
+          "nota": "Cancela en bloque los turnos futuros de la ficha del negocio con ese email: solo staff con permiso, sin ruta publica; confirmar exige motivo y la cantidad de la vista previa.",
+          "cuerpo": {
+            "email": "ana@ejemplo.test"
+          }
+        },
         "POST /turnos/{turno_id}/cambio/aprobar": {
           "acceso": [
             "staff",
