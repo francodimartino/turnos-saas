@@ -121,6 +121,7 @@ async def _encolar_aviso(conn: Any, ctx: ContextoMensaje, respuesta: Respuesta) 
         booking_id=respuesta.outbox_turno.booking_id,
         inicio=respuesta.outbox_turno.inicio,
         canal_origen=ctx.mensaje.canal,
+        origen="bot",
     )
     return dataclasses.replace(respuesta, outbox_id=aviso.outbox_id if aviso.envio_inmediato else None)
 

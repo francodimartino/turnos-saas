@@ -1,7 +1,7 @@
 """Outbox de avisos (§6.4): la intención de avisar se escribe en la misma transacción que el cambio de turno.
 
-`encolar_aviso` llama a `public.enqueue_notification(...)` con la conexión del llamador: si la transacción hace
-rollback no queda aviso. Tras el COMMIT el envío inmediato corre en segundo plano (`enviar_con_reintentos`) y,
+`encolar_aviso` llama a `public.enqueue_notification_con_origen(...)` con la conexión del llamador: si la transacción
+hace rollback no queda aviso. Tras el COMMIT el envío inmediato corre en segundo plano (`enviar_con_reintentos`) y,
 al terminar, cierra la fila con `CompletadorOutbox` (`public.complete_notification_outbox`). Ese envío inmediato
 es solo por Telegram y la fila la cierra quien llama: el bot y el dashboard solo envían al instante (y cierran)
 si la ficha tiene como único canal verificado un Telegram. Si el proceso muere antes de cerrarla, la fila queda
@@ -24,6 +24,7 @@ from platform_notifications.registro import AbrirTransaccion
 logger = logging.getLogger("platform_notifications.outbox")
 
 PRIMER_INTENTO_EN_SEGUNDOS = 300  # ventana en que el envío inmediato tiene prioridad sobre el enviador
+ORIGEN_POR_DEFECTO = "web"  # el seguro: avisa por todos los canales
 
 
 async def encolar_aviso(
@@ -34,15 +35,21 @@ async def encolar_aviso(
     template: str,
     params: dict[str, Any] | None = None,
     primer_intento_en_segundos: int = PRIMER_INTENTO_EN_SEGUNDOS,
+    origen: str = ORIGEN_POR_DEFECTO,
 ) -> uuid.UUID | None:
-    """Encola el aviso en la transacción de `conn` (con contexto de tenant). `None` si el cliente está anonimizado."""
+    """Encola el aviso en la transacción de `conn` (con contexto de tenant). `None` si el cliente está anonimizado.
+
+    `origen` (`bot`, `web` o `panel`) es de dónde vino la acción que originó el aviso; la base lo valida. Con `bot`, el
+    aviso no se repite por Telegram si la ficha tiene un email verificado. Por defecto `web`: todos los canales.
+    """
     return await conn.fetchval(
-        "select public.enqueue_notification($1, $2, $3, $4::jsonb, $5)",
+        "select public.enqueue_notification_con_origen($1, $2, $3, $4::jsonb, $5, $6)",
         end_customer_id,
         channel,
         template,
         json.dumps(params or {}),
         primer_intento_en_segundos,
+        origen,
     )
 
 
