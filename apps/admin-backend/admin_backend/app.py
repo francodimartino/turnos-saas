@@ -23,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from platform_admin import ClienteAuthAdmin, ErrorDominioAdmin, FactoresNoDisponibles, SesionesNoCerradas
 from platform_auth import VerificadorJWT
+from platform_secrets import ErrorSecretosTransitorio
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_http import SaludOut, cuerpo_error, cuerpo_salud, respuesta_error
@@ -60,12 +61,14 @@ MENSAJE_BASE_NO_DISPONIBLE = "El servicio no está disponible. Reintentá en uno
 # Base caída, conexión cortada, recursos agotados o servidor interviniendo. Se registran por clase de SQLSTATE y no
 # `PostgresError` en general: 08 (conexión: PostgresConnectionError), 53 (recursos: demasiadas conexiones, disco o
 # memoria) y 57 (intervención del operador: apagado, caída, cancelación 57014, arrancando). Un permiso denegado
-# (42) o una escritura rechazada (25) es un defecto y debe seguir siendo un 500 visible.
+# (42) o una escritura rechazada (25) es un defecto y debe seguir siendo un 500 visible. `ErrorSecretosTransitorio` es
+# la misma caída vista desde Vault (al guardar la credencial de un bot): conexión cortada, sin conexiones o deadlock.
 ERRORES_BASE_NO_DISPONIBLE: tuple[type[Exception], ...] = (
     asyncpg.InterfaceError,
     asyncpg.PostgresConnectionError,
     asyncpg.InsufficientResourcesError,
     asyncpg.OperatorInterventionError,
+    ErrorSecretosTransitorio,
     OSError,
 )
 
