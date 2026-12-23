@@ -4,6 +4,7 @@ import asyncio
 
 import httpx
 import pytest
+from turnos_config import ConfigInvalida
 
 from turnos_seguridad_http import DestinoProhibido, TransporteSeguro, transporte_seguro_para, validar_destino
 
@@ -129,3 +130,28 @@ def test_pedidos_concurrentes_se_validan_cada_uno():
 def test_la_lista_sale_solo_de_las_urls_dadas():
     with pytest.raises(DestinoProhibido):
         asyncio.run(validar_destino("https://abc.supabase.co/x", hosts_extra=[], resolvedor=_publico))
+
+
+@pytest.mark.parametrize("entorno", [{"RENDER": "true"}, {"CALENDAR_OAUTH_ENTORNO": "produccion"}])
+@pytest.mark.parametrize("url", ["http://localhost:54321", "http://127.0.0.1:54321", "http://[::1]:9999"])
+def test_loopback_en_produccion_se_rechaza_al_construir(entorno, url):
+    with pytest.raises(ConfigInvalida) as error:
+        transporte_seguro_para(url, entorno=entorno)
+    assert url not in str(error.value)
+
+
+def test_loopback_fuera_de_produccion_se_admite_con_entorno_explicito():
+    assert not isinstance(transporte_seguro_para("http://127.0.0.1:54321", entorno={}), TransporteSeguro)
+
+
+def test_url_publica_en_produccion_sigue_siendo_transporte_seguro():
+    assert isinstance(transporte_seguro_para("https://abc.supabase.co", entorno={"RENDER": "true"}), TransporteSeguro)
+
+
+def test_por_defecto_lee_el_entorno_del_proceso(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    with pytest.raises(ConfigInvalida):
+        transporte_seguro_para("http://localhost:54321")
+    monkeypatch.delenv("RENDER")
+    monkeypatch.delenv("CALENDAR_OAUTH_ENTORNO", raising=False)
+    assert not isinstance(transporte_seguro_para("http://localhost:54321"), TransporteSeguro)
