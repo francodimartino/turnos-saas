@@ -5,6 +5,8 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
 (el catálogo no tiene una clave propia para ver clientes), y gestionar y anonimizar tienen clave propia:
 
   GET   /clientes, GET /clientes/{id}      `view_bookings`     (los clientes se ven junto a las reservas)
+                                           (cada ficha entregada, en el listado o el detalle, cuenta para la alerta
+                                           de lectura masiva)
   POST  /clientes, PATCH /clientes/{id}    `manage_customers`  (alta y corrección de datos)
   POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona)
   POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar)
@@ -115,7 +117,10 @@ async def listar(
     limite: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> Any:
-    return await g.listar(tx.conn, tx.sesion.tenant_id, busqueda, limite, offset)
+    pagina = await g.listar(tx.conn, tx.sesion.tenant_id, busqueda, limite, offset)
+    # Cada ficha entregada cuenta para la alerta de lectura masiva: paginar no la esquiva. Una página vacía no suma.
+    eventos.lectura_clientes(tx.sesion, [ficha["id"] for ficha in pagina["clientes"]])
+    return pagina
 
 
 @router.get("/{cliente_id}", response_model=ClienteOut)

@@ -247,8 +247,7 @@ def casos_limite(app: Any, clave: str, valores: dict[str, str], cuerpo: Any = No
 def es_error_de_dominio(respuesta: Any) -> bool:
     """No es un 500 y, si es un error, trae `{"detail": {"codigo", "mensaje"}}` (o un 404/405 del enrutador).
 
-    El 422 de validación del panel tiene la forma del contrato `HTTPValidationError` que consume su frontend: una lista
-    de `{type, loc, msg}` sin el valor recibido.
+    El 422 de validación también es un error de dominio: `parametros_invalidos`, sin `loc`, `type` ni el valor recibido.
     """
     if respuesta.status_code == 500:
         return False
@@ -258,6 +257,4 @@ def es_error_de_dominio(respuesta: Any) -> bool:
         detalle = respuesta.json()["detail"]
     except (ValueError, KeyError, TypeError):
         return False
-    if respuesta.status_code == 422 and isinstance(detalle, list):
-        return bool(detalle) and all(isinstance(e, dict) and set(e) == {"type", "loc", "msg"} for e in detalle)
     return isinstance(detalle, dict) and bool(detalle.get("codigo"))

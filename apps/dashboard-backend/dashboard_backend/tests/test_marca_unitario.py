@@ -865,7 +865,7 @@ async def test_leer_settings_trae_la_url_publica_del_logo_guardado_sin_llamar_a_
     r = await e.pedir("GET", "/local/settings")
     assert r.status_code == 200, r.text
     assert r.json() == {
-        "settings": {"logo_ruta": _viejo("png"), "color_principal": "#112233"},
+        "settings": {"logo_ruta": _viejo("png"), "color_principal": "#112233", "booking_max_advance_days": 90},
         "logo_url": _url(_viejo("png")),
     }
     assert e.peticiones == []  # la URL se arma sin red

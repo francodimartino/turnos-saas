@@ -5,7 +5,6 @@
  * El JavaScript nunca ve ni guarda un token.
  */
 
-import type { Esquemas } from "./tipos";
 
 export class ErrorApi extends Error {
   readonly estado: number;
@@ -42,29 +41,9 @@ function esObjeto(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
 }
 
-/** Un elemento del `detail` de un 422 de FastAPI (`ValidationError` del contrato). */
-type ErrorDeValidacion = Pick<Esquemas["ValidationError"], "loc" | "msg">;
-
-function esErrorDeValidacion(item: unknown): item is ErrorDeValidacion {
-  return esObjeto(item) && Array.isArray(item["loc"]) && typeof item["msg"] === "string";
-}
-
-/** `detail` de un 422 de FastAPI: lista de `{loc: ["body", ..., campo], msg}`. Se indexa por el último nombre. */
-function camposDeValidacion(detalle: unknown): Record<string, string> {
-  const campos: Record<string, string> = {};
-  if (!Array.isArray(detalle)) return campos;
-  for (const item of detalle.filter(esErrorDeValidacion)) {
-    const nombres = item.loc.filter((x): x is string => typeof x === "string" && x !== "body");
-    const campo = nombres[nombres.length - 1];
-    if (campo !== undefined && !(campo in campos)) campos[campo] = item.msg;
-  }
-  return campos;
-}
-
 async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
   let codigo = "error_desconocido";
   let mensaje = "No se pudo completar la operación";
-  let campos: Record<string, string> = {};
   try {
     const cuerpo: unknown = await r.json();
     const detalle = esObjeto(cuerpo) ? cuerpo["detail"] : undefined;
@@ -74,7 +53,6 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
     } else if (r.status === 422) {
       codigo = "datos_invalidos";
       mensaje = "Revisá los datos ingresados";
-      campos = camposDeValidacion(detalle);
     }
   } catch {
     // Cuerpo vacío o no JSON: se queda con el mensaje genérico.
@@ -82,7 +60,7 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
   const cabecera = r.headers.get("Retry-After");
   const espera = Number(cabecera);
   const reintentarEnSeg = cabecera !== null && Number.isFinite(espera) && espera > 0 ? espera : null;
-  return new ErrorApi(r.status, codigo, mensaje, campos, reintentarEnSeg);
+  return new ErrorApi(r.status, codigo, mensaje, {}, reintentarEnSeg);
 }
 
 /** Rutas de `/auth/` que sí renuevan ante un 401: el resto (login, MFA, invitación, logout, refrescar) no. */

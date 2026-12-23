@@ -602,11 +602,11 @@ describe("plazo de cancelación", () => {
     expect(plazo).toHaveValue("5");
   });
 
-  it("guardar: un 422 en el formato estándar de FastAPI (lista de errores) usa el mensaje propio, no el del servidor", async () => {
+  it("guardar: un 422 parametros_invalidos usa el mensaje propio, no el del servidor", async () => {
     base({
       "PATCH /local/apariencia": () => ({
         status: 422,
-        cuerpo: { detail: [{ loc: ["body", "cancelacion_plazo_horas"], msg: `Value error, ${TEXTO_DEL_BACKEND}`, type: "value_error" }] },
+        cuerpo: { detail: { codigo: "parametros_invalidos", mensaje: TEXTO_DEL_BACKEND } },
       }),
     });
     const u = usuario();

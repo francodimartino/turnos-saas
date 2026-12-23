@@ -388,7 +388,7 @@ describe("página del negocio: elegir servicio, profesional, día y hora", () =>
       [RUTA_HUECOS]: (url) => {
         if (new URL(url).searchParams.get("desde") === "2026-12-17") return { cuerpo: huecosNegocioDePrueba(["2026-12-18T10:00:00-03:00"]) };
         intentos++;
-        return intentos === 1 ? errorDePrueba(500, "error_interno") : { cuerpo: huecosNegocioDePrueba(["2027-01-20T09:00:00-03:00"], { limiteAlcanzado: true, ultimaFecha: "2027-03-17" }) };
+        return intentos <= 2 ? errorDePrueba(500, "error_interno") : { cuerpo: huecosNegocioDePrueba(["2027-01-20T09:00:00-03:00"], { limiteAlcanzado: true, ultimaFecha: "2027-03-17" }) };
       },
     });
     abrir();
@@ -534,7 +534,7 @@ describe("página del negocio: 'Cualquiera'", () => {
     await elegir(/Corte de pelo/);
     await elegir(/Cualquiera/);
     expect(await screen.findByRole("radio", { name: "10:00" })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("No pudimos consultar los horarios de Mateo Ruiz: puede que falten algunos.");
+    expect(screen.getByRole("alert")).toHaveTextContent("No pudimos consultar los horarios de Mateo Ruiz (del 17 de dic al 16 de ene): puede que falten algunos.");
     expect(screen.queryByRole("radio", { name: "12:00" })).not.toBeInTheDocument();
     mateoFalla = false;
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
@@ -563,13 +563,14 @@ describe("página del negocio: revalidar el horario elegido al volver a consulta
   /** Lucía siempre responde con `deLucia`; Mateo falla la primera vez y después responde con `deMateo`. */
   function conReintento(deLucia: string[][], deMateo: string[]) {
     let lucia = 0;
-    let mateoYaFallo = false;
+    let fallosDeMateo = 0;
     instalarBackend({
       [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
       [RUTA_HUECOS]: (url) => {
         if (new URL(url).searchParams.get("profesional_id") === IDS.mateo) {
-          if (!mateoYaFallo) {
-            mateoYaFallo = true;
+          // La primera consulta y su reintento fallan.
+          if (fallosDeMateo < 2) {
+            fallosDeMateo++;
             return errorDePrueba(503, "servicio_ocupado");
           }
           return { cuerpo: huecosDePrueba(deMateo) };
@@ -626,7 +627,8 @@ describe("página del negocio: errores al pedir horarios", () => {
   ] satisfies [string, RespuestaFalsa, RegExp][])("%s: mensaje claro y Reintentar que vuelve a pedir", async (_nombre, error, mensaje) => {
     const backend = instalarBackend({
       [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
-      [RUTA_HUECOS]: [error, { cuerpo: huecosDePrueba(["2026-12-18T10:00:00-03:00"]) }],
+      // Un error de servidor se reintenta una vez solo (fallan el pedido y su reintento); uno del pedido (4xx), no.
+      [RUTA_HUECOS]: [...((error.status ?? 200) >= 500 ? [error, error] : [error]), { cuerpo: huecosDePrueba(["2026-12-18T10:00:00-03:00"]) }],
     });
     abrir();
     await elegir(/Color/);
@@ -634,7 +636,7 @@ describe("página del negocio: errores al pedir horarios", () => {
     expect(screen.queryByText("Mensaje del servidor.")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByRole("radio", { name: "10:00" })).toBeInTheDocument();
-    expect(consultas(backend.llamadas)).toHaveLength(2);
+    expect(consultas(backend.llamadas)).toHaveLength((error.status ?? 200) >= 500 ? 3 : 2);
   });
 
   it("sin conexión lo dice y reintentar funciona", async () => {

@@ -122,7 +122,8 @@ class ConnClientes(ConnFalsa):
         if sql == c.SQL_TARGETS:
             return self.targets
         if sql == SQL_LISTAR_CLIENTES:
-            return [f for f in self.clientes.values() if f["tenant_id"] == args[0]]
+            propios = [f for f in self.clientes.values() if f["tenant_id"] == args[0]]
+            return propios[args[3] : args[3] + args[2]]
         if sql == c.SQL_EMAILS:
             return [
                 {"id": f["id"], "email": f["email"]}

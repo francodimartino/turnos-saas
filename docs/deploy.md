@@ -268,7 +268,7 @@ Se cargan en Vercel > Settings > Environment Variables (entorno Production).
 |---|---|---|
 | `VITE_API_URL` | Origen del backend del frontend: `https://api.<dominio>` (dashboard), `https://admin-api.<dominio>` (admin) o `https://reservas-api.agendemos.ar` (web). Solo el origen, `https` y sin barra final ni ruta; en `web-frontend` el build de Vercel falla si falta o es inválida | **Depende del dominio** |
 | `VITE_SENTRY_DSN` | DSN del proyecto `turnos-dashboard-frontend` / `turnos-admin-frontend`; vacío = Sentry apagado. `web-frontend` usa `VITE_API_URL`, esta variable y `VITE_TURNSTILE_SITE_KEY`: mientras no se cree su proyecto de Sentry (a crear), `VITE_SENTRY_DSN` se deja vacía | Sentry > Client Keys |
-| `VITE_TURNSTILE_SITE_KEY` | Site key (pública) del widget de Turnstile en el login del frontend (y en aceptar invitación, en el dashboard; en el `web-frontend`, al pedir el código por email para reservar); vacía = no se carga el widget (en el `web-frontend` con la secret cargada en el backend, nadie podría pedir códigos). **Va en par con `TURNSTILE_SECRET_KEY`** del backend de ese frontend: cargar las dos a la vez, y como Vite la incrusta al compilar, hace falta redeploy del frontend | Cloudflare > Turnstile > widget (el de ese frontend) |
+| `VITE_TURNSTILE_SITE_KEY` | Site key (pública) del widget de Turnstile en el login del frontend (y en aceptar invitación, en el dashboard; en el `web-frontend`, al pedir el código por email para reservar); vacía = no se carga el widget en el dashboard y el admin; el build de producción del `web-frontend` la exige y falla con un mensaje claro si falta (sin ella nadie podría pedir códigos), y en Vercel no admite una clave de prueba de Cloudflare. **Va en par con `TURNSTILE_SECRET_KEY`** del backend de ese frontend: cargar las dos a la vez, y como Vite la incrusta al compilar, hace falta redeploy del frontend | Cloudflare > Turnstile > widget (el de ese frontend) |
 
 ### Fuera de los servicios: setup inicial
 
@@ -394,6 +394,14 @@ chequeo de `Origin`, completa la conexión. El `GET /calendar/callback` del back
 solo redirige al dashboard. El `state` va firmado, atado al usuario que inicia la conexión y es de un solo uso (un
 `state` reusado o de otro usuario se rechaza como `state_invalido`).
 
+**Desconectar el calendario o borrar a un profesional.** El dashboard-backend borra la conexión de la base y revoca el
+refresh token en `https://oauth2.googleapis.com/revoke`, después de confirmar la transacción. El permiso que se pide es
+solo `calendar.events`. Si Google no responde bien (red, 400, 5xx), la desconexión local se completa igual, **no se
+reintenta** y el token no se conserva: queda una fila `google_calendar_revocation_failed` en `audit_log`, con el motivo
+y sin el token. Para cerrar ese acceso a mano, la persona entra a su cuenta de Google > Seguridad > Aplicaciones con
+acceso a tu cuenta, elige la aplicación y quita el acceso; también puede hacerlo quien administra la plataforma desde el
+cliente OAuth de Google.
+
 ## Supabase Auth
 
 La configuración de Auth del proyecto hosteado tiene que coincidir con la que se prueba en local. `supabase/config.toml`
@@ -504,6 +512,9 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] Turnstile con claves reales: `TURNSTILE_SECRET_KEY` en el backend y `VITE_TURNSTILE_SITE_KEY` en Vercel del frontend
   correspondiente, **las dos a la vez** y con el redeploy del frontend. Probar el login en cada frontend. Con solo la
   secret nadie puede iniciar sesión.
+- [ ] Alta de negocios en el piloto: el alta la revisa el equipo de la plataforma durante el piloto. Ningún negocio
+  aparece en `agendemos.ar/<slug>` sin que se haya visto su nombre y su slug; la lista de slugs reservados es la segunda
+  barrera, no la primera.
 - [ ] Solo los puertos previstos abiertos: de cara a internet, 443 (y 80 solo para redirigir a HTTPS) a través de
   Cloudflare; el origen y la base no exponen otros puertos que no hagan falta (restricciones de red del proyecto de
   Supabase). Comprobar con un escaneo de puertos al dominio.
