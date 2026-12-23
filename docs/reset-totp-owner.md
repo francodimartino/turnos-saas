@@ -16,7 +16,7 @@ Resetear el TOTP **reabre una cuenta**: quien lo pida y lo logre se queda con el
 
 - Solo las sesiones del owner indicado (con sus refresh tokens): las de otros usuarios del mismo negocio y las de otros negocios siguen como estaban.
 - El owner ya no puede renovar su sesión: el refresh con el token viejo devuelve `401`. Un access token ya emitido sigue valiendo hasta su vencimiento propio (minutos), pero no se puede renovar.
-- Orden: primero se cierran las sesiones y después se borran los factores. Si falla el cierre, el factor no se toca; si falla el borrado, las sesiones ya están cerradas. En ambos casos queda `owner_totp_reset_failed` y se reintenta con el mismo pedido (es idempotente).
+- Orden: se cierran las sesiones, se borran los factores y se vuelven a cerrar las sesiones (el segundo cierre elimina la ventana en la que un login con el factor viejo, completado entre el primer cierre y el borrado, habría sobrevivido). Si falla el primer cierre, el factor no se toca; si falla el borrado, las sesiones ya están cerradas; si falla el segundo cierre, el factor ya está borrado y se repite el cierre. En todos los casos queda `owner_totp_reset_failed` y se reintenta con el mismo pedido (es idempotente). Cualquier error de la Auth Admin API (red, timeout, respuesta inesperada) responde 502 `auth_no_disponible`, nunca 500.
 
 ## Qué queda registrado
 
