@@ -258,8 +258,33 @@ async def test_confirmar_cancela_los_futuros_audita_con_el_actor_y_encola_los_av
     assert resumen["entity"] == "end_customers" and resumen["entity_id"] == a["cliente"]
     assert json.loads(resumen["metadata"]) == {"motivo": MOTIVO, "canceladas": 2, "omitidas": 0, "restantes": 0}
     avisos = await _avisos(db_superuser, a)
-    assert [(f["template"], f["status"]) for f in avisos] == [("turno_cancelado", "sent")] * 2
-    assert len(bot.mensajes) == 2
+    assert [(f["template"], f["status"]) for f in avisos] == [("turno_cancelado", "sent")]  # uno solo, agrupado
+    assert len(bot.mensajes) == 1 and "2 turnos" in bot.mensajes[0]["text"]
+
+
+async def test_la_fila_agrupada_del_outbox_lleva_los_turnos_cancelados_y_no_datos_del_cliente(
+    dashboard, db_superuser, escenario
+):
+    a = escenario["a"]
+    app, _, bot = app_con_pool(_PoolDeUnaConexion(dashboard))
+    inicios = [BASE + timedelta(hours=i) for i in range(3)]
+    for inicio in inicios:
+        await _turno(db_superuser, a, inicio)
+    r = await http(app).post(RUTA, headers=_h(escenario, "owner"), json=_cuerpo(a, 3))
+    assert r.status_code == 200, r.text
+    assert r.json()["canceladas"] == 3 and len(r.json()["turnos"]) == 3
+    filas = await db_superuser.fetch(
+        "select template, status, channel, params::text as params from public.notification_outbox where tenant_id = $1",
+        a["tenant"],
+    )
+    assert [(f["template"], f["status"]) for f in filas] == [("turno_cancelado", "sent")]
+    params = json.loads(filas[0]["params"])
+    assert params["servicios"] == ["Corte"]
+    assert [par[0] for par in params["turnos"]] == [int(i.timestamp()) for i in inicios]
+    assert all(par[1] == 0 for par in params["turnos"])
+    assert len(filas[0]["params"]) <= 4000
+    assert "Cliente de prueba" not in filas[0]["params"] and a["email"] not in filas[0]["params"]
+    assert len(bot.mensajes) == 1 and "3 turnos" in bot.mensajes[0]["text"]
 
 
 async def test_cancelar_cero_turnos_responde_200_y_no_deja_rastro(dashboard, db_superuser, escenario):
@@ -347,7 +372,7 @@ async def test_dos_pedidos_a_la_vez_cancelan_y_avisan_una_sola_vez(conectar_como
     auditoria = await _auditoria(db_superuser, a)
     assert [f["action"] for f in auditoria].count("booking_cancelled") == 2
     assert [f["action"] for f in auditoria].count("bookings_cancelled_in_bulk") == 1
-    assert len(await _avisos(db_superuser, a)) == 2 and len(bot.mensajes) == 2
+    assert len(await _avisos(db_superuser, a)) == 1 and len(bot.mensajes) == 1  # los dos turnos, un solo aviso
 
 
 async def test_una_cancelacion_individual_a_la_vez_no_duplica_el_aviso(conectar_como, db_superuser, escenario):
@@ -370,7 +395,9 @@ async def test_una_cancelacion_individual_a_la_vez_no_duplica_el_aviso(conectar_
     assert (en_bloque.status_code, individual.status_code) != (409, 409)
     cancelados = [e for e in await _estados(db_superuser, a) if e == "cancelled"]
     assert len(cancelados) >= 1 and (en_bloque.status_code == 409) == (len(cancelados) == 1)
-    assert len(await _avisos(db_superuser, a)) == len(cancelados)
+    # Si el pedido en bloque cancela los dos turnos, avisa una sola vez (agrupado); si no, cada cancelación avisa.
+    agrupado = en_bloque.status_code == 200 and en_bloque.json()["canceladas"] == 2
+    assert len(await _avisos(db_superuser, a)) == (1 if agrupado else len(cancelados))
     cancelaciones = [f for f in await _auditoria(db_superuser, a) if f["action"] == "booking_cancelled"]
     assert len(cancelaciones) == len(cancelados)
 

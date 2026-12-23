@@ -41,14 +41,22 @@ def test_con_varios_turnos_lista_fecha_hora_y_servicio_del_mas_proximo_al_mas_le
     assert texto == ("Se cancelaron tus 2 turnos:\n- 21/10/2026 12:30: Corte\n- 22/10/2026 12:30: Color")
 
 
-def test_los_repetidos_se_unen_y_dos_servicios_a_la_misma_hora_se_conservan():
-    assert len(normalizar_turnos([_turno(), _turno(), _turno(0, "Color")])) == 2
-    assert "turnos" not in mensaje_turnos_cancelados([_turno(), _turno()])  # quedó uno solo: singular
+def test_dos_turnos_distintos_con_el_mismo_inicio_y_servicio_no_se_colapsan():
+    assert len(normalizar_turnos([_turno(), _turno(), _turno(0, "Color")])) == 3
+    texto = mensaje_turnos_cancelados([_turno(), _turno()])
+    assert texto.startswith("Se cancelaron tus 2 turnos:") and texto.count("- 21/10/2026 12:30: Corte") == 2
 
 
-def test_el_inicio_se_unifica_por_segundo_y_sin_importar_la_zona_del_dato():
+def test_los_params_conservan_los_turnos_repetidos_y_ida_y_vuelta_da_la_misma_cantidad():
+    campos = params_de_turnos_cancelados([_turno(), _turno()])
+    assert campos["servicios"] == ["Corte"] and len(campos["turnos"]) == 2
+    assert len(turnos_de_params(campos["servicios"], campos["turnos"])) == 2
+
+
+def test_el_inicio_se_unifica_en_utc_sin_importar_la_zona_del_dato():
     otra_zona = datetime(2026, 10, 21, 12, 30, tzinfo=timezone(timedelta(hours=-3)))
-    assert len(normalizar_turnos([_turno(), TurnoCancelado(otra_zona, "Corte")])) == 1
+    unificados = normalizar_turnos([_turno(), TurnoCancelado(otra_zona, "Corte")])
+    assert len(unificados) == 2 and unificados[0].inicio == unificados[1].inicio
 
 
 def test_el_tope_de_turnos_del_pedido_en_bloque_entra_en_el_limite_o_lo_dice():
