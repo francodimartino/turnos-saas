@@ -19,8 +19,10 @@ pytestmark = pytest.mark.integracion
 pytest.importorskip("asyncpg")
 
 from web_backend import cookie_sesion  # noqa: E402
+from web_backend.app import crear_app  # noqa: E402
 from web_backend.tests import test_integracion_acceso as _acceso  # noqa: E402
-from web_backend.tests.soporte import ORIGEN, http  # noqa: E402
+from web_backend.tests.soporte import ORIGEN, config_prueba, http  # noqa: E402
+from web_backend.tests.soporte_acceso import EmailFalso, TurnstileFalso  # noqa: E402
 from web_backend.tests.test_integracion import _borrar, _catalogo  # noqa: E402
 from web_backend.tests.test_integracion_acceso import (  # noqa: E402
     EMAIL,
@@ -547,9 +549,26 @@ async def test_sin_la_clave_de_vault_el_borrado_es_503_y_no_deja_la_ficha_a_medi
         assert (await cliente.delete(ruta, headers=_con_origen(token, tenant))).status_code == 204
 
 
+class _PoolDeVariasConexiones:
+    """Un pool real con conexiones distintas: cada pedido toma la suya y los pedidos corren de verdad a la vez."""
+
+    def __init__(self, conexiones):
+        self._libres: asyncio.Queue = asyncio.Queue()
+        for conn in conexiones:
+            self._libres.put_nowait(conn)
+
+    @asynccontextmanager
+    async def acquire(self):
+        conn = await self._libres.get()
+        try:
+            yield conn
+        finally:
+            self._libres.put_nowait(conn)
+
+
 @pytest.mark.parametrize("pedidos", [2, 6])
 async def test_borrados_simultaneos_con_la_misma_sesion_uno_completa_y_el_resto_es_401_con_una_sola_auditoria(
-    servicio, escenario, db_superuser, pedidos, caplog
+    servicio, escenario, db_superuser, conectar_como, pedidos, caplog
 ):
     slug, tenant = escenario["slug_a"], escenario["a"]
     try:
@@ -557,8 +576,17 @@ async def test_borrados_simultaneos_con_la_misma_sesion_uno_completa_y_el_resto_
         ficha = await _ficha(db_superuser, tenant)
         await _turnos_confirmados(db_superuser, tenant, ficha, 40)
         ruta = f"/negocios/{slug}/mis-datos"
+        # Una conexión por pedido: con una sola, el servicio atendería los pedidos de a uno y no habría carrera.
+        pool = _PoolDeVariasConexiones([await conectar_como("web_reservas") for _ in range(pedidos)])
+        concurrente = crear_app(
+            config_prueba(),
+            pool=pool,
+            configurar_observabilidad=False,
+            turnstile=TurnstileFalso([]),
+            cliente_email=EmailFalso([]),
+        )
         respuestas = await asyncio.gather(
-            *(http(servicio).delete(ruta, headers=_con_origen(token, tenant)) for _ in range(pedidos))
+            *(http(concurrente).delete(ruta, headers=_con_origen(token, tenant)) for _ in range(pedidos))
         )
         estados = sorted(r.status_code for r in respuestas)
         detalle = [(getattr(r, "error_tipo", None), getattr(r, "sqlstate", None)) for r in caplog.records]
