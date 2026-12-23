@@ -69,7 +69,7 @@ async def test_un_pool_inyectado_no_se_crea_ni_se_cierra():
 async def test_sin_pool_inicializado_health_es_503():
     app = modulo_app.crear_app(config_prueba(), configurar_observabilidad=False)
     r = await http(app).get("/health")
-    assert r.status_code == 503 and r.json() == {"estado": "no_disponible"}
+    assert r.status_code == 503 and r.json() == {"estado": "no_disponible", "commit": "desconocido"}
 
 
 def test_la_fabrica_de_produccion_falla_al_arrancar_si_la_configuracion_es_invalida(monkeypatch):

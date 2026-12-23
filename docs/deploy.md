@@ -30,7 +30,8 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 
 Build de todos: `pip install -r requirements.lock && pip install --no-deps .` (primero las dependencias exactas del lock, después los paquetes locales sin resolver nada de nuevo). Los web
 services exponen `GET /health` (200 solo si hay conexión a la base; el bot además comprueba que el rol sea
-`bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. Región `virginia`: Render no tiene São Paulo (donde está
+`bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. La respuesta trae `estado` y `commit`: el SHA del deploy, que sale de
+`RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia`: Render no tiene São Paulo (donde está
 Supabase), es la más cercana.
 
 El web-backend arranca con `--no-access-log` (el access log de uvicorn registraría rutas con datos de la persona; el

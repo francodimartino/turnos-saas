@@ -1659,6 +1659,24 @@
         "title": "ResultadoCallbackOut",
         "type": "object"
       },
+      "SaludOut": {
+        "properties": {
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "estado": {
+            "title": "Estado",
+            "type": "string"
+          }
+        },
+        "required": [
+          "estado",
+          "commit"
+        ],
+        "title": "SaludOut",
+        "type": "object"
+      },
       "ServicioDeProfesionalIn": {
         "properties": {
           "confirmation_mode": {
@@ -3711,10 +3729,22 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SaludOut"
+                }
               }
             },
             "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaludOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Health"
