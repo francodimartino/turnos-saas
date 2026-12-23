@@ -9,6 +9,9 @@ Variables:
                            comprobación de origen de los métodos que escriben.
   COOKIE_SECURE            "true" (defecto) o "false" (solo desarrollo sobre http).
   COOKIE_SAMESITE          "strict" (defecto) o "lax". "none" no se admite.
+  SESION_ACTIVIDAD_CLAVE   clave que firma la cookie de actividad de la sesión (al azar, mínimo 32 caracteres).
+                           Obligatoria en producción; en desarrollo, si falta, se genera una por proceso.
+                           Rotarla corta todas las sesiones.
   COOKIE_REFRESH_MAX_AGE   segundos de vida de la cookie del refresh token (defecto el máximo de la sesión).
   DB_STATEMENT_CACHE_SIZE  "0" si se conecta por el pooler de Supabase en modo transacción (ver platform_tenancy).
   SENTRY_DSN               opcional; vacío = Sentry apagado.
@@ -33,6 +36,7 @@ Un valor inválido (no numérico, 0, negativo, header no soportado) impide arran
 La verificación de JWT (SUPABASE_JWT_SECRET o SUPABASE_JWKS_URL, ...) la configura `platform_auth`.
 """
 
+import secrets
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -40,6 +44,7 @@ from dataclasses import dataclass, field
 from turnos_config import (
     ConfigInvalida,
     booleano,
+    clave_de_actividad,
     encabezado_ip,
     entero,
     entero_o_none,
@@ -72,6 +77,7 @@ class Config:
     cookie_secure: bool = True
     cookie_samesite: str = "strict"
     cookie_refresh_max_age: int = POLITICA_SESION.maximo_seg
+    sesion_actividad_clave: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
     reloj_sesion: Callable[[], float] = field(default=time.time, repr=False, compare=False)
     statement_cache_size: int | None = None
     sentry_dsn: str | None = field(default=None, repr=False)
@@ -92,6 +98,7 @@ class Config:
             samesite=self.cookie_samesite,
             refresh_max_age=self.cookie_refresh_max_age,
             politica=POLITICA_SESION,
+            clave=self.sesion_actividad_clave,
             reloj=self.reloj_sesion,
         )
 
@@ -121,6 +128,7 @@ class Config:
             dashboard_origin=origen,
             cookie_secure=booleano(entorno.get("COOKIE_SECURE"), "COOKIE_SECURE", True),
             cookie_samesite=cookie_samesite,
+            sesion_actividad_clave=clave_de_actividad(entorno),
             cookie_refresh_max_age=entero(
                 entorno.get("COOKIE_REFRESH_MAX_AGE"), "COOKIE_REFRESH_MAX_AGE", POLITICA_SESION.maximo_seg
             ),

@@ -90,6 +90,7 @@ def _valor_de_prueba(clave: str, supabase_url: str, dsns: dict[str, str]) -> str
         "CALENDAR_OAUTH_ENTORNO": "desarrollo",
         "GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION": "cliente-de-produccion-de-prueba",
         "CALENDAR_OAUTH_STATE_SECRET": secrets.token_urlsafe(32),
+        "SESION_ACTIVIDAD_CLAVE": secrets.token_urlsafe(32),  # la Config exige al menos 32 caracteres
         "SENTRY_DSN": "",  # Sentry apagado: la prueba no envía nada a ningún lado
         "LOGIN_IP_HEADER": "CF-Connecting-IP",  # la Config solo acepta este, X-Forwarded-For o vacío
         "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",

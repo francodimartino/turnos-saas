@@ -4,6 +4,8 @@
 método que escribe pasa sin `Origin` propio, ni siquiera con un `Authorization` explícito.
 """
 
+import hashlib
+import hmac
 import json
 import logging
 import time
@@ -45,8 +47,13 @@ class CookiesSesion:
         samesite: str,
         refresh_max_age: int,
         politica: PoliticaSesion | None = None,
+        clave: str | None = None,
         reloj: Callable[[], float] = time.time,
     ):
+        if politica is not None and not clave:
+            raise ValueError("una sesión con política de duración necesita la clave que firma su cookie de actividad")
+        # Clave propia de esta cookie, derivada con un contexto fijo: no se usa la clave configurada tal cual.
+        self._clave = hmac.new((clave or "").encode(), b"sesion_actividad", hashlib.sha256).digest()
         self.acceso = f"{prefijo}_acceso"
         self.refresco = f"{prefijo}_refresco"
         self.actividad = f"{prefijo}_actividad"
@@ -60,6 +67,24 @@ class CookiesSesion:
             "samesite": cast(Literal["lax", "strict", "none"], samesite),
         }
 
+    def _firma(self, marca: MarcaSesion) -> str:
+        # El prefijo entra en lo firmado: una cookie de otro backend no vale aunque compartiera la clave.
+        mensaje = f"{self.actividad}.{marca.serializar()}".encode()
+        return hmac.new(self._clave, mensaje, hashlib.sha256).hexdigest()
+
+    def _firmada(self, marca: MarcaSesion) -> str:
+        return f"{marca.serializar()}.{self._firma(marca)}"
+
+    def _leer(self, galleta: str) -> MarcaSesion | None:
+        """La marca de una cookie firmada, o `None` si la firma falta, es inválida o la marca es ilegible."""
+        marca_texto, separador, firma = galleta.rpartition(".")
+        if not separador:
+            return None
+        marca = MarcaSesion.parsear(marca_texto, self.reloj())
+        if marca is None or not hmac.compare_digest(firma.encode("latin-1", "replace"), self._firma(marca).encode()):
+            return None
+        return marca
+
     def evaluar(self, galleta: str | None) -> tuple[MarcaSesion | None, MotivoVencimiento | Literal["invalida"] | None]:
         """La marca de la cookie de actividad y por qué la sesión ya no vale (`None` si vale).
 
@@ -69,14 +94,14 @@ class CookiesSesion:
         if self.politica is None or galleta is None:
             return None, None
         ahora = self.reloj()
-        marca = MarcaSesion.parsear(galleta, ahora)
+        marca = self._leer(galleta)
         if marca is None:
             return None, "invalida"
         return marca, self.politica.motivo_de_vencimiento(marca, ahora)
 
     def marca_de(self, galleta: str | None) -> MarcaSesion | None:
         """La marca de la cookie de actividad, o `None` si falta o no es válida."""
-        return MarcaSesion.parsear(galleta, self.reloj()) if galleta is not None else None
+        return self._leer(galleta) if galleta is not None else None
 
     def poner(self, respuesta: Response, tokens: TokensSesion, *, marca: MarcaSesion | None = None) -> None:
         """Pone las cookies de una sesión. `marca` es la de la sesión que se renueva; sin ella empieza una."""
@@ -103,7 +128,7 @@ class CookiesSesion:
         if self.politica is None:
             return
         restante = self.politica.restante_seg(marca, self.reloj())
-        respuesta.set_cookie(self.actividad, marca.serializar(), max_age=restante, path="/", **self._opciones)
+        respuesta.set_cookie(self.actividad, self._firmada(marca), max_age=restante, path="/", **self._opciones)
 
     def borrar(self, respuesta: Response) -> None:
         respuesta.delete_cookie(self.acceso, path="/", **self._opciones)

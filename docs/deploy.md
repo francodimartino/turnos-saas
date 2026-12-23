@@ -154,6 +154,7 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `COOKIE_SECURE` | `true` (fija) | Blueprint | No |
 | `COOKIE_SAMESITE` | `strict` (fija); `none` no se admite | Blueprint | No |
 | `COOKIE_REFRESH_MAX_AGE` | Vida de la cookie del refresh token en segundos; opcional (por defecto el máximo de la sesión, 7 días en el dashboard y 8 horas en el admin; un valor mayor se recorta a ese máximo) | No está en el Blueprint | No |
+| `SESION_ACTIVIDAD_CLAVE` | Clave que firma la cookie de actividad de la sesión: al azar, mínimo 32 caracteres, **distinta en cada servicio**. Obligatoria: sin ella el servicio no arranca en Render. Cargarla **antes del deploy** (ver "Duración de las sesiones") | Se genera y se carga en el panel de Render (`sync: false`) | Sí |
 | `CALENDAR_OAUTH_STATE_SECRET` | Clave HMAC que firma el `state` de OAuth (mínimo 16 caracteres). Es de este servicio, que inicia y completa OAuth (firma el `state`, atado al usuario y de un solo uso); el bot y el job de purga no la llevan ni la necesitan | Generada al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Sí |
 | `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | Ver "Origen exclusivo de Cloudflare". Obligatorias en producción | Nombre elegido por vos; valor generado al azar (ver esa sección) | El secreto: Sí |
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
@@ -166,6 +167,7 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `ADMIN_DATABASE_URL` | Conexión como `platform_admin` | Pooler, rol `platform_admin` | Sí |
 | `ADMIN_READONLY_DATABASE_URL` | Conexión como `platform_admin_readonly` (solo SELECT): impersonación de solo lectura | Pooler, rol `platform_admin_readonly` | Sí |
 | `ADMIN_ORIGIN` | Único origen del admin-frontend: `https://admin.<dominio>` | **Depende del dominio** | No |
+| `SESION_ACTIVIDAD_CLAVE` | Clave que firma la cookie de actividad de la sesión: al azar, mínimo 32 caracteres, **distinta en cada servicio**. Obligatoria: sin ella el servicio no arranca en Render. Cargarla **antes del deploy** (ver "Duración de las sesiones") | Se genera y se carga en el panel de Render (`sync: false`) | Sí |
 | `SUPABASE_JWKS_URL` / `SUPABASE_JWT_SECRET`, `SUPABASE_JWT_AUDIENCE`, `SUPABASE_JWT_ISSUER`, `COOKIE_SECURE`, `COOKIE_SAMESITE`, `COOKIE_REFRESH_MAX_AGE` | Igual que en el dashboard-backend | | |
 | `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | Ver "Origen exclusivo de Cloudflare". Obligatorias en producción | Nombre elegido por vos; valor generado al azar (ver esa sección) | El secreto: Sí |
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
@@ -417,14 +419,18 @@ comparar con este cuadro.
 | Admin | 30 minutos sin uso | 8 horas desde el ingreso |
 
 El dashboard y el admin guardan en la cookie `dash_actividad` / `adm_actividad` cuándo empezó la sesión y cuándo se usó por
-última vez. Una sesión vencida recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase. El access
+última vez, firmada con HMAC-SHA256 con la clave `SESION_ACTIVIDAD_CLAVE` de cada servicio (más el nombre de la cookie, así que
+la de un servicio no vale en el otro). **Paso previo al deploy:** generar una clave al azar de al menos 32 caracteres por
+servicio (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), distinta en dashboard y admin, y cargarla en
+el panel de Render antes de desplegar: en producción el servicio no arranca sin ella. Rotarla corta todas las sesiones de
+ese servicio (vuelven a ingresar). Una sesión vencida recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase. El access
 token (hasta 1 hora, `jwt_expiry`) sigue siendo válido para quien lo mande como `Authorization` sin pasar por la cookie.
 
 **Al desplegar:** las sesiones del dashboard y del admin abiertas antes no tienen esa cookie. No se cortan: siguen
 valiendo y su reloj arranca con el primer pedido después del deploy (la inactividad y el máximo se cuentan desde ahí, así
 que una sesión vieja puede durar hasta el máximo completo después del deploy). Para forzar que todas vuelvan a ingresar
 hay que cerrarlas en Supabase Auth. Las sesiones de la web de reservas no se tocan: ya tenían estas duraciones desde la
-migración `20260103004890`. Una cookie de actividad ilegible o adulterada sí corta la sesión (401 `no_autenticado`).
+migración `20260103004890`. Una cookie de actividad ilegible, con la firma inválida o firmada con otra clave sí corta la sesión (401 `no_autenticado`).
 
 Después de configurarlo: invitar a una cuenta de prueba que no sea del equipo de Supabase y comprobar que llega el correo,
 que el enlace abre `/invitacion` en el dashboard y que se puede elegir contraseña y enrolar el MFA.

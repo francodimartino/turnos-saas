@@ -65,6 +65,8 @@ services:
         sync: false
       - key: DASHBOARD_ORIGIN # origen del dashboard-frontend (a completar con el dominio)
         sync: false
+      - key: SESION_ACTIVIDAD_CLAVE # al azar, mínimo 32 caracteres; distinta en cada servicio (docs/deploy.md)
+        sync: false
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE
@@ -119,6 +121,8 @@ services:
       - key: SUPABASE_JWKS_URL # <SUPABASE_URL>/auth/v1/.well-known/jwks.json
         sync: false
       - key: ADMIN_ORIGIN # origen del admin-frontend (a completar con el dominio)
+        sync: false
+      - key: SESION_ACTIVIDAD_CLAVE # al azar, mínimo 32 caracteres; distinta en cada servicio (docs/deploy.md)
         sync: false
       - key: COOKIE_SECURE
         value: "true"
