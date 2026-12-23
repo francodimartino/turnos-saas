@@ -8,6 +8,7 @@ from typing import Any
 
 # Los errores de la Auth Admin API los define su único cliente; acá se reexportan para el resto de platform_admin.
 from platform_auth.auth_admin import ErrorEliminacionCuenta as ErrorEliminacionCuenta
+from platform_auth.auth_admin import ErrorFactoresMfa as ErrorFactoresMfa
 from platform_auth.auth_admin import ErrorInvitacion as ErrorInvitacion
 
 
@@ -110,3 +111,19 @@ class ReduccionSinConfirmar(ErrorDominioAdmin):
 
 class IntegracionNoSoportada(ErrorDominioAdmin, ValueError):
     """El tipo de integración no se carga desde el panel (por-profesional o fuera del piloto)."""
+
+
+class MotivoInvalido(DatosInvalidos):
+    """El motivo del reset de TOTP falta, está vacío o es demasiado largo. No se tocó nada."""
+
+
+class UsuarioNoEsOwner(ErrorDominioAdmin):
+    """El usuario indicado no es el owner de ese negocio (o no pertenece a él). No distingue ambos casos."""
+
+
+class OwnerSinCuenta(ErrorDominioAdmin):
+    """El owner todavía no vinculó su cuenta (invitación pendiente) o ya no la tiene: no hay factor que borrar."""
+
+
+class FactoresNoDisponibles(ErrorDominioAdmin):
+    """La Auth Admin API falló al leer o borrar los factores. Se puede reintentar: el reset es idempotente."""
