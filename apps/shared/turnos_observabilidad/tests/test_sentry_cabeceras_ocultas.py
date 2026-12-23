@@ -28,8 +28,9 @@ def test_lista_de_pares_sin_la_cabecera_oculta():
 
 
 def test_sin_cabeceras_ocultas_no_cambia_nada():
-    salida = _limpio({NOMBRE: VALOR}, ocultas=())
-    assert salida["request"]["headers"] == {NOMBRE: VALOR}
+    # Sin lista de ocultas, una cabecera de nombre neutro queda; una con forma de credencial la quita el filtro general.
+    salida = _limpio({"X-Cliente": "abc", NOMBRE: VALOR}, ocultas=())
+    assert salida["request"]["headers"] == {"X-Cliente": "abc"}
 
 
 def test_se_combina_con_la_cabecera_secreta_de_origen():

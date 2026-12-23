@@ -57,8 +57,18 @@ _CANDIDATO = re.compile(r"(?<!\d)\+?\d[\d\s().-]{6,}\d(?!\d)")
 _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 
+# Claves con forma de credencial (`access_token`, `Authorization`, `x-api-key`, `Set-Cookie`, `client_secret`...):
+# se quitan por contener la palabra, con `-`, `_` o espacio indistintos y sin distinguir mayúsculas.
+_CLAVE_CREDENCIAL = re.compile(
+    r"token|secret|passw(or)?d|contrasena|authorization|cookie|api[-_ ]?key|private[-_ ]?key|credential|bearer"
+)
+
+
 def es_campo_pii(clave: object) -> bool:
-    return isinstance(clave, str) and clave.lower() in PII_CAMPOS
+    if not isinstance(clave, str):
+        return False
+    minuscula = clave.lower()
+    return minuscula in PII_CAMPOS or _CLAVE_CREDENCIAL.search(minuscula) is not None
 
 
 def _reemplazo(m: re.Match[str]) -> str:
