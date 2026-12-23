@@ -379,7 +379,7 @@ async def test_con_otro_canal_verificado_el_aviso_queda_pending_y_la_respuesta_n
     cliente, telegram = montar(pool, [_handler_con_aviso(uuid.uuid4())])
     r = await enviar(cliente, datos_bot, update())
     assert r.status_code == 200
-    ((cliente_id, canal, plantilla, params, demora),) = pool.encolados
+    ((cliente_id, canal, plantilla, params, demora, _),) = pool.encolados
     assert (canal, plantilla, demora) == ("telegram", "reserva_confirmada", 0)  # canal del mensaje, sin espera
     assert json.loads(params) == {"booking_id": str(RESERVA), "inicio": INICIO_AVISO.isoformat()}
     assert telegram.llamadas  # la respuesta de la conversación sí se envía por el chat
@@ -389,7 +389,7 @@ async def test_con_otro_canal_verificado_el_aviso_queda_pending_y_la_respuesta_n
 async def test_con_un_unico_telegram_el_aviso_se_encola_con_300_segundos_y_se_cierra(pool, datos_bot):
     cliente, _ = montar(pool, [_handler_con_aviso(uuid.uuid4())])
     await enviar(cliente, datos_bot, update())
-    ((_, _, _, _, demora),) = pool.encolados
+    ((_, _, _, _, demora, _),) = pool.encolados
     assert demora == 300 and [c[1] for c in pool.cierres] == ["sent"]
 
 

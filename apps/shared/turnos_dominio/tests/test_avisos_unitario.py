@@ -115,7 +115,7 @@ async def test_ficha_solo_telegram_se_encola_con_envio_inmediato_y_demora_de_300
     cliente = uuid.uuid4()
     conn = ConnOutbox({cliente: SOLO_TELEGRAM})
     aviso = await _encolar(conn, cliente)
-    ((_, canal, plantilla, params, demora),) = conn.llamadas
+    ((_, canal, plantilla, params, demora, _),) = conn.llamadas
     assert (aviso.estado, aviso.envio_inmediato, aviso.destinatario_telegram) == ("encolado", True, CHAT)
     assert (canal, plantilla, demora) == ("telegram", "turno_confirmado", 300)
     assert set(json.loads(params)) == {"booking_id", "inicio"}
@@ -135,7 +135,7 @@ async def test_con_cualquier_otro_canal_se_encola_sin_envio_inmediato_y_con_demo
     cliente = uuid.uuid4()
     conn = ConnOutbox({cliente: fila})
     aviso = await _encolar(conn, cliente)
-    ((_, canal, _, _, demora),) = conn.llamadas
+    ((_, canal, _, _, demora, _),) = conn.llamadas
     assert aviso.estado == "encolado" and aviso.outbox_id is not None
     assert aviso.envio_inmediato is False and aviso.destinatario_telegram is None
     assert (canal, demora) == (canal_esperado, 0)
@@ -192,7 +192,7 @@ async def test_encola_un_aviso_por_liberado_con_plantilla_y_params_sin_pii():
     lib = liberado()
     conn = ConnOutbox({lib.end_customer_id: SOLO_TELEGRAM})
     (aviso,) = await avisos.encolar_avisos_liberados(conn, [lib])
-    ((cliente, canal, plantilla, params, demora),) = conn.llamadas
+    ((cliente, canal, plantilla, params, demora, _),) = conn.llamadas
     assert (cliente, canal, plantilla, demora) == (lib.end_customer_id, "telegram", PLANTILLA_VENCIMIENTO, 300)
     assert json.loads(params) == {"booking_id": str(lib.booking_id), "inicio": INICIO.isoformat()}
     assert aviso.liberado is lib and aviso.outbox_id is not None
