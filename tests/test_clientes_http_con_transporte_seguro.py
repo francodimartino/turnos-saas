@@ -27,6 +27,22 @@ def _produccion() -> list[Path]:
     return archivos
 
 
+def _produccion_platform() -> list[Path]:
+    salida = run_git("ls-files", "-z", "platform/*.py", cwd=RAIZ).stdout
+    archivos = []
+    for relativa in salida.split("\0"):
+        partes = relativa.split("/")
+        if not relativa or "tests" in partes or partes[-1].startswith(("test_", "soporte", "conftest")):
+            continue
+        if (RAIZ / relativa).is_file():
+            archivos.append(RAIZ / relativa)
+    return archivos
+
+
+def _es_none(nodo: ast.expr) -> bool:
+    return isinstance(nodo, ast.Constant) and nodo.value is None
+
+
 def _es_cliente_async(nodo: ast.Call) -> bool:
     func = nodo.func
     return (isinstance(func, ast.Attribute) and func.attr == "AsyncClient") or (
@@ -53,3 +69,57 @@ def test_ningun_cliente_async_de_produccion_se_arma_sin_transporte_seguro():
                     sin_transporte.append(f"{ruta.relative_to(RAIZ).as_posix()}:{nodo.lineno}")
     assert vistos >= 6, "el análisis dejó de ver los clientes: revisar el filtro de archivos"
     assert not sin_transporte, f"clientes HTTP sin transporte seguro: {sin_transporte}"
+
+
+def test_platform_no_arma_clientes_http_sin_transporte_seguro_ni_con_transport_none():
+    """`platform/` recibe su cliente inyectado: todo `AsyncClient(` que arme lleva `transport=` distinto de None."""
+    mal = []
+    archivos = _produccion_platform()
+    assert any(r.name == "telegram.py" for r in archivos), "el análisis dejó de ver platform/"
+    for ruta in archivos:
+        for nodo in ast.walk(ast.parse(ruta.read_text(encoding="utf-8"))):
+            if isinstance(nodo, ast.Call) and _es_cliente_async(nodo):
+                transporte = [k for k in nodo.keywords if k.arg == "transport"]
+                if not transporte or _es_none(transporte[0].value):
+                    mal.append(f"{ruta.relative_to(RAIZ).as_posix()}:{nodo.lineno}")
+    assert not mal, f"clientes HTTP de platform/ sin transporte seguro: {mal}"
+
+
+def _construcciones(nombre: str) -> list[tuple[str, ast.Call]]:
+    encontradas = []
+    for ruta in _produccion() + _produccion_platform() + [RAIZ / "scripts" / "rotar_secretos_webhook.py"]:
+        for nodo in ast.walk(ast.parse(ruta.read_text(encoding="utf-8"))):
+            if not isinstance(nodo, ast.Call):
+                continue
+            f = nodo.func
+            llamado = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+            if llamado == nombre or (nombre == "SupabaseAuthAdmin" and llamado == "desde_entorno"):
+                encontradas.append((f"{ruta.relative_to(RAIZ).as_posix()}:{nodo.lineno}", nodo))
+    return encontradas
+
+
+def test_todo_telegram_adapter_de_produccion_recibe_un_cliente_inyectado():
+    construcciones = _construcciones("TelegramAdapter")
+    assert construcciones, "el análisis dejó de ver las construcciones de TelegramAdapter"
+    for lugar, nodo in construcciones:
+        cliente = (
+            nodo.args[1] if len(nodo.args) > 1 else next((k.value for k in nodo.keywords if k.arg == "cliente"), None)
+        )
+        assert cliente is not None and not _es_none(cliente), f"TelegramAdapter sin cliente seguro en {lugar}"
+
+
+def test_todo_supabase_auth_admin_de_produccion_recibe_un_cliente_http_inyectado():
+    construcciones = [
+        (lugar, nodo)
+        for lugar, nodo in _construcciones("SupabaseAuthAdmin")
+        if not (isinstance(nodo.func, ast.Attribute) and not _es_supabase(nodo))
+    ]
+    assert construcciones, "el análisis dejó de ver las construcciones de SupabaseAuthAdmin"
+    for lugar, nodo in construcciones:
+        http = next((k.value for k in nodo.keywords if k.arg == "http"), None)
+        assert http is not None and not _es_none(http), f"SupabaseAuthAdmin sin http inyectado en {lugar}"
+
+
+def _es_supabase(nodo: ast.Call) -> bool:
+    f = nodo.func
+    return isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "SupabaseAuthAdmin"

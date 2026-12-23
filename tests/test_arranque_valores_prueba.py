@@ -47,9 +47,10 @@ def test_config_de_backends_acepta_el_entorno_de_prueba(nombre):
 
 
 def test_cliente_auth_admin_del_admin_acepta_el_entorno():
+    import httpx
     from platform_auth import SupabaseAuthAdmin
 
-    SupabaseAuthAdmin.desde_entorno(_entorno("turnos-admin-backend"))
+    SupabaseAuthAdmin.desde_entorno(_entorno("turnos-admin-backend"), http=httpx.AsyncClient())
 
 
 def test_dsn_del_bot_acepta_el_entorno():

@@ -50,7 +50,7 @@ async def leer_credencial_telegram(almacen: AlmacenSecretos) -> CredencialTelegr
 
 
 async def adapter_telegram_del_tenant(
-    almacen: AlmacenSecretos, cliente: httpx.AsyncClient | None = None, *, base_url: str = BASE_URL_OFICIAL
+    almacen: AlmacenSecretos, cliente: httpx.AsyncClient, *, base_url: str = BASE_URL_OFICIAL
 ) -> TelegramAdapter:
     """Adapter con el bot del tenant del contexto de la transacción."""
     credencial = await leer_credencial_telegram(almacen)
