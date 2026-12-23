@@ -201,4 +201,62 @@ describe("PaginaLocal", () => {
     await u.click(await screen.findByRole("button", { name: "Guardar cambios" }));
     expect(await screen.findByText(/No tenés permiso/)).toBeInTheDocument();
   });
+
+  describe("anticipación máxima de reserva", () => {
+    const ETIQUETA = "Anticipación máxima de reserva (días)";
+    const PATCH = "PATCH /local/settings";
+
+    it("muestra el valor por defecto (90) al owner", async () => {
+      base({ "GET /local/settings": [{ cuerpo: { settings: { ...SETTINGS, booking_max_advance_days: 90 } } }] });
+      montarPantalla(<PaginaLocal />);
+      expect(await screen.findByLabelText(ETIQUETA)).toHaveValue("90");
+    });
+
+    it.each(["1", "365"])("el borde %s se envía", async (valor) => {
+      const backend = base({ [PATCH]: () => ({ cuerpo: { settings: SETTINGS } }) });
+      const u = userEvent.setup();
+      montarPantalla(<PaginaLocal />);
+      const campo = await screen.findByLabelText(ETIQUETA);
+      await u.clear(campo);
+      await u.type(campo, valor);
+      await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+      expect(await screen.findByText("Cambios guardados")).toBeInTheDocument();
+      expect(backend.llamadas.find((l) => l.clave === PATCH)?.cuerpo).toEqual({ settings: { booking_max_advance_days: Number(valor) } });
+    });
+
+    it.each(["0", "366", "", "abc", "2.5"])("el valor %j bloquea el envío", async (valor) => {
+      const backend = base({ [PATCH]: () => ({ cuerpo: { settings: SETTINGS } }) });
+      const u = userEvent.setup();
+      montarPantalla(<PaginaLocal />);
+      const campo = await screen.findByLabelText(ETIQUETA);
+      await u.clear(campo);
+      if (valor !== "") await u.type(campo, valor);
+      await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+      expect(campo).toHaveAccessibleDescription(/entre 1 y 365/);
+      expect(backend.cuantas(PATCH)).toBe(0);
+    });
+
+    it("muestra el error del servidor junto al campo", async () => {
+      base({
+        [PATCH]: () => ({
+          status: 422,
+          cuerpo: { detail: { codigo: "anticipacion_maxima_invalida", mensaje: "La anticipación debe ser de 1 a 365 días" } },
+        }),
+      });
+      const u = userEvent.setup();
+      montarPantalla(<PaginaLocal />);
+      const campo = await screen.findByLabelText(ETIQUETA);
+      await u.clear(campo);
+      await u.type(campo, "30");
+      await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+      await waitFor(() => expect(campo).toHaveAccessibleDescription(/de 1 a 365 días/));
+    });
+
+    it("el staff que no es owner no ve ni edita el campo", async () => {
+      base({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["manage_schedule"] })] });
+      montarPantalla(<PaginaLocal />);
+      await screen.findByLabelText("Dirección");
+      expect(screen.queryByLabelText(ETIQUETA)).not.toBeInTheDocument();
+    });
+  });
 });
