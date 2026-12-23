@@ -549,7 +549,7 @@ async def test_sin_la_clave_de_vault_el_borrado_es_503_y_no_deja_la_ficha_a_medi
 
 @pytest.mark.parametrize("pedidos", [2, 6])
 async def test_borrados_simultaneos_con_la_misma_sesion_uno_completa_y_el_resto_es_401_con_una_sola_auditoria(
-    servicio, escenario, db_superuser, pedidos
+    servicio, escenario, db_superuser, pedidos, caplog
 ):
     slug, tenant = escenario["slug_a"], escenario["a"]
     try:
@@ -561,7 +561,8 @@ async def test_borrados_simultaneos_con_la_misma_sesion_uno_completa_y_el_resto_
             *(http(servicio).delete(ruta, headers=_con_origen(token, tenant)) for _ in range(pedidos))
         )
         estados = sorted(r.status_code for r in respuestas)
-        assert estados == [204] + [401] * (pedidos - 1)
+        detalle = [(getattr(r, "error_tipo", None), getattr(r, "sqlstate", None)) for r in caplog.records]
+        assert estados == [204] + [401] * (pedidos - 1), detalle
         for r in respuestas:
             assert _borrada(r, tenant)
             if r.status_code == 401:
