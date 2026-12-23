@@ -30,6 +30,7 @@ class SettingsLocalOut(BaseModel):
     booking_max_per_hour: StrictInt | None = None
     booking_min_notice_minutes: StrictInt | None = None
     cancelacion_plazo_horas: StrictInt | None = None
+    booking_max_advance_days: StrictInt | None = None
     color_principal: StrictStr | None = None
     color_secundario: StrictStr | None = None
     logo_ruta: StrictStr | None = None
