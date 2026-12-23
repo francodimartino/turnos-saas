@@ -242,6 +242,8 @@ async def test_cada_cliente_web_ve_solo_lo_suyo_y_el_rechazo_no_trae_datos(servi
             continue  # público: no hay quien deba ser rechazado
         metodo = clave.split(" ", 1)[0]
         pedido = pedido_de(servicio_web, clave, {"slug": esc["slug_a"], "reserva_id": turno}, entrada.get("cuerpo"))
+        if clave.endswith("/mover"):
+            pedido["json"] = {"inicio": _res._inicio("11:00")}
         if clave.endswith("/huecos"):
             pedido["params"] = {"desde": _res._proximo_lunes(), "hasta": _res._proximo_lunes()}
         base = {**_encabezados()}
