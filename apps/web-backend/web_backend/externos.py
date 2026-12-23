@@ -19,6 +19,15 @@ _log = logging.getLogger("web_backend.externos")
 # Tope de toda la verificación del captcha; el cliente HTTP ya corta cada conexión a los 5 s.
 TIMEOUT_CAPTCHA_SEG = 8.0
 ASUNTO_CODIGO = "Tu código para reservar"
+# Resend no tiene una cabecera propia para "transaccional": se marca con las estándar de un mensaje automático.
+# `Auto-Submitted: auto-generated` (RFC 3834) dice que lo generó el sistema y que no hay que contestarle;
+# `X-Auto-Response-Suppress: All` (Microsoft) evita respuestas automáticas; `Precedence` no se usa (es de listas
+# masivas).
+CABECERAS_TRANSACCIONAL = {"Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All"}
+AVISO_ANTIFRAUDE = (
+    "No compartas este código con nadie. Ni agendemos.ar ni el negocio te lo van a pedir por WhatsApp, "
+    "Telegram ni teléfono."
+)
 
 
 class CaptchaInvalido(Exception):
@@ -48,14 +57,17 @@ def _texto_del_codigo(negocio: str, codigo: str) -> str:
     return (
         f"Tu código para ingresar a {negocio} es {codigo}.\n\n"
         f"Vale {acceso.VIGENCIA_CODIGO_MIN} minutos y se usa una sola vez. "
-        "Si no lo pediste vos, ignorá este mensaje: nadie puede entrar sin el código."
+        "Si no lo pediste vos, ignorá este mensaje: nadie puede entrar sin el código.\n\n"
+        f"{AVISO_ANTIFRAUDE}"
     )
 
 
 async def enviar_codigo(correo: Any, destino: str, negocio: str, codigo: str) -> None:
     """Envía el código al email. `EnvioNoDisponible` si el proveedor falla; el motivo queda solo como tipo en el log."""
     try:
-        await correo.enviar(destino, ASUNTO_CODIGO, _texto_del_codigo(negocio, codigo))
+        await correo.enviar(
+            destino, ASUNTO_CODIGO, _texto_del_codigo(negocio, codigo), cabeceras=CABECERAS_TRANSACCIONAL
+        )
     except ErrorEmail as error:
         _log.warning("envio_codigo_fallido", extra={"estado": error.estado_http})
         raise EnvioNoDisponible from None

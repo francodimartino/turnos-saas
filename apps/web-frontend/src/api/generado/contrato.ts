@@ -524,6 +524,8 @@ export interface components {
         };
         /** SaludOut */
         SaludOut: {
+            /** Commit */
+            commit: string;
             /** Estado */
             estado: string;
         };

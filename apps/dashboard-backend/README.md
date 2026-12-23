@@ -25,7 +25,7 @@ alguna o es insegura, el proceso no arranca).
   `escritura_sql.py`/`sql_parcial.py` (UPDATE parciales).
 - `rutas_avisos.py` y `avisos_negocio.py`: quién del staff recibe los avisos al negocio y por qué canal (ver "Avisos al negocio"); `esquemas_avisos.py` (cuerpo) y `respuestas_avisos.py` (salida).
 - `rutas_calendar.py` y `conexion_calendar.py`: conexión del Google Calendar de cada profesional (ver "Google Calendar por profesional"); el router solo traduce HTTP y el dominio no conoce FastAPI.
-- `rutas_auth.py`: `POST /auth/invitacion/aceptar` y los parámetros de `/auth/*` (`servicios_auth`); login, MFA, refrescar, logout y sesión los define `turnos_sesion.rutas_auth`. `GET /health` devuelve 200 solo si responde `select 1` en Postgres (503 sin
+- `rutas_auth.py`: `POST /auth/invitacion/aceptar` y los parámetros de `/auth/*` (`servicios_auth`); login, MFA, refrescar, logout y sesión los define `turnos_sesion.rutas_auth`. `GET /health` devuelve 200 solo si responde `select 1` en Postgres (con `commit`, el SHA que corre de `RENDER_GIT_COMMIT`, o `desconocido`; 503 sin
   detalles en otro caso, con timeout de 3 s).
 
 ## Endpoints de auth
