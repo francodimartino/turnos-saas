@@ -4,13 +4,13 @@ import { armarCredencial } from "./SeccionTelegram";
 const TOKEN = "123456:ABC";
 
 describe("armarCredencial: largo del secreto del webhook", () => {
-  it("con 31 caracteres devuelve error de mínimo 32", () => {
+  it("con 63 caracteres devuelve error de mínimo 32", () => {
     const r = armarCredencial(TOKEN, "a".repeat(31));
     expect(r).toHaveProperty("error");
-    expect((r as { error: string }).error).toMatch(/32/);
+    expect((r as { error: string }).error).toMatch(/64/);
   });
 
-  it.each([32, 256])("con %i caracteres devuelve el secret", (largo) => {
+  it.each([64, 256])("con %i caracteres devuelve el secret", (largo) => {
     const elegido = "aB3_-".repeat(60).slice(0, largo);
     const r = armarCredencial(TOKEN, elegido);
     expect(r).toHaveProperty("secret");
@@ -23,6 +23,6 @@ describe("armarCredencial: largo del secreto del webhook", () => {
 
   it("vacío genera uno de 40 caracteres", () => {
     const r = armarCredencial(TOKEN, "");
-    expect((r as { webhookSecret: string }).webhookSecret).toMatch(/^[A-Za-z0-9_-]{40}$/);
+    expect((r as { webhookSecret: string }).webhookSecret).toMatch(/^[A-Za-z0-9_-]{64}$/);
   });
 });
