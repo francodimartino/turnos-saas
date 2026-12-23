@@ -30,6 +30,9 @@ Variables:
                            GET /health). Obligatorias: sin las dos el servicio no arranca. En desarrollo,
                            ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1 desactiva la verificación (se rechaza en producción).
                            Con la verificación activa, `CF-Connecting-IP` solo se confía en pedidos que la pasaron.
+  REAUTENTICACION_TOTP_SEG antigüedad máxima, en segundos, del último código TOTP verificado para las acciones
+                           críticas del panel (defecto 300; de 30 a 1800). Pasada la ventana responden 403
+                           `reautenticacion_requerida` hasta volver a verificar un código en `/auth/mfa/verificar`.
   TURNSTILE_SECRET_KEY     secret de Cloudflare Turnstile; vacío (defecto) = captcha apagado. Con valor, el login
                            exige `turnstile_token` válido.
 
@@ -66,6 +69,12 @@ from turnos_sesion import CookiesSesion, PoliticaSesion
 POLITICA_SESION = PoliticaSesion(inactividad_seg=30 * 60, maximo_seg=8 * 3600)
 
 
+# Ventana del TOTP reciente de las acciones críticas: no menor que lo que tarda un humano en leer y escribir un código,
+# ni mayor que la inactividad de la sesión (después de eso hay que reautenticarse igual).
+REAUTENTICACION_TOTP_DEFECTO_SEG = 300
+REAUTENTICACION_TOTP_MIN_SEG = 30
+REAUTENTICACION_TOTP_MAX_SEG = POLITICA_SESION.inactividad_seg
+
 __all__ = ["POLITICA_SESION", "Config", "ConfigInvalida"]
 
 
@@ -87,6 +96,7 @@ class Config:
     login_limite_email: int = 5
     login_ventana_seg: int = 900
     refresco_limite_ip: int = 60
+    reautenticacion_totp_seg: int = REAUTENTICACION_TOTP_DEFECTO_SEG
     turnstile_secret_key: str = field(default="", repr=False)
     config_ip: ConfigIp = ConfigIp()
     origen: ConfigOrigen = ConfigOrigen()
@@ -136,10 +146,20 @@ class Config:
             login_limite_email=entero(entorno.get("LOGIN_LIMITE_EMAIL"), "LOGIN_LIMITE_EMAIL", 5),
             login_ventana_seg=entero(entorno.get("LOGIN_VENTANA_SEG"), "LOGIN_VENTANA_SEG", 900),
             refresco_limite_ip=entero(entorno.get("LOGIN_LIMITE_REFRESCO"), "LOGIN_LIMITE_REFRESCO", 60),
+            reautenticacion_totp_seg=_ventana_reautenticacion(entorno.get("REAUTENTICACION_TOTP_SEG")),
             turnstile_secret_key=texto_opcional(entorno, "TURNSTILE_SECRET_KEY"),
             config_ip=config_ip,
             origen=origen_cf,
         )
+
+
+def _ventana_reautenticacion(valor: str | None) -> int:
+    segundos = entero(valor, "REAUTENTICACION_TOTP_SEG", REAUTENTICACION_TOTP_DEFECTO_SEG)
+    if not REAUTENTICACION_TOTP_MIN_SEG <= segundos <= REAUTENTICACION_TOTP_MAX_SEG:
+        raise ConfigInvalida(
+            f"REAUTENTICACION_TOTP_SEG debe estar entre {REAUTENTICACION_TOTP_MIN_SEG} y {REAUTENTICACION_TOTP_MAX_SEG}"
+        )
+    return segundos
 
 
 def _config_ip(entorno: Mapping[str, str], origen: ConfigOrigen) -> ConfigIp:

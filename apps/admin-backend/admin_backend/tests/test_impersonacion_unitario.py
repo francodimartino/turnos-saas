@@ -7,6 +7,7 @@ import turnos_queries as tq
 
 from admin_backend import rutas_impersonacion
 from admin_backend.tests.soporte import (
+    MOTIVO,
     PoolFalso,
     app_de_prueba,
     bearer,
@@ -55,22 +56,24 @@ async def test_servicios_audita_antes_de_leer_y_pasa_el_tenant_explicito(escenar
     app, eventos, _, _ = escenario
     admin_id = uuid.uuid4()
     async with http(app) as c:
-        r = await c.get(f"/tenants/{TENANT}/impersonar/servicios", headers=bearer(user_id=admin_id))
+        r = await c.get(
+            f"/tenants/{TENANT}/impersonar/servicios", params={"motivo": MOTIVO}, headers=bearer(user_id=admin_id)
+        )
     assert r.status_code == 200 and r.json()[0]["name"] == "Corte"
     assert eventos[0][:3] == ("audit", "impersonate_view", "tenants")
     assert eventos[0][3] == TENANT and eventos[0][5] == TENANT
-    assert eventos[0][4] == {"vista": "servicios"}
+    assert eventos[0][4] == {"vista": "servicios", "motivo": MOTIVO}
     assert eventos[1][0] == "listar_servicios" and eventos[1][1]["tenant_id"] == TENANT
 
 
 async def test_cada_vista_registra_su_audit_y_usa_el_tenant_de_la_ruta(escenario):
     app, eventos, _, _ = escenario
     rutas = {
-        "bookings": f"bookings?desde={DESDE}&hasta={HASTA}&estados=confirmed&estados=pending",
-        "clientes": "clientes?busqueda=ana",
-        "servicios": "servicios?incluir_inactivos=true",
-        "profesionales": "profesionales",
-        "packs": "packs",
+        "bookings": f"bookings?desde={DESDE}&hasta={HASTA}&estados=confirmed&estados=pending&motivo={MOTIVO}",
+        "clientes": f"clientes?busqueda=ana&motivo={MOTIVO}",
+        "servicios": f"servicios?incluir_inactivos=true&motivo={MOTIVO}",
+        "profesionales": f"profesionales?motivo={MOTIVO}",
+        "packs": f"packs?motivo={MOTIVO}",
     }
     async with http(app) as c:
         for vista, ruta in rutas.items():
@@ -89,16 +92,16 @@ async def test_detalle_de_booking_y_404_si_no_es_del_tenant(escenario, monkeypat
     app, eventos, _, _ = escenario
     booking = uuid.uuid4()
     async with http(app) as c:
-        ok = await c.get(f"/tenants/{TENANT}/impersonar/bookings/{booking}", headers=bearer())
+        ok = await c.get(f"/tenants/{TENANT}/impersonar/bookings/{booking}?motivo={MOTIVO}", headers=bearer())
 
         async def nada(conn, **kw):
             return None
 
         monkeypatch.setattr(tq, "detalle_booking", nada)
-        no = await c.get(f"/tenants/{TENANT}/impersonar/bookings/{booking}", headers=bearer())
+        no = await c.get(f"/tenants/{TENANT}/impersonar/bookings/{booking}?motivo={MOTIVO}", headers=bearer())
     assert ok.status_code == 200 and no.status_code == 404
     assert no.json()["detail"]["codigo"] == "booking_no_encontrado"
-    assert eventos[0][4] == {"vista": "booking", "booking_id": str(booking)}
+    assert eventos[0][4] == {"vista": "booking", "booking_id": str(booking), "motivo": MOTIVO}
 
 
 async def test_tenant_inexistente_404_sin_audit_ni_lectura(escenario):
@@ -109,7 +112,7 @@ async def test_tenant_inexistente_404_sin_audit_ni_lectura(escenario):
 
     pool_admin.conn.fetchval = fetchval
     async with http(app) as c:
-        r = await c.get(f"/tenants/{TENANT}/impersonar/servicios", headers=bearer())
+        r = await c.get(f"/tenants/{TENANT}/impersonar/servicios?motivo={MOTIVO}", headers=bearer())
     assert r.status_code == 404 and r.json()["detail"]["codigo"] == "tenant_no_encontrado"
     assert eventos == []
 
@@ -117,7 +120,7 @@ async def test_tenant_inexistente_404_sin_audit_ni_lectura(escenario):
 async def test_la_lectura_corre_en_una_transaccion_de_solo_lectura(escenario):
     app, _, _, pool_ro = escenario
     async with http(app) as c:
-        await c.get(f"/tenants/{TENANT}/impersonar/servicios", headers=bearer())
+        await c.get(f"/tenants/{TENANT}/impersonar/servicios?motivo={MOTIVO}", headers=bearer())
     sentencias = [sql for sql, _ in pool_ro.conn.ejecutado]
     assert sentencias[0] == "BEGIN READ ONLY" and sentencias[-1] == "COMMIT"
 
@@ -133,8 +136,10 @@ async def test_solo_get_hay_rutas_de_escritura_en_impersonacion(escenario):
 async def test_parametros_invalidos_422_y_limite_acotado(escenario):
     app, _, _, _ = escenario
     async with http(app) as c:
-        assert (await c.get(f"/tenants/{TENANT}/impersonar/bookings", headers=bearer())).status_code == 422
-        r = await c.get(f"/tenants/{TENANT}/impersonar/servicios?limite=100000", headers=bearer())
+        assert (
+            await c.get(f"/tenants/{TENANT}/impersonar/bookings?motivo={MOTIVO}", headers=bearer())
+        ).status_code == 422
+        r = await c.get(f"/tenants/{TENANT}/impersonar/servicios?limite=100000&motivo={MOTIVO}", headers=bearer())
         assert r.status_code == 422
 
 
@@ -151,7 +156,11 @@ async def test_exige_platform_admin(escenario, ruta):
 async def test_busqueda_de_clientes_acepta_100_caracteres_y_rechaza_101(escenario):
     app, _, _, _ = escenario
     async with http(app) as c:
-        ok = await c.get(f"/tenants/{TENANT}/impersonar/clientes", params={"busqueda": "a" * 100}, headers=bearer())
-        largo = await c.get(f"/tenants/{TENANT}/impersonar/clientes", params={"busqueda": "a" * 101}, headers=bearer())
+        ok = await c.get(
+            f"/tenants/{TENANT}/impersonar/clientes", params={"busqueda": "a" * 100, "motivo": MOTIVO}, headers=bearer()
+        )
+        largo = await c.get(
+            f"/tenants/{TENANT}/impersonar/clientes", params={"busqueda": "a" * 101, "motivo": MOTIVO}, headers=bearer()
+        )
     assert ok.status_code == 200
     assert largo.status_code == 422

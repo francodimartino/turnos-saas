@@ -256,3 +256,55 @@ class TestDesdeEntorno:
             VerificadorJWT.desde_entorno({"SUPABASE_JWKS_URL": "http://x.example.com/jwks"})
         local = "http://127.0.0.1:54321/auth/v1/.well-known/jwks.json"
         assert VerificadorJWT.desde_entorno({"SUPABASE_JWKS_URL": local})
+
+
+# --- `amr`: cuándo se verificó por última vez un código TOTP -----------------------------------------------------
+
+
+def _totp_en(amr) -> float | None:
+    v = VerificadorJWT(algoritmos=["HS256"], audiencia=AUD, secreto=SECRETO)
+    token = jwt.encode(_claims(amr=amr), SECRETO, algorithm="HS256")
+    return v.verificar(token).totp_en
+
+
+def test_toma_la_marca_mas_reciente_de_las_entradas_totp():
+    ahora = int(time.time())
+    amr = [
+        {"method": "password", "timestamp": ahora - 5},
+        {"method": "totp", "timestamp": ahora - 100},
+        {"method": "totp", "timestamp": ahora - 10},
+    ]
+    assert _totp_en(amr) == ahora - 10
+
+
+def test_sin_amr_o_sin_entrada_totp_no_hay_marca():
+    ahora = int(time.time())
+    assert _totp_en(...) is None
+    assert _totp_en([]) is None
+    assert _totp_en([{"method": "password", "timestamp": ahora}]) is None
+
+
+@pytest.mark.parametrize(
+    "amr",
+    [
+        "totp",
+        {"method": "totp", "timestamp": 1},
+        None,
+        7,
+        ["totp", 3, None, []],
+        [{"method": "totp"}],
+        [{"method": "totp", "timestamp": "123"}],
+        [{"method": "totp", "timestamp": True}],
+        [{"method": "totp", "timestamp": None}],
+        [{"method": "totp", "timestamp": 0}],
+        [{"method": "totp", "timestamp": -5}],
+        [{"method": ["totp"], "timestamp": 5}],
+    ],
+)
+def test_un_amr_con_otra_forma_se_ignora_sin_romper(amr):
+    assert _totp_en(amr) is None
+
+
+def test_una_marca_valida_junto_a_basura_se_conserva():
+    ahora = int(time.time())
+    assert _totp_en([{"method": "totp", "timestamp": "x"}, None, {"method": "totp", "timestamp": ahora}]) == ahora

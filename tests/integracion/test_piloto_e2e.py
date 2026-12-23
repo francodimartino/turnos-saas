@@ -984,7 +984,7 @@ async def etapa_7_baja_y_purga(m: Mundo, a: Negocio, b: Negocio, c1: uuid.UUID, 
     assert await m.bot.texto(a, USUARIO_C1, "hola") == []
 
     # Franco sigue viendo cada tenant por separado en la impersonación de solo lectura (rol readonly).
-    r = await m.admin.get(f"/tenants/{b.tenant_id}/impersonar/servicios", headers=m.cab_franco)
+    r = await m.admin.get(f"/tenants/{b.tenant_id}/impersonar/servicios?motivo=revision", headers=m.cab_franco)
     assert r.status_code == 200 and {s["id"] for s in r.json()} == {str(b.servicio_id)}, r.text
     assert str(a.servicio_id) not in r.text
 

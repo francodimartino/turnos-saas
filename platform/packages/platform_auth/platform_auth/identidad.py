@@ -9,6 +9,8 @@ class IdentidadJWT:
     """Lo que dice el token (verificado en firma). Son claims: el estado vigente se lee en vivo de la base.
 
     `tenant_id` es None para Franco o para staff desactivado (Auth Hook, §3.4); `aal` es None si el token no lo trae.
+    `totp_en` es el instante (segundos desde la época) de la última verificación de un código TOTP que figura en el
+    claim `amr` del token; None si no hay ninguna o el claim no es utilizable.
     """
 
     user_id: uuid.UUID
@@ -16,3 +18,4 @@ class IdentidadJWT:
     is_owner: bool
     is_platform_admin: bool
     aal: str | None
+    totp_en: float | None = None
