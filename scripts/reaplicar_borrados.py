@@ -27,7 +27,15 @@ Conexiones (variables de entorno; nunca por argumento). Cada una usa el rol de l
 - `REAPLICAR_ANONIMIZACION_URL`: rol `dashboard_service` de la base restaurada. Anonimiza con el negocio en contexto
   (el aislamiento por negocio lo hace cumplir la base); en `audit_log` queda como actor `staff` sin actor_id.
 - `REAPLICAR_PURGA_URL`: rol `purge_job` de la base restaurada. Ejecuta `purge_tenant_data`; el negocio queda en
-  `purging` y el Cron Job de purga diaria termina el resto (cuentas de Auth, logo y estado `purged`).
+  `purging` y el Cron Job de purga diaria termina el resto (cuentas de Auth, logo y estado `purged`). Es también el
+  único rol con permiso para `marcar_borrado_reaplicado`, que deja en `audit_log` la constancia de cada borrado
+  reaplicado (una sola fila por borrado: repetir la corrida no agrega filas).
+
+Constancia. Una purga y su constancia van en la misma transacción: si la constancia falla, la purga se deshace y el
+registro queda `fallida` con motivo `constancia_fallida`. La anonimización corre con otro rol (otra conexión), así que
+no puede compartir transacción: se anonimiza y después se deja la constancia (con un reintento). Si no se logra, el
+registro queda `fallida` con motivo `constancia_fallida` y el resumen lo informa; al volver a correr, la
+anonimización es idempotente y la constancia se completa. Los registros omitidos no llevan constancia: no se borró nada.
 
 Salida: un resumen JSON en stdout (cantidades y, por registro, estado y motivo; ids, sin datos personales). Código de
 salida: 0 sin fallas, 1 si alguna reaplicación falló (se puede volver a correr), 2 por un error de uso o de
@@ -69,6 +77,9 @@ SQL_ESPERA = "select set_config('lock_timeout', $1, true)"
 SQL_NEGOCIO = "select set_config('app.current_tenant_id', $1, true)"
 SQL_ANONIMIZAR = "select public.anonymize_end_customer($1)"
 SQL_PURGAR = "select * from public.purge_tenant_data($1)"
+SQL_CONSTANCIA = "select public.marcar_borrado_reaplicado($1, $2, $3, $4)"
+MOTIVO_CONSTANCIA = "reaplicado tras restaurar una copia de seguridad"
+INTENTOS_CONSTANCIA = 2
 
 
 class ErrorReaplicado(Exception):
@@ -262,7 +273,31 @@ def clasificar(error: BaseException) -> tuple[str, str]:
     return "fallida", "error_base"
 
 
-async def _anonimizar(conn: Any, item: Anonimizacion, espera: str) -> Item:
+class _FallaConstancia(Exception):
+    """La constancia en `audit_log` no se pudo dejar; la transacción que la contenía se deshace."""
+
+
+async def _dejar_constancia(conn: Any, tenant_id: uuid.UUID, recurso: str, recurso_id: uuid.UUID) -> None:
+    try:
+        await conn.fetchval(SQL_CONSTANCIA, tenant_id, recurso, recurso_id, MOTIVO_CONSTANCIA)
+    except Exception as error:  # noqa: BLE001
+        raise _FallaConstancia from error
+
+
+async def _constancia_aparte(conn: Any, tenant_id: uuid.UUID, recurso: str, recurso_id: uuid.UUID, espera: str) -> bool:
+    """Constancia en su propia transacción (con reintento). Devuelve si quedó."""
+    for _ in range(INTENTOS_CONSTANCIA):
+        try:
+            async with conn.transaction():
+                await conn.execute(SQL_ESPERA, espera)
+                await _dejar_constancia(conn, tenant_id, recurso, recurso_id)
+            return True
+        except Exception:  # noqa: BLE001, S112  (se reintenta y, si no se logra, el resumen lo informa)
+            continue
+    return False
+
+
+async def _anonimizar(conn: Any, conn_constancia: Any, item: Anonimizacion, espera: str) -> Item:
     try:
         async with conn.transaction():
             await conn.execute(SQL_ESPERA, espera)
@@ -271,6 +306,8 @@ async def _anonimizar(conn: Any, item: Anonimizacion, espera: str) -> Item:
     except Exception as error:  # noqa: BLE001
         estado, motivo = clasificar(error)
         return Item("anonimizacion", item.tenant_id, item.end_customer_id, estado, motivo)
+    if not await _constancia_aparte(conn_constancia, item.tenant_id, "end_customers", item.end_customer_id, espera):
+        return Item("anonimizacion", item.tenant_id, item.end_customer_id, "fallida", "constancia_fallida")
     return Item("anonimizacion", item.tenant_id, item.end_customer_id, "aplicada")
 
 
@@ -279,6 +316,9 @@ async def _purgar(conn: Any, item: Purga, espera: str) -> Item:
         async with conn.transaction():
             await conn.execute(SQL_ESPERA, espera)
             filas = await conn.fetch(SQL_PURGAR, item.tenant_id)
+            await _dejar_constancia(conn, item.tenant_id, "tenants", item.tenant_id)
+    except _FallaConstancia:
+        return Item("purga", item.tenant_id, None, "fallida", "constancia_fallida")
     except Exception as error:  # noqa: BLE001
         estado, motivo = clasificar(error)
         return Item("purga", item.tenant_id, None, estado, motivo)
@@ -311,7 +351,7 @@ async def reaplicar(
             items.append(Item("purga", purga.tenant_id, None, "pendiente"))
     for anonimizacion in plan.anonimizaciones:
         if aplicar:
-            items.append(await _anonimizar(conn_anonimizacion, anonimizacion, espera_bloqueo))
+            items.append(await _anonimizar(conn_anonimizacion, conn_purga, anonimizacion, espera_bloqueo))
         else:
             items.append(Item("anonimizacion", anonimizacion.tenant_id, anonimizacion.end_customer_id, "pendiente"))
     return Resultado(items)
