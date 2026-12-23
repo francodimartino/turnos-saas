@@ -108,3 +108,19 @@ def test_config_arma_la_config_de_ip():
     assert Config.desde_entorno(BASE).config_ip == ConfigIp()
     c = Config.desde_entorno({**BASE, "LOGIN_IP_HEADER": "X-Forwarded-For", "LOGIN_PROXIES_CONFIABLES": "2"})
     assert c.config_ip == ConfigIp(header="x-forwarded-for", proxies_confiables=2)
+
+
+def test_la_ventana_de_reautenticacion_por_defecto_es_de_300_segundos():
+    assert Config.desde_entorno(BASE).reautenticacion_totp_seg == 300
+    assert Config.desde_entorno({**BASE, "REAUTENTICACION_TOTP_SEG": ""}).reautenticacion_totp_seg == 300
+
+
+@pytest.mark.parametrize("valor", ["30", "300", "43200"])
+def test_la_ventana_de_reautenticacion_acepta_los_bordes(valor):
+    assert Config.desde_entorno({**BASE, "REAUTENTICACION_TOTP_SEG": valor}).reautenticacion_totp_seg == int(valor)
+
+
+@pytest.mark.parametrize("valor", ["29", "43201", "0", "-5", "abc", "1.5"])
+def test_una_ventana_de_reautenticacion_fuera_de_rango_impide_arrancar(valor):
+    with pytest.raises(ConfigInvalida, match="REAUTENTICACION_TOTP_SEG"):
+        Config.desde_entorno({**BASE, "REAUTENTICACION_TOTP_SEG": valor})

@@ -14,6 +14,8 @@ from turnos_supabase_proxy.cliente import (
     InvitacionInvalida,
     LimiteExcedido,
     MFAYaConfigurada,
+    MismaContrasena,
+    SesionesNoCerradas,
     SesionExpirada,
     SolicitudRechazada,
     TokensSesion,
@@ -30,7 +32,9 @@ __all__ = [
     "InvitacionInvalida",
     "LimiteExcedido",
     "MFAYaConfigurada",
+    "MismaContrasena",
     "SesionExpirada",
+    "SesionesNoCerradas",
     "SolicitudRechazada",
     "TokensSesion",
 ]

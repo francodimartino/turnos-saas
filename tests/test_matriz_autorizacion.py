@@ -237,7 +237,11 @@ class ServicioPanel:
         self.pool.conn.estado_tenant = {"status": "active", "is_owner": es_owner, "is_active": True}
         if llamada.rol in ("staff", "owner"):
             jwt = token_panel(
-                user_id=uuid.uuid4(), tenant_id=self.tenant, is_owner=es_owner, aal="aal2" if es_owner else "aal1"
+                user_id=uuid.uuid4(),
+                tenant_id=self.tenant,
+                is_owner=es_owner,
+                aal="aal2" if es_owner else "aal1",
+                totp_hace=0 if es_owner else None,
             )
             cabeceras["Cookie"] = f"dash_acceso={jwt}; dash_refresco=refresco-{secrets.token_hex(4)}"
         elif llamada.rol == "cliente_web":

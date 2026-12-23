@@ -60,6 +60,7 @@ class TipoEvento(str, Enum):  # noqa: UP042 - StrEnum no existe en Python 3.10
     ACCESO_DENEGADO = "acceso_denegado"
     CAMBIO_PERMISOS = "cambio_permisos"
     BAJA_STAFF = "baja_staff"
+    CAMBIO_CREDENCIALES = "cambio_credenciales"
     BORRADO_DATOS = "borrado_datos"
     ACCESO_ADMIN_NEGOCIO = "acceso_admin_negocio"
     FALLO_INTEGRACION = "fallo_integracion"

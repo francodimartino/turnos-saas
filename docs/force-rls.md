@@ -94,6 +94,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | `reservas_web_ip` | purga |  |
 | `sesiones_web` | purga |  |
 | `slugs_anteriores` | purga, plataforma | resolucion |
+| `solicitudes_cambio_email` | purga |  |
 | `tenant_integrations` | purga, outbox, plataforma | resolucion |
 | `tenant_user_permissions` | purga |  |
 | `tenant_users` | purga | resolucion |

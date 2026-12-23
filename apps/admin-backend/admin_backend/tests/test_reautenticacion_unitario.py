@@ -8,13 +8,13 @@ import uuid
 import platform_admin as pa
 import pytest
 from platform_auth import IdentidadJWT
-
-from admin_backend.config import Config, ConfigInvalida
-from admin_backend.reautenticacion import (
+from turnos_sesion.reautenticacion import (
     TOLERANCIA_RELOJ_SEG,
     ReautenticacionRequerida,
     exigir_totp_reciente,
 )
+
+from admin_backend.config import Config, ConfigInvalida
 from admin_backend.tests.soporte import app_de_prueba, bearer, config_prueba, http
 
 TENANT = uuid.UUID("00000000-0000-0000-0000-0000000000aa")

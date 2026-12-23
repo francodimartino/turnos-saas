@@ -35,6 +35,10 @@ Variables:
                            del login (defecto 60; entero >= 1): un login agotado no impide renovar la sesión.
   LOGIN_LIMITE_EMAIL       intentos FALLIDOS por email en la ventana en /auth/login (defecto 5; entero >= 1).
   LOGIN_VENTANA_SEG        ventana de ambos límites en segundos (defecto 900; entero >= 1).
+  REAUTENTICACION_TOTP_SEG antigüedad máxima, en segundos, del último código TOTP verificado para las acciones que
+                           lo exigen (cambiar la contraseña o el email; defecto 300; entre 30 y la inactividad de la
+                           sesión). Sin una verificación reciente responden 403 `reautenticacion_requerida` hasta
+                           volver a verificar un código en `/auth/mfa/verificar`.
 Un valor inválido (no numérico, 0, negativo, header no soportado) impide arrancar.
 La verificación de JWT (SUPABASE_JWT_SECRET o SUPABASE_JWKS_URL, ...) la configura `platform_auth`.
 """
@@ -63,11 +67,16 @@ from turnos_proteccion_login import ConfigIp, LimitesLogin
 from turnos_proteccion_login.limitador import LIMITE_EMAIL_DEFECTO, LIMITE_IP_DEFECTO, VENTANA_SEG_DEFECTO
 from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion, PoliticaSesion
+from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
 
 # Duración de la sesión del panel (12 horas sin uso y 7 días desde el ingreso): la única definición; la cookie de
 # refresco nunca vive más que el máximo. Cambiarla cambia lo que se avisa en `docs/deploy.md`.
 POLITICA_SESION = PoliticaSesion(inactividad_seg=12 * 3600, maximo_seg=7 * 24 * 3600)
 
+# Ventana del TOTP reciente: no menor que lo que tarda un humano en leer y escribir un código, ni mayor que la
+# inactividad de la sesión (después de eso hay que reautenticarse igual).
+REAUTENTICACION_TOTP_MIN_SEG = 30
+REAUTENTICACION_TOTP_MAX_SEG = POLITICA_SESION.inactividad_seg
 
 __all__ = ["POLITICA_SESION", "Config", "ConfigInvalida"]
 
@@ -88,6 +97,7 @@ class Config:
     sentry_dsn: str | None = field(default=None, repr=False)
     turnstile_secret: str = field(default="", repr=False)
     refresco_limite_ip: int = 60
+    reautenticacion_totp_seg: int = REAUTENTICACION_TOTP_DEFECTO_SEG
     login_limites: LimitesLogin = LimitesLogin(
         por_ip=LIMITE_IP_DEFECTO, por_email=LIMITE_EMAIL_DEFECTO, ventana_seg=VENTANA_SEG_DEFECTO
     )
@@ -149,4 +159,14 @@ class Config:
             ),
             origen=origen_cf,
             refresco_limite_ip=entero(entorno.get("LOGIN_LIMITE_REFRESCO"), "LOGIN_LIMITE_REFRESCO", 60),
+            reautenticacion_totp_seg=_ventana_reautenticacion(entorno.get("REAUTENTICACION_TOTP_SEG")),
         )
+
+
+def _ventana_reautenticacion(valor: str | None) -> int:
+    segundos = entero(valor, "REAUTENTICACION_TOTP_SEG", REAUTENTICACION_TOTP_DEFECTO_SEG)
+    if not REAUTENTICACION_TOTP_MIN_SEG <= segundos <= REAUTENTICACION_TOTP_MAX_SEG:
+        raise ConfigInvalida(
+            f"REAUTENTICACION_TOTP_SEG debe estar entre {REAUTENTICACION_TOTP_MIN_SEG} y {REAUTENTICACION_TOTP_MAX_SEG}"
+        )
+    return segundos
