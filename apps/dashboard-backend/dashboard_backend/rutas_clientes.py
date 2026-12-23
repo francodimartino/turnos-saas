@@ -121,9 +121,11 @@ async def listar(
 @router.get("/{cliente_id}", response_model=ClienteOut)
 async def detalle(cliente_id: uuid.UUID, tx: Ver) -> Any:
     try:
-        return await g.detalle(tx.conn, tx.sesion.tenant_id, cliente_id)
+        ficha = await g.detalle(tx.conn, tx.sesion.tenant_id, cliente_id)
     except _ERRORES as e:
         raise _traducir(e) from None
+    eventos.lectura_cliente(tx.sesion, cliente_id)
+    return ficha
 
 
 @router.post("", status_code=201, response_model=ClienteOut)

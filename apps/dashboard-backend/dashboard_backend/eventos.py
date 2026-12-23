@@ -17,6 +17,7 @@ excepción es el `login_fallido` por credenciales incorrectas, que todavía no t
   cambio_permisos            los permisos o el rol de owner de una persona del equipo, su reactivación y su invitación
   baja_staff                 la desactivación de una persona del equipo
   borrado_datos              la anonimización de un cliente
+  lectura_cliente            quien abre la ficha de un cliente (alimenta la alerta de lectura masiva)
   fallo_integracion          Supabase Auth, la Auth Admin API, Google Calendar, el almacenamiento del logo, Turnstile
                              y la base: lo que no respondió
 
@@ -61,6 +62,17 @@ def baja_staff(sesion: Any, staff_id: uuid.UUID) -> None:
         actor=sesion.user_id,
         tenant_id=sesion.tenant_id,
         motivo=MOTIVO_DESACTIVADO,
+    )
+
+
+def lectura_cliente(sesion: Any, cliente_id: uuid.UUID) -> None:
+    emitir_evento_seguridad(
+        TipoEvento.LECTURA_CLIENTE,
+        resultado=Resultado.OK,
+        recurso=RECURSO_CLIENTE,
+        recurso_id=cliente_id,
+        actor=sesion.user_id,
+        tenant_id=sesion.tenant_id,
     )
 
 
