@@ -23,10 +23,12 @@ def test_que_no_termina():
 
 def test_un_test_de_integracion_colgado_se_corta_con_la_traza(tmp_path):
     (tmp_path / "test_colgado.py").write_text(TEST_COLGADO, encoding="utf-8")
+    traza = tmp_path / "traza.txt"
     entorno = {
         **os.environ,
         "DATABASE_URL": "postgresql://sin-uso",  # solo para que el test no se salte
         "INTEGRACION_TIMEOUT_TEST": "2",
+        "INTEGRACION_TRAZA_ARCHIVO": str(traza),
         "PYTHONPATH": str(RAIZ),
     }
     inicio = time.monotonic()
@@ -54,5 +56,8 @@ def test_un_test_de_integracion_colgado_se_corta_con_la_traza(tmp_path):
     )
     assert time.monotonic() - inicio < 30
     assert resultado.returncode != 0
-    assert "Timeout (0:00:02)" in resultado.stderr
-    assert "test_que_no_termina" in resultado.stderr
+    # La traza se lee de un archivo y no del stderr del hijo: en Windows con la máquina cargada el stderr podía llegar
+    # vacío aunque el watchdog hubiera cortado (el proceso termina de golpe y el pipe no es una vía confiable).
+    contenido = traza.read_text(encoding="utf-8")
+    assert "Timeout (0:00:02)" in contenido
+    assert "test_que_no_termina" in contenido
