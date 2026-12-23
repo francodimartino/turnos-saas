@@ -1,0 +1,62 @@
+/* Enlace "Reportar este negocio" y su formulario, al pie de la página del negocio. */
+
+.denunciar {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid #d9e2ec;
+}
+
+.denunciar-enlace {
+  min-height: 2.75rem;
+  padding: 0.5rem 0;
+  border: 0;
+  background: none;
+  color: #0b4f8a;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.denunciar-enlace:focus-visible {
+  outline: 3px solid var(--acento, #0b4f8a);
+  outline-offset: 2px;
+}
+
+.denunciar-panel {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.denunciar-motivos {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.denunciar-motivos legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+.campo textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid #52606d;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #1f2933;
+  font: inherit;
+  font-size: 1rem;
+  resize: vertical;
+}
+
+.campo textarea[aria-invalid="true"] {
+  border-color: #9b1c1c;
+}
+
+.campo textarea:focus-visible {
+  outline: 3px solid var(--acento, #0b4f8a);
+  outline-offset: 2px;
+}

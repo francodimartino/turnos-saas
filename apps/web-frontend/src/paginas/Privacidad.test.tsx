@@ -70,3 +70,13 @@ describe("política de privacidad", () => {
     expect(container.querySelector("script, [style], [onclick]")).toBeNull();
   });
 });
+
+describe("política de privacidad: reportes de un negocio", () => {
+  it("dice cómo se trata el reporte: por email, sin datos de quien denuncia y con huella de IP de una hora", () => {
+    const t = texto();
+    expect(t).toContain("Reportar este negocio");
+    expect(t).toMatch(/se envían por email al equipo de Agendemos y no se guardan en nuestra base de datos/);
+    expect(t).toMatch(/el email no incluye tu dirección IP/);
+    expect(t).toMatch(/se elimina sola en una hora/);
+  });
+});

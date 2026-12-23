@@ -120,6 +120,16 @@ class EstadoAcceso:
             return self._sesion_vigente(*args)
         if consulta == sql.SQL_REVOCAR_SESION:
             return self._revocar(*args)
+        if consulta == sql_datos.SQL_BLOQUEAR_SESION:
+            sesion_id, tenant = args
+            return next(
+                (
+                    {"id": s["id"]}
+                    for s in self.sesiones
+                    if s["id"] == sesion_id and self._visible(s, tenant) and not s["revocada"]
+                ),
+                None,
+            )
         if consulta == sql_datos.SQL_DATOS_PROPIOS:
             return self._datos_propios(*args)
         if consulta == sql_datos.SQL_EMAIL_PROPIO:

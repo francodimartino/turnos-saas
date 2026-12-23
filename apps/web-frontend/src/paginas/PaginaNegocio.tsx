@@ -5,6 +5,7 @@ import { clasificarSlug } from "../slugs/reservados";
 import { vieneDeBorrarLosDatos } from "./avisoDeBorrado";
 import { NoEncontrada } from "./NoEncontrada";
 import { PasosDeReserva } from "./negocio/PasosDeReserva";
+import { DenunciarNegocio } from "./negocio/reporte/DenunciarNegocio";
 import { ConTemaDelNegocio } from "../compartido/negocio/ConTemaDelNegocio";
 import "./negocio/negocio.css";
 
@@ -32,6 +33,7 @@ export function PaginaNegocio() {
             </p>
           )}
           <PasosDeReserva negocio={negocio} />
+          <DenunciarNegocio slug={negocio.slug} />
         </ConTemaDelNegocio>
       )}
     </ConsultaDeNegocio>

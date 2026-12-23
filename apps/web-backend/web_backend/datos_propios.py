@@ -102,8 +102,14 @@ async def leer_email_enmascarado(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid
 _UUID_NULO = uuid.UUID(int=0)
 
 
-async def borrar(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> None:
-    """Anonimiza la ficha. La sesión desaparece con ella: desde ese instante el token no vale."""
+async def borrar(conn: Any, tenant_id: uuid.UUID, sesion_id: uuid.UUID, ficha_id: uuid.UUID) -> bool:
+    """Anonimiza la ficha. La sesión desaparece con ella: desde ese instante el token no vale.
+
+    Antes toma la fila de la sesión: si otro borrado con la misma sesión ya terminó (o la sesión se revocó mientras
+    tanto) no queda nada que borrar y devuelve `False` sin tocar la ficha ni auditar de nuevo; quien llama responde 401.
+    """
+    if await conn.fetchrow(sql.SQL_BLOQUEAR_SESION, sesion_id, tenant_id) is None:
+        return False
     # Desde acá la ficha es el actor de la constancia de `audit_log`.
     await conn.fetchval(consultas_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
     ultimo = _UUID_NULO
@@ -116,3 +122,4 @@ async def borrar(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> None:
             break
         ultimo = lote[-1]["id"]
     await conn.fetchval(sql.SQL_ANONIMIZAR, ficha_id)
+    return True
