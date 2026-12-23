@@ -567,7 +567,7 @@ async def _avisar(conn: Any, ficha_id: uuid.UUID, creado: alta.TurnoCreado, inic
     """Encola (sin enviar) los avisos de la reserva y, si quedó confirmada, su sincronización con Google Calendar, en la
     transacción de la reserva."""
     # El vencimiento de los pendientes que esta reserva libera: el aviso queda en el outbox y lo envía el enviador.
-    await encolar_avisos_liberados(conn, creado.liberados)
+    await encolar_avisos_liberados(conn, creado.liberados, origen="web")
     confirmada = creado.status == "confirmed"
     await encolar_aviso_segun_canales(
         conn,
