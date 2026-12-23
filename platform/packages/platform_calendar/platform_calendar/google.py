@@ -263,7 +263,8 @@ class CalendarioGoogle(ServicioCalendario):
             raise ErrorRedCalendar("no se pudo contactar a Google") from None
         if resp.status_code == 401:
             self.descartar_token(integration_id)  # el token cacheado ya no vale: el próximo pedido pide otro
-        if resp.status_code >= 400:
+        if not resp.is_success:
+            # Cualquier cosa que no sea un 2xx (también una redirección, que no se sigue) es un error de la API.
             raise ErrorApiCalendar(resp.status_code)
         try:
             return leer_evento(resp)
