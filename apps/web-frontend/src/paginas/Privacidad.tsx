@@ -91,8 +91,8 @@ export function Privacidad() {
           {PLAZOS.topesConservacionMinutos} minutos.
         </li>
         <li>
-          <strong>Sesión:</strong> dura hasta {PLAZOS.sesionDias} días en tu dispositivo, o menos si cerrás sesión o
-          pedís el borrado.
+          <strong>Sesión:</strong> dura hasta {PLAZOS.sesionDias} días en tu dispositivo y vence antes si pasan{" "}
+          {PLAZOS.sesionInactividadDias} días sin usarla, si cerrás sesión o si pedís el borrado.
         </li>
         <li>
           <strong>Tu ficha y tus turnos:</strong> mientras el negocio siga usando Agendemos o hasta que pidas el borrado.

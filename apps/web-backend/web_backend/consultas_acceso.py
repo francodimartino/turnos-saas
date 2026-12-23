@@ -9,7 +9,8 @@ sentencia son exactamente las que el rol puede escribir (ver las migraciones de 
 
 # Vigencias fijadas por la base (checks de `codigos_web` y `sesiones_web`): este es el único lugar donde viven.
 VIGENCIA_CODIGO = "10 minutes"
-VIGENCIA_SESION = "30 days"
+VIGENCIA_SESION = "30 days"  # máximo absoluto, desde que se creó
+INACTIVIDAD_SESION = "14 days"  # sin uso (`sesion_web_vigente` de la base repite las dos; un test las compara)
 # Ventana de los topes de pedidos de código. La base conserva los códigos una hora desde su creación justamente para
 # que estos conteos sigan viéndolos aunque ya hayan vencido.
 VENTANA_TOPES = "1 hour"
@@ -167,11 +168,11 @@ on conflict (tenant_id, canal, identificador) do update
 returning id
 """
 
-SQL_CREAR_SESION = """
+SQL_CREAR_SESION = f"""
 insert into public.sesiones_web (tenant_id, end_customer_id, token_hash, expira_at)
-values ($1, $2, $3, now() + interval '30 days')
+values ($1, $2, $3, now() + interval '{VIGENCIA_SESION}')
 returning id
-"""
+"""  # noqa: S608 - solo constantes del módulo, nunca texto del cliente
 
 # Una sesión vale si no está revocada, no venció y se cumplen las dos duraciones: menos de 14 días sin uso y menos de 30
 # días desde que se creó (`sesion_web_vigente` de la base es la única definición). Se busca por el hash del token y el
@@ -179,15 +180,16 @@ returning id
 # `verificada_hace_seg` cuánto pasó desde el último código verificado de la sesión (el del ingreso o el de la última
 # re-autenticación) y `renovar` si el último uso tiene más de una hora (entonces se registra de nuevo). Todo con el
 # reloj de la base.
-SQL_SESION_VIGENTE = """
+SQL_SESION_VIGENTE = f"""
 select id, end_customer_id,
-       floor(extract(epoch from (least(expira_at, created_at + interval '30 days') - now())))::int as expira_en_seg,
+       floor(extract(epoch from (least(expira_at, created_at + interval '{VIGENCIA_SESION}') - now())))::int
+         as expira_en_seg,
        floor(extract(epoch from (now() - codigo_verificado_at)))::int as verificada_hace_seg,
        ultimo_uso_at < now() - interval '1 hour' as renovar
 from public.sesiones_web
 where tenant_id = $1 and token_hash = $2
   and public.sesion_web_vigente(created_at, ultimo_uso_at, expira_at, revocada_at)
-"""
+"""  # noqa: S608 - solo constantes del módulo, nunca texto del cliente
 
 # Registra el uso de la sesión. A lo sumo una vez por hora: la condición evita escribir (y bloquear la fila) en cada
 # lectura y, si dos lecturas simultáneas la renuevan a la vez, la segunda no cambia nada.

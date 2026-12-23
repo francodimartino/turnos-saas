@@ -9,7 +9,10 @@ Variables:
                            comprobación de origen de los métodos que escriben.
   COOKIE_SECURE            "true" (defecto) o "false" (solo desarrollo sobre http).
   COOKIE_SAMESITE          "strict" (defecto) o "lax". "none" no se admite.
-  COOKIE_REFRESH_MAX_AGE   segundos de vida de la cookie del refresh token (defecto 7 días).
+  SESION_ACTIVIDAD_CLAVE   clave que firma la cookie de actividad de la sesión (al azar, mínimo 32 caracteres).
+                           Obligatoria en producción; en desarrollo, si falta, se genera una por proceso.
+                           Rotarla corta todas las sesiones.
+  COOKIE_REFRESH_MAX_AGE   segundos de vida de la cookie del refresh token (defecto el máximo de la sesión).
   DB_STATEMENT_CACHE_SIZE  "0" si se conecta por el pooler de Supabase en modo transacción (ver platform_tenancy).
   SENTRY_DSN               opcional; vacío = Sentry apagado.
   TURNSTILE_SECRET_KEY     opcional; con valor, POST /auth/login y /auth/invitacion/aceptar exigen un
@@ -33,12 +36,15 @@ Un valor inválido (no numérico, 0, negativo, header no soportado) impide arran
 La verificación de JWT (SUPABASE_JWT_SECRET o SUPABASE_JWKS_URL, ...) la configura `platform_auth`.
 """
 
-from collections.abc import Mapping
+import secrets
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from turnos_config import (
     ConfigInvalida,
     booleano,
+    clave_de_actividad,
     encabezado_ip,
     entero,
     entero_o_none,
@@ -52,12 +58,14 @@ from turnos_config import (
 from turnos_proteccion_login import ConfigIp, LimitesLogin
 from turnos_proteccion_login.limitador import LIMITE_EMAIL_DEFECTO, LIMITE_IP_DEFECTO, VENTANA_SEG_DEFECTO
 from turnos_seguridad_http import ConfigOrigen
-from turnos_sesion import CookiesSesion
+from turnos_sesion import CookiesSesion, PoliticaSesion
 
-_UNA_SEMANA = 7 * 24 * 3600
+# Duración de la sesión del panel (12 horas sin uso y 7 días desde el ingreso): la única definición; la cookie de
+# refresco nunca vive más que el máximo. Cambiarla cambia lo que se avisa en `docs/deploy.md`.
+POLITICA_SESION = PoliticaSesion(inactividad_seg=12 * 3600, maximo_seg=7 * 24 * 3600)
 
 
-__all__ = ["Config", "ConfigInvalida"]
+__all__ = ["POLITICA_SESION", "Config", "ConfigInvalida"]
 
 
 @dataclass(frozen=True)
@@ -68,7 +76,9 @@ class Config:
     dashboard_origin: str
     cookie_secure: bool = True
     cookie_samesite: str = "strict"
-    cookie_refresh_max_age: int = _UNA_SEMANA
+    cookie_refresh_max_age: int = POLITICA_SESION.maximo_seg
+    sesion_actividad_clave: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
+    reloj_sesion: Callable[[], float] = field(default=time.time, repr=False, compare=False)
     statement_cache_size: int | None = None
     sentry_dsn: str | None = field(default=None, repr=False)
     turnstile_secret: str = field(default="", repr=False)
@@ -87,6 +97,9 @@ class Config:
             secure=self.cookie_secure,
             samesite=self.cookie_samesite,
             refresh_max_age=self.cookie_refresh_max_age,
+            politica=POLITICA_SESION,
+            clave=self.sesion_actividad_clave,
+            reloj=self.reloj_sesion,
         )
 
     @classmethod
@@ -115,7 +128,10 @@ class Config:
             dashboard_origin=origen,
             cookie_secure=booleano(entorno.get("COOKIE_SECURE"), "COOKIE_SECURE", True),
             cookie_samesite=cookie_samesite,
-            cookie_refresh_max_age=entero(entorno.get("COOKIE_REFRESH_MAX_AGE"), "COOKIE_REFRESH_MAX_AGE", _UNA_SEMANA),
+            sesion_actividad_clave=clave_de_actividad(entorno),
+            cookie_refresh_max_age=entero(
+                entorno.get("COOKIE_REFRESH_MAX_AGE"), "COOKIE_REFRESH_MAX_AGE", POLITICA_SESION.maximo_seg
+            ),
             statement_cache_size=entero_o_none(entorno.get("DB_STATEMENT_CACHE_SIZE"), "DB_STATEMENT_CACHE_SIZE"),
             sentry_dsn=texto_opcional(entorno, "SENTRY_DSN") or None,
             turnstile_secret=texto_opcional(entorno, "TURNSTILE_SECRET_KEY"),

@@ -17,8 +17,10 @@ export const PLAZOS = {
   codigoVigenciaMinutos: 10,
   /** Cuánto se conservan los códigos y los registros que cuentan los topes por hora (códigos pedidos, intentos fallidos, reservas por IP). */
   topesConservacionMinutos: 60,
-  /** Cuánto dura una sesión en un dispositivo. */
+  /** Cuánto dura una sesión en un dispositivo, desde que se creó, aunque se use todos los días. */
   sesionDias: 30,
+  /** Cuánto puede pasar sin usar la sesión antes de que venza. */
+  sesionInactividadDias: 14,
   /** Hace cuánto como máximo tiene que haberse verificado un código para ver o borrar los propios datos. */
   verificacionRecienteMinutos: 10,
 } as const;

@@ -259,7 +259,11 @@ def crear_app(
     # El último en agregarse es el más externo:
     # logs > headers > cabecera de origen > CORS > límite de body > origen/cookie > rutas.
     app.add_middleware(
-        MiddlewareSesionCookie, origen_permitido=config.dashboard_origin, cookie_acceso=config.cookies_sesion.acceso
+        MiddlewareSesionCookie,
+        origen_permitido=config.dashboard_origin,
+        cookie_acceso=config.cookies_sesion.acceso,
+        cookies=config.cookies_sesion,
+        al_vencer=cliente.cerrar_sesion,
     )
     app.add_middleware(MiddlewareLimiteBody)
     app.add_middleware(
