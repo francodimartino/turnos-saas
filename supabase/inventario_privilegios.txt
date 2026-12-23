@@ -95,6 +95,7 @@ platform_admin | funcion | public.discard_calendar_scrub(p_tenant_id uuid, p_eve
 platform_admin | funcion | public.get_tenant_staff_identity(p_tenant_id uuid) | EXECUTE
 platform_admin | funcion | public.store_tenant_integration(p_tenant_id uuid, p_integration_type text, p_config jsonb, p_secret text) | EXECUTE
 platform_admin | funcion | public.verify_audit_chain(p_tenant_id uuid) | EXECUTE
+platform_admin | funcion | public.revoke_user_sessions(p_auth_user_id uuid) | EXECUTE
 platform_admin | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
 platform_admin | tabla | public.audit_log | SELECT
 platform_admin | tabla | public.notifications_log | SELECT

@@ -163,9 +163,9 @@ async def _abrir_sesiones(db, cuenta, cantidad):
         sesion = uuid.uuid4()
         await db.execute("insert into auth.sessions (id, user_id) values ($1, $2)", sesion, cuenta)
         await db.execute(
-            "insert into auth.refresh_tokens (token, user_id, session_id, revoked) values ($1, $2::text, $3, false)",
+            "insert into auth.refresh_tokens (token, user_id, session_id, revoked) values ($1, $2, $3, false)",
             secrets.token_urlsafe(16),
-            cuenta,
+            str(cuenta),
             sesion,
         )
         ids.append(sesion)
@@ -177,7 +177,7 @@ async def _sesiones_de(db, cuenta):
 
 
 async def _refrescos_de(db, cuenta):
-    return await db.fetchval("select count(*) from auth.refresh_tokens where user_id = $1::text", cuenta)
+    return await db.fetchval("select count(*) from auth.refresh_tokens where user_id = $1", str(cuenta))
 
 
 async def test_cierra_solo_las_sesiones_del_owner_indicado_y_no_las_de_otros_usuarios_ni_negocios(
