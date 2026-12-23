@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { cambiarSlugTenant } from "../../api/panel";
 import { ErrorApi } from "../../api/cliente";
+import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 
 /** Días que el slug anterior sigue redirigiendo al nuevo (lo hace cumplir el backend). */
 const DIAS_DE_REDIRECCION = 180;
@@ -43,6 +44,7 @@ export function SeccionSlug({ tenantId, slugActual, alCambiar }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<{ anterior: string; nuevo: string } | null>(null);
 
+  const reautenticar = useReautenticar();
   const candidato = nuevo.trim();
 
   function pedirConfirmacion(e: FormEvent) {
@@ -57,13 +59,17 @@ export function SeccionSlug({ tenantId, slugActual, alCambiar }: Props) {
     setEnviando(true);
     setError(null);
     try {
-      const r = await cambiarSlugTenant(tenantId, candidato);
+      const r = await reautenticar(() => cambiarSlugTenant(tenantId, candidato));
       setExito({ anterior: r.slug_anterior, nuevo: r.slug_nuevo });
       setConfirmando(false);
       setNuevo("");
       alCambiar();
     } catch (e) {
-      setError(mensajeDeCambioSlug(e));
+      setError(
+        esAccionCancelada(e)
+          ? "Cancelaste la verificación: el slug no se cambió."
+          : mensajeDeCambioSlug(e),
+      );
     } finally {
       setEnviando(false);
     }

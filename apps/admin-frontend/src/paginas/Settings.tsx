@@ -1,6 +1,7 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { ErrorApi } from "../api/cliente";
 import { CLAVE_PERIODO_GRACIA, MINIMO_PERIODO_GRACIA, guardarSetting, listarSettings } from "../api/panel";
+import { esAccionCancelada, useReautenticar } from "../auth/Reautenticacion";
 import { ConCarga } from "../compartido/ConCarga";
 import { mensajeDeError, useCarga } from "../compartido/useCarga";
 
@@ -45,17 +46,21 @@ function EditorEntero({ clave, etiqueta, inicial }: { clave: string; etiqueta: s
   // Valor nuevo pendiente de confirmar: el backend avisó que es una reducción del período vigente.
   const [pendiente, setPendiente] = useState<number | null>(null);
   const esGracia = clave === CLAVE_PERIODO_GRACIA;
+  const reautenticar = useReautenticar();
 
   async function enviar(valor: number, confirmar: boolean) {
     setOcupado(true);
     try {
-      const r = await guardarSetting(clave, valor, esGracia ? confirmar : undefined);
+      const r = await reautenticar(() => guardarSetting(clave, valor, esGracia ? confirmar : undefined));
       setTexto(String(r.hasta));
       setVigente(r.hasta);
       setPendiente(null);
       setAviso(`Guardado: ${String(r.desde ?? "sin valor")} → ${String(r.hasta)}.`);
     } catch (err) {
-      if (err instanceof ErrorApi && err.estado === 409 && err.codigo === "confirmacion_reduccion_requerida") {
+      if (esAccionCancelada(err)) {
+        setPendiente(null);
+        setError("Cancelaste la verificación: la configuración no se guardó.");
+      } else if (err instanceof ErrorApi && err.estado === 409 && err.codigo === "confirmacion_reduccion_requerida") {
         setPendiente(valor);
       } else if (err instanceof ErrorApi && esGracia && (err.codigo === "parametros_invalidos" || err.codigo === "datos_invalidos")) {
         setPendiente(null);

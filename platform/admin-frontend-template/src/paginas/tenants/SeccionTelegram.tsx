@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { cargarTelegram } from "../../api/panel";
+import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { mensajeDeError } from "../../compartido/useCarga";
 
 const FORMATO_TOKEN = /^\d+:[A-Za-z0-9_-]+$/;
@@ -45,6 +46,7 @@ export function SeccionTelegram({ tenantId }: { tenantId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ webhookKey: string; webhookSecret: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const reautenticar = useReautenticar();
 
   async function guardar(e: FormEvent) {
     e.preventDefault();
@@ -57,14 +59,21 @@ export function SeccionTelegram({ tenantId }: { tenantId: string }) {
     }
     setOcupado(true);
     try {
-      const r = await cargarTelegram(tenantId, credencial.secret);
+      const r = await reautenticar(() => cargarTelegram(tenantId, credencial.secret));
       setResultado({ webhookKey: r.webhook_key, webhookSecret: credencial.webhookSecret });
-    } catch (err) {
-      setError(mensajeDeError(err));
-    } finally {
-      // Éxito o error, los valores no se quedan en los campos ni en el estado del formulario.
       setToken("");
       setSecretoWebhook("");
+    } catch (err) {
+      if (esAccionCancelada(err)) {
+        // No se guardó nada: los datos quedan en el formulario para reintentar.
+        setError("Cancelaste la verificación: la credencial no se guardó.");
+      } else {
+        setError(mensajeDeError(err));
+        // Un error del servidor no deja el secreto en los campos ni en el estado del formulario.
+        setToken("");
+        setSecretoWebhook("");
+      }
+    } finally {
       setOcupado(false);
     }
   }
