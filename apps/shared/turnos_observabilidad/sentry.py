@@ -67,17 +67,45 @@ def _sin_cabecera_secreta(valor: Any, nombre: str, secreto: bytes) -> Any:
     return valor
 
 
-def sentry_before_send(evento: Any, hint: Any = None, *, cabecera_secreta: tuple[str, str] | None = None) -> Any:
+def _sin_cabeceras_por_nombre(valor: Any, nombres: frozenset[str]) -> Any:
+    """Quita, en cualquier nivel, las claves y los pares `[nombre, valor]` de nombre (normalizado) en `nombres`."""
+    if isinstance(valor, dict):
+        return {
+            k: _sin_cabeceras_por_nombre(v, nombres)
+            for k, v in valor.items()
+            if not (isinstance(k, str) and _normal(k) in nombres)
+        }
+    if isinstance(valor, list | tuple):
+        return [
+            _sin_cabeceras_por_nombre(v, nombres)
+            for v in valor
+            if not (isinstance(v, list | tuple) and len(v) == 2 and isinstance(v[0], str) and _normal(v[0]) in nombres)
+        ]
+    return valor
+
+
+def sentry_before_send(
+    evento: Any,
+    hint: Any = None,
+    *,
+    cabecera_secreta: tuple[str, str] | None = None,
+    cabeceras_ocultas: tuple[str, ...] = (),
+) -> Any:
     """Copia del evento sin teléfono, nombre, channel_user_id ni cuerpos de mensajes (cualquier nivel), sin los
     encabezados del pedido que llevan la IP del cliente, y con teléfonos, emails e IPv4 dentro de textos reemplazados
     por '[filtrado]'. Con `cabecera_secreta=(nombre, valor)` quita además esa cabecera del pedido y todo valor igual
-    al secreto."""
+    al secreto. `cabeceras_ocultas` son nombres de cabeceras cuyo valor no se conoce de antemano (varía por cliente):
+    se quitan del pedido por nombre."""
     copia = copy.deepcopy(evento)
     if isinstance(copia, dict) and "request" in copia:
         copia["request"] = _sin_ip_del_cliente(copia["request"])
         if cabecera_secreta:
             nombre, secreto = cabecera_secreta
             copia["request"] = _sin_cabecera_secreta(copia["request"], _normal(nombre), secreto.encode("utf-8"))
+        if cabeceras_ocultas:
+            copia["request"] = _sin_cabeceras_por_nombre(
+                copia["request"], frozenset(_normal(n) for n in cabeceras_ocultas)
+            )
     return limpiar_valor(copia)
 
 
@@ -87,6 +115,7 @@ def iniciar_sentry(
     *,
     cuerpos_de_pedidos: bool = True,
     cabecera_secreta: tuple[str, str] | None = None,
+    cabeceras_ocultas: tuple[str, ...] = (),
 ) -> bool:
     """Inicializa Sentry. Con DSN vacío no hace nada (dev/test). Devuelve si inicializó.
 
@@ -95,19 +124,21 @@ def iniciar_sentry(
 
     `cabecera_secreta=(nombre, valor)` es la cabecera de origen exclusivo de Cloudflare: su nombre lo elige el operador,
     así que ninguna lista fija la cubre; `before_send` la quita del pedido (y todo valor igual al secreto).
+    `cabeceras_ocultas` son nombres de cabeceras que el servicio recibe con un secreto distinto por cliente.
     """
     if not dsn:
         return False
     opciones: dict[str, Any] = {}
+    filtro: Any = sentry_before_send
+    if cabecera_secreta or cabeceras_ocultas:
+        filtro = partial(sentry_before_send, cabecera_secreta=cabecera_secreta, cabeceras_ocultas=cabeceras_ocultas)
     if not cuerpos_de_pedidos:
         opciones["max_request_body_size"] = "never"
     sentry_sdk.init(
         dsn=dsn,
         send_default_pii=False,
         include_local_variables=False,
-        before_send=partial(sentry_before_send, cabecera_secreta=cabecera_secreta)
-        if cabecera_secreta
-        else sentry_before_send,
+        before_send=filtro,
         server_name=servicio,
         **opciones,
     )

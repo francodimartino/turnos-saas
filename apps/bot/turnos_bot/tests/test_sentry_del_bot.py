@@ -29,7 +29,9 @@ def test_no_captura_el_cuerpo_de_los_pedidos(opciones_de_sentry, monkeypatch):
     assert opciones_de_sentry["send_default_pii"] is False
 
 
-@pytest.mark.parametrize("nombre", [CABECERA_SECRET, CABECERA_SECRET.lower(), CABECERA_SECRET.upper().replace("-", "_")])
+@pytest.mark.parametrize(
+    "nombre", [CABECERA_SECRET, CABECERA_SECRET.lower(), CABECERA_SECRET.upper().replace("-", "_")]
+)
 def test_quita_la_cabecera_del_secreto_en_cualquier_forma(opciones_de_sentry, monkeypatch, nombre):
     monkeypatch.setenv("SENTRY_DSN", "https://publica@o0.ingest.sentry.io/1")
     iniciar_sentry_del_bot()

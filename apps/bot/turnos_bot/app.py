@@ -24,10 +24,18 @@ from turnos_bot.consultas import mostrar_menu_principal
 from turnos_bot.despachador import Despachador
 from turnos_bot.flujos import handlers_por_defecto
 from turnos_bot.identidad.calendario import fabrica_calendario_desde_entorno
-from turnos_bot.webhook import router
+from turnos_bot.webhook import CABECERA_SECRET, router
 
 TIMEOUT_HEALTH_SEG = 3.0
 _log = logging.getLogger("turnos_bot")
+
+
+def iniciar_sentry_del_bot() -> bool:
+    """Sentry del bot: sin el cuerpo del update (es el mensaje del cliente) y sin la cabecera del secreto del webhook,
+    cuyo valor es distinto en cada tenant y por eso se quita por nombre."""
+    return iniciar_sentry(
+        dsn_sentry_desde_entorno(), SERVICIO, cuerpos_de_pedidos=False, cabeceras_ocultas=(CABECERA_SECRET,)
+    )
 
 
 def crear_app(
@@ -43,7 +51,7 @@ def crear_app(
     @asynccontextmanager
     async def ciclo_de_vida(app: FastAPI):
         configurar_logging()
-        iniciar_sentry(dsn_sentry_desde_entorno(), SERVICIO)
+        iniciar_sentry_del_bot()
         propio = app.state.pool is None
         if propio:
             # statement_cache_size=0: compatible con el pooler de Supabase en modo transacción (§4.3).
