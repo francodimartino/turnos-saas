@@ -7,12 +7,26 @@ Es una regla opcional: el canal que la quiere (el bot) pasa `LimitesReserva` a `
 """
 
 import re
+import uuid
 from dataclasses import dataclass
+from typing import Any
+
+from turnos_dominio.settings_tenant import (
+    ANTICIPACION_MAXIMA_DEFECTO_DIAS,
+    CLAVE_ANTICIPACION_MAXIMA,
+    RANGOS_ENTEROS_SETTINGS,
+)
 
 # (clave en tenants.settings, mínimo, máximo, default)
 MAX_ACTIVOS_POR_CLIENTE = ("booking_max_active_per_customer", 1, 50, 5)
 MAX_POR_HORA = ("booking_max_per_hour", 1, 60, 3)
 ANTICIPACION_MINIMA_MINUTOS = ("booking_min_notice_minutes", 0, 1440, 30)
+# Hasta cuántos días adelante se puede reservar o mover un turno. Rango y default salen de `settings_tenant`.
+ANTICIPACION_MAXIMA_DIAS = (
+    CLAVE_ANTICIPACION_MAXIMA,
+    *RANGOS_ENTEROS_SETTINGS[CLAVE_ANTICIPACION_MAXIMA],
+    ANTICIPACION_MAXIMA_DEFECTO_DIAS,
+)
 
 VENTANA_POR_HORA_MINUTOS = 60
 
@@ -26,6 +40,7 @@ class LimitesReserva:
     max_activos_por_cliente: int = MAX_ACTIVOS_POR_CLIENTE[3]
     max_por_hora: int = MAX_POR_HORA[3]
     anticipacion_minutos: int = ANTICIPACION_MINIMA_MINUTOS[3]
+    anticipacion_maxima_dias: int = ANTICIPACION_MAXIMA_DIAS[3]
 
 
 def interpretar(valor: object, regla: tuple[str, int, int, int]) -> int:
@@ -34,6 +49,39 @@ def interpretar(valor: object, regla: tuple[str, int, int, int]) -> int:
     if isinstance(valor, str) and re.fullmatch(r"\d{1,5}", valor) and minimo <= int(valor) <= maximo:
         return int(valor)
     return defecto
+
+
+SQL_ANTICIPACION_MAXIMA = "select settings ->> 'booking_max_advance_days' from public.tenants where id = $1"
+
+
+CODIGO_NEGOCIO_INEXISTENTE = "negocio_inexistente"
+CODIGO_ANTICIPACION_NO_DISPONIBLE = "anticipacion_maxima_no_disponible"
+
+
+class AnticipacionMaximaNoDisponible(Exception):  # noqa: N818
+    """No se pudo leer la anticipación máxima. `codigo` es estable: `negocio_inexistente` o
+    `anticipacion_maxima_no_disponible` (la base no respondió: timeout, caída, error)."""
+
+    def __init__(self, codigo: str) -> None:
+        super().__init__(codigo)
+        self.codigo = codigo
+
+
+async def anticipacion_maxima_dias(conn: Any, tenant_id: uuid.UUID) -> int:
+    """`booking_max_advance_days` del tenant (1 a 365), o 90 si la clave falta o no es un entero válido.
+
+    Única lectura de esta regla. Un negocio que no existe NO cae al default (sería ofrecer reservas a un negocio
+    inexistente): levanta `AnticipacionMaximaNoDisponible("negocio_inexistente")`. Una falla de la conexión
+    levanta `AnticipacionMaximaNoDisponible("anticipacion_maxima_no_disponible")` en vez de subir cruda. Cada
+    llamada es una lectura independiente y sin estado: dos llamadas concurrentes o repetidas no se afectan.
+    """
+    try:
+        fila = await conn.fetchrow(SQL_ANTICIPACION_MAXIMA, tenant_id)
+    except Exception as error:
+        raise AnticipacionMaximaNoDisponible(CODIGO_ANTICIPACION_NO_DISPONIBLE) from error
+    if fila is None:
+        raise AnticipacionMaximaNoDisponible(CODIGO_NEGOCIO_INEXISTENTE)
+    return interpretar(fila[0], ANTICIPACION_MAXIMA_DIAS)
 
 
 class ReservaRechazada(Exception):
