@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 from turnos_http import error_http
 
-from web_backend import acceso, cookie_sesion
+from web_backend import acceso, cookie_sesion, eventos
 from web_backend.negocio import SlugResuelto
 
 Modelo = TypeVar("Modelo", bound=BaseModel)
@@ -49,6 +49,7 @@ async def sesion_de_la_cookie(conn: Any, request: Request, resuelto: SlugResuelt
     sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
     if sesion is None:
         raise sin_sesion(resuelto.tenant_id)
+    request.scope[eventos.CLAVE_ACTOR_EN_SCOPE] = sesion.end_customer_id
     return sesion
 
 

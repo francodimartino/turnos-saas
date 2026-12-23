@@ -294,6 +294,23 @@ Los encabezados con la IP del visitante (`CF-Connecting-IP`, `True-Client-IP`, `
 ya oculta el SDK) se quitan del evento de Sentry en `sentry_before_send`, sin distinguir mayúsculas. Una vez resuelto el
 negocio, sus logs (la petición y `catalogo_truncado`) llevan `tenant_id` y nada más del negocio.
 
+## Eventos de seguridad
+
+El servicio deja constancia de los hechos de seguridad con la librería `turnos_observabilidad` (`eventos.py`): un log
+JSON por hecho, con `evento`, `actor_id`, `tenant_id`, `recurso`, `resultado`, `request_id`, `huella_ip` y `motivo`, y
+nunca el email, el teléfono ni la IP (el actor y la huella son seudónimos con la clave `WEB_CLAVE_HMAC`).
+
+| Evento | Cuándo |
+|---|---|
+| `login_ok` / `login_fallido` | canje del código en `POST /negocios/{slug}/sesion` (el tope de intentos es un `login_fallido` con motivo `tope_de_intentos`) |
+| `login_ok` (recurso `reautenticacion`) / `mfa_fallido` | `POST /negocios/{slug}/sesion/reautenticar` |
+| `acceso_denegado` | 401 `sesion_invalida`, 403 `requiere_codigo_reciente` y 404 de un turno ajeno; el sondeo `GET /sesion` sin cookie no cuenta |
+| `borrado_datos` | `DELETE /negocios/{slug}/mis-datos`, hecho o fallido |
+| `fallo_integracion` | Turnstile, email o base de datos que no responden |
+
+Cada pedido tiene su `request_id` (un uuid que genera el servicio) y cada hecho emite un solo evento. Los eventos
+`cambio_permisos`, `baja_staff`, `acceso_admin_negocio` y `ejecucion_job` no ocurren en este servicio.
+
 ## Límites de entrada
 
 Ruta y query hasta 2048 bytes (414); cuerpo hasta `HTTP_MAX_BODY_BYTES` (413). Los `GET`, `HEAD` y `DELETE` no leen el cuerpo, así

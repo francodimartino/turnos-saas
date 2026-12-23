@@ -20,7 +20,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from turnos_http import error_http, no_encontrado
 
-from web_backend import acceso, cookie_sesion, datos_propios
+from web_backend import acceso, cookie_sesion, datos_propios, eventos
 from web_backend.dependencias import abrir_negocio, fijar_tenant_para_logs, pool_actual
 from web_backend.peticion import sin_sesion
 from web_backend.respuestas_acceso import CanalOut, MisDatosOut, PoliticaOut
@@ -47,6 +47,7 @@ async def _sesion_con_verificacion_reciente(conn: Any, request: Request, tenant_
     sesion = await acceso.sesion_vigente(conn, tenant_id, token)
     if sesion is None:
         raise sin_sesion(tenant_id)
+    request.scope[eventos.CLAVE_ACTOR_EN_SCOPE] = sesion.end_customer_id
     if not acceso.verificacion_reciente(sesion):
         raise _sin_verificacion_reciente()
     return sesion
@@ -90,6 +91,7 @@ async def borrar_mis_datos(slug: Slug, request: Request, pool: Pool):
                     # Otro borrado con esta misma sesión terminó primero: la sesión ya no existe.
                     raise sin_sesion(resuelto.tenant_id)
         except asyncpg.CheckViolationError as error:
+            eventos.borrado_datos(resuelto.tenant_id, sesion.end_customer_id, hecho=False)
             # Sin la clave de Vault la función no puede pseudonimizar el canal de chat y falla cerrada: la transacción
             # se deshace, la ficha queda entera y la sesión sigue. Nada de lo recibido ni de la persona va al log.
             _log.warning(
@@ -100,6 +102,7 @@ async def borrar_mis_datos(slug: Slug, request: Request, pool: Pool):
                 "borrado_no_disponible",
                 "No pudimos borrar tus datos ahora. Probá de nuevo en unos minutos.",
             ) from None
+    eventos.borrado_datos(resuelto.tenant_id, sesion.end_customer_id, hecho=True)
     respuesta = Response(status_code=204)
     cookie_sesion.borrar(respuesta, resuelto.tenant_id)
     return respuesta

@@ -9,6 +9,9 @@ estado), `/docs`, `/redoc` y `/openapi.json` están apagados, CORS admite un ún
 cookie de sesión), todo método que escribe exige ese mismo `Origin` (`MiddlewareOrigen`), y el servicio entra a la base
 con el rol `web_reservas`, de mínimo privilegio.
 
+Cada pedido lleva un `request_id` propio y el servicio emite eventos de seguridad (`web_backend.eventos`) con la clave
+de `WEB_CLAVE_HMAC`; los rechazos que son un acceso denegado se emiten en el manejador de errores, una vez por pedido.
+
 Los clientes de las llamadas externas (Turnstile y Resend) se crean una vez, con sus plazos explícitos, al armar la app
 y se cierran con ella.
 """
@@ -16,6 +19,7 @@ y se cierran con ella.
 import asyncio
 import logging
 import time
+import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -29,11 +33,19 @@ from platform_tenancy import crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_email import ClienteEmail
 from turnos_http import SaludOut, cuerpo_error, cuerpo_salud
-from turnos_observabilidad import configurar_logging, contexto_log, iniciar_sentry
+from turnos_observabilidad import (
+    configurar_clave_eventos,
+    configurar_logging,
+    contexto_log,
+    fijar_id_de_pedido,
+    iniciar_sentry,
+    nuevo_id_de_pedido,
+)
 from turnos_proteccion_login import VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
 from turnos_sesion import MiddlewareOrigen
 
+from web_backend import eventos
 from web_backend.config import Config
 from web_backend.contrato import declarar_cuerpos
 from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
@@ -61,6 +73,39 @@ _ERRORES_GENERICOS = {
 
 def _ahora() -> datetime:
     return datetime.now(timezone.utc)  # noqa: UP017 - datetime.UTC no existe en Python 3.10
+
+
+# Los rechazos que son un acceso denegado: (estado, código) -> (recurso, motivo). El 404 `no_encontrado` cuenta solo en
+# las rutas de un turno propio: ahí es el turno de otra persona (o uno que no existe, que se responde igual).
+_ACCESOS_DENEGADOS = {
+    (401, "sesion_invalida"): (eventos.RECURSO_SESION, "sesion_invalida"),
+    (403, "requiere_codigo_reciente"): (eventos.RECURSO_DATOS_PROPIOS, "requiere_codigo_reciente"),
+    (404, "no_encontrado"): (eventos.RECURSO_RESERVA, "turno_ajeno_o_inexistente"),
+}
+
+
+def _evento_de_acceso_denegado(request: Request, estado: int, codigo: str) -> None:
+    """Emite `acceso_denegado` (una vez: un pedido termina en una sola excepción) si el rechazo lo es."""
+    regla = _ACCESOS_DENEGADOS.get((estado, codigo))
+    if regla is None or request.scope.get(eventos.CLAVE_SIN_EVENTO_DE_DENEGACION):
+        return
+    recurso, motivo = regla
+    reserva_id = request.path_params.get("reserva_id")
+    if estado == 404 and reserva_id is None:
+        return
+    # El id sale del camino del pedido, o sea de quien lo manda: `emitir_evento_seguridad` descarta el evento entero si
+    # no es un uuid, así que acá solo se pasa cuando lo es.
+    try:
+        recurso_id = None if reserva_id is None else uuid.UUID(str(reserva_id))
+    except ValueError:
+        recurso_id = None
+    eventos.acceso_denegado(
+        request.scope.get(CLAVE_TENANT_EN_SCOPE),
+        recurso=recurso,
+        motivo=motivo,
+        ficha_id=request.scope.get(eventos.CLAVE_ACTOR_EN_SCOPE),
+        recurso_id=recurso_id,
+    )
 
 
 def apagar_access_log() -> None:
@@ -103,7 +148,9 @@ class _LogDePeticiones:
             await send(mensaje)
 
         try:
-            await self.app(scope, receive, _send)
+            # Todo evento de seguridad de este pedido lleva el mismo `request_id`.
+            with fijar_id_de_pedido(nuevo_id_de_pedido()):
+                await self.app(scope, receive, _send)
         finally:
             # La ruta deja en el scope el negocio ya resuelto; sin negocio, el log no lleva `tenant_id`.
             with contexto_log(tenant_id=scope.get(CLAVE_TENANT_EN_SCOPE)):
@@ -133,6 +180,7 @@ def crear_app(
     cliente_email: Any = None,
 ) -> FastAPI:
     apagar_access_log()
+    configurar_clave_eventos(config.clave_hmac)
     if configurar_observabilidad:
         configurar_logging()
         # Los cuerpos de los pedidos llevan email, código y token de captcha: no viajan a Sentry.
@@ -199,9 +247,10 @@ def crear_app(
         return _parametros_invalidos(campos)
 
     @app.exception_handler(StarletteHTTPException)
-    async def _http(_request: Request, error: StarletteHTTPException):
+    async def _http(request: Request, error: StarletteHTTPException):
         detalle = error.detail
         if isinstance(detalle, dict) and "codigo" in detalle:
+            _evento_de_acceso_denegado(request, error.status_code, str(detalle["codigo"]))
             return JSONResponse(status_code=error.status_code, content={"detail": detalle}, headers=error.headers)
         if error.status_code == 400:
             # FastAPI responde 400 cuando el cuerpo no se puede leer (por ejemplo, bytes que no son UTF-8): es un cuerpo
@@ -215,6 +264,7 @@ def crear_app(
     async def _servicio_ocupado(_request: Request, error: BaseException):
         # Pool agotado o query colgada: 503 con código estable y sin traceback por cada request.
         _log.warning("servicio_ocupado", extra={"error_tipo": type(error).__name__})
+        eventos.fallo_integracion(_request.scope.get(CLAVE_TENANT_EN_SCOPE), "base_de_datos", "servicio_ocupado")
         return JSONResponse(status_code=503, content=cuerpo_servicio_ocupado(), headers={"Retry-After": "5"})
 
     async def _base_no_disponible(_request: Request, error: BaseException):
@@ -223,6 +273,7 @@ def crear_app(
             "base_no_disponible",
             extra={"error_tipo": type(error).__name__, "sqlstate": getattr(error, "sqlstate", None)},
         )
+        eventos.fallo_integracion(_request.scope.get(CLAVE_TENANT_EN_SCOPE), "base_de_datos", "no_disponible")
         return JSONResponse(
             status_code=503,
             content=cuerpo_error(CODIGO_BASE_NO_DISPONIBLE, MENSAJE_BASE_NO_DISPONIBLE),
