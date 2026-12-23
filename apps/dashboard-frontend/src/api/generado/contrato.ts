@@ -1612,6 +1612,8 @@ export interface components {
         SesionOut: {
             /** Aal */
             aal: string;
+            /** Factor Mfa Id */
+            factor_mfa_id?: string | null;
             /** Is Owner */
             is_owner?: boolean | null;
             /** Permisos */
