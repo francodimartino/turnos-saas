@@ -32,7 +32,7 @@ from web_backend.dependencias import (
     reloj_actual,
 )
 from web_backend.respuestas_error import errores
-from web_backend.respuestas_negocio import HuecoOut, HuecosOut, NegocioOut, ProfesionalOut, ServicioOut
+from web_backend.respuestas_negocio import HuecoOut, HuecosNegocioOut, NegocioOut, ProfesionalOut, ServicioOut
 
 router = APIRouter(tags=["negocios"])
 
@@ -110,7 +110,7 @@ async def ver_negocio(slug: Slug, request: Request, pool: Pool, config: Configur
     )
 
 
-@router.get("/negocios/{slug}/huecos", response_model=HuecosOut, responses=errores(301))
+@router.get("/negocios/{slug}/huecos", response_model=HuecosNegocioOut, responses=errores(301))
 async def ver_huecos(
     slug: Slug,
     request: Request,
@@ -144,4 +144,9 @@ async def ver_huecos(
                 libres = await huecos.buscar_huecos(conn, resuelto.tenant_id, consulta, ahora)
         except huecos.ServicioOProfesionalInexistente as error:
             raise error_http(404, error.codigo, error.mensaje) from None
-    return HuecosOut(zona_horaria=str(ZONA_HORARIA), huecos=[HuecoOut(inicio=h.inicio, fin=h.fin) for h in libres])
+    return HuecosNegocioOut(
+        zona_horaria=str(ZONA_HORARIA),
+        huecos=[HuecoOut(inicio=h.inicio, fin=h.fin) for h in libres],
+        limite_alcanzado=consulta.limite_alcanzado,
+        ultima_fecha=consulta.ultima_fecha.isoformat(),
+    )
