@@ -80,7 +80,15 @@ class TelegramAdapter(BotAdapter):
     async def responder_callback(self, callback_id: str) -> None:
         await self._llamar("answerCallbackQuery", {"callback_query_id": callback_id})
 
-    async def _llamar(self, metodo: str, cuerpo: dict[str, Any]) -> None:
+    async def registrar_webhook(self, url: str, secret_token: "str | Secreto") -> None:
+        """`setWebhook`: Telegram manda los updates a `url` con `secret_token` en `X-Telegram-Bot-Api-Secret-Token`.
+
+        El `secret_token` viaja en el cuerpo y nunca queda en un error: si el proveedor lo repitiera, se omite.
+        """
+        valor = secret_token.revelar() if isinstance(secret_token, Secreto) else secret_token
+        await self._llamar("setWebhook", {"url": url, "secret_token": valor}, ocultar=(valor,))
+
+    async def _llamar(self, metodo: str, cuerpo: dict[str, Any], ocultar: Sequence[str] = ()) -> None:
         token = self._token.revelar()
         url = f"{self._base_url}/bot{token}/{metodo}"
         try:
@@ -94,10 +102,10 @@ class TelegramAdapter(BotAdapter):
             raise ErrorEnvio("red", type(error).__name__) from None
         if respuesta.status_code == 200:
             return
-        raise self._error(respuesta, token)
+        raise self._error(respuesta, token, ocultar)
 
     @staticmethod
-    def _error(respuesta: httpx.Response, token: str) -> ErrorEnvio:
+    def _error(respuesta: httpx.Response, token: str, ocultar: Sequence[str] = ()) -> ErrorEnvio:
         codigo, descripcion, retry_after = str(respuesta.status_code), "sin detalle", None
         try:
             datos = respuesta.json()
@@ -111,7 +119,11 @@ class TelegramAdapter(BotAdapter):
             valor = parametros.get("retry_after") if isinstance(parametros, dict) else None
             if isinstance(valor, int | float) and not isinstance(valor, bool) and valor >= 0:
                 retry_after = float(valor)
-        descripcion = descripcion.replace(token, "[token omitido]")[:_MAX_MENSAJE]
+        descripcion = descripcion.replace(token, "[token omitido]")
+        for valor in ocultar:
+            if valor:
+                descripcion = descripcion.replace(valor, "[secreto omitido]")
+        descripcion = descripcion[:_MAX_MENSAJE]
         return ErrorEnvio(codigo, descripcion, estado_http=respuesta.status_code, retry_after=retry_after)
 
     @staticmethod

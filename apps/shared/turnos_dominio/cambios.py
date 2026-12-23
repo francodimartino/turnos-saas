@@ -65,6 +65,7 @@ ResultadoMovimiento = Literal["movido", "pendiente_de_aprobacion"]
 NombreSavepoint = Literal["cancelar_cliente", "mover_cliente", "resolver_cambio"]
 
 HORAS_APROBACION_DEFECTO = 24
+ESTADOS_MODIFICABLES = ("pending", "confirmed")  # los únicos estados en que un turno se cancela o se mueve
 # Los rangos salen de `settings_tenant` (los mismos que valida el trigger de la base): una sola definición.
 REGLA_PLAZO_CANCELACION = (
     CLAVE_PLAZO_CANCELACION,
@@ -222,6 +223,15 @@ def exigir_plazo(inicio: datetime, ahora: datetime, horas_plazo: int) -> None:
         raise PlazoVencido(horas_plazo)
 
 
+async def exigir_en_plazo(conn: Any, tenant_id: uuid.UUID, inicio: datetime, ahora: datetime) -> None:
+    """Levanta `PlazoVencido` si el turno que empieza en `inicio` ya no se puede cambiar con el plazo del negocio.
+
+    Es la única forma de aplicar el plazo (leerlo del tenant y compararlo): la usan cancelar, mover y los horarios,
+    en todos los canales.
+    """
+    exigir_plazo(inicio, ahora, await plazo_cancelacion_horas(conn, tenant_id))
+
+
 @asynccontextmanager
 async def _en_savepoint(conn: Any, nombre: NombreSavepoint, *, con_horario: bool) -> AsyncIterator[None]:
     """Savepoint de la operación. `con_horario`: hay un horario nuevo que puede chocar (23P01 es `HorarioOcupado`).
@@ -269,8 +279,9 @@ async def _cargar_bloqueado(
     return fila
 
 
-def _exigir_modificable(fila: Any, ahora: datetime) -> None:
-    if fila["status"] not in ("pending", "confirmed"):
+def exigir_modificable(fila: Any, ahora: datetime) -> None:
+    """El turno sigue vigente: `pending` sin vencer o `confirmed`; si no, `TurnoNoModificable` (la regla de todos)."""
+    if fila["status"] not in ESTADOS_MODIFICABLES:
         raise TurnoNoModificable(fila["status"])
     vencimiento = fila["pending_expires_at"]
     if fila["status"] == "pending" and vencimiento is not None and vencimiento <= ahora:
@@ -309,8 +320,8 @@ async def _cancelar(
 ) -> TurnoCancelado:
     async with _en_savepoint(conn, "cancelar_cliente", con_horario=False):
         fila = await _cargar_bloqueado(conn, tenant_id, booking_id, end_customer_id)
-        _exigir_modificable(fila, ahora)
-        exigir_plazo(fila["inicio"], ahora, await plazo_cancelacion_horas(conn, tenant_id))
+        exigir_modificable(fila, ahora)
+        await exigir_en_plazo(conn, tenant_id, fila["inicio"], ahora)
         if await conn.fetchrow(SQL_CANCELAR, tenant_id, booking_id) is None:
             raise TurnoNoModificable(fila["status"])
         await _auditar(conn, "booking_cancelled_by_customer", booking_id, canal, inicio=fila["inicio"])
@@ -351,8 +362,8 @@ async def _mover(
 ) -> TurnoMovido:
     async with _en_savepoint(conn, "mover_cliente", con_horario=True):
         fila = await _cargar_bloqueado(conn, tenant_id, booking_id, end_customer_id)
-        _exigir_modificable(fila, ahora)
-        exigir_plazo(fila["inicio"], ahora, await plazo_cancelacion_horas(conn, tenant_id))
+        exigir_modificable(fila, ahora)
+        await exigir_en_plazo(conn, tenant_id, fila["inicio"], ahora)
         if nuevo_inicio <= ahora:
             raise HorarioPasado(str(booking_id))
         if nuevo_inicio < ahora + timedelta(minutes=await anticipacion_minima_minutos(conn, tenant_id)):
