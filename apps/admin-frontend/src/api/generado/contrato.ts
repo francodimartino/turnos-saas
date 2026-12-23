@@ -1756,6 +1756,7 @@ export interface operations {
                 professional_id?: string | null;
                 limite?: number;
                 offset?: number;
+                motivo?: string | null;
             };
             header?: never;
             path: {
@@ -1787,7 +1788,9 @@ export interface operations {
     };
     booking_tenants__tenant_id__impersonar_bookings__booking_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                motivo?: string | null;
+            };
             header?: never;
             path: {
                 tenant_id: string;
@@ -1823,6 +1826,7 @@ export interface operations {
                 busqueda?: string | null;
                 limite?: number;
                 offset?: number;
+                motivo?: string | null;
             };
             header?: never;
             path: {
@@ -1858,6 +1862,7 @@ export interface operations {
                 end_customer_id?: string | null;
                 limite?: number;
                 offset?: number;
+                motivo?: string | null;
             };
             header?: never;
             path: {
@@ -1893,6 +1898,7 @@ export interface operations {
                 incluir_inactivos?: boolean;
                 limite?: number;
                 offset?: number;
+                motivo?: string | null;
             };
             header?: never;
             path: {
@@ -1928,6 +1934,7 @@ export interface operations {
                 incluir_inactivos?: boolean;
                 limite?: number;
                 offset?: number;
+                motivo?: string | null;
             };
             header?: never;
             path: {

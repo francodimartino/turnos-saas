@@ -83,12 +83,12 @@ async def test_vistas_de_impersonacion_devuelven_las_mismas_claves_tipos_y_nulos
     app, _, _ = app_de_prueba(pool=PoolFalso(), pool_readonly=PoolFalso())
     base = f"/tenants/{TENANT}/impersonar"
     pedidos = {
-        "listar_bookings": f"{base}/bookings?desde={DESDE}&hasta={HASTA}",
-        "detalle_booking": f"{base}/bookings/{OTRO}",
-        "listar_clientes": f"{base}/clientes",
-        "listar_servicios": f"{base}/servicios",
-        "listar_profesionales": f"{base}/profesionales",
-        "listar_packs": f"{base}/packs",
+        "listar_bookings": f"{base}/bookings?desde={DESDE}&hasta={HASTA}&motivo=soporte",
+        "detalle_booking": f"{base}/bookings/{OTRO}?motivo=soporte",
+        "listar_clientes": f"{base}/clientes?motivo=soporte",
+        "listar_servicios": f"{base}/servicios?motivo=soporte",
+        "listar_profesionales": f"{base}/profesionales?motivo=soporte",
+        "listar_packs": f"{base}/packs?motivo=soporte",
     }
     async with http(app) as c:
         for nombre, ruta in pedidos.items():

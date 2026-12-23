@@ -13,7 +13,8 @@ Todo exige un platform admin con `aal2` (`deps.sesion`) y corre con el rol Postg
   GET /plataforma/audit-log/verificar-cadena          ídem para la cadena de plataforma (tenant_id null)
   POST /tenants/{id}/limpiezas-calendar/descartar     descarta una limpieza de Calendar pendiente; body
                                                       `{event_id, motivo}`; 404 si no está pendiente, 422 si falta
-                                                      el motivo
+                                                      el motivo; exige un TOTP reciente (403
+                                                      `reautenticacion_requerida`, ver `reautenticacion.py`)
   GET /integraciones/calendar-sin-uso?dias=&limit=    integraciones de Google Calendar sin uso hace más de `dias`
                                                       días (90 por defecto; 1 a 3650), de todos los negocios, las
                                                       más viejas primero; solo lectura, sin credenciales
@@ -38,7 +39,7 @@ from platform_secrets import Secreto
 from pydantic import BaseModel, ConfigDict
 
 from admin_backend import eventos
-from admin_backend.dependencias import pool_admin, sesion_admin
+from admin_backend.dependencias import pool_admin, sesion_admin, totp_reciente
 from admin_backend.esquemas_salida import CadenaAuditOut, DescarteLimpiezaOut, IntegracionSinUsoOut
 
 _log = logging.getLogger("admin_backend")
@@ -122,7 +123,7 @@ async def verificar_cadena_plataforma(admin: Admin, obtener_pool: Pool) -> Caden
     return _respuesta_cadena(await pa.verificar_cadena_audit(obtener_pool(), None, actor_id=admin.user_id))
 
 
-@router.post("/tenants/{tenant_id}/limpiezas-calendar/descartar")
+@router.post("/tenants/{tenant_id}/limpiezas-calendar/descartar", dependencies=[Depends(totp_reciente)])
 async def descartar_limpieza(
     tenant_id: uuid.UUID, datos: DescarteLimpiezaIn, admin: Admin, obtener_pool: Pool
 ) -> DescarteLimpiezaOut:

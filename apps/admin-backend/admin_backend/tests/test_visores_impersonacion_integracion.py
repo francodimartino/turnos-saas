@@ -147,15 +147,16 @@ async def app(conectar_como):
 
 
 def _ruta(d, vista):
-    return f"/tenants/{d['tenant']}/impersonar/{vista}"
+    separador = "&" if "?" in vista else "?"
+    return f"/tenants/{d['tenant']}/impersonar/{vista}{separador}motivo=revision+de+soporte"
 
 
 async def _todas_las_vistas(c, d, cabeceras):
     respuestas = {
-        "bookings": await c.get(f"{_ruta(d, 'bookings')}?desde={F_DESDE}&hasta={F_HASTA}", headers=cabeceras),
+        "bookings": await c.get(_ruta(d, f"bookings?desde={F_DESDE}&hasta={F_HASTA}"), headers=cabeceras),
         "booking": await c.get(_ruta(d, f"bookings/{d['booking']}"), headers=cabeceras),
         "clientes": await c.get(_ruta(d, "clientes"), headers=cabeceras),
-        "servicios": await c.get(f"{_ruta(d, 'servicios')}?incluir_inactivos=true", headers=cabeceras),
+        "servicios": await c.get(_ruta(d, "servicios?incluir_inactivos=true"), headers=cabeceras),
         "profesionales": await c.get(_ruta(d, "profesionales"), headers=cabeceras),
         "packs": await c.get(_ruta(d, "packs"), headers=cabeceras),
     }
@@ -225,7 +226,9 @@ async def test_cada_vista_deja_audit_de_platform_admin_que_el_tenant_no_ve(app, 
 async def test_tenant_inexistente_404_sin_audit(app, escenario, db_superuser):
     inexistente = uuid.uuid4()
     async with http(app) as c:
-        r = await c.get(f"/tenants/{inexistente}/impersonar/servicios", headers=bearer(user_id=escenario["admin"]))
+        r = await c.get(
+            f"/tenants/{inexistente}/impersonar/servicios?motivo=x", headers=bearer(user_id=escenario["admin"])
+        )
     assert r.status_code == 404
     assert not await db_superuser.fetchval("select count(*) from public.audit_log where tenant_id = $1", inexistente)
 

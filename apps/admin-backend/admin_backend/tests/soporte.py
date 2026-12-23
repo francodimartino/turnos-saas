@@ -26,22 +26,29 @@ ANON_KEY = "anon-" + secrets.token_urlsafe(24)
 ORIGEN = "https://admin.ejemplo.test"
 SUPABASE_URL = "https://supabase.ejemplo.test"
 BASE = "https://api-admin.ejemplo.test"
+MOTIVO = "revision de soporte"
 
 
-def token(*, user_id=None, tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2", exp=600):
-    return jwt.encode(
-        {
-            "sub": str(user_id or uuid.uuid4()),
-            "aud": AUD,
-            "exp": int(time.time()) + exp,
-            "aal": aal,
-            "tenant_id": None if tenant_id is None else str(tenant_id),
-            "is_owner": is_owner,
-            "is_platform_admin": is_platform_admin,
-        },
-        SECRETO,
-        algorithm="HS256",
-    )
+def token(
+    *, user_id=None, tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2", exp=600, totp_hace=0, amr=None
+):
+    """JWT firmado. Por defecto el código TOTP se verificó ahora; `totp_hace` son los segundos desde entonces, `None`
+    lo quita y `amr` reemplaza el claim entero (para probar formas raras)."""
+    ahora = int(time.time())
+    if amr is None and totp_hace is not None:
+        amr = [{"method": "totp", "timestamp": ahora - totp_hace}, {"method": "password", "timestamp": ahora - 600}]
+    claims = {
+        "sub": str(user_id or uuid.uuid4()),
+        "aud": AUD,
+        "exp": int(time.time()) + exp,
+        "aal": aal,
+        "tenant_id": None if tenant_id is None else str(tenant_id),
+        "is_owner": is_owner,
+        "is_platform_admin": is_platform_admin,
+    }
+    if amr is not None:
+        claims["amr"] = amr
+    return jwt.encode(claims, SECRETO, algorithm="HS256")
 
 
 def bearer(**kwargs) -> dict[str, str]:

@@ -550,7 +550,7 @@ async def test_el_admin_rechaza_lo_no_permitido_sin_datos_y_cada_negocio_ve_solo
     for propio, ajeno in (("a", "b"), ("b", "a")):
         raiz = f"/tenants/{esc[propio]['tenant']}/impersonar"
         for vista, nombre in (("servicios", "nombre_servicio"), ("clientes", "nombre_cliente")):
-            r = await cliente.get(f"{raiz}/{vista}", headers=admin)
+            r = await cliente.get(f"{raiz}/{vista}?motivo=revision", headers=admin)
             assert r.status_code == 200, r.text
             assert esc[propio][nombre] in r.text, (propio, vista)
             assert not any(
@@ -558,7 +558,7 @@ async def test_el_admin_rechaza_lo_no_permitido_sin_datos_y_cada_negocio_ve_solo
                 for campo in ("nombre_servicio", "nombre_cliente", "servicio", "cliente")
             ), (propio, vista)
         # El detalle de un turno o de un cliente del otro negocio por la ruta de este no existe.
-        r = await cliente.get(f"{raiz}/bookings/{uuid.uuid4()}", headers=admin)
+        r = await cliente.get(f"{raiz}/bookings/{uuid.uuid4()}?motivo=revision", headers=admin)
         assert r.status_code == 404 and sin_datos(r)
 
 

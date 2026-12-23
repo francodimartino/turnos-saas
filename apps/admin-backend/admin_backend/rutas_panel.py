@@ -1,7 +1,10 @@
 """Endpoints del panel: tenants (alta, ficha, ciclo de vida, invitación), `platform_settings` y facturación manual.
 
-Todo exige un platform admin con `aal2` (`deps.sesion`). El `actor_id` de la auditoría es siempre el `user_id` del
-JWT verificado, nunca algo del body. Las operaciones viven en `platform_admin` y corren con el rol Postgres
+Todo exige un platform admin con `aal2` (`deps.sesion`). Las acciones críticas (dar de baja, reactivar, reenviar la
+invitación, que puede cambiar el email del owner, y resetear el TOTP del owner) exigen además un código TOTP verificado
+hace poco (`totp_reciente`, `reautenticacion.py`): si no, 403 `reautenticacion_requerida`.
+El `actor_id` de la auditoría es siempre el `user_id` del JWT verificado, nunca algo del body.
+Las operaciones viven en `platform_admin` y corren con el rol Postgres
 `platform_admin` (`admin_tx`); acá solo se traduce HTTP <-> dominio. Es un router de módulo (`router`, registrado con
 `include_router`): la sesión, el pool y el cliente de la Auth Admin API se toman con `Depends` de `app.state`
 (`dependencias`). Los errores de dominio se convierten a 404/409/422
@@ -42,7 +45,7 @@ from platform_auth import SesionAdmin
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from turnos_dominio.settings_tenant import validar_ajustes_del_alta
 
-from admin_backend.dependencias import cliente_auth_admin_de, pool_admin, sesion_admin
+from admin_backend.dependencias import cliente_auth_admin_de, pool_admin, sesion_admin, totp_reciente
 from admin_backend.esquemas_salida import (
     CambioSlugOut,
     InvitacionOut,
@@ -160,19 +163,21 @@ async def levantar_suspension(tenant_id: uuid.UUID, admin: Admin, obtener_pool: 
     return Response(status_code=204)
 
 
-@router.post("/tenants/{tenant_id}/dar-de-baja", status_code=204)
+@router.post("/tenants/{tenant_id}/dar-de-baja", status_code=204, dependencies=[Depends(totp_reciente)])
 async def dar_de_baja(tenant_id: uuid.UUID, admin: Admin, obtener_pool: Pool) -> Response:
     await pa.dar_de_baja(obtener_pool(), tenant_id, actor_id=admin.user_id)
     return Response(status_code=204)
 
 
-@router.post("/tenants/{tenant_id}/reactivar", status_code=204)
+@router.post("/tenants/{tenant_id}/reactivar", status_code=204, dependencies=[Depends(totp_reciente)])
 async def reactivar(tenant_id: uuid.UUID, admin: Admin, obtener_pool: Pool) -> Response:
     await pa.reactivar(obtener_pool(), tenant_id, actor_id=admin.user_id)
     return Response(status_code=204)
 
 
-@router.post("/tenants/{tenant_id}/reenviar-invitacion", response_model=InvitacionOut)
+@router.post(
+    "/tenants/{tenant_id}/reenviar-invitacion", response_model=InvitacionOut, dependencies=[Depends(totp_reciente)]
+)
 async def reenviar(
     tenant_id: uuid.UUID,
     admin: Admin,
@@ -194,7 +199,9 @@ async def cambiar_slug(tenant_id: uuid.UUID, datos: CambioSlugIn, admin: Admin, 
     return CambioSlugOut(tenant_id=str(res.tenant_id), slug_anterior=res.slug_anterior, slug_nuevo=res.slug_nuevo)
 
 
-@router.post("/tenants/{tenant_id}/owner/reset-totp", response_model=ResetTotpOut)
+@router.post(
+    "/tenants/{tenant_id}/owner/reset-totp", response_model=ResetTotpOut, dependencies=[Depends(totp_reciente)]
+)
 async def reset_totp_owner(
     tenant_id: uuid.UUID,
     admin: Admin,
