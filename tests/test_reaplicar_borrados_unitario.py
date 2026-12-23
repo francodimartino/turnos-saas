@@ -100,6 +100,19 @@ def _purga(tenant, minutos):
     return {"tenant_id": tenant, "created_at": DESDE + timedelta(minutes=minutos)}
 
 
+def test_las_consultas_toman_los_registros_desde_la_fecha_inclusive(rb):
+    for sql in (rb.SQL_ANONIMIZACIONES, rb.SQL_PURGAS):
+        assert "created_at >= $1" in sql
+        assert "created_at > $1" not in sql
+
+
+def test_un_registro_exactamente_en_la_fecha_desde_entra_al_plan(rb):
+    a = uuid.uuid4()
+    plan = rb.armar_plan(DESDE, [_anon(T1, a, 0)], [_purga(T2, 0)])
+    assert [x.end_customer_id for x in plan.anonimizaciones] == [a]
+    assert [x.tenant_id for x in plan.purgas] == [T2]
+
+
 def test_el_plan_sin_registros_queda_vacio(rb):
     plan = rb.armar_plan(DESDE, [], [])
     assert plan.anonimizaciones == [] and plan.purgas == []

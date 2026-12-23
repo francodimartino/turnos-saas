@@ -46,6 +46,8 @@ insert into public.end_customers (id, tenant_id, name) values
   ('00000000-0000-0000-0000-00000000b451', '00000000-0000-0000-0000-0000000045b1', 'Beto');
 
 -- Sesiones con fechas fijadas a mano (el superusuario puede escribir created_at y ultimo_uso_at)
+-- Un CHECK de la tabla impide que expira_at pase de created_at + 30 días: en una fila, la '4' vence por expira_at y por
+-- el tope a la vez. El tope solo (con expira_at posterior) se aísla llamando a la función, en la prueba 26.
 insert into public.sesiones_web
   (tenant_id, end_customer_id, token_hash, created_at, ultimo_uso_at, expira_at, codigo_verificado_at, revocada_at)
 select '00000000-0000-0000-0000-0000000045a1', '00000000-0000-0000-0000-00000000a451', repeat(t, 64),
