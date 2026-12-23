@@ -264,6 +264,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cuenta/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Solicitar Cambio Email */
+        post: operations["solicitar_cambio_email_cuenta_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cuenta/email/confirmar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirmar Cambio Email */
+        post: operations["confirmar_cambio_email_cuenta_email_confirmar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1145,6 +1179,18 @@ export interface components {
             /** Sin Cliente Identificable */
             sin_cliente_identificable: boolean;
         };
+        /** ConfirmarCambioEmailIn */
+        ConfirmarCambioEmailIn: {
+            /** Token */
+            token: string;
+        };
+        /** ConfirmarCambioEmailOut */
+        ConfirmarCambioEmailOut: {
+            /** Email Cambiado */
+            email_cambiado: boolean;
+            /** Otras Sesiones Cerradas */
+            otras_sesiones_cerradas: boolean;
+        };
         /** CuerpoCallback */
         CuerpoCallback: {
             /**
@@ -1630,6 +1676,20 @@ export interface components {
              * @enum {string}
              */
             siguiente_paso: "verificar_mfa" | "enrolar_mfa" | "listo";
+        };
+        /** SolicitarCambioEmailIn */
+        SolicitarCambioEmailIn: {
+            /** Contrasena Actual */
+            contrasena_actual: string;
+            /** Email Nuevo */
+            email_nuevo: string;
+        };
+        /** SolicitarCambioEmailOut */
+        SolicitarCambioEmailOut: {
+            /** Enviado */
+            enviado: boolean;
+            /** Vigencia Horas */
+            vigencia_horas: number;
         };
         /** StaffItemOut */
         StaffItemOut: {
@@ -2523,6 +2583,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CambiarContrasenaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    solicitar_cambio_email_cuenta_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SolicitarCambioEmailIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolicitarCambioEmailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirmar_cambio_email_cuenta_email_confirmar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmarCambioEmailIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmarCambioEmailOut"];
                 };
             };
             /** @description Validation Error */

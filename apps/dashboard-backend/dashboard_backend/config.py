@@ -35,6 +35,11 @@ Variables:
                            del login (defecto 60; entero >= 1): un login agotado no impide renovar la sesión.
   LOGIN_LIMITE_EMAIL       intentos FALLIDOS por email en la ventana en /auth/login (defecto 5; entero >= 1).
   LOGIN_VENTANA_SEG        ventana de ambos límites en segundos (defecto 900; entero >= 1).
+  RESEND_API_KEY           clave de Resend con la que se envían los emails de la cuenta (el enlace para confirmar el
+                           email nuevo y el aviso al viejo). Obligatoria en producción; en desarrollo, sin ella ni el
+                           remitente, el cambio de email responde 503 `email_no_disponible`.
+  EMAIL_REMITENTE          remitente de esos emails: una dirección @agendemos.ar (o `Nombre <dirección>`) con el dominio
+                           verificado en Resend. Obligatorio en producción y junto con la clave.
   REAUTENTICACION_TOTP_SEG antigüedad máxima, en segundos, del último código TOTP verificado para las acciones que
                            lo exigen (cambiar la contraseña o el email; defecto 300; entre 30 y la inactividad de la
                            sesión). Sin una verificación reciente responden 403 `reautenticacion_requerida` hasta
@@ -56,13 +61,16 @@ from turnos_config import (
     encabezado_ip,
     entero,
     entero_o_none,
+    es_produccion,
     exigir_tls_en_dsn,
     obligatoria,
+    remitente_email,
     samesite,
     texto_opcional,
     validar_origen,
     validar_url_supabase,
 )
+from turnos_email import ConfigEmail
 from turnos_proteccion_login import ConfigIp, LimitesLogin
 from turnos_proteccion_login.limitador import LIMITE_EMAIL_DEFECTO, LIMITE_IP_DEFECTO, VENTANA_SEG_DEFECTO
 from turnos_seguridad_http import ConfigOrigen
@@ -77,6 +85,12 @@ POLITICA_SESION = PoliticaSesion(inactividad_seg=12 * 3600, maximo_seg=7 * 24 * 
 # inactividad de la sesión (después de eso hay que reautenticarse igual).
 REAUTENTICACION_TOTP_MIN_SEG = 30
 REAUTENTICACION_TOTP_MAX_SEG = POLITICA_SESION.inactividad_seg
+
+# Plazos del cliente de email: el pedido del panel espera la respuesta del proveedor, así que el tope es corto.
+TIMEOUT_EMAIL_CONEXION_SEG = 3.0
+TIMEOUT_EMAIL_TOTAL_SEG = 10.0
+TIMEOUT_EMAIL_ESPERA_MAXIMA_SEG = 3.0
+REINTENTOS_EMAIL = 1
 
 __all__ = ["POLITICA_SESION", "Config", "ConfigInvalida"]
 
@@ -98,6 +112,8 @@ class Config:
     turnstile_secret: str = field(default="", repr=False)
     refresco_limite_ip: int = 60
     reautenticacion_totp_seg: int = REAUTENTICACION_TOTP_DEFECTO_SEG
+    # Emails de la cuenta (cambio de email). Sin configuración (app armada a mano) responden 503 `email_no_disponible`.
+    email: ConfigEmail | None = None
     login_limites: LimitesLogin = LimitesLogin(
         por_ip=LIMITE_IP_DEFECTO, por_email=LIMITE_EMAIL_DEFECTO, ventana_seg=VENTANA_SEG_DEFECTO
     )
@@ -160,7 +176,25 @@ class Config:
             origen=origen_cf,
             refresco_limite_ip=entero(entorno.get("LOGIN_LIMITE_REFRESCO"), "LOGIN_LIMITE_REFRESCO", 60),
             reautenticacion_totp_seg=_ventana_reautenticacion(entorno.get("REAUTENTICACION_TOTP_SEG")),
+            email=_config_email(entorno),
         )
+
+
+def _config_email(entorno: Mapping[str, str]) -> ConfigEmail | None:
+    """La config del cliente de email. En producción las dos variables son obligatorias; en desarrollo pueden faltar
+    las dos juntas (sin ellas el cambio de email responde 503), pero no una sola."""
+    if not es_produccion(entorno) and not texto_opcional(entorno, "RESEND_API_KEY"):
+        if texto_opcional(entorno, "EMAIL_REMITENTE"):
+            raise ConfigInvalida("EMAIL_REMITENTE necesita también RESEND_API_KEY")
+        return None
+    return ConfigEmail(
+        api_key=obligatoria(entorno, "RESEND_API_KEY"),
+        remitente=remitente_email(entorno, "EMAIL_REMITENTE"),
+        timeout_conexion=TIMEOUT_EMAIL_CONEXION_SEG,
+        timeout_total=TIMEOUT_EMAIL_TOTAL_SEG,
+        max_reintentos=REINTENTOS_EMAIL,
+        tope_espera=TIMEOUT_EMAIL_ESPERA_MAXIMA_SEG,
+    )
 
 
 def _ventana_reautenticacion(valor: str | None) -> int:

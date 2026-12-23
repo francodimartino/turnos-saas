@@ -925,6 +925,57 @@ async def test_una_corrida_poda_los_datos_web_vencidos_de_negocios_sin_trafico_y
         assert await _contar_web(db_superuser, negocio) == dict.fromkeys(TABLAS_WEB, 1)
 
 
+async def test_una_corrida_informa_las_solicitudes_de_cambio_de_email_vencidas_y_deja_las_vigentes(
+    conectar_como, db_superuser, mundo, caplog
+):
+    a = await mundo.tenant()
+    personas = [uuid.uuid4() for _ in range(3)]
+    await db_superuser.execute("set session_replication_role = replica")
+    try:
+        for persona in personas:
+            await db_superuser.execute(
+                "insert into public.tenant_users (id, tenant_id) values ($1, $2)", persona, a["tenant"]
+            )
+        # dos vencidas hace más de 24 horas (se podan) y una vigente (se queda)
+        for persona, creada, vence in (
+            (personas[0], "interval '4 days'", "interval '3 days'"),
+            (personas[1], "interval '5 days'", "interval '4 days'"),
+            (personas[2], "interval '1 hour'", "interval '-47 hours'"),
+        ):
+            await db_superuser.execute(
+                "insert into public.solicitudes_cambio_email (tenant_id, tenant_user_id, email_nuevo, token_hash, "
+                f"created_at, expira_at) values ($1, $2, $3, $4, now() - {creada}, now() - {vence})",  # noqa: S608
+                a["tenant"],
+                persona,
+                f"nuevo-{persona.hex[:8]}@ejemplo.test",
+                persona.hex * 2,
+            )
+    finally:
+        await db_superuser.execute("set session_replication_role = origin")
+
+    try:
+        with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+            r = await _correr(conectar_como)
+
+        assert r.web_cambios_email_borrados >= 2
+        (resumen,) = [x for x in caplog.records if x.getMessage() == "vencimiento_terminado"]
+        assert resumen.web_cambios_email_borrados == r.web_cambios_email_borrados
+        assert "ejemplo.test" not in caplog.text
+        quedan = await db_superuser.fetchval(
+            "select count(*) from public.solicitudes_cambio_email where tenant_id = $1", a["tenant"]
+        )
+        assert quedan == 1
+        assert (await _correr(conectar_como)).web_cambios_email_borrados == 0
+    finally:
+        # el `mundo` borra el negocio al terminar: antes se van las personas que sembró este test
+        await db_superuser.execute("set session_replication_role = replica")
+        try:
+            await db_superuser.execute("delete from public.solicitudes_cambio_email where tenant_id = $1", a["tenant"])
+            await db_superuser.execute("delete from public.tenant_users where tenant_id = $1", a["tenant"])
+        finally:
+            await db_superuser.execute("set session_replication_role = origin")
+
+
 async def test_sin_datos_web_vencidos_la_poda_no_borra_nada_ni_falla(conectar_como, db_superuser, mundo):
     a = await mundo.tenant()
     await _sembrar_web(db_superuser, a, await mundo.ficha(a), vencidas=0)

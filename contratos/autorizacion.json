@@ -499,6 +499,29 @@
             "proveedor_de_auth"
           ]
         },
+        "POST /cuenta/email": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "Pide cambiar el email de acceso de quien tiene la sesión: guarda una solicitud de un solo uso y manda el enlace de confirmación al email nuevo, sin cambiar nada todavía. Exige la contraseña actual; al owner además un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG (si no, 403 `reautenticacion_requerida`); la contraseña actual incorrecta es 400, no 401. Con tope de pedidos por persona y hora (429) y responde igual con un email libre que con uno que ya es de otra cuenta.",
+          "dependencias": [
+            "proveedor_de_auth",
+            "email"
+          ]
+        },
+        "POST /cuenta/email/confirmar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "Confirma el cambio con el token del enlace y la sesión de quien lo pidió: cambia el email de acceso, cierra las demás sesiones y avisa al email viejo. Un token inexistente o de otra persona o negocio es 400 `solicitud_email_invalida`; vencido o usado, 400 con su código; los intentos fallidos tienen tope (429).",
+          "dependencias": [
+            "proveedor_de_auth",
+            "email",
+            "cambio_email"
+          ]
+        },
         "POST /local/logo": {
           "acceso": [
             "staff",
