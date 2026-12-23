@@ -33,6 +33,15 @@ order by created_at, id
 # deja la constancia en `audit_log` sin los valores originales.
 SQL_ANONIMIZAR = "select public.anonymize_end_customer($1)"
 
+# Toma la fila de la sesión que pide el borrado y no la suelta hasta el final de la transacción. Dos borrados
+# simultáneos con la misma sesión se ordenan acá: el segundo espera al primero y, cuando éste termina (la sesión
+# desaparece con la ficha), no encuentra la fila y responde 401 en vez de repetir la anonimización.
+SQL_BLOQUEAR_SESION = """
+select id from public.sesiones_web
+where id = $1 and tenant_id = $2 and revocada_at is null
+for update
+"""
+
 # Los turnos de la ficha que tienen o pueden tener un evento en Google Calendar con el nombre de la persona: con el id
 # guardado, o confirmados sin id guardado (una creación pudo haber llegado a Google sin que se guardara su id). Al
 # borrar sus datos, el servicio enviador reescribe cada uno anonimizado. Se leen antes de anonimizar, con el contexto

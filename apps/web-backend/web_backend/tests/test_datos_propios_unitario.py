@@ -590,6 +590,23 @@ async def test_no_se_vincula_ni_se_audita_si_no_hay_codigos_por_ligar():
     assert "web_codigos_vinculados" not in _acciones(pool)
 
 
+async def test_si_la_sesion_ya_no_existe_al_tomarla_para_borrar_es_401_y_no_anonimiza_ni_audita_otra_vez():
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    original = pool.conn.fetchrow
+
+    async def sesion_ya_borrada(sql, *args):
+        if sql == consultas_datos.SQL_BLOQUEAR_SESION:
+            return None  # el borrado simultáneo terminó entre la lectura de la sesión y este bloqueo
+        return await original(sql, *args)
+
+    pool.conn.fetchrow = sesion_ya_borrada  # type: ignore[method-assign]
+    r = await http(app).delete(RUTA, headers=_con_origen(token))
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida" and _borrada(r)
+    assert pool.conn.acceso.anonimizados == [] and consultas_datos.SQL_ANONIMIZAR not in pool.conn.sentencias()
+    assert "anonymize_end_customer" not in [a["accion"] for a in pool.conn.acceso.auditoria]
+
+
 async def test_si_la_base_falla_al_borrar_es_503_y_la_sesion_sigue():
     app, pool = app_de_prueba()
     token = await _sesion_abierta(app)
