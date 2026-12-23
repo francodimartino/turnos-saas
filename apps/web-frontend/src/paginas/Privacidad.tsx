@@ -45,6 +45,11 @@ export function Privacidad() {
           fallidos se hacen por hora). No la guardamos en claro: solo queda una huella que no permite recuperar la IP.
         </li>
         <li>
+          <strong>Reportes de un negocio:</strong> si usás &quot;Reportar este negocio&quot;, guardamos el motivo que
+          elegiste y el detalle que escribas, sin tu nombre ni tu email. No incluyas datos personales en el detalle. Para
+          limitar abusos usamos una huella de tu dirección IP, igual que con los códigos.
+        </li>
+        <li>
           <strong>Registro de acciones:</strong> dejamos constancia de las acciones importantes (reservar, cancelar,
           aceptar la política, pedir el borrado) sin guardar en ella tus datos personales.
         </li>

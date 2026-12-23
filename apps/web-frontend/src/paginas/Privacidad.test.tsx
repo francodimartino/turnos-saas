@@ -69,3 +69,11 @@ describe("política de privacidad", () => {
     expect(container.querySelector("script, [style], [onclick]")).toBeNull();
   });
 });
+
+describe("política de privacidad: reportes de un negocio", () => {
+  it("menciona el reporte, qué se guarda y que no se pide identidad", () => {
+    const t = texto();
+    expect(t).toContain("Reportar este negocio");
+    expect(t).toMatch(/sin tu nombre ni tu email/);
+  });
+});
