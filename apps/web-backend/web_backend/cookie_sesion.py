@@ -3,9 +3,8 @@
 Una cookie por negocio: una persona que reserva en dos negocios no pierde la sesión de uno al entrar al otro. El nombre
 lleva un identificador opaco derivado del negocio (un hash, no el id ni el slug), así que mirar los encabezados no
 revela de qué negocio es. Lo que ata la sesión al negocio no es el nombre sino el servidor: busca el token en el
-negocio del pedido, y el de otro negocio no existe ahí (401). Las cookies con el nombre anterior
-(`web_sesion_<id del negocio>`) ya no se leen: esas sesiones quedan sin efecto y la persona entra de nuevo con un
-código; vencen solas a los 30 días. El token nunca va en el cuerpo de una
+negocio del pedido, y el de otro negocio no existe ahí (401). Una cookie con un nombre desconocido se ignora (401).
+El token nunca va en el cuerpo de una
 respuesta. `Path=/` sin `Domain`: la cookie es solo de este servicio. `SameSite=Strict` alcanza porque la web y la
 API son del mismo sitio (`agendemos.ar` y `reservas-api.agendemos.ar`).
 """
