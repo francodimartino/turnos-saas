@@ -22,7 +22,9 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo). Del origen exclusivo de Cloudflare: `ORIGEN_CABECERA_NOMBRE` y
   `ORIGEN_CABECERA_SECRETO` (cabecera secreta que Cloudflare agrega a cada pedido; sin ella, 403, salvo `GET /health`; sin las
   dos el servicio no arranca) y, solo en desarrollo, `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1` (se rechaza en producción). De las reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por
-  hora desde una misma IP en un negocio; defecto 10, entero de 1 a 1000).
+  hora desde una misma IP en un negocio; defecto 10, entero de 1 a 1000). De las denuncias: `REPORTES_EMAIL_DESTINO` (casilla
+  @agendemos.ar que las recibe; defecto `hola@agendemos.ar`) y `REPORTES_LIMITE_IP_HORA` (por hora desde una misma IP,
+  sumando todos los negocios; defecto 5, entero de 1 a 1000).
 - `app.py`: fábrica de la app. Middlewares, de afuera hacia adentro: log de la petición (sin query ni cuerpo), headers de
   seguridad y captura de excepciones (`turnos_seguridad_http`), cabecera secreta de origen (`MiddlewareOrigenVerificado`: 403 sin ella), CORS de un solo origen (`GET`, `POST` y `DELETE`, con
   credenciales por la cookie), límite de cuerpo (`HTTP_MAX_BODY_BYTES`, 16 KiB por defecto), defensa de origen (`MiddlewareOrigen` de
@@ -179,6 +181,16 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   429 `demasiadas_reservas` con `Retry-After`. Se cuenta en la base (`reservas_web_ip`, solo el HMAC de la IP con
   `WEB_CLAVE_HMAC`, una hora de retención) bajo un lock por (negocio, IP), así vale con varias instancias. Cuentan las
   reservas creadas, no los intentos rechazados; una IP desconocida no cuenta.
+- **Denunciar un negocio.** `POST /negocios/{slug}/reportes` (`rutas_reportes.py`, reglas en `reportes.py`) recibe un
+  `motivo` de una lista cerrada (`suplantacion`, `contenido_inapropiado`, `fraude`, `spam`, `otro`), un `texto` de hasta
+  500 caracteres sin HTML ni caracteres de control (obligatorio, de al menos 10, con `otro`) y el token de Turnstile, sin
+  sesión. Envía un email con el negocio, el motivo y el texto a `REPORTES_EMAIL_DESTINO`; no guarda la denuncia ni nada de
+  quien denuncia: lo único que queda en la base es el conteo de los topes, como HMAC de la IP (con la clave
+  `WEB_CLAVE_HMAC` y un dominio propio) en el registro general de la base (`registrar_pedido_codigo_global`, una hora de
+  retención). Topes: `REPORTES_LIMITE_IP_HORA` por IP entre todos los negocios y 2 por IP y negocio; el pasado es 429
+  `demasiados_pedidos` con `Retry-After`, y un pedido rechazado no gasta cupo. Responde 202 `recibida` exista o no el
+  negocio (el tope se cuenta antes de buscarlo y no se envía nada si no existe); si el email falla, 503
+  `envio_no_disponible`, nunca un 500. El aviso nunca nombra a otro negocio.
 - **Auditoría.** Cada escritura deja su fila de `audit_log` con el actor `web` y la ficha como actor: `booking_created`,
   `web_politica_aceptada` y `web_ficha_completada`. La metadata nunca lleva nombre, teléfono ni email.
 - **Entradas.** `nombre` hasta 100 caracteres, `telefono` hasta 30, `inicio` hasta 40, `version_politica` hasta 50 y los ids

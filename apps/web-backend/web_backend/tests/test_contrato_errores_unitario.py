@@ -82,6 +82,7 @@ MOVER = ("post", "/negocios/{slug}/reservas/{reserva_id}/mover")
 HUECOS_DE_TURNO = ("get", "/negocios/{slug}/reservas/{reserva_id}/huecos")
 VER_DATOS = ("get", "/negocios/{slug}/mis-datos")
 BORRAR_DATOS = ("delete", "/negocios/{slug}/mis-datos")
+DENUNCIAR = ("post", "/negocios/{slug}/reportes")
 SALUD = ("get", "/health")
 
 # Los estados no exitosos de cada ruta y los códigos de error que el recorrido tiene que provocar en cada uno.
@@ -139,6 +140,12 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
         **SESION_INVALIDA,
         403: {"origen_no_permitido", "requiere_codigo_reciente"},
     },
+    DENUNCIAR: {
+        **{estado: codigos for estado, codigos in COMUNES.items() if estado != 404},
+        **ORIGEN_AJENO,
+        400: {"turnstile_invalido"},
+        429: {"demasiados_pedidos"},
+    },
     SALUD: {503: {"no_disponible"}},
 }
 
@@ -149,6 +156,7 @@ CUERPOS_VALIDOS: dict[tuple[str, str], Any] = {
     REAUTENTICAR: {"email": EMAIL, "codigo": "123456"},
     RESERVAR: _cuerpo(),
     MOVER: {"inicio": LUNES_11},
+    DENUNCIAR: {"motivo": "fraude", "texto": "Cobra señas y no atiende.", "turnstile_token": "captcha"},
 }
 PARAMS_VALIDOS: dict[tuple[str, str], dict[str, str]] = {
     HUECOS: {
@@ -249,6 +257,13 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     app, _ = _escenario()
     app.state.turnstile.valido = False
     r.append((CODIGOS, await _pedir(http(app))))
+    # Denunciar: 400 si el captcha no pasa y 429 por el tope de la IP (un negocio inexistente responde 202, no 404).
+    app, _ = _escenario()
+    app.state.turnstile.valido = False
+    r.append((DENUNCIAR, await _pedir_a(app, _base(DENUNCIAR))))
+    app, _ = _escenario(limite_reportes_por_ip=1)
+    await _pedir_a(app, _base(DENUNCIAR))
+    r.append((DENUNCIAR, await _pedir_a(app, _base(DENUNCIAR))))
     # 429: tope de códigos por email.
     app, _ = _escenario(limite_codigos_por_email=1)
     await _pedir(http(app))
@@ -339,7 +354,7 @@ CUERPOS_HOSTILES: dict[str, bytes] = {
     "vacio": b"",
     "no_es_objeto": b"[1, 2]",
 }
-CON_CUERPO = [CODIGOS, SESION, REAUTENTICAR, RESERVAR, MOVER]
+CON_CUERPO = [CODIGOS, SESION, REAUTENTICAR, RESERVAR, MOVER, DENUNCIAR]
 
 
 async def _hostiles() -> list[tuple[tuple[str, str], str, httpx.Response]]:
@@ -530,7 +545,7 @@ async def test_los_cuerpos_hostiles_dan_422_o_401_y_nunca_500():
             # última) o un cuerpo que supera el tope.
             assert o.estado in {202, 413} or (o.estado == 401), (ruta, nombre, o.estado)
     # No UTF-8 en las rutas con modelo de FastAPI: 422 y no el 400 genérico.
-    for ruta in (CODIGOS, SESION, REAUTENTICAR):
+    for ruta in (CODIGOS, SESION, REAUTENTICAR, DENUNCIAR):
         r = next(r for q, n, r in hostiles if q == ruta and n == "no_utf8")
         assert r.status_code == 422 and r.json()["detail"]["codigo"] == "parametros_invalidos"
 

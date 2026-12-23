@@ -14,11 +14,13 @@ from pydantic import BaseModel
 
 from web_backend import (
     esquemas_acceso,
+    esquemas_reportes,
     esquemas_reservas,
     rutas_acceso,
     rutas_cambios,
     rutas_datos,
     rutas_negocio,
+    rutas_reportes,
     rutas_reservas,
 )
 from web_backend.tests.soporte import app_de_prueba, http
@@ -52,7 +54,10 @@ CUERPOS_DECLARADOS: dict[tuple[str, str], type[BaseModel]] = {
     ("post", "/negocios/{slug}/codigos"): esquemas_acceso.PedirCodigoIn,
     ("post", "/negocios/{slug}/sesion"): esquemas_acceso.IniciarSesionIn,
     ("post", "/negocios/{slug}/sesion/reautenticar"): esquemas_acceso.ReautenticarIn,
+    ("post", "/negocios/{slug}/reportes"): esquemas_reportes.DenunciaIn,
 }
+# Rutas que responden igual exista o no el negocio: nunca dan 404 por el slug.
+RUTAS_SIN_404 = {"/negocios/{slug}/reportes"}
 FORMAS_DE_ERROR = {"ErrorOut", "ErrorParametrosOut", "ErrorFueraDePlazoOut", "ErrorRedirigidoOut"}
 
 
@@ -75,6 +80,7 @@ def _rutas(app) -> list[APIRoute]:
         rutas_cambios.router,
         rutas_datos.router,
         rutas_negocio.router,
+        rutas_reportes.router,
         rutas_reservas.router,
     ):
         rutas += [r for r in router.routes if isinstance(r, APIRoute)]
@@ -114,7 +120,7 @@ def _modelos_de_respuesta(op: dict, esquemas: dict, *, errores: bool) -> set[str
 def test_las_rutas_recorridas_son_las_del_contrato(app, contrato):
     recorridas = {(m.lower(), r.path) for r in _rutas(app) for m in r.methods if m != "HEAD"}
     assert recorridas == {(m, ruta) for m, ruta, _ in _operaciones(contrato)}
-    assert len(recorridas) == 15
+    assert len(recorridas) == 16
 
 
 def test_toda_ruta_declara_su_modelo_de_respuesta(app):
@@ -208,6 +214,8 @@ def test_toda_ruta_declara_sus_errores_comunes(contrato):
             continue
         declarados = {int(e) for e in op["responses"]}
         comunes = {404, 413, 414, 422, 500, 503}
+        if ruta in RUTAS_SIN_404:
+            comunes.discard(404)
         if metodo in {"post", "delete"}:
             comunes.add(403)
         assert comunes <= declarados, f"{metodo} {ruta}: faltan {sorted(comunes - declarados)}"

@@ -73,6 +73,59 @@
         "title": "CodigoPedidoOut",
         "type": "object"
       },
+      "DenunciaIn": {
+        "additionalProperties": false,
+        "properties": {
+          "motivo": {
+            "enum": [
+              "suplantacion",
+              "contenido_inapropiado",
+              "fraude",
+              "spam",
+              "otro"
+            ],
+            "title": "Motivo",
+            "type": "string"
+          },
+          "texto": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Texto",
+            "type": "string"
+          },
+          "turnstile_token": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnstile Token"
+          }
+        },
+        "required": [
+          "motivo"
+        ],
+        "title": "DenunciaIn",
+        "type": "object"
+      },
+      "DenunciaOut": {
+        "properties": {
+          "estado": {
+            "const": "recibida",
+            "title": "Estado",
+            "type": "string"
+          }
+        },
+        "required": [
+          "estado"
+        ],
+        "title": "DenunciaOut",
+        "type": "object"
+      },
       "DetalleErrorOut": {
         "properties": {
           "codigo": {
@@ -1905,6 +1958,154 @@
         "summary": "Ver Mis Turnos",
         "tags": [
           "reservas"
+        ]
+      }
+    },
+    "/negocios/{slug}/reportes": {
+      "post": {
+        "operationId": "denunciar_negocio_negocios__slug__reportes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DenunciaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DenunciaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El captcha no es válido."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Denunciar Negocio Negocios  Slug  Reportes Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Denunciar Negocio",
+        "tags": [
+          "denuncias"
         ]
       }
     },

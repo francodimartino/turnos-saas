@@ -43,6 +43,7 @@ from web_backend.rutas_acceso import router as router_acceso
 from web_backend.rutas_cambios import router as router_cambios
 from web_backend.rutas_datos import router as router_datos
 from web_backend.rutas_negocio import router as router_negocio
+from web_backend.rutas_reportes import router as router_reportes
 from web_backend.rutas_reservas import router as router_reservas
 
 SERVICIO = "web-backend"
@@ -254,6 +255,7 @@ def crear_app(
     app.include_router(router_reservas)
     app.include_router(router_cambios)
     app.include_router(router_datos)
+    app.include_router(router_reportes)
 
     # El último en agregarse es el más externo:
     # logs > headers > cabecera de origen > CORS > límite de body > origen > cuerpo en lecturas > URL > rutas.

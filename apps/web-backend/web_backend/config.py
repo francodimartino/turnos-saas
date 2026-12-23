@@ -42,6 +42,11 @@ Acceso de clientes con código por email (ARCHITECTURE.md §2.12):
 Reservas (ARCHITECTURE.md §2.12):
   RESERVAS_LIMITE_IP_HORA  reservas que se pueden crear por hora desde una misma IP en un negocio (defecto 10; entero
                            1 a 1000). Se cuenta en la base, así vale con varias instancias.
+Denuncias de un negocio (ARCHITECTURE.md §2.12):
+  REPORTES_EMAIL_DESTINO   casilla de la plataforma que recibe las denuncias: una dirección @agendemos.ar sola (defecto
+                           `hola@agendemos.ar`).
+  REPORTES_LIMITE_IP_HORA  denuncias que se pueden enviar por hora desde una misma IP, sumando todos los negocios
+                           (defecto 5; entero 1 a 1000).
 Un valor inválido (no numérico, 0, negativo, origen con comodín o ruta, clave demasiado corta) impide arrancar.
 """
 
@@ -79,6 +84,9 @@ LIMITE_CODIGOS_MAXIMO = 1000
 LIMITE_FALLOS_IP_CODIGO_DEFECTO = 3
 LIMITE_FALLOS_IP_HORA_DEFECTO = 20
 LIMITE_RESERVAS_IP_DEFECTO = 10
+LIMITE_REPORTES_IP_DEFECTO = 5
+REPORTES_DESTINO_DEFECTO = "hola@agendemos.ar"
+DOMINIO_DE_LA_PLATAFORMA = "agendemos.ar"
 PROXIES_CONFIABLES_DEFECTO = 1
 # Plazos explícitos de las llamadas externas del pedido de un código (el pedido espera a ambas con la persona delante).
 TIMEOUT_EMAIL_CONEXION_SEG = 3.0
@@ -122,6 +130,18 @@ def _validar_limites_de_fallos(por_codigo: int, por_hora: int) -> None:
         raise ConfigInvalida(f"CODIGO_LIMITE_FALLOS_IP_HORA debe estar entre 1 y {LIMITE_CODIGOS_MAXIMO}")
 
 
+def _destino_de_reportes(entorno: Mapping[str, str]) -> str:
+    valor = (entorno.get("REPORTES_EMAIL_DESTINO") or "").strip() or REPORTES_DESTINO_DEFECTO
+    _validar_destino_de_reportes(valor)
+    return valor
+
+
+def _validar_destino_de_reportes(valor: str) -> None:
+    local, arroba, host = valor.partition("@")
+    if not local or not arroba or host.lower() != DOMINIO_DE_LA_PLATAFORMA or any(c in valor for c in " <>,;\r\n"):
+        raise ConfigInvalida(f"REPORTES_EMAIL_DESTINO debe ser una dirección @{DOMINIO_DE_LA_PLATAFORMA}")
+
+
 def _clave_hmac(entorno: Mapping[str, str]) -> str:
     clave = obligatoria(entorno, "WEB_CLAVE_HMAC")
     if len(clave) < MIN_LARGO_CLAVE_HMAC:
@@ -144,6 +164,8 @@ class Config:
     limite_fallos_por_ip_codigo: int = LIMITE_FALLOS_IP_CODIGO_DEFECTO
     limite_fallos_por_ip_hora: int = LIMITE_FALLOS_IP_HORA_DEFECTO
     limite_reservas_por_ip: int = LIMITE_RESERVAS_IP_DEFECTO
+    limite_reportes_por_ip: int = LIMITE_REPORTES_IP_DEFECTO
+    reportes_destino: str = REPORTES_DESTINO_DEFECTO
     supabase_url: str | None = None
     statement_cache_size: int | None = None
     max_body_bytes: int = LIMITE_BODY_DEFECTO
@@ -153,6 +175,9 @@ class Config:
         # También al construirla a mano: ninguna combinación inválida llega a funcionar.
         _validar_limite_total_de_codigos(self.limite_codigos_por_email, self.limite_codigos_por_email_total)
         _validar_limites_de_fallos(self.limite_fallos_por_ip_codigo, self.limite_fallos_por_ip_hora)
+        _validar_destino_de_reportes(self.reportes_destino)
+        if not 1 <= self.limite_reportes_por_ip <= LIMITE_CODIGOS_MAXIMO:
+            raise ConfigInvalida(f"REPORTES_LIMITE_IP_HORA debe estar entre 1 y {LIMITE_CODIGOS_MAXIMO}")
 
     @classmethod
     def desde_entorno(cls, entorno: Mapping[str, str]) -> "Config":
@@ -210,6 +235,8 @@ class Config:
                 LIMITE_FALLOS_IP_HORA_DEFECTO,
             ),
             limite_reservas_por_ip=_limite_por_hora(entorno, "RESERVAS_LIMITE_IP_HORA", LIMITE_RESERVAS_IP_DEFECTO),
+            limite_reportes_por_ip=_limite_por_hora(entorno, "REPORTES_LIMITE_IP_HORA", LIMITE_REPORTES_IP_DEFECTO),
+            reportes_destino=_destino_de_reportes(entorno),
             supabase_url=validar_url_supabase(url) if url else None,
             statement_cache_size=entero_o_none(entorno.get("DB_STATEMENT_CACHE_SIZE"), "DB_STATEMENT_CACHE_SIZE"),
             max_body_bytes=entero(entorno.get("HTTP_MAX_BODY_BYTES"), "HTTP_MAX_BODY_BYTES", LIMITE_BODY_DEFECTO),

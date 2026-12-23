@@ -72,6 +72,20 @@
             "email"
           ]
         },
+        "POST /negocios/{slug}/reportes": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "nota": "Denuncia un negocio sin sesión; Turnstile y topes por IP, y no guarda datos de quien denuncia. Responde igual exista o no el negocio.",
+          "dependencias": [
+            "turnstile_caido",
+            "turnstile_rechaza",
+            "email"
+          ]
+        },
         "POST /negocios/{slug}/reservas": {
           "acceso": [
             "cliente_web"
