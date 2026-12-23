@@ -884,7 +884,8 @@
         "POST /tenants/{tenant_id}/slug": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Acción crítica: además de aal2 exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; si no, 403 `reautenticacion_requerida`."
         },
         "POST /tenants/{tenant_id}/suspender": {
           "acceso": [
@@ -894,7 +895,8 @@
         "PUT /settings/{clave}": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Acción crítica: además de aal2 exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; si no, 403 `reautenticacion_requerida`."
         },
         "PUT /tenants/{tenant_id}/facturacion": {
           "acceso": [
@@ -904,7 +906,8 @@
         "PUT /tenants/{tenant_id}/integraciones/{tipo}": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Acción crítica: además de aal2 exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; si no, 403 `reautenticacion_requerida`."
         }
       }
     },

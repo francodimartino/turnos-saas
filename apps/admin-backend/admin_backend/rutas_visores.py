@@ -174,7 +174,7 @@ async def integraciones_calendar_sin_uso(
     ]
 
 
-@router.put("/tenants/{tenant_id}/integraciones/{tipo}")
+@router.put("/tenants/{tenant_id}/integraciones/{tipo}", dependencies=[Depends(totp_reciente)])
 async def cargar_integracion(
     tenant_id: uuid.UUID, tipo: str, datos: IntegracionIn, admin: Admin, obtener_pool: Pool
 ) -> pa.ResultadoIntegracion:
