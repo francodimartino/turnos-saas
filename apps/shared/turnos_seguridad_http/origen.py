@@ -12,7 +12,9 @@ Variables:
                            `turnos_config.es_produccion`). Sin las dos primeras y sin esta, el servicio no arranca.
 
 El secreto nunca se registra: no está en el `repr` de la configuración, el middleware no loguea valores de cabeceras
-y la cabecera se quita del pedido antes de que llegue a las rutas (y con ello a cualquier captura de Sentry).
+y la cabecera se quita del pedido antes de que llegue a las rutas. Eso no alcanza para Sentry, cuyo SDK puede capturar
+el pedido original: por eso `para_sentry` entrega (nombre, secreto) a `iniciar_sentry`, y su `before_send` quita esa
+cabecera y todo valor igual al secreto.
 `/health` queda exento (solo GET/HEAD, ruta exacta): la plataforma lo consulta directo, sin pasar por Cloudflare.
 """
 
@@ -54,6 +56,11 @@ class ConfigOrigen:
     nombre: str = ""
     secreto: str = field(default="", repr=False)
     activo: bool = False
+
+    @property
+    def para_sentry(self) -> tuple[str, str] | None:
+        """(nombre, secreto) para que Sentry los quite de los eventos; `None` con la verificación desactivada."""
+        return (self.nombre, self.secreto) if self.activo else None
 
     @classmethod
     def desactivada(cls) -> "ConfigOrigen":

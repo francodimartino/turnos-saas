@@ -318,7 +318,9 @@ async def test_el_log_de_acceso_no_lleva_cookies_ni_tokens():
 
 def test_crear_app_inicia_sentry_y_logging_con_el_nombre_del_servicio(monkeypatch):
     llamadas = []
-    monkeypatch.setattr("dashboard_backend.app.iniciar_sentry", lambda dsn, servicio: llamadas.append((dsn, servicio)))
+    monkeypatch.setattr(
+        "dashboard_backend.app.iniciar_sentry", lambda dsn, servicio, **_: llamadas.append((dsn, servicio))
+    )
     monkeypatch.setattr("dashboard_backend.app.configurar_logging", lambda *a, **k: llamadas.append("logging"))
     crear_app(
         config_prueba(sentry_dsn="https://clave@o0.ingest.sentry.io/1"),

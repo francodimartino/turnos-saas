@@ -1,7 +1,9 @@
 """Sentry sin datos personales (ARCHITECTURE.md §6.1): los datos viven en EE.UU."""
 
 import copy
+import hmac
 import re
+from functools import partial
 from typing import Any
 
 import sentry_sdk
@@ -33,21 +35,66 @@ def _es_clave_con_ip(clave: Any) -> bool:
     return isinstance(clave, str) and _CLAVE_CON_IP.search(clave.lower()) is not None
 
 
-def sentry_before_send(evento: Any, hint: Any = None) -> Any:
+def _normal(nombre: str) -> str:
+    return nombre.lower().replace("_", "-")
+
+
+def _es_el_secreto(valor: Any, secreto: bytes) -> bool:
+    """Compara en tiempo constante, sin registrar nada del valor."""
+    return isinstance(valor, str) and hmac.compare_digest(valor.encode("utf-8", "replace"), secreto)
+
+
+def _sin_cabecera_secreta(valor: Any, nombre: str, secreto: bytes) -> Any:
+    """Quita, en cualquier nivel, la cabecera de nombre `nombre` (el operador lo elige, ningún denylist lo conoce) y
+    todo valor igual al secreto aunque venga bajo otro nombre."""
+    if isinstance(valor, dict):
+        return {
+            k: _sin_cabecera_secreta(v, nombre, secreto)
+            for k, v in valor.items()
+            if not (isinstance(k, str) and _normal(k) == nombre) and not _es_el_secreto(v, secreto)
+        }
+    if isinstance(valor, list | tuple):
+        return [
+            _sin_cabecera_secreta(v, nombre, secreto)
+            for v in valor
+            if not (
+                isinstance(v, list | tuple)
+                and len(v) == 2
+                and ((isinstance(v[0], str) and _normal(v[0]) == nombre) or _es_el_secreto(v[1], secreto))
+            )
+            and not _es_el_secreto(v, secreto)
+        ]
+    return valor
+
+
+def sentry_before_send(evento: Any, hint: Any = None, *, cabecera_secreta: tuple[str, str] | None = None) -> Any:
     """Copia del evento sin teléfono, nombre, channel_user_id ni cuerpos de mensajes (cualquier nivel), sin los
     encabezados del pedido que llevan la IP del cliente, y con teléfonos, emails e IPv4 dentro de textos reemplazados
-    por '[filtrado]'."""
+    por '[filtrado]'. Con `cabecera_secreta=(nombre, valor)` quita además esa cabecera del pedido y todo valor igual
+    al secreto."""
     copia = copy.deepcopy(evento)
     if isinstance(copia, dict) and "request" in copia:
         copia["request"] = _sin_ip_del_cliente(copia["request"])
+        if cabecera_secreta:
+            nombre, secreto = cabecera_secreta
+            copia["request"] = _sin_cabecera_secreta(copia["request"], _normal(nombre), secreto.encode("utf-8"))
     return limpiar_valor(copia)
 
 
-def iniciar_sentry(dsn: str | None, servicio: str, *, cuerpos_de_pedidos: bool = True) -> bool:
+def iniciar_sentry(
+    dsn: str | None,
+    servicio: str,
+    *,
+    cuerpos_de_pedidos: bool = True,
+    cabecera_secreta: tuple[str, str] | None = None,
+) -> bool:
     """Inicializa Sentry. Con DSN vacío no hace nada (dev/test). Devuelve si inicializó.
 
     Con `cuerpos_de_pedidos=False` el evento nunca lleva el cuerpo del pedido: un servicio público que recibe emails,
     códigos y tokens de captcha en el cuerpo no puede depender de que cada clave esté en `PII_CAMPOS`.
+
+    `cabecera_secreta=(nombre, valor)` es la cabecera de origen exclusivo de Cloudflare: su nombre lo elige el operador,
+    así que ninguna lista fija la cubre; `before_send` la quita del pedido (y todo valor igual al secreto).
     """
     if not dsn:
         return False
@@ -58,7 +105,9 @@ def iniciar_sentry(dsn: str | None, servicio: str, *, cuerpos_de_pedidos: bool =
         dsn=dsn,
         send_default_pii=False,
         include_local_variables=False,
-        before_send=sentry_before_send,
+        before_send=partial(sentry_before_send, cabecera_secreta=cabecera_secreta)
+        if cabecera_secreta
+        else sentry_before_send,
         server_name=servicio,
         **opciones,
     )

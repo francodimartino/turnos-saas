@@ -136,7 +136,9 @@ def crear_app(
     if configurar_observabilidad:
         configurar_logging()
         # Los cuerpos de los pedidos llevan email, código y token de captcha: no viajan a Sentry.
-        iniciar_sentry(config.sentry_dsn, SERVICIO, cuerpos_de_pedidos=False)
+        iniciar_sentry(
+            config.sentry_dsn, SERVICIO, cuerpos_de_pedidos=False, cabecera_secreta=config.origen.para_sentry
+        )
 
     contenedor = _ContenedorPool(pool)
     pool_inyectado = pool is not None

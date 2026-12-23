@@ -122,7 +122,7 @@ def crear_app(
 ) -> FastAPI:
     if configurar_observabilidad:
         configurar_logging()
-        iniciar_sentry(config.sentry_dsn, SERVICIO)
+        iniciar_sentry(config.sentry_dsn, SERVICIO, cabecera_secreta=config.origen.para_sentry)
 
     contenedor = _ContenedorPool(pool)
     pool_inyectado = pool is not None
