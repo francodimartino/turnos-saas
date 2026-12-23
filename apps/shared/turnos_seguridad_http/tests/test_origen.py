@@ -85,6 +85,12 @@ def test_con_variables_y_excepcion_en_desarrollo_gana_la_excepcion_explicita():
     assert ConfigOrigen.desde_entorno(_entorno(ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO="1")).activo is False
 
 
+def test_para_sentry_entrega_nombre_y_secreto_solo_si_esta_activa():
+    assert ConfigOrigen.desde_entorno(_entorno()).para_sentry == (NOMBRE.lower(), SECRETO)
+    assert ConfigOrigen.desde_entorno({"ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO": "1"}).para_sentry is None
+    assert ConfigOrigen().para_sentry is None
+
+
 # --- middleware ------------------------------------------------------------------------------------------------
 
 
