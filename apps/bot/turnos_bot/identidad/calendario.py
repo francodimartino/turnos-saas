@@ -20,6 +20,7 @@ from platform_secrets import crear_almacen
 from platform_tenancy import tenant_tx
 from turnos_negocio.calendario import TEXTO_EVENTO_ANONIMIZADO
 
+from turnos_bot.compartido import crear_cliente_http
 from turnos_bot.despachador import AccionPosterior, Recursos
 
 logger = logging.getLogger("bot.identidad.calendario")
@@ -78,7 +79,7 @@ async def _limpiar(recursos: Recursos, tenant_id: uuid.UUID, objetivos: list[Any
         return fallidos
     fabrica = recursos.fabrica_calendario or fabrica_calendario_deshabilitada
     propio = recursos.cliente_http is None
-    cliente = httpx.AsyncClient(timeout=15.0) if propio else recursos.cliente_http
+    cliente = crear_cliente_http(recursos.base_url_telegram) if propio else recursos.cliente_http
     try:
         # El almacén de secretos usa la conexión: se mantiene la transacción con el contexto de tenant abierta.
         async with tenant_tx(recursos.pool, tenant_id) as conn:

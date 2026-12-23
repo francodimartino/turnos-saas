@@ -297,7 +297,10 @@ desde el dashboard, no Franco (§2.11.5).
   caracteres) no arranca y el error nombra la variable. El entorno no se vuelve a leer por request.
 - **Cliente HTTP y tokens de Calendar:** un solo `httpx.AsyncClient` por app (abierto y cerrado en el lifespan) y una
   caché de tokens de acceso por proceso, ambos dentro de `ProveedorCalendario` (`app.state.calendario`, la fábrica que
-  reciben los routers). Solo el servicio liviano se arma por operación, con la conexión de la transacción.
+  reciben los routers). Solo el servicio liviano se arma por operación, con la conexión de la transacción. El cliente
+  HTTP sale por `TransporteSeguro` con los hosts de Google: otro host, una IP privada (también si el DNS de un host
+  permitido resuelve a una) o una redirección fallan sin enviar el pedido y Calendar lo trata como una falla de red
+  (`ErrorRedCalendar`), nunca como un 500.
 - **Cookie en el callback:** el `GET` llega por una navegación desde google.com y con `COOKIE_SAMESITE=strict` el navegador
   no manda la cookie de sesión (401). O se corre con `lax`, o la `GOOGLE_OAUTH_REDIRECT_URI` apunta a una página del
   dashboard que hace el `POST /calendar/callback` (mismo sitio, sí lleva cookie).
