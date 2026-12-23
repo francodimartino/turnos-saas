@@ -10,6 +10,8 @@ por hecho:
                              ficha de la sesión)
   acceso_denegado            el 401 `sesion_invalida`, el 403 `requiere_codigo_reciente` y el 404 de un turno ajeno
                              (los emite el manejador de errores de `app.py`; actor: la ficha de la sesión, si la hay)
+                             y el 403 de `MiddlewareOrigen` y de la cabecera secreta de Cloudflare (los emiten esos
+                             middlewares, antes de llegar a una ruta: recurso `origen`, sin actor)
   borrado_datos              el borrado de los propios datos, hecho o fallido
   pedido_codigo              cada pedido de código de ingreso que llega, antes de verificar el captcha (alimenta la
                              alerta de pico de pedidos; actor: el email, seudonimizado)
