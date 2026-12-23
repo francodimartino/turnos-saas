@@ -352,3 +352,18 @@ async def test_un_catalogo_que_supera_el_tope_se_corta_y_se_avisa_sin_datos(capl
     avisos = [x for x in caplog.records if x.getMessage() == "catalogo_truncado"]
     assert len(avisos) == 1 and avisos[0].count == consultas.TOPE_FILAS_CATALOGO
     assert "S0" not in caplog.text and "Estética" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "direccion",
+    ["Visitá https://ejemplo.com", "www.ejemplo.com", '<a href="https://x.test">acá</a>', "ｅｊｅｍｐｌｏ．ｃｏｍ"],
+)
+async def test_una_direccion_guardada_con_links_sale_tal_cual_como_texto(direccion):
+    # La regla contra links rige al guardar (dashboard); lo ya guardado no se oculta ni se reescribe: es texto plano
+    # que la web muestra sin enlazar. Nunca es un error.
+    app, pool = app_de_prueba()
+    pool.conn.negocio = {**pool.conn.negocio, "direccion": direccion}
+    r = await http(app).get("/negocios/sol")
+    assert r.status_code == 200
+    assert r.json()["direccion"] == direccion
+    assert r.headers["content-type"].startswith("application/json")

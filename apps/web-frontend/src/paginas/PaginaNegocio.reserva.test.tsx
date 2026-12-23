@@ -93,6 +93,17 @@ describe("página del negocio: encabezado y datos", () => {
     expect(document.querySelector(".direccion")).toBeNull();
   });
 
+  it("una dirección ya guardada con links o HTML se muestra como texto, sin enlazar", async () => {
+    const direccion = 'Visitá https://ejemplo.com o www.ejemplo.com <a href="https://x.test">acá</a>';
+    instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioDePrueba({ direccion }) }] });
+    abrir();
+    const linea = await screen.findByText(direccion);
+    expect(linea).toBeInTheDocument();
+    expect(document.querySelector(".direccion")).toHaveTextContent(direccion);
+    expect(document.querySelector(".direccion a")).toBeNull();
+    expect(document.querySelector(".direccion [href]")).toBeNull();
+  });
+
   it("un nombre larguísimo y muchos servicios se muestran completos", async () => {
     const nombre = "Peluquería y Estética Integral de la Señora María Esperanza Fernández de la Vega y Asociados";
     const servicios = Array.from({ length: 30 }, (_, i) => ({

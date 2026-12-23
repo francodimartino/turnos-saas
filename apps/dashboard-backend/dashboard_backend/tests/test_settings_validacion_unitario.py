@@ -187,3 +187,58 @@ async def test_campos_monetarios_rechazan_no_finitos(entorno, literal, metodo, r
     r = await _crudo(app, metodo, ruta, plantilla.replace("LIT", literal).encode(), h)
     assert r.status_code == 422, r.text
     assert conn.escrituras() == []
+
+
+DIRECCIONES_CON_ENLACE = [
+    "<b>Calle 1</b>",
+    "http://ejemplo.com",
+    "HTTPS://EJEMPLO.COM",
+    "www.ejemplo.com",
+    "ejemplo.com",
+    "mailto:a@ejemplo.com",
+    "ｗｗｗ．ｅｊｅｍｐｌｏ．ｃｏｍ",
+    "аpp.com",
+    "ejem\u200bplo.com",
+]
+
+
+@pytest.mark.parametrize("texto", DIRECCIONES_CON_ENLACE)
+async def test_una_direccion_con_html_o_links_es_422_con_su_codigo_y_no_escribe(entorno, texto):  # noqa: F811
+    app, conn = entorno
+    conn.fila = {"settings": {}}
+    r = await _pedir(app, "PATCH", "/local/settings", {"settings": {"local_direccion": texto}})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["codigo"] == "texto_publico_invalido"
+    assert "local_direccion" in r.json()["detail"]["mensaje"]
+    assert texto not in r.text
+    assert conn.escrituras() == []
+
+
+@pytest.mark.parametrize("texto", ["Av. Corrientes 1234, piso 2", "", "x" * 500, "Local 3: lunes a viernes"])
+async def test_una_direccion_normal_se_guarda(entorno, texto):  # noqa: F811
+    app, conn = entorno
+    conn.fila = {"settings": {}}
+    r = await _pedir(app, "PATCH", "/local/settings", {"settings": {"local_direccion": texto}})
+    assert r.status_code == 200, r.text
+
+
+async def test_la_direccion_con_link_no_impide_cambiar_otras_claves_ni_borrarla(entorno):  # noqa: F811
+    app, conn = entorno
+    conn.fila = {"settings": {"local_direccion": "https://viejo.example"}}
+    assert (await _pedir(app, "PATCH", "/local/settings", {"settings": {"booking_max_per_hour": 3}})).status_code == 200
+    assert (await _pedir(app, "PATCH", "/local/settings", {"settings": {"local_direccion": None}})).status_code == 200
+
+
+async def test_un_texto_de_otro_tipo_en_la_direccion_sigue_siendo_el_422_de_siempre(entorno):  # noqa: F811
+    app, conn = entorno
+    conn.fila = {"settings": {}}
+    r = await _pedir(app, "PATCH", "/local/settings", {"settings": {"local_direccion": ["http://x.com"]}})
+    assert r.status_code == 422
+    assert conn.escrituras() == []
+
+
+async def test_los_links_en_otras_claves_no_son_de_esta_regla(entorno):  # noqa: F811
+    app, conn = entorno
+    conn.fila = {"settings": {}}
+    r = await _pedir(app, "PATCH", "/local/settings", {"settings": {"local_contacto": "https://wa.me/5491100000000"}})
+    assert r.status_code == 200, r.text

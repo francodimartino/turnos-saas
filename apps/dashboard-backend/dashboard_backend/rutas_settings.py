@@ -2,6 +2,7 @@
 
   GET   /local/settings    cualquier staff activo del tenant (con `logo_url`, la URL pública del logo guardado)
   PATCH /local/settings    manage_schedule   (no admite `logo_ruta`, ni con null: 422 `logo_no_editable`)
+  Una dirección (`local_direccion`) con HTML, links o direcciones web: 422 `texto_publico_invalido`.
 
 Body del PATCH: `{"settings": {...}}`, una mezcla de primer nivel: cada clave enviada reemplaza a la existente y
 `null` la elimina; lo que no se menciona queda como está. Guarda datos del local para el bot (dirección, horarios,
@@ -64,6 +65,8 @@ async def modificar_settings(datos: SettingsParche, tx: GestionaAgenda) -> Any:
         raise no_encontrado("El local") from None
     except settings_local.ErrorSettingInvalido as e:
         raise HTTPException(status_code=422, detail={"codigo": "settings_invalidos", "mensaje": str(e)}) from None
+    except settings_local.ErrorTextoPublicoInvalido as e:
+        raise error_http(422, "texto_publico_invalido", str(e)) from None
     except settings_local.ErrorSettingsDemasiadoGrandes:
         raise HTTPException(
             status_code=422,
