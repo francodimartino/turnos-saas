@@ -68,7 +68,7 @@ from turnos_negocio import (
 
 from web_backend import consultas_acceso as sql_acceso
 from web_backend.esquemas_reservas import PATRON_UUID
-from web_backend.huecos import MAX_DIAS_ADELANTE
+from web_backend.huecos import ErrorHuecos, anticipacion_del_negocio
 
 CANAL: Literal["web"] = "web"
 RESULTADO_MOVIDO = "movido"
@@ -133,7 +133,23 @@ class AnticipacionInsuficiente(ErrorCambio):
 
 class FechaFueraDeRango(ErrorCambio):
     codigo = "fecha_fuera_de_rango"
-    mensaje = f"Solo se puede mover un turno hasta {MAX_DIAS_ADELANTE} días adelante."
+
+    def __init__(self, dias: int) -> None:
+        super().__init__(f"más allá de {dias} días")
+        self.mensaje = f"Solo se puede mover un turno hasta {dias} días adelante."
+
+
+class AnticipacionNoDisponible(ErrorCambio):
+    estado = 503
+    codigo = "anticipacion_maxima_no_disponible"
+    mensaje = "No pudimos hacerlo en este momento. Probá de nuevo en unos segundos."
+    espera_seg = ESPERA_REINTENTO_SEG
+
+
+class NegocioInexistente(ErrorCambio):
+    estado = 404
+    codigo = "negocio_inexistente"
+    mensaje = "El negocio no existe."
 
 
 class HorarioSinCambio(ErrorCambio):
@@ -179,11 +195,17 @@ def parsear_id(texto: str) -> uuid.UUID:
     return uuid.UUID(texto)
 
 
-def exigir_fecha_en_rango(inicio: datetime, ahora: datetime) -> None:
-    """Nadie mueve un turno a una fecha que el negocio no deja reservar (`FechaFueraDeRango`)."""
-    limite = ahora.astimezone(ZONA_HORARIA).date() + timedelta(days=MAX_DIAS_ADELANTE)
-    if inicio.astimezone(ZONA_HORARIA).date() > limite:
-        raise FechaFueraDeRango
+async def exigir_fecha_en_rango(conn: Any, tenant_id: uuid.UUID, inicio: datetime, ahora: datetime) -> None:
+    """Nadie mueve un turno a una fecha que el negocio no deja reservar (`FechaFueraDeRango`).
+
+    El límite es el del negocio, leído en el momento: un cambio del owner rige desde el siguiente pedido.
+    """
+    try:
+        dias = await anticipacion_del_negocio(conn, tenant_id)
+    except ErrorHuecos as error:
+        raise (NegocioInexistente() if error.estado == 404 else AnticipacionNoDisponible()) from None
+    if inicio.astimezone(ZONA_HORARIA).date() > ahora.astimezone(ZONA_HORARIA).date() + timedelta(days=dias):
+        raise FechaFueraDeRango(dias)
 
 
 async def fijar_actor(conn: Any, ficha_id: uuid.UUID) -> None:
@@ -252,7 +274,7 @@ async def mover(
     ahora: datetime,
 ) -> TurnoMovidoPropio:
     """Mueve el turno de la ficha a `nuevo_inicio` (misma duración y profesional), directo o pidiendo aprobación."""
-    exigir_fecha_en_rango(nuevo_inicio, ahora)
+    await exigir_fecha_en_rango(conn, tenant_id, nuevo_inicio, ahora)
     await fijar_actor(conn, ficha_id)
     try:
         movido = await mover_revalidando(

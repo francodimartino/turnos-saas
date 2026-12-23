@@ -110,6 +110,13 @@ async def ver_negocio(slug: Slug, request: Request, pool: Pool, config: Configur
     )
 
 
+def _http_huecos(error: huecos.ErrorHuecos):
+    http = error_http(error.estado, error.codigo, error.mensaje)
+    if error.espera_seg is not None:
+        http.headers = {"Retry-After": str(error.espera_seg)}
+    return http
+
+
 @router.get("/negocios/{slug}/huecos", response_model=HuecosNegocioOut, responses=errores(301))
 async def ver_huecos(
     slug: Slug,
@@ -125,7 +132,7 @@ async def ver_huecos(
     try:
         consulta = huecos.armar_consulta(servicio_id, profesional_id, desde, hasta, ahora)
     except huecos.ErrorHuecos as error:
-        raise error_http(422, error.codigo, error.mensaje) from None
+        raise _http_huecos(error) from None
     resuelto = await resolver_negocio(pool, slug)
     if resuelto.reemplazado:
         # Se arma desde lo ya validado, no desde el texto recibido: la redirección no refleja parámetros ajenos.
@@ -141,12 +148,12 @@ async def ver_huecos(
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
         try:
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-                libres = await huecos.buscar_huecos(conn, resuelto.tenant_id, consulta, ahora)
-        except huecos.ServicioOProfesionalInexistente as error:
-            raise error_http(404, error.codigo, error.mensaje) from None
+                resultado = await huecos.buscar_huecos(conn, resuelto.tenant_id, consulta, ahora)
+        except huecos.ErrorHuecos as error:
+            raise _http_huecos(error) from None
     return HuecosNegocioOut(
         zona_horaria=str(ZONA_HORARIA),
-        huecos=[HuecoOut(inicio=h.inicio, fin=h.fin) for h in libres],
-        limite_alcanzado=consulta.limite_alcanzado,
-        ultima_fecha=consulta.ultima_fecha.isoformat(),
+        huecos=[HuecoOut(inicio=h.inicio, fin=h.fin) for h in resultado.huecos],
+        limite_alcanzado=resultado.limite_alcanzado,
+        ultima_fecha=resultado.ultima_fecha.isoformat(),
     )

@@ -17,7 +17,8 @@ criterio completo está en `turnos_observabilidad.eventos_seguridad`.
   fallo_integracion  Supabase Auth o Turnstile sin responder
 
 Un pedido rechazado por la comprobación de origen o de la cabecera secreta de Cloudflare nunca llega a una ruta ni a un
-manejador de errores: no genera evento.
+manejador de errores: lo emiten esos middlewares (`turnos_seguridad_http.rechazos`: recurso `origen`, motivo corto, sin
+actor y con la IP solo como seudónimo).
 """
 
 import ipaddress
