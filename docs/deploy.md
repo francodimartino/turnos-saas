@@ -154,6 +154,8 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `SUPABASE_JWKS_URL` | Verificación de JWT con claves asimétricas: `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`, o sea `https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1/.well-known/jwks.json` | Se carga en el panel de Render | No (`sync: false`) |
 | `SUPABASE_JWT_SECRET` | Alternativa a `SUPABASE_JWKS_URL` (HS256) si el proyecto no usa claves asimétricas. **Una u otra, nunca las dos**: dejar vacía `SUPABASE_JWKS_URL` (o quitarla del Blueprint) y cargar esta | Supabase > Settings > JWT | Sí |
 | `SUPABASE_JWT_AUDIENCE`, `SUPABASE_JWT_ISSUER` | Opcionales: audiencia (por defecto `authenticated`) y emisor esperado (`https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1`) | No están en el Blueprint; se agregan si se quiere validar el emisor | No |
+| `RESEND_API_KEY` | Clave de Resend con la que se envían los emails de la cuenta del panel (el enlace para confirmar un email nuevo y el aviso al email viejo). **Obligatoria** en Render: sin ella el servicio no arranca. Conviene una clave propia de este servicio | Resend > API Keys | Sí |
+| `EMAIL_REMITENTE` | Remitente: una dirección `@agendemos.ar` (o `Nombre <dirección>`) con el dominio verificado en Resend. **Obligatoria** | **Depende del dominio** | No |
 | `COOKIE_SECURE` | `true` (fija) | Blueprint | No |
 | `COOKIE_SAMESITE` | `strict` (fija); `none` no se admite | Blueprint | No |
 | `COOKIE_REFRESH_MAX_AGE` | Vida de la cookie del refresh token en segundos; opcional (por defecto el máximo de la sesión, 7 días en el dashboard y 8 horas en el admin; un valor mayor se recorta a ese máximo) | No está en el Blueprint | No |
@@ -279,7 +281,7 @@ Se cargan en Vercel > Settings > Environment Variables (entorno Production).
 
 ## Claves de la Auth Admin API: una por servicio
 
-Tres servicios usan la Auth Admin API de Supabase: dashboard-backend (invitar staff), admin-backend (invitar al owner
+Tres servicios usan la Auth Admin API de Supabase: dashboard-backend (invitar staff y cambiar el email de acceso de quien lo confirmó), admin-backend (invitar al owner
 de un tenant nuevo) y job-purga (eliminar cuentas y borrar el logo del negocio en Storage). Todos leen la misma variable, `SUPABASE_SERVICE_ROLE_KEY`, pero
 **cada uno con una clave secreta propia** (`sb_secret_…`), para poder revocar la de uno sin afectar a los otros. Esa
 clave habilita toda la Auth Admin API (cambiar contraseñas, borrar factores MFA, generar links de login de cualquier
