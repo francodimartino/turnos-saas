@@ -1,21 +1,27 @@
 """Cookie de la sesión de un negocio: `HttpOnly`, `Secure`, `SameSite=Strict`, 30 días.
 
-Una cookie por negocio (el nombre lleva el id del negocio): una persona que reserva en dos negocios no pierde la sesión
-de uno al entrar al otro, y el token de un negocio no se prueba en otro. El token nunca va en el cuerpo de una
+Una cookie por negocio: una persona que reserva en dos negocios no pierde la sesión de uno al entrar al otro. El nombre
+lleva un identificador opaco derivado del negocio (un hash, no el id ni el slug), así que mirar los encabezados no
+revela de qué negocio es. Lo que ata la sesión al negocio no es el nombre sino el servidor: busca el token en el
+negocio del pedido, y el de otro negocio no existe ahí (401). Una cookie con un nombre desconocido se ignora (401).
+El token nunca va en el cuerpo de una
 respuesta. `Path=/` sin `Domain`: la cookie es solo de este servicio. `SameSite=Strict` alcanza porque la web y la
 API son del mismo sitio (`agendemos.ar` y `reservas-api.agendemos.ar`).
 """
 
+import hashlib
 import uuid
 
 from starlette.responses import Response
 
 PREFIJO = "web_sesion_"
+_LARGO_HUELLA = 16
 _OPCIONES = {"path": "/", "httponly": True, "secure": True, "samesite": "strict"}
 
 
 def nombre(tenant_id: uuid.UUID) -> str:
-    return f"{PREFIJO}{tenant_id.hex}"
+    huella = hashlib.sha256(f"{PREFIJO}{tenant_id.hex}".encode()).hexdigest()[:_LARGO_HUELLA]
+    return f"{PREFIJO}{huella}"
 
 
 def poner(respuesta: Response, tenant_id: uuid.UUID, token: str, duracion_seg: int) -> None:
