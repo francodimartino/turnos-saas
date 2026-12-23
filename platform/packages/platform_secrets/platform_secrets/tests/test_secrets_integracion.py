@@ -32,9 +32,9 @@ async def dos_tenants(db_superuser):
     finally:
         tenants = [a, b]
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", tenants)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             secretos = await db_superuser.fetch(
                 "select secret_id from public.tenant_integrations where tenant_id = any($1::uuid[]) "
                 "and secret_id is not null",
@@ -159,7 +159,7 @@ async def test_google_calendar_del_profesional_se_guarda_obtiene_y_elimina(conec
             await tx.commit()
     finally:
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", tenant_a)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             await db_superuser.execute("delete from public.professionals where id = $1", profesional)

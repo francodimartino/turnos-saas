@@ -33,9 +33,9 @@ async def tenant(db_superuser):
         yield tenant
     finally:
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", tenant)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             await db_superuser.execute("delete from public.tenants where id = $1", tenant)
 
 
@@ -92,9 +92,9 @@ async def test_cadena_integra_y_cadena_adulterada(app, admin_id, tenant, db_supe
             "select id from public.audit_log where tenant_id = $1 and chain_seq = 2", tenant
         )
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("update public.audit_log set action = 'adulterada' where id = $1", fila_2)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
         rota = await c.get(ruta, headers=bearer(user_id=admin_id))
     assert rota.status_code == 200
     assert rota.json()["integra"] is False

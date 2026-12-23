@@ -20,12 +20,13 @@ from .parsers import (
     validar_origen,
     validar_url_supabase,
 )
-from .tls_base import exigir_tls_en_dsn
+from .tls_base import es_produccion, exigir_tls_en_dsn
 
 __all__ = [
     "ConfigInvalida",
     "booleano",
     "encabezado_ip",
+    "es_produccion",
     "exigir_tls_en_dsn",
     "entero",
     "entero_o_none",

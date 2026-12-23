@@ -1,5 +1,7 @@
 """Arranque del servicio: pool propio con el tamaño de `TAMANOS_POOL`, cierre ordenado y fábrica de producción."""
 
+import secrets
+
 import httpx
 import pytest
 
@@ -16,6 +18,8 @@ ENTORNO = {
     "RESEND_API_KEY": "r" * 12,
     "EMAIL_REMITENTE": "no-responder@agendemos.ar",
     "LOGIN_IP_HEADER": "CF-Connecting-IP",
+    "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",
+    "ORIGEN_CABECERA_SECRETO": secrets.token_urlsafe(32),
 }
 
 

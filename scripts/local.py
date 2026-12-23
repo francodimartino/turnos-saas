@@ -268,6 +268,8 @@ def generar_env(supabase: Mapping[str, str], previo: Mapping[str, str] | None = 
         env[variable] = f"postgresql://{rol}:{quote(password)}@{HOST_DOCKER}:{P_SUPABASE_DB}/postgres"
     # La base local no tiene TLS: excepción de desarrollo que los servicios rechazan en producción.
     env["PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO"] = "1"
+    # Local no pasa por Cloudflare: sin la cabecera secreta de origen (los servicios la rechazan en producción).
+    env["ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO"] = "1"
     return env
 
 

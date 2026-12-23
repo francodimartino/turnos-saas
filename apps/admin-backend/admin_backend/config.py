@@ -22,6 +22,11 @@ Variables:
   LOGIN_IP_HEADER          vacío (defecto) = IP del socket; "CF-Connecting-IP" o "X-Forwarded-For" para tomarla del
                            proxy delante del servicio. Sin esta variable el header se ignora (se puede falsificar).
   LOGIN_PROXIES_CONFIABLES con X-Forwarded-For, cuántos proxies propios hay delante (defecto 1).
+  ORIGEN_CABECERA_NOMBRE / ORIGEN_CABECERA_SECRETO
+                           cabecera secreta que Cloudflare agrega a cada pedido al origen; sin ella, 403 (excepto
+                           GET /health). Obligatorias: sin las dos el servicio no arranca. En desarrollo,
+                           ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1 desactiva la verificación (se rechaza en producción).
+                           Con la verificación activa, `CF-Connecting-IP` solo se confía en pedidos que la pasaron.
   TURNSTILE_SECRET_KEY     secret de Cloudflare Turnstile; vacío (defecto) = captcha apagado. Con valor, el login
                            exige `turnstile_token` válido.
 
@@ -47,6 +52,7 @@ from turnos_config import (
     validar_url_supabase,
 )
 from turnos_proteccion_login import ConfigIp
+from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion
 
 _UNA_SEMANA = 7 * 24 * 3600
@@ -73,6 +79,7 @@ class Config:
     refresco_limite_ip: int = 60
     turnstile_secret_key: str = field(default="", repr=False)
     config_ip: ConfigIp = ConfigIp()
+    origen: ConfigOrigen = ConfigOrigen()
 
     @property
     def cookies_sesion(self) -> CookiesSesion:
@@ -95,7 +102,8 @@ class Config:
         origen = validar_origen(obligatoria(entorno, "ADMIN_ORIGIN"), "ADMIN_ORIGIN")
 
         cookie_samesite = samesite(entorno)
-        config_ip = _config_ip(entorno)
+        origen_cf = ConfigOrigen.desde_entorno(entorno)
+        config_ip = _config_ip(entorno, origen_cf)
 
         return cls(
             database_url=database_url,
@@ -114,11 +122,16 @@ class Config:
             refresco_limite_ip=entero(entorno.get("LOGIN_LIMITE_REFRESCO"), "LOGIN_LIMITE_REFRESCO", 60),
             turnstile_secret_key=texto_opcional(entorno, "TURNSTILE_SECRET_KEY"),
             config_ip=config_ip,
+            origen=origen_cf,
         )
 
 
-def _config_ip(entorno: Mapping[str, str]) -> ConfigIp:
+def _config_ip(entorno: Mapping[str, str], origen: ConfigOrigen) -> ConfigIp:
     """Valida al arrancar la config de `turnos_proteccion_login.ip_real`, que no vuelve a leer el entorno."""
     header = encabezado_ip(entorno)
     proxies = entero(entorno.get("LOGIN_PROXIES_CONFIABLES"), "LOGIN_PROXIES_CONFIABLES", 1)
-    return ConfigIp(header=header, proxies_confiables=proxies)
+    return ConfigIp(
+        header=header,
+        proxies_confiables=proxies,
+        exigir_origen_verificado=origen.activo and header == "cf-connecting-ip",
+    )

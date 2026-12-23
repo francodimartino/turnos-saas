@@ -33,10 +33,10 @@ async def dos_tenants(db_superuser):
     finally:
         tenants = [tenant_a, tenant_b]
         async with db_superuser.transaction():
-            # audit_log es solo-agregar: el trigger se apaga solo acá, dentro de la transacción de limpieza
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            # audit_log es solo-agregar: sin triggers solo acá, y solo en esta transacción (sin candado de tabla)
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", tenants)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             secretos = await db_superuser.fetch(
                 "select secret_id from public.tenant_integrations "
                 "where tenant_id = any($1::uuid[]) and secret_id is not null",
@@ -140,9 +140,9 @@ async def test_write_audit_log_de_platform_admin_acepta_tenant_explicito_o_ningu
         assert (global_["tenant_id"], global_["actor_type"]) == (None, "platform_admin")
     finally:
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where action = 'it_pa_global'")
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
 
 
 async def test_write_audit_log_de_purge_job_queda_como_system(conectar_como, db_superuser, dos_tenants):

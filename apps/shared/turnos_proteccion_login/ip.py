@@ -40,6 +40,9 @@ class ConfigIp:
 
     header: str = ""
     proxies_confiables: int = 1
+    # Con `CF-Connecting-IP`: solo se confía si el pedido pasó la verificación de la cabecera secreta de origen
+    # (`turnos_seguridad_http.MiddlewareOrigenVerificado`); un pedido directo con la IP falsificada usa la del socket.
+    exigir_origen_verificado: bool = False
 
 
 def _del_header(request: Any, nombre: str, proxies: int) -> str | None:
@@ -57,6 +60,10 @@ def _del_header(request: Any, nombre: str, proxies: int) -> str | None:
     return candidato if _es_ip(candidato) else None
 
 
+def _origen_verificado(request: Any) -> bool:
+    return getattr(getattr(request, "state", None), "origen_verificado", False) is True
+
+
 _SIN_PROXY = ConfigIp()
 
 
@@ -66,9 +73,12 @@ def ip_real(request: Any, config: ConfigIp = _SIN_PROXY) -> str:
         if nombre not in _HEADERS_SOPORTADOS:
             logger.warning("login_ip_header_no_soportado")
         else:
-            ip = _del_header(request, nombre, config.proxies_confiables)
-            if ip:
-                return ip
-            logger.debug("login_ip_header_ausente_o_invalido")
+            if nombre == "cf-connecting-ip" and config.exigir_origen_verificado and not _origen_verificado(request):
+                logger.debug("login_ip_origen_sin_verificar")
+            else:
+                ip = _del_header(request, nombre, config.proxies_confiables)
+                if ip:
+                    return ip
+                logger.debug("login_ip_header_ausente_o_invalido")
     client = getattr(request, "client", None)
     return client.host if client and client.host else IP_DESCONOCIDA
