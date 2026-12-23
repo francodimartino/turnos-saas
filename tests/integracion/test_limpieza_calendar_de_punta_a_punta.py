@@ -147,7 +147,7 @@ async def test_falla_final_y_sincronizacion_posterior_exitosa_el_job_deja_el_eve
 
 
 @pytest.mark.parametrize("cambio", ["cancelado", "ficha_anonimizada"])
-async def test_falla_final_y_despues_se_cancela_el_turno_o_se_anonimiza_la_ficha_el_job_le_quita_el_nombre(
+async def test_falla_final_y_despues_se_cancela_el_turno_o_se_anonimiza_la_ficha_el_job_limpia_el_evento(
     conectar_como,
     db_superuser,
     negocios,
@@ -167,7 +167,10 @@ async def test_falla_final_y_despues_se_cancela_el_turno_o_se_anonimiza_la_ficha
     resultado = await _correr_job(conectar_como, google)
 
     assert resultado.resueltas == 1 and resultado.vigentes == 0 and resultado.ok
-    assert "Ana" not in json.dumps(google.eventos[evento]) and google.metodos() == ["PATCH"]
+    if cambio == "cancelado":  # el turno cancelado libera el horario: el evento se borra
+        assert evento not in google.eventos and google.metodos() == ["DELETE"]
+    else:  # la ficha anonimizada con el turno en pie: el evento queda, sin el nombre
+        assert "Ana" not in json.dumps(google.eventos[evento]) and google.metodos() == ["PATCH"]
     assert await _pendientes(db_superuser) == []
 
 

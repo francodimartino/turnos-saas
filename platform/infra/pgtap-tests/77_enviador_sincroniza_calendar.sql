@@ -2,7 +2,7 @@
 -- registrar_fallo_calendar. Solo `enviador` las ejecuta, con contexto de tenant, y solo actúan sobre el turno que
 -- nombra una fila `pending` de sincronización del outbox de ese tenant.
 begin;
-select plan(82);
+select plan(89);
 
 do $$
 declare
@@ -464,14 +464,14 @@ select is((select metadata ->> 'booking_id' from public.audit_log
   '00000000-0000-0000-0000-000000007719', 'y la limpieza guarda el turno para reevaluar la regla');
 select is(pg_temp.como('purge_job', '',
   $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
-  'false', 'mientras el turno sigue confirmado y la ficha vigente, no se le toca el evento');
+  'vigente', 'mientras el turno sigue confirmado y la ficha vigente, no se le toca el evento');
 update public.bookings set status = 'cancelled' where id = '00000000-0000-0000-0000-000000007719';
 select is(pg_temp.como('purge_job', '',
   $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
-  'true', 'si después se cancela el turno, sí se limpia');
+  'borrar', 'si después se cancela el turno, se borra el evento');
 select is(pg_temp.como('purge_job', '',
   $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-f4')$$),
-  'true', 'si la ficha está anonimizada, sí se limpia');
+  'anonimizar', 'si la ficha está anonimizada, se anonimiza el evento');
 do $$
 begin
   perform public.audit_log_append('00000000-0000-0000-0000-000000007701', 'system', null, 'calendar_scrub_failed', null,
@@ -483,13 +483,44 @@ end
 $$;
 select is(pg_temp.como('purge_job', '',
   $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'de-la-anonimizacion')$$),
-  'true', 'una limpieza sin turno en el registro (la de una anonimización) se limpia');
+  'anonimizar', 'una limpieza sin turno en el registro (la de una anonimización) se anonimiza');
 select is(pg_temp.como('purge_job', '',
   $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'de-un-turno-borrado')$$),
-  'true', 'si el turno ya no existe se limpia: el criterio de privacidad');
+  'anonimizar', 'si el turno ya no existe se anonimiza: el criterio de privacidad');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
   $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
   'err 42501', 'solo el job de purga la ejecuta');
+
+-- calendar_scrub_debe_limpiarse (segunda parte): idempotencia, turno terminado, aislamiento entre negocios y roles
+select is(pg_temp.como('purge_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
+  'borrar', 'preguntar de nuevo por un turno cancelado da lo mismo (idempotente)');
+update public.bookings set status = 'completed' where id = '00000000-0000-0000-0000-0000000077f4';
+select is(pg_temp.como('purge_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-f4')$$),
+  'anonimizar', 'un turno terminado de una ficha anonimizada se anonimiza, no se borra');
+select is(pg_temp.como('purge_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007702', 'evento-sano')$$),
+  'anonimizar', 'otro negocio no ve el turno cancelado de A: el evento no figura en su registro');
+do $$
+begin
+  perform public.audit_log_append('00000000-0000-0000-0000-000000007702', 'system', null, 'calendar_scrub_failed', null,
+    null, '{"event_id": "de-b-con-turno-de-a", "motivo": "http_500",
+            "booking_id": "00000000-0000-0000-0000-000000007719"}'::jsonb);
+end
+$$;
+select is(pg_temp.como('purge_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007702', 'de-b-con-turno-de-a')$$),
+  'anonimizar', 'un registro de B que nombra un turno cancelado de A no lo ve: nunca borra por el estado de otro negocio');
+select is(pg_temp.como('scheduler_job', '',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
+  'err 42501', 'el job de vencimiento no la ejecuta');
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-000000007701',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
+  'err 42501', 'el dashboard no la ejecuta');
+select is(pg_temp.como('web_reservas', '00000000-0000-0000-0000-000000007701',
+  $$select public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000000007701', 'evento-sano')$$),
+  'err 42501', 'la web de reservas no la ejecuta');
 
 -- claim_notification_outbox: una fila de Calendar que agota los reclamos deja su registro; las demás, igual que antes
 insert into public.notification_outbox (id, tenant_id, destino, template, params, attempts) values
