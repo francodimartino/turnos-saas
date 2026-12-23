@@ -1,5 +1,5 @@
 import { solicitar } from "./cliente";
-import type { Huecos } from "./negocios";
+import type { HuecosParaMover } from "./negocios";
 import type { Esquemas } from "./tipos";
 
 export type TurnoPropio = Esquemas["TurnoPropioOut"];
@@ -31,6 +31,6 @@ export function moverTurno(slug: string, id: string, inicio: string, senal?: Abo
  * `GET .../reservas/{id}/huecos`: los horarios para mover el turno (el servicio y el profesional son los del turno, el propio
  * turno no cuenta como ocupado y su horario actual no se ofrece). Mismo formato que los horarios de la página del negocio.
  */
-export function verHuecosDeTurno(slug: string, id: string, rango: { desde: string; hasta: string }, senal?: AbortSignal): Promise<Huecos> {
-  return solicitar<Huecos>(`${rutaDeTurno(slug, id)}/huecos`, { consulta: { desde: rango.desde, hasta: rango.hasta }, senal });
+export function verHuecosDeTurno(slug: string, id: string, rango: { desde: string; hasta: string }, senal?: AbortSignal): Promise<HuecosParaMover> {
+  return solicitar<HuecosParaMover>(`${rutaDeTurno(slug, id)}/huecos`, { consulta: { desde: rango.desde, hasta: rango.hasta }, senal });
 }

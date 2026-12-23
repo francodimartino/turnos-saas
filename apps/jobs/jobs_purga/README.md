@@ -24,3 +24,7 @@ Auth, logo), un `fallo_integracion`. Solo ids de negocio, sin actor ni IP.
 Un negocio se purga paso a paso y cada paso es idempotente: si la corrida se corta, el negocio queda `purging` y la
 corrida siguiente lo retoma desde el principio sin repetir lo ya hecho (no vuelve a borrar cuentas ya borradas).
 Un negocio que falla no frena a los demás, y el job sale con código 1 para que Render avise por email.
+
+## Cliente HTTP
+
+El job arma un único cliente HTTP (`crear_cliente_http`) para la Auth Admin de Supabase y para Google Calendar, y sale por `TransporteSeguro`: solo habla con el host de `SUPABASE_URL` y con los de Google. Un destino privado (también si el DNS de un host permitido resuelve a una IP privada) o fuera de la lista falla sin enviar el pedido: al eliminar una cuenta el tenant queda como fallido en el paso `delete_auth_accounts` (el job sale con código 1 y la corrida siguiente lo reintenta) y la limpieza de Calendar queda pendiente con su motivo de red. Nada de eso llega como una excepción sin tratar. Los destinos de Google son fijos, así que "fuera de la lista" solo aplica a la Auth Admin. Una `SUPABASE_URL` `http` de loopback solo se admite fuera de producción; en producción el job no arranca (`ConfigInvalida`).

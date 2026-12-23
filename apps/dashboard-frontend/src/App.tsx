@@ -10,6 +10,7 @@ import { CancelacionEnBloque } from "./paginas/turnos/CancelacionEnBloque";
 import { PaginaTurnos } from "./paginas/turnos/PaginaTurnos";
 import { PaginaApariencia } from "./paginas/apariencia/PaginaApariencia";
 import { PaginaAvisos } from "./paginas/avisos/PaginaAvisos";
+import { ConfirmarEmail } from "./paginas/cuenta/ConfirmarEmail";
 import { PaginaCuenta } from "./paginas/cuenta/PaginaCuenta";
 import { PaginaLocal } from "./paginas/local/PaginaLocal";
 import { CalendarCallback } from "./paginas/CalendarCallback";
@@ -23,6 +24,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/cuenta/confirmar-email" element={<ConfirmarEmail />} />
       <Route path="/invitacion" element={<AceptarInvitacion />} />
       <Route path="/mfa/enrolar" element={<MfaEnrolar />} />
       <Route path="/mfa/verificar" element={<MfaVerificar />} />

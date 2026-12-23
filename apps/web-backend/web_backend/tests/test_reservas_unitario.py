@@ -809,3 +809,11 @@ async def test_dos_reservas_simultaneas_del_mismo_horario_terminan_en_un_turno_y
     r1, r2 = await asyncio.gather(_reservar(app, ana), _reservar(app, beto))
     assert sorted([r1.status_code, r2.status_code]) == [201, 409]
     assert len(pool.conn.reservas.bookings) == 1
+
+
+async def test_el_aviso_al_cliente_de_una_reserva_desde_la_web_lleva_origen_web():
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    assert (await _reservar(app, cookie)).status_code == 201
+    (aviso,) = [f for f in pool.conn.reservas.outbox if f["destino"] == "cliente"]
+    assert aviso["origen"] == "web"

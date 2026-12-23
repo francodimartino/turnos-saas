@@ -142,6 +142,14 @@ def validar_rango(desde: date, hasta: date, ahora: datetime) -> date:
     return hoy
 
 
+def ventana_del_dia(dia: date) -> Ventana:
+    """Medianoche local de `dia` a la del día siguiente."""
+    return Ventana(
+        datetime.combine(dia, time.min, tzinfo=ZONA_HORARIA),
+        datetime.combine(dia + timedelta(days=1), time.min, tzinfo=ZONA_HORARIA),
+    )
+
+
 def acotar_rango(desde: date, hasta: date, hoy: date, dias_maximos: int) -> RangoAcotado:
     """Recorta el rango al último día consultable (hoy + `dias_maximos`); si el pedido empieza después, no hay rango."""
     ultima = hoy + timedelta(days=dias_maximos)

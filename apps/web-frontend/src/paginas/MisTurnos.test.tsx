@@ -4,7 +4,7 @@ import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { Esquemas } from "../api/tipos";
-import { errorDePrueba, huecosDePrueba, instalarBackend, negocioConEquipo, NO_DISPONIBLE, retenida, type RespuestaFalsa } from "../test/falsoBackend";
+import { errorDePrueba, huecosDePrueba, huecosNegocioDePrueba, instalarBackend, negocioConEquipo, NO_DISPONIBLE, retenida, type RespuestaFalsa } from "../test/falsoBackend";
 
 const SLUG = "barberia-del-centro";
 const NEGOCIO = `GET /negocios/${SLUG}`;
@@ -590,6 +590,24 @@ describe("mover un turno", () => {
     expect(b.cuantas(`GET /negocios/${SLUG}/huecos`)).toBe(0);
     expect(screen.getByRole("group", { name: "Día" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mover el turno" })).toBeDisabled();
+  });
+
+  it("al llegar al límite de anticipación del negocio avisa el plazo y el último día, y no ofrece más fechas", async () => {
+    await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosNegocioDePrueba(HORARIOS, { limiteAlcanzado: true, ultimaFecha: "2027-01-16" }) }),
+    });
+    const fin = await screen.findByText(/Ya ves todas las fechas disponibles/);
+    expect(fin).toHaveTextContent("hasta 30 días adelante");
+    expect(fin).toHaveTextContent("el último día para reservar es el sábado 16 de enero");
+    expect(screen.queryByRole("button", { name: "Ver más fechas" })).not.toBeInTheDocument();
+  });
+
+  it("un pedido posterior al límite (200 con lista vacía y límite alcanzado) muestra el aviso, no un error", async () => {
+    await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosNegocioDePrueba([], { limiteAlcanzado: true, ultimaFecha: "2027-01-16" }) }),
+    });
+    expect(await screen.findByText(/hasta 30 días adelante/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("mover con el horario elegido: movido, avisa y actualiza la lista", async () => {

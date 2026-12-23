@@ -272,7 +272,7 @@ async def test_el_rol_de_anonimizacion_no_ve_a_las_personas_de_otro_negocio(cone
 
 
 async def test_una_fila_bloqueada_falla_con_tope_y_se_reaplica_al_liberarse(
-    rb, conectar_como, db_superuser, database_url, copia_restaurada
+    rb, conectar_como, db_superuser, conectar_superuser, copia_restaurada
 ):
     copia = copia_restaurada
     p = copia["personas"]
@@ -283,7 +283,7 @@ async def test_una_fila_bloqueada_falla_con_tope_y_se_reaplica_al_liberarse(
     anon = await conectar_como("dashboard_service")
     purga = await conectar_como("purge_job")
 
-    otro = await asyncpg.connect(database_url)
+    otro = await conectar_superuser()
     try:
         tx = otro.transaction()
         await tx.start()
