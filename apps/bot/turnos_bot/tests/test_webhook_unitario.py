@@ -225,14 +225,14 @@ async def test_terminar_sesion_la_borra(pool, datos_bot):
 async def test_health_ok_y_falla(pool, datos_bot):
     cliente, _ = montar(pool)
     r = await cliente.get("/health")
-    assert r.status_code == 200 and r.json() == {"estado": "ok"}
+    assert r.status_code == 200 and r.json() == {"estado": "ok", "commit": "desconocido"}
     pool.falla_health = True
     r = await cliente.get("/health")
-    assert r.status_code == 503 and r.json() == {"estado": "no_disponible"}
+    assert r.status_code == 503 and r.json() == {"estado": "no_disponible", "commit": "desconocido"}
     pool.falla_health = False
     pool.rol = "postgres"
     r = await cliente.get("/health")
-    assert r.status_code == 503 and r.json() == {"estado": "no_disponible"}
+    assert r.status_code == 503 and r.json() == {"estado": "no_disponible", "commit": "desconocido"}
 
 
 @pytest.mark.parametrize("ruta", ["/openapi.json", "/docs", "/redoc"])
@@ -459,3 +459,23 @@ async def test_si_el_proceso_muere_antes_de_enviar_la_fila_queda_pending(pool, d
         await enviar(cliente, datos_bot, update())
     assert len(pool.encolados) == 1 and "commit" in pool.eventos
     assert pool.cierres == []
+
+
+async def test_health_devuelve_el_commit_desplegado_y_ningun_otro_dato(pool, datos_bot, monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+    cliente, _ = montar(pool)
+    r = await cliente.get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"estado": "ok", "commit": "0123456789abcdef0123456789abcdef01234567"}
+    pool.falla_health = True
+    r = await cliente.get("/health")
+    assert r.status_code == 503
+    assert r.json() == {"estado": "no_disponible", "commit": "0123456789abcdef0123456789abcdef01234567"}
+
+
+async def test_health_con_una_variable_invalida_dice_desconocido(pool, datos_bot, monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "postgresql://usuario:clave@host/db")
+    cliente, _ = montar(pool)
+    r = await cliente.get("/health")
+    assert r.status_code == 200 and r.json() == {"estado": "ok", "commit": "desconocido"}
+    assert "clave" not in r.text

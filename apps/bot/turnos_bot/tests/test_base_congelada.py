@@ -18,5 +18,5 @@ async def test_health_503_en_menos_de_5s_con_un_servidor_que_nunca_responde(dsn_
     finally:
         pool._pool.terminate()
     assert r.status_code == 503
-    assert r.json() == {"estado": "no_disponible"}
+    assert r.json() == {"estado": "no_disponible", "commit": "desconocido"}
     assert time.monotonic() - inicio < 5

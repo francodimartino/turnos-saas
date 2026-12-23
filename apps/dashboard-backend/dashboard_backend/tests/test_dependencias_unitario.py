@@ -243,7 +243,7 @@ async def test_health_200_si_la_base_responde():
     app, _, _ = app_de_prueba()
     r = await http(app).get("/health")
     assert r.status_code == 200
-    assert r.json() == {"estado": "ok"}
+    assert r.json() == {"estado": "ok", "commit": "desconocido"}
 
 
 async def test_health_503_si_la_base_falla_sin_filtrar_el_detalle():
@@ -251,7 +251,7 @@ async def test_health_503_si_la_base_falla_sin_filtrar_el_detalle():
     pool.conn.ping_falla = True
     r = await http(app).get("/health")
     assert r.status_code == 503
-    assert r.json() == {"estado": "no_disponible"}
+    assert r.json() == {"estado": "no_disponible", "commit": "desconocido"}
     assert "detalle interno" not in r.text
 
 
@@ -337,7 +337,7 @@ async def test_health_fallido_es_warning_conciso_con_la_clase_y_nunca_error(capl
     with caplog.at_level(logging.DEBUG, logger="dashboard_backend"):
         for _ in range(5):
             r = await http(app).get("/health")
-            assert r.status_code == 503 and r.json() == {"estado": "no_disponible"}
+            assert r.status_code == 503 and r.json() == {"estado": "no_disponible", "commit": "desconocido"}
     fallidos = [x for x in caplog.records if "health_fallido" in x.getMessage()]
     assert len(fallidos) == 5
     for x in fallidos:
@@ -361,3 +361,23 @@ async def test_login_422_no_refleja_el_input_ni_ctx():
         assert secreto not in r.text
         for e in r.json()["detail"]:
             assert set(e) == {"type", "loc", "msg"}
+
+
+async def test_health_devuelve_el_commit_desplegado_y_ningun_otro_dato(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+    app, _, pool = app_de_prueba()
+    r = await http(app).get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"estado": "ok", "commit": "0123456789abcdef0123456789abcdef01234567"}
+    pool.conn.ping_falla = True
+    r = await http(app).get("/health")
+    assert r.status_code == 503
+    assert r.json() == {"estado": "no_disponible", "commit": "0123456789abcdef0123456789abcdef01234567"}
+
+
+async def test_health_con_una_variable_invalida_dice_desconocido(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "postgresql://usuario:clave@host/db")
+    app, _, _ = app_de_prueba()
+    r = await http(app).get("/health")
+    assert r.status_code == 200 and r.json() == {"estado": "ok", "commit": "desconocido"}
+    assert "clave" not in r.text

@@ -126,3 +126,9 @@ async def dsn_servidor_mudo():
         for w in conexiones:
             w.close()
         servidor.close()
+
+
+@pytest.fixture(autouse=True)
+def _sin_commit_de_la_plataforma(monkeypatch):
+    """Los tests de `/health` no dependen del commit del entorno donde corren."""
+    monkeypatch.delenv("RENDER_GIT_COMMIT", raising=False)

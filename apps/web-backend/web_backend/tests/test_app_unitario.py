@@ -146,7 +146,7 @@ async def test_docs_y_openapi_estan_apagados(ruta):
 async def test_health_200_con_la_base_viva():
     app, _ = app_de_prueba()
     r = await http(app).get("/health")
-    assert r.status_code == 200 and r.json() == {"estado": "ok"}
+    assert r.status_code == 200 and r.json() == {"estado": "ok", "commit": "desconocido"}
 
 
 @pytest.mark.parametrize(
@@ -157,7 +157,7 @@ async def test_health_503_sin_detalles_si_la_base_no_contesta(error):
     app, pool = app_de_prueba()
     pool.conn.error = error
     r = await http(app).get("/health")
-    assert r.status_code == 503 and r.json() == {"estado": "no_disponible"}
+    assert r.status_code == 503 and r.json() == {"estado": "no_disponible", "commit": "desconocido"}
     assert "detalle interno" not in r.text
 
 
@@ -362,3 +362,23 @@ async def test_un_cuerpo_chunked_sin_content_length_en_una_lectura_se_rechaza_co
 async def test_una_lectura_sin_cuerpo_no_se_ve_afectada_por_el_rechazo_de_chunked():
     app, _ = app_de_prueba()
     assert (await http(app).get("/negocios/sol")).status_code == 200
+
+
+async def test_health_devuelve_el_commit_desplegado_y_ningun_otro_dato(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+    app, pool = app_de_prueba()
+    r = await http(app).get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"estado": "ok", "commit": "0123456789abcdef0123456789abcdef01234567"}
+    pool.conn.error = ConnectionRefusedError("detalle interno")
+    r = await http(app).get("/health")
+    assert r.status_code == 503
+    assert r.json() == {"estado": "no_disponible", "commit": "0123456789abcdef0123456789abcdef01234567"}
+
+
+async def test_health_con_una_variable_invalida_dice_desconocido(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "postgresql://usuario:clave@host/db")
+    app, _ = app_de_prueba()
+    r = await http(app).get("/health")
+    assert r.status_code == 200 and r.json() == {"estado": "ok", "commit": "desconocido"}
+    assert "clave" not in r.text
