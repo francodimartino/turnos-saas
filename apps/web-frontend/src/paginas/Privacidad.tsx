@@ -45,9 +45,11 @@ export function Privacidad() {
           fallidos se hacen por hora). No la guardamos en claro: solo queda una huella que no permite recuperar la IP.
         </li>
         <li>
-          <strong>Reportes de un negocio:</strong> si usás &quot;Reportar este negocio&quot;, guardamos el motivo que
-          elegiste y el detalle que escribas, sin tu nombre ni tu email. No incluyas datos personales en el detalle. Para
-          limitar abusos usamos una huella de tu dirección IP, igual que con los códigos.
+          <strong>Reportes de un negocio:</strong> si usás &quot;Reportar este negocio&quot;, el motivo que elegiste y el
+          detalle que escribas se envían por email al equipo de Agendemos y no se guardan en nuestra base de datos. No
+          te pedimos ni enviamos ningún dato tuyo, y el email no incluye tu dirección IP. En la base solo queda una
+          huella de tu IP, que usamos para limitar abusos y se elimina sola en una hora. No incluyas datos personales en
+          el detalle.
         </li>
         <li>
           <strong>Registro de acciones:</strong> dejamos constancia de las acciones importantes (reservar, cancelar,

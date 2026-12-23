@@ -71,9 +71,11 @@ describe("política de privacidad", () => {
 });
 
 describe("política de privacidad: reportes de un negocio", () => {
-  it("menciona el reporte, qué se guarda y que no se pide identidad", () => {
+  it("dice cómo se trata el reporte: por email, sin datos de quien denuncia y con huella de IP de una hora", () => {
     const t = texto();
     expect(t).toContain("Reportar este negocio");
-    expect(t).toMatch(/sin tu nombre ni tu email/);
+    expect(t).toMatch(/se envían por email al equipo de Agendemos y no se guardan en nuestra base de datos/);
+    expect(t).toMatch(/el email no incluye tu dirección IP/);
+    expect(t).toMatch(/se elimina sola en una hora/);
   });
 });
