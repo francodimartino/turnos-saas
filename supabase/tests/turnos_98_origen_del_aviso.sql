@@ -51,7 +51,7 @@ create function pg_temp.encolar(p_rol text, p_ctx uuid, p_cliente uuid, p_origen
 language sql as $$
   select pg_temp.como(p_rol, p_ctx, format(
     $q$select public.enqueue_notification_con_origen(%L, 'telegram', 'turno_cancelado',
-         '{"booking_id": "00000000-0000-0000-0000-000000098f1"}'::jsonb, 0, %L)::text$q$, p_cliente, p_origen));
+         '{"booking_id": "00000000-0000-0000-0000-0000000098f1"}'::jsonb, 0, %L)::text$q$, p_cliente, p_origen));
 $$;
 
 insert into public.tenants (id, name, slug) values
@@ -77,7 +77,7 @@ insert into public.professionals (id, tenant_id, name) values
 insert into public.services (id, tenant_id, name, duration_minutes, price) values
   ('00000000-0000-0000-0000-0000000098e1', '00000000-0000-0000-0000-0000000098a1', 'Corte', 30, 100);
 insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status) values
-  ('00000000-0000-0000-0000-000000098f1', '00000000-0000-0000-0000-0000000098a1',
+  ('00000000-0000-0000-0000-0000000098f1', '00000000-0000-0000-0000-0000000098a1',
    '00000000-0000-0000-0000-0000000098c1', '00000000-0000-0000-0000-0000000098e1',
    '00000000-0000-0000-0000-0000000098d1', tstzrange('2031-04-01 10:00+00', '2031-04-01 10:30+00'), 'cancelled');
 
@@ -130,7 +130,7 @@ select is((select string_agg(o.origen, ',' order by o.origen) from public.notifi
 create temp table vieja as
 select pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000098a1', $q$
   select public.enqueue_notification('00000000-0000-0000-0000-0000000098c1', 'telegram', 'turno_cancelado',
-    '{"booking_id": "00000000-0000-0000-0000-000000098f1"}'::jsonb, 0)::text$q$)::uuid as id;
+    '{"booking_id": "00000000-0000-0000-0000-0000000098f1"}'::jsonb, 0)::text$q$)::uuid as id;
 select is((select origen from public.notification_outbox where id = (select id from vieja)), 'web',  -- 12
   'el encolado de siempre registra origen web');
 select is(pg_temp.destinos('00000000-0000-0000-0000-0000000098a1', (select id from vieja)), 'telegram,email',  -- 13
@@ -140,10 +140,10 @@ select is(pg_temp.destinos('00000000-0000-0000-0000-0000000098a1', (select id fr
 insert into public.notification_outbox (id, tenant_id, end_customer_id, channel, template, params) values
   ('00000000-0000-0000-0000-000000098901', '00000000-0000-0000-0000-0000000098a1',
    '00000000-0000-0000-0000-0000000098c1', 'telegram', 'turno_vencido',
-   '{"booking_id": "00000000-0000-0000-0000-000000098f1"}'),
+   '{"booking_id": "00000000-0000-0000-0000-0000000098f1"}'),
   ('00000000-0000-0000-0000-000000098902', '00000000-0000-0000-0000-0000000098a1',
    '00000000-0000-0000-0000-0000000098c1', 'telegram', 'cambio_horario_vencido',
-   '{"booking_id": "00000000-0000-0000-0000-000000098f1"}');
+   '{"booking_id": "00000000-0000-0000-0000-0000000098f1"}');
 select is(pg_temp.destinos('00000000-0000-0000-0000-0000000098a1', '00000000-0000-0000-0000-000000098901'),  -- 14
   'telegram,email', 'el aviso de vencimiento sigue por todos los canales');
 select is(pg_temp.destinos('00000000-0000-0000-0000-0000000098a1', '00000000-0000-0000-0000-000000098902'),  -- 15
@@ -152,13 +152,13 @@ select is(pg_temp.destinos('00000000-0000-0000-0000-0000000098a1', '00000000-000
 create temp table negocio as
 select pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000098a1', $q$
   select public.encolar_aviso_negocio('aviso_negocio_cancelacion',
-    '{"booking_id": "00000000-0000-0000-0000-000000098f1"}'::jsonb, 0)::text$q$)::uuid as id;
+    '{"booking_id": "00000000-0000-0000-0000-0000000098f1"}'::jsonb, 0)::text$q$)::uuid as id;
 update public.notification_outbox set origen = 'bot' where id = (select id from negocio);
 select is(pg_temp.destinos('00000000-0000-0000-0000-0000000098a1', (select id from negocio)), 'email',  -- 16
   'el aviso al negocio llega a su personal aunque la acción haya venido del bot');
 insert into public.notification_outbox (id, tenant_id, destino, template, params, origen) values
   ('00000000-0000-0000-0000-000000098903', '00000000-0000-0000-0000-0000000098a1', 'negocio',
-   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-000000098f1"}', 'bot');
+   'sincronizacion_calendar', '{"booking_id": "00000000-0000-0000-0000-0000000098f1"}', 'bot');
 select is(pg_temp.destinos('00000000-0000-0000-0000-0000000098a1', '00000000-0000-0000-0000-000000098903'), 'calendar',  -- 17
   'la sincronización de Calendar no depende del origen');
 
@@ -182,7 +182,7 @@ select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000098a1', $q
 insert into public.notification_outbox (id, tenant_id, end_customer_id, channel, template, params, origen) values
   ('00000000-0000-0000-0000-000000098904', '00000000-0000-0000-0000-0000000098a1',
    '00000000-0000-0000-0000-0000000098c4', 'telegram', 'turno_cancelado',
-   '{"booking_id": "00000000-0000-0000-0000-000000098f1"}', 'bot');
+   '{"booking_id": "00000000-0000-0000-0000-0000000098f1"}', 'bot');
 select is(pg_temp.destinos('00000000-0000-0000-0000-0000000098a1', '00000000-0000-0000-0000-000000098904'), '<ninguno>',  -- 22
   'antes de unir, la ficha absorbida no tiene ningún canal');
 select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000098a1', true);
