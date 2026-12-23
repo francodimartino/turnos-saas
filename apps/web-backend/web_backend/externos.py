@@ -49,6 +49,11 @@ async def verificar_captcha(turnstile: Any, token: str | None, ip: str) -> None:
     except (TurnstileNoDisponible, asyncio.TimeoutError):  # noqa: UP041 - en 3.10 no es el mismo tipo que TimeoutError
         _log.warning("captcha_no_disponible")
         raise CaptchaNoDisponible from None
+    except Exception as error:
+        # Cualquier otra falla del verificador (un bug, una respuesta que no esperábamos) también rechaza: nunca deja
+        # pasar y nunca llega al cliente como un 500. Solo el tipo: el mensaje podría traer el token o la IP.
+        _log.warning("captcha_falla_inesperada", extra={"error_tipo": type(error).__name__})
+        raise CaptchaNoDisponible from None
     if not valido:
         raise CaptchaInvalido
 
