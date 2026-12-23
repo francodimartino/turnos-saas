@@ -19,6 +19,7 @@ pytest.importorskip("asyncpg")
 from platform_tenancy import tenant_tx  # noqa: E402
 from turnos_negocio import ZONA_HORARIA  # noqa: E402
 
+from web_backend import cookie_sesion  # noqa: E402
 from web_backend.app import crear_app  # noqa: E402
 from web_backend.politica import VERSION_POLITICA  # noqa: E402
 from web_backend.reservas import hash_ip_reserva  # noqa: E402
@@ -431,7 +432,7 @@ async def test_la_sesion_de_un_negocio_no_reserva_ni_lista_en_el_otro(servicio, 
     )
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida"
     # Ni siquiera con el token de A puesto en la cookie de B.
-    ajena = {"Cookie": f"web_sesion_{escenario['b'].hex}={token_a}"}
+    ajena = {"Cookie": f"{cookie_sesion.nombre(escenario['b'])}={token_a}"}
     assert (await http(servicio).get(f"/negocios/{escenario['slug_b']}/mis-turnos", headers=ajena)).status_code == 401
     assert await _contar(db_superuser, "bookings", escenario["b"]) == 0
 

@@ -3,8 +3,9 @@
 - Sin `TURNSTILE_SECRET_KEY` (vacía o ausente) el verificador está apagado: `verificar` devuelve siempre True y
   no hace llamadas de red (desarrollo local, entornos sin Turnstile).
 - Con clave: token ausente o vacío -> False sin llamar a la red; token inválido -> False; error de red, timeout,
-  respuesta 5xx o respuesta ilegible -> `TurnstileNoDisponible` (falla cerrado: el llamador debe rechazar el
-  login, y puede distinguirlo de un token inválido para responder 503 en vez de 400).
+  respuesta distinta de 200 (5xx, 4xx por un secreto mal configurado, 3xx) o respuesta ilegible ->
+  `TurnstileNoDisponible` (falla cerrado: el llamador debe rechazar el login, y puede distinguirlo de un token
+  inválido para responder 503 en vez de 400).
 
 Por defecto cada consulta abre su propio cliente HTTP. Un servicio que atiende pedidos públicos pasa
 `reutilizar_cliente=True`: el cliente (con su `TIMEOUT_SEG` explícito) se crea una vez al construir el verificador, se
@@ -65,15 +66,17 @@ class VerificadorTurnstile:
             else:
                 async with httpx.AsyncClient(transport=self._transport, timeout=TIMEOUT_SEG) as cliente:
                     resp = await cliente.post(SITEVERIFY_URL, data=datos)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             logger.warning("turnstile_error_de_red tipo=%s", type(exc).__name__)
             raise TurnstileNoDisponible("error de red consultando Turnstile") from None
-        if resp.status_code >= 500:
-            logger.warning("turnstile_error_servidor status=%s", resp.status_code)
-            raise TurnstileNoDisponible("Turnstile respondió con error de servidor")
+        if resp.status_code != 200:
+            # Solo un 200 es una respuesta de verificación: un 4xx es un pedido o un secreto mal armado, un 5xx es de
+            # Cloudflare y un 3xx no se sigue. En ningún caso un cuerpo con `success` vale como visto bueno.
+            logger.warning("turnstile_respuesta_inesperada status=%s", resp.status_code)
+            raise TurnstileNoDisponible("Turnstile no respondió con una verificación")
         try:
             cuerpo = resp.json()
-        except ValueError:
+        except (ValueError, RecursionError):
             logger.warning("turnstile_respuesta_ilegible status=%s", resp.status_code)
             raise TurnstileNoDisponible("respuesta ilegible de Turnstile") from None
         exito = isinstance(cuerpo, dict) and cuerpo.get("success") is True
