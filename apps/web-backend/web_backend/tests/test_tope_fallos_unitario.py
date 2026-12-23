@@ -261,18 +261,28 @@ async def test_los_fallos_del_ingreso_y_de_la_reautenticacion_suman_en_el_mismo_
     assert (await _entrar(cliente, codigo, ip=ATACANTE)).status_code == 429
 
 
-async def test_reautenticar_sin_sesion_o_con_el_email_de_otra_persona_no_cuenta_ni_da_429():
+async def test_reautenticar_sin_sesion_no_cuenta_ni_da_429():
     app, pool = app_de_prueba()
     cliente = http(app)
     codigo = await _con_codigo(app, cliente)
     for _ in range(5):
         r = await _reautenticar(cliente, "x" * 43, _equivocado(codigo), ip=ATACANTE)
         assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida"
-    token = await _sesion_abierta(app, email="otra.persona@ejemplo.test")
-    for _ in range(5):
-        r = await _reautenticar(cliente, token, _equivocado(codigo), email=EMAIL, ip=ATACANTE)
-        assert r.status_code == 401 and r.json()["detail"]["codigo"] == "codigo_invalido"
     assert _fallos(pool) == []
+
+
+async def test_reautenticar_con_el_email_de_otra_persona_cuenta_como_un_fallo_y_no_gasta_su_codigo():
+    app, pool = app_de_prueba()
+    cliente = http(app)
+    codigo = await _con_codigo(app, cliente)
+    token = await _sesion_abierta(app, email="otra.persona@ejemplo.test")
+    otro = pool.conn.acceso.codigos[0]
+    antes = (otro["intentos"], otro["usado"])
+    estados = [(await _reautenticar(cliente, token, codigo, email=EMAIL, ip=ATACANTE)).status_code for _ in range(3)]
+    assert estados == [401, 401, 401] and len(_fallos(pool)) == 3
+    assert (otro["intentos"], otro["usado"]) == antes
+    r = await _reautenticar(cliente, token, codigo, email=EMAIL, ip=ATACANTE)  # el código ajeno es el correcto
+    assert r.status_code == 429 and r.json()["detail"]["codigo"] == CODIGO_DE_429
 
 
 # --- No revela si hay un código pedido ni si el email existe -----------------------------------------------------
