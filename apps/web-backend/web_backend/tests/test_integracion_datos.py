@@ -327,6 +327,63 @@ async def test_borrar_anonimiza_la_ficha_trata_los_turnos_futuros_como_la_anonim
             await _borrar(db_superuser, f"delete from public.{tabla} where tenant_id = $1", tenant)
 
 
+async def _turnos_confirmados(db, tenant, ficha, cantidad):
+    """`cantidad` turnos confirmados futuros de la ficha, uno por hora, y sus ids."""
+    servicio_id, profesional = await _catalogo(db, tenant, servicio="Corte", profesional="Ana")
+    return [
+        f["id"]
+        for f in await db.fetch(
+            "insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status) "
+            "select $1, $2, $3, $4, tstzrange($5::timestamptz + n * interval '1 hour', "
+            "$5::timestamptz + n * interval '1 hour' + interval '30 minutes'), 'confirmed' "
+            "from generate_series(0, $6 - 1) as n returning id",
+            tenant,
+            ficha,
+            servicio_id,
+            profesional,
+            datetime(2032, 1, 1, 0, 0, tzinfo=UTC),
+            cantidad,
+        )
+    ]
+
+
+@pytest.mark.parametrize("cantidad", [501, 1200])
+async def test_borrar_encola_la_sincronizacion_de_todos_los_turnos_con_evento_sin_tope_y_sin_tocar_a_otro_negocio(
+    servicio, escenario, db_superuser, cantidad
+):
+    slug, tenant, otro = escenario["slug_a"], escenario["a"], escenario["b"]
+    try:
+        token = await _abrir_sesion(servicio, slug, tenant)
+        ficha = await _ficha(db_superuser, tenant)
+        propios = await _turnos_confirmados(db_superuser, tenant, ficha, cantidad)
+        ficha_ajena = await db_superuser.fetchval(
+            "insert into public.end_customers (tenant_id, name, phone) values ($1, 'Otra Persona', '+5491100008888') "
+            "returning id",
+            otro,
+        )
+        ajenos = await _turnos_confirmados(db_superuser, otro, ficha_ajena, 3)
+
+        r = await http(servicio).delete(f"/negocios/{slug}/mis-datos", headers=_con_origen(token, tenant))
+        assert r.status_code == 204
+
+        encolados = [
+            f["turno"]
+            for f in await db_superuser.fetch(
+                "select params->>'booking_id' as turno from public.notification_outbox "
+                "where template = 'sincronizacion_calendar' and tenant_id = any($1::uuid[])",
+                [tenant, otro],
+            )
+        ]
+        assert len(encolados) == cantidad and set(encolados) == {str(i) for i in propios}
+        assert not set(encolados) & {str(i) for i in ajenos}
+    finally:
+        for t in (tenant, otro):
+            # Las sincronizaciones pendientes no se dejan: otras pruebas reclaman las filas más viejas del outbox.
+            await _borrar(db_superuser, "delete from public.notification_outbox where tenant_id = $1", t)
+            for tabla in TABLAS_DE_LA_AGENDA:
+                await _borrar(db_superuser, f"delete from public.{tabla} where tenant_id = $1", t)
+
+
 async def test_la_misma_persona_puede_volver_a_entrar_despues_de_borrar_y_empieza_de_cero(
     servicio, escenario, db_superuser
 ):

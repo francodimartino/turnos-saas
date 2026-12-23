@@ -806,3 +806,27 @@ async def test_si_falla_encolar_la_sincronizacion_el_borrado_se_deshace_entero()
     assert r.status_code == 503 and r.json()["detail"]["codigo"] == "base_no_disponible"
     assert pool.conn.acceso.anonimizados == [] and pool.conn.acceso.sesiones[0]["revocada"] is False
     assert pool.conn.reservas.outbox == []
+
+
+@pytest.mark.parametrize("cantidad", [0, 1, 499, 500, 501, 1200])
+async def test_borrar_encola_todos_los_turnos_con_evento_por_lotes_sin_repetidos(cantidad):
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    ficha = _ficha(pool)
+    propios = [_turno_con_evento(pool, ficha, f"evento-{i}") for i in range(cantidad)]
+    assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
+    encolados = [f["params"]["booking_id"] for f in pool.conn.reservas.outbox]
+    assert len(encolados) == cantidad and set(encolados) == {str(t["id"]) for t in propios}
+
+
+async def test_borrar_no_encola_turnos_de_la_misma_ficha_en_otro_negocio():
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    ficha = _ficha(pool)
+    ajeno = pool.conn.reservas.agregar_turno(
+        uuid.uuid4(), ficha, uuid.uuid4(), uuid.uuid4(), datetime.fromisoformat("2026-11-09T13:00:00+00:00")
+    )
+    propio = _turno_con_evento(pool, ficha)
+    assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
+    assert [f["params"]["booking_id"] for f in pool.conn.reservas.outbox] == [str(propio["id"])]
+    assert str(ajeno["id"]) not in str(pool.conn.reservas.outbox)

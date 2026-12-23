@@ -36,13 +36,18 @@ SQL_ANONIMIZAR = "select public.anonymize_end_customer($1)"
 # Los turnos de la ficha que tienen o pueden tener un evento en Google Calendar con el nombre de la persona: con el id
 # guardado, o confirmados sin id guardado (una creación pudo haber llegado a Google sin que se guardara su id). Al
 # borrar sus datos, el servicio enviador reescribe cada uno anonimizado. Se leen antes de anonimizar, con el contexto
-# del negocio.
+# del negocio y el negocio explícito además de la RLS. Se leen por lotes ordenados por id: $3 es el último id ya
+# leído (el uuid nulo para empezar) y $4 el tamaño del lote; así ningún turno queda afuera ni se repite.
 SQL_TURNOS_CON_EVENTO = """
 select id from public.bookings
-where end_customer_id = $1 and (google_calendar_event_id is not null or status = 'confirmed')
+where tenant_id = $1 and end_customer_id = $2 and id > $3
+  and (google_calendar_event_id is not null or status = 'confirmed')
 order by id
-limit 500
+limit $4
 """
+
+# Tamaño de cada lote de `SQL_TURNOS_CON_EVENTO`.
+LOTE_TURNOS_CON_EVENTO = 500
 
 # La persona acaba de verificar un código nuevo: la sesión pasa a tener una verificación de ahora (reloj de la base).
 SQL_MARCAR_VERIFICACION = """
