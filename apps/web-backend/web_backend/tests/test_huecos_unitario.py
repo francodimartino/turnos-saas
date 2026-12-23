@@ -220,6 +220,27 @@ async def test_mas_alla_del_limite_un_servicio_inexistente_sigue_dando_404(calcu
     assert r.status_code == 404 and r.json()["detail"]["codigo"] == "no_encontrado"
 
 
+async def test_el_limite_es_el_mismo_para_todos_los_negocios_y_no_depende_de_sus_settings(calculo):
+    # El límite de anticipación (hoy + 90 días) es global por diseño: no hay un setting por negocio ni negocio "sin
+    # límite". Por eso no hay prueba de aislamiento entre negocios con límites distintos: no puede haberlos.
+    app, pool = app_de_prueba()
+    pool.conn.aviso_minimo = "1440"
+    for slug in ("sol", "luna"):
+        r = await http(app).get(f"/negocios/{slug}/huecos", params=consulta(desde="2027-02-01", hasta="2027-02-01"))
+        assert r.status_code == 200
+        assert r.json()["ultima_fecha"] == "2027-01-31" and r.json()["limite_alcanzado"] is True
+
+
+async def test_pedir_dos_veces_lo_mismo_da_lo_mismo_y_no_cambia_nada(calculo):
+    # Es una lectura pura: sin estado compartido que proteger, así que repetir o pedir en paralelo (duplicados,
+    # concurrencia) no tiene efectos que probar más allá de que la respuesta sea idéntica.
+    app, _ = app_de_prueba()
+    params = consulta(desde="2027-01-30", hasta="2027-03-01")
+    primera = await http(app).get("/negocios/sol/huecos", params=params)
+    segunda = await http(app).get("/negocios/sol/huecos", params=params)
+    assert primera.status_code == 200 and primera.json() == segunda.json()
+
+
 # --- Entrada: formato y tope de tamaño ---------------------------------------------------------------------------
 
 
