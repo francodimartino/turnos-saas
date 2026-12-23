@@ -11,12 +11,17 @@ paso del job de purga vuelve a intentarlo cada día con las funciones de base `l
 3. otra transacción corta registra el resultado.
 
 Antes de tocar un evento, la base vuelve a evaluar la regla de privacidad sobre el turno que guardó el registro
-(`calendar_scrub_debe_limpiarse`): solo se le quita el nombre si en ese momento el turno está cancelado o la ficha
-anonimizada (o el turno ya no existe). Si el turno sigue vigente, el evento no se toca y la limpieza se da por
-resuelta: un evento de un turno vigente nunca se anonimiza. Un evento que Google dice que no existe (404 o 410)
-cuenta como limpio: no hay nada que borrar, y una limpieza que registra un id que quizá nunca llegó a crearse no puede
-quedar alertando para siempre. Un fallo de una limpieza no
-corta las demás. Sin integración (credenciales ya borradas) no hay nada que probar
+(`calendar_scrub_debe_limpiarse`) y dice qué hacer con él:
+
+- `borrar`: el turno está cancelado. El evento se borra del calendario del profesional para liberar su horario;
+- `anonimizar`: el turno sigue en pie (confirmado o terminado) pero su ficha está anonimizada, o el turno ya no existe.
+  Al evento se le quita el nombre y se deja ocupando el horario;
+- `vigente`: el turno y su ficha siguen vigentes. El evento no se toca y la limpieza se da por resuelta: un evento de
+  un turno vigente nunca se anonimiza ni se borra.
+
+Un evento que Google dice que no existe (404 o 410) cuenta como limpio, al borrarlo igual que al anonimizarlo: no hay
+nada que limpiar, y una limpieza que registra un id que quizá nunca llegó a crearse no puede quedar alertando para
+siempre. Un fallo de una limpieza no corta las demás. Sin integración (credenciales ya borradas) no hay nada que probar
 con Google, pero sí se registra un reintento fallido con motivo `sin_integracion` en cada corrida: suma intentos y
 llega al umbral como cualquier otra. Superado el umbral se alerta con un mensaje aparte que pide descartarla a
 mano (`discard_calendar_scrub`), y NO hace fallar el job: el reintento diario no puede arreglarla. Sin Google
@@ -42,16 +47,30 @@ from datetime import datetime, timezone
 from typing import Any
 
 from platform_admin import ReportadorErrores
-from platform_calendar import TextoNeutro
+from platform_calendar import (
+    ErrorApiCalendar,
+    ErrorConexionEliminada,
+    ErrorRedCalendar,
+    ErrorTokenVencido,
+    TextoNeutro,
+)
 from platform_tenancy import ConexionBajoDemanda, tenant_tx
 
 log = logging.getLogger("jobs_purga")
 
 MOTIVO_CALENDAR_NO_CONFIGURADO = "calendar_no_configurado"
 MOTIVO_TIMEOUT = "timeout"
-MOTIVO_EVENTO_NO_ENCONTRADO = "evento_no_encontrado"  # por si un servicio lo informa: igual que un 404 o 410, es limpio
 MOTIVO_INESPERADO = "error_inesperado"
 MOTIVO_SIN_INTEGRACION = "sin_integracion"
+MOTIVO_TOKEN_VENCIDO = "token_vencido"  # noqa: S105 - código de motivo, no una credencial
+MOTIVO_CONEXION_ELIMINADA = "conexion_eliminada"
+MOTIVO_SIN_PERMISO = "sin_permiso"
+MOTIVO_ERROR_API = "error_api"
+MOTIVO_ERROR_RED = "error_red"
+
+ACCION_BORRAR = "borrar"
+ACCION_ANONIMIZAR = "anonimizar"
+ACCION_VIGENTE = "vigente"
 
 UMBRAL_INTENTOS_POR_DEFECTO = 5
 UMBRAL_DIAS_POR_DEFECTO = 7
@@ -60,7 +79,7 @@ TIMEOUT_EVENTO_SEG = 30.0
 PLAZO_TOTAL_SEG = 600.0  # menor que el max_runtime del monitor de cron (30 min), con margen para la purga
 
 _SQL_LISTAR = "select * from public.list_calendar_scrubs_pending($1)"
-_SQL_DEBE_LIMPIARSE = "select public.calendar_scrub_debe_limpiarse($1, $2)"
+_SQL_ACCION = "select public.calendar_scrub_debe_limpiarse($1, $2)"
 _SQL_REGISTRAR = "select public.record_calendar_scrub_result($1, $2, $3, $4)"
 _SQLSTATE_NO_DATA_FOUND = "P0002"
 
@@ -70,6 +89,7 @@ class ResultadoLimpiezas:
     pendientes: int = 0
     resueltas: int = 0
     vigentes: int = 0  # resueltas sin tocar el evento: su turno sigue vigente y su ficha también
+    borradas: int = 0  # resueltas borrando el evento: su turno está cancelado
     reintentos_fallidos: int = 0
     sin_integracion: int = 0
     sin_configurar: int = 0
@@ -111,36 +131,61 @@ class ConfigReintento:
         )
 
 
+def _motivo_de_error(error: Exception) -> str | None:
+    """Código de motivo (sin PII) de un fallo conocido de Google al borrar un evento: el mismo que da
+    `anonimizar_eventos` al anonimizar. None si el fallo no es de los conocidos."""
+    if isinstance(error, ErrorTokenVencido):
+        return MOTIVO_TOKEN_VENCIDO
+    if isinstance(error, ErrorConexionEliminada):
+        return MOTIVO_CONEXION_ELIMINADA
+    if isinstance(error, ErrorApiCalendar):
+        return {401: MOTIVO_TOKEN_VENCIDO, 403: MOTIVO_SIN_PERMISO}.get(error.status, MOTIVO_ERROR_API)
+    if isinstance(error, ErrorRedCalendar):
+        return MOTIVO_ERROR_RED
+    return None
+
+
 async def _limpiar(
     pool: Any,
     fabrica: Callable[[Any], Any],
     fila: Any,
+    accion: str,
     timeout: float,  # noqa: ASYNC109 - se pasa tal cual a asyncio.wait_for; el plazo es por evento
     texto_neutro: TextoNeutro,
 ) -> str | None:
-    """Intenta limpiar el evento. Devuelve None si quedó limpio o el código de motivo del fallo (sin PII)."""
+    """Borra o anonimiza el evento según `accion`. Devuelve None si quedó limpio o el código de motivo del fallo."""
     try:
         servicio = fabrica(ConexionBajoDemanda(lambda: tenant_tx(pool, fila["tenant_id"])))
+        if accion == ACCION_BORRAR:
+            await asyncio.wait_for(servicio.borrar_evento(fila["integration_id"], fila["event_id"]), timeout)
+            return None  # borrado, o ya no existía en Google (404 o 410): el servicio lo toma como limpio
         pares = [(fila["integration_id"], fila["event_id"])]
         fallidos = await asyncio.wait_for(servicio.anonimizar_eventos(pares, texto_neutro), timeout)
     except (asyncio.TimeoutError, TimeoutError):  # noqa: UP041 - en 3.10 son clases distintas
         return MOTIVO_TIMEOUT
     except Exception as error:  # noqa: BLE001 - un fallo no corta el resto
+        conocido = _motivo_de_error(error)
+        if conocido is not None:
+            return conocido
         log.error(
             "calendar_reintento_inesperado",
             extra={"tenant_id": str(fila["tenant_id"]), "motivo": type(error).__name__},
         )
         return MOTIVO_INESPERADO
-    if fallidos and fallidos[0].motivo != MOTIVO_EVENTO_NO_ENCONTRADO:
+    if fallidos:
         return fallidos[0].motivo
     return None  # limpio, o el evento ya no existe en Google (404 o 410): no hay nada que limpiar
 
 
-async def _debe_limpiarse(pool: Any, fila: Any) -> bool:
-    """Vuelve a evaluar, en la base y justo antes de tocar el evento, si sigue valiendo la regla de privacidad (el turno
-    está cancelado o la ficha anonimizada). Si no, el evento es de un turno vigente que nadie pidió borrar."""
+async def _accion(pool: Any, fila: Any) -> str:
+    """Vuelve a evaluar, en la base y justo antes de tocar el evento, qué hacer con él: `borrar` (turno cancelado),
+    `anonimizar` (ficha anonimizada, o el turno ya no existe) o `vigente` (un turno que nadie pidió borrar: no se toca).
+    Una respuesta que no es ninguna de las tres no se interpreta: falla y el evento no se toca."""
     async with pool.acquire() as conn:
-        return bool(await conn.fetchval(_SQL_DEBE_LIMPIARSE, fila["tenant_id"], fila["event_id"]))
+        accion = await conn.fetchval(_SQL_ACCION, fila["tenant_id"], fila["event_id"])
+    if accion not in (ACCION_BORRAR, ACCION_ANONIMIZAR, ACCION_VIGENTE):
+        raise ValueError("acción de limpieza desconocida")
+    return str(accion)
 
 
 async def _registrar(pool: Any, fila: Any, resuelta: bool, motivo: str | None) -> bool:
@@ -197,8 +242,8 @@ async def reintentar_limpiezas(
     for fila in filas:
         intentos, primero = fila["attempts"], fila["first_failed_at"]
         try:
-            debe = await _debe_limpiarse(pool, fila)
-            if not debe:  # el turno sigue vigente y su ficha también: no se le toca el evento y la limpieza se resuelve
+            accion = await _accion(pool, fila)
+            if accion == ACCION_VIGENTE:  # turno y ficha vigentes: no se toca el evento y la limpieza se resuelve
                 r.vigentes += int(await _registrar(pool, fila, True, None))
                 r.resueltas += 1
                 continue
@@ -235,7 +280,7 @@ async def reintentar_limpiezas(
             r.omitidas += 1
             sin_resolver.append((intentos, primero, fila["last_motivo"] or "desconocido"))
             continue
-        motivo = await _limpiar(pool, fabrica_calendario, fila, config.timeout_evento, texto_neutro)
+        motivo = await _limpiar(pool, fabrica_calendario, fila, accion, config.timeout_evento, texto_neutro)
         if motivo == MOTIVO_CALENDAR_NO_CONFIGURADO:
             r.sin_configurar += 1  # no se intentó nada: no suma un intento
             sin_resolver.append((intentos, primero, motivo))
@@ -253,6 +298,7 @@ async def reintentar_limpiezas(
             continue
         if motivo is None:
             r.resueltas += int(registrada)
+            r.borradas += int(registrada and accion == ACCION_BORRAR)
         else:
             r.reintentos_fallidos += 1
             sin_resolver.append((intentos + int(registrada), primero, motivo))
@@ -273,6 +319,7 @@ async def reintentar_limpiezas(
         extra={
             "pendientes": r.pendientes,
             "resueltas": r.resueltas,
+            "borradas": r.borradas,
             "fallidos": r.reintentos_fallidos,
             "sin_integracion": r.sin_integracion,
             "sin_configurar": r.sin_configurar,
