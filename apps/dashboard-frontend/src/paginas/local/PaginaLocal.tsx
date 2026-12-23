@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 import { guardarSettings, leerSettings, type SettingsLocal } from "../../api/catalogo";
 import { Campo } from "../../compartido/Campo";
 import { camposExtraDe, type CampoExtra } from "../../compartido/camposExtra";
-import { ErrorApi } from "../../api/cliente";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
@@ -68,10 +67,7 @@ function FormularioLocal({ settings, puedeEditar, alGuardar }: { settings: Setti
       setGuardado(true);
       alGuardar(respuesta.settings);
     } catch (err) {
-      const errores = erroresDeApi(err, { porDefecto: CLAVE_HORAS });
-      // Un 422 de forma (lista de errores de FastAPI) cuyo campo no está en esta pantalla se muestra como mensaje general.
-      const sinCampoVisible = errores.general === null && errores.campos[CLAVE_HORAS] === undefined;
-      setErrores(sinCampoVisible && err instanceof ErrorApi ? { campos: {}, general: err.message } : errores);
+      setErrores(erroresDeApi(err, { porDefecto: CLAVE_HORAS }));
     } finally {
       setEnviando(false);
     }

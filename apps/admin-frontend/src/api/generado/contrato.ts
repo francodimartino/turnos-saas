@@ -760,6 +760,13 @@ export interface components {
             /** Tenant Id */
             tenant_id: string;
         };
+        /** DetalleErrorOut */
+        DetalleErrorOut: {
+            /** Codigo */
+            codigo: string;
+            /** Mensaje */
+            mensaje: string;
+        };
         /** EnrolarMFAOut */
         EnrolarMFAOut: {
             /** Factor Id */
@@ -800,6 +807,10 @@ export interface components {
             /** Tenant Id */
             tenant_id: string | null;
         };
+        /** ErrorOut */
+        ErrorOut: {
+            detail: components["schemas"]["DetalleErrorOut"];
+        };
         /** Facturacion */
         Facturacion: {
             /** Billing Notes */
@@ -818,11 +829,6 @@ export interface components {
             billing_notes?: string | null;
             /** Paid Until */
             paid_until?: string | null;
-        };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
         };
         /** IntegracionIn */
         IntegracionIn: {
@@ -1145,19 +1151,6 @@ export interface components {
             /** Status */
             status: string;
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Context */
-            ctx?: Record<string, never>;
-            /** Input */
-            input?: unknown;
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-        };
         ValorJson: unknown;
         /** VerificarMFAIn */
         VerificarMFAIn: {
@@ -1200,13 +1193,13 @@ export interface operations {
                     "application/json": components["schemas"]["SiguientePasoOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1271,13 +1264,13 @@ export interface operations {
                     "application/json": components["schemas"]["MFAVerificadaOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1372,13 +1365,13 @@ export interface operations {
                     "application/json": components["schemas"]["IntegracionSinUsoOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1404,13 +1397,13 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemasNotificaciones"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1479,13 +1472,13 @@ export interface operations {
                     "application/json": components["schemas"]["SettingEditadoOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1510,13 +1503,13 @@ export interface operations {
                     "application/json": components["schemas"]["TenantAdmin"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1543,13 +1536,13 @@ export interface operations {
                     "application/json": components["schemas"]["InvitacionOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1574,13 +1567,13 @@ export interface operations {
                     "application/json": components["schemas"]["TenantAdmin"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1612,13 +1605,13 @@ export interface operations {
                     "application/json": components["schemas"]["EntradaAudit"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1643,13 +1636,13 @@ export interface operations {
                     "application/json": components["schemas"]["CadenaAuditOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1672,13 +1665,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1703,13 +1696,13 @@ export interface operations {
                     "application/json": components["schemas"]["Facturacion"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1738,13 +1731,13 @@ export interface operations {
                     "application/json": components["schemas"]["Facturacion"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1777,13 +1770,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingResumenOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1811,13 +1804,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetalleOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1847,13 +1840,13 @@ export interface operations {
                     "application/json": components["schemas"]["ClienteOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1883,13 +1876,13 @@ export interface operations {
                     "application/json": components["schemas"]["PackOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1919,13 +1912,13 @@ export interface operations {
                     "application/json": components["schemas"]["ProfesionalOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1955,13 +1948,13 @@ export interface operations {
                     "application/json": components["schemas"]["ServicioOut"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1991,13 +1984,13 @@ export interface operations {
                     "application/json": components["schemas"]["ResultadoIntegracion"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -2020,13 +2013,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -2055,13 +2048,13 @@ export interface operations {
                     "application/json": components["schemas"]["DescarteLimpiezaOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -2090,13 +2083,13 @@ export interface operations {
                     "application/json": components["schemas"]["ResetTotpOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -2119,13 +2112,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -2154,13 +2147,13 @@ export interface operations {
                     "application/json": components["schemas"]["InvitacionOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -2189,13 +2182,13 @@ export interface operations {
                     "application/json": components["schemas"]["CambioSlugOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -2218,13 +2211,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

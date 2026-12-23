@@ -54,6 +54,7 @@ export function mensajeDeGuardarApariencia(e: unknown): string {
     case "sin_conexion":
       return SIN_CONEXION;
     case "apariencia_invalida":
+    case "parametros_invalidos":
     case "datos_invalidos":
       return "El servidor rechazó los valores: los colores van como #RRGGBB y el plazo es un entero de 0 a 720 horas.";
     case "settings_demasiado_grandes":

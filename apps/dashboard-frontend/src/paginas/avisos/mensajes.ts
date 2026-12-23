@@ -30,6 +30,7 @@ function motivoDe(e: ErrorApi): string | null {
       return "Otro cambio se cruzó con este. Probá de nuevo.";
     case "permiso_denegado":
       return SIN_PERMISO;
+    case "parametros_invalidos":
     case "datos_invalidos":
       return "El servidor no aceptó el pedido.";
   }

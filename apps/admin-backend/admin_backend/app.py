@@ -18,14 +18,21 @@ from typing import Any
 import asyncpg
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from platform_admin import ClienteAuthAdmin, ErrorDominioAdmin, FactoresNoDisponibles, SesionesNoCerradas
 from platform_auth import VerificadorJWT
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from turnos_http import SaludOut, cuerpo_error, cuerpo_salud, respuesta_error
+from turnos_http import (
+    SaludOut,
+    cuerpo_error,
+    cuerpo_salud,
+    es_cuerpo_ilegible,
+    instalar_validacion,
+    respuesta_error,
+    respuesta_parametros_invalidos,
+)
 from turnos_observabilidad import (
     alertas_seguridad,
     configurar_clave_eventos,
@@ -189,14 +196,12 @@ def crear_app(
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, error: StarletteHTTPException):
         # La respuesta es la de siempre (el manejador de FastAPI); además, si es un acceso denegado, queda su evento.
+        if es_cuerpo_ilegible(error):
+            return respuesta_parametros_invalidos()
         eventos_sesion.acceso_denegado_de_pedido(request, error.status_code, error.detail, incluir_404=False)
         return await http_exception_handler(request, error)
 
-    @app.exception_handler(RequestValidationError)
-    async def _validacion(_request, error: RequestValidationError):
-        # Igual que el defecto de FastAPI pero sin `input`/`ctx`: el 422 nunca repite lo recibido (un secret, p. ej.).
-        errores = [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in error.errors()]
-        return JSONResponse(status_code=422, content={"detail": errores})
+    instalar_validacion(app)
 
     @app.exception_handler(ErrorDominioAdmin)
     async def _error_dominio(_request, error: ErrorDominioAdmin):
