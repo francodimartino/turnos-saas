@@ -637,7 +637,8 @@ async def test_reset_con_la_lectura_de_factores_rota_es_502_de_dominio_y_deja_su
     # El reintento con el mismo token funciona y borra el factor.
     assert otra.status_code == 200, otra.text
     assert otra.json()["factores_eliminados"] == 1
-    assert conn.acciones()[-1] == "owner_totp_reset" and conn.cierres_de_sesion == 2
+    # Un cierre antes del fallo y, en el reintento, el cierre previo y el de después del borrado.
+    assert conn.acciones()[-1] == "owner_totp_reset" and conn.cierres_de_sesion == 3
     assert auth.pasos() == ["listar", "listar", "borrar"]
 
 
@@ -661,7 +662,9 @@ async def test_reset_con_un_200_de_cuerpo_ilegible_al_borrar_cuenta_como_borrado
     with caplog.at_level(logging.DEBUG):
         r = await http(app).post(_ruta_reset(tenant), json=MOTIVO, headers=bearer(totp_hace=1))
     assert r.status_code == 200, r.text
-    assert r.json()["factores_eliminados"] == 1 and r.json()["sesiones_cerradas"] == 2
+    # Cierra las sesiones antes y después del borrado.
+    assert r.json()["factores_eliminados"] == 1 and r.json()["sesiones_cerradas"] == 4
+    assert conn.cierres_de_sesion == 2
     assert conn.acciones() == ["owner_totp_reset_requested", "owner_totp_reset"]
     assert conn.metadata_de("owner_totp_reset")["factores_eliminados"] == 1
     _sin_fuga(r, caplog)
