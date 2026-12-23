@@ -1,7 +1,10 @@
 """Settings del local (`tenants.settings`, ARCHITECTURE.md §2.10, §3.2, §7.1).
 
   GET   /local/settings    cualquier staff activo del tenant (con `logo_url`, la URL pública del logo guardado)
-  PATCH /local/settings    manage_schedule   (no admite `logo_ruta`, ni con null: 422 `logo_no_editable`)
+  PATCH /local/settings    manage_schedule; `booking_max_advance_days` (también con null) exige owner vivo (403)
+                           (no admite `logo_ruta`, ni con null: 422 `logo_no_editable`)
+  `booking_max_advance_days` (1 a 365) sale siempre en las respuestas: el valor del negocio o 90 si no lo configuró;
+  fuera de rango o no entero: 422 `anticipacion_maxima_invalida`.
   Una dirección (`local_direccion`) con HTML, links o direcciones web: 422 `texto_publico_invalido`.
 
 Body del PATCH: `{"settings": {...}}`, una mezcla de primer nivel: cada clave enviada reemplaza a la existente y
@@ -21,9 +24,9 @@ demás son de Franco y no se pueden tocar desde acá aunque vengan en el body.
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
-from platform_auth import Permiso
-from turnos_dominio.settings_tenant import CLAVE_LOGO, MAX_BYTES_SETTINGS
-from turnos_http import error_http, no_encontrado
+from platform_auth import ErrorAuth, Permiso, verificar_owner_vivo
+from turnos_dominio.settings_tenant import CLAVE_ANTICIPACION_MAXIMA, CLAVE_LOGO, MAX_BYTES_SETTINGS
+from turnos_http import error_http, http_desde_error_auth, no_encontrado
 
 from dashboard_backend import settings_local
 from dashboard_backend.dependencias import Transaccion, con_transaccion, transaccion, transaccion_con_permiso
@@ -47,7 +50,7 @@ async def leer_settings(request: Request, tx: Lectura) -> Any:
         settings = await settings_local.leer_settings(tx.conn, tx.sesion.tenant_id)
     except settings_local.ErrorLocalInexistente:
         raise no_encontrado("El local") from None
-    return salida_con_logo(request, tx.sesion.tenant_id, settings)
+    return salida_con_logo(request, tx.sesion.tenant_id, settings_local.con_anticipacion_efectiva(settings))
 
 
 @router.patch("/local/settings", response_model=SettingsOut, response_model_exclude_unset=True)
@@ -58,13 +61,19 @@ async def modificar_settings(datos: SettingsParche, tx: GestionaAgenda) -> Any:
         raise error_http(
             422, "logo_no_editable", "logo_ruta no se cambia con los settings del local: usá POST y DELETE /local/logo."
         )
+    if CLAVE_ANTICIPACION_MAXIMA in datos.settings:
+        # Cuánto se adelanta un cliente a reservar es una decisión del dueño del negocio: `manage_schedule` no alcanza.
+        try:
+            await verificar_owner_vivo(tx.conn, tx.sesion)
+        except ErrorAuth as e:
+            raise http_desde_error_auth(e) from None
     try:
         with traducir_errores_db():
             nuevos = await settings_local.modificar_settings(tx.conn, tx.sesion.tenant_id, datos.settings)
     except settings_local.ErrorLocalInexistente:
         raise no_encontrado("El local") from None
     except settings_local.ErrorSettingInvalido as e:
-        raise HTTPException(status_code=422, detail={"codigo": "settings_invalidos", "mensaje": str(e)}) from None
+        raise HTTPException(status_code=422, detail={"codigo": e.codigo, "mensaje": str(e)}) from None
     except settings_local.ErrorTextoPublicoInvalido as e:
         raise error_http(422, "texto_publico_invalido", str(e)) from None
     except settings_local.ErrorSettingsDemasiadoGrandes:
@@ -75,4 +84,4 @@ async def modificar_settings(datos: SettingsParche, tx: GestionaAgenda) -> Any:
                 "mensaje": f"los settings del local superarían el máximo de {MAX_BYTES_SETTINGS // 1000} KB",
             },
         ) from None
-    return {"settings": nuevos}
+    return {"settings": settings_local.con_anticipacion_efectiva(nuevos)}
