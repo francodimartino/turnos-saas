@@ -181,7 +181,7 @@ export function huecoDePrueba(inicio: string, minutos = 30): Esquemas["HuecoOut"
 }
 
 /** Un `GET /negocios/{slug}/huecos` con esos inicios (por ejemplo `"2026-12-18T10:00:00-03:00"`). */
-export function huecosDePrueba(inicios: readonly string[], zona = "America/Argentina/Buenos_Aires"): Esquemas["HuecosOut"] {
+export function huecosDePrueba(inicios: readonly string[], zona = "America/Argentina/Buenos_Aires"): Pick<Esquemas["HuecosNegocioOut"], "zona_horaria" | "huecos"> {
   return { zona_horaria: zona, huecos: inicios.map((i) => huecoDePrueba(i)) };
 }
 

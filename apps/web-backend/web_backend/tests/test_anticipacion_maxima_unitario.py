@@ -255,10 +255,13 @@ async def test_los_horarios_para_mover_usan_el_limite_del_negocio():
     app, pool, cookie, turno = await _con_turno()
     _limite(pool, 28)
     r = await _huecos(app, cookie, turno, desde="2026-12-01", hasta="2026-12-01")
-    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "fecha_fuera_de_rango"
-    assert "28 días" in r.json()["detail"]["mensaje"]
+    assert r.status_code == 200, r.text
+    assert r.json()["huecos"] == [] and r.json()["limite_alcanzado"] is True
+    ultima = r.json()["ultima_fecha"]
     r = await _huecos(app, cookie, turno, desde="2026-11-30", hasta="2026-12-05")
     assert r.status_code == 200, r.text
+    assert r.json()["limite_alcanzado"] is True and r.json()["ultima_fecha"] == ultima
+    assert all(h["inicio"][:10] <= ultima for h in r.json()["huecos"])
 
 
 async def test_si_falla_la_lectura_de_la_anticipacion_mover_da_503_y_no_toca_el_turno():
