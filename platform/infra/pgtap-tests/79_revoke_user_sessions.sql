@@ -42,11 +42,11 @@ select is((select count(*) from auth.refresh_tokens where user_id = current_sett
   'su refresh token también');
 select is((select count(*) from auth.sessions where user_id = current_setting('test.otro')::uuid), 1::bigint,  -- 9
   'la sesión de otra cuenta sigue ahí');
-select is((select provolatile from pg_proc where oid = 'public.revoke_user_sessions(uuid)'::regprocedure), 'v'::"char",  -- 11
+select is((select provolatile from pg_proc where oid = 'public.revoke_user_sessions(uuid)'::regprocedure), 'v'::"char",  -- 10
   'es volátil (escribe)');
-select is((select pronargs from pg_proc where oid = 'public.revoke_user_sessions(uuid)'::regprocedure), 1::smallint,  -- 12
+select is((select pronargs from pg_proc where oid = 'public.revoke_user_sessions(uuid)'::regprocedure), 1::smallint,  -- 11
   'recibe solo la cuenta');
-select is((select prorettype::regtype::text from pg_proc where oid = 'public.revoke_user_sessions(uuid)'::regprocedure),  -- 13
+select is((select prorettype::regtype::text from pg_proc where oid = 'public.revoke_user_sessions(uuid)'::regprocedure),  -- 12
   'integer', 'devuelve cuántas sesiones cerró');
 
 select * from finish();

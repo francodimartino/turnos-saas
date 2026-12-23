@@ -1,5 +1,6 @@
 """Reset del TOTP del owner con base y Auth Admin API simuladas: validaciones, auditoría y fallos de la dependencia."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -245,3 +246,13 @@ async def test_si_falla_el_borrado_de_factores_las_sesiones_ya_estan_cerradas_y_
     auth = AuthFalso([f])
     res = await _reset(_pool(_conn(), _conn(sesiones=0), _conn()), auth)
     assert res.factores_eliminados == 1 and res.sesiones_cerradas == 0
+
+
+async def test_dos_resets_simultaneos_del_mismo_owner_terminan_bien_y_borran_los_factores_una_sola_vez():
+    f1, f2 = str(uuid.uuid4()), str(uuid.uuid4())
+    auth = AuthFalso([f1, f2])
+    pool = _pool(*[_conn(sesiones=1) for _ in range(6)])
+    primero, segundo = await asyncio.gather(_reset(pool, auth), _reset(pool, auth))
+    assert primero.usuario_id == segundo.usuario_id == OWNER
+    acciones = [a[0] for c in pool.usadas for a in c.auditorias()]
+    assert acciones.count("owner_totp_reset") == 2 and "owner_totp_reset_failed" not in acciones

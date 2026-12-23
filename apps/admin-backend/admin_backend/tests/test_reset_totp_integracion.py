@@ -33,6 +33,23 @@ class _PoolDeUnaConexion:
         yield self._conn
 
 
+class _PoolDeConexiones:
+    """Pool mínimo con varias conexiones reales: cada transacción toma una libre (para probar pedidos a la vez)."""
+
+    def __init__(self, *conexiones):
+        self._libres: asyncio.Queue = asyncio.Queue()
+        for c in conexiones:
+            self._libres.put_nowait(c)
+
+    @asynccontextmanager
+    async def acquire(self):
+        conn = await self._libres.get()
+        try:
+            yield conn
+        finally:
+            self._libres.put_nowait(conn)
+
+
 class AuthConFactores:
     """Factores TOTP por cuenta: lo que `SupabaseAuthAdmin` leería y borraría de Supabase Auth."""
 
@@ -338,3 +355,30 @@ async def test_si_la_auth_api_falla_responde_502_de_dominio_y_deja_el_fallo_audi
     filas = await _audits(db_superuser, a["tenant"])
     assert [f["action"] for f in filas] == ["owner_totp_reset_requested", "owner_totp_reset_failed"]
     assert auth.factores[a["cuenta"]] == a["factores"]
+
+
+# El 401 del refresh con el token viejo no se prueba acá: estos tests usan la base real pero la Auth Admin API
+# simulada, y el CI no expone el servicio GoTrue al proceso de pytest. Lo que sí queda probado es la causa: no
+# quedan filas en `auth.sessions` ni en `auth.refresh_tokens`, que es lo que GoTrue consulta para refrescar.
+
+
+async def test_dos_resets_a_la_vez_del_mismo_owner_no_fallan_y_cierran_cada_sesion_una_sola_vez(
+    escenario, auth, conectar_como, db_superuser
+):
+    a = escenario["a"]
+    await _abrir_sesiones(db_superuser, a["cuenta"], 3)
+    pool = _PoolDeConexiones(await conectar_como("platform_admin"), await conectar_como("platform_admin"))
+    app, _, _ = app_de_prueba(pool=pool, auth_admin=auth)
+    cab = bearer(user_id=escenario["admin"])
+    async with http(app) as c:
+        r1, r2 = await asyncio.gather(
+            c.post(_ruta(a["tenant"]), json={"motivo": MOTIVO}, headers=cab),
+            c.post(_ruta(a["tenant"]), json={"motivo": MOTIVO}, headers=cab),
+        )
+    assert (r1.status_code, r2.status_code) == (200, 200), (r1.text, r2.text)
+    assert r1.json()["sesiones_cerradas"] + r2.json()["sesiones_cerradas"] == 3  # ninguna se cuenta dos veces
+    assert r1.json()["factores_eliminados"] + r2.json()["factores_eliminados"] == 2
+    assert auth.factores[a["cuenta"]] == []
+    assert await _sesiones_de(db_superuser, a["cuenta"]) == 0
+    acciones = [f["action"] for f in await _audits(db_superuser, a["tenant"])]
+    assert acciones.count("owner_totp_reset") == 2 and "owner_totp_reset_failed" not in acciones
