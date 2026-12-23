@@ -51,6 +51,7 @@ from platform_calendar import AccionSync, ResultadoSync
 from platform_tenancy import crear_pool, tenant_tx
 from turnos_bot.tests import test_reserva_integracion as reserva
 from turnos_bot.tests import test_webhook_integracion as webhook
+from turnos_negocio.calendario import id_evento_de_turno
 
 pytestmark = pytest.mark.integracion
 
@@ -800,7 +801,10 @@ async def etapa_6_borrar_mis_datos(m: Mundo, a: Negocio, b: Negocio, c1: uuid.UU
         USUARIO_C1,
     )
     # Google (simulado): se pidió limpiar el evento, con el borrado ya confirmado en la base
-    assert m.google_bot.pares_limpiados == [(a.integracion_google, evento_c1)]
+    assert sorted(m.google_bot.pares_limpiados, key=lambda par: par[1]) == sorted(
+        [(a.integracion_google, evento_c1), (a.integracion_google, id_evento_de_turno(pendiente_c1))],
+        key=lambda par: par[1],
+    )  # el pending cancelado nunca guardó id: se prueba con su id determinístico
     assert f"+{TEL_C1}" not in m.google_bot.telefono_al_limpiar[0]
     assert not await m.db.fetchval(
         "select count(*) from public.audit_log where tenant_id = $1 and action = 'calendar_scrub_failed'", a.tenant_id

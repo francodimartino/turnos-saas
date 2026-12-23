@@ -145,7 +145,7 @@ exponga, el personal no owner no ve ninguna sección con permiso requerido.
 
 ## Sentry sin datos personales
 
-`src/observabilidad/sentry.ts`: `sendDefaultPii: false`, sin trazas y un `beforeSend` (equivalente al `before_send`
+`src/observabilidad/sentry.ts`: `dataCollection` con todo apagado (usuario, cookies, headers, cuerpos, query), sin trazas y un `beforeSend` (equivalente al `before_send`
 de los backends) que elimina usuario, request (cookies, headers, cuerpo, URL), breadcrumbs y datos extra, y redacta
 emails y teléfonos en los mensajes de error. Los datos de Sentry se guardan en EE.UU. (§6.1).
 

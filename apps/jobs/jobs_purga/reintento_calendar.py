@@ -49,7 +49,7 @@ log = logging.getLogger("jobs_purga")
 
 MOTIVO_CALENDAR_NO_CONFIGURADO = "calendar_no_configurado"
 MOTIVO_TIMEOUT = "timeout"
-MOTIVO_EVENTO_NO_ENCONTRADO = "evento_no_encontrado"  # lo que devuelve `anonimizar_eventos` ante un 404 o 410
+MOTIVO_EVENTO_NO_ENCONTRADO = "evento_no_encontrado"  # por si un servicio lo informa: igual que un 404 o 410, es limpio
 MOTIVO_INESPERADO = "error_inesperado"
 MOTIVO_SIN_INTEGRACION = "sin_integracion"
 

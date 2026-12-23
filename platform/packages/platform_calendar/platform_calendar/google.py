@@ -61,8 +61,6 @@ TIPO_INTEGRACION = "google_calendar"
 _MOTIVO_POR_STATUS = {
     401: "token_vencido",
     403: "sin_permiso",
-    404: "evento_no_encontrado",
-    410: "evento_no_encontrado",
 }
 
 
@@ -338,6 +336,8 @@ class CalendarioGoogle(ServicioCalendario):
             except ErrorConexionEliminada:
                 motivo = "conexion_eliminada"
             except ErrorApiCalendar as e:
+                if e.status in (404, 410):
+                    continue  # el evento no existe (nunca llegó a crearse o ya se borró): no hay nada que limpiar
                 motivo = _MOTIVO_POR_STATUS.get(e.status, "error_api")
             except ErrorRedCalendar:
                 motivo = "error_red"

@@ -1,6 +1,12 @@
 import type { ErrorEvent } from "@sentry/react";
-import { describe, expect, it } from "vitest";
-import { CAMPOS_PII, iniciarSentry, limpiarEvento, quitarCamposPii, redactarTexto } from "./sentry";
+import * as Sentry from "@sentry/react";
+import { describe, expect, it, vi } from "vitest";
+import { CAMPOS_PII, RECOLECCION_SIN_DATOS, iniciarSentry, limpiarEvento, quitarCamposPii, redactarTexto } from "./sentry";
+
+vi.mock("@sentry/react", async (importarOriginal) => ({
+  ...(await importarOriginal<typeof import("@sentry/react")>()),
+  init: vi.fn(),
+}));
 
 describe("Sentry sin PII", () => {
   it("limpiarEvento quita usuario, request, breadcrumbs y extras, y redacta emails y teléfonos", () => {
@@ -43,5 +49,22 @@ describe("Sentry sin PII", () => {
   it("sin DSN no se inicia", () => {
     expect(iniciarSentry(undefined)).toBe(false);
     expect(iniciarSentry("")).toBe(false);
+  });
+
+  it("con DSN inicia Sentry sin usuario, cookies, headers, cuerpos ni query, y con limpiarEvento", () => {
+    const init = vi.mocked(Sentry.init);
+    init.mockClear();
+    expect(iniciarSentry("https://clave@ejemplo.ingest.sentry.io/1")).toBe(true);
+    const opciones = init.mock.calls[0]?.[0];
+    expect(opciones?.dataCollection).toEqual(RECOLECCION_SIN_DATOS);
+    expect(opciones?.dataCollection).toMatchObject({
+      userInfo: false,
+      cookies: false,
+      httpHeaders: false,
+      httpBodies: [],
+      urlQueryParams: false,
+    });
+    expect(opciones?.tracesSampleRate).toBe(0);
+    expect(opciones?.beforeSend).toBe(limpiarEvento);
   });
 });
