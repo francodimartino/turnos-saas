@@ -16,6 +16,9 @@ excepción es el `login_fallido` por credenciales incorrectas, que todavía no t
                              distingue de uno que no existe); los emite el manejador de errores de `app.py`
   cambio_permisos            los permisos o el rol de owner de una persona del equipo, su reactivación y su invitación
   baja_staff                 la desactivación de una persona del equipo
+  cambio_credenciales        la contraseña o el email de acceso de quien actúa: el cambio hecho y cada rechazo
+                             (contraseña actual incorrecta, límite de intentos, contraseña débil o igual a la actual,
+                             sesiones que no se pudieron cerrar); el motivo dice cuál, nunca la contraseña ni el email
   borrado_datos              la anonimización de un cliente
   lectura_cliente            quien abre la ficha de un cliente (alimenta la alerta de lectura masiva)
   fallo_integracion          Supabase Auth, la Auth Admin API, Google Calendar, el almacenamiento del logo, Turnstile
@@ -46,6 +49,14 @@ MOTIVO_INVITACION = "invitacion"
 MOTIVO_REINVITACION = "reinvitacion"
 MOTIVO_DESACTIVADO = "staff_desactivado"
 
+RECURSO_CUENTA = "cuenta"
+MOTIVO_CONTRASENA_CAMBIADA = "contrasena_cambiada"
+MOTIVO_CONTRASENA_INCORRECTA = "contrasena_actual_incorrecta"
+MOTIVO_LIMITE_INTENTOS = "limite_intentos"
+MOTIVO_CONTRASENA_DEBIL = "contrasena_debil"
+MOTIVO_CONTRASENA_IGUAL = "contrasena_igual_a_la_actual"
+MOTIVO_SESIONES_NO_CERRADAS = "sesiones_no_cerradas"
+
 
 def cambio_permisos(sesion: Any, staff_id: uuid.UUID, motivo: str) -> None:
     emitir_evento_seguridad(
@@ -55,6 +66,19 @@ def cambio_permisos(sesion: Any, staff_id: uuid.UUID, motivo: str) -> None:
         recurso_id=staff_id,
         actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
         tenant_id=sesion.tenant_id,
+        motivo=motivo,
+    )
+
+
+def cambio_credenciales(sesion: Any, motivo: str, *, ok: bool = False, ip: str | None = None) -> None:
+    """El cambio de contraseña (o de email) de quien actúa: `ok` si se hizo, fallido si se rechazó por `motivo`."""
+    emitir_evento_seguridad(
+        TipoEvento.CAMBIO_CREDENCIALES,
+        resultado=Resultado.OK if ok else Resultado.FALLIDO,
+        recurso=RECURSO_CUENTA,
+        actor=sesion.user_id,
+        tenant_id=sesion.tenant_id,
+        ip=ip,
         motivo=motivo,
     )
 

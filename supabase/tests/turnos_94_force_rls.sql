@@ -95,6 +95,7 @@ insert into cruce values
   ('reservas_web_ip', array['purga'], '{}'),
   ('sesiones_web', array['purga'], '{}'),
   ('slugs_anteriores', array['purga', 'plataforma'], array['resolucion']),
+  ('solicitudes_cambio_email', array['purga'], '{}'),
   ('tenant_integrations', array['purga', 'outbox', 'plataforma'], array['resolucion']),
   ('tenant_user_permissions', array['purga'], '{}'),
   ('tenant_users', array['purga'], array['resolucion']),

@@ -57,7 +57,7 @@ ONLY`, con `app.current_tenant_id` fijado al tenant de la ruta): cualquier escri
 (`actor_type='platform_admin'`, `action='impersonate_view'`, metadata `{vista, motivo[, booking_id]}`) con el pool de
 `platform_admin`; la policy restrictiva de `audit_log` la esconde al `dashboard_service`. Solo hay rutas GET.
 
-Acciones críticas (`dar-de-baja`, `reactivar`, `reenviar-invitacion`, `owner/reset-totp` y `limpiezas-calendar/descartar`): además de `aal2` exigen un código TOTP verificado dentro de `REAUTENTICACION_TOTP_SEG` (`reautenticacion.py`); si no, 403 `reautenticacion_requerida` y no se ejecuta nada. El cliente verifica otro código en `POST /auth/mfa/verificar` y repite la acción.
+Acciones críticas (`dar-de-baja`, `reactivar`, `reenviar-invitacion`, `owner/reset-totp` y `limpiezas-calendar/descartar`): además de `aal2` exigen un código TOTP verificado dentro de `REAUTENTICACION_TOTP_SEG` (`turnos_sesion/reautenticacion.py`); si no, 403 `reautenticacion_requerida` y no se ejecuta nada. El cliente verifica otro código en `POST /auth/mfa/verificar` y repite la acción.
 
 Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`. El email del owner nunca se devuelve ni se loguea.
 

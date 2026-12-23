@@ -44,6 +44,7 @@ CATALOGO = {
     "acceso_denegado",
     "cambio_permisos",
     "baja_staff",
+    "cambio_credenciales",
     "borrado_datos",
     "acceso_admin_negocio",
     "fallo_integracion",
