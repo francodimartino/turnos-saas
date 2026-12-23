@@ -14,7 +14,7 @@ import json
 import uuid
 from typing import Any
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator
 
 MAX_CARACTERES_PARAMS = 4000
 MAX_CAMPOS_REPORTADOS = 10
@@ -34,6 +34,21 @@ class ParametrosAviso(BaseModel):
     booking_id: uuid.UUID
     inicio: AwareDatetime | None = None  # el del aviso; sin él se usa el del turno
     inicio_propuesto: AwareDatetime | None = None  # solo en los avisos de un cambio de horario
+    # solo en el aviso agrupado de cancelación (formato compacto de `turnos_cancelados`)
+    servicios: list[str] | None = Field(default=None, max_length=50)
+    turnos: list[tuple[int, int]] | None = Field(default=None, max_length=50)
+
+    @field_validator("turnos")
+    @classmethod
+    def _turnos_coherentes(
+        cls, turnos: list[tuple[int, int]] | None, info: ValidationInfo
+    ) -> list[tuple[int, int]] | None:
+        if turnos is None:
+            return None
+        servicios = info.data.get("servicios")
+        if not turnos or servicios is None or any(not 0 <= posicion < len(servicios) for _, posicion in turnos):
+            raise ValueError("turnos incoherentes")
+        return turnos
 
 
 def validar_parametros_del_aviso(fila: Any) -> ParametrosAviso:

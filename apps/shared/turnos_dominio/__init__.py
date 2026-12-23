@@ -18,6 +18,8 @@ Qué vive acá: lo que significa "turno" y "hueco libre" para el negocio, sin sa
 - `cambios`: cancelar y mover un turno por parte del cliente con el plazo del negocio (`cancelar_turno_cliente`,
   `mover_turno_cliente`), el cambio de horario pendiente de aprobación y su resolución (`aprobar_cambio_horario`,
   `rechazar_cambio_horario`), con errores propios (`ErrorDeTurno` y derivados) y `audit_log` en cada escritura.
+- `mover`: la secuencia mover, revalidar y deshacer (`mover_revalidando`) y los horarios donde se puede mover un turno
+  (`horarios_para_mover`), una sola para la web y el bot.
 - `avisos`: los avisos que se encolan en el outbox dentro de la transacción del cambio: `encolar_aviso_cliente`
   y `encolar_aviso_negocio` (con `AvisoInvalido` y sus derivados ante un dato inválido), `encolar_aviso_segun_canales`
   (lee los canales verificados de la ficha, encola y dice si corresponde el envío inmediato: solo con un único
@@ -60,6 +62,7 @@ from turnos_dominio.avisos import (
     InicioSinZona,
     OrigenDeAvisoInvalido,
     PlantillaDeAvisoInvalida,
+    TurnosDeAvisoInvalidos,
     encolar_aviso_cliente,
     encolar_aviso_negocio,
     encolar_aviso_segun_canales,
@@ -85,12 +88,15 @@ from turnos_dominio.cambios import (
     TurnoNoModificable,
     aprobar_cambio_horario,
     cancelar_turno_cliente,
+    exigir_en_plazo,
+    exigir_modificable,
     mover_turno_cliente,
     rechazar_cambio_horario,
 )
 from turnos_dominio.consulta import calcular_huecos, horario_libre
 from turnos_dominio.huecos import ReglaSemanal, Ventana, huecos_libres
 from turnos_dominio.limites import LimitesReserva, ReservaRechazada
+from turnos_dominio.mover import horarios_para_mover, huecos_de_movimiento, minutos_de, mover_revalidando
 
 __all__ = [
     "CambioNoPendiente",
@@ -111,11 +117,18 @@ __all__ = [
     "cancelar_turno_cliente",
     "mover_turno_cliente",
     "rechazar_cambio_horario",
+    "exigir_en_plazo",
+    "exigir_modificable",
+    "horarios_para_mover",
+    "huecos_de_movimiento",
+    "minutos_de",
+    "mover_revalidando",
     "AvisoCliente",
     "AvisoInvalido",
     "AvisoLiberado",
     "CanalDeAvisoInvalido",
     "OrigenDeAvisoInvalido",
+    "TurnosDeAvisoInvalidos",
     "DemoraDeAvisoInvalida",
     "FichaParaAviso",
     "InicioSinZona",

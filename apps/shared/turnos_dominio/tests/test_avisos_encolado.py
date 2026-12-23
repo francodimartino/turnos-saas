@@ -281,3 +281,85 @@ def test_los_errores_de_aviso_son_value_error_con_codigo_y_mensaje():
     error = PlantillaDeAvisoInvalida("x")
     assert isinstance(error, AvisoInvalido) and isinstance(error, ValueError)
     assert error.codigo == "plantilla_invalida" and "x" in str(error)
+
+
+# --- aviso agrupado de cancelación -----------------------------------------------------------------------------------
+
+
+def _turnos(cantidad):
+    from turnos_negocio import TurnoCancelado
+
+    return [TurnoCancelado(INICIO + timedelta(days=i), f"Servicio {i % 3}") for i in range(cantidad)]
+
+
+async def test_el_aviso_agrupado_es_una_sola_fila_con_la_lista_compacta_y_sin_datos_del_cliente():
+    conn = ConexionFalsa()
+    outbox_id = await encolar_aviso_cliente(
+        conn,
+        end_customer_id=CLIENTE,
+        canal="email",
+        plantilla="turno_cancelado",
+        booking_id=TURNO,
+        inicio=INICIO,
+        turnos=_turnos(3),
+    )
+    assert isinstance(outbox_id, uuid.UUID)
+    ((sql, args),) = conn.llamadas
+    params = json.loads(args[3])
+    assert set(params) == {"booking_id", "inicio", "servicios", "turnos"}
+    assert params["servicios"] == ["Servicio 0", "Servicio 1", "Servicio 2"] and len(params["turnos"]) == 3
+    assert len(args[3]) <= 4000
+
+
+async def test_sin_turnos_el_aviso_individual_no_cambia():
+    conn = ConexionFalsa()
+    await encolar_aviso_cliente(
+        conn, end_customer_id=CLIENTE, canal="email", plantilla="turno_cancelado", booking_id=TURNO, inicio=INICIO
+    )
+    assert json.loads(conn.llamadas[0][1][3]) == {"booking_id": str(TURNO), "inicio": INICIO.isoformat()}
+
+
+async def test_una_lista_vacia_es_un_error_de_dominio_y_no_toca_la_base():
+    conn = ConexionFalsa()
+    with pytest.raises(AvisoInvalido) as error:
+        await encolar_aviso_cliente(
+            conn,
+            end_customer_id=CLIENTE,
+            canal="email",
+            plantilla="turno_cancelado",
+            booking_id=TURNO,
+            inicio=INICIO,
+            turnos=[],
+        )
+    assert error.value.codigo == "sin_turnos" and conn.llamadas == []
+
+
+async def test_demasiados_turnos_es_un_error_de_dominio_con_su_codigo_y_no_toca_la_base():
+    conn = ConexionFalsa()
+    with pytest.raises(AvisoInvalido) as error:
+        await encolar_aviso_cliente(
+            conn,
+            end_customer_id=CLIENTE,
+            canal="email",
+            plantilla="turno_cancelado",
+            booking_id=TURNO,
+            inicio=INICIO,
+            turnos=_turnos(51),
+        )
+    assert error.value.codigo == "demasiados_turnos" and conn.llamadas == []
+
+
+@pytest.mark.parametrize("plantilla", sorted(plantillas_cliente() - {"turno_cancelado"}))
+async def test_la_lista_de_turnos_solo_la_lleva_el_aviso_de_turno_cancelado(plantilla):
+    conn = ConexionFalsa()
+    with pytest.raises(PlantillaDeAvisoInvalida):
+        await encolar_aviso_cliente(
+            conn,
+            end_customer_id=CLIENTE,
+            canal="email",
+            plantilla=plantilla,
+            booking_id=TURNO,
+            inicio=INICIO,
+            turnos=_turnos(2),
+        )
+    assert conn.llamadas == []

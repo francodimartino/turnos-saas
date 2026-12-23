@@ -23,7 +23,7 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   `ORIGEN_CABECERA_SECRETO` (cabecera secreta que Cloudflare agrega a cada pedido; sin ella, 403, salvo `GET /health`; sin las
   dos el servicio no arranca) y, solo en desarrollo, `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1` (se rechaza en producción). De las reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por
   hora desde una misma IP en un negocio; defecto 10, entero de 1 a 1000). De las denuncias: `REPORTES_EMAIL_DESTINO` (casilla
-  @agendemos.ar que las recibe; defecto `hola@agendemos.ar`) y `REPORTES_LIMITE_IP_HORA` (por hora desde una misma IP,
+  @agendemos.ar que las recibe; defecto `seguridad@agendemos.ar`) y `REPORTES_LIMITE_IP_HORA` (por hora desde una misma IP,
   sumando todos los negocios; defecto 5, entero de 1 a 1000).
 - `app.py`: fábrica de la app. Middlewares, de afuera hacia adentro: log de la petición (sin query ni cuerpo), headers de
   seguridad y captura de excepciones (`turnos_seguridad_http`), cabecera secreta de origen (`MiddlewareOrigenVerificado`: 403 sin ella), CORS de un solo origen (`GET`, `POST` y `DELETE`, con

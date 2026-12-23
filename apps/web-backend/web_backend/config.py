@@ -44,7 +44,7 @@ Reservas (ARCHITECTURE.md §2.12):
                            1 a 1000). Se cuenta en la base, así vale con varias instancias.
 Denuncias de un negocio (ARCHITECTURE.md §2.12):
   REPORTES_EMAIL_DESTINO   casilla de la plataforma que recibe las denuncias: una dirección @agendemos.ar sola (defecto
-                           `hola@agendemos.ar`).
+                           `seguridad@agendemos.ar`).
   REPORTES_LIMITE_IP_HORA  denuncias que se pueden enviar por hora desde una misma IP, sumando todos los negocios
                            (defecto 5; entero 1 a 1000).
 Un valor inválido (no numérico, 0, negativo, origen con comodín o ruta, clave demasiado corta) impide arrancar.
@@ -85,7 +85,7 @@ LIMITE_FALLOS_IP_CODIGO_DEFECTO = 3
 LIMITE_FALLOS_IP_HORA_DEFECTO = 20
 LIMITE_RESERVAS_IP_DEFECTO = 10
 LIMITE_REPORTES_IP_DEFECTO = 5
-REPORTES_DESTINO_DEFECTO = "hola@agendemos.ar"
+REPORTES_DESTINO_DEFECTO = "seguridad@agendemos.ar"
 DOMINIO_DE_LA_PLATAFORMA = "agendemos.ar"
 PROXIES_CONFIABLES_DEFECTO = 1
 # Plazos explícitos de las llamadas externas del pedido de un código (el pedido espera a ambas con la persona delante).

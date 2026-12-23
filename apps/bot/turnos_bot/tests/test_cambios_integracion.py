@@ -399,11 +399,11 @@ async def test_mover_un_servicio_con_aprobacion_mantiene_el_horario_original_has
     assert await _outbox(db_superuser, a.tenant_id, "cliente") == []
     assert calendario.pedidos == [] and calendario.retirados == []  # el evento sigue en el horario original
 
-    # un segundo pedido mientras el primero espera: lo dice y no escribe nada más
-    _, epoch2 = await _elegir_horario(bot, a, "4014", turno)
-    await bot.boton(a, "4014", f"cam:h:{epoch2}")
-    llamadas = await bot.boton(a, "4014", "cam:ok")
+    # un segundo pedido mientras el primero espera: lo dice ya al empezar (como la web, que no ofrece horarios) y no
+    # escribe nada más
+    llamadas = await bot.boton(a, "4014", f"cam:m:{turno}")
     assert textos(llamadas) == flujo.TEXTO_CAMBIO_YA_PEDIDO
+    assert not [b for b in botones(llamadas) if b.startswith("cam:h:")]
     assert len(await _auditoria(db_superuser, a.tenant_id)) == 1
     assert len(await _outbox(db_superuser, a.tenant_id, "negocio")) == 1
 

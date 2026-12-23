@@ -42,7 +42,7 @@ async def test_una_denuncia_se_envia_a_la_casilla_de_contacto_con_el_negocio_el_
     r = await _denunciar(http(app))
     assert r.status_code == 202 and r.json() == {"estado": "recibida"}
     (enviado,) = app.state.cliente_email.enviados
-    assert enviado["destino"] == "hola@agendemos.ar"
+    assert enviado["destino"] == "seguridad@agendemos.ar"
     assert "Fraude" in enviado["asunto"] and "Estética Sol" in enviado["asunto"]
     assert "Estética Sol" in enviado["texto"] and "sol" in enviado["texto"] and "Cobra señas" in enviado["texto"]
     assert enviado["cabeceras"]["Auto-Submitted"] == "auto-generated"
@@ -268,7 +268,7 @@ async def test_si_la_base_no_esta_disponible_es_503_y_no_500():
 
 def test_la_configuracion_tiene_la_casilla_y_el_tope_por_defecto():
     config = Config.desde_entorno(entorno())
-    assert (config.reportes_destino, config.limite_reportes_por_ip) == ("hola@agendemos.ar", 5)
+    assert (config.reportes_destino, config.limite_reportes_por_ip) == ("seguridad@agendemos.ar", 5)
 
 
 def test_la_configuracion_admite_otra_casilla_de_la_plataforma_y_otro_tope():
@@ -280,6 +280,23 @@ def test_la_configuracion_admite_otra_casilla_de_la_plataforma_y_otro_tope():
     "valor", ["a@otro.com", "sin-arroba", "Nombre <a@agendemos.ar>", "a@agendemos.ar,b@x.com", "@agendemos.ar"]
 )
 def test_una_casilla_que_no_es_de_la_plataforma_impide_arrancar(valor):
+    with pytest.raises(ConfigInvalida, match="REPORTES_EMAIL_DESTINO"):
+        Config.desde_entorno(entorno(REPORTES_EMAIL_DESTINO=valor))
+
+
+@pytest.mark.parametrize("valor", ["", "   ", "\t\n"])
+def test_una_casilla_vacia_cae_en_la_de_seguridad_y_no_en_la_de_contacto_general(valor):
+    config = Config.desde_entorno(entorno(REPORTES_EMAIL_DESTINO=valor))
+    assert config.reportes_destino == "seguridad@agendemos.ar" != "hola@agendemos.ar"
+
+
+def test_la_casilla_de_contacto_general_solo_se_usa_si_el_entorno_la_pide_explicitamente():
+    config = Config.desde_entorno(entorno(REPORTES_EMAIL_DESTINO=" hola@agendemos.ar "))
+    assert config.reportes_destino == "hola@agendemos.ar"
+
+
+@pytest.mark.parametrize("valor", ["seguridad@agendemos.ar.otro.com", "seguridad@@agendemos.ar", "a b@agendemos.ar"])
+def test_una_casilla_con_forma_dudosa_impide_arrancar_con_error_claro(valor):
     with pytest.raises(ConfigInvalida, match="REPORTES_EMAIL_DESTINO"):
         Config.desde_entorno(entorno(REPORTES_EMAIL_DESTINO=valor))
 
