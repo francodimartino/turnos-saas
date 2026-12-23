@@ -103,6 +103,34 @@ aunque la URL ya exija TLS: nunca se carga en Render.
 Al desplegar por primera vez con esta validación, cada `*_DATABASE_URL` cargada en Render (todas son `sync: false`) tiene
 que terminar en `?sslmode=require` antes del deploy; si no, el servicio no arranca.
 
+### Origen exclusivo de Cloudflare
+
+Los tres backends públicos (`turnos-web-backend`, `turnos-dashboard-backend`, `turnos-admin-backend`) solo atienden
+pedidos que traen una cabecera secreta que agrega Cloudflare; el resto recibe 403 sin información. Así nadie puede
+llegar directo a `*.onrender.com` ni falsificar `CF-Connecting-IP` para esquivar los topes por IP: esa cabecera de IP
+solo se confía en pedidos que pasaron la verificación.
+
+Variables (las dos son `sync: false` en el Blueprint y van en los tres servicios, con el mismo valor en cada uno o uno
+distinto por servicio si se crean tres reglas):
+
+| Variable | Valor |
+|---|---|
+| `ORIGEN_CABECERA_NOMBRE` | Nombre de la cabecera, por ejemplo `X-Origen-Verificado` (letras, dígitos y guiones; no puede ser una cabecera estándar como `Host` o `Authorization`) |
+| `ORIGEN_CABECERA_SECRETO` | De 32 a 256 caracteres ASCII sin espacios. Generado al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+
+Sin las dos (o con un valor inválido) el servicio no arranca. La comparación es en tiempo constante, una cabecera
+repetida se rechaza y el secreto no se registra en logs ni en Sentry (la cabecera se quita del pedido antes de las rutas).
+`GET /health` y `HEAD /health` quedan exentos porque Render los consulta directo, sin pasar por Cloudflare.
+
+Regla en Cloudflare (Rules > Transform Rules > Modify Request Header, "Set static"): para los hostnames `api.`,
+`admin-api.` y `reservas-api.`, poner la cabecera `ORIGEN_CABECERA_NOMBRE` con el valor `ORIGEN_CABECERA_SECRETO`.
+Orden de despliegue: primero crear la regla en Cloudflare (inofensiva sin el backend nuevo), después cargar las variables
+en Render; con las variables cargadas y sin regla, todo pedido da 403. Para rotar el secreto, cambiar la regla y las
+variables juntas: hay una ventana corta con 403.
+
+Local: `scripts/local.py` escribe `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1`, que desactiva la verificación; con `RENDER`
+definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arranque. Nunca se carga en Render.
+
 ### turnos-bot
 
 | Variable | Para qué | De dónde sale | Secreto |
@@ -126,6 +154,7 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `COOKIE_SAMESITE` | `strict` (fija); `none` no se admite | Blueprint | No |
 | `COOKIE_REFRESH_MAX_AGE` | Vida de la cookie del refresh token en segundos; opcional (7 días) | No está en el Blueprint | No |
 | `CALENDAR_OAUTH_STATE_SECRET` | Clave HMAC que firma el `state` de OAuth (mínimo 16 caracteres). Es de este servicio, que inicia y completa OAuth (firma el `state`, atado al usuario y de un solo uso); el bot y el job de purga no la llevan ni la necesitan | Generada al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Sí |
+| `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | Ver "Origen exclusivo de Cloudflare". Obligatorias en producción | Nombre elegido por vos; valor generado al azar (ver esa sección) | El secreto: Sí |
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `DB_STATEMENT_CACHE_SIZE` | Ver "Compartidas" | | |
 
@@ -137,6 +166,7 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `ADMIN_READONLY_DATABASE_URL` | Conexión como `platform_admin_readonly` (solo SELECT): impersonación de solo lectura | Pooler, rol `platform_admin_readonly` | Sí |
 | `ADMIN_ORIGIN` | Único origen del admin-frontend: `https://admin.<dominio>` | **Depende del dominio** | No |
 | `SUPABASE_JWKS_URL` / `SUPABASE_JWT_SECRET`, `SUPABASE_JWT_AUDIENCE`, `SUPABASE_JWT_ISSUER`, `COOKIE_SECURE`, `COOKIE_SAMESITE`, `COOKIE_REFRESH_MAX_AGE` | Igual que en el dashboard-backend | | |
+| `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | Ver "Origen exclusivo de Cloudflare". Obligatorias en producción | Nombre elegido por vos; valor generado al azar (ver esa sección) | El secreto: Sí |
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SENTRY_DSN`, `DB_STATEMENT_CACHE_SIZE` | Ver "Compartidas" | | |
 
@@ -156,6 +186,8 @@ los clientes con código por email usa Resend, Turnstile y una clave propia de h
 | `TURNSTILE_SECRET_KEY` | Secret del widget de Cloudflare Turnstile de la web, al pedir el código. **Obligatoria en producción** (vacía solo se admite con `WEB_ORIGIN` hacia una máquina local). Va en par con la site key pública del `web-frontend` | Cloudflare > Turnstile > widget de la web | Sí |
 | `RESEND_API_KEY` | Clave de Resend con la que se envía el código por email | Resend > API Keys | Sí |
 | `EMAIL_REMITENTE` | Remitente: una dirección `@agendemos.ar` (o `Nombre <dirección>`) con el dominio verificado en Resend | **Depende del dominio** | No |
+| `ORIGEN_CABECERA_NOMBRE` | Nombre de la cabecera que agrega Cloudflare (ver "Origen exclusivo de Cloudflare"). **Obligatoria**: sin ella el servicio no arranca | Se carga en el panel de Render (`sync: false`) | No |
+| `ORIGEN_CABECERA_SECRETO` | Valor secreto de esa cabecera (32 a 256 caracteres); sin ella, 403. **Obligatoria** | Generado al azar, en el gestor de contraseñas; el mismo valor va en la regla de Cloudflare | Sí |
 | `LOGIN_IP_HEADER` | Header de la IP real del visitante: `CF-Connecting-IP` en producción (detrás del proxy de Cloudflare). **Obligatoria en producción**: sin ella los topes por IP cuentan a todos juntos. Solo es confiable con el acceso directo a `*.onrender.com` bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No |
 | `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cantidad de proxies propios delante del servicio (por defecto 1). No se usa con `CF-Connecting-IP` | Opcional, no está en el Blueprint | No |
 | `CODIGOS_LIMITE_EMAIL_HORA` | Códigos que se pueden pedir por hora para un mismo email (por defecto 5, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
@@ -419,8 +451,9 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] La regla de rate limiting de `reservas-api.` está creada (ver "Rate limiting sobre los endpoints públicos") y
   superar el umbral devuelve 429.
 - [ ] El acceso directo a `*.onrender.com` está bloqueado: Cloudflare agrega un header con un valor secreto (Transform
-  Rules) y se rechaza lo que llega sin él. Verificar que `curl -si https://<servicio>.onrender.com/health` no devuelve
-  200 en los servicios que pasan por Cloudflare (`api.`, `admin-api.`, `reservas-api.` y `bot.`). **Excepción
+  Rules, ver "Origen exclusivo de Cloudflare") y el servicio rechaza con 403 lo que llega sin él. Verificar que
+  `curl -si https://<servicio>.onrender.com/<cualquier ruta salvo /health>` devuelve 403 (`/health` queda exento: Render lo consulta
+  directo) en los servicios que pasan por Cloudflare (`api.`, `admin-api.`, `reservas-api.` y `bot.`). **Excepción
   explícita: `turnos-enviador`.** No tiene dominio propio ni pasa por Cloudflare, no usa la IP del cliente para nada, y
   su `/health` se consulta por su URL `onrender.com`, tanto desde Render como desde el monitor externo; ese 200 es lo
   esperado. Esto es lo que hace confiable a `LOGIN_IP_HEADER`: si se puede entrar sin pasar por Cloudflare, el header de IP

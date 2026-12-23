@@ -49,3 +49,35 @@ def test_el_entorno_del_proceso_no_tiene_efecto(monkeypatch):
     assert ip_real(req({"cf-connecting-ip": "1.2.3.4"})) == "10.0.0.9"
     cfg = ConfigIp(header="X-Forwarded-For")
     assert ip_real(req({"x-forwarded-for": "9.9.9.9, 1.2.3.4"}), cfg) == "1.2.3.4"
+
+
+def req_con_estado(headers, verificado, host="10.0.0.9"):
+    estado = SimpleNamespace(origen_verificado=True) if verificado else SimpleNamespace()
+    return SimpleNamespace(headers=headers, client=SimpleNamespace(host=host), state=estado)
+
+
+def test_cf_connecting_ip_con_origen_exigido_solo_se_confia_si_el_origen_esta_verificado():
+    cfg = ConfigIp(header="CF-Connecting-IP", exigir_origen_verificado=True)
+    assert ip_real(req_con_estado({"cf-connecting-ip": "1.2.3.4"}, True), cfg) == "1.2.3.4"
+    # pedido directo con la IP falsificada: se ignora y cuenta la IP del socket
+    assert ip_real(req_con_estado({"cf-connecting-ip": "1.2.3.4"}, False), cfg) == "10.0.0.9"
+
+
+def test_con_origen_exigido_un_request_sin_estado_no_confia_en_el_header():
+    cfg = ConfigIp(header="CF-Connecting-IP", exigir_origen_verificado=True)
+    assert ip_real(req({"cf-connecting-ip": "1.2.3.4"}), cfg) == "10.0.0.9"
+
+
+def test_origen_verificado_distinto_de_true_no_cuenta():
+    cfg = ConfigIp(header="CF-Connecting-IP", exigir_origen_verificado=True)
+    r = SimpleNamespace(
+        headers={"cf-connecting-ip": "1.2.3.4"},
+        client=SimpleNamespace(host="10.0.0.9"),
+        state=SimpleNamespace(origen_verificado="si"),
+    )
+    assert ip_real(r, cfg) == "10.0.0.9"
+
+
+def test_x_forwarded_for_no_depende_del_origen_verificado():
+    cfg = ConfigIp(header="X-Forwarded-For", exigir_origen_verificado=True)
+    assert ip_real(req({"x-forwarded-for": "9.9.9.9, 1.2.3.4"}), cfg) == "1.2.3.4"

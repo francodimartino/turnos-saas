@@ -118,7 +118,7 @@ def test_crear_app_inicia_sentry_con_el_dsn_del_servicio(monkeypatch):
     monkeypatch.setattr(modulo_app, "configurar_logging", lambda: None)
     dsn = "https://clave@o1.ingest.sentry.io/42"
     modulo_app.crear_app(config_prueba(sentry_dsn=dsn), pool=PoolFalso())
-    assert llamadas == [(dsn, "web-backend", {"cuerpos_de_pedidos": False})]
+    assert llamadas == [(dsn, "web-backend", {"cuerpos_de_pedidos": False, "cabecera_secreta": None})]
 
 
 def test_sin_dsn_sentry_queda_apagado():

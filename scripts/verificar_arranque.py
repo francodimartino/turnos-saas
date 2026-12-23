@@ -92,6 +92,8 @@ def _valor_de_prueba(clave: str, supabase_url: str, dsns: dict[str, str]) -> str
         "CALENDAR_OAUTH_STATE_SECRET": secrets.token_urlsafe(32),
         "SENTRY_DSN": "",  # Sentry apagado: la prueba no envía nada a ningún lado
         "LOGIN_IP_HEADER": "CF-Connecting-IP",  # la Config solo acepta este, X-Forwarded-For o vacío
+        "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",
+        "ORIGEN_CABECERA_SECRETO": secrets.token_urlsafe(32),  # la Config exige entre 32 y 256 caracteres
         "TURNSTILE_SECRET_KEY": "",  # captcha apagado: no hay Turnstile contra el que validar en la prueba
     }
     return fijos.get(clave, "valor-de-prueba-local")

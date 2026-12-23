@@ -30,6 +30,11 @@ Acceso de clientes con código por email (ARCHITECTURE.md §2.12):
                            nuevo los devuelve.
   CODIGO_LIMITE_FALLOS_IP_HORA  intentos fallidos que una misma IP puede gastar por hora y negocio, sumando todos los
                            emails (defecto 20; entero 1 a 1000). Independiente del anterior.
+  ORIGEN_CABECERA_NOMBRE / ORIGEN_CABECERA_SECRETO
+                           cabecera secreta que Cloudflare agrega a cada pedido al origen; sin ella, 403 (excepto
+                           GET /health). Obligatorias: sin las dos el servicio no arranca. En desarrollo,
+                           ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1 desactiva la verificación (se rechaza en producción).
+                           Con la verificación activa, `CF-Connecting-IP` solo se confía en pedidos que la pasaron.
   LOGIN_IP_HEADER          de dónde sale la IP real del visitante: `CF-Connecting-IP` (detrás de Cloudflare) o
                            `X-Forwarded-For`. Obligatoria salvo con `WEB_ORIGIN` local: sin ella todos los pedidos
                            llegarían con la IP del proxy y compartirían un único tope.
@@ -58,6 +63,7 @@ from turnos_config import (
 )
 from turnos_email import ConfigEmail
 from turnos_proteccion_login import ConfigIp
+from turnos_seguridad_http import ConfigOrigen
 
 from web_backend.acceso import MAX_INTENTOS
 
@@ -131,6 +137,7 @@ class Config:
     email: ConfigEmail
     turnstile_secret: str = field(default="", repr=False)
     ip: ConfigIp = ConfigIp()
+    origen: ConfigOrigen = ConfigOrigen()
     limite_codigos_por_email: int = LIMITE_CODIGOS_EMAIL_DEFECTO
     limite_codigos_por_ip: int = LIMITE_CODIGOS_IP_DEFECTO
     limite_codigos_por_email_total: int = LIMITE_CODIGOS_EMAIL_TOTAL_DEFECTO
@@ -162,6 +169,7 @@ class Config:
         if not turnstile and not local:
             raise ConfigInvalida("Falta la variable de entorno TURNSTILE_SECRET_KEY")
         header_ip = encabezado_ip(entorno)
+        origen_cf = ConfigOrigen.desde_entorno(entorno)
         if not header_ip and not local:
             raise ConfigInvalida("Falta la variable de entorno LOGIN_IP_HEADER (CF-Connecting-IP o X-Forwarded-For)")
 
@@ -183,7 +191,9 @@ class Config:
                 proxies_confiables=entero(
                     entorno.get("LOGIN_PROXIES_CONFIABLES"), "LOGIN_PROXIES_CONFIABLES", PROXIES_CONFIABLES_DEFECTO
                 ),
+                exigir_origen_verificado=origen_cf.activo and header_ip == "cf-connecting-ip",
             ),
+            origen=origen_cf,
             limite_codigos_por_email=_limite_por_hora(
                 entorno, "CODIGOS_LIMITE_EMAIL_HORA", LIMITE_CODIGOS_EMAIL_DEFECTO
             ),
