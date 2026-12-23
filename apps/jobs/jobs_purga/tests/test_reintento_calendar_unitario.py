@@ -6,7 +6,13 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
-from platform_calendar import EventoNoLimpiado
+from platform_calendar import (
+    ErrorApiCalendar,
+    ErrorConexionEliminada,
+    ErrorRedCalendar,
+    ErrorTokenVencido,
+    EventoNoLimpiado,
+)
 from platform_tenancy import ConexionBajoDemanda, tenant_tx
 from platform_tenancy.testing import TransaccionPorExecute
 from turnos_negocio.calendario import TEXTO_EVENTO_ANONIMIZADO
@@ -43,7 +49,10 @@ class Conn(TransaccionPorExecute):
             if self._base.falla_regla is not None:
                 raise self._base.falla_regla
             self._base.consultas_de_regla.append(args[1])
-            return args[1] not in self._base.turnos_vigentes  # la base dice si el turno sigue vigente
+            self._base.consultas_con_negocio.append((args[0], args[1]))
+            if args[1] in self._base.turnos_vigentes:  # la base dice qué hacer con el evento
+                return "vigente"
+            return "borrar" if args[1] in self._base.turnos_cancelados else "anonimizar"
         if "record_calendar_scrub_result" in sql:
             tenant, evento, resuelta, motivo = args
             if evento in self._base.registro_falla:
@@ -63,7 +72,9 @@ class Base:
         self.sentencias = []
         self.falla_listado = False
         self.turnos_vigentes = set()  # eventos cuyo turno sigue confirmado con la ficha vigente: no se limpian
+        self.turnos_cancelados = set()  # eventos cuyo turno está cancelado: se borran del calendario
         self.falla_regla = None
+        self.consultas_con_negocio = []
         self.consultas_de_regla = []
         self.tomadas = 0
 
@@ -93,6 +104,15 @@ class Calendario:
 
     def __init__(self, base, resultados, llamadas, espera=0.0):
         self._base, self._resultados, self._llamadas, self._espera = base, resultados, llamadas, espera
+
+    async def borrar_evento(self, integration_id, event_id):
+        assert self._base.tomadas == 0, "no puede haber una conexión tomada mientras se llama a Google"
+        if self._espera:
+            await asyncio.sleep(self._espera)
+        self._llamadas.append(("borrar", integration_id, event_id))
+        r = self._resultados.get(event_id)
+        if isinstance(r, Exception):
+            raise r
 
     async def anonimizar_eventos(self, pares, texto):
         assert self._base.tomadas == 0, "no puede haber una conexión tomada mientras se llama a Google"
@@ -336,17 +356,6 @@ async def test_conexion_bajo_demanda_abre_una_transaccion_del_tenant_por_consult
     assert base.tomadas == 0
 
 
-async def test_un_evento_que_google_dice_que_no_existe_cuenta_como_limpio_y_no_alerta():
-    # el id determinístico de una creación que quizá nunca llegó a Google: 404 o 410 al anonimizarlo
-    base, fabrica, llamadas, rep = _armar(
-        [_fila("nunca-existio", intentos=9, dias=30, motivo="http_503")], {"nunca-existio": "evento_no_encontrado"}
-    )
-    r = await _correr(base, fabrica, rep)
-    assert r.resueltas == 1 and r.reintentos_fallidos == 0 and r.persistentes == 0 and r.ok
-    assert [(x[1], x[2], x[3]) for x in base.registros] == [("nunca-existio", True, None)]
-    assert rep.mensajes == [] and rep.excepciones == []
-
-
 async def test_otro_fallo_de_google_sigue_siendo_un_reintento_fallido():
     base, fabrica, _, rep = _armar([_fila("e1")], {"e1": "sin_permiso"})
     r = await _correr(base, fabrica, rep)
@@ -360,6 +369,100 @@ async def test_un_evento_de_un_turno_vigente_no_se_toca_y_la_limpieza_se_da_por_
     assert [e for _, e in llamadas] == ["con-nombre"]  # a "sano" no se le hace ni PATCH
     assert r.resueltas == 2 and r.vigentes == 1 and r.ok
     assert [(x[1], x[2]) for x in base.registros] == [("sano", True), ("con-nombre", True)]
+
+
+def _borrados(llamadas):
+    return [(i, e) for t, i, e in (x for x in llamadas if len(x) == 3 and x[0] == "borrar")]
+
+
+def _anonimizados(llamadas):
+    return [x for x in llamadas if len(x) == 2]
+
+
+async def test_un_turno_cancelado_se_borra_del_calendario_y_no_se_anonimiza():
+    fila = _fila("cancelado")
+    base, fabrica, llamadas, rep = _armar([fila])
+    base.turnos_cancelados.add("cancelado")
+    r = await _correr(base, fabrica, rep)
+    assert _borrados(llamadas) == [(fila["integration_id"], "cancelado")]
+    assert _anonimizados(llamadas) == []
+    assert r.resueltas == 1 and r.borradas == 1 and r.ok
+    assert [(x[1], x[2], x[3]) for x in base.registros] == [("cancelado", True, None)]
+
+
+async def test_un_turno_confirmado_o_terminado_de_una_ficha_anonimizada_se_sigue_anonimizando():
+    base, fabrica, llamadas, rep = _armar([_fila("confirmado")])
+    r = await _correr(base, fabrica, rep)
+    assert [e for _, e in _anonimizados(llamadas)] == ["confirmado"]
+    assert _borrados(llamadas) == []
+    assert r.resueltas == 1 and r.borradas == 0
+
+
+async def test_un_evento_ya_borrado_en_google_cuenta_como_limpio_y_no_alerta():
+    # el servicio toma el 404 y el 410 del borrado como limpio: no tira ningún error
+    base, fabrica, llamadas, rep = _armar([_fila("ya-borrado", intentos=9, dias=30, motivo="http_503")])
+    base.turnos_cancelados.add("ya-borrado")
+    r = await _correr(base, fabrica, rep)
+    assert r.resueltas == 1 and r.reintentos_fallidos == 0 and r.persistentes == 0 and r.ok
+    assert [(x[1], x[2], x[3]) for x in base.registros] == [("ya-borrado", True, None)]
+    assert rep.mensajes == [] and rep.excepciones == []
+
+
+async def test_un_5xx_al_borrar_es_un_reintento_fallido_con_su_motivo_y_se_reintenta_otro_dia():
+    base, fabrica, llamadas, rep = _armar([_fila("e1", intentos=1)], {"e1": ErrorApiCalendar(503)})
+    base.turnos_cancelados.add("e1")
+    r = await _correr(base, fabrica, rep)
+    assert r.resueltas == 0 and r.reintentos_fallidos == 1 and r.ok
+    assert [(x[1], x[2], x[3]) for x in base.registros] == [("e1", False, "error_api")]
+
+
+async def test_los_demas_fallos_al_borrar_tienen_el_mismo_motivo_que_al_anonimizar():
+    casos = {
+        "e401": (ErrorApiCalendar(401), "token_vencido"),
+        "e403": (ErrorApiCalendar(403), "sin_permiso"),
+        "evencido": (ErrorTokenVencido("x"), "token_vencido"),
+        "eeliminada": (ErrorConexionEliminada("x"), "conexion_eliminada"),
+        "ered": (ErrorRedCalendar("x"), "error_red"),
+        "eraro": (RuntimeError("boom"), "error_inesperado"),
+    }
+    base, fabrica, _, rep = _armar([_fila(e) for e in casos], {e: c[0] for e, c in casos.items()})
+    base.turnos_cancelados.update(casos)
+    await _correr(base, fabrica, rep)
+    assert {x[1]: x[3] for x in base.registros} == {e: c[1] for e, c in casos.items()}
+
+
+async def test_un_timeout_al_borrar_es_un_reintento_fallido_con_motivo_timeout():
+    base, fabrica, _, rep = _armar([_fila("lento")], espera=0.2)
+    base.turnos_cancelados.add("lento")
+    r = await _correr(base, fabrica, rep, ConfigReintento(timeout_evento=0.01))
+    assert r.reintentos_fallidos == 1
+    assert [(x[1], x[2], x[3]) for x in base.registros] == [("lento", False, "timeout")]
+
+
+async def test_dos_corridas_seguidas_con_el_mismo_turno_cancelado_no_duplican_nada():
+    fila = _fila("e1")
+    base, fabrica, llamadas, rep = _armar([fila])
+    base.turnos_cancelados.add("e1")
+    primera = await _correr(base, fabrica, rep)
+    base.registro_falla["e1"] = ErrorSql("P0002")  # la segunda corrida la encuentra ya resuelta
+    segunda = await _correr(base, fabrica, rep)
+    assert primera.resueltas == 1 and segunda.resueltas == 0 and segunda.errores == 0 and segunda.ok
+    assert len(base.registros) == 1
+    assert [e for _, e in _borrados(llamadas)] == ["e1", "e1"]  # borrar dos veces es inocuo: el 404 es limpio
+
+
+async def test_dos_profesionales_y_dos_negocios_se_limpian_cada_uno_con_lo_suyo():
+    a, b = uuid.uuid4(), uuid.uuid4()
+    f1 = _fila("de-a-1", tenant=a)
+    f2 = _fila("de-a-2", tenant=a)  # otro profesional del mismo negocio
+    f3 = _fila("de-b", tenant=b)
+    base, fabrica, llamadas, rep = _armar([f1, f2, f3])
+    base.turnos_cancelados.update({"de-a-1", "de-b"})
+    await _correr(base, fabrica, rep)
+    assert base.consultas_con_negocio == [(a, "de-a-1"), (a, "de-a-2"), (b, "de-b")]
+    assert _borrados(llamadas) == [(f1["integration_id"], "de-a-1"), (f3["integration_id"], "de-b")]
+    assert _anonimizados(llamadas) == [(f2["integration_id"], "de-a-2")]
+    assert [(x[0], x[1], x[2]) for x in base.registros] == [(a, "de-a-1", True), (a, "de-a-2", True), (b, "de-b", True)]
 
 
 async def test_la_regla_se_consulta_antes_de_tocar_cada_evento():
