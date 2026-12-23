@@ -205,7 +205,7 @@ los clientes con código por email usa Resend, Turnstile y una clave propia de h
 | `CODIGO_LIMITE_FALLOS_IP` | Intentos fallidos que una misma IP puede gastar sobre el código vigente de un email antes de recibir 429 (por defecto 3, entre 1 y 4: siempre menor que los 5 intentos de cada código; un valor mayor o igual impide arrancar) | Opcional, no está en el Blueprint | No |
 | `CODIGO_LIMITE_FALLOS_IP_HORA` | Intentos fallidos que una misma IP puede gastar por hora y negocio sumando todos los emails (por defecto 20, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
 | `RESERVAS_LIMITE_IP_HORA` | Reservas que se pueden crear por hora desde una misma IP en un negocio (por defecto 10, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
-| `REPORTES_EMAIL_DESTINO` | Casilla de la plataforma que recibe las denuncias de negocios: una dirección `@agendemos.ar` sola (por defecto `hola@agendemos.ar`; otra impide arrancar) | Opcional, no está en el Blueprint | No |
+| `REPORTES_EMAIL_DESTINO` | Casilla de la plataforma que recibe las denuncias de negocios: una dirección `@agendemos.ar` sola (por defecto `seguridad@agendemos.ar`; otra impide arrancar) | Opcional, no está en el Blueprint | No |
 | `REPORTES_LIMITE_IP_HORA` | Denuncias que se pueden enviar por hora desde una misma IP, sumando todos los negocios (por defecto 5, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
 | `SENTRY_DSN` | Proyecto `turnos-web-backend`; vacío = Sentry apagado | Ver "Compartidas" | Sí |
 | `HTTP_MAX_BODY_BYTES` | Tope del cuerpo de una petición (por defecto 16384, entero >= 1; uno inválido impide arrancar) | Opcional, no está en el Blueprint | No |
@@ -577,7 +577,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] "Allow Groups" apagado en BotFather (`/mybots` > bot > Bot Settings > Allow Groups), para que no se pueda agregar el
   bot a grupos.
 - [ ] El webhook apunta a `https://bot.<dominio>/api/bot/telegram/<webhook_key>` con `secret_token` (paso 14 del primer
-  deploy) y `getWebhookInfo` no muestra errores.
+  deploy; si hay negocios con un secreto de menos de 64 caracteres, antes se corre
+  `scripts/rotar_secretos_webhook.py`) y `getWebhookInfo` no muestra errores.
 
 **Limpieza de variables viejas**
 
@@ -672,6 +673,28 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     `read -rs BOT_TOKEN` y `read -rs WEBHOOK_SECRET`, y luego
     `curl -sS "https://api.telegram.org/bot${BOT_TOKEN}/setWebhook" --data-urlencode "url=https://bot.<dominio>/api/bot/telegram/<webhook_key>" --data-urlencode "secret_token=${WEBHOOK_SECRET}"`.
     Verificar con `getWebhookInfo`.
+
+    **Secretos de webhook de menos de 64 caracteres.** El bot responde 401 si el `webhook_secret` guardado tiene menos
+    de 64 caracteres, y la carga del panel solo acepta de 64 a 256. Un negocio cargado antes de ese mínimo tiene su bot
+    sin recibir nada. En lugar de registrar a mano el webhook de esos negocios, correr una vez, desde la raíz del repo y
+    con el entorno del proyecto instalado, `scripts/rotar_secretos_webhook.py`:
+
+    - Variables de entorno (nunca por argumento; el valor no pasa por el chat): `ROTAR_WEBHOOK_ADMIN_URL` (cadena de
+      conexión del rol `platform_admin`) y `ROTAR_WEBHOOK_BOT_URL` (la del rol `bot_service`, que es el único con
+      permiso para leer el secreto vigente de cada negocio). Usar la cadena del pooler, igual que los servicios.
+    - Simulación primero: `python scripts/rotar_secretos_webhook.py --url-bot https://bot.<dominio>` lista cada negocio
+      afectado con el largo de su secreto y no cambia nada. Con cero negocios afectados termina con éxito y no hay nada
+      más que hacer.
+    - Aplicar: el mismo comando con `--aplicar`. Para cada negocio genera un secreto aleatorio de 86 caracteres, lo guarda
+      en el Vault y registra el webhook con `setWebhook` (`url` y `secret_token`). Si Telegram falla, el secreto anterior
+      queda como estaba y el negocio figura como fallido; los demás siguen. Un negocio por vez, con un candado que evita
+      que dos corridas rotén el mismo.
+    - Es idempotente: no vuelve a tocar a quien ya tiene 64 o más, así que ante un fallo se corrige la causa (token
+      revocado, Telegram caído) y se vuelve a correr el mismo comando. Código de salida 0 sin fallas, 1 si alguno falló,
+      2 por un error de uso o de configuración.
+    - La salida (JSON en stdout) trae cantidades y, por negocio, el id, el largo anterior y el motivo del fallo; nunca el
+      secreto anterior, el nuevo ni el token del bot.
+    - Después, `getWebhookInfo` de cada bot rotado no debe mostrar errores, y un mensaje de prueba al bot debe responder.
 15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio Starter: bot, web-backend y
     enviador (éste se consulta por su URL de Render, sin dominio propio). Los backends Free no llevan monitor externo
     (ver "Plan Free de Render"). Sentry: el monitor de

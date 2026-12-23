@@ -50,7 +50,7 @@ async def test_denunciar_un_negocio_envia_el_aviso_y_no_toca_a_ningun_negocio(se
     r = await _denunciar(servicio, escenario["slug_a"])
     assert r.status_code == 202 and r.json() == {"estado": "recibida"}
     (enviado,) = servicio.state.cliente_email.enviados
-    assert enviado["destino"] == "hola@agendemos.ar"
+    assert enviado["destino"] == "seguridad@agendemos.ar"
     # Aislamiento: el aviso nombra solo al negocio denunciado, nunca al otro.
     assert "Estética Sol" in enviado["texto"] and "Barbería Luna" not in enviado["texto"] + enviado["asunto"]
     assert escenario["slug_b"] not in enviado["texto"]
