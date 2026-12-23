@@ -185,6 +185,19 @@ tenant_integrations (
 -- create unique index on tenant_integrations (tenant_id, integration_type) where professional_id is null;
 -- create unique index on tenant_integrations (tenant_id, integration_type, professional_id) where professional_id is not null;
 
+calendar_conexiones (
+  tenant_id uuid not null, professional_id uuid not null,   -- fk compuesta a professionals, on delete cascade
+  primera_conexion_at timestamptz not null default now(), ultima_conexion_at timestamptz not null default now(),
+  desconectada_at timestamptz null,   -- nula mientras el profesional siga conectado
+  primary key (tenant_id, professional_id)
+)
+-- registro permanente de que un profesional tuvo conexión de Google Calendar: solo ids y fechas, sin tokens ni datos de
+-- Google. Lo escriben dos disparadores sobre tenant_integrations (alta y baja de una fila 'google_calendar' de un
+-- profesional) y lo lee calendar_scrub_targets: sin conexión actual, el evento de un turno solo se limpia (y se registra
+-- como sobrante si no se puede) cuando el profesional figura acá o el turno tiene un id de evento guardado. Sin grants a
+-- ningún rol de aplicación; RLS por tenant y FORCE; la purga no la borra. Las conexiones anteriores a este registro se
+-- cargaron por backfill; las que ya se habían desconectado no se pueden reconstruir.
+
 tenant_users (
   id uuid pk, tenant_id fk,
   auth_user_id uuid null unique references auth.users on delete set null,  -- nullable: la purga (§2.2) elimina la cuenta y la fila sobrevive para la trazabilidad de audit_log
