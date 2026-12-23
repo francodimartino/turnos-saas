@@ -1,0 +1,130 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { confirmarCambioEmail } from "../../api/cuenta";
+import { ErrorApi } from "../../api/cliente";
+import { useSesion } from "../../auth/SesionContext";
+import { mensajeDeCuenta } from "../../compartido/mensajesCuenta";
+
+type Resultado =
+  | { tipo: "exito"; otrasSesionesCerradas: boolean }
+  | { tipo: "error"; mensaje: string };
+
+/** Token del fragmento `#token=...` (nunca viaja al servidor al abrir el enlace). null si falta o está vacío. */
+export function tokenDelFragmento(fragmento: string): string | null {
+  const token = new URLSearchParams(fragmento.replace(/^#/, "")).get("token");
+  return token === null || token.trim() === "" ? null : token.trim();
+}
+
+/** Errores que ya no se arreglan reintentando con el mismo enlace: el token deja de servir. */
+function esDefinitivo(e: unknown): boolean {
+  return e instanceof ErrorApi && (e.estado === 400 || e.estado === 409 || e.estado === 422);
+}
+
+/**
+ * Destino del enlace del email nuevo (`/cuenta/confirmar-email#token=...`). Lee el token del fragmento, lo saca de la
+ * URL enseguida y lo guarda solo en memoria: nunca se muestra, ni se escribe en logs, ni queda en el historial.
+ */
+export function ConfirmarEmail() {
+  const { estado } = useSesion();
+  // La lectura es pura (sirve para el doble render de desarrollo); el fragmento se limpia en el efecto.
+  const [token, setToken] = useState<string | null>(() => tokenDelFragmento(window.location.hash));
+  const [resultado, setResultado] = useState<Resultado | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const enCurso = useRef(false);
+
+  useEffect(() => {
+    if (window.location.hash !== "") {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+  }, []);
+
+  async function confirmar() {
+    if (enCurso.current || token === null) return;
+    enCurso.current = true;
+    setEnviando(true);
+    setResultado(null);
+    try {
+      const r = await confirmarCambioEmail(token);
+      setToken(null);
+      setResultado({ tipo: "exito", otrasSesionesCerradas: r.otras_sesiones_cerradas });
+    } catch (err) {
+      if (esDefinitivo(err)) setToken(null);
+      setResultado({ tipo: "error", mensaje: mensajeDeCuenta(err, "No pudimos cambiar el email. Probá de nuevo en un rato.") });
+    } finally {
+      enCurso.current = false;
+      setEnviando(false);
+    }
+  }
+
+  const titulo = <h1>Confirmar cambio de email</h1>;
+
+  if (estado.estado === "cargando") {
+    return (
+      <main className="tarjeta">
+        {titulo}
+        <p role="status">Cargando…</p>
+      </main>
+    );
+  }
+
+  if (estado.estado === "anonima" || (estado.sesion.isOwner && estado.sesion.aal !== "aal2")) {
+    return (
+      <main className="tarjeta">
+        {titulo}
+        <p role="alert">
+          Para confirmar el cambio tenés que ingresar al panel con la cuenta que lo pidió. Después volvé a abrir el enlace
+          del email.
+        </p>
+        <p>
+          <Link to="/login">Ingresar</Link>
+        </p>
+      </main>
+    );
+  }
+
+  if (resultado?.tipo === "exito") {
+    return (
+      <main className="tarjeta">
+        {titulo}
+        <p role="status">
+          Listo, cambiaste tu email.{" "}
+          {resultado.otrasSesionesCerradas
+            ? "Cerramos tus otras sesiones: en tus otros dispositivos vas a tener que ingresar de nuevo. Esta sesión sigue abierta."
+            : ""}
+        </p>
+        <p>
+          <Link to="/cuenta">Ir a Mi cuenta</Link>
+        </p>
+      </main>
+    );
+  }
+
+  if (token === null) {
+    return (
+      <main className="tarjeta">
+        {titulo}
+        <p role="alert">
+          {resultado?.tipo === "error"
+            ? resultado.mensaje
+            : "El enlace para cambiar el email no es válido. Pedí el cambio de nuevo desde Mi cuenta."}
+        </p>
+        <p>
+          <Link to="/cuenta">Ir a Mi cuenta</Link>
+        </p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="tarjeta">
+      {titulo}
+      <p>Confirmá que querés cambiar el email de tu cuenta por el que recibió este enlace.</p>
+      {resultado?.tipo === "error" && <p role="alert">{resultado.mensaje}</p>}
+      <div className="acciones">
+        <button type="button" disabled={enviando} onClick={() => void confirmar()}>
+          {enviando ? "Confirmando…" : "Confirmar cambio de email"}
+        </button>
+      </div>
+    </main>
+  );
+}
