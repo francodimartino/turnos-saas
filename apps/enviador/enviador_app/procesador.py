@@ -72,11 +72,16 @@ from platform_notifications import (
 from platform_secrets import crear_almacen
 from platform_tenancy import tenant_tx
 from turnos_negocio import (
+    ASUNTO_TURNOS_CANCELADOS,
     PLANTILLA_SINCRONIZACION_CALENDARIO,
+    PLANTILLA_TURNO_CANCELADO,
     ParametrosDeAvisoInvalidos,
+    TurnosCanceladosInvalidos,
     asunto_aviso_turno,
     asunto_con_negocio,
     mensaje_aviso_turno,
+    mensaje_turnos_cancelados,
+    turnos_de_params,
     validar_parametros_del_aviso,
 )
 
@@ -338,16 +343,26 @@ class ProcesadorOutbox:
         entregables = [d for d in destinos if d["channel"] in CANALES_ENVIABLES]
         if not entregables:
             return await self._descartar(fila, "sin_destinatarios")
-        texto = mensaje_aviso_turno(
-            fila["template"],
-            servicio=turno["service_name"],
-            profesional=turno["professional_name"],
-            inicio=parametros.inicio or turno["starts_at"],
-            vence=turno["pending_expires_at"],
-            negocio=turno["negocio_nombre"],
-        )
-        if texto is None:
-            return await self._descartar(fila, "plantilla_desconocida")
+        try:
+            agrupados = turnos_de_params(parametros.servicios, parametros.turnos)
+        except TurnosCanceladosInvalidos:
+            return await self._descartar_por_payload(fila, ParametrosDeAvisoInvalidos(["turnos"]))
+        if agrupados is not None and fila["template"] != PLANTILLA_TURNO_CANCELADO:
+            return await self._descartar_por_payload(fila, ParametrosDeAvisoInvalidos(["turnos"]))
+        if agrupados is not None:
+            texto = mensaje_turnos_cancelados(agrupados)
+        else:
+            individual = mensaje_aviso_turno(
+                fila["template"],
+                servicio=turno["service_name"],
+                profesional=turno["professional_name"],
+                inicio=parametros.inicio or turno["starts_at"],
+                vence=turno["pending_expires_at"],
+                negocio=turno["negocio_nombre"],
+            )
+            if individual is None:
+                return await self._descartar(fila, "plantilla_desconocida")
+            texto = individual
         if len(entregables) > MAX_DESTINATARIOS_POR_FILA:
             self._reportar(
                 "un aviso tiene más destinatarios de los que admite el registro de entregas",
@@ -370,7 +385,12 @@ class ProcesadorOutbox:
         ]
         pendientes = [d for d in entregables if d not in ya_entregados and d not in con_fallo_permanente]
         # el nombre sale de `resolve_outbox_delivery`, que siempre devuelve el del negocio de la fila
-        asunto = asunto_con_negocio(asunto_aviso_turno(fila["template"]) or "Aviso de turno", turno["negocio_nombre"])
+        asunto_base = (
+            ASUNTO_TURNOS_CANCELADOS
+            if agrupados is not None and len(agrupados) > 1
+            else asunto_aviso_turno(fila["template"]) or "Aviso de turno"
+        )
+        asunto = asunto_con_negocio(asunto_base, turno["negocio_nombre"])
         resultados = await self._enviar_a_todos(fila, pendientes, texto, asunto, credenciales)
         return await self._cerrar_fila(fila, resultados, len(ya_entregados), len(con_fallo_permanente))
 

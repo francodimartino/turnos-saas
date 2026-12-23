@@ -50,7 +50,8 @@ Lo encolado guarda solo el turno (`booking_id` e `inicio`), sin texto ni datos p
 del bot y del dashboard usa sus propios textos. Los avisos `cambio_horario_aprobado` y `cambio_horario_rechazado` los
 encola el dashboard al resolver el cambio.
 Con un dato inválido las funciones lanzan `AvisoInvalido` (con `codigo`) sin tocar la base: `plantilla_invalida`,
-`canal_invalido`, `origen_invalido`, `demora_invalida` o `inicio_sin_zona`.
+`canal_invalido`, `origen_invalido`, `demora_invalida`, `inicio_sin_zona` o, en el aviso agrupado, el código de la
+lista de turnos (`sin_turnos`, `demasiados_turnos`, `servicio_invalido`, `params_demasiado_grandes`).
 """
 
 import uuid
@@ -62,8 +63,12 @@ from typing import Any
 from platform_notifications import EnvioPedido, encolar_aviso, encolar_aviso_al_negocio
 from turnos_negocio import (
     PLANTILLA_SINCRONIZACION_CALENDARIO,
+    PLANTILLA_TURNO_CANCELADO,
     PLANTILLA_VENCIMIENTO,
+    TurnoCancelado,
+    TurnosCanceladosInvalidos,
     mensaje_vencimiento,
+    params_de_turnos_cancelados,
     plantillas_cliente,
     plantillas_negocio,
 )
@@ -106,6 +111,26 @@ class DemoraDeAvisoInvalida(AvisoInvalido):
 
 class InicioSinZona(AvisoInvalido):
     codigo = "inicio_sin_zona"
+
+
+class TurnosDeAvisoInvalidos(AvisoInvalido):
+    """La lista de turnos del aviso agrupado no es válida; `codigo` es el de `TurnosCanceladosInvalidos`."""
+
+    def __init__(self, mensaje: str, codigo: str) -> None:
+        super().__init__(mensaje)
+        self.codigo = codigo
+
+
+def _params_agrupados(base: dict[str, str], plantilla: str, turnos: Sequence[TurnoCancelado] | None) -> dict[str, Any]:
+    """Los `params` del aviso; con `turnos` (solo `turno_cancelado`) suman la lista de turnos del aviso agrupado."""
+    if turnos is None:
+        return dict(base)
+    if plantilla != PLANTILLA_TURNO_CANCELADO:
+        raise PlantillaDeAvisoInvalida("solo el aviso de turno cancelado lleva una lista de turnos")
+    try:
+        return {**base, **params_de_turnos_cancelados(turnos)}
+    except TurnosCanceladosInvalidos as error:
+        raise TurnosDeAvisoInvalidos(str(error), error.codigo) from None
 
 
 def _params_del_turno(booking_id: uuid.UUID, inicio: datetime) -> dict[str, str]:
@@ -173,12 +198,16 @@ async def encolar_aviso_cliente(
     inicio: datetime,
     primer_intento_en_segundos: int = PRIMER_INTENTO_CLIENTE_EN_SEGUNDOS,
     origen: str = ORIGEN_POR_DEFECTO,
+    turnos: Sequence[TurnoCancelado] | None = None,
 ) -> uuid.UUID | None:
     """Encola en el outbox un aviso al cliente por el turno, en la transacción de `conn` (con contexto de tenant).
 
     `canal` es el de origen del aviso. Los canales a los que llega se resuelven al enviar, desde la ficha.
     `origen` (`bot`, `web` o `panel`) es de dónde vino la acción: con `bot` no se repite por Telegram si la ficha
     tiene un email verificado (una persona que solo tiene Telegram lo recibe igual). Por defecto `web`.
+    `turnos` (solo con `turno_cancelado`) hace de este el aviso agrupado de cancelación: una sola fila con la lista de
+    los turnos cancelados de la persona (`booking_id` e `inicio` son los de uno de ellos; ver
+    `turnos_negocio.turnos_cancelados`).
     `None` si la ficha está anonimizada (no se retiene nada).
     """
     if plantilla not in plantillas_cliente():
@@ -188,7 +217,7 @@ async def encolar_aviso_cliente(
     if origen not in ORIGENES_DE_AVISO:
         raise OrigenDeAvisoInvalido(f"origen de aviso desconocido: {origen!r}")
     _validar_demora(primer_intento_en_segundos)
-    params = _params_del_turno(booking_id, inicio)
+    params = _params_agrupados(_params_del_turno(booking_id, inicio), plantilla, turnos)
     return await encolar_aviso(
         conn,
         end_customer_id=end_customer_id,
@@ -277,13 +306,16 @@ async def encolar_aviso_segun_canales(
     inicio: datetime,
     canal_origen: str | None = None,
     origen: str = ORIGEN_POR_DEFECTO,
+    turnos: Sequence[TurnoCancelado] | None = None,
 ) -> AvisoCliente:
     """Encola el aviso al cliente y dice si corresponde enviarlo al instante (solo con un único Telegram verificado).
 
     Sin envío inmediato la fila queda `pending` con primer intento inmediato. `canal_origen` es el del mensaje que
     originó el aviso (el bot); por defecto, el mejor canal verificado de la ficha. `origen` es de dónde vino la acción
     (`bot`, `web` o `panel`, por defecto `web`): con `bot` el aviso no se repite por Telegram si la ficha tiene un email
-    verificado; el envío inmediato solo existe con un único Telegram, así que no cambia.
+    verificado; el envío inmediato solo existe con un único Telegram, así que no cambia. `turnos` encola el aviso
+    agrupado de cancelación (ver `encolar_aviso_cliente`); el texto del envío inmediato lo arma quien llama con
+    `turnos_negocio.mensaje_turnos_cancelados`.
     """
     if origen not in ORIGENES_DE_AVISO:
         raise OrigenDeAvisoInvalido(f"origen de aviso desconocido: {origen!r}")
@@ -305,6 +337,7 @@ async def encolar_aviso_segun_canales(
         inicio=inicio,
         primer_intento_en_segundos=PRIMER_INTENTO_CLIENTE_EN_SEGUNDOS if inmediato else 0,
         origen=origen,
+        turnos=turnos,
     )
     if outbox_id is None:  # se anonimizó entre la lectura y el encolado
         return AvisoCliente("cliente_anonimizado")
