@@ -133,6 +133,7 @@ purge_job | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_cust
 purge_job | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
 purge_job | funcion | public.list_calendar_scrubs_pending(p_limit integer) | EXECUTE
 purge_job | funcion | public.list_tenants_due_for_purge() | EXECUTE
+purge_job | funcion | public.marcar_borrado_reaplicado(p_tenant_id uuid, p_recurso text, p_recurso_id uuid, p_motivo text) | EXECUTE
 purge_job | funcion | public.mark_tenant_purged(p_tenant_id uuid) | EXECUTE
 purge_job | funcion | public.prune_inbound_messages() | EXECUTE
 purge_job | funcion | public.purge_tenant_data(p_tenant_id uuid) | EXECUTE

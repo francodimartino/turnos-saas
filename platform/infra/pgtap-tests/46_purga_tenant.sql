@@ -288,7 +288,7 @@ select is_empty(  -- 54
                              'prune_inbound_messages', 'write_audit_log', 'get_integration_secret',
                              'calendar_scrub_targets', 'list_calendar_scrubs_pending',
                              'record_calendar_scrub_result', 'calendar_scrub_debe_limpiarse',
-                             'unlink_platform_admin_accounts', 'audit_chain_heads')$$,
+                             'unlink_platform_admin_accounts', 'audit_chain_heads', 'marcar_borrado_reaplicado')$$,
   'purge_job solo tiene EXECUTE en sus funciones de §3.2 (ninguna otra función de public)');
 select is_empty(  -- 55
   $$select c.relname from pg_class c
