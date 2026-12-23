@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx
+from turnos_seguridad_http import transporte_seguro_para
 
 _log = logging.getLogger("turnos_almacenamiento.cliente")
 
@@ -188,7 +189,7 @@ class ClienteAlmacenamiento:
         self._publico = publico
         self._plazo_total = timeout
         self._cabeceras = {"Authorization": f"Bearer {clave_servicio}", "apikey": clave_servicio}
-        self._http = http or httpx.AsyncClient(timeout=timeout)
+        self._http = http or httpx.AsyncClient(timeout=timeout, transport=transporte_seguro_para(self._base))
 
     def __repr__(self) -> str:
         return f"ClienteAlmacenamiento(bucket={self._bucket!r})"

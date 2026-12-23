@@ -25,7 +25,7 @@ alguna o es insegura, el proceso no arranca).
   `escritura_sql.py`/`sql_parcial.py` (UPDATE parciales).
 - `rutas_avisos.py` y `avisos_negocio.py`: quién del staff recibe los avisos al negocio y por qué canal (ver "Avisos al negocio"); `esquemas_avisos.py` (cuerpo) y `respuestas_avisos.py` (salida).
 - `rutas_calendar.py` y `conexion_calendar.py`: conexión del Google Calendar de cada profesional (ver "Google Calendar por profesional"); el router solo traduce HTTP y el dominio no conoce FastAPI.
-- `rutas_cuenta.py` y `reautenticacion.py`: la propia cuenta (`POST /cuenta/contrasena`) y las dos piezas que reutiliza cualquier acción de la cuenta (ver "La propia cuenta").
+- `rutas_cuenta.py`, `cambio_email.py`, `correos_cuenta.py` y `reautenticacion.py`: la propia cuenta (`POST /cuenta/contrasena`, `POST /cuenta/email` y `/cuenta/email/confirmar`) y las dos piezas que reutiliza cualquier acción de la cuenta (ver "La propia cuenta").
 - `rutas_auth.py`: `POST /auth/invitacion/aceptar` y los parámetros de `/auth/*` (`servicios_auth`); login, MFA, refrescar, logout y sesión los define `turnos_sesion.rutas_auth`. `GET /health` devuelve 200 solo si responde `select 1` en Postgres (con `commit`, el SHA que corre de `RENDER_GIT_COMMIT`, o `desconocido`; 503 sin
   detalles en otro caso, con timeout de 3 s).
 
@@ -69,7 +69,8 @@ contadores viven en el proceso: con varias instancias cada una cuenta por separa
 | `LOGIN_LIMITE_EMAIL` | 5 | Intentos fallidos por email en la ventana (entero >= 1). |
 | `LOGIN_LIMITE_REFRESCO` | 60 | Intentos por IP en la ventana en `/auth/refrescar`, con contador propio (entero >= 1). |
 | `LOGIN_VENTANA_SEG` | 900 | Ventana de ambos límites, en segundos (entero >= 1). |
-| `REAUTENTICACION_TOTP_SEG` | 300 | Antigüedad máxima del último código TOTP para cambiar la propia contraseña (de 30 a 43200; fuera de rango el servicio no arranca). |
+| `REAUTENTICACION_TOTP_SEG` | 300 | Antigüedad máxima del último código TOTP para cambiar la propia contraseña o el email (de 30 a 43200; fuera de rango el servicio no arranca). |
+| `RESEND_API_KEY`, `EMAIL_REMITENTE` | (obligatorias en producción) | Emails de la cuenta: el enlace del cambio de email y el aviso al viejo. En desarrollo pueden faltar las dos juntas (el cambio responde 503); una sola es un error. |
 
 Un valor inválido (por ejemplo un límite 0) hace que el servicio no arranque.
 
@@ -101,6 +102,33 @@ Cada cambio y cada rechazo dejan el evento `cambio_credenciales` (motivo: `contr
 `contrasena_actual_incorrecta`, `limite_intentos`, `contrasena_debil`, `contrasena_igual_a_la_actual`,
 `sesiones_no_cerradas`) y el cambio, la fila de auditoría `auth_password_changed`; ninguno lleva contraseñas, tokens ni
 el email.
+
+### Cambiar el propio email
+
+Dos pasos, los dos de quien tiene la sesión (la cuenta sale siempre del token):
+
+1. `POST /cuenta/email` (`email_nuevo`, `contrasena_actual`) → 202. La identidad se confirma igual que para la
+   contraseña (owner: TOTP reciente y contraseña actual; staff: su contraseña actual, con el mismo tope de fallos). Guarda
+   una solicitud de un solo uso que vale 24 horas (`solicitudes_cambio_email`: solo el hash SHA-256 del token; pedir otra
+   borra la anterior) y manda el enlace `<DASHBOARD_ORIGIN>/cuenta/confirmar-email#token=<token>` al email NUEVO por
+   Resend (`correos_cuenta.py`). No cambia nada hasta confirmar y responde igual con un email libre que con uno que ya es
+   de otra cuenta (no lo consulta). Errores de dominio: 422 `email_invalido`, 422 `email_igual_al_actual`, 429
+   `demasiadas_solicitudes` (3 pedidos por persona y hora), 503 `email_no_enviado` (la solicitud se borra) y 503
+   `email_no_disponible` (sin `RESEND_API_KEY`/`EMAIL_REMITENTE`, solo posible en desarrollo).
+2. `POST /cuenta/email/confirmar` (`token`) con la sesión iniciada → 200. Cambia el email de acceso en Supabase Auth
+   (Auth Admin API, ya confirmado; la ficha del staff lee el email de Auth, no hay otra copia), marca la solicitud como
+   usada, avisa al email viejo (de mejor esfuerzo: si el aviso falla, el cambio queda) y cierra las demás sesiones. Un token
+   inexistente, de otra persona o de otro negocio es 400 `solicitud_email_invalida` (el mismo error para los tres);
+   vencido, 400 `solicitud_email_vencida`; usado, 400 `solicitud_email_usada`; 409 `email_en_uso` si el email ya es de otra
+   cuenta (recién acá se sabe, y solo lo ve quien recibió el enlace); 502/503 `cambio_email_fallido` si la Auth Admin API
+   falla (la solicitud sigue valiendo). Cinco intentos fallidos en 15 minutos bloquean con 429 `demasiados_intentos`.
+
+Cada rechazo y el cambio dejan el evento `cambio_credenciales` (motivos `email_invalido`, `email_igual_al_actual`,
+`limite_solicitudes_email`, `solicitud_email_invalida`, `solicitud_email_vencida`, `solicitud_email_usada`,
+`email_en_uso`, `email_cambiado`, además de los de la contraseña) y el cambio la auditoría `auth_email_changed`; ninguno
+lleva el email ni el token. Los emails salen directo por Resend y no por la cola de avisos: la cola es de turnos y no
+puede llevar el token (en la base solo vive su hash). `RESEND_API_KEY` y `EMAIL_REMITENTE` son obligatorias en
+producción.
 
 ## Endpoints de catálogo, disponibilidad y settings
 

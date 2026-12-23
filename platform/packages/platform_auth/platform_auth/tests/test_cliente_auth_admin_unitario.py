@@ -7,7 +7,7 @@ import uuid
 import httpx
 import pytest
 
-from platform_auth import ErrorInvitacion, SupabaseAuthAdmin
+from platform_auth import EmailEnUso, ErrorCambioEmail, ErrorInvitacion, SupabaseAuthAdmin
 
 URL = "https://proyecto.invalid"
 CLAVE = secrets.token_urlsafe(32)  # efímera: se genera en cada corrida
@@ -121,3 +121,65 @@ async def test_el_nombre_viaja_como_user_metadata_full_name():
 
     await _cliente(handler).invitar_por_email(EMAIL, "Ana Pérez")
     assert json.loads(vistos[0].content) == {"email": EMAIL, "data": {"full_name": "Ana Pérez"}}
+
+
+# --- cambiar el email de acceso ---------------------------------------------------------------------------------
+
+
+async def test_cambia_el_email_ya_confirmado_con_la_service_role():
+    cuenta = uuid.uuid4()
+    vistos = []
+
+    def handler(request: httpx.Request):
+        vistos.append(request)
+        return httpx.Response(200, json={"id": str(cuenta), "email": EMAIL})
+
+    await _cliente(handler).cambiar_email(cuenta, EMAIL)
+    req = vistos[0]
+    assert req.method == "PUT"
+    assert str(req.url) == f"{URL}/auth/v1/admin/users/{cuenta}"
+    assert req.headers["authorization"] == f"Bearer {CLAVE}"
+    assert json.loads(req.content) == {"email": EMAIL, "email_confirm": True}
+
+
+@pytest.mark.parametrize("cuerpo", [{"error_code": "email_exists"}, {"code": "user_already_exists"}])
+async def test_un_email_de_otra_cuenta_es_un_error_de_dominio(cuerpo):
+    with pytest.raises(EmailEnUso):
+        await _cliente(lambda r: httpx.Response(422, json=cuerpo)).cambiar_email(uuid.uuid4(), EMAIL)
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+async def test_los_fallos_transitorios_del_cambio_son_reintentables(status):
+    with pytest.raises(ErrorCambioEmail) as e:
+        await _cliente(lambda r: httpx.Response(status, json={"msg": "x"})).cambiar_email(uuid.uuid4(), EMAIL)
+    assert e.value.reintentable is True
+
+
+@pytest.mark.parametrize("respuesta", [(400, {"msg": "x"}), (404, {}), (422, {"error_code": "otro"}), (422, None)])
+async def test_los_rechazos_del_cambio_no_son_reintentables(respuesta):
+    status, cuerpo = respuesta
+
+    def handler(request):
+        return httpx.Response(status, json=cuerpo) if cuerpo is not None else httpx.Response(status, text="no json")
+
+    with pytest.raises(ErrorCambioEmail) as e:
+        await _cliente(handler).cambiar_email(uuid.uuid4(), EMAIL)
+    assert e.value.reintentable is False
+
+
+async def test_el_cambio_sin_red_es_reintentable_y_los_errores_no_filtran_datos():
+    def handler(request):
+        raise httpx.ConnectError(f"sin red {EMAIL} {CLAVE}", request=request)
+
+    with pytest.raises(ErrorCambioEmail) as e:
+        await _cliente(handler).cambiar_email(uuid.uuid4(), EMAIL)
+    assert e.value.reintentable is True
+    assert EMAIL not in str(e.value) and CLAVE not in str(e.value)
+
+
+async def test_el_cambio_exige_un_uuid_real_y_no_llama_a_la_api():
+    llamadas = []
+    cliente = _cliente(lambda r: llamadas.append(r) or httpx.Response(200, json={}))
+    with pytest.raises(ValueError):
+        await cliente.cambiar_email("../otra-cuenta", EMAIL)  # type: ignore[arg-type]
+    assert llamadas == []

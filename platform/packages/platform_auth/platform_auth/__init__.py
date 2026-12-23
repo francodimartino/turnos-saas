@@ -7,7 +7,14 @@ la Auth Admin API de Supabase. Las apps no usan el SDK de Supabase: la identidad
 Supabase Auth y se verifica acá.
 """
 
-from platform_auth.auth_admin import ErrorEliminacionCuenta, ErrorFactoresMfa, ErrorInvitacion, SupabaseAuthAdmin
+from platform_auth.auth_admin import (
+    EmailEnUso,
+    ErrorCambioEmail,
+    ErrorEliminacionCuenta,
+    ErrorFactoresMfa,
+    ErrorInvitacion,
+    SupabaseAuthAdmin,
+)
 from platform_auth.catalogo_permisos import Permiso, claves_de_permisos
 from platform_auth.dependencias import (
     dependencia_admin,
@@ -61,7 +68,9 @@ __all__ = [
     "ClavesNoDisponibles",
     "ClienteAuthAdmin",
     "ConfigJWTInvalida",
+    "EmailEnUso",
     "EmailInvalido",
+    "ErrorCambioEmail",
     "NombreInvalido",
     "normalizar_nombre",
     "ErrorAuth",
