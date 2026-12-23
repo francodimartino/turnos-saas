@@ -31,6 +31,7 @@ import logging
 import uuid
 from typing import Any
 
+import asyncpg
 import sentry_sdk
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from fastapi.responses import JSONResponse
@@ -48,6 +49,7 @@ from platform_notifications import (
 from platform_secrets import AccesoSecretoDenegado, Secreto, crear_almacen
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, cuerpo_servicio_ocupado, tenant_tx
 from turnos_dominio import encolar_aviso_segun_canales
+from turnos_http import cuerpo_error
 from turnos_observabilidad import contexto_log
 
 from turnos_bot.despachador import ContextoMensaje, Despachador, Recursos, Respuesta
@@ -58,6 +60,19 @@ logger = logging.getLogger("bot.webhook")
 
 CANAL = "telegram"
 CABECERA_SECRET = "X-Telegram-Bot-Api-Secret-Token"  # noqa: S105 - nombre de una cabecera HTTP, no un secreto
+
+CODIGO_BASE_NO_DISPONIBLE = "base_no_disponible"
+MENSAJE_BASE_NO_DISPONIBLE = "El servicio no está disponible. Reintentá en unos segundos."
+# Base caída, conexión cortada, recursos agotados o servidor interviniendo (por clase de SQLSTATE, como el admin): el
+# canal reintenta igual que con un 500, pero la respuesta lleva un código estable y nunca el detalle de la falla.
+# Cualquier otro error es un defecto y sigue siendo un 500.
+ERRORES_BASE_NO_DISPONIBLE: tuple[type[Exception], ...] = (
+    asyncpg.InterfaceError,
+    asyncpg.PostgresConnectionError,
+    asyncpg.InsufficientResourcesError,
+    asyncpg.OperatorInterventionError,
+    OSError,
+)
 
 # Largo mínimo del secreto del webhook: uno más corto se trata como credencial inválida (401), no se acepta.
 LARGO_MINIMO_SECRETO_WEBHOOK = 64
@@ -266,6 +281,16 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
         # transacción ya se revirtió, así que el canal puede reintentar sin que quede marca de deduplicación.
         logger.warning("servicio_ocupado: %s", type(error).__name__)
         return JSONResponse(cuerpo_servicio_ocupado(), status_code=503, headers={"Retry-After": "5"})
+    except ERRORES_BASE_NO_DISPONIBLE as error:
+        logger.warning(
+            "base_no_disponible",
+            extra={"error_tipo": type(error).__name__, "sqlstate": getattr(error, "sqlstate", None)},
+        )
+        return JSONResponse(
+            cuerpo_error(CODIGO_BASE_NO_DISPONIBLE, MENSAJE_BASE_NO_DISPONIBLE),
+            status_code=503,
+            headers={"Retry-After": "5"},
+        )
     except Exception as error:  # noqa: BLE001 - 500 para que el canal reintente; la marca ya se revirtió
         logger.exception("error_procesando_update")
         sentry_sdk.capture_exception(error)

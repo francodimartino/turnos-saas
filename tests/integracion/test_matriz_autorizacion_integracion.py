@@ -2,7 +2,8 @@
 superusuario): dos negocios, cada rol y dos clientes. Lo que un negocio o un cliente creó no se ve ni se toca desde
 otro, y el rechazo no trae datos.
 
-Recorre `contratos/autorizacion.json`: un endpoint nuevo entra solo en la prueba.
+Recorre `contratos/autorizacion.json`: un endpoint nuevo entra solo en la prueba. Además del panel y la web, el
+admin-backend (roles `platform_admin` y `platform_admin_readonly`) y el webhook del bot (rol `bot_service`).
 """
 
 import re
@@ -21,6 +22,10 @@ pytest.importorskip("asyncpg")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from admin_backend.tests.soporte import ORIGEN as ORIGEN_ADMIN  # noqa: E402
+from admin_backend.tests.soporte import app_de_prueba as app_admin  # noqa: E402
+from admin_backend.tests.soporte import bearer as bearer_admin  # noqa: E402
+from admin_backend.tests.soporte import http as http_admin  # noqa: E402
 from dashboard_backend.tests.soporte import ORIGEN as ORIGEN_PANEL  # noqa: E402
 from dashboard_backend.tests.soporte import app_de_prueba as app_panel  # noqa: E402
 from dashboard_backend.tests.soporte import http as http_panel  # noqa: E402
@@ -33,6 +38,9 @@ from soporte_matriz_autorizacion import (  # noqa: E402
     sin_datos,
 )
 from turnos_almacenamiento import ClienteAlmacenamiento  # noqa: E402
+from turnos_bot.modelo_sesion import SesionIdentidad  # noqa: E402
+from turnos_bot.tests import test_webhook_integracion as _bot  # noqa: E402
+from turnos_bot.tests.conftest import update as update_telegram  # noqa: E402
 from web_backend import cookie_sesion  # noqa: E402
 from web_backend.tests import test_integracion_reservas as _res  # noqa: E402
 from web_backend.tests.soporte import http as http_web  # noqa: E402
@@ -41,6 +49,9 @@ from web_backend.tests.test_integracion_acceso import _cookie, _encabezados  # n
 # Los escenarios de la prueba de reservas (dos negocios con su catálogo y la app con el rol real) sirven tal cual.
 escenario = _res.escenario
 servicio = _res.servicio
+escenarios = _bot.escenarios  # los negocios del webhook del bot, con su secreto
+pool_bot = _bot.pool_bot  # el pool conectado como `bot_service`
+CABECERA_SECRETO = _bot.CABECERA
 
 NOMBRE_SECRETO = "Servicio-reservado-del-negocio-A"
 TELEFONO_A = "+5491155500777"
@@ -430,3 +441,170 @@ async def test_la_web_nunca_devuelve_datos_del_otro_negocio_en_lecturas_ni_en_er
         if r.status_code != 404 or any(m in r.text for m in marcas["b"]):
             fallas.append(f"ana {accion} del turno de B: {r.status_code}")
     assert not fallas, "\n".join(fallas)
+
+
+# --- admin-backend: dos negocios con los roles reales `platform_admin` y `platform_admin_readonly` -------------------
+
+
+@pytest.fixture
+async def escenario_admin(db_superuser):
+    """Un platform admin real y dos negocios con un servicio y un cliente de nombre reconocible; en B, un owner."""
+    sufijo = uuid.uuid4().hex[:8]
+    admin, owner_b = uuid.uuid4(), uuid.uuid4()
+    for cuenta in (admin, owner_b):
+        await db_superuser.execute(
+            "insert into auth.users (id, email) values ($1, $2)", cuenta, f"{cuenta.hex[:12]}@prueba.invalid"
+        )
+    await db_superuser.execute("insert into public.platform_admins (auth_user_id) values ($1)", admin)
+    datos: dict = {"admin": admin, "owner_b": owner_b}
+    for k in ("a", "b"):
+        tenant, servicio, cliente = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        datos[k] = {
+            "tenant": tenant,
+            "servicio": servicio,
+            "cliente": cliente,
+            "nombre_servicio": f"Servicio-reservado-{k}-{sufijo}",
+            "nombre_cliente": f"Cliente-reservado-{k}-{sufijo}",
+        }
+        await db_superuser.execute(
+            "insert into public.tenants (id, name, slug) values ($1, $2, $3)",
+            tenant,
+            f"Negocio {k.upper()}",
+            f"it-mat-adm-{k}-{sufijo}",
+        )
+        await db_superuser.execute(
+            "insert into public.services (id, tenant_id, name, duration_minutes, price) values ($1, $2, $3, 30, 10)",
+            servicio,
+            tenant,
+            datos[k]["nombre_servicio"],
+        )
+        await db_superuser.execute(
+            "insert into public.end_customers (id, tenant_id, name) values ($1, $2, $3)",
+            cliente,
+            tenant,
+            datos[k]["nombre_cliente"],
+        )
+    await db_superuser.execute(
+        "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, true)",
+        datos["b"]["tenant"],
+        owner_b,
+    )
+    try:
+        yield datos
+    finally:
+        ids = [datos["a"]["tenant"], datos["b"]["tenant"]]
+        async with db_superuser.transaction():
+            await db_superuser.execute("set local session_replication_role = replica")
+            for tabla in ("audit_log", "services", "end_customers", "tenant_users"):
+                await db_superuser.execute(f"delete from public.{tabla} where tenant_id = any($1::uuid[])", ids)  # noqa: S608
+            await db_superuser.execute("delete from public.audit_log where actor_id = $1", admin)
+            await db_superuser.execute("delete from public.tenants where id = any($1::uuid[])", ids)
+            await db_superuser.execute("delete from public.platform_admins where auth_user_id = $1", admin)
+            await db_superuser.execute("delete from auth.users where id = any($1::uuid[])", [admin, owner_b])
+
+
+async def test_el_admin_rechaza_lo_no_permitido_sin_datos_y_cada_negocio_ve_solo_lo_suyo(
+    conectar_como, escenario_admin
+):
+    esc = escenario_admin
+    app, _, _ = app_admin(
+        pool=_PoolDeUnaConexion(await conectar_como("platform_admin")),
+        pool_readonly=_PoolDeUnaConexion(await conectar_como("platform_admin_readonly")),
+    )
+    cliente = http_admin(app)
+    marcas = [
+        str(d[campo])
+        for d in (esc["a"], esc["b"])
+        for campo in ("nombre_servicio", "nombre_cliente", "servicio", "cliente")
+    ]
+    quienes = {
+        "anonimo": {},
+        # El owner de B es dueño de un negocio, no administrador de la plataforma: ni de B ni de A.
+        "owner_de_b": bearer_admin(
+            user_id=esc["owner_b"], tenant_id=esc["b"]["tenant"], is_owner=True, is_platform_admin=False
+        ),
+        "admin_sin_segundo_factor": bearer_admin(user_id=esc["admin"], aal="aal1"),
+    }
+    fallas = []
+    for clave, entrada in sorted(endpoints_de_la_matriz("admin-backend").items()):
+        if entrada["acceso"] != ["admin_aal2"]:
+            continue  # los públicos y los de enrolamiento tienen otras reglas (cubiertas en la prueba parametrizada)
+        for negocio in ("a", "b"):
+            pedido = pedido_de(app, clave, {"tenant_id": str(esc[negocio]["tenant"])}, entrada.get("cuerpo"))
+            for quien, cabeceras in quienes.items():
+                r = await cliente.request(
+                    clave.split(" ", 1)[0],
+                    pedido["url"],
+                    params=pedido["params"],
+                    json=pedido["json"],
+                    headers={"Origin": ORIGEN_ADMIN, **cabeceras},
+                )
+                if r.status_code not in CODIGOS_DE_RECHAZO:
+                    fallas.append(f"{clave} {quien}: {r.status_code}")
+                elif not sin_datos(r) or any(m in r.text for m in marcas):
+                    fallas.append(f"{clave} {quien}: el rechazo trae datos")
+    assert not fallas, "\n".join(fallas)
+
+    # El admin con segundo factor ve cada negocio por separado: la vista de uno no trae nada del otro.
+    admin = bearer_admin(user_id=esc["admin"], aal="aal2")
+    for propio, ajeno in (("a", "b"), ("b", "a")):
+        raiz = f"/tenants/{esc[propio]['tenant']}/impersonar"
+        for vista, nombre in (("servicios", "nombre_servicio"), ("clientes", "nombre_cliente")):
+            r = await cliente.get(f"{raiz}/{vista}", headers=admin)
+            assert r.status_code == 200, r.text
+            assert esc[propio][nombre] in r.text, (propio, vista)
+            assert not any(
+                str(esc[ajeno][campo]) in r.text
+                for campo in ("nombre_servicio", "nombre_cliente", "servicio", "cliente")
+            ), (propio, vista)
+        # El detalle de un turno o de un cliente del otro negocio por la ruta de este no existe.
+        r = await cliente.get(f"{raiz}/bookings/{uuid.uuid4()}", headers=admin)
+        assert r.status_code == 404 and sin_datos(r)
+
+
+# --- bot: dos negocios con el rol real `bot_service` --------------------------------------------------------------
+
+
+async def test_el_webhook_rechaza_sin_secreto_o_con_otro_sin_datos_y_cada_negocio_procesa_solo_lo_suyo(
+    pool_bot, db_superuser, escenarios
+):
+    a, b = await escenarios(), await escenarios()
+    vistos: list[uuid.UUID] = []
+
+    async def handler(ctx):
+        vistos.append(ctx.tenant_id)
+        ctx.sesion.identidad = SesionIdentidad("telefono")
+        ctx.responder("hola")
+        return True
+
+    cliente, telegram = _bot.montar(pool_bot, [handler])
+    secreto_ajeno = secrets.token_urlsafe(48)
+    fallas = []
+    for propio, ajeno in ((a, b), (b, a)):
+        for quien, cabeceras in (
+            ("sin_secreto", {}),
+            ("secreto_inventado", {CABECERA_SECRETO: secreto_ajeno}),
+            ("secreto_del_otro_negocio", {CABECERA_SECRETO: ajeno.webhook_secret}),
+            ("secreto_vacio", {CABECERA_SECRETO: ""}),
+        ):
+            r = await cliente.post(propio.ruta, json=update_telegram(), headers=cabeceras)
+            if r.status_code not in CODIGOS_DE_RECHAZO:
+                fallas.append(f"{quien}: {r.status_code}")
+            elif not sin_datos(r) or any(m in r.text for m in (propio.webhook_secret, ajeno.webhook_secret)):
+                fallas.append(f"{quien}: el rechazo trae datos")
+    assert not fallas, "\n".join(fallas)
+    assert vistos == [] and telegram.llamadas == []
+    for e in (a, b):
+        assert await _bot._marcas(db_superuser, e.tenant_id) == 0
+        assert await _bot._sesiones(db_superuser, e.tenant_id) == 0
+
+    # Con el secreto propio, el mismo update se procesa en cada negocio por separado: nada cruza de uno al otro.
+    for e in (a, b):
+        r = await cliente.post(
+            e.ruta, json=update_telegram(7, usuario=555), headers={CABECERA_SECRETO: e.webhook_secret}
+        )
+        assert r.status_code == 200, r.text
+    assert vistos == [a.tenant_id, b.tenant_id]
+    for e in (a, b):
+        assert await _bot._marcas(db_superuser, e.tenant_id) == 1
+        assert await _bot._sesiones(db_superuser, e.tenant_id) == 1
