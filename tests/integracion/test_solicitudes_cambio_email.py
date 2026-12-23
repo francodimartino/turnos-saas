@@ -39,8 +39,8 @@ async def dos_negocios(db_superuser):
         f"it-solcambio-b-{sufijo}",
     )
     await db_superuser.execute(
-        "insert into public.tenant_users (id, tenant_id, is_owner, is_active) values ($1, $2, true, true), "
-        "($3, $4, true, true)",
+        "insert into public.tenant_users (id, tenant_id, is_owner, is_active) values ($1, $2, false, true), "
+        "($3, $4, false, true)",
         ua,
         a,
         ub,
