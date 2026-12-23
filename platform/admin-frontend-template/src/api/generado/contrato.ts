@@ -1031,6 +1031,13 @@ export interface components {
             /** Webhook Key */
             webhook_key: string;
         };
+        /** SaludOut */
+        SaludOut: {
+            /** Commit */
+            commit: string;
+            /** Estado */
+            estado: string;
+        };
         /** ServicioOut */
         ServicioOut: {
             /**
@@ -1328,7 +1335,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SaludOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaludOut"];
                 };
             };
         };

@@ -65,6 +65,22 @@ async def test_encolar_aviso_llama_a_la_funcion_en_la_conexion_del_llamador_con_
     assert args[4] == 300
 
 
+async def test_encolar_aviso_sin_origen_va_como_web_que_avisa_por_todos_los_canales():
+    conn = ConnGrabadora(devuelve=uuid.uuid4())
+    await encolar_aviso(conn, end_customer_id=CLIENTE, channel="telegram", template="turno_confirmado")
+    (_, args) = conn.sql[0]
+    assert args[5] == "web"
+
+
+@pytest.mark.parametrize("origen", ["bot", "web", "panel"])
+async def test_encolar_aviso_pasa_el_origen_a_la_base(origen):
+    conn = ConnGrabadora(devuelve=uuid.uuid4())
+    await encolar_aviso(conn, end_customer_id=CLIENTE, channel="email", template="turno_cancelado", origen=origen)
+    (sql, args) = conn.sql[0]
+    assert "enqueue_notification_con_origen" in sql
+    assert args[5] == origen
+
+
 async def test_encolar_aviso_devuelve_none_si_el_cliente_esta_anonimizado():
     assert await encolar_aviso(ConnGrabadora(None), end_customer_id=CLIENTE, channel="telegram", template="t") is None
 

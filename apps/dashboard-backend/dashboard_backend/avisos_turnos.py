@@ -107,7 +107,12 @@ async def encolar_aviso_del_turno(conn: Any, fila: Any, plantilla: str | None, i
     if fila["end_customer_id"] is None:
         return AvisoEncolado("sin_canal")
     aviso = await encolar_aviso_segun_canales(
-        conn, end_customer_id=fila["end_customer_id"], plantilla=plantilla, booking_id=fila["id"], inicio=inicio
+        conn,
+        end_customer_id=fila["end_customer_id"],
+        plantilla=plantilla,
+        booking_id=fila["id"],
+        inicio=inicio,
+        origen="panel",
     )
     return AvisoEncolado(aviso.estado, aviso.outbox_id, aviso.destinatario_telegram)
 

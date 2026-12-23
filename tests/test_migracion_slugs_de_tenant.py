@@ -20,8 +20,14 @@ def _sql() -> str:
 
 
 def test_la_lista_de_reservados_del_codigo_es_la_de_la_migracion():
-    sql = _sql()
-    m = re.search(r"create function public\.slug_reservado.*?array\[(.*?)\]::text\[\]", sql)
+    ultima = [
+        f
+        for f in sorted(MIGRACION.parent.glob("*.sql"))
+        if re.search(r"create (or replace )?function public\.slug_reservado", f.read_text(encoding="utf-8"))
+    ][-1]
+    lineas = [x for x in ultima.read_text(encoding="utf-8").splitlines() if not x.lstrip().startswith("--")]
+    sql = re.sub(r"\s+", " ", " ".join(lineas)).strip().lower()
+    m = re.search(r"create (?:or replace )?function public\.slug_reservado.*?array\[(.*?)\]::text\[\]", sql)
     assert m, "no se encontró la lista en slug_reservado"
     assert set(re.findall(r"'([^']+)'", m.group(1))) == set(SLUGS_RESERVADOS)
 

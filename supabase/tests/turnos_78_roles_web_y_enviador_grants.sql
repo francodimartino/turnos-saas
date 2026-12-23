@@ -81,6 +81,7 @@ insert into fn_esperado values
   ('web_reservas', ('public.resolver_slug_tenant(text)'::regprocedure)::text),
   ('web_reservas', ('public.anonymize_end_customer(uuid)'::regprocedure)::text),
   ('web_reservas', ('public.enqueue_notification(uuid, text, text, jsonb, integer)'::regprocedure)::text),
+  ('web_reservas', ('public.enqueue_notification_con_origen(uuid, text, text, jsonb, integer, text)'::regprocedure)::text),
   ('web_reservas', ('public.encolar_aviso_negocio(text, jsonb, integer)'::regprocedure)::text),
   ('web_reservas', ('public.write_audit_log(text, text, uuid, jsonb, uuid)'::regprocedure)::text),
   ('web_reservas', ('public.release_expired_pending_overlaps(uuid, tstzrange)'::regprocedure)::text),

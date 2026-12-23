@@ -8,6 +8,24 @@ describe("slugs reservados", () => {
     }
   });
 
+  it("reserva los nombres que suplantan a bancos, entidades públicas, billeteras y servicios de confianza", () => {
+    const suplantables = [
+      "banco-nacion",
+      "bbva",
+      "arca",
+      "anses",
+      "mi-argentina",
+      "mercadopago",
+      "uala",
+      "soporte",
+      "seguridad",
+      "verificacion",
+      "pagos",
+      "login",
+    ];
+    for (const nombre of suplantables) expect(clasificarSlug(nombre)).toBe("reservado");
+  });
+
   it("no repite nombres y todos tienen formato de slug", () => {
     expect(new Set(SLUGS_RESERVADOS).size).toBe(SLUGS_RESERVADOS.length);
     for (const nombre of SLUGS_RESERVADOS) expect(clasificarSlug(nombre)).not.toBe("invalido");

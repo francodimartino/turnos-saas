@@ -457,13 +457,23 @@ class EmailFalso:
         self.enviados: list[dict] = []
         self.cerrado = False
 
-    async def enviar(self, destino: str, asunto: str, texto: str, html: str | None = None) -> None:
+    async def enviar(
+        self,
+        destino: str,
+        asunto: str,
+        texto: str,
+        html: str | None = None,
+        *,
+        cabeceras: dict[str, str] | None = None,
+    ) -> None:
         self.bitacora.append("email")
         if self.durante_envio is not None:
             await self.durante_envio(texto)
         if self.error is not None:
             raise self.error
-        self.enviados.append({"destino": destino, "asunto": asunto, "texto": texto, "html": html})
+        self.enviados.append(
+            {"destino": destino, "asunto": asunto, "texto": texto, "html": html, "cabeceras": cabeceras}
+        )
 
     async def cerrar(self) -> None:
         self.cerrado = True

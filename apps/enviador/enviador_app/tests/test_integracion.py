@@ -1148,7 +1148,11 @@ def test_el_servicio_arranca_con_el_rol_enviador_responde_health_y_se_apaga_limp
             if respuesta.status_code == 200:
                 break
             time.sleep(0.3)
-        assert respuesta is not None and respuesta.status_code == 200 and respuesta.json() == {"estado": "ok"}
+        assert (
+            respuesta is not None
+            and respuesta.status_code == 200
+            and respuesta.json() == {"estado": "ok", "commit": "desconocido"}
+        )
         proceso.send_signal(signal.SIGTERM)
         salida, _ = proceso.communicate(timeout=30)
     finally:

@@ -28,7 +28,7 @@ from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_email import ClienteEmail
-from turnos_http import cuerpo_error
+from turnos_http import SaludOut, cuerpo_error, cuerpo_salud
 from turnos_observabilidad import configurar_logging, contexto_log, iniciar_sentry
 from turnos_proteccion_login import VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
@@ -39,7 +39,6 @@ from web_backend.contrato import declarar_cuerpos
 from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
 from web_backend.entrada import MiddlewareLargoUrl, MiddlewareSinCuerpoEnLecturas
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
-from web_backend.respuestas_error import SaludOut
 from web_backend.rutas_acceso import router as router_acceso
 from web_backend.rutas_cambios import router as router_cambios
 from web_backend.rutas_datos import router as router_datos
@@ -246,8 +245,8 @@ def crear_app(
         except Exception as error:
             # WARNING conciso y sin traceback: con la base caída sería un error por cada sondeo del balanceador.
             _log.warning("health_fallido", extra={"error_tipo": type(error).__name__})
-            return JSONResponse(status_code=503, content={"estado": "no_disponible"})
-        return {"estado": "ok"}
+            return JSONResponse(status_code=503, content=cuerpo_salud("no_disponible"))
+        return cuerpo_salud("ok")
 
     declarar_cuerpos(app)
     app.include_router(router_negocio)

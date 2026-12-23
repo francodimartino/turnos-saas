@@ -1,7 +1,7 @@
 """El inventario de privilegios por rol: su formato, su comparación y su sincronía con el pgTAP de auditoría.
 
 La comparación real contra la base (el archivo versionado contra lo que hay en Supabase local) está en
-`tests/integracion/test_inventario_privilegios.py`.
+`tests/integracion/test_inventario_contra_la_base.py`.
 """
 
 import importlib.util

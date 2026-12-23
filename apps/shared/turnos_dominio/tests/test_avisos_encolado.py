@@ -151,6 +151,52 @@ async def test_el_canal_de_origen_se_pasa_tal_cual_a_la_base(canal):
     assert conn.llamadas[0][1][1] == canal
 
 
+async def test_el_aviso_al_cliente_sin_origen_va_como_web():
+    conn = ConexionFalsa()
+    await encolar_aviso_cliente(
+        conn, end_customer_id=CLIENTE, canal="telegram", plantilla="turno_confirmado", booking_id=TURNO, inicio=INICIO
+    )
+    assert conn.llamadas[0][1][5] == "web"
+
+
+@pytest.mark.parametrize("origen", ["bot", "web", "panel"])
+async def test_el_origen_de_la_accion_se_pasa_tal_cual_a_la_base(origen):
+    conn = ConexionFalsa()
+    await encolar_aviso_cliente(
+        conn,
+        end_customer_id=CLIENTE,
+        canal="email",
+        plantilla="turno_cancelado",
+        booking_id=TURNO,
+        inicio=INICIO,
+        origen=origen,
+    )
+    assert conn.llamadas[0][1][5] == origen
+
+
+@pytest.mark.parametrize("origen", ["", "BOT", "telegram", "admin", " bot"])
+async def test_un_origen_invalido_es_un_error_de_dominio_y_no_toca_la_base(origen):
+    conn = ConexionFalsa()
+    with pytest.raises(AvisoInvalido) as error:
+        await encolar_aviso_cliente(
+            conn,
+            end_customer_id=CLIENTE,
+            canal="email",
+            plantilla="turno_cancelado",
+            booking_id=TURNO,
+            inicio=INICIO,
+            origen=origen,
+        )
+    assert error.value.codigo == "origen_invalido" and conn.llamadas == []
+
+
+async def test_los_avisos_al_negocio_no_llevan_origen():
+    conn = ConexionFalsa()
+    await encolar_aviso_negocio(conn, plantilla="aviso_negocio_cancelacion", booking_id=TURNO, inicio=INICIO)
+    ((_, args),) = conn.llamadas
+    assert len(args) == 3
+
+
 async def test_el_aviso_al_cliente_no_lleva_texto_ni_datos_personales_en_los_params():
     conn = ConexionFalsa()
     await encolar_aviso_cliente(
