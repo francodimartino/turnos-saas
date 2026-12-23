@@ -319,3 +319,14 @@ def test_la_config_exige_la_clave_de_los_eventos_en_produccion_y_su_largo_minimo
     config = Config.desde_entorno({**produccion, "ADMIN_CLAVE_HMAC": clave})
     assert config.clave_hmac == clave and clave not in repr(config)
     assert Config.desde_entorno(_ENTORNO).clave_hmac != Config.desde_entorno(_ENTORNO).clave_hmac
+
+
+def test_el_admin_backend_arma_el_detector_que_alerta_los_ingresos_de_la_plataforma():
+    from turnos_observabilidad import alertas_seguridad
+
+    anterior = alertas_seguridad.detector_actual()
+    try:
+        app_de_prueba()
+        assert alertas_seguridad.detector_actual().alertar_ingresos_plataforma is True
+    finally:
+        alertas_seguridad.configurar_detector(anterior)

@@ -45,6 +45,8 @@ CATALOGO = {
     "acceso_admin_negocio",
     "fallo_integracion",
     "ejecucion_job",
+    "pedido_codigo",
+    "lectura_cliente",
 }
 
 
