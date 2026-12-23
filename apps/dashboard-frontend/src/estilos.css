@@ -219,3 +219,21 @@ button {
     min-height: 44px;
   }
 }
+
+.dialogo-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.dialogo {
+  width: min(28rem, 92vw);
+  padding: 1.5rem;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #111;
+}
