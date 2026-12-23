@@ -47,6 +47,11 @@ export function sumarDias(fecha: string, dias: number): string {
   return f.toISOString().slice(0, 10);
 }
 
+/** Cantidad de días del calendario de `desde` a `hasta` (negativa si `hasta` es anterior). */
+export function diasEntre(desde: string, hasta: string): number {
+  return Math.round((aUtc(hasta).getTime() - aUtc(desde).getTime()) / 86_400_000);
+}
+
 /** Milisegundos hasta que empieza el próximo día del calendario del negocio. */
 export function msHastaMedianoche(ahora: Date, zona: string): number {
   const p = partes(ahora, zona, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
