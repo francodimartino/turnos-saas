@@ -205,8 +205,6 @@ def test_la_clave_de_los_eventos_es_obligatoria_en_produccion_y_tiene_largo_mini
 
 
 def test_la_misma_ficha_da_el_mismo_actor_id_en_cada_evento_y_no_sale_en_claro():
-    from turnos_observabilidad import emitir_evento_seguridad  # noqa: F401 - el emisor real que usa el bot
-
     from turnos_bot import eventos as eventos_bot
 
     ficha = uuid.uuid4()

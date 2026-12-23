@@ -39,10 +39,11 @@ anterior al login y es un dato personal más sensible que un uuid. Por qué un s
 con un uuid o un email en claro es un dato personal en un archivo con otra retención.
 
 El seudónimo depende solo del tipo y del valor (normalizado: un uuid en su forma canónica, un email en minúsculas y sin
-espacios sobrantes) y de la clave del proceso. Es el mismo en cada servicio que usa esta función con la misma clave
-(`configurar_clave_eventos`): dentro de un servicio, siempre; entre servicios, solo si se les da la misma clave, que hoy
-es una variable de entorno propia de cada uno. Los tipos nunca colisionan entre sí (el tipo entra en el cálculo). El
-detector de alertas agrupa por este mismo `actor_id`.
+espacios sobrantes) y de la clave del proceso.
+Cada servicio tiene su propia clave (`configurar_clave_eventos`), a propósito: así
+un log filtrado de un servicio no permite reconocer a una persona en los demás (compartimentación). Por eso el mismo
+actor da un `actor_id` distinto en cada servicio, y es estable solo dentro de un mismo servicio. Los tipos nunca
+colisionan entre sí (el tipo entra en el cálculo). El detector de alertas agrupa por este mismo `actor_id`.
 
 Cada evento emitido también lo ve el detector de alertas de comportamiento de ataque (`alertas_seguridad`).
 

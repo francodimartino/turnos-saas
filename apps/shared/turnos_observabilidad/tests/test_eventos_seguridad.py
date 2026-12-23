@@ -358,3 +358,12 @@ def test_el_mismo_actor_da_el_mismo_actor_id_desde_hilos_concurrentes():
     with ThreadPoolExecutor(max_workers=8) as pool:
         resultados = set(pool.map(lambda _: ev.actor_id_de(actor), range(200)))
     assert resultados == {ev.actor_id_de(actor)}
+
+
+def test_cada_servicio_tiene_su_clave_y_el_mismo_actor_da_otro_actor_id_con_otra_clave():
+    actor = ActorEvento(TipoIdentidad.USUARIO_AUTH, _UUID)
+    configurar_clave_eventos(secrets.token_urlsafe(32))
+    en_un_servicio = ev.actor_id_de(actor)
+    assert en_un_servicio == ev.actor_id_de(actor)  # estable dentro del servicio
+    configurar_clave_eventos(secrets.token_urlsafe(32))
+    assert ev.actor_id_de(actor) != en_un_servicio  # compartimentación entre servicios
