@@ -498,6 +498,7 @@ async def test_settings_se_leen_y_se_mezclan_sin_pisar_lo_otro(a, escenario, db_
         "telefono": "+54 11 5555-0000",
         "booking_approval_timeout_hours": 48,
         "campos": ["dni"],
+        "booking_max_advance_days": 90,  # no se guardó: es el default que muestra el panel
     }
     assert (await a("GET", "/local/settings")).json()["settings"] == r.json()["settings"]
     guardado = await db_superuser.fetchval(
