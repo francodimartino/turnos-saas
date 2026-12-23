@@ -16,6 +16,10 @@ Mecanismo (decisión de seguridad):
 
 `MiddlewareOrigen` es solo esa defensa de origen, para un servicio con su propia sesión en cookie.
 
+`politica.PoliticaSesion` fija cuánto dura una sesión de panel (inactividad y máximo absoluto); con ella,
+`CookiesSesion` lleva la cookie `<prefijo>_actividad` y `MiddlewareSesionCookie` y `/auth/refrescar` rechazan la
+sesión vencida con el 401 `no_autenticado` de siempre.
+
 Además, `DependenciasSesion` y `sesion_de_app` dan las dependencias de FastAPI de sesión con su contexto de log, y
 `rutas_auth` define una sola vez los endpoints `/auth/*` (login, MFA, refresh, logout y sesión) como router de módulo;
 cada backend lo parametriza con un `ServiciosAuth` en `app.state.auth`.
@@ -25,6 +29,7 @@ Este paquete no importa código de las apps.
 
 from .cookies import RUTA_REFRESCO, CookiesSesion, MiddlewareOrigen, MiddlewareSesionCookie
 from .dependencias import DependenciasSesion, dependencias_de, sesion_de_app
+from .politica import MarcaSesion, PoliticaSesion
 from .rutas_auth import ServiciosAuth
 
 __all__ = [
@@ -32,7 +37,9 @@ __all__ = [
     "CookiesSesion",
     "DependenciasSesion",
     "MiddlewareOrigen",
+    "MarcaSesion",
     "MiddlewareSesionCookie",
+    "PoliticaSesion",
     "ServiciosAuth",
     "dependencias_de",
     "sesion_de_app",

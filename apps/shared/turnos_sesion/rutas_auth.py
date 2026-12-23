@@ -55,7 +55,7 @@ from turnos_supabase_proxy import (
     TokensSesion,
 )
 
-from .cookies import CookiesSesion
+from .cookies import CookiesSesion, respuesta_sesion_vencida
 from .dependencias import dependencias_de
 from .respuestas_auth import EnrolarMFAOut, MFAVerificadaOut, RefrescoOut, SesionOut, SiguientePasoOut
 
@@ -296,9 +296,20 @@ async def verificar_mfa(
         # audit, sin el código ni el factor.
         await s.auditar(AUDIT_MFA_FALLIDO, sesion_mfa, {"codigo": e.codigo})
         raise
-    s.cookies.poner(respuesta, tokens)
+    # La sesión sigue siendo la del login: conserva cuándo empezó (si no hay marca, empieza ahora).
+    marca = s.cookies.marca_de(request.cookies.get(s.cookies.actividad))
+    s.cookies.poner(respuesta, tokens, marca=marca)
     await s.auditar(AUDIT_MFA_VERIFICADO, sesion_mfa, None)
     return {"siguiente_paso": "listo", "expira_en": tokens.expires_in}
+
+
+async def _invalidar_sesion(s: ServiciosAuth, refresco: str) -> None:
+    """Cierra en Supabase la sesión de un refresh token que ya no debe valer. De mejor esfuerzo: nunca lanza."""
+    try:
+        tokens = await s.cliente.refrescar(refresco)
+    except ErrorSupabaseAuth:
+        return
+    await s.cliente.cerrar_sesion(tokens.access_token)
 
 
 @router.post("/refrescar", response_model=RefrescoOut)
@@ -308,6 +319,12 @@ async def refrescar(request: Request, respuesta: Response) -> Any:
     refresco = request.cookies.get(s.cookies.refresco)
     if not refresco:
         raise http_desde_error_auth(NoAutenticado())
+    marca, motivo = s.cookies.evaluar(request.cookies.get(s.cookies.actividad))
+    if motivo is not None:
+        # Venció por inactividad o por el máximo (o la marca es ilegible): se invalida y se vuelve al login.
+        _log.info("sesion_vencida", extra={"motivo": motivo})
+        await _invalidar_sesion(s, refresco)
+        return respuesta_sesion_vencida(s.cookies)
     try:
         tokens = await s.cliente.refrescar(refresco)
     except SesionExpirada:
@@ -318,7 +335,7 @@ async def refrescar(request: Request, respuesta: Response) -> Any:
         )
         s.cookies.borrar(vencida)
         return vencida
-    s.cookies.poner(respuesta, tokens)
+    s.cookies.poner(respuesta, tokens, marca=marca)
     await auditar_con_tokens(request, AUDIT_REFRESCO, tokens)
     return {"expira_en": tokens.expires_in}
 

@@ -10,7 +10,7 @@ Variables:
                            comprobación de origen de los métodos que escriben.
   COOKIE_SECURE            "true" (defecto) o "false" (solo desarrollo sobre http).
   COOKIE_SAMESITE          "strict" (defecto) o "lax". "none" no se admite.
-  COOKIE_REFRESH_MAX_AGE   segundos de vida de la cookie del refresh token (defecto 7 días).
+  COOKIE_REFRESH_MAX_AGE   segundos de vida de la cookie del refresh token (defecto el máximo de la sesión).
   DB_STATEMENT_CACHE_SIZE  "0" si se conecta por el pooler de Supabase en modo transacción (ver platform_tenancy).
   SENTRY_DSN               opcional; vacío = Sentry apagado.
   LOGIN_LIMITE_IP          intentos por IP en la ventana, en /auth/login y /auth/mfa/verificar
@@ -35,7 +35,8 @@ invitaciones), construido en `main.py`, y no se guarda en `Config` para que no l
 La verificación de JWT (SUPABASE_JWT_SECRET o SUPABASE_JWKS_URL, ...) la configura `platform_auth`.
 """
 
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from turnos_config import (
@@ -53,12 +54,14 @@ from turnos_config import (
 )
 from turnos_proteccion_login import ConfigIp
 from turnos_seguridad_http import ConfigOrigen
-from turnos_sesion import CookiesSesion
+from turnos_sesion import CookiesSesion, PoliticaSesion
 
-_UNA_SEMANA = 7 * 24 * 3600
+# Duración de la sesión del panel (30 minutos sin uso y 8 horas desde el ingreso): la única definición; la cookie de
+# refresco nunca vive más que el máximo. Cambiarla cambia lo que se avisa en `docs/deploy.md`.
+POLITICA_SESION = PoliticaSesion(inactividad_seg=30 * 60, maximo_seg=8 * 3600)
 
 
-__all__ = ["Config", "ConfigInvalida"]
+__all__ = ["POLITICA_SESION", "Config", "ConfigInvalida"]
 
 
 @dataclass(frozen=True)
@@ -70,7 +73,8 @@ class Config:
     readonly_database_url: str = field(default="", repr=False)
     cookie_secure: bool = True
     cookie_samesite: str = "strict"
-    cookie_refresh_max_age: int = _UNA_SEMANA
+    cookie_refresh_max_age: int = POLITICA_SESION.maximo_seg
+    reloj_sesion: Callable[[], float] = field(default=time.time, repr=False, compare=False)
     statement_cache_size: int | None = None
     sentry_dsn: str | None = field(default=None, repr=False)
     login_limite_ip: int = 20
@@ -89,6 +93,8 @@ class Config:
             secure=self.cookie_secure,
             samesite=self.cookie_samesite,
             refresh_max_age=self.cookie_refresh_max_age,
+            politica=POLITICA_SESION,
+            reloj=self.reloj_sesion,
         )
 
     @classmethod
@@ -113,7 +119,9 @@ class Config:
             readonly_database_url=readonly_url,
             cookie_secure=booleano(entorno.get("COOKIE_SECURE"), "COOKIE_SECURE", True),
             cookie_samesite=cookie_samesite,
-            cookie_refresh_max_age=entero(entorno.get("COOKIE_REFRESH_MAX_AGE"), "COOKIE_REFRESH_MAX_AGE", _UNA_SEMANA),
+            cookie_refresh_max_age=entero(
+                entorno.get("COOKIE_REFRESH_MAX_AGE"), "COOKIE_REFRESH_MAX_AGE", POLITICA_SESION.maximo_seg
+            ),
             statement_cache_size=entero_o_none(entorno.get("DB_STATEMENT_CACHE_SIZE"), "DB_STATEMENT_CACHE_SIZE"),
             sentry_dsn=texto_opcional(entorno, "SENTRY_DSN") or None,
             login_limite_ip=entero(entorno.get("LOGIN_LIMITE_IP"), "LOGIN_LIMITE_IP", 20),

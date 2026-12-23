@@ -44,6 +44,8 @@ MIN_LARGO_EMAIL = 3
 MAX_LARGO_EMAIL = 254
 BYTES_TOKEN = 32
 VIGENCIA_CODIGO_MIN = 10
+# La sesión vence a los 14 días sin uso o a los 30 desde que se creó (la cookie dura lo mismo que el máximo).
+INACTIVIDAD_SESION_SEG = 14 * 24 * 3600
 VIGENCIA_SESION_SEG = 30 * 24 * 3600
 # Ver o borrar los propios datos exige un código verificado hace menos de este tiempo (el del ingreso o el de la última
 # re-autenticación): con exactamente 10 minutos ya no vale.

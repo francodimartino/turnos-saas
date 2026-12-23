@@ -44,6 +44,7 @@ describe("política de privacidad", () => {
     expect(t).toContain(`valen ${PLAZOS.codigoVigenciaMinutos} minutos`);
     expect(t).toContain(`hasta ${PLAZOS.topesConservacionMinutos} minutos`);
     expect(t).toContain(`hasta ${PLAZOS.sesionDias} días`);
+    expect(t).toContain(`pasan ${PLAZOS.sesionInactividadDias} días sin usarla`);
     expect(t).toContain(`menos de ${PLAZOS.verificacionRecienteMinutos} minutos`);
   });
 
