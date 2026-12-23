@@ -10,14 +10,15 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-async def _sin_pedidos_globales_de_otros_tests(request):
+async def _sin_pedidos_globales_de_otros_tests(request, conectar_dsn):
     if "integracion" not in request.keywords or not os.environ.get("DATABASE_URL"):
         yield
         return
-    asyncpg = pytest.importorskip("asyncpg")
+    pytest.importorskip("asyncpg")
 
     async def _vaciar() -> None:
-        conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+        # la fábrica cierra la conexión al terminar el test; acá se cierra apenas se usa, también ante falla
+        conn = await conectar_dsn(os.environ["DATABASE_URL"])
         try:
             await conn.execute("delete from public.pedidos_codigo_web_global")
         finally:

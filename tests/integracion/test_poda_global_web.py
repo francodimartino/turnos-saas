@@ -155,11 +155,11 @@ _TOMADAS = {
 
 @pytest.mark.parametrize("tabla", sorted(_TOMADAS))
 async def test_la_poda_no_espera_ni_borra_las_filas_que_otro_pedido_tiene_tomadas(
-    conectar_como, escenario, db_superuser, database_url, tabla
+    conectar_como, escenario, db_superuser, conectar_superuser, tabla
 ):
     await _sembrar(db_superuser, escenario)
     job = await conectar_como("scheduler_job")
-    ocupada = await asyncpg.connect(database_url)
+    ocupada = await conectar_superuser()
     try:
         tx = ocupada.transaction()
         await tx.start()

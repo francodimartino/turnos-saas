@@ -111,9 +111,7 @@ def roles_password(database_url: str) -> str:
     password = os.environ.get("INTEGRACION_ROLES_PASSWORD") or secrets.token_urlsafe(24)
 
     async def _asignar() -> None:
-        import asyncpg
-
-        conn = await asyncpg.connect(database_url)
+        conn = await _conectar_con_topes(database_url)
         try:
             for rol in ROLES_LOGIN:
                 # alter role no admite parámetros: la contraseña se escapa como literal.
@@ -153,6 +151,23 @@ async def conectar_superuser(database_url: str):
 
     async def _conectar():
         conn = await _conectar_con_topes(database_url)
+        abiertas.append(conn)
+        return conn
+
+    try:
+        yield _conectar
+    finally:
+        for conn in abiertas:
+            await conn.close()
+
+
+@pytest.fixture
+async def conectar_dsn():
+    """Fábrica `conn = await conectar_dsn(dsn)`: conexión con topes a un DSN cualquiera. Cierra todo al terminar."""
+    abiertas: list = []
+
+    async def _conectar(dsn: str):
+        conn = await _conectar_con_topes(dsn)
         abiertas.append(conn)
         return conn
 
