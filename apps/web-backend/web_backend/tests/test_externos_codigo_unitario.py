@@ -1,8 +1,8 @@
 """El email del código de acceso: texto antifraude, cabeceras de mensaje transaccional y nada ajeno en el cuerpo."""
 
 import pytest
-
 from turnos_email import ErrorEmail
+
 from web_backend import externos
 from web_backend.tests.soporte_acceso import EmailFalso
 
