@@ -234,6 +234,37 @@
         "title": "HuecoOut",
         "type": "object"
       },
+      "HuecosNegocioOut": {
+        "properties": {
+          "huecos": {
+            "items": {
+              "$ref": "#/components/schemas/HuecoOut"
+            },
+            "title": "Huecos",
+            "type": "array"
+          },
+          "limite_alcanzado": {
+            "title": "Limite Alcanzado",
+            "type": "boolean"
+          },
+          "ultima_fecha": {
+            "title": "Ultima Fecha",
+            "type": "string"
+          },
+          "zona_horaria": {
+            "title": "Zona Horaria",
+            "type": "string"
+          }
+        },
+        "required": [
+          "zona_horaria",
+          "huecos",
+          "limite_alcanzado",
+          "ultima_fecha"
+        ],
+        "title": "HuecosNegocioOut",
+        "type": "object"
+      },
       "HuecosOut": {
         "properties": {
           "huecos": {
@@ -1367,7 +1398,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HuecosOut"
+                  "$ref": "#/components/schemas/HuecosNegocioOut"
                 }
               }
             },

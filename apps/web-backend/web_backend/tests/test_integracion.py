@@ -368,6 +368,21 @@ async def test_un_profesional_inactivo_no_se_ofrece(app, escenario):
     assert r.status_code == 404
 
 
+async def test_mas_alla_del_limite_el_rol_real_responde_vacio_y_no_deja_ver_otro_negocio(app, escenario):
+    cliente = http(app)
+    propio = await cliente.get(
+        f"/negocios/{escenario['slug_a']}/huecos", params=_params(escenario, desde="2027-02-01", hasta="2027-02-01")
+    )
+    assert propio.status_code == 200
+    assert propio.json()["huecos"] == [] and propio.json()["limite_alcanzado"] is True
+    # Los ids del otro negocio siguen sin existir aunque la fecha pase del límite: nada se filtra.
+    ajeno = await cliente.get(
+        f"/negocios/{escenario['slug_a']}/huecos",
+        params=_params(escenario, servicio_id=str(escenario["s_b"]), desde="2027-02-01", hasta="2027-02-01"),
+    )
+    assert ajeno.status_code == 404 and ajeno.json()["detail"]["codigo"] == "no_encontrado"
+
+
 async def test_un_dia_sin_agenda_no_tiene_huecos(app, escenario):
     r = await http(app).get(
         f"/negocios/{escenario['slug_a']}/huecos", params=_params(escenario, desde="2026-11-10", hasta="2026-11-10")

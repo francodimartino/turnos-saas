@@ -67,8 +67,8 @@ describe("página del negocio: encabezado y datos", () => {
     expect(screen.getByText(/Lucía Fernández, Mateo Ruiz, Sofía Paz/)).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Corte de pelo 30 min · $ 8.500" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Color 1 h 30 min · $ 24.000,50" })).toBeInTheDocument();
-    // Un precio de cero no se muestra como "$ 0".
-    expect(screen.getByRole("radio", { name: "Peinado 1 h" })).toBeInTheDocument();
+    // Un precio de cero no se muestra como "$ 0": dice "Consultar".
+    expect(screen.getByRole("radio", { name: "Peinado 1 h · Consultar" })).toBeInTheDocument();
   });
 
   it("con más de cuatro profesionales dice cuántos más hay", async () => {
