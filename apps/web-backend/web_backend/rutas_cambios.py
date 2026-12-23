@@ -131,7 +131,10 @@ async def horarios_para_mover(slug: Slug, reserva_id: str, request: Request, poo
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
                 sesion = await sesion_de_la_cookie(conn, request, resuelto)
                 turno_id = cambios_turno.parsear_id(reserva_id)
-                rango: Ventana = huecos.armar_rango(_fecha(request, "desde"), _fecha(request, "hasta"), ahora)
+                acotado = huecos.armar_rango(_fecha(request, "desde"), _fecha(request, "hasta"), ahora)
+                if acotado.rango is None:
+                    raise huecos.FechaFueraDeRango
+                rango: Ventana = acotado.rango
                 libres = await cambios_turno.horarios_para_mover(
                     conn,
                     tenant_id=resuelto.tenant_id,

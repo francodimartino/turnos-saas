@@ -36,6 +36,14 @@ class CambioSlugOut(BaseModel):
     slug_nuevo: str
 
 
+class ResetTotpOut(BaseModel):
+    """Reset del TOTP del owner: negocio, usuario y cuántos factores se borraron (0 si ya no tenía)."""
+
+    tenant_id: str
+    usuario_id: str
+    factores_eliminados: int
+
+
 class SettingsPlataformaOut(RootModel[dict[str, ValorJson]]):
     """Todos los `platform_settings` como `{clave: valor}`."""
 

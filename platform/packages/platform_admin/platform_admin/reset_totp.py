@@ -1,0 +1,142 @@
+"""Reset del TOTP de un owner desde el panel admin (ARCHITECTURE.md §3.6).
+
+Un owner que perdió su autenticador no puede entrar: `aal2` es obligatorio. Franco le borra el factor TOTP y, en su
+próximo login, el owner vuelve a enrolar uno nuevo. Esto reabre una cuenta: quien lo ejecuta debe haber verificado la
+identidad del owner antes (llamada al teléfono registrado en el alta; ver `docs/reset-totp-owner.md`).
+
+Garantías:
+  - Exige un motivo de texto (1 a 500 caracteres) y deja `audit_log` con el actor (el del JWT), el negocio, el
+    usuario, el motivo y la cantidad de factores borrados. Nunca ids de factor, claves ni códigos.
+  - Audita ANTES de borrar (`owner_totp_reset_requested`, en su propia transacción) y después deja el resultado
+    (`owner_totp_reset` o `owner_totp_reset_failed`): un borrado a medias no queda sin rastro.
+  - Idempotente: repetirlo (reintento tras un corte, o dos admins a la vez) borra lo que quede y responde 0 si no
+    había nada. Un 404 de la Auth Admin API al borrar un factor cuenta como ya borrado.
+  - Solo el owner del negocio indicado: un usuario de otro negocio o que no es owner es `UsuarioNoEsOwner`.
+"""
+
+import logging
+import uuid
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from platform_audit import registrar
+from platform_auth import ErrorFactoresMfa
+from platform_tenancy import admin_tx
+
+from platform_admin.errores import (
+    ErrorDominioAdmin,
+    FactoresNoDisponibles,
+    MotivoInvalido,
+    OwnerSinCuenta,
+    TenantNoEncontrado,
+    UsuarioNoEsOwner,
+)
+
+_log = logging.getLogger("platform_admin.reset_totp")
+
+MOTIVO_MAXIMO = 500
+
+ACCION_SOLICITADO = "owner_totp_reset_requested"
+ACCION_HECHO = "owner_totp_reset"
+ACCION_FALLIDO = "owner_totp_reset_failed"
+
+
+class ClienteFactoresAuth(Protocol):
+    """Lo mínimo que el reset necesita de la Auth Admin API."""
+
+    async def listar_factores_totp(self, auth_user_id: uuid.UUID) -> list[str]: ...
+
+    async def eliminar_factor(self, auth_user_id: uuid.UUID, factor_id: str) -> bool: ...
+
+
+@dataclass(frozen=True)
+class ResultadoResetTotp:
+    tenant_id: uuid.UUID
+    usuario_id: uuid.UUID
+    factores_eliminados: int
+
+
+def _validar_motivo(motivo: Any) -> str:
+    if not isinstance(motivo, str) or not motivo.strip():
+        raise MotivoInvalido("motivo: es obligatorio y no puede estar vacío")
+    limpio = motivo.strip()
+    if len(limpio) > MOTIVO_MAXIMO:
+        raise MotivoInvalido(f"motivo: máximo {MOTIVO_MAXIMO} caracteres")
+    return limpio
+
+
+async def _buscar_owner(conn: Any, tenant_id: Any, usuario_id: Any) -> Any:
+    if await conn.fetchval("select 1 from public.tenants where id = $1", tenant_id) is None:
+        raise TenantNoEncontrado("El tenant no existe")
+    if usuario_id is None:
+        fila = await conn.fetchrow(
+            "select id, auth_user_id from public.tenant_users where tenant_id = $1 and is_owner "
+            "order by created_at, id limit 1",
+            tenant_id,
+        )
+    else:
+        fila = await conn.fetchrow(
+            "select id, auth_user_id from public.tenant_users where tenant_id = $1 and id = $2 and is_owner",
+            tenant_id,
+            usuario_id,
+        )
+    if fila is None:
+        raise UsuarioNoEsOwner("El usuario no es el owner de este negocio")
+    if fila["auth_user_id"] is None:
+        raise OwnerSinCuenta("El owner no tiene cuenta vinculada: no hay factor que borrar")
+    return fila
+
+
+async def _borrar_factores(cliente: ClienteFactoresAuth, auth_user_id: uuid.UUID) -> int:
+    borrados = 0
+    for factor_id in await cliente.listar_factores_totp(auth_user_id):
+        if await cliente.eliminar_factor(auth_user_id, factor_id):
+            borrados += 1
+    return borrados
+
+
+async def resetear_totp_owner(
+    pool: Any,
+    cliente_auth: ClienteFactoresAuth,
+    tenant_id: Any,
+    motivo: Any,
+    *,
+    usuario_id: Any = None,
+    actor_id: Any,
+) -> ResultadoResetTotp:
+    """Borra los factores TOTP del owner del negocio. Sin `usuario_id`, el del owner del negocio.
+
+    Errores de dominio: `MotivoInvalido` (422), `TenantNoEncontrado` (404), `UsuarioNoEsOwner` y `OwnerSinCuenta`
+    (409), `FactoresNoDisponibles` (la Auth Admin API falló; reintentable).
+    """
+    texto = _validar_motivo(motivo)
+    async with admin_tx(pool, actor_id) as conn:
+        owner = await _buscar_owner(conn, tenant_id, usuario_id)
+        base = {"usuario_id": str(owner["id"]), "motivo": texto}
+        await registrar(conn, ACCION_SOLICITADO, "tenant_users", owner["id"], base, tenant_id=tenant_id)
+    try:
+        borrados = await _borrar_factores(cliente_auth, owner["auth_user_id"])
+    except ErrorDominioAdmin:
+        raise
+    except ErrorFactoresMfa:
+        await _auditar_aparte(pool, actor_id, tenant_id, owner["id"], ACCION_FALLIDO, base)
+        raise FactoresNoDisponibles("No se pudo borrar el factor: reintentá en unos segundos") from None
+    async with admin_tx(pool, actor_id) as conn:
+        await registrar(
+            conn,
+            ACCION_HECHO,
+            "tenant_users",
+            owner["id"],
+            {**base, "factores_eliminados": borrados},
+            tenant_id=tenant_id,
+        )
+    return ResultadoResetTotp(tenant_id=tenant_id, usuario_id=owner["id"], factores_eliminados=borrados)
+
+
+async def _auditar_aparte(pool: Any, actor_id: Any, tenant_id: Any, usuario_id: Any, accion: str, meta: dict) -> None:
+    """Mejor esfuerzo: el error original ya es lo que se le responde al admin."""
+    try:
+        async with admin_tx(pool, actor_id) as conn:
+            await registrar(conn, accion, "tenant_users", usuario_id, meta, tenant_id=tenant_id)
+    except Exception as exc:
+        _log.warning("auditoria_reset_totp_fallida: %s", type(exc).__name__)

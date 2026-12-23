@@ -572,6 +572,30 @@ async def test_los_horarios_para_mover_exigen_sesion_y_que_el_turno_sea_propio()
     assert (await _huecos(app, cookie_b, turno, slug="sol")).status_code == 401
 
 
+# El último día consultable es hoy + 90 días: con el reloj de prueba, el 31 de enero de 2027.
+
+
+async def test_los_horarios_para_mover_que_empiezan_despues_del_limite_son_422_fecha_fuera_de_rango():
+    app, _, cookie, turno = await _con_turno()
+    r = await _huecos(app, cookie, turno, desde="2027-02-01", hasta="2027-02-01")
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "fecha_fuera_de_rango"
+    r = await _huecos(app, cookie, turno, desde="9999-12-31", hasta="9999-12-31")
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "fecha_fuera_de_rango"
+
+
+async def test_los_horarios_para_mover_que_empiezan_dentro_y_terminan_fuera_se_recortan_al_limite():
+    app, _, cookie, turno = await _con_turno()
+    r = await _huecos(app, cookie, turno, desde="2027-01-30", hasta="2027-02-05")
+    assert r.status_code == 200, r.text
+    assert all(h["inicio"][:10] <= "2027-01-31" for h in r.json()["huecos"])
+
+
+async def test_los_horarios_para_mover_justo_en_el_limite_se_aceptan():
+    app, _, cookie, turno = await _con_turno()
+    r = await _huecos(app, cookie, turno, desde="2027-01-31", hasta="2027-01-31")
+    assert r.status_code == 200, r.text
+
+
 async def test_sin_sesion_los_parametros_invalidos_tambien_son_401():
     app, _, _, turno = await _con_turno()
     r = await http(app).get(f"/negocios/sol/reservas/{turno}/huecos", params={"desde": "x" * 80})

@@ -228,8 +228,8 @@ async def test_cargar_integracion_con_bot_ya_conectado_da_409_con_codigo_estable
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "bot_ya_conectado"
 
 
-async def test_cargar_integracion_con_webhook_secret_de_31_da_422_sin_repetirlo():
-    secreto = "w" * 31
+async def test_cargar_integracion_con_webhook_secret_de_63_da_422_sin_repetirlo():
+    secreto = "w" * 63
     app, _, _ = app_de_prueba()
     async with http(app) as c:
         r = await c.put(
@@ -237,7 +237,7 @@ async def test_cargar_integracion_con_webhook_secret_de_31_da_422_sin_repetirlo(
             json={"config": {}, "secret": json.dumps({"bot_token": "123:abc", "webhook_secret": secreto})},
             headers=bearer(),
         )
-    assert r.status_code == 422 and secreto not in r.text and "32 a 256" in r.text
+    assert r.status_code == 422 and secreto not in r.text and "64 a 256" in r.text
 
 
 @pytest.mark.parametrize(
