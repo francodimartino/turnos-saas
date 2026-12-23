@@ -20,7 +20,14 @@ Cuidados:
   * Sin crecer sin límite: cada ventana guarda a lo sumo `umbral` marcas de tiempo, las claves vencidas se descartan y
     hay un tope de claves vivas (`MAX_CLAVES`); al llegar al tope se descartan primero las vencidas y después las más
     viejas. Tras una alerta la ventana de esa clave se vacía: la próxima alerta pide otro umbral completo.
-  * Aislamiento entre negocios: toda clave lleva el `tenant_id`; un pico en un negocio no suma ni tapa el de otro.
+  * Aislamiento entre negocios: toda clave lleva el `tenant_id`; un pico en un negocio no suma ni tapa el de otro. El
+    detector no guarda nada en la base (todo vive en la memoria del proceso), así que ese aislamiento se prueba en
+    memoria, por `tenant_id`, y no con roles de base.
+  * Umbrales configurables: `DetectorDeAlertas(umbrales=Umbrales(...))` los recibe por parámetro; las constantes de
+    arriba son los valores por defecto y no hay variables de entorno.
+  * Ingresos de la plataforma: un `login_ok` sin negocio solo se toma como ingreso del administrador de la plataforma
+    si el detector se creó con `alertar_ingresos_plataforma=True`, y eso lo hace únicamente el admin-backend al armar
+    su app. En cualquier otro servicio la regla está apagada: un evento sin `tenant_id` no da falsas alertas.
   * Nunca rompe a quien emite: `observar` captura cualquier error y lo deja como aviso.
 """
 
@@ -29,6 +36,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import sentry_sdk
@@ -110,6 +118,23 @@ class _Ventanas:
         self._claves.pop(clave, None)
 
 
+@dataclass(frozen=True)
+class Umbrales:
+    """Los umbrales de cada regla; por defecto, las constantes del módulo."""
+
+    accesos_denegados: int = UMBRAL_ACCESOS_DENEGADOS
+    clientes_distintos: int = UMBRAL_CLIENTES_DISTINTOS
+    pedidos_codigo: int = UMBRAL_PEDIDOS_CODIGO
+    rechazos_turnstile: int = UMBRAL_RECHAZOS_TURNSTILE
+    cambios_dueno: int = UMBRAL_CAMBIOS_DUENO
+    ingresos_plataforma: int = UMBRAL_INGRESOS_PLATAFORMA
+
+    def __post_init__(self) -> None:
+        for nombre, valor in vars(self).items():
+            if not isinstance(valor, int) or isinstance(valor, bool) or valor < 1:
+                raise ValueError(f"umbral_invalido:{nombre}")
+
+
 class DetectorDeAlertas:
     """El detector. Una instancia por proceso (`observar` usa la global); los tests crean la suya con su reloj."""
 
@@ -119,7 +144,11 @@ class DetectorDeAlertas:
         notificador: Notificador = notificar_a_sentry,
         reloj: Callable[[], float] = time.monotonic,
         max_claves: int = MAX_CLAVES,
+        umbrales: Umbrales | None = None,
+        alertar_ingresos_plataforma: bool = False,
     ) -> None:
+        self.umbrales = umbrales if umbrales is not None else Umbrales()
+        self.alertar_ingresos_plataforma = alertar_ingresos_plataforma
         self._notificador = notificador
         self._reloj = reloj
         self._candado = threading.Lock()
@@ -174,31 +203,32 @@ class DetectorDeAlertas:
         alertas: list[Alerta] = []
         with self._candado:
             ahora = self._reloj()
+            u = self.umbrales
 
             def contar(nombre: str, umbral: int, clave: tuple, **datos: Any) -> None:
                 self._contar(alertas, nombre, umbral, clave, tenant, ahora, **datos)
 
             if tipo == "acceso_denegado":
                 if actor:
-                    contar(ACCESOS_DENEGADOS, UMBRAL_ACCESOS_DENEGADOS, ("actor", tenant, actor), quien=actor)
+                    contar(ACCESOS_DENEGADOS, u.accesos_denegados, ("actor", tenant, actor), quien=actor)
                 if ip:
-                    contar(ACCESOS_DENEGADOS, UMBRAL_ACCESOS_DENEGADOS, ("ip", tenant, ip), ip=ip)
+                    contar(ACCESOS_DENEGADOS, u.accesos_denegados, ("ip", tenant, ip), ip=ip)
             elif tipo == "lectura_cliente" and actor and evento.get("recurso"):
                 contar(
                     LECTURA_MASIVA_DE_CLIENTES,
-                    UMBRAL_CLIENTES_DISTINTOS,
+                    u.clientes_distintos,
                     (tenant, actor),
                     valor=evento["recurso"],
                     quien=actor,
                 )
             elif tipo == "pedido_codigo":
-                contar(PICO_PEDIDOS_CODIGO, UMBRAL_PEDIDOS_CODIGO, (tenant,))
+                contar(PICO_PEDIDOS_CODIGO, u.pedidos_codigo, (tenant,))
             elif tipo == "login_fallido" and motivo == MOTIVO_TURNSTILE_RECHAZADO:
-                contar(PICO_RECHAZOS_TURNSTILE, UMBRAL_RECHAZOS_TURNSTILE, (tenant,))
+                contar(PICO_RECHAZOS_TURNSTILE, u.rechazos_turnstile, (tenant,))
             elif tipo == "cambio_permisos" and motivo in MOTIVOS_DUENO:
-                contar(CAMBIO_PERMISOS_DUENO, UMBRAL_CAMBIOS_DUENO, (tenant, actor), quien=actor)
-            elif tipo == "login_ok" and tenant is None:
-                contar(INGRESO_PLATAFORMA, UMBRAL_INGRESOS_PLATAFORMA, (actor,), quien=actor)
+                contar(CAMBIO_PERMISOS_DUENO, u.cambios_dueno, (tenant, actor), quien=actor)
+            elif tipo == "login_ok" and tenant is None and self.alertar_ingresos_plataforma:
+                contar(INGRESO_PLATAFORMA, u.ingresos_plataforma, (actor,), quien=actor)
         return alertas
 
 
@@ -210,6 +240,10 @@ def configurar_detector(detector: DetectorDeAlertas) -> DetectorDeAlertas:
     global _detector
     anterior, _detector = _detector, detector
     return anterior
+
+
+def detector_actual() -> DetectorDeAlertas:
+    return _detector
 
 
 def observar(evento: Mapping[str, Any]) -> list[Alerta]:

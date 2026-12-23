@@ -35,7 +35,9 @@ def reloj():
 def alertas(reloj):
     """Un detector propio instalado como el del proceso; las alertas quedan en la lista."""
     recibidas: list[dict] = []
-    anterior = al.configurar_detector(al.DetectorDeAlertas(notificador=recibidas.append, reloj=reloj))
+    anterior = al.configurar_detector(
+        al.DetectorDeAlertas(notificador=recibidas.append, reloj=reloj, alertar_ingresos_plataforma=True)
+    )
     configurar_clave_eventos(secrets.token_urlsafe(32))
     yield recibidas
     al.configurar_detector(anterior)
@@ -298,3 +300,158 @@ def test_el_destino_por_defecto_es_un_mensaje_de_sentry(monkeypatch):
     )
     al.notificar_a_sentry({"alerta": al.INGRESO_PLATAFORMA, "tenant_id": None, "cantidad": 1, "umbral": 1})
     assert mensajes == [("alerta_seguridad:login_admin", "warning")]
+
+
+# --- umbrales por parámetro ---
+
+
+def test_el_detector_recibe_los_umbrales_por_parametro(reloj):
+    recibidas: list[dict] = []
+    detector = al.DetectorDeAlertas(notificador=recibidas.append, reloj=reloj, umbrales=al.Umbrales(pedidos_codigo=3))
+    evento = {"evento": "pedido_codigo", "tenant_id": NEGOCIO_A}
+    detector.observar(evento)
+    detector.observar(evento)
+    assert recibidas == []
+    detector.observar(evento)
+    assert [(a["alerta"], a["umbral"]) for a in recibidas] == [(al.PICO_PEDIDOS_CODIGO, 3)]
+
+
+def test_sin_parametros_valen_las_constantes():
+    u = al.Umbrales()
+    assert (u.accesos_denegados, u.clientes_distintos, u.pedidos_codigo) == (
+        al.UMBRAL_ACCESOS_DENEGADOS,
+        al.UMBRAL_CLIENTES_DISTINTOS,
+        al.UMBRAL_PEDIDOS_CODIGO,
+    )
+
+
+@pytest.mark.parametrize("valor", [0, -1, True, 1.5, "3", None])
+def test_un_umbral_invalido_se_rechaza(valor):
+    with pytest.raises(ValueError, match="umbral_invalido"):
+        al.Umbrales(accesos_denegados=valor)
+
+
+# --- concurrencia ---
+
+
+@pytest.mark.parametrize("hilos", [8])
+def test_varios_hilos_dan_exactamente_una_alerta_por_umbral_y_ninguna_excepcion(reloj, hilos):
+    import threading
+
+    recibidas: list[dict] = []
+    detector = al.DetectorDeAlertas(notificador=recibidas.append, reloj=reloj)
+    por_hilo = al.UMBRAL_PEDIDOS_CODIGO * 2 // hilos + 1  # en total más de 2 umbrales, menos de 3
+    errores: list[BaseException] = []
+    salida = threading.Barrier(hilos)
+
+    def trabajar():
+        try:
+            salida.wait()
+            for _ in range(por_hilo):
+                detector.observar({"evento": "pedido_codigo", "tenant_id": NEGOCIO_A})
+        except BaseException as error:  # noqa: BLE001
+            errores.append(error)
+
+    ts = [threading.Thread(target=trabajar) for _ in range(hilos)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert errores == []
+    total = por_hilo * hilos
+    assert len(recibidas) == total // al.UMBRAL_PEDIDOS_CODIGO == 2
+
+
+def test_hilos_de_dos_negocios_a_la_vez_no_se_mezclan(reloj):
+    import threading
+
+    recibidas: list[dict] = []
+    detector = al.DetectorDeAlertas(notificador=recibidas.append, reloj=reloj)
+
+    def trabajar(tenant):
+        for _ in range(al.UMBRAL_PEDIDOS_CODIGO):
+            detector.observar({"evento": "pedido_codigo", "tenant_id": tenant})
+
+    ts = [threading.Thread(target=trabajar, args=(t,)) for t in (NEGOCIO_A, NEGOCIO_B)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert sorted(a["tenant_id"] for a in recibidas) == sorted([NEGOCIO_A, NEGOCIO_B])
+
+
+# --- vacíos y duplicados, por regla ---
+
+_VACIOS = [
+    ({"evento": "acceso_denegado"}, "sin actor ni IP"),
+    ({"evento": "acceso_denegado", "actor_id": "", "huella_ip": ""}, "actor e IP vacíos"),
+    ({"evento": "acceso_denegado", "actor_id": None, "huella_ip": None, "tenant_id": NEGOCIO_A}, "actor e IP nulos"),
+    ({"evento": "lectura_cliente", "tenant_id": NEGOCIO_A, "recurso": "cliente:x"}, "lectura sin actor"),
+    ({"evento": "lectura_cliente", "tenant_id": NEGOCIO_A, "actor_id": "a"}, "lectura sin recurso"),
+    ({"evento": "lectura_cliente", "tenant_id": NEGOCIO_A, "actor_id": "a", "recurso": ""}, "recurso vacío"),
+    ({"evento": "cambio_permisos", "tenant_id": NEGOCIO_A}, "cambio sin motivo"),
+    ({"evento": "cambio_permisos", "tenant_id": NEGOCIO_A, "motivo": ""}, "motivo vacío"),
+    ({"evento": "login_fallido", "tenant_id": NEGOCIO_A}, "login fallido sin motivo"),
+    ({"evento": "login_ok"}, "login sin nada"),
+]
+
+
+@pytest.mark.parametrize(("evento", "descripcion"), _VACIOS, ids=[d for _, d in _VACIOS])
+def test_un_evento_con_datos_ausentes_no_alerta_ni_levanta(reloj, evento, descripcion):
+    detector = al.DetectorDeAlertas(
+        notificador=lambda a: None, reloj=reloj, umbrales=al.Umbrales(accesos_denegados=1, clientes_distintos=1)
+    )
+    for _ in range(5):
+        assert detector.observar(evento) == []
+    assert detector.claves_vivas() == 0
+
+
+@pytest.mark.parametrize(("nombre", "emisor", "umbral"), CASOS[:4], ids=IDS[:4])
+def test_un_negocio_ausente_se_cuenta_aparte_y_no_se_mezcla_con_los_demas(alertas, nombre, emisor, umbral):
+    for _ in range(umbral - 1):
+        emisor(tenant=None)
+        emisor(tenant=NEGOCIO_A)
+    assert alertas == []
+    emisor(tenant=None)
+    assert [(a["alerta"], a["tenant_id"]) for a in alertas] == [(nombre, None)]
+
+
+def test_el_mismo_evento_repetido_cuenta_cada_vez_salvo_la_misma_ficha(alertas):
+    # Duplicados: un pedido repetido es un pedido más; una misma ficha leída varias veces es una sola lectura.
+    for _ in range(al.UMBRAL_PEDIDOS_CODIGO):
+        _pedido(email=EMAIL)
+    assert len(alertas) == 1
+    ficha = uuid.uuid4()
+    for _ in range(al.UMBRAL_CLIENTES_DISTINTOS * 2):
+        _cliente(cliente=ficha)
+    assert len(alertas) == 1
+
+
+# --- quién puede producir el ingreso de la plataforma ---
+
+
+def test_por_defecto_un_login_sin_negocio_no_alerta(reloj):
+    recibidas: list[dict] = []
+    detector = al.DetectorDeAlertas(notificador=recibidas.append, reloj=reloj)
+    for _ in range(5):
+        detector.observar({"evento": "login_ok", "actor_id": "a", "tenant_id": None})
+    assert recibidas == []
+    assert detector.alertar_ingresos_plataforma is False
+
+
+def test_el_detector_del_proceso_no_alerta_ingresos_salvo_que_un_servicio_lo_pida():
+    assert al.detector_actual().alertar_ingresos_plataforma is False
+
+
+def test_solo_el_admin_backend_activa_la_alerta_de_ingresos():
+    from pathlib import Path
+
+    apps = Path(__file__).resolve().parents[3]
+    quienes = sorted(
+        str(p.relative_to(apps).parts[0])
+        for p in apps.rglob("*.py")
+        if "tests" not in p.parts
+        and p.name != "alertas_seguridad.py"
+        and "alertar_ingresos_plataforma=True" in p.read_text(encoding="utf-8")
+    )
+    assert quienes == ["admin-backend"]
