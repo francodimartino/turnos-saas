@@ -7,6 +7,7 @@ import {
   asentar,
   errorDePrueba,
   huecosDePrueba,
+  huecosNegocioDePrueba,
   IDS,
   instalarBackend,
   negocioConEquipo,
@@ -338,6 +339,56 @@ describe("página del negocio: elegir servicio, profesional, día y hora", () =>
     expect(await screen.findByText(/No hay horarios libres en los próximos 31 días/)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Día" })).not.toBeInTheDocument();
     expect(resumen()).toHaveTextContent("Falta elegir el día y el horario.");
+  });
+
+  it("'Ver más fechas' pide los 31 días siguientes, agrega los días y desaparece al llegar al último día reservable", async () => {
+    const backend = instalarBackend({
+      [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
+      [RUTA_HUECOS]: (url) => {
+        const desde = new URL(url).searchParams.get("desde");
+        if (desde === "2026-12-17") return { cuerpo: huecosNegocioDePrueba([], { limiteAlcanzado: false, ultimaFecha: "2027-03-17" }) };
+        if (desde === "2027-01-17") return { cuerpo: huecosNegocioDePrueba(["2027-01-20T10:00:00-03:00"], { limiteAlcanzado: false, ultimaFecha: "2027-03-17" }) };
+        return { cuerpo: huecosNegocioDePrueba(["2027-03-17T11:00:00-03:00"], { limiteAlcanzado: true, ultimaFecha: "2027-03-17" }) };
+      },
+    });
+    abrir();
+    await elegir(/Color/);
+    expect(await screen.findByText(/No hay horarios libres en los próximos 31 días/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Ver más fechas" }));
+    expect(await screen.findByRole("radio", { name: "10:00" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /miércoles 20 de enero/ })).toBeChecked();
+    expect(Object.fromEntries(consultas(backend.llamadas)[1]!)).toMatchObject({ desde: "2027-01-17", hasta: "2027-02-16" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Ver más fechas" }));
+    expect(await screen.findByText(/el último día para reservar es el miércoles 17 de marzo/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver más fechas" })).not.toBeInTheDocument();
+    expect(consultas(backend.llamadas)).toHaveLength(3);
+    // Lo cargado antes sigue ahí y el horario nuevo se puede elegir.
+    await userEvent.click(screen.getByRole("radio", { name: /miércoles 17 de marzo/ }));
+    expect(screen.getByRole("radio", { name: "11:00" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /miércoles 20 de enero/ })).toBeInTheDocument();
+  });
+
+  it("un error de red al pedir más fechas conserva lo cargado y deja reintentar", async () => {
+    let intentos = 0;
+    instalarBackend({
+      [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
+      [RUTA_HUECOS]: (url) => {
+        if (new URL(url).searchParams.get("desde") === "2026-12-17") return { cuerpo: huecosNegocioDePrueba(["2026-12-18T10:00:00-03:00"]) };
+        intentos++;
+        return intentos === 1 ? errorDePrueba(500, "error_interno") : { cuerpo: huecosNegocioDePrueba(["2027-01-20T09:00:00-03:00"], { limiteAlcanzado: true, ultimaFecha: "2027-03-17" }) };
+      },
+    });
+    abrir();
+    await elegir(/Color/);
+    await screen.findByRole("radio", { name: "10:00" });
+    await userEvent.click(screen.getByRole("button", { name: "Ver más fechas" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Algo salió mal de nuestro lado.");
+    expect(screen.getByRole("radio", { name: "10:00" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ver más fechas" }));
+    expect(await screen.findByText(/el último día para reservar/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("el horario del backend con otro desfase (UTC) se ve en la hora del negocio", async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { diaCorto, fechaEnZona, fechaLarga, horaEnZona, instanteDe, mesCorto, numeroDeDia, sumarDias } from "./fechas";
-import type { EstadoDeHorarios, Horario } from "./tipos";
+import type { EstadoDeHorarios, Horario, MasFechas } from "./tipos";
 import "./horarios.css";
 
 interface Props {
@@ -10,6 +10,8 @@ interface Props {
   elegido: string | null;
   onElegir: (horario: Horario) => void;
   onReintentar: () => void;
+  /** Pide las fechas siguientes; sin esto no se ofrece "Ver más fechas". */
+  onVerMas?: () => void;
   /** Nivel del título "Horarios del ..." (3 por defecto; más hondo si el selector va dentro de otra sección). */
   nivelDeTitulo?: 3 | 5;
 }
@@ -30,7 +32,7 @@ interface HorarioConHora {
  * Día y hora de un turno: una tira de días (de hoy hacia adelante) y los horarios libres del día elegido, en la zona
  * horaria del negocio. No sabe de dónde vienen los horarios: quien lo usa le pasa el estado de la consulta.
  */
-export function SelectorDeHorarios({ estado, zonaHoraria, elegido, onElegir, onReintentar, nivelDeTitulo = 3 }: Props) {
+export function SelectorDeHorarios({ estado, zonaHoraria, elegido, onElegir, onReintentar, onVerMas, nivelDeTitulo = 3 }: Props) {
   if (estado.tipo === "cargando") return <Esqueleto />;
   if (estado.tipo === "error") {
     return (
@@ -42,7 +44,7 @@ export function SelectorDeHorarios({ estado, zonaHoraria, elegido, onElegir, onR
       </div>
     );
   }
-  return <Calendario estado={estado} zonaHoraria={zonaHoraria} elegido={elegido} onElegir={onElegir} onReintentar={onReintentar} nivelDeTitulo={nivelDeTitulo} />;
+  return <Calendario estado={estado} zonaHoraria={zonaHoraria} elegido={elegido} onElegir={onElegir} onReintentar={onReintentar} onVerMas={onVerMas} nivelDeTitulo={nivelDeTitulo} />;
 }
 
 function Esqueleto() {
@@ -69,6 +71,7 @@ function Calendario({
   elegido,
   onElegir,
   onReintentar,
+  onVerMas,
   nivelDeTitulo = 3,
 }: Props & { estado: Extract<EstadoDeHorarios, { tipo: "listo" }> }) {
   const idGrupo = useId();
@@ -104,7 +107,12 @@ function Calendario({
     return (
       <div className="horarios-vacio">
         {estado.aviso !== null && <Aviso texto={estado.aviso} onReintentar={onReintentar} />}
-        <p>No hay horarios libres en los próximos {estado.dias} días. Volvé a mirar más adelante.</p>
+        <p>
+          {estado.masFechas?.hayMas === true
+            ? `No hay horarios libres en los próximos ${estado.dias} días.`
+            : `No hay horarios libres en los próximos ${estado.dias} días. Volvé a mirar más adelante.`}
+        </p>
+        <VerMasFechas masFechas={estado.masFechas} onVerMas={onVerMas} />
       </div>
     );
   }
@@ -136,6 +144,7 @@ function Calendario({
           })}
         </div>
       </fieldset>
+      <VerMasFechas masFechas={estado.masFechas} onVerMas={onVerMas} />
       {fecha !== null && (
         <div className="horas-del-dia" aria-live="polite">
           <Titulo className="subtitulo">Horarios del {fechaLarga(fecha)}</Titulo>
@@ -153,6 +162,49 @@ function Calendario({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * "Ver más fechas": pide la ventana siguiente. Mientras carga el botón queda con `aria-disabled` (no `disabled`, para no
+ * perder el foco) y los clics no hacen nada; al llegar al último día reservable se reemplaza por un aviso y el foco pasa a él.
+ */
+function VerMasFechas({ masFechas, onVerMas }: { masFechas: MasFechas | undefined; onVerMas: (() => void) | undefined }) {
+  const finRef = useRef<HTMLParagraphElement>(null);
+  const teniaFoco = useRef(false);
+  const hayMas = masFechas?.hayMas === true && onVerMas !== undefined;
+  useEffect(() => {
+    if (!hayMas && teniaFoco.current) {
+      teniaFoco.current = false;
+      finRef.current?.focus();
+    }
+  }, [hayMas]);
+  if (masFechas === undefined) return null;
+  if (!hayMas) {
+    if (masFechas.ultimaFecha === null) return null;
+    return (
+      <p ref={finRef} tabIndex={-1} className="mas-fechas-fin" role="status">
+        Ya ves todas las fechas disponibles: el último día para reservar es el {fechaLarga(masFechas.ultimaFecha)}.
+      </p>
+    );
+  }
+  return (
+    <div className="mas-fechas">
+      <button
+        type="button"
+        className="boton boton-secundario"
+        aria-disabled={masFechas.cargando}
+        onClick={() => {
+          if (masFechas.cargando) return;
+          teniaFoco.current = true;
+          onVerMas?.();
+        }}
+      >
+        Ver más fechas
+      </button>
+      {masFechas.cargando && <p role="status">Buscando más fechas…</p>}
+      {masFechas.error !== null && <p role="alert">{masFechas.error}</p>}
     </div>
   );
 }

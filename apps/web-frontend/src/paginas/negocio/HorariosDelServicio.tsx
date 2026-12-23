@@ -31,9 +31,9 @@ export function HorariosDelServicio({ slug, servicioId, profesionales, zonaHorar
       })),
     [slug, servicioId, profesionales],
   );
-  const { estado, reintentar } = useHorarios({ fuentes, zonaHoraria });
+  const { estado, reintentar, verMas } = useHorarios({ fuentes, zonaHoraria });
   useEffect(() => {
     if (estado.tipo === "listo") onActualizados(estado.horarios);
   }, [estado, onActualizados]);
-  return <SelectorDeHorarios estado={estado} zonaHoraria={zonaHoraria} elegido={elegido} onElegir={onElegir} onReintentar={reintentar} />;
+  return <SelectorDeHorarios estado={estado} zonaHoraria={zonaHoraria} elegido={elegido} onElegir={onElegir} onReintentar={reintentar} onVerMas={verMas} />;
 }
