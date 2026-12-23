@@ -1581,6 +1581,8 @@ export interface components {
             booking_approval_timeout_hours?: number | null;
             /** Booking Max Active Per Customer */
             booking_max_active_per_customer?: number | null;
+            /** Booking Max Advance Days */
+            booking_max_advance_days?: number | null;
             /** Booking Max Per Hour */
             booking_max_per_hour?: number | null;
             /** Booking Min Notice Minutes */

@@ -2079,6 +2079,17 @@
             ],
             "title": "Booking Max Active Per Customer"
           },
+          "booking_max_advance_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Max Advance Days"
+          },
           "booking_max_per_hour": {
             "anyOf": [
               {
