@@ -91,6 +91,20 @@ class MFAYaConfigurada(ErrorSupabaseAuth):
     mensaje = "Ya tenés un factor de verificación: confirmá tu código antes de agregar otro"
 
 
+class MismaContrasena(ErrorSupabaseAuth):
+    status_http = 422
+    codigo = "contrasena_igual_a_la_actual"
+    mensaje = "La contraseña nueva tiene que ser distinta de la actual"
+
+
+class SesionesNoCerradas(ErrorSupabaseAuth):
+    """El cambio se hizo pero no se pudieron cerrar las demás sesiones: hay que repetir el pedido o cerrarlas."""
+
+    status_http = 502
+    codigo = "sesiones_no_cerradas"
+    mensaje = "Se cambió la contraseña pero no pudimos cerrar tus otras sesiones. Probá de nuevo en unos minutos."
+
+
 class AuthNoDisponible(ErrorSupabaseAuth):
     status_http = 502
 
@@ -302,6 +316,51 @@ class ClienteSupabaseAuth:
         if r.status_code != 200:
             raise AuthNoDisponible()
         return tokens
+
+    async def email_de_la_cuenta(self, access_token: str) -> str:
+        """El email de acceso del dueño del token (`GET /user`). Cualquier duda lanza."""
+        r = await self._llamar("GET", "/user", access_token=access_token)
+        if r.status_code in (401, 403):
+            raise SesionExpirada()
+        if r.status_code != 200:
+            raise AuthNoDisponible()
+        email = _json(r).get("email")
+        if not isinstance(email, str) or "@" not in email:
+            raise AuthNoDisponible()
+        return email
+
+    async def confirmar_contrasena(self, email: str, password: str) -> None:
+        """Comprueba la contraseña con un login de prueba y cierra enseguida la sesión que ese login abrió.
+
+        Lanza `CredencialesInvalidas` si no es la contraseña; la sesión de prueba nunca queda abierta."""
+        tokens = await self.login_password(email, password)
+        await self.cerrar_sesion(tokens.access_token)
+
+    async def cambiar_contrasena(self, access_token: str, nueva: str) -> None:
+        """Define la contraseña nueva del dueño del token (`PUT /user`). No cierra otras sesiones."""
+        r = await self._llamar("PUT", "/user", json={"password": nueva}, access_token=access_token)
+        codigo = _codigo_error(r)
+        if r.status_code in (401, 403):
+            raise SesionExpirada()
+        if r.status_code == 422 and codigo == "same_password":
+            raise MismaContrasena()
+        if r.status_code == 422 or (r.status_code == 400 and re.search("password", codigo)):
+            raise ContrasenaDebil()
+        if r.status_code != 200:
+            raise AuthNoDisponible()
+        _json(r)  # un 200 que no es el usuario actualizado no prueba que la contraseña cambió
+
+    async def cerrar_otras_sesiones(self, access_token: str) -> None:
+        """Invalida todas las sesiones del usuario salvo la de este token (`scope=others`). A diferencia de
+        `cerrar_sesion`, un fallo lanza: quien lo pide necesita saber si quedaron sesiones abiertas."""
+        try:
+            r = await self._llamar("POST", "/logout", params={"scope": "others"}, access_token=access_token)
+        except (AuthNoDisponible, LimiteExcedido):
+            raise SesionesNoCerradas() from None
+        if r.status_code in (401, 403):
+            raise SesionExpirada()
+        if r.status_code not in (200, 204):
+            raise SesionesNoCerradas()
 
     async def cerrar_sesion(self, access_token: str) -> None:
         """Invalida la sesión en Supabase (solo esta, `scope=local`). Es de mejor esfuerzo: nunca lanza."""

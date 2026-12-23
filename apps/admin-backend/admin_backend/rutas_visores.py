@@ -14,7 +14,7 @@ Todo exige un platform admin con `aal2` (`deps.sesion`) y corre con el rol Postg
   POST /tenants/{id}/limpiezas-calendar/descartar     descarta una limpieza de Calendar pendiente; body
                                                       `{event_id, motivo}`; 404 si no está pendiente, 422 si falta
                                                       el motivo; exige un TOTP reciente (403
-                                                      `reautenticacion_requerida`, ver `reautenticacion.py`)
+                                                      `reautenticacion_requerida`, ver `turnos_sesion`)
   GET /integraciones/calendar-sin-uso?dias=&limit=    integraciones de Google Calendar sin uso hace más de `dias`
                                                       días (90 por defecto; 1 a 3650), de todos los negocios, las
                                                       más viejas primero; solo lectura, sin credenciales

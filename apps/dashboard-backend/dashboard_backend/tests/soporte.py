@@ -26,20 +26,34 @@ SUPABASE_URL = "https://supabase.ejemplo.test"
 BASE = "https://api.ejemplo.test"
 
 
-def token(*, user_id=None, tenant_id=None, is_owner=False, is_platform_admin=False, aal="aal1", exp=600):
-    return jwt.encode(
-        {
-            "sub": str(user_id or uuid.uuid4()),
-            "aud": AUD,
-            "exp": int(time.time()) + exp,
-            "aal": aal,
-            "tenant_id": None if tenant_id is None else str(tenant_id),
-            "is_owner": is_owner,
-            "is_platform_admin": is_platform_admin,
-        },
-        SECRETO,
-        algorithm="HS256",
-    )
+def token(
+    *,
+    user_id=None,
+    tenant_id=None,
+    is_owner=False,
+    is_platform_admin=False,
+    aal="aal1",
+    exp=600,
+    totp_hace=None,
+    amr=None,
+):
+    """JWT firmado. `totp_hace` son los segundos desde el último código TOTP verificado (`None`: sin marca) y `amr`
+    reemplaza el claim entero (para probar formas raras)."""
+    ahora = int(time.time())
+    if amr is None and totp_hace is not None:
+        amr = [{"method": "totp", "timestamp": ahora - totp_hace}, {"method": "password", "timestamp": ahora - 600}]
+    claims = {
+        "sub": str(user_id or uuid.uuid4()),
+        "aud": AUD,
+        "exp": ahora + exp,
+        "aal": aal,
+        "tenant_id": None if tenant_id is None else str(tenant_id),
+        "is_owner": is_owner,
+        "is_platform_admin": is_platform_admin,
+    }
+    if amr is not None:
+        claims["amr"] = amr
+    return jwt.encode(claims, SECRETO, algorithm="HS256")
 
 
 class ConnFalsa(TransaccionPorExecute):

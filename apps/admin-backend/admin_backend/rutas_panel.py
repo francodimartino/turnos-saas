@@ -2,7 +2,7 @@
 
 Todo exige un platform admin con `aal2` (`deps.sesion`). Las acciones críticas (dar de baja, reactivar, reenviar la
 invitación, que puede cambiar el email del owner, y resetear el TOTP del owner) exigen además un código TOTP verificado
-hace poco (`totp_reciente`, `reautenticacion.py`): si no, 403 `reautenticacion_requerida`.
+hace poco (`totp_reciente`, `turnos_sesion/reautenticacion.py`): si no, 403 `reautenticacion_requerida`.
 El `actor_id` de la auditoría es siempre el `user_id` del JWT verificado, nunca algo del body.
 Las operaciones viven en `platform_admin` y corren con el rol Postgres
 `platform_admin` (`admin_tx`); acá solo se traduce HTTP <-> dominio. Es un router de módulo (`router`, registrado con

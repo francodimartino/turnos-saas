@@ -25,6 +25,7 @@ alguna o es insegura, el proceso no arranca).
   `escritura_sql.py`/`sql_parcial.py` (UPDATE parciales).
 - `rutas_avisos.py` y `avisos_negocio.py`: quién del staff recibe los avisos al negocio y por qué canal (ver "Avisos al negocio"); `esquemas_avisos.py` (cuerpo) y `respuestas_avisos.py` (salida).
 - `rutas_calendar.py` y `conexion_calendar.py`: conexión del Google Calendar de cada profesional (ver "Google Calendar por profesional"); el router solo traduce HTTP y el dominio no conoce FastAPI.
+- `rutas_cuenta.py` y `reautenticacion.py`: la propia cuenta (`POST /cuenta/contrasena`) y las dos piezas que reutiliza cualquier acción de la cuenta (ver "La propia cuenta").
 - `rutas_auth.py`: `POST /auth/invitacion/aceptar` y los parámetros de `/auth/*` (`servicios_auth`); login, MFA, refrescar, logout y sesión los define `turnos_sesion.rutas_auth`. `GET /health` devuelve 200 solo si responde `select 1` en Postgres (con `commit`, el SHA que corre de `RENDER_GIT_COMMIT`, o `desconocido`; 503 sin
   detalles en otro caso, con timeout de 3 s).
 
@@ -68,12 +69,38 @@ contadores viven en el proceso: con varias instancias cada una cuenta por separa
 | `LOGIN_LIMITE_EMAIL` | 5 | Intentos fallidos por email en la ventana (entero >= 1). |
 | `LOGIN_LIMITE_REFRESCO` | 60 | Intentos por IP en la ventana en `/auth/refrescar`, con contador propio (entero >= 1). |
 | `LOGIN_VENTANA_SEG` | 900 | Ventana de ambos límites, en segundos (entero >= 1). |
+| `REAUTENTICACION_TOTP_SEG` | 300 | Antigüedad máxima del último código TOTP para cambiar la propia contraseña (de 30 a 43200; fuera de rango el servicio no arranca). |
 
 Un valor inválido (por ejemplo un límite 0) hace que el servicio no arranque.
 
 El mail de invitación de Supabase tiene que apuntar a una página del dashboard-frontend con
 `?token_hash={{ .TokenHash }}` (plantilla "Invite user"); esa página manda `token_hash` y la contraseña elegida a
 `/auth/invitacion/aceptar`.
+
+## La propia cuenta (`rutas_cuenta.py`, `reautenticacion.py`)
+
+`POST /cuenta/contrasena` (`contrasena_actual`, `contrasena_nueva`) cambia la contraseña de quien tiene la sesión; la
+cuenta sale siempre del token, nunca del cuerpo. La contraseña nueva cumple la política de Supabase (12 caracteres o
+más, con minúsculas, mayúsculas, dígitos y símbolos: `turnos_sesion.contrasenas`) y es distinta de la actual. Cómo se
+confirma la identidad:
+
+- **Owner** (y cualquier sesión `aal2`): un código TOTP verificado hace poco (`REAUTENTICACION_TOTP_SEG`, 300 por
+  defecto; el borde es inclusivo). Sin él, 403 `reautenticacion_requerida` sin tocar nada: se vuelve a verificar un
+  código en `POST /auth/mfa/verificar` y se repite. Lo exige la dependencia `reautenticar`.
+- **Staff sin segundo factor**: no tiene TOTP, así que confirma con su contraseña actual (`confirmar_contrasena_actual`).
+  Se comprueba contra Supabase Auth con un login de prueba que se cierra enseguida. Los fallos cuentan contra el mismo
+  tope que el login por email (`LOGIN_LIMITE_EMAIL` en `LOGIN_VENTANA_SEG`, por persona): agotado, 429
+  `demasiados_intentos`; una contraseña incorrecta es 400 `contrasena_actual_incorrecta` (no 401: el panel lo tomaría
+  por sesión vencida).
+
+El owner también manda la contraseña actual: el código TOTP prueba que tiene el celular, la contraseña que es quien
+la conoce. Al cambiarla se cierran las demás sesiones de la persona (`scope=others` de Supabase); la de este navegador
+sigue abierta. Si Supabase no logra cerrarlas, la respuesta es 502 `sesiones_no_cerradas` (la contraseña ya cambió y
+el evento y la auditoría quedaron). Errores de dominio: 422 `contrasena_debil`, 422 `contrasena_igual_a_la_actual`.
+Cada cambio y cada rechazo dejan el evento `cambio_credenciales` (motivo: `contrasena_cambiada`,
+`contrasena_actual_incorrecta`, `limite_intentos`, `contrasena_debil`, `contrasena_igual_a_la_actual`,
+`sesiones_no_cerradas`) y el cambio, la fila de auditoría `auth_password_changed`; ninguno lleva contraseñas, tokens ni
+el email.
 
 ## Endpoints de catálogo, disponibilidad y settings
 
@@ -329,6 +356,7 @@ Cada hecho de seguridad deja un log JSON con el formato fijo de `turnos_observab
 obligatoria). Emite: `login_ok`, `login_fallido` y `mfa_fallido` (las rutas `/auth/*`), `acceso_denegado` (401, 403 y el
 404 de un recurso de otro negocio, que responde igual que uno inexistente), `cambio_permisos` y `baja_staff`
 (permisos, owner, invitación, desactivación y reactivación del equipo, recién cuando la transacción se confirmó),
+`cambio_credenciales` (el cambio de la propia contraseña y cada rechazo),
 `borrado_datos` (anonimizar un cliente) y `fallo_integracion` (Supabase Auth, Auth Admin API, Turnstile, Google
 Calendar, almacenamiento y base). Las respuestas HTTP no cambian. Ver `dashboard_backend/eventos.py`.
 
