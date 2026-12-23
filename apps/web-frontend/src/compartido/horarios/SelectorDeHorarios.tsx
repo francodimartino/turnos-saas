@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { diaCorto, fechaEnZona, fechaLarga, horaEnZona, instanteDe, mesCorto, numeroDeDia, sumarDias } from "./fechas";
+import { diaCorto, diasEntre, fechaEnZona, fechaLarga, horaEnZona, instanteDe, mesCorto, numeroDeDia, sumarDias } from "./fechas";
 import type { EstadoDeHorarios, Horario, MasFechas } from "./tipos";
 import "./horarios.css";
 
@@ -112,7 +112,7 @@ function Calendario({
             ? `No hay horarios libres en los próximos ${estado.dias} días.`
             : `No hay horarios libres en los próximos ${estado.dias} días. Volvé a mirar más adelante.`}
         </p>
-        <VerMasFechas masFechas={estado.masFechas} onVerMas={onVerMas} />
+        <VerMasFechas masFechas={estado.masFechas} hoy={estado.hoy} onVerMas={onVerMas} />
       </div>
     );
   }
@@ -144,7 +144,7 @@ function Calendario({
           })}
         </div>
       </fieldset>
-      <VerMasFechas masFechas={estado.masFechas} onVerMas={onVerMas} />
+      <VerMasFechas masFechas={estado.masFechas} hoy={estado.hoy} onVerMas={onVerMas} />
       {fecha !== null && (
         <div className="horas-del-dia" aria-live="polite">
           <Titulo className="subtitulo">Horarios del {fechaLarga(fecha)}</Titulo>
@@ -170,7 +170,7 @@ function Calendario({
  * "Ver más fechas": pide la ventana siguiente. Mientras carga el botón queda con `aria-disabled` (no `disabled`, para no
  * perder el foco) y los clics no hacen nada; al llegar al último día reservable se reemplaza por un aviso y el foco pasa a él.
  */
-function VerMasFechas({ masFechas, onVerMas }: { masFechas: MasFechas | undefined; onVerMas: (() => void) | undefined }) {
+function VerMasFechas({ masFechas, hoy, onVerMas }: { masFechas: MasFechas | undefined; hoy: string; onVerMas: (() => void) | undefined }) {
   const finRef = useRef<HTMLParagraphElement>(null);
   const teniaFoco = useRef(false);
   const hayMas = masFechas?.hayMas === true && onVerMas !== undefined;
@@ -183,9 +183,12 @@ function VerMasFechas({ masFechas, onVerMas }: { masFechas: MasFechas | undefine
   if (masFechas === undefined) return null;
   if (!hayMas) {
     if (masFechas.ultimaFecha === null) return null;
+    // Los días de anticipación máxima son los del negocio: salen de la fecha límite que informa el servidor.
+    const diasLimite = diasEntre(hoy, masFechas.ultimaFecha);
     return (
       <p ref={finRef} tabIndex={-1} className="mas-fechas-fin" role="status">
-        Ya ves todas las fechas disponibles: el último día para reservar es el {fechaLarga(masFechas.ultimaFecha)}.
+        Ya ves todas las fechas disponibles: este negocio recibe reservas hasta {diasLimite} {diasLimite === 1 ? "día" : "días"} adelante y el
+        último día para reservar es el {fechaLarga(masFechas.ultimaFecha)}.
       </p>
     );
   }

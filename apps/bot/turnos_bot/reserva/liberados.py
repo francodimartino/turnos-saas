@@ -29,6 +29,7 @@ from platform_secrets import crear_almacen
 from platform_tenancy import tenant_tx
 from turnos_dominio.avisos import AvisoLiberado, pedido_de_envio
 
+from turnos_bot.compartido import crear_cliente_http
 from turnos_bot.despachador import AccionPosterior, Recursos
 
 logger = logging.getLogger("bot.reserva.liberados")
@@ -57,7 +58,7 @@ def enviar_avisos_liberados(avisos: Sequence[AvisoLiberado]) -> AccionPosterior:
 
     async def accion(recursos: Recursos) -> None:
         propio = recursos.cliente_http is None
-        cliente = httpx.AsyncClient(timeout=15.0) if propio else recursos.cliente_http
+        cliente = crear_cliente_http(recursos.base_url_telegram) if propio else recursos.cliente_http
         try:
             await _enviar(recursos, avisos, cliente)
         finally:

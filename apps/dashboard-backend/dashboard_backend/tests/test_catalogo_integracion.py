@@ -483,7 +483,10 @@ async def test_reglas_y_bloqueos_exigen_manage_schedule_para_escribir(app, escen
 
 
 async def test_settings_se_leen_y_se_mezclan_sin_pisar_lo_otro(a, escenario, db_superuser):
-    assert (await a("GET", "/local/settings")).json() == {"settings": {}, "logo_url": None}
+    assert (await a("GET", "/local/settings")).json() == {
+        "settings": {"booking_max_advance_days": 90},
+        "logo_url": None,
+    }
     r = await a(
         "PATCH",
         "/local/settings",
@@ -495,6 +498,7 @@ async def test_settings_se_leen_y_se_mezclan_sin_pisar_lo_otro(a, escenario, db_
         "telefono": "+54 11 5555-0000",
         "booking_approval_timeout_hours": 48,
         "campos": ["dni"],
+        "booking_max_advance_days": 90,  # no se guardó: es el default que muestra el panel
     }
     assert (await a("GET", "/local/settings")).json()["settings"] == r.json()["settings"]
     guardado = await db_superuser.fetchval(
@@ -535,7 +539,10 @@ async def test_settings_exigen_manage_schedule_para_escribir_y_leer_cualquier_st
 
 async def test_aislamiento_de_settings(a, b, db_superuser, escenario):
     await a("PATCH", "/local/settings", {"settings": {"direccion": "Solo de A"}})
-    assert (await b("GET", "/local/settings")).json() == {"settings": {}, "logo_url": None}
+    assert (await b("GET", "/local/settings")).json() == {
+        "settings": {"booking_max_advance_days": 90},
+        "logo_url": None,
+    }
     await b("PATCH", "/local/settings", {"settings": {"direccion": "Solo de B"}})
     assert (await a("GET", "/local/settings")).json()["settings"]["direccion"] == "Solo de A"
     assert (await b("GET", "/local/settings")).json()["settings"]["direccion"] == "Solo de B"

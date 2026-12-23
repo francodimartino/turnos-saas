@@ -95,18 +95,22 @@ def sentry_before_send(
     encabezados del pedido que llevan la IP del cliente, y con teléfonos, emails e IPv4 dentro de textos reemplazados
     por '[filtrado]'. Con `cabecera_secreta=(nombre, valor)` quita además esa cabecera del pedido y todo valor igual
     al secreto. `cabeceras_ocultas` son nombres de cabeceras cuyo valor no se conoce de antemano (varía por cliente):
-    se quitan del pedido por nombre."""
-    copia = copy.deepcopy(evento)
-    if isinstance(copia, dict) and "request" in copia:
-        copia["request"] = _sin_ip_del_cliente(copia["request"])
-        if cabecera_secreta:
-            nombre, secreto = cabecera_secreta
-            copia["request"] = _sin_cabecera_secreta(copia["request"], _normal(nombre), secreto.encode("utf-8"))
-        if cabeceras_ocultas:
-            copia["request"] = _sin_cabeceras_por_nombre(
-                copia["request"], frozenset(_normal(n) for n in cabeceras_ocultas)
-            )
-    return limpiar_valor(copia)
+    se quitan del pedido por nombre. Un evento anidado más allá del límite de recursión se descarta (`None`)."""
+    try:
+        copia = copy.deepcopy(evento)
+        if isinstance(copia, dict) and "request" in copia:
+            copia["request"] = _sin_ip_del_cliente(copia["request"])
+            if cabecera_secreta:
+                nombre, secreto = cabecera_secreta
+                copia["request"] = _sin_cabecera_secreta(copia["request"], _normal(nombre), secreto.encode("utf-8"))
+            if cabeceras_ocultas:
+                copia["request"] = _sin_cabeceras_por_nombre(
+                    copia["request"], frozenset(_normal(n) for n in cabeceras_ocultas)
+                )
+        return limpiar_valor(copia)
+    except RecursionError:
+        # Estructura tan anidada que no se puede recorrer: el evento se descarta antes que salir sin filtrar.
+        return None
 
 
 def iniciar_sentry(

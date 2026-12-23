@@ -182,3 +182,77 @@ def test_arquitectura_documenta_lo_que_cambio():
 
 def test_arquitectura_acota_la_validacion_de_settings_al_dashboard():
     assert "validación en el dashboard-backend" in _arquitectura()
+
+
+def _fuente(ruta: str) -> str:
+    return (RAIZ / ruta).read_text(encoding="utf-8")
+
+
+def _entero(patron: str, texto: str) -> int:
+    coincidencia = re.search(patron, texto)
+    assert coincidencia, patron
+    producto = 1
+    for factor in coincidencia.group(1).split("*"):
+        producto *= int(factor)
+    return producto
+
+
+def test_la_arquitectura_cita_las_duraciones_de_sesion_del_codigo():
+    """Las duraciones que dice ARCHITECTURE.md son las constantes reales de cada servicio."""
+    texto = _arquitectura()
+    acceso = _fuente("apps/web-backend/web_backend/acceso.py")
+    inactividad = _entero(r"INACTIVIDAD_SESION_SEG = ([\d *]+)\n", acceso) // 86400
+    maximo = _entero(r"VIGENCIA_SESION_SEG = ([\d *]+)\n", acceso) // 86400
+    assert f"Vence a los **{inactividad} días sin uso** o a los **{maximo} días desde que se creó**" in texto
+
+    dashboard = _fuente("apps/dashboard-backend/dashboard_backend/config.py")
+    sin_uso = _entero(r"POLITICA_SESION = PoliticaSesion\(inactividad_seg=([\d *]+),", dashboard) // 3600
+    total = _entero(r"POLITICA_SESION = PoliticaSesion\([^)]*maximo_seg=([\d *]+)\)", dashboard) // 86400
+    assert f"el dashboard vence a las **{sin_uso} horas sin uso** o a los **{total} días desde el ingreso**" in texto
+
+    admin = _fuente("apps/admin-backend/admin_backend/config.py")
+    sin_uso = _entero(r"POLITICA_SESION = PoliticaSesion\(inactividad_seg=([\d *]+),", admin) // 60
+    total = _entero(r"POLITICA_SESION = PoliticaSesion\([^)]*maximo_seg=([\d *]+)\)", admin) // 3600
+    assert f"el admin a los **{sin_uso} minutos sin uso** o a las **{total} horas desde el ingreso**" in texto
+
+
+def test_la_arquitectura_cita_la_retencion_del_codigo():
+    """Retención del outbox (job de vencimiento) y de los mensajes entrantes (función de la base)."""
+    texto = _arquitectura()
+    outbox = _entero(r"RETENCION_OUTBOX_DIAS_POR_DEFECTO = (\d+)", _fuente("apps/jobs/jobs_vencimiento/proceso.py"))
+    assert f"(`OUTBOX_RETENCION_DIAS`, {outbox})" in texto
+    migracion = _fuente("supabase/migrations/20260101000500_platform_funcs_b.sql")
+    entrantes = _entero(r"im\.received_at < now\(\) - interval '(\d+) days'", migracion)
+    assert f"de más de {entrantes} días (`prune_inbound_messages`" in texto
+    assert "podar_datos_web_vencidos()" in texto
+
+
+def test_la_arquitectura_documenta_origen_tls_y_eventos_de_origen():
+    texto = _arquitectura()
+    for esperado in (
+        "MiddlewareOrigenVerificado",
+        "MiddlewareOrigen",
+        "cabecera_ausente",
+        "origen_ajeno",
+        "una sesión vencida",
+        "PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO",
+        "sslmode=require",
+        "base_no_disponible",
+        "Retry-After",
+        "calendar.events",
+        "google_calendar_revocation_failed",
+    ):
+        assert esperado in texto, esperado
+    assert "no llegan al manejador de errores y no generan evento" not in texto
+
+
+def test_la_arquitectura_dice_que_invitar_staff_es_solo_del_owner():
+    texto = _arquitectura()
+    assert "invitar staff** (la invitación es solo del owner vivo)" in texto
+    assert "| `manage_staff` | Invitar" not in texto
+
+
+def test_deploy_no_dice_que_el_widget_de_turnstile_es_opcional_en_la_web():
+    deploy = _fuente("docs/deploy.md")
+    assert "el build de producción del `web-frontend` la exige" in deploy
+    assert "el equipo de la plataforma durante el piloto" in deploy
