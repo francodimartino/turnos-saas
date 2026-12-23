@@ -2,9 +2,11 @@
 
 import json
 import logging
+import secrets
 
 import httpx
 import pytest
+from platform_secrets import Secreto
 
 from platform_notifications import (
     BotAdapter,
@@ -195,3 +197,31 @@ def test_parsear_update_callback_sin_message_usa_al_usuario_como_chat():
     update = {"update_id": 1, "callback_query": {"id": "c", "data": "x", "from": {"id": 1}, "message": None}}
     m = TelegramAdapter.parsear_update(update)
     assert m is not None and m.usuario_id == "1" and m.chat_id == "1" and m.callback_data == "x"
+
+
+async def test_registrar_webhook_manda_url_y_secret_token(token):
+    vistos = []
+
+    def handler(req):
+        vistos.append(req)
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    secreto = secrets.token_urlsafe(48)
+    async with cliente_con(handler) as cliente:
+        await TelegramAdapter(token, cliente).registrar_webhook("https://bot.ejemplo.test/api/bot/telegram/x", secreto)
+    (req,) = vistos
+    assert req.url.path == f"/bot{token}/setWebhook"
+    assert json.loads(req.content) == {"url": "https://bot.ejemplo.test/api/bot/telegram/x", "secret_token": secreto}
+
+
+async def test_registrar_webhook_no_filtra_el_secreto_ni_el_token_en_el_error(token):
+    secreto = secrets.token_urlsafe(48)
+
+    def handler(req):
+        return httpx.Response(400, json={"ok": False, "error_code": 400, "description": f"mal {secreto} y {token}"})
+
+    async with cliente_con(handler) as cliente:
+        with pytest.raises(ErrorEnvio) as exc:
+            await TelegramAdapter(token, cliente).registrar_webhook("https://x.test/a", Secreto(secreto))
+    assert secreto not in str(exc.value) and token not in str(exc.value)
+    assert exc.value.codigo == "400"
