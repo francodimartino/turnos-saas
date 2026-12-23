@@ -43,7 +43,10 @@ LARGO_FECHA = 10  # `AAAA-MM-DD`
 
 def _http(error: cambios_turno.ErrorCambio | reservas.ErrorReserva | huecos.ErrorHuecos):
     if isinstance(error, huecos.ErrorHuecos):
-        return error_http(422, error.codigo, error.mensaje)
+        http = error_http(error.estado, error.codigo, error.mensaje)
+        if error.espera_seg is not None:
+            http.headers = {"Retry-After": str(error.espera_seg)}
+        return http
     extra = error.extra if isinstance(error, cambios_turno.ErrorCambio) else {}
     http = error_http(getattr(error, "estado", 422), error.codigo, error.mensaje, **extra)
     espera = getattr(error, "espera_seg", None)
@@ -131,9 +134,12 @@ async def horarios_para_mover(slug: Slug, reserva_id: str, request: Request, poo
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
                 sesion = await sesion_de_la_cookie(conn, request, resuelto)
                 turno_id = cambios_turno.parsear_id(reserva_id)
-                acotado = huecos.armar_rango(_fecha(request, "desde"), _fecha(request, "hasta"), ahora)
+                desde, hasta = _fecha(request, "desde"), _fecha(request, "hasta")
+                hoy = huecos.validar_rango(desde, hasta, ahora)
+                dias = await huecos.anticipacion_del_negocio(conn, resuelto.tenant_id)
+                acotado = huecos.acotar_rango(desde, hasta, hoy, dias)
                 if acotado.rango is None:
-                    raise huecos.FechaFueraDeRango
+                    raise huecos.FechaFueraDeRango(dias)
                 rango: Ventana = acotado.rango
                 libres = await cambios_turno.horarios_para_mover(
                     conn,

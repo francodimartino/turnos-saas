@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import httpx
 from platform_tenancy.testing import TransaccionPorExecute
+from turnos_dominio.limites import SQL_ANTICIPACION_MAXIMA
 from turnos_email import ConfigEmail
 from turnos_proteccion_login import ConfigIp
 
@@ -104,6 +105,8 @@ class ConnFalsa(TransaccionPorExecute):
         self.catalogo: list[dict] = [fila_catalogo(SERVICIO_1, PROFESIONAL_1)]
         self.aviso_minimo: str | None = None  # `settings ->> 'booking_min_notice_minutes'`
         self.par_reservable = True
+        self.negocios_inexistentes: set[uuid.UUID] = set()  # `anticipacion_maxima_dias` no encuentra la fila
+        self.falla_anticipacion: BaseException | None = None  # la lectura de `anticipacion_maxima_dias` levanta esto
         self.falla_renovacion = False  # `SQL_RENOVAR_USO_SESION` levanta un error de la base
         self.error: BaseException | None = None  # se lanza en cualquier consulta (base caída, rol sin permiso...)
 
@@ -136,6 +139,12 @@ class ConnFalsa(TransaccionPorExecute):
             respuesta = self.reservas.fetchrow(sql, args)
         if respuesta is not NO_MANEJADA:
             return respuesta
+        if sql == SQL_ANTICIPACION_MAXIMA:
+            if self.falla_anticipacion is not None:
+                raise self.falla_anticipacion
+            if args[0] not in self.negocios_inexistentes:
+                return (self.reservas.settings.get(args[0], {}).get("booking_max_advance_days"),)
+            return None
         if "resolver_slug_tenant" in sql:
             return self.slugs.get(args[0])
         if "booking_min_notice_minutes" in sql:
