@@ -10,8 +10,10 @@ asignan con `alter role` usando el superusuario de test. Solo sirven para esa ba
 """
 
 import asyncio
+import faulthandler
 import os
 import secrets
+import sys
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import pytest
@@ -26,6 +28,53 @@ ROLES_LOGIN = (
     "web_reservas",
     "enviador",
 )
+
+
+# Topes a toda espera de los tests de integración: un candado ajeno o una transacción que quedó abierta tiene que
+# terminar en un error con diagnóstico, nunca colgar el job hasta el límite del CI.
+# - lock_timeout: la base corta cualquier espera de candado a los 30 s.
+# - idle_in_transaction_session_timeout: la base mata la sesión que dejó una transacción abierta y libera sus candados.
+# - command_timeout: el cliente corta cualquier comando de estas conexiones a los 240 s (la poda grande llegó a 150 s).
+# - tope por test (watchdog): si igual algo se cuelga, el proceso vuelca la traza de todos los hilos y termina.
+TOPE_ESPERA_CANDADO = "30s"
+TOPE_TRANSACCION_OCIOSA = "60s"
+TOPE_COMANDO_SEG = 240
+TOPE_TEST_SEG = int(os.environ.get("INTEGRACION_TIMEOUT_TEST", "420"))
+_AJUSTES_SERVIDOR = {
+    "lock_timeout": TOPE_ESPERA_CANDADO,
+    "idle_in_transaction_session_timeout": TOPE_TRANSACCION_OCIOSA,
+}
+
+
+async def _conectar_con_topes(dsn: str):
+    import asyncpg
+
+    return await asyncpg.connect(dsn, timeout=30, command_timeout=TOPE_COMANDO_SEG, server_settings=_AJUSTES_SERVIDOR)
+
+
+_STDERR_REAL = None
+
+
+def pytest_configure(config):
+    """Guarda una copia del stderr real: la captura de pytest se lo tragaría y la traza del watchdog se perdería."""
+    global _STDERR_REAL  # noqa: PLW0603
+    try:
+        _STDERR_REAL = os.fdopen(os.dup(sys.stderr.fileno()), "w")
+    except (AttributeError, OSError, ValueError):
+        _STDERR_REAL = None
+
+
+@pytest.fixture(autouse=True)
+def _tope_por_test_integracion(request):
+    """Watchdog por test de integración (sin dependencias): si un test no termina, vuelca las trazas y corta."""
+    if "integracion" not in request.keywords:
+        yield
+        return
+    faulthandler.dump_traceback_later(TOPE_TEST_SEG, exit=True, file=_STDERR_REAL or sys.__stderr__)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
 
 
 def pytest_collection_modifyitems(config, items):
@@ -80,9 +129,7 @@ def roles_password(database_url: str) -> str:
 @pytest.fixture
 async def db_superuser(database_url: str):
     """Conexión asyncpg como superusuario de test (el de DATABASE_URL)."""
-    import asyncpg
-
-    conn = await asyncpg.connect(database_url)
+    conn = await _conectar_con_topes(database_url)
     try:
         yield conn
     finally:
@@ -90,16 +137,41 @@ async def db_superuser(database_url: str):
 
 
 @pytest.fixture
+async def db_superuser_aparte(database_url: str):
+    """Segunda conexión de superusuario, independiente de `db_superuser` (para tests con dos sesiones a la vez)."""
+    conn = await _conectar_con_topes(database_url)
+    try:
+        yield conn
+    finally:
+        await conn.close()
+
+
+@pytest.fixture
+async def conectar_superuser(database_url: str):
+    """Fábrica de conexiones de superusuario (con topes) para tests con varias sesiones. Cierra todo al terminar."""
+    abiertas: list = []
+
+    async def _conectar():
+        conn = await _conectar_con_topes(database_url)
+        abiertas.append(conn)
+        return conn
+
+    try:
+        yield _conectar
+    finally:
+        for conn in abiertas:
+            await conn.close()
+
+
+@pytest.fixture
 async def conectar_como(database_url: str, roles_password: str):
     """Fábrica: `conn = await conectar_como("dashboard_service")`. Cierra todo al terminar."""
-    import asyncpg
+    abiertas: list = []
 
-    abiertas: list[asyncpg.Connection] = []
-
-    async def _conectar(rol: str) -> asyncpg.Connection:
+    async def _conectar(rol: str):
         if rol not in ROLES_LOGIN:
             raise ValueError(f"Rol de login desconocido: {rol}")
-        conn = await asyncpg.connect(_dsn_para_rol(database_url, rol, roles_password))
+        conn = await _conectar_con_topes(_dsn_para_rol(database_url, rol, roles_password))
         abiertas.append(conn)
         return conn
 

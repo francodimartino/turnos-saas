@@ -53,15 +53,11 @@ async def usuario_auth(db_superuser):
         yield {"id": uid, "email": email}
     finally:
         async with db_superuser.transaction():
-            # el trigger impide borrar el último platform_admin: solo se desactiva en la limpieza
-            await db_superuser.execute(
-                "alter table public.platform_admins disable trigger platform_admins_proteger_ultimo"
-            )
+            # el trigger impide borrar el último platform_admin: sin triggers solo para ese delete, sin candado de tabla
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.platform_admins where auth_user_id = $1", uid)
+            await db_superuser.execute("set local session_replication_role = origin")  # las cascadas de FK siguen
             await db_superuser.execute("delete from auth.users where id = $1", uid)
-            await db_superuser.execute(
-                "alter table public.platform_admins enable trigger platform_admins_proteger_ultimo"
-            )
 
 
 def entorno(database_url):
@@ -139,9 +135,9 @@ async def test_seudonimizacion_y_anonimizacion_de_punta_a_punta(
         assert fila["channel_user_hash"]
     finally:
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", tenant)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             await db_superuser.execute("delete from public.end_customers where tenant_id = $1", tenant)
             await db_superuser.execute("delete from public.tenants where id = $1", tenant)
 

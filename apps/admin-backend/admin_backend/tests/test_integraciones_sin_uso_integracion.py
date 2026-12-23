@@ -97,9 +97,9 @@ async def limpiar(db_superuser):
     yield tenants
     for t in tenants:
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", t)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             secretos = await db_superuser.fetch(
                 "select secret_id from public.tenant_integrations where tenant_id = $1 and secret_id is not null", t
             )
