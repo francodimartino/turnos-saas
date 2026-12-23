@@ -148,7 +148,7 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
                   <span className="opcion-titulo">{s.nombre}</span>{" "}
                   <span className="opcion-detalle">
                     {formatearDuracion(s.duracion_minutos)}
-                    {precio !== null && ` · ${precio}`}
+                    {` · ${precio}`}
                     {sinEquipo && " · Sin profesionales por ahora"}
                   </span>
                 </OpcionRadio>

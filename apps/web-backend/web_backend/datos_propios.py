@@ -99,12 +99,20 @@ async def leer_email_enmascarado(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid
     return enmascarar_email(fila["email"])
 
 
-async def borrar(conn: Any, ficha_id: uuid.UUID) -> None:
+_UUID_NULO = uuid.UUID(int=0)
+
+
+async def borrar(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> None:
     """Anonimiza la ficha. La sesión desaparece con ella: desde ese instante el token no vale."""
     # Desde acá la ficha es el actor de la constancia de `audit_log`.
     await conn.fetchval(consultas_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
-    con_evento = [fila["id"] for fila in await conn.fetch(sql.SQL_TURNOS_CON_EVENTO, ficha_id)]
-    # El evento de Google sigue con su nombre hasta que el enviador lo reescribe anonimizado.
-    for turno_id in con_evento:
-        await encolar_sincronizacion_calendario(conn, booking_id=turno_id)
+    ultimo = _UUID_NULO
+    while True:
+        lote = await conn.fetch(sql.SQL_TURNOS_CON_EVENTO, tenant_id, ficha_id, ultimo, sql.LOTE_TURNOS_CON_EVENTO)
+        # El evento de Google sigue con su nombre hasta que el enviador lo reescribe anonimizado.
+        for fila in lote:
+            await encolar_sincronizacion_calendario(conn, booking_id=fila["id"])
+        if len(lote) < sql.LOTE_TURNOS_CON_EVENTO:
+            break
+        ultimo = lote[-1]["id"]
     await conn.fetchval(sql.SQL_ANONIMIZAR, ficha_id)

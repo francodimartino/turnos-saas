@@ -3,9 +3,11 @@
 const PESOS = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const PESOS_CON_CENTAVOS = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2 });
 
-/** `null` si el precio no es un número positivo: no se muestra un "$ 0" que parece un error. */
-export function formatearPrecio(precio: number): string | null {
-  if (!Number.isFinite(precio) || precio <= 0) return null;
+export const PRECIO_A_CONSULTAR = "Consultar";
+
+/** "Consultar" si el precio falta o no es un número positivo: no se muestra un "$ 0" que parece un error. */
+export function formatearPrecio(precio: number | null | undefined): string {
+  if (typeof precio !== "number" || !Number.isFinite(precio) || precio <= 0) return PRECIO_A_CONSULTAR;
   return (Number.isInteger(precio) ? PESOS : PESOS_CON_CENTAVOS).format(precio).replace(/\s/g, " ");
 }
 

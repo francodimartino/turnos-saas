@@ -86,7 +86,7 @@ async def borrar_mis_datos(slug: Slug, request: Request, pool: Pool):
         try:
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
                 sesion = await _sesion_con_verificacion_reciente(conn, request, resuelto.tenant_id)
-                await datos_propios.borrar(conn, sesion.end_customer_id)
+                await datos_propios.borrar(conn, resuelto.tenant_id, sesion.end_customer_id)
         except asyncpg.CheckViolationError as error:
             # Sin la clave de Vault la función no puede pseudonimizar el canal de chat y falla cerrada: la transacción
             # se deshace, la ficha queda entera y la sesión sigue. Nada de lo recibido ni de la persona va al log.
