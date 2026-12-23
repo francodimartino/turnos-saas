@@ -65,6 +65,10 @@ class ConexionFalsa:
         self.sentencias.append((sql, args))
         return []
 
+    async def fetchval(self, sql, *args):
+        self.sentencias.append((sql, args))
+        return uuid.uuid4()
+
 
 # ---------------------------------------------------------------------------
 # fecha
@@ -296,6 +300,63 @@ async def test_el_resumen_no_incluye_datos_personales(rb):
     resumen = json.loads(rb.resumen_a_json(res))
     assert resumen["aplicadas"] == 2 and resumen["fallidas"] == 0
     assert set(resumen) >= {"aplicadas", "omitidas", "fallidas", "pendientes", "items"}
+
+
+class FallaLaConstancia(ConexionFalsa):
+    def __init__(self, fallas=10**6):
+        super().__init__()
+        self.fallas = fallas
+        self.intentos = 0
+
+    async def fetchval(self, sql, *args):
+        if "marcar_borrado_reaplicado" in sql:
+            self.intentos += 1
+            if self.intentos <= self.fallas:
+                raise ErrorBase("XX000", "falla")
+        return await super().fetchval(sql, *args)
+
+
+def _constancias(con):
+    return [args for sql, args in con.sentencias if "marcar_borrado_reaplicado" in sql]
+
+
+async def test_cada_borrado_aplicado_deja_su_constancia_con_la_conexion_de_purga(rb):
+    a = uuid.uuid4()
+    plan = rb.armar_plan(DESDE, [_anon(T1, a, 1)], [_purga(T2, 2)])
+    anon, purga = ConexionFalsa(), ConexionFalsa()
+    await rb.reaplicar(plan, anon, purga, aplicar=True)
+    assert _constancias(anon) == []
+    assert sorted(c[1] for c in _constancias(purga)) == ["end_customers", "tenants"]
+    assert (T2, "tenants", T2, rb.MOTIVO_CONSTANCIA) in _constancias(purga)
+    assert (T1, "end_customers", a, rb.MOTIVO_CONSTANCIA) in _constancias(purga)
+
+
+async def test_la_simulacion_y_los_omitidos_no_dejan_constancia(rb):
+    plan = rb.armar_plan(DESDE, [_anon(T1, uuid.uuid4(), 1)], [])
+    purga = ConexionFalsa()
+    await rb.reaplicar(plan, ConexionFalsa(), purga, aplicar=False)
+    con = FallaAlEjecutar(ErrorBase("P0002", "inexistente"))
+    await rb.reaplicar(plan, con, purga, aplicar=True)
+    assert _constancias(purga) == []
+
+
+async def test_si_la_constancia_de_una_purga_falla_la_purga_queda_fallida_y_sigue_el_resto(rb):
+    plan = rb.armar_plan(DESDE, [_anon(T1, uuid.uuid4(), 1)], [_purga(T2, 2)])
+    purga = FallaLaConstancia(fallas=1)
+    res = await rb.reaplicar(plan, ConexionFalsa(), purga, aplicar=True)
+    assert [(i.tipo, i.estado, i.motivo) for i in res.items] == [
+        ("purga", "fallida", "constancia_fallida"),
+        ("anonimizacion", "aplicada", None),
+    ]
+
+
+async def test_la_constancia_de_una_anonimizacion_se_reintenta_y_si_no_se_logra_se_informa(rb):
+    plan = rb.armar_plan(DESDE, [_anon(T1, uuid.uuid4(), 1)], [])
+    res = await rb.reaplicar(plan, ConexionFalsa(), FallaLaConstancia(fallas=1), aplicar=True)
+    assert [i.estado for i in res.items] == ["aplicada"]
+    res = await rb.reaplicar(plan, ConexionFalsa(), FallaLaConstancia(), aplicar=True)
+    assert [(i.estado, i.motivo) for i in res.items] == [("fallida", "constancia_fallida")]
+    assert res.fallidas == 1
 
 
 # ---------------------------------------------------------------------------

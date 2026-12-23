@@ -11,7 +11,10 @@ export function verNegocio(slug: string, senal?: AbortSignal): Promise<Negocio> 
   return solicitar<Negocio>(`/negocios/${encodeURIComponent(slug)}`, { senal });
 }
 
-export type Huecos = Esquemas["HuecosOut"];
+/** La parte común de los horarios libres: zona y huecos (sin los avisos del límite de reserva). */
+export type Huecos = Pick<Esquemas["HuecosMoverOut"], "zona_horaria" | "huecos">;
+/** Horarios libres para mover un turno: además dice si la ventana llegó al último día reservable. */
+export type HuecosParaMover = Esquemas["HuecosMoverOut"];
 /** Los horarios de la página del negocio: además dicen si la ventana ya llegó al último día que se puede reservar. */
 export type HuecosNegocio = Esquemas["HuecosNegocioOut"];
 

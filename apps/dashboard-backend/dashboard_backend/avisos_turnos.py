@@ -42,7 +42,13 @@ from platform_notifications import (
 from platform_notifications.outbox import completar_sin_lanzar
 from platform_secrets import crear_almacen
 from platform_tenancy import tenant_tx
-from turnos_dominio import AvisoLiberado, encolar_aviso_segun_canales, pedido_de_envio
+from turnos_dominio import (
+    AvisoLiberado,
+    TurnosDeAvisoInvalidos,
+    encolar_aviso_segun_canales,
+    pedido_de_envio,
+)
+from turnos_negocio import TurnoCancelado, mensaje_turnos_cancelados
 
 from dashboard_backend import turnos as t
 
@@ -85,6 +91,8 @@ class AvisoEncolado:
     outbox_id: uuid.UUID | None = None
     # Chat de Telegram al que se envía al instante; solo está si la ficha tiene un único canal verificado, un Telegram.
     destinatario: str | None = field(default=None, repr=False)
+    # Con más de un turno, es el aviso agrupado de cancelación: el texto del envío inmediato lista todos.
+    turnos: tuple[TurnoCancelado, ...] = field(default=(), repr=False)
 
 
 SIN_AVISO = AvisoEncolado("no_aplica")
@@ -117,6 +125,39 @@ async def encolar_aviso_del_turno(conn: Any, fila: Any, plantilla: str | None, i
     return AvisoEncolado(aviso.estado, aviso.outbox_id, aviso.destinatario_telegram)
 
 
+async def encolar_aviso_de_cancelaciones(conn: Any, filas: Sequence[Any]) -> list[AvisoEncolado]:
+    """Encola el aviso de las cancelaciones de UNA misma persona, en la transacción de `conn`.
+
+    Devuelve un `AvisoEncolado` por fila, en el mismo orden. Con un solo turno es el aviso individual de siempre. Con
+    varios se encola una única fila agrupada (la lleva el primer turno; los demás quedan `agrupado`, sin fila propia),
+    para que cada canal verificado reciba un solo mensaje con la lista. Si la lista no se puede armar (un nombre de
+    servicio inválido, o que no entre en la fila), se encola el aviso individual de cada turno: nunca falla el pedido.
+    """
+    if len(filas) <= 1:
+        return [await encolar_aviso_del_turno(conn, f, "turno_cancelado", f["start_at"]) for f in filas]
+    primera = filas[0]
+    if primera["end_customer_id"] is None:
+        return [AvisoEncolado("sin_canal") for _ in filas]
+    turnos = tuple(TurnoCancelado(f["start_at"], f["service_name"]) for f in filas)
+    try:
+        aviso = await encolar_aviso_segun_canales(
+            conn,
+            end_customer_id=primera["end_customer_id"],
+            plantilla="turno_cancelado",
+            booking_id=primera["id"],
+            inicio=primera["start_at"],
+            origen="panel",
+            turnos=turnos,
+        )
+    except TurnosDeAvisoInvalidos as exc:  # se valida antes de tocar la base: la transacción sigue sana
+        _log.warning("aviso_agrupado_no_armable", extra={"codigo_error": exc.codigo})
+        return [await encolar_aviso_del_turno(conn, f, "turno_cancelado", f["start_at"]) for f in filas]
+    if aviso.outbox_id is None:
+        return [AvisoEncolado(aviso.estado) for _ in filas]
+    cabeza = AvisoEncolado(aviso.estado, aviso.outbox_id, aviso.destinatario_telegram, turnos)
+    return [cabeza, *(AvisoEncolado("agrupado") for _ in filas[1:])]
+
+
 async def avisar(
     pool: Any,
     sesion: SesionDashboard,
@@ -145,7 +186,7 @@ async def avisar(
     pedido = EnvioPedido(
         end_customer_id=fila["end_customer_id"],
         destinatario=aviso.destinatario,
-        texto=t.texto_aviso(plantilla, fila, inicio),
+        texto=mensaje_turnos_cancelados(aviso.turnos) if aviso.turnos else t.texto_aviso(plantilla, fila, inicio),
         template=plantilla,
         outbox_id=aviso.outbox_id,
     )

@@ -272,7 +272,7 @@ async def test_el_rol_de_anonimizacion_no_ve_a_las_personas_de_otro_negocio(cone
 
 
 async def test_una_fila_bloqueada_falla_con_tope_y_se_reaplica_al_liberarse(
-    rb, conectar_como, db_superuser, database_url, copia_restaurada
+    rb, conectar_como, db_superuser, conectar_superuser, copia_restaurada
 ):
     copia = copia_restaurada
     p = copia["personas"]
@@ -283,7 +283,7 @@ async def test_una_fila_bloqueada_falla_con_tope_y_se_reaplica_al_liberarse(
     anon = await conectar_como("dashboard_service")
     purga = await conectar_como("purge_job")
 
-    otro = await asyncpg.connect(database_url)
+    otro = await conectar_superuser()
     try:
         tx = otro.transaction()
         await tx.start()
@@ -347,3 +347,123 @@ async def test_un_registro_exactamente_en_la_fecha_desde_entra_al_plan_y_uno_ant
         )
     plan = await _plan(rb, conectar_como, copia)
     assert [x.end_customer_id for x in plan.anonimizaciones] == [p["a_borrada"]]
+
+
+class _ConstanciaRota:
+    """Conexión real de `purge_job` cuya constancia falla para los negocios indicados (la base no se toca)."""
+
+    def __init__(self, real, negocios):
+        self._real = real
+        self._negocios = negocios
+
+    def __getattr__(self, nombre):
+        return getattr(self._real, nombre)
+
+    async def fetchval(self, sql, *args):
+        if "marcar_borrado_reaplicado" in sql and args[0] in self._negocios:
+            raise RuntimeError("constancia caida")
+        return await self._real.fetchval(sql, *args)
+
+
+async def _constancias(db, copia):
+    filas = await db.fetch(
+        "select tenant_id, entity, entity_id from public.audit_log "
+        "where action = 'reaplicado' and tenant_id = any($1::uuid[]) order by entity, entity_id",
+        [copia["a"], copia["b"], copia["c"]],
+    )
+    return {(f["tenant_id"], f["entity"], f["entity_id"]) for f in filas}, len(filas)
+
+
+async def test_una_corrida_completa_deja_una_constancia_por_borrado_y_repetirla_no_agrega_filas(
+    rb, conectar_como, db_superuser, copia_restaurada
+):
+    copia = copia_restaurada
+    p = copia["personas"]
+    await _borrados_registrados(db_superuser, copia)
+    plan = await _plan(rb, conectar_como, copia)
+    anon = await conectar_como("dashboard_service")
+    purga = await conectar_como("purge_job")
+
+    res = await asyncio.wait_for(rb.reaplicar(plan, anon, purga, aplicar=True), TOPE)
+    assert res.fallidas == 0
+    esperado = {(copia["a"], "end_customers", p["a_borrada"]), (copia["c"], "tenants", copia["c"])}
+    assert await _constancias(db_superuser, copia) == (esperado, 2)
+
+    await asyncio.wait_for(rb.reaplicar(plan, anon, purga, aplicar=True), TOPE)
+    assert await _constancias(db_superuser, copia) == (esperado, 2)
+
+
+async def test_si_la_constancia_de_la_purga_falla_la_purga_se_deshace_y_al_repetir_queda_completa(
+    rb, conectar_como, db_superuser, copia_restaurada
+):
+    copia = copia_restaurada
+    p = copia["personas"]
+    await _borrados_registrados(db_superuser, copia)
+    plan = await _plan(rb, conectar_como, copia)
+    anon = await conectar_como("dashboard_service")
+    purga = await conectar_como("purge_job")
+
+    res = await asyncio.wait_for(rb.reaplicar(plan, anon, _ConstanciaRota(purga, {copia["c"]}), aplicar=True), TOPE)
+    assert [(i.tipo, i.estado, i.motivo) for i in res.items] == [
+        ("purga", "fallida", "constancia_fallida"),
+        ("anonimizacion", "aplicada", None),
+    ]
+    # la purga se deshizo: el negocio sigue inactivo y con sus datos
+    assert await db_superuser.fetchval("select status from public.tenants where id = $1", copia["c"]) == "inactive"
+    assert (await _persona(db_superuser, p["c"]))["phone"] == "+5491100000000"
+    assert await _constancias(db_superuser, copia) == ({(copia["a"], "end_customers", p["a_borrada"])}, 1)
+
+    res = await asyncio.wait_for(rb.reaplicar(plan, anon, purga, aplicar=True), TOPE)
+    assert res.fallidas == 0
+    assert (await _constancias(db_superuser, copia))[1] == 2
+
+
+async def test_si_la_constancia_de_una_anonimizacion_falla_se_informa_y_al_repetir_se_completa(
+    rb, conectar_como, db_superuser, copia_restaurada
+):
+    copia = copia_restaurada
+    p = copia["personas"]
+    await _borrados_registrados(db_superuser, copia)
+    plan = await _plan(rb, conectar_como, copia)
+    anon = await conectar_como("dashboard_service")
+    purga = await conectar_como("purge_job")
+
+    res = await asyncio.wait_for(rb.reaplicar(plan, anon, _ConstanciaRota(purga, {copia["a"]}), aplicar=True), TOPE)
+    assert [(i.tipo, i.estado, i.motivo) for i in res.items] == [
+        ("purga", "aplicada", None),
+        ("anonimizacion", "fallida", "constancia_fallida"),
+    ]
+    assert res.fallidas == 1
+    assert (await _constancias(db_superuser, copia))[1] == 1  # solo la del negocio purgado
+
+    res = await asyncio.wait_for(rb.reaplicar(plan, anon, purga, aplicar=True), TOPE)
+    assert (await _constancias(db_superuser, copia))[0] >= {(copia["a"], "end_customers", p["a_borrada"])}
+    assert (await _constancias(db_superuser, copia))[1] == 2
+
+
+async def test_la_simulacion_y_lo_omitido_no_dejan_constancia(rb, conectar_como, db_superuser, copia_restaurada):
+    copia = copia_restaurada
+    await _registrar_en_auditoria(
+        db_superuser, copia["b"], "anonymize_end_customer", "end_customers", copia["personas"]["a_vecina"], "{}"
+    )
+    plan = await _plan(rb, conectar_como, copia)
+    anon = await conectar_como("dashboard_service")
+    purga = await conectar_como("purge_job")
+    await asyncio.wait_for(rb.reaplicar(plan, anon, purga, aplicar=False), TOPE)
+    res = await asyncio.wait_for(rb.reaplicar(plan, anon, purga, aplicar=True), TOPE)
+    assert [i.estado for i in res.items] == ["omitida"]
+    assert (await _constancias(db_superuser, copia))[1] == 0
+
+
+async def test_dos_corridas_a_la_vez_dejan_una_sola_constancia_por_borrado(
+    rb, conectar_como, db_superuser, copia_restaurada
+):
+    copia = copia_restaurada
+    await _borrados_registrados(db_superuser, copia)
+    plan = await _plan(rb, conectar_como, copia)
+    conexiones = [(await conectar_como("dashboard_service"), await conectar_como("purge_job")) for _ in range(2)]
+
+    await asyncio.wait_for(
+        asyncio.gather(*(rb.reaplicar(plan, a, pj, aplicar=True, espera_bloqueo="20s") for a, pj in conexiones)), TOPE
+    )
+    assert (await _constancias(db_superuser, copia))[1] == 2

@@ -1,6 +1,7 @@
 """Fija el mecanismo de cookies de sesión y la defensa CSRF que comparten los backends."""
 
 import ast
+import json
 from pathlib import Path
 
 import pytest
@@ -188,3 +189,59 @@ def test_el_paquete_no_importa_codigo_de_las_apps():
             else:
                 continue
             assert not raices & PROHIBIDOS, f"{archivo.name} importa código de una app"
+
+
+# --- acceso_denegado de los rechazos por origen ----------------------------------------------------------------
+
+
+@pytest.fixture
+def _eventos():
+    from turnos_observabilidad.testing import capturar_eventos
+
+    with capturar_eventos() as capturados:
+        yield capturados
+
+
+@pytest.mark.parametrize(
+    ("origen", "motivo"),
+    [(None, "origen_ausente"), ("https://malo.com", "origen_ajeno"), ("", "origen_ajeno"), ("null", "origen_ajeno")],
+)
+async def test_el_403_de_origen_emite_un_solo_acceso_denegado(_eventos, origen, motivo):
+    headers = {} if origen is None else {"Origin": origen}
+    async with _cliente(_app_solo_origen()) as c:
+        r = await c.post("/eco", headers=headers)
+    assert r.status_code == 403
+    assert r.json() == {"detail": {"codigo": "origen_no_permitido", "mensaje": "Origen no permitido"}}
+    [evento] = _eventos.todos()
+    assert evento["evento"] == "acceso_denegado" and evento["recurso"] == "origen" and evento["motivo"] == motivo
+    assert evento["actor_id"] is None
+    assert "malo.com" not in json.dumps(evento)
+
+
+async def test_el_origen_propio_y_las_lecturas_no_emiten(_eventos):
+    async with _cliente(_app_solo_origen()) as c:
+        assert (await c.post("/eco", headers={"Origin": ORIGEN})).status_code == 200
+        assert (await c.get("/eco", headers={"Origin": "https://malo.com"})).status_code != 403
+    assert _eventos.todos() == []
+
+
+async def test_el_middleware_con_cookie_tambien_emite_en_su_403(_eventos):
+    app, _ = _app("dash")
+    async with _cliente(app) as c:
+        r = await c.post("/eco", headers={"Origin": "https://malo.com"})
+        ok = await c.post("/eco", headers={"Origin": ORIGEN})
+    assert r.status_code == 403 and ok.status_code == 200
+    [evento] = _eventos.todos()
+    assert evento["motivo"] == "origen_ajeno" and evento["recurso"] == "origen"
+
+
+async def test_si_emitir_falla_el_403_de_origen_sale_igual(monkeypatch):
+    from turnos_seguridad_http import rechazos
+
+    def explota(*args, **kwargs):
+        raise RuntimeError("falla del emisor")
+
+    monkeypatch.setattr(rechazos, "emitir_evento_seguridad", explota)
+    async with _cliente(_app_solo_origen()) as c:
+        r = await c.post("/eco")
+    assert r.status_code == 403

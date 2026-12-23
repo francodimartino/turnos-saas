@@ -36,12 +36,16 @@ from turnos_dominio import (
 )
 from turnos_dominio import HorarioOcupado as HorarioOcupadoDelDominio
 from turnos_dominio import TurnoNoEncontrado as TurnoNoEncontradoDelDominio
-from turnos_negocio import PLANTILLA_CAMBIO_HORARIO_APROBADO, PLANTILLA_CAMBIO_HORARIO_RECHAZADO
+from turnos_negocio import (
+    MAX_TURNOS_AGRUPADOS,
+    PLANTILLA_CAMBIO_HORARIO_APROBADO,
+    PLANTILLA_CAMBIO_HORARIO_RECHAZADO,
+)
 from turnos_queries import detalle_booking, listar_bookings, listar_packs
 from turnos_queries.bloqueo import bloquear_profesional
 
 from dashboard_backend import turnos as t
-from dashboard_backend.avisos_turnos import encolar_aviso_del_turno
+from dashboard_backend.avisos_turnos import encolar_aviso_de_cancelaciones, encolar_aviso_del_turno
 from dashboard_backend.cierre_turnos import CambioConfirmado
 from dashboard_backend.clientes import ErrorEmailInvalido, normalizar_email
 from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, CancelacionEnBloque, MoverTurno
@@ -50,8 +54,9 @@ PERMISO_VER = Permiso.VER_TURNOS
 PERMISO_GESTIONAR = Permiso.APROBAR_TURNOS
 
 # Máximo de turnos que cancela un pedido de cancelación en bloque: acota la transacción, los avisos y las llamadas a
-# Calendar. Si la ficha tiene más, la respuesta dice cuántos `restantes` quedan y se repite el pedido.
-TOPE_CANCELACION_EN_BLOQUE = 50
+# Calendar. Si la ficha tiene más, la respuesta dice cuántos `restantes` quedan y se repite el pedido. Es el mismo
+# número que admite el aviso agrupado de cancelación: todo lo que cancela un pedido entra en un solo aviso.
+TOPE_CANCELACION_EN_BLOQUE = MAX_TURNOS_AGRUPADOS
 
 
 class ErrorTurno(Exception):
@@ -433,6 +438,29 @@ def _motivo_limpio(motivo: str | None) -> str:
     return texto
 
 
+async def _avisar_cancelaciones(conn: Any, filas: list[Any]) -> list[CambioConfirmado]:
+    """Encola un solo aviso por cliente con los turnos que se cancelaron y arma el cambio de cada turno."""
+    por_cliente: dict[Any, list[Any]] = {}
+    for fila in filas:
+        por_cliente.setdefault(fila["end_customer_id"], []).append(fila)
+    avisos: dict[Any, Any] = {}
+    for grupo in por_cliente.values():
+        for fila, aviso in zip(grupo, await encolar_aviso_de_cancelaciones(conn, grupo), strict=True):
+            avisos[fila["id"]] = aviso
+    return [
+        CambioConfirmado(
+            fila,
+            "cancelled",
+            fila["start_at"],
+            fila["end_at"],
+            sincronizar=True,
+            plantilla="turno_cancelado",
+            aviso=avisos[fila["id"]],
+        )
+        for fila in filas
+    ]
+
+
 async def cancelar_en_bloque(
     conn: Any, sesion: SesionDashboard, datos: CancelacionEnBloque
 ) -> CancelacionEnBloqueHecha:
@@ -444,9 +472,10 @@ async def cancelar_en_bloque(
 
     Se cancelan como mucho `TOPE_CANCELACION_EN_BLOQUE`, los más próximos. Cada turno se bloquea y se vuelve a
     leer antes de cancelarlo: uno que otra operación (cliente, otro staff, el vencimiento) ya cerró o movió al
-    pasado se omite y se cuenta. Cada turno cancelado deja su `booking_cancelled` y su aviso en el outbox con las
-    mismas reglas que `cancelar`; el pedido deja además un `bookings_cancelled_in_bulk` con el motivo. Todo en la
-    misma transacción: un fallo no deja una cancelación a medias.
+    pasado se omite y se cuenta. Cada turno cancelado deja su `booking_cancelled`. El aviso al cliente es uno solo por
+    persona (una fila del outbox con la lista de sus turnos cancelados, sin los omitidos; con un único turno, el aviso
+    de siempre) con las mismas reglas de canales que `cancelar`. El pedido deja además un
+    `bookings_cancelled_in_bulk` con el motivo. Todo en la misma transacción: un fallo no deja una cancelación a medias.
     """
     try:
         email = normalizar_email(datos.email)
@@ -464,7 +493,7 @@ async def cancelar_en_bloque(
     if not filas:
         return CancelacionEnBloqueHecha(True, 0, [])
     ahora = datetime.now(timezone.utc)  # noqa: UP017
-    canceladas: list[CambioConfirmado] = []
+    confirmadas: list[Any] = []
     omitidas = 0
     for id_turno in sorted(f["id"] for f in filas):  # siempre en el mismo orden: dos pedidos a la vez no se traban
         fila = await conn.fetchrow(t.SQL_TURNO, sesion.tenant_id, id_turno)  # bloquea el turno hasta el COMMIT
@@ -480,18 +509,8 @@ async def cancelar_en_bloque(
             id_turno,
             {"de": estado_anterior, "a": "cancelled", "origen": "bloque"},
         )
-        aviso = await encolar_aviso_del_turno(conn, fila, "turno_cancelado", fila["start_at"])
-        canceladas.append(
-            CambioConfirmado(
-                fila,
-                "cancelled",
-                fila["start_at"],
-                fila["end_at"],
-                sincronizar=True,
-                plantilla="turno_cancelado",
-                aviso=aviso,
-            )
-        )
+        confirmadas.append(fila)
+    canceladas = await _avisar_cancelaciones(conn, confirmadas)
     if canceladas:  # si todo estaba ya cerrado por otra operación, este pedido no cambió nada
         await registrar(
             conn,
