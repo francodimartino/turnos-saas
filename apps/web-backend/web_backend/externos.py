@@ -71,3 +71,12 @@ async def enviar_codigo(correo: Any, destino: str, negocio: str, codigo: str) ->
     except ErrorEmail as error:
         _log.warning("envio_codigo_fallido", extra={"estado": error.estado_http})
         raise EnvioNoDisponible from None
+
+
+async def enviar_denuncia(correo: Any, destino: str, asunto: str, texto: str) -> None:
+    """Envía la denuncia a la casilla de contacto. `EnvioNoDisponible` si el proveedor falla."""
+    try:
+        await correo.enviar(destino, asunto, texto, cabeceras=CABECERAS_TRANSACCIONAL)
+    except ErrorEmail as error:
+        _log.warning("envio_denuncia_fallido", extra={"estado": error.estado_http})
+        raise EnvioNoDisponible from None

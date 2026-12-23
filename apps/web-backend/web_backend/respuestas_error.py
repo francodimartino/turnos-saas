@@ -90,15 +90,21 @@ ESTADOS_COMUNES = (404, 413, 414, 422, 500, 503)
 
 
 def errores(
-    *propios: int, escribe: bool = False, cambio_de_turno: bool = False, borra_cookie_en_401: bool = True
+    *propios: int,
+    escribe: bool = False,
+    cambio_de_turno: bool = False,
+    borra_cookie_en_401: bool = True,
+    sin_404: bool = False,
 ) -> dict[int | str, dict[str, Any]]:
     """El `responses=` de una ruta: los errores comunes, los `propios` y, si `escribe`, el de origen ajeno (403).
 
     `cambio_de_turno` agrega al 409 la forma del fuera de plazo (con las horas del plazo del negocio).
     `borra_cookie_en_401` declara el `Set-Cookie` del 401 `sesion_invalida`; una ruta cuyo 401 no es ese (el código
-    equivocado al ingresar) no lo declara.
+    equivocado al ingresar) no lo declara. `sin_404` quita el 404 de una ruta que responde igual exista o no el negocio.
     """
     estados = {*ESTADOS_COMUNES, *propios}
+    if sin_404:
+        estados.discard(404)
     if escribe:
         estados.add(403)
     resultado: dict[int | str, dict[str, Any]] = {}

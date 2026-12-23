@@ -109,6 +109,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/negocios/{slug}/reportes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Denunciar Negocio */
+        post: operations["denunciar_negocio_negocios__slug__reportes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/negocios/{slug}/reservas": {
         parameters: {
             query?: never;
@@ -268,6 +285,29 @@ export interface components {
             estado: string;
             /** Vigencia Minutos */
             vigencia_minutos: number;
+        };
+        /** DenunciaIn */
+        DenunciaIn: {
+            /**
+             * Motivo
+             * @enum {string}
+             */
+            motivo: "suplantacion" | "contenido_inapropiado" | "fraude" | "spam" | "otro";
+            /**
+             * Texto
+             * @default
+             */
+            texto: string;
+            /** Turnstile Token */
+            turnstile_token?: string | null;
+        };
+        /** DenunciaOut */
+        DenunciaOut: {
+            /**
+             * Estado
+             * @constant
+             */
+            estado: "recibida";
         };
         /** DetalleErrorOut */
         DetalleErrorOut: {
@@ -1189,6 +1229,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Error interno, sin detalles. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos. */
+            503: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    denunciar_negocio_negocios__slug__reportes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DenunciaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DenunciaOut"];
+                };
+            };
+            /** @description El captcha no es válido. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El origen del pedido no es el de la web, o hace falta verificar un código reciente. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description La dirección del pedido supera el largo permitido. */
+            414: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Error interno, sin detalles. */
