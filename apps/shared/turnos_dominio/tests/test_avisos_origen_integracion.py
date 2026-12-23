@@ -1,7 +1,7 @@
 """El origen de la acción contra Postgres real, con los roles reales y de punta a punta hasta el enviador.
 
-Una acción del bot sobre una ficha con Telegram y email verificados termina con un solo destinatario (el email); la misma
-acción desde la web o el panel termina con los dos. Una persona que solo tiene Telegram lo recibe igual.
+Una acción del bot sobre una ficha con Telegram y email verificados termina con un solo destinatario (el email);
+la misma acción desde la web o el panel termina con los dos. Una persona que solo tiene Telegram lo recibe igual.
 """
 
 import uuid
