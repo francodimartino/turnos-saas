@@ -331,7 +331,15 @@ async def _esperas_de_fallos(
 
 
 async def _canjear_codigo(
-    conn: Any, *, tenant_id: uuid.UUID, email: str, codigo: str, clave: str, ip: str, limites: LimitesDeFallos
+    conn: Any,
+    *,
+    tenant_id: uuid.UUID,
+    email: str,
+    codigo: str,
+    clave: str,
+    ip: str,
+    limites: LimitesDeFallos,
+    ajeno: bool = False,
 ) -> bool:
     """Gasta el código más reciente pedido para el email: `True` solo si es el correcto y queda usado.
 
@@ -343,6 +351,10 @@ async def _canjear_codigo(
     falló `limites.por_codigo` veces sobre el código vigente de este email (o la hora, sin código) o `limites.por_hora`
     veces en el negocio: en ese caso no se compara nada, no se gasta ningún intento del código y no se escribe nada.
     Una IP desconocida no es una persona: no se cuenta ni se limita, y valen solo los 5 intentos del código.
+
+    Con `ajeno` el email no es de quien canjea: hace las mismas consultas, el mismo cálculo y el mismo tope que un
+    código equivocado sobre un email sin código pedido, pero nunca acepta ni gasta nada (siempre `False`), exista o no
+    ese email y tenga o no un código pedido.
     """
     email_h = hash_email(clave, tenant_id, email)
     ip_h = None if ip == IP_DESCONOCIDA else hash_ip(clave, tenant_id, ip)
@@ -355,7 +367,9 @@ async def _canjear_codigo(
         if excedidas:
             raise TopeDeFallosExcedido(max(excedidas))
 
-    if await _comparar_y_gastar(conn, tenant_id=tenant_id, email=email, email_h=email_h, codigo=codigo, clave=clave):
+    if await _comparar_y_gastar(
+        conn, tenant_id=tenant_id, email=email, email_h=email_h, codigo=codigo, clave=clave, ajeno=ajeno
+    ):
         return True
     if ip_h is not None:
         await conn.fetchval(sql.SQL_REGISTRAR_FALLO, tenant_id, email_h, ip_h)
@@ -363,12 +377,12 @@ async def _canjear_codigo(
 
 
 async def _comparar_y_gastar(
-    conn: Any, *, tenant_id: uuid.UUID, email: str, email_h: str, codigo: str, clave: str
+    conn: Any, *, tenant_id: uuid.UUID, email: str, email_h: str, codigo: str, clave: str, ajeno: bool = False
 ) -> bool:
     fila = await conn.fetchrow(sql.SQL_ULTIMO_CODIGO, tenant_id, email_h)
     calculado = hash_codigo(clave, tenant_id, email, codigo)
 
-    if fila is None:
+    if fila is None or ajeno:  # un email ajeno se trata siempre como uno sin código: no se toca el de otra persona
         hmac.compare_digest(calculado, _HASH_DE_RELLENO)  # mismo trabajo que con un código real
         return False
     coincide = hmac.compare_digest(calculado, fila["codigo_hash"])
@@ -486,16 +500,17 @@ async def reautenticar(
 ) -> bool:
     """Canjea un código nuevo en una sesión abierta; si es el correcto, su verificación vuelve a ser de ahora.
 
-    El email tiene que ser el de la ficha de la sesión: con el de otra persona no se compara ni se gasta ningún intento
-    (los códigos de esa otra persona no se tocan y tampoco cuenta como fallo de la IP). `False` ante cualquier rechazo y
+    El email tiene que ser el de la ficha de la sesión. Con el de otra persona (exista o no) se hace el mismo trabajo
+    que con un código equivocado sobre un email sin código pedido, para que ni la respuesta ni el tiempo revelen si
+    ese email existe: mismas consultas, mismo tope y un fallo de la IP, pero los códigos de esa otra persona no se
+    tocan ni se gastan y nunca se acepta. `False` ante cualquier rechazo y
     `TopeDeFallosExcedido` ante el tope de la IP, igual que `verificar_codigo`: los fallos de las dos vías suman juntos.
     """
     ficha = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
-    if ficha is None or ficha["id"] != sesion.end_customer_id:
-        return False
+    ajeno = ficha is None or ficha["id"] != sesion.end_customer_id
     await _fijar_actor(conn, sesion.end_customer_id)
     if not await _canjear_codigo(
-        conn, tenant_id=tenant_id, email=email, codigo=codigo, clave=clave, ip=ip, limites=limites
+        conn, tenant_id=tenant_id, email=email, codigo=codigo, clave=clave, ip=ip, limites=limites, ajeno=ajeno
     ):
         return False
     renovada = await conn.fetchrow(sql_datos.SQL_MARCAR_VERIFICACION, sesion.id, tenant_id)
