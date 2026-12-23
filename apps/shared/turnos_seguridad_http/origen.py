@@ -15,6 +15,7 @@ El secreto nunca se registra: no está en el `repr` de la configuración, el mid
 y la cabecera se quita del pedido antes de que llegue a las rutas. Eso no alcanza para Sentry, cuyo SDK puede capturar
 el pedido original: por eso `para_sentry` entrega (nombre, secreto) a `iniciar_sentry`, y su `before_send` quita esa
 cabecera y todo valor igual al secreto.
+Un rechazo emite `acceso_denegado` (recurso `origen`, ver `rechazos.py`) sin el valor de la cabecera.
 `/health` queda exento (solo GET/HEAD, ruta exacta): la plataforma lo consulta directo, sin pasar por Cloudflare.
 """
 
@@ -25,6 +26,14 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from turnos_config import ConfigInvalida, es_produccion
+from turnos_proteccion_login import ConfigIp
+
+from .rechazos import (
+    MOTIVO_CABECERA_AUSENTE,
+    MOTIVO_CABECERA_INCORRECTA,
+    MOTIVO_CABECERA_REPETIDA,
+    emitir_rechazo_de_origen,
+)
 
 VARIABLE_NOMBRE = "ORIGEN_CABECERA_NOMBRE"
 VARIABLE_SECRETO = "ORIGEN_CABECERA_SECRETO"
@@ -98,8 +107,15 @@ class MiddlewareOrigenVerificado:
     """ASGI puro. Responde 403 genérico si falta, se repite o no coincide la cabecera secreta (comparación en
     tiempo constante) y marca `origen_verificado` en el estado del pedido cuando coincide."""
 
-    def __init__(self, app, config: ConfigOrigen, rutas_exentas: Iterable[str] = ("/health",)):
+    def __init__(
+        self,
+        app,
+        config: ConfigOrigen,
+        rutas_exentas: Iterable[str] = ("/health",),
+        config_ip: ConfigIp | None = None,
+    ):
         self.app = app
+        self._config_ip = config_ip
         self._activo = config.activo
         self._nombre = config.nombre.encode("ascii")
         self._secreto = config.secreto.encode("ascii")
@@ -114,13 +130,22 @@ class MiddlewareOrigenVerificado:
             return
 
         valores = [v for n, v in scope["headers"] if n.lower() == self._nombre]
-        if len(valores) != 1 or not hmac.compare_digest(valores[0], self._secreto):
+        motivo = self._motivo_de_rechazo(valores)
+        if motivo is not None:
+            emitir_rechazo_de_origen(scope, motivo, self._config_ip)
             await self._rechazar(scope, send)
             return
 
         resto = [(n, v) for n, v in scope["headers"] if n.lower() != self._nombre]
         estado = {**(scope.get("state") or {}), "origen_verificado": True}
         await self.app({**scope, "headers": resto, "state": estado}, receive, send)
+
+    def _motivo_de_rechazo(self, valores: list[bytes]) -> str | None:
+        if not valores:
+            return MOTIVO_CABECERA_AUSENTE
+        if len(valores) > 1:
+            return MOTIVO_CABECERA_REPETIDA
+        return None if hmac.compare_digest(valores[0], self._secreto) else MOTIVO_CABECERA_INCORRECTA
 
     @staticmethod
     async def _rechazar(scope, send) -> None:

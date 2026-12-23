@@ -618,6 +618,61 @@ async def test_borrados_simultaneos_con_la_misma_sesion_uno_completa_y_el_resto_
             await _borrar(db_superuser, f"delete from public.{tabla} where tenant_id = $1", tenant)
 
 
+async def test_borrados_simultaneos_de_dos_personas_del_mismo_negocio_encolan_cada_turno_una_vez_y_sin_500(
+    servicio, escenario, db_superuser, conectar_como
+):
+    slug, tenant = escenario["slug_a"], escenario["a"]
+    otro_email = "otra.persona@ejemplo.test"
+    try:
+        token_uno = await _abrir_sesion(servicio, slug, tenant)
+        token_dos = await _abrir_sesion(servicio, slug, tenant, email=otro_email)
+        ficha_uno = await _ficha(db_superuser, tenant)
+        ficha_dos = await _ficha(db_superuser, tenant, otro_email)
+        assert ficha_uno != ficha_dos
+        # Más de un lote cada una (500 por lote): las lecturas de los dos borrados se intercalan.
+        turnos_uno = await _turnos_confirmados(db_superuser, tenant, ficha_uno, 1100)
+        turnos_dos = await _turnos_confirmados(db_superuser, tenant, ficha_dos, 700)
+        ruta = f"/negocios/{slug}/mis-datos"
+        pool = _PoolDeVariasConexiones([await conectar_como("web_reservas") for _ in range(2)])
+        concurrente = crear_app(
+            config_prueba(),
+            pool=pool,
+            configurar_observabilidad=False,
+            turnstile=TurnstileFalso([]),
+            cliente_email=EmailFalso([]),
+        )
+        respuestas = await asyncio.gather(
+            http(concurrente).delete(ruta, headers=_con_origen(token_uno, tenant)),
+            http(concurrente).delete(ruta, headers=_con_origen(token_dos, tenant)),
+        )
+        assert [r.status_code for r in respuestas] == [204, 204]
+
+        encolados = [
+            f["turno"]
+            for f in await db_superuser.fetch(
+                "select params->>'booking_id' as turno from public.notification_outbox "
+                "where tenant_id = $1 and template = 'sincronizacion_calendar'",
+                tenant,
+            )
+        ]
+        # Ningún turno queda sin sincronizar y ninguno se procesa dos veces.
+        assert len(encolados) == len(turnos_uno) + len(turnos_dos)
+        assert set(encolados) == {str(i) for i in [*turnos_uno, *turnos_dos]}
+        for ficha in (ficha_uno, ficha_dos):
+            assert (
+                await db_superuser.fetchval(
+                    "select count(*) from public.audit_log where action = 'anonymize_end_customer' and entity_id = $1",
+                    ficha,
+                )
+                == 1
+            )
+        assert await db_superuser.fetchval("select count(*) from public.sesiones_web where tenant_id = $1", tenant) == 0
+    finally:
+        await _borrar(db_superuser, "delete from public.notification_outbox where tenant_id = $1", tenant)
+        for tabla in TABLAS_DE_LA_AGENDA:
+            await _borrar(db_superuser, f"delete from public.{tabla} where tenant_id = $1", tenant)
+
+
 async def test_borrar_con_una_sesion_inexistente_es_401_y_repetir_el_borrado_sigue_siendo_401(
     servicio, escenario, db_superuser
 ):

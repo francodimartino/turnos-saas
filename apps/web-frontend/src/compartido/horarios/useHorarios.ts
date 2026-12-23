@@ -55,7 +55,7 @@ export function unirHorarios(porProfesional: readonly { profesionalId: string; h
   return [...porInicio.entries()].sort(([a], [b]) => a - b).map(([, h]) => h);
 }
 
-/** Lo que contesta una fuente: si es la de la página del negocio, además dice si la ventana llegó al último día reservable. */
+/** Lo que contesta una fuente: la de la página del negocio y la de mover un turno además dicen si la ventana llegó al último día reservable. */
 export type HuecosDeFuente = Huecos & { limite_alcanzado?: boolean; ultima_fecha?: string };
 
 /** De dónde salen los horarios libres: un profesional de un servicio, un turno propio que se quiere mover... */

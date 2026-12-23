@@ -70,7 +70,7 @@ aplicación con el mínimo permiso. Ninguna es superusuario ni el dueño de las 
 |---|---|---|---|
 | `REAPLICAR_AUDITORIA_URL` | `platform_admin` | la que conserva la auditoría | Leer `audit_log` (solo con `--fecha`) |
 | `REAPLICAR_ANONIMIZACION_URL` | `dashboard_service` | la restaurada | Ejecutar `anonymize_end_customer`; el negocio en contexto hace que la base limite cada llamada a ese negocio |
-| `REAPLICAR_PURGA_URL` | `purge_job` | la restaurada | Ejecutar `purge_tenant_data` |
+| `REAPLICAR_PURGA_URL` | `purge_job` | la restaurada | Ejecutar `purge_tenant_data` y dejar la constancia `reaplicado` de cada borrado (`marcar_borrado_reaplicado`, solo este rol tiene permiso) |
 
 Se usa el pooler en modo transacción o la conexión directa, igual que los servicios: el script no usa sentencias
 preparadas ni estado de sesión. Detalle de lo que cada rol puede hacer: `supabase/inventario_privilegios.txt`.
@@ -79,6 +79,10 @@ Dos consecuencias a tener presentes:
 
 - Las anonimizaciones reaplicadas quedan en `audit_log` con actor `staff` y sin `actor_id` (la función deriva el actor
   del rol de la conexión), no con el actor original. La constancia original está en la base anterior.
+- Cada borrado reaplicado deja además una fila `reaplicado` en `audit_log` (una sola por borrado: repetir la corrida no
+  agrega filas). La purga y su constancia van en la misma transacción. La anonimización usa otro rol y otra conexión:
+  se anonimiza y luego se deja la constancia; si esta falla, el registro sale `fallida` con motivo `constancia_fallida`
+  y alcanza con volver a correr el script.
 - El script no borra cuentas de Auth ni logos: eso lo hace el Cron Job de purga, que retoma los negocios en `purging`.
 
 ## Sistemas con datos personales fuera de la base

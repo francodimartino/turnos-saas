@@ -9,6 +9,11 @@ seudónimos. Nunca llevan datos personales: el negocio por su id y un motivo cor
 
 `login_ok`, `login_fallido`, `mfa_fallido`, `acceso_denegado`, `cambio_permisos`, `baja_staff` y `acceso_admin_negocio`
 no ocurren en un job.
+
+En particular, un job nunca emite `acceso_denegado`: no escucha pedidos de nadie (ninguna puerta de entrada que rechace
+a un tercero). Lo dispara el planificador de la plataforma, y entra a la base con su propia credencial; si esa
+credencial o la base fallan, el hecho es `fallo_integracion` o una corrida fallida (`ejecucion_job`), no un acceso
+denegado. Un test recorre los módulos de los jobs y comprueba que ninguno emite ese evento.
 """
 
 import uuid

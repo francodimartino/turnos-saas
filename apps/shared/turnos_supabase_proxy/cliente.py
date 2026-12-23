@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+from turnos_seguridad_http import transporte_seguro_para
 
 _log = logging.getLogger("turnos_supabase_proxy.cliente")
 _EXPIRADO = (400, 401, 403, 422)
@@ -208,7 +209,9 @@ class ClienteSupabaseAuth:
             if self._http is not None:
                 r = await self._http.request(metodo, url, json=json, params=params, headers=headers)
             else:
-                async with httpx.AsyncClient(timeout=self._timeout) as http:
+                async with httpx.AsyncClient(
+                    timeout=self._timeout, transport=transporte_seguro_para(self._base)
+                ) as http:
                     r = await http.request(metodo, url, json=json, params=params, headers=headers)
         except httpx.HTTPError:
             raise AuthNoDisponible() from None

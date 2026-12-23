@@ -163,11 +163,23 @@ async def test_cada_intento_fallido_es_un_evento_y_el_tope_emite_el_suyo(eventos
 async def test_un_email_invalido_o_un_cuerpo_invalido_no_emiten_nada_y_no_son_500(eventos):
     app, _ = app_de_prueba()
     cliente = http(app)
-    r = await cliente.post("/negocios/sol/sesion", json={"email": "esto no es un email", "codigo": "123456"})
+    r = await cliente.post(
+        "/negocios/sol/sesion", json={"email": "esto no es un email", "codigo": "123456"}, headers={"Origin": ORIGEN}
+    )
     assert r.status_code in (403, 422)
     r = await cliente.post("/negocios/sol/sesion", content=b"\xff\xfe", headers={"Origin": ORIGEN})
     assert r.status_code < 500
     assert eventos.todos() == []
+
+
+async def test_una_escritura_sin_origin_es_403_y_emite_un_solo_acceso_denegado_de_origen(eventos):
+    app, _ = app_de_prueba()
+    r = await http(app).post("/negocios/sol/sesion", json={"email": "ana@ejemplo.com", "codigo": "123456"})
+    assert r.status_code == 403
+    assert r.json() == {"detail": {"codigo": "origen_no_permitido", "mensaje": "Origen no permitido"}}
+    [evento] = eventos.todos()
+    assert evento["evento"] == "acceso_denegado" and evento["recurso"] == "origen"
+    assert evento["motivo"] == "origen_ausente" and evento["actor_id"] is None
 
 
 # --- mfa_fallido: la reautenticación -----------------------------------------------------------------------------

@@ -56,6 +56,14 @@ MOTIVO_LIMITE_INTENTOS = "limite_intentos"
 MOTIVO_CONTRASENA_DEBIL = "contrasena_debil"
 MOTIVO_CONTRASENA_IGUAL = "contrasena_igual_a_la_actual"
 MOTIVO_SESIONES_NO_CERRADAS = "sesiones_no_cerradas"
+MOTIVO_EMAIL_CAMBIADO = "email_cambiado"
+MOTIVO_EMAIL_INVALIDO = "email_invalido"
+MOTIVO_EMAIL_IGUAL = "email_igual_al_actual"
+MOTIVO_EMAIL_EN_USO = "email_en_uso"
+MOTIVO_LIMITE_SOLICITUDES_EMAIL = "limite_solicitudes_email"
+MOTIVO_SOLICITUD_EMAIL_INVALIDA = "solicitud_email_invalida"
+MOTIVO_SOLICITUD_EMAIL_VENCIDA = "solicitud_email_vencida"
+MOTIVO_SOLICITUD_EMAIL_USADA = "solicitud_email_usada"
 
 
 def cambio_permisos(sesion: Any, staff_id: uuid.UUID, motivo: str) -> None:

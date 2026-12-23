@@ -107,6 +107,14 @@ async def borrar(conn: Any, tenant_id: uuid.UUID, sesion_id: uuid.UUID, ficha_id
 
     Antes toma la fila de la sesión: si otro borrado con la misma sesión ya terminó (o la sesión se revocó mientras
     tanto) no queda nada que borrar y devuelve `False` sin tocar la ficha ni auditar de nuevo; quien llama responde 401.
+
+    Los turnos con evento se leen y se encolan por lotes de `LOTE_TURNOS_CON_EVENTO`, ordenados por id y avanzando
+    desde el último id leído: ninguno se salta ni se repite aunque la persona tenga muchos, y no hay un máximo de
+    turnos ni de lotes (la lectura termina con el primer lote incompleto, o vacío si el total es múltiplo del
+    tamaño). Todo ocurre en la transacción de quien llama: si falla la lectura de un lote o el encolado de un turno,
+    la excepción sube tal cual, la transacción se deshace entera (no queda nada encolado ni anonimizado, la sesión
+    sigue valiendo) y reintentar vuelve a empezar desde el primer lote. Dos borrados de personas distintas del mismo
+    negocio a la vez no se pisan: cada uno lee solo los turnos de su ficha.
     """
     if await conn.fetchrow(sql.SQL_BLOQUEAR_SESION, sesion_id, tenant_id) is None:
         return False

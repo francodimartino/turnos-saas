@@ -847,3 +847,107 @@ async def test_borrar_no_encola_turnos_de_la_misma_ficha_en_otro_negocio():
     assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
     assert [f["params"]["booking_id"] for f in pool.conn.reservas.outbox] == [str(propio["id"])]
     assert str(ajeno["id"]) not in str(pool.conn.reservas.outbox)
+
+
+# --- Los lotes: bordes, consultas hechas y falla de un lote intermedio -----------------------------------------------
+
+
+def _contar_consultas_de_lotes(pool):
+    """Cuenta cuántas veces se consulta un lote de turnos con evento, y devuelve el contador."""
+    original = pool.conn.fetch
+    contador = {"consultas": 0}
+
+    async def contando(sql, *args):
+        if sql == consultas_datos.SQL_TURNOS_CON_EVENTO:
+            contador["consultas"] += 1
+        return await original(sql, *args)
+
+    pool.conn.fetch = contando  # type: ignore[method-assign]
+    return contador
+
+
+@pytest.mark.parametrize(
+    ("cantidad", "consultas"),
+    [(0, 1), (1, 1), (499, 1), (500, 2), (501, 2), (1000, 3), (1001, 3), (1200, 3)],
+)
+async def test_borrar_consulta_un_lote_mas_cuando_el_ultimo_viene_lleno(cantidad, consultas):
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    ficha = _ficha(pool)
+    propios = [_turno_con_evento(pool, ficha, f"evento-{i}") for i in range(cantidad)]
+    contador = _contar_consultas_de_lotes(pool)
+    assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
+    assert contador["consultas"] == consultas
+    encolados = [f["params"]["booking_id"] for f in pool.conn.reservas.outbox]
+    assert len(encolados) == cantidad and set(encolados) == {str(t["id"]) for t in propios}
+
+
+@pytest.mark.parametrize(("lote", "cantidad"), [(1, 0), (1, 1), (1, 3), (3, 2), (3, 3), (3, 4), (3, 9), (3, 10)])
+async def test_borrar_con_un_lote_chico_encola_cada_turno_una_vez_y_consulta_los_lotes_justos(
+    monkeypatch, lote, cantidad
+):
+    monkeypatch.setattr(consultas_datos, "LOTE_TURNOS_CON_EVENTO", lote)
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    ficha = _ficha(pool)
+    propios = [_turno_con_evento(pool, ficha, f"evento-{i}") for i in range(cantidad)]
+    contador = _contar_consultas_de_lotes(pool)
+    assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
+    assert contador["consultas"] == cantidad // lote + 1
+    encolados = [f["params"]["booking_id"] for f in pool.conn.reservas.outbox]
+    assert len(encolados) == cantidad and set(encolados) == {str(t["id"]) for t in propios}
+
+
+def _hacer_fallar_el_lote(pool, numero):
+    """Hace que la consulta del lote número `numero` (desde 1) falle una vez con la base cortada."""
+    original = pool.conn.fetch
+    estado = {"consultas": 0, "fallar": True}
+
+    async def falla(sql, *args):
+        if sql == consultas_datos.SQL_TURNOS_CON_EVENTO:
+            estado["consultas"] += 1
+            if estado["fallar"] and estado["consultas"] == numero:
+                raise ConnectionResetError("conexión cortada")
+        return await original(sql, *args)
+
+    pool.conn.fetch = falla  # type: ignore[method-assign]
+    return estado
+
+
+async def test_si_falla_un_lote_intermedio_el_borrado_se_deshace_y_al_reintentar_se_completa_sin_repetir():
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    ficha = _ficha(pool)
+    propios = [_turno_con_evento(pool, ficha, f"evento-{i}") for i in range(1200)]  # tres lotes: 500, 500 y 200
+    estado = _hacer_fallar_el_lote(pool, 2)  # el primero sale bien, el segundo falla
+
+    r = await http(app).delete(RUTA, headers=_con_origen(token))
+    # Error de dominio con su código (nunca un 500) y nada a medias: ni encolados del primer lote ni ficha anonimizada.
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "base_no_disponible"
+    assert pool.conn.reservas.outbox == []
+    assert pool.conn.acceso.anonimizados == [] and pool.conn.acceso.sesiones[0]["revocada"] is False
+
+    # La sesión sigue valiendo: reintentar completa los tres lotes, cada turno una sola vez.
+    estado["fallar"] = False
+    r = await http(app).delete(RUTA, headers=_con_origen(token))
+    assert r.status_code == 204
+    encolados = [f["params"]["booking_id"] for f in pool.conn.reservas.outbox]
+    assert len(encolados) == 1200 and set(encolados) == {str(t["id"]) for t in propios}
+    assert len(pool.conn.acceso.anonimizados) == 1
+
+
+async def test_si_falla_la_consulta_del_ultimo_lote_el_borrado_se_deshace_y_al_reintentar_se_completa():
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    ficha = _ficha(pool)
+    propios = [_turno_con_evento(pool, ficha, f"evento-{i}") for i in range(1200)]
+    estado = _hacer_fallar_el_lote(pool, 3)
+
+    r = await http(app).delete(RUTA, headers=_con_origen(token))
+    assert r.status_code == 503 and r.json()["detail"]["codigo"] == "base_no_disponible"
+    assert pool.conn.reservas.outbox == [] and pool.conn.acceso.anonimizados == []
+
+    estado["fallar"] = False
+    assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
+    encolados = [f["params"]["booking_id"] for f in pool.conn.reservas.outbox]
+    assert len(encolados) == 1200 and set(encolados) == {str(t["id"]) for t in propios}

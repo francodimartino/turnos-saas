@@ -21,11 +21,13 @@ revisión de direcciones es la segunda capa.
 
 import asyncio
 import ipaddress
+import os
 import socket
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from urllib.parse import urlsplit
 
 import httpx
+from turnos_config import ConfigInvalida, es_produccion
 
 HOSTS_EXTERNOS_FIJOS = frozenset(
     {
@@ -149,3 +151,52 @@ class TransporteSeguro(httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         await self._interno.aclose()
+
+
+def _es_loopback_http(url: str) -> bool:
+    """True si la URL es `http` hacia localhost o una IP de loopback (el entorno local de desarrollo)."""
+    try:
+        partes = urlsplit(url)
+        host = (partes.hostname or "").lower()
+    except ValueError:
+        return False
+    if partes.scheme != "http" or not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def transporte_seguro_para(
+    *urls_base: str,
+    interno: httpx.AsyncBaseTransport | None = None,
+    resolvedor: Resolvedor = _resolver_por_sistema,
+    entorno: Mapping[str, str] | None = None,
+) -> httpx.AsyncBaseTransport:
+    """Transporte por defecto de los clientes HTTP de producción: `TransporteSeguro` con los hosts de sus URL.
+
+    La lista de hosts permitidos sale de las URL base configuradas (más los fijos de `HOSTS_EXTERNOS_FIJOS`), así que
+    una URL de otro host, una IP privada o de metadatos o una redirección a otro host falla antes de enviar el pedido
+    con `httpx.UnsupportedProtocol`, que los clientes ya traducen a su error de dominio.
+
+    Única excepción: si alguna URL base es `http` hacia loopback (Supabase local en desarrollo, que la configuración
+    solo admite así), fuera de producción se devuelve el transporte real sin validar. En producción (`es_produccion`
+    sobre `entorno`, por defecto el del proceso) esa URL se rechaza con `ConfigInvalida`, sin incluirla en el mensaje.
+    """
+    real = interno if interno is not None else httpx.AsyncHTTPTransport()
+    if any(_es_loopback_http(u) for u in urls_base):
+        if es_produccion(os.environ if entorno is None else entorno):
+            raise ConfigInvalida("una URL de loopback no se admite en producción")
+        return real
+    hosts: set[str] = set()
+    for url in urls_base:
+        try:
+            host = (urlsplit(url).hostname or "").lower().rstrip(".")
+        except ValueError:
+            host = ""
+        if host:
+            hosts.add(host)
+    return TransporteSeguro(real, hosts_extra=sorted(hosts), resolvedor=resolvedor)

@@ -2,7 +2,8 @@
 
   POST /negocios/{slug}/reservas/{id}/cancelar  cancela el turno
   POST /negocios/{slug}/reservas/{id}/mover     lo mueve a `{"inicio": "<fecha y hora con zona>"}`
-  GET  /negocios/{slug}/reservas/{id}/huecos    los horarios libres para moverlo (`desde` y `hasta`, `AAAA-MM-DD`)
+  GET  /negocios/{slug}/reservas/{id}/huecos    los horarios libres para moverlo (`desde` y `hasta`, `AAAA-MM-DD`), con
+                                                `limite_alcanzado` y `ultima_fecha` como los de reservar
 
 Las tres exigen la sesión del acceso por código (la cookie de este negocio): sin ella, revocada, vencida o de otro
 negocio es 401 `sesion_invalida` y borra la cookie, antes de mirar el id, el cuerpo o los parámetros. El turno es
@@ -29,7 +30,7 @@ from web_backend.dependencias import abrir_negocio, fijar_tenant_para_logs, pool
 from web_backend.esquemas_reservas import MovimientoIn
 from web_backend.peticion import cuerpo_json, leer_cuerpo, sesion_de_la_cookie
 from web_backend.respuestas_error import errores
-from web_backend.respuestas_negocio import HuecoOut, HuecosOut
+from web_backend.respuestas_negocio import HuecoOut, HuecosMoverOut
 from web_backend.respuestas_reservas import CancelacionOut, MovimientoOut
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
@@ -43,7 +44,10 @@ LARGO_FECHA = 10  # `AAAA-MM-DD`
 
 def _http(error: cambios_turno.ErrorCambio | reservas.ErrorReserva | huecos.ErrorHuecos):
     if isinstance(error, huecos.ErrorHuecos):
-        return error_http(422, error.codigo, error.mensaje)
+        http = error_http(error.estado, error.codigo, error.mensaje)
+        if error.espera_seg is not None:
+            http.headers = {"Retry-After": str(error.espera_seg)}
+        return http
     extra = error.extra if isinstance(error, cambios_turno.ErrorCambio) else {}
     http = error_http(getattr(error, "estado", 422), error.codigo, error.mensaje, **extra)
     espera = getattr(error, "espera_seg", None)
@@ -120,7 +124,7 @@ def _fecha(request: Request, nombre: str):
 
 @router.get(
     "/negocios/{slug}/reservas/{reserva_id}/huecos",
-    response_model=HuecosOut,
+    response_model=HuecosMoverOut,
     responses=errores(401, 409, cambio_de_turno=True),
 )
 async def horarios_para_mover(slug: Slug, reserva_id: str, request: Request, pool: Pool, reloj: Reloj):
@@ -131,10 +135,14 @@ async def horarios_para_mover(slug: Slug, reserva_id: str, request: Request, poo
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
                 sesion = await sesion_de_la_cookie(conn, request, resuelto)
                 turno_id = cambios_turno.parsear_id(reserva_id)
-                acotado = huecos.armar_rango(_fecha(request, "desde"), _fecha(request, "hasta"), ahora)
-                if acotado.rango is None:
-                    raise huecos.FechaFueraDeRango
-                rango: Ventana = acotado.rango
+                desde, hasta = _fecha(request, "desde"), _fecha(request, "hasta")
+                hoy = huecos.validar_rango(desde, hasta, ahora)
+                dias = await huecos.anticipacion_del_negocio(conn, resuelto.tenant_id)
+                acotado = huecos.acotar_rango(desde, hasta, hoy, dias)
+                # Si el pedido empieza después del último día consultable no hay nada que calcular, pero el turno se
+                # valida igual (propio, vigente, dentro del plazo) mirando ese último día: la respuesta no cambia
+                # según el turno sea o no de la persona.
+                rango: Ventana = acotado.rango or huecos.ventana_del_dia(acotado.ultima_fecha)
                 libres = await cambios_turno.horarios_para_mover(
                     conn,
                     tenant_id=resuelto.tenant_id,
@@ -143,6 +151,13 @@ async def horarios_para_mover(slug: Slug, reserva_id: str, request: Request, poo
                     rango=rango,
                     ahora=ahora,
                 )
+                if acotado.rango is None:
+                    libres = []
         except (cambios_turno.ErrorCambio, huecos.ErrorHuecos) as error:
             raise _http(error) from None
-    return HuecosOut(zona_horaria=str(ZONA_HORARIA), huecos=[HuecoOut(inicio=h.inicio, fin=h.fin) for h in libres])
+    return HuecosMoverOut(
+        zona_horaria=str(ZONA_HORARIA),
+        huecos=[HuecoOut(inicio=h.inicio, fin=h.fin) for h in libres],
+        limite_alcanzado=acotado.limite_alcanzado,
+        ultima_fecha=acotado.ultima_fecha.isoformat(),
+    )

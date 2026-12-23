@@ -40,7 +40,7 @@ from dashboard_backend.tests.soporte import app_de_prueba as app_panel
 from dashboard_backend.tests.soporte import http as http_panel
 from dashboard_backend.tests.soporte import token as token_panel
 from fastapi import FastAPI
-from platform_auth import ErrorFactoresMfa, ErrorInvitacion, Permiso
+from platform_auth import ErrorCambioEmail, ErrorFactoresMfa, ErrorInvitacion, Permiso
 from soporte_matriz_autorizacion import (
     CODIGOS_DE_RECHAZO,
     ROLES,
@@ -129,11 +129,30 @@ class _ConnPanelConPermisos(ConnPanel):
 class _AdminFalso:
     def __init__(self) -> None:
         self.falla: BaseException | None = None
+        self.falla_cambio: BaseException | None = None
 
     async def invitar_por_email(self, email, nombre=None):
         if self.falla is not None:
             raise self.falla
         return uuid.uuid4()
+
+    async def cambiar_email(self, auth_user_id, email_nuevo):
+        if self.falla_cambio is not None:
+            raise self.falla_cambio
+
+
+class _CorreoPanel:
+    """Cliente de email del panel de prueba: no envía nada; falla si se le pide."""
+
+    def __init__(self) -> None:
+        self.falla: BaseException | None = None
+
+    async def enviar(self, *_args, **_kwargs):
+        if self.falla is not None:
+            raise self.falla
+
+    async def cerrar(self):
+        return None
 
 
 class _Almacenamiento:
@@ -168,6 +187,8 @@ class ServicioPanel:
         )
         self.supabase.responder("POST", "/auth/v1/token", 200, sesion_json())
         self.app.state.cliente_admin = self.admin
+        self.correo = _CorreoPanel()
+        self.app.state.cliente_email = self.correo
         self.tenant = uuid.uuid4()
         self.negocio = "A"
 
@@ -185,7 +206,7 @@ class ServicioPanel:
             llamadas.append(Llamada("staff_con_todos_menos_ese", "staff", sin_el_permiso=True))
         return llamadas
 
-    FALLAS = ("base", "almacenamiento", "proveedor_de_auth", "invitaciones")
+    FALLAS = ("base", "almacenamiento", "proveedor_de_auth", "invitaciones", "email", "cambio_email")
 
     @contextmanager
     def base_que_rechaza_datos(self):
@@ -212,12 +233,18 @@ class ServicioPanel:
             self.supabase.fallar_red("POST", "/auth/v1/logout")
         elif tipo == "invitaciones":
             self.admin.falla = ErrorInvitacion("el proveedor no responde", reintentable=True)
+        elif tipo == "email":
+            self.correo.falla = ErrorEmail(estado_http=502)
+        elif tipo == "cambio_email":
+            self.admin.falla_cambio = ErrorCambioEmail("el proveedor no responde", reintentable=True)
         try:
             yield
         finally:
             self.pool.conn.falla = None
             self.almacenamiento.cortado = False
             self.admin.falla = None
+            self.admin.falla_cambio = None
+            self.correo.falla = None
             self.supabase.responder("POST", "/auth/v1/token", 200, sesion_json())
             for ruta in ("/auth/v1/factors", "/auth/v1/verify", "/auth/v1/logout"):
                 self.supabase.rutas.pop(("POST", ruta), None)
