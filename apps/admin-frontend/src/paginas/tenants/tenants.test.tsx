@@ -410,22 +410,22 @@ describe("ficha: credencial de Telegram", () => {
     const campo = await screen.findByLabelText(/Token del bot/);
     expect(campo).toHaveAttribute("type", "password");
     await usuario.type(campo, "123456:ABC-super-secreto");
-    await usuario.type(screen.getByLabelText(/Secreto del webhook/), "mi_secreto-1_largo-suficiente-xyz0123");
+    await usuario.type(screen.getByLabelText(/Secreto del webhook/), "mi_secreto-1_largo-suficiente-xyz0123-aaaaaaaaaaaaaaaaaaaaaaaaaaa");
     await usuario.click(screen.getByRole("button", { name: "Guardar credencial" }));
 
     expect(await screen.findByText(/Credencial guardada/)).toBeInTheDocument();
     expect(screen.getByText("11111111-2222-3333-4444-555555555555")).toBeInTheDocument();
-    expect(screen.getByText("mi_secreto-1_largo-suficiente-xyz0123")).toBeInTheDocument();
+    expect(screen.getByText("mi_secreto-1_largo-suficiente-xyz0123-aaaaaaaaaaaaaaaaaaaaaaaaaaa")).toBeInTheDocument();
     expect(screen.getByText(/Copialo ahora/)).toBeInTheDocument();
     const cuerpo = backend.llamadas.find((l) => l.clave === CLAVE_PUT)?.cuerpo as { secret: string };
-    expect(JSON.parse(cuerpo.secret)).toEqual({ bot_token: "123456:ABC-super-secreto", webhook_secret: "mi_secreto-1_largo-suficiente-xyz0123" });
+    expect(JSON.parse(cuerpo.secret)).toEqual({ bot_token: "123456:ABC-super-secreto", webhook_secret: "mi_secreto-1_largo-suficiente-xyz0123-aaaaaaaaaaaaaaaaaaaaaaaaaaa" });
     expect(screen.getByLabelText(/Token del bot/)).toHaveValue("");
     expect(screen.getByLabelText(/Secreto del webhook/)).toHaveValue("");
     expect(container.innerHTML).not.toContain("super-secreto");
     expect(screen.getByRole("button", { name: "Guardar credencial" })).toBeDisabled();
   });
 
-  it("genera un secreto aleatorio de 32+ caracteres válidos cuando el campo queda vacío", async () => {
+  it("genera un secreto aleatorio de 64+ caracteres válidos cuando el campo queda vacío", async () => {
     const { backend } = montarFicha([RESPUESTA_PUT]);
     const usuario = userEvent.setup();
     await usuario.type(await screen.findByLabelText(/Token del bot/), "123456:ABCdef");
@@ -434,8 +434,24 @@ describe("ficha: credencial de Telegram", () => {
     await screen.findByText(/Credencial guardada/);
     const cuerpo = backend.llamadas.find((l) => l.clave === CLAVE_PUT)?.cuerpo as { secret: string };
     const { webhook_secret } = JSON.parse(cuerpo.secret) as { webhook_secret: string };
-    expect(webhook_secret).toMatch(/^[A-Za-z0-9_-]{32,}$/);
+    expect(webhook_secret).toMatch(/^[A-Za-z0-9_-]{64,}$/);
     expect(screen.getByText(webhook_secret)).toBeInTheDocument();
+  });
+
+  it("valida el borde del secreto del webhook: 63 caracteres se rechazan y 64 se envían", async () => {
+    const { backend } = montarFicha([RESPUESTA_PUT]);
+    const usuario = userEvent.setup();
+    await usuario.type(await screen.findByLabelText(/Token del bot/), "123456:ABCdef");
+    await usuario.type(screen.getByLabelText(/Secreto del webhook/), "a".repeat(63));
+    await usuario.click(screen.getByRole("button", { name: "Guardar credencial" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/entre 64 y 256/);
+    expect(backend.llamadas.some((l) => l.clave === CLAVE_PUT)).toBe(false);
+
+    await usuario.type(screen.getByLabelText(/Secreto del webhook/), "a");
+    await usuario.click(screen.getByRole("button", { name: "Guardar credencial" }));
+    await screen.findByText(/Credencial guardada/);
+    const cuerpo = backend.llamadas.find((l) => l.clave === CLAVE_PUT)?.cuerpo as { secret: string };
+    expect((JSON.parse(cuerpo.secret) as { webhook_secret: string }).webhook_secret).toHaveLength(64);
   });
 
   it("rechaza un token mal formado sin llamar al backend", async () => {

@@ -141,9 +141,9 @@ module = ["asyncpg", "asyncpg.*"]
 ignore_missing_imports = true
 
 # PyYAML no trae tipos y types-PyYAML no se agrega solo para esto (scripts/verificar_arranque.py y tests).
-# git_aislado: helper de tests/ que pytest resuelve por rootdir (sin paquete); mypy no lo ve.
+# git_aislado y soporte_matriz_autorizacion: helpers de tests/ que pytest resuelve por rootdir (sin paquete); mypy no los ve.
 [[tool.mypy.overrides]]
-module = ["yaml", "tzdata", "tzdata.*", "git_aislado"]
+module = ["yaml", "tzdata", "tzdata.*", "git_aislado", "soporte_matriz_autorizacion"]
 ignore_missing_imports = true
 
 # Tests: los dobles de prueba (fakes de asyncpg/httpx/Supabase, dicts de Config armados con **kwargs, módulos de
