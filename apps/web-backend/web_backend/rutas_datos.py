@@ -6,8 +6,8 @@
 Los dos exigen una sesión vigente de este negocio (401 `sesion_invalida`, que borra la cookie) y, además, un código
 verificado hace menos de 10 minutos: el del ingreso o el de `POST /negocios/{slug}/sesion/reautenticar`. Sin esa
 verificación reciente responden 403 `requiere_codigo_reciente`; la sesión sigue valiendo. La ficha es siempre la de la
-sesión: ningún dato del pedido elige de quién se leen o se borran los datos. El borrado repetido es un 401, porque la
-sesión desapareció con la ficha. Si la base no puede
+sesión: ningún dato del pedido elige de quién se leen o se borran los datos. El borrado repetido, también
+si es simultáneo, es un 401, porque la sesión desapareció con la ficha. Si la base no puede
 pseudonimizar el canal de chat de la ficha, 503 `borrado_no_disponible` y no se toca nada.
 `DELETE` exige `Origin` propio como cualquier método que escribe (`MiddlewareOrigen`).
 """
@@ -86,7 +86,9 @@ async def borrar_mis_datos(slug: Slug, request: Request, pool: Pool):
         try:
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
                 sesion = await _sesion_con_verificacion_reciente(conn, request, resuelto.tenant_id)
-                await datos_propios.borrar(conn, resuelto.tenant_id, sesion.end_customer_id)
+                if not await datos_propios.borrar(conn, resuelto.tenant_id, sesion.id, sesion.end_customer_id):
+                    # Otro borrado con esta misma sesión terminó primero: la sesión ya no existe.
+                    raise sin_sesion(resuelto.tenant_id)
         except asyncpg.CheckViolationError as error:
             # Sin la clave de Vault la función no puede pseudonimizar el canal de chat y falla cerrada: la transacción
             # se deshace, la ficha queda entera y la sesión sigue. Nada de lo recibido ni de la persona va al log.

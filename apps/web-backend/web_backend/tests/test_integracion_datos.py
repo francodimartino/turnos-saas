@@ -5,6 +5,7 @@ la columna nueva, `anonymize_end_customer` (con el actor `web`, los turnos futur
 la auditoría y el aislamiento entre negocios con dos tenants.
 """
 
+import asyncio
 import json
 import secrets
 from contextlib import asynccontextmanager
@@ -544,3 +545,65 @@ async def test_sin_la_clave_de_vault_el_borrado_es_503_y_no_deja_la_ficha_a_medi
     # La conexión sigue sana y la sesión vale: con la clave puesta de nuevo, el borrado funciona.
     async with _clave_de_canales(db_superuser, presente=True):
         assert (await cliente.delete(ruta, headers=_con_origen(token, tenant))).status_code == 204
+
+
+@pytest.mark.parametrize("pedidos", [2, 6])
+async def test_borrados_simultaneos_con_la_misma_sesion_uno_completa_y_el_resto_es_401_con_una_sola_auditoria(
+    servicio, escenario, db_superuser, pedidos
+):
+    slug, tenant = escenario["slug_a"], escenario["a"]
+    try:
+        token = await _abrir_sesion(servicio, slug, tenant)
+        ficha = await _ficha(db_superuser, tenant)
+        await _turnos_confirmados(db_superuser, tenant, ficha, 40)
+        ruta = f"/negocios/{slug}/mis-datos"
+        respuestas = await asyncio.gather(
+            *(http(servicio).delete(ruta, headers=_con_origen(token, tenant)) for _ in range(pedidos))
+        )
+        estados = sorted(r.status_code for r in respuestas)
+        assert estados == [204] + [401] * (pedidos - 1)
+        for r in respuestas:
+            assert _borrada(r, tenant)
+            if r.status_code == 401:
+                assert r.json()["detail"]["codigo"] == "sesion_invalida"
+        assert (
+            await db_superuser.fetchval(
+                "select count(*) from public.audit_log where action = 'anonymize_end_customer' and entity_id = $1",
+                ficha,
+            )
+            == 1
+        )
+        assert await db_superuser.fetchval("select count(*) from public.sesiones_web where tenant_id = $1", tenant) == 0
+        # Los turnos se encolaron una sola vez: el borrado repetido no duplica nada.
+        assert (
+            await db_superuser.fetchval(
+                "select count(*) from public.notification_outbox "
+                "where tenant_id = $1 and template = 'sincronizacion_calendar'",
+                tenant,
+            )
+            == 40
+        )
+    finally:
+        await _borrar(db_superuser, "delete from public.notification_outbox where tenant_id = $1", tenant)
+        for tabla in TABLAS_DE_LA_AGENDA:
+            await _borrar(db_superuser, f"delete from public.{tabla} where tenant_id = $1", tenant)
+
+
+async def test_borrar_con_una_sesion_inexistente_es_401_y_repetir_el_borrado_sigue_siendo_401(
+    servicio, escenario, db_superuser
+):
+    slug, tenant = escenario["slug_a"], escenario["a"]
+    token = await _abrir_sesion(servicio, slug, tenant)
+    cliente = http(servicio)
+    ruta = f"/negocios/{slug}/mis-datos"
+    assert (await cliente.delete(ruta, headers=_con_origen(token, tenant))).status_code == 204
+    for _ in range(2):
+        r = await cliente.delete(ruta, headers=_con_origen(token, tenant))
+        assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida" and _borrada(r, tenant)
+    desconocido = secrets.token_urlsafe(32)
+    r = await cliente.delete(ruta, headers=_con_origen(desconocido, tenant))
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "sesion_invalida"
+    assert (
+        await db_superuser.fetchval("select count(*) from public.audit_log where action = 'anonymize_end_customer'")
+        == 1
+    )
