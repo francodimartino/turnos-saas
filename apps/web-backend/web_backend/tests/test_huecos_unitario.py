@@ -67,6 +67,8 @@ async def test_reutiliza_calcular_huecos_con_el_rango_en_hora_local_y_la_anticip
     assert r.json() == {
         "zona_horaria": "America/Argentina/Buenos_Aires",
         "huecos": [{"inicio": "2026-11-03T10:00:00-03:00", "fin": "2026-11-03T10:30:00-03:00"}],
+        "limite_alcanzado": False,
+        "ultima_fecha": "2027-01-31",
     }
     ((conn, profesional, servicio, rango, kw),) = calculo.llamadas
     assert conn is pool.conn
@@ -126,7 +128,6 @@ async def test_un_servicio_o_profesional_que_no_se_puede_reservar_da_404(calculo
         ("2026-11-02", "2026-12-03", "rango_demasiado_grande"),  # 32 días
         ("2026-11-01", "2026-11-03", "fecha_fuera_de_rango"),  # empieza antes de hoy
         ("2026-10-01", "2026-10-02", "fecha_fuera_de_rango"),
-        ("2027-01-30", "2027-02-01", "fecha_fuera_de_rango"),  # termina más allá de hoy + 90 días
         ("2026-02-30", "2026-03-01", "fecha_invalida"),
         ("2026-13-01", "2026-13-02", "fecha_invalida"),
     ],
@@ -149,8 +150,74 @@ async def test_el_rango_maximo_de_31_dias_y_el_horizonte_de_90_se_aceptan(calcul
 def test_hoy_se_mide_en_la_zona_del_negocio_no_en_utc():
     # 01:30 UTC del 3 de noviembre es todavía el 2 de noviembre (22:30) en Buenos Aires: ese día aún es "hoy".
     ahora = datetime(2026, 11, 3, 1, 30, tzinfo=UTC)
-    rango = huecos.armar_rango(huecos.parsear_fecha("2026-11-02"), huecos.parsear_fecha("2026-11-02"), ahora)
-    assert rango == Ventana(local(2026, 11, 2), local(2026, 11, 3))
+    acotado = huecos.armar_rango(huecos.parsear_fecha("2026-11-02"), huecos.parsear_fecha("2026-11-02"), ahora)
+    assert acotado.rango == Ventana(local(2026, 11, 2), local(2026, 11, 3))
+
+
+# --- Ventana posterior hasta el límite de anticipación ------------------------------------------------------------
+# AHORA es el 2 de noviembre de 2026: el último día consultable (hoy + 90 días) es el 31 de enero de 2027.
+
+
+async def test_justo_en_el_limite_se_pide_el_ultimo_dia_y_se_avisa_que_es_el_final(calculo):
+    r, _ = await pedir(desde="2027-01-31", hasta="2027-01-31")
+    assert r.status_code == 200
+    cuerpo = r.json()
+    assert cuerpo["limite_alcanzado"] is True and cuerpo["ultima_fecha"] == "2027-01-31"
+    assert calculo.llamadas[0][3] == Ventana(local(2027, 1, 31), local(2027, 2, 1))
+
+
+async def test_un_dia_antes_del_limite_todavia_quedan_fechas(calculo):
+    r, _ = await pedir(desde="2027-01-30", hasta="2027-01-30")
+    assert r.status_code == 200 and r.json()["limite_alcanzado"] is False
+
+
+async def test_un_dia_despues_del_limite_responde_vacio_con_fin_sin_calcular(calculo):
+    r, _ = await pedir(desde="2027-02-01", hasta="2027-02-01")
+    assert r.status_code == 200
+    assert r.json() == {
+        "zona_horaria": "America/Argentina/Buenos_Aires",
+        "huecos": [],
+        "limite_alcanzado": True,
+        "ultima_fecha": "2027-01-31",
+    }
+    assert calculo.llamadas == []
+
+
+async def test_una_ventana_parcial_se_recorta_al_limite(calculo):
+    r, _ = await pedir(desde="2027-01-30", hasta="2027-03-01")  # 31 días: los dos últimos entran, el resto no
+    assert r.status_code == 200 and r.json()["limite_alcanzado"] is True
+    assert calculo.llamadas[0][3] == Ventana(local(2027, 1, 30), local(2027, 2, 1))
+
+
+async def test_la_ventana_siguiente_a_una_pagina_completa_empieza_el_dia_despues(calculo):
+    # Primera página: del 2 de noviembre al 2 de diciembre (31 días); la siguiente empieza el 3 de diciembre.
+    r, _ = await pedir(desde="2026-12-03", hasta="2027-01-02")
+    assert r.status_code == 200 and r.json()["limite_alcanzado"] is False
+    assert calculo.llamadas[0][3] == Ventana(local(2026, 12, 3), local(2027, 1, 3))
+
+
+@pytest.mark.parametrize("desde", ["9999-12-31", "2100-01-01", "2027-02-01"])
+async def test_una_fecha_remota_nunca_termina_en_500(calculo, desde):
+    r, _ = await pedir(desde=desde, hasta=desde)
+    assert r.status_code == 200 and r.json()["huecos"] == []
+    assert r.json()["limite_alcanzado"] is True
+
+
+async def test_una_ventana_remota_demasiado_grande_se_sigue_rechazando(calculo):
+    r, _ = await pedir(desde="2027-02-01", hasta="2027-04-01")
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "rango_demasiado_grande"
+
+
+async def test_una_fecha_pasada_se_rechaza_aunque_la_ventana_llegue_al_limite(calculo):
+    r, _ = await pedir(desde="2026-11-01", hasta="2026-12-01")
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "fecha_fuera_de_rango"
+
+
+async def test_mas_alla_del_limite_un_servicio_inexistente_sigue_dando_404(calculo):
+    app, pool = app_de_prueba()
+    pool.conn.par_reservable = False
+    r = await http(app).get("/negocios/sol/huecos", params=consulta(desde="2027-02-01", hasta="2027-02-01"))
+    assert r.status_code == 404 and r.json()["detail"]["codigo"] == "no_encontrado"
 
 
 # --- Entrada: formato y tope de tamaño ---------------------------------------------------------------------------
