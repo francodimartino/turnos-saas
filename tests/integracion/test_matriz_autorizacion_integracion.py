@@ -276,3 +276,157 @@ async def test_cada_cliente_web_ve_solo_lo_suyo_y_el_rechazo_no_trae_datos(servi
         assert not any(m in r.text for m in marcas), ruta
     r = await http_web(servicio_web).get(f"/negocios/{esc['slug_a']}/mis-turnos", headers=_cookie(ana, esc["a"]))
     assert r.status_code == 200 and turno in r.text
+
+
+# --- Fugas entre negocios: ninguna respuesta (de error o de lectura) trae datos del otro -----------------------------
+
+
+async def _alta_con_marcas(cliente, cabeceras, etiqueta: str) -> dict:
+    """Crea un servicio, un profesional y un cliente con nombres, teléfono e ids reconocibles; devuelve sus marcas."""
+    telefono = "+54911555" + str(secrets.randbelow(10**5)).zfill(5)
+    nombres = {"servicio": f"Servicio {etiqueta} {uuid.uuid4().hex[:6]}", "profesional": f"Profesional {etiqueta}"}
+    r = await cliente.post(
+        "/servicios", json={"name": nombres["servicio"], "duration_minutes": 30, "price": 1000}, headers=cabeceras
+    )
+    assert r.status_code == 201, r.text
+    servicio = r.json()["id"]
+    r = await cliente.post("/profesionales", json={"name": nombres["profesional"]}, headers=cabeceras)
+    assert r.status_code == 201, r.text
+    profesional = r.json()["id"]
+    nombre_cliente = f"Cliente {etiqueta} {uuid.uuid4().hex[:6]}"
+    r = await cliente.post("/clientes", json={"phone": telefono, "name": nombre_cliente}, headers=cabeceras)
+    assert r.status_code == 201, r.text
+    cliente_id = r.json()["id"]
+    return {
+        "ids": {
+            "servicio_id": servicio,
+            "profesional_id": profesional,
+            "professional_id": profesional,
+            "cliente_id": cliente_id,
+        },
+        "marcas": (*nombres.values(), nombre_cliente, telefono, servicio, profesional, cliente_id),
+    }
+
+
+async def test_el_panel_nunca_devuelve_datos_del_otro_negocio_en_lecturas_ni_en_errores(conectar_como, escenario_panel):
+    conn = await conectar_como("dashboard_service")
+    app, _, _ = app_panel(pool=_PoolDeUnaConexion(conn), almacenamiento=_almacenamiento())
+    app.state.cliente_admin = _AdminFalso()
+    cliente = http_panel(app)
+    esc = escenario_panel
+    cab = {
+        "a": _cabeceras_panel(esc, "owner_a", "a"),
+        "b": _cabeceras_panel(esc, "owner_b", "b"),
+    }
+    datos = {"a": await _alta_con_marcas(cliente, cab["a"], "A"), "b": await _alta_con_marcas(cliente, cab["b"], "B")}
+    # Quienes llaman desde A: el owner y cada staff con un solo permiso; desde B, su owner.
+    quienes = {
+        "a": [("owner_a", "a")] + [(f"solo_{p}", "a") for p in PERMISOS] + [("sin_permisos", "a")],
+        "b": [("owner_b", "b")],
+    }
+    fallas = []
+    for de, otro in (("a", "b"), ("b", "a")):
+        ajenas = datos[otro]["marcas"]
+        for usuario, tenant in quienes[de]:
+            cabeceras = _cabeceras_panel(esc, usuario, tenant)
+            for clave, entrada in sorted(endpoints_de_la_matriz("dashboard-backend").items()):
+                metodo = clave.split(" ", 1)[0]
+                nombres = re.findall(r"\{([^}]+)\}", clave)
+                con_ids_ajenos = any(n in datos[otro]["ids"] for n in nombres)
+                if metodo != "GET" and not con_ids_ajenos:
+                    continue  # sin un id ajeno de por medio, una escritura no lee ni toca lo del otro negocio
+                if "anonimo" in entrada["acceso"] and clave != "GET /health" and metodo != "GET":
+                    continue
+                pedido = pedido_de(
+                    app,
+                    clave,
+                    {n: datos[otro]["ids"][n] for n in nombres if n in datos[otro]["ids"]},
+                    entrada.get("cuerpo"),
+                )
+                r = await cliente.request(
+                    metodo, pedido["url"], params=pedido["params"], json=pedido["json"], headers=cabeceras
+                )
+                if any(m in r.text for m in ajenas):
+                    fallas.append(f"{usuario} {clave}: la respuesta {r.status_code} trae datos del otro negocio")
+                if con_ids_ajenos and r.status_code not in (*CODIGOS_DE_RECHAZO, 422):
+                    fallas.append(f"{usuario} {clave}: sobre un id ajeno dio {r.status_code}")
+    assert not fallas, "\n".join(fallas)
+    # Lo propio sigue siendo visible: la prueba no es vacía.
+    r = await cliente.get("/servicios", headers=cab["a"])
+    assert datos["a"]["ids"]["servicio_id"] in r.text and datos["b"]["ids"]["servicio_id"] not in r.text
+    r = await cliente.get("/servicios", headers=cab["b"])
+    assert datos["b"]["ids"]["servicio_id"] in r.text and datos["a"]["ids"]["servicio_id"] not in r.text
+
+
+async def test_la_web_nunca_devuelve_datos_del_otro_negocio_en_lecturas_ni_en_errores(servicio, escenario):
+    esc = escenario
+    sufijo = uuid.uuid4().hex[:8]
+    email_a, email_b = f"ana-{sufijo}@ejemplo.test", f"beto-{sufijo}@ejemplo.test"
+    ana = await _res._sesion(servicio, esc, email_a)
+    beto = await _res._sesion(servicio, esc, email_b, slug=esc["slug_b"], tenant=esc["b"])
+    r = await _res._reservar(servicio, esc, ana)
+    assert r.status_code == 201, r.text
+    turno_a = r.json()["id"]
+    r = await _res._reservar(
+        servicio,
+        esc,
+        beto,
+        slug=esc["slug_b"],
+        tenant=esc["b"],
+        servicio_id=str(esc["servicio_b"]),
+        profesional_id=str(esc["profesional_b"]),
+    )
+    assert r.status_code == 201, r.text
+    turno_b = r.json()["id"]
+    marcas = {
+        "a": (
+            "Estética Sol",
+            esc["slug_a"],
+            str(esc["a"]),
+            str(esc["servicio_a"]),
+            str(esc["profesional_a"]),
+            email_a,
+            turno_a,
+        ),
+        "b": (
+            "Barbería Luna",
+            esc["slug_b"],
+            str(esc["b"]),
+            str(esc["servicio_b"]),
+            str(esc["profesional_b"]),
+            email_b,
+            turno_b,
+        ),
+    }
+    cliente = http_web(servicio)
+    lunes = _res._proximo_lunes()
+    lecturas = ("", "/sesion", "/mis-turnos", "/mis-datos", f"/huecos?desde={lunes}&hasta={lunes}")
+    fallas = []
+    # Cada cliente lee lo suyo (el negocio, la sesión, sus turnos, sus datos y los horarios) sin nada del otro negocio.
+    for de, otro, galleta, tenant, slug in (
+        ("a", "b", ana, esc["a"], esc["slug_a"]),
+        ("b", "a", beto, esc["b"], esc["slug_b"]),
+    ):
+        for lectura in lecturas:
+            r = await cliente.get(f"/negocios/{slug}{lectura}", headers=_cookie(galleta, tenant))
+            if r.status_code >= 500:
+                fallas.append(f"{de} {lectura}: {r.status_code}")
+            if any(m in r.text for m in marcas[otro]):
+                fallas.append(f"{de} {lectura}: trae datos del otro negocio")
+        # Con la sesión de un negocio contra el otro (con el nombre de cookie de cualquiera de los dos): 401 sin datos.
+        slug_otro = esc[f"slug_{otro}"]
+        for lectura in lecturas[1:4]:
+            for nombre_tenant in (tenant, esc[otro]):
+                r = await cliente.get(f"/negocios/{slug_otro}{lectura}", headers=_cookie(galleta, nombre_tenant))
+                if r.status_code != 401 or any(m in r.text for m in (*marcas["a"], *marcas["b"])):
+                    fallas.append(f"{de} cruzada {lectura}: {r.status_code} {r.text[:80]}")
+    # El turno del otro negocio no existe de este lado: el error es el mismo que para un id cualquiera.
+    for accion in ("cancelar", "mover"):
+        r = await cliente.post(
+            f"/negocios/{esc['slug_a']}/reservas/{turno_b}/{accion}",
+            json={"inicio": _res._inicio("11:00")},
+            headers={**_encabezados(), **_cookie(ana, esc["a"])},
+        )
+        if r.status_code != 404 or any(m in r.text for m in marcas["b"]):
+            fallas.append(f"ana {accion} del turno de B: {r.status_code}")
+    assert not fallas, "\n".join(fallas)

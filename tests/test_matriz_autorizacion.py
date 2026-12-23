@@ -12,15 +12,18 @@ Las pruebas con la base real y los roles de Postgres están en
 `tests/integracion/test_matriz_autorizacion_integracion.py`.
 """
 
+import asyncio
 import json
 import re
 import secrets
 import uuid
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.cookies import SimpleCookie
 from typing import Any
 
+import asyncpg
 import httpx
 import pytest
 from dashboard_backend.tests.soporte import ORIGEN as ORIGEN_PANEL
@@ -30,19 +33,23 @@ from dashboard_backend.tests.soporte import app_de_prueba as app_panel
 from dashboard_backend.tests.soporte import http as http_panel
 from dashboard_backend.tests.soporte import token as token_panel
 from fastapi import FastAPI
-from platform_auth import Permiso
+from platform_auth import ErrorInvitacion, Permiso
 from soporte_matriz_autorizacion import (
     CODIGOS_DE_RECHAZO,
     ROLES,
     cargar_matriz,
+    casos_limite,
     diferencias,
     endpoints_de,
     endpoints_de_la_matriz,
+    es_error_de_dominio,
     pedido_de,
+    recibe_entradas,
     sin_datos,
 )
 from turnos_almacenamiento import ClienteAlmacenamiento
-from turnos_proteccion_login import ConfigIp
+from turnos_email import ErrorEmail
+from turnos_proteccion_login import ConfigIp, TurnstileNoDisponible
 from web_backend import cookie_sesion
 from web_backend.tests.soporte import ORIGEN as ORIGEN_WEB
 from web_backend.tests.soporte import TENANT_A, TENANT_B
@@ -71,8 +78,31 @@ class _ConnPanelConPermisos(ConnPanel):
     def __init__(self) -> None:
         super().__init__()
         self.permisos: frozenset[str] = frozenset()
+        self.falla: BaseException | None = None  # la base se cae: toda consulta levanta esto
+        # La base rechaza el dato con un `check` (como las duraciones, precios y rangos reales): solo las escrituras
+        # y búsquedas que el doble no sabe contestar.
+        self.rechaza_datos = False
+
+    async def execute(self, sql, *args):
+        if self.falla is not None:
+            raise self.falla
+        return await super().execute(sql, *args)
+
+    async def fetch(self, sql, *args):
+        if self.falla is not None:
+            raise self.falla
+        if sql.strip() == "select key from public.permissions":
+            return [{"key": clave} for clave in self.catalogo_permisos]
+        return await super().fetch(sql, *args)
+
+    async def fetchval(self, sql, *args):
+        if self.falla is not None:
+            raise self.falla
+        return await super().fetchval(sql, *args)
 
     async def fetchrow(self, sql, *args):
+        if self.falla is not None:
+            raise self.falla
         if "u.is_owner, u.is_active" in sql and "exists" in sql:
             clave = getattr(args[2], "value", args[2]) if len(args) > 2 else None
             return {
@@ -80,23 +110,37 @@ class _ConnPanelConPermisos(ConnPanel):
                 "is_active": True,
                 "tiene": clave in self.permisos,
             }
-        return await super().fetchrow(sql, *args)
+        fila = await super().fetchrow(sql, *args)
+        if fila is None and self.rechaza_datos:
+            raise asyncpg.exceptions.CheckViolationError("el dato no cumple la restricción")
+        return fila
 
 
 class _AdminFalso:
+    def __init__(self) -> None:
+        self.falla: BaseException | None = None
+
     async def invitar_por_email(self, email, nombre=None):
+        if self.falla is not None:
+            raise self.falla
         return uuid.uuid4()
 
 
-def _almacenamiento() -> ClienteAlmacenamiento:
-    def _atender(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(500, json={})
+class _Almacenamiento:
+    """Storage de prueba: contesta 500 a todo (nada de lo que se prueba acá lo necesita) o corta la red."""
 
-    return ClienteAlmacenamiento(
-        "https://proy.supabase.co",
-        "clave-" + secrets.token_hex(8),
-        http=httpx.AsyncClient(transport=httpx.MockTransport(_atender)),
-    )
+    def __init__(self) -> None:
+        self.cortado = False
+        self.cliente = ClienteAlmacenamiento(
+            "https://proy.supabase.co",
+            "clave-" + secrets.token_hex(8),
+            http=httpx.AsyncClient(transport=httpx.MockTransport(self._atender)),
+        )
+
+    def _atender(self, req: httpx.Request) -> httpx.Response:
+        if self.cortado:
+            raise httpx.ConnectError("sin red", request=req)
+        return httpx.Response(500, json={})
 
 
 class ServicioPanel:
@@ -105,13 +149,15 @@ class ServicioPanel:
     def __init__(self) -> None:
         pool = PoolFalso()
         pool.conn = _ConnPanelConPermisos()
-        self.app, supabase, self.pool = app_panel(
+        self.almacenamiento = _Almacenamiento()
+        self.admin = _AdminFalso()
+        self.app, self.supabase, self.pool = app_panel(
             pool=pool,
-            almacenamiento=_almacenamiento(),
+            almacenamiento=self.almacenamiento.cliente,
             config=config_prueba(config_ip=ConfigIp(header=ENCABEZADO_IP)),
         )
-        supabase.responder("POST", "/auth/v1/token", 200, sesion_json())
-        self.app.state.cliente_admin = _AdminFalso()
+        self.supabase.responder("POST", "/auth/v1/token", 200, sesion_json())
+        self.app.state.cliente_admin = self.admin
         self.tenant = uuid.uuid4()
         self.negocio = "A"
 
@@ -129,9 +175,44 @@ class ServicioPanel:
             llamadas.append(Llamada("staff_con_todos_menos_ese", "staff", sin_el_permiso=True))
         return llamadas
 
-    async def llamar(
-        self, llamada: Llamada, clave: str, entrada: dict, valores: dict[str, str] | None = None
-    ) -> httpx.Response:
+    FALLAS = ("base", "almacenamiento", "proveedor_de_auth", "invitaciones")
+
+    @contextmanager
+    def base_que_rechaza_datos(self):
+        self.pool.conn.rechaza_datos = True
+        try:
+            yield
+        finally:
+            self.pool.conn.rechaza_datos = False
+
+    def valores_base(self) -> dict[str, str]:
+        return {}
+
+    @contextmanager
+    def con_falla(self, tipo: str):
+        """Mientras dura el bloque, la dependencia `tipo` falla."""
+        if tipo == "base":
+            self.pool.conn.falla = OSError("conexión cortada")
+        elif tipo == "almacenamiento":
+            self.almacenamiento.cortado = True
+        elif tipo == "proveedor_de_auth":
+            self.supabase.fallar_red("POST", "/auth/v1/token")
+            self.supabase.fallar_red("POST", "/auth/v1/factors")
+            self.supabase.fallar_red("POST", "/auth/v1/verify")
+            self.supabase.fallar_red("POST", "/auth/v1/logout")
+        elif tipo == "invitaciones":
+            self.admin.falla = ErrorInvitacion("el proveedor no responde", reintentable=True)
+        try:
+            yield
+        finally:
+            self.pool.conn.falla = None
+            self.almacenamiento.cortado = False
+            self.admin.falla = None
+            self.supabase.responder("POST", "/auth/v1/token", 200, sesion_json())
+            for ruta in ("/auth/v1/factors", "/auth/v1/verify", "/auth/v1/logout"):
+                self.supabase.rutas.pop(("POST", ruta), None)
+
+    async def cabeceras_de(self, llamada: Llamada, entrada: dict) -> dict:
         permiso = entrada.get("permiso")
         # Una IP distinta por pedido: los topes de intentos por IP no deben mezclar un caso con el otro.
         cabeceras = {"Origin": ORIGEN_PANEL, ENCABEZADO_IP: f"198.51.100.{secrets.randbelow(250) + 1}"}
@@ -152,13 +233,27 @@ class ServicioPanel:
         elif llamada.rol == "cliente_web":
             tenant_cliente = TENANT_A if llamada.quien.endswith("_a") else TENANT_B
             cabeceras["Cookie"] = f"{cookie_sesion.nombre(tenant_cliente)}={secrets.token_hex(16)}"
-        pedido = pedido_de(self.app, clave, valores or {}, entrada.get("cuerpo"))
+        return cabeceras
+
+    async def llamar(
+        self,
+        llamada: Llamada,
+        clave: str,
+        entrada: dict,
+        valores: dict[str, str] | None = None,
+        *,
+        cabeceras: dict | None = None,
+        pedido: dict | None = None,
+    ) -> httpx.Response:
+        cabeceras = cabeceras or await self.cabeceras_de(llamada, entrada)
+        pedido = pedido or pedido_de(self.app, clave, valores or {}, entrada.get("cuerpo"))
         return await http_panel(self.app).request(
             clave.split(" ", 1)[0],
             pedido["url"],
             params=pedido["params"],
-            json=pedido["json"],
-            headers=cabeceras,
+            json=pedido.get("json"),
+            content=pedido.get("contenido"),
+            headers={**cabeceras, **({"Content-Type": "application/json"} if pedido.get("contenido") else {})},
         )
 
 
@@ -199,9 +294,39 @@ class ServicioWeb:
             Llamada("cliente_del_otro_negocio", "cliente_web", sin_el_permiso=True),
         ]
 
-    async def llamar(
-        self, llamada: Llamada, clave: str, entrada: dict, valores: dict[str, str] | None = None
-    ) -> httpx.Response:
+    FALLAS = ("base", "pool", "turnstile_caido", "turnstile_rechaza", "email")
+
+    @contextmanager
+    def base_que_rechaza_datos(self):
+        yield  # el doble de la web ya contesta como la base: la rechaza o no encuentra, nunca devuelve None suelto
+
+    def valores_base(self) -> dict[str, str]:
+        return {"slug": self._slug(self.negocio)}
+
+    @contextmanager
+    def con_falla(self, tipo: str):
+        """Mientras dura el bloque, la dependencia `tipo` falla."""
+        conn, turnstile, email = self.pool.conn, self.app.state.turnstile, self.app.state.cliente_email
+        if tipo == "base":
+            conn.error = asyncpg.exceptions.ConnectionDoesNotExistError("conexión cortada")
+        elif tipo == "pool":
+            self.pool.error_al_adquirir = OSError("sin conexiones")
+        elif tipo == "turnstile_caido":
+            turnstile.error = TurnstileNoDisponible()
+        elif tipo == "turnstile_rechaza":
+            turnstile.valido = False
+        elif tipo == "email":
+            email.error = ErrorEmail(estado_http=503)
+        try:
+            yield
+        finally:
+            conn.error = None
+            self.pool.error_al_adquirir = None
+            turnstile.error = None
+            turnstile.valido = True
+            email.error = None
+
+    async def cabeceras_de(self, llamada: Llamada, entrada: dict) -> dict:
         cabeceras = {"Origin": ORIGEN_WEB, "CF-Connecting-IP": "198.51.100.9"}
         if llamada.rol in ("staff", "owner"):
             # Credenciales del panel: el servicio público no las conoce.
@@ -210,15 +335,29 @@ class ServicioWeb:
         elif llamada.rol == "cliente_web":
             propio = self.negocio if llamada.quien == "cliente_del_negocio" else ("B" if self.negocio == "A" else "A")
             cabeceras["Cookie"] = await self._abrir_sesion(propio)
-        pedido = pedido_de(
+        return cabeceras
+
+    async def llamar(
+        self,
+        llamada: Llamada,
+        clave: str,
+        entrada: dict,
+        valores: dict[str, str] | None = None,
+        *,
+        cabeceras: dict | None = None,
+        pedido: dict | None = None,
+    ) -> httpx.Response:
+        cabeceras = cabeceras or await self.cabeceras_de(llamada, entrada)
+        pedido = pedido or pedido_de(
             self.app, clave, {"slug": self._slug(self.negocio), **(valores or {})}, entrada.get("cuerpo")
         )
         return await http_web(self.app).request(
             clave.split(" ", 1)[0],
             pedido["url"],
             params=pedido["params"],
-            json=pedido["json"],
-            headers=cabeceras,
+            json=pedido.get("json"),
+            content=pedido.get("contenido"),
+            headers={**cabeceras, **({"Content-Type": "application/json"} if pedido.get("contenido") else {})},
         )
 
 
@@ -293,7 +432,15 @@ def test_la_matriz_esta_bien_formada():
             metodo, _, ruta = clave.partition(" ")
             assert metodo in {"GET", "POST", "PUT", "PATCH", "DELETE"} and ruta.startswith("/"), donde
             assert entrada["acceso"] and set(entrada["acceso"]) <= set(ROLES), donde
-            assert set(entrada) <= {"acceso", "permiso", "nota", "cuerpo", "credencial_en_el_cuerpo"}, donde
+            assert set(entrada) <= {
+                "acceso",
+                "permiso",
+                "nota",
+                "cuerpo",
+                "credencial_en_el_cuerpo",
+                "limites_no_aplican",
+                "dependencias",
+            }, donde
             if "permiso" in entrada:
                 assert entrada["permiso"] in PERMISOS, donde
                 assert "staff" in entrada["acceso"] and "anonimo" not in entrada["acceso"], donde
@@ -353,3 +500,122 @@ async def test_un_id_invalido_en_la_ruta_no_termina_en_500(servicio, clave):
         if respuesta.status_code >= 500:
             fallas.append(f"{invalido[:20]!r}: {respuesta.status_code}")
     assert not fallas, f"{servicio} {clave}: " + "; ".join(fallas)
+
+
+# --- Casos límite, duplicados, concurrencia y fallas de dependencia sobre cada endpoint ----------------------------
+
+TODOS = [
+    pytest.param(servicio, clave, id=f"{servicio}-{clave}")
+    for servicio in sorted(SERVICIOS)
+    for clave in sorted(endpoints_de_la_matriz(servicio))
+]
+SLUGS_LIMITE = ("", "x" * 500, "%00", "../../etc/passwd", "ÑANDÚ", "a b", "-", "1; drop table tenants")
+
+
+def _principal(servicio: str, entrada: dict) -> Llamada:
+    """Quien llama con todo en regla: el owner en el panel; en la web el anónimo si es público, si no el cliente."""
+    if servicio == "dashboard-backend":
+        return Llamada("owner", "owner")
+    if "anonimo" in entrada["acceso"]:
+        return Llamada("anonimo", "anonimo")
+    return Llamada("cliente_del_negocio", "cliente_web")
+
+
+def test_cada_endpoint_declara_si_los_casos_limite_no_le_aplican():
+    for servicio in sorted(SERVICIOS):
+        app = _servicio(servicio).app
+        for clave, entrada in endpoints_de_la_matriz(servicio).items():
+            if recibe_entradas(app, clave):
+                assert "limites_no_aplican" not in entrada, f"{servicio}: {clave} recibe entradas y se prueba"
+            else:
+                assert entrada.get("limites_no_aplican"), f"{servicio}: {clave} no recibe entradas: declarar el motivo"
+
+
+@pytest.mark.parametrize(("servicio", "clave"), TODOS)
+async def test_entrada_rota_o_en_el_borde_da_error_de_dominio_nunca_500(servicio, clave):
+    fabrica = _servicio(servicio)
+    entrada = endpoints_de_la_matriz(servicio)[clave]
+    if "limites_no_aplican" in entrada:
+        pytest.skip(entrada["limites_no_aplican"])
+    quien = _principal(servicio, entrada)
+    cabeceras = await fabrica.cabeceras_de(quien, entrada)
+    with fabrica.base_que_rechaza_datos():
+        fallas = await _recorrer_casos_limite(fabrica, servicio, clave, entrada, quien, cabeceras)
+    assert not fallas, f"{servicio} {clave}: " + "; ".join(fallas)
+
+
+async def _recorrer_casos_limite(fabrica, servicio, clave, entrada, quien, cabeceras) -> list[str]:
+    casos = casos_limite(fabrica.app, clave, fabrica.valores_base(), entrada.get("cuerpo"))
+    fallas: list[str] = []
+    for nombre, pedido in casos:
+        respuesta = await fabrica.llamar(quien, clave, entrada, cabeceras=cabeceras, pedido=pedido)
+        if not es_error_de_dominio(respuesta):
+            fallas.append(f"{nombre}: {respuesta.status_code} {respuesta.text[:120]}")
+    if servicio == "web-backend":
+        for slug in SLUGS_LIMITE:
+            pedido = pedido_de(fabrica.app, clave, {"slug": slug}, entrada.get("cuerpo"))
+            respuesta = await fabrica.llamar(quien, clave, entrada, cabeceras=cabeceras, pedido=pedido)
+            if not es_error_de_dominio(respuesta):
+                fallas.append(f"slug {slug[:20]!r}: {respuesta.status_code} {respuesta.text[:120]}")
+    # El mismo pedido tres veces a la vez: tampoco hay 500 por repetirlo o por correr juntos.
+    if casos:
+        pedido = casos[0][1]
+        repetidas = await asyncio.gather(
+            *[fabrica.llamar(quien, clave, entrada, cabeceras=cabeceras, pedido=pedido) for _ in range(3)]
+        )
+        fallas += [f"repetido: {r.status_code}" for r in repetidas if not es_error_de_dominio(r)]
+    return fallas
+
+
+@pytest.mark.parametrize(("servicio", "clave"), TODOS)
+async def test_la_falla_de_una_dependencia_da_error_de_dominio_nunca_500(servicio, clave):
+    fabrica = _servicio(servicio)
+    entrada = endpoints_de_la_matriz(servicio)[clave]
+    quien = _principal(servicio, entrada)
+    fallas = []
+    for tipo in fabrica.FALLAS:
+        if tipo not in ("base", "pool") and tipo not in entrada.get("dependencias", ()):
+            continue  # la dependencia no interviene en este endpoint
+        cabeceras = await fabrica.cabeceras_de(quien, entrada)  # la sesión se arma con todo andando
+        with fabrica.con_falla(tipo):
+            respuesta = await fabrica.llamar(quien, clave, entrada, cabeceras=cabeceras)
+        if clave == "GET /health":
+            # El chequeo de salud no es un endpoint de dominio: con la base caída dice 503 y nada más.
+            esperado = 503 if tipo in ("base", "pool") else 200
+            if respuesta.status_code != esperado or "conexión" in respuesta.text:
+                fallas.append(f"{tipo}: {respuesta.status_code} {respuesta.text[:120]}")
+        elif not es_error_de_dominio(respuesta):
+            fallas.append(f"{tipo}: {respuesta.status_code} {respuesta.text[:120]}")
+        elif any(detalle in respuesta.text for detalle in ("conexión cortada", "sin conexiones", "sin red")):
+            fallas.append(f"{tipo}: la respuesta trae el detalle interno")
+    assert not fallas, f"{servicio} {clave}: " + "; ".join(fallas)
+
+
+async def test_un_codigo_pedido_dos_veces_y_a_la_vez_nunca_da_500():
+    fabrica = _servicio("web-backend")
+    pedido = {
+        "url": "/negocios/sol/codigos",
+        "params": None,
+        "json": {"email": "repetido@ejemplo.test", "turnstile_token": "captcha"},
+    }
+    cabeceras = {"Origin": ORIGEN_WEB, "CF-Connecting-IP": "198.51.100.77"}
+    quien = Llamada("anonimo", "anonimo")
+    clave = "POST /negocios/{slug}/codigos"
+    entrada = endpoints_de_la_matriz("web-backend")[clave]
+    respuestas = await asyncio.gather(
+        *[fabrica.llamar(quien, clave, entrada, cabeceras=cabeceras, pedido=pedido) for _ in range(8)]
+    )
+    assert all(es_error_de_dominio(r) for r in respuestas), [r.status_code for r in respuestas]
+    assert {r.status_code for r in respuestas} <= {202, 429}
+
+
+async def test_cerrar_la_sesion_dos_veces_la_segunda_es_un_401_de_dominio():
+    fabrica = _servicio("web-backend")
+    clave = "POST /negocios/{slug}/sesion/cerrar"
+    entrada = endpoints_de_la_matriz("web-backend")[clave]
+    quien = Llamada("cliente_del_negocio", "cliente_web")
+    cabeceras = await fabrica.cabeceras_de(quien, entrada)
+    primera = await fabrica.llamar(quien, clave, entrada, cabeceras=cabeceras)
+    segunda = await fabrica.llamar(quien, clave, entrada, cabeceras=cabeceras)
+    assert primera.status_code == 200
+    assert segunda.status_code == 401 and segunda.json()["detail"]["codigo"] == "sesion_invalida"

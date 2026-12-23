@@ -17,6 +17,7 @@ rol); los tests parametrizados lo recorren sin más cambios.
 import json
 import re
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -154,3 +155,106 @@ def diferencias(servicio: str, app: Any) -> tuple[list[str], list[str]]:
     reales = endpoints_de(app)
     declarados = set(endpoints_de_la_matriz(servicio))
     return sorted(reales - declarados), sorted(declarados - reales)
+
+
+# --- Casos límite ---------------------------------------------------------------------------------------------
+
+TEXTO_LARGO = "x" * 5000
+FECHAS_LIMITE = ("9999-12-31T23:59:59+00:00", "0000-01-01", "2031-02-30", "no-es-una-fecha", "")
+ENTEROS_LIMITE = (2**70, -1, 0, -(2**70))
+
+
+def entradas_de(app: Any, clave: str) -> dict[str, list[str] | bool]:
+    """Lo que el endpoint recibe: parámetros de la ruta, de la consulta y si lleva cuerpo."""
+    metodo, ruta = clave.split(" ", 1)
+    operacion = app.openapi()["paths"][ruta][metodo.lower()]
+    return {
+        "ruta": re.findall(r"\{([^}]+)\}", ruta),
+        "consulta": [p["name"] for p in operacion.get("parameters", []) if p["in"] == "query"],
+        "cuerpo": "requestBody" in operacion,
+    }
+
+
+def recibe_entradas(app: Any, clave: str) -> bool:
+    entradas = entradas_de(app, clave)
+    return bool(entradas["ruta"] or entradas["consulta"] or entradas["cuerpo"])
+
+
+def _mutar(valor: Any, cambiar: Callable[[Any], Any]) -> Any:
+    if isinstance(valor, dict):
+        return {k: _mutar(v, cambiar) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [_mutar(v, cambiar) for v in valor]
+    return cambiar(valor)
+
+
+def _tipo_cambiado(valor: Any) -> Any:
+    if isinstance(valor, bool):
+        return "si"
+    if isinstance(valor, (int, float)):
+        return str(valor)
+    return 12345
+
+
+def casos_limite(app: Any, clave: str, valores: dict[str, str], cuerpo: Any = None) -> list[tuple[str, dict]]:
+    """Pedidos con la entrada rota o en el borde, cada uno con su nombre. Solo los que el endpoint admite."""
+    base = pedido_de(app, clave, valores, cuerpo)
+    entradas = entradas_de(app, clave)
+    casos: list[tuple[str, dict]] = []
+    if entradas["cuerpo"]:
+        casos += [
+            ("cuerpo_ausente", {**base, "json": None, "contenido": None}),
+            ("cuerpo_vacio", {**base, "json": {}}),
+            ("cuerpo_lista", {**base, "json": []}),
+            ("cuerpo_que_no_es_json", {**base, "json": None, "contenido": b"no es json {"}),
+            ("cuerpo_nulo", {**base, "json": None, "contenido": b"null"}),
+        ]
+        if isinstance(base["json"], (dict, list)) and base["json"]:
+            mutaciones = {
+                "texto_larguisimo": lambda v: TEXTO_LARGO if isinstance(v, str) else v,
+                "texto_vacio": lambda v: "" if isinstance(v, str) else v,
+                "fecha_imposible": lambda v: FECHAS_LIMITE[2] if isinstance(v, str) else v,
+                "entero_enorme": lambda v: ENTEROS_LIMITE[0] if isinstance(v, int) and not isinstance(v, bool) else v,
+                "entero_negativo": lambda v: ENTEROS_LIMITE[1] if isinstance(v, int) and not isinstance(v, bool) else v,
+                "valores_nulos": lambda _v: None,
+                "tipos_cambiados": _tipo_cambiado,
+            }
+            for nombre, f in mutaciones.items():
+                mutado = _mutar(base["json"], f)
+                if mutado != base["json"]:  # la mutación no aplica a este cuerpo: sería el pedido válido otra vez
+                    casos.append((nombre, {**base, "json": mutado}))
+    for nombre_param in entradas["consulta"]:
+        for etiqueta, valor in (
+            ("texto_larguisimo", TEXTO_LARGO),
+            ("vacio", ""),
+            ("fecha_imposible", FECHAS_LIMITE[2]),
+            ("fecha_lejana", FECHAS_LIMITE[0]),
+            ("entero_enorme", str(ENTEROS_LIMITE[0])),
+            ("entero_negativo", str(ENTEROS_LIMITE[1])),
+        ):
+            casos.append(
+                (
+                    f"consulta_{nombre_param}_{etiqueta}",
+                    {**base, "params": {**(base["params"] or {}), nombre_param: valor}},
+                )
+            )
+    return casos
+
+
+def es_error_de_dominio(respuesta: Any) -> bool:
+    """No es un 500 y, si es un error, trae `{"detail": {"codigo", "mensaje"}}` (o un 404/405 del enrutador).
+
+    El 422 de validación del panel tiene la forma del contrato `HTTPValidationError` que consume su frontend: una lista
+    de `{type, loc, msg}` sin el valor recibido.
+    """
+    if respuesta.status_code == 500:
+        return False
+    if respuesta.status_code < 400 or respuesta.status_code in (404, 405):
+        return True
+    try:
+        detalle = respuesta.json()["detail"]
+    except (ValueError, KeyError, TypeError):
+        return False
+    if respuesta.status_code == 422 and isinstance(detalle, list):
+        return bool(detalle) and all(isinstance(e, dict) and set(e) == {"type", "loc", "msg"} for e in detalle)
+    return isinstance(detalle, dict) and bool(detalle.get("codigo"))

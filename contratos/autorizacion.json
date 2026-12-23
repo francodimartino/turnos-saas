@@ -1,5 +1,5 @@
 {
-  "descripcion": "Quién puede llamar a cada endpoint. Roles: anonimo, cliente_web (sesión vigente del negocio de la ruta), staff (con el `permiso` si lo declara) y owner. Quien no figura en `acceso` recibe 401, 403 o 404 sin datos (tests/test_matriz_autorizacion.py). Un servicio nuevo se agrega acá y a SERVICIOS en tests/soporte_matriz_autorizacion.py.",
+  "descripcion": "Quién puede llamar a cada endpoint. Roles: anonimo, cliente_web (sesión vigente del negocio de la ruta), staff (con el `permiso` si lo declara) y owner. Quien no figura en `acceso` recibe 401, 403 o 404 sin datos (tests/test_matriz_autorizacion.py). `dependencias` lista las dependencias externas (además de la base) cuya falla se prueba en ese endpoint; `limites_no_aplican` declara por qué un endpoint no tiene entrada que romper. Un servicio nuevo se agrega acá y a SERVICIOS en tests/soporte_matriz_autorizacion.py.",
   "servicios": {
     "web-backend": {
       "endpoints": {
@@ -15,7 +15,8 @@
             "staff",
             "owner"
           ],
-          "nota": "Estado del servicio, sin datos."
+          "nota": "Estado del servicio, sin datos.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
         },
         "GET /negocios/{slug}": {
           "acceso": [
@@ -64,7 +65,12 @@
             "staff",
             "owner"
           ],
-          "nota": "Pide un código por email; Turnstile y topes por email, IP y general."
+          "nota": "Pide un código por email; Turnstile y topes por email, IP y general.",
+          "dependencias": [
+            "turnstile_caido",
+            "turnstile_rechaza",
+            "email"
+          ]
         },
         "POST /negocios/{slug}/reservas": {
           "acceso": [
@@ -121,7 +127,11 @@
             "staff",
             "owner"
           ],
-          "permiso": "manage_schedule"
+          "permiso": "manage_schedule",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper.",
+          "dependencias": [
+            "almacenamiento"
+          ]
         },
         "DELETE /profesionales/{profesional_id}": {
           "acceso": [
@@ -162,7 +172,8 @@
           "acceso": [
             "staff",
             "owner"
-          ]
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
         },
         "GET /bloqueos-disponibilidad": {
           "acceso": [
@@ -183,7 +194,8 @@
             "staff",
             "owner"
           ],
-          "nota": "Solo redirige al panel: no lee parámetros, no toca la base ni Google."
+          "nota": "Solo redirige al panel: no lee parámetros, no toca la base ni Google.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
         },
         "GET /clientes": {
           "acceso": [
@@ -205,20 +217,23 @@
             "cliente_web",
             "staff",
             "owner"
-          ]
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
         },
         "GET /local/avisos": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "manage_staff"
+          "permiso": "manage_staff",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
         },
         "GET /local/settings": {
           "acceso": [
             "staff",
             "owner"
-          ]
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
         },
         "GET /packs": {
           "acceso": [
@@ -281,7 +296,8 @@
             "staff",
             "owner"
           ],
-          "permiso": "manage_staff"
+          "permiso": "manage_staff",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
         },
         "GET /turnos": {
           "acceso": [
@@ -363,7 +379,10 @@
             "owner"
           ],
           "credencial_en_el_cuerpo": true,
-          "nota": "El token de la invitación es la credencial."
+          "nota": "El token de la invitación es la credencial.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
         },
         "POST /auth/login": {
           "acceso": [
@@ -373,7 +392,10 @@
             "owner"
           ],
           "credencial_en_el_cuerpo": true,
-          "nota": "El email y la contraseña son la credencial."
+          "nota": "El email y la contraseña son la credencial.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
         },
         "POST /auth/logout": {
           "acceso": [
@@ -382,18 +404,29 @@
             "staff",
             "owner"
           ],
-          "nota": "Borra las cookies; sin sesión no hace nada."
+          "nota": "Borra las cookies; sin sesión no hace nada.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
         },
         "POST /auth/mfa/enrolar": {
           "acceso": [
             "staff",
             "owner"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper.",
+          "dependencias": [
+            "proveedor_de_auth"
           ]
         },
         "POST /auth/mfa/verificar": {
           "acceso": [
             "staff",
             "owner"
+          ],
+          "dependencias": [
+            "proveedor_de_auth"
           ]
         },
         "POST /auth/refrescar": {
@@ -401,7 +434,11 @@
             "staff",
             "owner"
           ],
-          "nota": "Exige la cookie de refresco."
+          "nota": "Exige la cookie de refresco.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
         },
         "POST /bloqueos-disponibilidad": {
           "acceso": [
@@ -443,7 +480,10 @@
             "staff",
             "owner"
           ],
-          "permiso": "manage_schedule"
+          "permiso": "manage_schedule",
+          "dependencias": [
+            "almacenamiento"
+          ]
         },
         "POST /packs": {
           "acceso": [
@@ -488,7 +528,10 @@
           "cuerpo": {
             "email": "ana@ejemplo.test",
             "nombre": "Ana"
-          }
+          },
+          "dependencias": [
+            "invitaciones"
+          ]
         },
         "POST /staff/{staff_id}/desactivar": {
           "acceso": [
