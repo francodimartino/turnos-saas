@@ -121,6 +121,8 @@ class ConnFalsa:
         self.fila = fila
 
     async def fetchrow(self, sql, *args):
+        if sql == limites.SQL_ANTICIPACION_MAXIMA:
+            return (None,)  # anticipación máxima: la de por defecto (90)
         assert sql == mover.SQL_TURNO_PARA_MOVER
         return self.fila
 

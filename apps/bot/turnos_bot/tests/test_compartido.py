@@ -3,6 +3,7 @@
 import logging
 import re
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -107,3 +108,37 @@ async def test_un_error_de_calendar_se_loguea_sin_propagarse_ni_datos(caplog):
     with caplog.at_level(logging.WARNING, logger="prueba"):
         await compartido.accion_de_calendario(sincronizar, logging.getLogger("prueba"))(recursos(None))
     assert "calendar_sync_fallido" in caplog.text
+
+
+# --- anticipación máxima ------------------------------------------------------------------------------------
+
+
+def test_el_horizonte_es_el_menor_entre_el_del_bot_y_el_limite():
+    assert compartido.horizonte_dias(1) == 1
+    assert compartido.horizonte_dias(compartido.HORIZONTE_DIAS) == compartido.HORIZONTE_DIAS
+    assert compartido.horizonte_dias(365) == compartido.HORIZONTE_DIAS
+
+
+def test_el_borde_exacto_de_la_anticipacion_maxima_se_acepta_y_un_segundo_despues_no():
+    ahora = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)  # noqa: UP017
+    borde = ahora + timedelta(days=90)
+    assert not compartido.supera_anticipacion_maxima(borde, ahora, 90)
+    assert compartido.supera_anticipacion_maxima(borde + timedelta(seconds=1), ahora, 90)
+    assert not compartido.supera_anticipacion_maxima(ahora, ahora, 1)
+
+
+def test_los_textos_de_dias_concuerdan_en_numero():
+    assert (compartido.texto_dias(1), compartido.texto_dias(7)) == ("1 día", "7 días")
+    assert (compartido.texto_proximos_dias(1), compartido.texto_proximos_dias(7)) == (
+        "el próximo día",
+        "los próximos 7 días",
+    )
+
+
+def test_el_bot_no_tiene_su_propia_lectura_de_la_anticipacion_maxima():
+    copias = [
+        archivo.name
+        for archivo in RAIZ.rglob("*.py")
+        if "tests" not in archivo.parts and "booking_max_advance_days" in archivo.read_text(encoding="utf-8")
+    ]
+    assert copias == []

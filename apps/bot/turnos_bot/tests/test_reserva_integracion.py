@@ -700,6 +700,41 @@ async def test_un_inicio_dentro_de_la_anticipacion_se_rechaza_en_la_transaccion_
     assert len(await bookings(db_superuser, a.tenant_id)) == 1
 
 
+async def test_cada_negocio_respeta_su_propia_anticipacion_maxima_en_el_chat(pool_bot, db_superuser, locales):
+    (a, la), (b, lb) = locales
+    await _settings(db_superuser, a.tenant_id, booking_max_advance_days=2)
+    await _settings(db_superuser, b.tenant_id, booking_max_advance_days=5)
+    bot = Bot(pool_bot)
+    await bot.alta(a, "3030", TEL_1)
+    await bot.alta(b, "3031", TEL_2)
+    inicio, _ = _dia_de_atencion()  # dentro de 3 días
+    try:
+        lejos = await hasta_confirmar(bot, a, "3030", la.s_auto, la.profesional, inicio)
+        assert flujo.TEXTO_ANTICIPACION_MAXIMA.format(dias="2 días") in textos(lejos)
+        assert "rsv:ok" not in botones(lejos)
+        assert await bookings(db_superuser, a.tenant_id) == []
+
+        cerca = await _reservar(bot, b, "3031", lb, inicio, 0)
+        assert flujo.TEXTO_CONFIRMADO in textos(cerca)
+        assert len(await bookings(db_superuser, b.tenant_id)) == 1
+    finally:
+        await db_superuser.execute(
+            "delete from public.notification_outbox where tenant_id = any($1::uuid[])", [a.tenant_id, b.tenant_id]
+        )
+
+
+async def test_un_negocio_inexistente_no_deja_leer_los_limites_y_no_es_un_500(pool_bot):
+    from platform_tenancy import tenant_tx
+    from turnos_dominio import limites
+
+    from turnos_bot.reserva import repositorio
+
+    async with tenant_tx(pool_bot, uuid.uuid4()) as conn:
+        with pytest.raises(limites.AnticipacionMaximaNoDisponible) as error:
+            await repositorio.limites_reserva(conn, uuid.uuid4())
+    assert error.value.codigo == limites.CODIGO_NEGOCIO_INEXISTENTE
+
+
 async def test_los_turnos_del_staff_desde_el_dashboard_no_estan_sujetos_a_los_limites(
     pool_bot, db_superuser, conectar_como, locales
 ):

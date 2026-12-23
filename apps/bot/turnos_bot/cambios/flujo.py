@@ -75,7 +75,14 @@ from turnos_negocio.avisos import cuando_bot
 
 from turnos_bot.cambios import repositorio
 from turnos_bot.cambios.calendario import sincronizar_cambio
-from turnos_bot.compartido import HORARIOS_POR_PAGINA, HORIZONTE_DIAS, a_uuid, pide_cancelar_o_reprogramar
+from turnos_bot.compartido import (
+    HORARIOS_POR_PAGINA,
+    a_uuid,
+    horizonte_dias,
+    pide_cancelar_o_reprogramar,
+    supera_anticipacion_maxima,
+    texto_proximos_dias,
+)
 from turnos_bot.consultas import local
 from turnos_bot.consultas.flujo import CB_TURNOS, PREFIJO_CAMBIAR_TURNO, botones_menu
 from turnos_bot.despachador import ContextoMensaje, TurnoDelAviso
@@ -110,8 +117,10 @@ TEXTO_ANTICIPACION = (
     "Ese horario es demasiado pronto: hace falta pedirlo con al menos {minutos} minutos de anticipación."
 )
 TEXTO_SIN_HORARIOS = (
-    "No hay horarios disponibles en los próximos {dias} días para mover tu turno. "
-    "Probá más adelante o comunicate con el negocio."
+    "No hay horarios disponibles en {plazo} para mover tu turno. Probá más adelante o comunicate con el negocio."
+)
+TEXTO_ANTICIPACION_MAXIMA = (
+    "Ese horario queda demasiado lejos: solo se puede mover un turno a una fecha dentro de {plazo}."
 )
 TEXTO_ELEGIR_HORARIO = "Estos son los próximos horarios disponibles para tu turno. Elegí uno:"
 TEXTO_NO_SE_PUDO = "No pude hacer ese cambio. Comunicate con el negocio."
@@ -283,6 +292,19 @@ async def _horarios(
     return None
 
 
+async def _maximo_dias(ctx: ContextoMensaje) -> int | None:
+    """Anticipación máxima del negocio (`turnos_dominio.limites`), o `None` tras responder por qué no se pudo leer."""
+    try:
+        return await lim.anticipacion_maxima_dias(ctx.conn, ctx.tenant_id)
+    except lim.AnticipacionMaximaNoDisponible as error:
+        if error.codigo == lim.CODIGO_NEGOCIO_INEXISTENTE:
+            ctx.sesion.cambio = None
+            _responder(ctx, TEXTO_NO_SE_PUDO)
+        else:
+            _responder(ctx, TEXTO_REINTENTAR)
+        return None
+
+
 async def _mostrar_horarios(
     ctx: ContextoMensaje,
     cliente: EndCustomer,
@@ -290,13 +312,17 @@ async def _mostrar_horarios(
     turno: repositorio.TurnoPropio,
     prefijo: str = "",
 ) -> None:
+    maximo = await _maximo_dias(ctx)
+    if maximo is None:
+        return
+    dias = horizonte_dias(maximo)
     desde = ahora()
-    huecos = await _horarios(ctx, cliente, turno, Ventana(desde, desde + timedelta(days=HORIZONTE_DIAS)))
+    huecos = await _horarios(ctx, cliente, turno, Ventana(desde, desde + timedelta(days=dias)))
     if huecos is None:
         return
     if not huecos:
         ctx.sesion.cambio = None
-        _responder(ctx, prefijo + TEXTO_SIN_HORARIOS.format(dias=HORIZONTE_DIAS))
+        _responder(ctx, prefijo + TEXTO_SIN_HORARIOS.format(plazo=texto_proximos_dias(dias)))
         return
     pagina = estado.pagina
     if pagina * HORARIOS_POR_PAGINA >= len(huecos):
@@ -357,6 +383,14 @@ async def _elegir_horario(ctx: ContextoMensaje, cliente: EndCustomer, valor: str
     except (ValueError, OverflowError, OSError):
         _responder(ctx, TEXTO_OPCION_VENCIDA)
         return
+    maximo = await _maximo_dias(ctx)
+    if maximo is None:
+        return
+    if supera_anticipacion_maxima(inicio, ahora(), maximo):
+        await _volver_a_horarios(
+            ctx, cliente, estado, turno, TEXTO_ANTICIPACION_MAXIMA.format(plazo=texto_proximos_dias(maximo))
+        )
+        return
     huecos = await _horarios(ctx, cliente, turno, Ventana(inicio, inicio + (turno.fin - turno.inicio)))
     if huecos is None:
         return
@@ -389,6 +423,14 @@ async def _confirmar_mover(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
         _responder(ctx, TEXTO_OPCION_VENCIDA)
         return
     nuevo_inicio = datetime.fromtimestamp(estado.inicio, UTC)
+    maximo = await _maximo_dias(ctx)
+    if maximo is None:
+        return
+    if supera_anticipacion_maxima(nuevo_inicio, ahora(), maximo):
+        await _volver_a_horarios(
+            ctx, cliente, estado, turno, TEXTO_ANTICIPACION_MAXIMA.format(plazo=texto_proximos_dias(maximo))
+        )
+        return
     await _actuar_como(ctx, cliente)
     try:
         movido = await mover_revalidando(

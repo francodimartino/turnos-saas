@@ -7,6 +7,9 @@
 - `a_uuid`: el id de un botón, o `None` si no es un UUID.
 - `HORIZONTE_DIAS` y `HORARIOS_POR_PAGINA`: cuántos días hacia adelante se ofrecen horarios y cuántos por página, en la
   reserva y al mover un turno.
+- `horizonte_dias`, `supera_anticipacion_maxima`, `texto_dias` y `texto_proximos_dias`: cómo el bot aplica la
+  anticipación máxima del negocio (la lee `turnos_dominio.limites.anticipacion_maxima_dias`): el horizonte que ofrece
+  es el menor entre `HORIZONTE_DIAS` y ese límite, y un horario pasado el límite se rechaza.
 - `accion_de_calendario`: el armado común de la acción posterior al commit que habla con Google Calendar.
 """
 
@@ -15,6 +18,7 @@ import re
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -40,6 +44,24 @@ def normalizar(texto: str | None) -> str:
 def pide_cancelar_o_reprogramar(texto: str | None) -> bool:
     """El texto trae alguna palabra de `PALABRAS_CANCELAR` (con o sin `/` delante)."""
     return bool(PALABRAS_CANCELAR & set(re.findall(r"\w+", normalizar(texto))))
+
+
+def horizonte_dias(maximo_dias: int) -> int:
+    """Días hacia adelante que se ofrecen: el menor entre el horizonte del bot y la anticipación máxima del negocio."""
+    return min(HORIZONTE_DIAS, maximo_dias)
+
+
+def supera_anticipacion_maxima(inicio: datetime, ahora: datetime, maximo_dias: int) -> bool:
+    """El horario queda más allá de `maximo_dias` días desde `ahora`; el borde exacto se acepta."""
+    return inicio > ahora + timedelta(days=maximo_dias)
+
+
+def texto_dias(cantidad: int) -> str:
+    return "1 día" if cantidad == 1 else f"{cantidad} días"
+
+
+def texto_proximos_dias(cantidad: int) -> str:
+    return "el próximo día" if cantidad == 1 else f"los próximos {cantidad} días"
 
 
 def a_uuid(valor: str) -> uuid.UUID | None:
