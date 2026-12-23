@@ -378,6 +378,8 @@ async def test_borrar_encola_la_sincronizacion_de_todos_los_turnos_con_evento_si
         assert not set(encolados) & {str(i) for i in ajenos}
     finally:
         for t in (tenant, otro):
+            # Las sincronizaciones pendientes no se dejan: otras pruebas reclaman las filas más viejas del outbox.
+            await _borrar(db_superuser, "delete from public.notification_outbox where tenant_id = $1", t)
             for tabla in TABLAS_DE_LA_AGENDA:
                 await _borrar(db_superuser, f"delete from public.{tabla} where tenant_id = $1", t)
 
