@@ -71,7 +71,7 @@ class EstadoAcceso:
 
     def fetchrow(self, consulta: str, args: tuple):
         if consulta == sql.SQL_ESPERA_TOPE_EMAIL:
-            return self._espera(args, "email_hash")
+            return self._espera(args[:3], "alias_hash", email_hash_anterior=args[3])
         if consulta == sql.SQL_ESPERA_TOPE_IP:
             return self._espera(args, "ip_hash")
         if consulta == sql.SQL_TOPE_GLOBAL_EMAIL:
@@ -168,7 +168,7 @@ class EstadoAcceso:
         """Activado, o pendiente reciente (un envío en curso): un pendiente abandonado o viejo no cuenta."""
         return codigo["activado"] or (not codigo["usado"] and codigo["edad_seg"] < VENTANA_PENDIENTE_SEG)
 
-    def _espera(self, args: tuple, columna: str):
+    def _espera(self, args: tuple, columna: str, email_hash_anterior: str | None = None):
         self.orden.append("conteo")
         tenant, clave, limite = args
         recientes = sorted(
@@ -176,7 +176,14 @@ class EstadoAcceso:
                 c
                 for c in self.codigos
                 if self._visible(c, tenant)
-                and c[columna] == clave
+                and (
+                    c[columna] == clave
+                    or (
+                        email_hash_anterior is not None
+                        and c["alias_hash"] is None
+                        and c["email_hash"] == email_hash_anterior
+                    )
+                )
                 and c["edad_seg"] < VENTANA_SEG
                 and (columna == "ip_hash" or self._cuenta_para_el_email(c))
             ),
@@ -260,7 +267,7 @@ class EstadoAcceso:
     def _codigo(self, codigo_id: uuid.UUID, tenant: uuid.UUID):
         return next((c for c in self.codigos if c["id"] == codigo_id and self._visible(c, tenant)), None)
 
-    def _insertar_codigo(self, tenant, email_hash, codigo_hash, ip_hash, ficha):
+    def _insertar_codigo(self, tenant, email_hash, codigo_hash, ip_hash, ficha, alias_hash=None):
         if not self._contexto_es(tenant):
             raise PermissionError("la RLS rechaza el alta de otro negocio")
         self._secuencia += 1
@@ -269,6 +276,7 @@ class EstadoAcceso:
             "seq": self._secuencia,
             "tenant_id": tenant,
             "email_hash": email_hash,
+            "alias_hash": alias_hash,
             "codigo_hash": codigo_hash,
             "ip_hash": ip_hash,
             "end_customer_id": ficha,
