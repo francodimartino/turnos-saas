@@ -689,11 +689,11 @@ describe("mover un turno", () => {
   });
 
   it("500 al pedir los horarios ofrece reintentar", async () => {
-    const b = await abrirMover({ [HUECOS(ID_COLOR)]: [errorDePrueba(500, "error_interno"), { cuerpo: huecosDePrueba(HORARIOS) }] });
+    const b = await abrirMover({ [HUECOS(ID_COLOR)]: [errorDePrueba(500, "error_interno"), errorDePrueba(500, "error_interno"), { cuerpo: huecosDePrueba(HORARIOS) }] });
     expect(await screen.findByRole("alert")).toHaveTextContent("Algo salió mal de nuestro lado");
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByRole("radio", { name: "15:30" })).toBeInTheDocument();
-    expect(b.cuantas(HUECOS(ID_COLOR))).toBe(2);
+    expect(b.cuantas(HUECOS(ID_COLOR))).toBe(3);
   });
 
   it("sin horarios libres lo dice", async () => {
