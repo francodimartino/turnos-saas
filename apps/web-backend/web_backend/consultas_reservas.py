@@ -6,6 +6,8 @@ exactamente las que el rol puede escribir (ver las migraciones de grants). El al
 los hace `turnos_dominio`.
 """
 
+from turnos_dominio.mover import SQL_TURNO_PARA_MOVER as _SQL_TURNO_PARA_MOVER
+
 # La ficha de la sesión, si sigue vigente (una ficha anonimizada ya no reserva). Sin `email`: no hace falta.
 SQL_FICHA_DE_SESION = """
 select name, phone, politica_version
@@ -94,16 +96,8 @@ order by lower(b.time_range), b.id
 limit $3
 """
 
-# El turno propio que se quiere mover, con lo que hace falta para ofrecerle horarios: el profesional y el servicio (los
-# del turno, nunca los del pedido), su horario y su estado. Filtra por la persona: uno ajeno no se distingue de uno
-# inexistente. `$4` es el instante actual: si hay un cambio de horario esperando al negocio que no venció.
-SQL_TURNO_PARA_MOVER = """
-select b.status, b.service_id, b.professional_id,
-       lower(b.time_range) as inicio, upper(b.time_range) as fin, b.pending_expires_at,
-       (b.starts_at_propuesto is not null and b.cambio_pendiente_expira_at > $4::timestamptz) as cambio_pendiente
-from public.bookings b
-where b.tenant_id = $1 and b.id = $2 and b.end_customer_id = $3
-"""
+# El turno propio que se quiere mover: la consulta es la del dominio (`turnos_dominio.mover`), la misma del bot.
+SQL_TURNO_PARA_MOVER = _SQL_TURNO_PARA_MOVER
 
 # Reclama la clave de idempotencia de la reserva (función de la base, `SECURITY DEFINER`; el rol no toca la tabla). Va
 # en la misma transacción que el alta del turno, con el id que tendrá el turno: `nueva`, `repetida` (con el turno ya

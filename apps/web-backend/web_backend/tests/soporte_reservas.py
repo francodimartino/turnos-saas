@@ -150,7 +150,8 @@ class EstadoReservas:
         self.pila_savepoints.append(self._estado())
 
     def volver_al_savepoint(self) -> None:
-        self._restaurar(self.pila_savepoints.pop())
+        # como Postgres: `rollback to` deja el savepoint vivo hasta que se lo libera
+        self._restaurar(self.pila_savepoints[-1])
 
     def liberar_savepoint(self) -> None:
         self.pila_savepoints.pop()

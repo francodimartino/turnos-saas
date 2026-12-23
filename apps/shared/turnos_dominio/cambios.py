@@ -65,6 +65,7 @@ ResultadoMovimiento = Literal["movido", "pendiente_de_aprobacion"]
 NombreSavepoint = Literal["cancelar_cliente", "mover_cliente", "resolver_cambio"]
 
 HORAS_APROBACION_DEFECTO = 24
+ESTADOS_MODIFICABLES = ("pending", "confirmed")  # los únicos estados en que un turno se cancela o se mueve
 # Los rangos salen de `settings_tenant` (los mismos que valida el trigger de la base): una sola definición.
 REGLA_PLAZO_CANCELACION = (
     CLAVE_PLAZO_CANCELACION,
@@ -269,8 +270,9 @@ async def _cargar_bloqueado(
     return fila
 
 
-def _exigir_modificable(fila: Any, ahora: datetime) -> None:
-    if fila["status"] not in ("pending", "confirmed"):
+def exigir_modificable(fila: Any, ahora: datetime) -> None:
+    """El turno sigue vigente: `pending` sin vencer o `confirmed`; si no, `TurnoNoModificable` (la regla de todos)."""
+    if fila["status"] not in ESTADOS_MODIFICABLES:
         raise TurnoNoModificable(fila["status"])
     vencimiento = fila["pending_expires_at"]
     if fila["status"] == "pending" and vencimiento is not None and vencimiento <= ahora:
@@ -309,7 +311,7 @@ async def _cancelar(
 ) -> TurnoCancelado:
     async with _en_savepoint(conn, "cancelar_cliente", con_horario=False):
         fila = await _cargar_bloqueado(conn, tenant_id, booking_id, end_customer_id)
-        _exigir_modificable(fila, ahora)
+        exigir_modificable(fila, ahora)
         exigir_plazo(fila["inicio"], ahora, await plazo_cancelacion_horas(conn, tenant_id))
         if await conn.fetchrow(SQL_CANCELAR, tenant_id, booking_id) is None:
             raise TurnoNoModificable(fila["status"])
@@ -351,7 +353,7 @@ async def _mover(
 ) -> TurnoMovido:
     async with _en_savepoint(conn, "mover_cliente", con_horario=True):
         fila = await _cargar_bloqueado(conn, tenant_id, booking_id, end_customer_id)
-        _exigir_modificable(fila, ahora)
+        exigir_modificable(fila, ahora)
         exigir_plazo(fila["inicio"], ahora, await plazo_cancelacion_horas(conn, tenant_id))
         if nuevo_inicio <= ahora:
             raise HorarioPasado(str(booking_id))

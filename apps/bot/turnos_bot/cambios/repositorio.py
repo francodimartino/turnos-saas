@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from turnos_dominio.cambios import ESTADOS_MODIFICABLES
+
 SQL_TURNO_PROPIO = """
 select b.id, b.status, lower(b.time_range) as inicio, upper(b.time_range) as fin,
        b.service_id, b.professional_id, s.name as servicio, p.name as profesional
@@ -18,8 +20,6 @@ join public.services s on s.tenant_id = b.tenant_id and s.id = b.service_id
 join public.professionals p on p.tenant_id = b.tenant_id and p.id = b.professional_id
 where b.tenant_id = $1 and b.id = $2 and b.end_customer_id = $3
 """
-
-ESTADOS_MODIFICABLES = ("pending", "confirmed")
 
 
 @dataclass(frozen=True)

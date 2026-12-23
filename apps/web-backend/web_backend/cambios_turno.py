@@ -44,20 +44,19 @@ from turnos_dominio import (
     PlazoVencido,
     ReservaRechazada,
     TurnoCancelado,
-    TurnoMovido,
     TurnoNoEncontrado,
     Ventana,
-    calcular_huecos,
     cancelar_turno_cliente,
     encolar_aviso_negocio,
     encolar_aviso_segun_canales,
     encolar_sincronizacion_calendario,
-    horario_libre,
-    mover_turno_cliente,
+    mover_revalidando,
 )
 from turnos_dominio import HorarioOcupado as _HorarioOcupadoDelDominio
+from turnos_dominio import (
+    horarios_para_mover as dominio_horarios_para_mover,
+)
 from turnos_dominio import limites as lim
-from turnos_dominio.cambios import anticipacion_minima_minutos, exigir_plazo, plazo_cancelacion_horas
 from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
@@ -68,7 +67,6 @@ from turnos_negocio import (
 )
 
 from web_backend import consultas_acceso as sql_acceso
-from web_backend import consultas_reservas as sql
 from web_backend.esquemas_reservas import PATRON_UUID
 from web_backend.huecos import MAX_DIAS_ADELANTE
 
@@ -257,7 +255,7 @@ async def mover(
     exigir_fecha_en_rango(nuevo_inicio, ahora)
     await fijar_actor(conn, ficha_id)
     try:
-        movido = await mover_turno_cliente(
+        movido = await mover_revalidando(
             conn,
             tenant_id=tenant_id,
             end_customer_id=ficha_id,
@@ -268,7 +266,6 @@ async def mover(
         )
     except (ErrorDeTurno, ReservaRechazada) as error:
         raise _traducir(error) from None
-    await _exigir_horario_ofrecido(conn, tenant_id, ficha_id, turno_id, nuevo_inicio, movido, ahora)
     if movido.resultado == RESULTADO_PENDIENTE:
         propuesto = movido.inicio_propuesto or nuevo_inicio
         await encolar_aviso_negocio(
@@ -298,43 +295,6 @@ async def mover(
     )
 
 
-async def _exigir_horario_ofrecido(
-    conn: Any,
-    tenant_id: uuid.UUID,
-    ficha_id: uuid.UUID,
-    turno_id: uuid.UUID,
-    nuevo_inicio: datetime,
-    movido: TurnoMovido,
-    ahora: datetime,
-) -> None:
-    """El horario nuevo tiene que ser uno de los que `horarios_para_mover` ofrece, si no `HorarioOcupado`.
-
-    El dominio ya validó el turno (propio, vigente, en plazo, sin cambio pendiente), el pasado, la anticipación y el
-    choque con otros turnos; lo que no mira es la agenda: horario de atención, bloqueos, grilla y profesional o servicio
-    activos. Se comprueba después de él, para que sus errores sigan siendo los que ve la persona, y en la misma
-    transacción: si el horario no sirve, `HorarioOcupado` deshace también el movimiento que el dominio escribió.
-    """
-    fila = await conn.fetchrow(sql.SQL_TURNO_PARA_MOVER, tenant_id, turno_id, ficha_id, ahora)
-    if fila is None:
-        raise TurnoInexistente
-    minutos = await anticipacion_minima_minutos(conn, tenant_id)
-    libre = await horario_libre(
-        conn,
-        profesional_id=fila["professional_id"],
-        servicio_id=fila["service_id"],
-        inicio=nuevo_inicio,
-        duracion_minutos=_minutos(movido.fin - movido.inicio),
-        no_antes_de=ahora + timedelta(minutes=minutos),
-        excluir_turno=turno_id,
-    )
-    if not libre:
-        raise HorarioOcupado
-
-
-def _minutos(duracion: timedelta) -> int:
-    return int(duracion.total_seconds() // 60)
-
-
 def _local(instante: datetime | None) -> datetime | None:
     return None if instante is None else instante.astimezone(ZONA_HORARIA)
 
@@ -342,35 +302,15 @@ def _local(instante: datetime | None) -> datetime | None:
 async def horarios_para_mover(
     conn: Any, *, tenant_id: uuid.UUID, ficha_id: uuid.UUID, turno_id: uuid.UUID, rango: Ventana, ahora: datetime
 ) -> list[Ventana]:
-    """Los horarios libres del profesional del turno, para el servicio del turno, donde se lo puede mover.
+    """Los horarios libres del profesional del turno donde se lo puede mover (la regla es la de `turnos_dominio.mover`).
 
     Solo para un turno de la ficha que todavía se puede cambiar: vigente, dentro del plazo del negocio y sin un cambio
-    esperando respuesta. El turno no cuenta como ocupado (se lo puede correr a un horario que se solape con el actual),
-    su horario actual no se ofrece y se respeta la anticipación mínima del negocio. Cada horario dura lo que dura el
-    turno (mover conserva la duración), no la actual del servicio: lo que se ofrece es el intervalo que se escribiría.
-    El profesional y el servicio salen del turno, nunca del pedido: no hay forma de mirar la agenda de otro con esto.
+    esperando respuesta. El profesional y el servicio salen del turno, nunca del pedido: no hay forma de mirar la
+    agenda de otro con esto.
     """
-    fila = await conn.fetchrow(sql.SQL_TURNO_PARA_MOVER, tenant_id, turno_id, ficha_id, ahora)
-    if fila is None:
-        raise TurnoInexistente
-    limite = fila["pending_expires_at"]
-    vencido = fila["status"] == "pending" and limite is not None and limite <= ahora
-    if fila["status"] not in ("pending", "confirmed") or vencido:
-        raise TurnoNoVigente
     try:
-        exigir_plazo(fila["inicio"], ahora, await plazo_cancelacion_horas(conn, tenant_id))
-    except PlazoVencido as error:
-        raise FueraDePlazo(error.horas_plazo) from None
-    if fila["cambio_pendiente"]:
-        raise CambioPedido
-    minutos = await anticipacion_minima_minutos(conn, tenant_id)
-    libres = await calcular_huecos(
-        conn,
-        fila["professional_id"],
-        fila["service_id"],
-        rango,
-        no_antes_de=ahora + timedelta(minutes=minutos),
-        excluir_turno=turno_id,
-        duracion_minutos=_minutos(fila["fin"] - fila["inicio"]),
-    )
-    return [h for h in libres if h.inicio != fila["inicio"]]
+        return await dominio_horarios_para_mover(
+            conn, tenant_id=tenant_id, end_customer_id=ficha_id, booking_id=turno_id, rango=rango, ahora=ahora
+        )
+    except (ErrorDeTurno, ReservaRechazada) as error:
+        raise _traducir(error) from None
