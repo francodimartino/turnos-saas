@@ -170,7 +170,8 @@ async def test_el_modo_deposit_se_rechaza_con_422_sin_llegar_a_la_base(entorno):
     app, conn = entorno
     r = await _pedir(app, "PUT", f"/profesionales/{ID}/servicios/{OTRO_ID}", {"confirmation_mode": "deposit"})
     assert r.status_code == 422
-    assert "deposit" in r.text
+    assert r.json()["detail"]["codigo"] == "parametros_invalidos"
+    assert "deposit" not in r.text
     assert conn.escrituras() == []
 
 
