@@ -42,7 +42,7 @@ def test_health_responde_ok_sin_exponer_datos():
     app, _ = _app()
     with TestClient(app) as cliente:
         r = cliente.get("/health")
-    assert (r.status_code, r.json()) == (200, {"estado": "ok"})
+    assert (r.status_code, r.json()) == (200, {"estado": "ok", "commit": "desconocido"})
     assert r.headers["x-content-type-options"] == "nosniff"
 
 
@@ -77,7 +77,7 @@ def test_health_responde_503_sin_detalles_si_la_base_falla_o_el_rol_no_es_el_del
         else:
             mundo.falla_fetchrow = RuntimeError(f"no conecta {EMAIL_CLIENTE}")
         r = cliente.get("/health")
-    assert (r.status_code, r.json()) == (503, {"estado": "no_disponible"})
+    assert (r.status_code, r.json()) == (503, {"estado": "no_disponible", "commit": "desconocido"})
     assert EMAIL_CLIENTE not in r.text
 
 
@@ -150,3 +150,29 @@ def test_health_responde_503_si_el_reclamo_lleva_mas_de_la_gracia_fallando_y_200
         assert cliente.get("/health").status_code == 503
         app.state.enviador.fallando_desde = None
         assert cliente.get("/health").status_code == 200
+
+
+def test_health_devuelve_el_commit_desplegado_y_ningun_otro_dato(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+    app, mundo = _app()
+    with TestClient(app) as cliente:
+        r = cliente.get("/health")
+        assert (r.status_code, r.json()) == (
+            200,
+            {"estado": "ok", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        )
+        mundo.rol = "postgres"
+        r = cliente.get("/health")
+    assert (r.status_code, r.json()) == (
+        503,
+        {"estado": "no_disponible", "commit": "0123456789abcdef0123456789abcdef01234567"},
+    )
+
+
+def test_health_con_una_variable_invalida_dice_desconocido(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "ver-datos-internos-no-es-un-sha")
+    app, _ = _app()
+    with TestClient(app) as cliente:
+        r = cliente.get("/health")
+    assert (r.status_code, r.json()) == (200, {"estado": "ok", "commit": "desconocido"})
+    assert "datos-internos" not in r.text

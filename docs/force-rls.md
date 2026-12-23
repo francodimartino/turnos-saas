@@ -76,6 +76,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | `booking_packs` | purga, vencimiento |  |
 | `bookings` | purga, vencimiento, outbox, plataforma |  |
 | `bot_sessions` | purga |  |
+| `calendar_conexiones` | purga |  |
 | `canales_cliente` | purga, vencimiento |  |
 | `claves_reserva_web` | purga |  |
 | `codigos_web` | purga |  |
@@ -137,5 +138,9 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
   capacidad no abre, se agrega la tabla con su motivo.
 - **Scripts y migraciones que corren como dueño** y tocan datos de negocios sin contexto: fijan el contexto del negocio
   (`set_config('app.current_tenant_id', ..., true)`) o la capacidad que corresponda dentro de su transacción.
+- **Disparador que escribe en otra tabla del mismo negocio:** `calendar_conexiones_registrar` (alta y baja de la conexión de
+  Calendar de un profesional) no cruza negocios: fija el contexto del negocio de la fila mientras escribe y lo deja como
+  estaba, así que no declara capacidad. La tabla `calendar_conexiones` solo se abre al dueño con la capacidad `purga`
+  porque la lee `calendar_scrub_targets`, que corre sin contexto; la purga no la borra (solo ids y fechas).
 - **Tabla nueva con `tenant_id`:** `enable` y `force row level security`; el pgTAP `turnos_93` falla si falta FORCE.
 

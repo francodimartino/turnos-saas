@@ -225,14 +225,14 @@ async def test_terminar_sesion_la_borra(pool, datos_bot):
 async def test_health_ok_y_falla(pool, datos_bot):
     cliente, _ = montar(pool)
     r = await cliente.get("/health")
-    assert r.status_code == 200 and r.json() == {"estado": "ok"}
+    assert r.status_code == 200 and r.json() == {"estado": "ok", "commit": "desconocido"}
     pool.falla_health = True
     r = await cliente.get("/health")
-    assert r.status_code == 503 and r.json() == {"estado": "no_disponible"}
+    assert r.status_code == 503 and r.json() == {"estado": "no_disponible", "commit": "desconocido"}
     pool.falla_health = False
     pool.rol = "postgres"
     r = await cliente.get("/health")
-    assert r.status_code == 503 and r.json() == {"estado": "no_disponible"}
+    assert r.status_code == 503 and r.json() == {"estado": "no_disponible", "commit": "desconocido"}
 
 
 @pytest.mark.parametrize("ruta", ["/openapi.json", "/docs", "/redoc"])
@@ -362,6 +362,14 @@ def _ficha(canales, anonimizada=False):
     }
 
 
+async def test_el_aviso_que_encola_el_bot_lleva_origen_bot(pool, datos_bot):
+    cliente, _ = montar(pool, [_handler_con_aviso(uuid.uuid4())])
+    r = await enviar(cliente, datos_bot, update())
+    assert r.status_code == 200
+    (args,) = pool.encolados
+    assert args[5] == "bot"
+
+
 @pytest.mark.parametrize(
     "canales",
     [
@@ -379,7 +387,7 @@ async def test_con_otro_canal_verificado_el_aviso_queda_pending_y_la_respuesta_n
     cliente, telegram = montar(pool, [_handler_con_aviso(uuid.uuid4())])
     r = await enviar(cliente, datos_bot, update())
     assert r.status_code == 200
-    ((cliente_id, canal, plantilla, params, demora),) = pool.encolados
+    ((cliente_id, canal, plantilla, params, demora, _),) = pool.encolados
     assert (canal, plantilla, demora) == ("telegram", "reserva_confirmada", 0)  # canal del mensaje, sin espera
     assert json.loads(params) == {"booking_id": str(RESERVA), "inicio": INICIO_AVISO.isoformat()}
     assert telegram.llamadas  # la respuesta de la conversación sí se envía por el chat
@@ -389,7 +397,7 @@ async def test_con_otro_canal_verificado_el_aviso_queda_pending_y_la_respuesta_n
 async def test_con_un_unico_telegram_el_aviso_se_encola_con_300_segundos_y_se_cierra(pool, datos_bot):
     cliente, _ = montar(pool, [_handler_con_aviso(uuid.uuid4())])
     await enviar(cliente, datos_bot, update())
-    ((_, _, _, _, demora),) = pool.encolados
+    ((_, _, _, _, demora, _),) = pool.encolados
     assert demora == 300 and [c[1] for c in pool.cierres] == ["sent"]
 
 
@@ -459,3 +467,23 @@ async def test_si_el_proceso_muere_antes_de_enviar_la_fila_queda_pending(pool, d
         await enviar(cliente, datos_bot, update())
     assert len(pool.encolados) == 1 and "commit" in pool.eventos
     assert pool.cierres == []
+
+
+async def test_health_devuelve_el_commit_desplegado_y_ningun_otro_dato(pool, datos_bot, monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+    cliente, _ = montar(pool)
+    r = await cliente.get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"estado": "ok", "commit": "0123456789abcdef0123456789abcdef01234567"}
+    pool.falla_health = True
+    r = await cliente.get("/health")
+    assert r.status_code == 503
+    assert r.json() == {"estado": "no_disponible", "commit": "0123456789abcdef0123456789abcdef01234567"}
+
+
+async def test_health_con_una_variable_invalida_dice_desconocido(pool, datos_bot, monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "ver-datos-internos-no-es-un-sha")
+    cliente, _ = montar(pool)
+    r = await cliente.get("/health")
+    assert r.status_code == 200 and r.json() == {"estado": "ok", "commit": "desconocido"}
+    assert "datos-internos" not in r.text
