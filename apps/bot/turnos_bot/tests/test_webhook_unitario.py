@@ -362,6 +362,14 @@ def _ficha(canales, anonimizada=False):
     }
 
 
+async def test_el_aviso_que_encola_el_bot_lleva_origen_bot(pool, datos_bot):
+    cliente, _ = montar(pool, [_handler_con_aviso(uuid.uuid4())])
+    r = await enviar(cliente, datos_bot, update())
+    assert r.status_code == 200
+    (args,) = pool.encolados
+    assert args[5] == "bot"
+
+
 @pytest.mark.parametrize(
     "canales",
     [
