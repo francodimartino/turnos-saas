@@ -15,7 +15,7 @@ export function ResumenDelTurno({ negocio, servicio, horario, zona }: { negocio:
       <dt>Servicio</dt>
       <dd>
         {servicio.nombre} ({formatearDuracion(servicio.duracion_minutos)}
-        {precio !== null && `, ${precio}`})
+        {`, ${precio}`})
       </dd>
       <dt>{nombres.length > 1 ? "Disponibles" : "Profesional"}</dt>
       <dd>{nombres.join(", ")}</dd>
