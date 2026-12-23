@@ -27,7 +27,7 @@ insert into definer_esperadas values
   ('avisos_negocio_destinatarios_email'), ('avisos_negocio_verificar_tenant'), ('avisos_negocio_exigir_destinatario'),
   ('reactivate_end_customer'), ('unir_end_customers'),
   ('borrar_sesiones_web_de_ficha_anonimizada'), ('cerrar_acceso_de_ficha_con_email_cambiado'),
-  ('borrar_datos_web_de_tenant_purgado'),
+  ('borrar_datos_web_de_tenant_purgado'), ('borrar_solicitudes_cambio_email_de_tenant_purgado'),
   ('podar_codigos_web_del_tenant'), ('podar_datos_web_vencidos'),
   ('podar_fallos_codigo_web_del_tenant'), ('borrar_fallos_codigo_web_de_tenant_purgado'),
   ('registrar_pedido_codigo_global'),
@@ -44,7 +44,7 @@ insert into definer_esperadas values
 -- professionals_baja_secret_calendar, calendar_conexiones_registrar, borrar_sesiones_web_de_ficha_anonimizada, cerrar_acceso_de_ficha_con_email_cambiado,
 -- borrar_datos_web_de_tenant_purgado, podar_fallos_codigo_web_del_tenant, borrar_fallos_codigo_web_de_tenant_purgado,
 -- borrar_datos_web_de_tenant_purgado, podar_reservas_web_ip_del_tenant, borrar_reservas_web_ip_de_tenant_purgado,
--- borrar_claves_reserva_web_de_tenant_purgado,
+-- borrar_claves_reserva_web_de_tenant_purgado, borrar_solicitudes_cambio_email_de_tenant_purgado,
 -- podar_codigos_web_del_tenant, avisos_negocio_destinatarios_email, avisos_negocio_verificar_tenant,
 -- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox),
 -- calendar_registrar_fallo (la usan registrar_fallo_calendar y claim_notification_outbox), calendar_turno_a_limpiar (la
