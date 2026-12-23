@@ -155,10 +155,13 @@ def _cab(escenario, quien, *, escribe=False):
     return h
 
 
+# El listado de turnos pide un rango de fechas.
+TURNOS = "/turnos?desde=2030-01-01T00:00:00Z&hasta=2030-01-02T00:00:00Z"
+
 # Un pedido de cada uno de los permisos que usa el panel: (ruta, permiso que exige).
 RUTAS_DE_LECTURA = {
     "/staff": "manage_staff",
-    "/turnos": "view_bookings",
+    TURNOS: "view_bookings",
     "/clientes": "view_bookings",
 }
 
@@ -195,7 +198,7 @@ async def test_la_baja_de_un_staff_corta_su_sesion_emitida_antes_en_todo_lo_que_
 
         # controles negativos: quien no fue dado de baja y la misma persona-rol del otro negocio siguen entrando
         for quien in ("lectura", "owner", "b_gestor", "b_lectura", "b_owner"):
-            for ruta in ("/auth/sesion", "/turnos"):
+            for ruta in ("/auth/sesion", TURNOS):
                 r = await c.get(ruta, headers=_cab(escenario, quien))
                 assert r.status_code == 200, (quien, ruta, r.text)
 
@@ -247,7 +250,7 @@ async def test_quitar_un_permiso_da_403_justo_en_lo_que_lo_usa_y_en_nada_mas(das
         assert r.status_code == 200, r.text
         r = await c.get("/staff", headers=sesion_previa)
         assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "permiso_denegado")
-        assert (await c.get("/turnos", headers=sesion_previa)).status_code == 200
+        assert (await c.get(TURNOS, headers=sesion_previa)).status_code == 200
         assert (await c.get("/auth/sesion", headers=sesion_previa)).json()["permisos"] == ["view_bookings"]
 
         r = await c.put(f"/staff/{destino}/permisos", json={"permission_keys": []}, headers=owner)
