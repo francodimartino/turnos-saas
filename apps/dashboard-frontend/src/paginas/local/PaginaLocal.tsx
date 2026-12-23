@@ -83,10 +83,7 @@ function FormularioLocal({ settings, puedeEditar, esOwner, alGuardar }: { settin
         setErrores({ campos: { [CLAVE_ANTICIPACION]: err.message }, general: null });
         return;
       }
-      const errores = erroresDeApi(err, { porDefecto: CLAVE_HORAS });
-      // Un 422 de forma (lista de errores de FastAPI) cuyo campo no está en esta pantalla se muestra como mensaje general.
-      const sinCampoVisible = errores.general === null && errores.campos[CLAVE_HORAS] === undefined;
-      setErrores(sinCampoVisible && err instanceof ErrorApi ? { campos: {}, general: err.message } : errores);
+      setErrores(erroresDeApi(err, { porDefecto: CLAVE_HORAS }));
     } finally {
       setEnviando(false);
     }

@@ -71,21 +71,20 @@ describe("PaginaServicios", () => {
     expect(screen.getByLabelText("Nombre")).toBeValid();
   });
 
-  it("un 422 de forma (FastAPI) se muestra junto al campo que nombra", async () => {
+  it("un 422 parametros_invalidos se muestra como mensaje general", async () => {
     instalarBackend({
       "GET /auth/sesion": [OWNER],
       "GET /servicios": [{ cuerpo: [CORTE] }],
       "PATCH /servicios/s-1": () => ({
         status: 422,
-        cuerpo: { detail: [{ loc: ["body", "name"], msg: "String should have at most 200 characters", type: "x" }] },
+        cuerpo: { detail: { codigo: "parametros_invalidos", mensaje: "Los parámetros del pedido no son válidos." } },
       }),
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaServicios />);
     await u.click(await screen.findByRole("button", { name: "Editar Corte" }));
     await u.click(screen.getByRole("button", { name: "Guardar" }));
-    const nombre = await screen.findByLabelText("Nombre");
-    await waitFor(() => expect(nombre).toHaveAccessibleDescription("String should have at most 200 characters"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Los parámetros del pedido no son válidos.");
   });
 
   it("editar envía el servicio modificado", async () => {

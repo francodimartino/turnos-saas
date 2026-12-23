@@ -1,7 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Esquemas } from "../../api/tipos";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { PaginaLocal } from "./PaginaLocal";
@@ -117,19 +116,11 @@ describe("PaginaLocal", () => {
     await waitFor(() => expect(horas).toHaveAccessibleDescription(/entre 1 y 168/));
   });
 
-  it("un 422 con el formato estándar de FastAPI (lista de errores) se muestra junto al campo", async () => {
+  it("un 422 parametros_invalidos se muestra como mensaje general, sin nombres de campos", async () => {
     base({
       "PATCH /local/settings": () => ({
         status: 422,
-        cuerpo: {
-          detail: [
-            {
-              loc: ["body", "settings", "booking_approval_timeout_hours"],
-              msg: "Value error, booking_approval_timeout_hours debe estar entre 1 y 168",
-              type: "value_error",
-            },
-          ],
-        } satisfies Esquemas["HTTPValidationError"],
+        cuerpo: { detail: { codigo: "parametros_invalidos", mensaje: "Los parámetros del pedido no son válidos." } },
       }),
     });
     const u = userEvent.setup();
@@ -138,23 +129,7 @@ describe("PaginaLocal", () => {
     await u.clear(horas);
     await u.type(horas, "100");
     await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    await waitFor(() => expect(horas).toHaveAccessibleDescription(/entre 1 y 168/));
-  });
-
-  it("un 422 de lista cuyo campo no está en la pantalla se muestra como mensaje general", async () => {
-    base({
-      "PATCH /local/settings": () => ({
-        status: 422,
-        cuerpo: { detail: [{ loc: ["body", "settings"], msg: "Value error, clave desconocida", type: "value_error" }] },
-      }),
-    });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaLocal />);
-    const horas = await screen.findByLabelText("Horas para aprobar un turno");
-    await u.clear(horas);
-    await u.type(horas, "100");
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("clave desconocida");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Los parámetros del pedido no son válidos.");
   });
 
   it("valida que las horas sean un entero y que los datos adicionales tengan identificador", async () => {

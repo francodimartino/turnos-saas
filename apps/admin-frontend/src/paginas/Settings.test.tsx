@@ -116,7 +116,7 @@ describe("configuración: período de gracia", () => {
   });
 
   it("traduce el 422 del backend al mínimo de 30 días", async () => {
-    backend([{ status: 422, cuerpo: { detail: [{ loc: ["body", "valor"], msg: "min" }] } }]);
+    backend([{ status: 422, cuerpo: { detail: { codigo: "parametros_invalidos", mensaje: "Los parámetros del pedido no son válidos." } } }]);
     await escribir("100");
     expect(await screen.findByRole("alert")).toHaveTextContent("mínimo es de 30 días");
   });

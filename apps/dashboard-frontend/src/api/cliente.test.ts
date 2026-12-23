@@ -24,25 +24,33 @@ describe("ErrorApi.reintentarEnSeg", () => {
   });
 });
 
-describe("solicitar: 422 con lista de errores de FastAPI", () => {
-  it("el mensaje une los msg sin el prefijo de pydantic y conserva los campos", async () => {
+describe("solicitar: 422 de validación", () => {
+  it("un 422 de dominio conserva su código y su mensaje, sin campos", async () => {
     instalarBackend({
       "PATCH /x": [
         {
           status: 422,
-          cuerpo: {
-            detail: [
-              { loc: ["body", "a"], msg: "Value error, a fuera de rango" },
-              { loc: ["body", "b"], msg: "b requerido" },
-            ],
-          },
+          cuerpo: { detail: { codigo: "parametros_invalidos", mensaje: "Los parámetros del pedido no son válidos." } },
         },
       ],
     });
     await expect(solicitar("/x", { metodo: "PATCH", cuerpo: {} })).rejects.toMatchObject({
       estado: 422,
-      message: "a fuera de rango. b requerido",
-      campos: { a: "a fuera de rango", b: "b requerido" },
+      codigo: "parametros_invalidos",
+      message: "Los parámetros del pedido no son válidos.",
+      campos: {},
+    });
+  });
+
+  it("un 422 con otra forma (lista) no se interpreta: mensaje genérico y sin campos", async () => {
+    instalarBackend({
+      "PATCH /x": [{ status: 422, cuerpo: { detail: [{ loc: ["body", "a"], msg: "a fuera de rango" }] } }],
+    });
+    await expect(solicitar("/x", { metodo: "PATCH", cuerpo: {} })).rejects.toMatchObject({
+      estado: 422,
+      codigo: "datos_invalidos",
+      message: "Revisá los datos ingresados",
+      campos: {},
     });
   });
 });
