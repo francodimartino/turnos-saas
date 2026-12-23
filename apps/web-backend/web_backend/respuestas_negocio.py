@@ -70,3 +70,7 @@ class HuecosNegocioOut(HuecosOut):
 
     limite_alcanzado: bool
     ultima_fecha: str
+
+
+class HuecosMoverOut(HuecosNegocioOut):
+    """Horarios libres para mover un turno propio: mismo significado de `limite_alcanzado` y `ultima_fecha`."""
