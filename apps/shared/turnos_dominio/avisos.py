@@ -26,13 +26,13 @@ Funciones (todas reciben la conexión de la transacción, con contexto de tenant
   cliente (plantillas de `turnos_negocio.plantillas_cliente()`). Una sola fila por aviso, aunque la ficha tenga
   varios canales verificados. `canal` es el de origen (`telegram`, `whatsapp` o `email`). Devuelve el id de la fila,
   o `None` si la ficha está anonimizada. Demora por defecto del primer intento: 300 segundos.
-- `encolar_aviso_segun_canales(conn, *, end_customer_id, plantilla, booking_id, inicio, canal_origen=None)`: lee la
-  ficha, decide con la regla de arriba, encola con la demora que corresponde y devuelve un `AvisoCliente`
-  (`estado`, `outbox_id`, `destinatario_telegram` y `envio_inmediato`). `origen` (`bot`, `web` o `panel`; por defecto
-  `web`) registra de dónde vino la acción: con `bot` el aviso no se repite por Telegram si la ficha tiene un email
-  verificado, y sin otro canal se envía igual. Es lo que llaman hoy el bot (confirmación,
-  reserva pendiente, cancelación y movimiento del cliente) y el dashboard (aprobar, rechazar, cancelar, mover y
-  resolver un cambio de horario).
+- `encolar_aviso_segun_canales(conn, *, end_customer_id, plantilla, booking_id, inicio, canal_origen=None,
+  origen="web", turnos=None)`: lee la ficha, decide con la regla de arriba, encola con la demora que corresponde
+  y devuelve un `AvisoCliente` (`estado`, `outbox_id`, `destinatario_telegram` y `envio_inmediato`). `origen`
+  (`bot`, `web` o `panel`; por defecto `web`) registra de dónde vino la acción: con `bot` el aviso no se repite por
+  Telegram si la ficha tiene un email verificado, y sin otro canal se envía igual. `turnos` encola el aviso agrupado
+  de cancelación. Es lo que llaman hoy el bot (confirmación, reserva pendiente, cancelación y movimiento del
+  cliente) y el dashboard (aprobar, rechazar, cancelar, mover y resolver un cambio de horario).
 - `encolar_aviso_negocio(conn, *, plantilla, booking_id, inicio)`: un aviso al negocio (reserva, cancelación,
   movimiento o pedido de aprobación; `turnos_negocio.plantillas_negocio()`), sin canal, destinatario ni ficha. El
   tenant sale del contexto de la conexión. Primer intento inmediato. La llama el bot al cancelar o mover un turno; el
