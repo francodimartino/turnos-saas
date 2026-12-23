@@ -179,6 +179,8 @@ _ENTORNO = {
     "DASHBOARD_ORIGIN": "https://panel.ejemplo.test",
     "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",
     "ORIGEN_CABECERA_SECRETO": secrets.token_urlsafe(32),
+    "RESEND_API_KEY": "resend-de-prueba",
+    "EMAIL_REMITENTE": "no-responder@agendemos.ar",
 }
 
 

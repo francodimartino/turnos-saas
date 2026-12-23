@@ -28,6 +28,8 @@ OBLIGATORIAS = {
         "SUPABASE_ANON_KEY",
         "DASHBOARD_ORIGIN",
         "DASHBOARD_CLAVE_HMAC",
+        "RESEND_API_KEY",
+        "EMAIL_REMITENTE",
     },
     "turnos-admin-backend": {
         "ADMIN_DATABASE_URL",

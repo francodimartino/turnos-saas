@@ -21,7 +21,7 @@ SQL_VENCER = "select * from public.expire_pending_bookings($1)"
 SQL_CAMBIOS = "select * from public.revert_expired_booking_changes($1)"
 SQL_PODA_SESIONES = "select public.prune_bot_sessions()"
 SQL_PODA_OUTBOX = "select public.prune_notification_outbox($1)"
-SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves from public.podar_datos_web_vencidos()"
+SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves, cambios_email from public.podar_datos_web_vencidos()"
 MOTIVO_PII = "5491155550001"  # un dato del cliente que jamás tiene que aparecer en un reporte ni en un log
 
 
@@ -65,7 +65,9 @@ class ConexionFalsa:
 
 class BaseFalsa:
     def __init__(self, vencidos=(), cambios=(), sesiones=3, podadas=7, fallan=(), fallan_negocio=(), web=None):
-        self.web = {"codigos": 4, "reservas_ip": 5, "fallos": 6, "claves": 8} if web is None else web
+        self.web = (
+            {"codigos": 4, "reservas_ip": 5, "fallos": 6, "claves": 8, "cambios_email": 9} if web is None else web
+        )
         self.vencidos = list(vencidos)
         self.cambios = list(cambios)
         self.sesiones = sesiones
@@ -231,6 +233,7 @@ async def test_el_resumen_de_la_corrida_se_loguea_con_todos_los_contadores_y_sin
         "web_reservas_ip_borradas": 5,
         "web_fallos_borrados": 6,
         "web_claves_borradas": 8,
+        "web_cambios_email_borrados": 9,
     }.items():
         assert campos[clave] == valor, clave
     assert str(a) not in json.dumps({k: str(v) for k, v in campos.items()})
@@ -247,8 +250,17 @@ async def test_la_poda_global_de_la_web_cuenta_lo_borrado_por_tabla():
     assert r.fallos == 0
 
 
+async def test_la_poda_global_informa_las_solicitudes_de_cambio_de_email_borradas():
+    r = await ejecutar(BaseFalsa(), reportar=Reportes())
+    assert r.web_cambios_email_borrados == 9
+    r = await ejecutar(BaseFalsa(web={"codigos": 1, "reservas_ip": 1, "fallos": 1, "claves": 1, "cambios_email": None}))
+    assert r.web_cambios_email_borrados == 0 and r.fallos == 0
+
+
 async def test_la_poda_global_corre_aunque_no_haya_nada_que_vencer_ni_negocios():
-    base = BaseFalsa(web={"codigos": 0, "reservas_ip": 0, "fallos": 0, "claves": 0}, sesiones=0, podadas=0)
+    base = BaseFalsa(
+        web={"codigos": 0, "reservas_ip": 0, "fallos": 0, "claves": 0, "cambios_email": 0}, sesiones=0, podadas=0
+    )
     r = await ejecutar(base, reportar=Reportes())
     assert SQL_PODA_WEB in base.sqls and SQL_VENCER not in base.sqls
     assert (r.web_codigos_borrados, r.web_claves_borradas, r.fallos, r.exit_code) == (0, 0, 0, 0)

@@ -7,26 +7,41 @@
                             actual, con el mismo tope de intentos fallidos que el login. Al terminar se cierran las
                             demás sesiones de la persona: la de este navegador sigue abierta.
 
+  POST /cuenta/email        pide cambiar el email de acceso: guarda una solicitud de un solo uso (24 horas, la anterior
+                            deja de valer), manda el enlace al email NUEVO y no cambia nada todavía. Se confirma la
+                            identidad igual que para la contraseña (owner: TOTP reciente; staff: su contraseña actual),
+                            con un tope de pedidos por persona y hora. Responde igual con un email libre que con uno
+                            que ya es de otra cuenta.
+  POST /cuenta/email/confirmar
+                            confirma con el token del enlace, con la sesión iniciada: cambia el email de acceso en
+                            Supabase Auth, cierra las demás sesiones y avisa al email viejo.
+
 La cuenta es siempre la del token: ningún dato del cuerpo dice de quién es la contraseña que se cambia. Cada cambio y
-cada rechazo dejan su evento `cambio_credenciales` (sin contraseñas ni tokens) y, si el cambio se hizo, una fila de
-auditoría `auth_password_changed`.
+cada rechazo dejan su evento `cambio_credenciales` (sin contraseñas, tokens ni emails) y, si el cambio se hizo, una
+fila de auditoría (`auth_password_changed`, `auth_email_changed`).
 """
 
 import logging
+import math
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response
-from platform_auth import SesionDashboard, extraer_bearer
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from platform_auth import EmailEnUso, ErrorCambioEmail, SesionDashboard, extraer_bearer
 from pydantic import BaseModel, ConfigDict, Field
+from turnos_email import ErrorEmail
+from turnos_http import error_http
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.contrasenas import cumple_la_politica
 from turnos_supabase_proxy import ContrasenaDebil, MismaContrasena, SesionesNoCerradas
 
-from dashboard_backend import eventos
+from dashboard_backend import cambio_email, correos_cuenta, eventos
+from dashboard_backend.cambio_email import ClienteCambioEmail, EmailInvalido, ErrorSolicitudEmail
+from dashboard_backend.dependencias import pool_actual, sesion_actual
 from dashboard_backend.reautenticacion import confirmar_contrasena_actual, reautenticar
 
 _log = logging.getLogger("dashboard_backend.cuenta")
 AUDIT_CONTRASENA_CAMBIADA = "auth_password_changed"
+AUDIT_EMAIL_CAMBIADO = "auth_email_changed"
 
 router = APIRouter(prefix="/cuenta", tags=["cuenta"])
 
@@ -79,3 +94,192 @@ async def cambiar_contrasena(
         raise
     respuesta.headers["Cache-Control"] = "no-store"
     return {"otras_sesiones_cerradas": True}
+
+
+class SolicitarCambioEmailIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    email_nuevo: str = Field(min_length=1, max_length=320)
+    contrasena_actual: str = Field(min_length=1, max_length=1024)
+
+
+class SolicitarCambioEmailOut(BaseModel):
+    enviado: bool
+    vigencia_horas: int
+
+
+class ConfirmarCambioEmailIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    token: str = Field(min_length=1, max_length=512)
+
+
+class ConfirmarCambioEmailOut(BaseModel):
+    email_cambiado: bool
+    otras_sesiones_cerradas: bool
+
+
+def _demasiadas(codigo: str, mensaje: str, espera_seg: float) -> HTTPException:
+    exc = error_http(429, codigo, mensaje)
+    exc.headers = {"Retry-After": str(max(1, math.ceil(espera_seg)))}
+    return exc
+
+
+def _cliente_de_email(request: Request) -> Any:
+    correo = request.app.state.cliente_email
+    if correo is None:
+        _log.error("cuenta_email_sin_configurar")
+        raise error_http(503, "email_no_disponible", "No podemos enviar emails por ahora. Probá más tarde.")
+    return correo
+
+
+def _cliente_admin_de_la_cuenta(request: Request) -> ClienteCambioEmail:
+    cliente: ClienteCambioEmail | None = request.app.state.cliente_admin
+    if cliente is None:
+        _log.error("cuenta_email_sin_cliente_admin")
+        raise error_http(503, "cambio_email_no_disponible", "No podemos cambiar el email por ahora. Avisá a soporte.")
+    return cliente
+
+
+@router.post("/email", response_model=SolicitarCambioEmailOut, status_code=202)
+async def solicitar_cambio_email(
+    datos: SolicitarCambioEmailIn,
+    request: Request,
+    respuesta: Response,
+    sesion: Annotated[SesionDashboard, Depends(reautenticar)],
+    pool: Annotated[Any, Depends(pool_actual)],
+) -> Any:
+    ip = eventos_sesion.ip_de(request, request.app.state.config.config_ip)
+    correo = _cliente_de_email(request)
+    # Lo que no necesita a Supabase se rechaza antes: un email mal formado no gasta un intento ni un pedido.
+    try:
+        email_nuevo = cambio_email.normalizar_email(datos.email_nuevo)
+    except EmailInvalido:
+        eventos.cambio_credenciales(sesion, eventos.MOTIVO_EMAIL_INVALIDO, ip=ip)
+        raise error_http(422, "email_invalido", "El email no tiene un formato válido.") from None
+    await confirmar_contrasena_actual(request, sesion, datos.contrasena_actual)
+    servicios = request.app.state.auth
+    acceso = extraer_bearer(request.headers.get("authorization"))
+    actual = await servicios.cliente.email_de_la_cuenta(acceso)
+    if actual.strip().lower() == email_nuevo:
+        eventos.cambio_credenciales(sesion, eventos.MOTIVO_EMAIL_IGUAL, ip=ip)
+        raise error_http(422, "email_igual_al_actual", "Ese ya es el email de tu cuenta.")
+    limite = request.app.state.limite_cambio_email.intentar(str(sesion.user_id))
+    if not limite.permitido:
+        eventos.cambio_credenciales(sesion, eventos.MOTIVO_LIMITE_SOLICITUDES_EMAIL, ip=ip)
+        raise _demasiadas(
+            "demasiadas_solicitudes",
+            "Pediste demasiados cambios de email. Esperá un rato antes de volver a probar.",
+            limite.espera_seg,
+        )
+    try:
+        solicitud_id, token = await cambio_email.crear_solicitud(pool, sesion, email_nuevo)
+    except EmailInvalido:
+        eventos.cambio_credenciales(sesion, eventos.MOTIVO_EMAIL_INVALIDO, ip=ip)
+        raise error_http(422, "email_invalido", "El email no tiene un formato válido.") from None
+    except cambio_email.PersonaInexistente:
+        raise error_http(404, "no_encontrado", "La cuenta no existe.") from None
+    enlace = f"{request.app.state.config.dashboard_origin}/cuenta/confirmar-email#token={token}"
+    try:
+        await correos_cuenta.enviar_confirmacion_al_email_nuevo(
+            correo, email_nuevo, enlace, solicitud_id, cambio_email.VIGENCIA_HORAS
+        )
+    except ErrorEmail as e:
+        _log.warning("cuenta_email_confirmacion_no_enviada", extra={"estado": e.estado_http})
+        eventos.fallo_integracion(sesion.tenant_id, "email", "confirmacion_no_enviada")
+        # Sin entrega no hay nada que confirmar: se borra la solicitud para que no quede una vigente que nadie recibió.
+        try:
+            await cambio_email.descartar_solicitud(pool, sesion, solicitud_id)
+        except Exception as error:  # noqa: BLE001 - la solicitud vence sola; no se tapa el error original
+            _log.error("cuenta_email_solicitud_sin_descartar", extra={"error_tipo": type(error).__name__})
+        raise error_http(
+            503,
+            "email_no_enviado",
+            "No pudimos enviar el email de confirmación. Probá de nuevo en un rato.",
+            reintentable=True,
+        ) from None
+    respuesta.headers["Cache-Control"] = "no-store"
+    return {"enviado": True, "vigencia_horas": cambio_email.VIGENCIA_HORAS}
+
+
+def _rechazar_solicitud(sesion: SesionDashboard, error: ErrorSolicitudEmail, ip: str | None) -> HTTPException:
+    eventos.cambio_credenciales(sesion, error.motivo, ip=ip)
+    return error_http(error.estado, error.codigo, error.mensaje)
+
+
+@router.post("/email/confirmar", response_model=ConfirmarCambioEmailOut)
+async def confirmar_cambio_email(
+    datos: ConfirmarCambioEmailIn,
+    request: Request,
+    respuesta: Response,
+    sesion: Annotated[SesionDashboard, Depends(sesion_actual)],
+    pool: Annotated[Any, Depends(pool_actual)],
+    cliente_admin: Annotated[ClienteCambioEmail, Depends(_cliente_admin_de_la_cuenta)],
+) -> Any:
+    ip = eventos_sesion.ip_de(request, request.app.state.config.config_ip)
+    clave = str(sesion.user_id)
+    fallidas = request.app.state.limite_confirmacion_email
+    bloqueo = fallidas.consultar(clave)
+    if not bloqueo.permitido:
+        eventos.cambio_credenciales(sesion, eventos.MOTIVO_LIMITE_INTENTOS, ip=ip)
+        raise _demasiadas(
+            "demasiados_intentos", "Demasiados intentos. Esperá un rato antes de volver a probar.", bloqueo.espera_seg
+        )
+    try:
+        solicitud = await cambio_email.leer_solicitud(pool, sesion, datos.token)
+    except cambio_email.SolicitudInvalida as e:
+        fallidas.intentar(clave)
+        raise _rechazar_solicitud(sesion, e, ip) from None
+    except ErrorSolicitudEmail as e:
+        raise _rechazar_solicitud(sesion, e, ip) from None
+    servicios = request.app.state.auth
+    acceso = extraer_bearer(request.headers.get("authorization"))
+    email_viejo = await servicios.cliente.email_de_la_cuenta(acceso)
+    try:
+        await cliente_admin.cambiar_email(sesion.user_id, solicitud.email_nuevo)
+    except EmailEnUso:
+        eventos.cambio_credenciales(sesion, eventos.MOTIVO_EMAIL_EN_USO, ip=ip)
+        raise error_http(409, "email_en_uso", "Ese email ya pertenece a otra cuenta. Probá con otro.") from None
+    except ErrorCambioEmail as e:
+        _log.warning("cuenta_email_cambio_fallido", extra={"reintentable": e.reintentable})
+        eventos.fallo_integracion(
+            sesion.tenant_id, "auth_admin", "cambio_email_no_enviado" if e.reintentable else "cambio_email_rechazado"
+        )
+        raise error_http(
+            503 if e.reintentable else 502,
+            "cambio_email_fallido",
+            "No pudimos cambiar el email. Probá de nuevo en un rato.",
+            reintentable=e.reintentable,
+        ) from None
+    # Desde acá el email ya cambió en Supabase: lo que sigue no lo deshace, solo deja constancia y avisa.
+    try:
+        await cambio_email.marcar_usada(pool, sesion, solicitud.id)
+    except cambio_email.SolicitudVencida:
+        _log.warning("cuenta_email_vencio_al_confirmar")
+    except cambio_email.SolicitudUsada as e:
+        # Otra confirmación del mismo enlace se adelantó y dejó el mismo cambio hecho.
+        raise _rechazar_solicitud(sesion, e, ip) from None
+    eventos.cambio_credenciales(sesion, eventos.MOTIVO_EMAIL_CAMBIADO, ok=True, ip=ip)
+    await servicios.auditar(AUDIT_EMAIL_CAMBIADO, sesion, None)
+    await _avisar_al_email_viejo(request, sesion, email_viejo, solicitud.id)
+    try:
+        await servicios.cliente.cerrar_otras_sesiones(acceso)
+    except SesionesNoCerradas:
+        _log.error("cuenta_sesiones_no_cerradas", extra={"codigo_error": SesionesNoCerradas.codigo})
+        eventos.cambio_credenciales(sesion, eventos.MOTIVO_SESIONES_NO_CERRADAS, ip=ip)
+        raise
+    respuesta.headers["Cache-Control"] = "no-store"
+    return {"email_cambiado": True, "otras_sesiones_cerradas": True}
+
+
+async def _avisar_al_email_viejo(request: Request, sesion: SesionDashboard, destino: str, solicitud_id: Any) -> None:
+    """El aviso es de mejor esfuerzo: el cambio ya se hizo y un fallo acá no lo deshace ni se le muestra como error."""
+    correo = request.app.state.cliente_email
+    if correo is None:
+        _log.error("cuenta_email_sin_configurar")
+        return
+    try:
+        await correos_cuenta.avisar_cambio_al_email_viejo(correo, destino, solicitud_id)
+    except ErrorEmail as e:
+        _log.warning("cuenta_email_aviso_no_enviado", extra={"estado": e.estado_http})
+        eventos.fallo_integracion(sesion.tenant_id, "email", "aviso_no_enviado")
