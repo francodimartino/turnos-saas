@@ -43,8 +43,9 @@ import platform_admin as pa
 from fastapi import APIRouter, Depends, Response
 from platform_admin import ClienteAuthAdmin
 from platform_auth import SesionAdmin
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-from turnos_dominio.settings_tenant import validar_ajustes_del_alta
+from pydantic import BaseModel, ConfigDict, Field
+from turnos_dominio.settings_tenant import SettingInvalido, validar_ajustes_del_alta
+from turnos_http import error_http
 
 from admin_backend.dependencias import cliente_auth_admin_de, pool_admin, sesion_admin, totp_reciente
 from admin_backend.esquemas_salida import (
@@ -63,19 +64,13 @@ class AltaTenantIn(BaseModel):
     name: str = Field(max_length=200)
     slug: str = Field(max_length=100)
     # Mismas reglas que el PATCH de settings del dashboard (`turnos_dominio.settings_tenant`): `platform_admin` no puede
-    # importar `apps/shared`, así que se validan acá, antes de llamarlo (422 de validación, sin tocar la base).
+    # importar `apps/shared`, así que se validan en la ruta, antes de llamarlo (422 `settings_invalidos` que nombra la
+    # clave, nunca el valor, sin tocar la base).
     settings: dict[str, Any] | None = None
     owner_email: str = Field(max_length=254)
     # `Any` a propósito: la validación (obligatorio, 1 a 120 caracteres) la hace `platform_admin` y responde 422
     # sin repetir el valor (la validación de pydantic lo devolvería en el error).
     owner_nombre: Any = None
-
-    @field_validator("settings")
-    @classmethod
-    def _settings_validos(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
-        if v is not None:
-            validar_ajustes_del_alta(v)
-        return v
 
 
 class ReenviarInvitacionIn(BaseModel):
@@ -135,6 +130,11 @@ async def listar(admin: Admin, obtener_pool: Pool, status: str | None = None) ->
 async def alta(datos: AltaTenantIn, admin: Admin, obtener_pool: Pool, cliente_auth_admin: ClienteAuth) -> InvitacionOut:
     tenant_data: dict[str, Any] = {"name": datos.name, "slug": datos.slug}
     if datos.settings is not None:
+        try:
+            validar_ajustes_del_alta(datos.settings)
+        except ValueError as e:
+            codigo = e.codigo if isinstance(e, SettingInvalido) else "settings_invalidos"
+            raise error_http(422, codigo, str(e)) from None
         tenant_data["settings"] = datos.settings
     res = await pa.create_tenant(
         obtener_pool(),

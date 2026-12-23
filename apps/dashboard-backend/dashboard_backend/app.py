@@ -15,7 +15,6 @@ import httpx
 import sentry_sdk
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from platform_auth import ClienteAuthAdmin, VerificadorJWT
@@ -25,7 +24,14 @@ from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servic
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_almacenamiento import ClienteAlmacenamiento
 from turnos_email import ClienteEmail
-from turnos_http import SaludOut, cuerpo_salud, respuesta_error
+from turnos_http import (
+    SaludOut,
+    cuerpo_salud,
+    es_cuerpo_ilegible,
+    instalar_validacion,
+    respuesta_error,
+    respuesta_parametros_invalidos,
+)
 from turnos_observabilidad import (
     configurar_clave_eventos,
     configurar_logging,
@@ -235,14 +241,12 @@ def crear_app(
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, error: StarletteHTTPException):
         # La respuesta es la de siempre (el manejador de FastAPI); además, si es un acceso denegado, queda su evento.
+        if es_cuerpo_ilegible(error):
+            return respuesta_parametros_invalidos()
         eventos_sesion.acceso_denegado_de_pedido(request, error.status_code, error.detail, incluir_404=True)
         return await http_exception_handler(request, error)
 
-    @app.exception_handler(RequestValidationError)
-    async def _validacion(_request, error: RequestValidationError):
-        # Igual que el defecto de FastAPI pero sin `input`/`ctx`: el 422 nunca repite lo recibido (un password, p. ej.).
-        errores = [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in error.errors()]
-        return JSONResponse(status_code=422, content={"detail": errores})
+    instalar_validacion(app)
 
     async def _servicio_ocupado(_request, error: BaseException):
         # Pool agotado o query colgada: 503 con código estable en vez de 500 (y sin traceback por cada request).

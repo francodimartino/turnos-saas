@@ -264,11 +264,11 @@ describe("guardar cambios", () => {
     expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeEnabled();
   });
 
-  it("guardar: un 422 en el formato estándar de FastAPI usa el mensaje propio", async () => {
+  it("guardar: un 422 parametros_invalidos usa el mensaje propio", async () => {
     base({
       "PUT /local/avisos": () => ({
         status: 422,
-        cuerpo: { detail: [{ loc: ["body", "cambios"], msg: `Value error, ${TEXTO_DEL_BACKEND}`, type: "value_error" }] },
+        cuerpo: { detail: { codigo: "parametros_invalidos", mensaje: TEXTO_DEL_BACKEND } },
       }),
     });
     const u = userEvent.setup();

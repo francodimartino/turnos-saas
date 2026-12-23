@@ -68,7 +68,7 @@ async def _reset(pool, auth, motivo="Llame al telefono del alta", **kw):
 async def test_borra_los_factores_y_audita_antes_y_despues_sin_secretos():
     f1, f2 = str(uuid.uuid4()), str(uuid.uuid4())
     auth = AuthFalso([f1, f2])
-    pool = _pool(_conn(), _conn(sesiones=1), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn(), _conn())
     res = await _reset(pool, auth)
     assert res.factores_eliminados == 2 and res.usuario_id == OWNER and res.tenant_id == TENANT
     assert auth.borrados == [(CUENTA, f1), (CUENTA, f2)]
@@ -80,7 +80,7 @@ async def test_borra_los_factores_y_audita_antes_y_despues_sin_secretos():
 
 
 async def test_el_motivo_se_recorta_y_sin_factores_es_cero_pero_igual_se_audita():
-    pool = _pool(_conn(), _conn(sesiones=1), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn(), _conn())
     res = await _reset(pool, AuthFalso(), motivo="  motivo  ")
     assert res.factores_eliminados == 0
     assert '"motivo": "motivo"' in pool.usadas[0].auditorias()[0][3]
@@ -96,7 +96,7 @@ async def test_motivo_invalido_no_toca_nada(motivo):
 
 
 async def test_motivo_en_el_borde_del_largo_se_acepta():
-    pool = _pool(_conn(), _conn(sesiones=1), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn(), _conn())
     res = await _reset(pool, AuthFalso(), motivo="x" * MOTIVO_MAXIMO)
     assert res.factores_eliminados == 0
 
@@ -156,13 +156,13 @@ async def test_si_tambien_falla_la_auditoria_del_fallo_igual_sale_el_error_de_do
 
 async def test_un_factor_que_otro_reset_ya_borro_no_cuenta_ni_falla():
     ya, nuevo = str(uuid.uuid4()), str(uuid.uuid4())
-    pool = _pool(_conn(), _conn(sesiones=1), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn(), _conn())
     res = await _reset(pool, AuthFalso([ya, nuevo], ya_borrados=[ya]))
     assert res.factores_eliminados == 1
 
 
 async def test_el_actor_es_el_de_la_llamada():
-    pool = _pool(_conn(), _conn(sesiones=1), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn(), _conn())
     await _reset(pool, AuthFalso())
     assert any(
         str(ACTOR) in str(args) for sql, args in pool.usadas[0].comandos if "set_config" in sql or "actor" in sql
@@ -174,18 +174,19 @@ def _auditoria(pool, accion):
 
 
 async def test_cierra_las_sesiones_del_owner_y_lo_deja_en_el_resultado_y_en_la_auditoria():
-    pool = _pool(_conn(), _conn(sesiones=3), _conn())
+    pool = _pool(_conn(), _conn(sesiones=3), _conn(sesiones=2), _conn())
     res = await _reset(pool, AuthFalso([str(uuid.uuid4())]))
-    assert res.sesiones_cerradas == 3
-    llamadas = pool.usadas[1].con("revoke_user_sessions")
-    assert len(llamadas) == 1 and llamadas[0][1] == (CUENTA,)  # solo la cuenta del owner indicado
+    assert res.sesiones_cerradas == 5  # 3 del primer cierre y 2 del segundo
+    for conn in (pool.usadas[1], pool.usadas[2]):
+        llamadas = conn.con("revoke_user_sessions")
+        assert len(llamadas) == 1 and llamadas[0][1] == (CUENTA,)  # solo la cuenta del owner indicado
     meta = _auditoria(pool, "owner_totp_reset")[0][3]
-    assert '"sesiones_cerradas": 3' in meta
+    assert '"sesiones_cerradas": 5' in meta
     assert "token" not in meta
 
 
 async def test_sin_sesiones_abiertas_es_cero_y_no_falla():
-    pool = _pool(_conn(), _conn(sesiones=0), _conn())
+    pool = _pool(_conn(), _conn(sesiones=0), _conn(sesiones=0), _conn())
     res = await _reset(pool, AuthFalso())
     assert res.sesiones_cerradas == 0 and res.factores_eliminados == 0
 
@@ -207,7 +208,7 @@ async def test_las_sesiones_se_cierran_antes_de_borrar_los_factores():
         return await original(sql, *args)
 
     conn.fetchval = fetchval
-    await _reset(_pool(_conn(), conn, _conn()), AuthOrden())
+    await _reset(_pool(_conn(), conn, _conn(), _conn()), AuthOrden())
     assert orden == ["sesiones", "factores"]
 
 
@@ -244,15 +245,104 @@ async def test_si_falla_el_borrado_de_factores_las_sesiones_ya_estan_cerradas_y_
     assert '"paso": "factores"' in meta and '"sesiones_cerradas": 2' in meta
     # Reintento: ya no hay sesiones y el factor se borra.
     auth = AuthFalso([f])
-    res = await _reset(_pool(_conn(), _conn(sesiones=0), _conn()), auth)
+    res = await _reset(_pool(_conn(), _conn(sesiones=0), _conn(sesiones=0), _conn()), auth)
     assert res.factores_eliminados == 1 and res.sesiones_cerradas == 0
 
 
 async def test_dos_resets_simultaneos_del_mismo_owner_terminan_bien_y_borran_los_factores_una_sola_vez():
     f1, f2 = str(uuid.uuid4()), str(uuid.uuid4())
     auth = AuthFalso([f1, f2])
-    pool = _pool(*[_conn(sesiones=1) for _ in range(6)])
+    pool = _pool(*[_conn(sesiones=1) for _ in range(8)])
     primero, segundo = await asyncio.gather(_reset(pool, auth), _reset(pool, auth))
     assert primero.usuario_id == segundo.usuario_id == OWNER
     acciones = [a[0] for c in pool.usadas for a in c.auditorias()]
     assert acciones.count("owner_totp_reset") == 2 and "owner_totp_reset_failed" not in acciones
+
+
+class AuthExplota(AuthFalso):
+    """Auth Admin API que falla con una excepción cualquiera (red, timeout, respuesta rara)."""
+
+    def __init__(self, error, donde):
+        super().__init__([str(uuid.uuid4())])
+        self.error = error
+        self.donde = donde
+
+    async def listar_factores_totp(self, auth_user_id):
+        if self.donde == "listar":
+            raise self.error
+        return await super().listar_factores_totp(auth_user_id)
+
+    async def eliminar_factor(self, auth_user_id, factor_id):
+        if self.donde == "borrar":
+            raise self.error
+        return await super().eliminar_factor(auth_user_id, factor_id)
+
+
+@pytest.mark.parametrize("donde", ["listar", "borrar"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError("detalle con jose@correo.invalid"),
+        ConnectionError("red caida"),
+        KeyError("campo"),
+        ValueError("respuesta inesperada"),
+        RuntimeError("cualquier cosa"),
+    ],
+)
+async def test_cualquier_excepcion_de_la_auth_api_es_error_de_dominio_y_nunca_filtra_detalle(error, donde):
+    pool = _pool(_conn(), _conn(sesiones=1), _conn())
+    with pytest.raises(FactoresNoDisponibles) as info:
+        await _reset(pool, AuthExplota(error, donde))
+    assert "jose@correo.invalid" not in str(info.value)
+    assert [a[0] for c in pool.usadas for a in c.auditorias()] == [
+        "owner_totp_reset_requested",
+        "owner_totp_reset_failed",
+    ]
+    assert '"paso": "factores"' in _auditoria(pool, "owner_totp_reset_failed")[0][3]
+
+
+async def test_las_sesiones_se_vuelven_a_cerrar_despues_de_borrar_los_factores():
+    orden: list[str] = []
+
+    class AuthOrden(AuthFalso):
+        async def eliminar_factor(self, auth_user_id, factor_id):
+            orden.append("borrado")
+            return await super().eliminar_factor(auth_user_id, factor_id)
+
+    def con_registro(conn):
+        original = conn.fetchval
+
+        async def fetchval(sql, *args):
+            if "revoke_user_sessions" in sql:
+                orden.append("sesiones")
+            return await original(sql, *args)
+
+        conn.fetchval = fetchval
+        return conn
+
+    pool = _pool(_conn(), con_registro(_conn(sesiones=1)), con_registro(_conn(sesiones=1)), _conn())
+    await _reset(pool, AuthOrden([str(uuid.uuid4())]))
+    assert orden == ["sesiones", "borrado", "sesiones"]
+
+
+async def test_si_falla_el_segundo_cierre_es_error_de_dominio_con_rastro_y_el_reintento_lo_completa():
+    f = str(uuid.uuid4())
+    rota = ConexionFalsa(falla_en=("revoke_user_sessions", RuntimeError("detalle interno")))
+    pool = _pool(_conn(), _conn(sesiones=1), rota, _conn())
+    auth = AuthFalso([f])
+    with pytest.raises(SesionesNoCerradas):
+        await _reset(pool, auth)
+    assert auth.borrados == [(CUENTA, f)]
+    meta = _auditoria(pool, "owner_totp_reset_failed")[0][3]
+    assert '"paso": "sesiones_final"' in meta and '"factores_eliminados": 1' in meta
+    assert _auditoria(pool, "owner_totp_reset") == []
+    # Reintento: no quedan factores; vuelve a cerrar y termina bien.
+    res = await _reset(_pool(_conn(), _conn(sesiones=0), _conn(sesiones=1), _conn()), AuthFalso())
+    assert res.factores_eliminados == 0 and res.sesiones_cerradas == 1
+
+
+async def test_una_respuesta_inesperada_del_segundo_cierre_no_se_toma_por_exito():
+    pool = _pool(_conn(), _conn(sesiones=1), _conn(sesiones=None), _conn())
+    with pytest.raises(SesionesNoCerradas):
+        await _reset(pool, AuthFalso([str(uuid.uuid4())]))
+    assert _auditoria(pool, "owner_totp_reset") == []
