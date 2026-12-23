@@ -17,6 +17,17 @@ from uuid import UUID
 from turnos_dominio.texto_publico import validar_textos_publicos
 from turnos_dominio.valores_json import contiene_no_finito
 
+CODIGO_ANTICIPACION_MAXIMA_INVALIDA = "anticipacion_maxima_invalida"
+
+
+class SettingInvalido(ValueError):
+    """Un setting con regla propia es inválido. `codigo` es estable, para que el canal lo traduzca sin parsear texto."""
+
+    def __init__(self, mensaje: str, codigo: str) -> None:
+        super().__init__(mensaje)
+        self.codigo = codigo
+
+
 MAX_CLAVES_SETTINGS = 50
 MAX_BYTES_SETTINGS = 20_000
 CLAVE_HORAS_APROBACION = "booking_approval_timeout_hours"
@@ -57,6 +68,12 @@ EXTENSIONES_LOGO = ("png", "jpg", "webp")
 PATRON_ID_OBJETO_LOGO = "[0-9a-f]{32}"
 _SUFIJO_LOGO = rf"/logo-{PATRON_ID_OBJETO_LOGO}\.(?:png|jpg|webp)\Z"
 PATRON_LOGO = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" + _SUFIJO_LOGO)
+
+
+def _rechazar(mensaje: str, con_codigo: type[SettingInvalido] | None) -> None:
+    if con_codigo is not None:
+        raise con_codigo(mensaje, CODIGO_ANTICIPACION_MAXIMA_INVALIDA)
+    raise ValueError(mensaje)
 
 
 def _texto(clave: str, valor: Any, maximo: int) -> None:
@@ -117,10 +134,11 @@ def validar_valor_de_setting(clave: str, valor: Any, tenant_id: UUID | None = No
         return
     if clave in RANGOS_ENTEROS_SETTINGS:
         minimo, maximo = RANGOS_ENTEROS_SETTINGS[clave]
+        error = SettingInvalido if clave == CLAVE_ANTICIPACION_MAXIMA else None
         if isinstance(valor, bool) or not isinstance(valor, int):
-            raise ValueError(f"{clave} debe ser un número entero")
+            _rechazar(f"{clave} debe ser un número entero", error)
         if not minimo <= valor <= maximo:
-            raise ValueError(f"{clave} debe estar entre {minimo} y {maximo}")
+            _rechazar(f"{clave} debe estar entre {minimo} y {maximo}", error)
     elif clave in ("local_direccion", "local_contacto"):
         _texto(clave, valor, MAX_LARGO_TEXTO_LOCAL)
     elif clave == "local_horarios":

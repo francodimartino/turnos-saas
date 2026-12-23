@@ -1,0 +1,118 @@
+"""Anticipación máxima por negocio: regla, lectura única y rechazo con código (sin base)."""
+
+import asyncio
+import uuid
+
+import pytest
+
+from turnos_dominio import limites as lim
+from turnos_dominio.settings_tenant import SettingInvalido, validar_ajustes_del_alta, validar_settings
+
+
+def test_regla_de_anticipacion_maxima():
+    assert lim.ANTICIPACION_MAXIMA_DIAS == ("booking_max_advance_days", 1, 365, 90)
+    assert lim.LimitesReserva().anticipacion_maxima_dias == 90
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [
+        ("1", 1),
+        ("365", 365),
+        ("90", 90),
+        ("0", 90),
+        ("366", 90),
+        ("-1", 90),
+        ("abc", 90),
+        ("", 90),
+        (None, 90),
+        (7, 90),
+    ],
+)
+def test_interpretar_respeta_bordes_y_cae_al_default(valor, esperado):
+    assert lim.interpretar(valor, lim.ANTICIPACION_MAXIMA_DIAS) == esperado
+
+
+class _ConexionFalsa:
+    def __init__(self, valor, *, existe=True, error=None):
+        self.valor = valor
+        self.existe = existe
+        self.error = error
+        self.llamadas = []
+
+    async def fetchrow(self, sql, *args):
+        self.llamadas.append((sql, args))
+        if self.error is not None:
+            raise self.error
+        return (self.valor,) if self.existe else None
+
+
+@pytest.mark.parametrize(("crudo", "esperado"), [("30", 30), (None, 90), ("basura", 90), ("366", 90)])
+def test_lectura_unica_por_negocio(crudo, esperado):
+    conn = _ConexionFalsa(crudo)
+    tenant = uuid.uuid4()
+    assert asyncio.run(lim.anticipacion_maxima_dias(conn, tenant)) == esperado
+    assert conn.llamadas == [(lim.SQL_ANTICIPACION_MAXIMA, (tenant,))]
+
+
+def test_negocio_inexistente_no_cae_al_default():
+    with pytest.raises(lim.AnticipacionMaximaNoDisponible) as info:
+        asyncio.run(lim.anticipacion_maxima_dias(_ConexionFalsa(None, existe=False), uuid.uuid4()))
+    assert info.value.codigo == "negocio_inexistente"
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), ConnectionError("caída"), OSError("red"), RuntimeError("x")])
+def test_falla_de_la_conexion_es_error_de_dominio_con_codigo(error):
+    with pytest.raises(lim.AnticipacionMaximaNoDisponible) as info:
+        asyncio.run(lim.anticipacion_maxima_dias(_ConexionFalsa("5", error=error), uuid.uuid4()))
+    assert info.value.codigo == "anticipacion_maxima_no_disponible"
+    assert info.value.__cause__ is error
+
+
+def test_lecturas_repetidas_y_concurrentes_son_independientes():
+    async def correr():
+        a, b = uuid.uuid4(), uuid.uuid4()
+        conn_a, conn_b = _ConexionFalsa("10"), _ConexionFalsa(None)
+        # Mismo negocio repetido (duplicados) y dos negocios a la vez.
+        resultados = await asyncio.gather(
+            *[lim.anticipacion_maxima_dias(conn_a, a) for _ in range(20)],
+            *[lim.anticipacion_maxima_dias(conn_b, b) for _ in range(20)],
+        )
+        return resultados, conn_a, conn_b
+
+    resultados, conn_a, conn_b = asyncio.run(correr())
+    assert resultados == [10] * 20 + [90] * 20
+    assert len(conn_a.llamadas) == len(conn_b.llamadas) == 20
+
+
+def test_una_falla_entre_lecturas_concurrentes_no_contamina_a_las_otras():
+    async def correr():
+        return await asyncio.gather(
+            lim.anticipacion_maxima_dias(_ConexionFalsa("7"), uuid.uuid4()),
+            lim.anticipacion_maxima_dias(_ConexionFalsa("7", error=TimeoutError()), uuid.uuid4()),
+            lim.anticipacion_maxima_dias(_ConexionFalsa("7", existe=False), uuid.uuid4()),
+            return_exceptions=True,
+        )
+
+    ok, falla, inexistente = asyncio.run(correr())
+    assert ok == 7
+    assert falla.codigo == "anticipacion_maxima_no_disponible"
+    assert inexistente.codigo == "negocio_inexistente"
+
+
+@pytest.mark.parametrize("valor", [0, 366, "90", True, 1.5, -5])
+def test_valor_invalido_se_rechaza_con_error_de_dominio_y_codigo(valor):
+    with pytest.raises(SettingInvalido) as info:
+        validar_settings({"booking_max_advance_days": valor})
+    assert info.value.codigo == "anticipacion_maxima_invalida"
+    assert "booking_max_advance_days" in str(info.value)
+
+
+@pytest.mark.parametrize("valor", [1, 90, 365, None])
+def test_valor_valido_o_nulo_pasa(valor):
+    validar_settings({"booking_max_advance_days": valor})
+
+
+def test_nulo_en_el_alta_se_rechaza():
+    with pytest.raises(ValueError, match="booking_max_advance_days"):
+        validar_ajustes_del_alta({"booking_max_advance_days": None})
