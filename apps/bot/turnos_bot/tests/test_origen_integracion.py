@@ -94,7 +94,7 @@ async def test_la_accion_del_bot_sobre_una_persona_con_telegram_y_email_avisa_so
 
 @pytest.mark.parametrize("accion", ["reservar", "cancelar", "mover"])
 async def test_la_accion_del_bot_sobre_una_persona_solo_con_telegram_igual_avisa_por_telegram(
-    pool_bot, db_superuser, conectar_como, locales, accion
+    pool_bot, db_superuser, locales, accion
 ):
     (a, la), _ = locales
     try:
@@ -104,8 +104,8 @@ async def test_la_accion_del_bot_sobre_una_persona_solo_con_telegram_igual_avisa
 
         assert len(_mensajes(llamadas)) >= 1
         (aviso,) = await _avisos_al_cliente(db_superuser, a.tenant_id)
-        assert aviso["origen"] == "bot"
-        assert await _canales_de_envio(conectar_como, a.tenant_id, aviso["id"]) == ["telegram"]
+        # con un único Telegram la respuesta del chat es el aviso: se envió y la fila quedó cerrada
+        assert (aviso["origen"], aviso["status"]) == ("bot", "sent")
     finally:
         await _limpiar_outbox(db_superuser, [a.tenant_id])
 
