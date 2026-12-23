@@ -287,3 +287,55 @@ async def test_liberar_vencidos_solapados_devuelve_los_liberados():
     (lib,) = await alta.liberar_vencidos_solapados(conn, profesional_id=profesional, inicio=INICIO, fin=fin)
     assert lib.booking_id == fila["booking_id"] and lib.notify
     assert conn.args == (alta.SQL_LIBERAR_VENCIDOS, (profesional, INICIO, fin))
+
+
+# --- origen de la acción ---------------------------------------------------------------------------------------------
+
+
+async def test_segun_canales_sin_origen_encola_como_web():
+    conn = ConnOutbox(ficha_unica=TELEGRAM_Y_EMAIL)
+    await avisos.encolar_aviso_segun_canales(
+        conn, end_customer_id=uuid.uuid4(), plantilla="turno_cancelado", booking_id=uuid.uuid4(), inicio=INICIO
+    )
+    assert conn.llamadas[0][5] == "web"
+
+
+async def test_segun_canales_pasa_el_origen_del_bot_y_sigue_sin_envio_inmediato_con_telegram_y_email():
+    conn = ConnOutbox(ficha_unica=TELEGRAM_Y_EMAIL)
+    aviso = await avisos.encolar_aviso_segun_canales(
+        conn,
+        end_customer_id=uuid.uuid4(),
+        plantilla="turno_cancelado",
+        booking_id=uuid.uuid4(),
+        inicio=INICIO,
+        origen="bot",
+    )
+    assert conn.llamadas[0][5] == "bot"
+    assert aviso.estado == "encolado" and not aviso.envio_inmediato and conn.llamadas[0][4] == 0
+
+
+async def test_segun_canales_con_solo_telegram_y_origen_bot_conserva_el_envio_inmediato():
+    conn = ConnOutbox(ficha_unica=SOLO_TELEGRAM)
+    aviso = await avisos.encolar_aviso_segun_canales(
+        conn,
+        end_customer_id=uuid.uuid4(),
+        plantilla="turno_cancelado",
+        booking_id=uuid.uuid4(),
+        inicio=INICIO,
+        origen="bot",
+    )
+    assert aviso.envio_inmediato and aviso.destinatario_telegram == CHAT
+
+
+async def test_segun_canales_con_origen_invalido_falla_antes_de_encolar():
+    conn = ConnOutbox(ficha_unica=TELEGRAM_Y_EMAIL)
+    with pytest.raises(avisos.AvisoInvalido) as error:
+        await avisos.encolar_aviso_segun_canales(
+            conn,
+            end_customer_id=uuid.uuid4(),
+            plantilla="turno_cancelado",
+            booking_id=uuid.uuid4(),
+            inicio=INICIO,
+            origen="otro",
+        )
+    assert error.value.codigo == "origen_invalido" and conn.llamadas == []
