@@ -12,6 +12,9 @@ estable que usa el web-backend: nunca el id del chat de Telegram. Los eventos de
   borrado_datos      una persona pidió por el chat que se borren sus datos y quedaron anonimizados
   fallo_integracion  la base no respondió
 
+El bot no tiene otra puerta que rechace con 401 o 403: el webhook es su única ruta con ese tipo de rechazo (el resto
+de las respuestas de error son 404, 405, 413 o 422, que no son un acceso denegado).
+
 `login_ok`, `login_fallido`, `mfa_fallido`, `cambio_permisos`, `baja_staff`, `acceso_admin_negocio` y `ejecucion_job` no
 ocurren en este servicio.
 """

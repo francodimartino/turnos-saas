@@ -14,6 +14,12 @@ from http.cookies import CookieError, SimpleCookie
 from typing import Literal, TypedDict, cast
 
 from fastapi import Response
+from turnos_proteccion_login import ConfigIp
+from turnos_seguridad_http.rechazos import (
+    MOTIVO_ORIGEN_AJENO,
+    MOTIVO_ORIGEN_AUSENTE,
+    emitir_rechazo_de_origen,
+)
 from turnos_supabase_proxy import TokensSesion
 
 from .politica import GRANULARIDAD_USO_SEG, MarcaSesion, MotivoVencimiento, PoliticaSesion
@@ -155,14 +161,17 @@ class MiddlewareOrigen:
     del chequeo: el servicio no usa `Bearer`, así que ese header no sale de ningún cliente legítimo.
     """
 
-    def __init__(self, app, *, origen_permitido: str):
+    def __init__(self, app, *, origen_permitido: str, config_ip: ConfigIp | None = None):
         self.app = app
         self._origen = origen_permitido.encode("latin-1")
+        self._config_ip = config_ip
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http" and scope["method"] not in _METODOS_SEGUROS:
             origen = next((v for n, v in scope["headers"] if n == b"origin"), None)
             if origen != self._origen:
+                motivo = MOTIVO_ORIGEN_AUSENTE if origen is None else MOTIVO_ORIGEN_AJENO
+                emitir_rechazo_de_origen(scope, motivo, self._config_ip)
                 await _rechazar_origen(send)
                 return
         await self.app(scope, receive, send)
@@ -180,6 +189,9 @@ class MiddlewareSesionCookie:
     marca de actividad) recibe 401 `no_autenticado`, se borran sus cookies y se llama a `al_vencer(access_token)` para
     invalidar la sesión en el proveedor (de mejor esfuerzo). Una sesión vigente renueva su último uso, como mucho una
     vez por minuto. Un `Authorization` explícito no depende de la cookie y no pasa por la política.
+
+    El 403 por origen emite `acceso_denegado` (`turnos_seguridad_http.rechazos`); la sesión vencida no: es el
+    desenlace normal de una pestaña abierta y no un intento de acceso.
     """
 
     def __init__(
@@ -190,8 +202,10 @@ class MiddlewareSesionCookie:
         cookie_acceso: str,
         cookies: CookiesSesion | None = None,
         al_vencer: AlVencer | None = None,
+        config_ip: ConfigIp | None = None,
     ):
         self.app = app
+        self._config_ip = config_ip
         self._origen = origen_permitido.encode("latin-1")
         self._cookie_acceso = cookie_acceso
         self._cookies = cookies if cookies is not None and cookies.politica is not None else None
@@ -208,6 +222,8 @@ class MiddlewareSesionCookie:
         if scope["method"] not in _METODOS_SEGUROS and not con_auth_explicita:
             origen = next((v for n, v in headers if n == b"origin"), None)
             if origen != self._origen:
+                motivo_origen = MOTIVO_ORIGEN_AUSENTE if origen is None else MOTIVO_ORIGEN_AJENO
+                emitir_rechazo_de_origen(scope, motivo_origen, self._config_ip)
                 await _rechazar_origen(send)
                 return
 

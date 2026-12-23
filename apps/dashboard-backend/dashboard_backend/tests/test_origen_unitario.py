@@ -58,6 +58,21 @@ async def test_la_app_rechaza_sin_cabecera_y_con_incorrecta_y_deja_pasar_con_la_
     assert correcta.status_code == 404
 
 
+async def test_el_403_de_origen_emite_acceso_denegado_con_la_huella_de_la_ip_y_sin_el_secreto():
+    from turnos_observabilidad.testing import capturar_eventos
+
+    with capturar_eventos() as capturados:
+        async with http(_app()) as c:
+            r = await c.get("/no-existe", headers={"X-Origen-Verificado": "mal", "CF-Connecting-IP": "203.0.113.9"})
+            ok = await c.get("/no-existe", headers={"X-Origen-Verificado": SECRETO_ORIGEN})
+    assert r.status_code == 403 and ok.status_code == 404
+    [evento] = capturados.todos()
+    assert evento["evento"] == "acceso_denegado" and evento["recurso"] == "origen"
+    assert evento["motivo"] == "cabecera_incorrecta"
+    texto = str(evento)
+    assert SECRETO_ORIGEN not in texto and "203.0.113.9" not in texto
+
+
 async def test_health_queda_exento():
     async with http(_app()) as c:
         r = await c.get("/health")

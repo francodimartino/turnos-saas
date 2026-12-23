@@ -312,7 +312,7 @@ def crear_app(
     # logs > headers > cabecera de origen > CORS > límite de body > origen > cuerpo en lecturas > URL > rutas.
     app.add_middleware(MiddlewareLargoUrl)
     app.add_middleware(MiddlewareSinCuerpoEnLecturas)
-    app.add_middleware(MiddlewareOrigen, origen_permitido=config.web_origin)
+    app.add_middleware(MiddlewareOrigen, origen_permitido=config.web_origin, config_ip=config.ip)
     app.add_middleware(MiddlewareLimiteBody, limite_bytes=config.max_body_bytes)
     app.add_middleware(
         CORSMiddleware,
@@ -323,7 +323,7 @@ def crear_app(
         allow_credentials=True,  # la sesión viaja en una cookie
     )
     # Más externo que CORS y que todo lo demás, salvo headers de seguridad y logs: el 403 también lleva los headers.
-    app.add_middleware(MiddlewareOrigenVerificado, config=config.origen)
+    app.add_middleware(MiddlewareOrigenVerificado, config=config.origen, config_ip=config.ip)
     app.add_middleware(MiddlewareHeadersSeguridad)
     app.add_middleware(_LogDePeticiones)
     return app
