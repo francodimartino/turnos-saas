@@ -54,12 +54,34 @@ def interpretar(valor: object, regla: tuple[str, int, int, int]) -> int:
 SQL_ANTICIPACION_MAXIMA = "select settings ->> 'booking_max_advance_days' from public.tenants where id = $1"
 
 
-async def anticipacion_maxima_dias(conn: Any, tenant_id: uuid.UUID) -> int:
-    """`booking_max_advance_days` del tenant (1 a 365), o 90 si no está o no es un entero válido.
+CODIGO_NEGOCIO_INEXISTENTE = "negocio_inexistente"
+CODIGO_ANTICIPACION_NO_DISPONIBLE = "anticipacion_maxima_no_disponible"
 
-    Única lectura de esta regla: la usan la web de reservas y el bot.
+
+class AnticipacionMaximaNoDisponible(Exception):  # noqa: N818
+    """No se pudo leer la anticipación máxima. `codigo` es estable: `negocio_inexistente` o
+    `anticipacion_maxima_no_disponible` (la base no respondió: timeout, caída, error)."""
+
+    def __init__(self, codigo: str) -> None:
+        super().__init__(codigo)
+        self.codigo = codigo
+
+
+async def anticipacion_maxima_dias(conn: Any, tenant_id: uuid.UUID) -> int:
+    """`booking_max_advance_days` del tenant (1 a 365), o 90 si la clave falta o no es un entero válido.
+
+    Única lectura de esta regla. Un negocio que no existe NO cae al default (sería ofrecer reservas a un negocio
+    inexistente): levanta `AnticipacionMaximaNoDisponible("negocio_inexistente")`. Una falla de la conexión
+    levanta `AnticipacionMaximaNoDisponible("anticipacion_maxima_no_disponible")` en vez de subir cruda. Cada
+    llamada es una lectura independiente y sin estado: dos llamadas concurrentes o repetidas no se afectan.
     """
-    return interpretar(await conn.fetchval(SQL_ANTICIPACION_MAXIMA, tenant_id), ANTICIPACION_MAXIMA_DIAS)
+    try:
+        fila = await conn.fetchrow(SQL_ANTICIPACION_MAXIMA, tenant_id)
+    except Exception as error:
+        raise AnticipacionMaximaNoDisponible(CODIGO_ANTICIPACION_NO_DISPONIBLE) from error
+    if fila is None:
+        raise AnticipacionMaximaNoDisponible(CODIGO_NEGOCIO_INEXISTENTE)
+    return interpretar(fila[0], ANTICIPACION_MAXIMA_DIAS)
 
 
 class ReservaRechazada(Exception):
