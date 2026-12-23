@@ -28,6 +28,8 @@ from turnos_dominio import (
     Ventana,
     limites,
 )
+from turnos_dominio import cambios as cambios_dominio
+from turnos_dominio import mover as mover_dominio
 from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
@@ -36,7 +38,7 @@ from turnos_negocio import (
 from turnos_negocio.avisos import cuando_bot
 
 from turnos_bot import ContextoMensaje, Despachador
-from turnos_bot.cambios import flujo, repositorio
+from turnos_bot.cambios import flujo
 from turnos_bot.cambios.repositorio import TurnoPropio
 from turnos_bot.consultas import flujo as consultas
 from turnos_bot.consultas import local
@@ -104,14 +106,17 @@ class Escenario:
         self.libre_al_confirmar = True  # lo que dice la comprobación de confirmar (`horario_libre`)
         self.pedidos_libre: list[dict] = []
         self.resultado_mover: TurnoMovido | None = None
+        self.con_cambio_pedido: set[uuid.UUID] = set()  # turnos que ya esperan la respuesta del negocio
         monkeypatch.setattr(flujo.repositorio, "turno_propio", self._turno_propio)
         monkeypatch.setattr(flujo, "cancelar_turno_cliente", self._cancelar)
-        monkeypatch.setattr(flujo, "mover_turno_cliente", self._mover)
-        monkeypatch.setattr(flujo, "calcular_huecos", self._calcular_huecos)
-        monkeypatch.setattr(flujo, "horario_libre", self._horario_libre)
+        monkeypatch.setattr(mover_dominio, "mover_turno_cliente", self._mover)
+        monkeypatch.setattr(mover_dominio, "calcular_huecos", self._calcular_huecos)
+        monkeypatch.setattr(mover_dominio, "horario_libre", self._horario_libre)
+        monkeypatch.setattr(mover_dominio, "anticipacion_minima_minutos", self._anticipacion)
+        monkeypatch.setattr(mover_dominio, "_turno_para_mover", self._fila_para_mover)
         monkeypatch.setattr(flujo, "encolar_aviso_negocio", self._aviso_negocio)
         monkeypatch.setattr(flujo, "anticipacion_minima_minutos", self._anticipacion)
-        monkeypatch.setattr(flujo, "plazo_cancelacion_horas", self._plazo)
+        monkeypatch.setattr(cambios_dominio, "plazo_cancelacion_horas", self._plazo)
         monkeypatch.setattr(flujo, "obtener_o_crear_end_customer", self._cliente)
         monkeypatch.setattr(flujo, "ahora", lambda: AHORA)
         monkeypatch.setattr(flujo.local, "leer_datos_local", self._datos_local)
@@ -119,6 +124,20 @@ class Escenario:
     async def _turno_propio(self, conn, tenant_id, end_customer_id, booking_id):
         assert tenant_id == TENANT and end_customer_id == CLIENTE.id
         return self.turnos.get(booking_id)
+
+    async def _fila_para_mover(self, conn, tenant_id, end_customer_id, booking_id, ahora):
+        turno_ = self.turnos.get(booking_id)
+        if turno_ is None:
+            raise TurnoNoEncontrado(str(booking_id))
+        return {
+            "status": turno_.estado,
+            "service_id": turno_.servicio_id,
+            "professional_id": turno_.profesional_id,
+            "inicio": turno_.inicio,
+            "fin": turno_.fin,
+            "pending_expires_at": turno_.pending_expires_at,
+            "cambio_pendiente": turno_.id in self.con_cambio_pedido,
+        }
 
     async def _cancelar(self, conn, **datos):
         self.cancelaciones.append(datos)
@@ -694,7 +713,7 @@ async def test_el_propio_turno_se_excluye_de_los_ocupados_al_pedir_los_huecos(es
         duraciones.append(duracion_minutos)
         return [hueco(80)]
 
-    monkeypatch.setattr(flujo, "calcular_huecos", huecos)
+    monkeypatch.setattr(mover_dominio, "calcular_huecos", huecos)
     await hasta_confirmar(esc)
     assert vistos == [TURNO.id, TURNO.id]  # al ofrecer y al validar el horario elegido
     # Mover conserva la duración del turno, no la actual del servicio: los huecos se piden con ella, las dos veces.
@@ -766,8 +785,17 @@ def test_cambios_va_despues_de_identidad_y_antes_de_consultas_en_la_cadena_de_pr
 def test_el_repositorio_solo_considera_modificables_los_pendientes_y_confirmados():
     estados = {"pending": True, "confirmed": True, "cancelled": False, "completed": False}
     for estado, esperado in estados.items():
-        assert turno(estado).modificable is esperado
-    assert set(repositorio.ESTADOS_MODIFICABLES) == {"pending", "confirmed"}
+        assert turno(estado).es_modificable(AHORA) is esperado
+    assert set(cambios_dominio.ESTADOS_MODIFICABLES) == {"pending", "confirmed"}
+
+
+def test_un_pendiente_vencido_no_es_modificable_para_el_bot_como_para_la_web():
+    vencido = TurnoPropio(uuid.uuid4(), "pending", INICIO, FIN, SERVICIO, PROFESIONAL, "Corte", "Lucía", AHORA)
+    vigente = TurnoPropio(
+        uuid.uuid4(), "pending", INICIO, FIN, SERVICIO, PROFESIONAL, "Corte", "Lucía", AHORA + timedelta(seconds=1)
+    )
+    assert not vencido.es_modificable(AHORA)
+    assert vigente.es_modificable(AHORA)
 
 
 # --- revalidar al confirmar -----------------------------------------------------------------------------------
