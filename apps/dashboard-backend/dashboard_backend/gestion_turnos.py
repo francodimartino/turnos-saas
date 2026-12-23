@@ -15,7 +15,8 @@ transacción. Un deadlock o un fallo de serialización se propaga tal cual: el r
 """
 
 import uuid
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone  # noqa: UP017 (el entorno local puede ser 3.10)
 from typing import Any, ClassVar
 
 from platform_audit import registrar
@@ -42,10 +43,15 @@ from turnos_queries.bloqueo import bloquear_profesional
 from dashboard_backend import turnos as t
 from dashboard_backend.avisos_turnos import encolar_aviso_del_turno
 from dashboard_backend.cierre_turnos import CambioConfirmado
-from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, MoverTurno
+from dashboard_backend.clientes import ErrorEmailInvalido, normalizar_email
+from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, CancelacionEnBloque, MoverTurno
 
 PERMISO_VER = Permiso.VER_TURNOS
 PERMISO_GESTIONAR = Permiso.APROBAR_TURNOS
+
+# Máximo de turnos que cancela un pedido de cancelación en bloque: acota la transacción, los avisos y las llamadas a
+# Calendar. Si la ficha tiene más, la respuesta dice cuántos `restantes` quedan y se repite el pedido.
+TOPE_CANCELACION_EN_BLOQUE = 50
 
 
 class ErrorTurno(Exception):
@@ -141,6 +147,29 @@ class RangoInvalido(ErrorTurno):
 class RangoRequerido(ErrorTurno):
     estado, codigo = 422, "rango_requerido"
     mensaje = "'desde' y 'hasta' van juntos; sin ellos solo se puede listar con cambio_pendiente=true."
+
+
+class EmailInvalido(ErrorTurno):
+    estado, codigo, mensaje = 422, "email_invalido", "El email no es válido."
+
+
+class MotivoRequerido(ErrorTurno):
+    estado, codigo = 422, "motivo_requerido"
+    mensaje = "Para cancelar en bloque hace falta el motivo."
+
+
+class MotivoInvalido(ErrorTurno):
+    estado, codigo, mensaje = 422, "motivo_invalido", "El motivo no puede tener caracteres de control."
+
+
+class ConfirmacionRequerida(ErrorTurno):
+    estado, codigo = 422, "confirmacion_requerida"
+    mensaje = "Para confirmar hay que indicar la cantidad de turnos que mostró la vista previa."
+
+
+class CantidadDistinta(ErrorTurno):
+    estado, codigo = 409, "cantidad_distinta"
+    mensaje = "La cantidad de turnos cambió desde la vista previa. No se canceló nada: revisala y confirmá de nuevo."
 
 
 class EstadoDesconocido(ErrorTurno):
@@ -383,6 +412,95 @@ async def resolver_cambio(
     return CambioConfirmado(
         fila, "confirmed", resuelto.inicio, resuelto.fin, sincronizar=True, plantilla=plantilla, aviso=aviso
     )
+
+
+@dataclass(frozen=True)
+class CancelacionEnBloqueHecha:
+    """Resultado de `cancelar_en_bloque`: `cantidad` es el total hallado; sin `confirmada` no se cambió nada."""
+
+    confirmada: bool
+    cantidad: int
+    canceladas: list[CambioConfirmado]
+    omitidas: int = 0
+
+
+def _motivo_limpio(motivo: str | None) -> str:
+    texto = (motivo or "").strip()
+    if not texto:
+        raise MotivoRequerido
+    if any(ord(c) < 32 or ord(c) == 127 for c in texto):
+        raise MotivoInvalido
+    return texto
+
+
+async def cancelar_en_bloque(
+    conn: Any, sesion: SesionDashboard, datos: CancelacionEnBloque
+) -> CancelacionEnBloqueHecha:
+    """Cancela los turnos futuros vivos de la ficha con ese email (el permiso ya está verificado).
+
+    Sin `confirmar` solo cuenta. Para confirmar hace falta el motivo y que `cantidad_esperada` sea la cantidad actual
+    (la que mostró la vista previa): así un pedido repetido o desactualizado no cancela de más. Solo se miran las
+    fichas del negocio de la sesión; un email sin ficha, anonimizado o ajeno cuenta cero y no es un error.
+
+    Se cancelan como mucho `TOPE_CANCELACION_EN_BLOQUE`, los más próximos. Cada turno se bloquea y se vuelve a
+    leer antes de cancelarlo: uno que otra operación (cliente, otro staff, el vencimiento) ya cerró o movió al
+    pasado se omite y se cuenta. Cada turno cancelado deja su `booking_cancelled` y su aviso en el outbox con las
+    mismas reglas que `cancelar`; el pedido deja además un `bookings_cancelled_in_bulk` con el motivo. Todo en la
+    misma transacción: un fallo no deja una cancelación a medias.
+    """
+    try:
+        email = normalizar_email(datos.email)
+    except ErrorEmailInvalido:
+        raise EmailInvalido from None
+    motivo = _motivo_limpio(datos.motivo) if datos.confirmar else ""
+    if datos.confirmar and datos.cantidad_esperada is None:
+        raise ConfirmacionRequerida
+    filas = await conn.fetch(t.SQL_TURNOS_FUTUROS_DEL_EMAIL, sesion.tenant_id, email, TOPE_CANCELACION_EN_BLOQUE)
+    total = int(filas[0]["total"]) if filas else 0
+    if not datos.confirmar:
+        return CancelacionEnBloqueHecha(False, total, [])
+    if datos.cantidad_esperada != total:
+        raise CantidadDistinta
+    if not filas:
+        return CancelacionEnBloqueHecha(True, 0, [])
+    ahora = datetime.now(timezone.utc)  # noqa: UP017
+    canceladas: list[CambioConfirmado] = []
+    omitidas = 0
+    for id_turno in sorted(f["id"] for f in filas):  # siempre en el mismo orden: dos pedidos a la vez no se traban
+        fila = await conn.fetchrow(t.SQL_TURNO, sesion.tenant_id, id_turno)  # bloquea el turno hasta el COMMIT
+        if fila is None or fila["status"] not in ("pending", "confirmed") or fila["start_at"] <= ahora:
+            omitidas += 1
+            continue
+        estado_anterior = fila["status"]
+        await conn.execute(t.SQL_CAMBIAR_ESTADO, sesion.tenant_id, id_turno, "cancelled")
+        await registrar(
+            conn,
+            "booking_cancelled",
+            "bookings",
+            id_turno,
+            {"de": estado_anterior, "a": "cancelled", "origen": "bloque"},
+        )
+        aviso = await encolar_aviso_del_turno(conn, fila, "turno_cancelado", fila["start_at"])
+        canceladas.append(
+            CambioConfirmado(
+                fila,
+                "cancelled",
+                fila["start_at"],
+                fila["end_at"],
+                sincronizar=True,
+                plantilla="turno_cancelado",
+                aviso=aviso,
+            )
+        )
+    if canceladas:  # si todo estaba ya cerrado por otra operación, este pedido no cambió nada
+        await registrar(
+            conn,
+            "bookings_cancelled_in_bulk",
+            "end_customers",
+            filas[0]["end_customer_id"],
+            {"motivo": motivo, "canceladas": len(canceladas), "omitidas": omitidas, "restantes": total - len(filas)},
+        )
+    return CancelacionEnBloqueHecha(True, total, canceladas, omitidas)
 
 
 async def listar_los_packs(

@@ -44,6 +44,19 @@ where b.tenant_id = $1 and b.id = $2
 for update of b
 """
 
+# Los turnos futuros y vivos (`pending` o `confirmed`) de la ficha vigente con ese email, del más próximo al más lejano.
+# $1 tenant, $2 email normalizado, $3 tope de filas a devolver. `total` cuenta todos, aunque se devuelvan menos.
+# No toma locks: el bloqueo de cada turno lo hace `SQL_TURNO` ya dentro de la cancelación.
+SQL_TURNOS_FUTUROS_DEL_EMAIL = """
+select b.id, ec.id as end_customer_id, count(*) over () as total
+from public.bookings b
+join public.end_customers ec on ec.id = b.end_customer_id and ec.tenant_id = $1
+where b.tenant_id = $1 and lower(ec.email) = $2 and ec.deleted_at is null
+  and b.status in ('pending', 'confirmed') and lower(b.time_range) > now()
+order by lower(b.time_range), b.id
+limit $3
+"""
+
 # El trigger de la base valida la transición y limpia `pending_expires_at` al salir de 'pending'.
 SQL_CAMBIAR_ESTADO = "update public.bookings set status = $3 where tenant_id = $1 and id = $2"
 

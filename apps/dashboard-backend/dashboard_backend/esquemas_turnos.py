@@ -10,6 +10,9 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MAX_SESIONES_PACK = 1000
+MAX_LARGO_EMAIL_CUERPO = 320  # cota del cuerpo; el formato lo valida el dominio con `clientes.normalizar_email`
+MAX_LARGO_MOTIVO = 200
+MAX_CANTIDAD_ESPERADA = 1_000_000
 
 
 def _aware(valor: datetime) -> datetime:
@@ -58,3 +61,18 @@ class AltaPack(BaseModel):
     @classmethod
     def _vencimiento_con_zona(cls, valor: datetime | None) -> datetime | None:
         return None if valor is None else _aware(valor)
+
+
+class CancelacionEnBloque(BaseModel):
+    """Cancelar los turnos futuros de la ficha con ese email. Sin `confirmar` solo cuenta (vista previa).
+
+    Para confirmar hacen falta el `motivo` (queda en `audit_log`) y la `cantidad_esperada` que mostró la vista
+    previa: si en el medio cambió, no se cancela nada.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    email: str = Field(max_length=MAX_LARGO_EMAIL_CUERPO)
+    confirmar: bool = False
+    cantidad_esperada: int | None = Field(default=None, ge=0, le=MAX_CANTIDAD_ESPERADA)
+    motivo: str | None = Field(default=None, max_length=MAX_LARGO_MOTIVO)

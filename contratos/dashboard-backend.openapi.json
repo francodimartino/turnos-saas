@@ -564,6 +564,96 @@
         "title": "CanalOut",
         "type": "object"
       },
+      "CancelacionEnBloque": {
+        "properties": {
+          "cantidad_esperada": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cantidad Esperada"
+          },
+          "confirmar": {
+            "default": false,
+            "title": "Confirmar",
+            "type": "boolean"
+          },
+          "email": {
+            "maxLength": 320,
+            "title": "Email",
+            "type": "string"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "CancelacionEnBloque",
+        "type": "object"
+      },
+      "CancelacionEnBloqueOut": {
+        "properties": {
+          "canceladas": {
+            "title": "Canceladas",
+            "type": "integer"
+          },
+          "cantidad": {
+            "title": "Cantidad",
+            "type": "integer"
+          },
+          "confirmada": {
+            "title": "Confirmada",
+            "type": "boolean"
+          },
+          "omitidas": {
+            "title": "Omitidas",
+            "type": "integer"
+          },
+          "restantes": {
+            "title": "Restantes",
+            "type": "integer"
+          },
+          "tope": {
+            "title": "Tope",
+            "type": "integer"
+          },
+          "turnos": {
+            "items": {
+              "$ref": "#/components/schemas/TurnoCanceladoEnBloqueOut"
+            },
+            "title": "Turnos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "confirmada",
+          "cantidad",
+          "tope",
+          "canceladas",
+          "omitidas",
+          "restantes",
+          "turnos"
+        ],
+        "title": "CancelacionEnBloqueOut",
+        "type": "object"
+      },
       "ClienteListadoOut": {
         "properties": {
           "canales": {
@@ -2404,6 +2494,29 @@
           "aviso"
         ],
         "title": "TurnoCambiadoOut",
+        "type": "object"
+      },
+      "TurnoCanceladoEnBloqueOut": {
+        "properties": {
+          "aviso": {
+            "title": "Aviso",
+            "type": "string"
+          },
+          "calendario": {
+            "$ref": "#/components/schemas/CalendarioOut"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "calendario",
+          "aviso"
+        ],
+        "title": "TurnoCanceladoEnBloqueOut",
         "type": "object"
       },
       "TurnoDetalleOut": {
@@ -5520,6 +5633,47 @@
           }
         },
         "summary": "Crear",
+        "tags": [
+          "turnos"
+        ]
+      }
+    },
+    "/turnos/cancelar-por-email": {
+      "post": {
+        "operationId": "cancelar_por_email_turnos_cancelar_por_email_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelacionEnBloque"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelacionEnBloqueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancelar Por Email",
         "tags": [
           "turnos"
         ]
