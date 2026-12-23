@@ -77,8 +77,8 @@ CASOS = [
     (al.LECTURA_MASIVA_DE_CLIENTES, _cliente, al.UMBRAL_CLIENTES_DISTINTOS),
     (al.PICO_PEDIDOS_CODIGO, _pedido, al.UMBRAL_PEDIDOS_CODIGO),
     (al.PICO_RECHAZOS_TURNSTILE, _turnstile, al.UMBRAL_RECHAZOS_TURNSTILE),
-    (al.CAMBIO_PERMISOS_OWNER, _owner, al.UMBRAL_CAMBIOS_OWNER),
-    (al.LOGIN_ADMIN, _login_admin, al.UMBRAL_LOGINS_ADMIN),
+    (al.CAMBIO_PERMISOS_DUENO, _owner, al.UMBRAL_CAMBIOS_DUENO),
+    (al.INGRESO_PLATAFORMA, _login_admin, al.UMBRAL_INGRESOS_PLATAFORMA),
 ]
 IDS = [c[0] for c in CASOS]
 
@@ -296,5 +296,5 @@ def test_el_destino_por_defecto_es_un_mensaje_de_sentry(monkeypatch):
     monkeypatch.setattr(
         sentry_sdk, "capture_message", lambda mensaje, level=None, **_: mensajes.append((mensaje, level))
     )
-    al.notificar_a_sentry({"alerta": al.LOGIN_ADMIN, "tenant_id": None, "cantidad": 1, "umbral": 1})
+    al.notificar_a_sentry({"alerta": al.INGRESO_PLATAFORMA, "tenant_id": None, "cantidad": 1, "umbral": 1})
     assert mensajes == [("alerta_seguridad:login_admin", "warning")]

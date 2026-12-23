@@ -40,18 +40,18 @@ UMBRAL_ACCESOS_DENEGADOS = 30
 UMBRAL_CLIENTES_DISTINTOS = 100
 UMBRAL_PEDIDOS_CODIGO = 60
 UMBRAL_RECHAZOS_TURNSTILE = 30
-UMBRAL_CAMBIOS_OWNER = 1
-UMBRAL_LOGINS_ADMIN = 1
+UMBRAL_CAMBIOS_DUENO = 1
+UMBRAL_INGRESOS_PLATAFORMA = 1
 MAX_CLAVES = 10_000
 
 ACCESOS_DENEGADOS = "accesos_denegados"
 LECTURA_MASIVA_DE_CLIENTES = "lectura_masiva_de_clientes"
 PICO_PEDIDOS_CODIGO = "pico_pedidos_codigo"
 PICO_RECHAZOS_TURNSTILE = "pico_rechazos_turnstile"
-CAMBIO_PERMISOS_OWNER = "cambio_permisos_owner"
-LOGIN_ADMIN = "login_admin"
+CAMBIO_PERMISOS_DUENO = "cambio_permisos_owner"
+INGRESO_PLATAFORMA = "login_admin"
 
-MOTIVOS_OWNER = frozenset({"owner_otorgado", "owner_revocado"})
+MOTIVOS_DUENO = frozenset({"owner_otorgado", "owner_revocado"})
 MOTIVO_TURNSTILE_RECHAZADO = "turnstile_invalido"
 
 Alerta = dict[str, Any]
@@ -195,10 +195,10 @@ class DetectorDeAlertas:
                 contar(PICO_PEDIDOS_CODIGO, UMBRAL_PEDIDOS_CODIGO, (tenant,))
             elif tipo == "login_fallido" and motivo == MOTIVO_TURNSTILE_RECHAZADO:
                 contar(PICO_RECHAZOS_TURNSTILE, UMBRAL_RECHAZOS_TURNSTILE, (tenant,))
-            elif tipo == "cambio_permisos" and motivo in MOTIVOS_OWNER:
-                contar(CAMBIO_PERMISOS_OWNER, UMBRAL_CAMBIOS_OWNER, (tenant, actor), quien=actor)
+            elif tipo == "cambio_permisos" and motivo in MOTIVOS_DUENO:
+                contar(CAMBIO_PERMISOS_DUENO, UMBRAL_CAMBIOS_DUENO, (tenant, actor), quien=actor)
             elif tipo == "login_ok" and tenant is None:
-                contar(LOGIN_ADMIN, UMBRAL_LOGINS_ADMIN, (actor,), quien=actor)
+                contar(INGRESO_PLATAFORMA, UMBRAL_INGRESOS_PLATAFORMA, (actor,), quien=actor)
         return alertas
 
 
