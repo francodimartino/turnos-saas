@@ -26,8 +26,8 @@ export interface ConsultaDeHuecos {
 
 /**
  * `GET /negocios/{slug}/huecos`: los horarios libres de un profesional para un servicio. El backend acepta hasta 31
- * días por pedido, desde hoy y hasta 90 días adelante (`limite_alcanzado` avisa cuando la ventana llega a ese último
- * día), y exige un profesional.
+ * días por pedido, desde hoy y hasta el límite de anticipación de cada negocio (`limite_alcanzado` avisa cuando la
+ * ventana llega a ese último día y `ultima_fecha` dice cuál es), y exige un profesional.
  */
 export function verHuecos(slug: string, consulta: ConsultaDeHuecos, senal?: AbortSignal): Promise<HuecosNegocio> {
   return solicitar<HuecosNegocio>(`/negocios/${encodeURIComponent(slug)}/huecos`, {
