@@ -143,7 +143,7 @@ class PoolFalso:
 def datos_bot():
     """Token y webhook_secret generados en cada corrida: sin credenciales literales en el repo."""
     token = f"{secrets.randbelow(10**9)}:{secrets.token_urlsafe(24)}"
-    webhook_secret = secrets.token_urlsafe(24)
+    webhook_secret = secrets.token_urlsafe(48)
     return token, webhook_secret
 
 

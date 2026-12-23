@@ -34,7 +34,7 @@ def _conn(existente=None, tenant=TENANT, bot_en_otro=None):
 
 
 def _secreto():
-    return json.dumps({"bot_token": f"123456:{secrets.token_urlsafe(24)}", "webhook_secret": secrets.token_urlsafe(32)})
+    return json.dumps({"bot_token": f"123456:{secrets.token_urlsafe(24)}", "webhook_secret": secrets.token_urlsafe(48)})
 
 
 async def _cargar(pool, config, secreto, tipo="telegram_bot"):
@@ -151,7 +151,7 @@ _WEBHOOK_OK = "secreto_OK-123"  # corto a propósito: solo se usa en credenciale
         json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": ""}),
         json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": "con espacio"}),
         json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": "a" * 257}),
-        json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": "a" * 31}),
+        json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": "a" * 63}),
         json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": 7}),
     ],
 )
@@ -197,23 +197,23 @@ async def test_credencial_de_telegram_valida_con_webhook_secret_de_256_se_guarda
     assert conn.con("public.store_tenant_integration")[0][1][3] == secreto
 
 
-async def test_credencial_de_telegram_con_webhook_secret_de_32_se_guarda():
+async def test_credencial_de_telegram_con_webhook_secret_de_64_se_guarda():
     conn = _conn()
-    secreto = json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": "a-_Z" * 8})
+    secreto = json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": "a-_Z" * 16})
     await _cargar(PoolFalso(conn), {}, secreto)
     assert conn.con("public.store_tenant_integration")
 
 
-async def test_el_mensaje_de_webhook_secret_dice_32_a_256_sin_repetir_el_valor():
-    corto = "c" * 31
+async def test_el_mensaje_de_webhook_secret_dice_64_a_256_sin_repetir_el_valor():
+    corto = "c" * 63
     with pytest.raises(DatosInvalidos) as exc:
         await _cargar(PoolFalso(), {}, json.dumps({"bot_token": _TOKEN_OK, "webhook_secret": corto}))
-    assert "32 a 256" in str(exc.value) and corto not in str(exc.value)
+    assert "64 a 256" in str(exc.value) and corto not in str(exc.value)
 
 
 async def test_guarda_el_bot_id_numerico_y_pisa_el_que_mande_el_cliente():
     conn = _conn()
-    secreto = json.dumps({"bot_token": "987654:ABC-def_GHI", "webhook_secret": "w" * 40})
+    secreto = json.dumps({"bot_token": "987654:ABC-def_GHI", "webhook_secret": "w" * 64})
     await _cargar(PoolFalso(conn), {"bot_id": "111", "bot_username": "x"}, secreto)
     config = json.loads(conn.con("public.store_tenant_integration")[0][1][2])
     assert config["bot_id"] == "987654" and config["bot_username"] == "x"
@@ -223,7 +223,7 @@ async def test_guarda_el_bot_id_numerico_y_pisa_el_que_mande_el_cliente():
 async def test_el_mismo_bot_en_otro_tenant_da_bot_ya_conectado_sin_guardar_ni_identificar_al_otro():
     otro = uuid.UUID("55555555-5555-5555-5555-555555555555")
     conn = _conn(bot_en_otro=1)
-    secreto = json.dumps({"bot_token": "987654:ABC-def_GHI", "webhook_secret": "w" * 40})
+    secreto = json.dumps({"bot_token": "987654:ABC-def_GHI", "webhook_secret": "w" * 64})
     with pytest.raises(BotYaConectado) as exc:
         await _cargar(PoolFalso(conn), {}, secreto)
     assert not conn.con("public.store_tenant_integration")
@@ -242,7 +242,7 @@ async def test_una_carrera_con_el_indice_unico_tambien_da_bot_ya_conectado():
             return await super().fetchval(sql, *args)
 
     conn = ConnCarrera({"select id from public.tenants": TENANT})
-    secreto = json.dumps({"bot_token": "987654:ABC-def_GHI", "webhook_secret": "w" * 40})
+    secreto = json.dumps({"bot_token": "987654:ABC-def_GHI", "webhook_secret": "w" * 64})
     with pytest.raises(BotYaConectado):
         await _cargar(PoolFalso(conn), {}, secreto)
 
