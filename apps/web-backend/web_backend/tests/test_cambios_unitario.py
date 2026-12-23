@@ -932,3 +932,14 @@ async def test_mis_turnos_no_muestra_el_cambio_pendiente_de_otra_persona():
     [de_beto] = await _mis_turnos(app, beto)
     assert de_beto["inicio_propuesto"] is not None
     assert de_beto["id"] not in str(await _mis_turnos(app, cookie))
+
+
+async def test_los_avisos_al_cliente_de_cancelar_y_mover_desde_la_web_llevan_origen_web():
+    app, pool, cookie, turno = await _con_turno()
+    assert (await _mover(app, cookie, turno, LUNES_12)).status_code == 200
+    assert (await _cancelar(app, cookie, turno)).status_code == 200
+    de_la_persona = [f for f in pool.conn.reservas.outbox if f["destino"] == "cliente"]
+    assert [(f["template"], f["origen"]) for f in de_la_persona] == [
+        ("turno_movido", "web"),
+        ("turno_cancelado", "web"),
+    ]

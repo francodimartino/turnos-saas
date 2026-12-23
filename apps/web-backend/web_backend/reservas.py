@@ -575,6 +575,7 @@ async def _avisar(conn: Any, ficha_id: uuid.UUID, creado: alta.TurnoCreado, inic
         plantilla=PLANTILLA_RESERVA_CONFIRMADA if confirmada else PLANTILLA_RESERVA_PENDIENTE,
         booking_id=creado.id,
         inicio=inicio,
+        origen="web",
     )
     await encolar_aviso_negocio(
         conn,
