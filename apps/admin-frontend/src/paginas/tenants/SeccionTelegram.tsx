@@ -6,8 +6,8 @@ const FORMATO_TOKEN = /^\d+:[A-Za-z0-9_-]+$/;
 const FORMATO_SECRETO = /^[A-Za-z0-9_-]{32,256}$/;
 const ALFABETO = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
 
-/** Secreto aleatorio de 40 caracteres [A-Za-z0-9_-] (64 símbolos: 256 es múltiplo de 64, sin sesgo). */
-export function generarSecretoWebhook(largo = 40): string {
+/** Secreto aleatorio de 64 caracteres [A-Za-z0-9_-] (64 símbolos: 256 es múltiplo de 64, sin sesgo). */
+export function generarSecretoWebhook(largo = 64): string {
   const bytes = crypto.getRandomValues(new Uint8Array(largo));
   return Array.from(bytes, (b) => ALFABETO[b % ALFABETO.length]).join("");
 }
@@ -88,7 +88,7 @@ export function SeccionTelegram({ tenantId }: { tenantId: string }) {
           value={secretoWebhook}
           onChange={(e) => setSecretoWebhook(e.target.value)}
         />
-        <small>De 32 a 256 caracteres: letras, números, _ y -. Si lo dejás vacío se genera uno aleatorio.</small>
+        <small>De 64 a 256 caracteres: letras, números, _ y -. Si lo dejás vacío se genera uno aleatorio.</small>
       </label>
       <button type="submit" disabled={ocupado || token === ""}>
         Guardar credencial

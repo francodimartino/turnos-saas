@@ -23,6 +23,6 @@ describe("armarCredencial: largo del secreto del webhook", () => {
 
   it("vacío genera uno de 40 caracteres", () => {
     const r = armarCredencial(TOKEN, "");
-    expect((r as { webhookSecret: string }).webhookSecret).toMatch(/^[A-Za-z0-9_-]{40}$/);
+    expect((r as { webhookSecret: string }).webhookSecret).toMatch(/^[A-Za-z0-9_-]{64}$/);
   });
 });
