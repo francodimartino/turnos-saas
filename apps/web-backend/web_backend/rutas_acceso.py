@@ -40,7 +40,7 @@ from web_backend.dependencias import (
     turnstile_actual,
 )
 from web_backend.esquemas_acceso import IniciarSesionIn, PedirCodigoIn, ReautenticarIn
-from web_backend.peticion import sin_sesion
+from web_backend.peticion import cuerpo_json, leer_cuerpo, sesion_de_la_cookie, sin_sesion
 from web_backend.respuestas_acceso import (
     CodigoPedidoOut,
     ReautenticadaOut,
@@ -253,38 +253,38 @@ async def cerrar_sesion(slug: Slug, request: Request, response: Response, pool: 
     "/negocios/{slug}/sesion/reautenticar",
     response_model=ReautenticadaOut,
     responses=errores(401, 429, escribe=True),
+    openapi_extra=cuerpo_json(ReautenticarIn),
 )
-async def reautenticar(slug: Slug, datos: ReautenticarIn, request: Request, pool: Pool, config: Configuracion):
-    try:
-        email = acceso.normalizar_email(datos.email)
-    except acceso.ErrorEmailInvalido:
-        raise _email_invalido() from None
+async def reautenticar(slug: Slug, request: Request, pool: Pool, config: Configuracion):
+    await request.body()  # el cuerpo se lee (con su tope) antes de tomar una conexión; se valida después de la sesión
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
-        token = request.cookies.get(cookie_sesion.nombre(resuelto.tenant_id))
         ip = ip_real(request, config.ip)
+        sesion = None
         try:
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-                sesion = await acceso.sesion_vigente(conn, resuelto.tenant_id, token)
-                # Sin sesión no se toca el código: un rechazo acá no gasta intentos de nadie.
-                renovada = False
-                if sesion is not None:
-                    renovada = await acceso.reautenticar(
-                        conn,
-                        tenant_id=resuelto.tenant_id,
-                        sesion=sesion,
-                        email=email,
-                        codigo=datos.codigo,
-                        clave=config.clave_hmac,
-                        ip=ip,
-                        limites=_limites_de_fallos(config),
-                    )
+                # Sin sesión no se mira el cuerpo ni se toca el código: un rechazo acá no gasta intentos de nadie ni
+                # le muestra a un anónimo qué forma espera el pedido.
+                sesion = await sesion_de_la_cookie(conn, request, resuelto)
+                datos = await leer_cuerpo(request, ReautenticarIn)
+                try:
+                    email = acceso.normalizar_email(datos.email)
+                except acceso.ErrorEmailInvalido:
+                    raise _email_invalido() from None
+                renovada = await acceso.reautenticar(
+                    conn,
+                    tenant_id=resuelto.tenant_id,
+                    sesion=sesion,
+                    email=email,
+                    codigo=datos.codigo,
+                    clave=config.clave_hmac,
+                    ip=ip,
+                    limites=_limites_de_fallos(config),
+                )
         except acceso.TopeDeFallosExcedido as tope:
             if sesion is not None:
                 eventos.reautenticacion_fallida(resuelto.tenant_id, sesion.end_customer_id, ip, "tope_de_intentos")
             raise _demasiados_intentos(tope) from None
-    if sesion is None:
-        raise sin_sesion(resuelto.tenant_id)
     if not renovada:
         eventos.reautenticacion_fallida(resuelto.tenant_id, sesion.end_customer_id, ip, "codigo_invalido")
         raise error_http(401, "codigo_invalido", "El código no es válido o venció. Pedí uno nuevo.")

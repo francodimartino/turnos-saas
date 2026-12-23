@@ -545,9 +545,15 @@ async def test_los_cuerpos_hostiles_dan_422_o_401_y_nunca_500():
             # última) o un cuerpo que supera el tope.
             assert o.estado in {202, 413} or (o.estado == 401), (ruta, nombre, o.estado)
     # No UTF-8 en las rutas con modelo de FastAPI: 422 y no el 400 genérico.
-    for ruta in (CODIGOS, SESION, REAUTENTICAR, DENUNCIAR):
+    for ruta in (CODIGOS, SESION, DENUNCIAR):
         r = next(r for q, n, r in hostiles if q == ruta and n == "no_utf8")
         assert r.status_code == 422 and r.json()["detail"]["codigo"] == "parametros_invalidos"
+    # Las rutas con sesión miran la sesión antes que el cuerpo: sin ella 401, con ella el mismo 422.
+    for ruta in (RESERVAR, MOVER, REAUTENTICAR):
+        estados = sorted(
+            (r.status_code, r.json()["detail"]["codigo"]) for q, n, r in hostiles if q == ruta and n == "no_utf8"
+        )
+        assert estados == [(401, "sesion_invalida"), (422, "parametros_invalidos")], ruta
 
 
 async def test_el_400_solo_existe_como_turnstile_invalido(observadas):
