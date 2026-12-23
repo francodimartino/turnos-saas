@@ -10,6 +10,7 @@ import { CancelacionEnBloque } from "./paginas/turnos/CancelacionEnBloque";
 import { PaginaTurnos } from "./paginas/turnos/PaginaTurnos";
 import { PaginaApariencia } from "./paginas/apariencia/PaginaApariencia";
 import { PaginaAvisos } from "./paginas/avisos/PaginaAvisos";
+import { PaginaCuenta } from "./paginas/cuenta/PaginaCuenta";
 import { PaginaLocal } from "./paginas/local/PaginaLocal";
 import { CalendarCallback } from "./paginas/CalendarCallback";
 import { AceptarInvitacion } from "./paginas/AceptarInvitacion";
@@ -39,6 +40,7 @@ export function App() {
           <Route path="local" element={<PaginaLocal />} />
           <Route path="apariencia" element={<PaginaApariencia />} />
           <Route path="avisos" element={<PaginaAvisos />} />
+          <Route path="cuenta" element={<PaginaCuenta />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
