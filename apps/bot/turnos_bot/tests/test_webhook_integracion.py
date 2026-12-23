@@ -61,7 +61,7 @@ async def _alta(db_superuser, conectar_como, status: str = "active") -> Escenari
     tenant = uuid.uuid4()
     clave = str(uuid.uuid4())
     token = f"{secrets.randbelow(10**9)}:{secrets.token_urlsafe(24)}"
-    webhook_secret = secrets.token_urlsafe(24)
+    webhook_secret = secrets.token_urlsafe(48)
     await db_superuser.execute(
         "insert into public.tenants (id, name, slug) values ($1, 'N', $2)", tenant, f"it-bot-{uuid.uuid4().hex[:8]}"
     )
