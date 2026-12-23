@@ -2,7 +2,8 @@
 
 El cálculo es el de `turnos_dominio.calcular_huecos`, el mismo que usa el bot. Acá solo se arma el rango a partir de
 fechas del calendario del negocio, se acota (nadie pide un año de huecos de una sola vez) y se aplica la anticipación
-mínima de reserva del negocio, que sale de sus settings con el mismo default que el bot.
+mínima y la anticipación máxima de reserva del negocio, que salen de sus settings con el mismo default que el bot
+(la máxima, por la lectura única de `turnos_dominio.limites`).
 """
 
 import uuid
@@ -11,20 +12,27 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from turnos_dominio import Ventana, calcular_huecos
-from turnos_dominio.limites import ANTICIPACION_MINIMA_MINUTOS, interpretar
+from turnos_dominio.limites import (
+    ANTICIPACION_MINIMA_MINUTOS,
+    AnticipacionMaximaNoDisponible,
+    anticipacion_maxima_dias,
+    interpretar,
+)
 from turnos_negocio import ZONA_HORARIA
 
 from web_backend import consultas
 from web_backend.negocio import MODOS_RESERVABLES
 
-# Días que abarca un pedido (contando el primero y el último) y hasta cuántos días desde hoy se puede mirar.
+# Días que abarca un pedido (contando el primero y el último). Hasta cuántos días desde hoy se puede mirar lo fija
+# cada negocio (`anticipacion_maxima_dias`).
 MAX_DIAS_RANGO = 31
-MAX_DIAS_ADELANTE = 90
 
 
 class ErrorHuecos(Exception):
     """Pedido de horarios que no se puede atender. `codigo` y `mensaje` son los que ve el cliente."""
 
+    estado = 422
+    espera_seg: int | None = None
     codigo = "pedido_invalido"
     mensaje = "El pedido de horarios no es válido."
 
@@ -45,11 +53,33 @@ class RangoDemasiadoGrande(ErrorHuecos):
 
 
 class FechaFueraDeRango(ErrorHuecos):
+    """Fecha pasada, o más allá de lo que el negocio deja reservar (`dias` es su límite; sin él, solo el pasado)."""
+
     codigo = "fecha_fuera_de_rango"
-    mensaje = f"Solo se pueden consultar horarios desde hoy y hasta {MAX_DIAS_ADELANTE} días adelante."
+
+    def __init__(self, dias: int | None = None) -> None:
+        super().__init__("fecha fuera de rango")
+        if dias is None:
+            self.mensaje = "Solo se pueden consultar horarios desde hoy."
+        else:
+            self.mensaje = f"Solo se pueden consultar horarios desde hoy y hasta {dias} días adelante."
+
+
+class NegocioInexistente(ErrorHuecos):
+    estado = 404
+    codigo = "negocio_inexistente"
+    mensaje = "El negocio no existe."
+
+
+class AnticipacionNoDisponible(ErrorHuecos):
+    estado = 503
+    espera_seg = 1
+    codigo = "anticipacion_maxima_no_disponible"
+    mensaje = "No pudimos consultar los horarios en este momento. Probá de nuevo en unos segundos."
 
 
 class ServicioOProfesionalInexistente(ErrorHuecos):
+    estado = 404
     codigo = "no_encontrado"
     mensaje = "El servicio o el profesional no existe."
 
@@ -69,11 +99,27 @@ class RangoAcotado:
 
 @dataclass(frozen=True)
 class ConsultaHuecos:
+    """Pedido ya validado en forma (ids, fechas, tope del rango, no pasado). El límite del negocio se aplica después."""
+
     servicio_id: uuid.UUID
     profesional_id: uuid.UUID
-    rango: Ventana | None
+    desde: date
+    hasta: date
+
+
+@dataclass(frozen=True)
+class ResultadoHuecos:
+    huecos: list[Ventana]
     limite_alcanzado: bool
     ultima_fecha: date
+
+
+async def anticipacion_del_negocio(conn: Any, tenant_id: uuid.UUID) -> int:
+    """Días de anticipación máxima del negocio (lectura única del dominio). Una falla es un error de dominio."""
+    try:
+        return await anticipacion_maxima_dias(conn, tenant_id)
+    except AnticipacionMaximaNoDisponible as error:
+        raise (NegocioInexistente() if error.codigo == "negocio_inexistente" else AnticipacionNoDisponible()) from None
 
 
 def parsear_fecha(texto: str) -> date:
@@ -84,14 +130,8 @@ def parsear_fecha(texto: str) -> date:
         raise FechaInvalida from None
 
 
-def armar_rango(desde: date, hasta: date, ahora: datetime) -> RangoAcotado:
-    """Rango [medianoche local de `desde`, medianoche local del día siguiente a `hasta`), recortado al límite.
-
-    `hasta` es inclusive. Las fechas son del calendario del negocio, no UTC: a las 22:30 del 2 de noviembre en
-    Buenos Aires el 2 todavía es hoy aunque en UTC ya sea el 3. Lo que pasa del último día consultable
-    (hoy + `MAX_DIAS_ADELANTE`) se recorta; si el pedido empieza después, no hay rango y se avisa que es el final.
-    Pedir una fecha anterior a hoy sí es un error.
-    """
+def validar_rango(desde: date, hasta: date, ahora: datetime) -> date:
+    """Lo que no depende del negocio: orden, tamaño y que no empiece en el pasado. Devuelve "hoy" del negocio."""
     if hasta < desde:
         raise RangoInvalido
     if (hasta - desde).days + 1 > MAX_DIAS_RANGO:
@@ -99,7 +139,12 @@ def armar_rango(desde: date, hasta: date, ahora: datetime) -> RangoAcotado:
     hoy = ahora.astimezone(ZONA_HORARIA).date()
     if desde < hoy:
         raise FechaFueraDeRango
-    ultima = hoy + timedelta(days=MAX_DIAS_ADELANTE)
+    return hoy
+
+
+def acotar_rango(desde: date, hasta: date, hoy: date, dias_maximos: int) -> RangoAcotado:
+    """Recorta el rango al último día consultable (hoy + `dias_maximos`); si el pedido empieza después, no hay rango."""
+    ultima = hoy + timedelta(days=dias_maximos)
     if desde > ultima:
         return RangoAcotado(None, True, ultima)
     hasta = min(hasta, ultima)
@@ -110,29 +155,46 @@ def armar_rango(desde: date, hasta: date, ahora: datetime) -> RangoAcotado:
     return RangoAcotado(rango, hasta == ultima, ultima)
 
 
+def armar_rango(desde: date, hasta: date, ahora: datetime, dias_maximos: int) -> RangoAcotado:
+    """Rango [medianoche local de `desde`, medianoche local del día siguiente a `hasta`), recortado al límite.
+
+    `hasta` es inclusive. Las fechas son del calendario del negocio, no UTC: a las 22:30 del 2 de noviembre en
+    Buenos Aires el 2 todavía es hoy aunque en UTC ya sea el 3. Lo que pasa del último día consultable
+    (hoy + `dias_maximos`, el límite del negocio) se recorta; si el pedido empieza después, no hay rango y se avisa
+    que es el final. Pedir una fecha anterior a hoy sí es un error.
+    """
+    hoy = validar_rango(desde, hasta, ahora)
+    return acotar_rango(desde, hasta, hoy, dias_maximos)
+
+
 def armar_consulta(servicio_id: str, profesional_id: str, desde: str, hasta: str, ahora: datetime) -> ConsultaHuecos:
-    """Valida el pedido ya con la forma correcta (ids y fechas con su largo y formato) y arma el rango."""
-    acotado = armar_rango(parsear_fecha(desde), parsear_fecha(hasta), ahora)
-    return ConsultaHuecos(
-        uuid.UUID(servicio_id), uuid.UUID(profesional_id), acotado.rango, acotado.limite_alcanzado, acotado.ultima_fecha
-    )
+    """Valida el pedido ya con la forma correcta (ids y fechas con su largo y formato), sin tocar la base."""
+    inicio, fin = parsear_fecha(desde), parsear_fecha(hasta)
+    validar_rango(inicio, fin, ahora)
+    return ConsultaHuecos(uuid.UUID(servicio_id), uuid.UUID(profesional_id), inicio, fin)
 
 
-async def buscar_huecos(conn: Any, tenant_id: uuid.UUID, consulta: ConsultaHuecos, ahora: datetime) -> list[Ventana]:
-    """Huecos libres del profesional para el servicio. `conn` ya tiene el contexto de `tenant_id`."""
+async def buscar_huecos(conn: Any, tenant_id: uuid.UUID, consulta: ConsultaHuecos, ahora: datetime) -> ResultadoHuecos:
+    """Huecos libres del profesional para el servicio. `conn` ya tiene el contexto de `tenant_id`.
+
+    El límite de anticipación se lee del negocio en cada consulta: un cambio del owner rige desde la siguiente.
+    """
     par = await conn.fetchrow(
         consultas.SQL_PAR_RESERVABLE, tenant_id, consulta.servicio_id, consulta.profesional_id, list(MODOS_RESERVABLES)
     )
     if par is None:
         raise ServicioOProfesionalInexistente
-    if consulta.rango is None:
-        return []  # pedido posterior al límite de anticipación: no hay nada que calcular
+    dias = await anticipacion_del_negocio(conn, tenant_id)
+    acotado = acotar_rango(consulta.desde, consulta.hasta, validar_rango(consulta.desde, consulta.hasta, ahora), dias)
+    if acotado.rango is None:
+        return ResultadoHuecos([], True, acotado.ultima_fecha)  # posterior al límite: no hay nada que calcular
     fila = await conn.fetchrow(consultas.SQL_AVISO_MINIMO, tenant_id)
     minutos = interpretar(None if fila is None else fila["aviso_minimo"], ANTICIPACION_MINIMA_MINUTOS)
-    return await calcular_huecos(
+    libres = await calcular_huecos(
         conn,
         consulta.profesional_id,
         consulta.servicio_id,
-        consulta.rango,
+        acotado.rango,
         no_antes_de=ahora + timedelta(minutes=minutos),
     )
+    return ResultadoHuecos(libres, acotado.limite_alcanzado, acotado.ultima_fecha)

@@ -150,7 +150,7 @@ async def test_el_rango_maximo_de_31_dias_y_el_horizonte_de_90_se_aceptan(calcul
 def test_hoy_se_mide_en_la_zona_del_negocio_no_en_utc():
     # 01:30 UTC del 3 de noviembre es todavía el 2 de noviembre (22:30) en Buenos Aires: ese día aún es "hoy".
     ahora = datetime(2026, 11, 3, 1, 30, tzinfo=UTC)
-    acotado = huecos.armar_rango(huecos.parsear_fecha("2026-11-02"), huecos.parsear_fecha("2026-11-02"), ahora)
+    acotado = huecos.armar_rango(huecos.parsear_fecha("2026-11-02"), huecos.parsear_fecha("2026-11-02"), ahora, 90)
     assert acotado.rango == Ventana(local(2026, 11, 2), local(2026, 11, 3))
 
 
