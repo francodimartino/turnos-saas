@@ -139,6 +139,34 @@ def normalizar_email(valor: str) -> str:
     return email
 
 
+# Dominios de Gmail: el buzón es el mismo con cualquiera de los dos y los puntos del nombre no cuentan.
+_DOMINIOS_GMAIL = frozenset({"gmail.com", "googlemail.com"})
+
+
+def email_alias(valor: str) -> str:
+    """El buzón "de fondo" de un email, solo para contar los topes: lo que escribe una persona con alias es uno solo.
+
+    Minúsculas y sin espacios; en todos los dominios se descarta desde el primer `+` del nombre (`juan+1@x.com` es
+    `juan@x.com`); en `gmail.com` y `googlemail.com` (que cuentan como el mismo dominio, `gmail.com`) tampoco cuentan
+    los puntos. En otros dominios los puntos se conservan. Si al descartar no queda nombre (`+a@x.com`, `..@gmail.com`)
+    se conserva el nombre original en minúsculas: nunca devuelve un nombre vacío ni falla.
+
+    Es una función pura sobre el texto: no valida (eso es `normalizar_email`) y su resultado nunca se guarda ni se usa
+    como email de nadie, solo se hashea (`hash_alias`, `hash_email_global`); el email se guarda y se usa tal como lo
+    escribió la persona.
+    """
+    texto = "".join(valor.split()).lower()
+    nombre, arroba, dominio = texto.rpartition("@")
+    if not arroba:
+        return texto
+    if dominio in _DOMINIOS_GMAIL:
+        dominio = "gmail.com"
+    reducido = nombre.partition("+")[0]
+    if dominio == "gmail.com":
+        reducido = reducido.replace(".", "")
+    return f"{reducido or nombre}@{dominio}"
+
+
 def generar_codigo() -> str:
     """Seis dígitos de un generador criptográfico, con ceros a la izquierda."""
     return f"{secrets.randbelow(10**LARGO_CODIGO):0{LARGO_CODIGO}d}"
@@ -157,9 +185,14 @@ def hash_email(clave: str, tenant_id: uuid.UUID, email: str) -> str:
     return _hmac(clave, "email", str(tenant_id), email)
 
 
+def hash_alias(clave: str, tenant_id: uuid.UUID, email: str) -> str:
+    """El buzón de fondo (`email_alias`) para el tope por email de un negocio; no es la identidad de la persona."""
+    return _hmac(clave, "alias", str(tenant_id), email_alias(email))
+
+
 def hash_email_global(clave: str, email: str) -> str:
-    """El email para el tope entre negocios: dominio propio y sin negocio, así no coincide con `hash_email`."""
-    return _hmac(clave, "email_global", email)
+    """El buzón de fondo para el tope entre negocios: dominio propio y sin negocio, así no coincide con `hash_email`."""
+    return _hmac(clave, "email_global", email_alias(email))
 
 
 def hash_ip(clave: str, tenant_id: uuid.UUID, ip: str) -> str:
@@ -210,16 +243,20 @@ async def pedir_codigo(
     se consulta y se anota al final, solo si pasaron los otros).
     """
     email_h = hash_email(clave, tenant_id, email)
+    alias_h = hash_alias(clave, tenant_id, email)
     # Una IP desconocida no es una persona: no se cuenta como si lo fuera.
     ip_h = None if ip == IP_DESCONOCIDA else hash_ip(clave, tenant_id, ip)
 
-    # Los dos locks se toman antes de contar, siempre en este orden (email y después IP): el mismo orden en todos los
+    # Los dos locks se toman antes de contar, siempre en este orden (buzón y después IP): el mismo orden en todos los
     # pedidos evita el deadlock. Sin el de IP, pedidos simultáneos de una IP con emails distintos pasarían
     # todos el tope.
-    await conn.fetchval(sql.SQL_BLOQUEAR_PEDIDOS, f"email:{tenant_id}:{email_h}")
+    await conn.fetchval(sql.SQL_BLOQUEAR_PEDIDOS, f"email:{tenant_id}:{alias_h}")
     if ip_h is not None:
         await conn.fetchval(sql.SQL_BLOQUEAR_PEDIDOS, f"ip:{tenant_id}:{ip_h}")
-    esperas = [await _tope_excedido(conn, sql.SQL_ESPERA_TOPE_EMAIL, tenant_id, email_h, limites.por_email)]
+    # El tope por email cuenta por el buzón de fondo (los alias suman juntos); `email_h` solo sirve para contar los
+    # pedidos anteriores a que existiera `alias_hash`.
+    fila_email = await conn.fetchrow(sql.SQL_ESPERA_TOPE_EMAIL, tenant_id, alias_h, limites.por_email, email_h)
+    esperas = [None if fila_email is None else int(fila_email["espera_seg"])]
     if ip_h is not None:
         esperas.append(await _tope_excedido(conn, sql.SQL_ESPERA_TOPE_IP, tenant_id, ip_h, limites.por_ip))
     excedidas = [e for e in esperas if e is not None]
@@ -242,6 +279,7 @@ async def pedir_codigo(
         hash_codigo(clave, tenant_id, email, codigo),
         ip_h,
         ficha_id,
+        alias_h,
     )
     await registrar(conn, AUDIT_CODIGO_PEDIDO, "codigos_web", codigo_id)
     return CodigoPedido(id=codigo_id, codigo=codigo)

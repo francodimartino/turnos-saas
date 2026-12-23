@@ -28,11 +28,14 @@ SQL_BLOQUEAR_PEDIDOS = "select pg_advisory_xact_lock(hashtextextended($1, 0))"
 
 # Segundos que faltan para que el pedido que deja el conteo por debajo del tope salga de la ventana, o ninguna fila si
 # todavía hay lugar. `$3` es el tope: de los pedidos de la ventana, del más nuevo al más viejo, el que está en la
-# posición `$3` es el último que tiene que vencer para que se pueda pedir otro.
+# posición `$3` es el último que tiene que vencer para que se pueda pedir otro. Cuenta por el buzón de fondo (`$2`, el
+# HMAC del email sin alias) y, para los pedidos anteriores a esa columna (sin `alias_hash`), por el HMAC del email
+# exacto (`$4`).
 SQL_ESPERA_TOPE_EMAIL = """
 select greatest(1, ceil(extract(epoch from (created_at + interval '1 hour' - now()))))::int as espera_seg
 from public.codigos_web
-where tenant_id = $1 and email_hash = $2 and created_at > now() - interval '1 hour'
+where tenant_id = $1 and (alias_hash = $2 or (alias_hash is null and email_hash = $4))
+  and created_at > now() - interval '1 hour'
   and (activado_at is not null or (usado_at is null and created_at > now() - interval '2 minutes'))
 order by created_at desc
 offset ($3::int - 1)
@@ -101,8 +104,8 @@ where tenant_id = $1 and lower(email) = $2 and deleted_at is null
 """
 
 SQL_INSERTAR_CODIGO = """
-insert into public.codigos_web (tenant_id, email_hash, codigo_hash, expira_at, ip_hash, end_customer_id)
-values ($1, $2, $3, now() + interval '10 minutes', $4, $5)
+insert into public.codigos_web (tenant_id, email_hash, codigo_hash, expira_at, ip_hash, end_customer_id, alias_hash)
+values ($1, $2, $3, now() + interval '10 minutes', $4, $5, $6)
 returning id
 """
 

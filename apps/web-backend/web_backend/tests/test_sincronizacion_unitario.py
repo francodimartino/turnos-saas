@@ -133,7 +133,15 @@ def test_el_sql_del_acceso_solo_escribe_las_columnas_que_el_rol_puede_escribir()
     """Grants de `web_reservas` (migraciones de roles, de sesiones y códigos y de anonimización)."""
     permitidas = {
         "codigos_web": {
-            "insert": {"tenant_id", "email_hash", "codigo_hash", "expira_at", "ip_hash", "end_customer_id"},
+            "insert": {
+                "tenant_id",
+                "email_hash",
+                "codigo_hash",
+                "expira_at",
+                "ip_hash",
+                "end_customer_id",
+                "alias_hash",
+            },
             "update": {"intentos", "usado_at", "activado_at"},
         },
         "fallos_codigo_web": {"insert": {"tenant_id", "email_hash", "ip_hash"}},
