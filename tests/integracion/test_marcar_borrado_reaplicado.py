@@ -82,19 +82,43 @@ async def test_la_segunda_llamada_espera_a_la_primera_y_ve_su_fila(conectar_como
     assert await _filas(db_superuser, negocio["tenant"]) == 1
 
 
-async def test_borrados_distintos_no_se_bloquean_entre_si(conectar_como, db_superuser, negocio):
+async def test_negocios_distintos_no_se_bloquean_entre_si(conectar_como, db_superuser, negocio):
+    otro = uuid.uuid4()
+    persona = uuid.uuid4()
+    await db_superuser.execute(
+        "insert into public.tenants (id, name, slug) values ($1, 'Otro', $2)", otro, f"it-reapl-o-{otro.hex[:8]}"
+    )
+    await db_superuser.execute("insert into public.end_customers (id, tenant_id) values ($1, $2)", persona, otro)
     c1 = await conectar_como("purge_job")
     c2 = await conectar_como("purge_job")
     tx1 = c1.transaction()
     await tx1.start()
     try:
         await c1.fetchval(MARCAR, negocio["tenant"], "end_customers", negocio["uno"], "restauracion")
-        otra = await asyncio.wait_for(
-            c2.fetchval(MARCAR, negocio["tenant"], "end_customers", negocio["dos"], "restauracion"), timeout=30
-        )
+        ajena = await asyncio.wait_for(c2.fetchval(MARCAR, otro, "end_customers", persona, "restauracion"), timeout=30)
     finally:
         await tx1.commit()
-    assert otra is not None
+        async with db_superuser.transaction():
+            await db_superuser.execute("set local session_replication_role = replica")
+            await db_superuser.execute("delete from public.audit_log where tenant_id = $1", otro)
+            await db_superuser.execute("delete from public.end_customers where tenant_id = $1", otro)
+            await db_superuser.execute("delete from public.tenants where id = $1", otro)
+            await db_superuser.execute("set local session_replication_role = origin")
+    assert ajena is not None
+    assert await _filas(db_superuser, negocio["tenant"]) == 1
+
+
+async def test_dos_borrados_del_mismo_negocio_a_la_vez_dejan_dos_filas(conectar_como, db_superuser, negocio):
+    c1 = await conectar_como("purge_job")
+    c2 = await conectar_como("purge_job")
+    ids = await asyncio.wait_for(
+        asyncio.gather(
+            c1.fetchval(MARCAR, negocio["tenant"], "end_customers", negocio["uno"], "restauracion"),
+            c2.fetchval(MARCAR, negocio["tenant"], "end_customers", negocio["dos"], "restauracion"),
+        ),
+        timeout=60,
+    )
+    assert len(set(ids)) == 2
     assert await _filas(db_superuser, negocio["tenant"]) == 2
 
 
