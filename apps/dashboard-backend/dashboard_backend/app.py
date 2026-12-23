@@ -291,6 +291,7 @@ def crear_app(
         cookie_acceso=config.cookies_sesion.acceso,
         cookies=config.cookies_sesion,
         al_vencer=cliente.cerrar_sesion,
+        config_ip=config.config_ip,
     )
     app.add_middleware(MiddlewareLimiteBody)
     app.add_middleware(
@@ -301,7 +302,7 @@ def crear_app(
         allow_headers=["Content-Type"],
     )
     # Más externo que CORS y que todo lo demás, salvo headers de seguridad y logs: el 403 también lleva los headers.
-    app.add_middleware(MiddlewareOrigenVerificado, config=config.origen)
+    app.add_middleware(MiddlewareOrigenVerificado, config=config.origen, config_ip=config.config_ip)
     app.add_middleware(MiddlewareHeadersSeguridad)
     app.add_middleware(_LogDePeticiones)
     return app
