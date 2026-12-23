@@ -231,6 +231,7 @@ async def cancelar(
         plantilla=PLANTILLA_TURNO_CANCELADO,
         booking_id=turno_id,
         inicio=cancelado.inicio,
+        origen="web",
     )
     await encolar_aviso_negocio(
         conn, plantilla=PLANTILLA_AVISO_NEGOCIO_CANCELACION, booking_id=turno_id, inicio=cancelado.inicio
@@ -278,6 +279,7 @@ async def mover(
             plantilla=PLANTILLA_TURNO_MOVIDO,
             booking_id=turno_id,
             inicio=movido.inicio,
+            origen="web",
         )
         await encolar_aviso_negocio(
             conn, plantilla=PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO, booking_id=turno_id, inicio=movido.inicio
