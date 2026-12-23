@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   CLAVE_PERIODO_GRACIA,
   listarSettings,
@@ -9,6 +9,7 @@ import {
   type Transicion,
 } from "../../api/panel";
 import { ErrorApi } from "../../api/cliente";
+import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { mensajeDeError } from "../../compartido/useCarga";
 
 interface Accion {
@@ -38,23 +39,32 @@ export function accionesPermitidas(estado: string): readonly Accion[] {
 
 /** Botones de ciclo de vida del tenant. Dar de baja pide una confirmación fuerte (hay que escribir el slug). */
 export function AccionesTenant({ tenant, alCambiar }: { tenant: Tenant; alCambiar: () => void }) {
+  const reautenticar = useReautenticar();
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
   const [dias, setDias] = useState<number | null>(null);
   const [escrito, setEscrito] = useState("");
+  const enCurso = useRef(false);
 
   async function ejecutar(a: Accion) {
+    // Doble clic o Enter repetido: mientras una acción está en curso no sale otra.
+    if (enCurso.current) return;
+    enCurso.current = true;
     setError(null);
     setAviso(null);
     setOcupado(true);
     try {
-      await transicionarTenant(tenant.id, a.transicion);
+      await reautenticar(() => transicionarTenant(tenant.id, a.transicion));
       setConfirmando(false);
       setEscrito("");
       setAviso(a.ok);
     } catch (e) {
+      if (esAccionCancelada(e)) {
+        setAviso("Cancelaste la verificación: no se hizo ningún cambio.");
+        return;
+      }
       // 409: otro admin (o el job de purga) ya cambió el estado; se recarga para mostrar el real.
       setError(
         e instanceof ErrorApi && e.codigo === "purga_en_curso"
@@ -62,6 +72,7 @@ export function AccionesTenant({ tenant, alCambiar }: { tenant: Tenant; alCambia
           : mensajeDeError(e),
       );
     } finally {
+      enCurso.current = false;
       setOcupado(false);
       alCambiar();
     }

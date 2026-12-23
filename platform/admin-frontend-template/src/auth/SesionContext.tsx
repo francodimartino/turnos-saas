@@ -16,6 +16,9 @@ interface ValorSesion {
   /** Paso de MFA pendiente tras el login (solo en memoria: al recargar se vuelve a iniciar sesión). */
   pasoMfa: PasoMfa | null;
   definirPasoMfa: (paso: PasoMfa | null) => void;
+  /** Factor TOTP de esta sesión, solo en memoria: sirve para volver a verificar un código en las acciones críticas. */
+  factorMfaId: string | null;
+  recordarFactorMfa: (factorId: string) => void;
   /** Vuelve a consultar al backend quién es el usuario. Devuelve la sesión o null si no hay una válida. */
   recargar: () => Promise<Sesion | null>;
   salir: () => Promise<void>;
@@ -30,7 +33,13 @@ function estadoDeError(e: unknown): EstadoSesion {
 
 export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<EstadoSesion>({ estado: "cargando" });
-  const [pasoMfa, definirPasoMfa] = useState<PasoMfa | null>(null);
+  const [pasoMfa, definirPaso] = useState<PasoMfa | null>(null);
+  const [factorMfaId, recordarFactorMfa] = useState<string | null>(null);
+
+  const definirPasoMfa = useCallback((paso: PasoMfa | null) => {
+    if (paso?.paso === "verificar") recordarFactorMfa(paso.factorId);
+    definirPaso(paso);
+  }, []);
 
   const recargar = useCallback(async (): Promise<Sesion | null> => {
     try {
@@ -57,7 +66,11 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   useEffect(
     // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
-    () => registrarAlPerderSesion(() => setEstado({ estado: "anonima" })),
+    () =>
+      registrarAlPerderSesion(() => {
+        recordarFactorMfa(null);
+        setEstado({ estado: "anonima" });
+      }),
     [],
   );
 
@@ -65,14 +78,15 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     try {
       await cerrarSesion();
     } finally {
-      definirPasoMfa(null);
+      definirPaso(null);
+      recordarFactorMfa(null);
       setEstado({ estado: "anonima" });
     }
   }, []);
 
   const valor = useMemo(
-    () => ({ estado, pasoMfa, definirPasoMfa, recargar, salir }),
-    [estado, pasoMfa, recargar, salir],
+    () => ({ estado, pasoMfa, definirPasoMfa, factorMfaId, recordarFactorMfa, recargar, salir }),
+    [estado, pasoMfa, definirPasoMfa, factorMfaId, recargar, salir],
   );
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }

@@ -132,25 +132,32 @@ export type Servicio = Esquemas["ServicioOut"];
 export type Profesional = Esquemas["ProfesionalOut"];
 export type Pack = Esquemas["PackOut"];
 
-export function impersonarBookings(id: string, desde: string, hasta: string): Promise<Turno[]> {
-  const q = new URLSearchParams({ desde, hasta });
-  return solicitar(`/tenants/${id}/impersonar/bookings?${q.toString()}`);
+/** Máximo de caracteres del motivo con el que se abre una vista de impersonación (lo valida también el backend). */
+export const MOTIVO_MAXIMO = 500;
+
+/** Arma la query de una vista de impersonación: todas exigen `motivo` (sin él, 422 `motivo_invalido`). */
+function consultaConMotivo(motivo: string, extra: Record<string, string> = {}): string {
+  return new URLSearchParams({ ...extra, motivo }).toString();
 }
 
-export function impersonarClientes(id: string): Promise<Cliente[]> {
-  return solicitar(`/tenants/${id}/impersonar/clientes`);
+export function impersonarBookings(id: string, desde: string, hasta: string, motivo: string): Promise<Turno[]> {
+  return solicitar(`/tenants/${id}/impersonar/bookings?${consultaConMotivo(motivo, { desde, hasta })}`);
 }
 
-export function impersonarServicios(id: string): Promise<Servicio[]> {
-  return solicitar(`/tenants/${id}/impersonar/servicios`);
+export function impersonarClientes(id: string, motivo: string): Promise<Cliente[]> {
+  return solicitar(`/tenants/${id}/impersonar/clientes?${consultaConMotivo(motivo)}`);
 }
 
-export function impersonarProfesionales(id: string): Promise<Profesional[]> {
-  return solicitar(`/tenants/${id}/impersonar/profesionales`);
+export function impersonarServicios(id: string, motivo: string): Promise<Servicio[]> {
+  return solicitar(`/tenants/${id}/impersonar/servicios?${consultaConMotivo(motivo)}`);
 }
 
-export function impersonarPacks(id: string): Promise<Pack[]> {
-  return solicitar(`/tenants/${id}/impersonar/packs`);
+export function impersonarProfesionales(id: string, motivo: string): Promise<Profesional[]> {
+  return solicitar(`/tenants/${id}/impersonar/profesionales?${consultaConMotivo(motivo)}`);
+}
+
+export function impersonarPacks(id: string, motivo: string): Promise<Pack[]> {
+  return solicitar(`/tenants/${id}/impersonar/packs?${consultaConMotivo(motivo)}`);
 }
 
 export type VerificacionCadena = Esquemas["CadenaAuditOut"];

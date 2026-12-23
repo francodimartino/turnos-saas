@@ -68,11 +68,18 @@ function backendBase() {
   });
 }
 
+/** Completa el formulario de motivo que se pide antes de mostrar cualquier dato. */
+async function ingresarMotivo(usuario: ReturnType<typeof userEvent.setup>, texto = "Reclamo de soporte") {
+  await usuario.type(await screen.findByLabelText("Motivo"), texto);
+  await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
+}
+
 describe("impersonación de solo lectura", () => {
   it("muestra el banner permanente de solo lectura, también al cambiar de vista", async () => {
     backendBase();
     const usuario = userEvent.setup();
     montarEn(BASE);
+    await ingresarMotivo(usuario);
     const banner = await screen.findByText(/Modo solo lectura/);
     await waitFor(() => expect(banner.closest(".banner-solo-lectura")).toHaveTextContent("viendo Peluquería Ana"));
 
@@ -86,6 +93,7 @@ describe("impersonación de solo lectura", () => {
   it("pide los turnos con el rango obligatorio en hora de Buenos Aires y los muestra", async () => {
     const backend = backendBase();
     montarEn(BASE);
+    await ingresarMotivo(userEvent.setup());
     const fila = (await screen.findByText("María Pérez")).closest("tr")!;
     expect(within(fila).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
     expect(within(fila).getByText("Confirmado")).toBeInTheDocument();
@@ -93,12 +101,14 @@ describe("impersonación de solo lectura", () => {
     const q = new URL(llamada.url, "http://x").searchParams;
     expect(q.get("desde")).toMatch(/T00:00:00-03:00$/);
     expect(q.get("hasta")).toMatch(/T23:59:59-03:00$/);
+    expect(q.get("motivo")).toBe("Reclamo de soporte");
   });
 
   it("recorre clientes, servicios, profesionales y packs", async () => {
     backendBase();
     const usuario = userEvent.setup();
     montarEn(BASE);
+    await ingresarMotivo(usuario);
     await usuario.click(await screen.findByRole("button", { name: "Clientes" }));
     expect(await screen.findByText("+5491100000000")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Servicios" }));
@@ -113,6 +123,7 @@ describe("impersonación de solo lectura", () => {
     const backend = backendBase();
     const usuario = userEvent.setup();
     const { container } = montarEn(BASE);
+    await ingresarMotivo(usuario);
     for (const vista of ["Clientes", "Servicios", "Profesionales", "Packs"]) {
       await usuario.click(await screen.findByRole("button", { name: vista }));
       await screen.findByRole("heading", { name: vista });
@@ -129,6 +140,10 @@ describe("impersonación de solo lectura", () => {
     expect(container.querySelectorAll("textarea, input[type=text], input[type=email], input[type=password]")).toHaveLength(
       0,
     );
+    // Las seis vistas de datos mandan el motivo.
+    for (const l of backend.llamadas.filter((x) => x.url.includes("/impersonar/"))) {
+      expect(new URL(l.url, "http://x").searchParams.get("motivo")).toBe("Reclamo de soporte");
+    }
     const metodos = backend.llamadas.map((l) => l.clave.split(" ")[0]);
     expect(metodos.every((m) => m === "GET")).toBe(true);
   });
@@ -142,6 +157,7 @@ describe("impersonación de solo lectura", () => {
       ],
     });
     montarEn(BASE);
+    await ingresarMotivo(userEvent.setup());
     expect(await screen.findByText("El tenant no existe")).toBeInTheDocument();
     expect(screen.getByText(/Modo solo lectura/)).toBeInTheDocument();
   });

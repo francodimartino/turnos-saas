@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { reenviarInvitacion } from "../../api/panel";
+import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { mensajeDeError } from "../../compartido/useCarga";
 
 /** Invitación pendiente del owner. Nombre y email del owner se pueden corregir (opcional); si no, se reenvía con lo guardado. */
@@ -17,24 +18,31 @@ export function SeccionInvitacion({
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const enCurso = useRef(false);
+  const reautenticar = useReautenticar();
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
+    if (enCurso.current) return;
+    enCurso.current = true;
     setError(null);
     setAviso(null);
     setOcupado(true);
     try {
-      const r = await reenviarInvitacion(tenantId, {
-        ownerEmail: email.trim() || undefined,
-        ownerNombre: nombre.trim() || undefined,
-      });
+      const r = await reautenticar(() =>
+        reenviarInvitacion(tenantId, {
+          ownerEmail: email.trim() || undefined,
+          ownerNombre: nombre.trim() || undefined,
+        }),
+      );
       setEmail("");
       setNombre("");
       if (r.estado_invitacion === "ok") setAviso("Invitación enviada.");
       else setError("La invitación volvió a fallar. Probá de nuevo más tarde o corregí el email.");
     } catch (err) {
-      setError(mensajeDeError(err));
+      setError(esAccionCancelada(err) ? "Cancelaste la verificación: la invitación no se reenvió." : mensajeDeError(err));
     } finally {
+      enCurso.current = false;
       setOcupado(false);
       alCambiar();
     }
