@@ -10,6 +10,8 @@ describe("mensajeDeErrorDeHorarios", () => {
     [404, "no_disponible", /dejó de estar disponible/],
     [404, "no_encontrado", /servicio o profesional ya no está disponible/],
     [422, "fecha_fuera_de_rango", /fechas ya no se pueden consultar/],
+    [404, "negocio_inexistente", /dejó de estar disponible/],
+    [503, "anticipacion_maxima_no_disponible", /No pudimos consultar los horarios en este momento. Probá de nuevo en unos segundos/],
     [422, "fecha_invalida", /No pudimos cargar los horarios/],
     [422, "rango_invalido", /No pudimos cargar los horarios/],
     [422, "rango_demasiado_grande", /No pudimos cargar los horarios/],

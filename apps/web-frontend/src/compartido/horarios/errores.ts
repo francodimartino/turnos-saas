@@ -7,6 +7,8 @@ const POR_CODIGO: Readonly<Record<string, string>> = {
   no_disponible: "Esta página dejó de estar disponible.",
   no_encontrado: "Ese servicio o profesional ya no está disponible. Actualizá la página para ver los datos al día.",
   fecha_fuera_de_rango: "Esas fechas ya no se pueden consultar. Reintentá para ver los días al día.",
+  negocio_inexistente: "Esta página dejó de estar disponible.",
+  anticipacion_maxima_no_disponible: "No pudimos consultar los horarios en este momento.",
   fecha_invalida: GENERICO,
   rango_invalido: GENERICO,
   rango_demasiado_grande: GENERICO,
