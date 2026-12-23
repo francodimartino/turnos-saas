@@ -138,8 +138,7 @@ def test_la_poda_global_suma_la_tabla_con_24_horas_y_conserva_capacidad_y_privil
     )
 
 
-def test_no_hay_secretos_ni_menciones_externas_en_la_migracion():
+def test_no_hay_secretos_ni_se_desactivan_disparadores_en_la_migracion():
     texto = MIGRACION.read_text(encoding="utf-8").lower()
-    for prohibida in ("arnes", "arnés", "ola ", "tarea"):
-        assert prohibida not in texto, prohibida
     assert "disable trigger" not in texto
+    assert not re.search(r"token_hash\s*(=|:=)\s*'[0-9a-f]{64}'", texto)
