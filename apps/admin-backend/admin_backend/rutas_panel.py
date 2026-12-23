@@ -194,7 +194,7 @@ async def reenviar(
     return InvitacionOut(tenant_id=str(res.tenant_id), estado_invitacion=res.estado)
 
 
-@router.post("/tenants/{tenant_id}/slug", response_model=CambioSlugOut)
+@router.post("/tenants/{tenant_id}/slug", response_model=CambioSlugOut, dependencies=[Depends(totp_reciente)])
 async def cambiar_slug(tenant_id: uuid.UUID, datos: CambioSlugIn, admin: Admin, obtener_pool: Pool) -> CambioSlugOut:
     res = await pa.cambiar_slug(obtener_pool(), tenant_id, datos.slug, actor_id=admin.user_id)
     return CambioSlugOut(tenant_id=str(res.tenant_id), slug_anterior=res.slug_anterior, slug_nuevo=res.slug_nuevo)
@@ -249,7 +249,7 @@ async def leer_settings(admin: Admin, obtener_pool: Pool) -> SettingsPlataformaO
     return SettingsPlataformaOut(await pa.listar_settings(obtener_pool(), actor_id=admin.user_id))
 
 
-@router.put("/settings/{clave}")
+@router.put("/settings/{clave}", dependencies=[Depends(totp_reciente)])
 async def editar_setting(clave: str, datos: SettingIn, admin: Admin, obtener_pool: Pool) -> SettingEditadoOut:
     return SettingEditadoOut(
         **await pa.editar_setting(

@@ -214,3 +214,50 @@ def test_main_no_arranca_con_variables_a_medias(monkeypatch):
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_ID", "x")
     with pytest.raises(ErrorConfiguracionCalendar, match="GOOGLE_OAUTH_CLIENT_SECRET"):
         main.crear_app_desde_entorno()
+
+
+async def _resuelve_a_ip_privada(host):
+    return ["10.0.0.5"]
+
+
+async def test_un_host_de_google_que_resuelve_a_una_ip_privada_es_una_falla_de_red_de_calendar_sin_enviar(monkeypatch):
+    from platform_calendar import ErrorRedCalendar
+    from turnos_seguridad_http import transporte_seguro_para
+
+    pedidos: list[httpx.Request] = []
+
+    def atender(request):
+        pedidos.append(request)
+        return httpx.Response(200, json={"access_token": "x", "expires_in": 3600})
+
+    monkeypatch.setattr(cal, "crear_almacen", lambda conn: _Almacen())
+    transporte = transporte_seguro_para(interno=httpx.MockTransport(atender), resolvedor=_resuelve_a_ip_privada)
+    proveedor = ProveedorCalendario(_config(), transporte=transporte)
+    await proveedor.abrir()
+    async with proveedor(object()) as servicio:
+        with pytest.raises(ErrorRedCalendar):
+            await servicio.token_de_acceso(INTEGRACION)
+    assert pedidos == []
+    await proveedor.cerrar()
+
+
+async def test_por_defecto_el_cliente_del_proveedor_solo_habla_con_los_hosts_de_google(monkeypatch):
+    proveedor = ProveedorCalendario(_config())
+    await proveedor.abrir()
+    try:
+        for url in ("https://otro-host.example/x", "https://169.254.169.254/latest", "http://www.googleapis.com/x"):
+            with pytest.raises(httpx.UnsupportedProtocol):
+                await proveedor._http.get(url)
+    finally:
+        await proveedor.cerrar()
+
+
+async def test_el_proveedor_vuelve_a_abrirse_tras_cerrarse_con_el_mismo_transporte(clientes):
+    creados, _ = clientes
+    proveedor = ProveedorCalendario(_config())
+    for _ in range(2):
+        await proveedor.abrir()
+        async with proveedor(object()) as servicio:
+            await servicio.token_de_acceso(INTEGRACION)
+        await proveedor.cerrar()
+    assert len(creados) == 2 and all(c.is_closed for c in creados)

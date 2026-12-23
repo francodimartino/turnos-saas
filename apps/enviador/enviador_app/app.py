@@ -23,7 +23,7 @@ from platform_tenancy import crear_pool
 from turnos_email import ClienteEmail
 from turnos_http import cuerpo_salud
 from turnos_observabilidad import configurar_logging, iniciar_sentry, reportar_a_sentry
-from turnos_seguridad_http import MiddlewareHeadersSeguridad
+from turnos_seguridad_http import MiddlewareHeadersSeguridad, transporte_seguro_para
 
 from enviador_app.bucle import Enviador
 from enviador_app.config import ROL, SERVICIO, TIMEOUT_TELEGRAM_SEG, Config
@@ -50,6 +50,19 @@ async def verificar_rol(pool: Any) -> None:
         raise RolIncorrecto(f"el pool del enviador no conecta como {ROL}")
 
 
+def crear_cliente_http(
+    base_url_telegram: str, *, transporte: httpx.AsyncBaseTransport | None = None, **opciones_transporte: Any
+) -> httpx.AsyncClient:
+    """Cliente HTTP de producción (Telegram y Google Calendar): sale por `TransporteSeguro` con la base de la Bot API.
+
+    Sin `transporte`, lo arma `transporte_seguro_para` (una base de loopback en producción lanza `ConfigInvalida`);
+    `opciones_transporte` se le pasa tal cual (los tests inyectan el transporte interno y el resolvedor de DNS).
+    """
+    if transporte is None:
+        transporte = transporte_seguro_para(base_url_telegram, **opciones_transporte)
+    return httpx.AsyncClient(timeout=TIMEOUT_TELEGRAM, transport=transporte)
+
+
 def crear_app(
     config: Config,
     *,
@@ -61,6 +74,8 @@ def crear_app(
     """`config` ya validada (`main.crear_app_desde_entorno` la lee del entorno). Sin `pool`, lo crea al arrancar desde
     `config.dsn`; `cliente_http` y `cliente_email` se inyectan solo en tests."""
     maximo_sin_vuelta = config.arriendo_seg + config.espera_maxima_seg
+    # El transporte se valida acá, al construir: una base de Telegram de loopback en producción no deja arrancar.
+    transporte_http = transporte_seguro_para(config.base_url_telegram) if cliente_http is None else None
 
     @asynccontextmanager
     async def ciclo_de_vida(app: FastAPI):
@@ -69,7 +84,7 @@ def crear_app(
         pool_propio = pool is None
         http_propio, correo_propio = cliente_http is None, cliente_email is None
         app.state.pool = pool or await crear_pool(config.dsn, statement_cache_size=0, servicio="enviador")
-        http = cliente_http or httpx.AsyncClient(timeout=TIMEOUT_TELEGRAM)
+        http = cliente_http or crear_cliente_http(config.base_url_telegram, transporte=transporte_http)
         correo = cliente_email or ClienteEmail(config.email)
         detener = app.state.detener = asyncio.Event()
         tarea: asyncio.Future | None = None

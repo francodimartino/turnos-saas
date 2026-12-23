@@ -3,7 +3,8 @@
 Piezas de larga vida, creadas una vez por proceso:
 
 - `ConfigGoogle` se lee y valida al arrancar (`config_google_desde_entorno`): ninguna request vuelve a tocar el entorno.
-- Un único `httpx.AsyncClient` por app, abierto y cerrado en el lifespan (`ProveedorCalendario.abrir/cerrar`).
+- Un único `httpx.AsyncClient` por app, abierto y cerrado en el lifespan (`ProveedorCalendario.abrir/cerrar`), que sale
+  por `TransporteSeguro` con los hosts de Google: otro host, una IP privada o una redirección fallan sin enviar.
 - Una caché de tokens de acceso a nivel de proceso, compartida por todas las operaciones.
 
 Lo único que se arma por operación es el `ServicioCalendario` liviano, porque lee las credenciales de cada profesional
@@ -25,6 +26,7 @@ from typing import Any
 import httpx
 from platform_calendar import ConfigGoogle, ErrorConfiguracionCalendar, ServicioCalendario, crear_calendario
 from platform_secrets import Secreto, crear_almacen
+from turnos_seguridad_http import transporte_seguro_para
 
 FabricaCalendario = Callable[[Any], AbstractAsyncContextManager[ServicioCalendario]]
 
@@ -49,10 +51,13 @@ class ProveedorCalendario:
         *,
         reloj: Callable[[], float] = time.time,
         timeout_seg: float = TIMEOUT_HTTP_SEG,
+        transporte: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._config = config
         self._reloj = reloj
         self._timeout = timeout_seg
+        # Se arma al construir (una sola vez): una configuración inválida falla al arrancar y no en cada pedido.
+        self._transporte = transporte if transporte is not None else transporte_seguro_para()
         self._http: httpx.AsyncClient | None = None
         self._tokens: dict[uuid.UUID, tuple[Secreto, float]] = {}
 
@@ -63,7 +68,7 @@ class ProveedorCalendario:
     async def abrir(self) -> None:
         """Crea el cliente HTTP único (lo llama el lifespan)."""
         if self._http is None:
-            self._http = httpx.AsyncClient(timeout=self._timeout)
+            self._http = httpx.AsyncClient(timeout=self._timeout, transport=self._transporte)
 
     async def cerrar(self) -> None:
         """Cierra el cliente HTTP y vacía la caché de tokens (lo llama el lifespan al apagar)."""
