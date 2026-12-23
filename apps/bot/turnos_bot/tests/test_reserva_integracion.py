@@ -709,8 +709,9 @@ async def test_cada_negocio_respeta_su_propia_anticipacion_maxima_en_el_chat(poo
     await bot.alta(b, "3031", TEL_2)
     inicio, _ = _dia_de_atencion()  # dentro de 3 días
     try:
+        # Con 2 días no hay horarios que ofrecer (el único hueco es a los 3): no se llega a confirmar nada.
         lejos = await hasta_confirmar(bot, a, "3030", la.s_auto, la.profesional, inicio)
-        assert flujo.TEXTO_ANTICIPACION_MAXIMA.format(dias="2 días") in textos(lejos)
+        assert "en los próximos 2 días" in textos(lejos)
         assert "rsv:ok" not in botones(lejos)
         assert await bookings(db_superuser, a.tenant_id) == []
 
@@ -721,6 +722,22 @@ async def test_cada_negocio_respeta_su_propia_anticipacion_maxima_en_el_chat(poo
         await db_superuser.execute(
             "delete from public.notification_outbox where tenant_id = any($1::uuid[])", [a.tenant_id, b.tenant_id]
         )
+
+
+async def test_un_limite_que_baja_antes_de_confirmar_rechaza_sin_crear_el_turno(pool_bot, db_superuser, locales):
+    (a, la), _ = locales
+    await _settings(db_superuser, a.tenant_id, booking_max_advance_days=5)
+    bot = Bot(pool_bot)
+    await bot.alta(a, "3032", TEL_1)
+    inicio, _ = _dia_de_atencion()  # dentro de 3 días
+    try:
+        await hasta_confirmar(bot, a, "3032", la.s_auto, la.profesional, inicio)
+        await _settings(db_superuser, a.tenant_id, booking_max_advance_days=2)
+        rechazo = await bot.boton(a, "3032", "rsv:ok")
+        assert flujo.TEXTO_ANTICIPACION_MAXIMA.format(dias="2 días") in textos(rechazo)
+        assert await bookings(db_superuser, a.tenant_id) == []
+    finally:
+        await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", a.tenant_id)
 
 
 async def test_un_negocio_inexistente_no_deja_leer_los_limites_y_no_es_un_500(pool_bot):
