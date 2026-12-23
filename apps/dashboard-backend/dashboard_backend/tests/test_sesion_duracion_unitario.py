@@ -150,7 +150,8 @@ async def test_una_marca_con_la_firma_adulterada_da_401_de_dominio():
     app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
     sb.responder("POST", "/auth/v1/logout", 204)
     galletas = _galletas(f"{T0}.{T0}", acceso=token(aal="aal2", tenant_id=uuid.uuid4()))
-    galletas["dash_actividad"] = galletas["dash_actividad"][:-1] + "0"
+    cookie = galletas["dash_actividad"]
+    galletas["dash_actividad"] = cookie[:-1] + ("1" if cookie[-1] == "0" else "0")  # siempre distinta
     async with http(app) as c:
         r = await c.get("/local/avisos", headers=_cabecera(galletas))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"

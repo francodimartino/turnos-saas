@@ -592,7 +592,9 @@ async def test_refrescar_con_la_firma_adulterada_da_401_y_cierra_la_sesion():
     async with _http(app) as c:
         r = await c.post(
             "/auth/refrescar",
-            headers={"Cookie": f"adm_refresco={secrets.token_urlsafe(8)}; adm_actividad={valida[:-1]}0"},
+            headers={
+                "Cookie": f"adm_refresco={secrets.token_urlsafe(8)}; adm_actividad={valida[:-1]}{'1' if valida[-1] == '0' else '0'}"
+            },
         )
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
     assert len(cliente.cerradas) == 1
