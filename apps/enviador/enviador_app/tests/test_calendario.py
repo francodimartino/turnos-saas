@@ -894,3 +894,72 @@ async def test_el_motivo_del_error_de_la_base_queda_en_el_log_sin_datos_de_la_pe
         await _procesar(proc, f)
     (registro,) = [r for r in caplog.records if r.getMessage() == "calendario_fallido"]
     assert registro.motivo == "error_base" and "Perez" not in caplog.text
+
+
+# --- El profesional desconecta justo mientras se sincroniza el turno -----------------------------------------------
+
+
+def _desconectado_en_el_medio(m, t):
+    """La integración existía al buscarla y ya no tiene credenciales cuando hay que pedirle el token a Google."""
+    m.integraciones[str(TENANT)] = None
+    m.refresh_tokens.pop(next(iter(m.refresh_tokens), None), None)
+
+
+async def test_si_desconectan_justo_despues_de_crear_el_evento_y_otro_cambio_el_id_el_sobrante_queda_registrado():
+    f, m, t, g, proc = _escenario(intentos=MAX_INTENTOS)
+    propio = id_evento_de_turno(t["booking_id"])
+
+    async def el_bot_guarda_el_suyo_y_el_profesional_desconecta():
+        t["evento_id"] = "evento-del-bot"
+        m.calendario_conectado.clear()  # el retiro del sobrante ya no encuentra la conexión
+
+    g.tras_crear = el_bot_guarda_el_suyo_y_el_profesional_desconecta
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "sin_integracion")
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "sin_integracion", propio)]
+    assert g.metodos() == ["POST"] and propio in g.eventos  # no se pudo borrar: queda a la vista, no se pierde
+
+
+async def test_si_desconectan_mientras_se_borra_el_evento_de_un_turno_cancelado_sin_id_el_sobrante_queda_registrado():
+    f, m, t, g, proc = _escenario(estado="cancelled")
+    _desconectado_en_el_medio(m, t)
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "sin_integracion")
+    assert m.fallos_calendario == [(str(TENANT), f["id"], "sin_integracion", id_evento_de_turno(t["booking_id"]))]
+
+
+async def test_si_el_profesional_nunca_conecto_calendar_no_queda_nada_registrado():
+    f, m, t, g, proc = _escenario(conectado=False)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada" and m.fallos_calendario == [] and g.pedidos == []
+
+
+async def test_un_turno_confirmado_con_evento_guardado_y_la_conexion_eliminada_no_registra_sobrante():
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo")
+    _desconectado_en_el_medio(m, t)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada" and m.fallos_calendario == []
+
+
+@pytest.mark.parametrize("estado", [404, 410])
+async def test_al_cancelar_un_turno_sin_id_un_404_o_410_del_id_determinístico_es_limpio(estado):
+    f, m, t, g, proc = _escenario(estado="cancelled")
+    g.errores = [estado]
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "enviada" and m.fallos_calendario == []
+
+
+async def test_al_cancelar_un_turno_sin_id_un_403_queda_reintentable_sin_cerrarse():
+    f, m, t, g, proc = _escenario(estado="cancelled")
+    g.errores = [403]
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "http_403")
+    assert m.fallos_calendario == [] and _cierre(m, f)[0] == "pending"
+
+
+async def test_al_cancelar_un_turno_sin_id_un_5xx_queda_reintentable_sin_cerrarse():
+    f, m, t, g, proc = _escenario(estado="cancelled")
+    g.errores = [503]
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("reprogramada", "http_503")
+    assert m.fallos_calendario == [] and _cierre(m, f)[0] == "pending"
