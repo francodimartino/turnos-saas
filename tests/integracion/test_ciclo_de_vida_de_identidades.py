@@ -9,6 +9,11 @@ al cambio.
 Cada caso lleva su control negativo: la sesión de otro negocio (o de otro admin) con los mismos permisos sigue
 funcionando mientras la afectada se corta, y se reactiva con el mismo token cuando el estado se revierte.
 
+Segundo TOTP: la app, la base y los roles son reales (la sesión viva del owner se lee de Postgres); lo único simulado
+es la API de factores de Supabase Auth (`GET /user` y `POST /factors`), porque la base local del CI levanta solo base y
+auth y no se puede dar de alta un factor verificado sin un navegador que genere el código. Es el límite de esa prueba:
+la regla que se prueba es la del backend (aal1 con un factor verificado se rechaza, aal2 pasa), no la de GoTrue.
+
 Cubre: baja de staff, quitar un permiso, suspender o dar de baja un negocio desde el admin, baja de un platform admin,
 casos límite de los endpoints de staff (listas vacías, duplicados, valores en el borde, ids inexistentes), concurrencia
 sobre el último owner y aislamiento entre dos negocios con el rol real `dashboard_service`. Datos y correos inventados.
@@ -535,3 +540,114 @@ async def test_con_el_rol_real_un_negocio_no_ve_ni_modifica_las_identidades_del_
         "select count(*) from public.tenant_user_permissions where tenant_id = $1", escenario["b"]
     )
     assert permisos_b == 3  # manage_staff y view_bookings del gestor, view_bookings de la lectura
+
+
+# --- segundo TOTP solo con aal2 --------------------------------------------------------------------------------
+
+FACTOR = str(uuid.uuid4())
+FACTOR_VERIFICADO = {"id": FACTOR, "factor_type": "totp", "status": "verified"}
+RESPUESTA_FACTOR = {"id": FACTOR, "type": "totp", "totp": {"qr_code": "<svg/>", "secret": "S", "uri": "otpauth://x"}}
+
+
+async def test_agregar_un_segundo_totp_solo_se_acepta_con_aal2_y_no_se_mezcla_con_otro_negocio(
+    conectar_como, escenario
+):
+    app_a, sb_a, _ = app_dashboard_de_prueba(pool=_PoolDeUnaConexion(await conectar_como("dashboard_service")))
+    sb_a.responder("GET", "/auth/v1/user", 200, {"id": FACTOR, "factors": [FACTOR_VERIFICADO]})
+    sb_a.responder("POST", "/auth/v1/factors", 200, RESPUESTA_FACTOR)
+    # negocio B: su owner todavía no tiene ningún factor (primer alta con aal1)
+    app_b, sb_b, _ = app_dashboard_de_prueba(pool=_PoolDeUnaConexion(await conectar_como("dashboard_service")))
+    sb_b.responder("GET", "/auth/v1/user", 200, {"id": FACTOR, "factors": []})
+    sb_b.responder("POST", "/auth/v1/factors", 200, RESPUESTA_FACTOR)
+
+    def _cab_owner(quien, tenant, aal):
+        return {
+            "Cookie": "dash_acceso="
+            + token(user_id=escenario["auth"][quien], tenant_id=tenant, is_owner=True, aal=aal),
+            "Origin": ORIGEN,
+        }
+
+    def _metodos(sb):
+        return [(c.method, c.url.path) for c in sb.llamadas]
+
+    async with http_dashboard(app_a) as ca, http_dashboard(app_b) as cb:
+        # aal1 con un factor ya verificado: rechazado, sin dar de alta nada en Supabase
+        r = await ca.post("/auth/mfa/enrolar", headers=_cab_owner("owner", escenario["a"], "aal1"))
+        assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "mfa_ya_configurada")
+        assert ("POST", "/auth/v1/factors") not in _metodos(sb_a)
+
+        # control negativo: la sesión del owner de otro negocio, sin factores, sí puede dar su primer alta con aal1
+        r = await cb.post("/auth/mfa/enrolar", headers=_cab_owner("b_owner", escenario["b"], "aal1"))
+        assert r.status_code == 200, r.text
+        assert ("POST", "/auth/v1/factors") in _metodos(sb_b)
+
+        # y esa sesión de B no le abre la puerta al owner de A: seguir en aal1 en A sigue rechazado
+        r = await ca.post("/auth/mfa/enrolar", headers=_cab_owner("owner", escenario["a"], "aal1"))
+        assert r.status_code == 403
+
+        # aal2 (pasó por el primer factor): se acepta el segundo
+        r = await ca.post("/auth/mfa/enrolar", headers=_cab_owner("owner", escenario["a"], "aal2"))
+        assert r.status_code == 200, r.text
+        assert r.json()["factor_id"] == FACTOR
+        assert ("POST", "/auth/v1/factors") in _metodos(sb_a)
+
+        # si la consulta de factores falla, aal1 se rechaza con error de dominio (no 500)
+        sb_a.responder("GET", "/auth/v1/user", 500, {"msg": "x"})
+        r = await ca.post("/auth/mfa/enrolar", headers=_cab_owner("owner", escenario["a"], "aal1"))
+        assert r.status_code == 502
+
+
+# --- aislamiento con el rol real platform_admin ---------------------------------------------------------------
+
+# Tablas de datos de los negocios a las que `platform_admin` no tiene ningún privilegio.
+TABLAS_SIN_ACCESO = (
+    "bookings",
+    "end_customers",
+    "services",
+    "professionals",
+    "tenant_user_permissions",
+    "canales_cliente",
+    "booking_packs",
+    "notification_outbox",
+)
+
+
+async def test_con_el_rol_real_platform_admin_lee_y_modifica_solo_lo_suyo_y_no_toca_los_datos_de_los_negocios(
+    conectar_como, escenario, db_superuser
+):
+    conn = await conectar_como("platform_admin")
+    assert await conn.fetchval("select current_setting('is_superuser')") == "off"
+    assert await conn.fetchval("select rolbypassrls from pg_roles where rolname = current_user") is False
+
+    # lo que sí lee: la ficha de cada negocio y su staff (opera sobre todos, sin contexto de negocio)
+    visibles = {f["id"] for f in await conn.fetch("select id from public.tenants")}
+    assert {escenario["a"], escenario["b"]} <= visibles
+    staff = await conn.fetch(
+        "select tenant_id from public.tenant_users where tenant_id = any($1::uuid[])", [escenario["a"], escenario["b"]]
+    )
+    assert {f["tenant_id"] for f in staff} == {escenario["a"], escenario["b"]}
+
+    # lo que no puede leer ni escribir: los datos de los negocios, sin excepción
+    for tabla in TABLAS_SIN_ACCESO:
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await conn.fetch(f"select 1 from public.{tabla} limit 1")  # noqa: S608 - nombres fijos de este test
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        await conn.execute("delete from public.tenant_users where tenant_id = $1", escenario["a"])
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        await conn.execute("update public.audit_log set action = 'x'")
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        await conn.execute("delete from public.audit_log")
+
+    # operar sobre el negocio A no se filtra al B: se modifica solo A y B queda igual
+    nombre_b = await db_superuser.fetchval("select name from public.tenants where id = $1", escenario["b"])
+    tx = conn.transaction()
+    await tx.start()
+    try:
+        assert await conn.execute("update public.tenants set name = 'Renombrado' where id = $1", escenario["a"]) == (
+            "UPDATE 1"
+        )
+        assert await conn.fetchval("select name from public.tenants where id = $1", escenario["b"]) == nombre_b
+    finally:
+        await tx.rollback()
+    assert await db_superuser.fetchval("select name from public.tenants where id = $1", escenario["a"]) == "A"
+    assert await db_superuser.fetchval("select name from public.tenants where id = $1", escenario["b"]) == nombre_b
