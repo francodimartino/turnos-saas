@@ -78,14 +78,12 @@ async def dos_negocios(db_superuser):
         yield datos
     finally:
         async with db_superuser.transaction():
-            for tabla in ("audit_log", "bookings", "tenant_integrations", "professionals", "services", "end_customers"):
-                if tabla == "audit_log":
-                    await db_superuser.execute(
-                        "alter table public.audit_log disable trigger audit_log_solo_agregar_row"
-                    )
+            # audit_log es solo-agregar: sin triggers solo para ese delete (sin candado de tabla); luego vuelve origin
+            await db_superuser.execute("set local session_replication_role = replica")
+            await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", tenants)
+            await db_superuser.execute("set local session_replication_role = origin")
+            for tabla in ("bookings", "tenant_integrations", "professionals", "services", "end_customers"):
                 await db_superuser.execute(f"delete from public.{tabla} where tenant_id = any($1::uuid[])", tenants)
-                if tabla == "audit_log":
-                    await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
             await db_superuser.execute("delete from public.tenants where id = any($1::uuid[])", tenants)
 
 

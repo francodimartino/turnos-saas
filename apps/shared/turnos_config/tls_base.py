@@ -18,8 +18,10 @@ VARIABLE_EXCEPCION = "PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO"
 MODOS_CON_TLS = frozenset({"require", "verify-ca", "verify-full"})
 
 
-def _es_produccion(entorno: Mapping[str, str]) -> bool:
-    """Render define `RENDER`; `CALENDAR_OAUTH_ENTORNO=produccion` es la marca explícita del producto."""
+def es_produccion(entorno: Mapping[str, str]) -> bool:
+    """Criterio único de "producción" del producto, compartido por toda excepción solo de desarrollo.
+
+    Render define `RENDER`; `CALENDAR_OAUTH_ENTORNO=produccion` es la marca explícita del producto."""
     return (
         bool((entorno.get("RENDER") or "").strip())
         or (entorno.get("CALENDAR_OAUTH_ENTORNO") or "").strip() == "produccion"
@@ -41,7 +43,7 @@ def _exige_tls(dsn: str) -> bool:
 
 def exigir_tls_en_dsn(dsn: str, nombre: str, entorno: Mapping[str, str]) -> str:
     """Devuelve `dsn` si exige TLS (o si rige la excepción de desarrollo); si no, `ConfigInvalida` sin la URL."""
-    if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and _es_produccion(entorno):
+    if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and es_produccion(entorno):
         raise ConfigInvalida(f"{VARIABLE_EXCEPCION} no se admite en producción: {nombre} debe usar sslmode=require")
     if (entorno.get(VARIABLE_EXCEPCION) or "") == "1":
         return dsn

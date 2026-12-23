@@ -75,6 +75,8 @@ loguea email, IP ni token. Variables (validadas al arrancar; ver `admin_backend/
 | `LOGIN_VENTANA_SEG` | 900 | ventana en segundos |
 | `LOGIN_IP_HEADER` | vacío | `CF-Connecting-IP` o `X-Forwarded-For`; vacío = IP del socket (el header se ignora) |
 | `LOGIN_PROXIES_CONFIABLES` | 1 | con `X-Forwarded-For`, proxies propios delante del servicio |
+| `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | sin valor: no arranca | Cabecera secreta que agrega Cloudflare a cada pedido al origen; sin ella (o con otro valor, o repetida) el servicio responde 403. `GET /health` queda exento. Con la verificación activa, `CF-Connecting-IP` solo se confía en pedidos que la traen. Ver `docs/deploy.md`, "Origen exclusivo de Cloudflare" |
+| `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO` | no definida | `1` desactiva la verificación anterior en desarrollo; se rechaza en producción (`RENDER` definido o `CALENDAR_OAUTH_ENTORNO=produccion`) |
 | `TURNSTILE_SECRET_KEY` | vacío | vacío = captcha apagado; con valor el login exige `turnstile_token` |
 
 ## Tests

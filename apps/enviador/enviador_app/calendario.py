@@ -277,7 +277,7 @@ class SincronizadorCalendario:
         try:
             resultado = await self._con_google(aplicar_turno(servicio, turno), turno)
         except ErrorConexionEliminada:
-            return self._sin_calendario(turno)  # lo desconectaron en el medio
+            return self._desconectado_en_el_medio(turno)
         if resultado.accion in (AccionSync.SIN_CONEXION, AccionSync.IGNORADO):
             tipo = "sin_calendar" if resultado.accion is AccionSync.SIN_CONEXION else "ignorado"
             return ResultadoCalendario(tipo, turno.evento_id), turno.evento_id, False
@@ -294,6 +294,17 @@ class SincronizadorCalendario:
         if turno.a_limpiar and turno.evento_id:
             raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=turno.evento_id)
         return ResultadoCalendario("sin_calendar", turno.evento_id), turno.evento_id, False
+
+    def _desconectado_en_el_medio(self, turno: TurnoDeCalendario) -> tuple[ResultadoCalendario, str | None, bool]:
+        """El profesional tenía Calendar conectado y lo desconectó mientras se sincronizaba el turno: una creación que
+        ya llegó a Google pudo dejar un evento con el id determinístico que ya no se puede tocar. Si el turno tiene que
+        quedar sin el nombre de la persona (cancelado o ficha anonimizada), ese sobrante queda registrado: la limpieza
+        diaria lo retoma si el profesional vuelve a conectar y lo deja a la vista si no. Un profesional que nunca
+        conectó no pasa por acá: no hay nada que limpiar."""
+        if turno.a_limpiar:
+            sobrante = turno.evento_id or id_evento_de_turno(turno.turno_id)
+            raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=sobrante)
+        return self._sin_calendario(turno)
 
     async def _con_google(self, operacion: Awaitable[T], turno: TurnoDeCalendario, evento: str | None = None) -> T:
         """Corre una operación contra Google con el tope del conjunto y traduce lo que falle a un `FalloCalendario`
@@ -328,9 +339,13 @@ class SincronizadorCalendario:
         if resultado.accion is AccionSync.CREADO and resultado.event_id:
             sobrante = resultado.event_id
             try:
-                await self._con_google(servicio.retirar_evento(turno.profesional_id, sobrante), turno, sobrante)
+                retiro = await self._con_google(
+                    servicio.retirar_evento(turno.profesional_id, sobrante), turno, sobrante
+                )
             except ErrorConexionEliminada:
                 raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=sobrante) from None
+            if retiro.accion is AccionSync.SIN_CONEXION:  # desconectaron: el evento sigue en Google, no se borró nada
+                raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=sobrante)
             log.warning("evento_sobrante_retirado", extra={"outbox_id": str(outbox)})
         guardado = actual.evento_id if actual is not None else None
         return ResultadoCalendario("sincronizado", guardado), guardado, True

@@ -59,6 +59,8 @@ contadores viven en el proceso: con varias instancias cada una cuenta por separa
 
 | Variable | Defecto | Efecto |
 |---|---|---|
+| `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | sin valor: no arranca | Cabecera secreta que agrega Cloudflare a cada pedido al origen; sin ella (o con otro valor, o repetida) el servicio responde 403. `GET /health` queda exento. Con la verificación activa, `CF-Connecting-IP` solo se confía en pedidos que la traen. Ver `docs/deploy.md`, "Origen exclusivo de Cloudflare" |
+| `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO` | no definida | `1` desactiva la verificación anterior en desarrollo; se rechaza en producción (`RENDER` definido o `CALENDAR_OAUTH_ENTORNO=produccion`) |
 | `TURNSTILE_SECRET_KEY` | vacío (captcha apagado) | Clave secreta de Turnstile. |
 | `LOGIN_IP_HEADER` | vacío (IP del socket) | `CF-Connecting-IP` o `X-Forwarded-For`; sin esto los headers de IP se ignoran. Otro valor impide arrancar. |
 | `LOGIN_PROXIES_CONFIABLES` | 1 | Con `X-Forwarded-For`, proxies propios delante de la app (entero >= 1). |

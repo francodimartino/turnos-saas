@@ -71,6 +71,10 @@ services:
         value: strict
       - key: LOGIN_IP_HEADER # CF-Connecting-IP detrás de Cloudflare (docs/deploy.md); sin él el límite por IP cuenta a todos juntos
         sync: false
+      - key: ORIGEN_CABECERA_NOMBRE # nombre de la cabecera que agrega la regla de Cloudflare (docs/deploy.md, "Origen exclusivo de Cloudflare")
+        sync: false
+      - key: ORIGEN_CABECERA_SECRETO # valor de esa cabecera (32 a 256 caracteres); el mismo en la regla de Cloudflare. Nunca versionar
+        sync: false
       - key: TURNSTILE_SECRET_KEY # se carga junto con VITE_TURNSTILE_SITE_KEY del frontend (docs/deploy.md)
         sync: false
       - key: SENTRY_DSN # proyecto turnos-dashboard-backend
@@ -122,6 +126,10 @@ services:
         value: strict
       - key: LOGIN_IP_HEADER # CF-Connecting-IP detrás de Cloudflare (docs/deploy.md); sin él el límite por IP cuenta a todos juntos
         sync: false
+      - key: ORIGEN_CABECERA_NOMBRE # nombre de la cabecera que agrega la regla de Cloudflare (docs/deploy.md, "Origen exclusivo de Cloudflare")
+        sync: false
+      - key: ORIGEN_CABECERA_SECRETO # valor de esa cabecera (32 a 256 caracteres); el mismo en la regla de Cloudflare. Nunca versionar
+        sync: false
       - key: TURNSTILE_SECRET_KEY # se carga junto con VITE_TURNSTILE_SITE_KEY del frontend (docs/deploy.md)
         sync: false
       - key: SENTRY_DSN # proyecto turnos-admin-backend
@@ -159,6 +167,10 @@ services:
       - key: EMAIL_REMITENTE # dirección @agendemos.ar verificada en Resend (a completar con el dominio)
         sync: false
       - key: LOGIN_IP_HEADER # CF-Connecting-IP detrás de Cloudflare (docs/deploy.md); sin él los topes por IP cuentan a todos juntos
+        sync: false
+      - key: ORIGEN_CABECERA_NOMBRE # nombre de la cabecera que agrega la regla de Cloudflare (docs/deploy.md, "Origen exclusivo de Cloudflare")
+        sync: false
+      - key: ORIGEN_CABECERA_SECRETO # valor de esa cabecera (32 a 256 caracteres); el mismo en la regla de Cloudflare. Nunca versionar
         sync: false
       - key: SENTRY_DSN # proyecto turnos-web-backend
         sync: false

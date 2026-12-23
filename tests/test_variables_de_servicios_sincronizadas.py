@@ -24,8 +24,9 @@ SERVICIOS: dict[str, dict[str, Any]] = {
     "turnos-web-backend": {
         "config": "apps/web-backend/web_backend/config.py",
         "env_example": "apps/web-backend/.env.example",
-        # La lee `turnos_config.encabezado_ip`, no el `config.py` del servicio.
-        "fuera_de_config": {"LOGIN_IP_HEADER"},
+        # `LOGIN_IP_HEADER` la lee `turnos_config.encabezado_ip` y las de origen `turnos_seguridad_http.ConfigOrigen`,
+        # no el `config.py` del servicio.
+        "fuera_de_config": {"LOGIN_IP_HEADER", "ORIGEN_CABECERA_NOMBRE", "ORIGEN_CABECERA_SECRETO"},
     },
     "turnos-enviador": {
         "config": "apps/enviador/enviador_app/config.py",

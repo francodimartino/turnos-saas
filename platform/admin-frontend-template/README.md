@@ -80,7 +80,7 @@ muestra "Sin acceso" en lugar del panel. La barrera real es el backend; esto es 
 
 ## Sentry sin datos personales
 
-`src/observabilidad/sentry.ts`: `sendDefaultPii: false`, sin trazas y un `beforeSend` que elimina usuario, request,
+`src/observabilidad/sentry.ts`: `dataCollection` con todo apagado (usuario, cookies, headers, cuerpos, query), sin trazas y un `beforeSend` que elimina usuario, request,
 breadcrumbs y extras, y redacta emails y teléfonos (ARCHITECTURE.md §6.1).
 
 ## Despliegue

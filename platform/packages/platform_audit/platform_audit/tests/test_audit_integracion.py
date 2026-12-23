@@ -22,10 +22,10 @@ async def tenant(db_superuser):
         yield tenant_id
     finally:
         async with db_superuser.transaction():
-            # audit_log es solo-agregar: el trigger se apaga solo en la limpieza, dentro de la transacción
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            # audit_log es solo-agregar: sin triggers solo en la limpieza, en la transacción y sin candado de tabla
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", tenant_id)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             await db_superuser.execute("delete from public.tenants where id = $1", tenant_id)
 
 

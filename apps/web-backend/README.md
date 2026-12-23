@@ -19,10 +19,12 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   Supabase en modo transacción). El servicio no tiene ninguna clave de Storage ni de Supabase. Del
   acceso por código: `WEB_CLAVE_HMAC`, `TURNSTILE_SECRET_KEY`, `RESEND_API_KEY`, `EMAIL_REMITENTE`,
   `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, `CODIGOS_LIMITE_IP_HORA`, `CODIGO_LIMITE_FALLOS_IP`, `CODIGO_LIMITE_FALLOS_IP_HORA`,
-  `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo). De las reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por
+  `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo). Del origen exclusivo de Cloudflare: `ORIGEN_CABECERA_NOMBRE` y
+  `ORIGEN_CABECERA_SECRETO` (cabecera secreta que Cloudflare agrega a cada pedido; sin ella, 403, salvo `GET /health`; sin las
+  dos el servicio no arranca) y, solo en desarrollo, `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1` (se rechaza en producción). De las reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por
   hora desde una misma IP en un negocio; defecto 10, entero de 1 a 1000).
 - `app.py`: fábrica de la app. Middlewares, de afuera hacia adentro: log de la petición (sin query ni cuerpo), headers de
-  seguridad y captura de excepciones (`turnos_seguridad_http`), CORS de un solo origen (`GET`, `POST` y `DELETE`, con
+  seguridad y captura de excepciones (`turnos_seguridad_http`), cabecera secreta de origen (`MiddlewareOrigenVerificado`: 403 sin ella), CORS de un solo origen (`GET`, `POST` y `DELETE`, con
   credenciales por la cookie), límite de cuerpo (`HTTP_MAX_BODY_BYTES`, 16 KiB por defecto), defensa de origen (`MiddlewareOrigen` de
   `turnos_sesion`) y límite de URL (2048 bytes, `entrada.py`). `/docs`, `/redoc` y `/openapi.json`
   están apagados. `GET /health` da 200 solo si Postgres responde `select 1` (503 sin detalles, con timeout de 3 s).
@@ -87,8 +89,8 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   (`CODIGOS_LIMITE_EMAIL_HORA`, 5) y por IP real (`CODIGOS_LIMITE_IP_HORA`, 20), cada uno por negocio e independiente del
   otro. Al pasarse, 429 `demasiados_pedidos` con `Retry-After` (segundos hasta que el pedido que corresponde sale de la
   hora); la respuesta es la misma para los dos y no dice el contador. Un pedido rechazado no cuenta. La IP sale del
-  encabezado de `LOGIN_IP_HEADER` (`CF-Connecting-IP` detrás de Cloudflare; con `X-Forwarded-For`,
-  `LOGIN_PROXIES_CONFIABLES`) y solo se guarda su HMAC.
+  encabezado de `LOGIN_IP_HEADER` (`CF-Connecting-IP` detrás de Cloudflare, y solo se confía en pedidos que pasaron la
+  verificación de la cabecera secreta de origen; con `X-Forwarded-For`, `LOGIN_PROXIES_CONFIABLES`) y solo se guarda su HMAC.
 - **Tope general por email, sumando todos los negocios** (`CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, 10 por defecto; entero de 1
   a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor impide arrancar). Sin él, una persona podría
   recibir 5 códigos por hora de cada negocio. Se cuenta en `pedidos_codigo_web_global`, una tabla que no es de ningún

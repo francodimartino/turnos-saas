@@ -114,3 +114,10 @@ def test_config_del_enviador_acepta_el_entorno_de_prueba():
     from enviador_app.config import Config
 
     Config.desde_entorno(_entorno("turnos-enviador"))
+
+
+def test_las_variables_de_origen_de_cloudflare_tienen_valor_de_prueba_valido():
+    from turnos_seguridad_http import ConfigOrigen
+
+    for nombre in ("turnos-web-backend", "turnos-dashboard-backend", "turnos-admin-backend"):
+        assert ConfigOrigen.desde_entorno(_entorno(nombre)).activo is True
