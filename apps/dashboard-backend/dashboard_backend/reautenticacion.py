@@ -14,8 +14,10 @@ Los dos helpers son los que reutiliza cualquier acción de la cuenta: nunca toma
 de la sesión viva.
 """
 
+import asyncio
 import logging
 import math
+import weakref
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
@@ -33,6 +35,17 @@ from dashboard_backend import eventos
 from dashboard_backend.dependencias import sesion_actual
 
 _log = logging.getLogger("dashboard_backend.reautenticacion")
+
+# Un candado por persona mientras haya un pedido en curso: sin él, varios pedidos en paralelo consultarían el tope antes
+# de que el primero registre su fallo y todos llegarían a Supabase. Las entradas se van solas cuando nadie las usa.
+_CANDADOS: "weakref.WeakValueDictionary[str, asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
+def _candado_de(clave: str) -> asyncio.Lock:
+    candado = _CANDADOS.get(clave)
+    if candado is None:
+        candado = _CANDADOS[clave] = asyncio.Lock()
+    return candado
 
 
 def requiere_totp(sesion: SesionDashboard) -> bool:
@@ -77,16 +90,19 @@ async def confirmar_contrasena_actual(request: Request, sesion: SesionDashboard,
     limitador = request.app.state.limite_cuenta
     clave = str(sesion.user_id)
     ip = eventos_sesion.ip_de(request, request.app.state.config.config_ip)
-    bloqueo = limitador.consultar(clave)
-    if not bloqueo.permitido:
-        eventos.cambio_credenciales(sesion, eventos.MOTIVO_LIMITE_INTENTOS, ip=ip)
-        raise _demasiados_intentos(bloqueo.espera_seg)
     cliente = request.app.state.auth.cliente
     acceso = extraer_bearer(request.headers.get("authorization"))
-    email = await cliente.email_de_la_cuenta(acceso)
-    try:
-        await cliente.confirmar_contrasena(email, contrasena)
-    except CredencialesInvalidas:
-        limitador.intentar(clave)
-        eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_INCORRECTA, ip=ip)
-        raise error_http(400, "contrasena_actual_incorrecta", "La contraseña actual no es correcta.") from None
+    # Consultar el tope, comprobar y registrar el fallo es una sola sección por persona: los pedidos en paralelo hacen
+    # fila, así que a Supabase llegan como mucho tantos intentos como cupo quede.
+    async with _candado_de(clave):
+        bloqueo = limitador.consultar(clave)
+        if not bloqueo.permitido:
+            eventos.cambio_credenciales(sesion, eventos.MOTIVO_LIMITE_INTENTOS, ip=ip)
+            raise _demasiados_intentos(bloqueo.espera_seg)
+        email = await cliente.email_de_la_cuenta(acceso)
+        try:
+            await cliente.confirmar_contrasena(email, contrasena)
+        except CredencialesInvalidas:
+            limitador.intentar(clave)
+            eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_INCORRECTA, ip=ip)
+            raise error_http(400, "contrasena_actual_incorrecta", "La contraseña actual no es correcta.") from None

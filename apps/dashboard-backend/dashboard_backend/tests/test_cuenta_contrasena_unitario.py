@@ -401,3 +401,16 @@ async def test_tres_pedidos_a_la_vez_terminan_todos_en_una_respuesta_de_dominio(
     jwt = _jwt()
     respuestas = await asyncio.gather(*[_pedir(app, jwt) for _ in range(3)])
     assert all(r.status_code < 500 for r in respuestas)
+
+
+async def test_en_paralelo_con_contrasena_incorrecta_supabase_recibe_como_mucho_el_tope():
+    tope = 3
+    app, sb, _ = _app(login_limites=LimitesLogin(por_ip=100, por_email=tope, ventana_seg=900))
+    _preparar(sb)
+    sb.responder("POST", "/auth/v1/token", 400, {"error": "invalid_grant"})
+    jwt = _jwt()
+    respuestas = await asyncio.gather(*[_pedir(app, jwt) for _ in range(tope * 4)])
+    estados = sorted(r.status_code for r in respuestas)
+    assert estados == [400] * tope + [429] * (tope * 3)
+    intentos = [x for x in sb.llamadas if x.method == "POST" and x.url.path == "/auth/v1/token"]
+    assert len(intentos) == tope
