@@ -6,6 +6,7 @@ Es una regla opcional: el canal que la quiere (el bot) pasa `LimitesReserva` a `
 (el staff desde el panel) no la pasa y no se aplica ninguno.
 """
 
+import json
 import re
 import uuid
 from dataclasses import dataclass
@@ -46,9 +47,22 @@ class LimitesReserva:
 def interpretar(valor: object, regla: tuple[str, int, int, int]) -> int:
     """Entero del setting si es válido y está en rango; si no (falta o es basura), el default."""
     _, minimo, maximo, defecto = regla
-    if isinstance(valor, str) and re.fullmatch(r"\d{1,5}", valor) and minimo <= int(valor) <= maximo:
-        return int(valor)
+    # `settings ->> clave` de un número jsonb con escala (30.0, que la base acepta por ser entero) llega como "30.0".
+    entero = re.fullmatch(r"(\d{1,5})(?:\.0{1,6})?", valor) if isinstance(valor, str) else None
+    if entero is not None and minimo <= int(entero.group(1)) <= maximo:
+        return int(entero.group(1))
     return defecto
+
+
+def interpretar_de_json(valor: object, regla: tuple[str, int, int, int]) -> int:
+    """Igual que `interpretar`, pero sobre un valor ya decodificado de `tenants.settings` (int, float, texto, None).
+
+    Da el mismo resultado que leer la clave con `settings ->> clave`: 30 y 30.0 valen 30; un texto, un booleano o un
+    número fuera de rango cae al default.
+    """
+    if valor is None or isinstance(valor, bool):
+        return regla[3]
+    return interpretar(valor if isinstance(valor, str) else json.dumps(valor), regla)
 
 
 SQL_ANTICIPACION_MAXIMA = "select settings ->> 'booking_max_advance_days' from public.tenants where id = $1"

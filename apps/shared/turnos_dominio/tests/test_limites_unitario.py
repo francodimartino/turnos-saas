@@ -27,6 +27,16 @@ def test_regla_de_anticipacion_maxima():
         ("", 90),
         (None, 90),
         (7, 90),
+        ("30.0", 30),
+        ("30.00", 30),
+        ("1.0", 1),
+        ("365.0", 365),
+        ("0.0", 90),
+        ("366.0", 90),
+        ("30.5", 90),
+        ("30.", 90),
+        (".0", 90),
+        ("3e1", 90),
     ],
 )
 def test_interpretar_respeta_bordes_y_cae_al_default(valor, esperado):
@@ -116,3 +126,31 @@ def test_valor_valido_o_nulo_pasa(valor):
 def test_nulo_en_el_alta_se_rechaza():
     with pytest.raises(ValueError, match="booking_max_advance_days"):
         validar_ajustes_del_alta({"booking_max_advance_days": None})
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [
+        (30, 30),
+        (30.0, 30),
+        (1, 1),
+        (365, 365),
+        (365.0, 365),
+        (0, 90),
+        (366, 90),
+        (30.5, 90),
+        (-1, 90),
+        (True, 90),
+        (False, 90),
+        (None, 90),
+        ("45", 45),
+        ("x", 90),
+        ([], 90),
+        ({}, 90),
+        (float("inf"), 90),
+        (float("nan"), 90),
+        (10**30, 90),
+    ],
+)
+def test_interpretar_de_json_da_lo_mismo_que_leer_el_texto_de_la_base(valor, esperado):
+    assert lim.interpretar_de_json(valor, lim.ANTICIPACION_MAXIMA_DIAS) == esperado
