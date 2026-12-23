@@ -953,18 +953,27 @@ async def test_una_corrida_informa_las_solicitudes_de_cambio_de_email_vencidas_y
     finally:
         await db_superuser.execute("set session_replication_role = origin")
 
-    with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
-        r = await _correr(conectar_como)
+    try:
+        with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+            r = await _correr(conectar_como)
 
-    assert r.web_cambios_email_borrados >= 2
-    (resumen,) = [x for x in caplog.records if x.getMessage() == "vencimiento_terminado"]
-    assert resumen.web_cambios_email_borrados == r.web_cambios_email_borrados
-    assert "ejemplo.test" not in caplog.text
-    quedan = await db_superuser.fetchval(
-        "select count(*) from public.solicitudes_cambio_email where tenant_id = $1", a["tenant"]
-    )
-    assert quedan == 1
-    assert (await _correr(conectar_como)).web_cambios_email_borrados == 0
+        assert r.web_cambios_email_borrados >= 2
+        (resumen,) = [x for x in caplog.records if x.getMessage() == "vencimiento_terminado"]
+        assert resumen.web_cambios_email_borrados == r.web_cambios_email_borrados
+        assert "ejemplo.test" not in caplog.text
+        quedan = await db_superuser.fetchval(
+            "select count(*) from public.solicitudes_cambio_email where tenant_id = $1", a["tenant"]
+        )
+        assert quedan == 1
+        assert (await _correr(conectar_como)).web_cambios_email_borrados == 0
+    finally:
+        # el `mundo` borra el negocio al terminar: antes se van las personas que sembró este test
+        await db_superuser.execute("set session_replication_role = replica")
+        try:
+            await db_superuser.execute("delete from public.solicitudes_cambio_email where tenant_id = $1", a["tenant"])
+            await db_superuser.execute("delete from public.tenant_users where tenant_id = $1", a["tenant"])
+        finally:
+            await db_superuser.execute("set session_replication_role = origin")
 
 
 async def test_sin_datos_web_vencidos_la_poda_no_borra_nada_ni_falla(conectar_como, db_superuser, mundo):
