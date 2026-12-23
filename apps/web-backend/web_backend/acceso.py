@@ -118,6 +118,7 @@ class CodigoPedido:
 class SesionNueva:
     token: str
     expira_en_seg: int
+    end_customer_id: uuid.UUID
 
 
 @dataclass(frozen=True)
@@ -440,7 +441,7 @@ async def verificar_codigo(
     token = generar_token()
     sesion = await conn.fetchrow(sql.SQL_CREAR_SESION, tenant_id, ficha_id, hash_token(token))
     await registrar(conn, AUDIT_SESION_CREADA, "sesiones_web", sesion["id"])
-    return SesionNueva(token=token, expira_en_seg=VIGENCIA_SESION_SEG)
+    return SesionNueva(token=token, expira_en_seg=VIGENCIA_SESION_SEG, end_customer_id=ficha_id)
 
 
 async def _renovar_uso(conn: Any, sesion_id: uuid.UUID, tenant_id: uuid.UUID) -> None:

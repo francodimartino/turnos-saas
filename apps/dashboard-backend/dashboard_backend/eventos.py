@@ -30,7 +30,13 @@ excepción es el `login_fallido` por credenciales incorrectas, que todavía no t
 import uuid
 from typing import Any
 
-from turnos_observabilidad import Resultado, TipoEvento, emitir_evento_seguridad
+from turnos_observabilidad import (
+    ActorEvento,
+    Resultado,
+    TipoEvento,
+    TipoIdentidad,
+    emitir_evento_seguridad,
+)
 
 RECURSO_STAFF = "staff"
 RECURSO_CLIENTE = "cliente"
@@ -58,7 +64,7 @@ def cambio_permisos(sesion: Any, staff_id: uuid.UUID, motivo: str) -> None:
         resultado=Resultado.OK,
         recurso=RECURSO_STAFF,
         recurso_id=staff_id,
-        actor=sesion.user_id,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
         tenant_id=sesion.tenant_id,
         motivo=motivo,
     )
@@ -70,7 +76,7 @@ def cambio_credenciales(sesion: Any, motivo: str, *, ok: bool = False, ip: str |
         TipoEvento.CAMBIO_CREDENCIALES,
         resultado=Resultado.OK if ok else Resultado.FALLIDO,
         recurso=RECURSO_CUENTA,
-        actor=sesion.user_id,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
         tenant_id=sesion.tenant_id,
         ip=ip,
         motivo=motivo,
@@ -83,7 +89,7 @@ def baja_staff(sesion: Any, staff_id: uuid.UUID) -> None:
         resultado=Resultado.OK,
         recurso=RECURSO_STAFF,
         recurso_id=staff_id,
-        actor=sesion.user_id,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
         tenant_id=sesion.tenant_id,
         motivo=MOTIVO_DESACTIVADO,
     )
@@ -95,7 +101,7 @@ def lectura_cliente(sesion: Any, cliente_id: uuid.UUID) -> None:
         resultado=Resultado.OK,
         recurso=RECURSO_CLIENTE,
         recurso_id=cliente_id,
-        actor=sesion.user_id,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
         tenant_id=sesion.tenant_id,
     )
 
@@ -106,7 +112,7 @@ def borrado_datos(sesion: Any, cliente_id: uuid.UUID) -> None:
         resultado=Resultado.OK,
         recurso=RECURSO_CLIENTE,
         recurso_id=cliente_id,
-        actor=sesion.user_id,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
         tenant_id=sesion.tenant_id,
         motivo="anonimizacion",
     )

@@ -4,7 +4,7 @@ Un servicio que quiere dejar constancia de un hecho de seguridad llama a `emitir
 catálogo cerrado `TipoEvento`. Sale un log JSON con siempre los mismos campos:
 
   evento      el tipo (`login_ok`, `acceso_denegado`...)
-  actor_id    seudónimo de quien actuó: HMAC con clave del identificador (uuid, email...), nunca el identificador
+  actor_id    seudónimo de quien actuó: HMAC con clave del identificador, nunca el identificador (ver abajo)
   tenant_id   el negocio, o `null` si el hecho no es de un negocio
   recurso     qué se tocó: un tipo en minúsculas (`sesion`, `reserva`) y, si hace falta, `tipo:id` con un uuid
   resultado   `ok`, `fallido` o `denegado`
@@ -16,6 +16,34 @@ Qué nunca sale: email, teléfono, IP, tokens ni nombres. El seudónimo se escri
 el filtro de teléfonos de los logs jamás lo confunda con un número. La clave se fija una vez al arrancar con
 `configurar_clave_eventos`; sin ella se usa una clave al azar del proceso (los seudónimos no se pueden comparar entre
 procesos, pero tampoco se pueden revertir).
+
+Quién es el actor (`actor_id`)
+------------------------------
+Un evento nombra a su actor con `ActorEvento(tipo, valor)`, donde el `tipo` (`TipoIdentidad`) dice qué identificador
+es, y `actor_id_de` es la única función que lo convierte en seudónimo. Nadie arma un `actor_id` a mano ni le pasa un
+valor suelto: el evento se descarta (`actor_invalido`) si el actor no es un `ActorEvento`.
+
+  USUARIO_AUTH   el id de usuario de Supabase Auth (el `sub` del token): quien tiene cuenta, o sea el personal del
+                 negocio y los administradores de la plataforma. Es estable (no cambia si cambia el email) y ya existe
+                 en cuanto el token verifica, así que es el actor de todo evento de un usuario con sesión.
+  FICHA_CLIENTE  el id de la ficha (`end_customers.id`) de un cliente final del negocio, el mismo para la web y el bot:
+                 nunca el id del chat de Telegram ni el teléfono. Es el actor de todo evento de un cliente con ficha.
+  EMAIL          el email normalizado, solo cuando todavía no hay identificador estable: un login fallido por
+                 credenciales incorrectas, el límite de intentos por email y el pedido de un código de ingreso. En
+                 cuanto el login tiene éxito, el evento ya usa el identificador estable del actor (usuario o ficha),
+                 de modo que el `login_ok` y los eventos que siguen comparten `actor_id`. El email de un intento
+                 fallido nunca coincide con el seudónimo de un uuid: es la única discontinuidad, y es inevitable.
+
+Por qué un identificador estable y no el email en todos los casos: el email puede cambiar, no existe para un evento
+anterior al login y es un dato personal más sensible que un uuid. Por qué un seudónimo con clave y no el valor: un log
+con un uuid o un email en claro es un dato personal en un archivo con otra retención.
+
+El seudónimo depende solo del tipo y del valor (normalizado: un uuid en su forma canónica, un email en minúsculas y sin
+espacios sobrantes) y de la clave del proceso.
+Cada servicio tiene su propia clave (`configurar_clave_eventos`), a propósito: así
+un log filtrado de un servicio no permite reconocer a una persona en los demás (compartimentación). Por eso el mismo
+actor da un `actor_id` distinto en cada servicio, y es estable solo dentro de un mismo servicio. Los tipos nunca
+colisionan entre sí (el tipo entra en el cálculo). El detector de alertas agrupa por este mismo `actor_id`.
 
 Cada evento emitido también lo ve el detector de alertas de comportamiento de ataque (`alertas_seguridad`).
 
@@ -36,7 +64,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import alertas_seguridad
 from .logs import _tenant_id
@@ -140,16 +168,53 @@ def _seudonimo(etiqueta: bytes, valor: bytes) -> str:
     return "".join(chr(97 + (b >> 4)) + chr(97 + (b & 15)) for b in resumen)[:16]
 
 
-def seudonimo_de_actor(identificador: object) -> str:
-    """El `actor_id` de un identificador (uuid, email normalizado...). Mismo valor, mismo seudónimo."""
-    texto = str(identificador)
-    if (
-        not texto.strip()
-        or len(texto) > _LARGO_MAXIMO_IDENTIFICADOR
-        or any(ord(c) < 32 or ord(c) == 127 for c in texto)
-    ):
+class TipoIdentidad(str, Enum):  # noqa: UP042 - StrEnum no existe en Python 3.10
+    """Qué identificador es el `valor` de un actor (ver la sección "Quién es el actor" del módulo)."""
+
+    USUARIO_AUTH = "usuario_auth"
+    FICHA_CLIENTE = "ficha_cliente"
+    EMAIL = "email"
+
+
+class ActorEvento(NamedTuple):
+    tipo: TipoIdentidad
+    valor: object
+
+
+def _normalizar_actor(tipo: TipoIdentidad, valor: object) -> str:
+    if tipo in (TipoIdentidad.USUARIO_AUTH, TipoIdentidad.FICHA_CLIENTE):
+        if not isinstance(valor, (str, uuid.UUID)):
+            raise ErrorEventoSeguridad("actor_invalido")
+        try:
+            return str(uuid.UUID(str(valor).strip()))
+        except ValueError:
+            raise ErrorEventoSeguridad("actor_invalido") from None
+    if not isinstance(valor, str):
         raise ErrorEventoSeguridad("actor_invalido")
-    return _seudonimo(b"actor", texto.strip().lower().encode())
+    texto = valor.strip()
+    if not texto or len(texto) > _LARGO_MAXIMO_IDENTIFICADOR or any(ord(c) < 32 or ord(c) == 127 for c in texto):
+        raise ErrorEventoSeguridad("actor_invalido")
+    return texto.lower()
+
+
+def actor_de(tipo: TipoIdentidad, valor: object) -> ActorEvento | None:
+    """El actor de un evento, o `None` si el valor es `None` (todavía no se sabe quién es: ni usuario ni ficha)."""
+    return None if valor is None else ActorEvento(tipo, valor)
+
+
+def actor_id_de(actor: object) -> str:
+    """El `actor_id` de un `ActorEvento`: la única forma de armarlo. Mismo tipo y valor, mismo seudónimo.
+
+    `ErrorEventoSeguridad("actor_invalido")` si no es un `ActorEvento`, si su tipo no es un `TipoIdentidad` o si el
+    valor no corresponde al tipo (un uuid mal formado, un email vacío, con caracteres de control o de más de 320).
+    """
+    if not isinstance(actor, ActorEvento):
+        raise ErrorEventoSeguridad("actor_invalido")
+    try:
+        tipo = TipoIdentidad(actor.tipo)
+    except ValueError:
+        raise ErrorEventoSeguridad("actor_invalido") from None
+    return _seudonimo(b"actor:" + tipo.value.encode(), _normalizar_actor(tipo, actor.valor).encode())
 
 
 def huella_de_ip(ip: str) -> str:
@@ -191,7 +256,7 @@ def construir_evento(
     resultado: "Resultado | str",
     recurso: str,
     recurso_id: object = None,
-    actor: object = None,
+    actor: ActorEvento | None = None,
     tenant_id: object = None,
     ip: str | None = None,
     motivo: str | None = None,
@@ -213,7 +278,7 @@ def construir_evento(
         raise ErrorEventoSeguridad("request_id_invalido")
     return EventoSeguridad(
         evento=tipo_ok.value,
-        actor_id=None if actor is None else seudonimo_de_actor(actor),
+        actor_id=None if actor is None else actor_id_de(actor),
         tenant_id=_tenant(tenant_id),
         recurso=_recurso(recurso, recurso_id),
         resultado=resultado_ok.value,

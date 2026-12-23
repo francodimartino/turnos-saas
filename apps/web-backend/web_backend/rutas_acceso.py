@@ -208,7 +208,7 @@ async def iniciar_sesion(
     if sesion is None:
         eventos.login_fallido(resuelto.tenant_id, email, ip, "codigo_invalido")
         raise error_http(401, "codigo_invalido", "El código no es válido o venció. Pedí uno nuevo.")
-    eventos.login_ok(resuelto.tenant_id, email, ip)
+    eventos.login_ok(resuelto.tenant_id, sesion.end_customer_id, ip)
     cookie_sesion.poner(response, resuelto.tenant_id, sesion.token, sesion.expira_en_seg)
     return SesionIniciadaOut(estado="sesion_iniciada", expira_en_seg=sesion.expira_en_seg)
 
@@ -290,5 +290,5 @@ async def reautenticar(slug: Slug, request: Request, pool: Pool, config: Configu
     if not renovada:
         eventos.reautenticacion_fallida(resuelto.tenant_id, sesion.end_customer_id, ip, "codigo_invalido")
         raise error_http(401, "codigo_invalido", "El código no es válido o venció. Pedí uno nuevo.")
-    eventos.login_ok(resuelto.tenant_id, email, ip, recurso=eventos.RECURSO_REAUTENTICACION)
+    eventos.login_ok(resuelto.tenant_id, sesion.end_customer_id, ip, recurso=eventos.RECURSO_REAUTENTICACION)
     return ReautenticadaOut(estado="reautenticada", vigencia_minutos=acceso.VIGENCIA_VERIFICACION_SEG // 60)

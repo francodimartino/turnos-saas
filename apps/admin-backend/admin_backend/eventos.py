@@ -23,7 +23,13 @@ suspensión y la baja de un negocio quedan en `audit_log`, y el borrado lo hace 
 import uuid
 from typing import Any
 
-from turnos_observabilidad import Resultado, TipoEvento, emitir_evento_seguridad
+from turnos_observabilidad import (
+    ActorEvento,
+    Resultado,
+    TipoEvento,
+    TipoIdentidad,
+    emitir_evento_seguridad,
+)
 
 RECURSO_NEGOCIO = "negocio"
 
@@ -35,7 +41,7 @@ def acceso_admin_negocio(admin: Any, tenant_id: uuid.UUID, vista: str) -> None:
         resultado=Resultado.OK,
         recurso=RECURSO_NEGOCIO,
         recurso_id=tenant_id,
-        actor=admin.user_id,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, admin.user_id),
         tenant_id=tenant_id,
         motivo=vista,
     )

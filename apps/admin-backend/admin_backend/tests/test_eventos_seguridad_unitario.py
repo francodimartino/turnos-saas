@@ -3,13 +3,15 @@ personales. Las respuestas HTTP son las de siempre. La base es el doble en memor
 `turnos_observabilidad`."""
 
 import asyncio
+import json
+import re
 import secrets
 import uuid
 
 import asyncpg
 import platform_admin as pa
 import pytest
-from turnos_observabilidad.eventos_seguridad import seudonimo_de_actor
+from turnos_observabilidad import ActorEvento, TipoIdentidad, actor_id_de
 from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
 
 from admin_backend.tests.soporte import ORIGEN, app_de_prueba, bearer, config_prueba, http, sesion_json, token
@@ -59,7 +61,10 @@ async def test_el_login_de_un_admin_emite_un_solo_login_ok_con_su_id_como_actor(
     assert r.status_code == 200
     [evento] = eventos.todos()
     assert evento["evento"] == "login_ok" and evento["resultado"] == "ok" and evento["recurso"] == "sesion"
-    assert evento["actor_id"] == seudonimo_de_actor(ADMIN) and evento["tenant_id"] is None
+    assert (
+        evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, ADMIN))
+        and evento["tenant_id"] is None
+    )
     assert evento["huella_ip"] is not None and uuid.UUID(evento["request_id"])
     _sin_datos(evento)
 
@@ -71,7 +76,9 @@ async def test_las_credenciales_incorrectas_emiten_login_fallido_con_el_email_se
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "credenciales_invalidas"
     [evento] = eventos.todos()
     assert evento["evento"] == "login_fallido" and evento["motivo"] == "credenciales_invalidas"
-    assert evento["actor_id"] == seudonimo_de_actor(EMAIL)  # todavía no hay usuario: el email, seudonimizado
+    assert evento["actor_id"] == actor_id_de(
+        ActorEvento(TipoIdentidad.EMAIL, EMAIL)
+    )  # todavía no hay usuario: el email, seudonimizado
     _sin_datos(evento)
 
 
@@ -83,7 +90,7 @@ async def test_una_cuenta_que_no_es_admin_emite_un_solo_login_fallido(eventos):
     # El rechazo ya es un `login_fallido`: no se repite como `acceso_denegado`.
     [evento] = eventos.todos()
     assert evento["evento"] == "login_fallido" and evento["motivo"] == "sin_acceso_admin"
-    assert evento["actor_id"] == seudonimo_de_actor(ADMIN)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, ADMIN))
 
 
 async def test_el_limite_de_intentos_emite_login_fallido(eventos):
@@ -122,7 +129,9 @@ async def test_el_codigo_totp_incorrecto_emite_mfa_fallido_y_el_correcto_login_o
     r = await http(app).post("/auth/mfa/verificar", json=cuerpo, headers=cabeceras)
     assert r.status_code == 200
     fallido, ok = eventos.todos()
-    assert fallido["evento"] == "mfa_fallido" and fallido["actor_id"] == seudonimo_de_actor(ADMIN)
+    assert fallido["evento"] == "mfa_fallido" and fallido["actor_id"] == actor_id_de(
+        ActorEvento(TipoIdentidad.USUARIO_AUTH, ADMIN)
+    )
     assert ok["evento"] == "login_ok" and ok["recurso"] == "mfa" and ok["actor_id"] == fallido["actor_id"]
     assert "654321" not in str(eventos.todos())
 
@@ -147,7 +156,7 @@ async def test_un_usuario_que_no_es_admin_emite_acceso_denegado_con_su_id(evento
     [evento] = eventos.todos()
     assert evento["evento"] == "acceso_denegado" and evento["resultado"] == "denegado"
     assert evento["recurso"] == "tenants" and evento["motivo"] == r.json()["detail"]["codigo"]
-    assert evento["actor_id"] == seudonimo_de_actor(ADMIN)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, ADMIN))
 
 
 async def test_un_admin_sin_la_mfa_hecha_emite_acceso_denegado(eventos):
@@ -199,7 +208,9 @@ async def test_cada_vista_de_impersonacion_emite_acceso_admin_negocio(eventos, e
     [evento] = eventos.todos()
     assert evento["evento"] == "acceso_admin_negocio" and evento["resultado"] == "ok"
     assert evento["recurso"] == f"negocio:{TENANT}" and evento["motivo"] == vista
-    assert evento["actor_id"] == seudonimo_de_actor(ADMIN) and evento["tenant_id"] == str(TENANT)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, ADMIN)) and evento[
+        "tenant_id"
+    ] == str(TENANT)
     _sin_datos(evento)
 
 
@@ -298,7 +309,7 @@ async def test_el_seudonimo_es_estable_con_la_misma_clave_y_cambia_con_otra(even
         app, _, _ = app_de_prueba(config=config_prueba(clave_hmac=clave))
         await http(app).get("/tenants", headers=bearer(user_id=ADMIN, is_platform_admin=False))
     a, b = eventos.de("acceso_denegado")
-    assert a["actor_id"] == b["actor_id"] == seudonimo_de_actor(ADMIN)
+    assert a["actor_id"] == b["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, ADMIN))
     app, _, _ = app_de_prueba(config=config_prueba(clave_hmac=secrets.token_urlsafe(32)))
     await http(app).get("/tenants", headers=bearer(user_id=ADMIN, is_platform_admin=False))
     assert eventos.de("acceso_denegado")[-1]["actor_id"] != a["actor_id"]
@@ -330,3 +341,24 @@ def test_el_admin_backend_arma_el_detector_que_alerta_los_ingresos_de_la_platafo
         assert alertas_seguridad.detector_actual().alertar_ingresos_plataforma is True
     finally:
         alertas_seguridad.configurar_detector(anterior)
+
+
+# --- el actor_id: el mismo administrador, el mismo seudónimo en el login y en el evento que sigue -------------------
+
+
+async def test_el_login_y_el_acceso_a_un_negocio_del_mismo_admin_comparten_actor_id(eventos, escenario):  # noqa: F811
+    app_login, sb, _ = app_de_prueba()
+    _ok(sb)
+    assert (await _login(http(app_login))).status_code == 200
+    app, *_ = escenario
+    r = await http(app).get(
+        f"/tenants/{TENANT}/impersonar/servicios?motivo=consulta+del+soporte", headers=bearer(user_id=ADMIN)
+    )
+    assert r.status_code == 200
+    [login] = eventos.de("login_ok")
+    [acceso] = eventos.de("acceso_admin_negocio")
+    assert login["actor_id"] == acceso["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, ADMIN))
+    for evento in (login, acceso):
+        assert re.fullmatch(r"[a-p]{16}", evento["actor_id"])
+        sin_datos_personales(evento, EMAIL, str(ADMIN))
+        assert str(ADMIN) not in json.dumps({k: v for k, v in evento.items() if k != "recurso"})

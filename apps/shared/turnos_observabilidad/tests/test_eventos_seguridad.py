@@ -11,9 +11,11 @@ import uuid
 import pytest
 
 from turnos_observabilidad import (
+    ActorEvento,
     ErrorEventoSeguridad,
     Resultado,
     TipoEvento,
+    TipoIdentidad,
     configurar_clave_eventos,
     configurar_logging,
     emitir_evento_seguridad,
@@ -25,6 +27,7 @@ from turnos_observabilidad.logs import CAMPOS_EXTRA_PERMITIDOS
 
 TENANT = str(uuid.uuid4())
 EMAIL = "ana.perez@ejemplo.test"
+ACTOR_EMAIL = ActorEvento(TipoIdentidad.EMAIL, EMAIL)
 IP = "203.0.113.77"
 IP_V6 = "2001:db8::7a3"
 TELEFONO = "+54 9 11 5555-0123"
@@ -98,7 +101,7 @@ def test_cada_evento_se_emite_exactamente_una_vez_con_el_formato_fijo(salida, ti
         resultado="denegado",
         recurso="sesion",
         recurso_id=uuid.uuid4(),
-        actor=EMAIL,
+        actor=ACTOR_EMAIL,
         tenant_id=TENANT,
         ip=IP,
         motivo="sin_permiso",
@@ -126,12 +129,12 @@ def test_un_evento_con_todo_vacio_conserva_los_campos_fijos(salida):
 
 
 def test_el_seudonimo_es_estable_distinto_por_valor_y_depende_de_la_clave():
-    uno = ev.seudonimo_de_actor(EMAIL)
-    assert uno == ev.seudonimo_de_actor("  ANA.PEREZ@ejemplo.test ")
-    assert uno != ev.seudonimo_de_actor("otra.persona@ejemplo.test")
-    assert ev.seudonimo_de_actor(IP) != ev.huella_de_ip(IP)  # etiquetas distintas
+    uno = ev.actor_id_de(ACTOR_EMAIL)
+    assert uno == ev.actor_id_de(ActorEvento(TipoIdentidad.EMAIL, "  ANA.PEREZ@ejemplo.test "))
+    assert uno != ev.actor_id_de(ActorEvento(TipoIdentidad.EMAIL, "otra.persona@ejemplo.test"))
+    assert ev.actor_id_de(ActorEvento(TipoIdentidad.EMAIL, IP)) != ev.huella_de_ip(IP)  # etiquetas distintas
     configurar_clave_eventos(secrets.token_urlsafe(32))
-    assert ev.seudonimo_de_actor(EMAIL) != uno
+    assert ev.actor_id_de(ACTOR_EMAIL) != uno
 
 
 def test_la_huella_de_una_ip_v4_escrita_como_v6_es_la_misma():
@@ -151,10 +154,13 @@ def test_la_huella_de_una_ip_v4_escrita_como_v6_es_la_misma():
         ({"resultado": "ok", "recurso": "reserva", "recurso_id": "5551234567"}, "recurso_id_invalido"),
         ({"resultado": "ok", "recurso": "reserva", "recurso_id": EMAIL}, "recurso_id_invalido"),
         ({"resultado": "ok", "recurso": "sesion", "tenant_id": "no-es-uuid"}, "tenant_invalido"),
-        ({"resultado": "ok", "recurso": "sesion", "actor": ""}, "actor_invalido"),
-        ({"resultado": "ok", "recurso": "sesion", "actor": "   "}, "actor_invalido"),
-        ({"resultado": "ok", "recurso": "sesion", "actor": "a" * 321}, "actor_invalido"),
-        ({"resultado": "ok", "recurso": "sesion", "actor": "a\nb"}, "actor_invalido"),
+        ({"resultado": "ok", "recurso": "sesion", "actor": ActorEvento(TipoIdentidad.EMAIL, "")}, "actor_invalido"),
+        ({"resultado": "ok", "recurso": "sesion", "actor": ActorEvento(TipoIdentidad.EMAIL, "   ")}, "actor_invalido"),
+        (
+            {"resultado": "ok", "recurso": "sesion", "actor": ActorEvento(TipoIdentidad.EMAIL, "a" * 321)},
+            "actor_invalido",
+        ),
+        ({"resultado": "ok", "recurso": "sesion", "actor": ActorEvento(TipoIdentidad.EMAIL, "a\nb")}, "actor_invalido"),
         ({"resultado": "ok", "recurso": "sesion", "ip": "desconocida"}, "ip_invalida"),
         ({"resultado": "ok", "recurso": "sesion", "ip": "999.1.1.1"}, "ip_invalida"),
         ({"resultado": "ok", "recurso": "sesion", "motivo": "Texto libre con espacios"}, "motivo_invalido"),
@@ -186,7 +192,12 @@ def test_un_argumento_desconocido_no_rompe_a_quien_emite(salida):
 
 def test_valores_en_el_borde_son_validos(salida):
     assert emitir_evento_seguridad(
-        "login_ok", resultado="ok", recurso="a" * 40, actor="a" * 320, request_id="x" * 64, motivo="m" * 60
+        "login_ok",
+        resultado="ok",
+        recurso="a" * 40,
+        actor=ActorEvento(TipoIdentidad.EMAIL, "a" * 320),
+        request_id="x" * 64,
+        motivo="m" * 60,
     )
     assert emitir_evento_seguridad("login_ok", resultado="ok", recurso="a", request_id="x" * 8, motivo="m")
     assert len(_eventos(salida)) == 2
@@ -220,7 +231,12 @@ def test_eventos_simultaneos_no_mezclan_sus_request_id(salida):
         rid = f"pedido-{n:04d}-abcd"
         with fijar_id_de_pedido(rid):
             await asyncio.sleep(0)
-            emitir_evento_seguridad("login_fallido", resultado="fallido", recurso="sesion", actor=f"persona-{n}")
+            emitir_evento_seguridad(
+                "login_fallido",
+                resultado="fallido",
+                recurso="sesion",
+                actor=ActorEvento(TipoIdentidad.EMAIL, f"persona-{n}"),
+            )
             await asyncio.sleep(0)
         return rid
 
@@ -235,7 +251,7 @@ def test_eventos_simultaneos_no_mezclan_sus_request_id(salida):
 
 def test_dos_hechos_iguales_son_dos_eventos(salida):
     for _ in range(2):
-        emitir_evento_seguridad("login_fallido", resultado="fallido", recurso="sesion", actor=EMAIL)
+        emitir_evento_seguridad("login_fallido", resultado="fallido", recurso="sesion", actor=ACTOR_EMAIL)
     assert len(_eventos(salida)) == 2
 
 
@@ -248,7 +264,9 @@ def test_el_nivel_depende_del_resultado(salida):
 def test_el_filtro_de_sentry_deja_pasar_los_campos_del_evento():
     from turnos_observabilidad import sentry_before_send
 
-    evento = ev.construir_evento("login_ok", resultado="ok", recurso="sesion", actor=EMAIL, ip=IP, tenant_id=TENANT)
+    evento = ev.construir_evento(
+        "login_ok", resultado="ok", recurso="sesion", actor=ACTOR_EMAIL, ip=IP, tenant_id=TENANT
+    )
     salida = sentry_before_send({"extra": evento.campos()}, {})
     assert salida["extra"]["actor_id"] == evento.actor_id and salida["extra"]["huella_ip"] == evento.huella_ip
 
@@ -259,7 +277,7 @@ def test_el_filtro_de_sentry_sigue_quitando_email_ip_y_token_de_los_otros_campos
     from turnos_observabilidad import sentry_before_send
 
     token = "tok-" + secrets.token_urlsafe(24)
-    evento = ev.construir_evento("login_fallido", resultado="fallido", recurso="sesion", actor=EMAIL, ip=IP)
+    evento = ev.construir_evento("login_fallido", resultado="fallido", recurso="sesion", actor=ACTOR_EMAIL, ip=IP)
     entrada = {
         "message": f"login de {EMAIL} desde {IP}",
         "extra": {
@@ -283,3 +301,69 @@ def test_el_filtro_de_sentry_sigue_quitando_email_ip_y_token_de_los_otros_campos
     texto = json.dumps(salida)
     for crudo in (EMAIL, IP, token, "5555-0123"):
         assert crudo not in texto
+
+
+# --- El actor_id: un tipo de identidad explícito y una sola función ---------------------------------------------------
+
+_UUID = "7f1c2a4e-5b6d-4e8f-9a0b-1c2d3e4f5a6b"
+
+
+def test_el_mismo_uuid_con_distinto_formato_da_el_mismo_actor_id():
+    base = ev.actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, _UUID))
+    assert base == ev.actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, uuid.UUID(_UUID)))
+    assert base == ev.actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, f" {_UUID.upper()} "))
+    assert re.fullmatch(r"[a-p]{16}", base) and _UUID not in base
+
+
+def test_el_tipo_de_identidad_entra_en_el_calculo():
+    usuario = ev.actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, _UUID))
+    ficha = ev.actor_id_de(ActorEvento(TipoIdentidad.FICHA_CLIENTE, _UUID))
+    assert usuario != ficha
+
+
+@pytest.mark.parametrize("tipo", [TipoIdentidad.USUARIO_AUTH, TipoIdentidad.FICHA_CLIENTE])
+@pytest.mark.parametrize("valor", ["", "   ", "no-es-uuid", EMAIL, None, 123, _UUID + "0", object()])
+def test_un_actor_de_uuid_con_un_valor_que_no_es_uuid_es_invalido(tipo, valor):
+    with pytest.raises(ErrorEventoSeguridad) as error:
+        ev.actor_id_de(ActorEvento(tipo, valor))
+    assert error.value.codigo == "actor_invalido"
+
+
+@pytest.mark.parametrize(
+    "actor", [EMAIL, _UUID, ("email", EMAIL), ActorEvento("inventado", EMAIL), ActorEvento(None, EMAIL), 5]
+)
+def test_un_actor_que_no_es_un_actor_de_evento_con_tipo_conocido_es_invalido(actor):
+    with pytest.raises(ErrorEventoSeguridad) as error:
+        ev.actor_id_de(actor)
+    assert error.value.codigo == "actor_invalido"
+    assert emitir_evento_seguridad("login_ok", resultado="ok", recurso="sesion", actor=actor) is False
+
+
+def test_el_email_en_el_borde_y_con_caracteres_de_control():
+    assert ev.actor_id_de(ActorEvento(TipoIdentidad.EMAIL, "a" * 320))
+    for valor in ("a" * 321, "", " \t ", "a\x00b", "a\x7fb", 5, None):
+        with pytest.raises(ErrorEventoSeguridad):
+            ev.actor_id_de(ActorEvento(TipoIdentidad.EMAIL, valor))
+
+
+def test_actor_de_no_arma_actor_si_no_hay_valor():
+    assert ev.actor_de(TipoIdentidad.USUARIO_AUTH, None) is None
+    assert ev.actor_de(TipoIdentidad.EMAIL, EMAIL) == ActorEvento(TipoIdentidad.EMAIL, EMAIL)
+
+
+def test_el_mismo_actor_da_el_mismo_actor_id_desde_hilos_concurrentes():
+    from concurrent.futures import ThreadPoolExecutor
+
+    actor = ActorEvento(TipoIdentidad.FICHA_CLIENTE, _UUID)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        resultados = set(pool.map(lambda _: ev.actor_id_de(actor), range(200)))
+    assert resultados == {ev.actor_id_de(actor)}
+
+
+def test_cada_servicio_tiene_su_clave_y_el_mismo_actor_da_otro_actor_id_con_otra_clave():
+    actor = ActorEvento(TipoIdentidad.USUARIO_AUTH, _UUID)
+    configurar_clave_eventos(secrets.token_urlsafe(32))
+    en_un_servicio = ev.actor_id_de(actor)
+    assert en_un_servicio == ev.actor_id_de(actor)  # estable dentro del servicio
+    configurar_clave_eventos(secrets.token_urlsafe(32))
+    assert ev.actor_id_de(actor) != en_un_servicio  # compartimentación entre servicios

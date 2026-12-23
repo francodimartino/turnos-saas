@@ -2,6 +2,8 @@
 su evento si se confirmó y que ninguno lleva datos personales. Las respuestas HTTP son las de siempre. La base es la
 conexión falsa; el catálogo y el formato están en `turnos_observabilidad`."""
 
+import json
+import re
 import secrets
 import uuid
 
@@ -9,7 +11,7 @@ import asyncpg
 import httpx
 import pytest
 from platform_auth import ErrorInvitacion
-from turnos_observabilidad.eventos_seguridad import seudonimo_de_actor
+from turnos_observabilidad import ActorEvento, TipoIdentidad, actor_id_de
 from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
 from turnos_proteccion_login import LimitesLogin, VerificadorTurnstile
 from turnos_sesion import eventos as eventos_sesion
@@ -78,7 +80,9 @@ async def test_el_login_correcto_emite_un_solo_login_ok_con_el_id_del_usuario_co
     assert evento["evento"] == "login_ok" and evento["resultado"] == "ok" and evento["recurso"] == _RECURSO_SESION
     assert evento["motivo"] == "listo" and evento["tenant_id"] == str(TENANT)
     # El actor es el id del usuario de Auth (no el email) y la IP va seudonimizada.
-    assert evento["actor_id"] == seudonimo_de_actor(USUARIO) and evento["actor_id"] != seudonimo_de_actor(EMAIL)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO)) and evento[
+        "actor_id"
+    ] != actor_id_de(ActorEvento(TipoIdentidad.EMAIL, EMAIL))
     assert evento["huella_ip"] is not None and uuid.UUID(evento["request_id"])
     _sin_datos(evento)
 
@@ -108,7 +112,7 @@ async def test_las_credenciales_incorrectas_emiten_un_login_fallido_con_el_email
     assert evento["evento"] == "login_fallido" and evento["resultado"] == "fallido"
     assert evento["motivo"] == "credenciales_invalidas" and evento["tenant_id"] is None
     # Todavía no hay usuario: el actor es el email normalizado, siempre seudonimizado.
-    assert evento["actor_id"] == seudonimo_de_actor(EMAIL)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.EMAIL, EMAIL))
     _sin_datos(evento)
 
 
@@ -119,7 +123,9 @@ async def test_una_cuenta_sin_negocio_emite_login_fallido_con_el_id_del_usuario(
     assert r.status_code == 403 and r.json()["detail"]["codigo"] == "sin_acceso_dashboard"
     assert eventos.tipos() == ["login_fallido"]
     [evento] = eventos.todos()
-    assert evento["motivo"] == "sin_acceso_dashboard" and evento["actor_id"] == seudonimo_de_actor(USUARIO)
+    assert evento["motivo"] == "sin_acceso_dashboard" and evento["actor_id"] == actor_id_de(
+        ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO)
+    )
     _sin_datos(evento)
 
 
@@ -141,7 +147,7 @@ async def test_agotar_el_limite_por_email_emite_login_fallido_con_el_email_seudo
     estados = [(await _login(cliente)).status_code for _ in range(3)]
     assert estados == [401, 401, 429]
     [limite] = [e for e in eventos.de("login_fallido") if e["motivo"] == "limite_email"]
-    assert limite["actor_id"] == seudonimo_de_actor(EMAIL)
+    assert limite["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.EMAIL, EMAIL))
     _todos_sin_datos(eventos)
 
 
@@ -191,7 +197,9 @@ async def test_el_codigo_totp_incorrecto_emite_mfa_fallido_con_el_actor(eventos)
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "codigo_mfa_invalido"
     [evento] = eventos.todos()
     assert evento["evento"] == "mfa_fallido" and evento["resultado"] == "fallido" and evento["recurso"] == "mfa"
-    assert evento["actor_id"] == seudonimo_de_actor(USUARIO) and evento["tenant_id"] == str(TENANT)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO)) and evento[
+        "tenant_id"
+    ] == str(TENANT)
     assert "654321" not in str(evento)
     _sin_datos(evento)
 
@@ -211,7 +219,7 @@ async def test_el_segundo_factor_correcto_emite_login_ok_de_la_mfa(eventos):
     assert r.status_code == 200
     [evento] = eventos.todos()
     assert evento["evento"] == "login_ok" and evento["recurso"] == "mfa"
-    assert evento["actor_id"] == seudonimo_de_actor(USUARIO)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO))
 
 
 async def test_agotar_el_limite_de_la_mfa_emite_mfa_fallido(eventos):
@@ -239,7 +247,7 @@ async def test_aceptar_una_invitacion_emite_login_ok_de_la_invitacion(eventos):
     assert r.status_code == 200, r.text
     [evento] = eventos.todos()
     assert evento["evento"] == "login_ok" and evento["recurso"] == "invitacion"
-    assert evento["actor_id"] == seudonimo_de_actor(USUARIO)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO))
 
 
 # --- acceso_denegado -----------------------------------------------------------------------------------------------
@@ -273,7 +281,9 @@ async def test_un_permiso_que_falta_emite_acceso_denegado_con_el_actor_y_el_nego
     [evento] = eventos.todos()
     assert evento["evento"] == "acceso_denegado" and evento["recurso"] == "staff"
     assert evento["motivo"] == r.json()["detail"]["codigo"]
-    assert evento["actor_id"] == seudonimo_de_actor(USUARIO_STAFF) and evento["tenant_id"] == str(TENANT_STAFF)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO_STAFF)) and evento[
+        "tenant_id"
+    ] == str(TENANT_STAFF)
     _sin_datos(evento)
 
 
@@ -288,7 +298,9 @@ async def test_un_recurso_ajeno_o_inexistente_es_404_y_emite_acceso_denegado_con
     [evento] = eventos.todos()
     assert evento["evento"] == "acceso_denegado" and evento["resultado"] == "denegado"
     assert evento["recurso"] == f"staff:{ajeno}" and evento["motivo"] == "recurso_ajeno_o_inexistente"
-    assert evento["actor_id"] == seudonimo_de_actor(USUARIO_STAFF) and evento["tenant_id"] == str(TENANT_STAFF)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO_STAFF)) and evento[
+        "tenant_id"
+    ] == str(TENANT_STAFF)
     _sin_datos(evento)
 
 
@@ -342,7 +354,9 @@ async def test_cambiar_permisos_emite_un_evento_con_la_persona_y_el_negocio(even
     [evento] = eventos.todos()
     assert evento["evento"] == "cambio_permisos" and evento["resultado"] == "ok"
     assert evento["recurso"] == f"staff:{destino}" and evento["motivo"] == "permisos_cambiados"
-    assert evento["actor_id"] == seudonimo_de_actor(USUARIO_STAFF) and evento["tenant_id"] == str(TENANT_STAFF)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO_STAFF)) and evento[
+        "tenant_id"
+    ] == str(TENANT_STAFF)
     _sin_datos(evento)
 
 
@@ -459,7 +473,7 @@ async def test_invitar_emite_cambio_permisos_de_la_invitacion(eventos):
     [evento] = eventos.todos()
     assert evento["evento"] == "cambio_permisos" and evento["motivo"] == "invitacion"
     assert evento["recurso"] == f"staff:{r.json()['tenant_user_id']}"
-    assert evento["actor_id"] == seudonimo_de_actor(USUARIO_STAFF)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO_STAFF))
     _todos_sin_datos(eventos)
     assert "ejemplo.invalid" not in str(evento) and "Ana" not in str(evento)
 
@@ -496,7 +510,9 @@ async def test_anonimizar_un_cliente_emite_borrado_datos_despues_del_commit(even
     [evento] = eventos.todos()
     assert evento["evento"] == "borrado_datos" and evento["resultado"] == "ok"
     assert evento["recurso"] == f"cliente:{cid}" and evento["motivo"] == "anonimizacion"
-    assert evento["actor_id"] == seudonimo_de_actor(STAFF) and evento["tenant_id"] == str(TENANT_CLIENTES)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, STAFF)) and evento[
+        "tenant_id"
+    ] == str(TENANT_CLIENTES)
     _sin_datos(evento)
 
 
@@ -528,7 +544,9 @@ async def test_abrir_la_ficha_de_un_cliente_emite_lectura_cliente(eventos):
     [evento] = eventos.todos()
     assert evento["evento"] == "lectura_cliente" and evento["resultado"] == "ok"
     assert evento["recurso"] == f"cliente:{cid}" and evento["motivo"] is None
-    assert evento["actor_id"] == seudonimo_de_actor(STAFF) and evento["tenant_id"] == str(TENANT_CLIENTES)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, STAFF)) and evento[
+        "tenant_id"
+    ] == str(TENANT_CLIENTES)
     _sin_datos(evento)
 
 
@@ -703,7 +721,7 @@ async def test_un_email_en_el_largo_maximo_igual_deja_su_login_fallido(eventos):
     r = await _login(http(app), email=email)
     assert r.status_code == 401
     [evento] = eventos.todos()
-    assert evento["actor_id"] == seudonimo_de_actor(email)
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.EMAIL, email))
 
 
 async def test_el_seudonimo_es_estable_con_la_misma_clave_y_cambia_con_otra(eventos):
@@ -713,7 +731,7 @@ async def test_el_seudonimo_es_estable_con_la_misma_clave_y_cambia_con_otra(even
         _ok(sb)
         await _login(http(app))
     a, b = eventos.de("login_ok")
-    assert a["actor_id"] == b["actor_id"] == seudonimo_de_actor(USUARIO)
+    assert a["actor_id"] == b["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO))
     app, sb, _ = app_de_prueba(config=config_prueba(clave_hmac=secrets.token_urlsafe(32)))
     _ok(sb)
     await _login(http(app))
@@ -736,3 +754,36 @@ def test_la_config_exige_la_clave_de_los_eventos_en_produccion_y_su_largo_minimo
     assert "DASHBOARD_CLAVE_HMAC" not in repr(Config.desde_entorno({**produccion, "DASHBOARD_CLAVE_HMAC": clave}))
     # En desarrollo, sin la variable, cada proceso genera la suya.
     assert Config.desde_entorno(_ENTORNO).clave_hmac != Config.desde_entorno(_ENTORNO).clave_hmac
+
+
+# --- el actor_id: el mismo usuario, el mismo seudónimo en el login y en el evento que sigue -----------------------
+
+
+async def test_el_login_y_el_fallo_del_segundo_factor_del_mismo_usuario_comparten_actor_id(eventos):
+    app, sb, pool = app_de_prueba()
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    _ok(sb)
+    cliente = http(app)
+    assert (await _login(cliente)).status_code == 200
+    sb.responder("POST", f"/auth/v1/factors/{FACTOR}/challenge", 200, {"id": "desafio"})
+    sb.responder("POST", f"/auth/v1/factors/{FACTOR}/verify", 400, {"error_code": "mfa_verification_failed"})
+    aal1 = token(user_id=USUARIO, tenant_id=TENANT, is_owner=True, aal="aal1")
+    r = await cliente.post(
+        "/auth/mfa/verificar",
+        json={"factor_id": FACTOR, "codigo": "654321"},
+        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+    )
+    assert r.status_code == 401
+    [login] = eventos.de("login_ok")
+    [fallo] = eventos.de("mfa_fallido")
+    assert login["actor_id"] == fallo["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO))
+    for evento in (login, fallo):
+        assert re.fullmatch(r"[a-p]{16}", evento["actor_id"])
+        sin_datos_personales(evento, EMAIL, str(USUARIO))
+        assert str(USUARIO) not in json.dumps(evento)
+
+
+async def test_un_usuario_distinto_tiene_otro_actor_id():
+    otro = uuid.uuid4()
+    uno = actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO))
+    assert uno != actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, otro))

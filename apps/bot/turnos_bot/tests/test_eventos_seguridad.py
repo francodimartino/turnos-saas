@@ -8,7 +8,7 @@ import uuid
 import asyncpg
 import pytest
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO
-from turnos_observabilidad.eventos_seguridad import seudonimo_de_actor
+from turnos_observabilidad import ActorEvento, TipoIdentidad, actor_id_de
 from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
 
 from turnos_bot.despachador import Recursos
@@ -150,7 +150,9 @@ async def test_confirmar_el_borrado_deja_el_evento_para_despues_del_commit_y_no_
     assert evento["recurso"] == "datos_propios" and evento["motivo"] == "anonimizacion"
     assert evento["tenant_id"] == str(identidad.TENANT)
     # El actor es la ficha (su id estable), nunca el id del chat ni el teléfono.
-    assert evento["actor_id"] == seudonimo_de_actor(ficha) and evento["actor_id"] != seudonimo_de_actor("111")
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.FICHA_CLIENTE, ficha)) and evento[
+        "actor_id"
+    ] != actor_id_de(ActorEvento(TipoIdentidad.EMAIL, "111"))
     _sin_datos(evento)
 
 
@@ -197,3 +199,30 @@ def test_la_clave_de_los_eventos_es_obligatoria_en_produccion_y_tiene_largo_mini
     clave = secrets.token_urlsafe(32)
     assert clave_eventos_desde_entorno({"RENDER": "true", "BOT_CLAVE_HMAC": clave}) == clave
     assert clave_eventos_desde_entorno({}) != clave_eventos_desde_entorno({})  # en desarrollo, una por proceso
+
+
+# --- el actor_id: la misma ficha, el mismo seudónimo en cada evento -----------------------------------------------
+
+
+def test_la_misma_ficha_da_el_mismo_actor_id_en_cada_evento_y_no_sale_en_claro():
+    from turnos_bot import eventos as eventos_bot
+
+    ficha = uuid.uuid4()
+    with capturar_eventos() as capturados:
+        eventos_bot.borrado_datos(identidad.TENANT, ficha)
+        eventos_bot.borrado_datos(identidad.TENANT, str(ficha).upper())
+        eventos_bot.borrado_datos(identidad.TENANT, uuid.uuid4())
+    uno, dos, otro = capturados.todos()
+    assert uno["actor_id"] == dos["actor_id"] != otro["actor_id"]
+    assert uno["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.FICHA_CLIENTE, ficha))
+    for evento in (uno, dos, otro):
+        assert str(ficha) not in json.dumps(evento) and str(ficha).upper() not in json.dumps(evento)
+        _sin_datos(evento)
+
+
+def test_un_id_de_ficha_invalido_descarta_el_evento_sin_romper_al_bot(capturados):
+    from turnos_bot import eventos as eventos_bot
+
+    eventos_bot.borrado_datos(identidad.TENANT, "no-es-uuid")  # type: ignore[arg-type]
+    eventos_bot.borrado_datos(identidad.TENANT, None)  # type: ignore[arg-type]
+    assert capturados.de("borrado_datos") == []

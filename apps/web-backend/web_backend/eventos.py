@@ -4,8 +4,10 @@ Cada función emite un evento del catálogo de `turnos_observabilidad` con los d
 actuó (un seudónimo, nunca el email ni la IP) y qué se tocó. Los emite el lugar que conoce el resultado, una sola vez
 por hecho:
 
-  login_ok / login_fallido   el canje del código en `POST /sesion` (actor: el email, seudonimizado)
-  login_ok / mfa_fallido     la reautenticación con un código nuevo (el paso previo a ver o borrar los datos)
+  login_ok                   el canje del código en `POST /sesion` (actor: la ficha, la misma de los eventos que siguen)
+  login_fallido              el canje fallido (actor: el email, seudonimizado: todavía no hay un identificador estable)
+  login_ok / mfa_fallido     la reautenticación con un código nuevo, el paso previo a ver o borrar los datos (actor: la
+                             ficha de la sesión)
   acceso_denegado            el 401 `sesion_invalida`, el 403 `requiere_codigo_reciente` y el 404 de un turno ajeno
                              (los emite el manejador de errores de `app.py`; actor: la ficha de la sesión, si la hay)
   borrado_datos              el borrado de los propios datos, hecho o fallido
@@ -20,7 +22,14 @@ por hecho:
 import uuid
 from typing import Any
 
-from turnos_observabilidad import Resultado, TipoEvento, emitir_evento_seguridad
+from turnos_observabilidad import (
+    ActorEvento,
+    Resultado,
+    TipoEvento,
+    TipoIdentidad,
+    actor_de,
+    emitir_evento_seguridad,
+)
 
 from web_backend.acceso import IP_DESCONOCIDA
 
@@ -40,9 +49,15 @@ def _ip(ip: str | None) -> str | None:
     return None if ip is None or ip == IP_DESCONOCIDA else ip
 
 
-def login_ok(tenant_id: uuid.UUID, email: str, ip: str | None, *, recurso: str = RECURSO_SESION) -> None:
+def login_ok(tenant_id: uuid.UUID, ficha_id: uuid.UUID, ip: str | None, *, recurso: str = RECURSO_SESION) -> None:
+    """El actor es la ficha (ya existe: el canje la crea o la encuentra), la misma de los eventos que siguen."""
     emitir_evento_seguridad(
-        TipoEvento.LOGIN_OK, resultado=Resultado.OK, recurso=recurso, actor=email, tenant_id=tenant_id, ip=_ip(ip)
+        TipoEvento.LOGIN_OK,
+        resultado=Resultado.OK,
+        recurso=recurso,
+        actor=ActorEvento(TipoIdentidad.FICHA_CLIENTE, ficha_id),
+        tenant_id=tenant_id,
+        ip=_ip(ip),
     )
 
 
@@ -51,7 +66,7 @@ def pedido_codigo(tenant_id: uuid.UUID, email: str, ip: str | None) -> None:
         TipoEvento.PEDIDO_CODIGO,
         resultado=Resultado.OK,
         recurso=RECURSO_CODIGO,
-        actor=email,
+        actor=ActorEvento(TipoIdentidad.EMAIL, email),
         tenant_id=tenant_id,
         ip=_ip(ip),
     )
@@ -62,7 +77,7 @@ def login_fallido(tenant_id: uuid.UUID, email: str, ip: str | None, motivo: str)
         TipoEvento.LOGIN_FALLIDO,
         resultado=Resultado.FALLIDO,
         recurso=RECURSO_SESION,
-        actor=email,
+        actor=ActorEvento(TipoIdentidad.EMAIL, email),
         tenant_id=tenant_id,
         ip=_ip(ip),
         motivo=motivo,
@@ -74,7 +89,7 @@ def reautenticacion_fallida(tenant_id: uuid.UUID, ficha_id: uuid.UUID, ip: str |
         TipoEvento.MFA_FALLIDO,
         resultado=Resultado.FALLIDO,
         recurso=RECURSO_REAUTENTICACION,
-        actor=ficha_id,
+        actor=actor_de(TipoIdentidad.FICHA_CLIENTE, ficha_id),
         tenant_id=tenant_id,
         ip=_ip(ip),
         motivo=motivo,
@@ -89,7 +104,7 @@ def acceso_denegado(
         resultado=Resultado.DENEGADO,
         recurso=recurso,
         recurso_id=recurso_id,
-        actor=ficha_id,
+        actor=actor_de(TipoIdentidad.FICHA_CLIENTE, ficha_id),
         tenant_id=tenant_id,
         ip=_ip(ip),
         motivo=motivo,
@@ -101,7 +116,7 @@ def borrado_datos(tenant_id: uuid.UUID, ficha_id: uuid.UUID, *, hecho: bool) -> 
         TipoEvento.BORRADO_DATOS,
         resultado=Resultado.OK if hecho else Resultado.FALLIDO,
         recurso=RECURSO_DATOS_PROPIOS,
-        actor=ficha_id,
+        actor=actor_de(TipoIdentidad.FICHA_CLIENTE, ficha_id),
         tenant_id=tenant_id,
         motivo=None if hecho else "borrado_no_disponible",
     )
