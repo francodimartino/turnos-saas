@@ -178,8 +178,8 @@ def _cuerpo(datos, cantidad, **cambios):
 async def _turno(db, datos, inicio, estado="confirmed"):
     turno = uuid.uuid4()
     await db.execute(
-        "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status) "
-        "values ($1, $2, $3, $4, $5, tstzrange($6, $7), $8)",
+        "insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status, "
+        "pending_expires_at) values ($1, $2, $3, $4, $5, tstzrange($6, $7), $8, $9)",
         turno,
         datos["tenant"],
         datos["cliente"],
@@ -188,6 +188,7 @@ async def _turno(db, datos, inicio, estado="confirmed"):
         inicio,
         inicio + DURACION,
         estado,
+        datetime.now(timezone.utc) + timedelta(days=20) if estado == "pending" else None,  # noqa: UP017
     )
     return turno
 
