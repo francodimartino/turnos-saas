@@ -1,0 +1,635 @@
+{
+  "descripcion": "Quién puede llamar a cada endpoint. Roles: anonimo, cliente_web (sesión vigente del negocio de la ruta), staff (con el `permiso` si lo declara) y owner. Quien no figura en `acceso` recibe 401, 403 o 404 sin datos (tests/test_matriz_autorizacion.py). `dependencias` lista las dependencias externas (además de la base) cuya falla se prueba en ese endpoint; `limites_no_aplican` declara por qué un endpoint no tiene entrada que romper. Un servicio nuevo se agrega acá y a SERVICIOS en tests/soporte_matriz_autorizacion.py.",
+  "servicios": {
+    "web-backend": {
+      "endpoints": {
+        "DELETE /negocios/{slug}/mis-datos": {
+          "acceso": [
+            "cliente_web"
+          ]
+        },
+        "GET /health": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "nota": "Estado del servicio, sin datos.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /negocios/{slug}": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "nota": "Página pública del negocio: solo marca, catálogo reservable y nada de otro negocio."
+        },
+        "GET /negocios/{slug}/huecos": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "nota": "Horarios libres, públicos."
+        },
+        "GET /negocios/{slug}/mis-datos": {
+          "acceso": [
+            "cliente_web"
+          ]
+        },
+        "GET /negocios/{slug}/mis-turnos": {
+          "acceso": [
+            "cliente_web"
+          ]
+        },
+        "GET /negocios/{slug}/reservas/{reserva_id}/huecos": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "nota": "Solo los turnos de la ficha de la sesión."
+        },
+        "GET /negocios/{slug}/sesion": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "nota": "Solo la sesión vigente de ese negocio."
+        },
+        "POST /negocios/{slug}/codigos": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "nota": "Pide un código por email; Turnstile y topes por email, IP y general.",
+          "dependencias": [
+            "turnstile_caido",
+            "turnstile_rechaza",
+            "email"
+          ]
+        },
+        "POST /negocios/{slug}/reservas": {
+          "acceso": [
+            "cliente_web"
+          ]
+        },
+        "POST /negocios/{slug}/reservas/{reserva_id}/cancelar": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "nota": "Solo los turnos de la ficha de la sesión."
+        },
+        "POST /negocios/{slug}/reservas/{reserva_id}/mover": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "nota": "Solo los turnos de la ficha de la sesión."
+        },
+        "POST /negocios/{slug}/sesion": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "Canjea el código por la sesión; el código es la credencial."
+        },
+        "POST /negocios/{slug}/sesion/cerrar": {
+          "acceso": [
+            "cliente_web"
+          ]
+        },
+        "POST /negocios/{slug}/sesion/reautenticar": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "Además de la sesión, un código nuevo del mismo email."
+        }
+      }
+    },
+    "dashboard-backend": {
+      "endpoints": {
+        "DELETE /bloqueos-disponibilidad/{bloqueo_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule"
+        },
+        "DELETE /local/logo": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper.",
+          "dependencias": [
+            "almacenamiento"
+          ]
+        },
+        "DELETE /profesionales/{profesional_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff"
+        },
+        "DELETE /profesionales/{profesional_id}/servicios/{servicio_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff"
+        },
+        "DELETE /profesionales/{professional_id}/calendar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "El staff vinculado a ese profesional, o quien tenga manage_staff."
+        },
+        "DELETE /reglas-disponibilidad/{regla_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule"
+        },
+        "DELETE /servicios/{servicio_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "edit_prices"
+        },
+        "GET /auth/sesion": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /bloqueos-disponibilidad": {
+          "acceso": [
+            "staff",
+            "owner"
+          ]
+        },
+        "GET /bloqueos-disponibilidad/{bloqueo_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ]
+        },
+        "GET /calendar/callback": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "nota": "Solo redirige al panel: no lee parámetros, no toca la base ni Google.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /clientes": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings"
+        },
+        "GET /clientes/{cliente_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings"
+        },
+        "GET /health": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /local/avisos": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /local/settings": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /packs": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings"
+        },
+        "GET /profesionales": {
+          "acceso": [
+            "staff",
+            "owner"
+          ]
+        },
+        "GET /profesionales/{profesional_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ]
+        },
+        "GET /profesionales/{profesional_id}/servicios": {
+          "acceso": [
+            "staff",
+            "owner"
+          ]
+        },
+        "GET /profesionales/{professional_id}/calendar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "El staff vinculado a ese profesional, o quien tenga manage_staff."
+        },
+        "GET /reglas-disponibilidad": {
+          "acceso": [
+            "staff",
+            "owner"
+          ]
+        },
+        "GET /reglas-disponibilidad/{regla_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ]
+        },
+        "GET /servicios": {
+          "acceso": [
+            "staff",
+            "owner"
+          ]
+        },
+        "GET /servicios/{servicio_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ]
+        },
+        "GET /staff": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /turnos": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings"
+        },
+        "GET /turnos/{turno_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings"
+        },
+        "PATCH /bloqueos-disponibilidad/{bloqueo_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule"
+        },
+        "PATCH /clientes/{cliente_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_customers"
+        },
+        "PATCH /local/apariencia": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule",
+          "cuerpo": {
+            "color_principal": "#112233"
+          }
+        },
+        "PATCH /local/settings": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule"
+        },
+        "PATCH /profesionales/{profesional_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff",
+          "cuerpo": {
+            "name": "Otro nombre"
+          }
+        },
+        "PATCH /reglas-disponibilidad/{regla_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule"
+        },
+        "PATCH /servicios/{servicio_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "edit_prices",
+          "cuerpo": {
+            "name": "Otro nombre"
+          }
+        },
+        "POST /auth/invitacion/aceptar": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "El token de la invitación es la credencial.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
+        "POST /auth/login": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "El email y la contraseña son la credencial.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
+        "POST /auth/logout": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "nota": "Borra las cookies; sin sesión no hace nada.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
+        "POST /auth/mfa/enrolar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
+        "POST /auth/mfa/verificar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
+        "POST /auth/refrescar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "Exige la cookie de refresco.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
+        "POST /bloqueos-disponibilidad": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule"
+        },
+        "POST /calendar/callback": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "El staff vinculado al profesional del state, o quien tenga manage_staff."
+        },
+        "POST /clientes": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_customers"
+        },
+        "POST /clientes/{cliente_id}/anonimizar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "delete_customers"
+        },
+        "POST /clientes/{cliente_id}/unir": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_customers"
+        },
+        "POST /local/logo": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule",
+          "dependencias": [
+            "almacenamiento"
+          ]
+        },
+        "POST /packs": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /profesionales": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff"
+        },
+        "POST /profesionales/{professional_id}/calendar/conexion": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "El staff vinculado a ese profesional, o quien tenga manage_staff."
+        },
+        "POST /reglas-disponibilidad": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_schedule"
+        },
+        "POST /servicios": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "edit_prices"
+        },
+        "POST /staff/invitaciones": {
+          "acceso": [
+            "owner"
+          ],
+          "nota": "Solo el owner vivo: manage_staff no alcanza.",
+          "cuerpo": {
+            "email": "ana@ejemplo.test",
+            "nombre": "Ana"
+          },
+          "dependencias": [
+            "invitaciones"
+          ]
+        },
+        "POST /staff/{staff_id}/desactivar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff"
+        },
+        "POST /staff/{staff_id}/reactivar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff"
+        },
+        "POST /turnos": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /turnos/{turno_id}/aprobar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /turnos/{turno_id}/cambio/aprobar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /turnos/{turno_id}/cambio/rechazar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /turnos/{turno_id}/cancelar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /turnos/{turno_id}/completar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /turnos/{turno_id}/mover": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /turnos/{turno_id}/rechazar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "PUT /local/avisos": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff"
+        },
+        "PUT /profesionales/{profesional_id}/servicios/{servicio_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_staff"
+        },
+        "PUT /staff/{staff_id}/owner": {
+          "acceso": [
+            "owner"
+          ],
+          "nota": "Escalación de privilegios: solo el owner vivo."
+        },
+        "PUT /staff/{staff_id}/permisos": {
+          "acceso": [
+            "owner"
+          ],
+          "nota": "Escalación de privilegios: solo el owner vivo."
+        }
+      }
+    }
+  }
+}
