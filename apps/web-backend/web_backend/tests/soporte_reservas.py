@@ -266,12 +266,16 @@ class EstadoReservas:
         if consulta_sql == alta.SQL_LIBERAR_VENCIDOS:
             return self._liberar_vencidos(*args)
         if consulta_sql == sql_datos.SQL_TURNOS_CON_EVENTO:
-            return [
-                {"id": b["id"]}
+            tenant, ficha, ultimo, lote = args
+            ids = sorted(
+                b["id"]
                 for b in self.bookings
-                if b["end_customer_id"] == args[0]
+                if b["tenant_id"] == tenant
+                and b["end_customer_id"] == ficha
+                and b["id"] > ultimo
                 and (b.get("google_calendar_event_id") is not None or b["status"] == "confirmed")
-            ]
+            )
+            return [{"id": i} for i in ids[:lote]]
         if consulta_sql == consulta._SQL_REGLAS:
             return [{"day_of_week": d, "start_time": a, "end_time": b} for d, a, b in self.reglas.get(args[0], [])]
         if consulta_sql == consulta._SQL_OCUPADOS:

@@ -44,7 +44,7 @@ _CLAVES_DE_CREDENCIAL = frozenset(
 )
 _RE_BOT_TOKEN = re.compile(r"[0-9]+:[A-Za-z0-9_-]+")
 _UNIQUE_VIOLATION = "23505"
-_RE_WEBHOOK_SECRET = re.compile(r"[A-Za-z0-9_-]{32,256}")
+_RE_WEBHOOK_SECRET = re.compile(r"[A-Za-z0-9_-]{64,256}")
 
 
 @dataclass(frozen=True)
@@ -122,13 +122,13 @@ def _validar_secret(secret: Any) -> None:
 def _validar_credencial_telegram(secret: Any) -> str:
     """El bot (`_credencial`) espera un JSON {bot_token, webhook_secret}; los mensajes no nombran el valor.
 
-    El `webhook_secret` tiene de 32 a 256 caracteres [A-Za-z0-9_-]. Devuelve el `bot_id`: la parte numérica
+    El `webhook_secret` tiene de 64 a 256 caracteres [A-Za-z0-9_-]. Devuelve el `bot_id`: la parte numérica
     del `bot_token` (no secreta), que se guarda en `config` para garantizar su unicidad entre tenants.
     """
     valor = secret.revelar() if isinstance(secret, Secreto) else secret
     forma = (
         'el secret de telegram_bot debe ser un JSON objeto con "bot_token" (formato '
-        '"<números>:<letras, números, _ o ->") y "webhook_secret" (32 a 256 caracteres de letras, números, _ o -)'
+        '"<números>:<letras, números, _ o ->") y "webhook_secret" (64 a 256 caracteres de letras, números, _ o -)'
     )
     try:
         datos = json.loads(valor)
@@ -141,7 +141,7 @@ def _validar_credencial_telegram(secret: Any) -> str:
         raise DatosInvalidos('bot_token falta o no tiene el formato esperado: "<números>:<letras, números, _ o ->"')
     if not isinstance(webhook_secret, str) or _RE_WEBHOOK_SECRET.fullmatch(webhook_secret) is None:
         raise DatosInvalidos(
-            "webhook_secret falta o no tiene el formato esperado: 32 a 256 caracteres de letras, números, _ o -"
+            "webhook_secret falta o no tiene el formato esperado: 64 a 256 caracteres de letras, números, _ o -"
         )
     return bot_token.split(":", 1)[0]
 
@@ -161,7 +161,7 @@ async def cargar_integracion_tenant(
     existía se conserva la suya (regenerarla rompería el webhook ya registrado en Telegram con `setWebhook`).
     Para `telegram_bot` escribe en `config` el `bot_id` (parte numérica del `bot_token`; un `bot_id` enviado por
     el cliente se pisa). El mismo bot en otro tenant se rechaza con `BotYaConectado`, sin identificar al otro
-    negocio. El `webhook_secret` del bot debe tener de 32 a 256 caracteres.
+    negocio. El `webhook_secret` del bot debe tener de 64 a 256 caracteres.
     La auditoría la escribe `store_tenant_integration` en la misma transacción.
     """
     _validar_tipo(integration_type)
