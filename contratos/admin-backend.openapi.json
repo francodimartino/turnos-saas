@@ -1110,6 +1110,10 @@
             "title": "Factores Eliminados",
             "type": "integer"
           },
+          "sesiones_cerradas": {
+            "title": "Sesiones Cerradas",
+            "type": "integer"
+          },
           "tenant_id": {
             "title": "Tenant Id",
             "type": "string"
@@ -1122,7 +1126,8 @@
         "required": [
           "tenant_id",
           "usuario_id",
-          "factores_eliminados"
+          "factores_eliminados",
+          "sesiones_cerradas"
         ],
         "title": "ResetTotpOut",
         "type": "object"

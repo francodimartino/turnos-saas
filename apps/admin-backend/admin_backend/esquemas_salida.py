@@ -37,11 +37,12 @@ class CambioSlugOut(BaseModel):
 
 
 class ResetTotpOut(BaseModel):
-    """Reset del TOTP del owner: negocio, usuario y cuántos factores se borraron (0 si ya no tenía)."""
+    """Reset del TOTP del owner: negocio, usuario, factores borrados y sesiones cerradas (0 si ya no tenía)."""
 
     tenant_id: str
     usuario_id: str
     factores_eliminados: int
+    sesiones_cerradas: int
 
 
 class SettingsPlataformaOut(RootModel[dict[str, ValorJson]]):

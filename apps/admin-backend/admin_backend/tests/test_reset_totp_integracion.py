@@ -6,6 +6,7 @@ búsqueda del owner con las policies del rol y la auditoría con `write_audit_lo
 
 import asyncio
 import json
+import secrets
 import uuid
 from contextlib import asynccontextmanager
 
@@ -155,12 +156,85 @@ async def _audits(db, tenant):
     )
 
 
+async def _abrir_sesiones(db, cuenta, cantidad):
+    """Sesiones de Supabase Auth con su refresh token; devuelve los ids de sesión."""
+    ids = []
+    for _ in range(cantidad):
+        sesion = uuid.uuid4()
+        await db.execute("insert into auth.sessions (id, user_id) values ($1, $2)", sesion, cuenta)
+        await db.execute(
+            "insert into auth.refresh_tokens (token, user_id, session_id, revoked) values ($1, $2::text, $3, false)",
+            secrets.token_urlsafe(16),
+            cuenta,
+            sesion,
+        )
+        ids.append(sesion)
+    return ids
+
+
+async def _sesiones_de(db, cuenta):
+    return await db.fetchval("select count(*) from auth.sessions where user_id = $1", cuenta)
+
+
+async def _refrescos_de(db, cuenta):
+    return await db.fetchval("select count(*) from auth.refresh_tokens where user_id = $1::text", cuenta)
+
+
+async def test_cierra_solo_las_sesiones_del_owner_indicado_y_no_las_de_otros_usuarios_ni_negocios(
+    app, escenario, db_superuser
+):
+    a, b, staff = escenario["a"], escenario["b"], escenario["staff_a"]
+    await _abrir_sesiones(db_superuser, a["cuenta"], 3)
+    await _abrir_sesiones(db_superuser, staff["cuenta"], 2)
+    await _abrir_sesiones(db_superuser, b["cuenta"], 2)
+    async with http(app) as c:
+        r = await c.post(_ruta(a["tenant"]), json={"motivo": MOTIVO}, headers=bearer(user_id=escenario["admin"]))
+    assert r.status_code == 200, r.text
+    assert r.json()["sesiones_cerradas"] == 3
+    assert (await _sesiones_de(db_superuser, a["cuenta"]), await _refrescos_de(db_superuser, a["cuenta"])) == (0, 0)
+    assert await _sesiones_de(db_superuser, staff["cuenta"]) == 2  # otro usuario del mismo negocio
+    assert await _sesiones_de(db_superuser, b["cuenta"]) == 2  # otro negocio
+    assert await _refrescos_de(db_superuser, b["cuenta"]) == 2
+    filas = await _audits(db_superuser, a["tenant"])
+    meta = json.loads(filas[1]["m"])
+    assert meta["sesiones_cerradas"] == 3
+    assert "token" not in filas[1]["m"]
+
+
+async def test_repetir_el_reset_con_sesiones_nuevas_cierra_solo_las_nuevas(app, escenario, db_superuser):
+    a = escenario["a"]
+    cab = bearer(user_id=escenario["admin"])
+    await _abrir_sesiones(db_superuser, a["cuenta"], 1)
+    async with http(app) as c:
+        primera = await c.post(_ruta(a["tenant"]), json={"motivo": MOTIVO}, headers=cab)
+        segunda = await c.post(_ruta(a["tenant"]), json={"motivo": MOTIVO}, headers=cab)
+    assert (primera.json()["sesiones_cerradas"], segunda.json()["sesiones_cerradas"]) == (1, 0)
+
+
+async def test_si_la_auth_api_falla_las_sesiones_ya_quedaron_cerradas_y_el_factor_sigue(
+    app, escenario, auth, db_superuser
+):
+    a = escenario["a"]
+    await _abrir_sesiones(db_superuser, a["cuenta"], 2)
+    auth.falla = True
+    async with http(app) as c:
+        r = await c.post(_ruta(a["tenant"]), json={"motivo": MOTIVO}, headers=bearer(user_id=escenario["admin"]))
+    assert r.status_code == 502
+    assert await _sesiones_de(db_superuser, a["cuenta"]) == 0 and auth.factores[a["cuenta"]] == a["factores"]
+    assert json.loads((await _audits(db_superuser, a["tenant"]))[-1]["m"])["sesiones_cerradas"] == 2
+
+
 async def test_resetea_el_owner_de_a_y_audita_con_actor_negocio_usuario_y_motivo(app, escenario, auth, db_superuser):
     a, b = escenario["a"], escenario["b"]
     async with http(app) as c:
         r = await c.post(_ruta(a["tenant"]), json={"motivo": MOTIVO}, headers=bearer(user_id=escenario["admin"]))
     assert r.status_code == 200, r.text
-    assert r.json() == {"tenant_id": str(a["tenant"]), "usuario_id": str(a["owner"]), "factores_eliminados": 2}
+    assert r.json() == {
+        "tenant_id": str(a["tenant"]),
+        "usuario_id": str(a["owner"]),
+        "factores_eliminados": 2,
+        "sesiones_cerradas": 0,
+    }
     assert auth.factores[a["cuenta"]] == []
     assert auth.factores[b["cuenta"]] == b["factores"]  # el owner de B no se toca
 

@@ -37,7 +37,7 @@ insert into definer_esperadas values
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('encolar_aviso_negocio'),
   ('consultar_entregas_outbox'),
   ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_registrar_fallo'),
-  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse');
+  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -96,6 +96,7 @@ insert into esperado values
   ('encolar_aviso_negocio', 'web_reservas'),
   ('consultar_entregas_outbox', 'enviador'),
   ('calendar_scrub_debe_limpiarse', 'purge_job'),
+  ('revoke_user_sessions', 'platform_admin'),
   ('leer_turno_calendar', 'enviador'), ('guardar_evento_calendar', 'enviador'),
   ('registrar_fallo_calendar', 'enviador'),
   ('revert_expired_booking_changes', 'scheduler_job'),

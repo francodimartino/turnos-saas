@@ -21,8 +21,9 @@ Las operaciones viven en `platform_admin` y corren con el rol Postgres
                                                 owner_nombre opcional: la base no guarda el de una pendiente)
   POST /tenants/{id}/slug                       cambia el slug (body: slug) con `cambiar_slug_tenant`; el viejo queda
                                                 redirigiendo 180 días y la base deja `audit_log` con el actor
-  POST /tenants/{id}/owner/reset-totp           borra el factor TOTP del owner (body: motivo, usuario_id?); queda en
-                                                `audit_log`; el owner vuelve a enrolar en su próximo login
+  POST /tenants/{id}/owner/reset-totp           borra el factor TOTP del owner y cierra todas sus sesiones (body:
+                                                motivo, usuario_id?); queda en `audit_log`; el owner vuelve a
+                                                ingresar y a enrolar en su próximo login
   GET  /tenants/{id}/facturacion                paid_until y billing_notes
   PUT  /tenants/{id}/facturacion                edita lo que venga en el body (null borra)
   GET  /settings                                platform_settings
@@ -220,7 +221,10 @@ async def reset_totp_owner(
         actor_id=admin.user_id,
     )
     return ResetTotpOut(
-        tenant_id=str(res.tenant_id), usuario_id=str(res.usuario_id), factores_eliminados=res.factores_eliminados
+        tenant_id=str(res.tenant_id),
+        usuario_id=str(res.usuario_id),
+        factores_eliminados=res.factores_eliminados,
+        sesiones_cerradas=res.sesiones_cerradas,
     )
 
 
