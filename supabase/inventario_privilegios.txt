@@ -95,6 +95,7 @@ platform_admin | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end
 platform_admin | funcion | public.cambiar_slug_tenant(p_tenant_id uuid, p_slug_nuevo text) | EXECUTE
 platform_admin | funcion | public.discard_calendar_scrub(p_tenant_id uuid, p_event_id text, p_motivo text) | EXECUTE
 platform_admin | funcion | public.get_tenant_staff_identity(p_tenant_id uuid) | EXECUTE
+platform_admin | funcion | public.revoke_user_sessions(p_auth_user_id uuid) | EXECUTE
 platform_admin | funcion | public.store_tenant_integration(p_tenant_id uuid, p_integration_type text, p_config jsonb, p_secret text) | EXECUTE
 platform_admin | funcion | public.verify_audit_chain(p_tenant_id uuid) | EXECUTE
 platform_admin | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
@@ -132,6 +133,7 @@ purge_job | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_cust
 purge_job | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
 purge_job | funcion | public.list_calendar_scrubs_pending(p_limit integer) | EXECUTE
 purge_job | funcion | public.list_tenants_due_for_purge() | EXECUTE
+purge_job | funcion | public.marcar_borrado_reaplicado(p_tenant_id uuid, p_recurso text, p_recurso_id uuid, p_motivo text) | EXECUTE
 purge_job | funcion | public.mark_tenant_purged(p_tenant_id uuid) | EXECUTE
 purge_job | funcion | public.prune_inbound_messages() | EXECUTE
 purge_job | funcion | public.purge_tenant_data(p_tenant_id uuid) | EXECUTE

@@ -18,6 +18,7 @@ import logging
 import os
 
 import httpx
+from turnos_seguridad_http import transporte_seguro_para
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +41,14 @@ class VerificadorTurnstile:
         self._secret = (secret if secret is not None else os.environ.get("TURNSTILE_SECRET_KEY", "")).strip()
         self._transport = transport
         self._http: httpx.AsyncClient | None = (
-            httpx.AsyncClient(transport=transport, timeout=TIMEOUT_SEG) if reutilizar_cliente else None
+            httpx.AsyncClient(transport=self._transporte(), timeout=TIMEOUT_SEG) if reutilizar_cliente else None
         )
+
+    def _transporte(self) -> httpx.AsyncBaseTransport:
+        """El transporte inyectado o, por defecto, el seguro con el host de Turnstile (uno nuevo por cliente)."""
+        if self._transport is not None:
+            return self._transport
+        return transporte_seguro_para(SITEVERIFY_URL)
 
     async def cerrar(self) -> None:
         """Cierra el cliente reutilizado, si lo hay."""
@@ -64,7 +71,7 @@ class VerificadorTurnstile:
             if self._http is not None:
                 resp = await self._http.post(SITEVERIFY_URL, data=datos)
             else:
-                async with httpx.AsyncClient(transport=self._transport, timeout=TIMEOUT_SEG) as cliente:
+                async with httpx.AsyncClient(transport=self._transporte(), timeout=TIMEOUT_SEG) as cliente:
                     resp = await cliente.post(SITEVERIFY_URL, data=datos)
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             logger.warning("turnstile_error_de_red tipo=%s", type(exc).__name__)

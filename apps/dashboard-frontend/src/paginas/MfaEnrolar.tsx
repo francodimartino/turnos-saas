@@ -6,7 +6,7 @@ import { useSesion } from "../auth/SesionContext";
 
 /** Alta del factor TOTP de un owner sin MFA: muestra el QR, pide el primer código y abre la sesión aal2. */
 export function MfaEnrolar() {
-  const { pasoMfa, definirPasoMfa, recargar } = useSesion();
+  const { pasoMfa, definirPasoMfa, recordarFactorMfa, recargar } = useSesion();
   const navegar = useNavigate();
   const [factor, setFactor] = useState<EnrolamientoMfa | null>(null);
   const [codigo, setCodigo] = useState("");
@@ -37,6 +37,7 @@ export function MfaEnrolar() {
     setEnviando(true);
     try {
       await verificarMfa(factor.factor_id, codigo);
+      recordarFactorMfa(factor.factor_id);
       // La navegación de React Router es una transición (se aplica después): mientras tanto esta pantalla no
       // tiene que mandar a login por haber limpiado el paso de MFA.
       setTerminado(true);

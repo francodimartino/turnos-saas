@@ -17,7 +17,7 @@ async def test_resetea_con_el_actor_del_jwt_y_responde_cuantos_factores_se_borra
 
     async def resetear(pool, cliente, tenant_id, motivo, *, usuario_id, actor_id):
         visto.update(tenant=tenant_id, motivo=motivo, usuario=usuario_id, actor=actor_id)
-        return pa.ResultadoResetTotp(tenant_id=tenant_id, usuario_id=OWNER, factores_eliminados=1)
+        return pa.ResultadoResetTotp(tenant_id=tenant_id, usuario_id=OWNER, factores_eliminados=1, sesiones_cerradas=2)
 
     monkeypatch.setattr(pa, "resetear_totp_owner", resetear)
     app, _, _ = app_de_prueba()
@@ -30,7 +30,12 @@ async def test_resetea_con_el_actor_del_jwt_y_responde_cuantos_factores_se_borra
             headers=bearer(user_id=admin_id),
         )
     assert r.status_code == 200
-    assert r.json() == {"tenant_id": str(TENANT), "usuario_id": str(OWNER), "factores_eliminados": 1}
+    assert r.json() == {
+        "tenant_id": str(TENANT),
+        "usuario_id": str(OWNER),
+        "factores_eliminados": 1,
+        "sesiones_cerradas": 2,
+    }
     assert visto == {"tenant": TENANT, "motivo": "llamada al telefono del alta", "usuario": None, "actor": admin_id}
 
 
@@ -42,6 +47,7 @@ async def test_resetea_con_el_actor_del_jwt_y_responde_cuantos_factores_se_borra
         (pa.UsuarioNoEsOwner("u"), 409, "usuario_no_es_owner"),
         (pa.OwnerSinCuenta("c"), 409, "owner_sin_cuenta"),
         (pa.FactoresNoDisponibles("f"), 502, "auth_no_disponible"),
+        (pa.SesionesNoCerradas("s"), 502, "sesiones_no_cerradas"),
     ],
 )
 async def test_cada_rechazo_de_dominio_tiene_su_codigo(monkeypatch, error, estado, codigo):

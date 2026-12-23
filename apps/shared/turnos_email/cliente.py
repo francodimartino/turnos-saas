@@ -22,6 +22,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 import httpx
+from turnos_seguridad_http import transporte_seguro_para
 
 from .config import ConfigEmail
 from .errores import ErrorEmail
@@ -60,7 +61,7 @@ class ClienteEmail:
             base_url=config.url_base,
             headers={"Authorization": f"Bearer {config.api_key}"},
             timeout=httpx.Timeout(config.timeout_total, connect=config.timeout_conexion),
-            transport=transporte,
+            transport=transporte if transporte is not None else transporte_seguro_para(config.url_base),
         )
 
     async def cerrar(self) -> None:

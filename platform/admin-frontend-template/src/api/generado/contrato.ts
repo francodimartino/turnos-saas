@@ -1009,6 +1009,8 @@ export interface components {
         ResetTotpOut: {
             /** Factores Eliminados */
             factores_eliminados: number;
+            /** Sesiones Cerradas */
+            sesiones_cerradas: number;
             /** Tenant Id */
             tenant_id: string;
             /** Usuario Id */

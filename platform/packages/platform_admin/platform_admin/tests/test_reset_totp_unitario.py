@@ -1,5 +1,6 @@
 """Reset del TOTP del owner con base y Auth Admin API simuladas: validaciones, auditoría y fallos de la dependencia."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -9,6 +10,7 @@ from platform_admin import (
     FactoresNoDisponibles,
     MotivoInvalido,
     OwnerSinCuenta,
+    SesionesNoCerradas,
     TenantNoEncontrado,
     UsuarioNoEsOwner,
     resetear_totp_owner,
@@ -44,9 +46,15 @@ class AuthFalso:
         return True
 
 
-def _conn(*, tenant=1, owner=None):
+def _conn(*, tenant=1, owner=None, sesiones=0):
     owner = {"id": OWNER, "auth_user_id": CUENTA} if owner is None else owner
-    return ConexionFalsa(respuestas={"from public.tenants": tenant, "from public.tenant_users": owner or None})
+    return ConexionFalsa(
+        respuestas={
+            "from public.tenants": tenant,
+            "from public.tenant_users": owner or None,
+            "revoke_user_sessions": sesiones,
+        }
+    )
 
 
 def _pool(*conns):
@@ -60,7 +68,7 @@ async def _reset(pool, auth, motivo="Llame al telefono del alta", **kw):
 async def test_borra_los_factores_y_audita_antes_y_despues_sin_secretos():
     f1, f2 = str(uuid.uuid4()), str(uuid.uuid4())
     auth = AuthFalso([f1, f2])
-    pool = _pool(_conn(), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn())
     res = await _reset(pool, auth)
     assert res.factores_eliminados == 2 and res.usuario_id == OWNER and res.tenant_id == TENANT
     assert auth.borrados == [(CUENTA, f1), (CUENTA, f2)]
@@ -72,7 +80,7 @@ async def test_borra_los_factores_y_audita_antes_y_despues_sin_secretos():
 
 
 async def test_el_motivo_se_recorta_y_sin_factores_es_cero_pero_igual_se_audita():
-    pool = _pool(_conn(), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn())
     res = await _reset(pool, AuthFalso(), motivo="  motivo  ")
     assert res.factores_eliminados == 0
     assert '"motivo": "motivo"' in pool.usadas[0].auditorias()[0][3]
@@ -88,7 +96,7 @@ async def test_motivo_invalido_no_toca_nada(motivo):
 
 
 async def test_motivo_en_el_borde_del_largo_se_acepta():
-    pool = _pool(_conn(), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn())
     res = await _reset(pool, AuthFalso(), motivo="x" * MOTIVO_MAXIMO)
     assert res.factores_eliminados == 0
 
@@ -127,7 +135,7 @@ async def test_owner_sin_cuenta_vinculada():
 
 
 async def test_falla_de_la_auth_api_al_listar_es_error_de_dominio_y_deja_la_auditoria_del_fallo():
-    pool = _pool(_conn(), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn())
     with pytest.raises(FactoresNoDisponibles):
         await _reset(pool, AuthFalso(falla_listar=True))
     acciones = [a[0] for c in pool.usadas for a in c.auditorias()]
@@ -135,27 +143,116 @@ async def test_falla_de_la_auth_api_al_listar_es_error_de_dominio_y_deja_la_audi
 
 
 async def test_falla_al_borrar_es_error_de_dominio():
-    pool = _pool(_conn(), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn())
     with pytest.raises(FactoresNoDisponibles):
         await _reset(pool, AuthFalso([str(uuid.uuid4())], falla_borrar=True))
 
 
 async def test_si_tambien_falla_la_auditoria_del_fallo_igual_sale_el_error_de_dominio():
-    pool = _pool(_conn())  # no hay segunda conexion: el acquire de la auditoria del fallo revienta
+    pool = _pool(_conn(), _conn(sesiones=1))  # no hay tercera conexion: el acquire de la auditoria del fallo revienta
     with pytest.raises(FactoresNoDisponibles):
         await _reset(pool, AuthFalso(falla_listar=True))
 
 
 async def test_un_factor_que_otro_reset_ya_borro_no_cuenta_ni_falla():
     ya, nuevo = str(uuid.uuid4()), str(uuid.uuid4())
-    pool = _pool(_conn(), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn())
     res = await _reset(pool, AuthFalso([ya, nuevo], ya_borrados=[ya]))
     assert res.factores_eliminados == 1
 
 
 async def test_el_actor_es_el_de_la_llamada():
-    pool = _pool(_conn(), _conn())
+    pool = _pool(_conn(), _conn(sesiones=1), _conn())
     await _reset(pool, AuthFalso())
     assert any(
         str(ACTOR) in str(args) for sql, args in pool.usadas[0].comandos if "set_config" in sql or "actor" in sql
     )
+
+
+def _auditoria(pool, accion):
+    return [a for c in pool.usadas for a in c.auditorias() if a[0] == accion]
+
+
+async def test_cierra_las_sesiones_del_owner_y_lo_deja_en_el_resultado_y_en_la_auditoria():
+    pool = _pool(_conn(), _conn(sesiones=3), _conn())
+    res = await _reset(pool, AuthFalso([str(uuid.uuid4())]))
+    assert res.sesiones_cerradas == 3
+    llamadas = pool.usadas[1].con("revoke_user_sessions")
+    assert len(llamadas) == 1 and llamadas[0][1] == (CUENTA,)  # solo la cuenta del owner indicado
+    meta = _auditoria(pool, "owner_totp_reset")[0][3]
+    assert '"sesiones_cerradas": 3' in meta
+    assert "token" not in meta
+
+
+async def test_sin_sesiones_abiertas_es_cero_y_no_falla():
+    pool = _pool(_conn(), _conn(sesiones=0), _conn())
+    res = await _reset(pool, AuthFalso())
+    assert res.sesiones_cerradas == 0 and res.factores_eliminados == 0
+
+
+async def test_las_sesiones_se_cierran_antes_de_borrar_los_factores():
+    orden: list[str] = []
+
+    class AuthOrden(AuthFalso):
+        async def listar_factores_totp(self, auth_user_id):
+            orden.append("factores")
+            return await super().listar_factores_totp(auth_user_id)
+
+    conn = _conn(sesiones=1)
+    original = conn.fetchval
+
+    async def fetchval(sql, *args):
+        if "revoke_user_sessions" in sql:
+            orden.append("sesiones")
+        return await original(sql, *args)
+
+    conn.fetchval = fetchval
+    await _reset(_pool(_conn(), conn, _conn()), AuthOrden())
+    assert orden == ["sesiones", "factores"]
+
+
+async def test_si_falla_el_cierre_de_sesiones_no_se_borra_ningun_factor_y_queda_el_rastro_sin_datos_personales():
+    auth = AuthFalso([str(uuid.uuid4())])
+    rota = ConexionFalsa(falla_en=("revoke_user_sessions", RuntimeError("detalle interno con jose@correo.invalid")))
+    pool = _pool(_conn(), rota, _conn())
+    with pytest.raises(SesionesNoCerradas) as info:
+        await _reset(pool, auth)
+    assert auth.borrados == []
+    assert [a[0] for c in pool.usadas for a in c.auditorias()] == [
+        "owner_totp_reset_requested",
+        "owner_totp_reset_failed",
+    ]
+    assert "jose@correo.invalid" not in str(info.value) and "jose@correo.invalid" not in str(pool.usadas[2].comandos)
+    assert '"paso": "sesiones"' in _auditoria(pool, "owner_totp_reset_failed")[0][3]
+
+
+@pytest.mark.parametrize("devuelto", [None, -1, "2", 1.5, True])
+async def test_una_respuesta_inesperada_de_la_base_no_se_toma_por_exito(devuelto):
+    auth = AuthFalso([str(uuid.uuid4())])
+    pool = _pool(_conn(), _conn(sesiones=devuelto), _conn())
+    with pytest.raises(SesionesNoCerradas):
+        await _reset(pool, auth)
+    assert auth.borrados == []
+
+
+async def test_si_falla_el_borrado_de_factores_las_sesiones_ya_estan_cerradas_y_el_reintento_completa():
+    f = str(uuid.uuid4())
+    pool = _pool(_conn(), _conn(sesiones=2), _conn())
+    with pytest.raises(FactoresNoDisponibles):
+        await _reset(pool, AuthFalso([f], falla_borrar=True))
+    meta = _auditoria(pool, "owner_totp_reset_failed")[0][3]
+    assert '"paso": "factores"' in meta and '"sesiones_cerradas": 2' in meta
+    # Reintento: ya no hay sesiones y el factor se borra.
+    auth = AuthFalso([f])
+    res = await _reset(_pool(_conn(), _conn(sesiones=0), _conn()), auth)
+    assert res.factores_eliminados == 1 and res.sesiones_cerradas == 0
+
+
+async def test_dos_resets_simultaneos_del_mismo_owner_terminan_bien_y_borran_los_factores_una_sola_vez():
+    f1, f2 = str(uuid.uuid4()), str(uuid.uuid4())
+    auth = AuthFalso([f1, f2])
+    pool = _pool(*[_conn(sesiones=1) for _ in range(6)])
+    primero, segundo = await asyncio.gather(_reset(pool, auth), _reset(pool, auth))
+    assert primero.usuario_id == segundo.usuario_id == OWNER
+    acciones = [a[0] for c in pool.usadas for a in c.auditorias()]
+    assert acciones.count("owner_totp_reset") == 2 and "owner_totp_reset_failed" not in acciones

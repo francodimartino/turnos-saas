@@ -16,7 +16,8 @@ tenant activo, con el primer intento inmediato; 2) revierte sus cambios de horar
 Después, para toda la base, poda las sesiones del bot, las filas ya cerradas del outbox y los datos efímeros de la
 web de todos los negocios, tengan tráfico o no
 (`podar_datos_web_vencidos`: códigos, registro de reservas por IP y fallos de código a la hora; claves de
-reserva a las 24 horas), cada una en su propia transacción. Quien reclama las filas y las envía por todos los
+reserva a las 24 horas; solicitudes de cambio de email del panel vencidas hace más de 24 horas), cada una en su propia
+transacción. Quien reclama las filas y las envía por todos los
 canales verificados es el servicio enviador: el job no reclama el outbox, no habla con Telegram ni con email
 y no lee credenciales ni datos de clientes (las funciones solo le devuelven ids de turno y de fila).
 
@@ -57,7 +58,7 @@ _MARGEN_MINUTOS = 5
 _DURACION_MAXIMA_MINUTOS = 12
 
 # Poda global de los datos efímeros de la web: sin parámetros, devuelve cuántas filas borró de cada tabla.
-SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves from public.podar_datos_web_vencidos()"
+SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves, cambios_email from public.podar_datos_web_vencidos()"
 
 Reportar = Callable[..., None]
 
@@ -76,6 +77,7 @@ class Resultado:
     web_reservas_ip_borradas: int = 0
     web_fallos_borrados: int = 0  # intentos fallidos de código ya fuera de su ventana
     web_claves_borradas: int = 0  # claves de idempotencia de reservas de más de 24 horas
+    web_cambios_email_borrados: int = 0  # solicitudes de cambio de email del panel vencidas hace más de 24 horas
     fallos: int = 0
     omitida: bool = False  # otra instancia ya corría: esta salió sin hacer nada
 
@@ -186,6 +188,7 @@ async def ejecutar(
             r.web_reservas_ip_borradas = int(borrados["reservas_ip"] or 0)
             r.web_fallos_borrados = int(borrados["fallos"] or 0)
             r.web_claves_borradas = int(borrados["claves"] or 0)
+            r.web_cambios_email_borrados = int(borrados["cambios_email"] or 0)
     except Exception as error:  # noqa: BLE001 - la poda de la web es independiente: lo anterior ya quedó hecho
         _fallo(r, reportar, "no se pudo podar los datos efímeros de la web", error)
     log.info(
@@ -204,6 +207,7 @@ async def ejecutar(
             "web_reservas_ip_borradas": r.web_reservas_ip_borradas,
             "web_fallos_borrados": r.web_fallos_borrados,
             "web_claves_borradas": r.web_claves_borradas,
+            "web_cambios_email_borrados": r.web_cambios_email_borrados,
         },
     )
     return r

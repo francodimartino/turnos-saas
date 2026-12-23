@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from platform_auth import SupabaseAuthAdmin, VerificadorJWT
 from platform_notifications import base_url_api
 from turnos_almacenamiento import ClienteAlmacenamiento
+from turnos_email import ClienteEmail
 
 from dashboard_backend.app import crear_app
 from dashboard_backend.calendario import config_google_desde_entorno
@@ -27,11 +28,14 @@ def crear_app_desde_entorno() -> FastAPI:
     almacenamiento = ClienteAlmacenamiento(
         config.supabase_url, os.environ["SUPABASE_SERVICE_ROLE_KEY"], bucket=BUCKET_LOGOS, timeout=TIMEOUT_STORAGE_SEG
     )
+    # Cliente de email de la cuenta (cambio de email): se crea una vez; sin config (solo desarrollo) no hay cliente.
+    cliente_email = ClienteEmail(config.email) if config.email is not None else None
     return crear_app(
         config,
         verificador=verificador,
         cliente_admin=cliente_admin,
         almacenamiento=almacenamiento,
+        cliente_email=cliente_email,
         config_google=config_google,
         base_url_telegram=base_url_telegram,
     )
