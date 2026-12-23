@@ -288,3 +288,49 @@ async def test_la_clave_no_aparece_en_los_logs(caplog):
     with pytest.raises(ErrorEmail):
         await _cliente(lambda r: httpx.Response(422)).enviar(DESTINO, ASUNTO, TEXTO, clave_idempotencia=CLAVE)
     assert CLAVE not in caplog.text and "5b0f2c1e" not in caplog.text
+
+
+async def test_con_cabeceras_las_manda_en_el_campo_headers_de_resend():
+    pedidos = []
+
+    def m(req):
+        pedidos.append(json.loads(req.content))
+        return httpx.Response(200)
+
+    await _cliente(m).enviar(DESTINO, ASUNTO, TEXTO, cabeceras={"Auto-Submitted": "auto-generated"})
+    assert pedidos[0]["headers"] == {"Auto-Submitted": "auto-generated"}
+
+
+async def test_sin_cabeceras_no_manda_el_campo_headers():
+    pedidos = []
+
+    def m(req):
+        pedidos.append(json.loads(req.content))
+        return httpx.Response(200)
+
+    await _cliente(m).enviar(DESTINO, ASUNTO, TEXTO)
+    assert "headers" not in pedidos[0]
+
+
+async def test_cabeceras_vacias_no_mandan_el_campo_headers():
+    pedidos = []
+
+    def m(req):
+        pedidos.append(json.loads(req.content))
+        return httpx.Response(200)
+
+    await _cliente(m).enviar(DESTINO, ASUNTO, TEXTO, cabeceras={})
+    assert "headers" not in pedidos[0]
+
+
+@pytest.mark.parametrize("cabeceras", [{"Bad Name": "x"}, {"X-A": "uno\r\nBcc: otro@ejemplo.com"}, {"": "x"}])
+async def test_una_cabecera_con_nombre_o_valor_invalido_se_rechaza_antes_de_enviar(cabeceras):
+    pedidos = []
+
+    def m(req):
+        pedidos.append(req)
+        return httpx.Response(200)
+
+    with pytest.raises(ValueError):
+        await _cliente(m).enviar(DESTINO, ASUNTO, TEXTO, cabeceras=cabeceras)
+    assert pedidos == []

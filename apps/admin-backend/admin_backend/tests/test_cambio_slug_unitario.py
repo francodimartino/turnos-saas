@@ -58,6 +58,10 @@ async def test_cada_rechazo_de_dominio_tiene_su_4xx_y_su_codigo(monkeypatch, err
     [
         ("admin", "slug_reservado"),
         ("www", "slug_reservado"),
+        ("banco-nacion", "slug_reservado"),
+        ("anses", "slug_reservado"),
+        ("mercadopago", "slug_reservado"),
+        ("verificacion", "slug_reservado"),
         ("Mayuscula", "slug_invalido"),
         ("ab", "slug_invalido"),
         ("a" * 41, "slug_invalido"),
