@@ -381,6 +381,17 @@ export interface components {
              */
             inicio: string;
         };
+        /** HuecosNegocioOut */
+        HuecosNegocioOut: {
+            /** Huecos */
+            huecos: components["schemas"]["HuecoOut"][];
+            /** Limite Alcanzado */
+            limite_alcanzado: boolean;
+            /** Ultima Fecha */
+            ultima_fecha: string;
+            /** Zona Horaria */
+            zona_horaria: string;
+        };
         /** HuecosOut */
         HuecosOut: {
             /** Huecos */
@@ -896,7 +907,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HuecosOut"];
+                    "application/json": components["schemas"]["HuecosNegocioOut"];
                 };
             };
             /** @description El negocio cambió su dirección: el cuerpo trae la vigente. */
