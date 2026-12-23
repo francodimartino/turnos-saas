@@ -344,8 +344,13 @@ def _reservados_web(texto: str) -> list[str]:
 
 
 def _reservados_migracion() -> set[str]:
-    sql = re.sub(r"--[^\n]*", "", _leer("supabase/migrations/20260103003900_slugs_de_tenant.sql"))
-    m = re.search(r"create function public\.slug_reservado.*?array\[(.*?)\]::text\[\]", sql, re.S)
+    """La lista vigente: la de la última migración que define `slug_reservado` (la lista crece con otra migración)."""
+    definiciones = [
+        re.sub(r"--[^\n]*", "", f.read_text(encoding="utf-8"))
+        for f in sorted((RAIZ / "supabase" / "migrations").glob("*.sql"))
+    ]
+    sql = [d for d in definiciones if re.search(r"create (or replace )?function public\.slug_reservado", d)][-1]
+    m = re.search(r"create (?:or replace )?function public\.slug_reservado.*?array\[(.*?)\]::text\[\]", sql, re.S)
     assert m, "no se encontró la lista en slug_reservado"
     return set(re.findall(r"'([^']+)'", m.group(1)))
 
