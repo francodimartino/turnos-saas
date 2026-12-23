@@ -17,20 +17,30 @@ from typing import Any
 
 import asyncpg
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from platform_admin import ClienteAuthAdmin, ErrorDominioAdmin
+from platform_admin import ClienteAuthAdmin, ErrorDominioAdmin, FactoresNoDisponibles
 from platform_auth import VerificadorJWT
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_http import SaludOut, cuerpo_error, cuerpo_salud, respuesta_error
-from turnos_observabilidad import configurar_logging, iniciar_sentry
+from turnos_observabilidad import (
+    configurar_clave_eventos,
+    configurar_logging,
+    fijar_id_de_pedido,
+    iniciar_sentry,
+    nuevo_id_de_pedido,
+)
 from turnos_proteccion_login import VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
 from turnos_sesion import MiddlewareSesionCookie
+from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.rutas_auth import router as router_auth
-from turnos_supabase_proxy import ClienteSupabaseAuth, ErrorSupabaseAuth
+from turnos_supabase_proxy import AuthNoDisponible, ClienteSupabaseAuth, ErrorSupabaseAuth
 
+from admin_backend import eventos
 from admin_backend.config import Config
 from admin_backend.dependencias import DependenciasAdmin
 from admin_backend.errores import http_desde_error_dominio
@@ -91,7 +101,9 @@ class _LogDePeticiones:
             await send(mensaje)
 
         try:
-            await self.app(scope, receive, _send)
+            # Todo evento de seguridad de este pedido lleva el mismo `request_id` (un uuid propio, no el de un header).
+            with fijar_id_de_pedido(nuevo_id_de_pedido()):
+                await self.app(scope, receive, _send)
         finally:
             _log.info(
                 "peticion",
@@ -120,6 +132,7 @@ def crear_app(
     verificador_turnstile: VerificadorTurnstile | None = None,
     configurar_observabilidad: bool = True,
 ) -> FastAPI:
+    configurar_clave_eventos(config.clave_hmac)
     if configurar_observabilidad:
         configurar_logging()
         iniciar_sentry(config.sentry_dsn, SERVICIO, cabecera_secreta=config.origen.para_sentry)
@@ -166,7 +179,15 @@ def crear_app(
     @app.exception_handler(ErrorSupabaseAuth)
     async def _error_supabase(_request, error: ErrorSupabaseAuth):
         _log.warning("supabase_auth_rechazo", extra={"codigo_error": error.codigo, "estado": error.status_http})
+        if isinstance(error, AuthNoDisponible):
+            eventos.fallo_integracion("supabase_auth", "no_disponible")
         return respuesta_error(error.status_http, error.codigo, error.mensaje)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(request: Request, error: StarletteHTTPException):
+        # La respuesta es la de siempre (el manejador de FastAPI); además, si es un acceso denegado, queda su evento.
+        eventos_sesion.acceso_denegado_de_pedido(request, error.status_code, error.detail, incluir_404=False)
+        return await http_exception_handler(request, error)
 
     @app.exception_handler(RequestValidationError)
     async def _validacion(_request, error: RequestValidationError):
@@ -177,11 +198,14 @@ def crear_app(
     @app.exception_handler(ErrorDominioAdmin)
     async def _error_dominio(_request, error: ErrorDominioAdmin):
         http = http_desde_error_dominio(error)
+        if isinstance(error, FactoresNoDisponibles):
+            eventos.fallo_integracion("auth_admin", "factores_no_disponibles")
         return JSONResponse(status_code=http.status_code, content={"detail": http.detail})
 
     async def _servicio_ocupado(_request, error: BaseException):
         # Pool agotado o query colgada: 503 con código estable en vez de 500 (y sin traceback por cada request).
         _log.warning("servicio_ocupado: %s", type(error).__name__)
+        eventos.fallo_integracion("base_de_datos", "servicio_ocupado")
         return JSONResponse(status_code=503, content=cuerpo_servicio_ocupado(), headers={"Retry-After": "5"})
 
     async def _base_no_disponible(_request: Request, error: BaseException):
@@ -190,6 +214,7 @@ def crear_app(
             "base_no_disponible",
             extra={"error_tipo": type(error).__name__, "sqlstate": getattr(error, "sqlstate", None)},
         )
+        eventos.fallo_integracion("base_de_datos", "no_disponible")
         return JSONResponse(
             status_code=503,
             content=cuerpo_error(CODIGO_BASE_NO_DISPONIBLE, MENSAJE_BASE_NO_DISPONIBLE),

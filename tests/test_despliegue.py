@@ -21,8 +21,14 @@ CRON = {n: s for n, s in SERVICIOS.items() if s["type"] == "cron"}
 
 # Variables que el código exige (config.py / main.py / desde_entorno de cada app) por servicio.
 OBLIGATORIAS = {
-    "turnos-bot": {"BOT_DATABASE_URL"},
-    "turnos-dashboard-backend": {"DASHBOARD_DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY", "DASHBOARD_ORIGIN"},
+    "turnos-bot": {"BOT_DATABASE_URL", "BOT_CLAVE_HMAC"},
+    "turnos-dashboard-backend": {
+        "DASHBOARD_DATABASE_URL",
+        "SUPABASE_URL",
+        "SUPABASE_ANON_KEY",
+        "DASHBOARD_ORIGIN",
+        "DASHBOARD_CLAVE_HMAC",
+    },
     "turnos-admin-backend": {
         "ADMIN_DATABASE_URL",
         "ADMIN_READONLY_DATABASE_URL",
@@ -30,6 +36,7 @@ OBLIGATORIAS = {
         "SUPABASE_ANON_KEY",
         "SUPABASE_SERVICE_ROLE_KEY",
         "ADMIN_ORIGIN",
+        "ADMIN_CLAVE_HMAC",
     },
     "turnos-web-backend": {
         "WEB_DATABASE_URL",

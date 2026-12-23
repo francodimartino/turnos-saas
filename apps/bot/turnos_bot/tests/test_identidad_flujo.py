@@ -273,7 +273,7 @@ async def test_confirmar_anonimiza_agenda_la_limpieza_de_calendar_y_confirma_sin
     await t.decir("borrar mis datos")
     ctx = await t.decir(callback=flujo.CB_BORRAR_SI)
     assert repo.llamadas == ["anonimizar"] and repo.filas[id_]["phone"] is None
-    assert len(t.posteriores) == 1  # la limpieza de Calendar corre después del commit
+    assert len(t.posteriores) == 2  # el evento del borrado y la limpieza de Calendar corren después del commit
     assert ctx.descartar_sesion is True
     (respuesta,) = ctx.respuestas
     assert respuesta.texto == flujo.TEXTO_BORRADO

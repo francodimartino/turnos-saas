@@ -22,7 +22,7 @@ otra; la sesión viva se lee en una tercera, antes de empezar. Cada una es corta
 """
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -35,6 +35,8 @@ from platform_auth import (
     invitar_staff,
     verificar_owner_vivo,
 )
+
+from dashboard_backend import eventos
 
 SQL_LISTAR = """
 select u.id, u.is_owner, u.is_active, u.created_at, (u.auth_user_id = $2) as es_yo,
@@ -162,8 +164,16 @@ async def invitar(
     return await invitar_staff(email, permission_keys, nombre=nombre, sesion=sesion, pool=pool, cliente=cliente)
 
 
+def _nada(_motivo: str) -> None:
+    return None
+
+
 async def cambiar_permisos(
-    conn: Any, sesion: SesionDashboard, staff_id: uuid.UUID, permission_keys: list[str]
+    conn: Any,
+    sesion: SesionDashboard,
+    staff_id: uuid.UUID,
+    permission_keys: list[str],
+    al_cambiar: Callable[[str], None] = _nada,
 ) -> dict[str, Any]:
     objetivo = await _objetivo(conn, sesion.tenant_id, staff_id)
     pedidos = sorted(set(permission_keys))
@@ -187,10 +197,17 @@ async def cambiar_permisos(
             objetivo["id"],
             {"agregados": agregar, "quitados": quitar},
         )
+        al_cambiar(eventos.MOTIVO_PERMISOS)
     return {"id": str(objetivo["id"]), "permission_keys": pedidos}
 
 
-async def cambiar_owner(conn: Any, sesion: SesionDashboard, staff_id: uuid.UUID, es_owner: bool) -> dict[str, Any]:
+async def cambiar_owner(
+    conn: Any,
+    sesion: SesionDashboard,
+    staff_id: uuid.UUID,
+    es_owner: bool,
+    al_cambiar: Callable[[str], None] = _nada,
+) -> dict[str, Any]:
     objetivo = await _objetivo(conn, sesion.tenant_id, staff_id)
     if objetivo["is_owner"] is es_owner:
         return _estado(objetivo)
@@ -199,11 +216,20 @@ async def cambiar_owner(conn: Any, sesion: SesionDashboard, staff_id: uuid.UUID,
     with _traducir_rechazos_de_la_base():
         fila = await conn.fetchrow(SQL_CAMBIAR_OWNER, sesion.tenant_id, staff_id, es_owner)
     await registrar(conn, "staff_owner_granted" if es_owner else "staff_owner_revoked", "tenant_user", staff_id)
+    al_cambiar(eventos.MOTIVO_OWNER_OTORGADO if es_owner else eventos.MOTIVO_OWNER_REVOCADO)
     return _estado(fila)
 
 
-async def cambiar_activo(conn: Any, sesion: SesionDashboard, staff_id: uuid.UUID, activo: bool) -> dict[str, Any]:
-    """Desactiva o reactiva. Si el objetivo es owner exige owner vivo (`ErrorAuth` si quien llama no lo es)."""
+async def cambiar_activo(
+    conn: Any,
+    sesion: SesionDashboard,
+    staff_id: uuid.UUID,
+    activo: bool,
+    al_cambiar: Callable[[str], None] = _nada,
+) -> dict[str, Any]:
+    """Desactiva o reactiva. Si el objetivo es owner exige owner vivo (`ErrorAuth` si quien llama no lo es).
+
+    `al_cambiar(motivo)` se llama solo si el cambio se hizo (no si ya estaba así): es el gancho de los eventos."""
     objetivo = await _objetivo(conn, sesion.tenant_id, staff_id)
     if objetivo["is_owner"] is True:
         await verificar_owner_vivo(conn, sesion)
@@ -212,4 +238,5 @@ async def cambiar_activo(conn: Any, sesion: SesionDashboard, staff_id: uuid.UUID
     with _traducir_rechazos_de_la_base():
         fila = await conn.fetchrow(SQL_CAMBIAR_ACTIVO, sesion.tenant_id, staff_id, activo)
     await registrar(conn, "staff_reactivated" if activo else "staff_deactivated", "tenant_user", staff_id)
+    al_cambiar(eventos.MOTIVO_REACTIVADO if activo else eventos.MOTIVO_DESACTIVADO)
     return _estado(fila)

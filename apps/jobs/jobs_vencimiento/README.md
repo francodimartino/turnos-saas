@@ -54,6 +54,11 @@ volver a correrla termina lo que faltó sin duplicar avisos (el vencimiento es i
 - El log `vencimiento_terminado` trae solo contadores, entre ellos `web_codigos_borrados`, `web_reservas_ip_borradas`,
   `web_fallos_borrados` y `web_claves_borradas`. Nunca datos personales.
 
+## Eventos de seguridad
+
+Cada corrida deja un `ejecucion_job` (recurso `vencimiento`): `ok` si fue limpia, `fallido` con motivo `con_fallos` o
+`caido`, y `ok` con motivo `otra_instancia_en_curso` si otra corría. No lleva actor, IP ni datos de los negocios.
+
 ## Variables de entorno
 
 `SCHEDULER_DATABASE_URL` (obligatoria), `SENTRY_DSN`, `VENCIMIENTO_CRON` y `OUTBOX_RETENCION_DIAS` (opcionales).

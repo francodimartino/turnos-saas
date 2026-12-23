@@ -11,12 +11,19 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool
 from turnos_http import cuerpo_salud
-from turnos_observabilidad import configurar_logging, iniciar_sentry
+from turnos_observabilidad import (
+    configurar_clave_eventos,
+    configurar_logging,
+    fijar_id_de_pedido,
+    iniciar_sentry,
+    nuevo_id_de_pedido,
+)
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody
 
 from turnos_bot.config import (
     SERVICIO,
     base_url_telegram_desde_entorno,
+    clave_eventos_desde_entorno,
     dsn_desde_entorno,
     dsn_sentry_desde_entorno,
     verificar_rol,
@@ -29,6 +36,20 @@ from turnos_bot.webhook import CABECERA_SECRET, router
 
 TIMEOUT_HEALTH_SEG = 3.0
 _log = logging.getLogger("turnos_bot")
+
+
+class _IdDePedido:
+    """ASGI puro: todo evento de seguridad de un pedido lleva el mismo `request_id` (un uuid del servicio)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        with fijar_id_de_pedido(nuevo_id_de_pedido()):
+            await self.app(scope, receive, send)
 
 
 def iniciar_sentry_del_bot() -> bool:
@@ -65,6 +86,7 @@ def crear_app(
                 await app.state.pool.close()
                 app.state.pool = None
 
+    configurar_clave_eventos(clave_eventos_desde_entorno())
     app = FastAPI(title="turnos-bot", lifespan=ciclo_de_vida, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.pool = pool
     app.state.despachador = despachador or Despachador(handlers_por_defecto(), por_defecto=mostrar_menu_principal)
@@ -78,6 +100,7 @@ def crear_app(
     # Más externo = último agregado: headers de seguridad > límite de body (un update de Telegram pesa pocos KB).
     app.add_middleware(MiddlewareLimiteBody)
     app.add_middleware(MiddlewareHeadersSeguridad)
+    app.add_middleware(_IdDePedido)
 
     @app.get("/health")
     async def health(request: Request) -> JSONResponse:

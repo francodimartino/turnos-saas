@@ -38,6 +38,7 @@ from platform_audit import registrar
 from platform_auth import SesionAdmin
 from platform_tenancy import admin_tx, readonly_tx
 
+from admin_backend import eventos
 from admin_backend.acceso_datos import validar_motivo_de_acceso
 from admin_backend.dependencias import pool_admin, pool_readonly, sesion_admin
 from admin_backend.esquemas_salida import (
@@ -98,6 +99,7 @@ async def _vista(
         if await conn.fetchval("select 1 from public.tenants where id = $1", tenant_id) is None:
             raise TenantNoEncontrado("El tenant no existe")
         await registrar(conn, ACCION_AUDIT, "tenants", tenant_id, metadata, tenant_id=tenant_id)
+    eventos.acceso_admin_negocio(admin, tenant_id, metadata["vista"])
     # 2) Lectura con el rol de solo lectura.
     async with readonly_tx(pools.readonly(), tenant_id, admin.user_id) as conn:
         return await consulta(conn)

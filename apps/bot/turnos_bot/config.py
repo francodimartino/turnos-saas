@@ -5,12 +5,13 @@ from collections.abc import Mapping
 from urllib.parse import unquote, urlsplit
 
 from platform_notifications import base_url_api
-from turnos_config import ConfigInvalida, exigir_tls_en_dsn
+from turnos_config import ConfigInvalida, clave_de_eventos, exigir_tls_en_dsn
 
 ROL_BOT = "bot_service"
 VARIABLE_DSN = "BOT_DATABASE_URL"
 VARIABLE_SENTRY = "SENTRY_DSN"
 SERVICIO = "turnos-bot"
+VARIABLE_CLAVE_EVENTOS = "BOT_CLAVE_HMAC"
 
 
 class ConfiguracionInvalida(RuntimeError):
@@ -50,6 +51,16 @@ def dsn_desde_entorno(entorno: Mapping[str, str] | None = None) -> str:
 def dsn_sentry_desde_entorno(entorno: Mapping[str, str] | None = None) -> str | None:
     entorno = os.environ if entorno is None else entorno
     return entorno.get(VARIABLE_SENTRY)
+
+
+def clave_eventos_desde_entorno(entorno: Mapping[str, str] | None = None) -> str:
+    """Clave de los seudónimos de los eventos de seguridad (`BOT_CLAVE_HMAC`, al menos 32 caracteres). En producción es
+    obligatoria; en desarrollo, si falta, se genera una al azar para el proceso."""
+    entorno = os.environ if entorno is None else entorno
+    try:
+        return clave_de_eventos(entorno, VARIABLE_CLAVE_EVENTOS)
+    except ConfigInvalida as error:
+        raise ConfiguracionInvalida(str(error)) from None
 
 
 def base_url_telegram_desde_entorno(entorno: Mapping[str, str] | None = None) -> str:

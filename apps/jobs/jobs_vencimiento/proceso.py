@@ -38,7 +38,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from jobs_comun import ejecutar_con_monitor, instancia_unica
+from jobs_comun import ejecutar_con_monitor, eventos, instancia_unica
 from sentry_sdk.crons import capture_checkin
 from turnos_observabilidad import reportar_a_sentry
 
@@ -221,8 +221,11 @@ async def ejecutar_unico(
     async with instancia_unica(pool, NOMBRE_JOB) as unica:
         if not unica:
             log.info("job_omitido", extra={"job": NOMBRE_JOB, "motivo": "otra_instancia_en_curso"})
+            eventos.ejecucion_job(NOMBRE_JOB, ok=True, motivo=eventos.MOTIVO_OMITIDO)
             return Resultado(omitida=True)
-        return await ejecutar(pool, reportar=reportar, retencion_outbox_dias=retencion_outbox_dias)
+        resultado = await ejecutar(pool, reportar=reportar, retencion_outbox_dias=retencion_outbox_dias)
+        eventos.ejecucion_job(NOMBRE_JOB, ok=resultado.ok, motivo=None if resultado.ok else eventos.MOTIVO_CON_FALLOS)
+        return resultado
 
 
 async def ejecutar_con_monitor_vencimiento(

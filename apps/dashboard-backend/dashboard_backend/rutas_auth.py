@@ -30,9 +30,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import http_desde_error_auth
 from turnos_proteccion_login import LimitadorIntentos, VerificadorTurnstile
 from turnos_sesion import ServiciosAuth
+from turnos_sesion.eventos import RECURSO_INVITACION
 from turnos_sesion.respuestas_auth import SiguientePasoOut
 from turnos_sesion.rutas_auth import (
     auditar_con_tokens,
+    evento_de_ingreso,
     exigir_turnstile,
     limitar_ip,
     servicios_de,
@@ -67,6 +69,7 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
     cuerpo = {**siguiente_paso(request, tokens), "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
     await auditar_con_tokens(request, "auth_invitation_accepted", tokens)
+    evento_de_ingreso(request, tokens, RECURSO_INVITACION, cuerpo["siguiente_paso"])
     return cuerpo
 
 

@@ -32,6 +32,7 @@ from turnos_observabilidad import contexto_log, log_evento_obligatorio
 from turnos_telefonos import TelefonoInvalido
 
 from dashboard_backend import clientes as c
+from dashboard_backend import eventos
 from dashboard_backend import gestion_clientes as g
 from dashboard_backend.dependencias import (
     ACTOR_TYPE,
@@ -183,6 +184,7 @@ async def anonimizar(
         async with dependencias_de(request).abrir_con_permiso(identidad, PERMISO_ANONIMIZAR) as tx:
             sesion = tx.sesion
             await g.anonimizar(tx.conn, sesion.tenant_id, cliente_id)
+            tx.tras_confirmar(lambda: eventos.borrado_datos(sesion, cliente_id))
     except _ERRORES as e:
         raise _traducir(e) from None
     with contexto_log(tenant_id=str(sesion.tenant_id), actor_type=ACTOR_TYPE):

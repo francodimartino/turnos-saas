@@ -21,8 +21,9 @@ import uuid
 from platform_notifications import Boton
 from turnos_telefonos import TelefonoInvalido, normalizar_e164
 
+from turnos_bot import eventos
 from turnos_bot.compartido import normalizar
-from turnos_bot.despachador import ContextoMensaje
+from turnos_bot.despachador import AccionPosterior, ContextoMensaje, Recursos
 from turnos_bot.identidad import repositorio
 from turnos_bot.identidad.calendario import limpiar_calendario_de
 from turnos_bot.identidad.repositorio import EndCustomer
@@ -189,6 +190,13 @@ async def _paso_nombre(ctx: ContextoMensaje) -> None:
     ctx.responder(TEXTO_REGISTRADO)
 
 
+def _evento_de_borrado(tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> AccionPosterior:
+    async def accion(_recursos: Recursos) -> None:
+        eventos.borrado_datos(tenant_id, ficha_id)
+
+    return accion
+
+
 async def _paso_confirmar_borrado(ctx: ContextoMensaje) -> None:
     m = ctx.mensaje
     texto = normalizar(m.texto)
@@ -199,7 +207,9 @@ async def _paso_confirmar_borrado(ctx: ContextoMensaje) -> None:
             ctx.responder(TEXTO_SIN_DATOS)
             return
         await repositorio.anonimizar(ctx.conn, cliente.id, m.canal, m.usuario_id)
-        # Lo de Google Calendar no se puede revertir: recién después del commit de la anonimización (§3.5).
+        # El evento y lo de Google Calendar (que no se puede revertir) van recién después del commit de la anonimización
+        # (§3.5): un borrado que se revirtió no deja evento.
+        ctx.despues_del_commit(_evento_de_borrado(ctx.tenant_id, cliente.id))
         ctx.despues_del_commit(limpiar_calendario_de(ctx.tenant_id, cliente.id))
         ctx.terminar_sesion()
         ctx.responder(TEXTO_BORRADO)  # sin end_customer_id: no deja fila de notificación ligada al cliente

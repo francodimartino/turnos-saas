@@ -20,10 +20,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from jobs_comun import Checkin, instancia_unica
+from jobs_comun import Checkin, eventos, instancia_unica
 from jobs_comun import ejecutar_con_monitor as monitor_cron
 from platform_admin import BorrarLogo, ReportadorErrores, ResultadoPurga, purgar_tenants_vencidos
 from platform_admin.auth_admin import ClienteAuthEliminacion
+from platform_admin.purga import ESTADO_PURGED, PASO_CALENDAR, PASO_CUENTAS, PASO_LOGO
 from platform_calendar import (
     ConfigGoogle,
     EventoNoLimpiado,
@@ -82,6 +83,29 @@ def exit_code(resultado: ResultadoPurga | ResultadoJob) -> int:
 def log_paso_purga(evento: str, **campos: Any) -> None:
     """`log_paso` de la cascada: el evento obligatorio `tenant_purge_step` (§6.3), que rechaza campos de PII."""
     log_evento_obligatorio(evento, **campos)
+
+
+# El paso de la purga que habla con un servicio externo -> (integración, motivo) de su `fallo_integracion`.
+_INTEGRACION_DEL_PASO = {
+    PASO_CALENDAR: ("google_calendar", "no_disponible"),
+    PASO_CUENTAS: ("supabase_auth", "no_disponible"),
+    PASO_LOGO: ("almacenamiento", "no_disponible"),
+}
+
+
+def eventos_de_la_purga(purga: ResultadoPurga) -> None:
+    """Un `borrado_datos` por negocio (hecho, o fallido con el paso que cortó la cascada) y, si el paso que falló habla
+    con un servicio externo, su `fallo_integracion`. Solo ids de negocio: nunca datos del negocio ni de su gente."""
+    for t in purga.tenants:
+        if t.estado == ESTADO_PURGED:
+            eventos.borrado_datos(t.tenant_id, hecho=True)
+            continue
+        eventos.borrado_datos(t.tenant_id, hecho=False, motivo=f"paso_{t.paso_fallido}" if t.paso_fallido else "purga")
+        if t.paso_fallido in _INTEGRACION_DEL_PASO:
+            integracion, motivo = _INTEGRACION_DEL_PASO[t.paso_fallido]
+            eventos.fallo_integracion(t.tenant_id, integracion, motivo)
+    if purga.error_listado or purga.error_poda:
+        eventos.fallo_integracion(None, "base_de_datos", "listado_o_poda")
 
 
 class _CalendarioSinConfigurar:
@@ -148,7 +172,7 @@ async def ejecutar(
     borrar_logo: BorrarLogo,
 ) -> ResultadoPurga:
     """Una corrida de la purga con el pool de `purge_job`, el log obligatorio y el reportador inyectados."""
-    return await purgar_tenants_vencidos(
+    purga = await purgar_tenants_vencidos(
         pool,
         cliente_auth,
         fabrica_calendario,
@@ -157,6 +181,8 @@ async def ejecutar(
         reportador=reportador,
         log_paso=log_paso_purga,
     )
+    eventos_de_la_purga(purga)
+    return purga
 
 
 async def ejecutar_job(
@@ -195,7 +221,12 @@ async def ejecutar_job_unico(
     async with instancia_unica(pool, NOMBRE_JOB) as unica:
         if not unica:
             log.info("job_omitido", extra={"job": NOMBRE_JOB, "motivo": "otra_instancia_en_curso"})
+            eventos.ejecucion_job(NOMBRE_JOB, ok=True, motivo=eventos.MOTIVO_OMITIDO)
             return ResultadoJob(ResultadoPurga(tenants=(), mensajes_podados=None), ResultadoLimpiezas(), omitido=True)
-        return await ejecutar_job(
+        resultado = await ejecutar_job(
             pool, cliente_auth, fabrica_calendario, reportador, config_reintento, borrar_logo=borrar_logo
         )
+        if not resultado.ancla_ok:
+            eventos.fallo_integracion(None, "base_de_datos", "anclaje_de_cadenas")
+        eventos.ejecucion_job(NOMBRE_JOB, ok=resultado.ok, motivo=None if resultado.ok else eventos.MOTIVO_CON_FALLOS)
+        return resultado

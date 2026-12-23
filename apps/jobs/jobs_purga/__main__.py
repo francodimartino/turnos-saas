@@ -23,6 +23,7 @@ import sys
 
 import httpx
 import sentry_sdk
+from jobs_comun import eventos
 from platform_admin import ReportadorSentry
 from platform_auth import SupabaseAuthAdmin
 from platform_tenancy import crear_pool
@@ -32,6 +33,7 @@ from turnos_observabilidad import configurar_logging, iniciar_sentry
 from jobs_purga.logos import borrador_desde_entorno
 from jobs_purga.proceso import (
     CRON_POR_DEFECTO,
+    NOMBRE_JOB,
     ResultadoJob,
     config_google_desde_entorno,
     ejecutar_con_monitor,
@@ -87,6 +89,7 @@ def main() -> int:
         )
     except Exception as error:  # noqa: BLE001 - cualquier caída del job: reportar y salir con error
         log.error("job_purga_caido", extra={"motivo": type(error).__name__})
+        eventos.ejecucion_job(NOMBRE_JOB, ok=False, motivo=eventos.MOTIVO_CAIDO)
         sentry_sdk.capture_exception(error)
         codigo = 1
     sentry_sdk.flush(timeout=5)

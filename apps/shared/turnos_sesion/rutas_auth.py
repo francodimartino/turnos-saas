@@ -22,6 +22,9 @@ cuentan). Con Turnstile activo, el login exige `turnstile_token` (400 `turnstile
 `turnstile_no_disponible` si Cloudflare no responde: falla cerrado). El rechazo ocurre antes de llamar a Supabase
 Auth. Nada de esto loguea email, IP ni token.
 
+Eventos de seguridad (`turnos_sesion.eventos`): el login (ok, fallido, límite de intentos, Turnstile), el segundo factor
+y las fallas de Supabase Auth y de Turnstile dejan su evento, una vez por hecho y sin datos personales.
+
 Auditoría: login ok, alta y verificación de MFA, código TOTP inválido, refresh y logout dejan una fila
 (`auth_login_succeeded`, `auth_mfa_enrolled`, `auth_mfa_verified`, `auth_mfa_failed`, `auth_session_refreshed`,
 `auth_logged_out`) con la identidad conocida; la metadata lleva solo códigos genéricos (nunca email, password, IP ni
@@ -55,6 +58,7 @@ from turnos_supabase_proxy import (
     TokensSesion,
 )
 
+from . import eventos
 from .cookies import CookiesSesion, respuesta_sesion_vencida
 from .dependencias import dependencias_de
 from .respuestas_auth import EnrolarMFAOut, MFAVerificadaOut, RefrescoOut, SesionOut, SiguientePasoOut
@@ -137,14 +141,28 @@ def _demasiados_intentos(espera_seg: float, motivo: str) -> HTTPException:
     )
 
 
-def limitar_ip(request: Request) -> str:
-    """Cuenta un intento de la IP real; 429 si la agotó. Devuelve la IP (para Turnstile)."""
+def _ip_del_evento(request: Request) -> str | None:
+    return eventos.ip_de(request, servicios_de(request).config_ip)
+
+
+def _limitar_ip(request: Request, al_agotarse: Callable[[Request], None]) -> str:
     s = servicios_de(request)
     ip = ip_real(request, s.config_ip)
     resultado = s.por_ip.intentar(ip)
     if not resultado.permitido:
+        al_agotarse(request)
         raise _demasiados_intentos(resultado.espera_seg, "ip")
     return ip
+
+
+def limitar_ip(request: Request) -> str:
+    """Cuenta un intento de la IP real; 429 si la agotó (`login_fallido`). Devuelve la IP (para Turnstile)."""
+    return _limitar_ip(request, lambda r: eventos.login_fallido("limite_ip", _ip_del_evento(r)))
+
+
+def _limitar_ip_mfa(request: Request) -> str:
+    """Lo mismo para el segundo factor: agotar el límite es un `mfa_fallido`."""
+    return _limitar_ip(request, lambda r: eventos.mfa_fallido("limite_ip", _ip_del_evento(r)))
 
 
 def _limitar_ip_refresco(request: Request) -> None:
@@ -158,6 +176,7 @@ async def exigir_turnstile(request: Request, token: str | None, ip: str) -> None
     try:
         valido = await servicios_de(request).turnstile.verificar(token, ip)
     except TurnstileNoDisponible:
+        eventos.fallo_integracion("turnstile", "no_disponible")
         raise HTTPException(
             status_code=503,
             detail={
@@ -167,6 +186,7 @@ async def exigir_turnstile(request: Request, token: str | None, ip: str) -> None
             headers={"Retry-After": "5"},
         ) from None
     if not valido:
+        eventos.login_fallido("turnstile_invalido", _ip_del_evento(request))
         raise HTTPException(
             status_code=400,
             detail={"codigo": "turnstile_invalido", "mensaje": "No pudimos verificar que sos una persona."},
@@ -211,6 +231,21 @@ def _identidad_para_audit(s: ServiciosAuth, accion: str, access_token: str) -> t
         return True, None
 
 
+def identidad_del_ingreso(request: Request, tokens: TokensSesion) -> IdentidadJWT | None:
+    """Quién es el dueño de la sesión recién emitida, para sus eventos; `None` si el token no verifica."""
+    try:
+        return servicios_de(request).verificador.verificar(tokens.access_token)
+    except ErrorAuth:
+        return None
+
+
+def evento_de_ingreso(request: Request, tokens: TokensSesion, recurso: str, motivo: str | None = None) -> None:
+    """Emite `login_ok` de la sesión recién emitida (un token que no verifica ya falló antes, en `siguiente_paso`)."""
+    identidad = identidad_del_ingreso(request, tokens)
+    if identidad is not None:
+        eventos.login_ok(identidad, _ip_del_evento(request), recurso=recurso, motivo=motivo)
+
+
 async def auditar_con_tokens(
     request: Request, accion: str, tokens: TokensSesion, metadata: dict[str, Any] | None = None
 ) -> None:
@@ -244,23 +279,32 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     # El límite por email cuenta solo los fallos por credenciales y se consulta antes de validarlas.
     bloqueo = s.por_email.consultar(datos.email)
     if not bloqueo.permitido:
+        # Todavía no hay usuario: el actor es el email que se intentó (seudonimizado).
+        eventos.login_fallido("limite_email", _ip_del_evento(request), email=datos.email)
         raise _demasiados_intentos(bloqueo.espera_seg, "email")
     try:
         tokens = await s.cliente.login_password(datos.email, datos.password)
     except ErrorSupabaseAuth as e:
         if isinstance(e, CredencialesInvalidas):
             s.por_email.intentar(datos.email)
+        if not isinstance(e, AuthNoDisponible):  # la caída de Supabase Auth la emite el manejador de errores de la app
+            eventos.login_fallido(e.codigo, _ip_del_evento(request), email=datos.email)
         if s.login_fallido:
             await s.login_fallido(e.codigo, e)
         raise
     try:
         paso = siguiente_paso(request, tokens)
     except HTTPException:
+        request.scope[eventos.CLAVE_SIN_EVENTO_DE_DENEGACION] = True  # ya es un `login_fallido`
+        eventos.login_fallido(
+            s.codigo_sin_acceso, _ip_del_evento(request), identidad=identidad_del_ingreso(request, tokens)
+        )
         if s.login_fallido:
             await s.login_fallido(s.codigo_sin_acceso, None)
         raise
     cuerpo = {**paso, "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
+    evento_de_ingreso(request, tokens, eventos.RECURSO_SESION, paso["siguiente_paso"])
     await auditar_con_tokens(request, AUDIT_LOGIN_OK, tokens, {"siguiente_paso": paso["siguiente_paso"]})
     return cuerpo
 
@@ -281,7 +325,7 @@ async def enrolar_mfa(
     return {"factor_id": e.factor_id, "qr_code": e.qr_code, "secret": e.secret, "uri": e.uri}
 
 
-@router.post("/mfa/verificar", dependencies=[Depends(limitar_ip)], response_model=MFAVerificadaOut)
+@router.post("/mfa/verificar", dependencies=[Depends(_limitar_ip_mfa)], response_model=MFAVerificadaOut)
 async def verificar_mfa(
     datos: VerificarMFAIn,
     request: Request,
@@ -295,11 +339,13 @@ async def verificar_mfa(
         # A diferencia del login fallido, acá el actor ya está identificado (pasó la contraseña): el intento va al
         # audit, sin el código ni el factor.
         await s.auditar(AUDIT_MFA_FALLIDO, sesion_mfa, {"codigo": e.codigo})
+        eventos.mfa_fallido(e.codigo, _ip_del_evento(request), sesion=sesion_mfa)
         raise
     # La sesión sigue siendo la del login: conserva cuándo empezó (si no hay marca, empieza ahora).
     marca = s.cookies.marca_de(request.cookies.get(s.cookies.actividad))
     s.cookies.poner(respuesta, tokens, marca=marca)
     await s.auditar(AUDIT_MFA_VERIFICADO, sesion_mfa, None)
+    evento_de_ingreso(request, tokens, eventos.RECURSO_MFA)
     return {"siguiente_paso": "listo", "expira_en": tokens.expires_in}
 
 

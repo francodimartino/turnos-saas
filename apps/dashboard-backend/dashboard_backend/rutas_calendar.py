@@ -57,6 +57,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import error_http, http_desde_error_auth, no_encontrado
 
 from dashboard_backend import conexion_calendar as calendar
+from dashboard_backend import eventos
 from dashboard_backend.dependencias import (
     Transaccion,
     con_transaccion,
@@ -86,6 +87,12 @@ _HTTP_POR_RESULTADO = {
     "google_rechazo": 502,
     "google_no_disponible": 503,
     "no_guardado": 503,
+}
+# Los resultados que son una falla de lo que está detrás (no una decisión de la persona): (integración, motivo).
+_FALLAS_DE_INTEGRACION = {
+    "google_rechazo": ("google_calendar", "google_rechazo"),
+    "google_no_disponible": ("google_calendar", "no_disponible"),
+    "no_guardado": ("base_de_datos", "no_guardado"),
 }
 _MENSAJES = {
     "state_invalido": "El enlace de conexión no es válido o venció. Volvé a iniciar la conexión.",
@@ -186,6 +193,8 @@ async def callback_json(datos: CuerpoCallback, request: Request, identidad: Iden
         )
     except ErrorConfiguracionCalendar:
         raise _no_configurado() from None
+    if resultado in _FALLAS_DE_INTEGRACION:
+        eventos.fallo_integracion(identidad.tenant_id, *_FALLAS_DE_INTEGRACION[resultado])
     if resultado != "ok":
         raise error_http(_HTTP_POR_RESULTADO[resultado], resultado, _MENSAJES[resultado])
     return {"resultado": resultado, "profesional_id": str(profesional)}
