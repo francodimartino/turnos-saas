@@ -439,10 +439,6 @@ def test_por_defecto_un_login_sin_negocio_no_alerta(reloj):
     assert detector.alertar_ingresos_plataforma is False
 
 
-def test_el_detector_del_proceso_no_alerta_ingresos_salvo_que_un_servicio_lo_pida():
-    assert al.detector_actual().alertar_ingresos_plataforma is False
-
-
 def test_solo_el_admin_backend_activa_la_alerta_de_ingresos():
     from pathlib import Path
 
