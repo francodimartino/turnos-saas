@@ -6,6 +6,15 @@ origen/cookie > rutas.
 Así la 413 también lleva los headers de seguridad y los de CORS.
 """
 
+from .destinos import (
+    HOSTS_EXTERNOS_FIJOS,
+    DestinoProhibido,
+    TransporteSeguro,
+    es_host_de_supabase,
+    ip_prohibida,
+    validar_destino,
+    validar_url,
+)
 from .middleware import (
     LIMITE_BODY_POR_DEFECTO,
     VARIABLE_LIMITE_BODY,
@@ -16,6 +25,13 @@ from .middleware import (
 from .origen import ConfigOrigen, MiddlewareOrigenVerificado
 
 __all__ = [
+    "HOSTS_EXTERNOS_FIJOS",
+    "DestinoProhibido",
+    "TransporteSeguro",
+    "es_host_de_supabase",
+    "ip_prohibida",
+    "validar_destino",
+    "validar_url",
     "ConfigOrigen",
     "MiddlewareOrigenVerificado",
     "LIMITE_BODY_POR_DEFECTO",
