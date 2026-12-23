@@ -20,6 +20,12 @@ Qué NO filtra:
 - Identificadores opacos (uuid, ids internos): no son PII por sí mismos. Los uuid canónicos
   (con guiones) se saltean por completo: sus grupos de dígitos no se enmascaran como teléfono.
 
+Claves de credencial en dicts (`es_clave_credencial`, cualquier nivel, sin distinguir mayúsculas): se quita la clave
+cuyo nombre termina en `token` (`access_token`, `refresh_token`, `accessToken`) o contiene `secret`, `password`,
+`contrasena`, `authorization`, `cookie`, `api_key`, `private_key`, `credential` o `bearer`. No se quitan los
+metadatos de la lista `CLAVES_CREDENCIAL_EXCEPCIONES` (`token_type`, `expires_in`, `tokens_usados`...). Esto
+es aparte de `PII_CAMPOS`: `log_evento_obligatorio` solo rechaza PII, no credenciales.
+
 Credenciales (también en `limpiar_texto`, por lo que aplican a logs y a Sentry, breadcrumbs de httpx
 incluidos): el token de la Bot API de Telegram en `/bot<id>:<hash>/` y los valores de `access_token`,
 `refresh_token`, `id_token`, `client_secret`, `code` y `token` en querystrings o cuerpos JSON, y
@@ -55,6 +61,46 @@ MARCA_FILTRADO = "[filtrado]"
 
 _CANDIDATO = re.compile(r"(?<!\d)\+?\d[\d\s().-]{6,}\d(?!\d)")
 _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+# Claves con forma de credencial (se quitan de los dicts de logs y Sentry, en cualquier nivel). Criterio acotado:
+# - nombre que TERMINA en token (`access_token`, `refresh_token`, `id_token`, `x-csrf-token`, `accessToken`), con `_`,
+#   `-` o mayúscula antes de "token", o que sea exactamente `token`;
+# - nombre que CONTIENE secret, passw(or)d, contrasena, authorization, cookie, api_key (con `-`, `_` o espacio),
+#   private_key, credential o bearer.
+# No se quitan por contener la palabra a secas los metadatos que no son secretos (lista de excepciones), p. ej.
+# `token_type`, `expires_in`, `tokens_usados`. Se comparan sin distinguir mayúsculas.
+_CLAVE_CREDENCIAL = re.compile(
+    r"secret|passw(or)?d|contrasena|authorization|cookie|api[-_ ]?key|private[-_ ]?key|credential|bearer"
+)
+_SUFIJO_TOKEN = re.compile(r"(^|[-_ ])token$", re.IGNORECASE)
+_TOKEN_CAMEL = re.compile(r"[a-z0-9]Token$")
+CLAVES_CREDENCIAL_EXCEPCIONES = frozenset(
+    {
+        "token_type",
+        "token-type",
+        "tokentype",
+        "expires_in",
+        "tokens_usados",
+        "token_endpoint",
+        "token_uri",
+        "secret_name",
+    }
+)
+
+
+def es_clave_credencial(clave: object) -> bool:
+    """Si `clave` (de un dict) lleva una credencial y su valor hay que quitar. No cubre PII: ver `es_campo_pii`."""
+    if not isinstance(clave, str):
+        return False
+    minuscula = clave.lower()
+    if minuscula in CLAVES_CREDENCIAL_EXCEPCIONES:
+        return False
+    return (
+        _SUFIJO_TOKEN.search(clave) is not None
+        or _TOKEN_CAMEL.search(clave) is not None
+        or _CLAVE_CREDENCIAL.search(minuscula) is not None
+    )
 
 
 def es_campo_pii(clave: object) -> bool:
@@ -137,7 +183,11 @@ def _limpiar(valor: Any, nivel: int, en_curso: set[int]) -> Any:
         en_curso.add(id(valor))
         try:
             if isinstance(valor, dict):
-                return {k: _limpiar(v, nivel + 1, en_curso) for k, v in valor.items() if not es_campo_pii(k)}
+                return {
+                    k: _limpiar(v, nivel + 1, en_curso)
+                    for k, v in valor.items()
+                    if not es_campo_pii(k) and not es_clave_credencial(k)
+                }
             if isinstance(valor, list):
                 return [_limpiar(v, nivel + 1, en_curso) for v in valor]
             return tuple(_limpiar(v, nivel + 1, en_curso) for v in valor)
