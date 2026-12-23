@@ -508,6 +508,15 @@ async def test_el_aviso_se_encola_en_la_misma_transaccion_del_cambio_y_antes_del
     assert "COMMIT" not in sentencias[cambio:posicion]  # misma transacción que el cambio
 
 
+async def test_el_aviso_del_panel_lleva_origen_panel():
+    app, conn, _, _ = app_turnos()
+    fila = _turno(conn, status="confirmed", pending_expires_at=None)
+    r = await http(app).post(f"/turnos/{fila['id']}/mover", json={"start_at": NUEVO_INICIO.isoformat()}, headers=_h())
+    assert r.status_code == 200, r.text
+    ((_, args),) = _outbox(conn, "enqueue_notification")
+    assert args[5] == "panel"
+
+
 async def test_mover_encola_el_aviso_con_el_nuevo_horario_en_la_misma_transaccion():
     app, conn, _, _ = app_turnos()
     fila = _turno(conn, status="confirmed", pending_expires_at=None)

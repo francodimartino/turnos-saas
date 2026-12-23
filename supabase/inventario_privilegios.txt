@@ -13,6 +13,7 @@ bot_service | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_cu
 bot_service | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
 bot_service | funcion | public.encolar_aviso_negocio(p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
 bot_service | funcion | public.enqueue_notification(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
+bot_service | funcion | public.enqueue_notification_con_origen(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer, p_origen text) | EXECUTE
 bot_service | funcion | public.find_dormant_end_customer(p_channel text, p_channel_user_id text) | EXECUTE
 bot_service | funcion | public.find_integration(p_integration_type text, p_professional_id uuid) | EXECUTE
 bot_service | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
@@ -49,6 +50,7 @@ dashboard_service | funcion | public.consume_oauth_state_nonce(p_nonce text, p_e
 dashboard_service | funcion | public.delete_professional_integration(p_professional_id uuid) | EXECUTE
 dashboard_service | funcion | public.encolar_aviso_negocio(p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
 dashboard_service | funcion | public.enqueue_notification(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
+dashboard_service | funcion | public.enqueue_notification_con_origen(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer, p_origen text) | EXECUTE
 dashboard_service | funcion | public.find_integration(p_integration_type text, p_professional_id uuid) | EXECUTE
 dashboard_service | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
 dashboard_service | funcion | public.get_tenant_staff_identity(p_tenant_id uuid) | EXECUTE
@@ -160,6 +162,7 @@ web_reservas | esquema | public | USAGE
 web_reservas | funcion | public.anonymize_end_customer(p_id uuid) | EXECUTE
 web_reservas | funcion | public.encolar_aviso_negocio(p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
 web_reservas | funcion | public.enqueue_notification(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
+web_reservas | funcion | public.enqueue_notification_con_origen(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer, p_origen text) | EXECUTE
 web_reservas | funcion | public.reclamar_clave_reserva_web(p_end_customer_id uuid, p_clave text, p_huella text, p_booking_id uuid) | EXECUTE
 web_reservas | funcion | public.registrar_pedido_codigo_global(p_email_hash text, p_limite integer) | EXECUTE
 web_reservas | funcion | public.release_expired_pending_overlaps(p_professional_id uuid, p_range tstzrange) | EXECUTE
