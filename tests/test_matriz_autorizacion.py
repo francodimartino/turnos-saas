@@ -26,6 +26,13 @@ from typing import Any
 import asyncpg
 import httpx
 import pytest
+from admin_backend.tests.soporte import ORIGEN as ORIGEN_ADMIN
+from admin_backend.tests.soporte import ConnFalsa as ConnAdmin
+from admin_backend.tests.soporte import PoolFalso as PoolAdmin
+from admin_backend.tests.soporte import app_de_prueba as app_admin
+from admin_backend.tests.soporte import http as http_admin
+from admin_backend.tests.soporte import sesion_json as sesion_json_admin
+from admin_backend.tests.soporte import token as token_admin
 from dashboard_backend.tests.soporte import ORIGEN as ORIGEN_PANEL
 from dashboard_backend.tests.soporte import ConnFalsa as ConnPanel
 from dashboard_backend.tests.soporte import PoolFalso, config_prueba, sesion_json
@@ -33,7 +40,7 @@ from dashboard_backend.tests.soporte import app_de_prueba as app_panel
 from dashboard_backend.tests.soporte import http as http_panel
 from dashboard_backend.tests.soporte import token as token_panel
 from fastapi import FastAPI
-from platform_auth import ErrorInvitacion, Permiso
+from platform_auth import ErrorFactoresMfa, ErrorInvitacion, Permiso
 from soporte_matriz_autorizacion import (
     CODIGOS_DE_RECHAZO,
     ROLES,
@@ -48,6 +55,9 @@ from soporte_matriz_autorizacion import (
     sin_datos,
 )
 from turnos_almacenamiento import ClienteAlmacenamiento
+from turnos_bot import crear_app as crear_app_bot
+from turnos_bot.tests.conftest import PoolFalso as PoolBot
+from turnos_bot.tests.conftest import update as update_telegram
 from turnos_email import ErrorEmail
 from turnos_proteccion_login import ConfigIp, TurnstileNoDisponible
 from web_backend import cookie_sesion
@@ -361,9 +371,268 @@ class ServicioWeb:
         )
 
 
+class _ConnAdmin(ConnAdmin):
+    """Conexión del admin: la base se cae (toda consulta levanta `falla`) o rechaza el dato con un `check`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.falla: BaseException | None = None
+        self.rechaza_datos = False
+
+    async def execute(self, sql, *args):
+        if self.falla is not None:
+            raise self.falla
+        return await super().execute(sql, *args)
+
+    async def fetch(self, sql, *args):
+        if self.falla is not None:
+            raise self.falla
+        return []
+
+    async def fetchval(self, sql, *args):
+        if self.falla is not None:
+            raise self.falla
+        return await super().fetchval(sql, *args)
+
+    async def fetchrow(self, sql, *args):
+        if self.falla is not None:
+            raise self.falla
+        fila = await super().fetchrow(sql, *args)
+        escribe = sql.lstrip().lower().startswith(("insert", "update", "delete"))
+        if fila is None and escribe and self.rechaza_datos:
+            raise asyncpg.exceptions.CheckViolationError("el dato no cumple la restricción")
+        return fila
+
+
+class _AuthAdminDeFactores:
+    """Auth Admin API de prueba: invitaciones y factores TOTP; todo falla si `falla` está puesto."""
+
+    def __init__(self) -> None:
+        self.falla = False
+
+    async def invitar(self, email, nombre=None):
+        if self.falla:
+            raise ErrorInvitacion("el proveedor no responde", reintentable=True)
+        return uuid.uuid4()
+
+    async def listar_factores_totp(self, auth_user_id):
+        if self.falla:
+            raise ErrorFactoresMfa("el proveedor no responde")
+        return []
+
+    async def eliminar_factor(self, auth_user_id, factor_id):
+        if self.falla:
+            raise ErrorFactoresMfa("el proveedor no responde")
+        return False
+
+
+class ServicioAdmin:
+    nombre = "admin-backend"
+    FALLAS = ("base", "proveedor_de_auth", "auth_admin")
+
+    def __init__(self) -> None:
+        pool = PoolAdmin()
+        pool.conn = _ConnAdmin()
+        self.pool = pool
+        self.pool_readonly = PoolAdmin()
+        self.pool_readonly.conn = _ConnAdmin()
+        self.auth_admin = _AuthAdminDeFactores()
+        self.app, self.supabase, _ = app_admin(pool=pool, pool_readonly=self.pool_readonly, auth_admin=self.auth_admin)
+        self.supabase.responder("POST", "/auth/v1/token", 200, sesion_json_admin())
+        self.negocio = "A"
+
+    def llamadas(self, entrada: dict) -> list[Llamada]:
+        return [
+            Llamada("anonimo", "anonimo"),
+            Llamada("staff_de_un_negocio", "staff"),
+            Llamada("owner_de_un_negocio", "owner"),
+            Llamada("admin_sin_segundo_factor", "admin_aal1"),
+            Llamada("admin_con_segundo_factor", "admin_aal2"),
+        ]
+
+    @contextmanager
+    def base_que_rechaza_datos(self):
+        self.pool.conn.rechaza_datos = self.pool_readonly.conn.rechaza_datos = True
+        try:
+            yield
+        finally:
+            self.pool.conn.rechaza_datos = self.pool_readonly.conn.rechaza_datos = False
+
+    def valores_base(self) -> dict[str, str]:
+        return {}
+
+    @contextmanager
+    def con_falla(self, tipo: str):
+        """Mientras dura el bloque, la dependencia `tipo` falla."""
+        if tipo == "base":
+            self.pool.conn.falla = self.pool_readonly.conn.falla = OSError("conexión cortada")
+        elif tipo == "proveedor_de_auth":
+            self.supabase.fallar_red("POST", "/auth/v1/token")
+            self.supabase.fallar_red("POST", "/auth/v1/factors")
+            self.supabase.fallar_red("POST", "/auth/v1/verify")
+            self.supabase.fallar_red("POST", "/auth/v1/logout")
+        elif tipo == "auth_admin":
+            self.auth_admin.falla = True
+        try:
+            yield
+        finally:
+            self.pool.conn.falla = self.pool_readonly.conn.falla = None
+            self.auth_admin.falla = False
+            self.supabase.responder("POST", "/auth/v1/token", 200, sesion_json_admin())
+            for ruta in ("/auth/v1/factors", "/auth/v1/verify", "/auth/v1/logout"):
+                self.supabase.rutas.pop(("POST", ruta), None)
+
+    async def cabeceras_de(self, llamada: Llamada, entrada: dict) -> dict:
+        # Una IP distinta por pedido: los topes de intentos por IP no deben mezclar un caso con el otro.
+        cabeceras = {"Origin": ORIGEN_ADMIN, "CF-Connecting-IP": f"198.51.100.{secrets.randbelow(250) + 1}"}
+        self.pool.conn.es_admin = True
+        if llamada.rol == "anonimo":
+            return cabeceras
+        credenciales = {
+            "staff": {"is_platform_admin": False, "tenant_id": uuid.uuid4(), "aal": "aal1"},
+            "owner": {"is_platform_admin": False, "tenant_id": uuid.uuid4(), "is_owner": True, "aal": "aal2"},
+            "admin_aal1": {"aal": "aal1"},
+            "admin_aal2": {"aal": "aal2"},
+        }[llamada.rol]
+        jwt = token_admin(user_id=uuid.uuid4(), **credenciales)
+        cabeceras["Authorization"] = f"Bearer {jwt}"
+        return cabeceras
+
+    async def llamar(
+        self,
+        llamada: Llamada,
+        clave: str,
+        entrada: dict,
+        valores: dict[str, str] | None = None,
+        *,
+        cabeceras: dict | None = None,
+        pedido: dict | None = None,
+    ) -> httpx.Response:
+        cabeceras = cabeceras or await self.cabeceras_de(llamada, entrada)
+        pedido = pedido or pedido_de(self.app, clave, valores or {}, entrada.get("cuerpo"))
+        return await http_admin(self.app).request(
+            clave.split(" ", 1)[0],
+            pedido["url"],
+            params=pedido["params"],
+            json=pedido.get("json"),
+            content=pedido.get("contenido"),
+            headers={**cabeceras, **({"Content-Type": "application/json"} if pedido.get("contenido") else {})},
+        )
+
+
+CABECERA_SECRETO = "X-Telegram-Bot-Api-Secret-Token"  # noqa: S105 - nombre de una cabecera HTTP, no un secreto
+CLAVE_DEL_WEBHOOK = "clave-" + uuid.uuid4().hex
+
+
+class _PoolBot(PoolBot):
+    """Pool del bot: la base se cae (resolver el negocio y abrir una conexión levantan `falla`)."""
+
+    def __init__(self, tenant_id, secret_json) -> None:
+        super().__init__(tenant_id, secret_json)
+        self.falla: BaseException | None = None
+
+    def acquire(self):
+        if self.falla is not None:
+            raise self.falla
+        return super().acquire()
+
+    async def fetchrow(self, sql: str, *args):
+        if self.falla is not None:
+            raise self.falla
+        return await super().fetchrow(sql, *args)
+
+
+class ServicioBot:
+    nombre = "bot"
+    FALLAS = ("base", "pool")
+
+    def __init__(self) -> None:
+        self.token = f"{secrets.randbelow(10**9)}:{secrets.token_urlsafe(24)}"
+        self.secreto = secrets.token_urlsafe(48)
+        self.pool = _PoolBot(uuid.uuid4(), json.dumps({"bot_token": self.token, "webhook_secret": self.secreto}))
+        cliente = httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ok": True})))
+        self.app = crear_app_bot(pool=self.pool, cliente_http=cliente)
+        self.negocio = "A"
+
+    def llamadas(self, entrada: dict) -> list[Llamada]:
+        return [
+            Llamada("sin_secreto", "anonimo"),
+            Llamada("secreto_incorrecto", "anonimo"),
+            Llamada("secreto_correcto", "con_secreto"),
+        ]
+
+    @contextmanager
+    def base_que_rechaza_datos(self):
+        yield  # el doble del bot no devuelve filas sueltas: no hay un dato que la base pueda rechazar
+
+    def valores_base(self) -> dict[str, str]:
+        return {"webhook_key": CLAVE_DEL_WEBHOOK}
+
+    @contextmanager
+    def con_falla(self, tipo: str):
+        """Mientras dura el bloque, la dependencia `tipo` falla."""
+        self.pool.falla = OSError("conexión cortada") if tipo == "base" else TimeoutError("sin conexiones")
+        try:
+            yield
+        finally:
+            self.pool.falla = None
+
+    def casos_extra(self, clave: str) -> list[tuple[str, dict]]:
+        """Lo que el esquema de la ruta no expresa: el cuerpo del update es libre y la clave, cualquier texto."""
+        cuerpos = {
+            "cuerpo_vacio": b"",
+            "cuerpo_que_no_es_json": b"no es json {",
+            "cuerpo_nulo": b"null",
+            "cuerpo_lista": b"[]",
+            "cuerpo_con_tipos_cambiados": json.dumps({"update_id": "x", "message": 5}).encode(),
+            "cuerpo_anidado_hasta_desbordar": b"[" * 100_000 + b"]" * 100_000,
+            "cuerpo_con_texto_enorme": json.dumps(update_telegram(texto="x" * 5000)).encode(),
+            "cuerpo_con_bytes_invalidos": b"\xff\xfe\x00",
+        }
+        base = {"url": f"/api/bot/telegram/{CLAVE_DEL_WEBHOOK}", "params": None, "json": None}
+        casos = [(nombre, {**base, "contenido": c}) for nombre, c in cuerpos.items()]
+        for claves in ("%00", "x" * 500, "../../etc/passwd", "ÑANDÚ", "a b", "1; drop table tenants"):
+            casos.append((f"clave_{claves[:12]}", {**base, "url": f"/api/bot/telegram/{claves}", "contenido": b"{}"}))
+        return casos
+
+    async def cabeceras_de(self, llamada: Llamada, entrada: dict) -> dict:
+        if llamada.quien == "secreto_incorrecto":
+            return {CABECERA_SECRETO: secrets.token_urlsafe(48)}
+        if llamada.rol == "con_secreto":
+            return {CABECERA_SECRETO: self.secreto}
+        return {}
+
+    async def llamar(
+        self,
+        llamada: Llamada,
+        clave: str,
+        entrada: dict,
+        valores: dict[str, str] | None = None,
+        *,
+        cabeceras: dict | None = None,
+        pedido: dict | None = None,
+    ) -> httpx.Response:
+        cabeceras = cabeceras if cabeceras is not None else await self.cabeceras_de(llamada, entrada)
+        pedido = pedido or pedido_de(
+            self.app, clave, {"webhook_key": CLAVE_DEL_WEBHOOK, **(valores or {})}, update_telegram()
+        )
+        transporte = httpx.ASGITransport(app=self.app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transporte, base_url="http://bot") as cliente:
+            return await cliente.request(
+                clave.split(" ", 1)[0],
+                pedido["url"],
+                params=pedido["params"],
+                json=pedido.get("json") if pedido.get("contenido") is None else None,
+                content=pedido.get("contenido"),
+                headers={**cabeceras, **({"Content-Type": "application/json"} if pedido.get("contenido") else {})},
+            )
+
+
 SERVICIOS: dict[str, Callable[[], Any]] = {
     "web-backend": ServicioWeb,
     "dashboard-backend": ServicioPanel,
+    "admin-backend": ServicioAdmin,
+    "bot": ServicioBot,
 }
 _EN_USO: dict[str, Any] = {}
 
@@ -491,8 +760,7 @@ CON_ID_EN_LA_RUTA = [
 async def test_un_id_invalido_en_la_ruta_no_termina_en_500(servicio, clave):
     fabrica = _servicio(servicio)
     entrada = endpoints_de_la_matriz(servicio)[clave]
-    propio = "cliente_del_negocio" if servicio == "web-backend" else "owner"
-    quien = next(c for c in fabrica.llamadas(entrada) if c.quien == propio)
+    quien = next(c for c in fabrica.llamadas(entrada) if c.quien == _principal(servicio, entrada).quien)
     nombres = re.findall(r"\{(?!slug\})([^}]+)\}", clave)
     fallas = []
     for invalido in IDS_INVALIDOS:
@@ -513,9 +781,14 @@ SLUGS_LIMITE = ("", "x" * 500, "%00", "../../etc/passwd", "ÑANDÚ", "a b", "-",
 
 
 def _principal(servicio: str, entrada: dict) -> Llamada:
-    """Quien llama con todo en regla: el owner en el panel; en la web el anónimo si es público, si no el cliente."""
+    """Quien llama con todo en regla: el owner en el panel, el admin con segundo factor en el admin, el secreto
+    correcto en el bot; en la web el anónimo si es público, si no el cliente."""
     if servicio == "dashboard-backend":
         return Llamada("owner", "owner")
+    if servicio == "admin-backend":
+        return Llamada("admin_con_segundo_factor", "admin_aal2")
+    if servicio == "bot":
+        return Llamada("secreto_correcto", "con_secreto")
     if "anonimo" in entrada["acceso"]:
         return Llamada("anonimo", "anonimo")
     return Llamada("cliente_del_negocio", "cliente_web")
@@ -557,6 +830,10 @@ async def _recorrer_casos_limite(fabrica, servicio, clave, entrada, quien, cabec
             respuesta = await fabrica.llamar(quien, clave, entrada, cabeceras=cabeceras, pedido=pedido)
             if not es_error_de_dominio(respuesta):
                 fallas.append(f"slug {slug[:20]!r}: {respuesta.status_code} {respuesta.text[:120]}")
+    for nombre, pedido in getattr(fabrica, "casos_extra", lambda _clave: [])(clave):
+        respuesta = await fabrica.llamar(quien, clave, entrada, cabeceras=cabeceras, pedido=pedido)
+        if not es_error_de_dominio(respuesta):
+            fallas.append(f"{nombre}: {respuesta.status_code} {respuesta.text[:120]}")
     # El mismo pedido tres veces a la vez: tampoco hay 500 por repetirlo o por correr juntos.
     if casos:
         pedido = casos[0][1]

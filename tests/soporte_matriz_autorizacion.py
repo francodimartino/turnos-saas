@@ -7,6 +7,9 @@ roles son cuatro:
   - `cliente_web`  cliente final con una sesión vigente (cookie) del negocio de la ruta.
   - `staff`        personal del negocio con sesión vigente; si el endpoint declara `permiso`, solo el que lo tiene.
   - `owner`        dueño del negocio.
+  - `admin_aal1`   administrador de la plataforma que todavía no pasó el segundo factor.
+  - `admin_aal2`   administrador de la plataforma con el segundo factor verificado.
+  - `con_secreto`  quien llama a un webhook con el secreto de la integración; sin secreto o con otro es `anonimo`.
 
 Un endpoint puede declarar además `permiso` (una clave de `platform_auth.Permiso`) y `nota`. Quien no está en `acceso`
 tiene que recibir 401, 403 o 404 y un cuerpo sin datos. Un servicio nuevo se agrega a `contratos/autorizacion.json` y a
@@ -23,7 +26,7 @@ from typing import Any
 
 RAIZ = Path(__file__).resolve().parent.parent
 ARCHIVO = RAIZ / "contratos" / "autorizacion.json"
-ROLES = ("anonimo", "cliente_web", "staff", "owner")
+ROLES = ("anonimo", "cliente_web", "staff", "owner", "admin_aal1", "admin_aal2", "con_secreto")
 CODIGOS_DE_RECHAZO = (401, 403, 404)
 CLAVES_DEL_ERROR_DE_DOMINIO = {"detail"}
 _METODOS = ("get", "post", "put", "patch", "delete")
