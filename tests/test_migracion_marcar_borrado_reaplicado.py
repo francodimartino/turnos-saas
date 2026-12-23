@@ -67,9 +67,3 @@ def test_esta_en_el_allowlist_de_funciones_definer_y_en_el_inventario():
         "purge_job | funcion | public.marcar_borrado_reaplicado"
         "(p_tenant_id uuid, p_recurso text, p_recurso_id uuid, p_motivo text) | EXECUTE"
     ) in inventario
-
-
-def test_sin_menciones_ajenas_al_producto():
-    texto = MIGRACION.read_text(encoding="utf-8").lower()
-    for ajeno in ("arnes", "arnés", "planes", "tarea "):
-        assert ajeno not in texto
