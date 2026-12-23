@@ -260,11 +260,11 @@ describe("cambios de horario pendientes", () => {
       expect(b.cuantas("POST /turnos/t-9/cambio/aprobar")).toBe(1);
     });
 
-    it("422: muestra el mensaje del campo", async () => {
+    it("422 parametros_invalidos: muestra el mensaje fijo", async () => {
       backend([VIGENTE], {
         "POST /turnos/t-9/cambio/rechazar": () => ({
           status: 422,
-          cuerpo: { detail: [{ loc: ["path", "turno_id"], msg: "El identificador no es válido", type: "uuid_parsing" }] },
+          cuerpo: { detail: { codigo: "parametros_invalidos", mensaje: "Los parámetros del pedido no son válidos." } },
         }),
       });
       const u = userEvent.setup();
@@ -272,7 +272,7 @@ describe("cambios de horario pendientes", () => {
       const s = await seccion();
       await u.click(await within(s).findByRole("button", { name: "Rechazar cambio de horario" }));
       await u.click(within(s).getByRole("button", { name: "Confirmar rechazo del cambio" }));
-      expect(await within(s).findByRole("alert")).toHaveTextContent("El identificador no es válido");
+      expect(await within(s).findByRole("alert")).toHaveTextContent("Los parámetros del pedido no son válidos.");
     });
 
     it("un error se limpia al reintentar", async () => {
