@@ -80,12 +80,15 @@ async def test_valores_validos_se_guardan(entorno, settings):  # noqa: F811
 
 
 @pytest.mark.parametrize("clave,valor", INVALIDOS)
-async def test_valor_invalido_es_422_que_nombra_la_clave_y_no_el_valor(entorno, clave, valor):  # noqa: F811
+async def test_valor_invalido_es_422_de_dominio_y_no_repite_el_valor(entorno, clave, valor):  # noqa: F811
     app, conn = entorno
     conn.fila = {"settings": {}}
     r = await _pedir(app, "PATCH", "/local/settings", {"settings": {clave: valor}})
     assert r.status_code == 422, r.text
-    assert clave in r.text
+    detalle = r.json()["detail"]
+    assert set(detalle) == {"codigo", "mensaje"}
+    # Lo rechaza la forma del pedido (`parametros_invalidos`, mensaje fijo) o el dominio del local (nombra la clave).
+    assert detalle["codigo"] == "parametros_invalidos" or clave in detalle["mensaje"]
     assert conn.escrituras() == []
     if isinstance(valor, str) and len(valor) > 5:
         assert valor not in r.text
