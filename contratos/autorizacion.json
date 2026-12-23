@@ -630,6 +630,255 @@
           "nota": "Escalación de privilegios: solo el owner vivo."
         }
       }
+    },
+    "admin-backend": {
+      "endpoints": {
+        "GET /auth/sesion": {
+          "acceso": [
+            "admin_aal2"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /health": {
+          "acceso": [
+            "anonimo",
+            "staff",
+            "owner",
+            "admin_aal1",
+            "admin_aal2"
+          ],
+          "nota": "Estado del servicio, sin datos.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /integraciones/calendar-sin-uso": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /notificaciones/problemas": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /plataforma/audit-log/verificar-cadena": {
+          "acceso": [
+            "admin_aal2"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /settings": {
+          "acceso": [
+            "admin_aal2"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /tenants": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}/audit-log": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}/audit-log/verificar-cadena": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}/facturacion": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}/impersonar/bookings": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}/impersonar/bookings/{booking_id}": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}/impersonar/clientes": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}/impersonar/packs": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}/impersonar/profesionales": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "GET /tenants/{tenant_id}/impersonar/servicios": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "POST /auth/login": {
+          "acceso": [
+            "anonimo",
+            "staff",
+            "owner",
+            "admin_aal1",
+            "admin_aal2"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "Login: la contraseña es la credencial; Turnstile y topes por IP y por email.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
+        "POST /auth/logout": {
+          "acceso": [
+            "anonimo",
+            "staff",
+            "owner",
+            "admin_aal1",
+            "admin_aal2"
+          ],
+          "nota": "Cierra la sesión; sin sesión no hace nada.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "POST /auth/mfa/enrolar": {
+          "acceso": [
+            "admin_aal1",
+            "admin_aal2"
+          ],
+          "nota": "Enrola el segundo factor: acepta aal1.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "POST /auth/mfa/verificar": {
+          "acceso": [
+            "admin_aal1",
+            "admin_aal2"
+          ],
+          "nota": "Verifica el segundo factor: acepta aal1.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
+        "POST /auth/refrescar": {
+          "acceso": [
+            "anonimo",
+            "staff",
+            "owner",
+            "admin_aal1",
+            "admin_aal2"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "La credencial es la cookie de refresco.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ],
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "POST /tenants": {
+          "acceso": [
+            "admin_aal2"
+          ],
+          "dependencias": [
+            "auth_admin"
+          ]
+        },
+        "POST /tenants/{tenant_id}/dar-de-baja": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "POST /tenants/{tenant_id}/levantar-suspension": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "POST /tenants/{tenant_id}/limpiezas-calendar/descartar": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "POST /tenants/{tenant_id}/owner/reset-totp": {
+          "acceso": [
+            "admin_aal2"
+          ],
+          "dependencias": [
+            "auth_admin"
+          ]
+        },
+        "POST /tenants/{tenant_id}/reactivar": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "POST /tenants/{tenant_id}/reenviar-invitacion": {
+          "acceso": [
+            "admin_aal2"
+          ],
+          "dependencias": [
+            "auth_admin"
+          ]
+        },
+        "POST /tenants/{tenant_id}/slug": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "POST /tenants/{tenant_id}/suspender": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "PUT /settings/{clave}": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "PUT /tenants/{tenant_id}/facturacion": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
+        "PUT /tenants/{tenant_id}/integraciones/{tipo}": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        }
+      }
+    },
+    "bot": {
+      "endpoints": {
+        "GET /health": {
+          "acceso": [
+            "anonimo",
+            "con_secreto"
+          ],
+          "nota": "Estado del servicio, sin datos.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "POST /api/bot/telegram/{webhook_key}": {
+          "acceso": [
+            "con_secreto"
+          ],
+          "nota": "Webhook de Telegram: el secreto de la integración va en la cabecera X-Telegram-Bot-Api-Secret-Token; sin él o con otro, 401 y nada se procesa. Un negocio desconocido o no activo recibe 200 sin procesar."
+        }
+      }
     }
   }
 }
