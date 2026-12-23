@@ -76,7 +76,7 @@ def cambio_credenciales(sesion: Any, motivo: str, *, ok: bool = False, ip: str |
         TipoEvento.CAMBIO_CREDENCIALES,
         resultado=Resultado.OK if ok else Resultado.FALLIDO,
         recurso=RECURSO_CUENTA,
-        actor=sesion.user_id,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
         tenant_id=sesion.tenant_id,
         ip=ip,
         motivo=motivo,
