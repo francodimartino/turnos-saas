@@ -16,6 +16,7 @@ from datetime import datetime, time, timedelta, timezone
 
 import asyncpg
 from turnos_dominio import alta, avisos, cambios, consulta
+from turnos_dominio.mover import SQL_TURNO_PARA_MOVER
 from turnos_queries.bloqueo import SQL_BLOQUEAR_PROFESIONAL
 
 from web_backend import consultas_datos as sql_datos
@@ -220,7 +221,7 @@ class EstadoReservas:
             return self._descartar(*args)
         if consulta_sql == alta.SQL_MOVER_TURNO:
             return self._mover(*args)
-        if consulta_sql == sql.SQL_TURNO_PARA_MOVER:
+        if consulta_sql == SQL_TURNO_PARA_MOVER:
             return self._turno_para_mover(*args)
         if consulta_sql == sql.SQL_FICHA_DE_SESION:
             ficha = self.ficha(args[1])

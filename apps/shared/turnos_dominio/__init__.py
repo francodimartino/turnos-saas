@@ -87,6 +87,8 @@ from turnos_dominio.cambios import (
     TurnoNoModificable,
     aprobar_cambio_horario,
     cancelar_turno_cliente,
+    exigir_en_plazo,
+    exigir_modificable,
     mover_turno_cliente,
     rechazar_cambio_horario,
 )
@@ -114,6 +116,8 @@ __all__ = [
     "cancelar_turno_cliente",
     "mover_turno_cliente",
     "rechazar_cambio_horario",
+    "exigir_en_plazo",
+    "exigir_modificable",
     "horarios_para_mover",
     "huecos_de_movimiento",
     "minutos_de",

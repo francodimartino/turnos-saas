@@ -28,10 +28,9 @@ from turnos_dominio.cambios import (
     TurnoMovido,
     TurnoNoEncontrado,
     anticipacion_minima_minutos,
+    exigir_en_plazo,
     exigir_modificable,
-    exigir_plazo,
     mover_turno_cliente,
-    plazo_cancelacion_horas,
 )
 from turnos_dominio.consulta import calcular_huecos, horario_libre
 from turnos_dominio.huecos import Ventana
@@ -160,7 +159,7 @@ async def horarios_para_mover(
     ahora = ahora or datetime.now(UTC)
     fila = await _turno_para_mover(conn, tenant_id, end_customer_id, booking_id, ahora)
     exigir_modificable(fila, ahora)
-    exigir_plazo(fila["inicio"], ahora, await plazo_cancelacion_horas(conn, tenant_id))
+    await exigir_en_plazo(conn, tenant_id, fila["inicio"], ahora)
     if fila["cambio_pendiente"]:
         raise CambioYaPendiente(str(booking_id))
     minutos = await anticipacion_minima_minutos(conn, tenant_id)

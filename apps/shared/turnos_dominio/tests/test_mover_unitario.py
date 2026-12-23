@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from turnos_dominio import mover
+from turnos_dominio import cambios, mover
 from turnos_dominio.cambios import (
     CambioYaPendiente,
     HorarioOcupado,
@@ -74,7 +74,7 @@ class Dominio:
         monkeypatch.setattr(mover, "horario_libre", self._horario_libre)
         monkeypatch.setattr(mover, "calcular_huecos", self._calcular_huecos)
         monkeypatch.setattr(mover, "anticipacion_minima_minutos", self._anticipacion)
-        monkeypatch.setattr(mover, "plazo_cancelacion_horas", self._plazo)
+        monkeypatch.setattr(cambios, "plazo_cancelacion_horas", self._plazo)
 
     async def _mover(self, conn, **datos):
         self.movimientos += 1

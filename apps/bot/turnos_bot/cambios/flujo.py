@@ -58,11 +58,12 @@ from turnos_dominio import (
     Ventana,
     cancelar_turno_cliente,
     encolar_aviso_negocio,
-    huecos_de_movimiento,
+    exigir_en_plazo,
+    horarios_para_mover,
     mover_revalidando,
 )
 from turnos_dominio import limites as lim
-from turnos_dominio.cambios import anticipacion_minima_minutos, exigir_plazo, plazo_cancelacion_horas
+from turnos_dominio.cambios import anticipacion_minima_minutos
 from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
@@ -157,23 +158,23 @@ async def _turno_modificable(
     turno = None
     if booking_id is not None:
         turno = await repositorio.turno_propio(ctx.conn, ctx.tenant_id, cliente.id, booking_id)
-    if turno is None or not turno.modificable:
+    if turno is None or not turno.es_modificable(ahora()):
         _responder(ctx, TEXTO_TURNO_NO_DISPONIBLE if turno is None else TEXTO_NO_MODIFICABLE)
         return None
     ctx.sesion.reserva = None  # un solo flujo activo: tocar un turno descarta la reserva a medias
     return turno
 
 
-async def _dentro_del_plazo(ctx: ContextoMensaje, turno: repositorio.TurnoPropio, accion: str) -> bool:
-    """Comprueba el plazo del negocio al empezar, con la regla del dominio. Fuera de plazo responde y devuelve `False`.
+async def _en_plazo_para_cancelar(ctx: ContextoMensaje, turno: repositorio.TurnoPropio) -> bool:
+    """Comprueba el plazo del negocio al empezar a cancelar, con la regla del dominio. Fuera de plazo responde.
 
     El dominio lo vuelve a comprobar al confirmar: el plazo puede vencer entre un paso y otro.
     """
     try:
-        exigir_plazo(turno.inicio, ahora(), await plazo_cancelacion_horas(ctx.conn, ctx.tenant_id))
+        await exigir_en_plazo(ctx.conn, ctx.tenant_id, turno.inicio, ahora())
     except PlazoVencido as error:
         ctx.sesion.cambio = None
-        _responder(ctx, await _texto_plazo(ctx, accion, error.horas_plazo))
+        _responder(ctx, await _texto_plazo(ctx, "cancelar", error.horas_plazo))
         return False
     return True
 
@@ -197,7 +198,7 @@ async def _mostrar_turno(ctx: ContextoMensaje, cliente: EndCustomer, valor: str)
 
 async def _pedir_confirmacion_de_cancelar(ctx: ContextoMensaje, cliente: EndCustomer, valor: str) -> None:
     turno = await _turno_modificable(ctx, cliente, a_uuid(valor))
-    if turno is None or not await _dentro_del_plazo(ctx, turno, "cancelar"):
+    if turno is None or not await _en_plazo_para_cancelar(ctx, turno):
         return
     ctx.sesion.cambio = None
     botones = [Boton("Sí, cancelar", f"{CB_CANCELAR_SI}{turno.id}"), Boton("No, dejarlo", f"{CB_TURNO}{turno.id}")]
@@ -254,29 +255,45 @@ def _boton_descartar() -> Boton:
     return Boton("No mover", CB_DESCARTAR)
 
 
-async def _huecos(
-    ctx: ContextoMensaje, turno: repositorio.TurnoPropio, rango: Ventana, anticipacion_minutos: int
-) -> list[Ventana]:
-    """Huecos para mover el turno: el propio turno no ocupa (se puede correr a un horario que se solape con el
-    actual) y su horario actual no se ofrece, porque no sería un cambio."""
-    return await huecos_de_movimiento(
-        ctx.conn,
-        profesional_id=turno.profesional_id,
-        servicio_id=turno.servicio_id,
-        booking_id=turno.id,
-        inicio=turno.inicio,
-        fin=turno.fin,
-        rango=rango,
-        no_antes_de=ahora() + timedelta(minutes=anticipacion_minutos),
-    )
+async def _horarios(
+    ctx: ContextoMensaje, cliente: EndCustomer, turno: repositorio.TurnoPropio, rango: Ventana
+) -> list[Ventana] | None:
+    """Los horarios donde se puede mover el turno, o `None` tras responder por qué no se puede (error del dominio).
+
+    Es `turnos_dominio.horarios_para_mover`, la misma regla de la web: turno vigente, dentro del plazo, sin un cambio ya
+    pedido, con la anticipación mínima, sin contar como ocupado el propio turno y sin ofrecer su horario actual.
+    """
+    try:
+        return await horarios_para_mover(
+            ctx.conn,
+            tenant_id=ctx.tenant_id,
+            end_customer_id=cliente.id,
+            booking_id=turno.id,
+            rango=rango,
+            ahora=ahora(),
+        )
+    except PlazoVencido as error:
+        ctx.sesion.cambio = None
+        _responder(ctx, await _texto_plazo(ctx, "mover", error.horas_plazo))
+    except OperacionParaReintentar:
+        _responder(ctx, TEXTO_REINTENTAR)
+    except ErrorDeTurno as error:
+        ctx.sesion.cambio = None
+        _responder(ctx, _texto_de_error(error))
+    return None
 
 
 async def _mostrar_horarios(
-    ctx: ContextoMensaje, estado: SesionCambio, turno: repositorio.TurnoPropio, prefijo: str = ""
+    ctx: ContextoMensaje,
+    cliente: EndCustomer,
+    estado: SesionCambio,
+    turno: repositorio.TurnoPropio,
+    prefijo: str = "",
 ) -> None:
     desde = ahora()
-    anticipacion = await anticipacion_minima_minutos(ctx.conn, ctx.tenant_id)
-    huecos = await _huecos(ctx, turno, Ventana(desde, desde + timedelta(days=HORIZONTE_DIAS)), anticipacion)
+    huecos = await _horarios(ctx, cliente, turno, Ventana(desde, desde + timedelta(days=HORIZONTE_DIAS)))
+    if huecos is None:
+        return
     if not huecos:
         ctx.sesion.cambio = None
         _responder(ctx, prefijo + TEXTO_SIN_HORARIOS.format(dias=HORIZONTE_DIAS))
@@ -296,11 +313,11 @@ async def _mostrar_horarios(
 
 async def _empezar_mover(ctx: ContextoMensaje, cliente: EndCustomer, valor: str) -> None:
     turno = await _turno_modificable(ctx, cliente, a_uuid(valor))
-    if turno is None or not await _dentro_del_plazo(ctx, turno, "mover"):
+    if turno is None:
         return
     estado = SesionCambio(PASO_CAMBIO_HORARIO, turno.id)
     ctx.sesion.cambio = estado
-    await _mostrar_horarios(ctx, estado, turno)
+    await _mostrar_horarios(ctx, cliente, estado, turno)
 
 
 async def _turno_de_la_sesion(
@@ -327,7 +344,7 @@ async def _mas_horarios(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
         _responder(ctx, TEXTO_OPCION_VENCIDA)
         return
     estado.pagina += 1
-    await _mostrar_horarios(ctx, estado, turno)
+    await _mostrar_horarios(ctx, cliente, estado, turno)
 
 
 async def _elegir_horario(ctx: ContextoMensaje, cliente: EndCustomer, valor: str) -> None:
@@ -340,11 +357,12 @@ async def _elegir_horario(ctx: ContextoMensaje, cliente: EndCustomer, valor: str
     except (ValueError, OverflowError, OSError):
         _responder(ctx, TEXTO_OPCION_VENCIDA)
         return
-    anticipacion = await anticipacion_minima_minutos(ctx.conn, ctx.tenant_id)
-    huecos = await _huecos(ctx, turno, Ventana(inicio, inicio + (turno.fin - turno.inicio)), anticipacion)
+    huecos = await _horarios(ctx, cliente, turno, Ventana(inicio, inicio + (turno.fin - turno.inicio)))
+    if huecos is None:
+        return
     if not any(h.inicio == inicio for h in huecos):
         estado.pagina = 0
-        await _mostrar_horarios(ctx, estado, turno, TEXTO_HORARIO_NO_DISPONIBLE + "\n")
+        await _mostrar_horarios(ctx, cliente, estado, turno, TEXTO_HORARIO_NO_DISPONIBLE + "\n")
         return
     estado.paso = PASO_CAMBIO_CONFIRMAR
     estado.inicio = int(inicio.timestamp())
@@ -356,10 +374,10 @@ async def _elegir_horario(ctx: ContextoMensaje, cliente: EndCustomer, valor: str
 
 
 async def _volver_a_horarios(
-    ctx: ContextoMensaje, estado: SesionCambio, turno: repositorio.TurnoPropio, aviso: str
+    ctx: ContextoMensaje, cliente: EndCustomer, estado: SesionCambio, turno: repositorio.TurnoPropio, aviso: str
 ) -> None:
     estado.pagina = 0
-    await _mostrar_horarios(ctx, estado, turno, aviso + "\n")
+    await _mostrar_horarios(ctx, cliente, estado, turno, aviso + "\n")
 
 
 async def _confirmar_mover(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
@@ -383,10 +401,10 @@ async def _confirmar_mover(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
             ahora=ahora(),
         )
     except (HorarioOcupado, HorarioPasado):
-        await _volver_a_horarios(ctx, estado, turno, TEXTO_HORARIO_NO_DISPONIBLE)
+        await _volver_a_horarios(ctx, cliente, estado, turno, TEXTO_HORARIO_NO_DISPONIBLE)
         return
     except HorarioSinCambios:
-        await _volver_a_horarios(ctx, estado, turno, TEXTO_MISMO_HORARIO)
+        await _volver_a_horarios(ctx, cliente, estado, turno, TEXTO_MISMO_HORARIO)
         return
     except ReservaRechazada as rechazo:
         if rechazo.motivo != lim.MOTIVO_ANTICIPACION:
@@ -394,7 +412,7 @@ async def _confirmar_mover(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
             _responder(ctx, TEXTO_NO_SE_PUDO)
             return
         minutos = await anticipacion_minima_minutos(ctx.conn, ctx.tenant_id)
-        await _volver_a_horarios(ctx, estado, turno, TEXTO_ANTICIPACION.format(minutos=minutos))
+        await _volver_a_horarios(ctx, cliente, estado, turno, TEXTO_ANTICIPACION.format(minutos=minutos))
         return
     except OperacionParaReintentar:
         _responder(ctx, TEXTO_REINTENTAR, [Boton("Reintentar", CB_CONFIRMAR), _boton_descartar()])

@@ -10,11 +10,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from turnos_dominio.cambios import ESTADOS_MODIFICABLES
+from turnos_dominio.cambios import TurnoNoModificable, exigir_modificable
 
 SQL_TURNO_PROPIO = """
 select b.id, b.status, lower(b.time_range) as inicio, upper(b.time_range) as fin,
-       b.service_id, b.professional_id, s.name as servicio, p.name as profesional
+       b.service_id, b.professional_id, b.pending_expires_at, s.name as servicio, p.name as profesional
 from public.bookings b
 join public.services s on s.tenant_id = b.tenant_id and s.id = b.service_id
 join public.professionals p on p.tenant_id = b.tenant_id and p.id = b.professional_id
@@ -32,11 +32,15 @@ class TurnoPropio:
     profesional_id: uuid.UUID
     servicio: str
     profesional: str
+    pending_expires_at: datetime | None = None
 
-    @property
-    def modificable(self) -> bool:
-        """Pendiente o confirmado: el único estado en que tiene sentido ofrecerle cancelar o mover."""
-        return self.estado in ESTADOS_MODIFICABLES
+    def es_modificable(self, ahora: datetime) -> bool:
+        """Si el turno sigue vigente, con la regla del dominio (`exigir_modificable`): un pendiente vencido no lo es."""
+        try:
+            exigir_modificable({"status": self.estado, "pending_expires_at": self.pending_expires_at}, ahora)
+        except TurnoNoModificable:
+            return False
+        return True
 
 
 async def turno_propio(
@@ -55,4 +59,5 @@ async def turno_propio(
         fila["professional_id"],
         fila["servicio"],
         fila["profesional"],
+        fila["pending_expires_at"],
     )

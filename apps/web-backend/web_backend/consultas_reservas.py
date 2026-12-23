@@ -6,8 +6,6 @@ exactamente las que el rol puede escribir (ver las migraciones de grants). El al
 los hace `turnos_dominio`.
 """
 
-from turnos_dominio.mover import SQL_TURNO_PARA_MOVER as _SQL_TURNO_PARA_MOVER
-
 # La ficha de la sesión, si sigue vigente (una ficha anonimizada ya no reserva). Sin `email`: no hace falta.
 SQL_FICHA_DE_SESION = """
 select name, phone, politica_version
@@ -95,9 +93,6 @@ where b.tenant_id = $1 and s.tenant_id = $1 and p.tenant_id = $1
 order by lower(b.time_range), b.id
 limit $3
 """
-
-# El turno propio que se quiere mover: la consulta es la del dominio (`turnos_dominio.mover`), la misma del bot.
-SQL_TURNO_PARA_MOVER = _SQL_TURNO_PARA_MOVER
 
 # Reclama la clave de idempotencia de la reserva (función de la base, `SECURITY DEFINER`; el rol no toca la tabla). Va
 # en la misma transacción que el alta del turno, con el id que tendrá el turno: `nueva`, `repetida` (con el turno ya

@@ -223,6 +223,15 @@ def exigir_plazo(inicio: datetime, ahora: datetime, horas_plazo: int) -> None:
         raise PlazoVencido(horas_plazo)
 
 
+async def exigir_en_plazo(conn: Any, tenant_id: uuid.UUID, inicio: datetime, ahora: datetime) -> None:
+    """Levanta `PlazoVencido` si el turno que empieza en `inicio` ya no se puede cambiar con el plazo del negocio.
+
+    Es la única forma de aplicar el plazo (leerlo del tenant y compararlo): la usan cancelar, mover y los horarios,
+    en todos los canales.
+    """
+    exigir_plazo(inicio, ahora, await plazo_cancelacion_horas(conn, tenant_id))
+
+
 @asynccontextmanager
 async def _en_savepoint(conn: Any, nombre: NombreSavepoint, *, con_horario: bool) -> AsyncIterator[None]:
     """Savepoint de la operación. `con_horario`: hay un horario nuevo que puede chocar (23P01 es `HorarioOcupado`).
@@ -312,7 +321,7 @@ async def _cancelar(
     async with _en_savepoint(conn, "cancelar_cliente", con_horario=False):
         fila = await _cargar_bloqueado(conn, tenant_id, booking_id, end_customer_id)
         exigir_modificable(fila, ahora)
-        exigir_plazo(fila["inicio"], ahora, await plazo_cancelacion_horas(conn, tenant_id))
+        await exigir_en_plazo(conn, tenant_id, fila["inicio"], ahora)
         if await conn.fetchrow(SQL_CANCELAR, tenant_id, booking_id) is None:
             raise TurnoNoModificable(fila["status"])
         await _auditar(conn, "booking_cancelled_by_customer", booking_id, canal, inicio=fila["inicio"])
@@ -354,7 +363,7 @@ async def _mover(
     async with _en_savepoint(conn, "mover_cliente", con_horario=True):
         fila = await _cargar_bloqueado(conn, tenant_id, booking_id, end_customer_id)
         exigir_modificable(fila, ahora)
-        exigir_plazo(fila["inicio"], ahora, await plazo_cancelacion_horas(conn, tenant_id))
+        await exigir_en_plazo(conn, tenant_id, fila["inicio"], ahora)
         if nuevo_inicio <= ahora:
             raise HorarioPasado(str(booking_id))
         if nuevo_inicio < ahora + timedelta(minutes=await anticipacion_minima_minutos(conn, tenant_id)):
