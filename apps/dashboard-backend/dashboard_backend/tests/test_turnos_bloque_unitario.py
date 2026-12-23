@@ -6,6 +6,7 @@ Postgres en `test_turnos_bloque_integracion.py`.
 """
 
 import json
+import logging
 import uuid
 from datetime import timedelta
 
@@ -59,6 +60,10 @@ def _acciones(conn):
     return [a[0] for a in conn.auditoria]
 
 
+def _enqueues(conn):
+    return [a for s, a in conn.ejecutado if "enqueue_notification" in s]
+
+
 def _sin_cambios(conn):
     assert not conn.sentencias_que_contienen("update public.bookings")
     assert not conn.auditoria
@@ -104,7 +109,8 @@ async def test_confirmar_cancela_todos_audita_avisa_y_borra_los_eventos():
     cuerpo = r.json()
     assert (cuerpo["confirmada"], cuerpo["cantidad"], cuerpo["canceladas"], cuerpo["restantes"]) == (True, 2, 2, 0)
     assert {t["id"] for t in cuerpo["turnos"]} == {str(t["id"]) for t in turnos}
-    assert all(t["calendario"]["estado"] == "borrado" and t["aviso"] == "programado" for t in cuerpo["turnos"])
+    assert all(t["calendario"]["estado"] == "borrado" for t in cuerpo["turnos"])
+    assert sorted(t["aviso"] for t in cuerpo["turnos"]) == ["agrupado", "programado"]  # un solo aviso, no uno por turno
     assert all(conn.turnos[t["id"]]["status"] == "cancelled" for t in turnos)
     assert _acciones(conn) == ["booking_cancelled", "booking_cancelled", "bookings_cancelled_in_bulk"]
     assert conn.auditoria[0][3] == '{"de": "confirmed", "a": "cancelled", "origen": "bloque"}'
@@ -116,8 +122,9 @@ async def test_confirmar_cancela_todos_audita_avisa_y_borra_los_eventos():
         "omitidas": 0,
         "restantes": 0,
     }
-    assert len(calendario.llamadas) == 2 and len(bot.mensajes) == 2
-    assert all("cancel" in m["text"] for m in bot.mensajes)
+    assert len(calendario.llamadas) == 2 and len(bot.mensajes) == 1
+    assert "Se cancelaron tus 2 turnos" in bot.mensajes[0]["text"]
+    assert len(_enqueues(conn)) == 1
 
 
 async def test_un_pendiente_se_cancela_sin_llamar_a_calendar():
@@ -184,7 +191,7 @@ async def test_repetir_la_confirmacion_no_cancela_ni_avisa_dos_veces():
     assert (await http(app).post(RUTA, headers=_h(), json=_cuerpo())).status_code == 200
     r = await http(app).post(RUTA, headers=_h(), json=_cuerpo())
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "cantidad_distinta"
-    assert len(bot.mensajes) == 2
+    assert len(bot.mensajes) == 1 and len(_enqueues(conn)) == 1
 
 
 async def test_confirmar_sin_cantidad_o_sin_motivo_es_422_de_dominio():
@@ -299,10 +306,118 @@ async def test_un_fallo_de_calendar_no_frena_al_resto_ni_revierte():
     assert r.json()["canceladas"] == 2
     assert all(t["calendario"]["estado"] == "error" for t in r.json()["turnos"])
     assert all(f["status"] == "cancelled" for f in conn.turnos.values())
-    assert len(bot.mensajes) == 2
+    assert len(bot.mensajes) == 1
 
 
 async def test_el_cuerpo_no_deja_elegir_el_negocio():
     app, conn, *_ = _escenario(1)
     r = await http(app).post(RUTA, headers=_h(), json=_cuerpo(cantidad_esperada=1, tenant_id=str(uuid.uuid4())))
     assert r.status_code == 200 and r.json()["canceladas"] == 1
+
+
+def test_el_tope_del_pedido_es_el_que_admite_el_aviso_agrupado():
+    from turnos_negocio import MAX_TURNOS_AGRUPADOS
+
+    assert g.TOPE_CANCELACION_EN_BLOQUE == MAX_TURNOS_AGRUPADOS
+
+
+async def test_un_cliente_con_tres_turnos_y_otro_con_uno_reciben_un_aviso_cada_uno():
+    app, conn, *_ = app_turnos()
+    a, b = uuid.uuid4(), uuid.uuid4()
+    filas = [
+        fila_turno(TENANT, end_customer_id=a, status="confirmed", start_at=INICIO + timedelta(hours=i))
+        for i in range(3)
+    ] + [fila_turno(TENANT, end_customer_id=b, status="confirmed", start_at=INICIO)]
+    for f in filas:
+        conn.turnos[f["id"]] = f
+    cambios = await g._avisar_cancelaciones(conn, filas)
+    enqueues = _enqueues(conn)
+    assert len(enqueues) == 2 and {e[0] for e in enqueues} == {a, b}
+    por_cliente = {e[0]: json.loads(e[3]) for e in enqueues}
+    assert len(por_cliente[a]["turnos"]) == 3 and "turnos" not in por_cliente[b]  # el de uno es el aviso de siempre
+    assert [c.aviso.estado for c in cambios] == ["encolado", "agrupado", "agrupado", "encolado"]
+    assert sum(1 for c in cambios if c.aviso.outbox_id is not None) == 2
+
+
+async def test_dos_turnos_iguales_no_se_colapsan_y_el_encabezado_cuenta_los_dos():
+    fin = INICIO + timedelta(minutes=30)
+    app, conn, _, bot, _ = _escenario(2, start_at=INICIO, end_at=fin)
+    r = await http(app).post(RUTA, headers=_h(), json=_cuerpo())
+    assert r.status_code == 200 and r.json()["canceladas"] == 2, r.text
+    ((*_, params),) = [(*e[:3], json.loads(e[3])) for e in _enqueues(conn)]
+    assert params["servicios"] == ["Corte"] and len(params["turnos"]) == 2
+    assert "Se cancelaron tus 2 turnos" in bot.mensajes[0]["text"]
+
+
+async def test_un_turno_omitido_no_aparece_en_la_lista_del_aviso():
+    app, conn, _, bot, turnos = _escenario(3)
+    original = conn.fetchrow
+
+    async def fetchrow(sql, *args):
+        fila = await original(sql, *args)
+        if sql == SQL_TURNO and args[1] == turnos[1]["id"]:
+            conn.turnos[turnos[1]["id"]]["status"] = "cancelled"
+            return conn.turnos[turnos[1]["id"]]
+        return fila
+
+    conn.fetchrow = fetchrow
+    r = await http(app).post(RUTA, headers=_h(), json=_cuerpo(cantidad_esperada=3))
+    assert r.status_code == 200 and (r.json()["canceladas"], r.json()["omitidas"]) == (2, 1), r.text
+    ((*_, params),) = [(*e[:3], json.loads(e[3])) for e in _enqueues(conn)]
+    assert len(params["turnos"]) == 2 and "Se cancelaron tus 2 turnos" in bot.mensajes[0]["text"]
+
+
+async def test_un_solo_turno_sigue_mandando_el_aviso_individual():
+    app, conn, _, bot, _ = _escenario(1)
+    r = await http(app).post(RUTA, headers=_h(), json=_cuerpo(cantidad_esperada=1))
+    assert r.status_code == 200 and r.json()["turnos"][0]["aviso"] == "programado"
+    ((*_, params),) = [(*e[:3], json.loads(e[3])) for e in _enqueues(conn)]
+    assert "turnos" not in params and "servicios" not in params
+    assert "fue cancelado" in bot.mensajes[0]["text"]
+
+
+async def test_sin_canal_verificado_no_hay_aviso_y_el_pedido_no_falla():
+    from dashboard_backend.tests.soporte_turnos import ficha_de_canales
+
+    app, conn, _, bot, turnos = _escenario(2)
+    conn.fichas[turnos[0]["end_customer_id"]] = ficha_de_canales([])
+    r = await http(app).post(RUTA, headers=_h(), json=_cuerpo())
+    assert r.status_code == 200 and r.json()["canceladas"] == 2, r.text
+    assert {t["aviso"] for t in r.json()["turnos"]} == {"sin_canal"}
+    assert not _enqueues(conn) and not bot.mensajes
+
+
+async def test_una_ficha_anonimizada_no_recibe_aviso_y_el_pedido_no_falla():
+    from dashboard_backend.tests.soporte_turnos import ficha_de_canales
+
+    app, conn, _, bot, turnos = _escenario(2)
+    conn.fichas[turnos[0]["end_customer_id"]] = ficha_de_canales([], anonimizada=True)
+    r = await http(app).post(RUTA, headers=_h(), json=_cuerpo())
+    assert r.status_code == 200 and r.json()["canceladas"] == 2, r.text
+    assert not _enqueues(conn) and not bot.mensajes
+
+
+async def test_si_falla_el_encolado_se_revierte_todo_y_no_quedan_avisos():
+    app, conn, _, bot, turnos = _escenario(2)
+    conn.fallas["enqueue_notification"] = RuntimeError("base caída")
+    r = await http(app).post(RUTA, headers=_h(), json=_cuerpo())
+    assert r.status_code == 500 and "base caída" not in r.text
+    sentencias = conn.sentencias()
+    assert "ROLLBACK" in sentencias and "COMMIT" not in sentencias and not bot.mensajes
+
+
+async def test_un_servicio_que_no_se_puede_listar_cae_a_un_aviso_por_turno_sin_fallar(caplog):
+    app, conn, _, bot, _ = _escenario(2, service_name="\x00\u200b")  # solo caracteres invisibles
+    with caplog.at_level(logging.WARNING):
+        r = await http(app).post(RUTA, headers=_h(), json=_cuerpo())
+    assert r.status_code == 200 and r.json()["canceladas"] == 2, r.text
+    assert len(_enqueues(conn)) == 2
+    assert any(rec.message == "aviso_agrupado_no_armable" for rec in caplog.records)
+
+
+async def test_el_borde_del_tope_entra_en_un_solo_aviso():
+    app, conn, _, bot, _ = _escenario(g.TOPE_CANCELACION_EN_BLOQUE)
+    r = await http(app).post(RUTA, headers=_h(), json=_cuerpo(cantidad_esperada=g.TOPE_CANCELACION_EN_BLOQUE))
+    assert r.status_code == 200 and r.json()["canceladas"] == g.TOPE_CANCELACION_EN_BLOQUE, r.text
+    ((*_, params),) = [(*e[:3], json.loads(e[3])) for e in _enqueues(conn)]
+    assert len(params["turnos"]) == g.TOPE_CANCELACION_EN_BLOQUE and len(bot.mensajes) == 1
