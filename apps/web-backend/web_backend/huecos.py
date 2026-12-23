@@ -55,10 +55,25 @@ class ServicioOProfesionalInexistente(ErrorHuecos):
 
 
 @dataclass(frozen=True)
+class RangoAcotado:
+    """Rango pedido ya recortado al límite de anticipación.
+
+    `rango` es `None` si el pedido empieza después del último día consultable. `limite_alcanzado` es verdadero cuando
+    la ventana llega al último día consultable (o lo pasa): no hay más fechas que pedir. `ultima_fecha` es ese día.
+    """
+
+    rango: Ventana | None
+    limite_alcanzado: bool
+    ultima_fecha: date
+
+
+@dataclass(frozen=True)
 class ConsultaHuecos:
     servicio_id: uuid.UUID
     profesional_id: uuid.UUID
-    rango: Ventana
+    rango: Ventana | None
+    limite_alcanzado: bool
+    ultima_fecha: date
 
 
 def parsear_fecha(texto: str) -> date:
@@ -69,29 +84,38 @@ def parsear_fecha(texto: str) -> date:
         raise FechaInvalida from None
 
 
-def armar_rango(desde: date, hasta: date, ahora: datetime) -> Ventana:
-    """Rango [medianoche local de `desde`, medianoche local del día siguiente a `hasta`), ya acotado.
+def armar_rango(desde: date, hasta: date, ahora: datetime) -> RangoAcotado:
+    """Rango [medianoche local de `desde`, medianoche local del día siguiente a `hasta`), recortado al límite.
 
     `hasta` es inclusive. Las fechas son del calendario del negocio, no UTC: a las 22:30 del 2 de noviembre en
-    Buenos Aires el 2 todavía es hoy aunque en UTC ya sea el 3.
+    Buenos Aires el 2 todavía es hoy aunque en UTC ya sea el 3. Lo que pasa del último día consultable
+    (hoy + `MAX_DIAS_ADELANTE`) se recorta; si el pedido empieza después, no hay rango y se avisa que es el final.
+    Pedir una fecha anterior a hoy sí es un error.
     """
     if hasta < desde:
         raise RangoInvalido
     if (hasta - desde).days + 1 > MAX_DIAS_RANGO:
         raise RangoDemasiadoGrande
     hoy = ahora.astimezone(ZONA_HORARIA).date()
-    if desde < hoy or hasta > hoy + timedelta(days=MAX_DIAS_ADELANTE):
+    if desde < hoy:
         raise FechaFueraDeRango
-    return Ventana(
+    ultima = hoy + timedelta(days=MAX_DIAS_ADELANTE)
+    if desde > ultima:
+        return RangoAcotado(None, True, ultima)
+    hasta = min(hasta, ultima)
+    rango = Ventana(
         datetime.combine(desde, time.min, tzinfo=ZONA_HORARIA),
         datetime.combine(hasta + timedelta(days=1), time.min, tzinfo=ZONA_HORARIA),
     )
+    return RangoAcotado(rango, hasta == ultima, ultima)
 
 
 def armar_consulta(servicio_id: str, profesional_id: str, desde: str, hasta: str, ahora: datetime) -> ConsultaHuecos:
     """Valida el pedido ya con la forma correcta (ids y fechas con su largo y formato) y arma el rango."""
-    rango = armar_rango(parsear_fecha(desde), parsear_fecha(hasta), ahora)
-    return ConsultaHuecos(uuid.UUID(servicio_id), uuid.UUID(profesional_id), rango)
+    acotado = armar_rango(parsear_fecha(desde), parsear_fecha(hasta), ahora)
+    return ConsultaHuecos(
+        uuid.UUID(servicio_id), uuid.UUID(profesional_id), acotado.rango, acotado.limite_alcanzado, acotado.ultima_fecha
+    )
 
 
 async def buscar_huecos(conn: Any, tenant_id: uuid.UUID, consulta: ConsultaHuecos, ahora: datetime) -> list[Ventana]:
@@ -101,6 +125,8 @@ async def buscar_huecos(conn: Any, tenant_id: uuid.UUID, consulta: ConsultaHueco
     )
     if par is None:
         raise ServicioOProfesionalInexistente
+    if consulta.rango is None:
+        return []  # pedido posterior al límite de anticipación: no hay nada que calcular
     fila = await conn.fetchrow(consultas.SQL_AVISO_MINIMO, tenant_id)
     minutos = interpretar(None if fila is None else fila["aviso_minimo"], ANTICIPACION_MINIMA_MINUTOS)
     return await calcular_huecos(

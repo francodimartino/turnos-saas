@@ -58,3 +58,15 @@ class HuecoOut(BaseModel):
 class HuecosOut(BaseModel):
     zona_horaria: str
     huecos: list[HuecoOut]
+
+
+class HuecosNegocioOut(HuecosOut):
+    """Horarios libres de la página pública. Se pide por ventanas de hasta 31 días (`desde`..`hasta`, inclusive).
+
+    `limite_alcanzado` es verdadero cuando la ventana llega al último día que el negocio deja reservar (o lo pasa):
+    no hay más fechas que pedir. `ultima_fecha` (AAAA-MM-DD) es ese día. Un pedido que empieza después responde
+    `huecos` vacío con `limite_alcanzado` verdadero.
+    """
+
+    limite_alcanzado: bool
+    ultima_fecha: str
