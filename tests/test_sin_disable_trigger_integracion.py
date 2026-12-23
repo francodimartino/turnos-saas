@@ -1,4 +1,4 @@
-"""Los tests de integración (tests/integracion, apps/**, platform/**) no apagan triggers con `alter table ... disable trigger`.
+"""Los tests de integración (tests/integracion, apps/**, platform/**) no apagan triggers con `disable trigger`.
 
 Ese comando pide un candado de tabla que espera a toda transacción ajena que haya tocado la tabla (y frena a las que
 llegan después): colgó el CI. Para limpiar sin el trigger se usa `set local session_replication_role = replica` dentro
