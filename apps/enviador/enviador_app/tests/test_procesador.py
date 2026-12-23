@@ -1239,3 +1239,79 @@ async def test_la_clave_de_idempotencia_no_lleva_la_direccion_ni_se_loguea(caplo
     await _procesar(proc, f)
     assert EMAIL_CLIENTE not in correo.claves[0]
     assert correo.claves[0] not in caplog.text
+
+
+# --- Aviso agrupado de cancelación (varios turnos de la misma persona en un solo mensaje) --------------------------
+
+
+def _fila_agrupada(turnos, template="turno_cancelado"):
+    from turnos_negocio import params_de_turnos_cancelados
+
+    f = fila(TENANT, template)
+    params = {"booking_id": str(uuid.uuid4()), "inicio": INICIO.isoformat(), **params_de_turnos_cancelados(turnos)}
+    return {**f, "params": json.dumps(params)}
+
+
+def _turnos_agrupados(cantidad):
+    from turnos_negocio import TurnoCancelado
+
+    return [TurnoCancelado(INICIO + timedelta(days=i), f"Servicio {i}") for i in range(cantidad)]
+
+
+async def test_el_aviso_agrupado_sale_una_vez_por_cada_canal_con_la_lista_y_el_asunto_en_plural():
+    f = _fila_agrupada(_turnos_agrupados(3))
+    m = _mundo((f, [telegram(), email()]))
+    proc, tg, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    ((_, cuerpo),) = tg.pedidos
+    ((_, asunto, texto),) = correo.enviados
+    assert asunto == "Tus turnos fueron cancelados · Peluquería Sol"
+    assert cuerpo["text"] == texto
+    assert texto.startswith("Se cancelaron tus 3 turnos:") and texto.count("\n- ") == 3
+    assert "Servicio 0" in texto and "Servicio 2" in texto
+    assert _cierre(m, f) == ("sent", None, None, str(TENANT))
+
+
+async def test_el_aviso_agrupado_de_un_solo_turno_usa_el_texto_y_el_asunto_individuales():
+    f = _fila_agrupada(_turnos_agrupados(1))
+    m = _mundo((f, [email()]))
+    proc, _, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    ((_, asunto, texto),) = correo.enviados
+    assert asunto == "Tu turno fue cancelado · Peluquería Sol"
+    assert texto.startswith("Tu turno de Servicio 0 del ") and texto.endswith("fue cancelado.")
+
+
+async def test_el_aviso_agrupado_con_el_tope_de_turnos_entra_en_el_limite_de_telegram():
+    from turnos_negocio import LIMITE_MENSAJE, MAX_TURNOS_AGRUPADOS
+
+    f = _fila_agrupada(_turnos_agrupados(MAX_TURNOS_AGRUPADOS))
+    m = _mundo((f, [telegram()]))
+    proc, tg, _ = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert len(tg.pedidos[0][1]["text"]) <= LIMITE_MENSAJE
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"turnos": [[1, 3]], "servicios": ["a"]},  # posición fuera de lista
+        {"turnos": []},
+        {"turnos": [[1, 0]]},  # sin servicios
+    ],
+)
+async def test_un_aviso_agrupado_malformado_va_a_cuarentena_sin_enviar_nada(extra):
+    f = fila(TENANT, "turno_cancelado")
+    f = {**f, "params": json.dumps({"booking_id": str(uuid.uuid4()), "inicio": INICIO.isoformat(), **extra})}
+    m = _mundo((f, [telegram(), email()]))
+    proc, tg, correo = _procesador(m)
+    salida = await _procesar(proc, f)
+    assert salida.motivo == "payload_invalido" and tg.pedidos == [] and correo.enviados == []
+
+
+async def test_una_lista_de_turnos_en_otra_plantilla_se_descarta_sin_enviar():
+    f = _fila_agrupada(_turnos_agrupados(2), template="turno_movido")
+    m = _mundo((f, [telegram()]))
+    proc, tg, _ = _procesador(m)
+    salida = await _procesar(proc, f)
+    assert salida.motivo == "payload_invalido" and tg.pedidos == []
