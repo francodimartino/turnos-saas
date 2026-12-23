@@ -467,6 +467,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/owner/reset-totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Totp Owner */
+        post: operations["reset_totp_owner_tenants__tenant_id__owner_reset_totp_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/reactivar": {
         parameters: {
             query?: never;
@@ -980,6 +997,22 @@ export interface components {
         RefrescoOut: {
             /** Expira En */
             expira_en: number;
+        };
+        /** ResetTotpIn */
+        ResetTotpIn: {
+            /** Motivo */
+            motivo?: unknown;
+            /** Usuario Id */
+            usuario_id?: string | null;
+        };
+        /** ResetTotpOut */
+        ResetTotpOut: {
+            /** Factores Eliminados */
+            factores_eliminados: number;
+            /** Tenant Id */
+            tenant_id: string;
+            /** Usuario Id */
+            usuario_id: string;
         };
         /** ResultadoIntegracion */
         ResultadoIntegracion: {
@@ -1995,6 +2028,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DescarteLimpiezaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_totp_owner_tenants__tenant_id__owner_reset_totp_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ResetTotpIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetTotpOut"];
                 };
             };
             /** @description Validation Error */

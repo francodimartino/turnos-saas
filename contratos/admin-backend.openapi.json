@@ -1083,6 +1083,50 @@
         "title": "RefrescoOut",
         "type": "object"
       },
+      "ResetTotpIn": {
+        "properties": {
+          "motivo": {
+            "title": "Motivo"
+          },
+          "usuario_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usuario Id"
+          }
+        },
+        "title": "ResetTotpIn",
+        "type": "object"
+      },
+      "ResetTotpOut": {
+        "properties": {
+          "factores_eliminados": {
+            "title": "Factores Eliminados",
+            "type": "integer"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "usuario_id": {
+            "title": "Usuario Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "usuario_id",
+          "factores_eliminados"
+        ],
+        "title": "ResetTotpOut",
+        "type": "object"
+      },
       "ResultadoIntegracion": {
         "properties": {
           "integration_id": {
@@ -3009,6 +3053,66 @@
         "summary": "Descartar Limpieza",
         "tags": [
           "visores"
+        ]
+      }
+    },
+    "/tenants/{tenant_id}/owner/reset-totp": {
+      "post": {
+        "operationId": "reset_totp_owner_tenants__tenant_id__owner_reset_totp_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ResetTotpIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Datos"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetTotpOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Totp Owner",
+        "tags": [
+          "panel"
         ]
       }
     },

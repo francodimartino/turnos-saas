@@ -9,9 +9,12 @@ from platform_admin import (
     BotYaConectado,
     CambioSlugConcurrente,
     ErrorDominioAdmin,
+    FactoresNoDisponibles,
     InvitacionNoPendiente,
     LimpiezaNoPendiente,
+    MotivoInvalido,
     OwnerNoDisponible,
+    OwnerSinCuenta,
     PurgaEnCurso,
     ReduccionSinConfirmar,
     SlugEnUso,
@@ -20,6 +23,7 @@ from platform_admin import (
     SlugSinCambio,
     TenantNoEncontrado,
     TransicionInvalida,
+    UsuarioNoEsOwner,
 )
 from turnos_http import error_http
 
@@ -52,6 +56,14 @@ def http_desde_error_dominio(error: ErrorDominioAdmin) -> HTTPException:
         estado, codigo = 409, "owner_no_disponible"
     elif isinstance(error, InvitacionNoPendiente):
         estado, codigo = 409, "invitacion_no_pendiente"
+    elif isinstance(error, MotivoInvalido):  # antes que ValueError (DatosInvalidos lo es)
+        estado, codigo = 422, "motivo_invalido"
+    elif isinstance(error, UsuarioNoEsOwner):
+        estado, codigo = 409, "usuario_no_es_owner"
+    elif isinstance(error, OwnerSinCuenta):
+        estado, codigo = 409, "owner_sin_cuenta"
+    elif isinstance(error, FactoresNoDisponibles):
+        estado, codigo = 502, "auth_no_disponible"
     elif isinstance(error, ValueError):
         estado, codigo = 422, "datos_invalidos"
     else:

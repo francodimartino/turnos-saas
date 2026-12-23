@@ -10,11 +10,15 @@ from platform_admin.errores import (
     DatosTenantInvalidos,
     ErrorDominioAdmin,
     ErrorEliminacionCuenta,
+    ErrorFactoresMfa,
     ErrorInvitacion,
+    FactoresNoDisponibles,
     IntegracionNoSoportada,
     InvitacionNoPendiente,
     LimpiezaNoPendiente,
+    MotivoInvalido,
     OwnerNoDisponible,
+    OwnerSinCuenta,
     PurgaEnCurso,
     ReduccionSinConfirmar,
     SettingInvalido,
@@ -24,6 +28,7 @@ from platform_admin.errores import (
     SlugSinCambio,
     TenantNoEncontrado,
     TransicionInvalida,
+    UsuarioNoEsOwner,
 )
 from platform_admin.facturacion import NO_TOCAR, Facturacion, editar_facturacion, obtener_facturacion
 from platform_admin.integraciones import (
@@ -52,6 +57,7 @@ from platform_admin.purga import (
     purgar_tenant,
     purgar_tenants_vencidos,
 )
+from platform_admin.reset_totp import ClienteFactoresAuth, ResultadoResetTotp, resetear_totp_owner
 from platform_admin.settings import editar_setting, listar_settings
 from platform_admin.tenants import (
     INVITE_OK,
@@ -70,6 +76,14 @@ from platform_admin.tenants import (
 )
 
 __all__ = [
+    "ClienteFactoresAuth",
+    "ErrorFactoresMfa",
+    "FactoresNoDisponibles",
+    "MotivoInvalido",
+    "OwnerSinCuenta",
+    "ResultadoResetTotp",
+    "UsuarioNoEsOwner",
+    "resetear_totp_owner",
     "CambioSlugConcurrente",
     "ResultadoCambioSlug",
     "SlugInvalido",
