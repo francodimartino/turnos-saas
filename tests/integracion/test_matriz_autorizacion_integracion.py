@@ -39,8 +39,8 @@ from web_backend.tests.soporte import http as http_web  # noqa: E402
 from web_backend.tests.test_integracion_acceso import _cookie, _encabezados  # noqa: E402
 
 # Los escenarios de la prueba de reservas (dos negocios con su catálogo y la app con el rol real) sirven tal cual.
-escenario_web = _res.escenario
-servicio_web = _res.servicio
+escenario = _res.escenario
+servicio = _res.servicio
 
 NOMBRE_SECRETO = "Servicio-reservado-del-negocio-A"
 TELEFONO_A = "+5491155500777"
@@ -113,9 +113,8 @@ async def escenario_panel(db_superuser):
     finally:
         tenants = [ta, tb]
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", tenants)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
             for tabla in (
                 "bookings",
                 "booking_packs",
@@ -222,8 +221,8 @@ async def test_el_panel_rechaza_lo_no_permitido_sin_datos_y_un_negocio_no_ve_lo_
     assert (await cliente.get(f"/servicios/{servicio}", headers=dueno)).json()["name"] == NOMBRE_SECRETO
 
 
-async def test_cada_cliente_web_ve_solo_lo_suyo_y_el_rechazo_no_trae_datos(servicio_web, escenario_web):
-    esc = escenario_web
+async def test_cada_cliente_web_ve_solo_lo_suyo_y_el_rechazo_no_trae_datos(servicio, escenario):
+    servicio_web, esc = servicio, escenario
     sufijo = uuid.uuid4().hex[:8]
     ana = await _res._sesion(servicio_web, esc, f"ana-{sufijo}@ejemplo.test")
     beto = await _res._sesion(servicio_web, esc, f"beto-{sufijo}@ejemplo.test")

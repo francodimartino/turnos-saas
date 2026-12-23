@@ -333,7 +333,10 @@
             "staff",
             "owner"
           ],
-          "permiso": "manage_staff"
+          "permiso": "manage_staff",
+          "cuerpo": {
+            "name": "Otro nombre"
+          }
         },
         "PATCH /reglas-disponibilidad/{regla_id}": {
           "acceso": [
@@ -347,7 +350,10 @@
             "staff",
             "owner"
           ],
-          "permiso": "edit_prices"
+          "permiso": "edit_prices",
+          "cuerpo": {
+            "name": "Otro nombre"
+          }
         },
         "POST /auth/invitacion/aceptar": {
           "acceso": [
