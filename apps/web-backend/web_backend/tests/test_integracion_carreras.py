@@ -22,7 +22,7 @@ from platform_tenancy import tenant_tx  # noqa: E402
 from web_backend import acceso  # noqa: E402
 from web_backend.tests import test_integracion_reservas as _res  # noqa: E402
 from web_backend.tests.soporte import http  # noqa: E402
-from web_backend.tests.test_integracion import _PoolDeUnaConexion  # noqa: E402
+from web_backend.tests.test_integracion import _borrar, _PoolDeUnaConexion  # noqa: E402
 from web_backend.tests.test_integracion_acceso import (  # noqa: E402
     _canjear,
     _cookie,
@@ -49,6 +49,21 @@ from web_backend.tests.test_integracion_reservas import (  # noqa: E402
 # Los escenarios de la prueba de reservas (dos negocios con su catálogo y la app con el rol real) sirven tal cual.
 escenario = _res.escenario
 servicio = _res.servicio
+
+
+@pytest.fixture(autouse=True)
+async def _sin_fallos_de_codigo_sueltos(escenario, db_superuser):
+    """Los canjes rechazados dejan filas en `fallos_codigo_web`, que el borrado del escenario no incluye: sin esto
+    quedarían huérfanas y otros tests (que leen esa tabla entera) las verían."""
+    try:
+        yield
+    finally:
+        await _borrar(
+            db_superuser,
+            "delete from public.fallos_codigo_web where tenant_id = any($1::uuid[])",
+            [escenario["a"], escenario["b"]],
+        )
+
 
 TOPE_SEG = 90  # una carrera que no termina en este tiempo es un bloqueo, no una carrera lenta
 CANTIDAD = 20
