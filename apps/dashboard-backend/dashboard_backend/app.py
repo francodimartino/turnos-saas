@@ -21,7 +21,7 @@ from platform_calendar import ConfigGoogle
 from platform_notifications import BASE_URL_OFICIAL
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
 from turnos_almacenamiento import ClienteAlmacenamiento
-from turnos_http import respuesta_error
+from turnos_http import SaludOut, cuerpo_salud, respuesta_error
 from turnos_observabilidad import configurar_logging, iniciar_sentry
 from turnos_proteccion_login import VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
@@ -232,7 +232,7 @@ def crear_app(
     for clase_error in (*ERRORES_BASE_NO_DISPONIBLE, ErrorResultadoIncierto):
         app.add_exception_handler(clase_error, _base_no_disponible)
 
-    @app.get("/health")
+    @app.get("/health", response_model=SaludOut, responses={503: {"model": SaludOut}})
     async def health():
         """200 solo si el servicio responde y Postgres contesta; 503 sin detalles internos en cualquier otro caso."""
         try:
@@ -240,8 +240,8 @@ def crear_app(
         except Exception as error:
             # WARNING conciso: sin traceback (con el pool caído serían un ERROR/Sentry por cada sondeo del balanceador).
             _log.warning("health_fallido: %s", type(error).__name__)
-            return JSONResponse(status_code=503, content={"estado": "no_disponible"})
-        return {"estado": "ok"}
+            return JSONResponse(status_code=503, content=cuerpo_salud("no_disponible"))
+        return cuerpo_salud("ok")
 
     app.include_router(router_auth_compartido)
     app.include_router(router_auth)

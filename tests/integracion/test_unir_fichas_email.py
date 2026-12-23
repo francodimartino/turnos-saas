@@ -67,9 +67,9 @@ async def escenario(db_superuser, clave_hmac):
         yield {"a": a, "b": b, "sufijo": sufijo, **{f"ficha_{k}": v for k, v in fichas.items()}}
     finally:
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", [a, b])
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             for tabla in ("codigos_web", "sesiones_web", "canales_cliente", "notifications_log", "end_customers"):
                 await db_superuser.execute(f"delete from public.{tabla} where tenant_id = any($1::uuid[])", [a, b])  # noqa: S608
             await db_superuser.execute("delete from public.tenants where id = any($1::uuid[])", [a, b])

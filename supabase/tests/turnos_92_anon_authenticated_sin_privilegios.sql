@@ -8,7 +8,7 @@
 -- Incluye la prueba de que el recorrido detecta cada clase de objeto (con objetos de prueba dentro de esta
 -- transacción, que se descarta) y el aislamiento entre dos negocios con los roles reales.
 begin;
-select plan(34);
+select plan(37);
 
 do $$
 declare
@@ -32,8 +32,8 @@ insert into excepciones values
   ('funcion', 'graphql_public', 'graphql("operationName" text, query text, variables jsonb, extensions jsonb)',
    'Función administrada por Supabase (dueño supabase_admin), no revocable desde una migración. Sin tablas legibles no devuelve datos.');
 
--- Todo privilegio que anon o authenticated tienen (directo, por columna o heredado de PUBLIC) y no está en excepciones.
-create function pg_temp.privilegios_prohibidos()
+-- Todo privilegio que anon o authenticated tienen (directo, por columna o heredado de PUBLIC), con o sin excepción.
+create function pg_temp.privilegios_existentes()
 returns table (tipo text, esquema text, objeto text, rol text, privilegio text)
 language sql as $f$
   with roles(rol) as (values ('anon'), ('authenticated')),
@@ -87,11 +87,25 @@ language sql as $f$
      where (d.defaclnamespace = 0 or d.defaclnamespace in (select oid from esq))
        and (a.grantee = 0 or g.rolname in ('anon', 'authenticated'))
   )
-  select h.tipo, h.esquema, h.objeto, h.rol, h.priv
-    from hallazgos h
+  select h.tipo, h.esquema, h.objeto, h.rol, h.priv from hallazgos h
+$f$;
+
+-- Lo que existe y no está cubierto por una excepción.
+create function pg_temp.privilegios_prohibidos()
+returns table (tipo text, esquema text, objeto text, rol text, privilegio text)
+language sql as $f$
+  select h.tipo, h.esquema, h.objeto, h.rol, h.privilegio
+    from pg_temp.privilegios_existentes() h
    where not exists (select 1 from excepciones x
                       where x.tipo = h.tipo and x.esquema = h.esquema and x.objeto = h.objeto)
 $f$;
+
+-- Excepciones que no corresponden a ningún privilegio actual (un objeto ya revocado o borrado).
+create function pg_temp.excepciones_sin_privilegio() returns bigint language sql as $$
+  select count(*) from excepciones x
+   where not exists (select 1 from pg_temp.privilegios_existentes() h
+                      where h.tipo = x.tipo and h.esquema = x.esquema and h.objeto = x.objeto)
+$$;
 
 -- Resumen legible de los hallazgos (cadena vacía si no hay), para que el diff del test diga qué sobra.
 create function pg_temp.resumen() returns text language sql as $$
@@ -138,6 +152,8 @@ select is((select count(*) from (select tipo, esquema, objeto from excepciones g
 select is((select count(*) from excepciones x
             where not exists (select 1 from esquemas_expuestos e where e.nombre = x.esquema)), 0::bigint,
   'las excepciones apuntan solo a esquemas expuestos');  -- 5
+select is(pg_temp.excepciones_sin_privilegio(), 0::bigint,
+  'cada excepción corresponde a un privilegio que hoy existe (una vieja sobre algo ya revocado falla)');  -- 5b
 
 -- Verificaciones directas, por rol, de lo más sensible (sin pasar por el recorrido)
 select is((select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -175,6 +191,13 @@ select is(pg_temp.resumen(), 'tabla public.prueba_privilegios anon SELECT',
 insert into excepciones values ('tabla', 'public', 'prueba_privilegios', 'Prueba de que la excepción se aplica');
 select is(pg_temp.resumen(), '', 'una excepción explícita deja pasar exactamente ese objeto');  -- 11
 delete from excepciones where objeto = 'prueba_privilegios';
+-- Una excepción vieja (sobre un objeto que no tiene ningún privilegio) la detecta la aserción de excepciones
+insert into excepciones values ('tabla', 'public', 'tabla_ya_revocada', 'Excepción vieja de prueba, sin privilegio detrás');
+select is(pg_temp.excepciones_sin_privilegio(), 1::bigint,
+  'una excepción sobre un objeto sin privilegios se detecta como vieja');  -- 11b
+delete from excepciones where objeto = 'tabla_ya_revocada';
+select is(pg_temp.excepciones_sin_privilegio(), 0::bigint,
+  'sin la excepción vieja, la aserción vuelve a cuadrar');  -- 11c
 -- Con authenticated y varios privilegios
 grant insert, update, delete, truncate, references, trigger on public.prueba_privilegios to authenticated;
 select is((select count(*) from pg_temp.privilegios_prohibidos() where rol = 'authenticated' and tipo = 'tabla'), 6::bigint,

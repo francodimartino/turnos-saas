@@ -161,9 +161,7 @@ async def negocios(db_superuser, conectar_como):
         if tenants:
             async with db_superuser.transaction():
                 await db_superuser.execute("set local session_replication_role = replica")
-                await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
                 await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", tenants)
-                await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
                 secretos = await db_superuser.fetch(
                     "select secret_id from public.tenant_integrations where tenant_id = any($1::uuid[]) "
                     "and secret_id is not null",
@@ -1150,7 +1148,11 @@ def test_el_servicio_arranca_con_el_rol_enviador_responde_health_y_se_apaga_limp
             if respuesta.status_code == 200:
                 break
             time.sleep(0.3)
-        assert respuesta is not None and respuesta.status_code == 200 and respuesta.json() == {"estado": "ok"}
+        assert (
+            respuesta is not None
+            and respuesta.status_code == 200
+            and respuesta.json() == {"estado": "ok", "commit": "desconocido"}
+        )
         proceso.send_signal(signal.SIGTERM)
         salida, _ = proceso.communicate(timeout=30)
     finally:

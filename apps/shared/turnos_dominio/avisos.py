@@ -28,7 +28,9 @@ Funciones (todas reciben la conexión de la transacción, con contexto de tenant
   o `None` si la ficha está anonimizada. Demora por defecto del primer intento: 300 segundos.
 - `encolar_aviso_segun_canales(conn, *, end_customer_id, plantilla, booking_id, inicio, canal_origen=None)`: lee la
   ficha, decide con la regla de arriba, encola con la demora que corresponde y devuelve un `AvisoCliente`
-  (`estado`, `outbox_id`, `destinatario_telegram` y `envio_inmediato`). Es lo que llaman hoy el bot (confirmación,
+  (`estado`, `outbox_id`, `destinatario_telegram` y `envio_inmediato`). `origen` (`bot`, `web` o `panel`; por defecto
+  `web`) registra de dónde vino la acción: con `bot` el aviso no se repite por Telegram si la ficha tiene un email
+  verificado, y sin otro canal se envía igual. Es lo que llaman hoy el bot (confirmación,
   reserva pendiente, cancelación y movimiento del cliente) y el dashboard (aprobar, rechazar, cancelar, mover y
   resolver un cambio de horario).
 - `encolar_aviso_negocio(conn, *, plantilla, booking_id, inicio)`: un aviso al negocio (reserva, cancelación,
@@ -48,7 +50,7 @@ Lo encolado guarda solo el turno (`booking_id` e `inicio`), sin texto ni datos p
 del bot y del dashboard usa sus propios textos. Los avisos `cambio_horario_aprobado` y `cambio_horario_rechazado` los
 encola el dashboard al resolver el cambio.
 Con un dato inválido las funciones lanzan `AvisoInvalido` (con `codigo`) sin tocar la base: `plantilla_invalida`,
-`canal_invalido`, `demora_invalida` o `inicio_sin_zona`.
+`canal_invalido`, `origen_invalido`, `demora_invalida` o `inicio_sin_zona`.
 """
 
 import uuid
@@ -70,6 +72,10 @@ from turnos_dominio.alta import Liberado
 
 # Canales de origen de un aviso al cliente que admite el CHECK de `notification_outbox`.
 CANALES_DE_AVISO = frozenset({"telegram", "whatsapp", "email"})
+# De dónde vino la acción que origina un aviso al cliente. Con `bot` el aviso no se repite por Telegram (la persona ya
+# vio la respuesta en el chat) si la ficha tiene un email verificado; con `web` o `panel` sale por todos los canales.
+ORIGENES_DE_AVISO = frozenset({"bot", "web", "panel"})
+ORIGEN_POR_DEFECTO = "web"  # el seguro: todos los canales
 # Ventana en que el envío inmediato posterior al COMMIT tiene prioridad sobre el servicio enviador.
 PRIMER_INTENTO_CLIENTE_EN_SEGUNDOS = 300
 PRIMER_INTENTO_NEGOCIO_EN_SEGUNDOS = 0
@@ -88,6 +94,10 @@ class PlantillaDeAvisoInvalida(AvisoInvalido):
 
 class CanalDeAvisoInvalido(AvisoInvalido):
     codigo = "canal_invalido"
+
+
+class OrigenDeAvisoInvalido(AvisoInvalido):
+    codigo = "origen_invalido"
 
 
 class DemoraDeAvisoInvalida(AvisoInvalido):
@@ -162,16 +172,21 @@ async def encolar_aviso_cliente(
     booking_id: uuid.UUID,
     inicio: datetime,
     primer_intento_en_segundos: int = PRIMER_INTENTO_CLIENTE_EN_SEGUNDOS,
+    origen: str = ORIGEN_POR_DEFECTO,
 ) -> uuid.UUID | None:
     """Encola en el outbox un aviso al cliente por el turno, en la transacción de `conn` (con contexto de tenant).
 
     `canal` es el de origen del aviso. Los canales a los que llega se resuelven al enviar, desde la ficha.
+    `origen` (`bot`, `web` o `panel`) es de dónde vino la acción: con `bot` no se repite por Telegram si la ficha
+    tiene un email verificado (una persona que solo tiene Telegram lo recibe igual). Por defecto `web`.
     `None` si la ficha está anonimizada (no se retiene nada).
     """
     if plantilla not in plantillas_cliente():
         raise PlantillaDeAvisoInvalida(f"plantilla de aviso al cliente desconocida: {plantilla!r}")
     if canal not in CANALES_DE_AVISO:
         raise CanalDeAvisoInvalido(f"canal de aviso desconocido: {canal!r}")
+    if origen not in ORIGENES_DE_AVISO:
+        raise OrigenDeAvisoInvalido(f"origen de aviso desconocido: {origen!r}")
     _validar_demora(primer_intento_en_segundos)
     params = _params_del_turno(booking_id, inicio)
     return await encolar_aviso(
@@ -181,6 +196,7 @@ async def encolar_aviso_cliente(
         template=plantilla,
         params=params,
         primer_intento_en_segundos=primer_intento_en_segundos,
+        origen=origen,
     )
 
 
@@ -260,12 +276,17 @@ async def encolar_aviso_segun_canales(
     booking_id: uuid.UUID,
     inicio: datetime,
     canal_origen: str | None = None,
+    origen: str = ORIGEN_POR_DEFECTO,
 ) -> AvisoCliente:
     """Encola el aviso al cliente y dice si corresponde enviarlo al instante (solo con un único Telegram verificado).
 
     Sin envío inmediato la fila queda `pending` con primer intento inmediato. `canal_origen` es el del mensaje que
-    originó el aviso (el bot); por defecto, el mejor canal verificado de la ficha.
+    originó el aviso (el bot); por defecto, el mejor canal verificado de la ficha. `origen` es de dónde vino la acción
+    (`bot`, `web` o `panel`, por defecto `web`): con `bot` el aviso no se repite por Telegram si la ficha tiene un email
+    verificado; el envío inmediato solo existe con un único Telegram, así que no cambia.
     """
+    if origen not in ORIGENES_DE_AVISO:
+        raise OrigenDeAvisoInvalido(f"origen de aviso desconocido: {origen!r}")
     ficha = await leer_ficha_para_aviso(conn, end_customer_id)
     if ficha is None:
         return AvisoCliente("sin_canal")
@@ -283,6 +304,7 @@ async def encolar_aviso_segun_canales(
         booking_id=booking_id,
         inicio=inicio,
         primer_intento_en_segundos=PRIMER_INTENTO_CLIENTE_EN_SEGUNDOS if inmediato else 0,
+        origen=origen,
     )
     if outbox_id is None:  # se anonimizó entre la lectura y el encolado
         return AvisoCliente("cliente_anonimizado")

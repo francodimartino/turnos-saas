@@ -8,7 +8,7 @@
 --   2. turno sin id guardado (confirmado, cancelado, completado, de una ficha ya anonimizada): sale el determinístico;
 --   3. el turno pendiente no sale (nunca llega a Calendar) y el de otro negocio tampoco;
 --   4. sin duplicados, aunque dos turnos compartan el mismo id guardado;
---   5. el profesional sin conexión de Calendar (desapareció): el id sale con integration_id nulo, que es lo que el
+--   5. el profesional que tuvo conexión de Calendar y la perdió: el id sale con integration_id nulo, que es lo que el
 --      llamador registra como evento sobrante pendiente de limpieza;
 --   6. con el id de una ficha solo salen los turnos de esa ficha;
 --   7. aislamiento y rechazos por rol, y que la función de lógica siga sin EXECUTE para ningún rol de la app.
@@ -32,6 +32,10 @@ insert into public.end_customers (id, tenant_id, phone, name) values
 insert into public.tenant_integrations (id, tenant_id, integration_type, professional_id) values
   ('00000000-0000-0000-0000-0000000096f1', '00000000-0000-0000-0000-0000000096a1', 'google_calendar', '00000000-0000-0000-0000-0000000096b1'),
   ('00000000-0000-0000-0000-0000000096f3', '00000000-0000-0000-0000-0000000096a2', 'google_calendar', '00000000-0000-0000-0000-0000000096b3');
+-- El segundo profesional conectó Calendar y después la perdió: el registro de conexiones lo recuerda (turnos_98)
+insert into public.tenant_integrations (id, tenant_id, integration_type, professional_id) values
+  ('00000000-0000-0000-0000-0000000096f2', '00000000-0000-0000-0000-0000000096a1', 'google_calendar', '00000000-0000-0000-0000-0000000096b2');
+delete from public.tenant_integrations where id = '00000000-0000-0000-0000-0000000096f2';
 
 -- Cliente uno (profesional con Calendar salvo el 405):
 --   401 confirmado con id guardado            402 confirmado sin id          403 cancelado sin id

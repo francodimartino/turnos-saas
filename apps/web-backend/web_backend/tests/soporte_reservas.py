@@ -583,7 +583,7 @@ class EstadoReservas:
             "identificador_telegram": "chat-de-prueba" if telegrams else None,
         }
 
-    def _encolar_cliente(self, ficha_id, canal, plantilla, params, demora):
+    def _encolar_cliente(self, ficha_id, canal, plantilla, params, demora, origen="web"):
         fila = {
             "id": uuid.uuid4(),
             "destino": "cliente",
@@ -593,6 +593,7 @@ class EstadoReservas:
             "template": plantilla,
             "params": json.loads(params),
             "demora": demora,
+            "origen": origen,
         }
         self.outbox.append(fila)
         return fila["id"]

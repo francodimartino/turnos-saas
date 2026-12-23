@@ -205,9 +205,9 @@ class Mundo:
         if not self.tenants:
             return
         async with self.db.transaction():
-            await self.db.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await self.db.execute("set local session_replication_role = replica")
             await self.db.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", self.tenants)
-            await self.db.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await self.db.execute("set local session_replication_role = origin")
             for tabla in (
                 "claves_reserva_web",
                 "codigos_web",

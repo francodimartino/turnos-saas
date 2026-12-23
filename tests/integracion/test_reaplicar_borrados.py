@@ -13,6 +13,7 @@ import dataclasses
 import importlib.util
 import sys
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -93,9 +94,9 @@ async def copia_restaurada(db_superuser, clave_hmac):
         yield {"a": a, "b": b, "c": c, "personas": personas, "desde": desde}
     finally:
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", tenants)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             for tabla in (
                 "codigos_web",
                 "sesiones_web",
@@ -327,3 +328,22 @@ async def test_sin_registros_posteriores_el_plan_es_vacio_y_no_hace_nada(rb, con
         plan, await conectar_como("dashboard_service"), await conectar_como("purge_job"), aplicar=True
     )
     assert res.items == [] and res.fallidas == 0
+
+
+async def test_un_registro_exactamente_en_la_fecha_desde_entra_al_plan_y_uno_anterior_no(
+    rb, conectar_como, db_superuser, copia_restaurada
+):
+    copia = copia_restaurada
+    desde = copia["desde"]
+    p = copia["personas"]
+    for persona, instante in ((p["a_borrada"], desde), (p["a_vecina"], desde - timedelta(microseconds=1))):
+        await db_superuser.execute(
+            "insert into public.audit_log (tenant_id, actor_type, action, entity, entity_id, metadata, created_at) "
+            "values ($1, 'staff', 'anonymize_end_customer', 'end_customers', $2, "
+            "'{\"fields_anonymized\": []}'::jsonb, $3)",
+            copia["a"],
+            persona,
+            instante,
+        )
+    plan = await _plan(rb, conectar_como, copia)
+    assert [x.end_customer_id for x in plan.anonimizaciones] == [p["a_borrada"]]

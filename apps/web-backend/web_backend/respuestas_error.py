@@ -54,12 +54,6 @@ class ErrorRedirigidoOut(BaseModel):
     detail: DetalleRedirigidoOut
 
 
-class SaludOut(BaseModel):
-    """`ok` si el servicio y la base responden; `no_disponible` (con 503) si no."""
-
-    estado: str
-
-
 _ESPERA = {
     "Retry-After": {
         "description": "Segundos que hay que esperar antes de reintentar.",

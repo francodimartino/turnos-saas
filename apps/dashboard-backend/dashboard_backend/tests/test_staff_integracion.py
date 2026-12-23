@@ -82,9 +82,9 @@ async def escenario(db_superuser):
     finally:
         tenants = [ta, tb]
         async with db_superuser.transaction():
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", tenants)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             await db_superuser.execute(
                 "delete from public.tenant_user_permissions where tenant_id = any($1::uuid[])", tenants
             )

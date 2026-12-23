@@ -89,9 +89,9 @@ async def escenarios(db_superuser, conectar_como):
         async with db_superuser.transaction():
             await db_superuser.execute("delete from public.inbound_messages where tenant_id = any($1::uuid[])", tenants)
             await db_superuser.execute("delete from public.bot_sessions where tenant_id = any($1::uuid[])", tenants)
-            await db_superuser.execute("alter table public.audit_log disable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = any($1::uuid[])", tenants)
-            await db_superuser.execute("alter table public.audit_log enable trigger audit_log_solo_agregar_row")
+            await db_superuser.execute("set local session_replication_role = origin")
             secretos = await db_superuser.fetch(
                 "select secret_id from public.tenant_integrations where tenant_id = any($1::uuid[]) "
                 "and secret_id is not null",
@@ -320,4 +320,4 @@ async def test_todas_las_queries_corren_como_bot_service(pool_bot, escenarios):
 async def test_health_con_la_base_real(pool_bot):
     cliente, _ = montar(pool_bot)
     r = await cliente.get("/health")
-    assert r.status_code == 200 and r.json() == {"estado": "ok"}
+    assert r.status_code == 200 and r.json() == {"estado": "ok", "commit": "desconocido"}

@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from platform_notifications import BACKOFF_POR_DEFECTO
 from platform_tenancy import crear_pool
 from turnos_email import ClienteEmail
+from turnos_http import cuerpo_salud
 from turnos_observabilidad import configurar_logging, iniciar_sentry, reportar_a_sentry
 from turnos_seguridad_http import MiddlewareHeadersSeguridad
 
@@ -143,7 +144,7 @@ def crear_app(
             await asyncio.wait_for(verificar_rol(request.app.state.pool), timeout=TIMEOUT_HEALTH_SEG)
         except Exception as error:  # noqa: BLE001 - cualquier falla (bucle caído o colgado, base caída, rol equivocado)
             _log.warning("health_fallido", extra={"motivo": type(error).__name__})
-            return JSONResponse({"estado": "no_disponible"}, status_code=503)
-        return JSONResponse({"estado": "ok"})
+            return JSONResponse(cuerpo_salud("no_disponible"), status_code=503)
+        return JSONResponse(cuerpo_salud("ok"))
 
     return app
