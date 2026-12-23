@@ -59,6 +59,9 @@ logger = logging.getLogger("bot.webhook")
 CANAL = "telegram"
 CABECERA_SECRET = "X-Telegram-Bot-Api-Secret-Token"  # noqa: S105 - nombre de una cabecera HTTP, no un secreto
 
+# Largo mínimo del secreto del webhook: uno más corto se trata como credencial inválida (401), no se acepta.
+LARGO_MINIMO_SECRETO_WEBHOOK = 64
+
 _RESOLVER = "select tenant_id, integration_id from public.resolve_inbound_tenant('telegram', $1)"
 # `on conflict do nothing` no necesita SELECT sobre la tabla (bot_service solo tiene INSERT): el resultado
 # del comando dice si insertó ("INSERT 0 1") o ya estaba ("INSERT 0 0").
@@ -92,7 +95,9 @@ def _credencial(valor: str | None) -> tuple[Secreto, Secreto] | None:
     if not isinstance(datos, dict):
         return None
     token, secreto = datos.get("bot_token"), datos.get("webhook_secret")
-    if not (isinstance(token, str) and token and isinstance(secreto, str) and secreto):
+    if not (isinstance(token, str) and token and isinstance(secreto, str)):
+        return None
+    if len(secreto) < LARGO_MINIMO_SECRETO_WEBHOOK:
         return None
     return Secreto(token), Secreto(secreto)
 
