@@ -23,7 +23,7 @@ from turnos_http import error_http
 from turnos_observabilidad import reportar_a_sentry
 from turnos_proteccion_login import ip_real
 
-from web_backend import acceso, externos, negocio, reportes
+from web_backend import acceso, eventos, externos, negocio, reportes
 from web_backend.dependencias import (
     abrir_sin_contexto,
     config_actual,
@@ -75,6 +75,7 @@ async def denunciar_negocio(
     except externos.CaptchaInvalido:
         raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None
     except externos.CaptchaNoDisponible:
+        eventos.fallo_integracion(None, "turnstile", "no_disponible")
         raise _con_espera(
             error_http(
                 503,
@@ -107,6 +108,7 @@ async def denunciar_negocio(
                 _log.warning("envio_denuncia_inesperado")
                 # Solo el tipo: el mensaje de la excepción puede traer el texto de la denuncia.
                 reportar_a_sentry("envio_denuncia_inesperado", motivo=type(error).__name__)
+            eventos.fallo_integracion(resuelto.tenant_id, "email", "envio_fallido")
             raise _con_espera(
                 error_http(
                     503, "envio_no_disponible", "No pudimos enviar la denuncia. Probá de nuevo en unos minutos."

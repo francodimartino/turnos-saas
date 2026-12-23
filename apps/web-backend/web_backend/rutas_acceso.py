@@ -30,7 +30,7 @@ from turnos_http import error_http
 from turnos_observabilidad import reportar_a_sentry
 from turnos_proteccion_login import ip_real
 
-from web_backend import acceso, cookie_sesion, datos_propios, externos
+from web_backend import acceso, cookie_sesion, datos_propios, eventos, externos
 from web_backend.dependencias import (
     abrir_negocio,
     config_actual,
@@ -126,6 +126,7 @@ async def pedir_codigo(
         except externos.CaptchaInvalido:
             raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None
         except externos.CaptchaNoDisponible:
+            eventos.fallo_integracion(resuelto.tenant_id, "turnstile", "no_disponible")
             raise _con_espera(
                 error_http(
                     503,
@@ -158,6 +159,7 @@ async def pedir_codigo(
                 # Solo el tipo: el mensaje de la excepción puede traer el email o la IP.
                 reportar_a_sentry("envio_codigo_inesperado", motivo=type(error).__name__)
             await _abandonar_pedido(pool, resuelto.tenant_id, pedido.id)
+            eventos.fallo_integracion(resuelto.tenant_id, "email", "envio_fallido")
             raise _envio_no_disponible() from None
         try:
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
@@ -199,9 +201,12 @@ async def iniciar_sesion(
                     limites=_limites_de_fallos(config),
                 )
         except acceso.TopeDeFallosExcedido as tope:
+            eventos.login_fallido(resuelto.tenant_id, email, ip, "tope_de_intentos")
             raise _demasiados_intentos(tope) from None
     if sesion is None:
+        eventos.login_fallido(resuelto.tenant_id, email, ip, "codigo_invalido")
         raise error_http(401, "codigo_invalido", "El código no es válido o venció. Pedí uno nuevo.")
+    eventos.login_ok(resuelto.tenant_id, email, ip)
     cookie_sesion.poner(response, resuelto.tenant_id, sesion.token, sesion.expira_en_seg)
     return SesionIniciadaOut(estado="sesion_iniciada", expira_en_seg=sesion.expira_en_seg)
 
@@ -209,6 +214,8 @@ async def iniciar_sesion(
 @router.get("/negocios/{slug}/sesion", response_model=SesionActualOut, responses=errores(401))
 async def ver_sesion(slug: Slug, request: Request, pool: Pool):
     resuelto = await resolver_negocio(pool, slug)
+    # Preguntar si hay sesión es un sondeo de la web: sin sesión, la respuesta es un 401 pero no un acceso denegado.
+    request.scope[eventos.CLAVE_SIN_EVENTO_DE_DENEGACION] = True
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
         token = request.cookies.get(cookie_sesion.nombre(resuelto.tenant_id))
         async with abrir_negocio(pool, resuelto.tenant_id) as conn:
@@ -273,9 +280,13 @@ async def reautenticar(slug: Slug, datos: ReautenticarIn, request: Request, pool
                         limites=_limites_de_fallos(config),
                     )
         except acceso.TopeDeFallosExcedido as tope:
+            if sesion is not None:
+                eventos.reautenticacion_fallida(resuelto.tenant_id, sesion.end_customer_id, ip, "tope_de_intentos")
             raise _demasiados_intentos(tope) from None
     if sesion is None:
         raise sin_sesion(resuelto.tenant_id)
     if not renovada:
+        eventos.reautenticacion_fallida(resuelto.tenant_id, sesion.end_customer_id, ip, "codigo_invalido")
         raise error_http(401, "codigo_invalido", "El código no es válido o venció. Pedí uno nuevo.")
+    eventos.login_ok(resuelto.tenant_id, email, ip, recurso=eventos.RECURSO_REAUTENTICACION)
     return ReautenticadaOut(estado="reautenticada", vigencia_minutos=acceso.VIGENCIA_VERIFICACION_SEG // 60)

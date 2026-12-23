@@ -1,16 +1,32 @@
 """Observabilidad común: logs JSON estructurados y Sentry sin PII (ARCHITECTURE.md §6.1, §6.3)."""
 
+from .eventos_seguridad import (
+    ErrorEventoSeguridad,
+    Resultado,
+    TipoEvento,
+    configurar_clave_eventos,
+    emitir_evento_seguridad,
+    fijar_id_de_pedido,
+    nuevo_id_de_pedido,
+)
 from .logs import EVENTOS_OBLIGATORIOS, configurar_logging, contexto_log, log_evento_obligatorio
 from .pii import PII_CAMPOS
 from .sentry import iniciar_sentry, reportar_a_sentry, sentry_before_send
 
 __all__ = [
     "EVENTOS_OBLIGATORIOS",
+    "ErrorEventoSeguridad",
     "PII_CAMPOS",
+    "Resultado",
+    "TipoEvento",
+    "configurar_clave_eventos",
     "configurar_logging",
     "contexto_log",
+    "emitir_evento_seguridad",
+    "fijar_id_de_pedido",
     "iniciar_sentry",
     "log_evento_obligatorio",
+    "nuevo_id_de_pedido",
     "reportar_a_sentry",
     "sentry_before_send",
 ]
