@@ -149,3 +149,48 @@ class TransporteSeguro(httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         await self._interno.aclose()
+
+
+def _es_loopback_http(url: str) -> bool:
+    """True si la URL es `http` hacia localhost o una IP de loopback (el entorno local de desarrollo)."""
+    try:
+        partes = urlsplit(url)
+        host = (partes.hostname or "").lower()
+    except ValueError:
+        return False
+    if partes.scheme != "http" or not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def transporte_seguro_para(
+    *urls_base: str,
+    interno: httpx.AsyncBaseTransport | None = None,
+    resolvedor: Resolvedor = _resolver_por_sistema,
+) -> httpx.AsyncBaseTransport:
+    """Transporte por defecto de los clientes HTTP de producción: `TransporteSeguro` con los hosts de sus URL.
+
+    La lista de hosts permitidos sale de las URL base configuradas (más los fijos de `HOSTS_EXTERNOS_FIJOS`), así que
+    una URL de otro host, una IP privada o de metadatos o una redirección a otro host falla antes de enviar el pedido
+    con `httpx.UnsupportedProtocol`, que los clientes ya traducen a su error de dominio.
+
+    Única excepción: si alguna URL base es `http` hacia loopback (Supabase local en desarrollo, que la configuración
+    solo admite así), se devuelve el transporte real sin validar; la configuración la fija quien opera el servicio.
+    """
+    real = interno if interno is not None else httpx.AsyncHTTPTransport()
+    if any(_es_loopback_http(u) for u in urls_base):
+        return real
+    hosts: set[str] = set()
+    for url in urls_base:
+        try:
+            host = (urlsplit(url).hostname or "").lower().rstrip(".")
+        except ValueError:
+            host = ""
+        if host:
+            hosts.add(host)
+    return TransporteSeguro(real, hosts_extra=sorted(hosts), resolvedor=resolvedor)

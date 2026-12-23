@@ -12,6 +12,7 @@ from .destinos import (
     TransporteSeguro,
     es_host_de_supabase,
     ip_prohibida,
+    transporte_seguro_para,
     validar_destino,
     validar_url,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "TransporteSeguro",
     "es_host_de_supabase",
     "ip_prohibida",
+    "transporte_seguro_para",
     "validar_destino",
     "validar_url",
     "ConfigOrigen",
