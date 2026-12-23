@@ -6,19 +6,27 @@ lo da el rol Postgres `platform_admin` del pool.
 
   - `deps.sesion`             exige `aal2`.
   - `deps.sesion_enrollment`  igual, pero acepta `aal1` (solo para enrolar el segundo factor, §3.6).
+  - `totp_reciente`           además de la sesión, un código TOTP verificado dentro de la ventana configurada
+                              (`reautenticacion.py`): 403 `reautenticacion_requerida` si no. Lo llevan las
+                              acciones críticas.
 
 Los logs de un request autenticado llevan `actor_type=platform_admin` (sin `tenant_id`: no hay uno único).
 """
 
+import logging
 from collections.abc import AsyncIterator, Callable
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import Request
+from fastapi import Depends, Request
 from platform_auth import SesionAdmin, VerificadorJWT, dependencia_admin
+from turnos_http import error_http
 from turnos_sesion import DependenciasSesion, sesion_de_app
 from turnos_sesion import dependencias_de as _dependencias_de
 
+from admin_backend.reautenticacion import ReautenticacionRequerida, exigir_totp_reciente
+
 ACTOR_TYPE = "platform_admin"
+_log = logging.getLogger("admin_backend")
 
 
 class DependenciasAdmin(DependenciasSesion):
@@ -45,6 +53,17 @@ async def sesion_admin(request: Request) -> AsyncIterator[SesionAdmin]:
     """Equivalente de `deps.sesion`: platform admin con `aal2` confirmado en vivo."""
     async for s in sesion_de_app(request):
         yield s
+
+
+async def totp_reciente(request: Request, admin: Annotated[SesionAdmin, Depends(sesion_admin)]) -> None:
+    """Exige un código TOTP verificado dentro de la ventana de `Config.reautenticacion_totp_seg`; si no, 403."""
+    config = request.app.state.config
+    try:
+        exigir_totp_reciente(admin.identidad, ahora=config.reloj_sesion(), ventana_seg=config.reautenticacion_totp_seg)
+    except ReautenticacionRequerida as e:
+        ruta = getattr(request.scope.get("route"), "path", None)
+        _log.warning("reautenticacion_requerida", extra={"admin_id": str(admin.user_id), "ruta": ruta})
+        raise error_http(403, "reautenticacion_requerida", str(e)) from None
 
 
 def pool_admin(request: Request) -> Callable[[], Any]:

@@ -11,6 +11,7 @@ La lista de algoritmos es fija por modo y nunca incluye `none`: un token firmado
 (ataque de confusión HS256 con la clave pública) se rechaza.
 """
 
+import math
 import uuid
 from collections.abc import Mapping
 from typing import Any
@@ -35,6 +36,26 @@ def _uuid_o_none(valor: Any) -> uuid.UUID | None:
         return uuid.UUID(str(valor))
     except ValueError:
         raise NoAutenticado() from None
+
+
+def _ultimo_totp(amr: Any) -> float | None:
+    """Instante de la verificación TOTP más reciente del claim `amr` de Supabase, o None.
+
+    `amr` es una lista de `{"method": ..., "timestamp": <segundos>}`. Todo lo que no tenga esa forma (otro tipo,
+    método distinto de `totp`, marca no numérica, booleana, infinita o no positiva) se ignora: nunca lanza.
+    """
+    if not isinstance(amr, list):
+        return None
+    marcas: list[float] = []
+    for entrada in amr:
+        if not isinstance(entrada, dict) or entrada.get("method") != "totp":
+            continue
+        marca = entrada.get("timestamp")
+        if isinstance(marca, bool) or not isinstance(marca, int | float):
+            continue
+        if math.isfinite(marca) and marca > 0:
+            marcas.append(float(marca))
+    return max(marcas) if marcas else None
 
 
 class VerificadorJWT:
@@ -127,4 +148,5 @@ class VerificadorJWT:
             is_owner=claims.get("is_owner") is True,
             is_platform_admin=claims.get("is_platform_admin") is True,
             aal=aal if isinstance(aal, str) else None,
+            totp_en=_ultimo_totp(claims.get("amr")),
         )

@@ -244,7 +244,10 @@ class Mundo:
     cuentas: list
 
     def token(self, **claims) -> str:
-        base = {"aud": AUD, "exp": int(time.time()) + 600, "aal": "aal2", "tenant_id": None, "is_owner": False}
+        ahora = int(time.time())
+        # `amr` con el TOTP recién verificado: las acciones críticas del admin lo exigen (ventana corta).
+        amr = [{"method": "totp", "timestamp": ahora}]
+        base = {"aud": AUD, "exp": ahora + 600, "aal": "aal2", "amr": amr, "tenant_id": None, "is_owner": False}
         base.update({k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in claims.items()})
         return jwt.encode(base, self.secreto_jwt, algorithm="HS256")
 
@@ -984,7 +987,7 @@ async def etapa_7_baja_y_purga(m: Mundo, a: Negocio, b: Negocio, c1: uuid.UUID, 
     assert await m.bot.texto(a, USUARIO_C1, "hola") == []
 
     # Franco sigue viendo cada tenant por separado en la impersonación de solo lectura (rol readonly).
-    r = await m.admin.get(f"/tenants/{b.tenant_id}/impersonar/servicios", headers=m.cab_franco)
+    r = await m.admin.get(f"/tenants/{b.tenant_id}/impersonar/servicios?motivo=revision", headers=m.cab_franco)
     assert r.status_code == 200 and {s["id"] for s in r.json()} == {str(b.servicio_id)}, r.text
     assert str(a.servicio_id) not in r.text
 

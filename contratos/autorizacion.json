@@ -725,32 +725,38 @@
         "GET /tenants/{tenant_id}/impersonar/bookings": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
         "GET /tenants/{tenant_id}/impersonar/bookings/{booking_id}": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
         "GET /tenants/{tenant_id}/impersonar/clientes": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
         "GET /tenants/{tenant_id}/impersonar/packs": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
         "GET /tenants/{tenant_id}/impersonar/profesionales": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
         "GET /tenants/{tenant_id}/impersonar/servicios": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
         "POST /auth/login": {
           "acceso": [
@@ -827,7 +833,8 @@
         "POST /tenants/{tenant_id}/dar-de-baja": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Acción crítica: además de aal2 exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; si no, 403 `reautenticacion_requerida`."
         },
         "POST /tenants/{tenant_id}/levantar-suspension": {
           "acceso": [
@@ -837,7 +844,8 @@
         "POST /tenants/{tenant_id}/limpiezas-calendar/descartar": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Acción crítica: además de aal2 exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; si no, 403 `reautenticacion_requerida`."
         },
         "POST /tenants/{tenant_id}/owner/reset-totp": {
           "acceso": [
@@ -845,12 +853,14 @@
           ],
           "dependencias": [
             "auth_admin"
-          ]
+          ],
+          "nota": "Acción crítica: además de aal2 exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; si no, 403 `reautenticacion_requerida`."
         },
         "POST /tenants/{tenant_id}/reactivar": {
           "acceso": [
             "admin_aal2"
-          ]
+          ],
+          "nota": "Acción crítica: además de aal2 exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; si no, 403 `reautenticacion_requerida`."
         },
         "POST /tenants/{tenant_id}/reenviar-invitacion": {
           "acceso": [
@@ -858,7 +868,8 @@
           ],
           "dependencias": [
             "auth_admin"
-          ]
+          ],
+          "nota": "Acción crítica: además de aal2 exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; si no, 403 `reautenticacion_requerida`."
         },
         "POST /tenants/{tenant_id}/slug": {
           "acceso": [
