@@ -710,9 +710,11 @@ async def test_cada_negocio_respeta_su_propia_anticipacion_maxima_en_el_chat(poo
     inicio, _ = _dia_de_atencion()  # dentro de 3 días
     try:
         # Con 2 días no hay horarios que ofrecer (el único hueco es a los 3): no se llega a confirmar nada.
-        lejos = await hasta_confirmar(bot, a, "3030", la.s_auto, la.profesional, inicio)
+        await bot.texto(a, "3030", "reservar")
+        await bot.boton(a, "3030", f"rsv:s:{la.s_auto}")
+        lejos = await bot.boton(a, "3030", f"rsv:p:{la.profesional}")
         assert "en los próximos 2 días" in textos(lejos)
-        assert "rsv:ok" not in botones(lejos)
+        assert not any(b.startswith("rsv:h:") for b in botones(lejos))
         assert await bookings(db_superuser, a.tenant_id) == []
 
         cerca = await _reservar(bot, b, "3031", lb, inicio, 0)
