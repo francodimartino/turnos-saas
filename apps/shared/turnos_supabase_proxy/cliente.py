@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+from turnos_seguridad_http import transporte_seguro_para
 
 _log = logging.getLogger("turnos_supabase_proxy.cliente")
 _EXPIRADO = (400, 401, 403, 422)
@@ -188,6 +189,8 @@ class ClienteSupabaseAuth:
         self._anon = anon_key
         self._http = http
         self._timeout = timeout
+        # Se arma acá, una sola vez: una URL de loopback en producción falla al arrancar y no en cada pedido.
+        self._transporte = transporte_seguro_para(self._base) if http is None else None
 
     @classmethod
     def desde_config(cls, config: Any, **kwargs: Any) -> "ClienteSupabaseAuth":
@@ -208,7 +211,7 @@ class ClienteSupabaseAuth:
             if self._http is not None:
                 r = await self._http.request(metodo, url, json=json, params=params, headers=headers)
             else:
-                async with httpx.AsyncClient(timeout=self._timeout) as http:
+                async with httpx.AsyncClient(timeout=self._timeout, transport=self._transporte) as http:
                     r = await http.request(metodo, url, json=json, params=params, headers=headers)
         except httpx.HTTPError:
             raise AuthNoDisponible() from None

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
+import { ProveedorReautenticacion } from "./auth/Reautenticacion";
 import { ProveedorSesion } from "./auth/SesionContext";
 import { iniciarSentry } from "./observabilidad/sentry";
 import "./estilos.css";
@@ -15,7 +16,9 @@ createRoot(raiz).render(
   <StrictMode>
     <BrowserRouter>
       <ProveedorSesion>
-        <App />
+        <ProveedorReautenticacion>
+          <App />
+        </ProveedorReautenticacion>
       </ProveedorSesion>
     </BrowserRouter>
   </StrictMode>,

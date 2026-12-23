@@ -18,4 +18,5 @@ export const SECCIONES: readonly Seccion[] = [
   { ruta: "/local", etiqueta: "Datos del local" },
   { ruta: "/apariencia", etiqueta: "Apariencia", permiso: "manage_schedule" },
   { ruta: "/avisos", etiqueta: "Avisos", permiso: "manage_staff" },
+  { ruta: "/cuenta", etiqueta: "Mi cuenta" },
 ];

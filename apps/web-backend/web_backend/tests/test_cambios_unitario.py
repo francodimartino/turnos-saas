@@ -554,7 +554,8 @@ async def test_los_horarios_para_mover_no_cuentan_el_propio_turno_y_no_ofrecen_e
     assert "10:00" not in horarios  # el horario actual no es un cambio
     assert "10:30" in horarios and "09:45" in horarios  # solapados con el actual: el propio turno no ocupa
     assert "12:00" not in horarios and "11:45" not in horarios  # el de otra persona sí ocupa
-    assert set(r.json()) == {"zona_horaria", "huecos"} and "Beto" not in r.text
+    assert set(r.json()) == {"zona_horaria", "huecos", "limite_alcanzado", "ultima_fecha"} and "Beto" not in r.text
+    assert r.json()["limite_alcanzado"] is False and r.json()["ultima_fecha"] == "2027-01-31"
 
 
 async def test_los_horarios_para_mover_exigen_sesion_y_que_el_turno_sea_propio():
@@ -575,12 +576,22 @@ async def test_los_horarios_para_mover_exigen_sesion_y_que_el_turno_sea_propio()
 # El último día consultable es hoy + 90 días: con el reloj de prueba, el 31 de enero de 2027.
 
 
-async def test_los_horarios_para_mover_que_empiezan_despues_del_limite_son_422_fecha_fuera_de_rango():
+async def test_los_horarios_para_mover_que_empiezan_despues_del_limite_son_vacios_con_limite_alcanzado():
     app, _, cookie, turno = await _con_turno()
-    r = await _huecos(app, cookie, turno, desde="2027-02-01", hasta="2027-02-01")
-    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "fecha_fuera_de_rango"
-    r = await _huecos(app, cookie, turno, desde="9999-12-31", hasta="9999-12-31")
-    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "fecha_fuera_de_rango"
+    for dia in ("2027-02-01", "9999-12-31"):
+        r = await _huecos(app, cookie, turno, desde=dia, hasta=dia)
+        assert r.status_code == 200, r.text
+        assert r.json()["huecos"] == []
+        assert r.json()["limite_alcanzado"] is True and r.json()["ultima_fecha"] == "2027-01-31"
+
+
+async def test_los_horarios_para_mover_fuera_del_limite_siguen_exigiendo_un_turno_propio():
+    app, _, cookie, turno = await _con_turno()
+    cookie_beto = await _entrar(app, email=OTRO_EMAIL)
+    r = await _huecos(app, cookie_beto, turno, desde="2027-02-01", hasta="2027-02-01")
+    assert r.status_code == 404 and r.json()["detail"]["codigo"] == "no_encontrado"
+    r = await _huecos(app, {}, turno, desde="2027-02-01", hasta="2027-02-01")
+    assert r.status_code == 401
 
 
 async def test_los_horarios_para_mover_que_empiezan_dentro_y_terminan_fuera_se_recortan_al_limite():
@@ -588,12 +599,21 @@ async def test_los_horarios_para_mover_que_empiezan_dentro_y_terminan_fuera_se_r
     r = await _huecos(app, cookie, turno, desde="2027-01-30", hasta="2027-02-05")
     assert r.status_code == 200, r.text
     assert all(h["inicio"][:10] <= "2027-01-31" for h in r.json()["huecos"])
+    assert r.json()["limite_alcanzado"] is True and r.json()["ultima_fecha"] == "2027-01-31"
 
 
-async def test_los_horarios_para_mover_justo_en_el_limite_se_aceptan():
+async def test_los_horarios_para_mover_justo_en_el_limite_se_aceptan_y_avisan_el_limite():
     app, _, cookie, turno = await _con_turno()
     r = await _huecos(app, cookie, turno, desde="2027-01-31", hasta="2027-01-31")
     assert r.status_code == 200, r.text
+    assert r.json()["limite_alcanzado"] is True and r.json()["ultima_fecha"] == "2027-01-31"
+
+
+async def test_los_horarios_para_mover_un_dia_antes_del_limite_no_lo_alcanzan():
+    app, _, cookie, turno = await _con_turno()
+    r = await _huecos(app, cookie, turno, desde="2027-01-30", hasta="2027-01-30")
+    assert r.status_code == 200, r.text
+    assert r.json()["limite_alcanzado"] is False and r.json()["ultima_fecha"] == "2027-01-31"
 
 
 async def test_sin_sesion_los_parametros_invalidos_tambien_son_401():
@@ -912,3 +932,14 @@ async def test_mis_turnos_no_muestra_el_cambio_pendiente_de_otra_persona():
     [de_beto] = await _mis_turnos(app, beto)
     assert de_beto["inicio_propuesto"] is not None
     assert de_beto["id"] not in str(await _mis_turnos(app, cookie))
+
+
+async def test_los_avisos_al_cliente_de_cancelar_y_mover_desde_la_web_llevan_origen_web():
+    app, pool, cookie, turno = await _con_turno()
+    assert (await _mover(app, cookie, turno, LUNES_12)).status_code == 200
+    assert (await _cancelar(app, cookie, turno)).status_code == 200
+    de_la_persona = [f for f in pool.conn.reservas.outbox if f["destino"] == "cliente"]
+    assert [(f["template"], f["origen"]) for f in de_la_persona] == [
+        ("turno_movido", "web"),
+        ("turno_cancelado", "web"),
+    ]

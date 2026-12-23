@@ -22,6 +22,7 @@ insert into definer_esperadas values
   ('professionals_baja_secret_calendar'), ('calendar_conexiones_registrar'), ('verify_audit_chain'),
   ('release_expired_pending_overlaps'), ('list_calendar_scrubs_pending'), ('record_calendar_scrub_result'),
   ('unlink_platform_admin_accounts'), ('discard_calendar_scrub'), ('audit_chain_heads'),
+  ('marcar_borrado_reaplicado'),
   ('enqueue_notification'), ('enqueue_notification_con_origen'), ('complete_notification_outbox'), ('claim_notification_outbox'),
   ('prune_notification_outbox'), ('resolve_outbox_delivery'), ('revert_expired_booking_changes'),
   ('avisos_negocio_destinatarios_email'), ('avisos_negocio_verificar_tenant'), ('avisos_negocio_exigir_destinatario'),
@@ -37,7 +38,7 @@ insert into definer_esperadas values
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('encolar_aviso_negocio'),
   ('consultar_entregas_outbox'),
   ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_registrar_fallo'),
-  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse');
+  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -71,6 +72,7 @@ insert into esperado values
   ('consume_oauth_state_nonce', 'dashboard_service'),
   ('list_tenants_due_for_purge', 'purge_job'), ('begin_tenant_purge', 'purge_job'),
   ('purge_tenant_data', 'purge_job'), ('mark_tenant_purged', 'purge_job'),
+  ('marcar_borrado_reaplicado', 'purge_job'),
   ('prune_inbound_messages', 'purge_job'),
   ('expire_pending_bookings', 'scheduler_job'), ('prune_bot_sessions', 'scheduler_job'),
   ('tenants_con_vencimientos', 'scheduler_job'),
@@ -96,6 +98,7 @@ insert into esperado values
   ('encolar_aviso_negocio', 'web_reservas'),
   ('consultar_entregas_outbox', 'enviador'),
   ('calendar_scrub_debe_limpiarse', 'purge_job'),
+  ('revoke_user_sessions', 'platform_admin'),
   ('leer_turno_calendar', 'enviador'), ('guardar_evento_calendar', 'enviador'),
   ('registrar_fallo_calendar', 'enviador'),
   ('revert_expired_booking_changes', 'scheduler_job'),

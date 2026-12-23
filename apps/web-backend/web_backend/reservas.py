@@ -55,7 +55,7 @@ from turnos_telefonos import normalizar_e164
 
 from web_backend import consultas_acceso as sql_acceso
 from web_backend import consultas_reservas as sql
-from web_backend.huecos import MAX_DIAS_ADELANTE
+from web_backend.huecos import ErrorHuecos, anticipacion_del_negocio
 from web_backend.negocio import MODOS_RESERVABLES
 from web_backend.politica import VERSION_POLITICA
 
@@ -126,7 +126,23 @@ class AnticipacionInsuficiente(ErrorReserva):
 
 class FechaFueraDeRango(ErrorReserva):
     codigo = "fecha_fuera_de_rango"
-    mensaje = f"Solo se puede reservar hasta {MAX_DIAS_ADELANTE} días adelante."
+
+    def __init__(self, dias: int) -> None:
+        super().__init__(f"más allá de {dias} días")
+        self.mensaje = f"Solo se puede reservar hasta {dias} días adelante."
+
+
+class AnticipacionNoDisponible(ErrorReserva):
+    estado = 503
+    codigo = "anticipacion_maxima_no_disponible"
+    mensaje = "No pudimos reservar en este momento. Probá de nuevo en unos segundos."
+    espera_seg = 1
+
+
+class NegocioInexistente(ErrorReserva):
+    estado = 404
+    codigo = "negocio_inexistente"
+    mensaje = "El negocio no existe."
 
 
 class TopeDeTurnosActivos(ErrorReserva):
@@ -292,12 +308,17 @@ def hash_ip_reserva(clave: str, tenant_id: uuid.UUID, ip: str) -> str:
 
 async def _limites(conn: Any, tenant_id: uuid.UUID) -> LimitesReserva:
     fila = await conn.fetchrow(sql.SQL_LIMITES, tenant_id)
+    try:
+        dias = await anticipacion_del_negocio(conn, tenant_id)
+    except ErrorHuecos as error:
+        raise (NegocioInexistente() if error.estado == 404 else AnticipacionNoDisponible()) from None
     if fila is None:
-        return LimitesReserva()
+        return LimitesReserva(anticipacion_maxima_dias=dias)
     return LimitesReserva(
         lim.interpretar(fila["activos"], lim.MAX_ACTIVOS_POR_CLIENTE),
         lim.interpretar(fila["por_hora"], lim.MAX_POR_HORA),
         lim.interpretar(fila["aviso_minimo"], lim.ANTICIPACION_MINIMA_MINUTOS),
+        dias,
     )
 
 
@@ -352,9 +373,9 @@ def _exigir_dentro_de_los_limites(inicio: datetime, limites: LimitesReserva, aho
     if inicio < ahora + timedelta(minutes=limites.anticipacion_minutos) or inicio <= ahora:
         raise AnticipacionInsuficiente
     if inicio.astimezone(ZONA_HORARIA).date() > ahora.astimezone(ZONA_HORARIA).date() + timedelta(
-        days=MAX_DIAS_ADELANTE
+        days=limites.anticipacion_maxima_dias
     ):
-        raise FechaFueraDeRango
+        raise FechaFueraDeRango(limites.anticipacion_maxima_dias)
 
 
 def _rechazo_de_limite(motivo: str) -> ErrorReserva:
@@ -554,6 +575,7 @@ async def _avisar(conn: Any, ficha_id: uuid.UUID, creado: alta.TurnoCreado, inic
         plantilla=PLANTILLA_RESERVA_CONFIRMADA if confirmada else PLANTILLA_RESERVA_PENDIENTE,
         booking_id=creado.id,
         inicio=inicio,
+        origen="web",
     )
     await encolar_aviso_negocio(
         conn,

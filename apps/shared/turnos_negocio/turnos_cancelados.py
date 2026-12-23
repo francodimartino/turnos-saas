@@ -92,23 +92,23 @@ def servicio_para_aviso(servicio: object) -> str:
 
 
 def normalizar_turnos(turnos: Iterable[TurnoCancelado]) -> tuple[TurnoCancelado, ...]:
-    """Los turnos ordenados por inicio, con el servicio limpio y sin repetidos (mismo inicio y mismo servicio).
+    """Los turnos ordenados por inicio y servicio, con el servicio limpio y el inicio en UTC a la precisión del segundo.
 
-    Lanza `SinTurnosCancelados` si no queda ninguno y `DemasiadosTurnosCancelados` si pasan de `MAX_TURNOS_AGRUPADOS`.
+    Dos turnos distintos con el mismo inicio y el mismo servicio (dos personas, o dos profesionales) cuentan como dos:
+    el aviso dice cuántos turnos se cancelaron. Lanza `SinTurnosCancelados` si no hay ninguno y
+    `DemasiadosTurnosCancelados` si pasan de `MAX_TURNOS_AGRUPADOS`.
     """
-    vistos: dict[tuple[int, str], TurnoCancelado] = {}
+    lista: list[tuple[int, str]] = []
     for turno in turnos:
         inicio = turno.inicio
         if not isinstance(inicio, datetime) or inicio.tzinfo is None or inicio.utcoffset() is None:
             raise TurnoCanceladoSinZona("el inicio de cada turno del aviso debe llevar zona horaria")
-        servicio = servicio_para_aviso(turno.servicio)
-        segundos = int(inicio.timestamp())
-        vistos.setdefault((segundos, servicio), TurnoCancelado(datetime.fromtimestamp(segundos, _UTC), servicio))
-    if not vistos:
+        lista.append((int(inicio.timestamp()), servicio_para_aviso(turno.servicio)))
+    if not lista:
         raise SinTurnosCancelados("el aviso agrupado necesita al menos un turno")
-    if len(vistos) > MAX_TURNOS_AGRUPADOS:
+    if len(lista) > MAX_TURNOS_AGRUPADOS:
         raise DemasiadosTurnosCancelados(f"el aviso agrupado admite hasta {MAX_TURNOS_AGRUPADOS} turnos")
-    return tuple(vistos[clave] for clave in sorted(vistos))
+    return tuple(TurnoCancelado(datetime.fromtimestamp(seg, _UTC), servicio) for seg, servicio in sorted(lista))
 
 
 def params_de_turnos_cancelados(turnos: Iterable[TurnoCancelado]) -> dict[str, Any]:

@@ -14,6 +14,8 @@ BASE = {
     "SUPABASE_URL": "https://proyecto.supabase.co",
     "SUPABASE_ANON_KEY": "anon-de-prueba",
     "DASHBOARD_ORIGIN": "https://panel.ejemplo.test",
+    "RESEND_API_KEY": "resend-de-prueba",
+    "EMAIL_REMITENTE": "Agendemos <no-responder@agendemos.ar>",
 }
 
 
@@ -25,7 +27,7 @@ def test_desde_entorno_valido_con_defaults_seguros():
     assert c.sentry_dsn is None
 
 
-@pytest.mark.parametrize("faltante", list(BASE))
+@pytest.mark.parametrize("faltante", [k for k in BASE if k not in ("RESEND_API_KEY", "EMAIL_REMITENTE")])
 def test_falta_una_variable_obligatoria(faltante):
     entorno = {k: v for k, v in BASE.items() if k != faltante}
     with pytest.raises(ConfigInvalida, match=faltante):
@@ -124,3 +126,44 @@ def test_la_ventana_de_reautenticacion_acepta_los_bordes(valor):
 def test_una_ventana_de_reautenticacion_fuera_de_rango_impide_arrancar(valor):
     with pytest.raises(ConfigInvalida, match="REAUTENTICACION_TOTP_SEG"):
         Config.desde_entorno({**BASE, "REAUTENTICACION_TOTP_SEG": valor})
+
+
+# --- Emails de la cuenta ------------------------------------------------------------------------------------------
+
+
+def test_la_config_de_email_se_arma_con_la_clave_y_el_remitente_y_no_muestra_la_clave():
+    c = Config.desde_entorno(BASE)
+    assert c.email is not None and c.email.remitente == BASE["EMAIL_REMITENTE"]
+    assert BASE["RESEND_API_KEY"] not in repr(c)
+
+
+def test_en_desarrollo_las_dos_variables_de_email_pueden_faltar_juntas_pero_no_una_sola():
+    sin_correo = {k: v for k, v in BASE.items() if k not in ("RESEND_API_KEY", "EMAIL_REMITENTE")}
+    assert Config.desde_entorno(sin_correo).email is None
+    with pytest.raises(ConfigInvalida, match="EMAIL_REMITENTE"):
+        Config.desde_entorno({**sin_correo, "EMAIL_REMITENTE": BASE["EMAIL_REMITENTE"]})
+    with pytest.raises(ConfigInvalida, match="EMAIL_REMITENTE"):
+        Config.desde_entorno({**sin_correo, "RESEND_API_KEY": BASE["RESEND_API_KEY"]})
+
+
+@pytest.mark.parametrize("faltante", ["RESEND_API_KEY", "EMAIL_REMITENTE"])
+def test_en_produccion_las_dos_variables_de_email_son_obligatorias(faltante):
+    entorno = {k: v for k, v in BASE.items() if k != faltante}
+    with pytest.raises(ConfigInvalida, match=faltante):
+        Config.desde_entorno(
+            {
+                **entorno,
+                "RENDER": "true",
+                "SESION_ACTIVIDAD_CLAVE": secrets.token_urlsafe(32),
+                "DASHBOARD_CLAVE_HMAC": secrets.token_urlsafe(32),
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "remitente", ["alguien@otro-dominio.test", "sin-arroba", "Nombre <x@otro.test>", "a b@agendemos.ar"]
+)
+def test_el_remitente_tiene_que_ser_del_dominio_del_producto(remitente):
+    with pytest.raises(ConfigInvalida, match="EMAIL_REMITENTE") as error:
+        Config.desde_entorno({**BASE, "EMAIL_REMITENTE": remitente})
+    assert BASE["RESEND_API_KEY"] not in str(error.value)

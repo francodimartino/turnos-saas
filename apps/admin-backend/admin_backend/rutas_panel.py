@@ -21,8 +21,9 @@ Las operaciones viven en `platform_admin` y corren con el rol Postgres
                                                 owner_nombre opcional: la base no guarda el de una pendiente)
   POST /tenants/{id}/slug                       cambia el slug (body: slug) con `cambiar_slug_tenant`; el viejo queda
                                                 redirigiendo 180 días y la base deja `audit_log` con el actor
-  POST /tenants/{id}/owner/reset-totp           borra el factor TOTP del owner (body: motivo, usuario_id?); queda en
-                                                `audit_log`; el owner vuelve a enrolar en su próximo login
+  POST /tenants/{id}/owner/reset-totp           borra el factor TOTP del owner y cierra todas sus sesiones (body:
+                                                motivo, usuario_id?); queda en `audit_log`; el owner vuelve a
+                                                ingresar y a enrolar en su próximo login
   GET  /tenants/{id}/facturacion                paid_until y billing_notes
   PUT  /tenants/{id}/facturacion                edita lo que venga en el body (null borra)
   GET  /settings                                platform_settings
@@ -193,7 +194,7 @@ async def reenviar(
     return InvitacionOut(tenant_id=str(res.tenant_id), estado_invitacion=res.estado)
 
 
-@router.post("/tenants/{tenant_id}/slug", response_model=CambioSlugOut)
+@router.post("/tenants/{tenant_id}/slug", response_model=CambioSlugOut, dependencies=[Depends(totp_reciente)])
 async def cambiar_slug(tenant_id: uuid.UUID, datos: CambioSlugIn, admin: Admin, obtener_pool: Pool) -> CambioSlugOut:
     res = await pa.cambiar_slug(obtener_pool(), tenant_id, datos.slug, actor_id=admin.user_id)
     return CambioSlugOut(tenant_id=str(res.tenant_id), slug_anterior=res.slug_anterior, slug_nuevo=res.slug_nuevo)
@@ -220,7 +221,10 @@ async def reset_totp_owner(
         actor_id=admin.user_id,
     )
     return ResetTotpOut(
-        tenant_id=str(res.tenant_id), usuario_id=str(res.usuario_id), factores_eliminados=res.factores_eliminados
+        tenant_id=str(res.tenant_id),
+        usuario_id=str(res.usuario_id),
+        factores_eliminados=res.factores_eliminados,
+        sesiones_cerradas=res.sesiones_cerradas,
     )
 
 
@@ -245,7 +249,7 @@ async def leer_settings(admin: Admin, obtener_pool: Pool) -> SettingsPlataformaO
     return SettingsPlataformaOut(await pa.listar_settings(obtener_pool(), actor_id=admin.user_id))
 
 
-@router.put("/settings/{clave}")
+@router.put("/settings/{clave}", dependencies=[Depends(totp_reciente)])
 async def editar_setting(clave: str, datos: SettingIn, admin: Admin, obtener_pool: Pool) -> SettingEditadoOut:
     return SettingEditadoOut(
         **await pa.editar_setting(

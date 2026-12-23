@@ -1315,3 +1315,54 @@ async def test_una_lista_de_turnos_en_otra_plantilla_se_descarta_sin_enviar():
     proc, tg, _ = _procesador(m)
     salida = await _procesar(proc, f)
     assert salida.motivo == "payload_invalido" and tg.pedidos == []
+
+
+def _sin_clave_negocio(destinatario):
+    """El destino como lo devolvería una función que no trae el nombre del negocio."""
+    return {k: v for k, v in destinatario.items() if k != "negocio_nombre"}
+
+
+_NOMBRES_AUSENTES = ["__ausente__", None, "", "   ", "\t\n"]
+
+
+def _destino_con_nombre(constructor, nombre):
+    destinatario = constructor()
+    if nombre == "__ausente__":
+        return _sin_clave_negocio(destinatario)
+    return {**destinatario, "negocio_nombre": nombre}
+
+
+@pytest.mark.parametrize("nombre", _NOMBRES_AUSENTES)
+async def test_un_aviso_por_email_sin_nombre_de_negocio_sale_con_texto_neutro_y_deja_una_advertencia(nombre, caplog):
+    f = _fila_de_cambio_vencido("cambio_horario_vencido_cancelado")
+    m = _mundo((f, [_destino_con_nombre(email, nombre)]))
+    proc, _, correo = _procesador(m)
+    with caplog.at_level("WARNING", logger="enviador_app.procesador"):
+        assert (await _procesar(proc, f)).tipo == "enviada"
+    ((destinatario, asunto, texto),) = correo.enviados
+    assert destinatario == EMAIL_CLIENTE
+    assert " · " not in asunto and "en el negocio venció" in texto
+    assert _cierre(m, f) == ("sent", None, None, str(TENANT))
+    avisos = [r for r in caplog.records if r.getMessage() == "negocio_sin_nombre"]
+    assert len(avisos) == 1
+    assert EMAIL_CLIENTE not in caplog.text and str(f["id"]) in str(avisos[0].__dict__)
+
+
+@pytest.mark.parametrize("nombre", _NOMBRES_AUSENTES)
+async def test_un_aviso_por_telegram_sin_nombre_de_negocio_sale(nombre):
+    f = _fila_de_cambio_vencido("cambio_horario_vencido_cancelado")
+    m = _mundo((f, [_destino_con_nombre(telegram, nombre)]))
+    proc, tg, _ = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    ((_, cuerpo),) = tg.pedidos
+    assert "en el negocio venció" in cuerpo["text"]
+    assert _cierre(m, f) == ("sent", None, None, str(TENANT))
+
+
+async def test_un_nombre_de_negocio_con_espacios_alrededor_se_usa_sin_ellos():
+    f = _fila_de_cambio_vencido("cambio_horario_vencido_cancelado")
+    m = _mundo((f, [email(negocio_nombre="  Peluquería Sol  ")]))
+    proc, _, correo = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert correo.enviados[0][1].endswith(" · Peluquería Sol")
+    assert "en Peluquería Sol venció" in correo.enviados[0][2]

@@ -902,6 +902,39 @@
         "title": "ClienteOut",
         "type": "object"
       },
+      "ConfirmarCambioEmailIn": {
+        "properties": {
+          "token": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "ConfirmarCambioEmailIn",
+        "type": "object"
+      },
+      "ConfirmarCambioEmailOut": {
+        "properties": {
+          "email_cambiado": {
+            "title": "Email Cambiado",
+            "type": "boolean"
+          },
+          "otras_sesiones_cerradas": {
+            "title": "Otras Sesiones Cerradas",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email_cambiado",
+          "otras_sesiones_cerradas"
+        ],
+        "title": "ConfirmarCambioEmailOut",
+        "type": "object"
+      },
       "CuerpoCallback": {
         "properties": {
           "code": {
@@ -2289,6 +2322,46 @@
           "expira_en"
         ],
         "title": "SiguientePasoOut",
+        "type": "object"
+      },
+      "SolicitarCambioEmailIn": {
+        "properties": {
+          "contrasena_actual": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Contrasena Actual",
+            "type": "string"
+          },
+          "email_nuevo": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email Nuevo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email_nuevo",
+          "contrasena_actual"
+        ],
+        "title": "SolicitarCambioEmailIn",
+        "type": "object"
+      },
+      "SolicitarCambioEmailOut": {
+        "properties": {
+          "enviado": {
+            "title": "Enviado",
+            "type": "boolean"
+          },
+          "vigencia_horas": {
+            "title": "Vigencia Horas",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enviado",
+          "vigencia_horas"
+        ],
+        "title": "SolicitarCambioEmailOut",
         "type": "object"
       },
       "StaffItemOut": {
@@ -3916,6 +3989,88 @@
           }
         },
         "summary": "Cambiar Contrasena",
+        "tags": [
+          "cuenta"
+        ]
+      }
+    },
+    "/cuenta/email": {
+      "post": {
+        "operationId": "solicitar_cambio_email_cuenta_email_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarCambioEmailIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolicitarCambioEmailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Solicitar Cambio Email",
+        "tags": [
+          "cuenta"
+        ]
+      }
+    },
+    "/cuenta/email/confirmar": {
+      "post": {
+        "operationId": "confirmar_cambio_email_cuenta_email_confirmar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmarCambioEmailIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmarCambioEmailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirmar Cambio Email",
         "tags": [
           "cuenta"
         ]

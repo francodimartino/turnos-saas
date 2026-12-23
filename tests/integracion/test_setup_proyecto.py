@@ -14,7 +14,7 @@ import pytest
 
 pytestmark = pytest.mark.integracion
 
-asyncpg = pytest.importorskip("asyncpg")
+pytest.importorskip("asyncpg")
 
 RUTA = Path(__file__).resolve().parents[2] / "scripts" / "setup_proyecto.py"
 CLAVE = "channel_user_hmac_key"
@@ -143,7 +143,7 @@ async def test_seudonimizacion_y_anonimizacion_de_punta_a_punta(
 
 
 async def test_setea_passwords_de_roles_desde_entorno(
-    setup, database_url, db_superuser, estado_limpio, usuario_auth, roles_password
+    setup, database_url, db_superuser, estado_limpio, usuario_auth, roles_password, conectar_dsn
 ):
     nueva = secrets.token_urlsafe(18)
     env = entorno(database_url) | {"SETUP_PASSWORD_SCHEDULER_JOB": nueva}
@@ -151,7 +151,7 @@ async def test_setea_passwords_de_roles_desde_entorno(
         assert await setup.ejecutar(["--email", usuario_auth["email"]], env) == 0
         partes = urlsplit(database_url)
         netloc = f"scheduler_job:{quote(nueva, safe='')}@{partes.hostname}:{partes.port}"
-        conn = await asyncpg.connect(urlunsplit((partes.scheme, netloc, partes.path, partes.query, "")))
+        conn = await conectar_dsn(urlunsplit((partes.scheme, netloc, partes.path, partes.query, "")))
         try:
             assert await conn.fetchval("select 1") == 1
         finally:

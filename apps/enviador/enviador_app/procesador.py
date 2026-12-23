@@ -99,6 +99,19 @@ from enviador_app.espera import esperar_hasta_el_final
 
 log = logging.getLogger("enviador_app.procesador")
 
+
+def _nombre_de_negocio(turno: Any) -> str | None:
+    """El nombre del negocio de la fila, sin espacios sobrantes, o `None` si falta, viene nulo o queda vacío: el aviso
+    sale igual con el texto neutro ("el negocio") y sin nombre en el asunto."""
+    try:
+        crudo = turno["negocio_nombre"]
+    except (KeyError, IndexError):
+        return None
+    if not isinstance(crudo, str):
+        return None
+    return " ".join(crudo.split()) or None
+
+
 # Tope de destinatarios de una fila. `notification_outbox.entregas` tiene un CHECK de 16000 caracteres y cada
 # destinatario ocupa su clave (hasta 45) más su resultado (hasta unos 150 con el código corto de error): 100 caben con
 # margen. Los que excedan el tope no se envían ni se registran: se reporta.
@@ -343,6 +356,16 @@ class ProcesadorOutbox:
         entregables = [d for d in destinos if d["channel"] in CANALES_ENVIABLES]
         if not entregables:
             return await self._descartar(fila, "sin_destinatarios")
+        negocio = _nombre_de_negocio(turno)
+        if negocio is None:
+            log.warning(
+                "negocio_sin_nombre",
+                extra={
+                    "tenant_id": str(fila["tenant_id"]),
+                    "outbox_id": str(fila["id"]),
+                    "motivo": "negocio_sin_nombre",
+                },
+            )
         try:
             agrupados = turnos_de_params(parametros.servicios, parametros.turnos)
         except TurnosCanceladosInvalidos:
@@ -358,7 +381,7 @@ class ProcesadorOutbox:
                 profesional=turno["professional_name"],
                 inicio=parametros.inicio or turno["starts_at"],
                 vence=turno["pending_expires_at"],
-                negocio=turno["negocio_nombre"],
+                negocio=negocio,
             )
             if individual is None:
                 return await self._descartar(fila, "plantilla_desconocida")
@@ -390,7 +413,7 @@ class ProcesadorOutbox:
             if agrupados is not None and len(agrupados) > 1
             else asunto_aviso_turno(fila["template"]) or "Aviso de turno"
         )
-        asunto = asunto_con_negocio(asunto_base, turno["negocio_nombre"])
+        asunto = asunto_con_negocio(asunto_base, negocio)
         resultados = await self._enviar_a_todos(fila, pendientes, texto, asunto, credenciales)
         return await self._cerrar_fila(fila, resultados, len(ya_entregados), len(con_fallo_permanente))
 

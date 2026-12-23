@@ -52,7 +52,7 @@ volver a correrla termina lo que faltó sin duplicar avisos (el vencimiento es i
 - El monitor de cron de Sentry es `vencimiento-turnos` (`VENCIMIENTO_CRON`, igual al horario del Cron Job). Sin
   `SENTRY_DSN` no hay monitor.
 - El log `vencimiento_terminado` trae solo contadores, entre ellos `web_codigos_borrados`, `web_reservas_ip_borradas`,
-  `web_fallos_borrados` y `web_claves_borradas`. Nunca datos personales.
+  `web_fallos_borrados`, `web_claves_borradas` y `web_cambios_email_borrados`. Nunca datos personales.
 
 ## Eventos de seguridad
 

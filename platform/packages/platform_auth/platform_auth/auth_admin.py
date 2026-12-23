@@ -2,8 +2,9 @@
 `/auth/v1/admin/*` y que usa la `service_role`.
 
 La `service_role` (bypass total de RLS) solo existe para esta API, que no acepta otra credencial (ARCHITECTURE.md
-§3.2). `SupabaseAuthAdmin` cubre las dos operaciones que el producto necesita: invitar (al staff de un tenant desde el
-dashboard y al owner en el alta de tenants del admin) y eliminar la cuenta de un usuario (purga de tenants). Cada
+§3.2). `SupabaseAuthAdmin` cubre las operaciones que el producto necesita: invitar (al staff de un tenant desde el
+dashboard y al owner en el alta de tenants del admin), cambiar el email de acceso ya confirmado (el cambio de la propia
+cuenta del panel) y eliminar la cuenta de un usuario (purga de tenants). Cada
 servicio lo crea UNA vez al arrancar, con su propia clave, y lo recibe inyectado; las capas de dominio dependen de las
 interfaces (`ClienteAuthAdmin` en `platform_auth.invitaciones` y en `platform_admin.auth_admin`,
 `ClienteAuthEliminacion` en `platform_admin.auth_admin`), no de esta clase: en los tests se reemplaza por un falso.
@@ -37,8 +38,31 @@ class ErrorEliminacionCuenta(Exception):
     """Falló la eliminación de una cuenta por la Auth Admin API (red o respuesta que no sea 2xx/404). Sin PII."""
 
 
+class EmailEnUso(Exception):
+    """El email nuevo ya pertenece a otra cuenta de Auth. Sin PII."""
+
+
+class ErrorCambioEmail(Exception):
+    """Falló el cambio de email por la Auth Admin API. `reintentable` dice si repetirlo puede funcionar. Sin PII."""
+
+    def __init__(self, mensaje: str, *, reintentable: bool = False):
+        super().__init__(mensaje)
+        self.reintentable = reintentable
+
+
 class ErrorFactoresMfa(Exception):
     """Falló la lectura o el borrado de factores MFA por la Auth Admin API (red o respuesta inesperada). Sin PII."""
+
+
+def _codigo_de_error(r: httpx.Response) -> str:
+    try:
+        cuerpo = r.json()
+    except ValueError:
+        return ""
+    if not isinstance(cuerpo, dict):
+        return ""
+    codigo = cuerpo.get("error_code") or cuerpo.get("code")
+    return codigo if isinstance(codigo, str) else ""
 
 
 class SupabaseAuthAdmin:
@@ -132,6 +156,28 @@ class SupabaseAuthAdmin:
         if r.status_code >= 300:
             raise ErrorEliminacionCuenta(f"Auth Admin API respondió {r.status_code}")
         return True
+
+    async def cambiar_email(self, auth_user_id: uuid.UUID, email_nuevo: str) -> None:
+        """Cambia el email de acceso de la cuenta, ya confirmado (la persona lo confirmó con el enlace que recibió).
+
+        Lanza `EmailEnUso` si otra cuenta ya lo tiene y `ErrorCambioEmail` ante cualquier otro fallo. Repetirlo con el
+        mismo email sobre la misma cuenta no es un error.
+        """
+        if not isinstance(auth_user_id, uuid.UUID):
+            raise ValueError("auth_user_id debe ser un UUID")
+        try:
+            r = await self._enviar(
+                "PUT", f"/auth/v1/admin/users/{auth_user_id}", json={"email": email_nuevo, "email_confirm": True}
+            )
+        except httpx.HTTPError:
+            raise ErrorCambioEmail("No se pudo contactar a la Auth Admin API", reintentable=True) from None
+        if r.status_code == 429 or r.status_code >= 500:
+            raise ErrorCambioEmail(f"La Auth Admin API respondió {r.status_code}", reintentable=True)
+        if r.status_code == 200:
+            return
+        if r.status_code == 422 and _codigo_de_error(r) in ("email_exists", "user_already_exists"):
+            raise EmailEnUso()
+        raise ErrorCambioEmail(f"La Auth Admin API rechazó el cambio de email ({r.status_code})")
 
     async def listar_factores_totp(self, auth_user_id: uuid.UUID) -> list[str]:
         """Ids de los factores TOTP del usuario (verificados o no). Lista vacía si no tiene o la cuenta no existe.

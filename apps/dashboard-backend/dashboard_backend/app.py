@@ -23,6 +23,7 @@ from platform_notifications import BASE_URL_OFICIAL
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_almacenamiento import ClienteAlmacenamiento
+from turnos_email import ClienteEmail
 from turnos_http import SaludOut, cuerpo_salud, respuesta_error
 from turnos_observabilidad import (
     configurar_clave_eventos,
@@ -38,7 +39,7 @@ from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.rutas_auth import router as router_auth_compartido
 from turnos_supabase_proxy import AuthNoDisponible, ClienteSupabaseAuth, ErrorSupabaseAuth
 
-from dashboard_backend import eventos
+from dashboard_backend import cambio_email, eventos
 from dashboard_backend.avisos_turnos import OpcionesAvisos
 from dashboard_backend.calendario import FabricaCalendario, ProveedorCalendario
 from dashboard_backend.config import Config
@@ -133,6 +134,7 @@ def crear_app(
     cliente_auth: ClienteSupabaseAuth | None = None,
     cliente_admin: ClienteAuthAdmin | None = None,
     almacenamiento: ClienteAlmacenamiento | None = None,
+    cliente_email: ClienteEmail | None = None,
     fabrica_calendario: FabricaCalendario | None = None,
     config_google: ConfigGoogle | None = None,
     opciones_avisos: OpcionesAvisos | None = None,
@@ -171,6 +173,8 @@ def crear_app(
             await proveedor.cerrar()
             if almacenamiento is not None:
                 await almacenamiento.cerrar()
+            if cliente_email is not None:
+                await cliente_email.cerrar()
             if not pool_inyectado and contenedor.pool is not None:
                 await contenedor.pool.close()
                 contenedor.pool = None
@@ -185,6 +189,16 @@ def crear_app(
     app.state.config = config
     # Intentos fallidos al confirmar la contraseña actual (cambios de la propia cuenta): el tope del login por email.
     app.state.limite_cuenta = LimitadorIntentos(config.login_limites.por_email, config.login_limites.ventana_seg)
+    # Pedidos de cambio de email por persona y hora, y confirmaciones con un enlace que no existe o no es de la persona.
+    app.state.limite_cambio_email = LimitadorIntentos(
+        cambio_email.LIMITE_SOLICITUDES_POR_HORA, cambio_email.VENTANA_SOLICITUDES_SEG
+    )
+    app.state.limite_confirmacion_email = LimitadorIntentos(
+        cambio_email.LIMITE_CONFIRMACIONES_FALLIDAS, cambio_email.VENTANA_CONFIRMACIONES_SEG
+    )
+    # Cliente de email (Resend): lo crea `main` con la config validada al arrancar. Sin cliente (app armada a mano), el
+    # pedido de cambio de email responde 503.
+    app.state.cliente_email = cliente_email
     # Cliente de la Auth Admin API: lo crea `main` al arrancar (falla ahí si faltan las variables). Sin cliente
     # (app armada a mano), la invitación responde 503.
     app.state.cliente_admin = cliente_admin
@@ -291,6 +305,7 @@ def crear_app(
         cookie_acceso=config.cookies_sesion.acceso,
         cookies=config.cookies_sesion,
         al_vencer=cliente.cerrar_sesion,
+        config_ip=config.config_ip,
     )
     app.add_middleware(MiddlewareLimiteBody)
     app.add_middleware(
@@ -301,7 +316,7 @@ def crear_app(
         allow_headers=["Content-Type"],
     )
     # Más externo que CORS y que todo lo demás, salvo headers de seguridad y logs: el 403 también lleva los headers.
-    app.add_middleware(MiddlewareOrigenVerificado, config=config.origen)
+    app.add_middleware(MiddlewareOrigenVerificado, config=config.origen, config_ip=config.config_ip)
     app.add_middleware(MiddlewareHeadersSeguridad)
     app.add_middleware(_LogDePeticiones)
     return app
