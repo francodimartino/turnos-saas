@@ -14,6 +14,7 @@ import re
 from typing import Any
 from uuid import UUID
 
+from turnos_dominio.texto_publico import validar_textos_publicos
 from turnos_dominio.valores_json import contiene_no_finito
 
 MAX_CLAVES_SETTINGS = 50
@@ -151,6 +152,7 @@ def validar_ajustes_del_alta(settings: dict[str, Any]) -> None:
     porque lleva el id del tenant y ese id no existe hasta insertarlo. El logo se carga después, desde el dashboard.
     """
     validar_settings(settings)
+    validar_textos_publicos(settings)
     if CLAVE_LOGO in settings:
         raise ValueError(f"{CLAVE_LOGO} no se puede definir en el alta: se carga después, desde el dashboard")
     for clave in (*RANGOS_ENTEROS_SETTINGS, *CLAVES_COLOR):

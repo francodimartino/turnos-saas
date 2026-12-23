@@ -15,6 +15,7 @@ from uuid import UUID
 
 from platform_audit import registrar
 from turnos_dominio.settings_tenant import MAX_BYTES_SETTINGS, validar_valor_de_setting
+from turnos_dominio.texto_publico import ErrorTextoPublico, validar_textos_publicos
 
 # `for update` serializa dos PATCH simultáneos del mismo tenant: la mezcla no pierde cambios.
 SQL_LEER = "select settings from public.tenants where id = $1"
@@ -29,6 +30,7 @@ __all__ = [
     "ErrorLocalInexistente",
     "ErrorSettingInvalido",
     "ErrorSettingsDemasiadoGrandes",
+    "ErrorTextoPublicoInvalido",
     "leer_settings",
     "mezclar",
     "modificar_settings",
@@ -45,6 +47,10 @@ class ErrorSettingsDemasiadoGrandes(Exception):
 
 class ErrorSettingInvalido(Exception):
     """Una clave que depende del tenant (el logo) no cumple su regla; el mensaje nombra la clave, nunca el valor."""
+
+
+class ErrorTextoPublicoInvalido(Exception):
+    """Un texto que ve el público (la dirección) lleva HTML o un link; el mensaje nombra la clave, nunca el valor."""
 
 
 def como_dict(valor: Any) -> dict[str, Any]:
@@ -86,6 +92,10 @@ async def modificar_settings(conn: Any, tenant_id: UUID, cambios: dict[str, Any]
             validar_valor_de_setting(clave, valor, tenant_id)
         except ValueError as e:
             raise ErrorSettingInvalido(str(e)) from None
+    try:
+        validar_textos_publicos(cambios)
+    except ErrorTextoPublico as e:
+        raise ErrorTextoPublicoInvalido(str(e)) from None
     nuevos = mezclar(como_dict(fila["settings"]), cambios)
     escrita = await conn.fetchrow(SQL_ESCRIBIR, tenant_id, json.dumps(nuevos))
     await registrar(conn, "settings_updated", "tenants", tenant_id, {"claves": sorted(cambios)})
