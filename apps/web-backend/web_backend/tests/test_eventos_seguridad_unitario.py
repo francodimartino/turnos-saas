@@ -461,3 +461,52 @@ async def test_cien_pedidos_de_codigo_al_servicio_disparan_la_alerta_de_pico():
     assert [a["alerta"] for a in recibidas] == [alertas.PICO_PEDIDOS_CODIGO]
     assert recibidas[0]["tenant_id"] == str(TENANT_A)
     assert EMAIL not in json.dumps(recibidas) and IP not in json.dumps(recibidas)
+
+
+# --- el actor_id: el mismo cliente, el mismo seudónimo en el login y en los eventos que siguen ---------------------
+
+
+def _actor_sin_datos_en_claro(evento: dict) -> None:
+    """El actor es un seudónimo de letras: ni el email ni un uuid (el de la ficha) aparecen en el evento."""
+    assert re.fullmatch(r"[a-p]{16}", evento["actor_id"])
+    sin_ids_propios = {k: v for k, v in evento.items() if k not in ("tenant_id", "request_id", "recurso", "timestamp")}
+    texto = json.dumps(sin_ids_propios)
+    assert not _UUID.search(texto) and not _EMAIL.search(texto)
+    assert "ana.perez" not in texto.lower()
+
+
+async def test_el_login_y_el_evento_posterior_del_mismo_cliente_comparten_actor_id(eventos):
+    app, _ = app_de_prueba()
+    token = await _sesion_abierta(app)
+    [login] = eventos.de("login_ok")
+    assert (await http(app).delete(RUTA, headers=_con_origen(token))).status_code == 204
+    [borrado] = eventos.de("borrado_datos")
+    assert login["actor_id"] == borrado["actor_id"]
+    _actor_sin_datos_en_claro(login)
+    _actor_sin_datos_en_claro(borrado)
+
+
+async def test_la_reautenticacion_y_su_fallo_tienen_el_mismo_actor_id_que_el_login(eventos):
+    app, _ = app_de_prueba()
+    token = await _sesion_abierta(app)
+    cliente = http(app)
+    codigo = await _con_codigo_nuevo(app, cliente)
+    assert (await _reautenticar(cliente, token, _equivocado(codigo))).status_code == 401
+    assert (await _reautenticar(cliente, token, codigo)).status_code == 200
+    [login, reauth] = eventos.de("login_ok")
+    [fallo] = eventos.de("mfa_fallido")
+    assert login["actor_id"] == reauth["actor_id"] == fallo["actor_id"]
+    for evento in (login, reauth, fallo):
+        _actor_sin_datos_en_claro(evento)
+
+
+async def test_un_login_fallido_usa_el_email_seudonimizado_y_no_coincide_con_el_de_la_ficha(eventos):
+    app, _ = app_de_prueba()
+    cliente = http(app)
+    assert (await _pedir(cliente)).status_code == 202
+    assert (await _entrar(cliente, _equivocado(app.state.cliente_email.ultimo_codigo()))).status_code == 401
+    [fallido] = eventos.de("login_fallido")
+    token = await _sesion_abierta(app)
+    assert token
+    [login] = eventos.de("login_ok")
+    assert re.fullmatch(r"[a-p]{16}", fallido["actor_id"]) and fallido["actor_id"] != login["actor_id"]

@@ -19,7 +19,13 @@ ocurren en este servicio.
 import uuid
 from typing import Any
 
-from turnos_observabilidad import Resultado, TipoEvento, emitir_evento_seguridad
+from turnos_observabilidad import (
+    ActorEvento,
+    Resultado,
+    TipoEvento,
+    TipoIdentidad,
+    emitir_evento_seguridad,
+)
 
 RECURSO_WEBHOOK = "webhook"
 RECURSO_DATOS_PROPIOS = "datos_propios"
@@ -44,7 +50,7 @@ def borrado_datos(tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> None:
         TipoEvento.BORRADO_DATOS,
         resultado=Resultado.OK,
         recurso=RECURSO_DATOS_PROPIOS,
-        actor=ficha_id,
+        actor=ActorEvento(TipoIdentidad.FICHA_CLIENTE, ficha_id),
         tenant_id=tenant_id,
         motivo="anonimizacion",
     )

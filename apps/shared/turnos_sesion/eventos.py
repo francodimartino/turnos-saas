@@ -6,7 +6,8 @@ fija la clave de los seudónimos al armar su app (`configurar_clave_eventos`).
 El `actor_id` es siempre el seudónimo del **id de usuario de Supabase Auth** (el `sub` del token), el mismo que usan
 los eventos propios de cada backend. Una única excepción: `login_fallido` por credenciales incorrectas (y los fallos
 del proveedor ante un login) no tiene usuario todavía, así que el actor es el email normalizado que se intentó
-(seudonimizado, nunca en claro); sin email (el límite por IP, Turnstile) no hay actor.
+(`TipoIdentidad.EMAIL`, seudonimizado, nunca en claro); sin email (el límite por IP, Turnstile) no hay actor. El
+criterio completo está en `turnos_observabilidad.eventos_seguridad`.
 
   login_ok         el primer paso del ingreso (`motivo` es el siguiente paso), el segundo factor (recurso `mfa`) y
                    la aceptación de una invitación (recurso `invitacion`)
@@ -26,7 +27,14 @@ from typing import Any
 
 from fastapi import Request
 from platform_auth import IdentidadJWT
-from turnos_observabilidad import Resultado, TipoEvento, emitir_evento_seguridad
+from turnos_observabilidad import (
+    ActorEvento,
+    Resultado,
+    TipoEvento,
+    TipoIdentidad,
+    actor_de,
+    emitir_evento_seguridad,
+)
 from turnos_proteccion_login import ip_real
 from turnos_proteccion_login.ip import IP_DESCONOCIDA
 
@@ -61,11 +69,17 @@ def login_ok(
         TipoEvento.LOGIN_OK,
         resultado=Resultado.OK,
         recurso=recurso,
-        actor=identidad.user_id,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, identidad.user_id),
         tenant_id=identidad.tenant_id,
         ip=ip,
         motivo=motivo,
     )
+
+
+def _actor_de_login(identidad: IdentidadJWT | None, email: str | None) -> ActorEvento | None:
+    if identidad is not None:
+        return ActorEvento(TipoIdentidad.USUARIO_AUTH, identidad.user_id)
+    return actor_de(TipoIdentidad.EMAIL, email)
 
 
 def login_fallido(
@@ -76,7 +90,7 @@ def login_fallido(
         TipoEvento.LOGIN_FALLIDO,
         resultado=Resultado.FALLIDO,
         recurso=RECURSO_SESION,
-        actor=identidad.user_id if identidad is not None else email,
+        actor=_actor_de_login(identidad, email),
         tenant_id=identidad.tenant_id if identidad is not None else None,
         ip=ip,
         motivo=motivo,
@@ -89,7 +103,7 @@ def mfa_fallido(motivo: str, ip: str | None, *, sesion: Any = None) -> None:
         TipoEvento.MFA_FALLIDO,
         resultado=Resultado.FALLIDO,
         recurso=RECURSO_MFA,
-        actor=getattr(sesion, "user_id", None),
+        actor=actor_de(TipoIdentidad.USUARIO_AUTH, getattr(sesion, "user_id", None)),
         tenant_id=getattr(sesion, "tenant_id", None),
         ip=ip,
         motivo=motivo,
@@ -158,7 +172,7 @@ def acceso_denegado_de_pedido(request: Request, estado: int, detalle: Any, *, in
         resultado=Resultado.DENEGADO,
         recurso=recurso,
         recurso_id=_id_del_recurso(request) if estado != 401 else None,
-        actor=None if identidad is None else identidad.user_id,
+        actor=None if identidad is None else ActorEvento(TipoIdentidad.USUARIO_AUTH, identidad.user_id),
         tenant_id=None if identidad is None else identidad.tenant_id,
         ip=ip_de(request, getattr(servicios, "config_ip", None)),
         motivo=motivo,

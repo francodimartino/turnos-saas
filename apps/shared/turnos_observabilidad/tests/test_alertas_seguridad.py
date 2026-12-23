@@ -8,8 +8,8 @@ import uuid
 import pytest
 import sentry_sdk
 
+from turnos_observabilidad import ActorEvento, TipoIdentidad, configurar_clave_eventos, emitir_evento_seguridad
 from turnos_observabilidad import alertas_seguridad as al
-from turnos_observabilidad import configurar_clave_eventos, emitir_evento_seguridad
 from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales, sin_datos_personales_en
 
 EMAIL = "ana.perez@ejemplo.com"
@@ -43,6 +43,10 @@ def alertas(reloj):
     al.configurar_detector(anterior)
 
 
+def _email(valor):
+    return ActorEvento(TipoIdentidad.EMAIL, valor)
+
+
 def _emitir(tipo, **datos):
     datos.setdefault("resultado", "ok")
     datos.setdefault("recurso", "sesion")
@@ -50,27 +54,38 @@ def _emitir(tipo, **datos):
 
 
 def _denegado(actor=EMAIL, ip=None, tenant=NEGOCIO_A):
-    _emitir("acceso_denegado", resultado="denegado", actor=actor, ip=ip, tenant_id=tenant, motivo="sin_permiso")
+    _emitir("acceso_denegado", resultado="denegado", actor=_email(actor), ip=ip, tenant_id=tenant, motivo="sin_permiso")
 
 
 def _cliente(actor=EMAIL, tenant=NEGOCIO_A, cliente=None):
-    _emitir("lectura_cliente", recurso="cliente", recurso_id=cliente or uuid.uuid4(), actor=actor, tenant_id=tenant)
+    _emitir(
+        "lectura_cliente", recurso="cliente", recurso_id=cliente or uuid.uuid4(), actor=_email(actor), tenant_id=tenant
+    )
 
 
 def _pedido(tenant=NEGOCIO_A, email=EMAIL):
-    _emitir("pedido_codigo", recurso="codigo", actor=email, tenant_id=tenant, ip=IP)
+    _emitir("pedido_codigo", recurso="codigo", actor=_email(email), tenant_id=tenant, ip=IP)
 
 
 def _turnstile(tenant=NEGOCIO_A):
-    _emitir("login_fallido", resultado="fallido", actor=EMAIL, tenant_id=tenant, ip=IP, motivo="turnstile_invalido")
+    _emitir(
+        "login_fallido", resultado="fallido", actor=_email(EMAIL), tenant_id=tenant, ip=IP, motivo="turnstile_invalido"
+    )
 
 
 def _owner(motivo="owner_otorgado", tenant=NEGOCIO_A):
-    _emitir("cambio_permisos", recurso="staff", recurso_id=uuid.uuid4(), actor=EMAIL, tenant_id=tenant, motivo=motivo)
+    _emitir(
+        "cambio_permisos",
+        recurso="staff",
+        recurso_id=uuid.uuid4(),
+        actor=_email(EMAIL),
+        tenant_id=tenant,
+        motivo=motivo,
+    )
 
 
 def _login_admin(actor=EMAIL):
-    _emitir("login_ok", actor=actor, ip=IP)
+    _emitir("login_ok", actor=_email(actor), ip=IP)
 
 
 # (nombre, emisor de un hecho, umbral)
@@ -160,7 +175,7 @@ def test_los_accesos_denegados_se_cuentan_por_ip_aunque_cambie_el_actor(alertas)
 
 def test_un_login_con_negocio_no_es_login_de_admin(alertas):
     for _ in range(5):
-        _emitir("login_ok", actor=EMAIL, tenant_id=NEGOCIO_A)
+        _emitir("login_ok", actor=_email(EMAIL), tenant_id=NEGOCIO_A)
     assert alertas == []
 
 
@@ -283,7 +298,7 @@ def test_un_fallo_interno_del_detector_no_rompe_el_pedido(monkeypatch):
     monkeypatch.setattr(detector, "_evaluar", falla)
     anterior = al.configurar_detector(detector)
     try:
-        assert emitir_evento_seguridad("login_ok", resultado="ok", recurso="sesion", actor=EMAIL)
+        assert emitir_evento_seguridad("login_ok", resultado="ok", recurso="sesion", actor=_email(EMAIL))
     finally:
         al.configurar_detector(anterior)
 
