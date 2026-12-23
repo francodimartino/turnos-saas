@@ -127,3 +127,7 @@ class OwnerSinCuenta(ErrorDominioAdmin):
 
 class FactoresNoDisponibles(ErrorDominioAdmin):
     """La Auth Admin API falló al leer o borrar los factores. Se puede reintentar: el reset es idempotente."""
+
+
+class SesionesNoCerradas(ErrorDominioAdmin):
+    """La base falló al cerrar las sesiones del owner. No se tocó ningún factor; se puede reintentar."""

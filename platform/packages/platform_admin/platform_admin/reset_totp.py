@@ -4,11 +4,19 @@ Un owner que perdió su autenticador no puede entrar: `aal2` es obligatorio. Fra
 próximo login, el owner vuelve a enrolar uno nuevo. Esto reabre una cuenta: quien lo ejecuta debe haber verificado la
 identidad del owner antes (llamada al teléfono registrado en el alta; ver `docs/reset-totp-owner.md`).
 
+Además de borrar los factores, cierra todas las sesiones del owner (las de Supabase Auth, con sus refresh tokens): el
+autenticador perdido puede estar en manos de otra persona, y una sesión abierta no necesita el segundo factor para
+seguir. Solo se cierran las del usuario afectado, nunca las de otros usuarios del mismo negocio ni de otros negocios.
+El access token ya emitido vale hasta su vencimiento propio (minutos), pero ya no se puede refrescar.
+
 Garantías:
   - Exige un motivo de texto (1 a 500 caracteres) y deja `audit_log` con el actor (el del JWT), el negocio, el
     usuario, el motivo y la cantidad de factores borrados. Nunca ids de factor, claves ni códigos.
   - Audita ANTES de borrar (`owner_totp_reset_requested`, en su propia transacción) y después deja el resultado
     (`owner_totp_reset` o `owner_totp_reset_failed`): un borrado a medias no queda sin rastro.
+  - Orden: primero cierra las sesiones y recién después borra los factores. Si el cierre falla, el factor sigue ahí
+    (no queda un owner sin segundo factor y con sesiones vivas); si falla el borrado, las sesiones ya están cerradas
+    y el reintento completa el resto. Ambos pasos son idempotentes.
   - Idempotente: repetirlo (reintento tras un corte, o dos admins a la vez) borra lo que quede y responde 0 si no
     había nada. Un 404 de la Auth Admin API al borrar un factor cuenta como ya borrado.
   - Solo el owner del negocio indicado: un usuario de otro negocio o que no es owner es `UsuarioNoEsOwner`.
@@ -28,6 +36,7 @@ from platform_admin.errores import (
     FactoresNoDisponibles,
     MotivoInvalido,
     OwnerSinCuenta,
+    SesionesNoCerradas,
     TenantNoEncontrado,
     UsuarioNoEsOwner,
 )
@@ -54,6 +63,7 @@ class ResultadoResetTotp:
     tenant_id: uuid.UUID
     usuario_id: uuid.UUID
     factores_eliminados: int
+    sesiones_cerradas: int = 0
 
 
 def _validar_motivo(motivo: Any) -> str:
@@ -95,6 +105,18 @@ async def _borrar_factores(cliente: ClienteFactoresAuth, auth_user_id: uuid.UUID
     return borrados
 
 
+async def _cerrar_sesiones(pool: Any, actor_id: Any, auth_user_id: Any) -> int:
+    """Cierra las sesiones del usuario (función de base que borra `auth.sessions` y, en cascada, sus refresh tokens).
+
+    Devuelve cuántas cerró; 0 si no tenía (repetirlo es inocuo). Una respuesta inesperada es `SesionesNoCerradas`.
+    """
+    async with admin_tx(pool, actor_id) as conn:
+        cerradas = await conn.fetchval("select public.revoke_user_sessions($1)", auth_user_id)
+    if isinstance(cerradas, bool) or not isinstance(cerradas, int) or cerradas < 0:
+        raise SesionesNoCerradas("No se pudieron cerrar las sesiones del owner")
+    return cerradas
+
+
 async def resetear_totp_owner(
     pool: Any,
     cliente_auth: ClienteFactoresAuth,
@@ -107,7 +129,8 @@ async def resetear_totp_owner(
     """Borra los factores TOTP del owner del negocio. Sin `usuario_id`, el del owner del negocio.
 
     Errores de dominio: `MotivoInvalido` (422), `TenantNoEncontrado` (404), `UsuarioNoEsOwner` y `OwnerSinCuenta`
-    (409), `FactoresNoDisponibles` (la Auth Admin API falló; reintentable).
+    (409), `FactoresNoDisponibles` (la Auth Admin API falló; reintentable) y `SesionesNoCerradas` (la base falló al
+    cerrar las sesiones; no se tocó ningún factor y se puede reintentar).
     """
     texto = _validar_motivo(motivo)
     async with admin_tx(pool, actor_id) as conn:
@@ -115,11 +138,27 @@ async def resetear_totp_owner(
         base = {"usuario_id": str(owner["id"]), "motivo": texto}
         await registrar(conn, ACCION_SOLICITADO, "tenant_users", owner["id"], base, tenant_id=tenant_id)
     try:
+        cerradas = await _cerrar_sesiones(pool, actor_id, owner["auth_user_id"])
+    except ErrorDominioAdmin:
+        await _auditar_aparte(pool, actor_id, tenant_id, owner["id"], ACCION_FALLIDO, {**base, "paso": "sesiones"})
+        raise
+    except Exception as exc:
+        _log.warning("cierre_sesiones_owner_fallido: %s", type(exc).__name__)
+        await _auditar_aparte(pool, actor_id, tenant_id, owner["id"], ACCION_FALLIDO, {**base, "paso": "sesiones"})
+        raise SesionesNoCerradas("No se pudieron cerrar las sesiones del owner: reintentá en unos segundos") from None
+    try:
         borrados = await _borrar_factores(cliente_auth, owner["auth_user_id"])
     except ErrorDominioAdmin:
         raise
     except ErrorFactoresMfa:
-        await _auditar_aparte(pool, actor_id, tenant_id, owner["id"], ACCION_FALLIDO, base)
+        await _auditar_aparte(
+            pool,
+            actor_id,
+            tenant_id,
+            owner["id"],
+            ACCION_FALLIDO,
+            {**base, "paso": "factores", "sesiones_cerradas": cerradas},
+        )
         raise FactoresNoDisponibles("No se pudo borrar el factor: reintentá en unos segundos") from None
     async with admin_tx(pool, actor_id) as conn:
         await registrar(
@@ -127,10 +166,12 @@ async def resetear_totp_owner(
             ACCION_HECHO,
             "tenant_users",
             owner["id"],
-            {**base, "factores_eliminados": borrados},
+            {**base, "factores_eliminados": borrados, "sesiones_cerradas": cerradas},
             tenant_id=tenant_id,
         )
-    return ResultadoResetTotp(tenant_id=tenant_id, usuario_id=owner["id"], factores_eliminados=borrados)
+    return ResultadoResetTotp(
+        tenant_id=tenant_id, usuario_id=owner["id"], factores_eliminados=borrados, sesiones_cerradas=cerradas
+    )
 
 
 async def _auditar_aparte(pool: Any, actor_id: Any, tenant_id: Any, usuario_id: Any, accion: str, meta: dict) -> None:

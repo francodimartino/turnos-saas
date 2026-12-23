@@ -21,7 +21,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from platform_admin import ClienteAuthAdmin, ErrorDominioAdmin, FactoresNoDisponibles
+from platform_admin import ClienteAuthAdmin, ErrorDominioAdmin, FactoresNoDisponibles, SesionesNoCerradas
 from platform_auth import VerificadorJWT
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -203,6 +203,8 @@ def crear_app(
         http = http_desde_error_dominio(error)
         if isinstance(error, FactoresNoDisponibles):
             eventos.fallo_integracion("auth_admin", "factores_no_disponibles")
+        elif isinstance(error, SesionesNoCerradas):
+            eventos.fallo_integracion("base_de_datos", "sesiones_no_cerradas")
         return JSONResponse(status_code=http.status_code, content={"detail": http.detail})
 
     async def _servicio_ocupado(_request, error: BaseException):
