@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { descartarLimpiezaCalendar } from "../api/panel";
+import { esAccionCancelada, useReautenticar } from "../auth/Reautenticacion";
 import { mensajeDeError } from "../compartido/useCarga";
 
 interface Props {
@@ -14,21 +15,26 @@ export function DescartarLimpieza({ tenantId, eventId, alDescartar }: Props) {
   const [motivo, setMotivo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [trabajando, setTrabajando] = useState(false);
+  const enCurso = useRef(false);
+  const reautenticar = useReautenticar();
 
   async function confirmar(e: FormEvent) {
     e.preventDefault();
+    if (enCurso.current) return;
     const limpio = motivo.trim();
     if (!limpio) {
       setError("El motivo es obligatorio");
       return;
     }
+    enCurso.current = true;
     setTrabajando(true);
     setError(null);
     try {
-      await descartarLimpiezaCalendar(tenantId, eventId, limpio);
+      await reautenticar(() => descartarLimpiezaCalendar(tenantId, eventId, limpio));
       alDescartar();
     } catch (err) {
-      setError(mensajeDeError(err));
+      setError(esAccionCancelada(err) ? "Cancelaste la verificación: la limpieza no se descartó." : mensajeDeError(err));
+      enCurso.current = false;
       setTrabajando(false);
     }
   }

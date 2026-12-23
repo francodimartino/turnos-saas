@@ -1,0 +1,233 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { mensajeDeErrorLogin, verificarMfa } from "../api/auth";
+import { ErrorApi } from "../api/cliente";
+import { useSesion } from "./SesionContext";
+
+/** Código con el que el backend exige un TOTP reciente antes de una acción crítica (403). */
+export const CODIGO_REAUTENTICACION = "reautenticacion_requerida";
+
+/** La persona cerró el diálogo del código: la acción no se ejecutó y no hay nada que mostrar como error. */
+export class AccionCancelada extends Error {
+  constructor() {
+    super("Acción cancelada");
+    this.name = "AccionCancelada";
+  }
+}
+
+export function esAccionCancelada(e: unknown): e is AccionCancelada {
+  return e instanceof AccionCancelada;
+}
+
+function pideReautenticacion(e: unknown): boolean {
+  return e instanceof ErrorApi && e.estado === 403 && e.codigo === CODIGO_REAUTENTICACION;
+}
+
+type ConReautenticacion = <T>(accion: () => Promise<T>) => Promise<T>;
+
+const Contexto = createContext<ConReautenticacion | null>(null);
+
+interface Pedido {
+  promesa: Promise<void>;
+  resolver: () => void;
+  rechazar: (e: unknown) => void;
+}
+
+/**
+ * Provee `useReautenticar`: ejecuta una acción crítica y, si el backend responde 403 `reautenticacion_requerida`,
+ * pide un código TOTP en un diálogo, lo verifica y reintenta la acción **una sola vez**. Si la persona cancela, la
+ * acción no se repite y la promesa se rechaza con `AccionCancelada`. El código solo vive en el estado del diálogo
+ * mientras se escribe: nunca se guarda.
+ */
+export function ProveedorReautenticacion({ children }: { children: ReactNode }) {
+  const [abierto, setAbierto] = useState(false);
+  const pedido = useRef<Pedido | null>(null);
+
+  const pedirCodigo = useCallback((): Promise<void> => {
+    // Varias acciones que fallan a la vez comparten un único diálogo.
+    if (pedido.current) return pedido.current.promesa;
+    let resolver: () => void = () => undefined;
+    let rechazar: (e: unknown) => void = () => undefined;
+    const promesa = new Promise<void>((res, rej) => {
+      resolver = res;
+      rechazar = rej;
+    });
+    pedido.current = { promesa, resolver, rechazar };
+    setAbierto(true);
+    return promesa;
+  }, []);
+
+  const cerrar = useCallback((verificado: boolean) => {
+    const actual = pedido.current;
+    pedido.current = null;
+    setAbierto(false);
+    if (!actual) return;
+    if (verificado) actual.resolver();
+    else actual.rechazar(new AccionCancelada());
+  }, []);
+
+  const conReautenticacion = useCallback<ConReautenticacion>(
+    async (accion) => {
+      try {
+        return await accion();
+      } catch (e) {
+        if (!pideReautenticacion(e)) throw e;
+      }
+      await pedirCodigo();
+      return await accion();
+    },
+    [pedirCodigo],
+  );
+
+  return (
+    <Contexto.Provider value={conReautenticacion}>
+      {children}
+      {abierto && <DialogoCodigo alVerificar={() => cerrar(true)} alCancelar={() => cerrar(false)} />}
+    </Contexto.Provider>
+  );
+}
+
+export function useReautenticar(): ConReautenticacion {
+  const v = useContext(Contexto);
+  if (!v) throw new Error("useReautenticar fuera de ProveedorReautenticacion");
+  return v;
+}
+
+const FOCALIZABLES = "button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex='-1'])";
+
+function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; alCancelar: () => void }) {
+  const { factorMfaId, salir } = useSesion();
+  const [codigo, setCodigo] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const enCurso = useRef(false);
+  const caja = useRef<HTMLDivElement>(null);
+  const campo = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const previo = document.activeElement;
+    (campo.current ?? caja.current)?.focus();
+    return () => {
+      if (previo instanceof HTMLElement) previo.focus();
+    };
+  }, []);
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    // Un segundo envío mientras el primero sigue en curso no sale (el estado tarda un render en reflejarse).
+    if (enCurso.current || factorMfaId === null) return;
+    if (!/^\d{6}$/.test(codigo)) {
+      setError("El código tiene 6 dígitos.");
+      return;
+    }
+    enCurso.current = true;
+    setError(null);
+    setEnviando(true);
+    try {
+      await verificarMfa(factorMfaId, codigo);
+      setCodigo("");
+      alVerificar();
+    } catch (err) {
+      setError(mensajeDeErrorLogin(err));
+      setCodigo("");
+      enCurso.current = false;
+      setEnviando(false);
+      campo.current?.focus();
+    }
+  }
+
+  function alTeclear(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Escape" && !enviando) {
+      e.stopPropagation();
+      alCancelar();
+      return;
+    }
+    if (e.key !== "Tab" || !caja.current) return;
+    const items = Array.from(caja.current.querySelectorAll<HTMLElement>(FOCALIZABLES));
+    const primero = items[0];
+    const ultimo = items[items.length - 1];
+    if (!primero || !ultimo) return;
+    if (e.shiftKey && document.activeElement === primero) {
+      e.preventDefault();
+      ultimo.focus();
+    } else if (!e.shiftKey && document.activeElement === ultimo) {
+      e.preventDefault();
+      primero.focus();
+    }
+  }
+
+  return (
+    <div className="dialogo-fondo">
+      <div
+        ref={caja}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="titulo-reautenticacion"
+        aria-describedby="detalle-reautenticacion"
+        className="dialogo"
+        tabIndex={-1}
+        onKeyDown={alTeclear}
+      >
+        <h2 id="titulo-reautenticacion">Confirmá tu identidad</h2>
+        <p id="detalle-reautenticacion">
+          Esta acción es crítica. Escribí el código de 6 dígitos de tu app autenticadora para continuar.
+        </p>
+        {factorMfaId === null ? (
+          <>
+            <p role="alert">
+              No tenemos el factor de verificación de esta sesión (se pierde al recargar la página). Cerrá sesión y volvé
+              a ingresar para poder hacer esta acción.
+            </p>
+            <div className="acciones">
+              <button type="button" onClick={() => void salir()}>
+                Cerrar sesión
+              </button>
+              <button type="button" onClick={alCancelar}>
+                Cancelar
+              </button>
+            </div>
+          </>
+        ) : (
+          <form onSubmit={(e) => void enviar(e)}>
+            <label>
+              Código de 6 dígitos
+              <input
+                ref={campo}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={codigo}
+                disabled={enviando}
+                aria-invalid={error !== null}
+                aria-describedby={error ? "error-reautenticacion" : undefined}
+                onChange={(e) => setCodigo(e.target.value.trim())}
+              />
+            </label>
+            {error && (
+              <p id="error-reautenticacion" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="acciones">
+              <button type="submit" disabled={enviando}>
+                {enviando ? "Verificando…" : "Verificar y continuar"}
+              </button>
+              <button type="button" disabled={enviando} onClick={alCancelar}>
+                Cancelar
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

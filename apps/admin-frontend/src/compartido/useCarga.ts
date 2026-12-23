@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ErrorApi } from "../api/cliente";
 
-export type Carga<T> = { tipo: "cargando" } | { tipo: "error"; mensaje: string } | { tipo: "lista"; datos: T };
+export type Carga<T> = { tipo: "cargando" } | { tipo: "error"; mensaje: string; codigo?: string } | { tipo: "lista"; datos: T };
 
 export function mensajeDeError(e: unknown, porDefecto = "No se pudo completar la operación"): string {
   return e instanceof ErrorApi ? e.message : porDefecto;
@@ -20,7 +20,12 @@ export function useCarga<T>(cargar: () => Promise<T>): { carga: Carga<T>; recarg
     cargar().then(
       (datos) => vigente && setCarga({ tipo: "lista", datos }),
       (e: unknown) =>
-        vigente && setCarga({ tipo: "error", mensaje: mensajeDeError(e, "No se pudieron cargar los datos") }),
+        vigente &&
+        setCarga({
+          tipo: "error",
+          mensaje: mensajeDeError(e, "No se pudieron cargar los datos"),
+          ...(e instanceof ErrorApi ? { codigo: e.codigo } : {}),
+        }),
     );
     return () => {
       vigente = false;

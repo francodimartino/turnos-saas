@@ -1,6 +1,7 @@
-import { useCallback, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
+  MOTIVO_MAXIMO,
   impersonarBookings,
   impersonarClientes,
   impersonarPacks,
@@ -9,8 +10,9 @@ import {
   obtenerTenant,
 } from "../../api/panel";
 import { ConCarga } from "../../compartido/ConCarga";
-import { useCarga } from "../../compartido/useCarga";
+import { useCarga, type Carga } from "../../compartido/useCarga";
 import { fechaHora, hoyBuenosAires, sumarDias } from "../../formato";
+import { largoDelMotivo, validarMotivo } from "./motivo";
 
 type Vista = "turnos" | "clientes" | "servicios" | "profesionales" | "packs";
 
@@ -22,16 +24,111 @@ const VISTAS: readonly { id: Vista; etiqueta: string }[] = [
   { id: "packs", etiqueta: "Packs" },
 ];
 
+const CODIGO_MOTIVO_INVALIDO = "motivo_invalido";
+
+/** Pide el motivo con el que se van a ver los datos. Solo vive en memoria: no se guarda en ningún storage. */
+function FormularioMotivo({
+  inicial,
+  errorExterno,
+  alConfirmar,
+  alCancelar,
+}: {
+  inicial: string;
+  errorExterno: string | null;
+  alConfirmar: (motivo: string) => void;
+  alCancelar?: () => void;
+}) {
+  const [texto, setTexto] = useState(inicial);
+  const [error, setError] = useState<string | null>(errorExterno);
+  const largo = largoDelMotivo(texto);
+
+  function confirmar(e: FormEvent) {
+    e.preventDefault();
+    const r = validarMotivo(texto);
+    if (r.error !== null) {
+      setError(r.error);
+      return;
+    }
+    setError(null);
+    alConfirmar(r.motivo);
+  }
+
+  return (
+    <form className="panel" onSubmit={confirmar} aria-labelledby="titulo-motivo">
+      <h2 id="titulo-motivo">¿Por qué vas a ver los datos de este negocio?</h2>
+      <p>
+        Vas a ver datos personales. El motivo queda registrado en la auditoría con cada consulta: no incluyas datos
+        personales (nombres, teléfonos, emails).
+      </p>
+      <label className="campo">
+        Motivo
+        <textarea
+          rows={3}
+          required
+          value={texto}
+          aria-invalid={error !== null}
+          aria-describedby={error ? "error-motivo contador-motivo" : "contador-motivo"}
+          onChange={(e) => setTexto(e.target.value)}
+        />
+      </label>
+      <p id="contador-motivo">
+        {largo} de {MOTIVO_MAXIMO} caracteres
+      </p>
+      {error && (
+        <p id="error-motivo" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="acciones">
+        <button type="submit">Ver datos</button>
+        {alCancelar && (
+          <button type="button" onClick={alCancelar}>
+            Cancelar
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Carga de una vista de impersonación: si el backend rechaza el motivo (422 `motivo_invalido`) avisa para volver a
+ * pedirlo en vez de dejar un error suelto.
+ */
+function useCargaConMotivo<T>(cargar: () => Promise<T>, alMotivoInvalido: (mensaje: string) => void): Carga<T> {
+  const { carga } = useCarga(cargar);
+  const aviso = useRef(alMotivoInvalido);
+  useEffect(() => {
+    aviso.current = alMotivoInvalido;
+  });
+  useEffect(() => {
+    if (carga.tipo === "error" && carga.codigo === CODIGO_MOTIVO_INVALIDO) aviso.current(carga.mensaje);
+  }, [carga]);
+  return carga;
+}
+
 /**
  * Vista de impersonación (§2.11.4): lo que ve el dashboard de un tenant, **solo lectura**. Esta pantalla no tiene
  * formularios de edición ni botones de acción sobre los datos; el backend además solo expone GET para esto.
+ * Antes de mostrar nada pide el motivo, que se manda en cada consulta.
  */
 export function Impersonacion() {
   const { id = "" } = useParams();
   const [vista, setVista] = useState<Vista>("turnos");
+  const [motivo, setMotivo] = useState<string | null>(null);
+  /** Último motivo confirmado: sirve para no perder lo escrito si el backend lo rechaza. */
+  const [borrador, setBorrador] = useState("");
+  const [cambiando, setCambiando] = useState(false);
+  const [errorMotivo, setErrorMotivo] = useState<string | null>(null);
   const cargarTenant = useCallback(() => obtenerTenant(id), [id]);
   const { carga } = useCarga(cargarTenant);
   const nombre = carga.tipo === "lista" ? carga.datos.name : null;
+
+  const motivoRechazado = useCallback((mensaje: string) => {
+    setMotivo(null);
+    setCambiando(false);
+    setErrorMotivo(mensaje);
+  }, []);
 
   return (
     <section>
@@ -44,20 +141,50 @@ export function Impersonacion() {
         <Link to={`/tenants/${id}`}>← Salir de la vista (ficha del tenant)</Link>
       </p>
       <h1>Vista del tenant</h1>
-      <nav aria-label="Datos del tenant" className="acciones">
-        {VISTAS.map((v) => (
-          <button key={v.id} type="button" aria-pressed={vista === v.id} onClick={() => setVista(v.id)}>
-            {v.etiqueta}
-          </button>
-        ))}
-      </nav>
-      {vista === "turnos" && <Turnos tenantId={id} />}
-      {vista === "clientes" && <Clientes tenantId={id} />}
-      {vista === "servicios" && <Servicios tenantId={id} />}
-      {vista === "profesionales" && <Profesionales tenantId={id} />}
-      {vista === "packs" && <Packs tenantId={id} />}
+      {motivo === null || cambiando ? (
+        <FormularioMotivo
+          inicial={borrador}
+          errorExterno={errorMotivo}
+          alConfirmar={(m) => {
+            setMotivo(m);
+            setBorrador(m);
+            setCambiando(false);
+            setErrorMotivo(null);
+          }}
+          alCancelar={motivo === null ? undefined : () => setCambiando(false)}
+        />
+      ) : (
+        <>
+          <p>
+            Motivo de la consulta: <q>{motivo}</q>{" "}
+            <button type="button" onClick={() => setCambiando(true)}>
+              Cambiar el motivo
+            </button>
+          </p>
+          <nav aria-label="Datos del tenant" className="acciones">
+            {VISTAS.map((v) => (
+              <button key={v.id} type="button" aria-pressed={vista === v.id} onClick={() => setVista(v.id)}>
+                {v.etiqueta}
+              </button>
+            ))}
+          </nav>
+          {vista === "turnos" && <Turnos tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />}
+          {vista === "clientes" && <Clientes tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />}
+          {vista === "servicios" && <Servicios tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />}
+          {vista === "profesionales" && (
+            <Profesionales tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />
+          )}
+          {vista === "packs" && <Packs tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />}
+        </>
+      )}
     </section>
   );
+}
+
+interface PropsVista {
+  tenantId: string;
+  motivo: string;
+  alMotivoInvalido: (mensaje: string) => void;
 }
 
 function Tabla({ columnas, hijos, vacio }: { columnas: string[]; hijos: ReactNode; vacio: boolean }) {
@@ -83,16 +210,16 @@ const ESTADOS_TURNO: Record<string, string> = {
   completed: "Completado",
 };
 
-function Turnos({ tenantId }: { tenantId: string }) {
+function Turnos({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
   const hoy = hoyBuenosAires();
   const [desde, setDesde] = useState(sumarDias(hoy, -7));
   const [hasta, setHasta] = useState(sumarDias(hoy, 30));
   const [rango, setRango] = useState({ desde: sumarDias(hoy, -7), hasta: sumarDias(hoy, 30) });
   const cargar = useCallback(
-    () => impersonarBookings(tenantId, `${rango.desde}T00:00:00-03:00`, `${rango.hasta}T23:59:59-03:00`),
-    [tenantId, rango],
+    () => impersonarBookings(tenantId, `${rango.desde}T00:00:00-03:00`, `${rango.hasta}T23:59:59-03:00`, motivo),
+    [tenantId, rango, motivo],
   );
-  const { carga } = useCarga(cargar);
+  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
 
   function aplicar(e: FormEvent) {
     e.preventDefault();
@@ -135,9 +262,9 @@ function Turnos({ tenantId }: { tenantId: string }) {
   );
 }
 
-function Clientes({ tenantId }: { tenantId: string }) {
-  const cargar = useCallback(() => impersonarClientes(tenantId), [tenantId]);
-  const { carga } = useCarga(cargar);
+function Clientes({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
+  const cargar = useCallback(() => impersonarClientes(tenantId, motivo), [tenantId, motivo]);
+  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
   return (
     <div>
       <h2>Clientes</h2>
@@ -161,9 +288,9 @@ function Clientes({ tenantId }: { tenantId: string }) {
   );
 }
 
-function Servicios({ tenantId }: { tenantId: string }) {
-  const cargar = useCallback(() => impersonarServicios(tenantId), [tenantId]);
-  const { carga } = useCarga(cargar);
+function Servicios({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
+  const cargar = useCallback(() => impersonarServicios(tenantId, motivo), [tenantId, motivo]);
+  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
   return (
     <div>
       <h2>Servicios</h2>
@@ -187,9 +314,9 @@ function Servicios({ tenantId }: { tenantId: string }) {
   );
 }
 
-function Profesionales({ tenantId }: { tenantId: string }) {
-  const cargar = useCallback(() => impersonarProfesionales(tenantId), [tenantId]);
-  const { carga } = useCarga(cargar);
+function Profesionales({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
+  const cargar = useCallback(() => impersonarProfesionales(tenantId, motivo), [tenantId, motivo]);
+  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
   return (
     <div>
       <h2>Profesionales</h2>
@@ -212,9 +339,9 @@ function Profesionales({ tenantId }: { tenantId: string }) {
   );
 }
 
-function Packs({ tenantId }: { tenantId: string }) {
-  const cargar = useCallback(() => impersonarPacks(tenantId), [tenantId]);
-  const { carga } = useCarga(cargar);
+function Packs({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
+  const cargar = useCallback(() => impersonarPacks(tenantId, motivo), [tenantId, motivo]);
+  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
   return (
     <div>
       <h2>Packs</h2>
