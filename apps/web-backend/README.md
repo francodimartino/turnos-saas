@@ -27,7 +27,7 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   seguridad y captura de excepciones (`turnos_seguridad_http`), cabecera secreta de origen (`MiddlewareOrigenVerificado`: 403 sin ella), CORS de un solo origen (`GET`, `POST` y `DELETE`, con
   credenciales por la cookie), límite de cuerpo (`HTTP_MAX_BODY_BYTES`, 16 KiB por defecto), defensa de origen (`MiddlewareOrigen` de
   `turnos_sesion`) y límite de URL (2048 bytes, `entrada.py`). `/docs`, `/redoc` y `/openapi.json`
-  están apagados. `GET /health` da 200 solo si Postgres responde `select 1` (503 sin detalles, con timeout de 3 s).
+  están apagados. `GET /health` da 200 solo si Postgres responde `select 1` (503 sin detalles, con timeout de 3 s). El cuerpo trae `estado` y `commit` (el SHA que corre, de `RENDER_GIT_COMMIT`; `desconocido` si falta) y nada más.
 - `rutas_negocio.py`: router de módulo, solo traduce HTTP. El dominio no conoce FastAPI: `negocio.py` (resolver el slug,
   armar la página, armar la URL del logo) y `huecos.py` (rango y cálculo con `turnos_dominio.calcular_huecos`); el SQL vive en
   `consultas.py`. `respuestas_negocio.py` son los modelos de salida.

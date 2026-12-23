@@ -157,7 +157,10 @@ def test_health_devuelve_el_commit_desplegado_y_ningun_otro_dato(monkeypatch):
     app, mundo = _app()
     with TestClient(app) as cliente:
         r = cliente.get("/health")
-        assert (r.status_code, r.json()) == (200, {"estado": "ok", "commit": "0123456789abcdef0123456789abcdef01234567"})
+        assert (r.status_code, r.json()) == (
+            200,
+            {"estado": "ok", "commit": "0123456789abcdef0123456789abcdef01234567"},
+        )
         mundo.rol = "postgres"
         r = cliente.get("/health")
     assert (r.status_code, r.json()) == (
@@ -167,9 +170,9 @@ def test_health_devuelve_el_commit_desplegado_y_ningun_otro_dato(monkeypatch):
 
 
 def test_health_con_una_variable_invalida_dice_desconocido(monkeypatch):
-    monkeypatch.setenv("RENDER_GIT_COMMIT", "postgresql://usuario:clave@host/db")
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "ver-datos-internos-no-es-un-sha")
     app, _ = _app()
     with TestClient(app) as cliente:
         r = cliente.get("/health")
     assert (r.status_code, r.json()) == (200, {"estado": "ok", "commit": "desconocido"})
-    assert "clave" not in r.text
+    assert "datos-internos" not in r.text

@@ -376,8 +376,8 @@ async def test_health_devuelve_el_commit_desplegado_y_ningun_otro_dato(monkeypat
 
 
 async def test_health_con_una_variable_invalida_dice_desconocido(monkeypatch):
-    monkeypatch.setenv("RENDER_GIT_COMMIT", "postgresql://usuario:clave@host/db")
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "ver-datos-internos-no-es-un-sha")
     app, _, _ = app_de_prueba()
     r = await http(app).get("/health")
     assert r.status_code == 200 and r.json() == {"estado": "ok", "commit": "desconocido"}
-    assert "clave" not in r.text
+    assert "datos-internos" not in r.text

@@ -29,7 +29,7 @@ def test_normaliza_mayusculas_y_espacios_alrededor():
         SHA + "0",  # 41 caracteres
         "a" * 65,
         "ver: " + SHA,
-        "postgresql://usuario:clave@host/db",
+        "ver-datos-internos-no-es-un-sha",
         SHA + "\nX-Otro: 1",
         "0123456789abcdef0123456789abcdef0123456\u0661",
     ],

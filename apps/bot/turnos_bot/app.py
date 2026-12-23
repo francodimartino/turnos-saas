@@ -10,6 +10,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool
+from turnos_http import cuerpo_salud
 from turnos_observabilidad import configurar_logging, iniciar_sentry
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody
 
@@ -77,7 +78,7 @@ def crear_app(
             await asyncio.wait_for(verificar_rol(request.app.state.pool), timeout=TIMEOUT_HEALTH_SEG)
         except Exception as error:  # noqa: BLE001 - cualquier falla (base caída o congelada, rol equivocado) es "no sano"
             _log.warning("health_fallido: %s", type(error).__name__)
-            return JSONResponse({"estado": "no_disponible"}, status_code=503)
-        return JSONResponse({"estado": "ok"})
+            return JSONResponse(cuerpo_salud("no_disponible"), status_code=503)
+        return JSONResponse(cuerpo_salud("ok"))
 
     return app

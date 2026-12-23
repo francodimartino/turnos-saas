@@ -780,13 +780,18 @@
       },
       "SaludOut": {
         "properties": {
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
           "estado": {
             "title": "Estado",
             "type": "string"
           }
         },
         "required": [
-          "estado"
+          "estado",
+          "commit"
         ],
         "title": "SaludOut",
         "type": "object"
