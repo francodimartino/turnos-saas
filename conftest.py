@@ -14,6 +14,7 @@ import faulthandler
 import os
 import secrets
 import sys
+from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import pytest
@@ -58,6 +59,12 @@ _STDERR_REAL = None
 def pytest_configure(config):
     """Guarda una copia del stderr real: la captura de pytest se lo tragaría y la traza del watchdog se perdería."""
     global _STDERR_REAL  # noqa: PLW0603
+    archivo_traza = os.environ.get("INTEGRACION_TRAZA_ARCHIVO")
+    if archivo_traza:
+        # Destino alternativo (lo usa el test del tope): un archivo no pasa por la captura ni por un pipe que se pierda
+        # cuando el proceso termina de golpe, así la traza queda siempre disponible para quien la quiera leer.
+        _STDERR_REAL = Path(archivo_traza).open("w", encoding="utf-8")  # noqa: SIM115
+        return
     try:
         _STDERR_REAL = os.fdopen(os.dup(sys.stderr.fileno()), "w")
     except (AttributeError, OSError, ValueError):
