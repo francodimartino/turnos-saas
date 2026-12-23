@@ -51,6 +51,26 @@ def _tablas_migracion() -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
     }
 
 
+def _tablas_posteriores() -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+    """Tablas que una migración posterior a la de FORCE abre con su propia policy `dueno_cruza_negocios`."""
+    resultado = {}
+    for migracion in sorted(MIGRACIONES.glob("*.sql")):
+        if migracion.name <= MIGRACION.name:
+            continue
+        sql = re.sub(
+            r"\s+", " ", "\n".join(x for x in _texto(migracion).splitlines() if not x.lstrip().startswith("--"))
+        )
+        for tabla, resto in re.findall(r"create policy dueno_cruza_negocios on public\.(\w+) (.*?);", sql, re.I):
+            capacidades = re.findall(r"\{([^}]*)\}'::text\[\]", resto)
+            assert capacidades, f"{migracion.name}: la policy de {tabla} no declara capacidades"
+            resultado[tabla] = (tuple(c.removeprefix("cruza_negocios:") for c in capacidades[0].split(",")), ())
+    return resultado
+
+
+def _tablas_con_cruce() -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+    return {**_tablas_migracion(), **_tablas_posteriores()}
+
+
 def _tablas_pgtap() -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
     patron = r"^  \('(\w+)', array\[(.*?)\], (array\[.*?\]|'\{\}')\)[,;]$"
     resultado = {}
@@ -107,14 +127,14 @@ def test_cada_funcion_de_la_lista_tiene_un_motivo_en_el_documento_y_en_el_pgtap(
 
 
 def test_las_tablas_con_policy_de_cruce_son_las_mismas_en_la_migracion_el_pgtap_y_el_documento():
-    migracion = _tablas_migracion()
+    migracion = _tablas_con_cruce()
     assert migracion, "no se encontró la lista de tablas de la migración"
     assert migracion == _tablas_pgtap()
     assert migracion == _tablas_documento()
 
 
 def test_las_capacidades_de_las_tablas_son_conocidas():
-    for tabla, (caps, lectura) in _tablas_migracion().items():
+    for tabla, (caps, lectura) in _tablas_con_cruce().items():
         assert set(caps) | set(lectura) <= CAPACIDADES, tabla
         assert caps or lectura, tabla
 
@@ -140,7 +160,7 @@ def test_cada_funcion_de_la_lista_se_crea_como_security_definer_en_alguna_migrac
 
 def test_cada_tabla_de_la_lista_existe():
     sql = _sql_de_migraciones()
-    for tabla in _tablas_migracion():
+    for tabla in _tablas_con_cruce():
         assert re.search(rf"create\s+table\s+(?:if\s+not\s+exists\s+)?public\.{tabla}\b", sql, re.I), tabla
 
 
@@ -181,3 +201,7 @@ def test_las_funciones_definer_que_no_cruzan_son_las_mismas_en_el_pgtap_y_el_doc
 def test_la_poda_de_nonces_esta_declarada_como_purga():
     assert _funciones_migracion()["consume_oauth_state_nonce"] == "purga"
     assert _tablas_migracion()["oauth_state_nonces"] == (("purga",), ())
+
+
+def test_el_registro_de_conexiones_de_calendar_lo_lee_la_purga():
+    assert _tablas_posteriores()["calendar_conexiones"] == (("purga",), ())
