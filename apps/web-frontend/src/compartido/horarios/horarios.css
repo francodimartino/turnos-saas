@@ -172,3 +172,19 @@
 .esqueleto-horas .esqueleto {
   height: 2.75rem;
 }
+
+.mas-fechas {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+.mas-fechas p,
+.mas-fechas-fin {
+  margin: 0;
+}
+
+.mas-fechas button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}

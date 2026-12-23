@@ -100,6 +100,8 @@ class ConnTurnos(ConnFalsa):
         # Fichas con sus canales verificados, tal como las lee `SQL_FICHA_PARA_AVISO`; sin entrada se deduce del
         # Telegram con `CHAT_ID` para la fila de un turno (salvo que esté anonimizado) o el canal del liberado.
         self.fichas: dict[uuid.UUID, dict | None] = {}
+        # Email normalizado -> ficha del negocio que lo tiene (la consulta de la cancelación en bloque).
+        self.fichas_por_email: dict[str, uuid.UUID] = {}
 
     def _ficha(self, cliente):
         if cliente in self.fichas:
@@ -245,6 +247,22 @@ class ConnTurnos(ConnFalsa):
         self.ejecutado.append((sql, args))
         if sql == dominio.SQL_LIBERAR_VENCIDOS:
             return self.vencidos_liberables
+        if sql == t.SQL_TURNOS_FUTUROS_DEL_EMAIL:
+            ficha = self.fichas_por_email.get(args[1])
+            vivos = sorted(
+                (
+                    f
+                    for f in self.turnos.values()
+                    if f["tenant_id"] == args[0]
+                    and f["end_customer_id"] == ficha
+                    and f["status"] in ("pending", "confirmed")
+                    and f["start_at"] > datetime.now(timezone.utc)  # noqa: UP017
+                ),
+                key=lambda f: (f["start_at"], f["id"]),
+            )
+            return [
+                {"id": f["id"], "end_customer_id": f["end_customer_id"], "total": len(vivos)} for f in vivos[: args[2]]
+            ]
         if sql in (q.SQL_LISTAR_BOOKINGS, q.SQL_LISTAR_PACKS):
             return self.listado
         if sql == t.SQL_CLIENTES_ELIMINADOS:

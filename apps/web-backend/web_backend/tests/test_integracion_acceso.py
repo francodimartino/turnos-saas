@@ -433,6 +433,31 @@ async def test_el_tope_por_email_es_de_cinco_por_hora_con_retry_after_exacto(ser
     assert len(servicio.state.cliente_email.enviados) == 5
 
 
+async def test_los_alias_del_mismo_buzon_suman_en_el_tope_por_email_con_el_rol_real(servicio, escenario, db_superuser):
+    slug = escenario["slug_a"]
+    alias = ["juan+1@gmail.com", "j.u.a.n@gmail.com", "JUAN@googlemail.com", "juan+2@gmail.com", "ju.an@gmail.com"]
+    for n, email in enumerate(alias):
+        assert (await _pedir(servicio, slug, email=email, ip=f"198.51.100.{n + 1}")).status_code == 202
+    sexta = await _pedir(servicio, slug, email="juan+otro@gmail.com", ip="192.0.2.99")
+    assert sexta.status_code == 429 and sexta.json()["detail"]["codigo"] == "demasiados_pedidos"
+    # Un código nuevo con el email exacto de uno anterior tampoco reinicia la cuenta.
+    septima = await _pedir(servicio, slug, email="juan+1@gmail.com", ip="192.0.2.98")
+    assert septima.status_code == 429
+    assert await db_superuser.fetchval("select count(*) from public.codigos_web") == 5
+    # Se guarda el HMAC del buzón y el de la identidad (cada alias el suyo), nunca el email normalizado.
+    filas = await db_superuser.fetch("select email_hash, alias_hash from public.codigos_web")
+    assert len({f["alias_hash"] for f in filas}) == 1
+    assert len({f["email_hash"] for f in filas}) == 5
+    assert all(len(f["alias_hash"]) == 64 for f in filas)
+
+
+async def test_en_otro_dominio_los_puntos_no_juntan_los_buzones_con_el_rol_real(servicio, escenario, db_superuser):
+    slug = escenario["slug_a"]
+    for n, email in enumerate(["ana.perez@ejemplo.test", "anaperez@ejemplo.test"]):
+        assert (await _pedir(servicio, slug, email=email, ip=f"198.51.100.{n + 1}")).status_code == 202
+    assert await db_superuser.fetchval("select count(distinct alias_hash) from public.codigos_web") == 2
+
+
 async def test_el_tope_por_ip_es_de_veinte_por_hora_e_independiente_del_de_email(servicio, escenario, db_superuser):
     slug = escenario["slug_a"]
     for n in range(20):

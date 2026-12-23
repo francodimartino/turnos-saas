@@ -68,7 +68,7 @@ insert into esperado_tabla values
   ('web_reservas', 'sesiones_web', 'UPDATE', array['revocada_at', 'codigo_verificado_at', 'ultimo_uso_at']),
   ('web_reservas', 'codigos_web', 'SELECT', null),
   ('web_reservas', 'codigos_web', 'INSERT',
-    array['tenant_id', 'email_hash', 'codigo_hash', 'expira_at', 'ip_hash', 'end_customer_id']),
+    array['tenant_id', 'email_hash', 'codigo_hash', 'expira_at', 'ip_hash', 'end_customer_id', 'alias_hash']),
   ('web_reservas', 'codigos_web', 'UPDATE', array['intentos', 'usado_at', 'end_customer_id', 'activado_at']),
   ('web_reservas', 'reservas_web_ip', 'SELECT', null),
   ('web_reservas', 'reservas_web_ip', 'INSERT', array['tenant_id', 'ip_hash']),
@@ -355,7 +355,7 @@ select is(
   (select string_agg(a.attname::text, ',' order by a.attnum) from pg_attribute a
     where a.attrelid = 'public.codigos_web'::regclass and a.attnum > 0 and not a.attisdropped
       and has_column_privilege('web_reservas', a.attrelid, a.attnum, 'INSERT')),
-  'tenant_id,email_hash,codigo_hash,expira_at,ip_hash,end_customer_id',
+  'tenant_id,email_hash,codigo_hash,expira_at,ip_hash,end_customer_id,alias_hash',
   'web_reservas inserta codigos_web sin created_at, intentos ni usado_at');  -- 14
 
 -- ---------------------------------------------------------------------------

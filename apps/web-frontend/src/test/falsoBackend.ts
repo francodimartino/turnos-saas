@@ -185,6 +185,14 @@ export function huecosDePrueba(inicios: readonly string[], zona = "America/Argen
   return { zona_horaria: zona, huecos: inicios.map((i) => huecoDePrueba(i)) };
 }
 
+/** Un `GET /negocios/{slug}/huecos` de la página del negocio: además dice si la ventana llegó al último día reservable. */
+export function huecosNegocioDePrueba(
+  inicios: readonly string[],
+  limite: { limiteAlcanzado: boolean; ultimaFecha: string } = { limiteAlcanzado: false, ultimaFecha: "2027-03-22" },
+): Esquemas["HuecosNegocioOut"] {
+  return { ...huecosDePrueba(inicios), limite_alcanzado: limite.limiteAlcanzado, ultima_fecha: limite.ultimaFecha };
+}
+
 /** El error que el backend da con `{detail: {codigo, mensaje}}`. */
 export function errorDePrueba(status: number, codigo: string, headers?: Record<string, string>): RespuestaFalsa {
   return { status, cuerpo: { detail: { codigo, mensaje: "Mensaje del servidor." } }, headers };

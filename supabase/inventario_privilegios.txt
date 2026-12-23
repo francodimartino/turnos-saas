@@ -152,7 +152,7 @@ supabase_auth_admin | funcion | public.custom_access_token_hook(event jsonb) | E
 web_reservas | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
 web_reservas | columnas | public.booking_packs | SELECT(id,tenant_id,used_sessions); UPDATE(used_sessions)
 web_reservas | columnas | public.canales_cliente | INSERT(canal,end_customer_id,identificador,tenant_id,verificado_at); UPDATE(verificado_at)
-web_reservas | columnas | public.codigos_web | INSERT(codigo_hash,email_hash,end_customer_id,expira_at,ip_hash,tenant_id); UPDATE(activado_at,end_customer_id,intentos,usado_at)
+web_reservas | columnas | public.codigos_web | INSERT(alias_hash,codigo_hash,email_hash,end_customer_id,expira_at,ip_hash,tenant_id); UPDATE(activado_at,end_customer_id,intentos,usado_at)
 web_reservas | columnas | public.end_customers | INSERT(email,name,phone,politica_aceptada_at,politica_version,tenant_id); SELECT(created_at,deleted_at,email,id,name,phone,politica_aceptada_at,politica_version,tenant_id); UPDATE(email,name,phone,politica_aceptada_at,politica_version)
 web_reservas | columnas | public.fallos_codigo_web | INSERT(email_hash,ip_hash,tenant_id)
 web_reservas | columnas | public.reservas_web_ip | INSERT(ip_hash,tenant_id)

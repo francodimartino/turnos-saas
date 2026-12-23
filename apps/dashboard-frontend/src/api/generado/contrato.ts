@@ -657,6 +657,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/turnos/cancelar-por-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancelar Por Email */
+        post: operations["cancelar_por_email_turnos_cancelar_por_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/turnos/{turno_id}": {
         parameters: {
             query?: never;
@@ -1021,6 +1038,37 @@ export interface components {
             canal: string;
             /** Disponible */
             disponible: boolean;
+        };
+        /** CancelacionEnBloque */
+        CancelacionEnBloque: {
+            /** Cantidad Esperada */
+            cantidad_esperada?: number | null;
+            /**
+             * Confirmar
+             * @default false
+             */
+            confirmar: boolean;
+            /** Email */
+            email: string;
+            /** Motivo */
+            motivo?: string | null;
+        };
+        /** CancelacionEnBloqueOut */
+        CancelacionEnBloqueOut: {
+            /** Canceladas */
+            canceladas: number;
+            /** Cantidad */
+            cantidad: number;
+            /** Confirmada */
+            confirmada: boolean;
+            /** Omitidas */
+            omitidas: number;
+            /** Restantes */
+            restantes: number;
+            /** Tope */
+            tope: number;
+            /** Turnos */
+            turnos: components["schemas"]["TurnoCanceladoEnBloqueOut"][];
         };
         /** ClienteListadoOut */
         ClienteListadoOut: {
@@ -1632,6 +1680,17 @@ export interface components {
             starts_at_propuesto: string | null;
             /** Status */
             status: string;
+        };
+        /** TurnoCanceladoEnBloqueOut */
+        TurnoCanceladoEnBloqueOut: {
+            /** Aviso */
+            aviso: string;
+            calendario: components["schemas"]["CalendarioOut"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /** TurnoDetalleOut */
         TurnoDetalleOut: {
@@ -3609,6 +3668,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnoCambiadoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancelar_por_email_turnos_cancelar_por_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelacionEnBloque"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelacionEnBloqueOut"];
                 };
             };
             /** @description Validation Error */
