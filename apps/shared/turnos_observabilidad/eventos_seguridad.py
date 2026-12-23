@@ -17,6 +17,8 @@ el filtro de teléfonos de los logs jamás lo confunda con un número. La clave 
 `configurar_clave_eventos`; sin ella se usa una clave al azar del proceso (los seudónimos no se pueden comparar entre
 procesos, pero tampoco se pueden revertir).
 
+Cada evento emitido también lo ve el detector de alertas de comportamiento de ataque (`alertas_seguridad`).
+
 `emitir_evento_seguridad` nunca levanta: un dato inválido descarta el evento y deja un aviso con el código del error
 (`campos_invalidos`), para que un bug de quien emite no rompa el pedido. `construir_evento` es la versión estricta:
 levanta `ErrorEventoSeguridad` con su `codigo`.
@@ -36,6 +38,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from . import alertas_seguridad
 from .logs import _tenant_id
 
 _log = logging.getLogger("turnos_observabilidad.seguridad")
@@ -57,10 +60,13 @@ class TipoEvento(str, Enum):  # noqa: UP042 - StrEnum no existe en Python 3.10
     ACCESO_DENEGADO = "acceso_denegado"
     CAMBIO_PERMISOS = "cambio_permisos"
     BAJA_STAFF = "baja_staff"
+    CAMBIO_CREDENCIALES = "cambio_credenciales"
     BORRADO_DATOS = "borrado_datos"
     ACCESO_ADMIN_NEGOCIO = "acceso_admin_negocio"
     FALLO_INTEGRACION = "fallo_integracion"
     EJECUCION_JOB = "ejecucion_job"
+    PEDIDO_CODIGO = "pedido_codigo"
+    LECTURA_CLIENTE = "lectura_cliente"
 
 
 class Resultado(str, Enum):  # noqa: UP042 - StrEnum no existe en Python 3.10
@@ -230,4 +236,5 @@ def emitir_evento_seguridad(tipo: "TipoEvento | str", **datos: Any) -> bool:
         return False
     nivel = logging.INFO if evento.resultado == Resultado.OK.value else logging.WARNING
     _log.log(nivel, "evento_seguridad", extra=evento.campos())
+    alertas_seguridad.observar(evento.campos())  # nunca levanta: un fallo del detector no rompe el pedido
     return True

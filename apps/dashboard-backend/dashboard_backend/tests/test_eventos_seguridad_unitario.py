@@ -512,6 +512,36 @@ async def test_anonimizar_un_cliente_ajeno_emite_acceso_denegado_y_no_borrado_da
     assert eventos.todos()[0]["recurso"] == f"clientes:{ajeno}"
 
 
+# --- lectura de clientes ---------------------------------------------------------------------------------------------
+
+
+async def test_abrir_la_ficha_de_un_cliente_emite_lectura_cliente(eventos):
+    from dashboard_backend.tests.soporte_clientes import app_clientes
+    from dashboard_backend.tests.test_clientes_unitario import STAFF, _cliente_con_eventos
+    from dashboard_backend.tests.test_clientes_unitario import TENANT as TENANT_CLIENTES
+    from dashboard_backend.tests.test_clientes_unitario import _h as _h_clientes
+
+    app, conn, _ = app_clientes()
+    cid = _cliente_con_eventos(conn)
+    r = await http(app).get(f"/clientes/{cid}", headers=_h_clientes())
+    assert r.status_code == 200
+    [evento] = eventos.todos()
+    assert evento["evento"] == "lectura_cliente" and evento["resultado"] == "ok"
+    assert evento["recurso"] == f"cliente:{cid}" and evento["motivo"] is None
+    assert evento["actor_id"] == seudonimo_de_actor(STAFF) and evento["tenant_id"] == str(TENANT_CLIENTES)
+    _sin_datos(evento)
+
+
+async def test_la_ficha_de_un_cliente_ajeno_no_emite_lectura_cliente(eventos):
+    from dashboard_backend.tests.soporte_clientes import app_clientes
+    from dashboard_backend.tests.test_clientes_unitario import _h as _h_clientes
+
+    app, _conn, _ = app_clientes()
+    r = await http(app).get(f"/clientes/{uuid.uuid4()}", headers=_h_clientes())
+    assert r.status_code == 404
+    assert eventos.de("lectura_cliente") == []
+
+
 # --- fallos de integración -------------------------------------------------------------------------------------------
 
 

@@ -489,6 +489,16 @@
           ],
           "permiso": "manage_customers"
         },
+        "POST /cuenta/contrasena": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "Cambia la contraseña de quien tiene la sesión. Exige la contraseña actual; al owner además un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG (si no, 403 `reautenticacion_requerida`); la contraseña actual incorrecta es 400, no 401.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
         "POST /local/logo": {
           "acceso": [
             "staff",

@@ -7,7 +7,7 @@ lo da el rol Postgres `platform_admin` del pool.
   - `deps.sesion`             exige `aal2`.
   - `deps.sesion_enrollment`  igual, pero acepta `aal1` (solo para enrolar el segundo factor, §3.6).
   - `totp_reciente`           además de la sesión, un código TOTP verificado dentro de la ventana configurada
-                              (`reautenticacion.py`): 403 `reautenticacion_requerida` si no. Lo llevan las
+                              (`turnos_sesion/reautenticacion.py`): 403 `reautenticacion_requerida` si no. Lo llevan las
                               acciones críticas.
 
 Los logs de un request autenticado llevan `actor_type=platform_admin` (sin `tenant_id`: no hay uno único).
@@ -22,8 +22,7 @@ from platform_auth import SesionAdmin, VerificadorJWT, dependencia_admin
 from turnos_http import error_http
 from turnos_sesion import DependenciasSesion, sesion_de_app
 from turnos_sesion import dependencias_de as _dependencias_de
-
-from admin_backend.reautenticacion import ReautenticacionRequerida, exigir_totp_reciente
+from turnos_sesion.reautenticacion import ReautenticacionRequerida, exigir_totp_reciente
 
 ACTOR_TYPE = "platform_admin"
 _log = logging.getLogger("admin_backend")

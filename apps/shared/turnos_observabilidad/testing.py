@@ -62,6 +62,13 @@ def capturar_eventos() -> Iterator[EventosCapturados]:
 def sin_datos_personales(evento: dict, *crudos: str) -> None:
     """Falla si el evento lleva un email, un teléfono o una IP (o alguno de los `crudos` que el test conoce)."""
     texto = json.dumps({k: v for k, v in evento.items() if k != "timestamp"})
+    sin_datos_personales_en(texto, *crudos)
+    if not set(CAMPOS_DEL_EVENTO) <= set(evento):
+        raise AssertionError(f"faltan campos en {texto}")
+
+
+def sin_datos_personales_en(texto: str, *crudos: str) -> None:
+    """Falla si el texto (una alerta, por ejemplo) lleva un email, un teléfono o una IP, o alguno de los `crudos`."""
     texto = _UUID.sub("uuid", texto)
     for patron in (_EMAIL, _IPV4, _IPV6, _TELEFONO):
         if patron.search(texto):
@@ -69,5 +76,3 @@ def sin_datos_personales(evento: dict, *crudos: str) -> None:
     for crudo in crudos:
         if crudo.lower() in texto.lower():
             raise AssertionError(f"{crudo} en {texto}")
-    if not set(CAMPOS_DEL_EVENTO) <= set(evento):
-        raise AssertionError(f"faltan campos en {texto}")

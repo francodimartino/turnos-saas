@@ -67,6 +67,7 @@ from turnos_config import (
 from turnos_proteccion_login import ConfigIp
 from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion, PoliticaSesion
+from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
 
 # Duración de la sesión del panel (30 minutos sin uso y 8 horas desde el ingreso): la única definición; la cookie de
 # refresco nunca vive más que el máximo. Cambiarla cambia lo que se avisa en `docs/deploy.md`.
@@ -75,7 +76,6 @@ POLITICA_SESION = PoliticaSesion(inactividad_seg=30 * 60, maximo_seg=8 * 3600)
 
 # Ventana del TOTP reciente de las acciones críticas: no menor que lo que tarda un humano en leer y escribir un código,
 # ni mayor que la inactividad de la sesión (después de eso hay que reautenticarse igual).
-REAUTENTICACION_TOTP_DEFECTO_SEG = 300
 REAUTENTICACION_TOTP_MIN_SEG = 30
 REAUTENTICACION_TOTP_MAX_SEG = POLITICA_SESION.inactividad_seg
 

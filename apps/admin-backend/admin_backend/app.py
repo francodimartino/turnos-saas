@@ -27,6 +27,7 @@ from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servic
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_http import SaludOut, cuerpo_error, cuerpo_salud, respuesta_error
 from turnos_observabilidad import (
+    alertas_seguridad,
     configurar_clave_eventos,
     configurar_logging,
     fijar_id_de_pedido,
@@ -133,6 +134,8 @@ def crear_app(
     configurar_observabilidad: bool = True,
 ) -> FastAPI:
     configurar_clave_eventos(config.clave_hmac)
+    # Solo este servicio ve ingresos sin negocio: son los de quien administra la plataforma.
+    alertas_seguridad.configurar_detector(alertas_seguridad.DetectorDeAlertas(alertar_ingresos_plataforma=True))
     if configurar_observabilidad:
         configurar_logging()
         iniciar_sentry(config.sentry_dsn, SERVICIO, cabecera_secreta=config.origen.para_sentry)

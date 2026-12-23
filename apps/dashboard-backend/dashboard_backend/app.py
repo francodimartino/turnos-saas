@@ -31,7 +31,7 @@ from turnos_observabilidad import (
     iniciar_sentry,
     nuevo_id_de_pedido,
 )
-from turnos_proteccion_login import VerificadorTurnstile
+from turnos_proteccion_login import LimitadorIntentos, VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
 from turnos_sesion import MiddlewareSesionCookie
 from turnos_sesion import eventos as eventos_sesion
@@ -61,6 +61,7 @@ from dashboard_backend.rutas_avisos import router as router_avisos
 from dashboard_backend.rutas_calendar import router as router_calendar
 from dashboard_backend.rutas_catalogo import router as router_catalogo
 from dashboard_backend.rutas_clientes import router as router_clientes
+from dashboard_backend.rutas_cuenta import router as router_cuenta
 from dashboard_backend.rutas_disponibilidad import router as router_disponibilidad
 from dashboard_backend.rutas_marca import router as router_marca
 from dashboard_backend.rutas_settings import router as router_settings
@@ -182,6 +183,8 @@ def crear_app(
     app.state.dependencias = deps
     app.state.auth = servicios_auth(config, cliente, deps, verificador, verificador_turnstile)
     app.state.config = config
+    # Intentos fallidos al confirmar la contraseña actual (cambios de la propia cuenta): el tope del login por email.
+    app.state.limite_cuenta = LimitadorIntentos(config.login_limites.por_email, config.login_limites.ventana_seg)
     # Cliente de la Auth Admin API: lo crea `main` al arrancar (falla ahí si faltan las variables). Sin cliente
     # (app armada a mano), la invitación responde 503.
     app.state.cliente_admin = cliente_admin
@@ -276,6 +279,7 @@ def crear_app(
     app.include_router(router_staff)
     app.include_router(router_calendar)
     app.include_router(router_clientes)
+    app.include_router(router_cuenta)
 
     app.include_router(router_turnos)
 

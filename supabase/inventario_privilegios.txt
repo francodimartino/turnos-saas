@@ -39,6 +39,7 @@ dashboard_service | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,N
 dashboard_service | columnas | public.avisos_negocio_config | INSERT(canal_email,canal_whatsapp,recibe_avisos,tenant_id,tenant_user_id); SELECT(canal_email,canal_whatsapp,recibe_avisos,tenant_id,tenant_user_id); UPDATE(canal_email,canal_whatsapp,recibe_avisos)
 dashboard_service | columnas | public.canales_cliente | UPDATE(end_customer_id,verificado_at)
 dashboard_service | columnas | public.end_customers | INSERT(email,extra_data,name,phone,tenant_id); UPDATE(email,extra_data,name,phone)
+dashboard_service | columnas | public.solicitudes_cambio_email | UPDATE(usada_at)
 dashboard_service | columnas | public.tenant_integrations | SELECT(created_at,id,integration_type,professional_id,tenant_id)
 dashboard_service | columnas | public.tenant_users | INSERT(auth_user_id,created_at,id,is_active,is_owner,tenant_id); SELECT(auth_user_id,created_at,id,is_active,is_owner,tenant_id); UPDATE(auth_user_id,created_at,id,is_active,is_owner,tenant_id)
 dashboard_service | columnas | public.tenants | UPDATE(settings)
@@ -71,6 +72,7 @@ dashboard_service | tabla | public.permissions | SELECT
 dashboard_service | tabla | public.professional_services | DELETE,INSERT,SELECT,UPDATE
 dashboard_service | tabla | public.professionals | DELETE,INSERT,SELECT,UPDATE
 dashboard_service | tabla | public.services | DELETE,INSERT,SELECT,UPDATE
+dashboard_service | tabla | public.solicitudes_cambio_email | DELETE,INSERT,SELECT
 dashboard_service | tabla | public.tenant_user_permissions | DELETE,INSERT,SELECT
 dashboard_service | tabla | public.tenants | SELECT
 enviador | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT

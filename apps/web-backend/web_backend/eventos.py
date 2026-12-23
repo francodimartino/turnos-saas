@@ -9,6 +9,9 @@ por hecho:
   acceso_denegado            el 401 `sesion_invalida`, el 403 `requiere_codigo_reciente` y el 404 de un turno ajeno
                              (los emite el manejador de errores de `app.py`; actor: la ficha de la sesión, si la hay)
   borrado_datos              el borrado de los propios datos, hecho o fallido
+  pedido_codigo              cada pedido de código de ingreso que llega, antes de verificar el captcha (alimenta la
+                             alerta de pico de pedidos; actor: el email, seudonimizado)
+  login_fallido              también el captcha rechazado al pedir el código (motivo `turnstile_invalido`)
   fallo_integracion          Turnstile, el email, la base: lo que no respondió
 
 `cambio_permisos`, `baja_staff`, `acceso_admin_negocio` y `ejecucion_job` no ocurren en este servicio.
@@ -22,6 +25,7 @@ from turnos_observabilidad import Resultado, TipoEvento, emitir_evento_seguridad
 from web_backend.acceso import IP_DESCONOCIDA
 
 RECURSO_SESION = "sesion"
+RECURSO_CODIGO = "codigo"
 RECURSO_REAUTENTICACION = "reautenticacion"
 RECURSO_DATOS_PROPIOS = "datos_propios"
 RECURSO_RESERVA = "reserva"
@@ -39,6 +43,17 @@ def _ip(ip: str | None) -> str | None:
 def login_ok(tenant_id: uuid.UUID, email: str, ip: str | None, *, recurso: str = RECURSO_SESION) -> None:
     emitir_evento_seguridad(
         TipoEvento.LOGIN_OK, resultado=Resultado.OK, recurso=recurso, actor=email, tenant_id=tenant_id, ip=_ip(ip)
+    )
+
+
+def pedido_codigo(tenant_id: uuid.UUID, email: str, ip: str | None) -> None:
+    emitir_evento_seguridad(
+        TipoEvento.PEDIDO_CODIGO,
+        resultado=Resultado.OK,
+        recurso=RECURSO_CODIGO,
+        actor=email,
+        tenant_id=tenant_id,
+        ip=_ip(ip),
     )
 
 

@@ -59,11 +59,15 @@ def eventos():
     formato = FormateadorJson()
 
     class _Lista:
-        def todos(self) -> list[dict]:
+        def completos(self) -> list[dict]:
             return [json.loads(formato.format(r)) for r in captura.registros]
 
+        def todos(self) -> list[dict]:
+            """Todos menos `pedido_codigo`: cada pedido de código lo emite, y los demás tests miran el resto."""
+            return [e for e in self.completos() if e.get("evento") != "pedido_codigo"]
+
         def de(self, tipo: str) -> list[dict]:
-            return [e for e in self.todos() if e.get("evento") == tipo]
+            return [e for e in self.completos() if e.get("evento") == tipo]
 
         def tipos(self) -> list[str]:
             return [e["evento"] for e in self.todos()]
@@ -351,11 +355,32 @@ async def test_turnstile_caido_emite_un_solo_fallo_de_integracion(eventos):
     assert evento["tenant_id"] == str(TENANT_A)
 
 
-async def test_el_captcha_rechazado_no_es_un_fallo_de_integracion(eventos):
+async def test_el_captcha_rechazado_no_es_un_fallo_de_integracion_sino_un_login_fallido_por_turnstile(eventos):
     app, _ = app_de_prueba()
     app.state.turnstile.valido = False
     assert (await _pedir(http(app))).status_code == 400
-    assert eventos.todos() == []
+    [evento] = eventos.todos()
+    assert (evento["evento"], evento["motivo"], evento["resultado"]) == (
+        "login_fallido",
+        "turnstile_invalido",
+        "fallido",
+    )
+    _sin_datos_personales(evento)
+
+
+async def test_cada_pedido_de_codigo_emite_un_pedido_codigo_sin_datos_personales(eventos):
+    app, _ = app_de_prueba()
+    assert (await _pedir(http(app))).status_code == 202
+    [evento] = eventos.de("pedido_codigo")
+    assert (evento["resultado"], evento["recurso"], evento["tenant_id"]) == ("ok", "codigo", str(TENANT_A))
+    _sin_datos_personales(evento)
+
+
+async def test_un_pedido_con_el_captcha_caido_o_rechazado_tambien_cuenta_como_pedido_de_codigo(eventos):
+    app, _ = app_de_prueba()
+    app.state.turnstile.valido = False
+    await _pedir(http(app))
+    assert len(eventos.de("pedido_codigo")) == 1
 
 
 async def test_el_email_caido_emite_un_solo_fallo_de_integracion(eventos):
@@ -419,3 +444,20 @@ async def test_los_eventos_llegan_a_los_logs_json_sin_datos_personales():
     _sin_datos_personales(evento)
     for linea in buf.getvalue().splitlines():
         assert EMAIL_NORMALIZADO not in linea and IP not in linea
+
+
+async def test_cien_pedidos_de_codigo_al_servicio_disparan_la_alerta_de_pico():
+    from turnos_observabilidad import alertas_seguridad as alertas
+
+    recibidas: list[dict] = []
+    anterior = alertas.configurar_detector(alertas.DetectorDeAlertas(notificador=recibidas.append))
+    try:
+        app, _ = app_de_prueba()
+        cliente = http(app)
+        for _ in range(100):
+            await _pedir(cliente)  # los topes por email o IP pueden responder 429: cuenta igual como pedido
+    finally:
+        alertas.configurar_detector(anterior)
+    assert [a["alerta"] for a in recibidas] == [alertas.PICO_PEDIDOS_CODIGO]
+    assert recibidas[0]["tenant_id"] == str(TENANT_A)
+    assert EMAIL not in json.dumps(recibidas) and IP not in json.dumps(recibidas)

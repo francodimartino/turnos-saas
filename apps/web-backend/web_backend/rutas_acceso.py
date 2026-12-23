@@ -121,9 +121,11 @@ async def pedir_codigo(
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
         ip = ip_real(request, config.ip)
+        eventos.pedido_codigo(resuelto.tenant_id, email, ip)
         try:
             await externos.verificar_captcha(turnstile, datos.turnstile_token, ip)
         except externos.CaptchaInvalido:
+            eventos.login_fallido(resuelto.tenant_id, email, ip, "turnstile_invalido")
             raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None
         except externos.CaptchaNoDisponible:
             eventos.fallo_integracion(resuelto.tenant_id, "turnstile", "no_disponible")
