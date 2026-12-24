@@ -16,14 +16,12 @@ export function NuevoTenant() {
   const [ownerNombre, setOwnerNombre] = useState("");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [errores, setErrores] = useState<Readonly<Record<string, string>>>({});
   const [enviando, setEnviando] = useState(false);
   const [creado, setCreado] = useState<Creado | null>(null);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    setErrores({});
     setEnviando(true);
     try {
       const r = await crearTenant({
@@ -38,7 +36,6 @@ export function NuevoTenant() {
     } catch (err) {
       if (err instanceof ErrorApi) {
         setError(err.message);
-        setErrores(err.campos);
       } else {
         setError("No se pudo crear el tenant");
       }
@@ -71,7 +68,6 @@ export function NuevoTenant() {
         <label className="campo">
           Nombre del negocio
           <input required maxLength={200} value={nombre} onChange={(e) => setNombre(e.target.value)} />
-          {errores["name"] && <span role="alert">{errores["name"]}</span>}
         </label>
         <label className="campo">
           Slug
@@ -83,7 +79,6 @@ export function NuevoTenant() {
             onChange={(e) => setSlug(e.target.value)}
           />
           <span className="ayuda">Minúsculas, números y guiones. No se puede repetir.</span>
-          {errores["slug"] && <span role="alert">{errores["slug"]}</span>}
         </label>
         <label className="campo">
           Nombre del owner
@@ -94,7 +89,6 @@ export function NuevoTenant() {
             value={ownerNombre}
             onChange={(e) => setOwnerNombre(e.target.value)}
           />
-          {errores["owner_nombre"] && <span role="alert">{errores["owner_nombre"]}</span>}
         </label>
         <label className="campo">
           Email del owner
@@ -107,7 +101,6 @@ export function NuevoTenant() {
             onChange={(e) => setEmail(e.target.value)}
           />
           <span className="ayuda">Recibe la invitación para entrar al dashboard.</span>
-          {errores["owner_email"] && <span role="alert">{errores["owner_email"]}</span>}
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="acciones">

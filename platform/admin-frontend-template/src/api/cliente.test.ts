@@ -4,6 +4,46 @@ import { instalarBackend, SIN_SESION } from "../test/falsoBackend";
 
 const OK = { cuerpo: { dato: 1 } };
 
+describe("solicitar: 422 de validación", () => {
+  it("un 422 de dominio conserva su código y su mensaje, sin campos", async () => {
+    instalarBackend({
+      "PATCH /x": [
+        {
+          status: 422,
+          cuerpo: { detail: { codigo: "parametros_invalidos", mensaje: "Los parámetros del pedido no son válidos." } },
+        },
+      ],
+    });
+    await expect(solicitar("/x", { metodo: "PATCH", cuerpo: {} })).rejects.toMatchObject({
+      estado: 422,
+      codigo: "parametros_invalidos",
+      message: "Los parámetros del pedido no son válidos.",
+      campos: {},
+    });
+  });
+
+  it("un 422 con el formato viejo (lista) da un mensaje genérico", async () => {
+    instalarBackend({
+      "PATCH /x": [{ status: 422, cuerpo: { detail: [{ loc: ["body", "a"], msg: "a fuera de rango" }] } }],
+    });
+    await expect(solicitar("/x", { metodo: "PATCH", cuerpo: {} })).rejects.toMatchObject({
+      estado: 422,
+      codigo: "datos_invalidos",
+      message: "Revisá los datos ingresados",
+      campos: {},
+    });
+  });
+
+  it("un 422 sin cuerpo JSON válido da un mensaje genérico", async () => {
+    instalarBackend({ "PATCH /x": [{ status: 422 }] });
+    await expect(solicitar("/x", { metodo: "PATCH", cuerpo: {} })).rejects.toMatchObject({
+      estado: 422,
+      message: expect.stringMatching(/\S/),
+      campos: {},
+    });
+  });
+});
+
 describe("solicitar: renovación ante 401", () => {
   it("ante un 401 llama una vez a /auth/refrescar y reintenta la petición original una vez", async () => {
     const backend = instalarBackend({
