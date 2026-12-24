@@ -317,7 +317,7 @@ async def _confirmar(ctx: ContextoMensaje, estado: SesionReserva) -> None:
         await _mostrar_horarios(ctx, estado, TEXTO_HORARIO_NO_DISPONIBLE + "\n")
         return
     ctx.sesion.reserva = None
-    avisos_liberados = await encolar_avisos_liberados(ctx.conn, creado.liberados)
+    avisos_liberados = await encolar_avisos_liberados(ctx.conn, creado.liberados, origen="bot")
     if avisos_liberados:
         # Pending vencidos liberados para este turno: el job ya no los ve. El aviso queda en el outbox, en esta
         # misma transacción; tras el commit solo se envían al instante los de fichas con un único Telegram

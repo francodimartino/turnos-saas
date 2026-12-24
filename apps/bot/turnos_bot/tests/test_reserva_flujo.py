@@ -285,16 +285,18 @@ async def test_si_se_liberaron_pendientes_vencidos_se_encola_su_aviso_y_se_agend
     libres = (repositorio.Liberado(TENANT, uuid.uuid4(), "telegram", "222", True, uuid.uuid4(), INICIO_LIB, "Corte"),)
     esc.repo.liberados = libres
     encolados = []
+    origenes = []
 
-    async def encolar(conn, liberados):
+    async def encolar(conn, liberados, **extra):
         encolados.append(liberados)
+        origenes.append(extra.get("origen"))
         return tuple(AvisoLiberado(x, uuid.uuid4()) for x in liberados)
 
     monkeypatch.setattr(flujo, "encolar_avisos_liberados", encolar)
     await hasta_confirmar(esc)
     ctx = await esc.enviar(dato="rsv:ok")
     assert len(ctx.posteriores) == 2  # el evento de Calendar (confirmed) y el aviso al liberado
-    assert encolados == [libres]
+    assert encolados == [libres] and origenes == ["bot"]  # el origen de la acción viaja al aviso
 
 
 async def test_un_liberado_sin_a_quien_avisar_no_agenda_aviso(esc):
