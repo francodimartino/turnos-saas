@@ -938,9 +938,10 @@ async def test_un_limite_que_baja_antes_de_confirmar_el_movimiento_no_mueve_el_t
         await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", a.tenant_id)
 
 
+@pytest.mark.parametrize("caso", list(base.LECTURAS_QUE_FALLAN))
 @pytest.mark.parametrize("paso", ["abrir", "confirmar"])
-async def test_una_lectura_del_limite_que_falla_en_postgres_al_mover_da_503_y_no_mueve_nada(
-    pool_bot, db_superuser, locales, monkeypatch, paso
+async def test_una_lectura_del_limite_que_falla_en_postgres_al_mover_no_mueve_nada_y_se_reintenta(
+    pool_bot, db_superuser, locales, monkeypatch, paso, caso
 ):
     from turnos_dominio import limites
 
@@ -959,9 +960,11 @@ async def test_una_lectura_del_limite_que_falla_en_postgres_al_mover_da_503_y_no
     update_id = next(base._contador)
     try:
         with monkeypatch.context() as parche:
-            parche.setattr(limites, "SQL_ANTICIPACION_MAXIMA", base.SQL_LECTURA_QUE_FALLA)
+            sql, estado = base.LECTURAS_QUE_FALLAN[caso]
+            parche.setattr(limites, "SQL_ANTICIPACION_MAXIMA", sql)
             respuesta = await base._boton_con_estado(bot, a, "4044", dato, update_id)
-        assert respuesta.status_code == 503 and respuesta.headers["Retry-After"] == "5"
+        assert respuesta.status_code == estado
+        assert ("retry-after" in respuesta.headers) == (estado == 503)
         await _sin_cambios(db_superuser, a, antes)  # ni cambio, ni auditoría, ni aviso al negocio
         assert await _outbox(db_superuser, a.tenant_id, "cliente") == []
 

@@ -742,7 +742,15 @@ async def test_un_limite_que_baja_antes_de_confirmar_rechaza_sin_crear_el_turno(
         await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", a.tenant_id)
 
 
-SQL_LECTURA_QUE_FALLA = "select pg_cancel_backend(pg_backend_pid())::text from public.tenants where id = $1"
+# Lecturas del límite que fallan de verdad en Postgres: la base que corta la conexión (503, se reintenta) y un error
+# de la consulta que deja la transacción abortada (un defecto: 500 con el canal reintentando).
+LECTURAS_QUE_FALLAN = {
+    "base_que_corta_la_conexion": (
+        "select pg_terminate_backend(pg_backend_pid())::text from public.tenants where id = $1",
+        503,
+    ),
+    "error_de_la_consulta": ("select (1 / 0)::text from public.tenants where id = $1", 500),
+}
 
 
 async def _boton_con_estado(bot, e, usuario: str, dato: str, update_id: int):
@@ -755,8 +763,9 @@ async def _boton_con_estado(bot, e, usuario: str, dato: str, update_id: int):
     return await bot.http.post(e.ruta, json=cuerpo, headers={CABECERA: e.webhook_secret})
 
 
-async def test_una_lectura_del_limite_que_falla_en_postgres_da_503_y_no_deja_nada_escrito(
-    pool_bot, db_superuser, locales, monkeypatch
+@pytest.mark.parametrize("caso", list(LECTURAS_QUE_FALLAN))
+async def test_una_lectura_del_limite_que_falla_en_postgres_no_deja_nada_escrito_y_se_reintenta(
+    pool_bot, db_superuser, locales, monkeypatch, caso
 ):
     from turnos_dominio import limites
 
@@ -768,9 +777,11 @@ async def test_una_lectura_del_limite_que_falla_en_postgres_da_503_y_no_deja_nad
     update_id = next(_contador)
     try:
         with monkeypatch.context() as parche:
-            parche.setattr(limites, "SQL_ANTICIPACION_MAXIMA", SQL_LECTURA_QUE_FALLA)  # error real, aborta la tx
+            sql, estado = LECTURAS_QUE_FALLAN[caso]
+            parche.setattr(limites, "SQL_ANTICIPACION_MAXIMA", sql)
             r = await _boton_con_estado(bot, a, "3033", f"rsv:p:{la.profesional}", update_id)
-        assert r.status_code == 503 and r.headers["Retry-After"] == "5"
+        assert r.status_code == estado
+        assert ("retry-after" in r.headers) == (estado == 503)
         assert await bookings(db_superuser, a.tenant_id) == []
 
         # La marca de deduplicación y la sesión se revirtieron con la transacción: la misma entrega se reprocesa.
