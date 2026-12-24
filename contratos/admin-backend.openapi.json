@@ -1261,6 +1261,17 @@
             "title": "Aal",
             "type": "string"
           },
+          "factor_mfa_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor Mfa Id"
+          },
           "is_owner": {
             "anyOf": [
               {

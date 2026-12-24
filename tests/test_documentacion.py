@@ -175,6 +175,7 @@ def test_arquitectura_documenta_lo_que_cambio():
         "ZONA_HORARIA",
         "tzdata",
         "settings_demasiado_grandes",
+        "el de vencimiento por liberación (`encolar_avisos_liberados`",
     ):
         assert esperado in texto, esperado
 
