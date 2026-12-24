@@ -70,7 +70,8 @@ def fabrica_adaptador_telegram(base_url: str = BASE_URL_OFICIAL) -> FabricaAdapt
 
 @dataclass
 class OpcionesAvisos:
-    """Cómo se avisa al cliente. Los valores por defecto son los de producción; los tests inyectan los suyos."""
+    """Cómo se avisa al cliente. `crear_app` las arma con un `cliente_http` de transporte seguro; los tests inyectan una
+    fábrica propia. Sin `cliente_http` ni fábrica no se puede enviar (`adaptador` lanza `RuntimeError`)."""
 
     cliente_http: httpx.AsyncClient | None = None
     # Base de la Bot API (decidida al arrancar); solo se usa si no se inyecta `fabrica_adaptador`.

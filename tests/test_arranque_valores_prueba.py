@@ -41,9 +41,10 @@ def test_config_de_backends_acepta_el_entorno_de_prueba(nombre):
     entorno = _entorno(nombre)
     Config.desde_entorno(entorno)
     # Lo que además arma main.py con el mismo entorno.
+    import httpx
     from platform_auth import VerificadorJWT
 
-    VerificadorJWT.desde_entorno(entorno)
+    VerificadorJWT.desde_entorno(entorno, transporte=httpx.MockTransport(lambda r: httpx.Response(200)))
 
 
 def test_cliente_auth_admin_del_admin_acepta_el_entorno():

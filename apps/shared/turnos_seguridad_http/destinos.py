@@ -153,8 +153,14 @@ class TransporteSeguro(httpx.AsyncBaseTransport):
         await self._interno.aclose()
 
 
-def _es_loopback_http(url: str) -> bool:
-    """True si la URL es `http` hacia localhost o una IP de loopback (el entorno local de desarrollo)."""
+HOSTS_LOCALES = frozenset({"localhost", "127.0.0.1", "::1", "host.docker.internal", "telegram-sim"})
+
+
+def _es_http_local(url: str) -> bool:
+    """True si la URL es `http` hacia una máquina local: loopback o los hosts del entorno local de desarrollo.
+
+    Son los mismos que admite `platform_notifications.base_url_api` (incluido el simulador de Telegram `telegram-sim`).
+    """
     try:
         partes = urlsplit(url)
         host = (partes.hostname or "").lower()
@@ -162,12 +168,32 @@ def _es_loopback_http(url: str) -> bool:
         return False
     if partes.scheme != "http" or not host:
         return False
-    if host == "localhost":
+    if host in HOSTS_LOCALES:
         return True
     try:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def host_no_publico(url: str) -> bool:
+    """True si el host de la URL es `localhost` o una IP literal privada, de loopback, link-local o no global.
+
+    Es un chequeo sin DNS, para rechazar al arrancar una URL configurada que jamás podría ser un servicio externo.
+    """
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return True
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip_prohibida(host)
 
 
 def transporte_seguro_para(
@@ -182,15 +208,20 @@ def transporte_seguro_para(
     una URL de otro host, una IP privada o de metadatos o una redirección a otro host falla antes de enviar el pedido
     con `httpx.UnsupportedProtocol`, que los clientes ya traducen a su error de dominio.
 
-    Única excepción: si alguna URL base es `http` hacia loopback (Supabase local en desarrollo, que la configuración
-    solo admite así), fuera de producción se devuelve el transporte real sin validar. En producción (`es_produccion`
-    sobre `entorno`, por defecto el del proceso) esa URL se rechaza con `ConfigInvalida`, sin incluirla en el mensaje.
+    Única excepción: si alguna URL base es `http` hacia una máquina local (loopback, `host.docker.internal` o el
+    simulador `telegram-sim` del entorno local), fuera de producción se devuelve el transporte real sin validar.
+    En producción (`es_produccion` sobre `entorno`, por defecto el del proceso) esa URL se rechaza con
+    `ConfigInvalida`, igual que una URL `https` hacia `localhost` o una IP literal privada, de loopback o link-local
+    (`host_no_publico`): fallaría en cada pedido y es mejor que el arranque lo diga. La URL no va en el mensaje.
     """
     real = interno if interno is not None else httpx.AsyncHTTPTransport()
-    if any(_es_loopback_http(u) for u in urls_base):
-        if es_produccion(os.environ if entorno is None else entorno):
-            raise ConfigInvalida("una URL de loopback no se admite en producción")
+    produccion = es_produccion(os.environ if entorno is None else entorno)
+    if any(_es_http_local(u) for u in urls_base):
+        if produccion:
+            raise ConfigInvalida("una URL de loopback o de un host local no se admite en producción")
         return real
+    if produccion and any(host_no_publico(u) for u in urls_base):
+        raise ConfigInvalida("una URL de localhost o de una IP no pública no se admite en producción")
     hosts: set[str] = set()
     for url in urls_base:
         try:

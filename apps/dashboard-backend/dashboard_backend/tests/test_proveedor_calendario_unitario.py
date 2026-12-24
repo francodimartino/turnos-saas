@@ -182,7 +182,7 @@ def _preparar_main(monkeypatch):
     from dashboard_backend import main
 
     monkeypatch.setattr(main.Config, "desde_entorno", classmethod(lambda cls, env: config_prueba()))
-    monkeypatch.setattr(main.VerificadorJWT, "desde_entorno", classmethod(lambda cls, env: _verificador()))
+    monkeypatch.setattr(main.VerificadorJWT, "desde_entorno", classmethod(lambda cls, env, **kw: _verificador()))
     monkeypatch.setattr(main.SupabaseAuthAdmin, "desde_entorno", classmethod(lambda cls, env=None, **kw: object()))
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "clave-de-servicio-de-prueba")
     return main

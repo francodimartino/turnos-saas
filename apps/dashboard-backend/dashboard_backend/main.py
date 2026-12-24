@@ -22,7 +22,9 @@ TIMEOUT_AUTH_ADMIN_SEG = 10.0
 def crear_app_desde_entorno() -> FastAPI:
     """Lee y valida el entorno (falla al arrancar si algo falta o es inseguro) y arma la app."""
     config = Config.desde_entorno(os.environ)
-    verificador = VerificadorJWT.desde_entorno(os.environ)
+    verificador = VerificadorJWT.desde_entorno(
+        os.environ, transporte=transporte_seguro_para(os.environ.get("SUPABASE_JWKS_URL") or "")
+    )
     config_google = config_google_desde_entorno()  # falla al arrancar si quedó a medias o es insegura
     base_url_telegram = base_url_api(os.environ)  # solo http hacia una máquina local; otro valor impide arrancar
     # Cliente de la Auth Admin API (invitar al staff): se crea una vez; falla al arrancar si faltan las variables.
@@ -45,4 +47,5 @@ def crear_app_desde_entorno() -> FastAPI:
         cliente_email=cliente_email,
         config_google=config_google,
         base_url_telegram=base_url_telegram,
+        clientes_http=(http_auth_admin,),
     )

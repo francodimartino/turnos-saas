@@ -155,3 +155,40 @@ def test_por_defecto_lee_el_entorno_del_proceso(monkeypatch):
     monkeypatch.delenv("RENDER")
     monkeypatch.delenv("CALENDAR_OAUTH_ENTORNO", raising=False)
     assert not isinstance(transporte_seguro_para("http://localhost:54321"), TransporteSeguro)
+
+
+@pytest.mark.parametrize(
+    "url", ["http://telegram-sim:8120", "http://host.docker.internal:8120", "http://localhost:8120"]
+)
+def test_simulador_local_de_telegram_fuera_de_produccion_no_se_valida(url):
+    # `base_url_api` admite estos hosts: el entorno local de desarrollo no puede quedar sin avisos por Telegram.
+    assert not isinstance(transporte_seguro_para(url, entorno={}), TransporteSeguro)
+
+
+@pytest.mark.parametrize("url", ["http://telegram-sim:8120", "http://host.docker.internal:8120"])
+def test_simulador_local_en_produccion_se_rechaza_al_construir(url):
+    with pytest.raises(ConfigInvalida) as error:
+        transporte_seguro_para(url, entorno={"RENDER": "true"})
+    assert url not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://10.0.0.5",
+        "https://127.0.0.1",
+        "https://169.254.169.254",
+        "https://192.168.1.10/auth",
+        "https://[::1]",
+        "https://localhost",
+        "https://app.localhost",
+    ],
+)
+def test_https_a_ip_no_publica_o_localhost_en_produccion_se_rechaza_al_construir(url):
+    with pytest.raises(ConfigInvalida) as error:
+        transporte_seguro_para(url, entorno={"RENDER": "true"})
+    assert url not in str(error.value)
+
+
+def test_https_a_ip_no_publica_fuera_de_produccion_sigue_validandose_en_cada_pedido():
+    assert isinstance(transporte_seguro_para("https://10.0.0.5", entorno={}), TransporteSeguro)

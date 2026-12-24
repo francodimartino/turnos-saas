@@ -101,6 +101,15 @@ def test_url_supabase_invalida(url, mensaje):
         validar_url_supabase(url)
 
 
+@pytest.mark.parametrize(
+    "url",
+    ["https://10.0.0.5", "https://127.0.0.1", "https://169.254.169.254", "https://localhost", "https://[::1]:443"],
+)
+def test_url_supabase_https_a_host_no_publico_falla_al_arrancar(url):
+    with pytest.raises(ConfigInvalida, match="localhost ni a una IP"):
+        validar_url_supabase(url)
+
+
 def test_origen_se_normaliza():
     assert validar_origen("https://panel.test/", "O") == "https://panel.test"
     assert validar_origen("http://localhost:3000", "O") == "http://localhost:3000"

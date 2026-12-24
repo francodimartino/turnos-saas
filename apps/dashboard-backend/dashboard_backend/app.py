@@ -8,6 +8,7 @@ con piezas simuladas; `dashboard_backend.main:crear_app_desde_entorno` es la fá
 import asyncio
 import logging
 import time
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -151,6 +152,7 @@ def crear_app(
     fabrica_calendario: FabricaCalendario | None = None,
     config_google: ConfigGoogle | None = None,
     opciones_avisos: OpcionesAvisos | None = None,
+    clientes_http: Sequence[httpx.AsyncClient] = (),
     base_url_telegram: str = BASE_URL_OFICIAL,
     verificador_turnstile: VerificadorTurnstile | None = None,
     configurar_observabilidad: bool = True,
@@ -194,6 +196,8 @@ def crear_app(
             await proveedor.cerrar()
             if cliente_http_avisos is not None:
                 await cliente_http_avisos.aclose()
+            for cliente_http in clientes_http:  # los que armó `main` (Auth Admin): los cierra quien los usa
+                await cliente_http.aclose()
             if almacenamiento is not None:
                 await almacenamiento.cerrar()
             if cliente_email is not None:
