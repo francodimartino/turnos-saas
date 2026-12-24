@@ -53,7 +53,9 @@ export const SIN_SESION: RespuestaFalsa = {
   cuerpo: { detail: { codigo: "no_autenticado", mensaje: "Sesión inválida o expirada" } },
 };
 
-export function sesionDe(datos: { aal: "aal1" | "aal2" } = { aal: "aal2" }): RespuestaFalsa {
+export function sesionDe(
+  datos: { aal: "aal1" | "aal2"; factor_mfa_id?: string | null } = { aal: "aal2" },
+): RespuestaFalsa {
   return { cuerpo: { user_id: "u-1", ...datos } };
 }
 
