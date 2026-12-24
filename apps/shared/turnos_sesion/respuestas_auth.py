@@ -36,10 +36,14 @@ class RefrescoOut(BaseModel):
 
 
 class SesionOut(BaseModel):
-    """Quién soy. Cada backend completa lo suyo: el dashboard suma tenant, rol y permisos; el admin, solo lo común."""
+    """Quién soy. Cada backend completa lo suyo.
+
+    El dashboard suma tenant, rol y permisos; el admin, el factor TOTP verificado (`factor_mfa_id`).
+    """
 
     user_id: str
     aal: str
     tenant_id: str | None = None
     is_owner: bool | None = None
     permisos: list[str] | None = None
+    factor_mfa_id: str | None = None
