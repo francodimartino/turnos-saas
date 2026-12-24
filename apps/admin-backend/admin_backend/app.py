@@ -12,10 +12,12 @@ solo existe dentro del cliente de la Auth Admin API (invitaciones). Un segundo p
 import asyncio
 import logging
 import time
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
 import asyncpg
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
@@ -142,6 +144,7 @@ def crear_app(
     cliente_auth: ClienteSupabaseAuth | None = None,
     verificador_turnstile: VerificadorTurnstile | None = None,
     configurar_observabilidad: bool = True,
+    clientes_http: Sequence[httpx.AsyncClient] = (),
 ) -> FastAPI:
     configurar_clave_eventos(config.clave_hmac)
     # Solo este servicio ve ingresos sin negocio: son los de quien administra la plataforma.
@@ -172,6 +175,8 @@ def crear_app(
             yield
         finally:
             await verificador.cerrar()
+            for cliente_http in clientes_http:  # los que armó `main` (Auth Admin): los cierra quien los usa
+                await cliente_http.aclose()
             if not pool_readonly_inyectado and contenedor_readonly.pool is not None:
                 await contenedor_readonly.pool.close()
                 contenedor_readonly.pool = None

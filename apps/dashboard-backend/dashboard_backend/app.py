@@ -8,9 +8,11 @@ con piezas simuladas; `dashboard_backend.main:crear_app_desde_entorno` es la fá
 import asyncio
 import logging
 import time
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
+import httpx
 import sentry_sdk
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -39,7 +41,12 @@ from turnos_observabilidad import (
     nuevo_id_de_pedido,
 )
 from turnos_proteccion_login import LimitadorIntentos, VerificadorTurnstile
-from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
+from turnos_seguridad_http import (
+    MiddlewareHeadersSeguridad,
+    MiddlewareLimiteBody,
+    MiddlewareOrigenVerificado,
+    transporte_seguro_para,
+)
 from turnos_sesion import MiddlewareSesionCookie
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.rutas_auth import router as router_auth_compartido
@@ -76,6 +83,7 @@ from dashboard_backend.rutas_staff import router as router_staff
 from dashboard_backend.rutas_turnos import router as router_turnos
 
 SERVICIO = "dashboard-backend"
+TIMEOUT_AVISOS_SEG = 15.0
 TIMEOUT_HEALTH_SEG = 3.0
 _log = logging.getLogger("dashboard_backend")
 
@@ -144,6 +152,7 @@ def crear_app(
     fabrica_calendario: FabricaCalendario | None = None,
     config_google: ConfigGoogle | None = None,
     opciones_avisos: OpcionesAvisos | None = None,
+    clientes_http: Sequence[httpx.AsyncClient] = (),
     base_url_telegram: str = BASE_URL_OFICIAL,
     verificador_turnstile: VerificadorTurnstile | None = None,
     configurar_observabilidad: bool = True,
@@ -159,6 +168,14 @@ def crear_app(
     # proceso. Una `fabrica_calendario` inyectada (tests) reemplaza al proveedor y no abre nada.
     proveedor = ProveedorCalendario(config_google)
     fabrica = fabrica_calendario or proveedor
+    # Avisos por Telegram: sin opciones inyectadas, el cliente HTTP sale por `TransporteSeguro` con la Bot API
+    # (el adapter de `platform_notifications` no arma uno propio). Lo cierra el lifespan.
+    cliente_http_avisos: httpx.AsyncClient | None = None
+    if opciones_avisos is None:
+        cliente_http_avisos = httpx.AsyncClient(
+            timeout=TIMEOUT_AVISOS_SEG, transport=transporte_seguro_para(base_url_telegram)
+        )
+        opciones_avisos = OpcionesAvisos(cliente_http=cliente_http_avisos, base_url_telegram=base_url_telegram)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -177,6 +194,10 @@ def crear_app(
         finally:
             await verificador.cerrar()
             await proveedor.cerrar()
+            if cliente_http_avisos is not None:
+                await cliente_http_avisos.aclose()
+            for cliente_http in clientes_http:  # los que armó `main` (Auth Admin): los cierra quien los usa
+                await cliente_http.aclose()
             if almacenamiento is not None:
                 await almacenamiento.cerrar()
             if cliente_email is not None:
@@ -211,7 +232,7 @@ def crear_app(
     # Cliente de Supabase Storage (logo del local): lo crea `main` al arrancar, con su config validada ahí. Sin cliente
     # (app armada a mano), subir y borrar el logo responden 503.
     app.state.almacenamiento = almacenamiento
-    app.state.opciones_avisos = opciones_avisos or OpcionesAvisos(base_url_telegram=base_url_telegram)
+    app.state.opciones_avisos = opciones_avisos
     app.state.calendario = fabrica  # fábrica de servicios de Calendar (la inyectan los routers que la necesitan)
 
     @app.exception_handler(ErrorSupabaseAuth)

@@ -20,8 +20,6 @@ from typing import Any
 
 import httpx
 
-_TIMEOUT_SEG = 10.0
-
 
 class ErrorInvitacion(Exception):
     """Falló la llamada a la Auth Admin API. `reintentable` dice si repetirla puede funcionar.
@@ -77,16 +75,18 @@ class SupabaseAuthAdmin:
         base_url: str,
         service_role_key: str,
         *,
-        http: httpx.AsyncClient | None = None,
-        timeout: float = _TIMEOUT_SEG,
+        http: httpx.AsyncClient,
         redirect_to: str | None = None,
     ):
         if not base_url or not service_role_key:
             raise ValueError("base_url y service_role_key son obligatorias")
         self.base_url = base_url.rstrip("/")
         self._clave = service_role_key
+        if http is None:
+            # Sin cliente propio: un `AsyncClient` armado acá hablaría con cualquier host (SSRF). Lo inyecta quien
+            # arma el servicio, con un transporte que valida el destino.
+            raise ValueError("http es obligatorio: el cliente HTTP lo inyecta quien arma el servicio")
         self._http = http
-        self._timeout = timeout
         self._redirect_to = redirect_to
 
     def __repr__(self) -> str:
@@ -97,6 +97,7 @@ class SupabaseAuthAdmin:
         """Lee `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` de `entorno` (por defecto, `os.environ`).
 
         Lanza `ValueError` con un mensaje claro si falta alguna: los servicios que usan la API la llaman al arrancar.
+        `http` (cliente con transporte seguro) es obligatorio y va en `kwargs`.
         """
         origen = os.environ if entorno is None else entorno
         url = origen.get("SUPABASE_URL")
@@ -108,10 +109,7 @@ class SupabaseAuthAdmin:
     async def _enviar(self, metodo: str, ruta: str, **kwargs: Any) -> httpx.Response:
         url = f"{self.base_url}{ruta}"
         headers = {"apikey": self._clave, "Authorization": f"Bearer {self._clave}"}
-        if self._http is not None:
-            return await self._http.request(metodo, url, headers=headers, **kwargs)
-        async with httpx.AsyncClient(timeout=self._timeout) as http:
-            return await http.request(metodo, url, headers=headers, **kwargs)
+        return await self._http.request(metodo, url, headers=headers, **kwargs)
 
     async def invitar_por_email(self, email: str, nombre: str | None = None) -> uuid.UUID:
         """Crea (o reutiliza, si aún no confirmó) la cuenta, envía la invitación y devuelve el id del usuario.

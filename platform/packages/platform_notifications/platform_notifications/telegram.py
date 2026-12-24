@@ -39,7 +39,6 @@ def base_url_api(env: Mapping[str, str]) -> str:
     return valor
 
 
-_TIMEOUT = httpx.Timeout(10.0)
 _MAX_MENSAJE = 300
 
 
@@ -49,13 +48,17 @@ class TelegramAdapter(BotAdapter):
     def __init__(
         self,
         bot_token: "str | Secreto",
-        cliente: httpx.AsyncClient | None = None,
+        cliente: httpx.AsyncClient,
         *,
         base_url: str = BASE_URL_OFICIAL,
     ) -> None:
         self._base_url = base_url  # ya validada al arrancar (`base_url_api`); acá no se consulta el entorno
         self._token = bot_token if isinstance(bot_token, Secreto) else Secreto(bot_token)
-        self._cliente = cliente  # inyectable (tests); sin él se abre uno por envío
+        if cliente is None:
+            # Sin cliente propio: un `AsyncClient` armado acá hablaría con cualquier host (SSRF). Lo inyecta quien
+            # arma el servicio, con un transporte que valida el destino.
+            raise ValueError("cliente es obligatorio: el cliente HTTP lo inyecta quien arma el servicio")
+        self._cliente = cliente
 
     def __repr__(self) -> str:
         return "TelegramAdapter(bot_token=***)"
@@ -92,11 +95,7 @@ class TelegramAdapter(BotAdapter):
         token = self._token.revelar()
         url = f"{self._base_url}/bot{token}/{metodo}"
         try:
-            if self._cliente is not None:
-                respuesta = await self._cliente.post(url, json=cuerpo)
-            else:
-                async with httpx.AsyncClient(timeout=_TIMEOUT) as cliente:
-                    respuesta = await cliente.post(url, json=cuerpo)
+            respuesta = await self._cliente.post(url, json=cuerpo)
         except httpx.HTTPError as error:
             # El mensaje de httpx puede traer la URL (con el token): solo se conserva el tipo.
             raise ErrorEnvio("red", type(error).__name__) from None

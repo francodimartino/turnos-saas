@@ -43,9 +43,12 @@ class ProveedorJWKS:
         reintento_seg: float = REINTENTO_SIN_CLAVES_SEG,
         min_entre_refrescos_kid_seg: float = MIN_ENTRE_REFRESCOS_KID_SEG,
         timeout_seg: float = TIMEOUT_DESCARGA_SEG,
-        transporte: httpx.AsyncBaseTransport | None = None,
+        transporte: httpx.AsyncBaseTransport,
         reloj: Callable[[], float] = time.monotonic,
     ):
+        if transporte is None:
+            # Sin transporte propio el cliente hablaría con cualquier host (SSRF): lo inyecta quien arma el servicio.
+            raise ValueError("transporte es obligatorio: lo inyecta quien arma el servicio")
         self._url = url
         self._intervalo = intervalo_seg
         self._reintento = reintento_seg

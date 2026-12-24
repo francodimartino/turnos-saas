@@ -61,6 +61,8 @@ def fabrica_adaptador_telegram(base_url: str = BASE_URL_OFICIAL) -> FabricaAdapt
     """Fábrica del bot del tenant del contexto de la transacción (`find_integration` + secret de la integración)."""
 
     async def fabrica(conn: Any, cliente: httpx.AsyncClient | None) -> BotAdapter:
+        if cliente is None:
+            raise RuntimeError("el adapter de Telegram requiere un cliente HTTP con transporte seguro")
         return await adapter_telegram_del_tenant(crear_almacen(conn), cliente, base_url=base_url)
 
     return fabrica
@@ -68,7 +70,8 @@ def fabrica_adaptador_telegram(base_url: str = BASE_URL_OFICIAL) -> FabricaAdapt
 
 @dataclass
 class OpcionesAvisos:
-    """Cómo se avisa al cliente. Los valores por defecto son los de producción; los tests inyectan los suyos."""
+    """Cómo se avisa al cliente. `crear_app` las arma con un `cliente_http` de transporte seguro; los tests inyectan una
+    fábrica propia. Sin `cliente_http` ni fábrica no se puede enviar (`adaptador` lanza `RuntimeError`)."""
 
     cliente_http: httpx.AsyncClient | None = None
     # Base de la Bot API (decidida al arrancar); solo se usa si no se inyecta `fabrica_adaptador`.
@@ -80,6 +83,9 @@ class OpcionesAvisos:
     async def adaptador(self, conn: Any) -> BotAdapter:
         """Bot del tenant del contexto de `conn`: el inyectado, o el de Telegram con la base configurada al arrancar."""
         fabrica = self.fabrica_adaptador or fabrica_adaptador_telegram(self.base_url_telegram)
+        if self.fabrica_adaptador is None and self.cliente_http is None:
+            # Sin cliente con transporte seguro no se arma el adapter de Telegram (lo inyecta `crear_app`).
+            raise RuntimeError("OpcionesAvisos sin cliente_http: el adapter de Telegram requiere un cliente seguro")
         return await fabrica(conn, self.cliente_http)
 
 

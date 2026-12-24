@@ -67,12 +67,21 @@ async def test_invitar_error_de_red_es_error_de_invitacion():
 
 
 def test_desde_entorno_lee_las_variables_y_falla_sin_ellas():
-    cliente = SupabaseAuthAdmin.desde_entorno({"SUPABASE_URL": URL, "SUPABASE_SERVICE_ROLE_KEY": CLAVE})
+    http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    cliente = SupabaseAuthAdmin.desde_entorno({"SUPABASE_URL": URL, "SUPABASE_SERVICE_ROLE_KEY": CLAVE}, http=http)
     assert CLAVE not in repr(cliente) and CLAVE not in str(cliente)
     with pytest.raises(ValueError):
-        SupabaseAuthAdmin.desde_entorno({"SUPABASE_URL": URL})
+        SupabaseAuthAdmin.desde_entorno({"SUPABASE_URL": URL}, http=http)
     with pytest.raises(ValueError):
-        SupabaseAuthAdmin.desde_entorno({"SUPABASE_SERVICE_ROLE_KEY": CLAVE})
+        SupabaseAuthAdmin.desde_entorno({"SUPABASE_SERVICE_ROLE_KEY": CLAVE}, http=http)
+
+
+def test_sin_cliente_http_inyectado_no_se_construye():
+    # Sin `http` no hay transporte seguro: la clase no abre un cliente propio que hable con cualquier host.
+    with pytest.raises(ValueError):
+        SupabaseAuthAdmin(URL, CLAVE, http=None)
+    with pytest.raises(ValueError):
+        SupabaseAuthAdmin.desde_entorno({"SUPABASE_URL": URL, "SUPABASE_SERVICE_ROLE_KEY": CLAVE}, http=None)
 
 
 def test_service_role_solo_aparece_en_el_modulo_de_la_auth_admin_api():
