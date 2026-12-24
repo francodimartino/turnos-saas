@@ -20,6 +20,7 @@ from turnos_observabilidad import (
 )
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody
 
+from turnos_bot.compartido import crear_cliente_http
 from turnos_bot.config import (
     SERVICIO,
     base_url_telegram_desde_entorno,
@@ -74,6 +75,8 @@ def crear_app(
     async def ciclo_de_vida(app: FastAPI):
         configurar_logging()
         iniciar_sentry_del_bot()
+        if http_propio and app.state.cliente_http.is_closed:  # la app arranca de nuevo tras un apagado
+            app.state.cliente_http = crear_cliente_http(app.state.base_url_telegram)
         propio = app.state.pool is None
         if propio:
             # statement_cache_size=0: compatible con el pooler de Supabase en modo transacción (§4.3).
@@ -85,6 +88,8 @@ def crear_app(
             if propio:
                 await app.state.pool.close()
                 app.state.pool = None
+            if http_propio:
+                await app.state.cliente_http.aclose()
 
     configurar_clave_eventos(clave_eventos_desde_entorno())
     app = FastAPI(title="turnos-bot", lifespan=ciclo_de_vida, docs_url=None, redoc_url=None, openapi_url=None)
@@ -95,7 +100,10 @@ def crear_app(
     app.state.fabrica_calendario = fabrica_calendario or fabrica_calendario_desde_entorno()
     # Igual con la base de la Bot API: se valida acá y el webhook la entrega al adapter y a las acciones posteriores.
     app.state.base_url_telegram = base_url_telegram or base_url_telegram_desde_entorno()
-    app.state.cliente_http = cliente_http
+    # El cliente HTTP de producción se arma acá, una sola vez y por `TransporteSeguro`: una base de Telegram de
+    # loopback en producción hace fallar el arranque (`ConfigInvalida`) y no cada envío. Lo cierra el lifespan.
+    http_propio = cliente_http is None
+    app.state.cliente_http = crear_cliente_http(app.state.base_url_telegram) if http_propio else cliente_http
     app.include_router(router)
     # Más externo = último agregado: headers de seguridad > límite de body (un update de Telegram pesa pocos KB).
     app.add_middleware(MiddlewareLimiteBody)

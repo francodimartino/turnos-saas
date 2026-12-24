@@ -23,7 +23,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from turnos_dominio.settings_tenant import validar_settings
+from turnos_dominio.settings_tenant import CLAVE_ANTICIPACION_MAXIMA, validar_settings
+from turnos_dominio.valores_json import contiene_no_finito
 
 Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Dinero = Annotated[Decimal, Field(max_digits=14, decimal_places=2, allow_inf_nan=False)]
@@ -186,7 +187,11 @@ class SettingsParche(_Entrada):
     def _revisar(cls, v: dict[str, Any]) -> dict[str, Any]:
         if not v:
             raise ValueError("no se envió ninguna clave para modificar")
-        validar_settings(v)
+        # La anticipación máxima se valida en el dominio del local (`settings_local`), con su código estable y después
+        # de comprobar que quien la cambia es owner; acá solo se exige que no sea un valor no finito.
+        validar_settings({**v, CLAVE_ANTICIPACION_MAXIMA: None} if CLAVE_ANTICIPACION_MAXIMA in v else v)
+        if CLAVE_ANTICIPACION_MAXIMA in v and contiene_no_finito(v[CLAVE_ANTICIPACION_MAXIMA]):
+            raise ValueError(f"{CLAVE_ANTICIPACION_MAXIMA} no admite valores no finitos (Infinity, NaN)")
         return v
 
 

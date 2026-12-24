@@ -42,12 +42,19 @@ function fuenteRetenida(id: string): { fuente: FuenteDeHorarios; pedidos: Pedido
   return { fuente, pedidos };
 }
 
+/** Falla el pedido `i` y también su reintento, para que la fuente quede caída de verdad. */
+async function fallarSinRemedio(f: { pedidos: Pedido[] }, i: number, error: unknown) {
+  await act(async () => f.pedidos[i]?.fallar(error));
+  await waitFor(() => expect(f.pedidos.length).toBeGreaterThan(i + 1));
+  await act(async () => f.pedidos[i + 1]?.fallar(error));
+}
+
 const masDe = (estado: ReturnType<typeof useHorarios>["estado"]) => (estado.tipo === "listo" ? estado.masFechas : undefined);
 const horasDe = (estado: ReturnType<typeof useHorarios>["estado"]) =>
   estado.tipo === "listo" ? estado.horarios.map((h) => h.inicio.slice(0, 16)) : [];
 
 async function cargarPrimera(fuenteYPedidos: ReturnType<typeof fuenteRetenida>, respuesta: HuecosDeFuente) {
-  const montado = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA }), {
+  const montado = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }), {
     initialProps: { fuentes: [fuenteYPedidos.fuente] },
   });
   await waitFor(() => expect(fuenteYPedidos.pedidos).toHaveLength(1));
@@ -114,7 +121,7 @@ describe("useHorarios: ver más fechas", () => {
     const { result } = await cargarPrimera(f, huecosNegocioDePrueba(["2026-12-23T10:00:00-03:00"]));
     act(() => result.current.verMas());
     await waitFor(() => expect(f.pedidos).toHaveLength(2));
-    await act(async () => f.pedidos[1]?.fallar(new ErrorRed("sin_conexion")));
+    await fallarSinRemedio(f, 1, new ErrorRed("sin_conexion"));
 
     expect(result.current.estado.tipo).toBe("listo");
     expect(horasDe(result.current.estado)).toEqual(["2026-12-23T10:00"]);
@@ -122,11 +129,11 @@ describe("useHorarios: ver más fechas", () => {
     expect(masDe(result.current.estado)?.error).toMatch(/conexión/);
 
     act(() => result.current.verMas());
-    await waitFor(() => expect(f.pedidos).toHaveLength(3));
+    await waitFor(() => expect(f.pedidos).toHaveLength(4));
     // Se vuelve a pedir la misma ventana, no una más adelante.
-    expect(f.pedidos[2]?.rango).toEqual(f.pedidos[1]?.rango);
+    expect(f.pedidos[3]?.rango).toEqual(f.pedidos[1]?.rango);
     expect(masDe(result.current.estado)?.error).toBeNull();
-    await act(async () => f.pedidos[2]?.resolver(huecosNegocioDePrueba(["2027-01-25T09:00:00-03:00"])));
+    await act(async () => f.pedidos[3]?.resolver(huecosNegocioDePrueba(["2027-01-25T09:00:00-03:00"])));
     expect(horasDe(result.current.estado)).toHaveLength(2);
   });
 
@@ -159,7 +166,7 @@ describe("useHorarios: ver más fechas", () => {
   it("si una de varias fuentes falla en la página nueva se conservan las demás y se avisa", async () => {
     const a = fuenteRetenida("a");
     const b = fuenteRetenida("b");
-    const montado = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA }), { initialProps: { fuentes: [a.fuente, b.fuente] } });
+    const montado = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }), { initialProps: { fuentes: [a.fuente, b.fuente] } });
     await waitFor(() => expect(a.pedidos.length + b.pedidos.length).toBe(2));
     await act(async () => {
       a.pedidos[0]?.resolver(huecosNegocioDePrueba(["2026-12-23T10:00:00-03:00"]));
@@ -169,17 +176,17 @@ describe("useHorarios: ver más fechas", () => {
     await waitFor(() => expect(a.pedidos.length + b.pedidos.length).toBe(4));
     await act(async () => {
       a.pedidos[1]?.resolver(huecosNegocioDePrueba(["2027-01-25T09:00:00-03:00"]));
-      b.pedidos[1]?.fallar(new ErrorRed("sin_conexion"));
     });
+    await fallarSinRemedio(b, 1, new ErrorRed("sin_conexion"));
     const estado = montado.result.current.estado;
     expect(horasDe(estado)).toHaveLength(2);
-    expect(estado.tipo === "listo" && estado.aviso).toMatch(/horarios de b/);
+    expect(estado.tipo === "listo" && estado.aviso).toMatch(/horarios de b \(del 22 de ene al 21 de feb\)/);
   });
 
   it("la respuesta tardía de más fechas se descarta si cambió el servicio", async () => {
     const vieja = fuenteRetenida("v");
     const nueva = fuenteRetenida("n");
-    const { result, rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA }), { initialProps: { fuentes: [vieja.fuente] } });
+    const { result, rerender } = renderHook(({ fuentes }) => useHorarios({ fuentes, zonaHoraria: ZONA, esperaReintentoMs: 0 }), { initialProps: { fuentes: [vieja.fuente] } });
     await waitFor(() => expect(vieja.pedidos).toHaveLength(1));
     await act(async () => vieja.pedidos[0]?.resolver(huecosNegocioDePrueba(["2026-12-23T10:00:00-03:00"])));
     act(() => result.current.verMas());

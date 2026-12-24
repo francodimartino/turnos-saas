@@ -39,7 +39,7 @@ Auditoría: el dominio deja una fila de `audit_log` por cada cambio; acá se fij
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from platform_notifications import Boton
@@ -78,7 +78,9 @@ from turnos_bot.cambios.calendario import sincronizar_cambio
 from turnos_bot.compartido import (
     HORARIOS_POR_PAGINA,
     a_uuid,
+    fin_del_horizonte,
     horizonte_dias,
+    leer_anticipacion_maxima,
     pide_cancelar_o_reprogramar,
     supera_anticipacion_maxima,
     texto_proximos_dias,
@@ -293,15 +295,15 @@ async def _horarios(
 
 
 async def _maximo_dias(ctx: ContextoMensaje) -> int | None:
-    """Anticipación máxima del negocio (`turnos_dominio.limites`), o `None` tras responder por qué no se pudo leer."""
+    """Anticipación máxima del negocio, o `None` tras responder que el negocio no existe.
+
+    Una falla de la base no se responde acá: sale hacia el webhook (503), ver `leer_anticipacion_maxima`.
+    """
     try:
-        return await lim.anticipacion_maxima_dias(ctx.conn, ctx.tenant_id)
-    except lim.AnticipacionMaximaNoDisponible as error:
-        if error.codigo == lim.CODIGO_NEGOCIO_INEXISTENTE:
-            ctx.sesion.cambio = None
-            _responder(ctx, TEXTO_NO_SE_PUDO)
-        else:
-            _responder(ctx, TEXTO_REINTENTAR)
+        return await leer_anticipacion_maxima(ctx.conn, ctx.tenant_id)
+    except lim.AnticipacionMaximaNoDisponible:
+        ctx.sesion.cambio = None
+        _responder(ctx, TEXTO_NO_SE_PUDO)
         return None
 
 
@@ -317,7 +319,7 @@ async def _mostrar_horarios(
         return
     dias = horizonte_dias(maximo)
     desde = ahora()
-    huecos = await _horarios(ctx, cliente, turno, Ventana(desde, desde + timedelta(days=dias)))
+    huecos = await _horarios(ctx, cliente, turno, Ventana(desde, fin_del_horizonte(desde, maximo)))
     if huecos is None:
         return
     if not huecos:

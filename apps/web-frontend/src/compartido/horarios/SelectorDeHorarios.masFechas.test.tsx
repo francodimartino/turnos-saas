@@ -56,7 +56,17 @@ describe("SelectorDeHorarios: ver más fechas", () => {
     expect(screen.queryByRole("button", { name: "Ver más fechas" })).not.toBeInTheDocument();
     const fin = screen.getByRole("status");
     expect(fin).toHaveTextContent(/último día para reservar es el lunes 22 de marzo/);
+    expect(fin).toHaveTextContent("hasta 90 días adelante");
     expect(fin).toHaveFocus();
+  });
+
+  it.each([
+    ["2027-01-21", "hasta 30 días adelante"],
+    ["2026-12-23", "hasta 1 día adelante"],
+    ["2027-03-22", "hasta 90 días adelante"],
+  ])("el aviso del límite con último día %s dice el plazo del negocio (%s)", (ultimaFecha, texto) => {
+    mostrar(estadoCon({ hayMas: false, ultimaFecha }), vi.fn());
+    expect(screen.getByRole("status")).toHaveTextContent(texto);
   });
 
   it("sin más fechas ni límite informado (horarios para mover un turno) no muestra nada de esto", () => {

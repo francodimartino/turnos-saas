@@ -9,6 +9,8 @@ from pathlib import Path
 import httpx
 import pytest
 from platform_calendar import ErrorApiCalendar
+from turnos_dominio import limites
+from turnos_negocio import ZONA_HORARIA
 
 from turnos_bot import compartido
 from turnos_bot.compartido import PALABRAS_CANCELAR, a_uuid, normalizar, pide_cancelar_o_reprogramar
@@ -119,12 +121,44 @@ def test_el_horizonte_es_el_menor_entre_el_del_bot_y_el_limite():
     assert compartido.horizonte_dias(365) == compartido.HORIZONTE_DIAS
 
 
-def test_el_borde_exacto_de_la_anticipacion_maxima_se_acepta_y_un_segundo_despues_no():
-    ahora = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)  # noqa: UP017
-    borde = ahora + timedelta(days=90)
-    assert not compartido.supera_anticipacion_maxima(borde, ahora, 90)
-    assert compartido.supera_anticipacion_maxima(borde + timedelta(seconds=1), ahora, 90)
+def test_el_ultimo_dia_reservable_se_acepta_entero_y_el_primer_instante_del_siguiente_no():
+    ahora = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)  # noqa: UP017  (09:00 del 05/10 en Buenos Aires)
+    ultimo = datetime(2026, 10, 8, 23, 59, tzinfo=ZONA_HORARIA)
+    siguiente = datetime(2026, 10, 9, 0, 0, tzinfo=ZONA_HORARIA)
+    assert not compartido.supera_anticipacion_maxima(ultimo, ahora, 3)
+    assert compartido.supera_anticipacion_maxima(siguiente, ahora, 3)
     assert not compartido.supera_anticipacion_maxima(ahora, ahora, 1)
+
+
+def test_el_fin_del_horizonte_es_el_final_del_ultimo_dia_reservable_si_llega_antes_que_el_horizonte():
+    ahora = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)  # noqa: UP017
+    assert compartido.fin_del_horizonte(ahora, 3) == datetime(2026, 10, 9, tzinfo=ZONA_HORARIA)
+    assert compartido.fin_del_horizonte(ahora, compartido.HORIZONTE_DIAS) == ahora + timedelta(
+        days=compartido.HORIZONTE_DIAS
+    )
+    assert compartido.fin_del_horizonte(ahora, 365) == ahora + timedelta(days=compartido.HORIZONTE_DIAS)
+
+
+class _ConnQueFalla:
+    def __init__(self, error: Exception | None, fila=(None,)) -> None:
+        self.error, self.fila = error, fila
+
+    async def fetchrow(self, sql, *args):
+        if self.error:
+            raise self.error
+        return self.fila
+
+
+async def test_una_falla_de_la_base_al_leer_la_anticipacion_maxima_sale_la_original_y_no_un_texto():
+    with pytest.raises(TimeoutError):
+        await compartido.leer_anticipacion_maxima(_ConnQueFalla(TimeoutError()), uuid.uuid4())
+
+
+async def test_un_negocio_inexistente_sale_como_error_de_dominio_y_la_clave_ausente_da_el_default():
+    with pytest.raises(limites.AnticipacionMaximaNoDisponible) as error:
+        await compartido.leer_anticipacion_maxima(_ConnQueFalla(None, fila=None), uuid.uuid4())
+    assert error.value.codigo == limites.CODIGO_NEGOCIO_INEXISTENTE
+    assert await compartido.leer_anticipacion_maxima(_ConnQueFalla(None), uuid.uuid4()) == 90
 
 
 def test_los_textos_de_dias_concuerdan_en_numero():

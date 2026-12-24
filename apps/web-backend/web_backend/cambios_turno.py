@@ -32,7 +32,7 @@ Cada cambio deja su fila en `audit_log` con el canal `web` y como actor a la fic
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Literal
 
 from turnos_dominio import (
@@ -204,7 +204,7 @@ async def exigir_fecha_en_rango(conn: Any, tenant_id: uuid.UUID, inicio: datetim
         dias = await anticipacion_del_negocio(conn, tenant_id)
     except ErrorHuecos as error:
         raise (NegocioInexistente() if error.estado == 404 else AnticipacionNoDisponible()) from None
-    if inicio.astimezone(ZONA_HORARIA).date() > ahora.astimezone(ZONA_HORARIA).date() + timedelta(days=dias):
+    if lim.supera_anticipacion_maxima(inicio, ahora, dias):
         raise FechaFueraDeRango(dias)
 
 

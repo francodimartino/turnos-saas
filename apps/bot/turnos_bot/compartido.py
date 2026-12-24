@@ -7,9 +7,10 @@
 - `a_uuid`: el id de un botón, o `None` si no es un UUID.
 - `HORIZONTE_DIAS` y `HORARIOS_POR_PAGINA`: cuántos días hacia adelante se ofrecen horarios y cuántos por página, en la
   reserva y al mover un turno.
-- `horizonte_dias`, `supera_anticipacion_maxima`, `texto_dias` y `texto_proximos_dias`: cómo el bot aplica la
-  anticipación máxima del negocio (la lee `turnos_dominio.limites.anticipacion_maxima_dias`): el horizonte que ofrece
-  es el menor entre `HORIZONTE_DIAS` y ese límite, y un horario pasado el límite se rechaza.
+- `horizonte_dias`, `fin_del_horizonte`, `supera_anticipacion_maxima`, `leer_anticipacion_maxima`, `texto_dias` y
+  `texto_proximos_dias`: cómo el bot aplica la anticipación máxima del negocio. La regla y la lectura son de
+  `turnos_dominio.limites` (las mismas de la web): el horizonte que ofrece es el menor entre `HORIZONTE_DIAS` y ese
+  límite, y un horario en un día posterior al último reservable se rechaza.
 - `accion_de_calendario`: el armado común de la acción posterior al commit que habla con Google Calendar.
 """
 
@@ -18,11 +19,15 @@ import re
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 import httpx
 from platform_calendar import ErrorCalendar
+from platform_notifications import BASE_URL_OFICIAL
+from turnos_dominio import limites as lim
+from turnos_negocio import ZONA_HORARIA
+from turnos_seguridad_http import transporte_seguro_para
 
 from turnos_bot.despachador import AccionPosterior, Recursos
 
@@ -32,6 +37,20 @@ HORARIOS_POR_PAGINA = 8
 PALABRAS_CANCELAR = frozenset(
     {"cancelar", "cancelo", "cancelacion", "reprogramar", "reprogramo", "posponer", "anular", "anulo"}
 )
+
+
+def crear_cliente_http(
+    base_url_telegram: str = BASE_URL_OFICIAL, *, timeout: float = 15.0, **opciones_transporte: Any
+) -> httpx.AsyncClient:
+    """Único lugar donde el bot arma un cliente HTTP: sale por `TransporteSeguro` con los hosts de Telegram y Google.
+
+    La base de la Bot API entra en la lista de hosts; una base `http` de loopback (simulador local) solo se admite
+    fuera de producción y en producción lanza `ConfigInvalida` al construir. `opciones_transporte` se pasa tal cual a
+    `transporte_seguro_para` (los tests inyectan el transporte interno y el resolvedor de DNS).
+    """
+    return httpx.AsyncClient(
+        timeout=timeout, transport=transporte_seguro_para(base_url_telegram, **opciones_transporte)
+    )
 
 
 def normalizar(texto: str | None) -> str:
@@ -51,9 +70,33 @@ def horizonte_dias(maximo_dias: int) -> int:
     return min(HORIZONTE_DIAS, maximo_dias)
 
 
+def fin_del_horizonte(ahora: datetime, maximo_dias: int) -> datetime:
+    """Hasta cuándo se ofrecen horarios: `HORIZONTE_DIAS` desde `ahora` o, si el límite del negocio llega antes, el
+    final de su último día reservable (la regla del dominio es por día del calendario del negocio)."""
+    ultimo = lim.ultimo_dia_reservable(ahora.astimezone(ZONA_HORARIA).date(), maximo_dias)
+    fin_del_ultimo_dia = datetime.combine(ultimo + timedelta(days=1), time.min, tzinfo=ZONA_HORARIA)
+    return min(ahora + timedelta(days=HORIZONTE_DIAS), fin_del_ultimo_dia)
+
+
 def supera_anticipacion_maxima(inicio: datetime, ahora: datetime, maximo_dias: int) -> bool:
-    """El horario queda más allá de `maximo_dias` días desde `ahora`; el borde exacto se acepta."""
-    return inicio > ahora + timedelta(days=maximo_dias)
+    """El horario queda en un día posterior al último que el negocio deja reservar (regla única del dominio)."""
+    return lim.supera_anticipacion_maxima(inicio, ahora, maximo_dias)
+
+
+async def leer_anticipacion_maxima(conn: Any, tenant_id: uuid.UUID) -> int:
+    """Anticipación máxima del negocio (`turnos_dominio.limites.anticipacion_maxima_dias`).
+
+    Un negocio inexistente sale como `AnticipacionMaximaNoDisponible("negocio_inexistente")` para que el flujo lo
+    explique. Una falla de la base NO se convierte en un texto: la transacción del mensaje puede haber quedado
+    abortada y el flujo no podría ni guardar la sesión, así que sale la falla original para que el webhook responda
+    como con cualquier base caída (503 con `Retry-After`; un error de programación sigue siendo 500).
+    """
+    try:
+        return await lim.anticipacion_maxima_dias(conn, tenant_id)
+    except lim.AnticipacionMaximaNoDisponible as error:
+        if error.codigo == lim.CODIGO_ANTICIPACION_NO_DISPONIBLE and error.__cause__ is not None:
+            raise error.__cause__ from None
+        raise
 
 
 def texto_dias(cantidad: int) -> str:
@@ -82,7 +125,7 @@ def accion_de_calendario(
 
     async def accion(recursos: Recursos) -> None:
         propio = recursos.cliente_http is None
-        cliente = httpx.AsyncClient(timeout=15.0) if propio else recursos.cliente_http
+        cliente = crear_cliente_http(recursos.base_url_telegram) if propio else recursos.cliente_http
         try:
             await sincronizar(recursos, cliente)
         except ErrorCalendar as error:

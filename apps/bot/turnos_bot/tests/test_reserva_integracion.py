@@ -742,6 +742,44 @@ async def test_un_limite_que_baja_antes_de_confirmar_rechaza_sin_crear_el_turno(
         await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", a.tenant_id)
 
 
+SQL_LECTURA_QUE_FALLA = "select pg_cancel_backend(pg_backend_pid())::text from public.tenants where id = $1"
+
+
+async def _boton_con_estado(bot, e, usuario: str, dato: str, update_id: int):
+    u = int(usuario)
+    origen = {"message_id": 1, "chat": {"id": u}}
+    cuerpo = {
+        "update_id": update_id,
+        "callback_query": {"id": "cb", "from": {"id": u}, "data": dato, "message": origen},
+    }
+    return await bot.http.post(e.ruta, json=cuerpo, headers={CABECERA: e.webhook_secret})
+
+
+async def test_una_lectura_del_limite_que_falla_en_postgres_da_503_y_no_deja_nada_escrito(
+    pool_bot, db_superuser, locales, monkeypatch
+):
+    from turnos_dominio import limites
+
+    (a, la), _ = locales
+    bot = Bot(pool_bot)
+    await bot.alta(a, "3033", TEL_1)
+    await bot.texto(a, "3033", "reservar")
+    await bot.boton(a, "3033", f"rsv:s:{la.s_auto}")
+    update_id = next(_contador)
+    try:
+        with monkeypatch.context() as parche:
+            parche.setattr(limites, "SQL_ANTICIPACION_MAXIMA", SQL_LECTURA_QUE_FALLA)  # error real, aborta la tx
+            r = await _boton_con_estado(bot, a, "3033", f"rsv:p:{la.profesional}", update_id)
+        assert r.status_code == 503 and r.headers["Retry-After"] == "5"
+        assert await bookings(db_superuser, a.tenant_id) == []
+
+        # La marca de deduplicación y la sesión se revirtieron con la transacción: la misma entrega se reprocesa.
+        r = await _boton_con_estado(bot, a, "3033", f"rsv:p:{la.profesional}", update_id)
+        assert r.status_code == 200
+    finally:
+        await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", a.tenant_id)
+
+
 async def test_un_negocio_inexistente_no_deja_leer_los_limites_y_no_es_un_500(pool_bot):
     from platform_tenancy import tenant_tx
     from turnos_dominio import limites

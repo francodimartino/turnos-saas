@@ -21,15 +21,16 @@ Qué NO filtra:
   (con guiones) se saltean por completo: sus grupos de dígitos no se enmascaran como teléfono.
 
 Claves de credencial en dicts (`es_clave_credencial`, cualquier nivel, sin distinguir mayúsculas): se quita la clave
-cuyo nombre termina en `token` (`access_token`, `refresh_token`, `accessToken`) o contiene `secret`, `password`,
-`contrasena`, `authorization`, `cookie`, `api_key`, `private_key`, `credential` o `bearer`. No se quitan los
+cuyo nombre termina en `token` (`access_token`, `accessToken`, `accesstoken`, `CSRFToken`) o contiene `secret`,
+`password`, `contrasena`, `authorization`, `cookie`, `api_key`, `private_key`, `credential` o `bearer`. No se quitan los
 metadatos de la lista `CLAVES_CREDENCIAL_EXCEPCIONES` (`token_type`, `expires_in`, `tokens_usados`...). Esto
 es aparte de `PII_CAMPOS`: `log_evento_obligatorio` solo rechaza PII, no credenciales.
 
 Credenciales (también en `limpiar_texto`, por lo que aplican a logs y a Sentry, breadcrumbs de httpx
 incluidos): el token de la Bot API de Telegram en `/bot<id>:<hash>/` y los valores de `access_token`,
 `refresh_token`, `id_token`, `client_secret`, `code` y `token` en querystrings o cuerpos JSON, y
-`Bearer <token>`, se reemplazan por `[filtrado]`.
+`Bearer <token>`, se reemplazan por `[filtrado]`. En querystrings también el valor de cualquier clave de
+`PII_CAMPOS` (`phone=...`, `name=...`).
 """
 
 import re
@@ -64,8 +65,8 @@ _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 
 # Claves con forma de credencial (se quitan de los dicts de logs y Sentry, en cualquier nivel). Criterio acotado:
-# - nombre que TERMINA en token (`access_token`, `refresh_token`, `id_token`, `x-csrf-token`, `accessToken`), con `_`,
-#   `-` o mayúscula antes de "token", o que sea exactamente `token`;
+# - nombre que TERMINA en token, con o sin separador y con cualquier mayúscula (`access_token`, `x-csrf-token`,
+#   `accessToken`, `accesstoken`, `idtoken`, `CSRFToken`);
 # - nombre que CONTIENE secret, passw(or)d, contrasena, authorization, cookie, api_key (con `-`, `_` o espacio),
 #   private_key, credential o bearer.
 # No se quitan por contener la palabra a secas los metadatos que no son secretos (lista de excepciones), p. ej.
@@ -73,8 +74,6 @@ _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}")
 _CLAVE_CREDENCIAL = re.compile(
     r"secret|passw(or)?d|contrasena|authorization|cookie|api[-_ ]?key|private[-_ ]?key|credential|bearer"
 )
-_SUFIJO_TOKEN = re.compile(r"(^|[-_ ])token$", re.IGNORECASE)
-_TOKEN_CAMEL = re.compile(r"[a-z0-9]Token$")
 CLAVES_CREDENCIAL_EXCEPCIONES = frozenset(
     {
         "token_type",
@@ -96,11 +95,7 @@ def es_clave_credencial(clave: object) -> bool:
     minuscula = clave.lower()
     if minuscula in CLAVES_CREDENCIAL_EXCEPCIONES:
         return False
-    return (
-        _SUFIJO_TOKEN.search(clave) is not None
-        or _TOKEN_CAMEL.search(clave) is not None
-        or _CLAVE_CREDENCIAL.search(minuscula) is not None
-    )
+    return minuscula.endswith("token") or _CLAVE_CREDENCIAL.search(minuscula) is not None
 
 
 def es_campo_pii(clave: object) -> bool:
@@ -129,7 +124,8 @@ _CLAVES_SECRETAS = (
     r"|(?<![\w])codigo|(?<![\w])email|(?<![\w])ip"  # código, email e IP de la web, también en querystrings
 )
 # Sin borde izquierdo a propósito: `xaccess_token=...` y `"xtoken": "..."` también se filtran.
-_QUERY = re.compile(rf"((?:{_CLAVES_SECRETAS})=)[^&\s\"'#]+", re.IGNORECASE)
+_CAMPOS_PII_EN_QUERY = "|".join(rf"(?<![\w]){re.escape(c)}" for c in sorted(PII_CAMPOS))
+_QUERY = re.compile(rf"((?:{_CLAVES_SECRETAS}|{_CAMPOS_PII_EN_QUERY})=)[^&\s\"'#]+", re.IGNORECASE)
 # JSON o repr de dict de Python (comillas simples o dobles, con o sin escapes): `"bot_token": "123:abc"`.
 _JSON = re.compile(rf"""(\\?["'][^"'\s]*?(?:{_CLAVES_SECRETAS})\\?["']\s*:\s*\\?["'])[^"'\\]*""", re.IGNORECASE)
 _BEARER = re.compile(r"(Bearer\s+)[\w.~+/=-]+", re.IGNORECASE)

@@ -787,3 +787,189 @@ async def test_un_usuario_distinto_tiene_otro_actor_id():
     otro = uuid.uuid4()
     uno = actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO))
     assert uno != actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, otro))
+
+
+# --- lectura masiva: el listado paginado cuenta ----------------------------------------------------------------------
+
+
+def _alertas_de_lectura(umbral, notificadas):
+    from turnos_observabilidad import alertas_seguridad as al
+
+    detector = al.DetectorDeAlertas(notificador=notificadas.append, umbrales=al.Umbrales(clientes_distintos=umbral))
+    return al.configurar_detector(detector)
+
+
+def _app_con_fichas(cantidad, tenant=None):
+    from dashboard_backend.tests.soporte_clientes import app_clientes
+    from dashboard_backend.tests.test_clientes_unitario import TENANT as TENANT_CLIENTES
+
+    app, conn, _ = app_clientes()
+    ids = []
+    for i in range(cantidad):
+        fila = conn._fila(tenant_id=tenant or TENANT_CLIENTES, phone=None, name=f"Cliente {i}")
+        conn.clientes[fila["id"]] = fila
+        ids.append(str(fila["id"]))
+    return app, conn, ids
+
+
+async def test_cada_ficha_de_una_pagina_del_listado_emite_lectura_cliente(eventos):
+    from dashboard_backend.tests.test_clientes_unitario import _h as _h_clientes
+
+    app, _conn, ids = _app_con_fichas(3)
+    r = await http(app).get("/clientes", headers=_h_clientes())
+    assert r.status_code == 200
+    assert sorted(e["recurso"] for e in eventos.de("lectura_cliente")) == sorted(f"cliente:{i}" for i in ids)
+    for e in eventos.todos():
+        _sin_datos(e)
+
+
+async def test_una_pagina_vacia_no_emite_lectura_cliente(eventos):
+    from dashboard_backend.tests.test_clientes_unitario import _h as _h_clientes
+
+    app, _conn, _ids = _app_con_fichas(2)
+    r = await http(app).get("/clientes?offset=50", headers=_h_clientes())
+    assert r.status_code == 200 and r.json()["clientes"] == []
+    assert eventos.de("lectura_cliente") == []
+
+
+async def test_paginar_hasta_pasar_el_umbral_alerta_una_sola_vez():
+    from turnos_observabilidad import alertas_seguridad as al
+
+    from dashboard_backend.tests.test_clientes_unitario import _h as _h_clientes
+
+    notificadas: list = []
+    anterior = _alertas_de_lectura(5, notificadas)
+    try:
+        app, _conn, _ids = _app_con_fichas(8)
+        cliente = http(app)
+        for offset in (0, 2, 4):
+            r = await cliente.get(f"/clientes?limite=2&offset={offset}", headers=_h_clientes())
+            assert r.status_code == 200
+            assert len(notificadas) == (1 if offset == 4 else 0)
+        [alerta] = notificadas
+        assert alerta["alerta"] == al.LECTURA_MASIVA_DE_CLIENTES and alerta["umbral"] == 5
+        assert set(alerta) == {"alerta", "tenant_id", "cantidad", "umbral", "ventana_seg", "actor_id"}
+        sin_datos_personales_en_alerta = " ".join(str(v) for v in alerta.values())
+        assert "Cliente" not in sin_datos_personales_en_alerta
+    finally:
+        al.configurar_detector(anterior)
+
+
+async def test_repetir_la_misma_pagina_o_cambiar_el_filtro_no_cuenta_doble():
+    from turnos_observabilidad import alertas_seguridad as al
+
+    from dashboard_backend.tests.test_clientes_unitario import _h as _h_clientes
+
+    notificadas: list = []
+    anterior = _alertas_de_lectura(5, notificadas)
+    try:
+        app, _conn, _ids = _app_con_fichas(4)
+        cliente = http(app)
+        for url in ("/clientes", "/clientes", "/clientes?busqueda=Cliente", "/clientes?limite=2"):
+            assert (await cliente.get(url, headers=_h_clientes())).status_code == 200
+        assert notificadas == []
+    finally:
+        al.configurar_detector(anterior)
+
+
+async def test_el_listado_de_otro_negocio_no_suma_al_contador_de_este():
+    from turnos_observabilidad import alertas_seguridad as al
+
+    from dashboard_backend.tests.test_clientes_unitario import _h as _h_clientes
+
+    notificadas: list = []
+    anterior = _alertas_de_lectura(5, notificadas)
+    try:
+        app, conn, _ids = _app_con_fichas(3)
+        for _ in range(4):
+            fila = conn._fila(tenant_id=uuid.uuid4(), name="Ajeno")
+            conn.clientes[fila["id"]] = fila
+        assert (await http(app).get("/clientes", headers=_h_clientes())).status_code == 200
+        assert notificadas == []
+    finally:
+        al.configurar_detector(anterior)
+
+
+async def test_pedidos_simultaneos_del_mismo_actor_dan_una_sola_alerta():
+    import asyncio
+
+    from turnos_observabilidad import alertas_seguridad as al
+
+    from dashboard_backend.tests.test_clientes_unitario import _h as _h_clientes
+
+    notificadas: list = []
+    anterior = _alertas_de_lectura(8, notificadas)
+    try:
+        app, _conn, _ids = _app_con_fichas(8)
+        cliente = http(app)
+        respuestas = await asyncio.gather(
+            *(cliente.get(f"/clientes?limite=2&offset={o}", headers=_h_clientes()) for o in (0, 2, 4, 6))
+        )
+        assert [r.status_code for r in respuestas] == [200] * 4
+        assert len(notificadas) == 1 and notificadas[0]["cantidad"] == 8
+    finally:
+        al.configurar_detector(anterior)
+
+
+def test_hilos_simultaneos_del_mismo_actor_dan_una_sola_alerta():
+    import threading
+
+    from turnos_observabilidad import alertas_seguridad as al
+
+    notificadas: list = []
+    detector = al.DetectorDeAlertas(notificador=notificadas.append, umbrales=al.Umbrales(clientes_distintos=50))
+    tenant, actor = str(uuid.uuid4()), "a" * 16
+
+    def leer(desde):
+        for i in range(desde, desde + 10):
+            detector.observar(
+                {"evento": "lectura_cliente", "tenant_id": tenant, "actor_id": actor, "recurso": f"cliente:{i:08d}"}
+            )
+
+    hilos = [threading.Thread(target=leer, args=(d,)) for d in range(0, 50, 10)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert len(notificadas) == 1
+
+
+@pytest.mark.parametrize(
+    ("fichas", "limite", "umbral", "alertas"),
+    [(4, 50, 5, 0), (5, 50, 5, 1), (6, 50, 5, 1), (199, 200, 200, 0), (200, 200, 200, 1)],
+)
+async def test_el_borde_exacto_del_umbral_en_una_pagina(fichas, limite, umbral, alertas):
+    from turnos_observabilidad import alertas_seguridad as al
+
+    from dashboard_backend.tests.test_clientes_unitario import _h as _h_clientes
+
+    notificadas: list = []
+    anterior = _alertas_de_lectura(umbral, notificadas)
+    try:
+        app, _conn, _ids = _app_con_fichas(fichas)
+        r = await http(app).get(f"/clientes?limite={limite}", headers=_h_clientes())
+        assert r.status_code == 200 and len(r.json()["clientes"]) == min(fichas, limite)
+        assert len(notificadas) == alertas
+    finally:
+        al.configurar_detector(anterior)
+
+
+def test_el_contador_no_mezcla_dos_negocios_con_el_mismo_actor():
+    from turnos_observabilidad import alertas_seguridad as al
+
+    notificadas: list = []
+    detector = al.DetectorDeAlertas(notificador=notificadas.append, umbrales=al.Umbrales(clientes_distintos=4))
+    negocio_a, negocio_b, actor = str(uuid.uuid4()), str(uuid.uuid4()), "b" * 16
+
+    def leer(tenant, n):
+        detector.observar(
+            {"evento": "lectura_cliente", "tenant_id": tenant, "actor_id": actor, "recurso": f"cliente:{n:08d}"}
+        )
+
+    for n in range(3):
+        leer(negocio_a, n)
+        leer(negocio_b, 100 + n)
+    assert notificadas == []
+    leer(negocio_a, 3)
+    [alerta] = notificadas
+    assert alerta["tenant_id"] == negocio_a and alerta["actor_id"] == actor

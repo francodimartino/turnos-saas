@@ -28,6 +28,7 @@ excepción es el `login_fallido` por credenciales incorrectas, que todavía no t
 """
 
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from turnos_observabilidad import (
@@ -103,7 +104,7 @@ def baja_staff(sesion: Any, staff_id: uuid.UUID) -> None:
     )
 
 
-def lectura_cliente(sesion: Any, cliente_id: uuid.UUID) -> None:
+def lectura_cliente(sesion: Any, cliente_id: uuid.UUID | str) -> None:
     emitir_evento_seguridad(
         TipoEvento.LECTURA_CLIENTE,
         resultado=Resultado.OK,
@@ -112,6 +113,12 @@ def lectura_cliente(sesion: Any, cliente_id: uuid.UUID) -> None:
         actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
         tenant_id=sesion.tenant_id,
     )
+
+
+def lectura_clientes(sesion: Any, cliente_ids: Iterable[Any]) -> None:
+    """Una `lectura_cliente` por cada ficha entregada en una página del listado (las repetidas no suman dos veces)."""
+    for cliente_id in dict.fromkeys(str(i) for i in cliente_ids):
+        lectura_cliente(sesion, cliente_id)
 
 
 def borrado_datos(sesion: Any, cliente_id: uuid.UUID) -> None:

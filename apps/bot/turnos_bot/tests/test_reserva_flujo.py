@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 from platform_notifications import MensajeEntrante
 from turnos_dominio import AvisoLiberado, Ventana, limites
+from turnos_negocio import ZONA_HORARIA
 
 from turnos_bot import ContextoMensaje, compartido
 from turnos_bot.despachador import TurnoDelAviso
@@ -444,7 +445,8 @@ def con_maximo(esc: Escenario, dias: int) -> None:
 async def test_el_horizonte_es_el_menor_entre_el_del_bot_y_el_limite_del_negocio(esc):
     con_maximo(esc, 5)
     await hasta_horarios(esc)
-    assert esc.pedidos_huecos[-1].fin == AHORA + timedelta(days=5)
+    # el último día reservable es el 10/10 (hoy es 05/10 en Buenos Aires): se ofrece hasta que termina
+    assert esc.pedidos_huecos[-1].fin == datetime(2026, 10, 11, tzinfo=ZONA_HORARIA)
     con_maximo(esc, 365)
     await hasta_horarios(esc)
     assert esc.pedidos_huecos[-1].fin == AHORA + timedelta(days=compartido.HORIZONTE_DIAS)
@@ -461,7 +463,9 @@ async def test_un_limite_de_un_dia_se_dice_en_singular_si_no_hay_horarios(esc):
 
 async def test_un_horario_pasado_el_limite_se_rechaza_con_mensaje_y_se_vuelven_a_ofrecer_horarios(esc):
     con_maximo(esc, 3)
-    lejano = Ventana(AHORA + timedelta(days=3, minutes=1), AHORA + timedelta(days=3, minutes=31))
+    lejano = Ventana(
+        datetime(2026, 10, 9, 0, 0, tzinfo=ZONA_HORARIA), datetime(2026, 10, 9, 0, 30, tzinfo=ZONA_HORARIA)
+    )
     esc.huecos = [hueco(2), lejano]
     await hasta_horarios(esc)
     ctx = await esc.enviar(dato=f"rsv:h:{int(lejano.inicio.timestamp())}")
@@ -472,7 +476,9 @@ async def test_un_horario_pasado_el_limite_se_rechaza_con_mensaje_y_se_vuelven_a
 
 async def test_el_borde_exacto_del_limite_se_acepta_y_se_crea_el_turno(esc):
     con_maximo(esc, 3)
-    borde = Ventana(AHORA + timedelta(days=3), AHORA + timedelta(days=3, minutes=30))
+    borde = Ventana(
+        datetime(2026, 10, 8, 23, 0, tzinfo=ZONA_HORARIA), datetime(2026, 10, 8, 23, 30, tzinfo=ZONA_HORARIA)
+    )
     esc.huecos = [hueco(2), borde]
     await hasta_confirmar(esc, borde)
     await esc.enviar(dato="rsv:ok")
@@ -480,15 +486,16 @@ async def test_el_borde_exacto_del_limite_se_acepta_y_se_crea_el_turno(esc):
 
 
 async def test_un_limite_que_baja_entre_elegir_y_confirmar_rechaza_sin_crear_el_turno(esc):
-    await hasta_confirmar(esc, hueco(26))
+    esc.huecos = [hueco(2), hueco(50)]
+    await hasta_confirmar(esc, hueco(50))
     con_maximo(esc, 1)
-    esc.huecos = [hueco(2), hueco(26)]
+    esc.huecos = [hueco(2), hueco(50)]
     ctx = await esc.enviar(dato="rsv:ok")
     assert flujo.TEXTO_ANTICIPACION_MAXIMA.format(dias="1 día") in textos(ctx)
     assert esc.repo.creados == []
 
 
-async def test_cada_negocio_respeta_su_propio_limite(esc):
+async def test_el_limite_que_rige_es_el_vigente_en_cada_lectura(esc):
     horario = Ventana(AHORA + timedelta(days=10), AHORA + timedelta(days=10, minutes=30))
     esc.huecos = [horario]
     resultados = []
@@ -500,24 +507,28 @@ async def test_cada_negocio_respeta_su_propio_limite(esc):
     assert resultados == [False, True]
 
 
-@pytest.mark.parametrize(
-    ("codigo", "texto"),
-    [
-        (limites.CODIGO_ANTICIPACION_NO_DISPONIBLE, flujo.TEXTO_REINTENTAR),
-        (limites.CODIGO_NEGOCIO_INEXISTENTE, flujo.TEXTO_NEGOCIO_NO_DISPONIBLE),
-    ],
-)
-async def test_si_no_se_puede_leer_el_limite_el_chat_responde_con_un_error_de_dominio(esc, codigo, texto):
+async def test_un_negocio_inexistente_cierra_la_reserva_con_un_texto_claro(esc):
     async def falla(conn, tenant_id):
-        raise limites.AnticipacionMaximaNoDisponible(codigo)
+        raise limites.AnticipacionMaximaNoDisponible(limites.CODIGO_NEGOCIO_INEXISTENTE)
 
     esc.repo.limites_reserva = falla
     await esc.enviar("reservar")
     await esc.enviar(dato=f"rsv:s:{CORTE.id}")
     ctx = await esc.enviar(dato=f"rsv:p:{LUCIA.id}")
-    assert textos(ctx) == texto
+    assert textos(ctx) == flujo.TEXTO_NEGOCIO_NO_DISPONIBLE
+    assert esc.repo.creados == [] and esc.sesion.reserva is None
+
+
+async def test_una_falla_de_la_base_al_leer_el_limite_sale_hacia_el_webhook(esc):
+    async def falla(conn, tenant_id):
+        raise TimeoutError
+
+    esc.repo.limites_reserva = falla
+    await esc.enviar("reservar")
+    await esc.enviar(dato=f"rsv:s:{CORTE.id}")
+    with pytest.raises(TimeoutError):
+        await esc.enviar(dato=f"rsv:p:{LUCIA.id}")
     assert esc.repo.creados == []
-    assert (esc.sesion.reserva is None) == (codigo == limites.CODIGO_NEGOCIO_INEXISTENTE)
 
 
 # --- límites de reserva: tope de activos, límite por hora y anticipación mínima ---------------------------

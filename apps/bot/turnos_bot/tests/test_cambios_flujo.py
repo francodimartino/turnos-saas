@@ -34,6 +34,7 @@ from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
     PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO,
+    ZONA_HORARIA,
 )
 from turnos_negocio.avisos import cuando_bot
 
@@ -806,7 +807,8 @@ def test_el_repositorio_solo_considera_modificables_los_pendientes_y_confirmados
 async def test_el_horizonte_es_el_menor_entre_el_del_bot_y_el_limite_del_negocio(esc):
     esc.maximo_dias = 5
     await hasta_horarios(esc)
-    assert esc.pedidos_huecos[0][2].fin - esc.pedidos_huecos[0][2].inicio == timedelta(days=5)
+    # el último día reservable es el 10/10 (hoy es 05/10 en Buenos Aires): se ofrece hasta que termina
+    assert esc.pedidos_huecos[0][2].fin == datetime(2026, 10, 11, tzinfo=ZONA_HORARIA)
 
 
 async def test_con_un_limite_mayor_al_horizonte_rige_el_horizonte(esc):
@@ -824,7 +826,9 @@ async def test_un_limite_de_un_dia_se_dice_en_singular(esc):
 
 async def test_un_horario_pasado_el_limite_se_rechaza_con_mensaje_y_se_vuelven_a_ofrecer_horarios(esc):
     esc.maximo_dias = 3
-    lejano = Ventana(AHORA + timedelta(days=3, minutes=1), AHORA + timedelta(days=3, minutes=31))
+    lejano = Ventana(
+        datetime(2026, 10, 9, 0, 0, tzinfo=ZONA_HORARIA), datetime(2026, 10, 9, 0, 30, tzinfo=ZONA_HORARIA)
+    )
     esc.huecos = [hueco(2), lejano]
     await hasta_horarios(esc)
     ctx = await esc.enviar(dato=dato_horario(lejano))
@@ -835,8 +839,10 @@ async def test_un_horario_pasado_el_limite_se_rechaza_con_mensaje_y_se_vuelven_a
 
 
 async def test_el_borde_exacto_del_limite_se_acepta_al_elegir_y_al_confirmar(esc):
-    esc.maximo_dias = 4
-    borde = Ventana(AHORA + timedelta(days=4), AHORA + timedelta(days=4, minutes=30))
+    esc.maximo_dias = 4  # último día reservable: 09/10, hasta la medianoche
+    borde = Ventana(
+        datetime(2026, 10, 9, 23, 0, tzinfo=ZONA_HORARIA), datetime(2026, 10, 9, 23, 30, tzinfo=ZONA_HORARIA)
+    )
     esc.huecos = [hueco(2), borde]
     await hasta_horarios(esc)
     ctx = await esc.enviar(dato=dato_horario(borde))
@@ -855,7 +861,7 @@ async def test_un_limite_que_baja_entre_elegir_y_confirmar_se_rechaza_sin_mover(
 
 
 @pytest.mark.parametrize("dias_del_negocio", [(2, 400), (60, 3)])
-async def test_cada_negocio_respeta_su_propio_limite(esc, dias_del_negocio):
+async def test_el_limite_que_rige_es_el_vigente_en_cada_lectura(esc, dias_del_negocio):
     horario = Ventana(AHORA + timedelta(days=10), AHORA + timedelta(days=10, minutes=30))
     esc.huecos = [horario]
     for dias in dias_del_negocio:
@@ -868,11 +874,12 @@ async def test_cada_negocio_respeta_su_propio_limite(esc, dias_del_negocio):
         assert ("¿Confirmás?" in textos(ctx)) == permitido
 
 
-async def test_una_falla_de_la_base_al_leer_el_limite_no_es_un_500_y_no_toca_nada(esc):
+async def test_una_falla_de_la_base_al_leer_el_limite_sale_hacia_el_webhook_y_no_toca_nada(esc):
     esc.error_maximo = limites.AnticipacionMaximaNoDisponible(limites.CODIGO_ANTICIPACION_NO_DISPONIBLE)
-    ctx = await hasta_horarios(esc)
-    assert flujo.TEXTO_REINTENTAR in textos(ctx)
-    assert sin_efectos(esc, ctx) and esc.pedidos_huecos == []
+    esc.error_maximo.__cause__ = TimeoutError()  # la que levanta la conexión: el dominio la envuelve
+    with pytest.raises(TimeoutError):
+        await hasta_horarios(esc)
+    assert esc.movimientos == [] and esc.pedidos_huecos == []
 
 
 async def test_un_negocio_inexistente_cierra_el_cambio_con_un_texto_claro(esc):
@@ -884,8 +891,10 @@ async def test_un_negocio_inexistente_cierra_el_cambio_con_un_texto_claro(esc):
 async def test_una_falla_al_leer_el_limite_al_confirmar_no_mueve_el_turno(esc):
     await hasta_confirmar(esc)
     esc.error_maximo = limites.AnticipacionMaximaNoDisponible(limites.CODIGO_ANTICIPACION_NO_DISPONIBLE)
-    ctx = await esc.enviar(dato="cam:ok")
-    assert flujo.TEXTO_REINTENTAR in textos(ctx) and esc.movimientos == []
+    esc.error_maximo.__cause__ = TimeoutError()
+    with pytest.raises(TimeoutError):
+        await esc.enviar(dato="cam:ok")
+    assert esc.movimientos == []
 
 
 def test_un_pendiente_vencido_no_es_modificable_para_el_bot_como_para_la_web():

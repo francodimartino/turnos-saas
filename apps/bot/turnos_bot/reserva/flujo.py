@@ -38,6 +38,7 @@ from turnos_negocio import (
 from turnos_bot.compartido import (
     HORARIOS_POR_PAGINA,
     a_uuid,
+    fin_del_horizonte,
     horizonte_dias,
     normalizar,
     pide_cancelar_o_reprogramar,
@@ -78,7 +79,6 @@ TEXTO_SIN_HORARIOS = "No hay horarios disponibles en {plazo} con esa opción. Pr
 TEXTO_ANTICIPACION_MAXIMA = (
     "Ese horario queda demasiado lejos: solo se puede reservar con hasta {dias} de anticipación."
 )
-TEXTO_REINTENTAR = "No pude hacerlo en este momento. Probá de nuevo en unos segundos."
 TEXTO_NEGOCIO_NO_DISPONIBLE = "No pude hacer la reserva. Comunicate con el negocio."
 TEXTO_HORARIO_NO_DISPONIBLE = "Ese horario ya no está disponible."
 TEXTO_SERVICIO_NO_DISPONIBLE = "Ese servicio ya no está disponible. Empecemos de nuevo."
@@ -181,7 +181,8 @@ async def _mostrar_horarios(ctx: ContextoMensaje, estado: SesionReserva, prefijo
     desde = ahora()
     limites = await repositorio.limites_reserva(ctx.conn, ctx.tenant_id)
     dias = horizonte_dias(limites.anticipacion_maxima_dias)
-    huecos = await _huecos(ctx, estado, Ventana(desde, desde + timedelta(days=dias)), limites)
+    rango = Ventana(desde, fin_del_horizonte(desde, limites.anticipacion_maxima_dias))
+    huecos = await _huecos(ctx, estado, rango, limites)
     if not huecos:
         aviso = TEXTO_SIN_HORARIOS.format(plazo=texto_proximos_dias(dias))
         await _mostrar_profesionales(ctx, estado, prefijo + aviso + "\n")
@@ -372,17 +373,10 @@ async def _confirmar(ctx: ContextoMensaje, estado: SesionReserva) -> None:
 async def _boton(ctx: ContextoMensaje, dato: str) -> None:
     try:
         await _atender_boton(ctx, dato)
-    except lim.AnticipacionMaximaNoDisponible as error:
-        _sin_limite(ctx, error)
-
-
-def _sin_limite(ctx: ContextoMensaje, error: lim.AnticipacionMaximaNoDisponible) -> None:
-    """No se pudo leer la anticipación máxima: error de dominio con un texto claro, nunca un 500."""
-    if error.codigo == lim.CODIGO_NEGOCIO_INEXISTENTE:
+    except lim.AnticipacionMaximaNoDisponible:
+        # Negocio inexistente (una falla de la base sale hacia el webhook: ver `leer_anticipacion_maxima`).
         ctx.sesion.reserva = None
         ctx.responder(TEXTO_NEGOCIO_NO_DISPONIBLE)
-    else:
-        ctx.responder(TEXTO_REINTENTAR)
 
 
 async def _atender_boton(ctx: ContextoMensaje, dato: str) -> None:

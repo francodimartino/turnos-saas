@@ -348,19 +348,22 @@ async def test_health_fallido_es_warning_conciso_con_la_clase_y_nunca_error(capl
     assert not [x for x in caplog.records if x.levelno >= logging.ERROR]
 
 
-async def test_login_422_no_refleja_el_input_ni_ctx():
+async def test_login_422_es_un_error_de_dominio_que_no_refleja_lo_recibido(caplog):
     app, _, _ = app_de_prueba()
     secreto = "contrasena-secreta-que-no-debe-volver"
-    for password in ([secreto], secreto * 100):
+    caplog.set_level(logging.DEBUG)
+    for password in ([secreto], secreto * 100, {"x": secreto}):
         r = await http(app).post(
             "/auth/login",
             json={"email": "a@b.co", "password": password},
             headers={"Origin": "https://panel.ejemplo.test"},
         )
         assert r.status_code == 422, r.text
+        assert r.json() == {
+            "detail": {"codigo": "parametros_invalidos", "mensaje": "Los parámetros del pedido no son válidos."}
+        }
         assert secreto not in r.text
-        for e in r.json()["detail"]:
-            assert set(e) == {"type", "loc", "msg"}
+    assert secreto not in caplog.text
 
 
 async def test_health_devuelve_el_commit_desplegado_y_ningun_otro_dato(monkeypatch):

@@ -20,6 +20,7 @@ import asyncio
 import logging
 import os
 import sys
+from typing import Any
 
 import httpx
 import sentry_sdk
@@ -29,6 +30,7 @@ from platform_auth import SupabaseAuthAdmin
 from platform_tenancy import crear_pool
 from turnos_config import exigir_tls_en_dsn
 from turnos_observabilidad import configurar_logging, iniciar_sentry
+from turnos_seguridad_http import transporte_seguro_para
 
 from jobs_purga.logos import borrador_desde_entorno
 from jobs_purga.proceso import (
@@ -46,29 +48,42 @@ from jobs_purga.reintento_calendar import ConfigReintento
 log = logging.getLogger("jobs_purga")
 
 
+def crear_cliente_http(url_supabase: str, **opciones_transporte: Any) -> httpx.AsyncClient:
+    """Único cliente HTTP del job (Auth Admin de Supabase y Google Calendar): sale por `TransporteSeguro`.
+
+    Los hosts permitidos son el de `SUPABASE_URL` y los de Google; cualquier otro, una IP privada o una redirección
+    falla antes de enviar el pedido. Una URL de Supabase de loopback en producción lanza `ConfigInvalida` al armarlo.
+    """
+    return httpx.AsyncClient(timeout=15.0, transport=transporte_seguro_para(url_supabase, **opciones_transporte))
+
+
 async def _correr() -> ResultadoJob:
     dsn = os.environ.get("PURGE_DATABASE_URL")
     if not dsn:
         raise ValueError("Falta la variable PURGE_DATABASE_URL")
     exigir_tls_en_dsn(dsn, "PURGE_DATABASE_URL", os.environ)  # antes de tocar nada más: sin TLS no arranca
     config_google = config_google_desde_entorno()  # falla al arrancar si quedó a medias o es insegura
-    cliente_auth = SupabaseAuthAdmin.desde_entorno(os.environ)
-    borrar_logo = borrador_desde_entorno(os.environ)  # el cliente de Storage se crea una vez, al arrancar
+    # Antes de crear nada más: una URL de Supabase de loopback en producción hace fallar el arranque, no cada pedido.
+    http = crear_cliente_http(os.environ.get("SUPABASE_URL") or "")
     pool = None
+    borrar_logo = None
     try:
+        cliente_auth = SupabaseAuthAdmin.desde_entorno(os.environ, http=http)
+        borrar_logo = borrador_desde_entorno(os.environ)  # el cliente de Storage se crea una vez, al arrancar
         # statement_cache_size=0: compatible con el pooler de Supabase en modo transacción (§4.3).
         pool = await crear_pool(dsn, statement_cache_size=0, servicio="jobs")
-        async with httpx.AsyncClient(timeout=15.0) as http:
-            return await ejecutar_job_unico(
-                pool,
-                cliente_auth,
-                fabrica_calendario(config_google, http),
-                ReportadorSentry(),
-                ConfigReintento.desde_entorno(os.environ),
-                borrar_logo=borrar_logo,
-            )
+        return await ejecutar_job_unico(
+            pool,
+            cliente_auth,
+            fabrica_calendario(config_google, http),
+            ReportadorSentry(),
+            ConfigReintento.desde_entorno(os.environ),
+            borrar_logo=borrar_logo,
+        )
     finally:
-        await borrar_logo.cerrar()  # también si falla crear el pool
+        await http.aclose()
+        if borrar_logo is not None:
+            await borrar_logo.cerrar()  # también si falla crear el pool
         if pool is not None:
             await pool.close()
 

@@ -2,8 +2,10 @@
 
 import asyncio
 import uuid
+from datetime import date, datetime, timezone
 
 import pytest
+from turnos_negocio import ZONA_HORARIA
 
 from turnos_dominio import limites as lim
 from turnos_dominio.settings_tenant import SettingInvalido, validar_ajustes_del_alta, validar_settings
@@ -27,6 +29,16 @@ def test_regla_de_anticipacion_maxima():
         ("", 90),
         (None, 90),
         (7, 90),
+        ("30.0", 30),
+        ("30.00", 30),
+        ("1.0", 1),
+        ("365.0", 365),
+        ("0.0", 90),
+        ("366.0", 90),
+        ("30.5", 90),
+        ("30.", 90),
+        (".0", 90),
+        ("3e1", 90),
     ],
 )
 def test_interpretar_respeta_bordes_y_cae_al_default(valor, esperado):
@@ -116,3 +128,64 @@ def test_valor_valido_o_nulo_pasa(valor):
 def test_nulo_en_el_alta_se_rechaza():
     with pytest.raises(ValueError, match="booking_max_advance_days"):
         validar_ajustes_del_alta({"booking_max_advance_days": None})
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [
+        (30, 30),
+        (30.0, 30),
+        (1, 1),
+        (365, 365),
+        (365.0, 365),
+        (0, 90),
+        (366, 90),
+        (30.5, 90),
+        (-1, 90),
+        (True, 90),
+        (False, 90),
+        (None, 90),
+        ("45", 45),
+        ("x", 90),
+        ([], 90),
+        ({}, 90),
+        (float("inf"), 90),
+        (float("nan"), 90),
+        (10**30, 90),
+    ],
+)
+def test_interpretar_de_json_da_lo_mismo_que_leer_el_texto_de_la_base(valor, esperado):
+    assert lim.interpretar_de_json(valor, lim.ANTICIPACION_MAXIMA_DIAS) == esperado
+
+
+# --- el borde del último día reservable (única regla, la usan el bot y la web) -----------------------------------
+
+AHORA = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)  # noqa: UP017  (09:00 del 05/10 en Buenos Aires)
+
+
+def test_el_ultimo_dia_reservable_es_hoy_mas_los_dias_del_negocio():
+    assert lim.ultimo_dia_reservable(date(2026, 10, 5), 3) == date(2026, 10, 8)
+    assert lim.ultimo_dia_reservable(date(2026, 12, 30), 5) == date(2027, 1, 4)
+
+
+@pytest.mark.parametrize(
+    ("inicio", "supera"),
+    [
+        (AHORA, False),
+        (datetime(2026, 10, 8, 0, 0, tzinfo=ZONA_HORARIA), False),
+        (datetime(2026, 10, 8, 18, 0, tzinfo=ZONA_HORARIA), False),  # a cualquier hora del último día
+        (datetime(2026, 10, 8, 23, 59, 59, tzinfo=ZONA_HORARIA), False),
+        (datetime(2026, 10, 9, 0, 0, tzinfo=ZONA_HORARIA), True),  # el primer instante del día siguiente
+        (datetime(2026, 10, 9, 3, 0, tzinfo=timezone.utc), True),  # lo mismo, escrito en UTC  # noqa: UP017
+        (datetime(2026, 10, 9, 2, 59, tzinfo=timezone.utc), False),  # noqa: UP017
+        (datetime(2026, 11, 5, 12, 0, tzinfo=timezone.utc), True),  # noqa: UP017
+    ],
+)
+def test_la_regla_es_por_dia_del_calendario_del_negocio_no_por_instante(inicio, supera):
+    assert lim.supera_anticipacion_maxima(inicio, AHORA, 3) is supera
+
+
+def test_de_noche_el_dia_del_negocio_no_es_el_de_utc():
+    ahora = datetime(2026, 10, 6, 1, 30, tzinfo=timezone.utc)  # noqa: UP017  (22:30 del 05/10 en Buenos Aires)
+    assert not lim.supera_anticipacion_maxima(datetime(2026, 10, 6, 23, 0, tzinfo=ZONA_HORARIA), ahora, 1)
+    assert lim.supera_anticipacion_maxima(datetime(2026, 10, 7, 0, 0, tzinfo=ZONA_HORARIA), ahora, 1)

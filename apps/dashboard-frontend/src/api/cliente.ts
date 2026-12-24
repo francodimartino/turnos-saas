@@ -5,12 +5,11 @@
  * El JavaScript nunca ve ni guarda un token.
  */
 
-import type { Esquemas } from "./tipos";
 
 export class ErrorApi extends Error {
   readonly estado: number;
   readonly codigo: string;
-  /** Errores de validación de forma (422 de FastAPI) por nombre de campo del cuerpo. Vacío si no aplica. */
+  /** Mensajes por nombre de campo, para quien arme un `ErrorApi` a mano; el backend ya no los manda (vacío). */
   readonly campos: Readonly<Record<string, string>>;
   /** Campos extra del `detail` del backend (por ejemplo `cliente_id` de un 409 `cliente_duplicado`). */
   readonly detalle: Readonly<Record<string, unknown>>;
@@ -48,43 +47,9 @@ function esObjeto(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
 }
 
-/** Un elemento del `detail` de un 422 de FastAPI (`ValidationError` del contrato). */
-type ErrorDeValidacion = Pick<Esquemas["ValidationError"], "loc" | "msg">;
-
-function esErrorDeValidacion(item: unknown): item is ErrorDeValidacion {
-  return esObjeto(item) && Array.isArray(item["loc"]) && typeof item["msg"] === "string";
-}
-
-/** Los errores de un 422 de FastAPI (`HTTPValidationError.detail`); lo que no tenga esa forma se descarta. */
-function erroresDeValidacion(detalle: unknown): ErrorDeValidacion[] {
-  return Array.isArray(detalle) ? detalle.filter(esErrorDeValidacion) : [];
-}
-
-/** Mensajes legibles de un 422 de FastAPI (sin el prefijo "Value error, " de pydantic), unidos por ". ". */
-function mensajesDeValidacion(detalle: unknown): string {
-  const msgs: string[] = [];
-  for (const item of erroresDeValidacion(detalle)) {
-    const msg = item.msg.replace(/^Value error, /, "");
-    if (!msgs.includes(msg)) msgs.push(msg);
-  }
-  return msgs.join(". ");
-}
-
-/** `detail` de un 422 de FastAPI: lista de `{loc: ["body", ..., campo], msg}`. Se indexa por el último nombre. */
-function camposDeValidacion(detalle: unknown): Record<string, string> {
-  const campos: Record<string, string> = {};
-  for (const item of erroresDeValidacion(detalle)) {
-    const nombres = item.loc.filter((x): x is string => typeof x === "string" && x !== "body");
-    const campo = nombres[nombres.length - 1];
-    if (campo !== undefined && !(campo in campos)) campos[campo] = item.msg.replace(/^Value error, /, "");
-  }
-  return campos;
-}
-
 async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
   let codigo = "error_desconocido";
   let mensaje = "No se pudo completar la operación";
-  let campos: Record<string, string> = {};
   let detalleExtra: Record<string, unknown> = {};
   try {
     const cuerpo: unknown = await r.json();
@@ -95,8 +60,7 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
       detalleExtra = { ...detalle };
     } else if (r.status === 422) {
       codigo = "datos_invalidos";
-      mensaje = mensajesDeValidacion(detalle) || "Revisá los datos ingresados";
-      campos = camposDeValidacion(detalle);
+      mensaje = "Revisá los datos ingresados";
     }
   } catch {
     // Cuerpo vacío o no JSON: se queda con el mensaje genérico.
@@ -104,7 +68,7 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
   const cabecera = r.headers.get("Retry-After");
   const espera = Number(cabecera);
   const reintentarEnSeg = cabecera !== null && Number.isFinite(espera) && espera > 0 ? espera : null;
-  return new ErrorApi(r.status, codigo, mensaje, campos, detalleExtra, reintentarEnSeg);
+  return new ErrorApi(r.status, codigo, mensaje, {}, detalleExtra, reintentarEnSeg);
 }
 
 /** Rutas de `/auth/` que sí renuevan ante un 401: el resto (login, MFA, invitación, logout, refrescar) no. */

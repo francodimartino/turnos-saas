@@ -6,10 +6,14 @@ Es una regla opcional: el canal que la quiere (el bot) pasa `LimitesReserva` a `
 (el staff desde el panel) no la pasa y no se aplica ninguno.
 """
 
+import json
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import Any
+
+from turnos_negocio import ZONA_HORARIA
 
 from turnos_dominio.settings_tenant import (
     ANTICIPACION_MAXIMA_DEFECTO_DIAS,
@@ -46,9 +50,22 @@ class LimitesReserva:
 def interpretar(valor: object, regla: tuple[str, int, int, int]) -> int:
     """Entero del setting si es válido y está en rango; si no (falta o es basura), el default."""
     _, minimo, maximo, defecto = regla
-    if isinstance(valor, str) and re.fullmatch(r"\d{1,5}", valor) and minimo <= int(valor) <= maximo:
-        return int(valor)
+    # `settings ->> clave` de un número jsonb con escala (30.0, que la base acepta por ser entero) llega como "30.0".
+    entero = re.fullmatch(r"(\d{1,5})(?:\.0{1,6})?", valor) if isinstance(valor, str) else None
+    if entero is not None and minimo <= int(entero.group(1)) <= maximo:
+        return int(entero.group(1))
     return defecto
+
+
+def interpretar_de_json(valor: object, regla: tuple[str, int, int, int]) -> int:
+    """Igual que `interpretar`, pero sobre un valor ya decodificado de `tenants.settings` (int, float, texto, None).
+
+    Da el mismo resultado que leer la clave con `settings ->> clave`: 30 y 30.0 valen 30; un texto, un booleano o un
+    número fuera de rango cae al default.
+    """
+    if valor is None or isinstance(valor, bool):
+        return regla[3]
+    return interpretar(valor if isinstance(valor, str) else json.dumps(valor), regla)
 
 
 SQL_ANTICIPACION_MAXIMA = "select settings ->> 'booking_max_advance_days' from public.tenants where id = $1"
@@ -82,6 +99,21 @@ async def anticipacion_maxima_dias(conn: Any, tenant_id: uuid.UUID) -> int:
     if fila is None:
         raise AnticipacionMaximaNoDisponible(CODIGO_NEGOCIO_INEXISTENTE)
     return interpretar(fila[0], ANTICIPACION_MAXIMA_DIAS)
+
+
+def ultimo_dia_reservable(hoy: date, dias: int) -> date:
+    """Último día (del calendario del negocio) en que se puede reservar o mover un turno: hoy + `dias`."""
+    return hoy + timedelta(days=dias)
+
+
+def supera_anticipacion_maxima(inicio: datetime, ahora: datetime, dias: int) -> bool:
+    """El turno queda en un día posterior al último reservable (`ultimo_dia_reservable`).
+
+    Única regla de este borde, para el bot y la web: se compara por día del calendario del negocio, no por instante.
+    Todo el último día se acepta, a cualquier hora; el primer instante del día siguiente se rechaza.
+    """
+    hoy = ahora.astimezone(ZONA_HORARIA).date()
+    return inicio.astimezone(ZONA_HORARIA).date() > ultimo_dia_reservable(hoy, dias)
 
 
 class ReservaRechazada(Exception):

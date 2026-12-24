@@ -357,6 +357,42 @@ async def test_si_la_auth_api_falla_responde_502_de_dominio_y_deja_el_fallo_audi
     assert auth.factores[a["cuenta"]] == a["factores"]
 
 
+async def test_una_sesion_abierta_mientras_se_borran_los_factores_no_sobrevive_al_reset(
+    app, escenario, auth, db_superuser
+):
+    a = escenario["a"]
+    await _abrir_sesiones(db_superuser, a["cuenta"], 1)
+    original = auth.eliminar_factor
+
+    async def eliminar_con_login_en_la_ventana(auth_user_id, factor_id):
+        # Un login con el factor viejo que se completa después del primer cierre y antes de que termine el borrado.
+        if await _sesiones_de(db_superuser, a["cuenta"]) == 0:
+            await _abrir_sesiones(db_superuser, a["cuenta"], 1)
+        return await original(auth_user_id, factor_id)
+
+    auth.eliminar_factor = eliminar_con_login_en_la_ventana
+    async with http(app) as c:
+        r = await c.post(_ruta(a["tenant"]), json={"motivo": MOTIVO}, headers=bearer(user_id=escenario["admin"]))
+    assert r.status_code == 200, r.text
+    assert r.json()["sesiones_cerradas"] == 2  # la previa y la de la ventana
+    assert (await _sesiones_de(db_superuser, a["cuenta"]), await _refrescos_de(db_superuser, a["cuenta"])) == (0, 0)
+    assert auth.factores[a["cuenta"]] == []
+
+
+async def test_una_excepcion_inesperada_de_la_auth_api_responde_502_y_no_500(app, escenario, auth, db_superuser):
+    a = escenario["a"]
+
+    async def listar_roto(auth_user_id):
+        raise TimeoutError("la Auth Admin API no contesta")
+
+    auth.listar_factores_totp = listar_roto
+    async with http(app) as c:
+        r = await c.post(_ruta(a["tenant"]), json={"motivo": MOTIVO}, headers=bearer(user_id=escenario["admin"]))
+    assert r.status_code == 502 and r.json()["detail"]["codigo"] == "auth_no_disponible"
+    filas = await _audits(db_superuser, a["tenant"])
+    assert [f["action"] for f in filas] == ["owner_totp_reset_requested", "owner_totp_reset_failed"]
+
+
 # El 401 del refresh con el token viejo no se prueba acá: estos tests usan la base real pero la Auth Admin API
 # simulada, y el CI no expone el servicio GoTrue al proceso de pytest. Lo que sí queda probado es la causa: no
 # quedan filas en `auth.sessions` ni en `auth.refresh_tokens`, que es lo que GoTrue consulta para refrescar.

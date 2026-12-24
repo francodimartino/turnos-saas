@@ -68,7 +68,7 @@ function textoEspera(segundos: number): string {
 /** Mensaje en español para un error del backend; los códigos de Turnstile y de límite de intentos tienen texto propio. */
 export function mensajeDeError(err: unknown, porDefecto: string): string {
   if (!(err instanceof ErrorApi)) return porDefecto;
-  if (err.codigo === "demasiados_intentos") {
+  if (err.codigo === "demasiados_intentos" || err.codigo === "demasiadas_solicitudes") {
     return err.reintentarEnSeg === null
       ? TEXTO_GENERICO_ESPERA
       : `Demasiados intentos. Probá de nuevo en ${textoEspera(err.reintentarEnSeg)}.`;
