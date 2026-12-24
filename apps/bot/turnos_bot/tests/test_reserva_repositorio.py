@@ -127,11 +127,17 @@ class ConnConConteos(ConnFalsa):
     def __init__(self, activos=0, ultima_hora=0, settings=(None, None, None)):
         super().__init__(fila={"id": uuid.uuid4(), "status": "confirmed", "pending_expires_at": None})
         self.conteo, self.settings = (activos, ultima_hora), settings
+        self.maximo: str | None = None
+        self.error_maximo: Exception | None = None
 
     async def fetchrow(self, sql, *args):
         if "count(*)" in sql:
             self.sentencias.append("conteo")
             return self.conteo
+        if "booking_max_advance_days" in sql:
+            if self.error_maximo:
+                raise self.error_maximo
+            return (self.maximo,)
         if "booking_max_per_hour" in sql:
             return self.settings
         return await super().fetchrow(sql, *args)
@@ -191,6 +197,22 @@ async def test_los_limites_del_tenant_usan_el_default_donde_la_clave_falta():
     assert por_defecto == limites.LimitesReserva(5, 3, 30)
     propios = await repositorio.limites_reserva(ConnConConteos(settings=("9", None, "0")), uuid.uuid4())
     assert propios == limites.LimitesReserva(9, 3, 0)
+
+
+async def test_la_anticipacion_maxima_sale_de_la_lectura_del_dominio_y_cae_al_default():
+    conn = ConnConConteos()
+    assert (await repositorio.limites_reserva(conn, uuid.uuid4())).anticipacion_maxima_dias == 90
+    conn.maximo = "30"
+    assert (await repositorio.limites_reserva(conn, uuid.uuid4())).anticipacion_maxima_dias == 30
+    conn.maximo = "basura"
+    assert (await repositorio.limites_reserva(conn, uuid.uuid4())).anticipacion_maxima_dias == 90
+
+
+async def test_una_falla_de_la_base_al_leer_la_anticipacion_maxima_sale_tal_cual_para_que_el_webhook_responda_503():
+    conn = ConnConConteos()
+    conn.error_maximo = TimeoutError()
+    with pytest.raises(TimeoutError):
+        await repositorio.limites_reserva(conn, uuid.uuid4())
 
 
 async def test_los_pending_vencidos_liberados_vuelven_en_el_booking_creado():

@@ -37,10 +37,14 @@ from turnos_negocio import (
 
 from turnos_bot.compartido import (
     HORARIOS_POR_PAGINA,
-    HORIZONTE_DIAS,
     a_uuid,
+    fin_del_horizonte,
+    horizonte_dias,
     normalizar,
     pide_cancelar_o_reprogramar,
+    supera_anticipacion_maxima,
+    texto_dias,
+    texto_proximos_dias,
 )
 from turnos_bot.despachador import ContextoMensaje, TurnoDelAviso
 from turnos_bot.identidad import obtener_o_crear_end_customer
@@ -71,9 +75,11 @@ TEXTO_ELEGIR_SERVICIO = "¿Qué servicio querés reservar?"
 TEXTO_SIN_SERVICIOS = "Por ahora no hay servicios disponibles para reservar por acá."
 TEXTO_ELEGIR_PROFESIONAL = "¿Con quién querés atenderte?"
 TEXTO_ELEGIR_HORARIO = "Estos son los próximos horarios disponibles. Elegí uno:"
-TEXTO_SIN_HORARIOS = (
-    "No hay horarios disponibles en los próximos {dias} días con esa opción. Probá con otro profesional."
+TEXTO_SIN_HORARIOS = "No hay horarios disponibles en {plazo} con esa opción. Probá con otro profesional."
+TEXTO_ANTICIPACION_MAXIMA = (
+    "Ese horario queda demasiado lejos: solo se puede reservar con hasta {dias} de anticipación."
 )
+TEXTO_NEGOCIO_NO_DISPONIBLE = "No pude hacer la reserva. Comunicate con el negocio."
 TEXTO_HORARIO_NO_DISPONIBLE = "Ese horario ya no está disponible."
 TEXTO_SERVICIO_NO_DISPONIBLE = "Ese servicio ya no está disponible. Empecemos de nuevo."
 TEXTO_OPCION_VENCIDA = 'Esa opción ya no está disponible. Escribí "reservar" para empezar de nuevo.'
@@ -174,9 +180,12 @@ async def _huecos(
 async def _mostrar_horarios(ctx: ContextoMensaje, estado: SesionReserva, prefijo: str = "") -> None:
     desde = ahora()
     limites = await repositorio.limites_reserva(ctx.conn, ctx.tenant_id)
-    huecos = await _huecos(ctx, estado, Ventana(desde, desde + timedelta(days=HORIZONTE_DIAS)), limites)
+    dias = horizonte_dias(limites.anticipacion_maxima_dias)
+    rango = Ventana(desde, fin_del_horizonte(desde, limites.anticipacion_maxima_dias))
+    huecos = await _huecos(ctx, estado, rango, limites)
     if not huecos:
-        await _mostrar_profesionales(ctx, estado, prefijo + TEXTO_SIN_HORARIOS.format(dias=HORIZONTE_DIAS) + "\n")
+        aviso = TEXTO_SIN_HORARIOS.format(plazo=texto_proximos_dias(dias))
+        await _mostrar_profesionales(ctx, estado, prefijo + aviso + "\n")
         return
     pagina = estado.pagina
     if pagina * HORARIOS_POR_PAGINA >= len(huecos):
@@ -191,9 +200,10 @@ async def _mostrar_horarios(ctx: ContextoMensaje, estado: SesionReserva, prefijo
     ctx.responder(prefijo + TEXTO_ELEGIR_HORARIO, [*botones, _boton_cancelar()])
 
 
-async def _horario_vigente(ctx: ContextoMensaje, estado: SesionReserva, inicio: datetime, duracion: int) -> bool:
+async def _horario_vigente(
+    ctx: ContextoMensaje, estado: SesionReserva, inicio: datetime, duracion: int, limites: lim.LimitesReserva
+) -> bool:
     """El horario es futuro y sigue en los huecos del profesional (disponibilidad y turnos tomados)."""
-    limites = await repositorio.limites_reserva(ctx.conn, ctx.tenant_id)
     if inicio < ahora() + timedelta(minutes=limites.anticipacion_minutos) or inicio <= ahora():
         return False
     huecos = await _huecos(ctx, estado, Ventana(inicio, inicio + timedelta(minutes=duracion)), limites)
@@ -233,6 +243,13 @@ async def _elegir_profesional(ctx: ContextoMensaje, estado: SesionReserva, valor
     await _mostrar_horarios(ctx, estado)
 
 
+async def _rechazar_por_lejano(ctx: ContextoMensaje, estado: SesionReserva, limites: lim.LimitesReserva) -> None:
+    """El horario pasa la anticipación máxima del negocio: se explica y se vuelven a ofrecer horarios."""
+    estado.pagina = 0
+    aviso = TEXTO_ANTICIPACION_MAXIMA.format(dias=texto_dias(limites.anticipacion_maxima_dias))
+    await _mostrar_horarios(ctx, estado, aviso + "\n")
+
+
 async def _elegir_horario(ctx: ContextoMensaje, estado: SesionReserva, valor: str) -> None:
     datos = await _datos(ctx, estado)
     if datos is None:
@@ -243,7 +260,11 @@ async def _elegir_horario(ctx: ContextoMensaje, estado: SesionReserva, valor: st
     except (ValueError, OverflowError, OSError):
         _vencida(ctx)
         return
-    if not await _horario_vigente(ctx, estado, inicio, datos.duracion_minutos):
+    limites = await repositorio.limites_reserva(ctx.conn, ctx.tenant_id)
+    if supera_anticipacion_maxima(inicio, ahora(), limites.anticipacion_maxima_dias):
+        await _rechazar_por_lejano(ctx, estado, limites)
+        return
+    if not await _horario_vigente(ctx, estado, inicio, datos.duracion_minutos, limites):
         estado.pagina = 0
         await _mostrar_horarios(ctx, estado, TEXTO_HORARIO_NO_DISPONIBLE + "\n")
         return
@@ -286,7 +307,11 @@ async def _confirmar(ctx: ContextoMensaje, estado: SesionReserva) -> None:
         return
     inicio = datetime.fromtimestamp(estado.horario, UTC)
     fin = inicio + timedelta(minutes=datos.duracion_minutos)
-    if not await _horario_vigente(ctx, estado, inicio, datos.duracion_minutos):
+    limites = await repositorio.limites_reserva(ctx.conn, ctx.tenant_id)
+    if supera_anticipacion_maxima(inicio, ahora(), limites.anticipacion_maxima_dias):
+        await _rechazar_por_lejano(ctx, estado, limites)
+        return
+    if not await _horario_vigente(ctx, estado, inicio, datos.duracion_minutos, limites):
         estado.pagina = 0
         await _mostrar_horarios(ctx, estado, TEXTO_HORARIO_NO_DISPONIBLE + "\n")
         return
@@ -294,7 +319,6 @@ async def _confirmar(ctx: ContextoMensaje, estado: SesionReserva) -> None:
     if datos.modo == "approval":
         horas = await horas_aprobacion_cambio(ctx.conn, ctx.tenant_id)
         vence = repositorio.calcular_vencimiento(ahora(), inicio, horas)
-    limites = await repositorio.limites_reserva(ctx.conn, ctx.tenant_id)
     try:
         creado = await repositorio.crear_booking(
             ctx.conn,
@@ -347,6 +371,15 @@ async def _confirmar(ctx: ContextoMensaje, estado: SesionReserva) -> None:
 
 
 async def _boton(ctx: ContextoMensaje, dato: str) -> None:
+    try:
+        await _atender_boton(ctx, dato)
+    except lim.AnticipacionMaximaNoDisponible:
+        # Negocio inexistente (una falla de la base sale hacia el webhook: ver `leer_anticipacion_maxima`).
+        ctx.sesion.reserva = None
+        ctx.responder(TEXTO_NEGOCIO_NO_DISPONIBLE)
+
+
+async def _atender_boton(ctx: ContextoMensaje, dato: str) -> None:
     cliente = await obtener_o_crear_end_customer(ctx)
     if cliente is None:
         return

@@ -34,10 +34,11 @@ from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
     PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO,
+    ZONA_HORARIA,
 )
 from turnos_negocio.avisos import cuando_bot
 
-from turnos_bot import ContextoMensaje, Despachador
+from turnos_bot import ContextoMensaje, Despachador, compartido
 from turnos_bot.cambios import flujo
 from turnos_bot.cambios.repositorio import TurnoPropio
 from turnos_bot.consultas import flujo as consultas
@@ -95,6 +96,9 @@ class Escenario:
         self.sesion = SesionBot()
         self.huecos: list[Ventana] = [hueco(80), hueco(81), hueco(100)]
         self.anticipacion = 30
+        self.maximo_dias = 90
+        self.error_maximo: Exception | None = None
+        self.lecturas_maximo = 0
         self.plazo = 24
         self.contacto: str | None = "Tel. 11 5555-0000"
         self.cancelaciones: list[dict] = []
@@ -116,6 +120,7 @@ class Escenario:
         monkeypatch.setattr(mover_dominio, "_turno_para_mover", self._fila_para_mover)
         monkeypatch.setattr(flujo, "encolar_aviso_negocio", self._aviso_negocio)
         monkeypatch.setattr(flujo, "anticipacion_minima_minutos", self._anticipacion)
+        monkeypatch.setattr(flujo.lim, "anticipacion_maxima_dias", self._maximo)
         monkeypatch.setattr(cambios_dominio, "plazo_cancelacion_horas", self._plazo)
         monkeypatch.setattr(flujo, "obtener_o_crear_end_customer", self._cliente)
         monkeypatch.setattr(flujo, "ahora", lambda: AHORA)
@@ -169,6 +174,13 @@ class Escenario:
 
     async def _plazo(self, conn, tenant_id):
         return self.plazo
+
+    async def _maximo(self, conn, tenant_id):
+        assert tenant_id == TENANT
+        self.lecturas_maximo += 1
+        if self.error_maximo:
+            raise self.error_maximo
+        return self.maximo_dias
 
     async def _anticipacion(self, conn, tenant_id):
         return self.anticipacion
@@ -354,7 +366,7 @@ async def test_mover_ofrece_los_huecos_del_profesional_y_el_servicio_del_turno(e
     assert esc.sesion.cambio == SesionCambio(PASO_CAMBIO_HORARIO, TURNO.id)
     profesional, servicio, rango, no_antes_de = esc.pedidos_huecos[0]
     assert (profesional, servicio) == (PROFESIONAL, SERVICIO)
-    assert rango.fin - rango.inicio == timedelta(days=flujo.HORIZONTE_DIAS)
+    assert rango.fin - rango.inicio == timedelta(days=compartido.HORIZONTE_DIAS)
     assert no_antes_de == AHORA + timedelta(minutes=30)  # la anticipación mínima del negocio
     assert esc.movimientos == []
 
@@ -787,6 +799,102 @@ def test_el_repositorio_solo_considera_modificables_los_pendientes_y_confirmados
     for estado, esperado in estados.items():
         assert turno(estado).es_modificable(AHORA) is esperado
     assert set(cambios_dominio.ESTADOS_MODIFICABLES) == {"pending", "confirmed"}
+
+
+# --- anticipación máxima del negocio --------------------------------------------------------------------------
+
+
+async def test_el_horizonte_es_el_menor_entre_el_del_bot_y_el_limite_del_negocio(esc):
+    esc.maximo_dias = 5
+    await hasta_horarios(esc)
+    # el último día reservable es el 10/10 (hoy es 05/10 en Buenos Aires): se ofrece hasta que termina
+    assert esc.pedidos_huecos[0][2].fin == datetime(2026, 10, 11, tzinfo=ZONA_HORARIA)
+
+
+async def test_con_un_limite_mayor_al_horizonte_rige_el_horizonte(esc):
+    esc.maximo_dias = 365
+    await hasta_horarios(esc)
+    assert esc.pedidos_huecos[0][2].fin - esc.pedidos_huecos[0][2].inicio == timedelta(days=compartido.HORIZONTE_DIAS)
+
+
+async def test_un_limite_de_un_dia_se_dice_en_singular(esc):
+    esc.maximo_dias = 1
+    esc.huecos = []
+    ctx = await hasta_horarios(esc)
+    assert "en el próximo día para mover tu turno" in textos(ctx)
+
+
+async def test_un_horario_pasado_el_limite_se_rechaza_con_mensaje_y_se_vuelven_a_ofrecer_horarios(esc):
+    esc.maximo_dias = 3
+    lejano = Ventana(
+        datetime(2026, 10, 9, 0, 0, tzinfo=ZONA_HORARIA), datetime(2026, 10, 9, 0, 30, tzinfo=ZONA_HORARIA)
+    )
+    esc.huecos = [hueco(2), lejano]
+    await hasta_horarios(esc)
+    ctx = await esc.enviar(dato=dato_horario(lejano))
+    assert "dentro de los próximos 3 días" in textos(ctx)
+    assert horarios_de(ctx) == [dato_horario(hueco(2))]
+    assert esc.sesion.cambio is not None and esc.sesion.cambio.inicio is None
+    assert esc.pedidos_libre == [] and esc.movimientos == []
+
+
+async def test_el_borde_exacto_del_limite_se_acepta_al_elegir_y_al_confirmar(esc):
+    esc.maximo_dias = 4  # último día reservable: 09/10, hasta la medianoche
+    borde = Ventana(
+        datetime(2026, 10, 9, 23, 0, tzinfo=ZONA_HORARIA), datetime(2026, 10, 9, 23, 30, tzinfo=ZONA_HORARIA)
+    )
+    esc.huecos = [hueco(2), borde]
+    await hasta_horarios(esc)
+    ctx = await esc.enviar(dato=dato_horario(borde))
+    assert "¿Confirmás?" in textos(ctx)
+    ctx = await esc.enviar(dato="cam:ok")
+    assert [m["nuevo_inicio"] for m in esc.movimientos] == [borde.inicio]
+
+
+async def test_un_limite_que_baja_entre_elegir_y_confirmar_se_rechaza_sin_mover(esc):
+    esc.huecos = [hueco(10), hueco(80)]
+    await hasta_confirmar(esc, hueco(80))
+    esc.maximo_dias = 2
+    ctx = await esc.enviar(dato="cam:ok")
+    assert "dentro de los próximos 2 días" in textos(ctx)
+    assert esc.movimientos == [] and esc.sesion.cambio is not None and esc.sesion.cambio.inicio is None
+
+
+@pytest.mark.parametrize("dias_del_negocio", [(2, 400), (60, 3)])
+async def test_el_limite_que_rige_es_el_vigente_en_cada_lectura(esc, dias_del_negocio):
+    horario = Ventana(AHORA + timedelta(days=10), AHORA + timedelta(days=10, minutes=30))
+    esc.huecos = [horario]
+    for dias in dias_del_negocio:
+        esc.maximo_dias = dias
+        esc.movimientos.clear()
+        esc.sesion.cambio = None
+        await hasta_horarios(esc)
+        ctx = await esc.enviar(dato=dato_horario(horario))
+        permitido = dias >= 10
+        assert ("¿Confirmás?" in textos(ctx)) == permitido
+
+
+async def test_una_falla_de_la_base_al_leer_el_limite_sale_hacia_el_webhook_y_no_toca_nada(esc):
+    esc.error_maximo = limites.AnticipacionMaximaNoDisponible(limites.CODIGO_ANTICIPACION_NO_DISPONIBLE)
+    esc.error_maximo.__cause__ = TimeoutError()  # la que levanta la conexión: el dominio la envuelve
+    with pytest.raises(TimeoutError):
+        await hasta_horarios(esc)
+    assert esc.movimientos == [] and esc.pedidos_huecos == []
+
+
+async def test_un_negocio_inexistente_cierra_el_cambio_con_un_texto_claro(esc):
+    esc.error_maximo = limites.AnticipacionMaximaNoDisponible(limites.CODIGO_NEGOCIO_INEXISTENTE)
+    ctx = await hasta_horarios(esc)
+    assert textos(ctx) == flujo.TEXTO_NO_SE_PUDO and esc.sesion.cambio is None
+
+
+async def test_una_falla_al_leer_el_limite_al_confirmar_no_mueve_el_turno(esc):
+    await hasta_confirmar(esc)
+    esc.error_maximo = limites.AnticipacionMaximaNoDisponible(limites.CODIGO_ANTICIPACION_NO_DISPONIBLE)
+    esc.error_maximo.__cause__ = TimeoutError()
+    with pytest.raises(TimeoutError):
+        await esc.enviar(dato="cam:ok")
+    assert esc.movimientos == []
 
 
 def test_un_pendiente_vencido_no_es_modificable_para_el_bot_como_para_la_web():

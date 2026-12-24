@@ -700,6 +700,109 @@ async def test_un_inicio_dentro_de_la_anticipacion_se_rechaza_en_la_transaccion_
     assert len(await bookings(db_superuser, a.tenant_id)) == 1
 
 
+async def test_cada_negocio_respeta_su_propia_anticipacion_maxima_en_el_chat(pool_bot, db_superuser, locales):
+    (a, la), (b, lb) = locales
+    await _settings(db_superuser, a.tenant_id, booking_max_advance_days=2)
+    await _settings(db_superuser, b.tenant_id, booking_max_advance_days=5)
+    bot = Bot(pool_bot)
+    await bot.alta(a, "3030", TEL_1)
+    await bot.alta(b, "3031", TEL_2)
+    inicio, _ = _dia_de_atencion()  # dentro de 3 días
+    try:
+        # Con 2 días no hay horarios que ofrecer (el único hueco es a los 3): no se llega a confirmar nada.
+        await bot.texto(a, "3030", "reservar")
+        await bot.boton(a, "3030", f"rsv:s:{la.s_auto}")
+        lejos = await bot.boton(a, "3030", f"rsv:p:{la.profesional}")
+        assert "en los próximos 2 días" in textos(lejos)
+        assert not any(b.startswith("rsv:h:") for b in botones(lejos))
+        assert await bookings(db_superuser, a.tenant_id) == []
+
+        cerca = await _reservar(bot, b, "3031", lb, inicio, 0)
+        assert flujo.TEXTO_CONFIRMADO in textos(cerca)
+        assert len(await bookings(db_superuser, b.tenant_id)) == 1
+    finally:
+        await db_superuser.execute(
+            "delete from public.notification_outbox where tenant_id = any($1::uuid[])", [a.tenant_id, b.tenant_id]
+        )
+
+
+async def test_un_limite_que_baja_antes_de_confirmar_rechaza_sin_crear_el_turno(pool_bot, db_superuser, locales):
+    (a, la), _ = locales
+    await _settings(db_superuser, a.tenant_id, booking_max_advance_days=5)
+    bot = Bot(pool_bot)
+    await bot.alta(a, "3032", TEL_1)
+    inicio, _ = _dia_de_atencion()  # dentro de 3 días
+    try:
+        await hasta_confirmar(bot, a, "3032", la.s_auto, la.profesional, inicio)
+        await _settings(db_superuser, a.tenant_id, booking_max_advance_days=2)
+        rechazo = await bot.boton(a, "3032", "rsv:ok")
+        assert flujo.TEXTO_ANTICIPACION_MAXIMA.format(dias="2 días") in textos(rechazo)
+        assert await bookings(db_superuser, a.tenant_id) == []
+    finally:
+        await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", a.tenant_id)
+
+
+# Lecturas del límite que fallan de verdad en Postgres: la base que corta la conexión (503, se reintenta) y un error
+# de la consulta que deja la transacción abortada (un defecto: 500 con el canal reintentando).
+LECTURAS_QUE_FALLAN = {
+    "base_que_corta_la_conexion": (
+        "select pg_terminate_backend(pg_backend_pid())::text from public.tenants where id = $1",
+        503,
+    ),
+    "error_de_la_consulta": ("select (1 / 0)::text from public.tenants where id = $1", 500),
+}
+
+
+async def _boton_con_estado(bot, e, usuario: str, dato: str, update_id: int):
+    u = int(usuario)
+    origen = {"message_id": 1, "chat": {"id": u}}
+    cuerpo = {
+        "update_id": update_id,
+        "callback_query": {"id": "cb", "from": {"id": u}, "data": dato, "message": origen},
+    }
+    return await bot.http.post(e.ruta, json=cuerpo, headers={CABECERA: e.webhook_secret})
+
+
+@pytest.mark.parametrize("caso", list(LECTURAS_QUE_FALLAN))
+async def test_una_lectura_del_limite_que_falla_en_postgres_no_deja_nada_escrito_y_se_reintenta(
+    pool_bot, db_superuser, locales, monkeypatch, caso
+):
+    from turnos_dominio import limites
+
+    (a, la), _ = locales
+    bot = Bot(pool_bot)
+    await bot.alta(a, "3033", TEL_1)
+    await bot.texto(a, "3033", "reservar")
+    await bot.boton(a, "3033", f"rsv:s:{la.s_auto}")
+    update_id = next(_contador)
+    try:
+        with monkeypatch.context() as parche:
+            sql, estado = LECTURAS_QUE_FALLAN[caso]
+            parche.setattr(limites, "SQL_ANTICIPACION_MAXIMA", sql)
+            r = await _boton_con_estado(bot, a, "3033", f"rsv:p:{la.profesional}", update_id)
+        assert r.status_code == estado
+        assert ("retry-after" in r.headers) == (estado == 503)
+        assert await bookings(db_superuser, a.tenant_id) == []
+
+        # La marca de deduplicación y la sesión se revirtieron con la transacción: la misma entrega se reprocesa.
+        r = await _boton_con_estado(bot, a, "3033", f"rsv:p:{la.profesional}", update_id)
+        assert r.status_code == 200
+    finally:
+        await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", a.tenant_id)
+
+
+async def test_un_negocio_inexistente_no_deja_leer_los_limites_y_no_es_un_500(pool_bot):
+    from platform_tenancy import tenant_tx
+    from turnos_dominio import limites
+
+    from turnos_bot.reserva import repositorio
+
+    async with tenant_tx(pool_bot, uuid.uuid4()) as conn:
+        with pytest.raises(limites.AnticipacionMaximaNoDisponible) as error:
+            await repositorio.limites_reserva(conn, uuid.uuid4())
+    assert error.value.codigo == limites.CODIGO_NEGOCIO_INEXISTENTE
+
+
 async def test_los_turnos_del_staff_desde_el_dashboard_no_estan_sujetos_a_los_limites(
     pool_bot, db_superuser, conectar_como, locales
 ):

@@ -39,7 +39,7 @@ Auditoría: el dominio deja una fila de `audit_log` por cada cambio; acá se fij
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from platform_notifications import Boton
@@ -75,7 +75,16 @@ from turnos_negocio.avisos import cuando_bot
 
 from turnos_bot.cambios import repositorio
 from turnos_bot.cambios.calendario import sincronizar_cambio
-from turnos_bot.compartido import HORARIOS_POR_PAGINA, HORIZONTE_DIAS, a_uuid, pide_cancelar_o_reprogramar
+from turnos_bot.compartido import (
+    HORARIOS_POR_PAGINA,
+    a_uuid,
+    fin_del_horizonte,
+    horizonte_dias,
+    leer_anticipacion_maxima,
+    pide_cancelar_o_reprogramar,
+    supera_anticipacion_maxima,
+    texto_proximos_dias,
+)
 from turnos_bot.consultas import local
 from turnos_bot.consultas.flujo import CB_TURNOS, PREFIJO_CAMBIAR_TURNO, botones_menu
 from turnos_bot.despachador import ContextoMensaje, TurnoDelAviso
@@ -110,8 +119,10 @@ TEXTO_ANTICIPACION = (
     "Ese horario es demasiado pronto: hace falta pedirlo con al menos {minutos} minutos de anticipación."
 )
 TEXTO_SIN_HORARIOS = (
-    "No hay horarios disponibles en los próximos {dias} días para mover tu turno. "
-    "Probá más adelante o comunicate con el negocio."
+    "No hay horarios disponibles en {plazo} para mover tu turno. Probá más adelante o comunicate con el negocio."
+)
+TEXTO_ANTICIPACION_MAXIMA = (
+    "Ese horario queda demasiado lejos: solo se puede mover un turno a una fecha dentro de {plazo}."
 )
 TEXTO_ELEGIR_HORARIO = "Estos son los próximos horarios disponibles para tu turno. Elegí uno:"
 TEXTO_NO_SE_PUDO = "No pude hacer ese cambio. Comunicate con el negocio."
@@ -283,6 +294,19 @@ async def _horarios(
     return None
 
 
+async def _maximo_dias(ctx: ContextoMensaje) -> int | None:
+    """Anticipación máxima del negocio, o `None` tras responder que el negocio no existe.
+
+    Una falla de la base no se responde acá: sale hacia el webhook (503), ver `leer_anticipacion_maxima`.
+    """
+    try:
+        return await leer_anticipacion_maxima(ctx.conn, ctx.tenant_id)
+    except lim.AnticipacionMaximaNoDisponible:
+        ctx.sesion.cambio = None
+        _responder(ctx, TEXTO_NO_SE_PUDO)
+        return None
+
+
 async def _mostrar_horarios(
     ctx: ContextoMensaje,
     cliente: EndCustomer,
@@ -290,13 +314,17 @@ async def _mostrar_horarios(
     turno: repositorio.TurnoPropio,
     prefijo: str = "",
 ) -> None:
+    maximo = await _maximo_dias(ctx)
+    if maximo is None:
+        return
+    dias = horizonte_dias(maximo)
     desde = ahora()
-    huecos = await _horarios(ctx, cliente, turno, Ventana(desde, desde + timedelta(days=HORIZONTE_DIAS)))
+    huecos = await _horarios(ctx, cliente, turno, Ventana(desde, fin_del_horizonte(desde, maximo)))
     if huecos is None:
         return
     if not huecos:
         ctx.sesion.cambio = None
-        _responder(ctx, prefijo + TEXTO_SIN_HORARIOS.format(dias=HORIZONTE_DIAS))
+        _responder(ctx, prefijo + TEXTO_SIN_HORARIOS.format(plazo=texto_proximos_dias(dias)))
         return
     pagina = estado.pagina
     if pagina * HORARIOS_POR_PAGINA >= len(huecos):
@@ -357,6 +385,14 @@ async def _elegir_horario(ctx: ContextoMensaje, cliente: EndCustomer, valor: str
     except (ValueError, OverflowError, OSError):
         _responder(ctx, TEXTO_OPCION_VENCIDA)
         return
+    maximo = await _maximo_dias(ctx)
+    if maximo is None:
+        return
+    if supera_anticipacion_maxima(inicio, ahora(), maximo):
+        await _volver_a_horarios(
+            ctx, cliente, estado, turno, TEXTO_ANTICIPACION_MAXIMA.format(plazo=texto_proximos_dias(maximo))
+        )
+        return
     huecos = await _horarios(ctx, cliente, turno, Ventana(inicio, inicio + (turno.fin - turno.inicio)))
     if huecos is None:
         return
@@ -389,6 +425,14 @@ async def _confirmar_mover(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
         _responder(ctx, TEXTO_OPCION_VENCIDA)
         return
     nuevo_inicio = datetime.fromtimestamp(estado.inicio, UTC)
+    maximo = await _maximo_dias(ctx)
+    if maximo is None:
+        return
+    if supera_anticipacion_maxima(nuevo_inicio, ahora(), maximo):
+        await _volver_a_horarios(
+            ctx, cliente, estado, turno, TEXTO_ANTICIPACION_MAXIMA.format(plazo=texto_proximos_dias(maximo))
+        )
+        return
     await _actuar_como(ctx, cliente)
     try:
         movido = await mover_revalidando(
