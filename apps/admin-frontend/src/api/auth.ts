@@ -12,6 +12,8 @@ export const CODIGO_SIN_ACCESO = "sin_acceso_admin";
 export interface Sesion {
   userId: string;
   aal: Aal;
+  /** Primer factor TOTP verificado de la cuenta; `null` si el backend no devolvió ninguno. */
+  factorMfaId: string | null;
 }
 
 /** `turnstileToken` solo se manda si el captcha está configurado (hay site key); si no, el body queda igual que siempre. */
@@ -66,7 +68,11 @@ function esAal(valor: string): valor is Aal {
 
 function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
   // Un nivel que el panel no conoce no cuenta como verificado con MFA: se trata como aal1.
-  return { userId: r.user_id, aal: esAal(r.aal) ? r.aal : "aal1" };
+  return {
+    userId: r.user_id,
+    aal: esAal(r.aal) ? r.aal : "aal1",
+    factorMfaId: r.factor_mfa_id ? r.factor_mfa_id : null,
+  };
 }
 
 /** Quién soy. Si el access token venció, `solicitar` renueva con el refresh token (cookie) y reintenta una vez. */

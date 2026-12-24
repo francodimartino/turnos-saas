@@ -109,6 +109,7 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
   const [codigo, setCodigo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [vencida, setVencida] = useState(false);
   const enCurso = useRef(false);
   const caja = useRef<HTMLDivElement>(null);
   const campo = useRef<HTMLInputElement>(null);
@@ -137,7 +138,9 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
       setCodigo("");
       alVerificar();
     } catch (err) {
-      setError(mensajeDeErrorLogin(err));
+      // Un 401 que no es "código incorrecto" es la sesión vencida: no se puede seguir sin volver a ingresar.
+      if (err instanceof ErrorApi && err.estado === 401 && err.codigo !== "codigo_invalido") setVencida(true);
+      else setError(mensajeDeErrorLogin(err));
       setCodigo("");
       enCurso.current = false;
       setEnviando(false);
@@ -181,11 +184,12 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
         <p id="detalle-reautenticacion">
           Esta acción es crítica. Escribí el código de 6 dígitos de tu app autenticadora para continuar.
         </p>
-        {factorMfaId === null ? (
+        {factorMfaId === null || vencida ? (
           <>
             <p role="alert">
-              No tenemos el factor de verificación de esta sesión (se pierde al recargar la página). Cerrá sesión y volvé
-              a ingresar para poder hacer esta acción.
+              {vencida
+                ? "La sesión venció. Cerrá sesión y volvé a ingresar para poder hacer esta acción."
+                : "Esta cuenta no tiene un factor de verificación disponible. Cerrá sesión y volvé a ingresar para poder hacer esta acción."}
             </p>
             <div className="acciones">
               <button type="button" onClick={() => void salir()}>
