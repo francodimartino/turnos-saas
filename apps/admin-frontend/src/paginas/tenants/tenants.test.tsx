@@ -139,6 +139,18 @@ describe("alta de tenant", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("owner_nombre inválido");
   });
 
+  it("un 422 con formato viejo (lista) muestra un mensaje genérico y no rompe el formulario", async () => {
+    instalarBackend({
+      ...SESION,
+      "POST /tenants": [{ status: 422, cuerpo: { detail: [{ loc: ["body", "slug"], msg: "inválido" }] } }],
+    });
+    const usuario = userEvent.setup();
+    montarEn("/tenants/nuevo");
+    await completar(usuario);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Revisá los datos ingresados");
+    expect(screen.getByRole("button", { name: "Crear tenant" })).toBeEnabled();
+  });
+
   it("avisa si la invitación quedó pendiente", async () => {
     instalarBackend({
       ...SESION,

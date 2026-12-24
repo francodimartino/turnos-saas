@@ -25,7 +25,7 @@ describe("ErrorApi.reintentarEnSeg", () => {
 });
 
 describe("solicitar: 422 de validación", () => {
-  it("un 422 de dominio conserva su código y su mensaje, sin campos", async () => {
+  it("un 422 de dominio conserva su código y su mensaje", async () => {
     instalarBackend({
       "PATCH /x": [
         {
@@ -38,11 +38,10 @@ describe("solicitar: 422 de validación", () => {
       estado: 422,
       codigo: "parametros_invalidos",
       message: "Los parámetros del pedido no son válidos.",
-      campos: {},
     });
   });
 
-  it("un 422 con otra forma (lista) no se interpreta: mensaje genérico y sin campos", async () => {
+  it("un 422 con otra forma (lista) no se interpreta: mensaje genérico", async () => {
     instalarBackend({
       "PATCH /x": [{ status: 422, cuerpo: { detail: [{ loc: ["body", "a"], msg: "a fuera de rango" }] } }],
     });
@@ -50,8 +49,24 @@ describe("solicitar: 422 de validación", () => {
       estado: 422,
       codigo: "datos_invalidos",
       message: "Revisá los datos ingresados",
-      campos: {},
     });
+  });
+});
+
+describe("solicitar: 422 sin cuerpo JSON válido", () => {
+  it.each([
+    ["vacío", ""],
+    ["no JSON", "<html>error</html>"],
+  ])("un 422 con cuerpo %s da el mensaje genérico y solo lanza ErrorApi", async (_nombre, texto) => {
+    const fetchFalso = vi.fn().mockResolvedValue(new Response(texto, { status: 422 }));
+    vi.stubGlobal("fetch", fetchFalso);
+    try {
+      const error = await solicitar("/x", { metodo: "PATCH", cuerpo: {} }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ErrorApi);
+      expect(error).toMatchObject({ estado: 422, codigo: "datos_invalidos", message: "Revisá los datos ingresados" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

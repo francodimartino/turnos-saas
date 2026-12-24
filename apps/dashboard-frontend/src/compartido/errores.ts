@@ -20,7 +20,6 @@ export const MENSAJE_EN_USO =
 /** Traduce un error de la API a mensajes por campo + un mensaje general. */
 export function erroresDeApi(e: unknown, { reglas = [], porDefecto }: OpcionesErrores = {}): ErroresFormulario {
   if (!(e instanceof ErrorApi)) return { campos: {}, general: "No se pudo completar la operación" };
-  if (Object.keys(e.campos).length > 0) return { campos: { ...e.campos }, general: null };
   if (e.codigo === "valor_invalido") {
     const regla = reglas.find(([patron]) => patron.test(e.message));
     const campo = regla?.[1] ?? porDefecto;
