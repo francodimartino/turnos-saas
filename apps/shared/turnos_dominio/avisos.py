@@ -41,9 +41,10 @@ Funciones (todas reciben la conexión de la transacción, con contexto de tenant
   turno (no es un aviso: sin texto, ficha ni destinatarios). La encola la web de reservas en la transacción del
   cambio; el servicio enviador la procesa leyendo el estado del turno en ese momento. El bot y el dashboard
   sincronizan el calendario ellos mismos, después del COMMIT, y no la usan.
-- `encolar_avisos_liberados(conn, liberados)`: el aviso de vencimiento de cada pending vencido liberado al reservar
-  (bot y dashboard), por `encolar_aviso_segun_canales`; con `pedido_de_envio` se arma el envío inmediato posterior
-  al COMMIT de los que cumplen la regla.
+- `encolar_avisos_liberados(conn, liberados, origen=)`: el aviso de vencimiento de cada pending
+  vencido liberado al reservar (bot y dashboard), por `encolar_aviso_segun_canales`, con el
+  `origen` de la acción; con `pedido_de_envio` se arma el envío inmediato posterior al COMMIT de los que cumplen la
+  regla.
 
 Lo encolado guarda solo el turno (`booking_id` e `inicio`), sin texto ni datos personales. Los textos los arma
 `turnos_negocio.mensaje_aviso_turno` en el servicio enviador (todas las plantillas y canales); el envío inmediato
@@ -362,13 +363,20 @@ class AvisoLiberado:
         return self.destinatario_telegram is not None
 
 
-async def encolar_avisos_liberados(conn: Any, liberados: Sequence[Liberado]) -> tuple[AvisoLiberado, ...]:
+async def encolar_avisos_liberados(
+    conn: Any, liberados: Sequence[Liberado], *, origen: str = ORIGEN_POR_DEFECTO
+) -> tuple[AvisoLiberado, ...]:
     """Encola en el outbox el aviso de vencimiento de cada liberado, en la transacción de `conn`.
 
     Encola para toda ficha vigente con algún canal verificado, sea de chat o solo email.
     `release_expired_pending_overlaps` solo devuelve la ficha (`notify`) si tiene un canal de chat verificado: en
     los demás casos se la busca en el turno. No encola sin ficha, sin canal verificado ni para una ficha anonimizada.
+    `origen` (`bot`, `web` o `panel`; por defecto `web`) es de dónde vino la acción que liberó los horarios y se
+    guarda en cada aviso: con `bot` el aviso no se repite por Telegram si la ficha tiene un email verificado. Un
+    origen desconocido lanza `AvisoInvalido` (`origen_invalido`) aunque no haya liberados.
     """
+    if origen not in ORIGENES_DE_AVISO:
+        raise OrigenDeAvisoInvalido(f"origen de aviso desconocido: {origen!r}")
     encolados: list[AvisoLiberado] = []
     for lib in liberados:
         if lib.starts_at is None:
@@ -382,6 +390,7 @@ async def encolar_avisos_liberados(conn: Any, liberados: Sequence[Liberado]) -> 
             plantilla=PLANTILLA_VENCIMIENTO,
             booking_id=lib.booking_id,
             inicio=lib.starts_at,
+            origen=origen,
         )
         if aviso.outbox_id is not None:
             encolados.append(AvisoLiberado(lib, aviso.outbox_id, cliente, aviso.destinatario_telegram))
