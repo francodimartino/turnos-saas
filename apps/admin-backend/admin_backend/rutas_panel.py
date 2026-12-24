@@ -1,7 +1,8 @@
 """Endpoints del panel: tenants (alta, ficha, ciclo de vida, invitación), `platform_settings` y facturación manual.
 
 Todo exige un platform admin con `aal2` (`deps.sesion`). Las acciones críticas (dar de baja, reactivar, reenviar la
-invitación, que puede cambiar el email del owner, y resetear el TOTP del owner) exigen además un código TOTP verificado
+invitación, que puede cambiar el email del owner, cambiar el slug, editar los settings de la plataforma y resetear el
+TOTP del owner) exigen además un código TOTP verificado
 hace poco (`totp_reciente`, `turnos_sesion/reautenticacion.py`): si no, 403 `reautenticacion_requerida`.
 El `actor_id` de la auditoría es siempre el `user_id` del JWT verificado, nunca algo del body.
 Las operaciones viven en `platform_admin` y corren con el rol Postgres
