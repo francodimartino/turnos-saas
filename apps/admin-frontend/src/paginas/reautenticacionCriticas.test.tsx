@@ -15,7 +15,7 @@ const REAUTENTICACION = {
   cuerpo: { detail: { codigo: "reautenticacion_requerida", mensaje: "Hace falta verificar un código TOTP" } },
 };
 const OK_MFA = { cuerpo: { expira_en: 3600, siguiente_paso: "listo" } };
-const CODIGO_MAL = { status: 401, cuerpo: { detail: { codigo: "codigo_invalido", mensaje: "El código es incorrecto" } } };
+const CODIGO_MAL = { status: 401, cuerpo: { detail: { codigo: "codigo_mfa_invalido", mensaje: "El código es incorrecto" } } };
 const VERIFICAR = "POST /auth/mfa/verificar";
 
 beforeEach(() => {

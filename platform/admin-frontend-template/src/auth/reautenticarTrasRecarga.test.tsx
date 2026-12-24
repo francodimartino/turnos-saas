@@ -21,6 +21,8 @@ function Probador({ accion }: { accion: () => Promise<string> }) {
   const reautenticar = useReautenticar();
   const { estado } = useSesion();
   return (
+    <>
+    <span data-testid="estado-sesion">{estado.estado}</span>
     <button
       type="button"
       disabled={estado.estado !== "activa"}
@@ -34,6 +36,7 @@ function Probador({ accion }: { accion: () => Promise<string> }) {
     >
       Ejecutar
     </button>
+    </>
   );
 }
 
@@ -90,12 +93,13 @@ describe("reautenticar tras recargar la página", () => {
     expect(backend.cuantas("POST /auth/mfa/verificar")).toBe(0);
   });
 
-  it("sesión vencida al verificar: avisa y lleva al ingreso, sin repetir la acción", async () => {
+  it("sesión vencida al verificar: avisa y Cerrar sesión lleva al ingreso, sin repetir la acción", async () => {
     instalarBackend({
       "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })],
       "POST /auth/mfa/verificar": [
-        { status: 401, cuerpo: { detail: { codigo: "sesion_vencida", mensaje: "Sesión vencida" } } },
+        { status: 401, cuerpo: { detail: { codigo: "no_autenticado", mensaje: "Sesión inválida o expirada" } } },
       ],
+      "POST /auth/logout": [{ status: 204 }],
     });
     const accion = vi.fn().mockRejectedValue(pideTotp());
     const usuario = userEvent.setup();
@@ -103,24 +107,72 @@ describe("reautenticar tras recargar la página", () => {
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("La sesión venció");
-    expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeInTheDocument();
     expect(accion).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("estado-sesion")).toHaveTextContent("activa");
+    await usuario.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    await waitFor(() => expect(screen.getByTestId("estado-sesion")).toHaveTextContent("anonima"));
   });
 
-  it("código incorrecto: no repite la acción y conserva el diálogo para reintentar", async () => {
-    instalarBackend({
+  it("código incorrecto: no dice que la sesión venció, deja el campo y un segundo código correcto completa la acción", async () => {
+    const backend = instalarBackend({
       "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })],
       "POST /auth/mfa/verificar": [
-        { status: 401, cuerpo: { detail: { codigo: "codigo_invalido", mensaje: "El código es incorrecto" } } },
+        { status: 401, cuerpo: { detail: { codigo: "codigo_mfa_invalido", mensaje: "El código es incorrecto" } } },
+        OK_MFA,
       ],
     });
-    const accion = vi.fn().mockRejectedValue(pideTotp());
+    const accion = vi.fn().mockRejectedValueOnce(pideTotp()).mockResolvedValueOnce("hecho");
     const usuario = userEvent.setup();
     await usuario.click(await montarTrasRecarga(accion));
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "000000");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("El código es incorrecto");
-    expect(screen.getByRole("button", { name: "Verificar y continuar" })).toBeEnabled();
+    expect(screen.queryByText(/La sesión venció/)).not.toBeInTheDocument();
+    expect(accion).toHaveBeenCalledTimes(1);
+    await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "654321");
+    await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
+    await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "hecho"));
+    expect(backend.cuantas("POST /auth/mfa/verificar")).toBe(2);
+    expect(accion).toHaveBeenCalledTimes(2);
+  });
+
+  describe.each([
+    ["demasiados intentos (429)", { status: 429, cuerpo: { detail: { codigo: "demasiados_intentos", mensaje: "x" } } }],
+    ["servicio de autenticación caído (502)", { status: 502, cuerpo: { detail: { codigo: "auth_no_disponible", mensaje: "No disponible" } } }],
+  ])("otras fallas al verificar: %s", (_nombre, respuesta) => {
+    it("el diálogo sigue abierto con el campo y no se declara la sesión vencida", async () => {
+      instalarBackend({
+        "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })],
+        "POST /auth/mfa/verificar": [respuesta],
+      });
+      const accion = vi.fn().mockRejectedValue(pideTotp());
+      const usuario = userEvent.setup();
+      await usuario.click(await montarTrasRecarga(accion));
+      await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+      await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.queryByText(/La sesión venció/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Código de 6 dígitos")).toBeInTheDocument();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(accion).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("sin conexión al verificar: el diálogo sigue abierto y no se declara la sesión vencida", async () => {
+    instalarBackend({ "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })] });
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", async (e: RequestInfo | URL, init?: RequestInit) => {
+      if (String(e).includes("/auth/mfa/verificar")) throw new TypeError("red caída");
+      return base(e, init);
+    });
+    const accion = vi.fn().mockRejectedValue(pideTotp());
+    const usuario = userEvent.setup();
+    await usuario.click(await montarTrasRecarga(accion));
+    await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+    await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo conectar");
+    expect(screen.queryByText(/La sesión venció/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Código de 6 dígitos")).toBeInTheDocument();
     expect(accion).toHaveBeenCalledTimes(1);
   });
 });

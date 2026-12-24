@@ -138,8 +138,8 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
       setCodigo("");
       alVerificar();
     } catch (err) {
-      // Un 401 que no es "código incorrecto" es la sesión vencida: no se puede seguir sin volver a ingresar.
-      if (err instanceof ErrorApi && err.estado === 401 && err.codigo !== "codigo_invalido") setVencida(true);
+      // Solo `no_autenticado` es la sesión vencida (hay que volver a ingresar); cualquier otro error queda en el formulario.
+      if (err instanceof ErrorApi && err.estado === 401 && err.codigo === "no_autenticado") setVencida(true);
       else setError(mensajeDeErrorLogin(err));
       setCodigo("");
       enCurso.current = false;
