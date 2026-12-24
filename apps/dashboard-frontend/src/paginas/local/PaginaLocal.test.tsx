@@ -227,6 +227,55 @@ describe("PaginaLocal", () => {
       await waitFor(() => expect(campo).toHaveAccessibleDescription(/de 1 a 365 días/));
     });
 
+    it("un valor guardado distinto del default se muestra y no se reenvía si no se toca", async () => {
+      const backend = base({
+        "GET /local/settings": [{ cuerpo: { settings: { ...SETTINGS, booking_max_advance_days: 45 } } }],
+        [PATCH]: () => ({ cuerpo: { settings: SETTINGS } }),
+      });
+      const u = userEvent.setup();
+      montarPantalla(<PaginaLocal />);
+      expect(await screen.findByLabelText(ETIQUETA)).toHaveValue("45");
+      await u.type(screen.getByLabelText("Contacto"), "x");
+      await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+      expect(await screen.findByText("Cambios guardados")).toBeInTheDocument();
+      expect(backend.llamadas.find((l) => l.clave === PATCH)?.cuerpo).toEqual({ settings: { local_contacto: "x" } });
+    });
+
+    it("si la respuesta no trae la clave, el campo muestra 90", async () => {
+      base();
+      montarPantalla(<PaginaLocal />);
+      expect(await screen.findByLabelText(ETIQUETA)).toHaveValue("90");
+    });
+
+    it("un 503 al guardar sale como error general y conserva el valor escrito", async () => {
+      base({ [PATCH]: () => ({ status: 503, cuerpo: { detail: { codigo: "servicio_no_disponible", mensaje: "Servicio no disponible, probá de nuevo" } } }) });
+      const u = userEvent.setup();
+      montarPantalla(<PaginaLocal />);
+      const campo = await screen.findByLabelText(ETIQUETA);
+      await u.clear(campo);
+      await u.type(campo, "120");
+      await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Servicio no disponible");
+      expect(campo).toHaveValue("120");
+    });
+
+    it("con la red caída al guardar sale un error general y conserva el valor escrito", async () => {
+      base({
+        [PATCH]: () => {
+          throw new TypeError("Failed to fetch");
+        },
+      });
+      const u = userEvent.setup();
+      montarPantalla(<PaginaLocal />);
+      const campo = await screen.findByLabelText(ETIQUETA);
+      await u.clear(campo);
+      await u.type(campo, "120");
+      await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(campo).toHaveValue("120");
+      expect(campo).not.toHaveAccessibleDescription(/Failed to fetch/);
+    });
+
     it("el staff que no es owner no ve ni edita el campo", async () => {
       base({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["manage_schedule"] })] });
       montarPantalla(<PaginaLocal />);
