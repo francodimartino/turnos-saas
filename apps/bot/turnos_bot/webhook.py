@@ -28,7 +28,8 @@ aparece uno más corto guardado, el paso 3 lo trata como credencial inválida y 
 
 Base caída o saturada: el pool agotado o una consulta colgada dan 503 `servicio_ocupado`; una base caída o una
 conexión rota, 503 `base_no_disponible`. Los dos llevan `Retry-After: 5`, no dejan marca de deduplicación (la
-transacción se revirtió) y el canal reentrega el update; nunca un 500 por eso.
+transacción se revirtió) y el canal reentrega el update; nunca un 500 por eso. Si falla la lectura de la anticipación
+máxima del negocio la respuesta es igual un 503 con el código `anticipacion_maxima_no_disponible`.
 """
 
 import dataclasses

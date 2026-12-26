@@ -1,0 +1,73 @@
+"""Las constantes que citan los documentos son las del código.
+
+Rango y valor por defecto de la anticipación máxima de reserva, y ventana de reautenticación del segundo factor de
+cada backend. Si alguien cambia el valor en el código y no en el texto (o al revés), este test falla.
+"""
+
+import re
+from pathlib import Path
+
+from admin_backend import config as config_admin
+from dashboard_backend import config as config_dashboard
+from turnos_dominio import settings_tenant as dominio
+from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+MINIMO_ANTICIPACION, MAXIMO_ANTICIPACION = dominio.RANGOS_ENTEROS_SETTINGS[dominio.CLAVE_ANTICIPACION_MAXIMA]
+DEFECTO_ANTICIPACION = dominio.ANTICIPACION_MAXIMA_DEFECTO_DIAS
+
+
+def _texto(ruta: str) -> str:
+    return (RAIZ / ruta).read_text(encoding="utf-8")
+
+
+def _citas(ruta: str, patron: str) -> list[tuple[int, ...]]:
+    """Todos los grupos numéricos de cada coincidencia del patrón; falla si el documento ya no cita nada."""
+    encontradas = [tuple(int(g) for g in m.groups()) for m in re.finditer(patron, _texto(ruta))]
+    assert encontradas, f"{ruta} no cita la constante que busca {patron!r}"
+    return encontradas
+
+
+def test_el_rango_y_el_default_de_la_anticipacion_maxima_son_los_del_codigo():
+    esperado = (MINIMO_ANTICIPACION, MAXIMO_ANTICIPACION, DEFECTO_ANTICIPACION)
+    assert esperado == (1, 365, 90)
+    en_arquitectura = _citas("ARCHITECTURE.md", r"'booking_max_advance_days' \(entero (\d+)-(\d+), default (\d+)")
+    en_web_backend = _citas(
+        "apps/web-backend/README.md", r"`booking_max_advance_days`, de (\d+) a (\d+) días, (\d+) si no la configuró"
+    )
+    assert set(en_arquitectura) == {esperado}
+    assert set(en_web_backend) == {esperado}
+
+
+def test_el_default_de_la_anticipacion_maxima_citado_en_prosa_es_el_del_codigo():
+    patron = r"(?:anticipación máxima[^.\n]{0,120}?|`booking_max_advance_days`[^.\n]{0,40}?)(\d+) días por defecto"
+    for ruta in ("ARCHITECTURE.md", "apps/web-backend/README.md"):
+        assert {c[0] for c in _citas(ruta, patron)} == {DEFECTO_ANTICIPACION}, ruta
+
+
+def test_la_ventana_de_reautenticacion_del_panel_admin_es_la_del_codigo():
+    defecto = REAUTENTICACION_TOTP_DEFECTO_SEG
+    minimo, maximo = config_admin.REAUTENTICACION_TOTP_MIN_SEG, config_admin.REAUTENTICACION_TOTP_MAX_SEG
+    assert (defecto, minimo, maximo) == (300, 30, 1800)
+    assert set(_citas("ARCHITECTURE.md", r"`REAUTENTICACION_TOTP_SEG` \((\d+) por defecto; de (\d+) a (\d+)\)")) == {
+        (defecto, minimo, maximo)
+    }
+    assert set(
+        _citas("apps/admin-backend/README.md", r"\| `REAUTENTICACION_TOTP_SEG` \| (\d+) \|[^|]*\(de (\d+) a (\d+);")
+    ) == {(defecto, minimo, maximo)}
+    assert set(_citas("docs/deploy.md", r"resetear el TOTP del owner \(entre (\d+) y (\d+)\)")) == {(minimo, maximo)}
+
+
+def test_la_ventana_de_reautenticacion_del_dashboard_es_la_del_codigo():
+    defecto = REAUTENTICACION_TOTP_DEFECTO_SEG
+    minimo, maximo = config_dashboard.REAUTENTICACION_TOTP_MIN_SEG, config_dashboard.REAUTENTICACION_TOTP_MAX_SEG
+    assert (defecto, minimo, maximo) == (300, 30, 43200)
+    assert set(
+        _citas("ARCHITECTURE.md", r"ventana de (\d+) s por defecto, `REAUTENTICACION_TOTP_SEG`, entre (\d+) y (\d+)")
+    ) == {(defecto, minimo, maximo)}
+    assert set(
+        _citas("apps/dashboard-backend/README.md", r"\| `REAUTENTICACION_TOTP_SEG` \| (\d+) \|[^|]*\(de (\d+) a (\d+);")
+    ) == {(defecto, minimo, maximo)}
+    assert set(_citas("docs/deploy.md", r"cambiar la propia contraseña \(entre (\d+) y (\d+)\)")) == {(minimo, maximo)}
+    assert set(_citas("docs/deploy.md", r"(\d+) por defecto; fuera de rango el servicio no arranca")) == {(defecto,)}
