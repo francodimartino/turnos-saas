@@ -10,7 +10,10 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import Any
+
+from turnos_negocio import ZONA_HORARIA
 
 from turnos_dominio.settings_tenant import (
     ANTICIPACION_MAXIMA_DEFECTO_DIAS,
@@ -96,6 +99,21 @@ async def anticipacion_maxima_dias(conn: Any, tenant_id: uuid.UUID) -> int:
     if fila is None:
         raise AnticipacionMaximaNoDisponible(CODIGO_NEGOCIO_INEXISTENTE)
     return interpretar(fila[0], ANTICIPACION_MAXIMA_DIAS)
+
+
+def ultimo_dia_reservable(hoy: date, dias: int) -> date:
+    """Último día (del calendario del negocio) en que se puede reservar o mover un turno: hoy + `dias`."""
+    return hoy + timedelta(days=dias)
+
+
+def supera_anticipacion_maxima(inicio: datetime, ahora: datetime, dias: int) -> bool:
+    """El turno queda en un día posterior al último reservable (`ultimo_dia_reservable`).
+
+    Única regla de este borde, para el bot y la web: se compara por día del calendario del negocio, no por instante.
+    Todo el último día se acepta, a cualquier hora; el primer instante del día siguiente se rechaza.
+    """
+    hoy = ahora.astimezone(ZONA_HORARIA).date()
+    return inicio.astimezone(ZONA_HORARIA).date() > ultimo_dia_reservable(hoy, dias)
 
 
 class ReservaRechazada(Exception):

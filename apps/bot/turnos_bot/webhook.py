@@ -56,10 +56,12 @@ from platform_notifications import (
 from platform_secrets import AccesoSecretoDenegado, Secreto, crear_almacen
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, cuerpo_servicio_ocupado, tenant_tx
 from turnos_dominio import encolar_aviso_segun_canales
+from turnos_dominio import limites as lim
 from turnos_http import cuerpo_error
 from turnos_observabilidad import contexto_log
 
 from turnos_bot import eventos
+from turnos_bot.compartido import falla_de_la_base
 from turnos_bot.despachador import ContextoMensaje, Despachador, Recursos, Respuesta
 from turnos_bot.modelo_sesion import SesionBot
 from turnos_bot.sesiones import borrar_sesion, guardar_sesion, leer_sesion
@@ -296,6 +298,17 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
         logger.warning("servicio_ocupado: %s", type(error).__name__)
         eventos.fallo_integracion(None, "base_de_datos", "servicio_ocupado")
         return JSONResponse(cuerpo_servicio_ocupado(), status_code=503, headers={"Retry-After": "5"})
+    except lim.AnticipacionMaximaNoDisponible as error:
+        if not falla_de_la_base(error):
+            raise  # no se espera: el flujo responde "negocio inexistente" sin salir de la transacción
+        # Falló la lectura del límite (la transacción quedó abortada, no se contesta por chat): 503 reintentable.
+        logger.warning("anticipacion_maxima_no_disponible", extra={"error_tipo": type(error.__cause__).__name__})
+        eventos.fallo_integracion(None, "base_de_datos", "no_disponible")
+        return JSONResponse(
+            cuerpo_error(lim.CODIGO_ANTICIPACION_NO_DISPONIBLE, MENSAJE_BASE_NO_DISPONIBLE),
+            status_code=503,
+            headers={"Retry-After": "5"},
+        )
     except ERRORES_BASE_NO_DISPONIBLE as error:
         logger.warning(
             "base_no_disponible",

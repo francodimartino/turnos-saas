@@ -43,3 +43,20 @@ async def test_un_error_de_programacion_sigue_siendo_500_para_que_el_canal_reint
     r = await cliente.post(RUTA, json=update(), headers={CABECERA: datos_bot[1]})
     assert r.status_code == 500
     assert json.loads(r.text) == {"detail": "error interno"}
+
+
+async def test_una_falla_al_leer_la_anticipacion_maxima_da_503_con_retry_after_y_nunca_500(pool, datos_bot):
+    from turnos_dominio import limites
+
+    async def handler(ctx):
+        falla = limites.AnticipacionMaximaNoDisponible(limites.CODIGO_ANTICIPACION_NO_DISPONIBLE)
+        falla.__cause__ = RuntimeError("detalle interno de la consulta")
+        raise falla
+
+    cliente, telegram = montar(pool, [handler])
+    r = await cliente.post(RUTA, json=update(), headers={CABECERA: datos_bot[1]})
+    assert r.status_code == 503
+    assert r.headers["retry-after"] == "5"
+    assert r.json()["detail"]["codigo"] == limites.CODIGO_ANTICIPACION_NO_DISPONIBLE
+    assert "detalle interno" not in r.text
+    assert pool.marcas == set() and telegram.llamadas == []

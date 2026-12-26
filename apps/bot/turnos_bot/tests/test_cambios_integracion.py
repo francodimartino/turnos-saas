@@ -885,3 +885,91 @@ async def test_los_errores_de_la_politica_no_quedan_tapados_por_el_horario_que_y
     a, bot, antes, llamadas = await _confirmando_tras(pool_bot, db_superuser, locales, "5008", plazo_corto_y_bloqueo)
     assert "ya no se puede mover" in textos(llamadas) and flujo.TEXTO_HORARIO_NO_DISPONIBLE not in textos(llamadas)
     await _sin_cambios(db_superuser, a, antes)
+
+
+# --- anticipación máxima del negocio al mover -------------------------------------------------------------------
+
+
+async def test_mover_respeta_la_anticipacion_maxima_de_cada_negocio(pool_bot, db_superuser, locales):
+    (a, la), (b, lb) = locales
+    await base._settings(db_superuser, a.tenant_id, booking_max_advance_days=2)
+    await base._settings(db_superuser, b.tenant_id, booking_max_advance_days=5)
+    bot = Bot(pool_bot)
+    await bot.alta(a, "4041", TEL_1)
+    await bot.alta(b, "4042", TEL_2)
+    inicio, _ = _dia_de_atencion()  # dentro de 3 días
+    turno_a = await _sembrar_turno(db_superuser, a, la, "4041", la.s_auto, inicio)
+    turno_b = await _sembrar_turno(db_superuser, b, lb, "4042", lb.s_auto, inicio)
+    antes_a = await bookings(db_superuser, a.tenant_id)
+    try:
+        # Con 2 días el único día de atención queda afuera: no hay nada para ofrecer ni para forjar.
+        sin_horarios = await bot.boton(a, "4041", f"cam:m:{turno_a}")
+        assert "en los próximos 2 días" in textos(sin_horarios)
+        assert not any(d.startswith("cam:h:") for d in botones(sin_horarios))
+        await _sin_cambios(db_superuser, a, antes_a)
+
+        # Con 5 días sí se ofrece y se mueve.
+        _, epoch = await _elegir_horario(bot, b, "4042", turno_b)
+        await bot.boton(b, "4042", f"cam:h:{epoch}")
+        movido = await bot.boton(b, "4042", "cam:ok")
+        assert "Listo, moví tu turno" in textos(movido)
+    finally:
+        await db_superuser.execute(
+            "delete from public.notification_outbox where tenant_id = any($1::uuid[])", [a.tenant_id, b.tenant_id]
+        )
+
+
+async def test_un_limite_que_baja_antes_de_confirmar_el_movimiento_no_mueve_el_turno(pool_bot, db_superuser, locales):
+    (a, la), _ = locales
+    await base._settings(db_superuser, a.tenant_id, booking_max_advance_days=5)
+    bot = Bot(pool_bot)
+    await bot.alta(a, "4043", TEL_1)
+    inicio, _ = _dia_de_atencion()
+    turno = await _sembrar_turno(db_superuser, a, la, "4043", la.s_auto, inicio)
+    antes = await bookings(db_superuser, a.tenant_id)
+    try:
+        _, epoch = await _elegir_horario(bot, a, "4043", turno)
+        await bot.boton(a, "4043", f"cam:h:{epoch}")
+        await base._settings(db_superuser, a.tenant_id, booking_max_advance_days=2)
+        rechazo = await bot.boton(a, "4043", "cam:ok")
+        assert "dentro de los próximos 2 días" in textos(rechazo)
+        await _sin_cambios(db_superuser, a, antes)
+    finally:
+        await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", a.tenant_id)
+
+
+@pytest.mark.parametrize("caso", list(base.LECTURAS_QUE_FALLAN))
+@pytest.mark.parametrize("paso", ["abrir", "confirmar"])
+async def test_una_lectura_del_limite_que_falla_en_postgres_al_mover_no_mueve_nada_y_se_reintenta(
+    pool_bot, db_superuser, locales, monkeypatch, paso, caso
+):
+    from turnos_dominio import limites
+
+    (a, la), _ = locales
+    bot = Bot(pool_bot)
+    await bot.alta(a, "4044", TEL_1)
+    inicio, _ = _dia_de_atencion()
+    turno = await _sembrar_turno(db_superuser, a, la, "4044", la.s_auto, inicio)
+    antes = await bookings(db_superuser, a.tenant_id)
+    if paso == "abrir":
+        dato = f"cam:m:{turno}"
+    else:
+        _, epoch = await _elegir_horario(bot, a, "4044", turno)
+        await bot.boton(a, "4044", f"cam:h:{epoch}")
+        dato = "cam:ok"
+    update_id = next(base._contador)
+    try:
+        with monkeypatch.context() as parche:
+            sql, estado = base.LECTURAS_QUE_FALLAN[caso]
+            parche.setattr(limites, "SQL_ANTICIPACION_MAXIMA", sql)
+            respuesta = await base._boton_con_estado(bot, a, "4044", dato, update_id)
+        assert respuesta.status_code == estado
+        assert ("retry-after" in respuesta.headers) == (estado == 503)
+        await _sin_cambios(db_superuser, a, antes)  # ni cambio, ni auditoría, ni aviso al negocio
+        assert await _outbox(db_superuser, a.tenant_id, "cliente") == []
+
+        # la marca de deduplicación se revirtió: la misma entrega se reprocesa sin el problema
+        reintento = await base._boton_con_estado(bot, a, "4044", dato, update_id)
+        assert reintento.status_code == 200
+    finally:
+        await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", a.tenant_id)

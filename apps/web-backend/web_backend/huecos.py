@@ -17,6 +17,7 @@ from turnos_dominio.limites import (
     AnticipacionMaximaNoDisponible,
     anticipacion_maxima_dias,
     interpretar,
+    ultimo_dia_reservable,
 )
 from turnos_negocio import ZONA_HORARIA
 
@@ -152,7 +153,7 @@ def ventana_del_dia(dia: date) -> Ventana:
 
 def acotar_rango(desde: date, hasta: date, hoy: date, dias_maximos: int) -> RangoAcotado:
     """Recorta el rango al último día consultable (hoy + `dias_maximos`); si el pedido empieza después, no hay rango."""
-    ultima = hoy + timedelta(days=dias_maximos)
+    ultima = ultimo_dia_reservable(hoy, dias_maximos)
     if desde > ultima:
         return RangoAcotado(None, True, ultima)
     hasta = min(hasta, ultima)

@@ -372,9 +372,7 @@ async def _exigir_horario_libre(
 def _exigir_dentro_de_los_limites(inicio: datetime, limites: LimitesReserva, ahora: datetime) -> None:
     if inicio < ahora + timedelta(minutes=limites.anticipacion_minutos) or inicio <= ahora:
         raise AnticipacionInsuficiente
-    if inicio.astimezone(ZONA_HORARIA).date() > ahora.astimezone(ZONA_HORARIA).date() + timedelta(
-        days=limites.anticipacion_maxima_dias
-    ):
+    if lim.supera_anticipacion_maxima(inicio, ahora, limites.anticipacion_maxima_dias):
         raise FechaFueraDeRango(limites.anticipacion_maxima_dias)
 
 
