@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { solicitar } from "../api/cliente";
 import { instalarBackend, sesionDe } from "../test/falsoBackend";
 import { montarEn } from "../test/montar";
 
@@ -53,6 +54,19 @@ describe("cerrar sesión desde el diálogo de reautenticación", () => {
     await usuario.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Cerrar sesión" }));
     expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await usuario.type(screen.getByLabelText("Email"), "a@b.com");
+    expect(screen.getByLabelText("Email")).toHaveValue("a@b.com");
+  });
+
+  it("refresh fallido con el diálogo abierto: se cierra solo y deja usar el ingreso", async () => {
+    const usuario = await abrirDialogo("factor-1", {
+      "GET /settings": [{ cuerpo: { [CLAVE]: 90 } }, { status: 401 }],
+      "POST /auth/refrescar": [{ status: 401 }],
+    });
+    await solicitar("/settings").catch(() => undefined);
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.querySelector(".dialogo-fondo")).toBeNull();
     await usuario.type(screen.getByLabelText("Email"), "a@b.com");
     expect(screen.getByLabelText("Email")).toHaveValue("a@b.com");
   });

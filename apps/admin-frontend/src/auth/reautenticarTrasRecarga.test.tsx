@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ErrorApi } from "../api/cliente";
+import { ErrorApi, solicitar } from "../api/cliente";
 import { instalarBackend, sesionDe } from "../test/falsoBackend";
 import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
 import { ProveedorSesion, useSesion } from "./SesionContext";
@@ -173,6 +173,24 @@ describe("reautenticar tras recargar la página", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo conectar");
     expect(screen.queryByText(/La sesión venció/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Código de 6 dígitos")).toBeInTheDocument();
+    expect(accion).toHaveBeenCalledTimes(1);
+  });
+
+  it("refresh fallido con el diálogo abierto: la acción se rechaza con AccionCancelada y no queda diálogo", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })],
+      "GET /settings": [{ status: 401 }],
+      "POST /auth/refrescar": [{ status: 401 }],
+    });
+    const accion = vi.fn().mockRejectedValue(pideTotp());
+    const usuario = userEvent.setup();
+    await usuario.click(await montarTrasRecarga(accion));
+    await screen.findByRole("dialog");
+    await solicitar("/settings").catch(() => undefined);
+    await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.querySelector(".dialogo-fondo")).toBeNull();
+    expect(screen.getByTestId("estado-sesion")).toHaveTextContent("anonima");
     expect(accion).toHaveBeenCalledTimes(1);
   });
 });
