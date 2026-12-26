@@ -10,16 +10,17 @@ Login, MFA (enrolar y verificar), refrescar, logout y sesión los define una sol
     queda un log de error sin datos y el flujo sigue.
   - A las acciones compartidas suma `auth_login_failed` (un login rechazado por Supabase o de una cuenta que no es
     admin): actor ausente y solo un código en la metadata, nunca email, IP, contraseña ni token.
-  - `GET /auth/sesion` devuelve user_id y aal.
+  - `GET /auth/sesion` devuelve user_id, aal y `factor_mfa_id` (el factor TOTP verificado del usuario, o null si no
+    tiene; se consulta a Supabase con el token de la propia sesión). Sirve para pedir un TOTP reciente tras recargar.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 from typing import Any
 
 from platform_audit import registrar
-from platform_auth import VerificadorJWT
+from platform_auth import VerificadorJWT, extraer_bearer
 from platform_tenancy import admin_tx
 from turnos_proteccion_login import LimitadorIntentos, VerificadorTurnstile
 from turnos_sesion import ServiciosAuth, sesion_de_app
@@ -32,10 +33,16 @@ NOMBRE_TOTP = "Turnos Admin"
 AUDIT_LOGIN_FALLIDO = "auth_login_failed"
 
 
-async def _cuerpo_sesion(request: Any) -> dict[str, Any]:
-    async with aclosing(sesion_de_app(request)) as generador:
-        s = await anext(generador)
-    return {"user_id": str(s.user_id), "aal": s.aal}
+def _armar_cuerpo_sesion(cliente: ClienteSupabaseAuth) -> Callable[[Any], Awaitable[dict[str, Any]]]:
+    async def cuerpo_sesion(request: Any) -> dict[str, Any]:
+        async with aclosing(sesion_de_app(request)) as generador:
+            s = await anext(generador)
+        # Con la sesión ya validada, el token es el de la propia sesión (la cookie se pasa a `Authorization`). Si
+        # Supabase no contesta o el token venció, el error de Supabase Auth se traduce a su código (401/502).
+        factores = await cliente.factores_verificados(extraer_bearer(request.headers.get("authorization")))
+        return {"user_id": str(s.user_id), "aal": s.aal, "factor_mfa_id": factores[0] if factores else None}
+
+    return cuerpo_sesion
 
 
 def servicios_auth(
@@ -76,6 +83,6 @@ def servicios_auth(
         tiene_acceso=lambda identidad: identidad.is_platform_admin,
         exige_mfa=lambda identidad: True,
         auditar=auditar,
-        cuerpo_sesion=_cuerpo_sesion,
+        cuerpo_sesion=_armar_cuerpo_sesion(cliente),
         login_fallido=login_fallido,
     )

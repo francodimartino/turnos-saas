@@ -314,7 +314,7 @@ async def crear(conn: Any, tenant_id: uuid.UUID, datos: AltaTurno) -> CambioConf
         raise HorarioOcupado
     await registrar(conn, "booking_created", "bookings", creado.id, {"a": "confirmed"})
     # Los avisos a los liberados se encolan en esta misma transacción (rollback: no quedan).
-    avisos = await encolar_avisos_liberados(conn, creado.liberados)
+    avisos = await encolar_avisos_liberados(conn, creado.liberados, origen="panel")
     fila = await _cargar(conn, tenant_id, creado.id)
     return CambioConfirmado(
         fila, "confirmed", fila["start_at"], fila["end_at"], sincronizar=True, plantilla=None, liberados=avisos
@@ -383,7 +383,7 @@ async def mover(conn: Any, sesion: SesionDashboard, turno_id: uuid.UUID, datos: 
         {"start_at_anterior": fila["start_at"].isoformat(), "start_at_nuevo": inicio.isoformat()},
     )
     aviso = await encolar_aviso_del_turno(conn, fila, "turno_movido", inicio)  # misma transacción del cambio
-    avisos = await encolar_avisos_liberados(conn, liberados)
+    avisos = await encolar_avisos_liberados(conn, liberados, origen="panel")
     return CambioConfirmado(
         fila, "confirmed", inicio, fin, sincronizar=True, plantilla="turno_movido", aviso=aviso, liberados=avisos
     )

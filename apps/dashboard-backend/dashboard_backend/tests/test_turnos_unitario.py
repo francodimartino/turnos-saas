@@ -1174,3 +1174,23 @@ async def test_sin_integracion_el_aviso_al_liberado_queda_failed_y_el_alta_igual
     assert not bot.mensajes
     cierres = [a for _, a in _outbox(conn, "complete_notification_outbox")]
     assert [c[1] for c in cierres] == ["failed"] and cierres[0][2] == "sin_integracion"
+
+
+async def test_el_aviso_al_liberado_de_un_alta_del_panel_lleva_origen_panel():
+    app, conn, _, _ = app_turnos()
+    _alta_ok(conn)
+    conn.vencidos_liberables = [vencido_liberable(TENANT)]
+    r = await http(app).post("/turnos", json=_cuerpo_alta(), headers=_h())
+    assert r.status_code == 201, r.text
+    ((_, args),) = _avisos_de_vencimiento(conn)
+    assert args[5] == "panel"
+
+
+async def test_el_aviso_al_liberado_de_un_movimiento_del_panel_lleva_origen_panel():
+    app, conn, _, _ = app_turnos()
+    fila = _turno(conn, status="confirmed", pending_expires_at=None)
+    conn.vencidos_liberables = [vencido_liberable(TENANT)]
+    r = await http(app).post(f"/turnos/{fila['id']}/mover", json={"start_at": NUEVO_INICIO.isoformat()}, headers=_h())
+    assert r.status_code == 200, r.text
+    ((_, args),) = _avisos_de_vencimiento(conn)
+    assert args[5] == "panel"

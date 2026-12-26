@@ -61,6 +61,8 @@ UTC = timezone.utc  # noqa: UP017
 _T = TypeVar("_T")
 
 CanalDelCambio = Literal["bot", "web", "staff"]
+# Origen del aviso (`notification_outbox.origen`) según el canal que hizo el cambio: el personal actúa desde el panel.
+_ORIGEN_DEL_CANAL: dict[str, str] = {"bot": "bot", "web": "web", "staff": "panel"}
 ResultadoMovimiento = Literal["movido", "pendiente_de_aprobacion"]
 NombreSavepoint = Literal["cancelar_cliente", "mover_cliente", "resolver_cambio"]
 
@@ -401,7 +403,7 @@ async def _mover(
             await _auditar(
                 conn, "booking_moved_by_customer", booking_id, canal, inicio=fila["inicio"], inicio_nuevo=nuevo_inicio
             )
-        avisos = await encolar_avisos_liberados(conn, liberados)
+        avisos = await encolar_avisos_liberados(conn, liberados, origen=_ORIGEN_DEL_CANAL[canal])
     return replace(movido, liberados=avisos)
 
 

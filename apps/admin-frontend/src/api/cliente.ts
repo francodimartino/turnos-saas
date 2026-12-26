@@ -9,8 +9,6 @@
 export class ErrorApi extends Error {
   readonly estado: number;
   readonly codigo: string;
-  /** Errores de validación de forma (422 de FastAPI) por nombre de campo del cuerpo. Vacío si no aplica. */
-  readonly campos: Readonly<Record<string, string>>;
   /** Segundos que indicó el header `Retry-After` (429). `null` si no vino o no es un número. */
   readonly reintentarEnSeg: number | null;
 
@@ -18,14 +16,12 @@ export class ErrorApi extends Error {
     estado: number,
     codigo: string,
     mensaje: string,
-    campos: Record<string, string> = {},
     reintentarEnSeg: number | null = null,
   ) {
     super(mensaje);
     this.name = "ErrorApi";
     this.estado = estado;
     this.codigo = codigo;
-    this.campos = campos;
     this.reintentarEnSeg = reintentarEnSeg;
   }
 }
@@ -42,17 +38,15 @@ function esObjeto(v: unknown): v is Record<string, unknown> {
 }
 
 async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
-  let codigo = "error_desconocido";
-  let mensaje = "No se pudo completar la operación";
+  const esValidacion = r.status === 422;
+  let codigo = esValidacion ? "datos_invalidos" : "error_desconocido";
+  let mensaje = esValidacion ? "Revisá los datos ingresados" : "No se pudo completar la operación";
   try {
     const cuerpo: unknown = await r.json();
     const detalle = esObjeto(cuerpo) ? cuerpo["detail"] : undefined;
     if (esObjeto(detalle) && !Array.isArray(detalle)) {
       if (typeof detalle["codigo"] === "string") codigo = detalle["codigo"];
       if (typeof detalle["mensaje"] === "string") mensaje = detalle["mensaje"];
-    } else if (r.status === 422) {
-      codigo = "datos_invalidos";
-      mensaje = "Revisá los datos ingresados";
     }
   } catch {
     // Cuerpo vacío o no JSON: se queda con el mensaje genérico.
@@ -60,7 +54,7 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
   const cabecera = r.headers.get("Retry-After");
   const espera = Number(cabecera);
   const reintentarEnSeg = cabecera !== null && Number.isFinite(espera) && espera > 0 ? espera : null;
-  return new ErrorApi(r.status, codigo, mensaje, {}, reintentarEnSeg);
+  return new ErrorApi(r.status, codigo, mensaje, reintentarEnSeg);
 }
 
 /** Rutas de `/auth/` que sí renuevan ante un 401: el resto (login, MFA, invitación, logout, refrescar) no. */

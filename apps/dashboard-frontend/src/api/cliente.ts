@@ -9,8 +9,6 @@
 export class ErrorApi extends Error {
   readonly estado: number;
   readonly codigo: string;
-  /** Mensajes por nombre de campo, para quien arme un `ErrorApi` a mano; el backend ya no los manda (vacío). */
-  readonly campos: Readonly<Record<string, string>>;
   /** Campos extra del `detail` del backend (por ejemplo `cliente_id` de un 409 `cliente_duplicado`). */
   readonly detalle: Readonly<Record<string, unknown>>;
   /** Segundos que indicó el header `Retry-After` (429). `null` si no vino o no es un número. */
@@ -20,7 +18,6 @@ export class ErrorApi extends Error {
     estado: number,
     codigo: string,
     mensaje: string,
-    campos: Record<string, string> = {},
     detalle: Record<string, unknown> = {},
     reintentarEnSeg: number | null = null,
   ) {
@@ -28,7 +25,6 @@ export class ErrorApi extends Error {
     this.name = "ErrorApi";
     this.estado = estado;
     this.codigo = codigo;
-    this.campos = campos;
     this.detalle = detalle;
     this.reintentarEnSeg = reintentarEnSeg;
   }
@@ -48,8 +44,9 @@ function esObjeto(v: unknown): v is Record<string, unknown> {
 }
 
 async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
-  let codigo = "error_desconocido";
-  let mensaje = "No se pudo completar la operación";
+  const esValidacion = r.status === 422;
+  let codigo = esValidacion ? "datos_invalidos" : "error_desconocido";
+  let mensaje = esValidacion ? "Revisá los datos ingresados" : "No se pudo completar la operación";
   let detalleExtra: Record<string, unknown> = {};
   try {
     const cuerpo: unknown = await r.json();
@@ -58,9 +55,6 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
       if (typeof detalle["codigo"] === "string") codigo = detalle["codigo"];
       if (typeof detalle["mensaje"] === "string") mensaje = detalle["mensaje"];
       detalleExtra = { ...detalle };
-    } else if (r.status === 422) {
-      codigo = "datos_invalidos";
-      mensaje = "Revisá los datos ingresados";
     }
   } catch {
     // Cuerpo vacío o no JSON: se queda con el mensaje genérico.
@@ -68,7 +62,7 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
   const cabecera = r.headers.get("Retry-After");
   const espera = Number(cabecera);
   const reintentarEnSeg = cabecera !== null && Number.isFinite(espera) && espera > 0 ? espera : null;
-  return new ErrorApi(r.status, codigo, mensaje, {}, detalleExtra, reintentarEnSeg);
+  return new ErrorApi(r.status, codigo, mensaje, detalleExtra, reintentarEnSeg);
 }
 
 /** Rutas de `/auth/` que sí renuevan ante un 401: el resto (login, MFA, invitación, logout, refrescar) no. */

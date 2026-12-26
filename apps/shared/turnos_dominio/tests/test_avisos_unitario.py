@@ -339,3 +339,64 @@ async def test_segun_canales_con_origen_invalido_falla_antes_de_encolar():
             origen="otro",
         )
     assert error.value.codigo == "origen_invalido" and conn.llamadas == []
+
+
+# --- origen de la acción en los avisos de turnos liberados ---------------------------------------------------------
+
+
+async def test_los_liberados_sin_origen_se_encolan_como_web():
+    lib = liberado()
+    conn = ConnOutbox({lib.end_customer_id: TELEGRAM_Y_EMAIL})
+    await avisos.encolar_avisos_liberados(conn, [lib])
+    assert conn.llamadas[0][5] == "web"
+
+
+@pytest.mark.parametrize("origen", ["bot", "web", "panel"])
+async def test_los_liberados_pasan_el_origen_a_cada_aviso(origen):
+    uno, otro = liberado(), liberado()
+    conn = ConnOutbox({uno.end_customer_id: SOLO_TELEGRAM, otro.end_customer_id: SOLO_TELEGRAM})
+    encolados = await avisos.encolar_avisos_liberados(conn, [uno, otro], origen=origen)
+    assert len(encolados) == 2 and [ll[5] for ll in conn.llamadas] == [origen, origen]
+
+
+async def test_liberado_con_telegram_y_email_y_origen_bot_no_se_repite_por_telegram():
+    lib = liberado()
+    conn = ConnOutbox({lib.end_customer_id: TELEGRAM_Y_EMAIL})
+    (aviso,) = await avisos.encolar_avisos_liberados(conn, [lib], origen="bot")
+    assert conn.llamadas[0][5] == "bot" and conn.llamadas[0][4] == 0
+    assert not aviso.envio_inmediato and aviso.destinatario_telegram is None
+
+
+async def test_liberado_de_ficha_solo_telegram_con_origen_bot_conserva_el_envio_inmediato():
+    lib = liberado()
+    conn = ConnOutbox({lib.end_customer_id: SOLO_TELEGRAM})
+    (aviso,) = await avisos.encolar_avisos_liberados(conn, [lib], origen="bot")
+    assert aviso.envio_inmediato and aviso.destinatario_telegram == CHAT
+
+
+@pytest.mark.parametrize("origen", ["otro", "", "BOT", "bot "])
+async def test_los_liberados_con_origen_invalido_fallan_antes_de_encolar(origen):
+    lib = liberado()
+    conn = ConnOutbox({lib.end_customer_id: SOLO_TELEGRAM})
+    with pytest.raises(avisos.AvisoInvalido) as error:
+        await avisos.encolar_avisos_liberados(conn, [lib], origen=origen)
+    assert error.value.codigo == "origen_invalido" and conn.llamadas == []
+
+
+async def test_los_liberados_con_origen_invalido_fallan_aunque_la_lista_este_vacia():
+    with pytest.raises(avisos.AvisoInvalido) as error:
+        await avisos.encolar_avisos_liberados(ConnOutbox(), [], origen="otro")
+    assert error.value.codigo == "origen_invalido"
+
+
+async def test_sin_liberados_no_encola_nada_con_ningun_origen():
+    conn = ConnOutbox()
+    assert await avisos.encolar_avisos_liberados(conn, [], origen="bot") == ()
+    assert conn.llamadas == []
+
+
+async def test_el_mismo_turno_liberado_dos_veces_encola_dos_filas_con_el_mismo_origen():
+    lib = liberado()
+    conn = ConnOutbox({lib.end_customer_id: SOLO_TELEGRAM})
+    encolados = await avisos.encolar_avisos_liberados(conn, [lib, lib], origen="panel")
+    assert len(encolados) == 2 and {ll[5] for ll in conn.llamadas} == {"panel"}

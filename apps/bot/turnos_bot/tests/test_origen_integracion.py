@@ -6,6 +6,7 @@ Una ficha que solo tiene Telegram sigue recibiendo su aviso por Telegram. Telegr
 """
 
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -143,3 +144,65 @@ async def test_el_aviso_de_la_accion_del_bot_de_un_negocio_no_cambia_los_de_otro
         assert await _avisos_al_cliente(db_superuser, b.tenant_id) == []
     finally:
         await _limpiar_outbox(db_superuser, [a.tenant_id, b.tenant_id])
+
+
+# --- el aviso de vencimiento al cliente cuyo turno pendiente se libera ---------------------------------------------
+
+
+async def _liberar_desde_el_bot(pool_bot, db, e, la, accion: str, dueno: str, actor: str) -> None:
+    """El cliente `actor` reserva o mueve un turno sobre el horario de un pendiente vencido de `dueno`."""
+    bot = Bot(pool_bot)
+    inicio, _ = base._dia_de_atencion()
+    if accion == "reservar":
+        await base._pendiente_de(db, e, la, dueno, inicio, timedelta(minutes=-5))
+        await base.hasta_confirmar(bot, e, actor, la.s_auto, la.profesional, inicio)
+        await bot.boton(e, actor, "rsv:ok")
+        return
+    turno = await cambios._sembrar_turno(db, e, la, actor, la.s_auto, inicio)
+    _, epoch = await cambios._elegir_horario(bot, e, actor, turno)
+    nuevo = datetime.fromtimestamp(epoch, timezone.utc)  # noqa: UP017
+    await base._pendiente_de(db, e, la, dueno, nuevo, timedelta(minutes=-5))
+    await bot.boton(e, actor, f"cam:h:{epoch}")
+    await bot.boton(e, actor, "cam:ok")
+
+
+async def _aviso_de_vencimiento(db, tenant_id):
+    filas = [f for f in await _avisos_al_cliente(db, tenant_id) if f["template"] == "turno_vencido"]
+    assert len(filas) == 1
+    return filas[0]
+
+
+@pytest.mark.parametrize("accion", ["reservar", "mover"])
+async def test_el_aviso_al_liberado_por_el_bot_lleva_origen_bot_y_con_email_no_se_repite_por_telegram(
+    pool_bot, db_superuser, conectar_como, locales, accion
+):
+    (a, la), _ = locales
+    try:
+        bot = Bot(pool_bot)
+        await bot.alta(a, "6101", TEL_1)
+        await bot.alta(a, "6102", base.TEL_2)
+        await _agregar_email(db_superuser, a, "6101")
+        await _liberar_desde_el_bot(pool_bot, db_superuser, a, la, accion, "6101", "6102")
+
+        aviso = await _aviso_de_vencimiento(db_superuser, a.tenant_id)
+        assert aviso["origen"] == "bot" and aviso["status"] == "pending"
+        assert await _canales_de_envio(conectar_como, a.tenant_id, aviso["id"]) == ["email"]
+    finally:
+        await _limpiar_outbox(db_superuser, [a.tenant_id])
+
+
+@pytest.mark.parametrize("accion", ["reservar", "mover"])
+async def test_el_aviso_al_liberado_por_el_bot_con_solo_telegram_igual_se_envia_por_telegram(
+    pool_bot, db_superuser, locales, accion
+):
+    (a, la), _ = locales
+    try:
+        bot = Bot(pool_bot)
+        await bot.alta(a, "6103", TEL_1)
+        await bot.alta(a, "6104", base.TEL_2)
+        await _liberar_desde_el_bot(pool_bot, db_superuser, a, la, accion, "6103", "6104")
+
+        aviso = await _aviso_de_vencimiento(db_superuser, a.tenant_id)
+        assert (aviso["origen"], aviso["status"]) == ("bot", "sent")
+    finally:
+        await _limpiar_outbox(db_superuser, [a.tenant_id])

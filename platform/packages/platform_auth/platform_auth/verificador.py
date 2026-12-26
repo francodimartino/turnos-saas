@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
 import jwt
 
 from platform_auth.errores import ConfigJWTInvalida, NoAutenticado
@@ -88,7 +89,10 @@ class VerificadorJWT:
         self._proveedor = proveedor_clave
 
     @classmethod
-    def desde_entorno(cls, entorno: Mapping[str, str]) -> "VerificadorJWT":
+    def desde_entorno(
+        cls, entorno: Mapping[str, str], *, transporte: httpx.AsyncBaseTransport | None = None
+    ) -> "VerificadorJWT":
+        """Arma el verificador con las variables `SUPABASE_JWT_*`. Con JWKS, `transporte` (seguro) es obligatorio."""
         secreto = entorno.get("SUPABASE_JWT_SECRET") or None
         url = entorno.get("SUPABASE_JWKS_URL") or None
         audiencia = entorno.get("SUPABASE_JWT_AUDIENCE") or "authenticated"
@@ -101,7 +105,9 @@ class VerificadorJWT:
             partes = urlsplit(url)
             if partes.scheme != "https" and not (partes.scheme == "http" and partes.hostname in _HOSTS_LOOPBACK):
                 raise ConfigJWTInvalida("SUPABASE_JWKS_URL debe ser https (http solo hacia loopback)")
-            cliente = ProveedorJWKS(url)
+            if transporte is None:
+                raise ConfigJWTInvalida("La descarga del JWKS requiere un transporte HTTP seguro")
+            cliente = ProveedorJWKS(url, transporte=transporte)
             return cls(algoritmos=_ASIMETRICOS_POR_DEFECTO, audiencia=audiencia, proveedor_clave=cliente, emisor=emisor)
         raise ConfigJWTInvalida("Falta SUPABASE_JWT_SECRET o SUPABASE_JWKS_URL")
 

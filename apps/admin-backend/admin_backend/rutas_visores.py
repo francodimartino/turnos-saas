@@ -19,7 +19,9 @@ Todo exige un platform admin con `aal2` (`deps.sesion`) y corre con el rol Postg
                                                       días (90 por defecto; 1 a 3650), de todos los negocios, las
                                                       más viejas primero; solo lectura, sin credenciales
   PUT /tenants/{id}/integraciones/{tipo}              carga la credencial de la integración del tenant
-                                                      (solo `telegram_bot`); body `{config?, secret}`
+                                                      (solo `telegram_bot`); body `{config?, secret}`;
+                                                      exige también un TOTP reciente (403
+                                                      `reautenticacion_requerida`)
 
 El `secret` entra por el body, viaja hasta Vault y no vuelve: la respuesta es solo `{integration_id, tenant_id,
 integration_type, webhook_key}`. Nunca se loguea (el log de requests no incluye cuerpos) ni se repite en errores.

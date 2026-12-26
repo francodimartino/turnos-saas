@@ -622,3 +622,17 @@ async def test_el_canal_queda_en_la_auditoria():
         conn = ConnFalsa(_turno())
         await _cancelar(conn, canal=canal)
         assert f'"canal": "{canal}"' in conn.auditorias()[0][3]
+
+
+@pytest.mark.parametrize(("canal", "origen"), [("bot", "bot"), ("web", "web"), ("staff", "panel")])
+async def test_mover_encola_los_avisos_de_los_liberados_con_el_origen_del_canal(monkeypatch, canal, origen):
+    recibidos = []
+
+    async def encolar(conn, liberados, **extra):
+        recibidos.append((list(liberados), extra))
+        return ()
+
+    monkeypatch.setattr(cambios, "encolar_avisos_liberados", encolar)
+    conn = ConnFalsa(_turno(), liberados=[_liberado_fila()])
+    await _mover(conn, AHORA + timedelta(days=4), canal=canal)
+    assert [extra for _, extra in recibidos] == [{"origen": origen}] and len(recibidos[0][0]) == 1

@@ -3,6 +3,7 @@
 import asyncio
 import uuid
 
+import httpx
 import pytest
 
 from platform_notifications import (
@@ -13,11 +14,12 @@ from platform_notifications import (
     SinRegistro,
     TelegramAdapter,
 )
+from platform_notifications.tests.conftest import cliente_con
 
 
 class AdapterQueFalla(TelegramAdapter):
     def __init__(self, error=None):
-        super().__init__("123456:token-de-prueba")
+        super().__init__("123456:token-de-prueba", cliente_con(lambda r: httpx.Response(200)))
         self.error = error
         self.enviados = []
 

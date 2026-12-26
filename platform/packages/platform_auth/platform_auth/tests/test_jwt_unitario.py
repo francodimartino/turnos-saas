@@ -4,11 +4,13 @@ import secrets
 import time
 import uuid
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 from platform_auth import ConfigJWTInvalida, NoAutenticado, VerificadorJWT
+from platform_auth.jwks import ProveedorJWKS
 
 AUD = "authenticated"
 SECRETO = secrets.token_urlsafe(48)  # efímero: se genera en cada corrida
@@ -231,8 +233,15 @@ class TestDesdeEntorno:
 
     def test_jwks_url_arma_cliente_asimetrico(self):
         url = "https://x.supabase.co/auth/v1/.well-known/jwks.json"
-        v = VerificadorJWT.desde_entorno({"SUPABASE_JWKS_URL": url})
+        v = VerificadorJWT.desde_entorno({"SUPABASE_JWKS_URL": url}, transporte=httpx.MockTransport(lambda r: None))
         assert "ES256" in v.algoritmos and "HS256" not in v.algoritmos
+
+    def test_jwks_sin_transporte_seguro_inyectado_falla(self):
+        # Sin transporte el cliente del JWKS hablaría con cualquier host: no se construye.
+        with pytest.raises(ConfigJWTInvalida):
+            VerificadorJWT.desde_entorno({"SUPABASE_JWKS_URL": "https://x.supabase.co/jwks"})
+        with pytest.raises(ValueError):
+            ProveedorJWKS("https://x.supabase.co/jwks", transporte=None)
 
     def test_audiencia_y_emisor_por_entorno(self):
         v = VerificadorJWT.desde_entorno(
@@ -255,7 +264,9 @@ class TestDesdeEntorno:
         with pytest.raises(ConfigJWTInvalida):
             VerificadorJWT.desde_entorno({"SUPABASE_JWKS_URL": "http://x.example.com/jwks"})
         local = "http://127.0.0.1:54321/auth/v1/.well-known/jwks.json"
-        assert VerificadorJWT.desde_entorno({"SUPABASE_JWKS_URL": local})
+        assert VerificadorJWT.desde_entorno(
+            {"SUPABASE_JWKS_URL": local}, transporte=httpx.MockTransport(lambda r: None)
+        )
 
 
 # --- `amr`: cuándo se verificó por última vez un código TOTP -----------------------------------------------------

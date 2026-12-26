@@ -486,6 +486,8 @@ async def test_reservar_sobre_un_pendiente_vencido_lo_libera_y_avisa_al_dueno_de
     plantillas = [(f["destino"], f["template"], f["end_customer_id"]) for f in pool.conn.reservas.outbox]
     # Beto tiene el email verificado del acceso: se le avisa que su solicitud venció, y a Ana que reservó.
     assert ("cliente", "turno_vencido", fichas_beto) in plantillas
+    (aviso_vencido,) = [f for f in pool.conn.reservas.outbox if f["template"] == "turno_vencido"]
+    assert aviso_vencido["origen"] == "web"
     assert ("cliente", "reserva_confirmada", _ficha_id(pool)) in plantillas
 
 
