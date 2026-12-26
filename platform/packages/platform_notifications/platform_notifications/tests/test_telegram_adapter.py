@@ -108,8 +108,14 @@ async def test_respuesta_que_no_es_json_es_error_sin_cuerpo(token):
 
 
 def test_el_repr_del_adapter_no_muestra_el_token(token):
-    a = TelegramAdapter(token, None)
+    a = TelegramAdapter(token, httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200))))
     assert token not in repr(a) and token not in str(a)
+
+
+def test_el_adapter_sin_cliente_inyectado_no_se_construye(token):
+    # Sin cliente no hay transporte seguro: el adapter no abre uno propio que hable con cualquier host.
+    with pytest.raises(ValueError):
+        TelegramAdapter(token, None)
 
 
 def test_parsea_mensaje_de_texto():

@@ -3,6 +3,7 @@
 import json
 import uuid
 
+import httpx
 import pytest
 from platform_secrets import AlmacenSecretos, Secreto
 
@@ -59,5 +60,7 @@ async def test_secret_malformado_no_filtra_su_contenido(valor):
 
 async def test_adapter_del_tenant_usa_el_token_del_secret(token):
     almacen = AlmacenFalso(uuid.uuid4(), json.dumps({"bot_token": token, "webhook_secret": "w"}))
-    adapter = await adapter_telegram_del_tenant(almacen, cliente=None)
+    adapter = await adapter_telegram_del_tenant(
+        almacen, cliente=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    )
     assert isinstance(adapter, TelegramAdapter)

@@ -1,5 +1,6 @@
 """Parsers y validaciones de variables de entorno, con el mensaje de error de arranque de cada una."""
 
+import ipaddress
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
@@ -60,12 +61,25 @@ def entero_o_none(valor: str | None, nombre: str) -> int | None:
     return n
 
 
+def _host_no_publico(host: str) -> bool:
+    host = host.lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return not ipaddress.ip_address(host).is_global
+    except ValueError:
+        return False
+
+
 def validar_url_supabase(url: str) -> str:
     partes = urlsplit(url)
     if partes.scheme != "https" and not (partes.scheme == "http" and partes.hostname in _LOOPBACK):
         raise ConfigInvalida("SUPABASE_URL debe ser https (http solo hacia loopback)")
     if not partes.hostname:
         raise ConfigInvalida("SUPABASE_URL sin host")
+    if partes.scheme == "https" and _host_no_publico(partes.hostname):
+        # Nunca sería el proyecto de Supabase hospedado: fallaría en cada pedido, mejor que falle al arrancar.
+        raise ConfigInvalida("SUPABASE_URL no puede apuntar a localhost ni a una IP privada, de loopback o link-local")
     return url.rstrip("/")
 
 

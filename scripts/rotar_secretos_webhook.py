@@ -68,10 +68,12 @@ def _habilitar_importaciones() -> None:
 
 _habilitar_importaciones()
 
-from platform_notifications import ErrorEnvio, TelegramAdapter  # noqa: E402
+import httpx  # noqa: E402
+from platform_notifications import BASE_URL_OFICIAL, ErrorEnvio, TelegramAdapter  # noqa: E402
 from platform_secrets import ErrorSecretos, Secreto, crear_almacen  # noqa: E402
 from platform_tenancy import admin_tx, crear_pool, tenant_tx  # noqa: E402
 from turnos_bot.webhook import LARGO_MINIMO_SECRETO_WEBHOOK  # noqa: E402
+from turnos_seguridad_http import transporte_seguro_para  # noqa: E402
 
 TIPO_TELEGRAM = "telegram_bot"
 BYTES_SECRETO_NUEVO = 64  # token_urlsafe(64) da 86 caracteres [A-Za-z0-9_-], dentro del rango de 64 a 256
@@ -416,14 +418,23 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _fabrica_oficial(token: Secreto) -> TelegramAdapter:
-    return TelegramAdapter(token)
+def _cliente_http_oficial() -> httpx.AsyncClient:
+    """Cliente HTTP del script: sale por `TransporteSeguro` y solo habla con la Bot API oficial de Telegram."""
+    return httpx.AsyncClient(timeout=10.0, transport=transporte_seguro_para(BASE_URL_OFICIAL))
+
+
+def _fabrica_oficial(cliente: httpx.AsyncClient) -> FabricaAdaptador:
+    return lambda token: TelegramAdapter(token, cliente)
 
 
 async def _ejecutar(
-    argumentos: argparse.Namespace, env: Mapping[str, str], fabrica: FabricaAdaptador = _fabrica_oficial
+    argumentos: argparse.Namespace, env: Mapping[str, str], fabrica: FabricaAdaptador | None = None
 ) -> int:
     base_url = validar_url_bot(argumentos.url_bot)
+    cliente_http: httpx.AsyncClient | None = None
+    if fabrica is None:
+        cliente_http = _cliente_http_oficial()
+        fabrica = _fabrica_oficial(cliente_http)
     pool_admin = await _abrir_pool(env, "ROTAR_WEBHOOK_ADMIN_URL")
     try:
         pool_bot = await _abrir_pool(env, "ROTAR_WEBHOOK_BOT_URL")
@@ -441,6 +452,8 @@ async def _ejecutar(
             await pool_bot.close()
     finally:
         await pool_admin.close()
+        if cliente_http is not None:
+            await cliente_http.aclose()
     print(resumen_a_json(resultado, aplicar=argumentos.aplicar))
     return 1 if resultado.fallidos else 0
 

@@ -113,7 +113,11 @@ async def test_error_inesperado_del_adapter_tambien_se_registra_sin_detalle(toke
             raise RuntimeError(f"explotó con {texto} y {token}")
 
     await enviar_con_reintentos(
-        Roto(token, None), registrador, pedido(texto="secreto"), backoff=(0,), esperar=Esperas()
+        Roto(token, cliente_con(lambda r: httpx.Response(200))),
+        registrador,
+        pedido(texto="secreto"),
+        backoff=(0,),
+        esperar=Esperas(),
     )
     (fila,) = registrador.filas.values()
     assert fila["status"] == "failed" and fila["last_error"] == "interno: RuntimeError"
@@ -127,7 +131,12 @@ async def test_con_botones_usa_send_buttons(token, registrador):
         async def send_buttons(self, destinatario, texto, botones):
             usado.append(botones)
 
-    await enviar_con_reintentos(Espia(token, None), registrador, pedido(botones=(Boton("a", "b"),)), esperar=Esperas())
+    await enviar_con_reintentos(
+        Espia(token, cliente_con(lambda r: httpx.Response(200))),
+        registrador,
+        pedido(botones=(Boton("a", "b"),)),
+        esperar=Esperas(),
+    )
     assert usado == [(Boton("a", "b"),)]
     assert list(registrador.filas.values())[0]["status"] == "sent"
 
