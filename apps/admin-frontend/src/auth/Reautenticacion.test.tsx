@@ -8,7 +8,11 @@ import { SeccionInvitacion } from "../paginas/tenants/SeccionInvitacion";
 import { instalarBackend } from "../test/falsoBackend";
 import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
 
-const sesion = vi.hoisted(() => ({ factorMfaId: "factor-1" as string | null, salir: vi.fn() }));
+const sesion = vi.hoisted(() => ({
+  factorMfaId: "factor-1" as string | null,
+  salir: vi.fn(),
+  estado: { estado: "activa" } as { estado: string },
+}));
 vi.mock("./SesionContext", () => ({ useSesion: () => sesion }));
 
 const REAUTENTICACION = {

@@ -7,7 +7,11 @@ import { Settings } from "./Settings";
 import { SeccionSlug } from "./tenants/SeccionSlug";
 import { SeccionTelegram } from "./tenants/SeccionTelegram";
 
-const sesion = vi.hoisted(() => ({ factorMfaId: "factor-1" as string | null, salir: vi.fn() }));
+const sesion = vi.hoisted(() => ({
+  factorMfaId: "factor-1" as string | null,
+  salir: vi.fn(),
+  estado: { estado: "activa" } as { estado: string },
+}));
 vi.mock("../auth/SesionContext", () => ({ useSesion: () => sesion }));
 
 const REAUTENTICACION = {

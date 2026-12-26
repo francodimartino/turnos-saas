@@ -75,6 +75,14 @@ export function ProveedorReautenticacion({ children }: { children: ReactNode }) 
     else actual.rechazar(new AccionCancelada());
   }, []);
 
+  // Si la sesión deja de estar activa con el diálogo abierto (cerrar sesión, refresh fallido), el pedido se cancela:
+  // el fondo del diálogo taparía la pantalla de ingreso.
+  const { estado } = useSesion();
+  const sesionPerdida = estado.estado === "anonima" || estado.estado === "sin_acceso";
+  useEffect(() => {
+    if (sesionPerdida && pedido.current) cerrar(false);
+  }, [sesionPerdida, cerrar]);
+
   const conReautenticacion = useCallback<ConReautenticacion>(
     async (accion) => {
       try {
