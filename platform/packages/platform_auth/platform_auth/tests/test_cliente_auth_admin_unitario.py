@@ -98,18 +98,18 @@ async def test_los_errores_no_filtran_la_clave_ni_el_email():
 def test_desde_entorno_lee_url_y_clave(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", URL + "/")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", CLAVE)
-    assert SupabaseAuthAdmin.desde_entorno().base_url == URL
+    assert SupabaseAuthAdmin.desde_entorno(http=httpx.AsyncClient()).base_url == URL
 
 
 def test_desde_entorno_sin_variables_falla(monkeypatch):
     monkeypatch.delenv("SUPABASE_URL", raising=False)
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
     with pytest.raises(ValueError):
-        SupabaseAuthAdmin.desde_entorno()
+        SupabaseAuthAdmin.desde_entorno(http=httpx.AsyncClient())
 
 
 def test_repr_no_expone_la_clave():
-    assert CLAVE not in repr(SupabaseAuthAdmin(URL, CLAVE))
+    assert CLAVE not in repr(SupabaseAuthAdmin(URL, CLAVE, http=httpx.AsyncClient()))
 
 
 async def test_el_nombre_viaja_como_user_metadata_full_name():

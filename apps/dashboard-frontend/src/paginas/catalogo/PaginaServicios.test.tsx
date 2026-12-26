@@ -87,6 +87,23 @@ describe("PaginaServicios", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Los parámetros del pedido no son válidos.");
   });
 
+  it("un 422 con el formato viejo (lista) muestra un mensaje genérico y deja el formulario usable", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /servicios": [{ cuerpo: [CORTE] }],
+      "PATCH /servicios/s-1": () => ({
+        status: 422,
+        cuerpo: { detail: [{ loc: ["body", "price"], msg: "valor inválido" }] },
+      }),
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaServicios />);
+    await u.click(await screen.findByRole("button", { name: "Editar Corte" }));
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Revisá los datos ingresados");
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled();
+  });
+
   it("editar envía el servicio modificado", async () => {
     const backend = instalarBackend({
       "GET /auth/sesion": [OWNER],

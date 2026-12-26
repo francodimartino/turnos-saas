@@ -2,11 +2,15 @@
 
 import os
 
+import httpx
 from fastapi import FastAPI
 from platform_auth import SupabaseAuthAdmin, VerificadorJWT
+from turnos_seguridad_http import transporte_seguro_para
 
 from admin_backend.app import crear_app
 from admin_backend.config import Config
+
+TIMEOUT_AUTH_ADMIN_SEG = 10.0
 
 
 def crear_app_desde_entorno() -> FastAPI:
@@ -16,6 +20,14 @@ def crear_app_desde_entorno() -> FastAPI:
     que se crea acá una sola vez.
     """
     config = Config.desde_entorno(os.environ)
-    verificador = VerificadorJWT.desde_entorno(os.environ)
-    cliente_auth_admin = SupabaseAuthAdmin.desde_entorno(os.environ)
-    return crear_app(config, verificador=verificador, cliente_auth_admin=cliente_auth_admin)
+    verificador = VerificadorJWT.desde_entorno(
+        os.environ, transporte=transporte_seguro_para(os.environ.get("SUPABASE_JWKS_URL") or "")
+    )
+    # El cliente HTTP sale por `TransporteSeguro` con el host de `SUPABASE_URL`; vive lo que el proceso.
+    http_auth_admin = httpx.AsyncClient(
+        timeout=TIMEOUT_AUTH_ADMIN_SEG, transport=transporte_seguro_para(os.environ.get("SUPABASE_URL") or "")
+    )
+    cliente_auth_admin = SupabaseAuthAdmin.desde_entorno(os.environ, http=http_auth_admin)
+    return crear_app(
+        config, verificador=verificador, cliente_auth_admin=cliente_auth_admin, clientes_http=(http_auth_admin,)
+    )

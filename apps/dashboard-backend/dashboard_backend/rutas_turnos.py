@@ -81,8 +81,8 @@ def fabrica_calendario(request: Request) -> Any:
 
 
 def opciones_avisos(request: Request) -> OpcionesAvisos:
-    """Opciones de los avisos al cliente (`app.state.opciones_avisos`); sin ellas, las de producción."""
-    return getattr(request.app.state, "opciones_avisos", None) or OpcionesAvisos()
+    """Opciones de los avisos al cliente (`app.state.opciones_avisos`, las arma `crear_app` con un cliente seguro)."""
+    return request.app.state.opciones_avisos
 
 
 Identidad = Annotated[IdentidadJWT, Depends(identidad_actual)]
