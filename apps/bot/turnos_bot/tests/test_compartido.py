@@ -149,9 +149,12 @@ class _ConnQueFalla:
         return self.fila
 
 
-async def test_una_falla_de_la_base_al_leer_la_anticipacion_maxima_sale_la_original_y_no_un_texto():
-    with pytest.raises(TimeoutError):
-        await compartido.leer_anticipacion_maxima(_ConnQueFalla(TimeoutError()), uuid.uuid4())
+async def test_una_falla_de_la_base_al_leer_la_anticipacion_maxima_sale_como_error_de_dominio_con_su_codigo():
+    for causa in (TimeoutError(), ZeroDivisionError()):
+        with pytest.raises(limites.AnticipacionMaximaNoDisponible) as error:
+            await compartido.leer_anticipacion_maxima(_ConnQueFalla(causa), uuid.uuid4())
+        assert error.value.codigo == limites.CODIGO_ANTICIPACION_NO_DISPONIBLE
+        assert error.value.__cause__ is causa
 
 
 async def test_un_negocio_inexistente_sale_como_error_de_dominio_y_la_clave_ausente_da_el_default():

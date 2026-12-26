@@ -523,13 +523,14 @@ async def test_un_negocio_inexistente_cierra_la_reserva_con_un_texto_claro(esc):
 
 async def test_una_falla_de_la_base_al_leer_el_limite_sale_hacia_el_webhook(esc):
     async def falla(conn, tenant_id):
-        raise TimeoutError
+        raise limites.AnticipacionMaximaNoDisponible(limites.CODIGO_ANTICIPACION_NO_DISPONIBLE)
 
     esc.repo.limites_reserva = falla
     await esc.enviar("reservar")
     await esc.enviar(dato=f"rsv:s:{CORTE.id}")
-    with pytest.raises(TimeoutError):
+    with pytest.raises(limites.AnticipacionMaximaNoDisponible) as error:
         await esc.enviar(dato=f"rsv:p:{LUCIA.id}")
+    assert error.value.codigo == limites.CODIGO_ANTICIPACION_NO_DISPONIBLE
     assert esc.repo.creados == []
 
 

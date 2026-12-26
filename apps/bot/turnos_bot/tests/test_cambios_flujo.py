@@ -876,9 +876,9 @@ async def test_el_limite_que_rige_es_el_vigente_en_cada_lectura(esc, dias_del_ne
 
 async def test_una_falla_de_la_base_al_leer_el_limite_sale_hacia_el_webhook_y_no_toca_nada(esc):
     esc.error_maximo = limites.AnticipacionMaximaNoDisponible(limites.CODIGO_ANTICIPACION_NO_DISPONIBLE)
-    esc.error_maximo.__cause__ = TimeoutError()  # la que levanta la conexión: el dominio la envuelve
-    with pytest.raises(TimeoutError):
+    with pytest.raises(limites.AnticipacionMaximaNoDisponible) as error:
         await hasta_horarios(esc)
+    assert error.value.codigo == limites.CODIGO_ANTICIPACION_NO_DISPONIBLE
     assert esc.movimientos == [] and esc.pedidos_huecos == []
 
 
@@ -891,9 +891,9 @@ async def test_un_negocio_inexistente_cierra_el_cambio_con_un_texto_claro(esc):
 async def test_una_falla_al_leer_el_limite_al_confirmar_no_mueve_el_turno(esc):
     await hasta_confirmar(esc)
     esc.error_maximo = limites.AnticipacionMaximaNoDisponible(limites.CODIGO_ANTICIPACION_NO_DISPONIBLE)
-    esc.error_maximo.__cause__ = TimeoutError()
-    with pytest.raises(TimeoutError):
+    with pytest.raises(limites.AnticipacionMaximaNoDisponible) as error:
         await esc.enviar(dato="cam:ok")
+    assert error.value.codigo == limites.CODIGO_ANTICIPACION_NO_DISPONIBLE
     assert esc.movimientos == []
 
 

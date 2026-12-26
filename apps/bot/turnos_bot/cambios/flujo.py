@@ -78,6 +78,7 @@ from turnos_bot.cambios.calendario import sincronizar_cambio
 from turnos_bot.compartido import (
     HORARIOS_POR_PAGINA,
     a_uuid,
+    falla_de_la_base,
     fin_del_horizonte,
     horizonte_dias,
     leer_anticipacion_maxima,
@@ -301,7 +302,9 @@ async def _maximo_dias(ctx: ContextoMensaje) -> int | None:
     """
     try:
         return await leer_anticipacion_maxima(ctx.conn, ctx.tenant_id)
-    except lim.AnticipacionMaximaNoDisponible:
+    except lim.AnticipacionMaximaNoDisponible as error:
+        if falla_de_la_base(error):
+            raise
         ctx.sesion.cambio = None
         _responder(ctx, TEXTO_NO_SE_PUDO)
         return None

@@ -38,6 +38,7 @@ from turnos_negocio import (
 from turnos_bot.compartido import (
     HORARIOS_POR_PAGINA,
     a_uuid,
+    falla_de_la_base,
     fin_del_horizonte,
     horizonte_dias,
     normalizar,
@@ -373,8 +374,10 @@ async def _confirmar(ctx: ContextoMensaje, estado: SesionReserva) -> None:
 async def _boton(ctx: ContextoMensaje, dato: str) -> None:
     try:
         await _atender_boton(ctx, dato)
-    except lim.AnticipacionMaximaNoDisponible:
+    except lim.AnticipacionMaximaNoDisponible as error:
         # Negocio inexistente (una falla de la base sale hacia el webhook: ver `leer_anticipacion_maxima`).
+        if falla_de_la_base(error):
+            raise
         ctx.sesion.reserva = None
         ctx.responder(TEXTO_NEGOCIO_NO_DISPONIBLE)
 

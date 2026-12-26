@@ -87,16 +87,17 @@ async def leer_anticipacion_maxima(conn: Any, tenant_id: uuid.UUID) -> int:
     """Anticipación máxima del negocio (`turnos_dominio.limites.anticipacion_maxima_dias`).
 
     Un negocio inexistente sale como `AnticipacionMaximaNoDisponible("negocio_inexistente")` para que el flujo lo
-    explique. Una falla de la base NO se convierte en un texto: la transacción del mensaje puede haber quedado
-    abortada y el flujo no podría ni guardar la sesión, así que sale la falla original para que el webhook responda
-    como con cualquier base caída (503 con `Retry-After`; un error de programación sigue siendo 500).
+    explique. Una falla de la base sale como `AnticipacionMaximaNoDisponible("anticipacion_maxima_no_disponible")`
+    y el flujo NO la convierte en un texto: la transacción del mensaje puede haber quedado abortada y no podría ni
+    guardar la sesión. La deja subir (`falla_de_la_base`) y el webhook responde 503 con `Retry-After`,
+    nunca un 500.
     """
-    try:
-        return await lim.anticipacion_maxima_dias(conn, tenant_id)
-    except lim.AnticipacionMaximaNoDisponible as error:
-        if error.codigo == lim.CODIGO_ANTICIPACION_NO_DISPONIBLE and error.__cause__ is not None:
-            raise error.__cause__ from None
-        raise
+    return await lim.anticipacion_maxima_dias(conn, tenant_id)
+
+
+def falla_de_la_base(error: lim.AnticipacionMaximaNoDisponible) -> bool:
+    """La lectura falló por la base (no por un negocio inexistente): el flujo la deja subir hacia el webhook."""
+    return error.codigo == lim.CODIGO_ANTICIPACION_NO_DISPONIBLE
 
 
 def texto_dias(cantidad: int) -> str:

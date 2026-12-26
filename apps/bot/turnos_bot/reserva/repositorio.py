@@ -110,8 +110,8 @@ async def limites_reserva(conn: Any, tenant_id: uuid.UUID) -> LimitesReserva:
     """Límites del tenant (settings) con el default del bot donde la clave falta o no es un entero válido.
 
     La anticipación máxima la lee `turnos_dominio.limites.anticipacion_maxima_dias` (única lectura de esa regla):
-    levanta `AnticipacionMaximaNoDisponible` si el negocio no existe; si la base falla sale la falla original (ver
-    `compartido.leer_anticipacion_maxima`).
+    levanta `AnticipacionMaximaNoDisponible` si el negocio no existe; si la base falla, con el código
+    `anticipacion_maxima_no_disponible` (ver `compartido.leer_anticipacion_maxima`).
     """
     maxima = await leer_anticipacion_maxima(conn, tenant_id)
     fila = await conn.fetchrow(_LIMITES, tenant_id)

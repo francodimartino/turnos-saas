@@ -743,13 +743,13 @@ async def test_un_limite_que_baja_antes_de_confirmar_rechaza_sin_crear_el_turno(
 
 
 # Lecturas del límite que fallan de verdad en Postgres: la base que corta la conexión (503, se reintenta) y un error
-# de la consulta que deja la transacción abortada (un defecto: 500 con el canal reintentando).
+# de la consulta que deja la transacción abortada (también 503 con `Retry-After`: nunca un 500).
 LECTURAS_QUE_FALLAN = {
     "base_que_corta_la_conexion": (
         "select pg_terminate_backend(pg_backend_pid())::text from public.tenants where id = $1",
         503,
     ),
-    "error_de_la_consulta": ("select (1 / 0)::text from public.tenants where id = $1", 500),
+    "error_de_la_consulta": ("select (1 / 0)::text from public.tenants where id = $1", 503),
 }
 
 

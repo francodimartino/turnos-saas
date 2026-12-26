@@ -208,11 +208,12 @@ async def test_la_anticipacion_maxima_sale_de_la_lectura_del_dominio_y_cae_al_de
     assert (await repositorio.limites_reserva(conn, uuid.uuid4())).anticipacion_maxima_dias == 90
 
 
-async def test_una_falla_de_la_base_al_leer_la_anticipacion_maxima_sale_tal_cual_para_que_el_webhook_responda_503():
+async def test_una_falla_de_la_base_al_leer_la_anticipacion_maxima_sale_como_error_de_dominio_con_su_codigo():
     conn = ConnConConteos()
     conn.error_maximo = TimeoutError()
-    with pytest.raises(TimeoutError):
+    with pytest.raises(limites.AnticipacionMaximaNoDisponible) as error:
         await repositorio.limites_reserva(conn, uuid.uuid4())
+    assert error.value.codigo == limites.CODIGO_ANTICIPACION_NO_DISPONIBLE
 
 
 async def test_los_pending_vencidos_liberados_vuelven_en_el_booking_creado():
