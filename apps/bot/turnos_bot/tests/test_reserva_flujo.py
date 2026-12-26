@@ -631,3 +631,18 @@ def test_un_setting_valido_pisa_el_default_y_el_cero_es_valido_en_la_anticipacio
     assert limites.interpretar("0", limites.ANTICIPACION_MINIMA_MINUTOS) == 0
     assert limites.interpretar("1440", limites.ANTICIPACION_MINIMA_MINUTOS) == 1440
     assert limites.interpretar("1441", limites.ANTICIPACION_MINIMA_MINUTOS) == 30
+
+
+# Instantes en los bordes del calendario (el mínimo y el máximo de `datetime`, y uno dentro de las 3 horas del
+# desfase del negocio que tampoco tiene hora local): un botón forjado con uno de ellos recibe una respuesta de
+# dominio, nunca una excepción (500) ni un turno creado.
+INSTANTES_EXTREMOS = (-62135596800, -62135596800 + 3600, 253402300799, 253402300799 - 3600)
+
+
+@pytest.mark.parametrize("instante", INSTANTES_EXTREMOS)
+async def test_un_boton_forjado_con_un_instante_extremo_recibe_una_respuesta_de_dominio_y_no_crea_nada(esc, instante):
+    await hasta_horarios(esc)
+    ctx = await esc.enviar(dato=f"rsv:h:{instante}")
+    assert ctx.atendido and textos(ctx)
+    assert esc.repo.creados == []
+    assert esc.sesion.reserva is None or esc.sesion.reserva.paso != flujo.PASO_CONFIRMAR

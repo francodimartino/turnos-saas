@@ -41,6 +41,7 @@ from turnos_bot.compartido import (
     falla_de_la_base,
     fin_del_horizonte,
     horizonte_dias,
+    instante_de_boton,
     normalizar,
     pide_cancelar_o_reprogramar,
     supera_anticipacion_maxima,
@@ -256,9 +257,8 @@ async def _elegir_horario(ctx: ContextoMensaje, estado: SesionReserva, valor: st
     if datos is None:
         await _mostrar_servicios(ctx, TEXTO_SERVICIO_NO_DISPONIBLE + "\n")
         return
-    try:
-        inicio = datetime.fromtimestamp(int(valor), UTC)
-    except (ValueError, OverflowError, OSError):
+    inicio = instante_de_boton(valor)
+    if inicio is None:
         _vencida(ctx)
         return
     limites = await repositorio.limites_reserva(ctx.conn, ctx.tenant_id)

@@ -81,6 +81,7 @@ from turnos_bot.compartido import (
     falla_de_la_base,
     fin_del_horizonte,
     horizonte_dias,
+    instante_de_boton,
     leer_anticipacion_maxima,
     pide_cancelar_o_reprogramar,
     supera_anticipacion_maxima,
@@ -383,9 +384,8 @@ async def _elegir_horario(ctx: ContextoMensaje, cliente: EndCustomer, valor: str
     if actual is None:
         return
     estado, turno = actual
-    try:
-        inicio = datetime.fromtimestamp(int(valor), UTC)
-    except (ValueError, OverflowError, OSError):
+    inicio = instante_de_boton(valor)
+    if inicio is None:
         _responder(ctx, TEXTO_OPCION_VENCIDA)
         return
     maximo = await _maximo_dias(ctx)

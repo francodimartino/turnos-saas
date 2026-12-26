@@ -19,7 +19,7 @@ import re
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -63,6 +63,20 @@ def normalizar(texto: str | None) -> str:
 def pide_cancelar_o_reprogramar(texto: str | None) -> bool:
     """El texto trae alguna palabra de `PALABRAS_CANCELAR` (con o sin `/` delante)."""
     return bool(PALABRAS_CANCELAR & set(re.findall(r"\w+", normalizar(texto))))
+
+
+def instante_de_boton(valor: str) -> datetime | None:
+    """Instante UTC que trae el dato de un botón (segundos desde la época), o `None` si no sirve.
+
+    El dato lo puede forjar cualquiera: se descarta lo que no es un entero y lo que queda en el borde del calendario,
+    sin hora local del negocio (los mismos valores en cualquier plataforma, a diferencia de `fromtimestamp`).
+    """
+    try:
+        instante = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=int(valor))  # noqa: UP017
+        instante.astimezone(ZONA_HORARIA)
+    except (ValueError, OverflowError):
+        return None
+    return instante
 
 
 def horizonte_dias(maximo_dias: int) -> int:

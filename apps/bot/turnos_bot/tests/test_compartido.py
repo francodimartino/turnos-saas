@@ -179,3 +179,17 @@ def test_el_bot_no_tiene_su_propia_lectura_de_la_anticipacion_maxima():
         if "tests" not in archivo.parts and "booking_max_advance_days" in archivo.read_text(encoding="utf-8")
     ]
     assert copias == []
+
+
+@pytest.mark.parametrize(
+    "valor", ["-62135596800", "-62135596800000", "-62135593200", "253402300800", "9" * 40, "abc", "", "1.5", "nan"]
+)
+def test_un_instante_de_boton_que_no_tiene_hora_local_del_negocio_se_descarta(valor):
+    assert compartido.instante_de_boton(valor) is None
+
+
+def test_un_instante_de_boton_valido_se_convierte_igual_en_cualquier_plataforma():
+    esperado = datetime(2026, 10, 8, 12, 0, tzinfo=timezone.utc)  # noqa: UP017
+    assert compartido.instante_de_boton(str(int(esperado.timestamp()))) == esperado
+    assert compartido.instante_de_boton("253402300799") == datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)  # noqa: UP017
+    assert compartido.instante_de_boton("0") == datetime(1970, 1, 1, tzinfo=timezone.utc)  # noqa: UP017

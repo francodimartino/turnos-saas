@@ -942,3 +942,14 @@ async def test_los_errores_de_la_politica_no_quedan_tapados_por_un_horario_que_y
     ctx = await esc.enviar(dato="cam:ok")
     assert "ya no se puede mover" in textos(ctx) and flujo.TEXTO_HORARIO_NO_DISPONIBLE not in textos(ctx)
     assert esc.pedidos_libre == []  # el dominio rechazó antes: ni se llegó a comprobar la agenda
+
+
+INSTANTES_EXTREMOS = (-62135596800, -62135596800 + 3600, 253402300799, 253402300799 - 3600)
+
+
+@pytest.mark.parametrize("instante", INSTANTES_EXTREMOS)
+async def test_un_boton_forjado_con_un_instante_extremo_recibe_una_respuesta_de_dominio_y_no_mueve_nada(esc, instante):
+    await hasta_horarios(esc)
+    ctx = await esc.enviar(dato=f"cam:h:{instante}")
+    assert ctx.atendido and textos(ctx)
+    assert esc.movimientos == []
