@@ -51,8 +51,13 @@ interface Pedido {
 export function ProveedorReautenticacion({ children }: { children: ReactNode }) {
   const [abierto, setAbierto] = useState(false);
   const pedido = useRef<Pedido | null>(null);
+  const { estado } = useSesion();
+  const sesionPerdida = estado.estado === "anonima" || estado.estado === "sin_acceso";
+  const sesionPerdidaRef = useRef(sesionPerdida);
 
   const pedirCodigo = useCallback((): Promise<void> => {
+    // Sin sesión activa no se abre el diálogo: taparía el ingreso y la acción ya no tiene sentido.
+    if (sesionPerdidaRef.current) return Promise.reject(new AccionCancelada());
     // Varias acciones que fallan a la vez comparten un único diálogo.
     if (pedido.current) return pedido.current.promesa;
     let resolver: () => void = () => undefined;
@@ -75,11 +80,10 @@ export function ProveedorReautenticacion({ children }: { children: ReactNode }) 
     else actual.rechazar(new AccionCancelada());
   }, []);
 
-  // Si la sesión deja de estar activa con el diálogo abierto (cerrar sesión, refresh fallido), el pedido se cancela:
-  // el fondo del diálogo taparía la pantalla de ingreso.
-  const { estado } = useSesion();
-  const sesionPerdida = estado.estado === "anonima" || estado.estado === "sin_acceso";
+  // Si la sesión deja de estar activa (cerrar sesión, refresh fallido) el pedido abierto se cancela: el fondo del
+  // diálogo taparía el ingreso. La ref permite saber el estado actual aunque la acción haya empezado antes.
   useEffect(() => {
+    sesionPerdidaRef.current = sesionPerdida;
     if (sesionPerdida && pedido.current) cerrar(false);
   }, [sesionPerdida, cerrar]);
 

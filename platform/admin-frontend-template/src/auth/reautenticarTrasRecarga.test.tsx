@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorApi, solicitar } from "../api/cliente";
@@ -19,10 +19,13 @@ function pideTotp() {
 /** Simula la página recién recargada: la sesión se resuelve solo con `GET /auth/sesion`. */
 function Probador({ accion }: { accion: () => Promise<string> }) {
   const reautenticar = useReautenticar();
-  const { estado } = useSesion();
+  const { estado, salir } = useSesion();
   return (
     <>
     <span data-testid="estado-sesion">{estado.estado}</span>
+    <button type="button" onClick={() => void salir()}>
+      Salir
+    </button>
     <button
       type="button"
       disabled={estado.estado !== "activa"}
@@ -191,6 +194,77 @@ describe("reautenticar tras recargar la página", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(document.querySelector(".dialogo-fondo")).toBeNull();
     expect(screen.getByTestId("estado-sesion")).toHaveTextContent("anonima");
+    expect(accion).toHaveBeenCalledTimes(1);
+  });
+
+  describe("la sesión se pierde antes de que llegue el 403", () => {
+    /** Acción que se retiene hasta que el test la suelta con el 403 de reautenticación. */
+    function accionRetenida() {
+      let soltar: () => void = () => undefined;
+      const accion = vi.fn(
+        () =>
+          new Promise<string>((_res, rej) => {
+            soltar = () => rej(pideTotp());
+          }),
+      );
+      return { accion, soltar: () => soltar() };
+    }
+
+    it("tras Cerrar sesión (logout): rechaza con AccionCancelada y no abre el diálogo", async () => {
+      instalarBackend({
+        "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })],
+        "POST /auth/logout": [{ status: 204 }],
+      });
+      const { accion, soltar } = accionRetenida();
+      const usuario = userEvent.setup();
+      await usuario.click(await montarTrasRecarga(accion));
+      await act(async () => {
+        await usuario.click(screen.getByRole("button", { name: "Salir" }));
+      });
+      await waitFor(() => expect(screen.getByTestId("estado-sesion")).toHaveTextContent("anonima"));
+      await act(async () => {
+        soltar();
+      });
+      await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(document.querySelector(".dialogo-fondo")).toBeNull();
+      expect(accion).toHaveBeenCalledTimes(1);
+    });
+
+    it("tras un refresh fallido de otro pedido: rechaza con AccionCancelada y no abre el diálogo", async () => {
+      instalarBackend({
+        "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })],
+        "GET /settings": [{ status: 401 }],
+        "POST /auth/refrescar": [{ status: 401 }],
+      });
+      const { accion, soltar } = accionRetenida();
+      const usuario = userEvent.setup();
+      await usuario.click(await montarTrasRecarga(accion));
+      await solicitar("/settings").catch(() => undefined);
+      await waitFor(() => expect(screen.getByTestId("estado-sesion")).toHaveTextContent("anonima"));
+      await act(async () => {
+        soltar();
+      });
+      await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(document.querySelector(".dialogo-fondo")).toBeNull();
+    });
+  });
+
+  it("la sesión se pierde mientras se verifica el código: se cancela, sin diálogo y sin repetir la acción", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })],
+      "GET /settings": [{ status: 401 }],
+      "POST /auth/refrescar": [{ status: 401 }],
+      "POST /auth/mfa/verificar": () => ({ cuerpo: { expira_en: 3600, siguiente_paso: "listo" } }),
+    });
+    const accion = vi.fn().mockRejectedValue(pideTotp());
+    const usuario = userEvent.setup();
+    await usuario.click(await montarTrasRecarga(accion));
+    await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+    await solicitar("/settings").catch(() => undefined);
+    await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(accion).toHaveBeenCalledTimes(1);
   });
 });
