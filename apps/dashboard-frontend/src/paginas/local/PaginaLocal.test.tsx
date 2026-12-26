@@ -276,6 +276,35 @@ describe("PaginaLocal", () => {
       expect(campo).not.toHaveAccessibleDescription(/Failed to fetch/);
     });
 
+    it("mientras el guardado está en curso el botón y el campo quedan deshabilitados y un segundo clic no envía otro PATCH", async () => {
+      let liberar: () => void = () => {};
+      const demora = new Promise<void>((resolver) => {
+        liberar = resolver;
+      });
+      const backend = base({
+        [PATCH]: async () => {
+          await demora;
+          return { cuerpo: { settings: SETTINGS } };
+        },
+      });
+      const u = userEvent.setup();
+      montarPantalla(<PaginaLocal />);
+      const campo = await screen.findByLabelText(ETIQUETA);
+      await u.clear(campo);
+      await u.type(campo, "30");
+      const boton = screen.getByRole("button", { name: "Guardar cambios" });
+      await u.click(boton);
+      await waitFor(() => expect(boton).toBeDisabled());
+      expect(campo).toBeDisabled();
+      await u.click(boton);
+      expect(backend.cuantas(PATCH)).toBe(1);
+      liberar();
+      expect(await screen.findByText("Cambios guardados")).toBeInTheDocument();
+      expect(backend.cuantas(PATCH)).toBe(1);
+      expect(boton).toBeEnabled();
+      expect(campo).toBeEnabled();
+    });
+
     it("el staff que no es owner no ve ni edita el campo", async () => {
       base({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["manage_schedule"] })] });
       montarPantalla(<PaginaLocal />);
