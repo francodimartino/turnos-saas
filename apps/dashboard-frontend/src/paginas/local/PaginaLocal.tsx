@@ -2,12 +2,15 @@ import { useState, type FormEvent } from "react";
 import { guardarSettings, leerSettings, type SettingsLocal } from "../../api/catalogo";
 import { Campo } from "../../compartido/Campo";
 import { camposExtraDe, type CampoExtra } from "../../compartido/camposExtra";
+import { ErrorApi } from "../../api/cliente";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
-import { usePermiso } from "../../compartido/usePermiso";
+import { useEsOwner, usePermiso } from "../../compartido/usePermiso";
 
 const CLAVE_HORAS = "booking_approval_timeout_hours";
+const CLAVE_ANTICIPACION = "booking_max_advance_days";
+const ANTICIPACION_POR_DEFECTO = 90;
 
 function texto(valor: unknown): string {
   return typeof valor === "string" ? valor : "";
@@ -15,11 +18,13 @@ function texto(valor: unknown): string {
 
 const mismos = (a: CampoExtra[], b: CampoExtra[]) => JSON.stringify(a) === JSON.stringify(b);
 
-function FormularioLocal({ settings, puedeEditar, alGuardar }: { settings: SettingsLocal; puedeEditar: boolean; alGuardar: (s: SettingsLocal) => void }) {
+function FormularioLocal({ settings, puedeEditar, esOwner, alGuardar }: { settings: SettingsLocal; puedeEditar: boolean; esOwner: boolean; alGuardar: (s: SettingsLocal) => void }) {
   const [direccion, setDireccion] = useState(texto(settings["local_direccion"]));
   const [horarios, setHorarios] = useState(texto(settings["local_horarios"]));
   const [contacto, setContacto] = useState(texto(settings["local_contacto"]));
   const [horas, setHoras] = useState(settings[CLAVE_HORAS] === undefined ? "" : String(settings[CLAVE_HORAS]));
+  const anticipacionActual = typeof settings[CLAVE_ANTICIPACION] === "number" ? String(settings[CLAVE_ANTICIPACION]) : String(ANTICIPACION_POR_DEFECTO);
+  const [anticipacion, setAnticipacion] = useState(anticipacionActual);
   const [extras, setExtras] = useState<CampoExtra[]>(camposExtraDe(settings["end_customer_extra_fields"]));
   const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
   const [enviando, setEnviando] = useState(false);
@@ -33,6 +38,12 @@ function FormularioLocal({ settings, puedeEditar, alGuardar }: { settings: Setti
     if (horasLimpias !== "" && !/^\d+$/.test(horasLimpias)) campos[CLAVE_HORAS] = "Ingresá un número entero de horas";
     else if (horasLimpias !== "" && (Number(horasLimpias) < 1 || Number(horasLimpias) > 168))
       campos[CLAVE_HORAS] = "Ingresá un número de horas entre 1 y 168";
+    const anticipacionLimpia = anticipacion.trim();
+    if (esOwner) {
+      if (!/^\d+$/.test(anticipacionLimpia)) campos[CLAVE_ANTICIPACION] = "Ingresá un número entero de días entre 1 y 365";
+      else if (Number(anticipacionLimpia) < 1 || Number(anticipacionLimpia) > 365)
+        campos[CLAVE_ANTICIPACION] = "Ingresá un número de días entre 1 y 365";
+    }
     const extrasLimpios = extras.map((x) => ({ key: x.key.trim(), label: x.label.trim() }));
     if (extrasLimpios.some((x) => x.key === "")) campos["end_customer_extra_fields"] = "Cada dato adicional necesita un identificador";
     if (new Set(extrasLimpios.map((x) => x.key)).size !== extrasLimpios.length) campos["end_customer_extra_fields"] = "Los identificadores no pueden repetirse";
@@ -51,6 +62,7 @@ function FormularioLocal({ settings, puedeEditar, alGuardar }: { settings: Setti
     textoCambio("local_contacto", contacto);
     const horasActuales = settings[CLAVE_HORAS] === undefined ? "" : String(settings[CLAVE_HORAS]);
     if (horasLimpias !== horasActuales) cambios[CLAVE_HORAS] = horasLimpias === "" ? null : Number(horasLimpias);
+    if (esOwner && anticipacionLimpia !== anticipacionActual) cambios[CLAVE_ANTICIPACION] = Number(anticipacionLimpia);
     const extrasConLabel = extrasLimpios.map((x) => ({ key: x.key, label: x.label === "" ? x.key : x.label }));
     if (!mismos(extrasConLabel, camposExtraDe(settings["end_customer_extra_fields"]))) {
       cambios["end_customer_extra_fields"] = extrasConLabel.length === 0 ? null : extrasConLabel;
@@ -67,6 +79,10 @@ function FormularioLocal({ settings, puedeEditar, alGuardar }: { settings: Setti
       setGuardado(true);
       alGuardar(respuesta.settings);
     } catch (err) {
+      if (err instanceof ErrorApi && err.codigo === "anticipacion_maxima_invalida") {
+        setErrores({ campos: { [CLAVE_ANTICIPACION]: err.message }, general: null });
+        return;
+      }
       setErrores(erroresDeApi(err, { porDefecto: CLAVE_HORAS }));
     } finally {
       setEnviando(false);
@@ -96,6 +112,15 @@ function FormularioLocal({ settings, puedeEditar, alGuardar }: { settings: Setti
         >
           {(a) => <input {...a} inputMode="numeric" value={horas} onChange={(e) => setHoras(e.target.value)} />}
         </Campo>
+        {esOwner && (
+          <Campo
+            etiqueta="Anticipación máxima de reserva (días)"
+            ayuda="Entre 1 y 365. Hasta cuántos días antes puede reservar un cliente. Por defecto: 90 días."
+            error={errores.campos[CLAVE_ANTICIPACION]}
+          >
+            {(a) => <input {...a} inputMode="numeric" value={anticipacion} onChange={(e) => setAnticipacion(e.target.value)} />}
+          </Campo>
+        )}
 
         <div role="group" aria-label="Datos adicionales de clientes">
           <h2>Datos adicionales de clientes</h2>
@@ -128,13 +153,14 @@ function FormularioLocal({ settings, puedeEditar, alGuardar }: { settings: Setti
 
 export function PaginaLocal() {
   const puedeEditar = usePermiso("manage_schedule");
+  const esOwner = useEsOwner();
   const { carga, recargar } = useCarga(leerSettings);
   return (
     <section>
       <h1>Datos del local</h1>
       {!puedeEditar && <p>Solo podés ver los datos del local: modificarlos requiere un permiso que tu usuario no tiene.</p>}
       <Estado carga={carga} reintentar={recargar}>
-        {({ settings }) => <FormularioLocal settings={settings} puedeEditar={puedeEditar} alGuardar={() => recargar()} />}
+        {({ settings }) => <FormularioLocal settings={settings} puedeEditar={puedeEditar} esOwner={esOwner} alGuardar={() => recargar()} />}
       </Estado>
     </section>
   );
