@@ -194,3 +194,8 @@ async def test_si_el_token_es_invalido_no_importa_que_hostname_y_action_coincida
 async def test_apagado_ignora_hostname_y_action():
     v = VerificadorTurnstile(secret="", hostname_esperado="h.test")
     assert await v.verificar(None, action="login") is True
+
+
+async def test_sin_validar_action_no_se_compara_la_action():
+    v = _verificador_que_responde({"success": True}, validar_action=False)
+    assert await v.verificar("tok", action="login") is True

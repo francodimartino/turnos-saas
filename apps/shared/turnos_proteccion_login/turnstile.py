@@ -11,6 +11,9 @@ Con `hostname_esperado` y/o `action`, un token válido solo vale si el `hostname
 esperado (sin distinguir mayúsculas) y la `action` es la del formulario: un token generado en otro sitio, o en otro
 formulario del mismo sitio, se rechaza. Si se esperaba un valor y la respuesta no lo trae, también.
 
+Con `validar_action=False` no se compara la action: los backends lo usan fuera de producción, donde las claves de
+prueba de Cloudflare no devuelven la action del formulario (igual que el hostname, solo se compara en producción).
+
 Por defecto cada consulta abre su propio cliente HTTP. Un servicio que atiende pedidos públicos pasa
 `reutilizar_cliente=True`: el cliente (con su `TIMEOUT_SEG` explícito) se crea una vez al construir el verificador, se
 reutiliza en cada consulta y se cierra con `cerrar()` al apagar.
@@ -42,7 +45,9 @@ class VerificadorTurnstile:
         *,
         reutilizar_cliente: bool = False,
         hostname_esperado: str | None = None,
+        validar_action: bool = True,
     ) -> None:
+        self._validar_action = validar_action
         self._hostname = (hostname_esperado or "").strip().lower()
         self._secret = (secret if secret is not None else os.environ.get("TURNSTILE_SECRET_KEY", "")).strip()
         self._transport = transport
@@ -99,7 +104,7 @@ class VerificadorTurnstile:
         if self._hostname and not _mismo_texto(cuerpo.get("hostname"), self._hostname):
             logger.info("turnstile_hostname_no_coincide")
             return False
-        if action is not None and cuerpo.get("action") != action:
+        if self._validar_action and action is not None and cuerpo.get("action") != action:
             logger.info("turnstile_action_no_coincide")
             return False
         return True

@@ -122,7 +122,11 @@ def servicios_auth(
         verificador=verificador,
         cookies=config.cookies_sesion,
         turnstile=turnstile
-        or VerificadorTurnstile(config.turnstile_secret, hostname_esperado=config.turnstile_hostname),
+        or VerificadorTurnstile(
+            config.turnstile_secret,
+            hostname_esperado=config.turnstile_hostname,
+            validar_action=bool(config.turnstile_hostname),
+        ),
         config_ip=config.config_ip,
         por_ip=LimitadorIntentos(limites.por_ip, limites.ventana_seg),
         por_email=LimitadorIntentos(limites.por_email, limites.ventana_seg),

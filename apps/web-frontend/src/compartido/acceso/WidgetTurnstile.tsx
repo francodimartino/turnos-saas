@@ -126,7 +126,7 @@ export function useTurnstile(accion: string): EstadoTurnstile {
       if (idWidget.current !== null) window.turnstile?.remove(idWidget.current);
       idWidget.current = null;
     };
-  }, [activo, siteKey]);
+  }, [activo, siteKey, accion]);
 
   const reiniciar = useCallback(() => {
     setToken(null);

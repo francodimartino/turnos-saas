@@ -264,6 +264,10 @@ El job solo vence y encola: no envía avisos ni usa credenciales de ningún cana
 Vite las incrusta en el bundle **al compilar**: son públicas, nunca llevan secretos, y cambiarlas exige un redeploy.
 Se cargan en Vercel > Settings > Environment Variables (entorno Production).
 
+**Orden: los frontends se publican antes que los backends.** En producción cada backend rechaza un token de Turnstile que no traiga la `action` de su formulario (`login`, `aceptar_invitacion`, `pedir_codigo`, `denunciar`) y el hostname de su frontend. Un frontend viejo no declara la `action`: con el backend nuevo delante nadie podría iniciar sesión ni pedir un código. Un frontend nuevo con un backend viejo no rompe nada (el backend viejo ignora la `action`). Por eso se publica primero el frontend (Vercel) y recién después se despliega el backend (Render); lo mismo vale al revertir: primero el backend, después el frontend.
+
+Fuera de producción (sin `RENDER`) el backend no compara hostname ni `action`: las claves de prueba de Cloudflare no devuelven el dominio ni la `action` del formulario, así que solo se verifica el token.
+
 | Variable | Para qué | De dónde sale |
 |---|---|---|
 | `VITE_API_URL` | Origen del backend del frontend: `https://api.<dominio>` (dashboard), `https://admin-api.<dominio>` (admin) o `https://reservas-api.agendemos.ar` (web). Solo el origen, `https` y sin barra final ni ruta; en `web-frontend` el build de Vercel falla si falta o es inválida | **Depende del dominio** |
@@ -523,6 +527,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Frontends (Vercel)**
 
+- [ ] Los tres frontends se publicaron **antes** de desplegar los backends (ver "Frontends (Vercel)": el backend de producción exige la `action` y el hostname del widget).
 - [ ] Headers verificados con curl sobre el dominio real: `curl -sI https://app.<dominio>/` y
   `curl -sI https://admin.<dominio>/` traen `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y
   `Content-Security-Policy`.
@@ -765,6 +770,7 @@ se rota de inmediato sin esperar al calendario.
 
 ## Desplegar y revertir
 
+- **Orden entre frontends y backends:** primero Vercel, después Render (ver "Frontends (Vercel)").
 - **Desplegar una versión:** merge a `main` (PR con CI en verde) y, recién después, deploy manual: Render > servicio >
   Manual Deploy > "Deploy latest commit" (o `render deploys create <service-id>`); Vercel: `vercel deploy --prod` o
   Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Un cambio de `purge_tenant_data` y el
