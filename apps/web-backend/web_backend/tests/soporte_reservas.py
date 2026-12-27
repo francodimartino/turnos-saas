@@ -318,13 +318,14 @@ class EstadoReservas:
                     return p["duracion"]
             return None
         if consulta_sql == cambios.SQL_MOVIMIENTOS_DEL_CLIENTE:
-            tenant, ficha = args
+            tenant, ficha, ahora = args
             return sum(
                 b.get("movimientos_cliente", 0)
                 for b in self.bookings
                 if b["tenant_id"] == tenant
                 and b["end_customer_id"] == ficha
                 and b["status"] in ("pending", "confirmed")
+                and b["fin"] > ahora
             )
         if consulta_sql == cambios.SQL_HORAS_APROBACION:
             return self.settings.get(args[0], {}).get("booking_approval_timeout_hours")

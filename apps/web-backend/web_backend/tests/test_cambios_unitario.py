@@ -452,6 +452,15 @@ async def test_el_tope_por_cliente_suma_sus_turnos_y_no_alcanza_a_otros_clientes
     assert (await _mover(app_b, cookie_b, turno_b, LUNES_11)).status_code == 200
 
 
+async def test_los_movimientos_de_turnos_ya_pasados_no_gastan_el_tope_del_cliente():
+    app, pool, cookie, turno = await _con_turno(modo="auto")
+    pasado = pool.conn.reservas.agregar_turno(
+        TENANT_A, _ficha(pool), SERVICIO_1, PROFESIONAL_1, AHORA - timedelta(days=30), status="confirmed"
+    )
+    pasado["movimientos_cliente"] = MAX_MOVIMIENTOS_POR_CLIENTE  # un cliente habitual con mucho historial
+    assert (await _mover(app, cookie, turno, LUNES_11)).status_code == 200
+
+
 async def test_los_movimientos_de_turnos_cancelados_no_gastan_el_tope_del_cliente():
     app, pool, cookie, turno = await _con_turno(modo="auto")
     cancelado = pool.conn.reservas.agregar_turno(

@@ -21,7 +21,8 @@ Reglas:
   tope de turnos activos ni el de reservas por hora: cuentan turnos creados y mover no crea ninguno (aplicarlos
   bloquearía al cliente que está justo en el tope). Decisión explícita, fijada por test.
 - Tope de movimientos (el cliente, no el negocio): un turno se puede mover como mucho `MAX_MOVIMIENTOS_POR_TURNO` veces
-  (3) y un cliente, sumando todos sus turnos vigentes, `MAX_MOVIMIENTOS_POR_CLIENTE` (10). Cuenta cada movimiento que
+  (3) y un cliente, sumando todos sus turnos vigentes que todavía no terminaron,
+  `MAX_MOVIMIENTOS_POR_CLIENTE` (10). Cuenta cada movimiento que
   se hizo, directo o pedido a aprobación, en `bookings.movimientos_cliente`; superarlo es `TopeDeMovimientos`, sin
   escribir, auditar ni avisar nada. Sin él, mover un turno de ida y vuelta llenaría de avisos (y de llamadas a
   Calendar) al negocio. El cliente que llega al tope se comunica con el negocio. Un intento que no mueve nada (mismo
@@ -116,7 +117,8 @@ SQL_BLOQUEAR_MOVIMIENTOS_CLIENTE = (
 )
 SQL_MOVIMIENTOS_DEL_CLIENTE = (
     "select coalesce(sum(movimientos_cliente), 0) from public.bookings "
-    "where tenant_id = $1 and end_customer_id = $2 and status in ('pending', 'confirmed')"
+    "where tenant_id = $1 and end_customer_id = $2 and status in ('pending', 'confirmed') "
+    "and upper(time_range) > $3::timestamptz"
 )
 SQL_CONTAR_MOVIMIENTO = (
     "update public.bookings set movimientos_cliente = movimientos_cliente + 1 where tenant_id = $1 and id = $2"
@@ -406,7 +408,7 @@ async def _mover(
         nuevo_fin = nuevo_inicio + (fila["fin"] - fila["inicio"])
         if fila["starts_at_propuesto"] is not None and fila["cambio_pendiente_expira_at"] > ahora:
             raise CambioYaPendiente(str(booking_id))
-        await _exigir_tope_de_movimientos(conn, tenant_id, end_customer_id, fila)
+        await _exigir_tope_de_movimientos(conn, tenant_id, end_customer_id, fila, ahora)
         if fila["starts_at_propuesto"] is not None:
             # vencido y sin revertir todavía: vuelve el original (la base no deja mover mientras siga la propuesta)
             await conn.fetchrow(SQL_DESCARTAR_CAMBIO, tenant_id, booking_id)
@@ -440,12 +442,14 @@ async def _mover(
     return replace(movido, liberados=avisos)
 
 
-async def _exigir_tope_de_movimientos(conn: Any, tenant_id: uuid.UUID, end_customer_id: uuid.UUID, fila: Any) -> None:
+async def _exigir_tope_de_movimientos(
+    conn: Any, tenant_id: uuid.UUID, end_customer_id: uuid.UUID, fila: Any, ahora: datetime
+) -> None:
     """Levanta `TopeDeMovimientos` si el turno o su cliente ya no pueden hacer más movimientos. No escribe nada."""
     if fila["movimientos_cliente"] >= MAX_MOVIMIENTOS_POR_TURNO:
         raise TopeDeMovimientos("turno")
     await conn.execute(SQL_BLOQUEAR_MOVIMIENTOS_CLIENTE, str(tenant_id), str(end_customer_id))
-    hechos = await conn.fetchval(SQL_MOVIMIENTOS_DEL_CLIENTE, tenant_id, end_customer_id)
+    hechos = await conn.fetchval(SQL_MOVIMIENTOS_DEL_CLIENTE, tenant_id, end_customer_id, ahora)
     if int(hechos or 0) >= MAX_MOVIMIENTOS_POR_CLIENTE:
         raise TopeDeMovimientos("cliente")
 

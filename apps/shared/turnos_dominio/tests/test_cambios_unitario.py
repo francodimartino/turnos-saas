@@ -330,6 +330,14 @@ async def test_el_tope_del_cliente_se_cuenta_bajo_un_lock_por_cliente_tomado_des
     assert profesional < bloqueo < suma
 
 
+async def test_la_suma_del_cliente_solo_cuenta_turnos_que_todavia_no_terminaron():
+    conn = ConnFalsa(_turno())
+    await _mover(conn, AHORA + timedelta(days=4))
+    (sentencia, args) = conn.sentencias("sum(movimientos_cliente)")[0]
+    assert "upper(time_range) > $3" in sentencia and "status in ('pending', 'confirmed')" in sentencia
+    assert args == (TENANT, CLIENTE, AHORA)
+
+
 async def test_los_intentos_que_no_mueven_nada_no_gastan_el_tope():
     conn = ConnFalsa(_turno(movimientos_cliente=1))
     with pytest.raises(HorarioSinCambios):

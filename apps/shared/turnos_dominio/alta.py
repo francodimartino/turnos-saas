@@ -70,7 +70,7 @@ where tenant_id = $1 and end_customer_id = $2
 """
 
 # Igual, pero sumando los turnos de todas las fichas del negocio que comparten el buzón de fondo del cliente
-# (`public.email_alias`: sin la +etiqueta y, en gmail.com, sin puntos). La ficha propia cuenta siempre.
+# (`end_customers.email_alias`: sin la +etiqueta y, en gmail.com, sin puntos). La ficha propia cuenta siempre.
 SQL_CONTAR_RESERVAS_POR_BUZON = """
 select
   count(*) filter (where b.status in ('pending', 'confirmed') and lower(b.time_range) > $3),
@@ -79,15 +79,14 @@ from public.bookings b
 join public.end_customers e on e.tenant_id = b.tenant_id and e.id = b.end_customer_id
 where b.tenant_id = $1 and e.tenant_id = $1
   and (b.end_customer_id = $2
-       or public.email_alias(e.email) = (select public.email_alias(p.email) from public.end_customers p
-                                         where p.tenant_id = $1 and p.id = $2))
+       or e.email_alias = (select p.email_alias from public.end_customers p where p.tenant_id = $1 and p.id = $2))
 """
 
 # Lock por (tenant, buzón de fondo): las fichas de un mismo buzón se serializan al contar. Va entre el del cliente y el
 # del profesional (siempre en ese orden). Sin email en la ficha el alias es nulo y el lock no hace nada.
 SQL_BLOQUEAR_BUZON = (
     "select pg_advisory_xact_lock(hashtextextended('turnos_buzon:' || $1::text || ':' || "
-    "(select public.email_alias(email) from public.end_customers where tenant_id = $1 and id = $2), 0))"
+    "(select email_alias from public.end_customers where tenant_id = $1 and id = $2), 0))"
 )
 
 SQL_INSERTAR_TURNO = """

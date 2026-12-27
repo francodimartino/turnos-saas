@@ -346,6 +346,16 @@ def test_los_nombres_reales_se_aceptan_y_se_guardan_normalizados(entrada, espera
     assert limpiar_nombre(entrada) == esperado
 
 
+@pytest.mark.parametrize(
+    "caracter",
+    ["\u115f", "\u1160", "\u3164", "\uffa0", "\u034f", "\u17b4", "\u17b5", "\u180b", "\ufe0f", "\U000e0100", "\u2800"],
+)
+def test_los_rellenos_y_otros_caracteres_ignorables_se_rechazan_solos_o_dentro_del_nombre(caracter):
+    for nombre in (caracter, caracter * 3, f"Ana{caracter}Pérez", f"{caracter}Ana"):
+        with pytest.raises(NombreInvalido):
+            limpiar_nombre(nombre)
+
+
 def test_sin_nombre_no_hay_nada_que_limpiar():
     assert limpiar_nombre(None) is None
 
