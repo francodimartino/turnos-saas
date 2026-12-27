@@ -33,6 +33,8 @@ from turnos_sesion import ServiciosAuth
 from turnos_sesion.eventos import RECURSO_INVITACION
 from turnos_sesion.respuestas_auth import SiguientePasoOut
 from turnos_sesion.rutas_auth import (
+    MULTIPLO_DISTRIBUIDO,
+    RITMO_EMAIL_SEG,
     auditar_con_tokens,
     evento_de_ingreso,
     exigir_turnstile,
@@ -126,6 +128,9 @@ def servicios_auth(
         por_ip=LimitadorIntentos(limites.por_ip, limites.ventana_seg),
         por_email=LimitadorIntentos(limites.por_email, limites.ventana_seg),
         por_ip_refresco=LimitadorIntentos(config.refresco_limite_ip, limites.ventana_seg),
+        por_email_distribuido=LimitadorIntentos(limites.por_email * MULTIPLO_DISTRIBUIDO, limites.ventana_seg),
+        ritmo_email=LimitadorIntentos(1, RITMO_EMAIL_SEG),
+        por_cuenta_mfa=LimitadorIntentos(limites.por_email, limites.ventana_seg),
         nombre_totp=NOMBRE_TOTP,
         codigo_sin_acceso="sin_acceso_dashboard",
         mensaje_sin_acceso=(

@@ -92,3 +92,45 @@ def test_consultar_no_registra_intentos_y_informa_el_bloqueo():
     assert r.espera_seg == pytest.approx(40)
     reloj.t += 41
     assert lim.consultar("a").permitido
+
+
+def test_llenar_el_limitador_con_claves_basura_no_desaloja_una_clave_bloqueada():
+    reloj = Reloj()
+    lim = LimitadorIntentos(limite=5, ventana_seg=900, max_claves=100, reloj=reloj)
+    for _ in range(5):
+        lim.intentar("dueno@ejemplo.test")
+    assert not lim.consultar("dueno@ejemplo.test").permitido
+    for i in range(1000):
+        reloj.t += 0.001
+        lim.intentar(f"basura{i}@x.test")
+    assert not lim.consultar("dueno@ejemplo.test").permitido
+    assert lim.cantidad_claves() <= 100
+
+
+def test_con_todas_las_claves_bloqueadas_no_se_agranda_ni_se_desaloja():
+    reloj = Reloj()
+    lim = LimitadorIntentos(limite=1, ventana_seg=900, max_claves=3, reloj=reloj)
+    for k in ("a", "b", "c"):
+        lim.intentar(k)
+    nuevo = lim.intentar("d")
+    assert nuevo.permitido and lim.cantidad_claves() == 3
+    assert all(not lim.consultar(k).permitido for k in ("a", "b", "c"))
+
+
+def test_una_clave_bloqueada_vencida_si_se_puede_desalojar():
+    reloj = Reloj()
+    lim = LimitadorIntentos(limite=1, ventana_seg=60, max_claves=2, reloj=reloj)
+    lim.intentar("a")
+    lim.intentar("b")
+    reloj.t += 61
+    lim.intentar("c")
+    assert lim.cantidad_claves() <= 2 and lim.consultar("a").permitido
+
+
+def test_liberar_devuelve_el_ultimo_intento():
+    lim = LimitadorIntentos(limite=1, ventana_seg=60, reloj=Reloj())
+    lim.intentar("a")
+    assert not lim.consultar("a").permitido
+    lim.liberar("a")
+    assert lim.consultar("a").permitido and lim.cantidad_claves() == 0
+    lim.liberar("no-existe")  # no rompe

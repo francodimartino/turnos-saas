@@ -81,3 +81,15 @@ def test_origen_verificado_distinto_de_true_no_cuenta():
 def test_x_forwarded_for_no_depende_del_origen_verificado():
     cfg = ConfigIp(header="X-Forwarded-For", exigir_origen_verificado=True)
     assert ip_real(req({"x-forwarded-for": "9.9.9.9, 1.2.3.4"}), cfg) == "1.2.3.4"
+
+
+def test_clave_ip_agrupa_ipv6_por_64_y_deja_ipv4_igual():
+    from turnos_proteccion_login import clave_ip
+
+    assert clave_ip("2001:db8:1:2::1") == clave_ip("2001:db8:1:2:ffff:ffff:ffff:ffff")
+    assert clave_ip("2001:db8:1:2::1") != clave_ip("2001:db8:1:3::1")
+    assert clave_ip("2001:DB8:1:2::1") == clave_ip("2001:db8:1:2:0:0:0:9")
+    assert clave_ip("203.0.113.5") == "203.0.113.5"
+    assert clave_ip("::ffff:203.0.113.5") == "203.0.113.5"  # IPv4 mapeada: es la misma persona que la IPv4
+    assert clave_ip("desconocida") == "desconocida" and clave_ip("") == ""
+    assert clave_ip("fe80::1%eth0") == clave_ip("fe80::2")  # con zona: no rompe

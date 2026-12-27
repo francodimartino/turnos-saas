@@ -227,3 +227,40 @@ async def test_los_rechazos_no_loguean_email_ip_ni_token(caplog):
     texto = caplog.text + " ".join(str(r.__dict__) for r in caplog.records)
     for secreto in (EMAIL, "203.0.113.77", "203.0.113.78", "token-secreto-xyz", "clave-larga-123"):
         assert secreto not in texto
+
+
+# ------------------------------------------------------------ topes por cuenta
+
+
+async def test_fallos_de_otra_ip_no_dejan_afuera_al_dueno_y_el_tope_por_ip_y_email_sigue():
+    app, sb, _ = app_de_prueba(config=_config(por_email=3, config_ip=ConfigIp(header="CF-Connecting-IP")))
+    _mal(sb)
+    c = http(app)
+    atacante = {"CF-Connecting-IP": "198.51.100.9"}
+    for _ in range(3):
+        assert (await _login(c, headers=atacante)).status_code == 401
+    assert (await _login(c, headers=atacante)).status_code == 429
+    _ok(sb)
+    dueno = await _login(c, headers={"CF-Connecting-IP": "203.0.113.7"})
+    assert dueno.status_code == 200
+
+
+async def test_cien_codigos_contra_el_mismo_factor_desde_ips_v6_de_un_64_se_frenan_por_cuenta():
+    cfg = _config(por_ip=20, por_email=5, config_ip=ConfigIp(header="CF-Connecting-IP"))
+    app, sb, _ = app_de_prueba(config=cfg)
+    factor = str(uuid.uuid4())
+    sb.responder("POST", f"/auth/v1/factors/{factor}/challenge", 200, {"id": str(uuid.uuid4())})
+    sb.responder("POST", f"/auth/v1/factors/{factor}/verify", 400, {"error": "invalid code"})
+    sb.responder("POST", "/auth/v1/logout", 204)
+    acceso = token(tenant_id=TENANT, aal="aal1")
+    c = http(app)
+    estados = []
+    for i in range(100):
+        r = await c.post(
+            "/auth/mfa/verificar",
+            json={"factor_id": factor, "codigo": "123456"},
+            headers={**ORIGEN_H, "Authorization": f"Bearer {acceso}", "CF-Connecting-IP": f"2001:db8:1:2::{i + 1:x}"},
+        )
+        estados.append(r.status_code)
+    assert len([x for x in sb.llamadas if x.url.path.endswith("/verify")]) <= 5
+    assert estados.count(429) >= 95

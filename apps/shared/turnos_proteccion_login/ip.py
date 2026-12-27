@@ -11,6 +11,9 @@ falsificarlo para esquivar el límite de intentos.
   la cantidad de proxies propios delante de la app; se toma el valor que dejó el más cercano a la app de esos,
   contando desde la derecha.
 
+`clave_ip` es la clave para contar intentos por IP: una IPv6 se agrupa por su /64 (quien tiene un /64 controla 2^64
+direcciones y, contando cada una por separado, el tope no frenaría nada).
+
 Si el header configurado falta o no es una IP válida, se cae a `request.client.host`. La IP no se loguea.
 `ip_real` no lee el entorno del proceso: la configuración se inyecta.
 """
@@ -82,3 +85,17 @@ def ip_real(request: Any, config: ConfigIp = _SIN_PROXY) -> str:
                 logger.debug("login_ip_header_ausente_o_invalido")
     client = getattr(request, "client", None)
     return client.host if client and client.host else IP_DESCONOCIDA
+
+
+def clave_ip(ip: str) -> str:
+    """La clave con la que se cuentan los intentos de una IP: una IPv6 es su /64; una IPv4 (o una IPv4 mapeada en
+    IPv6) queda como está. Lo que no es una IP válida se devuelve igual (`desconocida`, vacío)."""
+    try:
+        direccion = ipaddress.ip_address(ip.strip())
+    except ValueError:
+        return ip
+    if isinstance(direccion, ipaddress.IPv6Address):
+        if direccion.ipv4_mapped is not None:
+            return str(direccion.ipv4_mapped)
+        return str(ipaddress.IPv6Network((int(direccion) >> 64 << 64, 64)))
+    return str(direccion)

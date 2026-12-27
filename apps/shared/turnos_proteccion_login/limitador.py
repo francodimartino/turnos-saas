@@ -105,16 +105,37 @@ class LimitadorIntentos:
             logger.debug("login_limite_excedido")
             return ResultadoIntento(False, self._ventana - (ahora - marcas[0]))
         if marcas is None:
-            self._hacer_lugar(ahora)
+            if not self._hacer_lugar(ahora):
+                return ResultadoIntento(True)
             marcas = self._intentos[clave] = deque()
         marcas.append(ahora)
         self._intentos.move_to_end(clave)
         return ResultadoIntento(True)
 
-    def _hacer_lugar(self, ahora: float) -> None:
-        if len(self._intentos) < self._max_claves:
+    def liberar(self, clave: str) -> None:
+        """Devuelve el último intento registrado de `clave` (un intento que salió bien no debe gastar el tope)."""
+        marcas = self._intentos.get(clave)
+        if marcas is None:
             return
+        if marcas:
+            marcas.pop()
+        if not marcas:
+            del self._intentos[clave]
+
+    def _bloqueada(self, marcas: deque[float], ahora: float) -> bool:
+        return len(marcas) >= self._limite and ahora - marcas[0] < self._ventana
+
+    def _hacer_lugar(self, ahora: float) -> bool:
+        """Libera un lugar para una clave nueva sin tocar las bloqueadas (inundar el limitador con claves basura no
+        debe desbloquear a nadie). Devuelve `False` si todas están bloqueadas: la clave nueva no se registra."""
+        if len(self._intentos) < self._max_claves:
+            return True
         for k in [k for k, m in self._intentos.items() if not m or ahora - m[-1] >= self._ventana]:
             del self._intentos[k]
         while len(self._intentos) >= self._max_claves:
-            self._intentos.popitem(last=False)
+            sacar = next((k for k, m in self._intentos.items() if not self._bloqueada(m, ahora)), None)
+            if sacar is None:
+                logger.warning("limitador_lleno_de_bloqueos")
+                return False
+            del self._intentos[sacar]
+        return True
