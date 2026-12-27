@@ -706,6 +706,13 @@ async def test_pedidos_cruzados_simultaneos_no_se_bloquean_entre_si_ni_dan_error
     assert {r.status_code for r in respuestas} == {202}
 
 
+async def _globales_de_email(db) -> int:
+    """Los pedidos del tope general por email, sin los del tope del servicio entero (que tienen su propia clave)."""
+    return await db.fetchval(
+        "select count(*) from public.pedidos_codigo_web_global where email_hash <> $1", acceso.hash_servicio(CLAVE_HMAC)
+    )
+
+
 # --- Tope general por email entre negocios --------------------------------------------------------------------------
 
 
@@ -723,7 +730,7 @@ async def test_el_tope_general_suma_los_negocios_con_el_rol_real_y_no_deja_nada_
     r = await _pedir(app, escenario["slug_b"], email=EMAIL, ip="198.51.100.77")
     assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
     assert 1 <= int(r.headers["retry-after"]) <= 3600
-    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 4
+    assert await _globales_de_email(db_superuser) == 4
     assert (
         await db_superuser.fetchval(
             "select count(*) from public.codigos_web where tenant_id = any($1)", [escenario["a"], escenario["b"]]
@@ -743,7 +750,7 @@ async def test_un_pedido_rechazado_por_el_negocio_o_la_ip_no_cuenta_en_el_tope_g
     assert (
         await _pedir(app, escenario["slug_a"], email="otra@ejemplo.test", ip="198.51.100.1")
     ).status_code == 429  # IP
-    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 1
+    assert await _globales_de_email(db_superuser) == 1
 
 
 async def test_el_hash_guardado_no_coincide_con_el_de_codigos_web_ni_deja_el_email(
@@ -751,8 +758,11 @@ async def test_el_hash_guardado_no_coincide_con_el_de_codigos_web_ni_deja_el_ema
 ):
     app = (await _apps_concurrentes(conectar_como, 1))[0]
     assert (await _pedir(app, escenario["slug_a"])).status_code == 202
-    guardado = await db_superuser.fetchval("select email_hash from public.pedidos_codigo_web_global")
-    assert guardado == acceso.hash_email_global(CLAVE_HMAC, EMAIL_NORMALIZADO)
+    guardado = await db_superuser.fetchval(
+        "select email_hash from public.pedidos_codigo_web_global where email_hash <> $1",
+        acceso.hash_servicio(CLAVE_HMAC),
+    )
+    assert guardado == acceso.hash_email_global(CLAVE_HMAC, EMAIL_NORMALIZADO, acceso.periodo_actual())
     de_codigos = await db_superuser.fetchval(
         "select email_hash from public.codigos_web where tenant_id = $1", escenario["a"]
     )
@@ -805,7 +815,7 @@ async def test_pedidos_simultaneos_del_mismo_email_en_negocios_distintos_respeta
     )
     estados = sorted(r.status_code for r in respuestas)
     assert estados == [202] * 4 + [429] * 4  # nunca 500 ni deadlock; entran exactamente los 4 del tope general
-    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 4
+    assert await _globales_de_email(db_superuser) == 4
 
 
 async def test_pedidos_cruzados_entre_negocios_con_emails_e_ips_compartidos_no_dan_deadlock_ni_error(
@@ -826,7 +836,7 @@ async def test_pedidos_cruzados_entre_negocios_con_emails_e_ips_compartidos_no_d
     respuestas = await asyncio.gather(*pedidos, *canjes)
     assert {r.status_code for r in respuestas[: len(pedidos)]} == {202}
     assert {r.status_code for r in respuestas[len(pedidos) :]} <= {200, 401}  # 200 solo si el código al azar acierta
-    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 12
+    assert await _globales_de_email(db_superuser) == 12
 
 
 # --- Si el envío falla, el pedido no cuenta para el email ni anula el código anterior -------------------------------
@@ -884,7 +894,7 @@ async def test_el_envio_fallido_sigue_contando_para_la_ip_y_para_el_tope_general
     app.state.cliente_email.error = None
     r = await _pedir(app, slug, email="otra@ejemplo.test", ip="192.0.2.5")
     assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
-    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 3
+    assert await _globales_de_email(db_superuser) == 3
 
 
 async def test_seis_pedidos_simultaneos_con_el_envio_caido_no_agotan_el_tope_por_email(
@@ -998,3 +1008,33 @@ async def test_la_web_no_puede_crear_un_pedido_ya_activado_pero_si_activarlo_des
         )
         assert await acceso.activar_codigo(tx, tenant_id=escenario["a"], codigo_id=codigo_id) is True
         assert await acceso.activar_codigo(tx, tenant_id=escenario["a"], codigo_id=codigo_id) is False  # una sola vez
+
+
+async def test_el_tope_del_servicio_entero_se_llena_con_el_rol_real_y_no_deja_nada_del_rechazado(
+    conectar_como, escenario, db_superuser
+):
+    app = (await _apps_concurrentes(conectar_como, 1, limite_codigos_por_servicio=3))[0]
+    estados = [
+        (await _pedir(app, escenario["slug_a"], email=f"p{n}@ejemplo.test", ip=f"198.51.100.{n + 1}")).status_code
+        for n in range(4)
+    ]
+    assert estados == [202, 202, 202, 429]
+    r = await _pedir(app, escenario["slug_b"], email="otra@ejemplo.test", ip="198.51.100.50")
+    assert r.status_code == 429 and 1 <= int(r.headers["retry-after"]) <= 3600
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.pedidos_codigo_web_global where email_hash = $1",
+            acceso.hash_servicio(CLAVE_HMAC),
+        )
+        == 3
+    )
+    assert await _globales_de_email(db_superuser) == 3 and len(app.state.cliente_email.enviados) == 3
+
+
+async def test_pedidos_simultaneos_respetan_el_tope_del_servicio_sin_deadlock(conectar_como, escenario):
+    apps = await _apps_concurrentes(conectar_como, 8, limite_codigos_por_servicio=5)
+    slugs = [escenario["slug_a"], escenario["slug_b"]]
+    respuestas = await asyncio.gather(
+        *[_pedir(app, slugs[n % 2], email=f"p{n}@ejemplo.test", ip=f"198.51.100.{n + 1}") for n, app in enumerate(apps)]
+    )
+    assert sorted(r.status_code for r in respuestas) == [202] * 5 + [429] * 3

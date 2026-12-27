@@ -14,6 +14,7 @@ from web_backend import consultas_acceso as sql
 from web_backend import consultas_datos as sql_datos
 
 VENTANA_SEG = 3600
+VENTANA_EMAIL_SEG = 15 * 60  # el tope por email de un negocio cuenta en 15 minutos (`consultas_acceso.VENTANA_EMAIL`)
 VENTANA_PENDIENTE_SEG = 120
 UN_DIA = 86400
 
@@ -42,6 +43,13 @@ class EstadoAcceso:
         self.orden: list[str] = []  # "lock" y "conteo", en el orden en que ocurren
         self.tenant_del_contexto: str | None = None
         self.actor_del_contexto: str | None = None
+
+    def globales_de_email(self) -> list[dict]:
+        """Los pedidos del tope por email entre negocios, sin los del tope del servicio entero (otra clave)."""
+        from web_backend import acceso
+        from web_backend.tests.soporte import CLAVE_HMAC
+
+        return [p for p in self.pedidos_globales if p["email_hash"] != acceso.hash_servicio(CLAVE_HMAC)]
 
     def avanzar(self, segundos: float) -> None:
         """Hace pasar tiempo en la base: cambia lo que calcula con `now()` (por ejemplo la edad de la verificación)."""
@@ -181,6 +189,7 @@ class EstadoAcceso:
     def _espera(self, args: tuple, columna: str, email_hash_anterior: str | None = None):
         self.orden.append("conteo")
         tenant, clave, limite = args
+        ventana = VENTANA_SEG if columna == "ip_hash" else VENTANA_EMAIL_SEG
         recientes = sorted(
             (
                 c
@@ -194,14 +203,14 @@ class EstadoAcceso:
                         and c["email_hash"] == email_hash_anterior
                     )
                 )
-                and c["edad_seg"] < VENTANA_SEG
+                and c["edad_seg"] < ventana
                 and (columna == "ip_hash" or self._cuenta_para_el_email(c))
             ),
             key=lambda c: c["edad_seg"],
         )
         if len(recientes) < limite:
             return None
-        return {"espera_seg": max(1, math.ceil(VENTANA_SEG - recientes[limite - 1]["edad_seg"]))}
+        return {"espera_seg": max(1, math.ceil(ventana - recientes[limite - 1]["edad_seg"]))}
 
     def _espera_fallos(self, args: tuple, *, por_codigo: bool):
         """Los dos conteos de intentos fallidos de una IP: sobre el código vigente de un email o por hora y negocio."""

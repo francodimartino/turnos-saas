@@ -75,6 +75,14 @@ def _demasiados_intentos(tope: acceso.TopeDeFallosExcedido) -> HTTPException:
     )
 
 
+def _demasiados_pedidos(tope: acceso.TopeExcedido) -> HTTPException:
+    """El mismo 429 para cualquier tope de pedidos (email, IP o servicio): no dice cuál se pasó."""
+    return _con_espera(
+        error_http(429, "demasiados_pedidos", "Pediste demasiados códigos. Probá de nuevo más tarde."),
+        tope.espera_seg,
+    )
+
+
 def _limites_de_fallos(config: Any) -> acceso.LimitesDeFallos:
     return acceso.LimitesDeFallos(config.limite_fallos_por_ip_codigo, config.limite_fallos_por_ip_hora)
 
@@ -138,18 +146,23 @@ async def pedir_codigo(
                 ESPERA_SERVICIO_EXTERNO_SEG,
             ) from None
         limites = acceso.LimitesDeCodigos(
-            config.limite_codigos_por_email, config.limite_codigos_por_ip, config.limite_codigos_por_email_total
+            config.limite_codigos_por_email,
+            config.limite_codigos_por_ip,
+            config.limite_codigos_por_email_total,
+            config.limite_codigos_por_servicio,
         )
         try:
             async with abrir_negocio(pool, resuelto.tenant_id) as conn:
                 pedido = await acceso.pedir_codigo(
                     conn, tenant_id=resuelto.tenant_id, email=email, ip=ip, clave=config.clave_hmac, limites=limites
                 )
+        except acceso.TopeDelServicioExcedido as tope:
+            # Sin email, IP ni hash: es una alerta de capacidad, no de una persona.
+            _log.warning("tope_global_de_codigos_lleno")
+            reportar_a_sentry("tope_global_de_codigos_lleno", tenant_id=resuelto.tenant_id)
+            raise _demasiados_pedidos(tope) from None
         except acceso.TopeExcedido as tope:
-            raise _con_espera(
-                error_http(429, "demasiados_pedidos", "Pediste demasiados códigos. Probá de nuevo más tarde."),
-                tope.espera_seg,
-            ) from None
+            raise _demasiados_pedidos(tope) from None
         # La transacción ya terminó: el envío nunca ocurre con una conexión de la base abierta. El pedido está pendiente
         # y no es el código vigente hasta que el envío salga bien; una cancelación o un cierre del proceso en medio del
         # envío lo dejan sin activar, y el anterior sigue valiendo.

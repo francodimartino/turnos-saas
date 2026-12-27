@@ -384,7 +384,7 @@ async def test_un_pedido_con_envio_fallido_sigue_contando_para_el_tope_general()
     cliente = http(app)
     app.state.cliente_email.error = ErrorEmail()
     assert [(await _pedir(cliente, ip=f"198.51.100.{n + 1}")).status_code for n in range(6)] == [503] * 6
-    assert len(pool.conn.acceso.pedidos_globales) == 6
+    assert len(pool.conn.acceso.globales_de_email()) == 6
     app.state.cliente_email.error = None
     r = await _pedir(cliente, ip="198.51.100.50")
     assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
@@ -621,7 +621,7 @@ async def _pedidos(cliente, cantidad, *, email=None, ip=None, slug="sol"):
     return respuestas
 
 
-async def test_el_tope_por_email_es_de_cinco_por_hora_y_el_sexto_da_429_con_retry_after():
+async def test_el_tope_por_email_es_de_cinco_en_quince_minutos_y_el_sexto_da_429_con_retry_after():
     app, pool = app_de_prueba()
     cliente = http(app)
     primeras = await _pedidos(cliente, 5, email="ana@ejemplo.test")  # cada una desde otra IP
@@ -630,7 +630,7 @@ async def test_el_tope_por_email_es_de_cinco_por_hora_y_el_sexto_da_429_con_retr
         fila["edad_seg"] = 600
     sexta = await _pedir(cliente, email="ana@ejemplo.test", ip="192.0.2.99")
     assert sexta.status_code == 429 and sexta.json()["detail"]["codigo"] == "demasiados_pedidos"
-    assert sexta.headers["retry-after"] == str(3600 - 600)
+    assert sexta.headers["retry-after"] == str(900 - 600)
     assert len(pool.conn.acceso.codigos) == 5 and len(app.state.cliente_email.enviados) == 5
 
 
@@ -689,12 +689,12 @@ async def test_los_dos_topes_dan_la_misma_respuesta_y_no_revelan_el_contador():
         assert 1 <= int(r.headers["retry-after"]) <= 3600
 
 
-async def test_los_pedidos_de_hace_mas_de_una_hora_no_cuentan():
+async def test_los_pedidos_de_hace_mas_de_quince_minutos_no_cuentan_para_el_email():
     app, pool = app_de_prueba()
     cliente = http(app)
     await _pedidos(cliente, 5, email="ana@ejemplo.test")
     for fila in pool.conn.acceso.codigos:
-        fila["edad_seg"] = 3601
+        fila["edad_seg"] = 901
     assert (await _pedir(cliente, email="ana@ejemplo.test", ip="192.0.2.50")).status_code == 202
 
 

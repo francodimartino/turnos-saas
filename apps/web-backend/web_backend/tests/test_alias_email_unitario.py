@@ -55,9 +55,11 @@ def test_el_hash_de_identidad_no_cambia_y_el_del_alias_es_otro():
     assert acceso.hash_alias(CLAVE_HMAC, tenant, "juan+1@gmail.com") == acceso.hash_alias(CLAVE_HMAC, tenant, JUAN)
     assert acceso.hash_alias(CLAVE_HMAC, tenant, JUAN) not in (
         acceso.hash_email(CLAVE_HMAC, tenant, JUAN),
-        acceso.hash_email_global(CLAVE_HMAC, JUAN),
+        acceso.hash_email_global(CLAVE_HMAC, JUAN, acceso.periodo_actual()),
     )
-    assert acceso.hash_email_global(CLAVE_HMAC, "j.u.a.n@gmail.com") == acceso.hash_email_global(CLAVE_HMAC, JUAN)
+    assert acceso.hash_email_global(
+        CLAVE_HMAC, "j.u.a.n@gmail.com", acceso.periodo_actual()
+    ) == acceso.hash_email_global(CLAVE_HMAC, JUAN, acceso.periodo_actual())
 
 
 async def test_el_tope_de_cinco_por_hora_suma_los_alias_y_no_se_reinicia_cambiando_el_alias():
@@ -107,4 +109,4 @@ async def test_el_tope_general_entre_negocios_tambien_junta_los_alias():
     assert (await _pedir(cliente, email="juan+a@gmail.com", ip="198.51.100.1")).status_code == 202
     assert (await _pedir(cliente, email="j.u.a.n@googlemail.com", slug="luna", ip="198.51.100.2")).status_code == 202
     assert (await _pedir(cliente, email="JUAN@gmail.com", slug="luna", ip="198.51.100.3")).status_code == 429
-    assert len(pool.conn.acceso.pedidos_globales) == 2
+    assert len(pool.conn.acceso.globales_de_email()) == 2
