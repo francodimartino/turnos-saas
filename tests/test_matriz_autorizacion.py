@@ -60,6 +60,7 @@ from turnos_bot.tests.conftest import PoolFalso as PoolBot
 from turnos_bot.tests.conftest import update as update_telegram
 from turnos_email import ErrorEmail
 from turnos_proteccion_login import ConfigIp, TurnstileNoDisponible
+from turnos_seguridad_http import ConfigOrigen
 from web_backend import cookie_sesion
 from web_backend.tests.soporte import ORIGEN as ORIGEN_WEB
 from web_backend.tests.soporte import TENANT_A, TENANT_B
@@ -582,7 +583,7 @@ class ServicioBot:
         self.secreto = secrets.token_urlsafe(48)
         self.pool = _PoolBot(uuid.uuid4(), json.dumps({"bot_token": self.token, "webhook_secret": self.secreto}))
         cliente = httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ok": True})))
-        self.app = crear_app_bot(pool=self.pool, cliente_http=cliente)
+        self.app = crear_app_bot(pool=self.pool, cliente_http=cliente, config_origen=ConfigOrigen.desactivada())
         self.negocio = "A"
 
     def llamadas(self, entrada: dict) -> list[Llamada]:

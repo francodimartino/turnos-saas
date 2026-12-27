@@ -149,7 +149,7 @@ async def test_tenant_suspendido_responde_200_sin_procesar_ni_escribir(pool_bot,
     assert await _marcas(db_superuser, e.tenant_id) == 0 and await _sesiones(db_superuser, e.tenant_id) == 0
 
 
-async def test_clave_desconocida_responde_200_sin_procesar(pool_bot):
+async def test_clave_desconocida_responde_401_sin_procesar(pool_bot):
     llamados = []
 
     async def handler(ctx):
@@ -157,8 +157,8 @@ async def test_clave_desconocida_responde_200_sin_procesar(pool_bot):
         return True
 
     cliente, _ = montar(pool_bot, [handler])
-    r = await cliente.post(f"/api/bot/telegram/{uuid.uuid4()}", json=update(), headers={CABECERA: "x"})
-    assert r.status_code == 200 and llamados == []
+    r = await cliente.post(f"/api/bot/telegram/{uuid.uuid4()}", json=update(), headers={CABECERA: "x" * 64})
+    assert r.status_code == 401 and llamados == []
 
 
 @pytest.mark.parametrize("variante", ["incorrecto", "ausente"])
@@ -172,7 +172,7 @@ async def test_secret_erroneo_da_401_sin_dejar_marca_ni_sesion(pool_bot, db_supe
         return True
 
     cliente, telegram = montar(pool_bot, [handler])
-    cabeceras = {CABECERA: "no-es-el-secret"} if variante == "incorrecto" else {}
+    cabeceras = {CABECERA: "n" * 64} if variante == "incorrecto" else {}
     r = await cliente.post(e.ruta, json=update(), headers=cabeceras)
     assert r.status_code == 401
     assert llamados == [] and telegram.llamadas == []

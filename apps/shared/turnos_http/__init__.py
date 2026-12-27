@@ -14,7 +14,7 @@ from .errores import (
     no_encontrado,
     respuesta_error,
 )
-from .salud import COMMIT_DESCONOCIDO, SaludOut, commit_desplegado, cuerpo_salud
+from .salud import COMMIT_DESCONOCIDO, SaludOut, SondeoCacheado, commit_desplegado, cuerpo_salud
 from .validacion import (
     CODIGO_PARAMETROS_INVALIDOS,
     MENSAJE_PARAMETROS_INVALIDOS,
@@ -28,6 +28,7 @@ __all__ = [
     "MENSAJE_PARAMETROS_INVALIDOS",
     "COMMIT_DESCONOCIDO",
     "SaludOut",
+    "SondeoCacheado",
     "commit_desplegado",
     "cuerpo_error",
     "cuerpo_salud",

@@ -2,15 +2,20 @@
 
 Orden de cada request (no se altera: cada paso depende del anterior):
 
-1. `resolve_inbound_tenant('telegram', webhook_key)`: solo devuelve tenants `active`. Si no devuelve nada,
-   200 y se descarta (para que Telegram no reintente). Es previo al contexto de tenant, por eso va por el pool
-   sin transacción: la función es `SECURITY DEFINER` y no toca datos de tenant.
+0. Filtro en memoria (`preautenticacion`), sin tocar la base: el secreto de la cabecera tiene que existir y tener la
+   forma válida, y la clave se recuerda un minuto (una inexistente, 30 segundos). Lo que no pasa el filtro recibe 401, y
+   pasado el presupuesto de resoluciones nuevas, 503 con `Retry-After`.
+1. `resolve_inbound_tenant('telegram', webhook_key)`: solo devuelve tenants `active`. Si no devuelve nada, 401 (igual
+   que un secreto incorrecto: no se distingue una clave válida de una inexistente). Es previo al contexto de tenant,
+   por eso va por el pool sin transacción: la función es `SECURITY DEFINER` y no toca datos de tenant.
 2. `tenant_tx`: abre la transacción y fija `app.current_tenant_id` con `set local`.
 3. `get_integration_secret(integration_id)` y comparación en tiempo constante del header
    `X-Telegram-Bot-Api-Secret-Token`: si no coincide, 401 y rollback (no queda ninguna marca).
 4. El update se valida contra un esquema (`platform_notifications.esquema_telegram`): vacío, ilegible, con tipos
    erróneos o sin campos requeridos se descarta con 200, sin marca y registrado (`motivo=payload_invalido`), nunca con
    500; los campos de más se ignoran.
+4b. Tope por chat (`limite_chat`): más de 30 mensajes por minuto de un mismo chat se ignoran (200, sin marca ni
+   consultas) durante un minuto y se le avisa una sola vez; no afecta a otros chats ni negocios.
 5. Deduplicación: `insert into inbound_messages ... on conflict do nothing`; si no insertó, ya se procesó: 200.
 6. Se procesa en la MISMA transacción que la marca: si algo falla, el rollback borra la marca, se responde 500
    y la reentrega del canal se reprocesa.
@@ -63,7 +68,9 @@ from turnos_observabilidad import contexto_log
 from turnos_bot import eventos
 from turnos_bot.compartido import falla_de_la_base
 from turnos_bot.despachador import ContextoMensaje, Despachador, Recursos, Respuesta
+from turnos_bot.limite_chat import Decision, LimitePorChat
 from turnos_bot.modelo_sesion import SesionBot
+from turnos_bot.preautenticacion import Accion, Preautenticacion
 from turnos_bot.sesiones import borrar_sesion, guardar_sesion, leer_sesion
 
 logger = logging.getLogger("bot.webhook")
@@ -183,6 +190,25 @@ async def _confirmar_callback(adapter: TelegramAdapter, callback_id: str) -> Non
         logger.warning("callback_sin_confirmar")
 
 
+MENSAJE_LIMITE = "Estás mandando muchos mensajes seguidos. Esperá un minuto y seguimos."
+
+
+async def _avisar_limite(adapter: TelegramAdapter, chat_id: str) -> None:
+    """Aviso único de que el chat superó el tope. Si falla no se reintenta: el chat sigue ignorado igual."""
+    try:
+        await adapter.send_message(chat_id, MENSAJE_LIMITE)
+    except Exception:  # noqa: BLE001
+        logger.warning("aviso_de_limite_sin_enviar")
+
+
+def _limite_chat(estado) -> LimitePorChat:
+    """El limitador por chat de la app; una app armada a mano (sin `crear_app`) lo recibe la primera vez."""
+    limite = getattr(estado, "limite_chat", None)
+    if limite is None:
+        limite = estado.limite_chat = LimitePorChat()
+    return limite
+
+
 async def _correr_posteriores(recursos: Recursos, acciones: list) -> None:
     """Acciones pedidas por los handlers para después del commit. Una falla no afecta a las demás ni al 200."""
     for accion in acciones:
@@ -220,6 +246,23 @@ def _enviar_respuestas(
         programar_envio(tareas.add_task, adapter, registrador, pedido, outbox=outbox)
 
 
+CODIGO_NO_AUTORIZADO = "no_autorizado"
+MENSAJE_NO_AUTORIZADO = "No autorizado."
+
+
+def _no_autorizado() -> JSONResponse:
+    """El único 401 del webhook: la misma respuesta para una clave inexistente, un secreto ausente y uno incorrecto."""
+    return JSONResponse(cuerpo_error(CODIGO_NO_AUTORIZADO, MENSAJE_NO_AUTORIZADO), status_code=401)
+
+
+def _preautenticacion(estado) -> Preautenticacion:
+    """El filtro previo a la base de la app; una app armada a mano (sin `crear_app`) lo recibe la primera vez."""
+    filtro = getattr(estado, "preautenticacion", None)
+    if filtro is None:
+        filtro = estado.preautenticacion = Preautenticacion()
+    return filtro
+
+
 def _base_url_telegram(estado) -> str:
     """Base de la Bot API decidida al arrancar (`app.state.base_url_telegram`); sin ella, la oficial."""
     return getattr(estado, "base_url_telegram", None) or BASE_URL_OFICIAL
@@ -229,13 +272,30 @@ def _base_url_telegram(estado) -> str:
 async def webhook_telegram(webhook_key: str, request: Request, tareas: BackgroundTasks) -> Response:
     estado = request.app.state
     pool, despachador = estado.pool, estado.despachador
+    preautenticacion = _preautenticacion(estado)
     try:
-        resuelto = await pool.fetchrow(_RESOLVER, webhook_key)
-        if resuelto is None:
-            logger.info("update_descartado", extra={"motivo": "tenant_no_activo_o_desconocido"})
-            eventos.acceso_denegado(None, eventos.MOTIVO_CLAVE_DESCONOCIDA)
-            return Response(status_code=200)
-        tenant_id, integration_id = resuelto["tenant_id"], resuelto["integration_id"]
+        veredicto = preautenticacion.evaluar(webhook_key, request.headers.get(CABECERA_SECRET))
+        if veredicto.accion is Accion.OCUPADO:
+            logger.warning("servicio_ocupado: resoluciones_agotadas")
+            return JSONResponse(cuerpo_servicio_ocupado(), status_code=503, headers={"Retry-After": "5"})
+        if veredicto.accion is Accion.RECHAZAR:
+            # Sin tocar la base: no hay secreto con forma válida, la clave no existe o ya se agotaron los intentos.
+            logger.warning("update_rechazado", extra={"motivo": veredicto.motivo})
+            eventos.acceso_denegado(None, veredicto.motivo or eventos.MOTIVO_SECRET_INVALIDO)
+            return _no_autorizado()
+        if veredicto.resuelto is None:
+            resuelto = await pool.fetchrow(_RESOLVER, webhook_key)
+            preautenticacion.registrar_resolucion(
+                webhook_key, None if resuelto is None else (resuelto["tenant_id"], resuelto["integration_id"])
+            )
+            if resuelto is None:
+                # Igual que un secreto incorrecto: desde afuera no se distingue una clave válida de una inexistente.
+                logger.info("update_descartado", extra={"motivo": "tenant_no_activo_o_desconocido"})
+                eventos.acceso_denegado(None, eventos.MOTIVO_CLAVE_DESCONOCIDA)
+                return _no_autorizado()
+            tenant_id, integration_id = resuelto["tenant_id"], resuelto["integration_id"]
+        else:
+            tenant_id, integration_id = veredicto.resuelto
         with contexto_log(tenant_id=str(tenant_id), actor_type="bot"):
             respuestas: list[Respuesta] = []
             posteriores: list = []
@@ -253,6 +313,7 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
                     token, esperado = credencial
                     if not _coincide(request.headers.get(CABECERA_SECRET), esperado):
                         raise _NoAutorizado(eventos.MOTIVO_SECRET_INVALIDO)
+                    preautenticacion.registrar_autenticado(webhook_key, request.headers[CABECERA_SECRET])
                     try:
                         mensaje = TelegramAdapter.parsear_update(await _leer_json(request))
                     except UpdateInvalido as invalido:
@@ -266,6 +327,16 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
                     if mensaje is None or not mensaje.update_id:
                         logger.info("update_descartado", extra={"motivo": "no_soportado"})
                         return Response(status_code=200)
+                    decision = _limite_chat(estado).registrar(tenant_id, mensaje.chat_id)
+                    if decision is not Decision.PERMITIR:
+                        # Un chat que manda más de la cuenta se ignora sin consultas ni marca; se le avisa una vez.
+                        logger.warning("update_limitado", extra={"motivo": "limite_por_chat"})
+                        limitado = TelegramAdapter(token, estado.cliente_http, base_url=_base_url_telegram(estado))
+                        if mensaje.callback_id:
+                            tareas.add_task(_confirmar_callback, limitado, mensaje.callback_id)
+                        if decision is Decision.AVISAR:
+                            tareas.add_task(_avisar_limite, limitado, mensaje.chat_id)
+                        return Response(status_code=200)
                     insertado = await conn.execute(_MARCAR, tenant_id, mensaje.update_id)
                     if insertado != "INSERT 0 1":
                         logger.info("update_duplicado", extra={"update_id": mensaje.update_id})
@@ -276,7 +347,7 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
             except _NoAutorizado as no_autorizado:
                 logger.warning("secret_invalido")
                 eventos.acceso_denegado(tenant_id, no_autorizado.motivo)
-                return Response(status_code=401)
+                return _no_autorizado()
             logger.info("update_procesado", extra={"update_id": mensaje.update_id, "respuestas": len(respuestas)})
             # Ya hay commit: recién ahora se responde al cliente final.
             if adapter is not None and mensaje.callback_id:

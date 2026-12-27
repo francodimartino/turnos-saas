@@ -20,7 +20,7 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 
 | Servicio (Render) | Tipo / plan | Arranque | Rol de Postgres | Variable de conexión |
 |---|---|---|---|---|
-| `turnos-bot` | web, Starter (siempre encendido) | `uvicorn turnos_bot.main:app` | `bot_service` | `BOT_DATABASE_URL` |
+| `turnos-bot` | web, Starter (siempre encendido) | `uvicorn turnos_bot.main:app --no-access-log` | `bot_service` | `BOT_DATABASE_URL` |
 | `turnos-dashboard-backend` | web, Free | `uvicorn dashboard_backend.main:crear_app_desde_entorno --factory` | `dashboard_service` | `DASHBOARD_DATABASE_URL` |
 | `turnos-admin-backend` | web, Free | `uvicorn admin_backend.main:crear_app_desde_entorno --factory` | `platform_admin` y `platform_admin_readonly` | `ADMIN_DATABASE_URL`, `ADMIN_READONLY_DATABASE_URL` |
 | `turnos-web-backend` | web, Starter (siempre encendido; público en `reservas-api.agendemos.ar`) | `uvicorn web_backend.main:crear_app_desde_entorno --factory --no-access-log` | `web_reservas` | `WEB_DATABASE_URL` |
@@ -30,7 +30,7 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 
 Build de todos: `pip install -r requirements.lock && pip install --no-deps .` (primero las dependencias exactas del lock, después los paquetes locales sin resolver nada de nuevo). Los web
 services exponen `GET /health` (200 solo si hay conexión a la base; el bot además comprueba que el rol sea
-`bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. La respuesta trae `estado` y `commit`: el SHA del deploy, que sale de
+`bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. El resultado del chequeo de la base se reutiliza 5 segundos y solo un sondeo real corre a la vez, así que un flood anónimo de `GET /health` cuesta una consulta cada 5 s y no agota el pool. La respuesta trae `estado` y `commit`: el SHA del deploy, que sale de
 `RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia`: Render no tiene São Paulo (donde está
 Supabase), es la más cercana.
 
@@ -107,13 +107,14 @@ que terminar en `?sslmode=require` antes del deploy; si no, el servicio no arran
 
 ### Origen exclusivo de Cloudflare
 
-Los tres backends públicos (`turnos-web-backend`, `turnos-dashboard-backend`, `turnos-admin-backend`) solo atienden
+Los cuatro servicios públicos con dominio propio (`turnos-web-backend`, `turnos-dashboard-backend`,
+`turnos-admin-backend` y `turnos-bot`) solo atienden
 pedidos que traen una cabecera secreta que agrega Cloudflare; el resto recibe 403 sin información. Así nadie puede
 llegar directo a `*.onrender.com` ni falsificar `CF-Connecting-IP` para esquivar los topes por IP: esa cabecera de IP
 solo se confía en pedidos que pasaron la verificación.
 
-Variables (las dos son `sync: false` en el Blueprint y van en los tres servicios, con el mismo valor en cada uno o uno
-distinto por servicio si se crean tres reglas):
+Variables (las dos son `sync: false` en el Blueprint y van en los cuatro servicios, con el mismo valor en cada uno o uno
+distinto por servicio si se crean varias reglas):
 
 | Variable | Valor |
 |---|---|
@@ -125,10 +126,23 @@ repetida se rechaza y el secreto no se registra en logs ni en Sentry (la cabecer
 `GET /health` y `HEAD /health` quedan exentos porque Render los consulta directo, sin pasar por Cloudflare.
 
 Regla en Cloudflare (Rules > Transform Rules > Modify Request Header, "Set static"): para los hostnames `api.`,
-`admin-api.` y `reservas-api.`, poner la cabecera `ORIGEN_CABECERA_NOMBRE` con el valor `ORIGEN_CABECERA_SECRETO`.
+`admin-api.`, `reservas-api.` y `bot.`, poner la cabecera `ORIGEN_CABECERA_NOMBRE` con el valor `ORIGEN_CABECERA_SECRETO`.
 Orden de despliegue: primero crear la regla en Cloudflare (inofensiva sin el backend nuevo), después cargar las variables
 en Render; con las variables cargadas y sin regla, todo pedido da 403. Para rotar el secreto, cambiar la regla y las
 variables juntas: hay una ventana corta con 403.
+
+Regla de WAF para el bot (Security > WAF > Custom rules): el webhook solo lo llama Telegram, así que en `bot.` se
+bloquea todo pedido que no sea `POST` a `/api/bot/telegram/*` desde las redes que Telegram publica para los webhooks,
+`149.154.160.0/20` y `91.108.4.0/22`. En la expresión de la regla (acción Block):
+`(http.host eq "bot.<dominio>" and not (http.request.method eq "POST" and starts_with(http.request.uri.path, "/api/bot/telegram/") and (ip.src in {149.154.160.0/20 91.108.4.0/22})))`.
+Así un pedido de cualquier otra IP ni llega al servicio, y el filtro del bot (que descarta en memoria lo que no trae el
+secreto del webhook con forma válida y limita las consultas a la base de lo que sí pasa) queda como segunda barrera.
+Antes de activarla, confirmar las redes vigentes en la documentación de Telegram (Bot API, "Webhooks"). Lo que llega
+directo a `bot.onrender.com` recibe 403 por la cabecera de origen, igual que en los otros tres servicios.
+
+El bot responde 401 (con el mismo cuerpo) tanto a un `webhook_key` que no existe como a un secreto ausente o incorrecto, y
+503 con `Retry-After` si hay una ráfaga de claves nuevas que agota su presupuesto de consultas; Telegram reintenta esos
+updates más tarde.
 
 Local: `scripts/local.py` escribe `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1`, que desactiva la verificación; con `RENDER`
 definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arranque. Nunca se carga en Render.
@@ -139,6 +153,7 @@ definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arran
 |---|---|---|---|
 | `BOT_DATABASE_URL` | Conexión como `bot_service` (el bot se niega a arrancar con otro rol) | Pooler, rol `bot_service` | Sí |
 | `BOT_CLAVE_HMAC` | Clave (al menos 32 caracteres) con la que se seudonimizan el actor y la IP de los eventos de seguridad: nunca salen en claro. **Obligatoria**: sin ella el servicio no arranca en Render. Generada al azar: `python -c "import secrets; print(secrets.token_hex(32))"`, **distinta en cada servicio**. Cargarla **antes del deploy**. Si se cambia, los seudónimos de antes y de después dejan de poder compararse; nada más se rompe | Generada al azar, en el gestor de contraseñas | Sí |
+| `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | Cabecera secreta que agrega Cloudflare a cada pedido; sin ella el bot responde 403 (salvo `GET /health`) y sin las dos no arranca. Ver "Origen exclusivo de Cloudflare" | Generada al azar, en el gestor de contraseñas | Sí |
 | `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 
 El token del bot de Telegram y el `webhook_secret` de cada tenant **no son variables de entorno**: viven cifrados en
@@ -492,7 +507,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] La regla de rate limiting de `reservas-api.` está creada (ver "Rate limiting sobre los endpoints públicos") y
   superar el umbral devuelve 429.
 - [ ] El acceso directo a `*.onrender.com` está bloqueado: Cloudflare agrega un header con un valor secreto (Transform
-  Rules, ver "Origen exclusivo de Cloudflare") y el servicio rechaza con 403 lo que llega sin él. Verificar que
+  Rules, ver "Origen exclusivo de Cloudflare") y el servicio rechaza con 403 lo que llega sin él. Con el webhook ya
+  registrado, `curl -si -X POST https://bot.<dominio>/api/bot/telegram/x` desde una IP que no es de Telegram da 403 (regla de WAF). Verificar que
   `curl -si https://<servicio>.onrender.com/<cualquier ruta salvo /health>` devuelve 403 (`/health` queda exento: Render lo consulta
   directo) en los servicios que pasan por Cloudflare (`api.`, `admin-api.`, `reservas-api.` y `bot.`). **Excepción
   explícita: `turnos-enviador`.** No tiene dominio propio ni pasa por Cloudflare, no usa la IP del cliente para nada, y

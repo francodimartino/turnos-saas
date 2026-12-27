@@ -19,7 +19,8 @@ services:
     region: virginia
     autoDeploy: false
     buildCommand: pip install -r requirements.lock && pip install --no-deps .
-    startCommand: uvicorn turnos_bot.main:app --no-server-header --host 0.0.0.0 --port $PORT
+    # `--no-access-log`: la ruta del webhook lleva el `webhook_key` del negocio, que no debe quedar en el access log.
+    startCommand: uvicorn turnos_bot.main:app --no-server-header --no-access-log --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
@@ -27,6 +28,10 @@ services:
       - key: BOT_DATABASE_URL # rol bot_service
         sync: false
       - key: BOT_CLAVE_HMAC # clave de los seudónimos de los eventos de seguridad (al menos 32 caracteres; docs/deploy.md)
+        sync: false
+      - key: ORIGEN_CABECERA_NOMBRE # nombre de la cabecera que agrega la regla de Cloudflare (docs/deploy.md, "Origen exclusivo de Cloudflare")
+        sync: false
+      - key: ORIGEN_CABECERA_SECRETO # valor de esa cabecera (32 a 256 caracteres); el mismo en la regla de Cloudflare. Nunca versionar
         sync: false
       - key: SENTRY_DSN # proyecto turnos-bot
         sync: false

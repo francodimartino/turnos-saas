@@ -21,7 +21,7 @@ CRON = {n: s for n, s in SERVICIOS.items() if s["type"] == "cron"}
 
 # Variables que el código exige (config.py / main.py / desde_entorno de cada app) por servicio.
 OBLIGATORIAS = {
-    "turnos-bot": {"BOT_DATABASE_URL", "BOT_CLAVE_HMAC"},
+    "turnos-bot": {"BOT_DATABASE_URL", "BOT_CLAVE_HMAC", "ORIGEN_CABECERA_NOMBRE", "ORIGEN_CABECERA_SECRETO"},
     "turnos-dashboard-backend": {
         "DASHBOARD_DATABASE_URL",
         "SUPABASE_URL",
@@ -125,7 +125,9 @@ def test_el_service_role_no_esta_en_el_bot():
 
 
 @pytest.mark.parametrize("nombre", sorted(WEB))
-def test_comando_de_arranque_apunta_a_un_objeto_que_existe(nombre):
+def test_comando_de_arranque_apunta_a_un_objeto_que_existe(nombre, monkeypatch):
+    # El bot arma su app al importar `turnos_bot.main`, y sin la cabecera de origen no arranca.
+    monkeypatch.setenv("ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO", "1")
     comando = WEB[nombre]["startCommand"]
     assert "$PORT" in comando and "--host 0.0.0.0" in comando
     modulo, objeto = comando.split()[1].split(":")

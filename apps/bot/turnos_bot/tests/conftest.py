@@ -174,3 +174,9 @@ def update(update_id: int = 1, texto: str = "hola", usuario: int = 111) -> dict:
         "update_id": update_id,
         "message": {"message_id": 1, "from": {"id": usuario}, "chat": {"id": usuario}, "text": texto},
     }
+
+
+@pytest.fixture(autouse=True)
+def _origen_sin_verificar_en_los_tests(monkeypatch):
+    """Los tests arman la app sin Cloudflare por delante: la excepción de desarrollo desactiva la cabecera de origen."""
+    monkeypatch.setenv("ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO", "1")

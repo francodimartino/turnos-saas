@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from platform_notifications import BACKOFF_POR_DEFECTO
 from platform_tenancy import crear_pool
 from turnos_email import ClienteEmail
-from turnos_http import cuerpo_salud
+from turnos_http import SondeoCacheado, cuerpo_salud
 from turnos_observabilidad import configurar_logging, iniciar_sentry, reportar_a_sentry
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, transporte_seguro_para
 
@@ -140,6 +140,8 @@ def crear_app(
     app.state.pool = pool
     app.add_middleware(MiddlewareHeadersSeguridad)
 
+    sondeo_salud = SondeoCacheado()
+
     @app.get("/health")
     async def health(request: Request) -> JSONResponse:
         """200 si el bucle sigue dando vueltas, el reclamo del outbox no lleva más de `GRACIA_RECLAMO_SEG` fallando y
@@ -156,7 +158,9 @@ def crear_app(
                 raise RuntimeError("el reclamo del outbox falla")
             if time.monotonic() - ultimo > maximo_sin_vuelta:
                 raise RuntimeError("el bucle no avanza")
-            await asyncio.wait_for(verificar_rol(request.app.state.pool), timeout=TIMEOUT_HEALTH_SEG)
+            await sondeo_salud.ejecutar(
+                lambda: asyncio.wait_for(verificar_rol(request.app.state.pool), timeout=TIMEOUT_HEALTH_SEG)
+            )
         except Exception as error:  # noqa: BLE001 - cualquier falla (bucle caído o colgado, base caída, rol equivocado)
             _log.warning("health_fallido", extra={"motivo": type(error).__name__})
             return JSONResponse(cuerpo_salud("no_disponible"), status_code=503)
