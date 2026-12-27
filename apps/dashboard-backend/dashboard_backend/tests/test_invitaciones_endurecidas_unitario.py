@@ -322,3 +322,122 @@ async def test_un_cuerpo_que_la_validacion_de_forma_rechaza_no_consume_cupo():
         assert r.status_code == 422
     r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
     assert r.status_code == 201
+
+
+# --- la cookie de la invitación pendiente está atada a su enlace --------------------------------------------------
+
+
+async def test_la_cookie_de_una_invitacion_no_vale_para_el_enlace_de_otra_persona():
+    """A falla y deja su sesión guardada; B abre su enlace en el mismo navegador: la contraseña de B va a la cuenta de
+    B, nunca a la de A."""
+    app, sb, _ = app_de_prueba()
+    cliente = http(app)
+    cuenta_a, cuenta_b = uuid.uuid4(), uuid.uuid4()
+    acceso_a = token(user_id=cuenta_a, tenant_id=TENANT)
+    acceso_b = token(user_id=cuenta_b, tenant_id=TENANT)
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=acceso_a))
+    sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
+    r = await cliente.post(
+        "/auth/invitacion/aceptar", json={"token_hash": "enlace-de-a", "password": BUENA}, headers=ORIGEN_H
+    )
+    assert r.headers["set-cookie"].startswith("dash_invitacion=")
+
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=acceso_b))
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": str(cuenta_b)})
+    contrasena_de_b = BUENA + "b"
+    r = await cliente.post(
+        "/auth/invitacion/aceptar", json={"token_hash": "enlace-de-b", "password": contrasena_de_b}, headers=ORIGEN_H
+    )
+    assert r.status_code == 200, r.text
+    puts = [x for x in sb.llamadas if x.method == "PUT"]
+    assert puts[-1].headers["authorization"] == f"Bearer {acceso_b}"
+    assert acceso_a not in puts[-1].headers["authorization"]
+    verificaciones = [x for x in sb.llamadas if x.url.path.endswith("/verify")]
+    assert len(verificaciones) == 2  # el enlace de B sí se canjeó: la cookie de A se ignoró
+
+
+# --- reinvitar: dos invitaciones seguidas dan la misma secuencia en cada caso ----------------------------------------
+
+
+async def _dos_invitaciones(admin, *, conn_ajustes=None, correo=None):
+    app, conn = app_staff(cliente_admin=admin, cliente_email=correo)
+    _como_owner(conn)
+    if conn_ajustes:
+        conn_ajustes(conn)
+    return [await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h()) for _ in range(2)]
+
+
+async def test_reinvitar_da_la_misma_secuencia_con_un_email_nuevo_que_con_una_cuenta_de_otro_negocio():
+    nuevo = await _dos_invitaciones(AuthAdminSimulado())
+    de_otro = await _dos_invitaciones(AuthAdminSimulado(error=_cuenta_existente()))
+    pendiente_en_otro = await _dos_invitaciones(
+        AuthAdminSimulado(), conn_ajustes=lambda c: setattr(c, "alta_ajena", True)
+    )
+    esperado = [(201, ["creado", "tenant_user_id"], True)] * 2
+    for secuencia in (nuevo, de_otro, pendiente_en_otro):
+        assert [_forma(r)[:3] for r in secuencia] == esperado
+
+
+async def test_la_invitacion_pendiente_en_otro_negocio_tambien_avisa_a_la_persona():
+    correo = CorreoSimulado()
+    r = await _invitar_a(AuthAdminSimulado(), conn_ajustes=lambda c: setattr(c, "alta_ajena", True), correo=correo)
+    assert r.status_code == 201
+    [mail] = correo.enviados
+    assert mail["destino"] == "nuevo0@ejemplo.invalid" and "otro email" in mail["texto"]
+
+
+# --- reinvitar a alguien del propio negocio --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("activo", [True, False])
+async def test_reinvitar_a_un_miembro_con_cuenta_confirmada_no_lo_trata_como_cuenta_de_otro_negocio(activo):
+    correo = CorreoSimulado()
+    app, conn = app_staff(cliente_admin=AuthAdminSimulado(error=_cuenta_existente()), cliente_email=correo)
+    _como_owner(conn)
+    miembro = conn.agregar(is_active=activo)
+    conn.identidades[miembro] = {"email": "NUEVO0@ejemplo.invalid", "nombre": "Ana Pérez"}
+    r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "ya_es_parte_del_equipo"
+    assert correo.enviados == []  # no se le dice "usá otro email" a quien ya es del equipo
+    assert "ejemplo.invalid" not in r.text
+
+
+async def test_un_email_ajeno_al_equipo_con_cuenta_existente_sigue_siendo_neutro():
+    app, conn = app_staff(cliente_admin=AuthAdminSimulado(error=_cuenta_existente()), cliente_email=CorreoSimulado())
+    _como_owner(conn)
+    otro = conn.agregar()
+    conn.identidades[otro] = {"email": "otra-persona@ejemplo.invalid", "nombre": "Otra"}
+    r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
+    assert r.status_code == 201
+
+
+# --- el tope diario, con el reloj inyectado -------------------------------------------------------------------------
+
+
+class _Reloj:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+async def test_el_tope_diario_por_negocio_corta_aunque_cada_hora_tenga_lugar():
+    reloj = _Reloj()
+    admin = AuthAdminSimulado()
+    app, conn = app_staff(cliente_admin=admin)
+    _como_owner(conn)
+    app.state.limites_invitacion = staff.LimitesInvitacion(reloj=reloj)
+    estados = []
+    for i in range(staff.INVITACIONES_POR_NEGOCIO_Y_DIA + 1):
+        if i and i % staff.INVITACIONES_POR_NEGOCIO_Y_HORA == 0:
+            reloj.t += staff.VENTANA_HORA_SEG + 1  # la ventana de la hora se vació; la del día no
+        r = await http(app).post("/staff/invitaciones", json=_cuerpo(i), headers=_h(user=uuid.uuid4()))
+        estados.append(r.status_code)
+    assert estados == [201] * staff.INVITACIONES_POR_NEGOCIO_Y_DIA + [429]
+    assert len(admin.emails) == staff.INVITACIONES_POR_NEGOCIO_Y_DIA
+    assert int(r.headers["retry-after"]) > staff.VENTANA_HORA_SEG  # espera lo que falta del día, no de la hora
+
+    reloj.t += staff.VENTANA_DIA_SEG
+    r = await http(app).post("/staff/invitaciones", json=_cuerpo(500), headers=_h(user=uuid.uuid4()))
+    assert r.status_code == 201

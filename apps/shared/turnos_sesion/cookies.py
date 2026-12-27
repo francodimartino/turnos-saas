@@ -143,15 +143,25 @@ class CookiesSesion:
         restante = self.politica.restante_seg(marca, self.reloj())
         respuesta.set_cookie(self.actividad, self._firmada(marca), max_age=restante, path="/", **self._opciones)
 
-    def poner_invitacion_pendiente(self, respuesta: Response, tokens: TokensSesion) -> bool:
+    def _huella_enlace(self, enlace: str) -> str:
+        return hmac.new(self._clave_invitacion, b"enlace:" + enlace.encode(), hashlib.sha256).hexdigest()[:32]
+
+    def poner_invitacion_pendiente(self, respuesta: Response, tokens: TokensSesion, enlace: str) -> bool:
         """Guarda la sesión de una invitación ya canjeada cuya contraseña inicial no se pudo definir, para reintentar
         sin gastar otro enlace. Cookie HttpOnly, firmada y de vida corta, solo para `/auth/invitacion`. Sin clave de
-        firma no guarda nada y devuelve `False`."""
+        firma no guarda nada y devuelve `False`. Queda atada al `enlace` (el `token_hash` del pedido): solo vale para
+        reintentar con ese mismo enlace, nunca para el de otra persona en el mismo navegador."""
         if not self._con_clave:
             return False
         vence = int(self.reloj()) + VIDA_INVITACION_PENDIENTE_SEG
         cuerpo = json.dumps(
-            {"a": tokens.access_token, "r": tokens.refresh_token, "e": tokens.expires_in, "v": vence},
+            {
+                "a": tokens.access_token,
+                "r": tokens.refresh_token,
+                "e": tokens.expires_in,
+                "v": vence,
+                "h": self._huella_enlace(enlace),
+            },
             separators=(",", ":"),
         ).encode()
         texto = base64.urlsafe_b64encode(cuerpo).decode()
@@ -166,8 +176,9 @@ class CookiesSesion:
         respuesta.headers["Cache-Control"] = "no-store"
         return True
 
-    def invitacion_pendiente(self, galleta: str | None) -> TokensSesion | None:
-        """La sesión guardada por `poner_invitacion_pendiente`, o `None` si falta, está vencida o no es auténtica."""
+    def invitacion_pendiente(self, galleta: str | None, enlace: str) -> TokensSesion | None:
+        """La sesión guardada por `poner_invitacion_pendiente`, o `None` si falta, está vencida, no es auténtica o es
+        de otro enlace."""
         if not galleta or not self._con_clave:
             return None
         texto, separador, firma = galleta.rpartition(".")
@@ -178,12 +189,16 @@ class CookiesSesion:
             return None
         try:
             datos = json.loads(base64.urlsafe_b64decode(texto.encode("latin-1")))
-            acceso, refresco, expira, vence = datos["a"], datos["r"], datos["e"], datos["v"]
+            acceso, refresco, expira, vence, huella = datos["a"], datos["r"], datos["e"], datos["v"], datos["h"]
         except (ValueError, KeyError, TypeError):
             return None
         if not (isinstance(acceso, str) and isinstance(refresco, str) and isinstance(expira, int) and expira > 0):
             return None
         if not isinstance(vence, int) or isinstance(vence, bool) or vence < self.reloj():
+            return None
+        if not isinstance(huella, str) or not hmac.compare_digest(
+            huella.encode(), self._huella_enlace(enlace).encode()
+        ):
             return None
         return TokensSesion(acceso, refresco, expira)
 

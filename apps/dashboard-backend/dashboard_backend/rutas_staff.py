@@ -136,7 +136,9 @@ async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: 
             datos.email, datos.permission_keys, datos.nombre, sesion=sesion, pool=pool, cliente=cliente
         )
     except StaffYaExiste:
-        # La cuenta es de otro negocio (o tiene allá una invitación pendiente): para este owner, una invitación más.
+        # La cuenta tiene una invitación pendiente en otro negocio: para este owner, una invitación más. A la persona
+        # se le avisa igual que a quien ya tiene cuenta.
+        await staff.avisar_cuenta_existente(request.app.state.cliente_email, datos.email, sesion.tenant_id)
         return _invitacion_neutra()
     except ErrorAuth as e:
         raise http_desde_error_auth(e) from None
@@ -149,7 +151,14 @@ async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: 
         raise error_http(422, "permiso_desconocido", "Alguno de los permisos indicados no existe.") from None
     except ErrorInvitacion as e:
         if e.cuenta_existente:
-            # Misma respuesta que un email nuevo; a la persona se le avisa por su cuenta (una cuenta, un negocio).
+            # Alguien del propio equipo: el owner ya lo conoce, se le dice que ya es parte (o que lo reactive).
+            if await staff.es_miembro_del_equipo(pool, sesion, datos.email):
+                raise error_http(
+                    409,
+                    "ya_es_parte_del_equipo",
+                    "Esa persona ya es parte de tu equipo. Si está desactivada, reactivala desde la lista.",
+                ) from None
+            # Si no, misma respuesta que un email nuevo; a la persona se le avisa (una cuenta, un negocio).
             await staff.avisar_cuenta_existente(request.app.state.cliente_email, datos.email, sesion.tenant_id)
             return _invitacion_neutra()
         _log.warning("invitacion_fallida", extra={"reintentable": e.reintentable})
@@ -169,10 +178,9 @@ async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: 
     eventos.cambio_permisos(
         sesion, r.tenant_user_id, eventos.MOTIVO_INVITACION if r.creado else eventos.MOTIVO_REINVITACION
     )
-    return JSONResponse(
-        status_code=201 if r.creado else 200,
-        content={"tenant_user_id": str(r.tenant_user_id), "creado": r.creado},
-    )
+    # Una invitación repetida a quien aún no aceptó se reenvía y responde igual que la primera: con un email nuevo y con
+    # una cuenta de otro negocio la secuencia de respuestas es la misma.
+    return JSONResponse(status_code=201, content={"tenant_user_id": str(r.tenant_user_id), "creado": True})
 
 
 def _evento_del_cambio(tx: Transaccion, staff_id: uuid.UUID) -> Any:

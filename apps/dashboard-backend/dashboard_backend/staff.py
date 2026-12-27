@@ -37,6 +37,7 @@ from platform_auth import (
     invitar_staff,
     verificar_owner_vivo,
 )
+from platform_tenancy import tenant_tx
 from turnos_proteccion_login import LimitadorIntentos
 
 from dashboard_backend import correos_cuenta, eventos
@@ -195,6 +196,19 @@ class LimitesInvitacion:
             resultado = limitador.intentar(clave)
             if not resultado.permitido:
                 raise ErrorTopeInvitaciones(resultado.espera_seg)
+
+
+async def es_miembro_del_equipo(pool: Any, sesion: SesionDashboard, email: Any) -> bool:
+    """`True` si `email` es el de alguien del equipo de este negocio (activo, desactivado o invitado y pendiente).
+
+    Solo mira el propio negocio (`get_tenant_staff_identity` responde por el tenant del contexto): lo que devuelve
+    ya lo ve el owner en `GET /staff`."""
+    if not isinstance(email, str):
+        return False
+    destino = email.strip().lower()
+    async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
+        filas = await conn.fetch(SQL_IDENTIDAD, sesion.tenant_id)
+    return any(isinstance(f["email"], str) and f["email"].strip().lower() == destino for f in filas)
 
 
 async def avisar_cuenta_existente(correo: Any, email: Any, tenant_id: uuid.UUID) -> None:

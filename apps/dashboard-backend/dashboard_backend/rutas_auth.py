@@ -79,7 +79,7 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
         raise ContrasenaDebil()
     # Si un intento anterior canjeó el enlace pero no pudo definir la contraseña, esa sesión quedó guardada: se
     # reintenta con ella en vez de pedir otro enlace.
-    tokens = s.cookies.invitacion_pendiente(request.cookies.get(s.cookies.invitacion))
+    tokens = s.cookies.invitacion_pendiente(request.cookies.get(s.cookies.invitacion), datos.token_hash)
     if tokens is None:
         tokens = await s.cliente.canjear_invitacion(datos.token_hash)
     try:
@@ -91,7 +91,7 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
         if isinstance(e, AuthNoDisponible):
             eventos_dashboard.fallo_integracion(None, "supabase_auth", "no_disponible")
         error = respuesta_error(e.status_http, e.codigo, e.mensaje)
-        s.cookies.poner_invitacion_pendiente(error, tokens)
+        s.cookies.poner_invitacion_pendiente(error, tokens, datos.token_hash)
         return error
     except ErrorSupabaseAuth as e:
         # La sesión guardada ya no sirve (venció o la rechazaron): se borra y se responde el error de siempre.
