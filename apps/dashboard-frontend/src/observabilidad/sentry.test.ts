@@ -14,7 +14,7 @@ describe("Sentry sin PII", () => {
       type: undefined,
       message: "falló para ana@negocio.com",
       user: { id: "1", email: "ana@negocio.com", ip_address: "1.2.3.4" },
-      request: { url: "https://x/?tel=5491155551234", cookies: { __Host-dash_acceso: "t" }, headers: { Cookie: "a" } },
+      request: { url: "https://x/?tel=5491155551234", cookies: { dash_acceso: "t" }, headers: { Cookie: "a" } },
       breadcrumbs: [{ message: "click en Ana Pérez" }],
       extra: { telefono: "+54 9 11 5555-1234" },
       exception: { values: [{ type: "Error", value: "cliente +54 9 11 5555-1234 no encontrado" }] },
