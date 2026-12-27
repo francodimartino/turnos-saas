@@ -477,6 +477,17 @@ async def test_desconectar_sin_permiso_u_otro_tenant():
     assert (await http(app).delete(f"/profesionales/{ajeno}/calendar", headers=_h(owner=True))).status_code == 200
 
 
+async def test_manage_staff_sin_ser_owner_ni_el_profesional_desconecta_el_calendario_de_otro():
+    app, conn, _ = app_calendar()
+    ajeno = conn.agregar_profesional(TENANT, vinculado_a=uuid.uuid4())
+    conn.conectar(ajeno)
+    _como(conn, manage_staff=True)
+    r = await http(app).delete(f"/profesionales/{ajeno}/calendar", headers=_h())
+    assert r.status_code == 200, r.text
+    assert r.json() == {"profesional_id": str(ajeno), "conectado": False, "habia_conexion": True}
+    assert ajeno not in conn.integraciones and conn.auditoria == [("disconnect_google_calendar", ajeno)]
+
+
 async def test_desconectar_funciona_aunque_google_no_este_configurado(monkeypatch):
     for variable in VARIABLES_GOOGLE:
         monkeypatch.delenv(variable, raising=False)

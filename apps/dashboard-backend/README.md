@@ -190,7 +190,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 | `POST /staff/invitaciones` `{email, nombre, permission_keys}` | owner vivo | Invita por la Auth Admin API (`platform_auth.invitar_staff`) y envía `nombre` como user metadata `full_name`. `nombre` es obligatorio (texto de 1 a 120 caracteres; se limpian los espacios): si falta o es inválido, 422 `{detail: {codigo: "nombre_invalido", mensaje: "Nombre inválido: ..."}}` sin repetir el valor y sin llamar a la API. Respuesta: 201 `{tenant_user_id, creado: true}` si es nuevo, 200 `{..., creado: false}` si ya estaba invitado (no cambia permisos). |
 | `PUT /staff/{id}/permisos` `{permission_keys}` | owner vivo | Reemplaza el set. 422 `permiso_desconocido` si alguna clave no está en el catálogo. |
 | `PUT /staff/{id}/owner` `{is_owner}` | owner vivo | Da o quita `is_owner`. No se le da a alguien desactivado (409 `staff_inactivo`). |
-| `POST /staff/{id}/desactivar`, `/reactivar` | `manage_staff` (owner vivo si el objetivo es owner) | `is_active` false/true; nunca se borra la fila. |
+| `POST /staff/{id}/desactivar`, `/reactivar` | `manage_staff` (owner vivo si el objetivo es owner) | `is_active` false/true; nunca se borra la fila. Reactivar sin ser owner deja a la persona sin permisos (se borran antes de reactivar y queda `staff_permissions_changed` en `audit_log`); si reactiva un owner, los permisos se conservan. |
 
 - `manage_staff` no alcanza para dar permisos ni `is_owner` (se podría auto-promover): esas rutas piden owner vivo, leído
   de la base en la misma transacción que la escritura. Un staff desactivado pierde el acceso en su próximo request.
@@ -298,11 +298,13 @@ desde el dashboard, no Franco (§2.11.5).
 | `POST /profesionales/{id}/calendar/conexion` | `{url}` de Google con un `state` firmado (HMAC, 10 minutos) que ata tenant y profesional. |
 | `GET /calendar/callback?code&state` | Vuelta de Google: valida, guarda y redirige (303) a `DASHBOARD_ORIGIN/profesionales?google_calendar=<resultado>&profesional=<id>`. |
 | `POST /calendar/callback` `{code, state}` | Lo mismo, con JSON (`{resultado, profesional_id}`) o el error 4xx/5xx del resultado. |
-| `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado}`; nunca credenciales. |
+| `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado, puede_conectar}`; nunca credenciales. |
 | `DELETE /profesionales/{id}/calendar` | Revoca el token en Google, desconecta y borra el secret de Vault; idempotente (`habia_conexion`). |
 
 - **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) maneja SU calendario sin
-  permisos extra; el de cualquier otro profesional del tenant exige `manage_staff` (el owner vivo siempre lo tiene).
+  permisos extra. Para el de otro profesional del tenant, **conectarlo o reemplazar su conexión** (iniciar y callback) exige
+  owner vivo (403 `sin_permiso_calendar` al iniciar, `sin_permiso` en el callback); **ver el estado y desconectarlo**
+  exigen `manage_staff`. `puede_conectar` le dice al panel si la sesión puede conectarlo.
   Profesional de otro tenant o inexistente: 404.
 - **Resultados del callback:** `ok`, `cancelado` (el usuario negó el acceso o no vino `code`), `state_invalido` (firma,
   vencimiento, state ya usado, sin marca de PKCE, o tenant o usuario distinto al de la sesión), `sin_permiso`, `profesional_invalido` (inexistente o inactivo),

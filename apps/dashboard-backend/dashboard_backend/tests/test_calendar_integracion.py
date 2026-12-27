@@ -250,9 +250,11 @@ async def test_el_gestor_no_conecta_ni_reemplaza_el_calendario_de_otro_y_el_owne
     r = await http(app).get(f"/profesionales/{pa2}/calendar", headers=_h(escenario, "owner", escribe=False))
     assert r.json()["puede_conectar"] is True
 
-    r = await http(app).delete(f"/profesionales/{pa2}/calendar", headers=_h(escenario, "owner"))
-    assert r.status_code == 200 and r.json()["habia_conexion"] is True
+    # desconectar sigue con `manage_staff`: el gestor (que no es owner ni el profesional) lo logra
+    r = await http(app).delete(f"/profesionales/{pa2}/calendar", headers=_h(escenario, "gestor"))
+    assert r.status_code == 200 and r.json()["habia_conexion"] is True, r.text
     assert await _integraciones(db_superuser, pa2) == []
+    assert "disconnect_google_calendar" in [a for a, _ in await _auditoria(db_superuser, escenario["a"])]
 
 
 # --- desconectar -------------------------------------------------------------------------------------------------

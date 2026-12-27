@@ -6,7 +6,7 @@ Esta conexión la hace el negocio desde el dashboard, no Franco.
   POST   /profesionales/{id}/calendar/conexion   devuelve `{url}` de Google para que el navegador la abra
   GET    /calendar/callback                      sin efecto: redirige al dashboard (no escribe, no llama a Google)
   POST   /calendar/callback  `{code, state}`     vuelta de Google: valida, guarda y devuelve JSON
-  GET    /profesionales/{id}/calendar            `{conectado, conectado_desde, google_configurado}`
+  GET    /profesionales/{id}/calendar            `{conectado, conectado_desde, google_configurado, puede_conectar}`
   DELETE /profesionales/{id}/calendar            revoca el token en Google, desconecta y borra el secret de Vault
                                                  (idempotente; si Google falla, desconecta igual y lo deja auditado)
 

@@ -2,6 +2,7 @@
 y aislamiento entre tenants. La API de Auth Admin va con el HTTP mockeado; datos y emails ficticios.
 """
 
+import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -213,6 +214,50 @@ async def test_gestor_no_desactiva_a_un_owner_pero_si_a_un_empleado(dashboard, e
     assert await _estado(db_superuser, escenario["fila"]["owner"]) == (True, True)
     r = await http(app).post(f"/staff/{escenario['fila']['lectura']}/desactivar", headers=h)
     assert r.status_code == 200 and r.json()["is_active"] is False
+
+
+async def test_gestor_reactiva_a_quien_dio_de_baja_el_owner_y_vuelve_sin_permisos(dashboard, escenario, db_superuser):
+    app = _app(dashboard)
+    lectura = escenario["fila"]["lectura"]
+    assert await _permisos(db_superuser, lectura) == ["view_bookings"]
+    r = await http(app).post(f"/staff/{lectura}/desactivar", headers=_h(escenario, "owner"))
+    assert r.status_code == 200 and r.json()["is_active"] is False
+    r = await http(app).post(f"/staff/{lectura}/reactivar", headers=_h(escenario, "gestor"))
+    assert r.status_code == 200 and r.json()["is_active"] is True, r.text
+    assert await _permisos(db_superuser, lectura) == []
+    audit = await _auditoria(db_superuser, escenario["a"])
+    assert [a[0] for a in audit] == ["staff_deactivated", "staff_permissions_changed", "staff_reactivated"]
+    assert audit[1][2] == lectura and audit[1][3] == {"agregados": [], "quitados": ["view_bookings"]}
+
+
+async def test_el_owner_reactiva_y_la_persona_conserva_sus_permisos_en_la_base(dashboard, escenario, db_superuser):
+    app = _app(dashboard)
+    lectura = escenario["fila"]["lectura"]
+    h = _h(escenario, "owner")
+    await http(app).post(f"/staff/{lectura}/desactivar", headers=h)
+    r = await http(app).post(f"/staff/{lectura}/reactivar", headers=h)
+    assert r.status_code == 200 and r.json()["is_active"] is True
+    assert await _permisos(db_superuser, lectura) == ["view_bookings"]
+
+
+async def test_dos_reactivaciones_simultaneas_de_un_gestor_auditan_cada_cosa_una_sola_vez(
+    dashboard, conectar_como, escenario, db_superuser
+):
+    otro = await conectar_como("dashboard_service")
+    lectura = escenario["fila"]["lectura"]
+    assert (
+        await http(_app(dashboard)).post(f"/staff/{lectura}/desactivar", headers=_h(escenario, "owner"))
+    ).status_code == 200
+    h = _h(escenario, "gestor")
+    r1, r2 = await asyncio.gather(
+        http(_app(dashboard)).post(f"/staff/{lectura}/reactivar", headers=h),
+        http(_app(otro)).post(f"/staff/{lectura}/reactivar", headers=h),
+    )
+    assert (r1.status_code, r2.status_code) == (200, 200), (r1.text, r2.text)
+    assert await _estado(db_superuser, lectura) == (False, True)
+    assert await _permisos(db_superuser, lectura) == []
+    acciones = [a[0] for a in await _auditoria(db_superuser, escenario["a"])]
+    assert acciones.count("staff_reactivated") == 1 and acciones.count("staff_permissions_changed") == 1
 
 
 # --- último owner ---------------------------------------------------------------------------------------------
