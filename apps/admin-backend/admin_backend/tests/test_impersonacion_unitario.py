@@ -131,9 +131,7 @@ async def test_un_get_a_la_impersonacion_no_escribe_nada_y_solo_el_post_abre_la_
     async with http(app) as c:
         for metodo in ("GET", "PUT", "PATCH", "DELETE"):
             for vista in ("servicios", "profesionales", "clientes", "packs", "bookings", f"bookings/{uuid.uuid4()}"):
-                r = await c.request(
-                    metodo, f"/tenants/{TENANT}/impersonar/{vista}?motivo={MOTIVO}", headers=bearer()
-                )
+                r = await c.request(metodo, f"/tenants/{TENANT}/impersonar/{vista}?motivo={MOTIVO}", headers=bearer())
                 assert r.status_code == 405, (metodo, vista)
     assert eventos == []
     assert pool_admin.conn.ejecutado == [] and pool_ro.conn.ejecutado == []

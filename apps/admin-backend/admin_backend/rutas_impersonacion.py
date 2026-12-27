@@ -1,4 +1,5 @@
-"""Impersonación de SOLO LECTURA (los datos que devuelve; la vista se pide por POST porque deja `audit_log`): Franco ve lo que ve el dashboard de un tenant (ARCHITECTURE.md §2.11.4, §3.2).
+"""Impersonación de SOLO LECTURA: Franco ve lo que ve el dashboard de un tenant (ARCHITECTURE.md §2.11.4, §3.2).
+Cada vista se pide por POST porque deja `audit_log`.
 
   POST /tenants/{id}/impersonar/bookings?motivo=&desde=&hasta=&estados=&professional_id=&limite=&offset=
   POST /tenants/{id}/impersonar/bookings/{booking_id}?motivo=

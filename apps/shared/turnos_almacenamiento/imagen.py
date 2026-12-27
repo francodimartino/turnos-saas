@@ -6,8 +6,8 @@ publica lo que subió la persona sino una copia nueva:
 - Se rechaza lo que declara más de `LADO_MAXIMO_PX` de ancho o de alto (se lee del encabezado, sin decodificar) y lo que
   trae datos después del fin de la imagen (`IEND` en PNG, `EOI` en JPG, el tamaño del contenedor RIFF en WebP).
 - Se decodifica completa (una imagen truncada o corrupta falla acá) y se vuelve a codificar en el mismo formato, así que
-  no sobrevive ningún bloque que no sea de píxeles: EXIF (con la ubicación GPS de una foto de celular), XMP, comentarios,
-  perfil de color ni datos pegados al final. La orientación del EXIF se aplica a los píxeles antes de descartarlo.
+  no sobrevive ningún bloque que no sea de píxeles: EXIF (con la ubicación GPS de una foto de celular), XMP,
+  comentarios, perfil de color ni datos pegados al final. La orientación del EXIF se aplica antes de descartarlo.
 
 La decodificación es CPU pura y bloqueante: `reencodificar_logo` es sincrónica y el cliente la corre en un hilo.
 """

@@ -362,7 +362,7 @@ def _directas() -> tuple[list[str], list[str]]:
 
 def test_el_lock_de_runtime_fija_con_hash_cada_dependencia_directa():
     runtime, _ = _directas()
-    assert len(runtime) == 7
+    assert len(runtime) == 8
     lock = (RAIZ / "requirements.lock").read_text(encoding="utf-8")
     assert not {_nombre_dependencia(d) for d in runtime} - set(_fijadas("requirements.lock"))
     assert set(_hashes_por_paquete(lock)) == set(_fijadas("requirements.lock"))
