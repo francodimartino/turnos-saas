@@ -78,12 +78,10 @@ async def test_el_tope_entre_negocios_por_email_tambien_espera_a_lo_sumo_quince_
     assert r.status_code == 429 and 1 <= int(r.headers["retry-after"]) <= VENTANA_EMAIL
 
 
-def test_el_periodo_del_tope_entre_negocios_cambia_cada_quince_minutos(monkeypatch):
+def test_el_periodo_del_tope_entre_negocios_cambia_cada_quince_minutos():
     base = 1_800_000_000
-    monkeypatch.setattr(acceso, "_ahora", lambda: base + VENTANA_EMAIL - 1)
-    antes = acceso.periodo_actual()
-    monkeypatch.setattr(acceso, "_ahora", lambda: base + VENTANA_EMAIL)
-    despues = acceso.periodo_actual()
+    antes = acceso.periodo_de(base + VENTANA_EMAIL - 1)
+    despues = acceso.periodo_de(base + VENTANA_EMAIL)
     assert despues == antes + 1
     assert acceso.hash_email_global(CLAVE_HMAC, ANA, antes) != acceso.hash_email_global(CLAVE_HMAC, ANA, despues)
 
@@ -175,6 +173,21 @@ async def test_llenar_el_tope_del_servicio_emite_una_alerta_a_sentry_sin_datos_p
     assert "ejemplo.test" not in str(alertas) and "192.0.2" not in str(alertas)
 
 
+async def test_la_alerta_del_tope_del_servicio_es_una_por_ventana_y_por_proceso(monkeypatch):
+    alertas = []
+    monkeypatch.setattr(rutas_acceso, "reportar_a_sentry", lambda descripcion, **et: alertas.append(descripcion))
+    app, _ = app_de_prueba(config=_config_con_servicio(1))
+    cliente = http(app)
+    await _pedir(cliente, email=ANA)
+    for n in range(3):
+        assert (await _pedir(cliente, email=f"otra{n}@ejemplo.test", ip="192.0.2.80")).status_code == 429
+    assert len(alertas) == 1
+    ahora = acceso._ahora
+    monkeypatch.setattr(acceso, "_ahora", lambda: ahora() + VENTANA_EMAIL)
+    assert (await _pedir(cliente, email="otra9@ejemplo.test", ip="192.0.2.80")).status_code == 429
+    assert len(alertas) == 2
+
+
 async def test_los_topes_por_email_o_ip_no_alertan_como_tope_del_servicio(monkeypatch):
     alertas = []
     monkeypatch.setattr(rutas_acceso, "reportar_a_sentry", lambda descripcion, **et: alertas.append(descripcion))
@@ -217,7 +230,7 @@ def test_el_hash_del_servicio_tiene_dominio_propio_y_depende_de_la_clave():
     h = acceso.hash_servicio(CLAVE_HMAC)
     assert len(h) == 64 and h == acceso.hash_servicio(CLAVE_HMAC)
     assert h != acceso.hash_servicio("otra-clave-" + CLAVE_HMAC)
-    assert h != acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_actual())
+    assert h != acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora()))
 
 
 # --- Configuración ---------------------------------------------------------------------------------------------------

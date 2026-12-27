@@ -83,6 +83,16 @@ def _demasiados_pedidos(tope: acceso.TopeExcedido) -> HTTPException:
     )
 
 
+def _alertar_tope_del_servicio(request: Request, tenant_id: Any) -> None:
+    """Una alerta a Sentry por ventana de 15 minutos y por proceso: un abuso no inunda la bandeja de alertas."""
+    periodo = acceso.periodo_de(acceso._ahora())
+    estado = request.app.state
+    if getattr(estado, "periodo_alertado", None) == periodo:
+        return
+    estado.periodo_alertado = periodo
+    reportar_a_sentry("tope_global_de_codigos_lleno", tenant_id=tenant_id)
+
+
 def _limites_de_fallos(config: Any) -> acceso.LimitesDeFallos:
     return acceso.LimitesDeFallos(config.limite_fallos_por_ip_codigo, config.limite_fallos_por_ip_hora)
 
@@ -159,7 +169,7 @@ async def pedir_codigo(
         except acceso.TopeDelServicioExcedido as tope:
             # Sin email, IP ni hash: es una alerta de capacidad, no de una persona.
             _log.warning("tope_global_de_codigos_lleno")
-            reportar_a_sentry("tope_global_de_codigos_lleno", tenant_id=resuelto.tenant_id)
+            _alertar_tope_del_servicio(request, resuelto.tenant_id)
             raise _demasiados_pedidos(tope) from None
         except acceso.TopeExcedido as tope:
             raise _demasiados_pedidos(tope) from None

@@ -37,7 +37,7 @@ async def test_el_defecto_es_diez_y_cada_pedido_admitido_se_anota_con_un_hash_si
     app, pool = app_de_prueba()
     assert (await _pedir(http(app), email=ANA)).status_code == 202
     assert [p["email_hash"] for p in _globales(pool)] == [
-        acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_actual())
+        acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora()))
     ]
 
 
@@ -119,7 +119,7 @@ async def test_un_pedido_rechazado_por_el_tope_de_ip_no_cuenta_en_el_general():
     antes = len(_globales(pool))
     assert (await _pedir(cliente, email=ANA, ip="192.0.2.5")).status_code == 429
     assert len(_globales(pool)) == antes
-    assert acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_actual()) not in [
+    assert acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora())) not in [
         p["email_hash"] for p in _globales(pool)
     ]
 
@@ -170,9 +170,9 @@ async def test_con_ip_desconocida_el_general_igual_se_consulta_al_final(monkeypa
 
 
 def test_el_hash_general_lleva_dominio_propio_sin_negocio_y_depende_de_la_clave():
-    h = acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_actual())
-    assert len(h) == 64 and h == acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_actual())
-    assert h != acceso.hash_email_global("otra-clave-" + CLAVE_HMAC, ANA, acceso.periodo_actual())
+    h = acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora()))
+    assert len(h) == 64 and h == acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora()))
+    assert h != acceso.hash_email_global("otra-clave-" + CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora()))
     assert h != acceso.hash_email(CLAVE_HMAC, TENANT_A, ANA)  # no coincide con el de `codigos_web`
     assert h != acceso.hash_ip(CLAVE_HMAC, TENANT_A, ANA)
     assert ANA not in h
@@ -198,7 +198,7 @@ async def test_ni_el_email_ni_el_hash_ni_la_ip_aparecen_en_los_logs_ni_en_el_cue
         EMAIL,
         EMAIL_NORMALIZADO,
         IP,
-        acceso.hash_email_global(CLAVE_HMAC, EMAIL_NORMALIZADO, acceso.periodo_actual()),
+        acceso.hash_email_global(CLAVE_HMAC, EMAIL_NORMALIZADO, acceso.periodo_de(acceso._ahora())),
         acceso.hash_email(CLAVE_HMAC, TENANT_A, EMAIL_NORMALIZADO),
     )
     for secreto in secretos:

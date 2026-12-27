@@ -417,18 +417,20 @@ async def test_solo_vale_el_codigo_mas_reciente(servicio, escenario):
 # --- Topes por hora contados en la base -------------------------------------------------------------------------------
 
 
-async def test_el_tope_por_email_es_de_cinco_por_hora_con_retry_after_exacto(servicio, escenario, db_superuser):
+async def test_el_tope_por_email_es_de_cinco_en_quince_minutos_con_retry_after_exacto(
+    servicio, escenario, db_superuser
+):
     slug = escenario["slug_a"]
     for n in range(5):
         assert (await _pedir(servicio, slug, email="ana@ejemplo.test", ip=f"198.51.100.{n + 1}")).status_code == 202
-    # El más viejo se pidió hace 30 minutos: queda esperar 30 más.
+    # El más viejo se pidió hace 10 minutos: de la ventana de 15 quedan 5 por esperar.
     await db_superuser.execute(
-        "update public.codigos_web set created_at = now() - interval '30 minutes', "
-        "expira_at = now() - interval '20 minutes' where id = (select id from public.codigos_web order by id limit 1)"
+        "update public.codigos_web set created_at = now() - interval '10 minutes', "
+        "expira_at = now() - interval '0 minutes' where id = (select id from public.codigos_web order by id limit 1)"
     )
     sexta = await _pedir(servicio, slug, email="ana@ejemplo.test", ip="192.0.2.99")
     assert sexta.status_code == 429 and sexta.json()["detail"]["codigo"] == "demasiados_pedidos"
-    assert abs(int(sexta.headers["retry-after"]) - 1800) <= 5
+    assert abs(int(sexta.headers["retry-after"]) - 300) <= 5
     assert await db_superuser.fetchval("select count(*) from public.codigos_web") == 5
     assert len(servicio.state.cliente_email.enviados) == 5
 
@@ -475,6 +477,24 @@ async def test_el_tope_por_email_no_bloquea_a_otros_emails_ni_a_la_misma_ip(serv
         await _pedir(servicio, slug, email="ana@ejemplo.test", ip=f"198.51.100.{n + 1}")
     assert (await _pedir(servicio, slug, email="ana@ejemplo.test", ip="192.0.2.50")).status_code == 429
     assert (await _pedir(servicio, slug, email="beto@ejemplo.test", ip="192.0.2.50")).status_code == 202
+
+
+async def test_un_pedido_de_hace_16_minutos_ya_no_cuenta_para_el_email_y_uno_de_hace_14_si(
+    servicio, escenario, db_superuser
+):
+    slug = escenario["slug_a"]
+    for n in range(5):
+        await _pedir(servicio, slug, email="ana@ejemplo.test", ip=f"198.51.100.{n + 1}")
+    await db_superuser.execute(
+        "update public.codigos_web set created_at = now() - interval '14 minutes', "
+        "expira_at = now() - interval '4 minutes'"
+    )
+    assert (await _pedir(servicio, slug, email="ana@ejemplo.test", ip="192.0.2.50")).status_code == 429
+    await db_superuser.execute(
+        "update public.codigos_web set created_at = now() - interval '16 minutes', "
+        "expira_at = now() - interval '6 minutes'"
+    )
+    assert (await _pedir(servicio, slug, email="ana@ejemplo.test", ip="192.0.2.50")).status_code == 202
 
 
 async def test_los_pedidos_de_hace_mas_de_una_hora_ya_no_cuentan(servicio, escenario, db_superuser):
@@ -762,7 +782,7 @@ async def test_el_hash_guardado_no_coincide_con_el_de_codigos_web_ni_deja_el_ema
         "select email_hash from public.pedidos_codigo_web_global where email_hash <> $1",
         acceso.hash_servicio(CLAVE_HMAC),
     )
-    assert guardado == acceso.hash_email_global(CLAVE_HMAC, EMAIL_NORMALIZADO, acceso.periodo_actual())
+    assert guardado == acceso.hash_email_global(CLAVE_HMAC, EMAIL_NORMALIZADO, acceso.periodo_de(acceso._ahora()))
     de_codigos = await db_superuser.fetchval(
         "select email_hash from public.codigos_web where tenant_id = $1", escenario["a"]
     )

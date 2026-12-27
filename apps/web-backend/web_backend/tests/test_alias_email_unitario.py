@@ -55,11 +55,11 @@ def test_el_hash_de_identidad_no_cambia_y_el_del_alias_es_otro():
     assert acceso.hash_alias(CLAVE_HMAC, tenant, "juan+1@gmail.com") == acceso.hash_alias(CLAVE_HMAC, tenant, JUAN)
     assert acceso.hash_alias(CLAVE_HMAC, tenant, JUAN) not in (
         acceso.hash_email(CLAVE_HMAC, tenant, JUAN),
-        acceso.hash_email_global(CLAVE_HMAC, JUAN, acceso.periodo_actual()),
+        acceso.hash_email_global(CLAVE_HMAC, JUAN, acceso.periodo_de(acceso._ahora())),
     )
     assert acceso.hash_email_global(
-        CLAVE_HMAC, "j.u.a.n@gmail.com", acceso.periodo_actual()
-    ) == acceso.hash_email_global(CLAVE_HMAC, JUAN, acceso.periodo_actual())
+        CLAVE_HMAC, "j.u.a.n@gmail.com", acceso.periodo_de(acceso._ahora())
+    ) == acceso.hash_email_global(CLAVE_HMAC, JUAN, acceso.periodo_de(acceso._ahora()))
 
 
 async def test_el_tope_de_cinco_por_hora_suma_los_alias_y_no_se_reinicia_cambiando_el_alias():

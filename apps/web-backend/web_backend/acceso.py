@@ -211,9 +211,9 @@ def _ahora() -> float:
     return time.time()
 
 
-def periodo_actual() -> int:
-    """El número de la ventana de 15 minutos en curso (segundos de época sobre `VENTANA_EMAIL_SEG`)."""
-    return int(_ahora() // VENTANA_EMAIL_SEG)
+def periodo_de(instante: float) -> int:
+    """El número de la ventana de 15 minutos a la que pertenece un instante (segundos de época)."""
+    return int(instante // VENTANA_EMAIL_SEG)
 
 
 def hash_email_global(clave: str, email: str, periodo: int) -> str:
@@ -300,7 +300,7 @@ async def pedir_codigo(
         raise TopeExcedido(max(excedidas))
     # Último lock del pedido (lo toma la función, `global:`): siempre después de los de este negocio.
     ahora = _ahora()
-    periodo = int(ahora // VENTANA_EMAIL_SEG)
+    periodo = periodo_de(ahora)
     general = await conn.fetchrow(
         sql.SQL_TOPE_GLOBAL_EMAIL, hash_email_global(clave, email, periodo), limites.por_email_total
     )
