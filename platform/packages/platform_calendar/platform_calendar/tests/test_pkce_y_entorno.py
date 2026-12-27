@@ -165,7 +165,7 @@ def test_desarrollo_con_su_propio_cliente_arranca(monkeypatch):
 def test_produccion_con_cliente_listado_y_https_arranca(monkeypatch):
     _entorno(
         monkeypatch,
-        CALENDAR_OAUTH_STATE_SECRET="k3Jx9Qw2LmVb7TrYp4NcZs8HdFg1AeUo",
+        CALENDAR_OAUTH_STATE_SECRET="clave-de-prueba-state-calendar-abcdefghijkl",
         CALENDAR_OAUTH_ENTORNO="produccion",
         GOOGLE_OAUTH_CLIENT_ID="cliente-de-produccion",
         GOOGLE_OAUTH_REDIRECT_URI=REDIRECT,
@@ -173,7 +173,7 @@ def test_produccion_con_cliente_listado_y_https_arranca(monkeypatch):
     assert ConfigGoogle.desde_entorno().redirect_uri == REDIRECT
 
 
-CLAVE_PRODUCCION = "k3Jx9Qw2LmVb7TrYp4NcZs8HdFg1AeUo"  # 32 caracteres, solo para el test
+CLAVE_PRODUCCION = "clave-de-prueba-state-calendar-abcdefghijkl"  # valor falso de prueba, más de 32 caracteres
 
 
 def _produccion(monkeypatch, **cambios):
