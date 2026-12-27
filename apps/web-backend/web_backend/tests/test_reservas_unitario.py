@@ -670,7 +670,7 @@ async def test_el_lock_por_ip_se_toma_antes_de_contar():
     ip_h = hash_ip_reserva(CLAVE_HMAC, TENANT_A, IP)
     assert f"reserva_ip:{TENANT_A}:{ip_h}" in pool.conn.acceso.bloqueos
     # Cliente y profesional después, en el orden fijo del alta.
-    assert [b.split(":")[0] for b in pool.conn.acceso.bloqueos] == ["reserva_ip", "cliente", "profesional"]
+    assert [b.split(":")[0] for b in pool.conn.acceso.bloqueos] == ["reserva_ip", "cliente", "buzon", "profesional"]
 
 
 async def test_sin_ip_conocida_no_se_cuenta():

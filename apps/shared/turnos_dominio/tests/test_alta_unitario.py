@@ -235,9 +235,11 @@ SENTENCIAS = {n: v for n, v in vars(alta).items() if n.startswith("SQL_") and is
 def test_el_modulo_declara_todas_sus_sentencias():
     assert set(SENTENCIAS) == {
         "SQL_APLICAR_CAMBIO_PENDIENTE",
+        "SQL_BLOQUEAR_BUZON",
         "SQL_BLOQUEAR_CLIENTE",
         "SQL_CONSUMIR_PACK",
         "SQL_CONTAR_RESERVAS",
+        "SQL_CONTAR_RESERVAS_POR_BUZON",
         "SQL_INSERTAR_TURNO",
         "SQL_INSERTAR_TURNO_CON_ID",
         "SQL_MOVER_TURNO",

@@ -96,6 +96,9 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   **Todos los topes por IP (códigos, canjes fallidos, reservas y denuncias) cuentan el origen por red:** una IPv4 por su
   dirección, una IPv4 mapeada en IPv6 como esa IPv4 y una IPv6 por su /64, así que rotar de dirección dentro de una misma
   /64 no da un tope nuevo.
+- **Topes de reserva por buzón.** `booking_max_active_per_customer` y `booking_max_per_hour` suman los turnos de todas las
+  fichas del negocio con el mismo buzón de fondo (`email_alias`: sin `+etiqueta` y, en Gmail, sin puntos): `ana.perez`,
+  `anaperez` y `ana+1` comparten el cupo. El email de la ficha no cambia.
 - **Tope general por email, sumando todos los negocios** (`CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, 10 por defecto; entero de 1
   a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor impide arrancar). Sin él, una persona podría
   recibir 5 códigos por hora de cada negocio. Se cuenta en `pedidos_codigo_web_global`, una tabla que no es de ningún

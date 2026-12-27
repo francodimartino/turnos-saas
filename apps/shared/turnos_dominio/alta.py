@@ -69,6 +69,27 @@ from public.bookings
 where tenant_id = $1 and end_customer_id = $2
 """
 
+# Igual, pero sumando los turnos de todas las fichas del negocio que comparten el buzón de fondo del cliente
+# (`public.email_alias`: sin la +etiqueta y, en gmail.com, sin puntos). La ficha propia cuenta siempre.
+SQL_CONTAR_RESERVAS_POR_BUZON = """
+select
+  count(*) filter (where b.status in ('pending', 'confirmed') and lower(b.time_range) > $3),
+  count(*) filter (where b.created_at > $4)
+from public.bookings b
+join public.end_customers e on e.tenant_id = b.tenant_id and e.id = b.end_customer_id
+where b.tenant_id = $1 and e.tenant_id = $1
+  and (b.end_customer_id = $2
+       or public.email_alias(e.email) = (select public.email_alias(p.email) from public.end_customers p
+                                         where p.tenant_id = $1 and p.id = $2))
+"""
+
+# Lock por (tenant, buzón de fondo): las fichas de un mismo buzón se serializan al contar. Va entre el del cliente y el
+# del profesional (siempre en ese orden). Sin email en la ficha el alias es nulo y el lock no hace nada.
+SQL_BLOQUEAR_BUZON = (
+    "select pg_advisory_xact_lock(hashtextextended('turnos_buzon:' || $1::text || ':' || "
+    "(select public.email_alias(email) from public.end_customers where tenant_id = $1 and id = $2), 0))"
+)
+
 SQL_INSERTAR_TURNO = """
 insert into public.bookings
   (tenant_id, end_customer_id, service_id, professional_id, time_range, status, pending_expires_at,
@@ -166,11 +187,14 @@ async def _exigir_limites(
     inicio: datetime,
     limites: LimitesReserva,
     ahora: datetime,
+    *,
+    por_buzon: bool = False,
 ) -> None:
     if inicio < ahora + timedelta(minutes=limites.anticipacion_minutos):
         raise ReservaRechazada(lim.MOTIVO_ANTICIPACION)
     desde_hora = ahora - timedelta(minutes=lim.VENTANA_POR_HORA_MINUTOS)
-    fila = await conn.fetchrow(SQL_CONTAR_RESERVAS, tenant_id, end_customer_id, ahora, desde_hora)
+    consulta = SQL_CONTAR_RESERVAS_POR_BUZON if por_buzon else SQL_CONTAR_RESERVAS
+    fila = await conn.fetchrow(consulta, tenant_id, end_customer_id, ahora, desde_hora)
     if fila[0] >= limites.max_activos_por_cliente:
         raise ReservaRechazada(lim.MOTIVO_TOPE_ACTIVOS)
     if fila[1] >= limites.max_por_hora:
@@ -215,6 +239,7 @@ async def crear_turno(
     pending_expires_at: datetime | None = None,
     booking_pack_id: uuid.UUID | None = None,
     limites: LimitesReserva | None = None,
+    limites_por_buzon: bool = False,
     liberar_vencidos: bool = False,
     ahora: datetime | None = None,
     concurrencia_como_choque: bool = True,
@@ -229,6 +254,9 @@ async def crear_turno(
 
     `limites` (regla opcional del canal): bajo los locks del cliente y del profesional revalida anticipación,
     tope de activos y reservas por hora; si alguno se excede levanta `ReservaRechazada` sin insertar.
+    `limites_por_buzon`: los topes de activos y por hora suman los turnos de todas las fichas del negocio que comparten
+    el buzón del email de este cliente (el canal que identifica por email, como la web: `ana.perez`, `anaperez` y
+    `ana+1` de Gmail son una sola persona); sin esto cuentan solo los de esta ficha.
     `liberar_vencidos` (regla opcional): con el lock ya tomado y justo antes del insert libera los `pending`
     vencidos que se solapan, porque para el exclusion constraint siguen ocupando hasta que el job los cancela;
     el rollback al savepoint deshace también esa liberación. Un pendiente vigente no se toca.
@@ -245,13 +273,23 @@ async def crear_turno(
     try:
         if limites is not None:
             await conn.execute(SQL_BLOQUEAR_CLIENTE, str(tenant_id), str(end_customer_id))
+            if limites_por_buzon:
+                await conn.execute(SQL_BLOQUEAR_BUZON, tenant_id, end_customer_id)
         await bloquear_profesional(conn, tenant_id=tenant_id, profesional_id=profesional_id)
         if booking_pack_id is not None:
             consumido = await conn.fetchrow(SQL_CONSUMIR_PACK, tenant_id, booking_pack_id, end_customer_id, servicio_id)
             if consumido is None:
                 raise PackNoDisponible(str(booking_pack_id))
         if limites is not None:
-            await _exigir_limites(conn, tenant_id, end_customer_id, inicio, limites, ahora or datetime.now(UTC))
+            await _exigir_limites(
+                conn,
+                tenant_id,
+                end_customer_id,
+                inicio,
+                limites,
+                ahora or datetime.now(UTC),
+                por_buzon=limites_por_buzon,
+            )
         liberados: tuple[Liberado, ...] = ()
         if liberar_vencidos:
             liberados = await liberar_vencidos_solapados(conn, profesional_id=profesional_id, inicio=inicio, fin=fin)

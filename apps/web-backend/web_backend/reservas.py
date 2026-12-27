@@ -562,6 +562,7 @@ async def reservar(
             estado="confirmed" if vence is None else "pending",
             pending_expires_at=vence,
             limites=limites,
+            limites_por_buzon=True,
             liberar_vencidos=True,
             ahora=ahora,
             turno_id=turno_id,

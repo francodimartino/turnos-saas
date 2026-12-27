@@ -329,6 +329,24 @@ async def test_un_servicio_o_profesional_de_otro_negocio_da_404(servicio, escena
     )
 
 
+async def test_los_alias_de_un_mismo_buzon_comparten_el_cupo_de_turnos_activos(servicio, escenario, db_superuser):
+    await db_superuser.execute(
+        "update public.tenants set settings = settings || "
+        "'{\"booking_max_active_per_customer\": 1}'::jsonb where id = $1",
+        escenario["a"],
+    )
+    primero = await _sesion(servicio, escenario, "ana.perez@gmail.com")
+    assert (await _reservar(servicio, escenario, primero)).status_code == 201
+    for hhmm, variante in (("11:00", "anaperez@gmail.com"), ("12:00", "ana.perez+1@gmail.com")):
+        token = await _sesion(servicio, escenario, variante)
+        r = await _reservar(servicio, escenario, token, inicio=_inicio(hhmm))
+        assert r.status_code == 409 and r.json()["detail"]["codigo"] == "tope_de_turnos_activos"
+    # otro buzón no comparte el cupo y la ficha conserva el email tal como lo cargó la persona
+    otro = await _sesion(servicio, escenario, "beto@gmail.com")
+    assert (await _reservar(servicio, escenario, otro, inicio=_inicio("13:00"))).status_code == 201
+    assert (await _ficha(db_superuser, escenario["a"], "ana.perez+1@gmail.com"))["email"] == "ana.perez+1@gmail.com"
+
+
 async def test_los_limites_del_negocio_se_aplican(servicio, escenario, db_superuser):
     await db_superuser.execute(
         "update public.tenants set settings = settings || "
