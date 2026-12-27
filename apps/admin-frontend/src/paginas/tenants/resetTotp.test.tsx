@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Tenant } from "../../api/panel";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
+import { ErrorApi } from "../../api/cliente";
 import { montarEn } from "../../test/montar";
+import { mensajeDeResetTotp } from "./SeccionResetTotp";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -11,6 +13,11 @@ afterEach(() => {
 
 const ID = "aaaaaaaa-0000-0000-0000-000000000001";
 const RUTA = `POST /tenants/${ID}/owner/reset-totp`;
+const OWNERS = `GET /tenants/${ID}/owners`;
+const USUARIO_ANA = "bbbbbbbb-0000-0000-0000-000000000001";
+const USUARIO_LUIS = "bbbbbbbb-0000-0000-0000-000000000002";
+const ANA = { usuario_id: USUARIO_ANA, nombre: "Ana Gómez", email: "ana.owner@example.com", tiene_cuenta: true };
+const LUIS = { usuario_id: USUARIO_LUIS, nombre: "Luis Paz", email: "luis.owner@example.com", tiene_cuenta: true };
 const VERIFICAR = "POST /auth/mfa/verificar";
 const SESION = { "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-1" })] };
 const OK = { cuerpo: { tenant_id: ID, usuario_id: "u-1", factores_eliminados: 1, sesiones_cerradas: 3 } };
@@ -38,9 +45,10 @@ function tenant(extra: Partial<Tenant> = {}): Tenant {
   };
 }
 
-function montar(rutas: Record<string, unknown[]> = {}, ficha: Tenant = tenant()) {
+function montar(rutas: Record<string, unknown[]> = {}, ficha: Tenant = tenant(), owners: unknown[] = [ANA]) {
   const backend = instalarBackend({
     ...SESION,
+    [OWNERS]: [{ cuerpo: owners }],
     [`GET /tenants/${ID}/facturacion`]: [{ cuerpo: { tenant_id: ID, paid_until: null, billing_notes: null } }],
     [`GET /tenants/${ID}`]: [{ cuerpo: ficha }],
     ...rutas,
@@ -49,9 +57,9 @@ function montar(rutas: Record<string, unknown[]> = {}, ficha: Tenant = tenant())
   return backend;
 }
 
-async function abrirConfirmacion(motivo = "Perdió el celular") {
+async function abrirConfirmacion(motivo = "Perdió el celular", indice = 0) {
   const usuario = userEvent.setup();
-  await usuario.click(await screen.findByRole("button", { name: "Resetear TOTP" }));
+  await usuario.click((await screen.findAllByRole("button", { name: "Resetear TOTP" }))[indice]!);
   const dialogo = await screen.findByRole("alertdialog");
   if (motivo) await usuario.type(within(dialogo).getByLabelText(/Motivo/), motivo);
   return { usuario, dialogo };
@@ -71,8 +79,8 @@ describe("ficha: reseteo del TOTP del owner", () => {
     const backend = montar({ [RUTA]: [OK] });
     const { usuario, dialogo } = await abrirConfirmacion("  Perdió el celular ");
     await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(/TOTP reseteado.*1 factor.*3 sesión/);
-    expect(backend.llamadas.find((l) => l.clave === RUTA)?.cuerpo).toEqual({ motivo: "Perdió el celular" });
+    expect(await screen.findByRole("status")).toHaveTextContent(/reseteado.*1 factor.*3 sesión/);
+    expect(backend.llamadas.find((l) => l.clave === RUTA)?.cuerpo).toEqual({ motivo: "Perdió el celular", usuario_id: USUARIO_ANA });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -114,7 +122,7 @@ describe("ficha: reseteo del TOTP del owner", () => {
     await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(/TOTP reseteado/);
+    expect(await screen.findByRole("status")).toHaveTextContent(/TOTP de Ana Gómez.*reseteado/);
     expect(backend.cuantas(RUTA)).toBe(2);
     expect(backend.cuantas(VERIFICAR)).toBe(1);
   });
@@ -145,10 +153,11 @@ describe("ficha: reseteo del TOTP del owner", () => {
     ["motivo_invalido", 422, /El motivo no es válido/],
     ["owner_sin_cuenta", 409, /todavía no tiene cuenta/],
     ["owner_no_disponible", 409, /No se encontró al owner/],
-    ["usuario_no_es_owner", 409, /no es el owner/],
+    ["usuario_no_es_owner", 409, /no es owner de este negocio/],
     ["tenant_no_encontrado", 404, /ya no existe/],
-    ["auth_no_disponible", 502, /servicio de autenticación/],
-    ["sesiones_no_cerradas", 502, /no se pudieron cerrar todas las sesiones/],
+    ["auth_no_disponible", 502, /puede haber quedado parcial.*volvé a intentarlo/],
+    ["sesiones_no_cerradas", 502, /todavía no se tocó su TOTP/],
+    ["sesiones_no_cerradas_tras_borrar", 502, /TOTP del owner ya se borró/],
   ];
 
   it.each(ERRORES)("muestra un mensaje propio para %s sin reflejar el motivo ni el texto del servidor", async (codigo, status, patron) => {
@@ -170,7 +179,7 @@ describe("ficha: reseteo del TOTP del owner", () => {
     montar({ [RUTA]: [respuesta] });
     const { usuario, dialogo } = await abrirConfirmacion();
     await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
-    expect(await screen.findByText(/No se pudo resetear el TOTP/)).toBeInTheDocument();
+    expect(await screen.findByText(/No se pudo resetear el TOTP.*parcial/)).toBeInTheDocument();
     expect(screen.queryByText(/boom/)).not.toBeInTheDocument();
   });
 
@@ -183,6 +192,14 @@ describe("ficha: reseteo del TOTP del owner", () => {
     );
     await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
     expect(await screen.findByText(/No se pudo resetear el TOTP/)).toBeInTheDocument();
+  });
+
+  it("los mensajes de sesiones_no_cerradas, de tras borrar y de auth_no_disponible son distintos entre sí", () => {
+    const textos = ["sesiones_no_cerradas", "sesiones_no_cerradas_tras_borrar", "auth_no_disponible"].map((codigo) =>
+      mensajeDeResetTotp(new ErrorApi(502, codigo, "x")),
+    );
+    expect(new Set(textos).size).toBe(3);
+    expect(textos[0]).not.toMatch(/ya se borró/);
   });
 
   it("deshabilita los botones mientras corre y no envía dos veces", async () => {
@@ -211,24 +228,58 @@ describe("ficha: reseteo del TOTP del owner", () => {
     await act(async () => {
       liberar(new Response(JSON.stringify(OK.cuerpo), { status: 200, headers: { "Content-Type": "application/json" } }));
     });
-    expect(await screen.findByRole("status")).toHaveTextContent(/TOTP reseteado/);
+    expect(await screen.findByRole("status")).toHaveTextContent(/TOTP de Ana Gómez.*reseteado/);
     expect(enviados).toHaveLength(1);
     await waitFor(() => expect(screen.getByRole("button", { name: "Resetear TOTP" })).toBeEnabled());
   });
 
   it("sin nombre ni email del owner la confirmación usa un texto genérico", async () => {
-    montar({}, tenant({ owner_nombre: null, owner_email: null } as Partial<Tenant>));
+    montar({}, tenant(), [{ ...ANA, nombre: null, email: null }]);
     const { dialogo } = await abrirConfirmacion();
-    expect(dialogo).toHaveTextContent("el owner del negocio");
+    expect(dialogo).toHaveTextContent("este owner");
   });
 
   it.each([
-    ["con invitación pendiente", { invitacion_pendiente: true }],
     ["purging", { status: "purging" }],
     ["purged", { status: "purged" }],
-  ])("no ofrece el reseteo %s", async (_n, extra) => {
-    montar({}, tenant(extra));
+  ])("no ofrece el reseteo en estado %s ni pide los owners", async (_n, extra) => {
+    const backend = montar({}, tenant(extra));
     await screen.findByRole("heading", { name: "Peluquería Ana" });
     expect(screen.queryByRole("button", { name: "Resetear TOTP" })).not.toBeInTheDocument();
+    expect(backend.cuantas(OWNERS)).toBe(0);
+  });
+
+  it("con varios owners ofrece un botón por cada uno y resetea solo al elegido, con su usuario_id", async () => {
+    const backend = montar({ [RUTA]: [OK] }, tenant(), [ANA, LUIS]);
+    const { usuario, dialogo } = await abrirConfirmacion("Cambió de celular", 1);
+    expect(screen.getAllByRole("button", { name: "Resetear TOTP" })).toHaveLength(2);
+    expect(dialogo).toHaveTextContent("Luis Paz");
+    expect(dialogo).not.toHaveTextContent("Ana Gómez");
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/TOTP de Luis Paz · luis.owner@example.com reseteado/);
+    expect(backend.cuantas(RUTA)).toBe(1);
+    expect(backend.llamadas.find((l) => l.clave === RUTA)?.cuerpo).toEqual({
+      motivo: "Cambió de celular",
+      usuario_id: USUARIO_LUIS,
+    });
+  });
+
+  it("un owner sin cuenta se lista sin botón y con su aviso", async () => {
+    montar({}, tenant(), [ANA, { ...LUIS, tiene_cuenta: false }]);
+    await screen.findByText("Luis Paz · luis.owner@example.com");
+    expect(screen.getAllByRole("button", { name: "Resetear TOTP" })).toHaveLength(1);
+    expect(screen.getByText(/Todavía no tiene cuenta/)).toBeInTheDocument();
+  });
+
+  it("sin owners lo dice y no ofrece botón", async () => {
+    montar({}, tenant(), []);
+    expect(await screen.findByText("El negocio no tiene owners.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resetear TOTP" })).not.toBeInTheDocument();
+  });
+
+  it("si no se puede leer la lista de owners lo avisa sin romper la ficha", async () => {
+    montar({ [OWNERS]: [{ status: 500, cuerpo: { detail: { codigo: "error_interno", mensaje: "x" } } }] });
+    expect(await screen.findByText(/No se pudo leer la lista de owners/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Peluquería Ana" })).toBeInTheDocument();
   });
 });

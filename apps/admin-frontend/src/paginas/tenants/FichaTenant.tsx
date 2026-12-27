@@ -63,8 +63,8 @@ export function FichaTenant() {
             </nav>
             <AccionesTenant tenant={t} alCambiar={recargar} />
             <SeccionInvitacion tenantId={t.id} pendiente={t.invitacion_pendiente} alCambiar={recargar} />
-            {t.status !== "purged" && t.status !== "purging" && !t.invitacion_pendiente && (
-              <SeccionResetTotp tenantId={t.id} ownerNombre={t.owner_nombre} ownerEmail={t.owner_email} />
+            {t.status !== "purged" && t.status !== "purging" && (
+              <SeccionResetTotp tenantId={t.id} />
             )}
             {t.status !== "purged" && t.status !== "purging" && (
               <SeccionSlug tenantId={t.id} slugActual={t.slug} alCambiar={recargar} />

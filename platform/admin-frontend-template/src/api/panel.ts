@@ -120,10 +120,16 @@ export function cambiarSlugTenant(id: string, slug: string): Promise<ResultadoCa
 }
 
 export type ResultadoResetTotp = Esquemas["ResetTotpOut"];
+export type Owner = Esquemas["OwnerOut"];
 
-/** Borra el factor TOTP del owner del negocio y cierra todas sus sesiones. El motivo es obligatorio (queda en la auditoría). */
-export function resetearTotpOwner(id: string, motivo: string): Promise<ResultadoResetTotp> {
-  return solicitar(`/tenants/${id}/owner/reset-totp`, { metodo: "POST", cuerpo: { motivo } });
+/** Los owners del negocio (puede haber varios), cada uno con el `usuario_id` que usa el reseteo del TOTP. */
+export function listarOwners(id: string): Promise<Owner[]> {
+  return solicitar(`/tenants/${id}/owners`);
+}
+
+/** Borra el factor TOTP de un owner y cierra todas sus sesiones. El motivo es obligatorio (queda en la auditoría). */
+export function resetearTotpOwner(id: string, usuarioId: string, motivo: string): Promise<ResultadoResetTotp> {
+  return solicitar(`/tenants/${id}/owner/reset-totp`, { metodo: "POST", cuerpo: { motivo, usuario_id: usuarioId } });
 }
 
 /** El `secret` se escribe y nunca vuelve: la respuesta no lo incluye. */

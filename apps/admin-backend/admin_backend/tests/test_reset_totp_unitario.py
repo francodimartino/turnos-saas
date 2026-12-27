@@ -39,6 +39,50 @@ async def test_resetea_con_el_actor_del_jwt_y_responde_cuantos_factores_se_borra
     assert visto == {"tenant": TENANT, "motivo": "llamada al telefono del alta", "usuario": None, "actor": admin_id}
 
 
+async def test_manda_el_usuario_id_del_owner_elegido(monkeypatch):
+    visto = {}
+
+    async def resetear(pool, cliente, tenant_id, motivo, *, usuario_id, actor_id):
+        visto["usuario"] = usuario_id
+        return pa.ResultadoResetTotp(tenant_id=tenant_id, usuario_id=usuario_id, factores_eliminados=0)
+
+    monkeypatch.setattr(pa, "resetear_totp_owner", resetear)
+    app, _, _ = app_de_prueba()
+    async with http(app) as c:
+        r = await c.post(RUTA, json={"motivo": "x", "usuario_id": str(OWNER)}, headers=bearer())
+    assert r.status_code == 200 and visto["usuario"] == OWNER
+
+
+async def test_lista_los_owners_del_negocio_con_su_id(monkeypatch):
+    async def listar(pool, tenant_id, *, actor_id):
+        assert tenant_id == TENANT
+        return [
+            pa.OwnerAdmin(usuario_id=OWNER, nombre="Ana", email="ana@correo.invalid", tiene_cuenta=True),
+            pa.OwnerAdmin(usuario_id=TENANT, nombre=None, email=None, tiene_cuenta=False),
+        ]
+
+    monkeypatch.setattr(pa, "listar_owners", listar)
+    app, _, _ = app_de_prueba()
+    async with http(app) as c:
+        r = await c.get(f"/tenants/{TENANT}/owners", headers=bearer())
+    assert r.status_code == 200
+    assert r.json() == [
+        {"usuario_id": str(OWNER), "nombre": "Ana", "email": "ana@correo.invalid", "tiene_cuenta": True},
+        {"usuario_id": str(TENANT), "nombre": None, "email": None, "tiene_cuenta": False},
+    ]
+
+
+async def test_owners_de_un_negocio_inexistente_es_404_de_dominio(monkeypatch):
+    async def listar(*args, **kwargs):
+        raise pa.TenantNoEncontrado("t")
+
+    monkeypatch.setattr(pa, "listar_owners", listar)
+    app, _, _ = app_de_prueba()
+    async with http(app) as c:
+        r = await c.get(f"/tenants/{TENANT}/owners", headers=bearer())
+    assert r.status_code == 404 and r.json()["detail"]["codigo"] == "tenant_no_encontrado"
+
+
 @pytest.mark.parametrize(
     ("error", "estado", "codigo"),
     [
@@ -48,6 +92,7 @@ async def test_resetea_con_el_actor_del_jwt_y_responde_cuantos_factores_se_borra
         (pa.OwnerSinCuenta("c"), 409, "owner_sin_cuenta"),
         (pa.FactoresNoDisponibles("f"), 502, "auth_no_disponible"),
         (pa.SesionesNoCerradas("s"), 502, "sesiones_no_cerradas"),
+        (pa.SesionesNoCerradasTrasBorrar("s"), 502, "sesiones_no_cerradas_tras_borrar"),
     ],
 )
 async def test_cada_rechazo_de_dominio_tiene_su_codigo(monkeypatch, error, estado, codigo):

@@ -1,38 +1,36 @@
-import { useRef, useState } from "react";
-import { resetearTotpOwner } from "../../api/panel";
+import { useCallback, useId, useRef, useState } from "react";
+import { listarOwners, MOTIVO_MAXIMO, resetearTotpOwner, type Owner } from "../../api/panel";
 import { ErrorApi } from "../../api/cliente";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
-import { MOTIVO_MAXIMO } from "../../api/panel";
-import { largoDelMotivo } from "../impersonacion/motivo";
+import { largoDelMotivo } from "../../compartido/motivo";
+import { useCarga } from "../../compartido/useCarga";
 
 /** Mensaje propio de cada error del backend; no refleja el motivo escrito ni el texto que manda el servidor. */
 const MENSAJES_DE_ERROR: Readonly<Record<string, string>> = {
   motivo_invalido: "El motivo no es válido: tiene que tener entre 1 y 500 caracteres.",
   owner_sin_cuenta: "El owner todavía no tiene cuenta: no hay un TOTP para resetear.",
   owner_no_disponible: "No se encontró al owner del negocio.",
-  usuario_no_es_owner: "Ese usuario no es el owner del negocio.",
+  usuario_no_es_owner: "Ese usuario no es owner de este negocio.",
   tenant_no_encontrado: "El negocio ya no existe.",
-  auth_no_disponible: "No se pudo contactar al servicio de autenticación: el TOTP no se reseteó. Probá de nuevo en unos minutos.",
-  sesiones_no_cerradas: "Se borró el TOTP pero no se pudieron cerrar todas las sesiones del owner. Volvé a intentarlo para cerrarlas.",
+  auth_no_disponible:
+    "No se pudo contactar al servicio de autenticación. El reseteo puede haber quedado parcial (sesiones del owner ya cerradas o parte de los factores borrados): volvé a intentarlo hasta que termine bien.",
+  sesiones_no_cerradas:
+    "No se pudieron cerrar las sesiones del owner y todavía no se tocó su TOTP. Volvé a intentarlo.",
+  sesiones_no_cerradas_tras_borrar:
+    "El TOTP del owner ya se borró, pero no se pudieron cerrar todas sus sesiones. Volvé a intentarlo para completar el cierre.",
 };
 
-const MENSAJE_GENERICO = "No se pudo resetear el TOTP. Probá de nuevo en unos minutos.";
+const MENSAJE_GENERICO = "No se pudo resetear el TOTP. El resultado puede ser parcial: volvé a intentarlo en unos minutos.";
 
 export function mensajeDeResetTotp(e: unknown): string {
   return (e instanceof ErrorApi && MENSAJES_DE_ERROR[e.codigo]) || MENSAJE_GENERICO;
 }
 
-interface Props {
-  tenantId: string;
-  ownerNombre: string | null;
-  ownerEmail: string | null;
+function identidadDe(owner: Owner): string {
+  return [owner.nombre, owner.email].filter((x) => x && x.trim() !== "").join(" · ") || "este owner";
 }
 
-/**
- * Reset del TOTP del owner (cuando perdió el dispositivo). Pide confirmación explícita con el owner a la vista y un
- * motivo; si hace falta, el código TOTP del admin lo pide el diálogo de reautenticación común.
- */
-export function SeccionResetTotp({ tenantId, ownerNombre, ownerEmail }: Props) {
+function ResetDeUnOwner({ tenantId, owner }: { tenantId: string; owner: Owner }) {
   const [confirmando, setConfirmando] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -40,8 +38,9 @@ export function SeccionResetTotp({ tenantId, ownerNombre, ownerEmail }: Props) {
   const [exito, setExito] = useState<string | null>(null);
   const enCurso = useRef(false);
   const reautenticar = useReautenticar();
+  const idTitulo = useId();
 
-  const identidad = [ownerNombre, ownerEmail].filter((x) => x && x.trim() !== "").join(" · ") || "el owner del negocio";
+  const identidad = identidadDe(owner);
   const limpio = motivo.trim();
   const errorMotivo =
     limpio === ""
@@ -69,16 +68,14 @@ export function SeccionResetTotp({ tenantId, ownerNombre, ownerEmail }: Props) {
     setEnviando(true);
     setError(null);
     try {
-      const r = await reautenticar(() => resetearTotpOwner(tenantId, limpio));
+      const r = await reautenticar(() => resetearTotpOwner(tenantId, owner.usuario_id, limpio));
       setExito(
-        `TOTP reseteado. Se borraron ${r.factores_eliminados} factor(es) y se cerraron ${r.sesiones_cerradas} sesión(es) del owner; al volver a ingresar va a tener que configurar un TOTP nuevo.`,
+        `TOTP de ${identidad} reseteado. Se borraron ${r.factores_eliminados} factor(es) y se cerraron ${r.sesiones_cerradas} sesión(es); al volver a ingresar va a tener que configurar un TOTP nuevo.`,
       );
       setConfirmando(false);
       setMotivo("");
     } catch (e) {
-      setError(
-        esAccionCancelada(e) ? "Cancelaste la verificación: el TOTP no se reseteó." : mensajeDeResetTotp(e),
-      );
+      setError(esAccionCancelada(e) ? "Cancelaste la verificación: el TOTP no se reseteó." : mensajeDeResetTotp(e));
     } finally {
       enCurso.current = false;
       setEnviando(false);
@@ -86,15 +83,20 @@ export function SeccionResetTotp({ tenantId, ownerNombre, ownerEmail }: Props) {
   }
 
   return (
-    <div className="panel">
-      <h2>TOTP del owner</h2>
-      <p>Si el owner perdió el dispositivo con su código, podés borrar su TOTP para que configure uno nuevo.</p>
-      <button type="button" disabled={confirmando || enviando} onClick={abrir}>
-        Resetear TOTP
-      </button>
+    <li>
+      <p>
+        <strong>{identidad}</strong>
+      </p>
+      {owner.tiene_cuenta ? (
+        <button type="button" disabled={confirmando || enviando} onClick={abrir}>
+          Resetear TOTP
+        </button>
+      ) : (
+        <p>Todavía no tiene cuenta: no hay TOTP para resetear.</p>
+      )}
       {confirmando && (
-        <div role="alertdialog" aria-labelledby="titulo-reset-totp" className="confirmacion">
-          <h3 id="titulo-reset-totp">Confirmar el reseteo del TOTP</h3>
+        <div role="alertdialog" aria-labelledby={idTitulo} className="confirmacion">
+          <h3 id={idTitulo}>Confirmar el reseteo del TOTP</h3>
           <p>
             Vas a borrar el TOTP de <strong>{identidad}</strong>. Se cierran todas sus sesiones y tiene que configurar un
             TOTP nuevo la próxima vez que ingrese.
@@ -122,6 +124,37 @@ export function SeccionResetTotp({ tenantId, ownerNombre, ownerEmail }: Props) {
         </div>
       )}
       {exito && <p role="status">{exito}</p>}
+    </li>
+  );
+}
+
+/**
+ * Reset del TOTP de los owners del negocio (cuando perdieron el dispositivo). Un negocio puede tener varios owners:
+ * cada uno tiene su botón, y cada reseteo pide confirmación explícita con el owner a la vista y un motivo; si hace
+ * falta, el código TOTP del admin lo pide el diálogo de reautenticación común.
+ */
+export function SeccionResetTotp({ tenantId }: { tenantId: string }) {
+  const cargar = useCallback(() => listarOwners(tenantId), [tenantId]);
+  const { carga } = useCarga(cargar);
+
+  if (carga.tipo === "cargando") return null;
+  return (
+    <div className="panel">
+      <h2>TOTP de los owners</h2>
+      {carga.tipo === "error" ? (
+        <p>No se pudo leer la lista de owners. Recargá la ficha para volver a intentar.</p>
+      ) : carga.datos.length === 0 ? (
+        <p>El negocio no tiene owners.</p>
+      ) : (
+        <>
+          <p>Si un owner perdió el dispositivo con su código, podés borrar su TOTP para que configure uno nuevo.</p>
+          <ul>
+            {carga.datos.map((o) => (
+              <ResetDeUnOwner key={o.usuario_id} tenantId={tenantId} owner={o} />
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

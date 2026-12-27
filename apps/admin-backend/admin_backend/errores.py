@@ -18,6 +18,7 @@ from platform_admin import (
     PurgaEnCurso,
     ReduccionSinConfirmar,
     SesionesNoCerradas,
+    SesionesNoCerradasTrasBorrar,
     SlugEnUso,
     SlugInvalido,
     SlugReservado,
@@ -65,6 +66,8 @@ def http_desde_error_dominio(error: ErrorDominioAdmin) -> HTTPException:
         estado, codigo = 409, "owner_sin_cuenta"
     elif isinstance(error, FactoresNoDisponibles):
         estado, codigo = 502, "auth_no_disponible"
+    elif isinstance(error, SesionesNoCerradasTrasBorrar):  # antes que SesionesNoCerradas (es su subclase)
+        estado, codigo = 502, "sesiones_no_cerradas_tras_borrar"
     elif isinstance(error, SesionesNoCerradas):
         estado, codigo = 502, "sesiones_no_cerradas"
     elif isinstance(error, ValueError):
