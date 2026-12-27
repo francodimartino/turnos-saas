@@ -119,6 +119,13 @@ export function cambiarSlugTenant(id: string, slug: string): Promise<ResultadoCa
   return solicitar(`/tenants/${id}/slug`, { metodo: "POST", cuerpo: { slug } });
 }
 
+export type ResultadoResetTotp = Esquemas["ResetTotpOut"];
+
+/** Borra el factor TOTP del owner del negocio y cierra todas sus sesiones. El motivo es obligatorio (queda en la auditoría). */
+export function resetearTotpOwner(id: string, motivo: string): Promise<ResultadoResetTotp> {
+  return solicitar(`/tenants/${id}/owner/reset-totp`, { metodo: "POST", cuerpo: { motivo } });
+}
+
 /** El `secret` se escribe y nunca vuelve: la respuesta no lo incluye. */
 export function cargarTelegram(id: string, secret: string): Promise<ResultadoIntegracion> {
   return solicitar(`/tenants/${id}/integraciones/telegram_bot`, { metodo: "PUT", cuerpo: { secret } });
