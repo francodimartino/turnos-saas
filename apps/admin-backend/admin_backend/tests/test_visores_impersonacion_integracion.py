@@ -153,12 +153,12 @@ def _ruta(d, vista):
 
 async def _todas_las_vistas(c, d, cabeceras):
     respuestas = {
-        "bookings": await c.get(_ruta(d, f"bookings?desde={F_DESDE}&hasta={F_HASTA}"), headers=cabeceras),
-        "booking": await c.get(_ruta(d, f"bookings/{d['booking']}"), headers=cabeceras),
-        "clientes": await c.get(_ruta(d, "clientes"), headers=cabeceras),
-        "servicios": await c.get(_ruta(d, "servicios?incluir_inactivos=true"), headers=cabeceras),
-        "profesionales": await c.get(_ruta(d, "profesionales"), headers=cabeceras),
-        "packs": await c.get(_ruta(d, "packs"), headers=cabeceras),
+        "bookings": await c.post(_ruta(d, f"bookings?desde={F_DESDE}&hasta={F_HASTA}"), headers=cabeceras),
+        "booking": await c.post(_ruta(d, f"bookings/{d['booking']}"), headers=cabeceras),
+        "clientes": await c.post(_ruta(d, "clientes"), headers=cabeceras),
+        "servicios": await c.post(_ruta(d, "servicios?incluir_inactivos=true"), headers=cabeceras),
+        "profesionales": await c.post(_ruta(d, "profesionales"), headers=cabeceras),
+        "packs": await c.post(_ruta(d, "packs"), headers=cabeceras),
     }
     for nombre, r in respuestas.items():
         assert r.status_code == 200, (nombre, r.text)
@@ -172,7 +172,7 @@ async def test_la_impersonacion_de_a_nunca_devuelve_datos_de_b(app, escenario):
         de_a = await _todas_las_vistas(c, a, cabeceras)
         de_b = await _todas_las_vistas(c, b, cabeceras)
         # el booking de B pedido por la ruta de A no existe para A
-        cruzado = await c.get(_ruta(a, f"bookings/{b['booking']}"), headers=cabeceras)
+        cruzado = await c.post(_ruta(a, f"bookings/{b['booking']}"), headers=cabeceras)
     assert cruzado.status_code == 404
 
     for nombre, cuerpo in de_a.items():
@@ -244,7 +244,7 @@ async def test_cada_ruta_fija_en_la_transaccion_el_tenant_de_la_ruta(app, escena
     a, b = escenario["a"], escenario["b"]
     async with http(app) as c:
         for t in (a, b):
-            r = await c.get(_ruta(t, "servicios"), headers=bearer(user_id=escenario["admin"]))
+            r = await c.post(_ruta(t, "servicios"), headers=bearer(user_id=escenario["admin"]))
             assert r.status_code == 200
     assert vistos == [(a["tenant"], str(a["tenant"])), (b["tenant"], str(b["tenant"]))]
 
@@ -253,7 +253,7 @@ async def test_staff_y_no_admin_no_entran_a_la_impersonacion(app, escenario, db_
     a = escenario["a"]
     cabeceras = bearer(user_id=escenario["staff_a"], tenant_id=a["tenant"], is_owner=True, is_platform_admin=False)
     async with http(app) as c:
-        r = await c.get(_ruta(a, "servicios"), headers=cabeceras)
+        r = await c.post(_ruta(a, "servicios"), headers=cabeceras)
     assert r.status_code == 403
     assert not await db_superuser.fetchval(
         "select count(*) from public.audit_log where tenant_id = $1 and action = 'impersonate_view'", a["tenant"]
@@ -273,7 +273,7 @@ async def test_cualquier_escritura_durante_la_impersonacion_falla_en_la_base(
 
     monkeypatch.setattr(tq, "listar_servicios", servicios_que_escribe)
     async with http(app) as c:
-        r = await c.get(_ruta(a, "servicios"), headers=bearer(user_id=escenario["admin"]))
+        r = await c.post(_ruta(a, "servicios"), headers=bearer(user_id=escenario["admin"]))
     # La base rechaza la escritura (la excepcion llega al 500 generico, sin detalle) y no cambia nada.
     assert r.status_code == 500 and "hackeado" not in r.text
     assert await db_superuser.fetchval("select name from public.services where id = $1", a["servicio"]) == "Servicio-a"
@@ -305,8 +305,8 @@ async def test_cualquier_escritura_durante_la_impersonacion_falla_en_la_base(
 async def test_visor_de_audit_log_de_un_tenant_no_mezcla_tenants(app, escenario):
     a, b, admin = escenario["a"], escenario["b"], escenario["admin"]
     async with http(app) as c:
-        await c.get(_ruta(a, "servicios"), headers=bearer(user_id=admin))
-        await c.get(_ruta(b, "servicios"), headers=bearer(user_id=admin))
+        await c.post(_ruta(a, "servicios"), headers=bearer(user_id=admin))
+        await c.post(_ruta(b, "servicios"), headers=bearer(user_id=admin))
         ra = await c.get(f"/tenants/{a['tenant']}/audit-log", headers=bearer(user_id=admin))
         sin_tenant = await c.get(f"/tenants/{uuid.uuid4()}/audit-log", headers=bearer(user_id=admin))
     assert ra.status_code == 200 and ra.json()

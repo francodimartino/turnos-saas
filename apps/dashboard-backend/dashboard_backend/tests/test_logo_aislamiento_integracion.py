@@ -17,11 +17,13 @@ pytestmark = pytest.mark.integracion
 
 pytest.importorskip("asyncpg")
 
+from turnos_almacenamiento.testing import imagen_jpg, imagen_png, imagen_webp  # noqa: E402
+
 from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, http, token  # noqa: E402
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
-WEBP = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 64
+PNG = imagen_png()
+JPG = imagen_jpg()
+WEBP = imagen_webp()
 MEGA = 1024 * 1024
 UNA_HORA = 3600
 CLAVE_STORAGE = "clave-de-servicio-ultra-secreta"

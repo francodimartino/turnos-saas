@@ -521,9 +521,11 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Frontends (Vercel)**
 
-- [ ] Headers verificados con curl sobre el dominio real: `curl -sI https://app.<dominio>/` y
-  `curl -sI https://admin.<dominio>/` traen `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y
-  `Content-Security-Policy`.
+- [ ] Headers verificados en vivo con curl sobre el dominio real de los tres frontends: `curl -sI https://app.<dominio>/`,
+  `curl -sI https://admin.<dominio>/` y `curl -sI https://<dominio-de-la-web>/` traen `Strict-Transport-Security`
+  (`max-age=31536000; includeSubDomains`), `X-Content-Type-Options: nosniff`, `X-Frame-Options`, `Referrer-Policy` y
+  `Content-Security-Policy` con `base-uri 'none'`, `object-src 'none'` y `frame-ancestors 'none'`. Los headers viven solo
+  en cada `vercel.json`: si un frontend se publica en otro hosting, hay que trasladarlos allí y repetir la comprobación.
 - [ ] La CSP del dashboard-frontend (`apps/dashboard-frontend/vercel.json`) trae `img-src 'self' data: blob:` más el host
   del proyecto de Supabase (`https://<proyecto>.supabase.co`): `blob:` permite la vista previa del logo antes de subirlo y
   el host es de donde el bucket público `logos` sirve el logo guardado. Comprobarlo con `curl -sI https://app.<dominio>/` y,

@@ -2,6 +2,8 @@
 
 - Solo PNG, JPG o WebP, detectados por los bytes iniciales (nunca por la extensión ni el Content-Type que mande el
   cliente), hasta 1 MB. El SVG queda afuera porque puede llevar scripts.
+- Lo que se publica no es lo que llegó sino una copia re-codificada (`imagen.py`): se rechaza más de 4096 x 4096 px o
+  cualquier dato después del fin de la imagen, y se descartan EXIF (incluida la ubicación), XMP y comentarios.
 - La ruta del objeto es `<tenant_id>/logo-<id>.<ext>`, con un id aleatorio por subida: el tenant se normaliza a UUID,
   la extensión sale del formato detectado y el id lo genera el cliente, así que ningún dato del usuario puede salir de
   la carpeta del negocio. Como cada subida tiene su propio nombre, ninguna operación pisa ni borra el objeto que otra
@@ -24,6 +26,8 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 from turnos_seguridad_http import transporte_seguro_para
+
+from turnos_almacenamiento.imagen import ImagenDemasiadoGrande, ImagenInvalida, reencodificar_logo
 
 _log = logging.getLogger("turnos_almacenamiento.cliente")
 
@@ -52,6 +56,16 @@ class TipoNoPermitido(ErrorAlmacenamiento):
 
 class ArchivoDemasiadoGrande(ErrorAlmacenamiento):
     mensaje = "El archivo supera el máximo de 1 MB"
+
+
+class LogoInvalido(ErrorAlmacenamiento):
+    """El archivo tiene firma de imagen pero no se puede publicar (corrupto, con datos de más, no decodifica)."""
+
+    mensaje = "No se pudo procesar el logo."
+
+
+class LogoDemasiadoGrandeEnPixeles(LogoInvalido):
+    mensaje = "El logo no puede superar 4096 x 4096 píxeles."
 
 
 class AlmacenamientoNoDisponible(ErrorAlmacenamiento):
@@ -233,6 +247,8 @@ class ClienteAlmacenamiento:
     ) -> str:
         """Sube el logo con un nombre nuevo y devuelve su ruta. No borra nada: lo anterior se limpia aparte.
 
+        Lo que se guarda es la imagen re-codificada, sin metadatos (`LogoInvalido` si no se puede procesar).
+
         `content_type_declarado` y `nombre_original` se ignoran a propósito. Si no hay respuesta (plazo agotado o
         conexión cortada) levanta `AlmacenamientoSinRespuesta` con la `ruta` que pudo quedar guardada.
         """
@@ -243,6 +259,14 @@ class ClienteAlmacenamiento:
         ext = detectar_formato(contenido)
         if ext is None:
             raise TipoNoPermitido
+        try:
+            contenido = await asyncio.to_thread(reencodificar_logo, contenido, ext)
+        except ImagenDemasiadoGrande:
+            raise LogoDemasiadoGrandeEnPixeles from None
+        except ImagenInvalida:
+            raise LogoInvalido from None
+        if len(contenido) > TAMANO_MAXIMO_BYTES:
+            raise ArchivoDemasiadoGrande
         ruta = ruta_logo(carpeta, ext, uuid.uuid4().hex)
         try:
             await self._pedir(

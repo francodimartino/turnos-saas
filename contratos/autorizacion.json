@@ -755,37 +755,37 @@
             "admin_aal2"
           ]
         },
-        "GET /tenants/{tenant_id}/impersonar/bookings": {
+        "POST /tenants/{tenant_id}/impersonar/bookings": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/bookings/{booking_id}": {
+        "POST /tenants/{tenant_id}/impersonar/bookings/{booking_id}": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/clientes": {
+        "POST /tenants/{tenant_id}/impersonar/clientes": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/packs": {
+        "POST /tenants/{tenant_id}/impersonar/packs": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/profesionales": {
+        "POST /tenants/{tenant_id}/impersonar/profesionales": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/servicios": {
+        "POST /tenants/{tenant_id}/impersonar/servicios": {
           "acceso": [
             "admin_aal2"
           ],

@@ -7,14 +7,18 @@ estado y el código de error documentados, que ni la respuesta ni el log contien
 secreto, y que una falla en medio de una operación que escribe en la base la deja como estaba. Sin red ni base real.
 """
 
+import io
 import logging
+import os
 import secrets
 import uuid
 
 import httpx
 import pytest
+from PIL import Image
 from platform_auth import SupabaseAuthAdmin
 from turnos_almacenamiento import ClienteAlmacenamiento
+from turnos_almacenamiento.testing import imagen_png
 
 from dashboard_backend.tests.soporte import (
     ORIGEN,
@@ -36,7 +40,7 @@ SECRETO = "secreto-" + secrets.token_hex(8)
 DETALLE = f"detalle-interno-{secrets.token_hex(4)} host-interno.ejemplo.invalid {SECRETO}"
 PROHIBIDOS = (DETALLE, "host-interno.ejemplo.invalid", SECRETO, "detalle-interno-")
 H = {"Origin": ORIGEN}
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+PNG = imagen_png()
 
 
 # --- Las tres formas de falla --------------------------------------------------------------------------------------
@@ -594,11 +598,12 @@ async def test_un_logo_en_el_borde_del_tamano_con_storage_roto_es_503_y_uno_de_m
         return httpx.Response(503, json={"message": DETALLE})
 
     app, conn = _app_con_storage(atender)
-    justo = PNG + b"\x00" * (MEGA - len(PNG))
-    r = await http(app).post("/local/logo", content=justo, headers=_con_sesion())
+    grande = io.BytesIO()
+    Image.frombytes("RGB", (500, 500), os.urandom(500 * 500 * 3)).save(grande, format="PNG")  # ~750 KB, no comprime
+    r = await http(app).post("/local/logo", content=grande.getvalue(), headers=_con_sesion())
     assert _error_de_dominio(r, (503,)) == "almacenamiento_no_disponible"
     asignadas = len(llamadas)
-    r = await http(app).post("/local/logo", content=justo + b"\x00", headers=_con_sesion())
+    r = await http(app).post("/local/logo", content=PNG + b"\x00" * MEGA, headers=_con_sesion())
     assert _error_de_dominio(r, (413,))
     assert len(llamadas) == asignadas
     assert conn.actualizaciones() == []
