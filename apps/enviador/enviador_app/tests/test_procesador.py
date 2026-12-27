@@ -1366,3 +1366,23 @@ async def test_un_nombre_de_negocio_con_espacios_alrededor_se_usa_sin_ellos():
     assert (await _procesar(proc, f)).tipo == "enviada"
     assert correo.enviados[0][1].endswith(" · Peluquería Sol")
     assert "en Peluquería Sol venció" in correo.enviados[0][2]
+
+
+async def test_el_registro_de_cada_canal_y_el_cierre_llevan_el_token_del_reclamo_de_la_fila():
+    """Una instancia que perdió el arriendo no puede pisar a la que reclamó después: todo lo que escribe lleva el
+    `attempts` de su reclamo y la base lo compara."""
+    f = fila(TENANT, intentos=3)
+    m = _mundo((f, [telegram(), email()]))
+    proc, _, _ = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "enviada"
+    assert len(m.entregas_llamadas) == 2 and len(m.cierres) == 1
+    assert m.reclamos_usados == [3, 3, 3]
+
+
+async def test_el_cierre_de_una_instancia_con_el_reclamo_vencido_no_cuenta_como_cerrada():
+    f = fila(TENANT, intentos=2)
+    m = _mundo((f, [telegram(), email()]))
+    m.cierres_perdidos.add(f["id"])  # la base devuelve `false`: la fila ya es de otra instancia
+    proc, _, _ = _procesador(m)
+    assert (await _procesar(proc, f)).tipo == "cerrada"
+    assert m.reclamos_usados[-1] == 2

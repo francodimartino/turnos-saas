@@ -36,7 +36,7 @@ insert into definer_esperadas values
   ('reclamar_clave_reserva_web'), ('borrar_claves_reserva_web_de_tenant_purgado'),
   ('tenants_validar_slug'), ('tenants_borrar_slugs_anteriores'), ('resolver_slug_tenant'), ('cambiar_slug_tenant'),
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('encolar_aviso_negocio'),
-  ('consultar_entregas_outbox'),
+  ('consultar_entregas_outbox'), ('cerrar_outbox_reclamado'),
   ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_registrar_fallo'),
   ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions');
 
@@ -89,7 +89,7 @@ insert into esperado values
   ('enqueue_notification_con_origen', 'bot_service'), ('enqueue_notification_con_origen', 'dashboard_service'),
   ('enqueue_notification_con_origen', 'web_reservas'),
   ('complete_notification_outbox', 'bot_service'), ('complete_notification_outbox', 'dashboard_service'),
-  ('complete_notification_outbox', 'enviador'),
+  ('cerrar_outbox_reclamado', 'enviador'),
   ('claim_notification_outbox', 'enviador'),
   ('prune_notification_outbox', 'scheduler_job'),
   ('resolve_outbox_delivery', 'enviador'),

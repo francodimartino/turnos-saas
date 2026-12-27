@@ -58,7 +58,6 @@ from platform_calendar import ConfigGoogle
 from platform_notifications import (
     BotAdapter,
     CanalVigilado,
-    CompletadorOutboxFuncion,
     EnvioPedido,
     ErrorCredencial,
     ErrorEnvio,
@@ -111,6 +110,11 @@ def _nombre_de_negocio(turno: Any) -> str | None:
         return None
     return " ".join(crudo.split()) or None
 
+
+# Cierre y registro de entregas con el token del reclamo: el `attempts` de la fila que devolvió el reclamo.
+# Si otra instancia la reclamó después, la base no escribe y devuelve `false`.
+_SQL_CERRAR = "select public.cerrar_outbox_reclamado($1, $2, $3, $4, $5)"
+_SQL_REGISTRAR_ENTREGA = "select public.registrar_entrega_outbox($1, $2, $3, $4, $5)"
 
 # Tope de destinatarios de una fila. `notification_outbox.entregas` tiene un CHECK de 16000 caracteres y cada
 # destinatario ocupa su clave (hasta 45) más su resultado (hasta unos 150 con el código corto de error): 100 caben con
@@ -250,13 +254,12 @@ class ProcesadorOutbox:
             entregas = await conn.fetch("select * from public.consultar_entregas_outbox($1)", fila["id"])
         return destinos, {e["clave"]: (e["estado"], e["error"]) for e in entregas}
 
-    def _completador(self, tenant: Any) -> CompletadorOutboxFuncion:
-        return CompletadorOutboxFuncion(lambda: tenant_tx(self._pool, tenant))
-
     async def _cerrar(self, fila: Any, status: str, motivo: str | None, reintento: int | None = None) -> bool:
-        """Cierra o reprograma la fila sin propagar fallos. `False` si no se pudo o si ya no estaba `pending`."""
+        """Cierra o reprograma la fila sin propagar fallos. `False` si no se pudo, si ya no estaba `pending` o si otra
+        instancia la reclamó después (la base compara el `attempts` que devolvió nuestro reclamo)."""
         try:
-            return bool(await self._completador(fila["tenant_id"]).completar(fila["id"], status, motivo, reintento))
+            async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
+                return bool(await conn.fetchval(_SQL_CERRAR, fila["id"], fila["attempts"], status, motivo, reintento))
         except Exception as error:  # noqa: BLE001 - queda pending: otra instancia la retoma al vencer el arriendo
             log.warning("outbox_sin_cerrar", extra={"tenant_id": str(fila["tenant_id"]), "error": type(error).__name__})
             return False
@@ -288,9 +291,7 @@ class ProcesadorOutbox:
         try:
             async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
                 return bool(
-                    await conn.fetchval(
-                        "select public.registrar_entrega_outbox($1, $2, $3, $4)", fila["id"], clave, estado, codigo
-                    )
+                    await conn.fetchval(_SQL_REGISTRAR_ENTREGA, fila["id"], fila["attempts"], clave, estado, codigo)
                 )
         except Exception as error:  # noqa: BLE001 - el envío ya ocurrió: el peor caso es un duplicado en el reintento
             log.warning(
