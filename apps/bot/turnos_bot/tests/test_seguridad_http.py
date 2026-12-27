@@ -47,6 +47,9 @@ async def test_webhook_rechaza_con_413_un_cuerpo_enorme(pool, datos_bot):
 async def test_500_no_manejado_lleva_headers_y_cuerpo_generico():
     app = crear_app(pool=None)
 
+    # Esta prueba mira el 500 sin manejar, no la autenticación: se apaga el guardia de denegar por defecto.
+    app.dependency_overrides[app.router.dependencies[0].dependency] = lambda: None
+
     @app.get("/ruta-que-explota")
     async def explota():
         raise RuntimeError("detalle-interno-secreto")

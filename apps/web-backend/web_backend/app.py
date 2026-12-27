@@ -25,14 +25,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_email import ClienteEmail
-from turnos_http import SaludOut, cuerpo_error, cuerpo_salud
+from turnos_http import SaludOut, crear_guardia, cuerpo_error, cuerpo_salud, error_http
 from turnos_observabilidad import (
     configurar_clave_eventos,
     configurar_logging,
@@ -45,7 +45,7 @@ from turnos_proteccion_login import VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
 from turnos_sesion import MiddlewareOrigen
 
-from web_backend import eventos
+from web_backend import cookie_sesion, eventos
 from web_backend.config import Config
 from web_backend.contrato import declarar_cuerpos
 from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
@@ -59,6 +59,47 @@ from web_backend.rutas_reportes import router as router_reportes
 from web_backend.rutas_reservas import router as router_reservas
 
 SERVICIO = "web-backend"
+
+# Denegar por defecto (ARCHITECTURE.md §3.1.5): toda ruta exige la cookie de sesión de un negocio salvo estas, que son
+# una lista explícita y cerrada de lo que una persona anónima puede hacer.
+RUTAS_PUBLICAS = frozenset(
+    {
+        ("GET", "/health"),
+        ("GET", "/negocios/{slug}"),
+        ("GET", "/negocios/{slug}/huecos"),
+        ("POST", "/negocios/{slug}/codigos"),
+        ("POST", "/negocios/{slug}/sesion"),
+        ("POST", "/negocios/{slug}/reportes"),
+    }
+)
+# Las rutas de la persona con sesión comprueban la cookie ellas mismas, contra la base y el negocio de la ruta, y
+# responden con más detalle que el guardia (404 del negocio, borrado de la cookie, evento de acceso denegado).
+RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
+    {
+        ("GET", "/negocios/{slug}/sesion"),
+        ("POST", "/negocios/{slug}/sesion/cerrar"),
+        ("POST", "/negocios/{slug}/sesion/reautenticar"),
+        ("POST", "/negocios/{slug}/reservas"),
+        ("GET", "/negocios/{slug}/mis-turnos"),
+        ("POST", "/negocios/{slug}/reservas/{reserva_id}/cancelar"),
+        ("POST", "/negocios/{slug}/reservas/{reserva_id}/mover"),
+        ("GET", "/negocios/{slug}/reservas/{reserva_id}/huecos"),
+        ("GET", "/negocios/{slug}/mis-datos"),
+        ("DELETE", "/negocios/{slug}/mis-datos"),
+    }
+)
+
+
+def _exigir_cookie_de_sesion(request: Request) -> None:
+    if not any(nombre.startswith(cookie_sesion.PREFIJO) for nombre in request.cookies):
+        raise error_http(401, "sesion_invalida", "La sesión no es válida o venció. Ingresá de nuevo.")
+
+
+_guardia = crear_guardia(
+    publicas=RUTAS_PUBLICAS,
+    con_autenticacion_propia=RUTAS_CON_AUTENTICACION_PROPIA,
+    autenticar=_exigir_cookie_de_sesion,
+)
 TIMEOUT_HEALTH_SEG = 3.0
 CODIGO_BASE_NO_DISPONIBLE = "base_no_disponible"
 MENSAJE_BASE_NO_DISPONIBLE = "El servicio no está disponible. Reintentá en unos segundos."
@@ -218,6 +259,7 @@ def crear_app(
     # Sin `redirect_slashes`: la barra final sería un 307 fuera de la forma única; es un 404 como cualquier otro.
     app = FastAPI(
         title="turnos-saas web-backend",
+        dependencies=[Depends(_guardia)],
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
