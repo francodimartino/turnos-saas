@@ -91,7 +91,7 @@ async def test_la_ip_se_toma_del_header_configurado():
 
 
 def _transporte(exito: bool):
-    return httpx.MockTransport(lambda _req: httpx.Response(200, json={"success": exito}))
+    return httpx.MockTransport(lambda _req: httpx.Response(200, json={"success": exito, "action": "login"}))
 
 
 async def test_con_turnstile_sin_token_o_invalido_da_400_y_no_llega_a_supabase():
@@ -216,3 +216,12 @@ def test_config_arma_la_config_de_ip():
 def test_config_acepta_los_headers_de_ip_soportados():
     Config.desde_entorno({**ENTORNO, "LOGIN_IP_HEADER": "cf-connecting-ip"})
     Config.desde_entorno({**ENTORNO, "LOGIN_IP_HEADER": "X-Forwarded-For", "LOGIN_PROXIES_CONFIABLES": "2"})
+
+
+async def test_con_turnstile_un_token_de_otra_action_se_rechaza():
+    otra = httpx.MockTransport(lambda _req: httpx.Response(200, json={"success": True, "action": "aceptar_invitacion"}))
+    app, sb = _app(config_prueba(turnstile_secret_key="secreto-ts"), VerificadorTurnstile("secreto-ts", transport=otra))
+    async with http(app) as c:
+        r = await c.post("/auth/login", json={**CRED, "turnstile_token": "bueno"}, headers=H)
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "turnstile_invalido"
+    assert sb.llamadas == []

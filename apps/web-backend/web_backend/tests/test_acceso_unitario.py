@@ -220,6 +220,27 @@ async def test_turnstile_recibe_el_token_y_la_ip_real_del_visitante():
     assert app.state.turnstile.consultas == [(CAPTCHA, "198.51.100.7")]
 
 
+async def test_turnstile_se_consulta_con_la_action_del_formulario_de_pedir_codigo():
+    app, _ = app_de_prueba()
+    await _pedir(http(app))
+    assert app.state.turnstile.acciones == ["pedir_codigo"]
+
+
+async def test_con_el_verificador_real_un_token_de_otro_dominio_se_rechaza():
+    app, pool = app_de_prueba()
+    app.state.turnstile = VerificadorTurnstile(
+        "secreto-de-prueba",
+        httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"success": True, "action": "pedir_codigo", "hostname": "otro.test"})
+        ),
+        reutilizar_cliente=True,
+        hostname_esperado="agendemos.ar",
+    )
+    r = await _pedir(http(app))
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "turnstile_invalido"
+    assert pool.conn.acceso.codigos == []
+
+
 async def test_con_turnstile_invalido_no_se_genera_ni_se_guarda_ni_se_envia_nada():
     app, pool = app_de_prueba()
     app.state.turnstile.valido = False
@@ -263,7 +284,9 @@ def _verificador_real(handler) -> VerificadorTurnstile:
     ("respuesta", "estado", "codigo"),
     [
         (lambda r: httpx.Response(200, json={"success": False}), 400, "turnstile_invalido"),
-        (lambda r: httpx.Response(200, json={"success": True}), 202, None),
+        (lambda r: httpx.Response(200, json={"success": True, "action": "pedir_codigo"}), 202, None),
+        (lambda r: httpx.Response(200, json={"success": True, "action": "denunciar"}), 400, "turnstile_invalido"),
+        (lambda r: httpx.Response(200, json={"success": True}), 400, "turnstile_invalido"),
         (lambda r: httpx.Response(502), 503, "turnstile_no_disponible"),
         (lambda r: httpx.Response(200, content=b"no es json"), 503, "turnstile_no_disponible"),
     ],

@@ -10,6 +10,7 @@ const URL_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render
 
 interface OpcionesRender {
   sitekey: string;
+  action: string;
   callback: (token: string) => void;
   "expired-callback": () => void;
   "error-callback": () => void;
@@ -87,7 +88,8 @@ interface EstadoTurnstile {
   widget: ReactNode;
 }
 
-export function useTurnstile(): EstadoTurnstile {
+/** `accion` identifica el formulario (`login`, `aceptar_invitacion`): el backend exige la misma que devuelve Cloudflare. */
+export function useTurnstile(accion: string): EstadoTurnstile {
   const siteKey = siteKeyTurnstile();
   const activo = siteKey !== "";
   const contenedor = useRef<HTMLDivElement | null>(null);
@@ -103,6 +105,7 @@ export function useTurnstile(): EstadoTurnstile {
         if (cancelado || !contenedor.current) return;
         idWidget.current = api.render(contenedor.current, {
           sitekey: siteKey,
+          action: accion,
           callback: (t) => {
             setToken(t);
             setFalla(null);

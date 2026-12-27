@@ -194,7 +194,9 @@ def crear_app(
     turnstile_propio = turnstile is None
     correo_propio = cliente_email is None
     if turnstile is None:
-        turnstile = VerificadorTurnstile(config.turnstile_secret, reutilizar_cliente=True)
+        turnstile = VerificadorTurnstile(
+            config.turnstile_secret, reutilizar_cliente=True, hostname_esperado=config.turnstile_hostname
+        )
     if cliente_email is None:
         cliente_email = ClienteEmail(config.email)
 

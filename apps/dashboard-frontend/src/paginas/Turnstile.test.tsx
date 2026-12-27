@@ -82,7 +82,7 @@ describe("Turnstile en el login", () => {
     await usuario.type(screen.getByLabelText("Contraseña"), "secreta123");
     expect(screen.getByTestId("turnstile")).toBeInTheDocument();
     await waitFor(() => expect(renderFalso).toHaveBeenCalledTimes(1));
-    expect(renderFalso.mock.calls[0]?.[1]).toMatchObject({ sitekey: "1x00000000000000000000AA" });
+    expect(renderFalso.mock.calls[0]?.[1]).toMatchObject({ sitekey: "1x00000000000000000000AA", action: "login" });
     expect(screen.getByRole("button", { name: "Ingresar" })).toBeDisabled();
 
     await resolverDesafio("tok-123");

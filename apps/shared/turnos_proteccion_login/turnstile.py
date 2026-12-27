@@ -7,6 +7,10 @@
   `TurnstileNoDisponible` (falla cerrado: el llamador debe rechazar el login, y puede distinguirlo de un token
   inválido para responder 503 en vez de 400).
 
+Con `hostname_esperado` y/o `action`, un token válido solo vale si el `hostname` de la respuesta es el del frontend
+esperado (sin distinguir mayúsculas) y la `action` es la del formulario: un token generado en otro sitio, o en otro
+formulario del mismo sitio, se rechaza. Si se esperaba un valor y la respuesta no lo trae, también.
+
 Por defecto cada consulta abre su propio cliente HTTP. Un servicio que atiende pedidos públicos pasa
 `reutilizar_cliente=True`: el cliente (con su `TIMEOUT_SEG` explícito) se crea una vez al construir el verificador, se
 reutiliza en cada consulta y se cierra con `cerrar()` al apagar.
@@ -37,7 +41,9 @@ class VerificadorTurnstile:
         transport: httpx.AsyncBaseTransport | None = None,
         *,
         reutilizar_cliente: bool = False,
+        hostname_esperado: str | None = None,
     ) -> None:
+        self._hostname = (hostname_esperado or "").strip().lower()
         self._secret = (secret if secret is not None else os.environ.get("TURNSTILE_SECRET_KEY", "")).strip()
         self._transport = transport
         self._http: httpx.AsyncClient | None = (
@@ -59,7 +65,7 @@ class VerificadorTurnstile:
     def activo(self) -> bool:
         return bool(self._secret)
 
-    async def verificar(self, token: str | None, ip: str | None = None) -> bool:
+    async def verificar(self, token: str | None, ip: str | None = None, action: str | None = None) -> bool:
         if not self.activo:
             return True
         if not token:
@@ -89,4 +95,15 @@ class VerificadorTurnstile:
         exito = isinstance(cuerpo, dict) and cuerpo.get("success") is True
         if not exito:
             logger.info("turnstile_token_rechazado")
-        return exito
+            return False
+        if self._hostname and not _mismo_texto(cuerpo.get("hostname"), self._hostname):
+            logger.info("turnstile_hostname_no_coincide")
+            return False
+        if action is not None and cuerpo.get("action") != action:
+            logger.info("turnstile_action_no_coincide")
+            return False
+        return True
+
+
+def _mismo_texto(recibido: object, esperado: str) -> bool:
+    return isinstance(recibido, str) and recibido.strip().lower() == esperado

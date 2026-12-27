@@ -41,7 +41,7 @@ def _turnstile(exito=True, estado=200):
 
     def atender(request: httpx.Request) -> httpx.Response:
         llamadas.append(request)
-        return httpx.Response(estado, json={"success": exito})
+        return httpx.Response(estado, json={"success": exito, "action": "login"})
 
     return VerificadorTurnstile("secreto-de-prueba", transport=httpx.MockTransport(atender)), llamadas
 
@@ -227,3 +227,17 @@ async def test_los_rechazos_no_loguean_email_ip_ni_token(caplog):
     texto = caplog.text + " ".join(str(r.__dict__) for r in caplog.records)
     for secreto in (EMAIL, "203.0.113.77", "203.0.113.78", "token-secreto-xyz", "clave-larga-123"):
         assert secreto not in texto
+
+
+async def test_con_turnstile_un_token_de_otra_action_se_rechaza_en_login_e_invitacion():
+    verificador, _ = _turnstile()  # la respuesta de Cloudflare trae action "login"
+    app, sb, _ = app_de_prueba(config=_config(), verificador_turnstile=verificador)
+    _ok(sb)
+    c = http(app)
+    assert (await _login(c, turnstile_token="bueno")).status_code == 200
+    r = await c.post(
+        "/auth/invitacion/aceptar",
+        json={"token_hash": "abc", "password": CLAVE, "turnstile_token": "bueno"},
+        headers=ORIGEN_H,
+    )
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "turnstile_invalido"
