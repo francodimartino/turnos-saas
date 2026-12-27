@@ -74,7 +74,10 @@ def exigir_tls_en_dsn(dsn: str, nombre: str, entorno: Mapping[str, str], *, veri
     (los scripts operativos apuntan a la base real). En ese caso la excepción de desarrollo solo vale para una base
     local (`HOSTS_BASE_LOCAL`); contra cualquier host remoto se sigue exigiendo `verify-full`."""
     if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and es_produccion(entorno):
-        raise ConfigInvalida(f"{VARIABLE_EXCEPCION} no se admite en producción: {nombre} debe usar sslmode=require")
+        raise ConfigInvalida(
+            f"{VARIABLE_EXCEPCION} no se admite en producción: {nombre} debe usar sslmode=verify-full "
+            "con sslrootcert=<ruta a la CA de Supabase>"
+        )
     if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and (not verificar_certificado or _es_base_local(dsn)):
         # Con verificación exigida (scripts operativos) la excepción vale solo para una base local.
         return dsn

@@ -84,7 +84,10 @@ def test_la_excepcion_se_rechaza_en_produccion_aunque_la_url_ya_exija_tls(produc
     for dsn in (BASE, BASE + "?sslmode=require"):
         with pytest.raises(ConfigInvalida) as error:
             exigir_tls_en_dsn(dsn, "X_DATABASE_URL", entorno)
-        assert VARIABLE_EXCEPCION in str(error.value)
+        mensaje = str(error.value)
+        assert VARIABLE_EXCEPCION in mensaje
+        assert "sslmode=verify-full" in mensaje and "sslrootcert" in mensaje
+        assert "sslmode=require" not in mensaje
 
 
 PRODUCCION = {"RENDER": "true"}
