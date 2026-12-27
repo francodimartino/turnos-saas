@@ -547,9 +547,10 @@ async def test_ejecutar_simula_y_aplica_con_codigos_de_salida(rs, monkeypatch, c
 
 @pytest.mark.parametrize("sufijo", ["", "?sslmode=require", "?sslmode=verify-full"])
 async def test_abrir_la_base_exige_tls_verificado_y_no_filtra_la_url(rs, sufijo):
-    url = f"postgresql://postgres:clave-secreta-x@db.ejemplo.test:5432/postgres{sufijo}"
+    clave = secrets.token_urlsafe(12)
+    url = f"postgresql://postgres:{clave}@db.ejemplo.test:5432/postgres{sufijo}"
     with pytest.raises(rs.ErrorRotacion) as error:
         await rs._abrir_pool({"ROTAR_DATABASE_URL": url}, "ROTAR_DATABASE_URL")
     assert error.value.codigo == "falta_configuracion"
     assert "verify-full" in str(error.value)
-    assert "clave-secreta-x" not in str(error.value)
+    assert clave not in str(error.value)
