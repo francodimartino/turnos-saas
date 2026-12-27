@@ -488,7 +488,7 @@ async def test_una_invitacion_que_la_api_no_acepta_emite_fallo_de_integracion(ev
         json={"email": "a@ejemplo.invalid", "nombre": "Ana Pérez", "permission_keys": []},
         headers=_h(owner=True),
     )
-    assert r.status_code in (502, 503)
+    assert r.status_code in (409, 503)
     [evento] = eventos.todos()
     assert evento["evento"] == "fallo_integracion" and evento["recurso"] == "auth_admin"
     assert evento["motivo"] == motivo and evento["tenant_id"] == str(TENANT_STAFF)
