@@ -1,0 +1,58 @@
+# Inventario de activos y proveedores
+
+Todo lo que el producto necesita para funcionar, con su dueño, los datos que toca y cómo se sale de él. El **dueño** de
+cada activo es Franco Di Martino (cuenta personal de administración de cada proveedor). Cuando se sume otra persona con
+acceso, se agrega una columna con su nombre y su alcance.
+
+El día del deploy esta lista se cruza con la zona DNS, el panel de cada proveedor y la facturación: no puede haber un
+activo sin fila acá ni una fila sin activo.
+
+## Servicios de Render
+
+Región `virginia` para todos (Render no tiene São Paulo, donde está la base). Un test compara estas filas con
+`render.yaml`: nombre, tipo y plan.
+
+| Servicio | Tipo | Plan | Región | Rol de base | Datos que maneja | Dueño | Plan de salida |
+|---|---|---|---|---|---|---|---|
+| `turnos-bot` | web | starter | virginia | `bot_service` | Mensajes del chat con el cliente, identificador de Telegram, turnos del negocio | Franco | Imagen de Python estándar: se mueve a cualquier hosting que ejecute `uvicorn`; hay que repetir las variables de entorno y apuntar el webhook |
+| `turnos-dashboard-backend` | web | free | virginia | `dashboard_service` | Clientes, turnos, staff, configuración del negocio, logos | Franco | Igual que el bot; las cookies exigen mantener el dominio registrable común |
+| `turnos-admin-backend` | web | free | virginia | `platform_admin` y `platform_admin_readonly` | Datos de plataforma: negocios, owners, auditoría; acceso de lectura a los datos de los negocios para soporte | Franco | Igual que el bot |
+| `turnos-web-backend` | web | starter | virginia | `web_reservas` | Email, nombre y teléfono del cliente que reserva, códigos de acceso (solo su hash), sesiones (solo su hash) | Franco | Igual que el bot |
+| `turnos-enviador` | web | starter | virginia | `enviador` | Contenido y destinatario de los avisos (email, Telegram), eventos de Calendar | Franco | Igual que el bot; sin él los avisos quedan pendientes y se retoman al volver |
+| `turnos-job-purga` | cron | starter | virginia | `purge_job` | Ids de negocios y de personas a borrar; cuentas de Auth; logos | Franco | Cualquier planificador de tareas que ejecute `python -m jobs_purga` a diario |
+| `turnos-job-vencimiento` | cron | starter | virginia | `scheduler_job` | Solo ids; vence turnos pendientes cada 15 minutos | Franco | Cualquier planificador que ejecute `python -m jobs_vencimiento` |
+
+Los planes `free` se duermen tras 15 minutos sin tráfico: el panel del negocio y el de administración tardan en el primer
+pedido. Detalle en `docs/deploy.md`, "Plan Free de Render".
+
+## Proveedores y servicios externos
+
+"Datos" es lo que el proveedor llega a ver o guardar. El contacto de cada uno es el soporte de la cuenta de Franco en su
+panel; no hay un contacto comercial dedicado. Los plazos de retención de cada uno están en [`mapa-datos.md`](mapa-datos.md).
+
+| Proveedor | Para qué | Datos | Permisos y credenciales | Plan | Plan de salida |
+|---|---|---|---|---|---|
+| Supabase | Base Postgres, Auth (login y MFA), Storage de logos y Vault de secretos de integraciones. Región São Paulo | Toda la base, con los datos personales de clientes y staff | Una clave secreta de la Auth Admin API por servicio que la usa; un rol de login por servicio; la clave anónima del proxy de login | Free hasta antes del piloto, luego Pro con backups diarios | Postgres estándar: se restaura el volcado en otra base, se reemplaza Auth por otro proveedor de identidad (cuesta migrar usuarios y factores MFA). El esquema `vault` no sale en el backup: las credenciales de integraciones se vuelven a cargar |
+| Render | Ejecuta los siete servicios | Variables de entorno (claves y cadenas de conexión), logs estructurados sin datos personales | Acceso al panel con la cuenta de Franco; GitHub conectado solo a este repositorio; sin autodeploy | Hobby (workspace); planes por servicio en la tabla de arriba | Ver la columna de salida de cada servicio |
+| Vercel | Entrega los tres frontends estáticos | Variables públicas del build; ningún secreto ni dato personal | Acceso al panel con la cuenta de Franco | Según el proyecto | Cualquier hosting de archivos estáticos con las mismas variables de build |
+| Cloudflare | DNS, proxy delante de los backends, WAF, rate limiting, Turnstile, y R2 para el backup | Tráfico de los backends (pasa en claro por el proxy), IP de los visitantes | Cuenta con segundo factor; reglas de cabecera de origen; token de R2 limitado a un bucket | Free | DNS y proxy se reemplazan por otro proveedor; Turnstile por otro captcha (cambia el par de claves). El backup se puede mover a cualquier almacenamiento compatible con S3 |
+| Cloudflare R2 | Guarda el backup nocturno cifrado | Volcado de `public` cifrado con age, sin el esquema `vault`; sin la clave privada no se abre | Token de API con lectura y escritura limitado al bucket, sin permiso de borrado | Según uso | Otro bucket compatible con S3: se cambian los secretos del workflow |
+| Resend | Email: código de acceso de la web, avisos de turnos, emails de la cuenta y SMTP de Supabase | Dirección de destino y contenido de cada email | Claves de API separadas por servicio; dominio verificado con SPF y DKIM | Según volumen | Otro proveedor de email transaccional: cambia el cliente y se verifican SPF y DKIM de nuevo |
+| Telegram | Canal del bot con el cliente final | Mensajes del chat, identificador de la cuenta | Un bot y un secreto de webhook por negocio, guardados en el Vault | Gratis | Sin alternativa directa: el canal se reemplaza por la web de reservas u otro canal |
+| Google Calendar | Refleja los turnos en la agenda del negocio | Eventos de los turnos en el calendario que el negocio conectó (texto neutro después de anonimizar) | Cliente OAuth de producción y un token por conexión (en el Vault); un cliente distinto por entorno | Gratis | Desconectar el calendario de cada negocio; los eventos quedan en su cuenta de Google |
+| Sentry | Reporte de errores y monitor de los Cron Jobs. Región de datos EE.UU. | Errores filtrados: sin teléfono, nombre, mensajes, tokens ni IP | Un DSN por servicio (no es secreto fuerte pero no se versiona) | Developer (gratis) | Se apaga vaciando el `SENTRY_DSN`; el producto funciona igual |
+| UptimeRobot | Monitor externo de `/health` de los servicios siempre activos y alerta por email | Solo el estado y el commit desplegado | Cuenta de Franco | Gratis | Cualquier monitor de URL; Render envía además su propio aviso de fallo |
+| GitHub | Código, CI, backup nocturno (Actions) y secretos del backup | Código del producto; secretos del workflow de backup | Cuenta de Franco con segundo factor; secretos cargados con `gh secret set`; el repositorio se trata como **público** (`SECURITY.md` lo prevé), así que no puede haber secretos ni datos reales en el código ni en el historial | Free | Cualquier forja Git; hay que mover el CI y el workflow de backup |
+| NIC Argentina | Registro del dominio `agendemos.ar` | Datos del titular del dominio | Cuenta del titular; delegación de la zona a Cloudflare | Anual | Transferir el dominio o cambiar los servidores de nombres; no hay otro servicio que dependa de él más que el DNS |
+
+## Activos que no son servicios
+
+| Activo | Dónde está | Dueño | Notas |
+|---|---|---|---|
+| Código y migraciones | Repositorio de GitHub | Franco | Se trata como público; ver el cuidado de arriba |
+| Clave privada de age (descifra el backup) | Gestor de contraseñas y una copia sin conexión | Franco | Nunca en el repositorio ni en GitHub. Sin ella los backups no se abren |
+| Cuenta de administración de plataforma | Supabase Auth, tabla de administradores | Franco | MFA TOTP obligatorio |
+| Dominio `agendemos.ar` y sus subdominios | Cloudflare (zona) y NIC Argentina (registro) | Franco | Subdominios de un solo nivel |
+| Proyecto de Google Cloud con el cliente OAuth | Google Cloud Console | Franco | Cliente de producción distinto del de desarrollo |
+| Gestor de contraseñas | Cuenta de Franco | Franco | Guarda todas las credenciales de [`claves.md`](claves.md) |
+| Buzones `seguridad@agendemos.ar` y `hola@agendemos.ar` | Redirección de email del dominio | Franco | El de seguridad recibe los reportes de vulnerabilidades (ver `SECURITY.md`) |

@@ -1,0 +1,76 @@
+# Inventario de claves y credenciales
+
+Todas las claves que el sistema usa, dónde vive cada una, qué pasa si se filtra y cómo se rota y se revoca. **Ningún
+valor se escribe en el repositorio, en un chat ni en un ticket**: viven en el panel de variables de Render, en los
+secretos de GitHub, en el Vault de Supabase o en el gestor de contraseñas de Franco, que es el responsable de todas.
+
+Frecuencia de rotación: la que figura abajo es la política. **Ante la sospecha de una filtración se rota enseguida, sin
+esperar al calendario**, siguiendo [`runbook-incidentes.md`](runbook-incidentes.md). Los pasos detallados de cada
+rotación están en [`docs/deploy.md`](../deploy.md) ("Rotación de las credenciales nuevas" y "Claves de la Auth Admin API:
+una por servicio").
+
+Dos formas de rotar:
+
+- **Sin corte:** se crea la nueva, se carga, se comprueba y recién entonces se revoca la anterior.
+- **Con corte:** no hay dos valores vigentes a la vez; hay una ventana corta de error entre el cambio y el redeploy.
+
+## Variables de los servicios de Render
+
+Las que no son secretas (`SUPABASE_URL`, los orígenes, `EMAIL_REMITENTE`, `LOGIN_IP_HEADER`, el nombre de la cabecera de
+origen, los identificadores de Google y `CALENDAR_OAUTH_ENTORNO`) no figuran: no dan acceso a nada. Un test comprueba que
+toda variable secreta de `render.yaml` está en esta tabla.
+
+| Variable | Qué protege | Servicios | Cómo se rota | Frecuencia | Revocación |
+|---|---|---|---|---|---|
+| `BOT_DATABASE_URL` | Acceso a la base con el rol `bot_service` | bot | Con corte: nueva contraseña del rol con `scripts/setup_proyecto.py`, cargar la cadena y redeployar | Cada 180 días | Cambiar la contraseña del rol invalida la anterior en el acto |
+| `DASHBOARD_DATABASE_URL` | Rol `dashboard_service` | dashboard-backend | Igual | Cada 180 días | Igual |
+| `ADMIN_DATABASE_URL` | Rol `platform_admin`: escritura de plataforma | admin-backend | Igual | Cada 90 días | Igual |
+| `ADMIN_READONLY_DATABASE_URL` | Rol `platform_admin_readonly` | admin-backend | Igual | Cada 180 días | Igual |
+| `WEB_DATABASE_URL` | Rol `web_reservas` | web-backend | Con corte; el web-backend responde 503 durante la ventana | Cada 180 días | Igual |
+| `ENVIADOR_DATABASE_URL` | Rol `enviador` | enviador | Con corte; las filas quedan pendientes y se retoman | Cada 180 días | Igual |
+| `PURGE_DATABASE_URL` | Rol `purge_job` | job-purga | Con corte | Cada 180 días | Igual |
+| `SCHEDULER_DATABASE_URL` | Rol `scheduler_job` | job-vencimiento | Con corte | Cada 180 días | Igual |
+| `BOT_CLAVE_HMAC` | Seudónimos de los eventos de seguridad del servicio | bot | Con corte lógico: los seudónimos nuevos no se pueden comparar con los viejos; nada más se rompe | Solo ante sospecha | Reemplazar el valor y redeployar |
+| `DASHBOARD_CLAVE_HMAC` | Ídem | dashboard-backend | Ídem | Solo ante sospecha | Ídem |
+| `ADMIN_CLAVE_HMAC` | Ídem | admin-backend | Ídem | Solo ante sospecha | Ídem |
+| `WEB_CLAVE_HMAC` | Hashes de email, IP, código y token de sesión de la web | web-backend | Con corte: los códigos pendientes dejan de valer y las sesiones activas se pierden; cada persona pide otro código | Solo ante sospecha | Reemplazar el valor y redeployar |
+| `SESION_ACTIVIDAD_CLAVE` | Firma de la cookie de actividad de la sesión; distinta en cada servicio | dashboard-backend, admin-backend | Con corte: las sesiones abiertas piden volver a entrar | Cada 365 días | Reemplazar el valor y redeployar |
+| `SUPABASE_ANON_KEY` | Clave anónima del proxy de login; es pública por diseño, pero no se versiona | dashboard-backend, admin-backend | Crear la nueva en Supabase, cargarla, redeployar y revocar la anterior | Cada 365 días | Revocar en el panel de Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Toda** la Auth Admin API (cambiar contraseñas, borrar factores MFA, generar enlaces de acceso) y el bucket de logos. Una clave `sb_secret_` distinta por servicio | dashboard-backend, admin-backend, job-purga | Sin corte: crear la nueva con el nombre del servicio, cargarla, redeployar solo ese servicio, probar (invitar a un usuario de prueba; correr el job a mano) y revocar la anterior | Cada 90 días | Revocar la clave de ese servicio en Supabase; las de los demás no se tocan |
+| `SUPABASE_JWKS_URL` | URL de las claves públicas que verifican el JWT; no es secreta pero cambiarla mal rompe el login | dashboard-backend, admin-backend | Se actualiza si Supabase cambia las claves de firma | Cuando Supabase rota | No aplica |
+| `RESEND_API_KEY` | Envío de emails con el dominio `agendemos.ar` | dashboard-backend, web-backend, enviador | Sin corte: una clave de Resend distinta por servicio; crear, cargar, redeployar, enviar una prueba y revocar la anterior | Cada 90 días | Revocar la clave en Resend |
+| `TURNSTILE_SECRET_KEY` | Verificación del captcha | web-backend, dashboard-backend, admin-backend | En par con la site key pública de cada frontend (`VITE_TURNSTILE_SITE_KEY` en Vercel); se prepara todo y se cambia de una vez | Cada 365 días | Rotar el widget en Cloudflare |
+| `ORIGEN_CABECERA_SECRETO` | Que solo Cloudflare pueda hablar con los backends públicos | web-backend, dashboard-backend, admin-backend | Con corte corto: cambiar la regla de Cloudflare y las variables a la vez; durante la ventana hay 403 | Cada 180 días | Cambiar el valor en la regla y en Render |
+| `CALENDAR_OAUTH_STATE_SECRET` | Firma del estado del flujo OAuth de Google | dashboard-backend | Con corte: los flujos de conexión a medias fallan y se reintentan | Cada 365 días | Reemplazar el valor y redeployar |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Cliente OAuth de producción de Google | bot, dashboard-backend, enviador, job-purga | Sin corte: agregar el secreto nuevo en Google Cloud, cargarlo en los cuatro servicios, redeployar y borrar el viejo | Cada 365 días | Borrar el secreto en Google Cloud. Los tokens de cada conexión se pueden revocar desde la cuenta de Google del negocio |
+| `SENTRY_DSN` | Permite enviar eventos a un proyecto de Sentry. No da lectura; un DSN filtrado permite meter ruido | bot, dashboard-backend, admin-backend, web-backend, enviador, job-purga, job-vencimiento | Generar una clave nueva del proyecto en Sentry y cargarla | Solo ante sospecha | Desactivar la clave en Sentry |
+
+## Credenciales fuera de los servicios
+
+| Credencial | Dónde vive | Qué protege | Cómo se rota | Frecuencia | Revocación |
+|---|---|---|---|---|---|
+| Clave privada de age | Gestor de contraseñas y copia sin conexión | Descifrar el backup externo | Generar un par nuevo, actualizar `BACKUP_AGE_PUBLIC_KEY`; los backups viejos se siguen abriendo con la clave vieja, que se conserva mientras duren (30 días) | Cada 365 días | No se revoca: se deja de cifrar con su par público y se destruye cuando vence el último backup que abre |
+| `BACKUP_AGE_PUBLIC_KEY` | Secretos de GitHub | Cifrar el backup (no es secreta) | Al rotar el par | Con la clave privada | Reemplazar |
+| `BACKUP_ACCESS_KEY_ID` y `BACKUP_SECRET_ACCESS_KEY` | Secretos de GitHub | Subir al bucket de R2 | Sin corte: crear el token nuevo limitado al bucket, cargar con `gh secret set` y borrar el anterior | Cada 180 días | Borrar el token en Cloudflare |
+| `BACKUP_ENDPOINT`, `BACKUP_BUCKET` | Secretos de GitHub | Ubicación del backup (no secretos fuertes) | Si se cambia de bucket | Cuando cambie | No aplica |
+| `BACKUP_DATABASE_URL` | Secretos de GitHub | Lectura de toda la base para el volcado | Con corte para el workflow: nueva contraseña del rol de lectura y `gh secret set` | Cada 180 días | Cambiar la contraseña del rol |
+| Contraseña del dueño de las migraciones (`SETUP_DATABASE_URL`) | Gestor de contraseñas, solo en la máquina de Franco; nunca en Render | Aplicar migraciones y crear roles | Cambiar la contraseña en Supabase | Cada 180 días | Idem |
+| Clave de Resend del SMTP de Supabase | Panel de Supabase | Invitaciones y emails de Auth | Sin corte: crear otra en Resend, cambiarla en Supabase, probar y revocar la anterior | Cada 90 días | Revocar en Resend |
+| Token del bot de Telegram de cada negocio | Vault de Supabase | Operar el bot del negocio | Pedir uno nuevo al `BotFather` y cargarlo desde el panel de administración (exige reautenticación TOTP) | Solo ante sospecha | Revocar el token en `BotFather` |
+| Secreto del webhook de cada negocio | Vault de Supabase | Que solo Telegram hable con el bot | `scripts/rotar_secretos_webhook.py` | Cada 365 días | El script registra el nuevo secreto ante Telegram; el anterior deja de valer |
+| Token de la conexión de Google Calendar de cada negocio | Vault de Supabase | Escribir en el calendario del negocio | El negocio reconecta; se vuelve a pedir autorización | Cuando el negocio lo decida | Desconectar desde el panel del negocio o revocar el acceso en su cuenta de Google |
+| Clave HMAC de la base (Vault) | Vault de Supabase | Hashes que calcula la base. Se regenera con `scripts/setup_proyecto.py` | Con corte: invalida los hashes existentes, hay que planificarlo | Solo ante sospecha | Regenerar |
+| Contraseña y segundo factor de la cuenta del administrador de plataforma | Gestor de contraseñas y app autenticadora | Control total de la plataforma | Cambiar la contraseña y volver a enrolar el factor | Cada 180 días | Reset del factor con el procedimiento de [`docs/reset-totp-owner.md`](../reset-totp-owner.md) |
+| Cuentas de los paneles de Render, Vercel, Cloudflare, Supabase, GitHub, Resend, Sentry, UptimeRobot y Google Cloud | Cuenta de Franco, con segundo factor en todas | Administración de toda la infraestructura | Cambiar la contraseña; revisar las sesiones y las claves de API activas | Cada 180 días | Cerrar todas las sesiones y revocar los tokens personales desde el panel |
+| Códigos de recuperación de los segundos factores | Gestor de contraseñas | Recuperar el acceso a las cuentas | Regenerar al usarlos | Al usarlos | Regenerar el juego completo |
+
+## Reglas
+
+1. **Una clave, un servicio.** Los servicios no comparten claves salvo que no se pueda evitar (el cliente OAuth de
+   Google). Eso permite revocar una sin afectar a las otras.
+2. **Cada rotación se anota**: fecha, qué clave, quién la hizo y si hubo corte.
+3. **Ensayo.** La primera rotación de cada tipo se hace como ensayo, cronometrada, y se anota cuánto duró el corte. Lo
+   aprendido se vuelve a escribir acá.
+4. **Nunca por el chat.** Si un valor pasó por una conversación, un ticket o un log, se rota como si estuviera filtrado.
+5. **Al incorporar a una persona con acceso**, se revisa esta tabla y se le da solo lo mínimo; al retirarla, se rota todo lo
+   que conocía.

@@ -1,0 +1,144 @@
+# Diagrama: límites de confianza y puntos de entrada
+
+Es la vista de seguridad del sistema desplegado. Los nodos de Render llevan el nombre exacto del servicio en
+`render.yaml`; un test verifica que no sobre ni falte ninguno.
+
+## Diagrama
+
+```mermaid
+flowchart LR
+    subgraph internet["Zona no confiable: Internet"]
+        cliente["Cliente final por web"]
+        clienteTg["Cliente final por Telegram"]
+        staff["Owner y staff del negocio"]
+        franco["Administrador de plataforma"]
+        atacante["Cualquier visitante o atacante"]
+    end
+
+    subgraph borde["Borde: DNS y proxy"]
+        cf["Cloudflare: DNS, WAF, rate limiting, Turnstile"]
+    end
+
+    subgraph vercel["Vercel: frontends estaticos, sin secretos"]
+        feWeb["web-frontend: agendemos.ar"]
+        feDash["dashboard-frontend: app.agendemos.ar"]
+        feAdmin["admin-frontend: admin.agendemos.ar"]
+    end
+
+    subgraph render["Render, region virginia: backends y jobs"]
+        webb["turnos-web-backend"]
+        dash["turnos-dashboard-backend"]
+        adm["turnos-admin-backend"]
+        bot["turnos-bot"]
+        env["turnos-enviador"]
+        purga["turnos-job-purga"]
+        venc["turnos-job-vencimiento"]
+    end
+
+    subgraph supabase["Supabase, region Sao Paulo: datos y cuentas"]
+        pg[("Postgres: RLS, FORCE RLS, roles de minimo privilegio")]
+        auth["Auth: login, MFA TOTP, claims"]
+        stor["Storage: bucket publico de logos"]
+    end
+
+    subgraph terceros["Terceros con datos"]
+        resend["Resend: email"]
+        tg["Telegram Bot API"]
+        gcal["Google Calendar"]
+        sentry["Sentry, EE.UU.: errores sin datos personales"]
+    end
+
+    subgraph ops["Operacion"]
+        uptime["UptimeRobot: monitor externo de salud"]
+        gha["GitHub Actions: backup nocturno"]
+        r2[("Cloudflare R2: backup cifrado con age")]
+    end
+
+    atacante -.->|"intenta llegar a cualquier entrada"| cf
+    cliente --> feWeb
+    staff --> feDash
+    franco --> feAdmin
+    feWeb -->|"HTTPS, cookie de sesion"| cf
+    feDash -->|"HTTPS, cookie de sesion"| cf
+    feAdmin -->|"HTTPS, cookie de sesion"| cf
+    clienteTg --> tg
+    tg -->|"webhook con secreto por negocio"| cf
+    cf -->|"cabecera secreta de origen"| webb
+    cf -->|"cabecera secreta de origen"| dash
+    cf -->|"cabecera secreta de origen"| adm
+    cf -->|"webhook, el bot valida el secreto del negocio"| bot
+
+    webb -->|"rol web_reservas, TLS"| pg
+    dash -->|"rol dashboard_service, TLS"| pg
+    adm -->|"roles platform_admin y platform_admin_readonly, TLS"| pg
+    bot -->|"rol bot_service, TLS"| pg
+    env -->|"rol enviador, TLS"| pg
+    purga -->|"rol purge_job, TLS"| pg
+    venc -->|"rol scheduler_job, TLS"| pg
+
+    dash -->|"proxy de login y MFA, invitaciones"| auth
+    adm -->|"proxy de login y MFA, alta del owner"| auth
+    purga -->|"eliminar cuentas"| auth
+    dash -->|"subir y borrar logo"| stor
+    purga -->|"borrar logo"| stor
+    adm -->|"JWT firmado, clave publica JWKS"| auth
+
+    webb -->|"codigo de acceso"| resend
+    dash -->|"emails de la cuenta"| resend
+    env -->|"avisos de turnos"| resend
+    env -->|"avisos de turnos"| tg
+    bot -->|"respuestas del chat"| tg
+    env -->|"sincroniza eventos"| gcal
+    dash -->|"OAuth de Calendar"| gcal
+    bot -->|"OAuth de Calendar"| gcal
+    purga -->|"limpia eventos"| gcal
+
+    webb -.->|"errores sin datos personales"| sentry
+    dash -.-> sentry
+    adm -.-> sentry
+    bot -.-> sentry
+    env -.-> sentry
+    purga -.->|"monitor de cron"| sentry
+    venc -.->|"monitor de cron"| sentry
+
+    uptime -->|"GET /health"| bot
+    uptime -->|"GET /health"| webb
+    uptime -->|"GET /health"| env
+    gha -->|"pg_dump, cifrado en el runner"| pg
+    gha -->|"solo el archivo cifrado"| r2
+
+    feWeb -.->|"imagen del logo"| stor
+```
+
+## Límites de confianza
+
+| Límite | De un lado | Del otro | Qué lo guarda |
+|---|---|---|---|
+| Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF, rate limiting en las rutas públicas y de webhook, Turnstile en login y al pedir el código de la web |
+| Cloudflare a Render | Pedidos que llegan a un backend | Código de la aplicación | En los tres backends públicos (web, panel del negocio y administración), cabecera secreta de origen (`ORIGEN_CABECERA_NOMBRE` y `ORIGEN_CABECERA_SECRETO`): quien le pega directo a `onrender.com` recibe 403 y no esquiva los topes por IP. `/health` queda exento. El bot no usa esa cabecera: acepta solo webhooks con el secreto del negocio |
+| Frontend a backend | Navegador de la persona | Backend de su producto | Cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CORS acotado a un solo origen; CSP estricta en los tres frontends |
+| Backend a base | Código de cada servicio | Postgres | Un rol de login por servicio con el mínimo privilegio, TLS obligatorio (`sslmode=require`), RLS y FORCE RLS en todas las tablas |
+| Tenant a tenant | Un negocio | Otro negocio | RLS por `tenant_id` más filtro en la aplicación; el aislamiento lo prueba pgTAP en cada cambio |
+| Backend a terceros | Servicios propios | Resend, Telegram, Google, Supabase Auth, Sentry | Cliente HTTP con transporte seguro y destinos fijos; filtro de datos personales y credenciales antes de enviar a Sentry y a los logs |
+| Operación a producción | Máquina de Franco y GitHub Actions | Base y backups | Contraseñas y claves en el gestor de contraseñas y en los secretos de cada panel; backup cifrado con una clave pública (la privada no está en el repo ni en GitHub) |
+
+## Puntos de entrada
+
+Todo lo que acepta tráfico de Internet. Los Cron Jobs y el enviador no reciben pedidos de personas.
+
+| Entrada | Dirección | Servicio | Quién la usa | Autenticación |
+|---|---|---|---|---|
+| Web de reservas (estático) | `agendemos.ar` | Vercel, solo DNS | Cliente final | Ninguna (página pública) |
+| API de la web de reservas | `reservas-api.agendemos.ar` | `turnos-web-backend` | Cliente final | Sesión por email con código de 6 dígitos y Turnstile al pedirlo |
+| Panel del negocio (estático) | `app.agendemos.ar` | Vercel, solo DNS | Owner y staff | Ninguna (página pública) |
+| API del panel del negocio | `api.agendemos.ar` | `turnos-dashboard-backend` | Owner y staff | Supabase Auth con cookie propia; MFA obligatorio para el owner |
+| Panel de administración (estático) | `admin.agendemos.ar` | Vercel, solo DNS | Administrador de plataforma | Ninguna (página pública) |
+| API del panel de administración | `admin-api.agendemos.ar` | `turnos-admin-backend` | Administrador de plataforma | Supabase Auth con MFA obligatorio y reautenticación TOTP en las acciones críticas |
+| Webhook de Telegram | `bot.agendemos.ar` | `turnos-bot` | Telegram | Cabecera `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio |
+| Verificación de salud | `/health` de cada servicio web | Todos los servicios web | Render y UptimeRobot | Ninguna; devuelve solo estado y commit desplegado |
+| Vuelta de OAuth de Google | `app.agendemos.ar/calendar/callback` | `turnos-dashboard-backend` | Owner o staff | Estado firmado con `CALENDAR_OAUTH_STATE_SECRET` |
+
+`turnos-enviador` no tiene dominio: nadie lo llama, solo se consulta su `/health`.
+
+Entradas que **no** son del sistema pero lo afectan: el panel de cada proveedor (Render, Vercel, Cloudflare, Supabase,
+GitHub, Resend, Sentry), accesibles solo con la cuenta de Franco con segundo factor. Ver [`claves.md`](claves.md).

@@ -1,0 +1,119 @@
+# Modelo de amenazas (STRIDE)
+
+Por cada flujo crítico: qué se protege, qué puede salir mal (STRIDE: suplantación, manipulación, repudio, divulgación,
+denegación de servicio y elevación de privilegios) y qué control lo frena hoy. Los controles se describen en
+[`ARCHITECTURE.md`](../../ARCHITECTURE.md) y están probados por la suite; acá figura dónde mirar. Los riesgos que se
+aceptan a conciencia están al final.
+
+Actores hostiles considerados: visitante anónimo, cliente final malicioso, staff de un negocio que quiere ver otro
+negocio, atacante con una sesión robada, atacante con una clave filtrada, proveedor comprometido.
+
+## 1. Login del panel del negocio y del panel de administración
+
+Se protege: acceso a los datos de los negocios y a la plataforma.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Adivinar o reutilizar contraseñas; robar una sesión | Login por proxy de Supabase Auth; topes de intentos por IP y por email; Turnstile; cookie `HttpOnly`, `Secure`, `SameSite=Strict`; MFA TOTP obligatorio para el owner y el administrador de plataforma; sesión `aal1` solo llega al enrolamiento |
+| S | Enrolar un segundo factor propio con una sesión robada | El enrolamiento se rechaza si la cuenta ya tiene un factor y la sesión no es `aal2`; falla cerrado |
+| T | Alterar el token o los permisos | JWT verificado con la clave pública (JWKS) de Supabase; permisos leídos de la base en cada pedido, no de un dato que controle el cliente |
+| R | Negar una acción administrativa | `audit_log` con cadena de hashes y eventos de seguridad con seudónimo del actor |
+| I | Enumerar cuentas por la respuesta del login o del reseteo | Respuestas uniformes; el tope por email cuenta aunque el email no exista |
+| D | Bloquear a un usuario real con intentos fallidos | Los topes son por ventana de 15 minutos y no bloquean la cuenta de forma permanente |
+| E | Un staff se da permisos de owner; un owner afecta a otro negocio | Solo un owner cambia `is_owner` o permisos de otro; RLS por negocio; matriz de autorización verificada por tests contra dos negocios |
+| E | Acción crítica del administrador desde una sesión vieja | Reautenticación TOTP reciente (`REAUTENTICACION_TOTP_SEG`) en bajas, resets de TOTP, cambio de slug y de credenciales |
+
+## 2. Reserva por la web (cliente final sin cuenta)
+
+Se protege: la agenda del negocio y los datos de las personas.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Reservar a nombre de otro email | El turno exige un código de 6 dígitos enviado a ese email; solo se guarda su hash; 10 minutos y 5 intentos |
+| S | Unir fichas por teléfono para ver turnos ajenos | La ficha se une solo por email verificado; el teléfono no sirve para buscar ni unir |
+| T | Mover o cancelar el turno de otro | La sesión opera siempre sobre la ficha vinculada; el token se busca dentro del negocio de la ruta; cookie por negocio |
+| T | Inyectar HTML o un destino malicioso | Pydantic con tipos y largos acotados; los frontends no insertan HTML crudo ni arman destinos con datos; CSP estricta |
+| R | Negar haber reservado | Turno con fecha de creación y evento de auditoría |
+| I | Averiguar si un email tiene turnos | Respuestas uniformes al pedir el código; "reservás como" muestra el email enmascarado |
+| D | Inundar de pedidos de código para gastar el cupo de email o llenar la agenda | Turnstile obligatorio al pedir el código, topes por IP, por email y globales, tamaño máximo del cuerpo, límite de turnos activos por persona y por hora, vencimiento de pendientes |
+| D | Esquivar los topes con IP falsa | La IP real solo se toma de `CF-Connecting-IP` si el pedido pasó por Cloudflare (cabecera secreta de origen) |
+| E | Escalar de cliente final a staff | El rol `web_reservas` no tiene privilegios sobre tablas de staff ni de otros negocios; solo ejecuta funciones acotadas |
+
+## 3. Bot de Telegram
+
+Se protege: los turnos y los datos de quien conversa con el bot.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Enviar un update falso al webhook | Cada update exige `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio; sin él no se procesa nada |
+| S | Que una persona se haga pasar por otra | El negocio y el cliente se resuelven por el bot y el identificador de Telegram, no por texto que escribe la persona |
+| T | Repetir un update (reentrega) | Deduplicación en `inbound_messages` por negocio, canal e id del mensaje |
+| T | Update con campos o tamaños inesperados | Validación contra un esquema; tipos incorrectos se rechazan |
+| R | Negar un pedido | Registro del mensaje entrante y de la acción |
+| I | Fuga del token del bot por logs o Sentry | Filtro de secretos antes de serializar; los clientes `httpx` se fijan en `WARNING`; el token vive en el Vault |
+| D | Inundar el webhook | Rate limiting en Cloudflare; límite de turnos por persona; tamaño máximo del cuerpo |
+| E | Un negocio opera sobre otro | El rol `bot_service` trabaja con el negocio en contexto y RLS lo limita; el bot no arranca con otro rol |
+
+## 4. Panel del negocio (owner y staff)
+
+Se protege: la información de los clientes de cada negocio.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Invitación a un email ajeno | Invitación con enlace de un solo uso, vigencia acotada y Turnstile al aceptar |
+| T | Staff modifica datos fuera de su permiso | Permiso por endpoint comprobado en la capa de dependencias; matriz de autorización como oráculo de pruebas |
+| T | Cambio de email de acceso para tomar la cuenta | Solicitud con enlace de un solo uso a la dirección nueva y aviso al email viejo; contraseña actual y código reciente para cambiar credenciales |
+| R | Un staff niega haber borrado o exportado | `audit_log` y eventos de seguridad |
+| I | Un negocio lee los clientes de otro | RLS y FORCE RLS en todas las tablas, filtro por `tenant_id` también en la aplicación, pgTAP bloquea el merge |
+| I | Subir un logo con código | Solo PNG, JPG o WebP validados por sus bytes; el SVG se rechaza |
+| D | Un negocio consume los recursos de todos | Topes por IP y límite de tamaño; los límites de reserva son por negocio |
+| E | Una ruta nueva sin control de acceso | Una prueba exige que cada ruta esté en la matriz de autorización y que cada entrada de la matriz sea una ruta |
+
+## 5. Panel de administración de plataforma
+
+Se protege: todos los negocios.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Tomar la cuenta del administrador | MFA TOTP obligatorio, reautenticación en acciones críticas, sesión de 8 horas como máximo |
+| T | Cambiar el slug de un negocio para suplantar a otro | Solo el administrador lo cambia, con reautenticación; la lista de nombres reservados incluye bancos y entidades públicas |
+| R | Negar una baja o una impersonación | Auditoría con cadena de hashes; verificación de la cadena desde el panel |
+| I | Ver datos de negocios sin necesidad | Rol de solo lectura para las consultas; el acceso a un negocio deja evento `acceso_admin_negocio` |
+| D | Baja masiva por error | Bajar la gracia de borrado exige confirmación; la gracia mínima es 30 días impuesta por la base |
+| E | Sesión de un negocio llegando al admin | Backend, cookie y rol de base distintos; el panel no es alcanzable por los roles del panel del negocio |
+
+## 6. Enviador y Cron Jobs
+
+Se protege: los avisos y el borrado de datos.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| T | Alterar el contenido de un aviso | La cola solo la escriben funciones con rol propio; los parámetros se validan contra un esquema antes de usarse |
+| R | Un aviso que no sale sin que nadie lo vea | Fila `failed` visible en el panel; reintentos con espera creciente; monitor de cron en Sentry y email de Render |
+| I | Enviar a la persona equivocada | Los destinatarios se resuelven al enviar, desde los canales verificados de la ficha; las fichas anonimizadas no reciben |
+| D | Un aviso defectuoso frena la cola | Reclamo por lotes con reintento acotado; el apagado espera a las filas en curso |
+| E | Un job con permisos de más | `purge_job` y `scheduler_job` no tienen grants sobre tablas, solo `EXECUTE` en funciones puntuales; `enviador` también |
+
+## 7. Backup y restauración
+
+Se protege: una copia completa de todos los datos.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Subir un archivo falso al bucket | El token de R2 solo escribe en su bucket; una restauración se hace con un archivo cuyo origen se conoce |
+| T | Alterar un backup | El archivo está cifrado; la restauración se prueba contra una base descartable antes de darla por buena |
+| R | No saber qué se borró después del backup | Los borrados quedan en `audit_log` y en los logs; `reaplicar_borrados.py` los vuelve a aplicar tras restaurar |
+| I | Leer el backup | Cifrado con age dentro del runner; el volcado nunca toca el disco sin cifrar ni se guarda como artefacto; sin el esquema `vault`; bucket privado; la clave privada no está en el repositorio |
+| D | Perder la clave privada o el bucket | La clave privada tiene copia en el gestor y sin conexión; además existe el backup de Supabase por 7 días |
+| E | Un token del workflow con permiso de borrar | El token no tiene permiso de borrado; la retención la aplica el bucket |
+
+## Riesgos aceptados
+
+- **La clave de la Auth Admin API en el panel del negocio.** Habilita toda esa API de Supabase (incluso generar enlaces
+  de acceso). Se acepta para el piloto porque invitar staff es una función central; cada servicio tiene su clave propia,
+  revocable por separado (ver [`claves.md`](claves.md)).
+- **Conexión a la base con `sslmode=require`.** Cifra pero no verifica el certificado del pooler.
+- **Reintentos en memoria.** Un reinicio a mitad de un reintento puede perder ese reintento; la fila queda visible.
+- **Un backup restaurado trae de vuelta lo borrado.** Se mitiga con el procedimiento de reaplicación.
+- **Servicios Free dormidos.** El panel del negocio y el de administración tardan en el primer pedido y no tienen
+  monitor externo.
