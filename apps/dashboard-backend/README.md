@@ -88,6 +88,8 @@ confirma la identidad:
 - **Owner** (y cualquier sesión `aal2`): un código TOTP verificado hace poco (`REAUTENTICACION_TOTP_SEG`, 300 por
   defecto; el borde es inclusivo). Sin él, 403 `reautenticacion_requerida` sin tocar nada: se vuelve a verificar un
   código en `POST /auth/mfa/verificar` y se repite. Lo exige la dependencia `reautenticar`.
+  La misma ventana la piden las acciones de escalada: invitar, cambiar permisos, dar o quitar owner, desactivar a un
+  owner y anonimizar a un cliente (dependencia `totp_reciente`, que decide con el token, sin abrir una transacción).
 - **Staff sin segundo factor**: no tiene TOTP, así que confirma con su contraseña actual (`confirmar_contrasena_actual`).
   Se comprueba contra Supabase Auth con un login de prueba que se cierra enseguida. Los fallos cuentan contra el mismo
   tope que el login por email (`LOGIN_LIMITE_EMAIL` en `LOGIN_VENTANA_SEG`, por persona): agotado, 429

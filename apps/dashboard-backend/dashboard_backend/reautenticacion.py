@@ -21,7 +21,7 @@ import weakref
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
-from platform_auth import SesionDashboard, extraer_bearer
+from platform_auth import IdentidadJWT, SesionDashboard, extraer_bearer
 from turnos_http import error_http
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.reautenticacion import (
@@ -32,7 +32,7 @@ from turnos_sesion.reautenticacion import (
 from turnos_supabase_proxy import CredencialesInvalidas
 
 from dashboard_backend import eventos
-from dashboard_backend.dependencias import sesion_actual
+from dashboard_backend.dependencias import identidad_actual, sesion_actual
 
 _log = logging.getLogger("dashboard_backend.reautenticacion")
 
@@ -53,19 +53,31 @@ def requiere_totp(sesion: SesionDashboard) -> bool:
     return sesion.is_owner or sesion.aal == "aal2"
 
 
+def exigir_totp_de_la_identidad(request: Request, identidad: IdentidadJWT, *, requiere: bool) -> None:
+    """403 `reautenticacion_requerida` si `requiere` (owner o `aal2`) y el último código TOTP verificado del token no es
+    reciente."""
+    if not requiere:
+        return
+    config = request.app.state.config
+    try:
+        exigir_totp_reciente(identidad, ahora=config.reloj_sesion(), ventana_seg=config.reautenticacion_totp_seg)
+    except ReautenticacionRequerida as e:
+        ruta = getattr(request.scope.get("route"), "path", None)
+        _log.warning("reautenticacion_requerida", extra={"ruta": ruta})
+        raise error_http(403, CODIGO_REAUTENTICACION_REQUERIDA, str(e)) from None
+
+
 async def reautenticar(request: Request, sesion: Annotated[SesionDashboard, Depends(sesion_actual)]) -> SesionDashboard:
     """Dependencia: la sesión viva, con un TOTP reciente si le corresponde; si no, 403 `reautenticacion_requerida`."""
-    if requiere_totp(sesion):
-        config = request.app.state.config
-        try:
-            exigir_totp_reciente(
-                sesion.identidad, ahora=config.reloj_sesion(), ventana_seg=config.reautenticacion_totp_seg
-            )
-        except ReautenticacionRequerida as e:
-            ruta = getattr(request.scope.get("route"), "path", None)
-            _log.warning("reautenticacion_requerida", extra={"ruta": ruta})
-            raise error_http(403, CODIGO_REAUTENTICACION_REQUERIDA, str(e)) from None
+    exigir_totp_de_la_identidad(request, sesion.identidad, requiere=requiere_totp(sesion))
     return sesion
+
+
+async def totp_reciente(request: Request, identidad: Annotated[IdentidadJWT, Depends(identidad_actual)]) -> None:
+    """Dependencia de las acciones de escalada (staff, permisos, owners, anonimizar): exige el TOTP reciente antes de
+    abrir ninguna transacción. Se decide solo con los claims: no toma ninguna conexión.
+    Quien no tiene segundo factor (staff sin MFA) no tiene código que dar y sigue como hasta ahora."""
+    exigir_totp_de_la_identidad(request, identidad, requiere=identidad.is_owner or identidad.aal == "aal2")
 
 
 def _demasiados_intentos(espera_seg: float) -> HTTPException:

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import type { Permiso } from "../../api/generado/permisos";
 import { invitarStaff } from "../../api/staff";
 import { ErrorApi } from "../../api/cliente";
+import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { SelectorPermisos } from "./SelectorPermisos";
@@ -19,6 +20,7 @@ export function FormularioInvitacion({ alInvitar, alCancelar }: Props) {
   const [permisos, setPermisos] = useState<Permiso[]>(["view_bookings"]);
   const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
   const [enviando, setEnviando] = useState(false);
+  const reautenticar = useReautenticar();
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -32,9 +34,13 @@ export function FormularioInvitacion({ alInvitar, alCancelar }: Props) {
     setErrores(SIN_ERRORES);
     setEnviando(true);
     try {
-      const r = await invitarStaff(email.trim(), nombre.trim(), permisos);
+      const r = await reautenticar(() => invitarStaff(email.trim(), nombre.trim(), permisos));
       alInvitar(r.creado);
     } catch (err) {
+      if (esAccionCancelada(err)) {
+        setEnviando(false);
+        return;
+      }
       const e2 = erroresDeApi(err);
       // El 422 `nombre_invalido` no nombra el campo: se muestra junto al campo del nombre.
       const nombreInvalido = err instanceof ErrorApi && err.codigo === "nombre_invalido";

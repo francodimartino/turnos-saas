@@ -47,6 +47,7 @@ from dashboard_backend.dependencias import (
 )
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_clientes import AltaCliente, EdicionCliente, UnionClientes
+from dashboard_backend.reautenticacion import totp_reciente
 from dashboard_backend.respuestas_clientes import (
     AnonimizacionOut,
     ClienteOut,
@@ -176,7 +177,7 @@ async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> An
         raise _traducir(e) from None
 
 
-@router.post("/{cliente_id}/anonimizar", response_model=AnonimizacionOut)
+@router.post("/{cliente_id}/anonimizar", response_model=AnonimizacionOut, dependencies=[Depends(totp_reciente)])
 async def anonimizar(
     cliente_id: uuid.UUID,
     request: Request,

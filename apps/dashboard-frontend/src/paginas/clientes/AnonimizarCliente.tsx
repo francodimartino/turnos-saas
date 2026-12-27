@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { anonimizarCliente, type Cliente, type ResultadoAnonimizar } from "../../api/clientes";
+import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { erroresDeApi } from "../../compartido/errores";
 
 /** Palabra que hay que escribir para confirmar: anonimizar no se puede deshacer. */
@@ -38,16 +39,18 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
   const [texto, setTexto] = useState("");
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const reautenticar = useReautenticar();
 
   async function confirmar() {
     setTrabajando(true);
     setError(null);
     try {
-      const r = await anonimizarCliente(cliente.id);
+      const r = await reautenticar(() => anonimizarCliente(cliente.id));
       setAbierto(false);
       alAnonimizar(r);
     } catch (e) {
-      setError(erroresDeApi(e).general ?? "No se pudo anonimizar");
+      // Cancelar el código no es un error: no se anonimizó nada y la confirmación sigue abierta.
+      if (!esAccionCancelada(e)) setError(erroresDeApi(e).general ?? "No se pudo anonimizar");
     }
     setTrabajando(false);
   }

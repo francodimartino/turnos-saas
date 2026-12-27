@@ -108,6 +108,7 @@ def _h(escenario, quien, escribe=True):
             tenant_id=tenant,
             is_owner=owner,
             aal="aal2" if owner else "aal1",
+            totp_hace=0,
         )
     }
     if escribe:
@@ -243,7 +244,7 @@ async def test_con_dos_owners_uno_puede_dejar_de_serlo_y_el_otro_queda_protegido
     # el que queda es el último: no se puede tocar
     nuevo_owner = {
         "Cookie": "dash_acceso="
-        + token(user_id=escenario["auth"]["gestor"], tenant_id=escenario["a"], is_owner=True, aal="aal2"),
+        + token(user_id=escenario["auth"]["gestor"], tenant_id=escenario["a"], is_owner=True, aal="aal2", totp_hace=0),
         "Origin": ORIGEN,
     }
     r = await http(app).post(f"/staff/{gestor}/desactivar", headers=nuevo_owner)

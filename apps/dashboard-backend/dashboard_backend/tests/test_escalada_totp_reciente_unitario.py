@@ -1,0 +1,115 @@
+"""Las acciones de escalada (hacer owner, cambiar permisos, desactivar a un owner, invitar, anonimizar un cliente) piden
+un código TOTP reciente: un `aal2` de hace horas, como el de un panel que quedó abierto, no alcanza."""
+
+import uuid
+
+import pytest
+
+from dashboard_backend.tests.soporte import ORIGEN, PoolFalso, http, token
+from dashboard_backend.tests.soporte_clientes import ConnClientes, app_clientes
+from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, ConnStaff, app_staff
+
+TENANT = uuid.uuid4()
+YO = uuid.uuid4()
+HORAS = 3 * 3600
+CLIENTE = uuid.uuid4()
+
+
+def _headers(*, owner=True, aal="aal2", totp_hace=None):
+    return {
+        "Origin": ORIGEN,
+        "Cookie": "dash_acceso=" + token(user_id=YO, tenant_id=TENANT, is_owner=owner, aal=aal, totp_hace=totp_hace),
+    }
+
+
+def _staff(*, objetivo_owner=False):
+    conn = ConnStaff()
+    conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
+    objetivo = conn.agregar(is_owner=objetivo_owner, permisos=["view_bookings"])
+    return conn, objetivo
+
+
+def _pedido(accion, objetivo):
+    return {
+        "permisos": ("PUT", f"/staff/{objetivo}/permisos", {"permission_keys": ["view_bookings", "manage_customers"]}),
+        "hacer_owner": ("PUT", f"/staff/{objetivo}/owner", {"is_owner": True}),
+        "desactivar_owner": ("POST", f"/staff/{objetivo}/desactivar", None),
+        "invitar": (
+            "POST",
+            "/staff/invitaciones",
+            {"email": "a@ejemplo.invalid", "nombre": "Ana Pérez", "permission_keys": []},
+        ),
+    }[accion]
+
+
+ACCIONES = ["permisos", "hacer_owner", "desactivar_owner", "invitar"]
+
+
+@pytest.mark.parametrize("accion", ACCIONES)
+@pytest.mark.parametrize("totp_hace", [None, HORAS])
+async def test_sin_totp_reciente_la_escalada_responde_403_y_no_escribe_nada(accion, totp_hace):
+    conn, objetivo = _staff(objetivo_owner=accion == "desactivar_owner")
+    admin = AuthAdminSimulado()
+    app, _ = app_staff(pool=_pool(conn), cliente_admin=admin)
+    metodo, ruta, cuerpo = _pedido(accion, objetivo)
+    r = await http(app).request(metodo, ruta, json=cuerpo, headers=_headers(totp_hace=totp_hace))
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"]["codigo"] == "reautenticacion_requerida"
+    assert conn.sentencias_de_escritura() == []
+    assert admin.emails == []
+
+
+@pytest.mark.parametrize("accion", ACCIONES)
+async def test_con_totp_reciente_la_escalada_se_ejecuta(accion):
+    conn, objetivo = _staff(objetivo_owner=accion == "desactivar_owner")
+    app, _ = app_staff(pool=_pool(conn), cliente_admin=AuthAdminSimulado())
+    metodo, ruta, cuerpo = _pedido(accion, objetivo)
+    r = await http(app).request(metodo, ruta, json=cuerpo, headers=_headers(totp_hace=10))
+    assert r.status_code < 300, r.text
+
+
+async def test_el_empleado_con_manage_staff_y_aal2_viejo_no_se_hace_owner_ni_baja_a_la_duena():
+    conn, objetivo = _staff(objetivo_owner=True)
+    conn.estado_staff = {"is_owner": False, "is_active": True, "tiene": True}
+    conn.permisos_staff = ["manage_staff"]
+    app, _ = app_staff(pool=_pool(conn))
+    for metodo, ruta, cuerpo in (_pedido("hacer_owner", YO), _pedido("desactivar_owner", objetivo)):
+        r = await http(app).request(metodo, ruta, json=cuerpo, headers=_headers(owner=False, totp_hace=HORAS))
+        assert r.status_code == 403, r.text
+    assert conn.sentencias_de_escritura() == []
+
+
+async def test_desactivar_o_reactivar_a_alguien_que_no_es_owner_no_pide_totp_reciente():
+    conn, objetivo = _staff(objetivo_owner=False)
+    app, _ = app_staff(pool=_pool(conn))
+    r = await http(app).post(f"/staff/{objetivo}/desactivar", headers=_headers(totp_hace=HORAS))
+    assert r.status_code == 200, r.text
+
+
+async def test_anonimizar_sin_totp_reciente_responde_403_y_el_cliente_queda_intacto():
+    conn = ConnClientes()
+    conn.clientes[CLIENTE] = conn._fila(id=CLIENTE, tenant_id=TENANT, phone="+5491155500102", name="Cai")
+    pool = PoolFalso()
+    pool.conn = conn
+    app, _, _ = app_clientes(pool=pool)
+    r = await http(app).post(f"/clientes/{CLIENTE}/anonimizar", headers=_headers(totp_hace=HORAS))
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"]["codigo"] == "reautenticacion_requerida"
+    assert pool.adquisiciones == 0
+    assert conn.clientes[CLIENTE]["name"] == "Cai"
+
+
+async def test_anonimizar_con_totp_reciente_se_ejecuta():
+    conn = ConnClientes()
+    conn.clientes[CLIENTE] = conn._fila(id=CLIENTE, tenant_id=TENANT, phone="+5491155500102", name="Cai")
+    pool = PoolFalso()
+    pool.conn = conn
+    app, _, _ = app_clientes(pool=pool)
+    r = await http(app).post(f"/clientes/{CLIENTE}/anonimizar", headers=_headers(totp_hace=5))
+    assert r.status_code == 200, r.text
+
+
+def _pool(conn):
+    pool = PoolFalso()
+    pool.conn = conn
+    return pool

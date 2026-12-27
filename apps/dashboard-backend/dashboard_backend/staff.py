@@ -226,13 +226,18 @@ async def cambiar_activo(
     staff_id: uuid.UUID,
     activo: bool,
     al_cambiar: Callable[[str], None] = _nada,
+    exigir_totp: Callable[[], None] = lambda: None,
 ) -> dict[str, Any]:
     """Desactiva o reactiva. Si el objetivo es owner exige owner vivo (`ErrorAuth` si quien llama no lo es).
+
+    `exigir_totp()` se llama antes de desactivar a un owner: lanza el error que pide un código TOTP reciente.
 
     `al_cambiar(motivo)` se llama solo si el cambio se hizo (no si ya estaba así): es el gancho de los eventos."""
     objetivo = await _objetivo(conn, sesion.tenant_id, staff_id)
     if objetivo["is_owner"] is True:
         await verificar_owner_vivo(conn, sesion)
+        if not activo:
+            exigir_totp()
     if objetivo["is_active"] is activo:
         return _estado(objetivo)
     with _traducir_rechazos_de_la_base():
