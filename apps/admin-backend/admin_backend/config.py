@@ -59,11 +59,13 @@ from turnos_config import (
     entero_o_none,
     exigir_tls_en_dsn,
     obligatoria,
+    remitente_email,
     samesite,
     texto_opcional,
     validar_origen,
     validar_url_supabase,
 )
+from turnos_email import ConfigEmail
 from turnos_proteccion_login import ConfigIp
 from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion, PoliticaSesion
@@ -105,6 +107,8 @@ class Config:
     turnstile_secret_key: str = field(default="", repr=False)
     config_ip: ConfigIp = ConfigIp()
     origen: ConfigOrigen = ConfigOrigen()
+    # Emails de aviso (se quitó el factor de un owner). Sin configuración no se avisa: el reset se hace igual.
+    email: ConfigEmail | None = None
 
     @property
     def cookies_sesion(self) -> CookiesSesion:
@@ -156,7 +160,22 @@ class Config:
             turnstile_secret_key=texto_opcional(entorno, "TURNSTILE_SECRET_KEY"),
             config_ip=config_ip,
             origen=origen_cf,
+            email=_config_email(entorno),
         )
+
+
+def _config_email(entorno: Mapping[str, str]) -> ConfigEmail | None:
+    """El cliente de email de los avisos: opcional, pero a medias no arranca (la clave sola o el remitente solo)."""
+    if not texto_opcional(entorno, "RESEND_API_KEY") and not texto_opcional(entorno, "EMAIL_REMITENTE"):
+        return None
+    return ConfigEmail(
+        api_key=obligatoria(entorno, "RESEND_API_KEY"),
+        remitente=remitente_email(entorno, "EMAIL_REMITENTE"),
+        timeout_conexion=3.0,
+        timeout_total=10.0,
+        max_reintentos=1,
+        tope_espera=3.0,
+    )
 
 
 def _ventana_reautenticacion(valor: str | None) -> int:

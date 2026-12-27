@@ -3,7 +3,7 @@ import { mensajeDeError } from "./WidgetTurnstile";
 
 const MENSAJES: Record<string, string> = {
   contrasena_actual_incorrecta: "La contraseña actual no es correcta.",
-  contrasena_debil: "La contraseña nueva no cumple la política: usá al menos 12 caracteres, con minúsculas, mayúsculas, números y símbolos.",
+  contrasena_debil: "La contraseña nueva no sirve: usá al menos 12 caracteres, mejor una frase larga, y evitá las contraseñas comunes y el nombre del producto.",
   contrasena_igual_a_la_actual: "La contraseña nueva tiene que ser distinta de la actual.",
   sesiones_no_cerradas:
     "Tu contraseña se cambió, pero no pudimos cerrar tus otras sesiones. Volvé a intentar cerrar sesión en tus otros dispositivos o cambiá la contraseña otra vez.",

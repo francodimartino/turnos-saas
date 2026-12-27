@@ -249,7 +249,7 @@ async def test_los_aciertos_no_cuentan_para_el_tope():
 # --- La política y las respuestas de Supabase -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("nueva", ["corta1!A", "sinnumeros!Aaaaaa", "SINMINUSCULAS1!", "sinsimbolos1Aaaa", "x" * 600])
+@pytest.mark.parametrize("nueva", ["corta1!A", "Password123!", "contrasena1234", "aaaaaaaaaaaaaaaa", "x" * 600])
 async def test_una_contrasena_que_no_cumple_la_politica_se_rechaza_antes_de_llamar_a_supabase(eventos, nueva):
     app, sb, _ = _app()
     _preparar(sb)
@@ -260,6 +260,15 @@ async def test_una_contrasena_que_no_cumple_la_politica_se_rechaza_antes_de_llam
         assert r.json()["detail"]["codigo"] == "contrasena_debil"
         assert eventos.de("cambio_credenciales")[0]["motivo"] == "contrasena_debil"
     assert nueva not in r.text
+
+
+async def test_una_frase_larga_en_minusculas_y_con_enie_se_acepta_y_llega_a_supabase(eventos):
+    app, sb, _ = _app()
+    _preparar(sb)
+    frase = "ñandú pingüino cigüeña ñoño mañana camión águila ñu"
+    r = await _pedir(app, _jwt(), nueva=frase)
+    assert r.status_code == 200, r.text
+    assert frase not in r.text
 
 
 async def test_la_nueva_igual_a_la_actual_es_un_error_de_dominio_y_no_cambia_nada(eventos):

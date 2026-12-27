@@ -57,3 +57,25 @@ def test_url_de_solo_lectura_va_aparte_y_no_se_muestra_en_el_repr():
     assert c.readonly_database_url == "postgresql://ro:clave-ro@localhost/db?sslmode=require"
     assert c.readonly_database_url != c.database_url
     assert "clave-ro" not in repr(c)
+
+
+def test_el_email_de_los_avisos_es_opcional_y_se_arma_con_la_clave_y_el_remitente():
+    assert Config.desde_entorno(BASE).email is None
+    c = Config.desde_entorno(
+        {**BASE, "RESEND_API_KEY": "re_clave", "EMAIL_REMITENTE": "Agendemos <avisos@agendemos.ar>"}
+    )
+    assert c.email is not None and c.email.remitente == "Agendemos <avisos@agendemos.ar>"
+    assert "re_clave" not in repr(c)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"RESEND_API_KEY": "re_clave"},
+        {"EMAIL_REMITENTE": "avisos@agendemos.ar"},
+        {"RESEND_API_KEY": "re_clave", "EMAIL_REMITENTE": "x@otro.com"},
+    ],
+)
+def test_el_email_a_medias_o_con_un_remitente_ajeno_no_arranca(extra):
+    with pytest.raises(ConfigInvalida, match="RESEND_API_KEY|EMAIL_REMITENTE"):
+        Config.desde_entorno({**BASE, **extra})

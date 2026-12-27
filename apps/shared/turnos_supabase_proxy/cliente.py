@@ -8,8 +8,11 @@ Los errores de Supabase se traducen a errores propios con mensajes genéricos: e
 traer el email del usuario o detalles internos) no se propaga ni se loguea.
 """
 
+import base64
+import hashlib
 import logging
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -20,6 +23,22 @@ from turnos_seguridad_http import transporte_seguro_para
 
 _log = logging.getLogger("turnos_supabase_proxy.cliente")
 _EXPIRADO = (400, 401, 403, 422)
+
+
+LARGO_MAXIMO_BYTES_BCRYPT = 72  # bcrypt (el hash de Supabase Auth) rechaza o corta lo que pase de acá
+
+
+def para_gotrue(contrasena: str) -> str:
+    """La contraseña tal como se manda a Supabase Auth.
+
+    bcrypt solo admite 72 bytes: una frase larga con `ñ` o acentos los pasa con facilidad. En vez de rechazarla, la que
+    pasa del límite se reduce de forma determinista (SHA-256 de su forma NFC, en base64 URL): el mismo texto da siempre
+    lo mismo, en el login, en el cambio y en la invitación, y mantiene toda su entropía. La que entra en 72 bytes
+    viaja sin cambios, así que las contraseñas ya creadas siguen valiendo."""
+    if len(contrasena.encode()) <= LARGO_MAXIMO_BYTES_BCRYPT:
+        return contrasena
+    huella = hashlib.sha256(unicodedata.normalize("NFC", contrasena).encode()).digest()
+    return "x1." + base64.urlsafe_b64encode(huella).decode().rstrip("=")
 
 
 def _qr_como_data_uri(qr: str) -> str:
@@ -224,7 +243,10 @@ class ClienteSupabaseAuth:
 
     async def login_password(self, email: str, password: str) -> TokensSesion:
         r = await self._llamar(
-            "POST", "/token", json={"email": email, "password": password}, params={"grant_type": "password"}
+            "POST",
+            "/token",
+            json={"email": email, "password": para_gotrue(password)},
+            params={"grant_type": "password"},
         )
         if r.status_code in (400, 401, 422):
             raise CredencialesInvalidas()
@@ -311,7 +333,9 @@ class ClienteSupabaseAuth:
         if r.status_code != 200:
             raise AuthNoDisponible()
         tokens = _sesion(r)
-        r = await self._llamar("PUT", "/user", json={"password": password}, access_token=tokens.access_token)
+        r = await self._llamar(
+            "PUT", "/user", json={"password": para_gotrue(password)}, access_token=tokens.access_token
+        )
         if r.status_code == 422 or (r.status_code == 400 and re.search("password", _codigo_error(r))):
             raise ContrasenaDebil()
         if r.status_code in (400, 401, 403):
@@ -341,7 +365,7 @@ class ClienteSupabaseAuth:
 
     async def cambiar_contrasena(self, access_token: str, nueva: str) -> None:
         """Define la contraseña nueva del dueño del token (`PUT /user`). No cierra otras sesiones."""
-        r = await self._llamar("PUT", "/user", json={"password": nueva}, access_token=access_token)
+        r = await self._llamar("PUT", "/user", json={"password": para_gotrue(nueva)}, access_token=access_token)
         codigo = _codigo_error(r)
         if r.status_code in (401, 403):
             raise SesionExpirada()

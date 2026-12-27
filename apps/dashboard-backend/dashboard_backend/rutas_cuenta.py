@@ -30,6 +30,7 @@ from platform_auth import EmailEnUso, ErrorCambioEmail, SesionDashboard, extraer
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_email import ErrorEmail
 from turnos_http import error_http
+from turnos_sesion import avisos
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.contrasenas import cumple_la_politica
 from turnos_supabase_proxy import ContrasenaDebil, MismaContrasena, SesionesNoCerradas
@@ -86,6 +87,9 @@ async def cambiar_contrasena(
     # Desde acá la contraseña ya cambió: el evento y la auditoría salen aunque no se puedan cerrar las otras sesiones.
     eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_CAMBIADA, ok=True, ip=ip)
     await servicios.auditar(AUDIT_CONTRASENA_CAMBIADA, sesion, None)
+    await avisos.avisar_al_titular(
+        request.app.state.cliente_email, servicios.cliente, acceso, avisos.CONTRASENA_CAMBIADA
+    )
     try:
         await servicios.cliente.cerrar_otras_sesiones(acceso)
     except SesionesNoCerradas:

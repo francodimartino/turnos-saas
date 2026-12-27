@@ -68,6 +68,7 @@ class ResultadoResetTotp:
     usuario_id: uuid.UUID
     factores_eliminados: int
     sesiones_cerradas: int = 0
+    auth_user_id: uuid.UUID | None = None  # la cuenta de Auth del owner: para avisarle por email
 
 
 def _validar_motivo(motivo: Any) -> str:
@@ -194,7 +195,11 @@ async def resetear_totp_owner(
             tenant_id=tenant_id,
         )
     return ResultadoResetTotp(
-        tenant_id=tenant_id, usuario_id=owner["id"], factores_eliminados=borrados, sesiones_cerradas=cerradas
+        tenant_id=tenant_id,
+        usuario_id=owner["id"],
+        factores_eliminados=borrados,
+        sesiones_cerradas=cerradas,
+        auth_user_id=owner["auth_user_id"],
     )
 
 

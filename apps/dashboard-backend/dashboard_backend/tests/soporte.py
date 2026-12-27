@@ -36,6 +36,7 @@ def token(
     exp=600,
     totp_hace=None,
     amr=None,
+    session_id=None,
 ):
     """JWT firmado. `totp_hace` son los segundos desde el último código TOTP verificado (`None`: sin marca) y `amr`
     reemplaza el claim entero (para probar formas raras)."""
@@ -53,6 +54,8 @@ def token(
     }
     if amr is not None:
         claims["amr"] = amr
+    if session_id is not None:
+        claims["session_id"] = str(session_id)
     return jwt.encode(claims, SECRETO, algorithm="HS256")
 
 

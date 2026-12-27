@@ -27,6 +27,7 @@ from platform_auth import VerificadorJWT
 from platform_secrets import ErrorSecretosTransitorio
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from turnos_email import ClienteEmail
 from turnos_http import (
     SaludOut,
     cuerpo_error,
@@ -145,6 +146,7 @@ def crear_app(
     verificador_turnstile: VerificadorTurnstile | None = None,
     configurar_observabilidad: bool = True,
     clientes_http: Sequence[httpx.AsyncClient] = (),
+    cliente_email: ClienteEmail | None = None,
 ) -> FastAPI:
     configurar_clave_eventos(config.clave_hmac)
     # Solo este servicio ve ingresos sin negocio: son los de quien administra la plataforma.
@@ -175,6 +177,8 @@ def crear_app(
             yield
         finally:
             await verificador.cerrar()
+            if cliente_email is not None:
+                await cliente_email.cerrar()
             for cliente_http in clientes_http:  # los que armó `main` (Auth Admin): los cierra quien los usa
                 await cliente_http.aclose()
             if not pool_readonly_inyectado and contenedor_readonly.pool is not None:
@@ -193,6 +197,8 @@ def crear_app(
     app.state.obtener_pool = contenedor.obtener
     app.state.obtener_pool_readonly = contenedor_readonly.obtener
     app.state.cliente_auth_admin = cliente_auth_admin
+    # Cliente de email (Resend) de los avisos de seguridad: lo crea `main` si hay config. Sin cliente no se avisa.
+    app.state.cliente_email = cliente_email
 
     @app.exception_handler(ErrorSupabaseAuth)
     async def _error_supabase(_request, error: ErrorSupabaseAuth):

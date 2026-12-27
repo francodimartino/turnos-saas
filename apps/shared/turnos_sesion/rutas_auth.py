@@ -35,6 +35,7 @@ solo el audit.
 
 import logging
 import math
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
@@ -58,9 +59,15 @@ from turnos_supabase_proxy import (
     TokensSesion,
 )
 
-from . import eventos
+from . import avisos, eventos
 from .cookies import CookiesSesion, respuesta_sesion_vencida
 from .dependencias import dependencias_de
+from .reautenticacion import (
+    CODIGO_REAUTENTICACION_REQUERIDA,
+    REAUTENTICACION_TOTP_DEFECTO_SEG,
+    ReautenticacionRequerida,
+    exigir_totp_reciente,
+)
 from .respuestas_auth import EnrolarMFAOut, MFAVerificadaOut, RefrescoOut, SesionOut, SiguientePasoOut
 
 _log = logging.getLogger("turnos_sesion.auth")
@@ -239,6 +246,13 @@ def identidad_del_ingreso(request: Request, tokens: TokensSesion) -> IdentidadJW
         return None
 
 
+def identidad_del_ingreso_de(s: ServiciosAuth, tokens: TokensSesion) -> IdentidadJWT | None:
+    try:
+        return s.verificador.verificar(tokens.access_token)
+    except ErrorAuth:
+        return None
+
+
 def evento_de_ingreso(request: Request, tokens: TokensSesion, recurso: str, motivo: str | None = None) -> None:
     """Emite `login_ok` de la sesión recién emitida (un token que no verifica ya falló antes, en `siguiente_paso`)."""
     identidad = identidad_del_ingreso(request, tokens)
@@ -309,6 +323,21 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     return cuerpo
 
 
+def _exigir_totp_reciente(request: Request, sesion: Any) -> None:
+    """Agregar un factor desde una sesión que ya es `aal2` pide un código TOTP reciente: una sesión robada que dura
+    horas no alcanza para dejarle al atacante su propio autenticador (403 `reautenticacion_requerida`)."""
+    config = getattr(request.app.state, "config", None)
+    reloj = getattr(config, "reloj_sesion", time.time)
+    ventana = getattr(config, "reautenticacion_totp_seg", REAUTENTICACION_TOTP_DEFECTO_SEG)
+    try:
+        exigir_totp_reciente(sesion.identidad, ahora=reloj(), ventana_seg=ventana)
+    except ReautenticacionRequerida as e:
+        _log.warning("reautenticacion_requerida", extra={"ruta": "/auth/mfa/enrolar"})
+        raise HTTPException(
+            status_code=403, detail={"codigo": CODIGO_REAUTENTICACION_REQUERIDA, "mensaje": str(e)}
+        ) from None
+
+
 @router.post("/mfa/enrolar", response_model=EnrolarMFAOut)
 async def enrolar_mfa(
     request: Request, respuesta: Response, sesion_mfa: Annotated[Any, Depends(_sesion_enrollment)]
@@ -319,8 +348,13 @@ async def enrolar_mfa(
     # aal2; si no, quien robó una sesión aal1 enrolaría su propio TOTP. Si la consulta falla, se rechaza.
     if sesion_mfa.aal != "aal2" and await s.cliente.factores_verificados(acceso):
         raise MFAYaConfigurada()
+    if sesion_mfa.aal == "aal2":
+        _exigir_totp_reciente(request, sesion_mfa)
     e = await s.cliente.enrolar_totp(acceso, s.nombre_totp)
     await s.auditar(AUDIT_MFA_ENROLADO, sesion_mfa, None)
+    await avisos.avisar_al_titular(
+        getattr(request.app.state, "cliente_email", None), s.cliente, acceso, avisos.FACTOR_AGREGADO
+    )
     respuesta.headers["Cache-Control"] = "no-store"
     return {"factor_id": e.factor_id, "qr_code": e.qr_code, "secret": e.secret, "uri": e.uri}
 
@@ -356,6 +390,10 @@ async def _invalidar_sesion(s: ServiciosAuth, refresco: str) -> None:
     except ErrorSupabaseAuth:
         return
     await s.cliente.cerrar_sesion(tokens.access_token)
+    # Es la misma sesión que la del access que ya había salido: sus tokens también dejan de valer.
+    identidad = identidad_del_ingreso_de(s, tokens)
+    if identidad is not None:
+        s.verificador.revocar(identidad)
 
 
 @router.post("/refrescar", response_model=RefrescoOut)
@@ -395,13 +433,24 @@ async def logout(request: Request) -> Response:
             acceso = extraer_bearer(request.headers["authorization"])
         except ErrorAuth:
             acceso = None
+    cerrada = False
     if acceso:
         # JWKS caído: la sesión se cierra igual y se omite solo el audit. Token vencido o inválido: no hay identidad
         # confiable que auditar.
         hay, quien = _identidad_para_audit(s, AUDIT_LOGOUT, acceso)
-        await s.cliente.cerrar_sesion(acceso)
+        cerrada = quien is not None or not hay
+        if cerrada:  # un token vencido o inválido no cierra nada en Supabase: se sigue con el refresh
+            await s.cliente.cerrar_sesion(acceso)
+        if quien is not None:
+            # El access token que ya salió sigue siendo un JWT válido hasta su `exp`: se recuerda la sesión cerrada.
+            s.verificador.revocar(quien)
         if hay and quien is not None:
             await s.auditar(AUDIT_LOGOUT, quien, None)
+    refresco = request.cookies.get(s.cookies.refresco)
+    if refresco and not cerrada:
+        # El access ya venció (dura menos que el refresh) o no vino: sin él Supabase no cierra la sesión, así que se
+        # canjea el refresh por un access nuevo solo para cerrarla. Si no, el refresh quedaría vivo tras el logout.
+        await _invalidar_sesion(s, refresco)
     salida = Response(status_code=204)
     s.cookies.borrar(salida)
     return salida

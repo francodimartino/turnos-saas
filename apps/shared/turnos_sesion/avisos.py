@@ -1,0 +1,74 @@
+"""Avisos por email al titular de la cuenta cuando cambia algo que le da acceso: la contraseña o sus factores.
+
+Los textos no llevan contraseñas, códigos, secretos ni datos del dispositivo: la persona se entera de que pasó y de qué
+hacer si no fue ella. Son de mejor esfuerzo: el cambio ya se hizo, y que el email no salga (sin cliente de email, sin
+dirección conocida, el proveedor caído) se deja en el log, sin datos, y no rompe el pedido.
+"""
+
+import logging
+import uuid
+from typing import Any
+
+from turnos_email import ErrorEmail
+from turnos_supabase_proxy import ErrorSupabaseAuth
+
+_log = logging.getLogger("turnos_sesion.avisos")
+
+CABECERAS_TRANSACCIONAL = {"Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All"}
+
+CONTRASENA_CAMBIADA = "contrasena_cambiada"
+FACTOR_AGREGADO = "factor_agregado"
+FACTOR_ELIMINADO = "factor_eliminado"
+
+_AVISOS = {
+    CONTRASENA_CAMBIADA: (
+        "Cambió la contraseña de tu cuenta",
+        "La contraseña de tu cuenta de Agendemos se cambió hace un momento y cerramos tus otras sesiones abiertas.\n\n"
+        "Si fuiste vos, no tenés que hacer nada. Si no fuiste vos, avisale enseguida a la persona que administra tu "
+        "negocio o a soporte: alguien puede tener acceso a tu cuenta.",
+    ),
+    FACTOR_AGREGADO: (
+        "Se agregó un método de verificación a tu cuenta",
+        "Se empezó a agregar un nuevo método de verificación en dos pasos (una app de autenticación) a tu cuenta de "
+        "Agendemos.\n\n"
+        "Si fuiste vos, no tenés que hacer nada. Si no fuiste vos, avisale enseguida a la persona que administra tu "
+        "negocio o a soporte: alguien puede tener acceso a tu cuenta.",
+    ),
+    FACTOR_ELIMINADO: (
+        "Se quitó un método de verificación de tu cuenta",
+        "Se quitó el método de verificación en dos pasos de tu cuenta de Agendemos y cerramos tus sesiones abiertas. "
+        "En tu próximo ingreso vas a configurar uno nuevo.\n\n"
+        "Si no pediste este cambio, avisale enseguida a la persona que administra tu negocio o a soporte.",
+    ),
+}
+
+
+async def enviar_aviso(correo: Any, destino: str, tipo: str) -> bool:
+    """Manda el aviso `tipo` a `destino`. `True` si el proveedor lo aceptó; nunca lanza por un fallo de envío."""
+    asunto, texto = _AVISOS[tipo]
+    try:
+        await correo.enviar(
+            destino,
+            asunto,
+            texto,
+            cabeceras=CABECERAS_TRANSACCIONAL,
+            clave_idempotencia=f"aviso-{tipo}-{uuid.uuid4()}",
+        )
+    except ErrorEmail as e:
+        _log.warning("aviso_seguridad_no_enviado", extra={"tipo": tipo, "estado": e.estado_http})
+        return False
+    return True
+
+
+async def avisar_al_titular(correo: Any, cliente_auth: Any, access_token: str, tipo: str) -> bool:
+    """Avisa al email de la cuenta dueña del token. Sin cliente de email, sin dirección o con el proveedor caído, deja
+    el motivo en el log y devuelve `False`."""
+    if correo is None:
+        _log.warning("aviso_seguridad_sin_cliente_de_email", extra={"tipo": tipo})
+        return False
+    try:
+        destino = await cliente_auth.email_de_la_cuenta(access_token)
+    except ErrorSupabaseAuth:
+        _log.warning("aviso_seguridad_sin_direccion", extra={"tipo": tipo})
+        return False
+    return await enviar_aviso(correo, destino, tipo)
