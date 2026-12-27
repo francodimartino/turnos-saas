@@ -118,3 +118,39 @@ def test_otras_constantes_citadas_en_los_documentos_son_las_del_codigo():
     ]
     for ruta, patron, valor in casos:
         assert {c[0] for c in _citas(ruta, patron)} == {valor}, (ruta, patron)
+
+
+def test_el_readme_del_admin_frontend_describe_la_reautenticacion_con_codigo():
+    texto = _texto("apps/admin-frontend/README.md")
+    assert "## Reautenticación con código TOTP" in texto
+    assert "reautenticacion_requerida" in texto
+    acciones = (
+        "dar de\nbaja y reactivar",
+        "reenviar la invitación",
+        "descartar una limpieza",
+        "cambiar el slug",
+        "bot de Telegram",
+        "settings",
+        "reset-totp",
+    )
+    for accion in acciones:
+        assert accion in texto, f"el README del admin-frontend ya no menciona: {accion}"
+
+
+def test_el_readme_del_web_frontend_describe_la_denuncia_de_un_negocio():
+    texto = _texto("apps/web-frontend/README.md")
+    assert "## Denunciar un negocio" in texto
+    assert "`reportes.ts`: `denunciarNegocio`" in texto
+    datos = (
+        "suplantacion",
+        "contenido_inapropiado",
+        "fraude",
+        "spam",
+        "turnstile_token",
+        "REPORTES_EMAIL_DESTINO",
+        "429",
+        "422",
+    )
+    for dato in datos:
+        assert dato in texto, f"el README del web-frontend ya no menciona: {dato}"
+    assert re.search(r"hasta (\d+) caracteres", texto)

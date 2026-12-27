@@ -78,6 +78,19 @@ obligatoria para todo administrador: `RutaProtegida` solo deja ver el panel con 
 plataforma recibe 403 `sin_acceso_admin`: en el login se muestra el mensaje y, si la sesión ya existía, la guardia
 muestra "Sin acceso" en lugar del panel. La barrera real es el backend; esto es la experiencia de usuario.
 
+## Reautenticación con código TOTP
+
+Las acciones críticas piden un código TOTP reciente además de la sesión `aal2`. Desde las pantallas se piden así: dar de
+baja y reactivar un negocio, reenviar la invitación, descartar una limpieza de Google Calendar, cambiar el slug, cargar la
+credencial del bot de Telegram y editar los settings. El reseteo del TOTP del owner (`POST /tenants/{id}/owner/reset-totp`)
+exige lo mismo en el backend, pero este panel no tiene una pantalla para hacerlo: se usa el procedimiento del backend.
+
+Cuando el código reciente no está, el servidor responde 403 `reautenticacion_requerida` y no ejecuta nada. El panel
+(`src/auth/Reautenticacion.tsx`, hook `useReautenticar`) abre un diálogo que pide el código, lo verifica con
+`POST /auth/mfa/verificar` y repite la acción una sola vez. Si la persona cierra el diálogo, la acción no se repite y la
+pantalla avisa que quedó cancelada. Varias acciones que fallan a la vez comparten un único diálogo, y sin sesión activa no se
+abre. El código solo vive en el diálogo mientras se escribe: no se guarda.
+
 ## Sentry sin datos personales
 
 `src/observabilidad/sentry.ts`: `dataCollection` con todo apagado (usuario, cookies, headers, cuerpos, query), sin trazas y un `beforeSend` que elimina usuario, request,
