@@ -2,7 +2,7 @@
 # Backup externo de la base: pg_dump -> cifrado con age -> bucket S3-compatible (Cloudflare R2).
 #
 # El dump viaja por un pipe directo a `age`: nunca existe en disco sin cifrar. Solo el archivo
-# `.age` se escribe y se sube. Todo valor sensible llega por variables de entorno (secrets del repo).
+# `.age` se escribe y se sube. Todo valor sensible llega por variables de entorno (secrets del environment `backup` de GitHub).
 #
 # Variables obligatorias:
 #   BACKUP_DATABASE_URL    conexion a la base (pooler en modo sesion o conexion directa)

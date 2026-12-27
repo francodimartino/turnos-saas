@@ -840,18 +840,33 @@ Lo hace quien administra el repo y la base; el repo ya trae el workflow listo y 
    contraseñas y pegada directo en el editor; nunca en un chat:
 
 ```sql
-create role backup_dump login password '<contraseña-larga-al-azar>';
-grant usage on schema public to backup_dump;
-grant select on all tables in schema public to backup_dump;
-grant select on all sequences in schema public to backup_dump;
+-- BYPASSRLS es obligatorio: las tablas tienen RLS (varias con FORCE) y pg_dump corre con row_security=off,
+-- así que sin él aborta con error en la primera tabla protegida.
+create role backup_dump login bypassrls password '<contraseña-larga-al-azar>';
+
+-- El dump cubre todos los esquemas menos vault (public, auth, storage, etc.): lectura en cada uno.
+do $$
+declare s text;
+begin
+  for s in
+    select nspname from pg_namespace
+    where nspname <> 'vault' and nspname <> 'information_schema' and nspname not like 'pg\_%'
+  loop
+    execute format('grant usage on schema %I to backup_dump', s);
+    execute format('grant select on all tables in schema %I to backup_dump', s);
+    execute format('grant select on all sequences in schema %I to backup_dump', s);
+  end loop;
+end $$;
+
 alter default privileges in schema public grant select on tables to backup_dump;
 alter default privileges in schema public grant select on sequences to backup_dump;
 ```
 
-   Sin acceso a `vault` (el dump ya lo excluye), sin `BYPASSRLS` ni ser miembro de otro rol. Si `pg_dump` falla por
-   RLS (una política que filtra filas para este rol), el dump saldría incompleto sin avisar: en ese caso se agrega
-   `alter role backup_dump bypassrls;` y solo eso. Comprobar en la primera corrida que el dump trae las filas esperadas
-   (restauración de prueba, paso 7 del alta).
+   El rol no tiene acceso a `vault` (el dump ya lo excluye) ni es miembro de otro rol. Este SQL **no se probó** contra
+   una base real: algunos esquemas gestionados por Supabase (por ejemplo `auth` o `storage`) pueden rechazar el `grant`
+   desde `postgres`; en ese caso el error aparece en el SQL Editor y hay que resolverlo antes de habilitar el workflow.
+   Si cambia el conjunto de esquemas del dump, se vuelve a correr el bloque `do`. La restauración de prueba (paso 7 del
+   alta) confirma que el dump está completo.
 3. Si alguna vez se cargó la contraseña de `postgres` como `BACKUP_DATABASE_URL`, **rotar la contraseña de `postgres`** en
    Supabase y borrar el secret viejo del repositorio (`gh secret delete BACKUP_DATABASE_URL`).
 4. Cargar los seis secrets en el environment (`gh secret set NOMBRE --env backup`) y comprobar con

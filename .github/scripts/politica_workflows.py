@@ -33,7 +33,12 @@ import yaml
 PERMISOS_SEGUROS = {"read", "none"}
 ARCHIVO_DEL_BACKUP = "backup.yml"
 ENVIRONMENT_DEL_BACKUP = "backup"
-_SECRET_DEL_BACKUP = re.compile(r"secrets\.BACKUP_", re.IGNORECASE)
+# Cualquier forma de llegar a los secrets del backup: `secrets.BACKUP_X`, `secrets['BACKUP_X']`,
+# `secrets["BACKUP_X"]`, `toJSON(secrets)` (los vuelca todos) y `secrets: inherit` (los pasa a otro workflow).
+_SECRET_DEL_BACKUP = re.compile(
+    r"""secrets\s*\.\s*BACKUP_|secrets\s*\[\s*['"]BACKUP_|toJSON\(\s*secrets\s*\)|\bsecrets\s*:\s*inherit\b""",
+    re.IGNORECASE,
+)
 
 
 class ErrorPolitica(Exception):
@@ -77,6 +82,10 @@ def _violaciones_del_backup(wf: dict, texto: str, nombre_archivo: str | None) ->
     if nombre_archivo is not None and nombre_archivo != ARCHIVO_DEL_BACKUP:
         return [Violacion("secret_de_backup_ajeno", f"solo {ARCHIVO_DEL_BACKUP} puede usar secrets.BACKUP_*")]
     violaciones: list[Violacion] = []
+    if _SECRET_DEL_BACKUP.search(yaml.safe_dump({k: v for k, v in wf.items() if k != "jobs"})):
+        violaciones.append(
+            Violacion("secret_de_backup_fuera_de_un_job", "los secrets del backup no pueden ir a nivel de workflow")
+        )
     jobs = wf.get("jobs")
     for nombre, job in (jobs if isinstance(jobs, dict) else {}).items():
         if _SECRET_DEL_BACKUP.search(yaml.safe_dump(job)) and _nombre_environment(job) != ENVIRONMENT_DEL_BACKUP:

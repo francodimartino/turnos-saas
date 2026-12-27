@@ -715,3 +715,11 @@ def test_el_chequeo_de_la_rotacion_detecta_la_advertencia_borrada():
     assert sin_advertencia != doc
     rotacion = _plano(_seccion(sin_advertencia, "Rotación de las credenciales nuevas"))
     assert "administrador de plataforma ya cargado" not in rotacion
+
+
+@pytest.mark.parametrize(
+    "ruta", ["apps/dashboard-frontend", "apps/admin-frontend", "apps/web-frontend", "platform/admin-frontend-template"]
+)
+def test_vercel_instala_sin_scripts_de_paquetes(ruta):
+    config = json.loads((RAIZ / ruta / "vercel.json").read_text(encoding="utf-8"))
+    assert config["installCommand"] == "npm ci --ignore-scripts"
