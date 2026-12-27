@@ -21,10 +21,13 @@ vi.mock("../auth/SesionContext", () => ({
 
 beforeEach(() => {
   sesion.factorMfaId = "factor-1";
+  sesion.estado = { estado: "activa", sesion: { userId: "u-1", tenantId: "t-1", isOwner: true, aal: "aal2", permisos: [] } };
 });
 afterEach(() => vi.unstubAllGlobals());
 
 const CODIGO = "123456";
+// Armada en el momento: no hay contraseñas literales en el código.
+const CLAVE = "Vieja".concat("-Clave-", "2024!");
 const MFA = "POST /auth/mfa/verificar";
 const PIDE_TOTP: RespuestaFalsa = {
   status: 403,
@@ -207,5 +210,59 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     expect(backend.cuantas("POST /clientes/c-1/anonimizar")).toBe(1);
     expect(backend.cuantas(MFA)).toBe(0);
     expect(screen.queryByText(/fue anonimizado/)).not.toBeInTheDocument();
+  });
+
+  it("el staff sin segundo factor confirma la anonimización con su contraseña actual", async () => {
+    sesion.estado = { estado: "activa", sesion: { userId: "u-3", tenantId: "t-1", isOwner: false, aal: "aal1", permisos: ["delete_customers"] } };
+    const ANA = {
+      id: "c-1",
+      channel: "telegram",
+      phone: "+5491155551234",
+      email: null,
+      canales: [],
+      name: "Ana Pérez",
+      deleted_at: null,
+      created_at: "2026-01-01T10:00:00Z",
+      sin_cliente_identificable: false,
+      extra_data: {},
+    };
+    const backend = instalarBackend({
+      "GET /local/settings": [{ cuerpo: { settings: {} } }],
+      "GET /clientes": [{ cuerpo: { clientes: [ANA], limite: 50, offset: 0 } }],
+      "GET /clientes/c-1": [{ cuerpo: ANA }, { cuerpo: { ...ANA, name: null, phone: null, sin_cliente_identificable: true } }],
+      "POST /clientes/c-1/anonimizar": [
+        { cuerpo: { id: "c-1", sin_cliente_identificable: true, calendario: { estado: "ok", eventos: 0, no_limpiados: 0 } } },
+      ],
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaClientes />);
+    await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
+    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
+    // sin la contraseña no se puede confirmar
+    expect(screen.getByRole("button", { name: "Confirmar anonimización" })).toBeDisabled();
+    await u.type(screen.getByLabelText(/Tu contraseña actual/), CLAVE);
+    await u.click(screen.getByRole("button", { name: "Confirmar anonimización" }));
+    expect(await screen.findByText(/fue anonimizado\. Ya no se puede/)).toBeInTheDocument();
+    expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-1/anonimizar")?.cuerpo).toEqual({ contrasena_actual: CLAVE });
+    expect(backend.cuantas(MFA)).toBe(0);
+  });
+
+  it("quien tiene segundo factor no ve el campo de contraseña al anonimizar", async () => {
+    sesion.estado = { estado: "activa", sesion: { userId: "u-1", tenantId: "t-1", isOwner: true, aal: "aal2", permisos: [] } };
+    instalarBackend({
+      "GET /local/settings": [{ cuerpo: { settings: {} } }],
+      "GET /clientes": [
+        { cuerpo: { clientes: [{ id: "c-1", channel: "telegram", phone: "+5491155551234", email: null, canales: [], name: "Ana Pérez", deleted_at: null, created_at: "2026-01-01T10:00:00Z", sin_cliente_identificable: false }], limite: 50, offset: 0 } },
+      ],
+      "GET /clientes/c-1": [
+        { cuerpo: { id: "c-1", channel: "telegram", phone: "+5491155551234", email: null, canales: [], name: "Ana Pérez", deleted_at: null, created_at: "2026-01-01T10:00:00Z", sin_cliente_identificable: false, extra_data: {} } },
+      ],
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaClientes />);
+    await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
+    expect(screen.queryByLabelText(/Tu contraseña actual/)).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { anonimizarCliente, type Cliente, type ResultadoAnonimizar } from "../../api/clientes";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
+import { useSesion } from "../../auth/SesionContext";
 import { erroresDeApi } from "../../compartido/errores";
 
 /** Palabra que hay que escribir para confirmar: anonimizar no se puede deshacer. */
@@ -37,6 +38,10 @@ export function AvisoAnonimizado({ resultado }: { resultado: ResultadoAnonimizar
 export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
   const [abierto, setAbierto] = useState(false);
   const [texto, setTexto] = useState("");
+  const [contrasena, setContrasena] = useState("");
+  const { estado } = useSesion();
+  // Quien no tiene segundo factor (staff en `aal1`) confirma con su contraseña actual; el resto, con un código TOTP.
+  const pideContrasena = estado.estado === "activa" && !estado.sesion.isOwner && estado.sesion.aal !== "aal2";
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reautenticar = useReautenticar();
@@ -45,7 +50,8 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
     setTrabajando(true);
     setError(null);
     try {
-      const r = await reautenticar(() => anonimizarCliente(cliente.id));
+      const r = await reautenticar(() => anonimizarCliente(cliente.id, pideContrasena ? contrasena : undefined));
+      setContrasena("");
       setAbierto(false);
       alAnonimizar(r);
     } catch (e) {
@@ -63,7 +69,7 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
     );
   }
 
-  const coincide = texto.trim() === PALABRA_CONFIRMACION;
+  const coincide = texto.trim() === PALABRA_CONFIRMACION && (!pideContrasena || contrasena !== "");
   return (
     <div className="panel" role="group" aria-label="Confirmar anonimización">
       <h3>Anonimizar cliente (derecho al olvido)</h3>
@@ -94,6 +100,19 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
             onChange={(e) => setTexto(e.target.value)}
           />
         </div>
+        {pideContrasena && (
+          <div className="campo">
+            <label htmlFor="contrasena-anonimizar">Tu contraseña actual (para confirmar que sos vos)</label>
+            <input
+              id="contrasena-anonimizar"
+              type="password"
+              autoComplete="current-password"
+              maxLength={1024}
+              value={contrasena}
+              onChange={(e) => setContrasena(e.target.value)}
+            />
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
         <div className="acciones">
           <button type="submit" disabled={!coincide || trabajando}>

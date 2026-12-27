@@ -476,7 +476,7 @@
           "permiso": "manage_customers"
         },
         "POST /clientes/{cliente_id}/anonimizar": {
-          "nota": "Acto irreversible: a quien tiene aal2 (o es owner) además le exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG (si no, 403 `reautenticacion_requerida`).",
+          "nota": "Acto irreversible: a quien tiene aal2 (o es owner) además le exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; al staff sin segundo factor, su contraseña actual en el cuerpo (`contrasena_actual`). Sin eso, 403 `reautenticacion_requerida`; contraseña incorrecta, 400 `contrasena_actual_incorrecta`.",
           "acceso": [
             "staff",
             "owner"

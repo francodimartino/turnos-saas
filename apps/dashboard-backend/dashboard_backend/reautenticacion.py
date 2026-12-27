@@ -1,4 +1,5 @@
-"""Reautenticación de las acciones sobre la propia cuenta del panel (cambiar la contraseña o el email).
+"""Reautenticación de las acciones sensibles del panel: sobre la propia cuenta (cambiar la contraseña o el email) y las
+de escalada o irreversibles (invitar, permisos, owners, anonimizar un cliente).
 
 Quién tiene segundo factor lo usa; quien no, confirma con su contraseña actual:
 
@@ -20,8 +21,9 @@ import math
 import weakref
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request
-from platform_auth import IdentidadJWT, SesionDashboard, extraer_bearer
+from fastapi import Body, Depends, HTTPException, Request
+from platform_auth import IdentidadJWT, Permiso, SesionDashboard, extraer_bearer
+from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import error_http
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.reautenticacion import (
@@ -32,7 +34,7 @@ from turnos_sesion.reautenticacion import (
 from turnos_supabase_proxy import CredencialesInvalidas
 
 from dashboard_backend import eventos
-from dashboard_backend.dependencias import identidad_actual, sesion_actual
+from dashboard_backend.dependencias import dependencias_de, identidad_actual, sesion_actual
 
 _log = logging.getLogger("dashboard_backend.reautenticacion")
 
@@ -78,6 +80,42 @@ async def totp_reciente(request: Request, identidad: Annotated[IdentidadJWT, Dep
     abrir ninguna transacción. Se decide solo con los claims: no toma ninguna conexión.
     Quien no tiene segundo factor (staff sin MFA) no tiene código que dar y sigue como hasta ahora."""
     exigir_totp_de_la_identidad(request, identidad, requiere=identidad.is_owner or identidad.aal == "aal2")
+
+
+class ContrasenaActualIn(BaseModel):
+    """Cuerpo opcional de las acciones irreversibles: la contraseña actual de quien no tiene segundo factor."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    contrasena_actual: str = Field(min_length=1, max_length=1024)
+
+
+def reautenticar_accion_irreversible(permiso: Permiso):  # noqa: ANN201
+    """Dependencia de un acto irreversible que exige `permiso` (anonimizar un cliente).
+
+    Quien tiene segundo factor (owner o `aal2`) pasa por el TOTP reciente, decidido con los claims. El staff sin segundo
+    factor confirma con su contraseña actual, en el cuerpo `{"contrasena_actual": ...}`: sin ella, 403
+    `reautenticacion_requerida`; incorrecta, 400 `contrasena_actual_incorrecta` (con el tope de intentos de siempre).
+    Antes de pedir o mirar la contraseña se comprueba el permiso en una transacción corta, que se cierra antes de llamar
+    a Supabase: quien no puede hacer la acción no gasta intentos y ninguna conexión espera a la red."""
+
+    async def dependencia(
+        request: Request,
+        identidad: Annotated[IdentidadJWT, Depends(identidad_actual)],
+        datos: Annotated[ContrasenaActualIn | None, Body()] = None,
+    ) -> None:
+        if identidad.is_owner or identidad.aal == "aal2":
+            exigir_totp_de_la_identidad(request, identidad, requiere=True)
+            return
+        async with dependencias_de(request).abrir_con_permiso(identidad, permiso) as tx:
+            sesion = tx.sesion
+        if datos is None:
+            raise error_http(
+                403, CODIGO_REAUTENTICACION_REQUERIDA, "Hace falta confirmar con tu contraseña actual para esta acción"
+            )
+        await confirmar_contrasena_actual(request, sesion, datos.contrasena_actual)
+
+    return dependencia
 
 
 def _demasiados_intentos(espera_seg: float) -> HTTPException:

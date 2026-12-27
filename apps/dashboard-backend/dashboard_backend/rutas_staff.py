@@ -12,10 +12,11 @@ podría auto-promoverse); el chequeo es de owner vivo, en la misma transacción 
 desactivar o reactivar a un owner. Un staff desactivado pierde el acceso en su próximo request (el estado se lee en
 vivo) y la baja nunca borra la fila: `dashboard_service` no tiene DELETE sobre `tenant_users` (§3.2).
 
-Escalada con TOTP reciente (§3.6): invitar, cambiar permisos, dar o quitar `is_owner` y desactivar a un owner exigen un
-código TOTP verificado hace poco (403 `reautenticacion_requerida`), además de `aal2`: un panel abierto en una PC
-compartida no alcanza para escalar. La dependencia `totp_reciente` lo decide con los claims, antes de abrir ninguna
-transacción.
+Escalada con TOTP reciente (§3.6): invitar, cambiar permisos, dar o quitar `is_owner` y desactivar a un owner exigen
+un código TOTP verificado hace poco (403 `reautenticacion_requerida`), además de `aal2`: un panel abierto en una PC
+compartida no alcanza para escalar. Invitar, permisos y owners lo deciden con la dependencia `totp_reciente`, solo con
+los claims y antes de tocar la base; desactivar a un owner lo decide dentro de su transacción, cuando ve que el
+objetivo es owner, y al fallar la deshace.
 
 El último owner activo lo protege un trigger de la base; acá solo se traduce su rechazo a 409 `ultimo_owner`.
 Si el cambio dejaría al local sin destinatario de avisos por email, la base lo rechaza y acá es 409

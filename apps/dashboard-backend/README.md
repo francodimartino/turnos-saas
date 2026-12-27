@@ -89,7 +89,9 @@ confirma la identidad:
   defecto; el borde es inclusivo). Sin él, 403 `reautenticacion_requerida` sin tocar nada: se vuelve a verificar un
   código en `POST /auth/mfa/verificar` y se repite. Lo exige la dependencia `reautenticar`.
   La misma ventana la piden las acciones de escalada: invitar, cambiar permisos, dar o quitar owner, desactivar a un
-  owner y anonimizar a un cliente (dependencia `totp_reciente`, que decide con el token, sin abrir una transacción).
+  owner y anonimizar a un cliente (invitar, permisos y owners con la dependencia `totp_reciente`, que decide con el token; desactivar a un owner dentro de
+  su transacción). Anonimizar a un cliente, si quien lo pide no tiene segundo factor, exige su contraseña actual en el
+  cuerpo (`reautenticar_accion_irreversible`).
 - **Staff sin segundo factor**: no tiene TOTP, así que confirma con su contraseña actual (`confirmar_contrasena_actual`).
   Se comprueba contra Supabase Auth con un login de prueba que se cierra enseguida. Los fallos cuentan contra el mismo
   tope que el login por email (`LOGIN_LIMITE_EMAIL` en `LOGIN_VENTANA_SEG`, por persona): agotado, 429

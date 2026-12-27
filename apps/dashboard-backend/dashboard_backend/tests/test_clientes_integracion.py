@@ -134,7 +134,7 @@ def _h(escenario, quien, tenant="a", escribe=True):
             user_id=escenario[quien],
             tenant_id=escenario[tenant],
             is_owner=owner,
-            aal="aal2" if owner else "aal1",
+            aal="aal2" if owner or quien == "completo" else "aal1",  # el staff con segundo factor anonimiza con TOTP
             totp_hace=0,
         )
     }
