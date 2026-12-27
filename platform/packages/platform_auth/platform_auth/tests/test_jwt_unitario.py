@@ -36,6 +36,7 @@ def _claims(**extra):
     base = {
         "sub": str(uuid.uuid4()),
         "aud": AUD,
+        "role": "authenticated",
         "exp": int(time.time()) + 300,
         "aal": "aal1",
         "tenant_id": str(uuid.uuid4()),
@@ -267,6 +268,81 @@ class TestDesdeEntorno:
         assert VerificadorJWT.desde_entorno(
             {"SUPABASE_JWKS_URL": local}, transporte=httpx.MockTransport(lambda r: None)
         )
+
+
+# --- Emisor obligatorio en producción y tipo de token ---------------------------------------------------------
+
+EMISOR = "https://proyecto.supabase.co/auth/v1"
+PRODUCCION = {"RENDER": "true", "SUPABASE_JWT_SECRET": SECRETO}
+
+
+def _verificador_con_emisor():
+    return VerificadorJWT.desde_entorno({**PRODUCCION, "SUPABASE_JWT_ISSUER": EMISOR})
+
+
+def test_produccion_sin_emisor_no_arranca():
+    with pytest.raises(ConfigJWTInvalida, match="SUPABASE_JWT_ISSUER"):
+        VerificadorJWT.desde_entorno(PRODUCCION)
+    with pytest.raises(ConfigJWTInvalida, match="SUPABASE_JWT_ISSUER"):
+        VerificadorJWT.desde_entorno({**PRODUCCION, "SUPABASE_JWT_ISSUER": "   "})
+
+
+def test_produccion_marcada_por_entorno_de_calendar_tambien_exige_emisor():
+    with pytest.raises(ConfigJWTInvalida, match="SUPABASE_JWT_ISSUER"):
+        VerificadorJWT.desde_entorno({"CALENDAR_OAUTH_ENTORNO": "produccion", "SUPABASE_JWT_SECRET": SECRETO})
+
+
+def test_produccion_con_emisor_que_no_es_https_no_arranca():
+    with pytest.raises(ConfigJWTInvalida, match="https"):
+        VerificadorJWT.desde_entorno({**PRODUCCION, "SUPABASE_JWT_ISSUER": "http://proyecto.supabase.co/auth/v1"})
+
+
+def test_desarrollo_sin_emisor_sigue_arrancando():
+    assert VerificadorJWT.desde_entorno({"SUPABASE_JWT_SECRET": SECRETO}).emisor is None
+
+
+def test_produccion_iss_ajeno_es_401():
+    v = _verificador_con_emisor()
+    with pytest.raises(NoAutenticado) as e:
+        v.verificar(jwt.encode(_claims(iss="https://atacante.example/auth/v1"), SECRETO, algorithm="HS256"))
+    assert e.value.status_code == 401
+
+
+def test_produccion_sin_iss_es_401():
+    v = _verificador_con_emisor()
+    with pytest.raises(NoAutenticado):
+        v.verificar(jwt.encode(_claims(), SECRETO, algorithm="HS256"))
+
+
+def test_produccion_iss_correcto_pasa():
+    v = _verificador_con_emisor()
+    assert v.verificar(jwt.encode(_claims(iss=EMISOR), SECRETO, algorithm="HS256"))
+
+
+@pytest.mark.parametrize("iss", [None, "", [], {}, 7, [EMISOR]])
+def test_produccion_iss_con_forma_rara_es_401(iss):
+    v = _verificador_con_emisor()
+    with pytest.raises(NoAutenticado):
+        v.verificar(jwt.encode(_claims(iss=iss), SECRETO, algorithm="HS256"))
+
+
+@pytest.mark.parametrize("role", ["service_role", "anon", "supabase_admin", "", None, 1, ["authenticated"], ...])
+def test_token_de_otro_tipo_se_rechaza(verificador_ec, clave_ec, role):
+    token = jwt.encode(_claims(role=role), clave_ec, algorithm="ES256")
+    with pytest.raises(NoAutenticado) as e:
+        verificador_ec.verificar(token)
+    assert e.value.status_code == 401
+
+
+def test_token_anonimo_de_supabase_se_rechaza(verificador_ec, clave_ec):
+    # Una sesión anónima de Supabase también trae role=authenticated, pero no es una persona identificada.
+    token = jwt.encode(_claims(is_anonymous=True), clave_ec, algorithm="ES256")
+    with pytest.raises(NoAutenticado):
+        verificador_ec.verificar(token)
+
+
+def test_role_authenticated_pasa(verificador_ec, clave_ec):
+    assert verificador_ec.verificar(jwt.encode(_claims(role="authenticated"), clave_ec, algorithm="ES256"))
 
 
 # --- `amr`: cuándo se verificó por última vez un código TOTP -----------------------------------------------------
