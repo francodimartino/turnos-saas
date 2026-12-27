@@ -221,8 +221,8 @@ async def test_mas_alla_del_limite_un_servicio_inexistente_sigue_dando_404(calcu
 
 
 async def test_dos_negocios_sin_la_clave_usan_el_default_de_anticipacion_maxima(calculo):
-    # Sin `booking_max_advance_days` configurada, cada negocio usa el default (hoy + 90 días). Que un negocio con la clave
-    # propia tenga otro límite se prueba aparte, en las pruebas de la anticipación máxima.
+    # Sin `booking_max_advance_days` configurada, cada negocio usa el default (hoy + 90 días). Que un negocio con
+    # la clave propia tenga otro límite se prueba aparte, en las pruebas de la anticipación máxima.
     app, pool = app_de_prueba()
     pool.conn.aviso_minimo = "1440"
     for slug in ("sol", "luna"):
