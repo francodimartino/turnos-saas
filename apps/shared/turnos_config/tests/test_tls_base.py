@@ -87,9 +87,48 @@ def test_la_excepcion_se_rechaza_en_produccion_aunque_la_url_ya_exija_tls(produc
         assert VARIABLE_EXCEPCION in str(error.value)
 
 
-def test_en_produccion_sin_excepcion_una_url_con_tls_sigue_andando():
+PRODUCCION = {"RENDER": "true"}
+
+
+def test_en_produccion_verify_full_con_la_ca_existente_arranca(tmp_path):
+    ca = tmp_path / "ca.crt"
+    ca.write_text("certificado")
+    dsn = f"{BASE}?sslmode=verify-full&sslrootcert={ca}"
+    assert exigir_tls_en_dsn(dsn, "X_DATABASE_URL", PRODUCCION) == dsn
+
+
+@pytest.mark.parametrize(
+    "sufijo",
+    [
+        "?sslmode=require",
+        "?sslmode=verify-ca&sslrootcert={ca}",
+        "?sslmode=verify-full",
+        "?sslmode=verify-full&sslrootcert=",
+        "?sslmode=verify-full&sslrootcert={ausente}",
+        "?sslmode=require&sslrootcert={ca}",
+        "?sslmode=verify-full&sslrootcert={ca}&sslrootcert={ca}",
+    ],
+)
+def test_en_produccion_rechaza_lo_que_no_verifica_el_certificado(tmp_path, sufijo):
+    ca = tmp_path / "ca.crt"
+    ca.write_text("certificado")
+    dsn = BASE + sufijo.format(ca=ca, ausente=tmp_path / "no-existe.crt")
+    with pytest.raises(ConfigInvalida) as error:
+        exigir_tls_en_dsn(dsn, "X_DATABASE_URL", PRODUCCION)
+    mensaje = str(error.value)
+    assert "verify-full" in mensaje
+    assert "X_DATABASE_URL" in mensaje
+    assert SECRETO not in mensaje
+
+
+def test_la_marca_explicita_de_produccion_tambien_exige_verificar():
+    with pytest.raises(ConfigInvalida):
+        exigir_tls_en_dsn(BASE + "?sslmode=require", "X_DATABASE_URL", {"CALENDAR_OAUTH_ENTORNO": "produccion"})
+
+
+def test_fuera_de_produccion_require_sigue_andando():
     dsn = BASE + "?sslmode=require"
-    assert exigir_tls_en_dsn(dsn, "X_DATABASE_URL", {"RENDER": "true"}) == dsn
+    assert exigir_tls_en_dsn(dsn, "X_DATABASE_URL", {}) == dsn
 
 
 def test_desarrollo_explicito_no_se_toma_por_produccion():

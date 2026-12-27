@@ -4,12 +4,14 @@ Cada servicio valida su `*_DATABASE_URL` al arrancar con `exigir_tls_en_dsn`. Un
 libpq/asyncpg es `prefer`, que degrada a texto plano) o con un modo que no exige TLS impide arrancar. La única
 excepción es `PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO=1`, para la base local, y se rechaza en producción.
 
-Con el pooler de Supabase el valor del despliegue es `sslmode=require`: cifra la conexión pero no verifica el
-certificado. `verify-full` exigiría entregar a cada servicio el certificado de la autoridad de Supabase
-(`sslrootcert`), que hoy no se distribuye.
+En producción no alcanza con cifrar: `sslmode=require` no valida el certificado del servidor, así que quien se
+interponga en el camino hacia la base presenta el suyo y lee o altera todo el tráfico. Allí la URL debe llevar
+`sslmode=verify-full` y `sslrootcert=<ruta>` a un archivo existente con la CA de Supabase (se baja del panel del
+proyecto, Database > SSL). En desarrollo y en los tests siguen valiendo los modos con TLS de `MODOS_CON_TLS`.
 """
 
 from collections.abc import Mapping
+from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from .parsers import ConfigInvalida
@@ -41,6 +43,20 @@ def _exige_tls(dsn: str) -> bool:
     return dict(pares)["sslmode"] in MODOS_CON_TLS
 
 
+def _verifica_certificado(dsn: str) -> bool:
+    """`verify-full` con un `sslrootcert` que apunta a un archivo existente."""
+    try:
+        pares = parse_qsl(urlsplit(dsn).query, keep_blank_values=True)
+    except ValueError:
+        return False
+    claves = [clave for clave, _ in pares]
+    datos = dict(pares)
+    if claves.count("sslmode") != 1 or claves.count("sslrootcert") != 1:
+        return False
+    ruta = datos["sslrootcert"].strip()
+    return datos["sslmode"] == "verify-full" and bool(ruta) and Path(ruta).is_file()
+
+
 def exigir_tls_en_dsn(dsn: str, nombre: str, entorno: Mapping[str, str]) -> str:
     """Devuelve `dsn` si exige TLS (o si rige la excepción de desarrollo); si no, `ConfigInvalida` sin la URL."""
     if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and es_produccion(entorno):
@@ -49,4 +65,9 @@ def exigir_tls_en_dsn(dsn: str, nombre: str, entorno: Mapping[str, str]) -> str:
         return dsn
     if not _exige_tls(dsn):
         raise ConfigInvalida(f"{nombre} debe exigir TLS: agregá sslmode=require (o verify-full) a la URL de la base")
+    if es_produccion(entorno) and not _verifica_certificado(dsn):
+        raise ConfigInvalida(
+            f"{nombre} debe verificar el certificado en producción: usá sslmode=verify-full y "
+            "sslrootcert=<ruta a la CA de Supabase, que debe existir>"
+        )
     return dsn
