@@ -49,7 +49,7 @@ from turnos_observabilidad import contexto_log
 from dashboard_backend import gestion_turnos as g
 from dashboard_backend import idempotencia
 from dashboard_backend.avisos_turnos import OpcionesAvisos, abrir_tx
-from dashboard_backend.cierre_turnos import CambioConfirmado, cerrar, presentar_cambio
+from dashboard_backend.cierre_turnos import CambioConfirmado, cerrar
 from dashboard_backend.dependencias import (
     ACTOR_TYPE,
     Transaccion,
@@ -61,7 +61,8 @@ from dashboard_backend.dependencias import (
 )
 from dashboard_backend.errores_db import reintentar_transaccion, traducir_errores_db
 from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, CancelacionEnBloque, MoverTurno
-from dashboard_backend.idempotencia import ClaveIdempotencia
+from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_repetida
+from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.respuestas_turnos import (
     CancelacionEnBloqueOut,
     ListaPacksOut,
@@ -190,40 +191,19 @@ async def crear(
         tomas.clear()  # un reintento de la transacción (deadlock) vuelve a tomar la clave
         if clave is None:
             return await g.crear(tx.conn, tx.sesion.tenant_id, datos)
-        pedido = datos.model_dump(mode="json", exclude_unset=True)
-        huella = idempotencia.huella_del_pedido(clave, idempotencia.OPERACION_TURNO, pedido)
-        toma = await idempotencia.reclamar(tx.conn, tx.sesion, clave, idempotencia.OPERACION_TURNO, huella)
-        if isinstance(toma, idempotencia.RespuestaGuardada):
-            return toma
-        cambio = await g.crear(tx.conn, tx.sesion.tenant_id, datos)
-        # Respuesta provisional, en la misma transacción que el turno: si el proceso muere antes de Calendar y los
-        # avisos, la repetición devuelve el turno ya creado (sin Calendar ni aviso). Al terminar se reemplaza por la
-        # completa.
-        provisional = presentar_cambio(
-            cambio, cambio.fila["google_calendar_event_id"], {"estado": "no_aplica"}, "no_aplica"
-        )
-        await idempotencia.guardar(
-            tx.conn, tx.sesion, clave, toma, 201, idempotencia.serializar(TurnoCambiadoOut, provisional)
-        )
-        tomas.append(toma)
+        cambio, toma = await g.crear_con_clave(tx.conn, tx.sesion, datos, clave)
+        if toma is not None:
+            tomas.append(toma)
         return cambio
 
     sesion, resultado = await _transaccional(
         lambda: deps.abrir_con_permiso(identidad, PERMISO_GESTIONAR), alta, repetir=True
     )
     if isinstance(resultado, idempotencia.RespuestaGuardada):
-        return idempotencia.respuesta_repetida(resultado)
+        return respuesta_repetida(resultado)
     respuesta = await _cerrar(pool, opciones, fabrica, sesion, tareas, resultado)
     if clave is not None and tomas:
-        # La respuesta completa (Calendar y aviso incluidos): la repetición devuelve lo mismo que vio esta vez.
-        await idempotencia.guardar_aparte(
-            lambda: abrir_tx(pool, sesion),
-            sesion,
-            clave,
-            tomas[0],
-            201,
-            idempotencia.serializar(TurnoCambiadoOut, respuesta),
-        )
+        await g.completar_alta_con_clave(lambda: abrir_tx(pool, sesion), sesion, clave, tomas[0], respuesta)
     return respuesta
 
 
@@ -407,7 +387,7 @@ async def listar_los_packs(
 async def asignar_pack(datos: AltaPack, tx: Gestionar, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            return await idempotencia.ejecutar(
+            return await ejecutar_idempotente(
                 tx,
                 clave,
                 idempotencia.OPERACION_PACK,

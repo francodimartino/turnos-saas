@@ -56,7 +56,7 @@ from dashboard_backend.dependencias import (
     transaccion_solo_owner,
 )
 from dashboard_backend.esquemas_staff import Invitacion, OwnerCuerpo, PermisosCuerpo
-from dashboard_backend.idempotencia import ClaveIdempotencia
+from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_repetida
 from dashboard_backend.respuestas_staff import (
     EstadoStaffOut,
     InvitacionOut,
@@ -119,31 +119,26 @@ async def invitar(
     if clave is None:
         return await _invitar(datos, sesion, cliente, pool)
 
-    def abrir_tx() -> Any:
-        return tenant_tx(pool, sesion.tenant_id, sesion.user_id)
+    async def accion() -> tuple[int, Any]:
+        respuesta = await _invitar(datos, sesion, cliente, pool)
+        return respuesta.status_code, json.loads(bytes(respuesta.body))
 
     try:
-        toma = await idempotencia.reclamar_aparte(
-            abrir_tx,
+        resultado = await idempotencia.ejecutar_aparte(
+            lambda: tenant_tx(pool, sesion.tenant_id, sesion.user_id),
             sesion,
             clave,
             idempotencia.OPERACION_INVITACION,
             datos.model_dump(mode="json", exclude_unset=True),
+            accion,
             verificar=verificar_owner_vivo,
         )
     except ErrorAuth as e:
         raise http_desde_error_auth(e) from None
-    if isinstance(toma, idempotencia.RespuestaGuardada):
-        return idempotencia.respuesta_repetida(toma)
-    try:
-        respuesta = await _invitar(datos, sesion, cliente, pool)
-    except Exception:
-        await idempotencia.liberar_aparte(abrir_tx, sesion, clave, toma)
-        raise
-    await idempotencia.guardar_aparte(
-        abrir_tx, sesion, clave, toma, respuesta.status_code, json.loads(bytes(respuesta.body))
-    )
-    return respuesta
+    if resultado.repetida is not None:
+        return respuesta_repetida(resultado.repetida)
+    estado, cuerpo = resultado.valor
+    return JSONResponse(status_code=estado, content=cuerpo)
 
 
 async def _invitar(datos: Invitacion, sesion: SesionDashboard, cliente: ClienteAuthAdmin, pool: Any) -> JSONResponse:

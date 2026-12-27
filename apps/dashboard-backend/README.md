@@ -299,8 +299,14 @@ cada persona del negocio (`tenant_id`, `auth_user_id`, `clave`) y vive 24 horas 
 
 - Packs, turnos, servicios, profesionales y clientes toman la clave y guardan la respuesta en la MISMA transacción del
   alta: nacen juntos o no nace nada, y dos pedidos simultáneos con la misma clave dan un solo alta (el segundo espera en
-  la base). Un alta que falla deshace también la clave. En el turno manual, lo que se repite es el turno ya creado: Calendar
-  y el aviso de esa vez no se vuelven a hacer (`calendario` y `aviso` salen `no_aplica`).
+  la base). Un alta que falla deshace también la clave. El turno manual tiene una etapa posterior al COMMIT (Calendar y
+  aviso): con el turno ya creado guarda una respuesta PROVISIONAL (estado 202, sin Calendar ni aviso) y al terminar la
+  reemplaza por la completa (201). La provisional nunca se devuelve como repetición: mientras es reciente el segundo pedido
+  recibe 409 `pedido_en_curso` (reintentable) y nunca se crea un segundo turno; ya terminado, la repetición devuelve la
+  respuesta completa de la primera vez. Si el proceso murió después del COMMIT, pasados 120 s la repetición devuelve el
+  turno ya creado con lo que había (`calendario` y `aviso` en `no_aplica`).
+- La lógica (reglas, SQL, errores propios `ClaveReutilizada` y `PedidoEnCurso`) vive en `idempotencia.py`, sin FastAPI;
+  `idempotencia_http.py` es el adaptador (cabecera, respuesta repetida y traducción de los errores).
 - La invitación espera a la Auth Admin API, así que no cabe en una transacción: toma la clave en una transacción corta
   (después de verificar al owner), la libera si la invitación falla y guarda la respuesta al terminar. Un pedido que quedó en
   curso y no terminó se retoma pasados 120 segundos.

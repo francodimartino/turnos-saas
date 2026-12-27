@@ -1,24 +1,31 @@
-"""Idempotencia de las altas del panel: la cabecera `Idempotency-Key` (ARCHITECTURE.md §7.1).
+"""Idempotencia de las altas del panel: la clave de cada intento (ARCHITECTURE.md §7.1). Sin FastAPI.
 
 Un doble clic o un reintento tras un corte de red no tiene que crear dos veces lo mismo. Quien llama genera un UUID por
-intento y lo manda en `Idempotency-Key`; si el alta ya se hizo con esa clave y el mismo pedido, el servidor devuelve la
-misma respuesta (con `Idempotent-Replayed: true`) sin repetir nada. Es el mismo esquema que las reservas de la web
-pública, con la clave atada al negocio y a la persona (usuario de Auth) que la usa.
+intento (la cabecera `Idempotency-Key`, que lee `idempotencia_http`); si el alta ya se hizo con esa clave y el mismo
+pedido, se devuelve la misma respuesta sin repetir nada. Es el mismo esquema que las reservas de la web pública, con la
+clave atada al negocio y a la persona (usuario de Auth) que la usa. Los errores propios son `ErrorIdempotencia`:
 
-  - Sin la cabecera todo funciona como siempre. Con una clave que no es un UUID: 422 `clave_idempotencia_invalida`.
-  - La misma clave con otro pedido o en otra operación: 409 `clave_reutilizada` (nunca se devuelve la respuesta ajena).
-  - Una misma clave mientras el primer pedido sigue en curso: 409 `pedido_en_curso`, reintentable.
+  - la misma clave con otro pedido o en otra operación: `ClaveReutilizada` (nunca se devuelve la respuesta ajena);
+  - la misma clave mientras el primer pedido sigue en curso: `PedidoEnCurso` (reintentable).
 
 Dos formas de usarla, con la misma tabla (`claves_idempotencia_panel`):
 
   - En la transacción del alta (`ejecutar`, o `reclamar` y `guardar` por separado): la clave, el alta y la respuesta
     guardada nacen juntos o no nace nada. Si dos pedidos con la misma clave llegan a la vez, el segundo espera en la
-    base a que el primero cierre su transacción y recibe su respuesta; si el primero falla, el segundo hace el alta.
-  - En transacciones cortas propias (`reclamar_aparte`, `guardar_aparte`, `liberar_aparte`), para lo que tiene un paso
-    externo que no cabe en una transacción (la invitación espera a la Auth Admin API): la clave queda tomada con el
-    pedido en curso; al terminar se guarda la respuesta y, si el alta falla, se libera para que el reintento vuelva
-    a intentarlo. Un pedido que quedó en curso y no terminó (el servicio cayó a la mitad) se retoma pasados
-    `ESPERA_EN_CURSO_SEGUNDOS`.
+    base a que el primero cierre su transacción; si el primero falla, el segundo hace el alta.
+  - En transacciones cortas propias (`ejecutar_aparte`), para lo que tiene un paso externo que no cabe en una
+    transacción (la invitación espera a la Auth Admin API): la clave queda tomada con el pedido en curso; al terminar se
+    guarda la respuesta y, si el alta falla, se libera para que el reintento vuelva a intentarlo. Un pedido que quedó en
+    curso y no terminó (el servicio cayó a la mitad) se retoma pasados `ESPERA_EN_CURSO_SEGUNDOS`; cada toma lleva su
+    token (`toma`) y solo esa toma puede guardar o soltar la clave.
+
+Respuesta provisional (el turno manual): el turno se crea en la transacción y la etapa posterior al COMMIT (Calendar,
+avisos) espera a la red. Con el turno ya creado se guarda una respuesta PROVISIONAL
+(`ESTADO_PROVISIONAL`) y, al terminar,
+se la reemplaza por la completa. Una provisional nunca se devuelve como repetición: mientras es reciente (el primer
+pedido sigue trabajando) la repetición es `PedidoEnCurso`, y jamás se crea un segundo turno. Si pasan
+`ESPERA_EN_CURSO_SEGUNDOS` sin que se complete (el proceso murió después del COMMIT), la repetición devuelve el turno ya
+creado con lo que había (sin Calendar ni aviso de esa vez): sigue sin crearse un segundo turno.
 
 Retención: la base conserva la clave y la respuesta `VENTANA_HORAS` horas; cada alta con clave borra las vencidas de su
 negocio y la purga del negocio las borra todas. La huella del pedido es un SHA-256 salado con la propia clave: no
@@ -28,26 +35,19 @@ permite volver a los datos.
 import hashlib
 import json
 import logging
-import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Any, ClassVar
 
-from fastapi import Depends, Header
-from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter
-from turnos_http import error_http
 
 _log = logging.getLogger("dashboard_backend.idempotencia")
 
-CABECERA = "Idempotency-Key"
-CABECERA_REPETIDA = "Idempotent-Replayed"
 VENTANA_HORAS = 24
 ESPERA_EN_CURSO_SEGUNDOS = 120
-
-# UUID en texto (8-4-4-4-12 hexadecimales). `[0-9a-fA-F]` y no `\d`: el motor de expresiones acepta otros dígitos.
-_PATRON_CLAVE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+ESTADO_PROVISIONAL = 202  # una respuesta guardada con este estado todavía no es la definitiva: no es una repetición
+ESTADO_ALTA = 201  # el estado con que se repite una provisional abandonada (solo las altas guardan provisionales)
 
 OPERACION_PACK = "pack"
 OPERACION_TURNO = "turno"
@@ -96,18 +96,32 @@ class RespuestaGuardada:
     cuerpo: Any
 
 
-def clave_de_la_cabecera(idempotency_key: Annotated[str | None, Header()] = None) -> str | None:
-    """La clave de la cabecera en minúsculas, o `None` si no se mandó. Tiene que ser un UUID: 422 si no lo es."""
-    if idempotency_key is None:
-        return None
-    if not _PATRON_CLAVE.fullmatch(idempotency_key):
-        raise error_http(
-            422, "clave_idempotencia_invalida", "La clave de idempotencia no es válida: tiene que ser un UUID."
-        )
-    return idempotency_key.lower()
+@dataclass(frozen=True)
+class Resultado:
+    """Lo que dejó un alta con clave: su valor, o la respuesta guardada de la vez anterior (`repetida`)."""
+
+    valor: Any = None
+    repetida: RespuestaGuardada | None = None
 
 
-ClaveIdempotencia = Annotated[str | None, Depends(clave_de_la_cabecera)]
+class ErrorIdempotencia(Exception):
+    """Error de dominio de la idempotencia: `estado` HTTP, `codigo` estable y `texto` para la persona."""
+
+    estado = 409
+    codigo = "error_idempotencia"
+    texto = "No se pudo procesar la clave de idempotencia."
+    extra: ClassVar[dict[str, Any]] = {}
+
+
+class ClaveReutilizada(ErrorIdempotencia):
+    codigo = "clave_reutilizada"
+    texto = "Esa clave ya se usó con otro pedido. Para un pedido distinto, generá una clave nueva."
+
+
+class PedidoEnCurso(ErrorIdempotencia):
+    codigo = "pedido_en_curso"
+    texto = "Ese pedido todavía se está procesando. Esperá unos segundos y volvé a intentar con la misma clave."
+    extra: ClassVar[dict[str, Any]] = {"reintentable": True}
 
 
 def huella_del_pedido(clave: str, operacion: str, pedido: Any) -> str:
@@ -122,27 +136,6 @@ def serializar(modelo: Any, resultado: Any) -> Any:
     return adaptador.dump_python(adaptador.validate_python(resultado, from_attributes=True), mode="json", by_alias=True)
 
 
-def respuesta_repetida(previa: RespuestaGuardada) -> JSONResponse:
-    return JSONResponse(status_code=previa.estado_http, content=previa.cuerpo, headers={CABECERA_REPETIDA: "true"})
-
-
-def _clave_reutilizada() -> Exception:
-    return error_http(
-        409,
-        "clave_reutilizada",
-        "Esa clave ya se usó con otro pedido. Para un pedido distinto, generá una clave nueva.",
-    )
-
-
-def _pedido_en_curso() -> Exception:
-    return error_http(
-        409,
-        "pedido_en_curso",
-        "Ese pedido todavía se está procesando. Esperá unos segundos y volvé a intentar con la misma clave.",
-        reintentable=True,
-    )
-
-
 def _como_texto(valor: Any) -> Any:
     return json.loads(valor) if isinstance(valor, (str, bytes)) else valor
 
@@ -152,8 +145,10 @@ async def reclamar(
 ) -> RespuestaGuardada | uuid.UUID:
     """Toma la clave en la transacción de `conn`. Nueva: devuelve la `toma` (un token de esta toma, que `guardar` y
     `liberar` exigen: un pedido que otro retomó no pisa ni borra la clave del nuevo) y el alta sigue. Repetida con el
-    mismo pedido: su respuesta. Con otro pedido: 409. Sin respuesta todavía: 409 `pedido_en_curso`, salvo con `retomar`
-    si lleva más de `ESPERA_EN_CURSO_SEGUNDOS` (se toma de nuevo con otra `toma`)."""
+    mismo pedido: su respuesta definitiva. Con otro pedido: `ClaveReutilizada`. Sin respuesta, o con una provisional
+    reciente: `PedidoEnCurso`, salvo con `retomar` si no hay respuesta y lleva más de
+    `ESPERA_EN_CURSO_SEGUNDOS` (se toma
+    de nuevo con otra `toma`). Una provisional vieja se repite con lo que tenía (el alta ya está hecha)."""
     tenant, usuario = sesion.tenant_id, sesion.user_id
     toma = uuid.uuid4()
     await conn.execute(SQL_PODAR, tenant)
@@ -164,13 +159,17 @@ async def reclamar(
         if previa is None:  # la borró otra transacción entre el insert y la lectura: se vuelve a intentar
             continue
         if previa["operacion"] != operacion or previa["huella"] != huella:
-            raise _clave_reutilizada()
+            raise ClaveReutilizada
         if previa["respuesta"] is None:
             if retomar and await conn.fetchrow(SQL_RETOMAR, tenant, usuario, clave, toma) is not None:
                 return toma
-            raise _pedido_en_curso()
+            raise PedidoEnCurso
+        if previa["estado_http"] == ESTADO_PROVISIONAL:
+            if previa["segundos"] < ESPERA_EN_CURSO_SEGUNDOS:
+                raise PedidoEnCurso
+            return RespuestaGuardada(ESTADO_ALTA, _como_texto(previa["respuesta"]))
         return RespuestaGuardada(int(previa["estado_http"]), _como_texto(previa["respuesta"]))
-    raise _pedido_en_curso()
+    raise PedidoEnCurso
 
 
 async def guardar(conn: Any, sesion: Any, clave: str, toma: uuid.UUID, estado_http: int, cuerpo: Any) -> None:
@@ -180,8 +179,14 @@ async def guardar(conn: Any, sesion: Any, clave: str, toma: uuid.UUID, estado_ht
     )
 
 
+async def guardar_provisional(conn: Any, sesion: Any, clave: str, toma: uuid.UUID, cuerpo: Any) -> None:
+    """Guarda lo que se sabe del alta mientras falta su etapa posterior al COMMIT: no se devuelve como repetición."""
+    await guardar(conn, sesion, clave, toma, ESTADO_PROVISIONAL, cuerpo)
+
+
 async def ejecutar(
-    tx: Any,
+    conn: Any,
+    sesion: Any,
     clave: str | None,
     operacion: str,
     pedido: Any,
@@ -189,37 +194,19 @@ async def ejecutar(
     *,
     modelo: Any,
     estado_http: int,
-) -> Any:
-    """Corre `accion` (el alta, en la transacción `tx`) una sola vez por clave. Sin clave, solo la corre."""
+) -> Resultado:
+    """Corre `accion` (el alta, en la transacción de `conn`) una sola vez por clave. Sin clave, solo la corre."""
     if clave is None:
-        return await accion()
-    toma = await reclamar(tx.conn, tx.sesion, clave, operacion, huella_del_pedido(clave, operacion, pedido))
+        return Resultado(await accion())
+    toma = await reclamar(conn, sesion, clave, operacion, huella_del_pedido(clave, operacion, pedido))
     if isinstance(toma, RespuestaGuardada):
-        return respuesta_repetida(toma)
+        return Resultado(repetida=toma)
     resultado = await accion()
-    await guardar(tx.conn, tx.sesion, clave, toma, estado_http, serializar(modelo, resultado))
-    return resultado
+    await guardar(conn, sesion, clave, toma, estado_http, serializar(modelo, resultado))
+    return Resultado(resultado)
 
 
 # --- en transacciones cortas propias (altas con un paso externo) -----------------------------------------------------
-
-
-async def reclamar_aparte(
-    abrir_tx: Callable[[], Any],
-    sesion: Any,
-    clave: str,
-    operacion: str,
-    pedido: Any,
-    *,
-    verificar: Callable[[Any, Any], Awaitable[Any]] | None = None,
-) -> RespuestaGuardada | uuid.UUID:
-    """Como `reclamar`, en una transacción propia que se confirma enseguida (el pedido queda en curso). `verificar`
-    corre antes, en esa misma transacción, y puede rechazar: quien no puede hacer el alta no deja ninguna clave."""
-    huella = huella_del_pedido(clave, operacion, pedido)
-    async with abrir_tx() as conn:
-        if verificar is not None:
-            await verificar(conn, sesion)
-        return await reclamar(conn, sesion, clave, operacion, huella, retomar=True)
 
 
 async def guardar_aparte(
@@ -241,3 +228,33 @@ async def liberar_aparte(abrir_tx: Callable[[], Any], sesion: Any, clave: str, t
             await conn.execute(SQL_LIBERAR, sesion.tenant_id, sesion.user_id, clave, toma)
     except Exception as error:  # noqa: BLE001
         _log.error("idempotencia_clave_sin_liberar", extra={"error_tipo": type(error).__name__})
+
+
+async def ejecutar_aparte(
+    abrir_tx: Callable[[], Any],
+    sesion: Any,
+    clave: str,
+    operacion: str,
+    pedido: Any,
+    accion: Callable[[], Awaitable[tuple[int, Any]]],
+    *,
+    verificar: Callable[[Any, Any], Awaitable[Any]] | None = None,
+) -> Resultado:
+    """Un alta con un paso externo: toma la clave en una transacción corta que se confirma enseguida (el pedido queda
+    en curso; `verificar` corre antes, en esa misma transacción, y puede rechazar: quien no puede hacer el alta no deja
+    ninguna clave), corre `accion`
+    (devuelve `(estado_http, cuerpo)`), y guarda la respuesta o, si falla, suelta la clave."""
+    huella = huella_del_pedido(clave, operacion, pedido)
+    async with abrir_tx() as conn:
+        if verificar is not None:
+            await verificar(conn, sesion)
+        toma = await reclamar(conn, sesion, clave, operacion, huella, retomar=True)
+    if isinstance(toma, RespuestaGuardada):
+        return Resultado(repetida=toma)
+    try:
+        estado, cuerpo = await accion()
+    except Exception:
+        await liberar_aparte(abrir_tx, sesion, clave, toma)
+        raise
+    await guardar_aparte(abrir_tx, sesion, clave, toma, estado, cuerpo)
+    return Resultado((estado, cuerpo))

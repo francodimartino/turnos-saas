@@ -47,7 +47,8 @@ from dashboard_backend.dependencias import (
 )
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_clientes import AltaCliente, EdicionCliente, UnionClientes
-from dashboard_backend.idempotencia import ClaveIdempotencia
+from dashboard_backend.idempotencia_http import ClaveIdempotencia
+from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.respuestas_clientes import (
     AnonimizacionOut,
     ClienteOut,
@@ -138,7 +139,7 @@ async def detalle(cliente_id: uuid.UUID, tx: Ver) -> Any:
 async def alta(datos: AltaCliente, tx: Gestionar, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            return await idempotencia.ejecutar(
+            return await ejecutar_idempotente(
                 tx,
                 clave,
                 idempotencia.OPERACION_CLIENTE,

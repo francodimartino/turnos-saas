@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend } from "../test/falsoBackend";
 import { asignarPack, crearTurno } from "./turnos";
 import { crearServicio, crearProfesional } from "./catalogo";
@@ -11,6 +11,10 @@ const PACK = { end_customer_id: "c1", service_id: "s1", total_sessions: 5 };
 
 beforeEach(() => {
   reiniciarClavesPendientes();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("claveNueva", () => {
@@ -56,6 +60,24 @@ describe("altas con Idempotency-Key", () => {
     await expect(asignarPack(PACK)).rejects.toMatchObject({ estado: 503 });
     await asignarPack(PACK);
     expect(backend.llamadas[0]?.claveIdempotencia).toBe(backend.llamadas[1]?.claveIdempotencia);
+  });
+
+  it("un fetch rechazado de verdad (sin conexión, estado 0) también se reintenta con la misma clave", async () => {
+    const backend = instalarBackend({ "POST /packs": [{ status: 201, cuerpo: { id: "p1" } }] });
+    const conBackend = globalThis.fetch;
+    const clavesIntentadas: (string | null)[] = [];
+    let intento = 0;
+    vi.stubGlobal("fetch", (entrada: RequestInfo | URL, init?: RequestInit) => {
+      intento += 1;
+      clavesIntentadas.push(new Headers(init?.headers).get("Idempotency-Key"));
+      if (intento === 1) return Promise.reject(new TypeError("Failed to fetch"));
+      return conBackend(entrada, init);
+    });
+    await expect(asignarPack(PACK)).rejects.toMatchObject({ estado: 0, codigo: "sin_conexion" });
+    await asignarPack(PACK);
+    expect(clavesIntentadas[0]).toMatch(UUID);
+    expect(clavesIntentadas[1]).toBe(clavesIntentadas[0]);
+    expect(backend.llamadas[0]?.claveIdempotencia).toBe(clavesIntentadas[0]);
   });
 
   it("un pedido todavía en curso (409 pedido_en_curso) se reintenta con la misma clave", async () => {

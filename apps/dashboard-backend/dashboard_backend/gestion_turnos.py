@@ -44,11 +44,13 @@ from turnos_negocio import (
 from turnos_queries import detalle_booking, listar_bookings, listar_packs
 from turnos_queries.bloqueo import bloquear_profesional
 
+from dashboard_backend import idempotencia
 from dashboard_backend import turnos as t
 from dashboard_backend.avisos_turnos import encolar_aviso_de_cancelaciones, encolar_aviso_del_turno
-from dashboard_backend.cierre_turnos import CambioConfirmado
+from dashboard_backend.cierre_turnos import CambioConfirmado, presentar_cambio
 from dashboard_backend.clientes import ErrorEmailInvalido, normalizar_email
 from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, CancelacionEnBloque, MoverTurno
+from dashboard_backend.respuestas_turnos import TurnoCambiadoOut
 
 PERMISO_VER = Permiso.VER_TURNOS
 PERMISO_GESTIONAR = Permiso.APROBAR_TURNOS
@@ -546,3 +548,39 @@ async def asignar_pack(conn: Any, tenant_id: uuid.UUID, datos: AltaPack) -> dict
     )
     await registrar(conn, "booking_pack_granted", "booking_packs", fila["id"], {"total_sessions": datos.total_sessions})
     return t.presentar_pack(fila)
+
+
+async def crear_con_clave(
+    conn: Any, sesion: SesionDashboard, datos: AltaTurno, clave: str
+) -> tuple[CambioConfirmado | idempotencia.RespuestaGuardada, uuid.UUID | None]:
+    """El alta manual de un turno con clave de idempotencia, en la transacción de `conn`.
+
+    Con la clave ya usada devuelve la respuesta definitiva de esa vez (sin crear nada). Con la clave nueva toma
+    la clave, crea el turno y guarda en la misma transacción una respuesta PROVISIONAL (con el turno ya creado,
+    sin Calendar ni aviso): si el proceso muere antes de la etapa posterior al COMMIT, la repetición no crea un
+    segundo turno. Mientras la provisional es reciente, un segundo pedido con la misma clave recibe
+    `PedidoEnCurso`, nunca la provisional.
+    Devuelve el cambio y la `toma` con que `completar_alta_con_clave` guarda la respuesta definitiva."""
+    pedido = datos.model_dump(mode="json", exclude_unset=True)
+    huella = idempotencia.huella_del_pedido(clave, idempotencia.OPERACION_TURNO, pedido)
+    toma = await idempotencia.reclamar(conn, sesion, clave, idempotencia.OPERACION_TURNO, huella)
+    if isinstance(toma, idempotencia.RespuestaGuardada):
+        return toma, None
+    cambio = await crear(conn, sesion.tenant_id, datos)
+    provisional = presentar_cambio(
+        cambio, cambio.fila["google_calendar_event_id"], {"estado": "no_aplica"}, "no_aplica"
+    )
+    await idempotencia.guardar_provisional(
+        conn, sesion, clave, toma, idempotencia.serializar(TurnoCambiadoOut, provisional)
+    )
+    return cambio, toma
+
+
+async def completar_alta_con_clave(
+    abrir_tx: Any, sesion: SesionDashboard, clave: str, toma: uuid.UUID, respuesta: Any
+) -> None:
+    """Reemplaza la respuesta provisional por la completa (Calendar y aviso incluidos), en una transacción corta propia:
+    desde ahí la repetición devuelve lo mismo que vio el primer pedido."""
+    await idempotencia.guardar_aparte(
+        abrir_tx, sesion, clave, toma, idempotencia.ESTADO_ALTA, idempotencia.serializar(TurnoCambiadoOut, respuesta)
+    )

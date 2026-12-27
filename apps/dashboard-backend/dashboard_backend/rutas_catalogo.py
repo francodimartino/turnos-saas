@@ -72,7 +72,8 @@ from dashboard_backend.esquemas_catalogo import (
     ServicioIn,
     ServicioParche,
 )
-from dashboard_backend.idempotencia import ClaveIdempotencia
+from dashboard_backend.idempotencia_http import ClaveIdempotencia
+from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.respuestas_catalogo import AsignacionOut, ProfesionalOut, ServicioOut
 from dashboard_backend.rutas_calendar import conexion_corta, fabrica_calendario
 
@@ -120,7 +121,7 @@ async def ver_servicio(servicio_id: uuid.UUID, tx: Lectura) -> Any:
 @router.post("/servicios", status_code=201, response_model=ServicioOut)
 async def crear_servicio(datos: ServicioIn, tx: EditaPrecios, clave: ClaveIdempotencia) -> Any:
     with traducir_errores_db():
-        return await idempotencia.ejecutar(
+        return await ejecutar_idempotente(
             tx,
             clave,
             idempotencia.OPERACION_SERVICIO,
@@ -184,7 +185,7 @@ async def ver_profesional(profesional_id: uuid.UUID, tx: Lectura) -> Any:
 async def crear_profesional(datos: ProfesionalIn, tx: GestionaPersonal, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            return await idempotencia.ejecutar(
+            return await ejecutar_idempotente(
                 tx,
                 clave,
                 idempotencia.OPERACION_PROFESIONAL,

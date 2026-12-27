@@ -219,7 +219,7 @@ claves_idempotencia_panel (
   clave text not null,             -- UUID en minúsculas: la cabecera `Idempotency-Key` del alta
   operacion text not null,         -- pack, turno, servicio, profesional, cliente o invitacion
   huella text not null,            -- SHA-256 hexadecimal de la clave, la operación y el pedido: no permite volver a los datos
-  estado_http smallint null, respuesta jsonb null,   -- van juntos (nulos mientras el pedido está en curso); estado 2xx
+  estado_http smallint null, respuesta jsonb null,   -- van juntos (nulos mientras el pedido está en curso); estado 2xx; 202 = provisional
   toma uuid not null,              -- token de cada toma de la clave: guardar y soltar lo exigen (un pedido retomado no pisa al nuevo)
   created_at timestamptz not null default now(),
   primary key (tenant_id, auth_user_id, clave)
@@ -227,8 +227,12 @@ claves_idempotencia_panel (
 -- idempotencia de las altas del panel (mismo esquema que `claves_reserva_web`, con la respuesta guardada): el servicio toma la
 -- clave con INSERT ... ON CONFLICT DO NOTHING en la misma transacción que hace el alta y guarda ahí la respuesta; un
 -- reintento con la misma clave y el mismo pedido devuelve esa respuesta (`Idempotent-Replayed: true`), con otro pedido u otra
--- operación es 409 `clave_reutilizada`, y mientras el primero sigue en curso es 409 `pedido_en_curso`. La invitación (que espera a
--- la Auth Admin API) la toma en una transacción corta aparte y la libera si falla; un pedido en curso se retoma a los 120 s.
+-- operación es 409 `clave_reutilizada`, y mientras el primero sigue en curso es 409 `pedido_en_curso`. El turno manual guarda,
+-- junto con el turno, una respuesta PROVISIONAL (estado 202: el turno existe pero faltan Calendar y el aviso) y al terminar la
+-- reemplaza por la completa (201): una provisional nunca se devuelve como repetición, un segundo pedido mientras es reciente
+-- recibe 409 `pedido_en_curso` y nunca se crea un segundo turno; si pasan 120 s sin completarse (el proceso murió tras el
+-- COMMIT) la repetición devuelve el turno ya creado con lo que había. La invitación (que espera a la Auth Admin API) la toma en
+-- una transacción corta aparte y la libera si falla; un pedido en curso sin respuesta se retoma a los 120 s con otra `toma`.
 -- dashboard_service: SELECT, INSERT, DELETE y UPDATE solo de estado_http, respuesta, created_at y toma. RLS por tenant y FORCE.
 -- Retención 24 horas: cada alta con clave borra las vencidas de su negocio y la purga del negocio las borra todas.
 

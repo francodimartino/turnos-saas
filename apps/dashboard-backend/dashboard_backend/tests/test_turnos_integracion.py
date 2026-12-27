@@ -985,6 +985,44 @@ async def test_dos_altas_simultaneas_de_servicio_con_la_misma_clave_crean_una_so
         )
 
 
+async def test_dos_altas_simultaneas_de_turno_con_la_misma_clave_crean_un_turno_y_nunca_repiten_la_provisional(
+    conectar_como, db_superuser, escenario
+):
+    a = escenario["a"]
+    pool = _PoolDeVarias([await conectar_como("dashboard_service"), await conectar_como("dashboard_service")])
+    app, _, _ = app_con_pool(pool)
+    cliente = http(app)
+    for ronda in range(5):
+        clave = str(uuid.uuid4())
+        h = _con_clave(escenario, clave)
+        cuerpo = _alta(a, BASE + timedelta(days=20 + ronda))
+        respuestas = await asyncio.gather(*(cliente.post("/turnos", json=cuerpo, headers=h) for _ in range(2)))
+        estados = sorted(r.status_code for r in respuestas)
+        assert estados in ([201, 201], [201, 409]), (ronda, [r.text for r in respuestas])
+        completas = [r for r in respuestas if r.status_code == 201]
+        for r in respuestas:
+            if r.status_code == 409:
+                assert r.json()["detail"]["codigo"] == "pedido_en_curso", r.text
+                assert "Idempotent-Replayed" not in r.headers
+        if len(completas) == 2:  # la segunda llegó con la primera ya terminada: misma respuesta completa
+            assert completas[0].json() == completas[1].json()
+        assert completas[0].json()["calendario"]["estado"] != "no_aplica"
+        assert (
+            await _contar(
+                db_superuser,
+                "select count(*) from public.bookings where tenant_id = $1 and lower(time_range) = $2",
+                a["tenant"],
+                BASE + timedelta(days=20 + ronda),
+            )
+            == 1
+        )
+        # el reintento posterior devuelve la respuesta completa de la primera vez, no la provisional
+        reintento = await cliente.post("/turnos", json=cuerpo, headers=h)
+        assert reintento.status_code == 201, reintento.text
+        assert reintento.json() == completas[0].json()
+        assert reintento.headers["Idempotent-Replayed"] == "true"
+
+
 async def test_la_clave_de_otro_usuario_del_negocio_no_devuelve_la_respuesta_ajena(dashboard, db_superuser, escenario):
     app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
     clave = str(uuid.uuid4())

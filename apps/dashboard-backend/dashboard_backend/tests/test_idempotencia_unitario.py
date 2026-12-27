@@ -6,6 +6,7 @@ como antes. La atomicidad contra Postgres real está en `test_turnos_integracion
 cliente, turno manual y la carrera de dos pedidos) y `test_staff_integracion.py` (invitaciones).
 """
 
+import asyncio
 import json
 import uuid
 from types import SimpleNamespace
@@ -16,11 +17,12 @@ from platform_auth import ErrorInvitacion
 from dashboard_backend import catalogo_profesionales as cp
 from dashboard_backend import catalogo_servicios as cs
 from dashboard_backend import idempotencia as idem
+from dashboard_backend.esquemas_turnos import AltaTurno
 from dashboard_backend.tests.soporte import ORIGEN, ConnFalsa, PoolFalso, app_de_prueba, http, token
 from dashboard_backend.tests.soporte_clientes import ConnClientes, app_clientes
 from dashboard_backend.tests.soporte_idempotencia import ClavesEnMemoria
 from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, ConnStaff, app_staff
-from dashboard_backend.tests.soporte_turnos import INICIO, ConnTurnos, app_turnos
+from dashboard_backend.tests.soporte_turnos import INICIO, CalendarioSimulado, ConnTurnos, app_turnos
 
 TENANT = uuid.uuid4()
 STAFF = uuid.uuid4()
@@ -290,7 +292,7 @@ async def test_dos_altas_manuales_de_turno_con_la_misma_clave_crean_un_solo_turn
     assert primera.json()["calendario"]["estado"] != "no_aplica"
     assert segunda.headers["Idempotent-Replayed"] == "true"
     assert len(calendario.llamadas) == llamadas_de_calendario  # la repetición no vuelve a tocar Calendar ni avisar
-    assert len([a for a in conn.auditoria if a[0] == "booking_created"]) <= 1
+    assert len([a for a in conn.auditoria if a[0] == "booking_created"]) == 1
 
 
 async def test_un_alta_de_turno_con_horario_ocupado_no_deja_la_clave():
@@ -492,9 +494,91 @@ def test_los_tiempos_del_sql_son_los_de_las_constantes():
     assert f"secs => {idem.ESPERA_EN_CURSO_SEGUNDOS}" in idem.SQL_RETOMAR
 
 
-def test_la_respuesta_completa_del_turno_reemplaza_a_la_provisional():
-    # (cubierto arriba por la igualdad de las dos respuestas; este chequea que el guardado final use la misma toma)
-    assert idem.SQL_GUARDAR.count("toma = $6") == 1
+class CalendarioDetenido(CalendarioSimulado):
+    """Calendar que no contesta hasta que el test lo libera: el turno ya está creado y la respuesta completa, no."""
+
+    def __init__(self, conn):
+        super().__init__(conn)
+        self.llego = asyncio.Event()
+        self.liberar = asyncio.Event()
+
+    async def sincronizar_evento(self, profesional_id, evento):
+        self.llego.set()
+        await self.liberar.wait()
+        return await super().sincronizar_evento(profesional_id, evento)
+
+
+async def test_la_respuesta_completa_del_turno_reemplaza_a_la_provisional():
+    conn = ConnTurnosIdem()
+    calendario = CalendarioDetenido(conn)
+    app, conn, calendario, _ = app_turnos(conn=conn, calendario=calendario)
+    _alta_turno(conn)
+    cuerpo = _cuerpo_turno()
+    primera = asyncio.create_task(http(app).post("/turnos", json=cuerpo, headers=_h()))
+    await asyncio.wait_for(calendario.llego.wait(), 10)
+    # el turno ya está creado y lo guardado es provisional (202): todavía no es una respuesta que se pueda repetir
+    guardada = conn.claves[(TENANT, STAFF, CLAVE)]
+    assert len(conn.turnos_insertados) == 1
+    assert guardada["estado_http"] == idem.ESTADO_PROVISIONAL
+    assert json.loads(guardada["respuesta"])["calendario"]["estado"] == "no_aplica"
+    calendario.liberar.set()
+    primera = await primera
+    assert primera.status_code == 201, primera.text
+    assert primera.json()["calendario"]["estado"] != "no_aplica"
+    # lo guardado ahora es la respuesta completa, y es lo que devuelve la repetición
+    guardada = conn.claves[(TENANT, STAFF, CLAVE)]
+    assert guardada["estado_http"] == 201
+    assert json.loads(guardada["respuesta"]) == primera.json()
+    repetida = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert repetida.json() == primera.json()
+
+
+async def test_un_segundo_pedido_con_el_turno_creado_y_la_respuesta_sin_guardar_no_recibe_la_provisional():
+    conn = ConnTurnosIdem()
+    calendario = CalendarioDetenido(conn)
+    app, conn, calendario, _ = app_turnos(conn=conn, calendario=calendario)
+    _alta_turno(conn)
+    cuerpo = _cuerpo_turno()
+    primera = asyncio.create_task(http(app).post("/turnos", json=cuerpo, headers=_h()))
+    await asyncio.wait_for(calendario.llego.wait(), 10)
+    segunda = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert segunda.status_code == 409, segunda.text
+    assert segunda.json()["detail"]["codigo"] == "pedido_en_curso"
+    assert segunda.json()["detail"]["reintentable"] is True
+    assert "Idempotent-Replayed" not in segunda.headers
+    assert len(conn.turnos_insertados) == 1  # nunca un segundo turno
+    calendario.liberar.set()
+    primera = await primera
+    tercera = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert (primera.status_code, tercera.status_code) == (201, 201)
+    assert tercera.json() == primera.json()
+    assert len(conn.turnos_insertados) == 1
+    assert len([a for a in conn.auditoria if a[0] == "booking_created"]) == 1
+
+
+async def test_una_respuesta_provisional_abandonada_repite_el_turno_ya_creado_sin_crear_otro():
+    conn = ConnTurnosIdem()
+    app, conn, calendario, _ = app_turnos(conn=conn)
+    _alta_turno(conn)
+    cuerpo = _cuerpo_turno()
+    pedido = AltaTurno(**cuerpo).model_dump(mode="json", exclude_unset=True)
+    conn.sembrar_clave(
+        TENANT,
+        STAFF,
+        CLAVE,
+        operacion="turno",
+        huella=idem.huella_del_pedido(CLAVE, idem.OPERACION_TURNO, pedido),
+        estado_http=idem.ESTADO_PROVISIONAL,
+        respuesta={"id": "t1"},
+        edad=1,
+    )
+    reciente = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert reciente.status_code == 409 and reciente.json()["detail"]["codigo"] == "pedido_en_curso"
+    conn.claves[(TENANT, STAFF, CLAVE)]["segundos"] = idem.ESPERA_EN_CURSO_SEGUNDOS + 1
+    abandonada = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert (abandonada.status_code, abandonada.json()) == (201, {"id": "t1"})
+    assert abandonada.headers["Idempotent-Replayed"] == "true"
+    assert len(conn.turnos_insertados) == 0
 
 
 async def test_la_clave_se_guarda_con_el_usuario_de_auth_de_la_sesion():
