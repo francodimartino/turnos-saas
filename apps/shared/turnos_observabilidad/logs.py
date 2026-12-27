@@ -86,10 +86,10 @@ def configurar_logging(nivel: int = logging.INFO, stream: IO[str] | None = None)
     # httpx/httpcore escriben la URL completa (token del bot de Telegram) a nivel INFO/DEBUG.
     for nombre in ("httpx", "httpcore"):
         logging.getLogger(nombre).setLevel(logging.WARNING)
-    apagar_access_log()
+    apagar_registro_de_accesos()
 
 
-def apagar_access_log() -> None:
+def apagar_registro_de_accesos() -> None:
     """Deja sin salida el access log de uvicorn (IP y ruta con query) aunque falte la bandera."""
     acceso = logging.getLogger("uvicorn.access")
     acceso.handlers.clear()
