@@ -1312,3 +1312,71 @@ async def test_pedidos_simultaneos_de_distintas_personas_no_se_pisan():
     cliente = http(app)
     r = await asyncio.gather(*[_pedir(cliente, email=f"p{n}@ejemplo.test", ip=f"192.0.2.{n + 1}") for n in range(5)])
     assert [x.status_code for x in r] == [202] * 5 and len(pool.conn.acceso.codigos) == 5
+
+
+# --- El verificador por defecto, armado desde una Config de producción -----------------------------------------
+
+
+def _config_de_produccion():
+    """La Config que arma `desde_entorno` con origen público; solo se apagan las defensas de Cloudflare."""
+    import dataclasses
+
+    from turnos_seguridad_http import ConfigOrigen
+
+    from web_backend.config import Config
+    from web_backend.tests.test_config_unitario import entorno
+
+    config = Config.desde_entorno(entorno())
+    return dataclasses.replace(config, origen=ConfigOrigen(), ip=ConfigIp(header="cf-connecting-ip"))
+
+
+@pytest.mark.parametrize(
+    ("hostname", "action", "estado"),
+    [
+        ("agendemos.ar", "pedir_codigo", 202),
+        ("otro.ar", "pedir_codigo", 400),
+        ("agendemos.ar", "denunciar", 400),
+        ("agendemos.ar", None, 400),
+        (None, "pedir_codigo", 400),
+    ],
+)
+async def test_el_verificador_por_defecto_valida_hostname_y_action_con_la_config_de_produccion(
+    monkeypatch, hostname, action, estado
+):
+    from web_backend.app import crear_app
+    from web_backend.tests.soporte import AHORA, PoolFalso
+    from web_backend.tests.soporte_acceso import EmailFalso
+
+    config = _config_de_produccion()
+    assert config.turnstile_hostname == "agendemos.ar"
+    cuerpo = {"success": True}
+    if hostname is not None:
+        cuerpo["hostname"] = hostname
+    if action is not None:
+        cuerpo["action"] = action
+    vistos = []
+
+    def atender(request: httpx.Request) -> httpx.Response:
+        vistos.append(request.read().decode())
+        return httpx.Response(200, json=cuerpo)
+
+    monkeypatch.setattr(
+        "turnos_proteccion_login.turnstile.transporte_seguro_para", lambda _url: httpx.MockTransport(atender)
+    )
+    pool = PoolFalso()
+    app = crear_app(  # sin inyectar `turnstile`: el que arma `crear_app`
+        config,
+        pool=pool,
+        reloj=lambda: AHORA,
+        configurar_observabilidad=False,
+        cliente_email=EmailFalso(pool.conn.bitacora),
+    )
+    r = await http(app).post(
+        "/negocios/sol/codigos",
+        json={"email": EMAIL, "turnstile_token": CAPTCHA},
+        headers={"CF-Connecting-IP": IP, "Origin": config.web_origin},
+    )
+    assert len(vistos) == 1
+    assert r.status_code == estado
+    if estado == 400:
+        assert r.json()["detail"]["codigo"] == "turnstile_invalido"
