@@ -44,7 +44,7 @@ services:
   - type: web
     name: turnos-dashboard-backend
     runtime: python
-    plan: free # se duerme tras 15 min sin tráfico; pasar a starter si molesta en el piloto
+    plan: starter # siempre encendido: el plan free se duerme y el primer acceso tarda ~1 min
     region: virginia
     autoDeploy: false
     buildCommand: pip install -r requirements.lock && pip install --no-deps .
@@ -105,7 +105,7 @@ services:
   - type: web
     name: turnos-admin-backend
     runtime: python
-    plan: free
+    plan: starter # siempre encendido (ídem dashboard-backend)
     region: virginia
     autoDeploy: false
     buildCommand: pip install -r requirements.lock && pip install --no-deps .

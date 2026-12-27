@@ -82,8 +82,8 @@ def test_servicios_esperados_con_sus_planes():
     }
     assert set(CRON) == {"turnos-job-purga", "turnos-job-vencimiento"}
     assert WEB["turnos-bot"]["plan"] == "starter"
-    assert WEB["turnos-dashboard-backend"]["plan"] == "free"
-    assert WEB["turnos-admin-backend"]["plan"] == "free"
+    assert WEB["turnos-dashboard-backend"]["plan"] == "starter"
+    assert WEB["turnos-admin-backend"]["plan"] == "starter"
     # Públicos o de trabajo continuo: siempre encendidos (un arranque en frío rompe una reserva o demora los avisos).
     assert WEB["turnos-web-backend"]["plan"] == "starter"
     assert WEB["turnos-enviador"]["plan"] == "starter"

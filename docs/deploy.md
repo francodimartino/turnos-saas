@@ -21,8 +21,8 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 | Servicio (Render) | Tipo / plan | Arranque | Rol de Postgres | Variable de conexión |
 |---|---|---|---|---|
 | `turnos-bot` | web, Starter (siempre encendido) | `uvicorn turnos_bot.main:app` | `bot_service` | `BOT_DATABASE_URL` |
-| `turnos-dashboard-backend` | web, Free | `uvicorn dashboard_backend.main:crear_app_desde_entorno --factory` | `dashboard_service` | `DASHBOARD_DATABASE_URL` |
-| `turnos-admin-backend` | web, Free | `uvicorn admin_backend.main:crear_app_desde_entorno --factory` | `platform_admin` y `platform_admin_readonly` | `ADMIN_DATABASE_URL`, `ADMIN_READONLY_DATABASE_URL` |
+| `turnos-dashboard-backend` | web, Starter (siempre encendido) | `uvicorn dashboard_backend.main:crear_app_desde_entorno --factory` | `dashboard_service` | `DASHBOARD_DATABASE_URL` |
+| `turnos-admin-backend` | web, Starter (siempre encendido) | `uvicorn admin_backend.main:crear_app_desde_entorno --factory` | `platform_admin` y `platform_admin_readonly` | `ADMIN_DATABASE_URL`, `ADMIN_READONLY_DATABASE_URL` |
 | `turnos-web-backend` | web, Starter (siempre encendido; público en `reservas-api.agendemos.ar`) | `uvicorn web_backend.main:crear_app_desde_entorno --factory --no-access-log` | `web_reservas` | `WEB_DATABASE_URL` |
 | `turnos-enviador` | web, Starter (siempre activo, no es un Cron Job; sin dominio propio) | `uvicorn enviador_app.main:crear_app_desde_entorno --factory` | `enviador` | `ENVIADOR_DATABASE_URL` |
 | `turnos-job-purga` | cron, Starter, `0 6 * * *` (06:00 UTC = 03:00 Argentina) | `python -m jobs_purga` | `purge_job` | `PURGE_DATABASE_URL` |
@@ -31,8 +31,8 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 Build de todos: `pip install -r requirements.lock && pip install --no-deps .` (primero las dependencias exactas del lock, después los paquetes locales sin resolver nada de nuevo). Los web
 services exponen `GET /health` (200 solo si hay conexión a la base; el bot además comprueba que el rol sea
 `bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. La respuesta trae `estado` y `commit`: el SHA del deploy, que sale de
-`RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia`: Render no tiene São Paulo (donde está
-Supabase), es la más cercana.
+`RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia` (EE.UU. este): Render no tiene São Paulo. El proyecto de Supabase de producción se crea en la
+región EE.UU. este (North Virginia, `us-east-1`), la misma zona que Render, para que la latencia hacia la base sea mínima.
 
 El web-backend arranca con `--no-access-log` (el access log de uvicorn registraría rutas con datos de la persona; el
 servicio además lo apaga por su cuenta). El enviador procesa el outbox de avisos en segundos y no es un Cron Job: es un
@@ -597,7 +597,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Monitoreo**
 
-- [ ] Monitor de `GET /health` (UptimeRobot, alerta por email) en los servicios Starter: bot, web-backend y enviador. Los dos backends Free se chequean a mano o pasan a Starter (ver "Plan Free de Render"). Probado que la alerta llega.
+- [ ] Monitor de `GET /health` (UptimeRobot, alerta por email) en todos los servicios web (todos Starter: bot, dashboard-backend, admin-backend, web-backend y enviador). Probado que la alerta llega.
 - [ ] Sentry recibe un error de prueba de cada proyecto y el monitor de cron de la purga queda creado.
 - [ ] El plan de Sentry admite el segundo monitor de cron (`vencimiento-turnos`, junto al de la purga) y queda creado.
   `VENCIMIENTO_CRON` en el job de vencimiento es igual al `schedule` de `render.yaml` (`*/15 * * * *`); si se cambia uno,
@@ -706,9 +706,8 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     - La salida (JSON en stdout) trae cantidades y, por negocio, el id, el largo anterior y el motivo del fallo; nunca el
       secreto anterior, el nuevo ni el token del bot.
     - Después, `getWebhookInfo` de cada bot rotado no debe mostrar errores, y un mensaje de prueba al bot debe responder.
-15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio Starter: bot, web-backend y
-    enviador (éste se consulta por su URL de Render, sin dominio propio). Los backends Free no llevan monitor externo
-    (ver "Plan Free de Render"). Sentry: el monitor de
+15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio web (todos Starter): bot, dashboard-backend,
+    admin-backend, web-backend y enviador (éste se consulta por su URL de Render, sin dominio propio). Sentry: el monitor de
     cron `purga-diaria-tenants` se crea solo en la primera corrida de la purga (el job lo declara en su check-in); lo
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
@@ -857,14 +856,11 @@ reactivarlo desde Actions si pasara.
    [`docs/restaurar-backup.md`](restaurar-backup.md). La lista de borrados se exporta **antes** de restaurar.
 6. Borrar `base.dump` (sin cifrar) cuando termine.
 
-## Plan Free de Render
+## Planes de Render y región
 
-Los dos backends Free se duermen tras 15 minutos sin tráfico y el primer acceso tarda cerca de 1 minuto; las
-instancias Free comparten 750 horas al mes por workspace. Un monitor de UptimeRobot (ping cada 5 minutos) los
-mantiene despiertos, y dos servicios despiertos todo el mes (≈1.490 h) superan esas horas: Render suspendería los
-servicios Free hasta el mes siguiente. Hasta decidirlo, conviene que UptimeRobot vigile los servicios Starter (bot, web-backend y
-enviador, que no se duermen: esta limitación de horas no los afecta) y que los dos backends Free (dashboard y admin) se
-chequeen a mano, o pasarlos a Starter cuando arranque el piloto.
+Todos los servicios web van en Starter (siempre encendidos, sin suspensión por inactividad ni tope de horas del plan Free):
+bot, dashboard-backend, admin-backend, web-backend y enviador. Por eso UptimeRobot puede vigilar los cinco sin agotar horas.
+Render y Supabase quedan en EE.UU. este: el proyecto de Supabase de producción se crea en `us-east-1` (North Virginia).
 
 ## Verificación de arranque
 
