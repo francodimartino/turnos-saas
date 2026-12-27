@@ -239,9 +239,11 @@ async def test_login_con_email_raro_no_da_500_ni_comparte_clave():
     async with _http(app) as c:
         for email in ("a|b@x.co", "a@x.co|198.51.100.1"):
             assert (
-                await c.post("/auth/login", json={**CRED, "email": email}, headers=_ip("198.51.100.1"))
+                await c.post(
+                    "/auth/login", json={**CRED, "password": MALA, "email": email}, headers=_ip("198.51.100.1")
+                )
             ).status_code == 401
-        vacio = await c.post("/auth/login", json={**CRED, "email": ""}, headers=_ip("198.51.100.1"))
+        vacio = await c.post("/auth/login", json={**CRED, "password": MALA, "email": ""}, headers=_ip("198.51.100.1"))
     assert vacio.status_code == 422
 
 
