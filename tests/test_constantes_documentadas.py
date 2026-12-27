@@ -8,9 +8,12 @@ import re
 from pathlib import Path
 
 from admin_backend import config as config_admin
+from dashboard_backend import cambio_email
 from dashboard_backend import config as config_dashboard
 from turnos_dominio import settings_tenant as dominio
+from turnos_negocio.turnos_cancelados import MAX_TURNOS_AGRUPADOS
 from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
+from web_backend import acceso, huecos
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -71,3 +74,47 @@ def test_la_ventana_de_reautenticacion_del_dashboard_es_la_del_codigo():
     ) == {(defecto, minimo, maximo)}
     assert set(_citas("docs/deploy.md", r"cambiar la propia contraseña \(entre (\d+) y (\d+)\)")) == {(minimo, maximo)}
     assert set(_citas("docs/deploy.md", r"(\d+) por defecto; fuera de rango el servicio no arranca")) == {(defecto,)}
+
+
+def test_cada_cita_suelta_de_la_anticipacion_maxima_es_la_del_codigo():
+    """Las frases que repiten el default o el rango fuera de las tablas de settings."""
+    por_defecto = [
+        ("ARCHITECTURE.md", r"`booking_max_advance_days`, default \*\*(\d+)\*\* días"),
+        ("ARCHITECTURE.md", r"anticipacion_maxima_dias`, con (\d+) si la clave falta"),
+        ("ARCHITECTURE.md", r"el del negocio o (\d+) si no lo configuró"),
+        ("apps/dashboard-backend/README.md", r"entero de 1 a 365, (\d+) si no se configuró"),
+        ("apps/dashboard-frontend/README.md", r"entero de 1 a 365 días, (\d+) por defecto"),
+    ]
+    for ruta, patron in por_defecto:
+        assert {c[0] for c in _citas(ruta, patron)} == {DEFECTO_ANTICIPACION}, (ruta, patron)
+    rangos = [
+        ("ARCHITECTURE.md", r"0-1440 y (1)-(365), validados por trigger"),
+        ("ARCHITECTURE.md", r"no entero o fuera de (1)-(365) es 422"),
+        ("apps/dashboard-backend/README.md", r"entero de (1) a (365), \d+ si no se configuró"),
+        ("apps/dashboard-frontend/README.md", r"entero de (1) a (365) días, \d+ por defecto"),
+    ]
+    for ruta, patron in rangos:
+        assert set(_citas(ruta, patron)) == {(MINIMO_ANTICIPACION, MAXIMO_ANTICIPACION)}, (ruta, patron)
+
+
+def test_la_ventana_de_reautenticacion_citada_en_prosa_partida_en_lineas_es_la_del_codigo():
+    patron = r"`REAUTENTICACION_TOTP_SEG`,\s+(\d+)\s+por\s+defecto"
+    assert {c[0] for c in _citas("apps/dashboard-backend/README.md", patron)} == {REAUTENTICACION_TOTP_DEFECTO_SEG}
+
+
+def test_otras_constantes_citadas_en_los_documentos_son_las_del_codigo():
+    casos = [
+        ("apps/dashboard-backend/README.md", r"Hasta (\d+) por pedido", MAX_TURNOS_AGRUPADOS),
+        ("apps/web-backend/README.md", r"hasta (\d+) días por pedido", huecos.MAX_DIAS_RANGO),
+        ("ARCHITECTURE.md", r"por ventanas de hasta (\d+) días", huecos.MAX_DIAS_RANGO),
+        ("apps/web-backend/README.md", r"vigencia_minutos: (\d+)", acceso.VIGENCIA_VERIFICACION_SEG // 60),
+        ("ARCHITECTURE.md", r"verificado hace menos de (\d+) minutos", acceso.VIGENCIA_VERIFICACION_SEG // 60),
+        ("ARCHITECTURE.md", r"hash del token, (\d+) horas, una sola vigente", cambio_email.VIGENCIA_HORAS),
+        (
+            "ARCHITECTURE.md",
+            r"una sola vigente por persona, (\d+) pedidos por hora",
+            cambio_email.LIMITE_SOLICITUDES_POR_HORA,
+        ),
+    ]
+    for ruta, patron, valor in casos:
+        assert {c[0] for c in _citas(ruta, patron)} == {valor}, (ruta, patron)
