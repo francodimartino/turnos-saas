@@ -16,9 +16,11 @@ hablan con Google (iniciar y el callback) usan transacciones cortas y una conexi
 retiene una conexión del pool mientras espera a Google. `desconectar` lee el token y borra la integración en una
 transacción y, ya confirmada, revoca el token en Google con una conexión bajo demanda.
 
-Permiso (el mismo en las rutas de conexión): el profesional vinculado (`professionals.tenant_user_id` = el usuario de la
-sesión) conecta, ve y desconecta SU calendario sin permisos extra; para el de cualquier otro profesional del tenant
-hace falta `manage_staff` (el owner vivo siempre lo tiene). Un profesional de otro tenant o inexistente es 404.
+Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) conecta, ve y desconecta SU
+calendario sin permisos extra. Para el de otro profesional del tenant, ver el estado o desconectar pide `manage_staff`;
+conectarlo (iniciar y completar el callback) pide owner vivo (403 `sin_permiso_calendar` al iniciar, `sin_permiso` en el
+callback). El estado informa `puede_conectar` para que el panel oculte el botón. Un profesional de otro tenant o
+inexistente es 404.
 
 Seguridad del flujo:
   - La conexión se completa SOLO por `POST /calendar/callback`, que pasa por el chequeo de `Origin` del dashboard
@@ -144,9 +146,9 @@ def conexion_corta(request: Request, identidad: IdentidadJWT) -> Any:
     return lambda: ConexionBajoDemanda(lambda: tenant_tx(pool(), identidad.tenant_id, identidad.user_id))
 
 
-async def _autorizar_o_http(tx: Transaccion, professional_id: uuid.UUID) -> Any:
+async def _autorizar_o_http(tx: Transaccion, professional_id: uuid.UUID, *, para_conectar: bool = False) -> Any:
     try:
-        fila = await calendar.autorizar(tx.conn, tx.sesion, professional_id)
+        fila = await calendar.autorizar(tx.conn, tx.sesion, professional_id, para_conectar=para_conectar)
     except ErrorAuth as e:
         raise http_desde_error_auth(e) from None
     if fila is None:
@@ -158,7 +160,7 @@ async def _autorizar_o_http(tx: Transaccion, professional_id: uuid.UUID) -> Any:
 async def iniciar(professional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica) -> Any:
     # Transacción corta solo para autorizar; la URL se arma (sin red ni base) con la transacción ya cerrada.
     async with dependencias_de(request).abrir_sesion(identidad) as tx:
-        fila = await _autorizar_o_http(tx, professional_id)
+        fila = await _autorizar_o_http(tx, professional_id, para_conectar=True)
         sesion = tx.sesion
     if fila["is_active"] is not True:
         raise error_http(
@@ -204,14 +206,16 @@ async def callback_json(datos: CuerpoCallback, request: Request, identidad: Iden
 async def estado(professional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica) -> Any:
     # Transacción corta solo para autorizar y leer; la configuración se consulta con la transacción ya cerrada.
     async with dependencias_de(request).abrir_sesion(identidad) as tx:
-        await _autorizar_o_http(tx, professional_id)
+        fila = await _autorizar_o_http(tx, professional_id)
         integracion = await calendar.leer_integracion(tx.conn, tx.sesion, professional_id)
+        puede = await calendar.puede_conectar(tx.conn, tx.sesion, fila)
     configurado = await calendar.configurado(fabrica, conexion_corta(request, identidad))
     return {
         "profesional_id": str(professional_id),
         "conectado": integracion is not None,
         "conectado_desde": None if integracion is None else integracion["created_at"],
         "google_configurado": configurado,
+        "puede_conectar": puede,
     }
 
 

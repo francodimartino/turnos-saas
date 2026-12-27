@@ -224,21 +224,35 @@ async def test_quien_no_es_el_profesional_ni_gestiona_staff_no_conecta_a_otro(da
     assert google.pedidos == [] and await _integraciones(db_superuser, pa2) == []
 
 
-async def test_gestor_y_owner_conectan_y_desconectan_cualquiera_del_tenant(dashboard, escenario, db_superuser):
+async def test_el_gestor_no_conecta_ni_reemplaza_el_calendario_de_otro_y_el_owner_si(
+    dashboard, escenario, db_superuser
+):
     app, google = _app(dashboard)
     pa1, pa2 = escenario["prof"]["pa1"], escenario["prof"]["pa2"]
-    for quien, prof in (("gestor", pa2), ("owner", pa1)):
-        r = await http(app).post(f"/profesionales/{prof}/calendar/conexion", headers=_h(escenario, quien))
-        assert r.status_code == 200, r.text
-        r = await _volver_de_google(app, google, escenario, quien, escenario["a"], prof)
-        assert _resultado(r) == "ok"
-        assert len(await _integraciones(db_superuser, prof)) == 1
+    r = await http(app).post(f"/profesionales/{pa2}/calendar/conexion", headers=_h(escenario, "owner"))
+    assert r.status_code == 200, r.text
+    assert _resultado(await _volver_de_google(app, google, escenario, "owner", escenario["a"], pa2)) == "ok"
+    antes = await _integraciones(db_superuser, pa2)
+    assert len(antes) == 1
+    pedidos = len(google.pedidos)
 
-    r = await http(app).delete(f"/profesionales/{pa2}/calendar", headers=_h(escenario, "gestor"))
+    for prof in (pa1, pa2):
+        r = await http(app).post(f"/profesionales/{prof}/calendar/conexion", headers=_h(escenario, "gestor"))
+        assert r.status_code == 403 and r.json()["detail"]["codigo"] == "sin_permiso_calendar", r.text
+        r = await _volver_de_google(app, google, escenario, "gestor", escenario["a"], prof)
+        assert _resultado(r) == "sin_permiso"
+    assert len(google.pedidos) == pedidos
+    assert await _integraciones(db_superuser, pa2) == antes
+    assert await _integraciones(db_superuser, pa1) == []
+
+    r = await http(app).get(f"/profesionales/{pa2}/calendar", headers=_h(escenario, "gestor", escribe=False))
+    assert r.status_code == 200 and r.json()["puede_conectar"] is False
+    r = await http(app).get(f"/profesionales/{pa2}/calendar", headers=_h(escenario, "owner", escribe=False))
+    assert r.json()["puede_conectar"] is True
+
+    r = await http(app).delete(f"/profesionales/{pa2}/calendar", headers=_h(escenario, "owner"))
     assert r.status_code == 200 and r.json()["habia_conexion"] is True
     assert await _integraciones(db_superuser, pa2) == []
-    r = await http(app).delete(f"/profesionales/{pa1}/calendar", headers=_h(escenario, "owner"))
-    assert r.json()["habia_conexion"] is True
 
 
 # --- desconectar -------------------------------------------------------------------------------------------------

@@ -8,8 +8,8 @@ import { esUrlHttps, irAUrlExterna } from "../../compartido/navegacion";
 import { useCarga } from "../../compartido/useCarga";
 
 /**
- * Estado de la conexión de Google Calendar de un profesional y sus botones. El profesional vinculado a la sesión o
- * quien tiene `manage_staff` pueden usarlo: el backend decide y un 403 se muestra como mensaje.
+ * Estado de la conexión de Google Calendar de un profesional y sus botones. Conectarlo es solo del owner o del propio
+ * profesional (`puede_conectar`, lo decide el backend); quien tiene `manage_staff` ve el estado y puede desconectarlo.
  */
 export function PanelCalendar({ profesional }: { profesional: Profesional }) {
   const cargar = useCallback(() => estadoCalendar(profesional.id), [profesional.id]);
@@ -63,14 +63,17 @@ export function PanelCalendar({ profesional }: { profesional: Profesional }) {
             ) : (
               <p role="status">No conectado. Los turnos no se reflejan en su calendario.</p>
             )}
-            {!estado.google_configurado && !estado.conectado && (
+            {!estado.conectado && !estado.puede_conectar && (
+              <p>Para conectar este calendario, solo puede conectarlo el owner o el propio profesional.</p>
+            )}
+            {!estado.google_configurado && !estado.conectado && estado.puede_conectar && (
               <p>
                 La conexión con Google Calendar todavía no está disponible para este local. Avisá a soporte para que la
                 active.
               </p>
             )}
             <div className="acciones">
-              {!estado.conectado && (
+              {!estado.conectado && estado.puede_conectar && (
                 <button
                   type="button"
                   disabled={trabajando || !estado.google_configurado}
