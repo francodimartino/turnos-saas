@@ -296,7 +296,7 @@ select is((select string_agg(r, ',' order by r)  -- 24
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
                                'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, 'public.complete_notification_outbox(uuid, text, text, integer)', 'execute')),
-  'bot_service,dashboard_service', 'complete_notification_outbox: solo bot y dashboard');
+  'bot_service,dashboard_service,enviador', 'complete_notification_outbox: bot, dashboard y el enviador');
 select is_empty($q$select p.oid::regprocedure::text  -- 25
   from pg_proc p
   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
@@ -576,9 +576,9 @@ select is((select string_agg(r, ',' order by r)
             where has_function_privilege(r, 'public.cerrar_outbox_reclamado(uuid, integer, text, text, integer)', 'execute')),
   'enviador', 'cerrar_outbox_reclamado: solo el enviador');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'sent')::text$q$,
+  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'failed', 'tardio')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('uno@mail.test'))),
-  'false', 'el reclamo viejo no registra la entrega de un canal');
+  'false', 'el reclamo viejo no registra un fallo de canal');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
   $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000750001', 0, 'sent')::text$q$),
   'false', 'el reclamo viejo no cierra la fila');
@@ -600,9 +600,9 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 7
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('uno@mail.test'))),
   'false', 'una fila cerrada no admite más resultados');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 79
-  format($q$select public.registrar_entrega_outbox(%L, 0, 'tu:00000000-0000-0000-0000-0000000075b3:email', 'sent')::text$q$,
+  format($q$select public.registrar_entrega_outbox(%L, 7, 'tu:00000000-0000-0000-0000-0000000075b3:email', 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750003')),
-  'true', 'el aviso al negocio registra el resultado por miembro');
+  'true', 'el aviso al negocio registra el resultado por miembro, y un sent se acepta aunque el token sea viejo');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 80
   $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750003', 0,
        'tu:00000000-0000-0000-0000-0000000075b2:email', 'sent')::text$q$),

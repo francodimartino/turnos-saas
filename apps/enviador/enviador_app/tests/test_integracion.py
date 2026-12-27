@@ -279,18 +279,23 @@ async def test_la_instancia_que_perdio_el_arriendo_no_cierra_ni_registra_sobre_l
 
     # la instancia lenta despierta: ni registra el canal ni cierra la fila, y no cambia nada
     antes = await _fila(db_superuser, id_)
-    registrar = "select public.registrar_entrega_outbox($1, $2, $3, 'sent', null)"
+    registrar = "select public.registrar_entrega_outbox($1, $2, $3, $4, null)"
     cerrar = "select public.cerrar_outbox_reclamado($1, $2, $3, null, null)"
-    assert await en_tenant(lenta, registrar, id_, 1, clave) is False
+    assert await en_tenant(lenta, registrar, id_, 1, clave, "failed") is False
     assert await en_tenant(lenta, cerrar, id_, 1, "sent") is False
     assert await en_tenant(lenta, cerrar, id_, 1, "failed") is False
     despues = await _fila(db_superuser, id_)
     assert despues["status"] == "pending" and despues["entregas"] == antes["entregas"] == "{}"
     assert despues["attempts"] == 2
 
+    # un `sent` tardio si queda registrado (solo evita que la instancia vigente lo reenvie) y no cambia la fila
+    assert await en_tenant(lenta, registrar, id_, 1, clave, "sent") is True
+    tardia = await _fila(db_superuser, id_)
+    assert tardia["status"] == "pending" and tardia["attempts"] == 2 and tardia["entregas"].count('"sent"') == 1
+
     # quien tiene el reclamo vigente sí escribe; un token inventado (futuro) tampoco
     assert await en_tenant(activa, cerrar, id_, 3, "sent") is False
-    assert await en_tenant(activa, registrar, id_, 2, clave) is True
+    assert await en_tenant(activa, registrar, id_, 2, clave, "sent") is False  # ya figura entregado: no se pisa
     assert await en_tenant(activa, cerrar, id_, 2, "sent") is True
     assert (await _fila(db_superuser, id_))["status"] == "sent"
 

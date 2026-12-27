@@ -1386,3 +1386,16 @@ async def test_el_cierre_de_una_instancia_con_el_reclamo_vencido_no_cuenta_como_
     proc, _, _ = _procesador(m)
     assert (await _procesar(proc, f)).tipo == "cerrada"
     assert m.reclamos_usados[-1] == 2
+
+
+async def test_un_registro_de_entrega_que_la_base_rechaza_queda_en_el_log_y_no_corta_la_fila(caplog):
+    f = fila(TENANT, intentos=2)
+    m = _mundo((f, [telegram()]))
+    m.registro_rechazado = True
+    proc, tg, _ = _procesador(m)
+    with caplog.at_level(logging.WARNING):
+        salida = await _procesar(proc, f)
+    assert tg.chats == [CHAT] and salida.tipo in {"enviada", "cerrada"}
+    rechazos = [r for r in caplog.records if r.getMessage() == "entrega_no_registrada"]
+    assert len(rechazos) == 1
+    assert rechazos[0].estado == "sent" and rechazos[0].intento == 2 and rechazos[0].outbox_id == str(f["id"])

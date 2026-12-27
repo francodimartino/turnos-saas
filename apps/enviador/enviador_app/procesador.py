@@ -6,6 +6,15 @@ que ya salió. Antes de enviar se consultan las entregas ya registradas de la fi
 se registra con `registrar_entrega_outbox` justo después de salir, no al final de la fila: si el proceso muere a mitad
 de fila, el reintento solo repite lo que no quedó registrado.
 
+Token del reclamo: `claim_notification_outbox` suma uno a `attempts` en cada reclamo y lo devuelve. Cada cierre
+(`cerrar_outbox_reclamado`) y cada registro de un canal (`registrar_entrega_outbox`) lo lleva, y la base solo escribe
+si la fila sigue `pending` y ese número es el vigente: una instancia que perdió el arriendo no cierra ni reprograma la
+fila que otra reclamó después. Excepción deliberada: un `sent` se registra aunque el token sea viejo (solo evita que la
+instancia vigente reenvíe ese canal; no cambia el estado de la fila); un `failed` no. Un registro que la base rechaza
+se loguea (`entrega_no_registrada`). Límite: la instancia vencida no puede cortar los envíos que ya tiene en curso, así
+que, si la vigente alcanza a enviar el mismo canal antes de que aquella registre, el aviso puede salir dos veces
+(Telegram no tiene idempotencia). El cierre de una fila de Calendar no usa este token todavía.
+
 Cierre de la fila (varios canales por fila):
 - todos los canales salieron: `sent`;
 - algún canal falló por una causa transitoria (red, timeout, 429, 5xx, plazo agotado) y quedan reclamos
@@ -290,9 +299,22 @@ class ProcesadorOutbox:
     async def _registrar_entrega(self, fila: Any, clave: str, estado: str, codigo: str | None) -> bool:
         try:
             async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
-                return bool(
+                registrada = bool(
                     await conn.fetchval(_SQL_REGISTRAR_ENTREGA, fila["id"], fila["attempts"], clave, estado, codigo)
                 )
+            if not registrada:
+                # la fila ya no es nuestra (otra instancia la reclamó y el resultado era un fallo), ya se cerró o el
+                # canal ya figuraba entregado: queda constancia, porque un envío no registrado puede repetirse
+                log.warning(
+                    "entrega_no_registrada",
+                    extra={
+                        "tenant_id": str(fila["tenant_id"]),
+                        "outbox_id": str(fila["id"]),
+                        "estado": estado,
+                        "intento": fila["attempts"],
+                    },
+                )
+            return registrada
         except Exception as error:  # noqa: BLE001 - el envío ya ocurrió: el peor caso es un duplicado en el reintento
             log.warning(
                 "entrega_sin_registrar",

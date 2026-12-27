@@ -1,9 +1,8 @@
--- El enviador cierra una fila del outbox y registra la entrega de un canal solo si todavía tiene el reclamo (§6.4).
+-- El enviador cierra una fila del outbox y registra entregas solo con el token de su reclamo (§6.4).
 --
 -- Antes: `complete_notification_outbox` y `registrar_entrega_outbox` filtraban solo por `status = 'pending'`. Una
 -- instancia que se trababa más allá de su arriendo (pausa del recolector, VM congelada, base lenta) y despertaba
--- después de que otra reclamara la fila, la cerraba o le registraba entregas pisando a la nueva dueña, y el aviso
--- podía salir dos veces.
+-- después de que otra reclamara la fila, la cerraba o le registraba entregas pisando a la nueva dueña.
 --
 -- Ahora: cada reclamo de `claim_notification_outbox` suma uno a `attempts` y lo devuelve; ese número es el token del
 -- reclamo (crece con cada reclamo de la fila, así que el de una instancia que perdió el arriendo ya no coincide). El
@@ -15,11 +14,15 @@
 --    `where`. Devuelve `false` si la fila ya no es de quien la cierra. EXECUTE solo para `enviador`.
 --
 -- 2) registrar_entrega_outbox(p_id, p_reclamo, p_clave, p_estado, p_error)
---    Se recrea con el token (segundo parámetro). Solo la ejecuta el enviador, así que no hay otro llamador que
---    adaptar. EXECUTE solo para `enviador`.
+--    Sobrecarga nueva, con el token. Un `failed` exige el token vigente. Un `sent` NO: si una instancia que perdió el
+--    arriendo logró enviar igual, registrar que ese canal salió es lo único que evita que la instancia vigente lo
+--    reenvíe; no cambia el estado de la fila ni cierra nada. La fila tiene que seguir `pending`, la clave ser de un
+--    destinatario actual y el canal no estar ya `sent`. EXECUTE solo para `enviador`.
 --
--- 3) `complete_notification_outbox` sigue para quienes cierran sin haber reclamado (el bot y el dashboard cierran el
---    aviso que ellos mismos encolaron y enviaron); se le quita el EXECUTE al enviador, que ya no la necesita.
+-- Compatibilidad del deploy (dos pasos): esta migración solo agrega. `complete_notification_outbox` y la firma de
+-- cuatro argumentos de `registrar_entrega_outbox` siguen intactas y con su EXECUTE para `enviador`, así el enviador
+-- de la versión anterior sigue funcionando entre la migración y su redeploy. Una migración posterior, ya con el
+-- enviador nuevo corriendo, les quita ese EXECUTE y elimina la firma vieja.
 
 create function public.cerrar_outbox_reclamado(
   p_id uuid,
@@ -70,8 +73,6 @@ revoke all on function public.cerrar_outbox_reclamado(uuid, integer, text, text,
   from public, anon, authenticated, service_role;
 grant execute on function public.cerrar_outbox_reclamado(uuid, integer, text, text, integer) to enviador;
 
-drop function public.registrar_entrega_outbox(uuid, text, text, text);
-
 create function public.registrar_entrega_outbox(
   p_id uuid,
   p_reclamo integer,
@@ -109,7 +110,7 @@ begin
    where o.id = p_id
      and o.tenant_id = v_ctx
      and o.status = 'pending'
-     and o.attempts = p_reclamo
+     and (p_estado = 'sent' or o.attempts = p_reclamo)
      and exists (select 1 from public.outbox_destinatarios(o.tenant_id, o.id) d where d.clave = p_clave)
      and ((o.entregas -> p_clave) ->> 'estado') is distinct from 'sent';
   get diagnostics v_filas = row_count;
@@ -120,5 +121,3 @@ $$;
 revoke all on function public.registrar_entrega_outbox(uuid, integer, text, text, text)
   from public, anon, authenticated, service_role;
 grant execute on function public.registrar_entrega_outbox(uuid, integer, text, text, text) to enviador;
-
-revoke execute on function public.complete_notification_outbox(uuid, text, text, integer) from enviador;

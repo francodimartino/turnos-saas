@@ -89,7 +89,7 @@ insert into esperado values
   ('enqueue_notification_con_origen', 'bot_service'), ('enqueue_notification_con_origen', 'dashboard_service'),
   ('enqueue_notification_con_origen', 'web_reservas'),
   ('complete_notification_outbox', 'bot_service'), ('complete_notification_outbox', 'dashboard_service'),
-  ('cerrar_outbox_reclamado', 'enviador'),
+  ('complete_notification_outbox', 'enviador'), ('cerrar_outbox_reclamado', 'enviador'),
   ('claim_notification_outbox', 'enviador'),
   ('prune_notification_outbox', 'scheduler_job'),
   ('resolve_outbox_delivery', 'enviador'),

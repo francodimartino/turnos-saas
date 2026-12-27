@@ -186,7 +186,7 @@ async def test_un_canal_que_falla_no_repite_el_que_ya_salio(conectar_como, db_su
     entregas = await db_superuser.fetchval("select entregas::text from public.notification_outbox where id = $1", id_)
     assert "u-outbox" not in entregas and "it-outbox@mail.test" not in entregas
     # el reclamo subió el token a 1: el 0 de antes ya no escribe
-    assert await _en_tenant(emisor, tenant, registrar, id_, 0, claves["email"], "sent", None) is False
+    assert await _en_tenant(emisor, tenant, registrar, id_, 0, claves["email"], "failed", "viejo") is False
     assert await _en_tenant(emisor, tenant, "select public.cerrar_outbox_reclamado($1, 0, 'sent')", id_) is False
     assert await _en_tenant(emisor, tenant, registrar, id_, 1, claves["telegram"], "failed", "otra vez") is False
     assert await _en_tenant(emisor, tenant, registrar, id_, 1, claves["email"], "sent", None) is True

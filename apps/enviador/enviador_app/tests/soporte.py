@@ -104,6 +104,7 @@ class Mundo:
         self.cierres_perdidos = set()  # ids de filas que otro proceso ya cerró
         self.falla_resolver = False
         self.falla_registrar_entrega = None
+        self.registro_rechazado = False  # la base devuelve `false` al registrar: la fila ya no es de esta instancia
         self.reclamos_usados = []  # el token del reclamo (`attempts`) con que se cerró o se registró cada vez
         self.falla_registro_envio = None
         self.falla_cierre = None
@@ -237,6 +238,8 @@ class Conexion(TransaccionPorExecute):
                 raise self.m.falla_registrar_entrega
             id_, reclamo, clave, estado, error = args
             self.m.reclamos_usados.append(reclamo)
+            if self.m.registro_rechazado:
+                return False
             previo = self.m.entregas.get((id_, clave))
             if previo is not None and previo[0] == "sent":
                 return False
