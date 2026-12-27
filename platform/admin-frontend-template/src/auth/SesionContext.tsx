@@ -13,10 +13,10 @@ export type EstadoSesion =
 
 interface ValorSesion {
   estado: EstadoSesion;
-  /** Paso de MFA pendiente tras el login (solo en memoria: al recargar se vuelve a iniciar sesión). */
+  /** Paso de MFA pendiente tras el login (solo en memoria). */
   pasoMfa: PasoMfa | null;
   definirPasoMfa: (paso: PasoMfa | null) => void;
-  /** Factor TOTP de esta sesión, solo en memoria: sirve para volver a verificar un código en las acciones críticas. */
+  /** Factor TOTP de la cuenta (lo trae `/auth/sesion` al cargar o recargar): sirve para verificar un código en las acciones críticas. */
   factorMfaId: string | null;
   recordarFactorMfa: (factorId: string) => void;
   /** Vuelve a consultar al backend quién es el usuario. Devuelve la sesión o null si no hay una válida. */
@@ -41,28 +41,34 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     definirPaso(paso);
   }, []);
 
+  /** Guarda la sesión y, si el backend trae el factor TOTP, lo recuerda (así sobrevive a recargar la página). */
+  const aplicarSesion = useCallback((sesion: Sesion) => {
+    if (sesion.factorMfaId !== null) recordarFactorMfa(sesion.factorMfaId);
+    setEstado({ estado: "activa", sesion });
+  }, []);
+
   const recargar = useCallback(async (): Promise<Sesion | null> => {
     try {
       const sesion = await obtenerSesion();
-      setEstado({ estado: "activa", sesion });
+      aplicarSesion(sesion);
       return sesion;
     } catch (e) {
       setEstado(estadoDeError(e));
       return null;
     }
-  }, []);
+  }, [aplicarSesion]);
 
   useEffect(() => {
     // Carga inicial: el estado se actualiza cuando responde el backend (en el callback, no dentro del efecto).
     let vigente = true;
     obtenerSesion().then(
-      (sesion) => vigente && setEstado({ estado: "activa", sesion }),
+      (sesion) => vigente && aplicarSesion(sesion),
       (e: unknown) => vigente && setEstado(estadoDeError(e)),
     );
     return () => {
       vigente = false;
     };
-  }, []);
+  }, [aplicarSesion]);
 
   useEffect(
     // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.

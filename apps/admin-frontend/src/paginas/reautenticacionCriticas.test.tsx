@@ -7,7 +7,11 @@ import { Settings } from "./Settings";
 import { SeccionSlug } from "./tenants/SeccionSlug";
 import { SeccionTelegram } from "./tenants/SeccionTelegram";
 
-const sesion = vi.hoisted(() => ({ factorMfaId: "factor-1" as string | null, salir: vi.fn() }));
+const sesion = vi.hoisted(() => ({
+  factorMfaId: "factor-1" as string | null,
+  salir: vi.fn(),
+  estado: { estado: "activa" } as { estado: string },
+}));
 vi.mock("../auth/SesionContext", () => ({ useSesion: () => sesion }));
 
 const REAUTENTICACION = {
@@ -15,7 +19,7 @@ const REAUTENTICACION = {
   cuerpo: { detail: { codigo: "reautenticacion_requerida", mensaje: "Hace falta verificar un código TOTP" } },
 };
 const OK_MFA = { cuerpo: { expira_en: 3600, siguiente_paso: "listo" } };
-const CODIGO_MAL = { status: 401, cuerpo: { detail: { codigo: "codigo_invalido", mensaje: "El código es incorrecto" } } };
+const CODIGO_MAL = { status: 401, cuerpo: { detail: { codigo: "codigo_mfa_invalido", mensaje: "El código es incorrecto" } } };
 const VERIFICAR = "POST /auth/mfa/verificar";
 
 beforeEach(() => {
@@ -76,6 +80,7 @@ describe("cambio de slug con reautenticación", () => {
     await screen.findByText(/código/i, { selector: "#error-reautenticacion" });
     expect(b.cuantas(RUTA)).toBe(1);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Slug nuevo/)).toHaveValue("ana-nueva");
   });
 
   it("cancelar el diálogo no cambia nada y deja lo escrito", async () => {
@@ -129,6 +134,7 @@ describe("credencial del bot con reautenticación", () => {
     await screen.findByText(/código/i, { selector: "#error-reautenticacion" });
     expect(b.cuantas(RUTA)).toBe(1);
     expect(screen.queryByText(/Credencial guardada/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Token del bot/)).toHaveValue(TOKEN);
   });
 
   it("cancelar el diálogo no guarda y conserva el token escrito", async () => {
@@ -189,6 +195,7 @@ describe("configuración de plataforma con reautenticación", () => {
     await screen.findByText(/código/i, { selector: "#error-reautenticacion" });
     expect(b.cuantas(PUT)).toBe(1);
     expect(screen.queryByText(/Guardado:/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Período de gracia/)).toHaveValue("120");
   });
 
   it("cancelar el diálogo no guarda y deja el valor escrito", async () => {
