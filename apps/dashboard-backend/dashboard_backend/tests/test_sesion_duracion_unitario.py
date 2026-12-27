@@ -173,7 +173,7 @@ async def test_la_marca_de_otra_clave_u_otro_backend_o_sin_firma_no_vale(quien):
 
 
 _ENTORNO = {
-    "DASHBOARD_DATABASE_URL": "postgresql://x@localhost/db?sslmode=require",
+    "DASHBOARD_DATABASE_URL": f"postgresql://x@localhost/db?sslmode=verify-full&sslrootcert={__file__}",
     "SUPABASE_URL": "https://p.supabase.test",
     "SUPABASE_ANON_KEY": secrets.token_urlsafe(8),
     "DASHBOARD_ORIGIN": "https://panel.ejemplo.test",
