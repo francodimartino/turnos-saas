@@ -52,11 +52,24 @@ def test_passwords_de_roles_desde_entorno(setup):
     assert setup.passwords_desde_entorno(env) == {"bot_service": valor}
 
 
-def test_conexion_fallida_no_filtra_la_url(setup, capsys):
+def test_conexion_fallida_no_filtra_la_url(setup, capsys, tmp_path):
     secreto = secrets.token_urlsafe(12)
-    rc = setup.main(
-        ["--email", "a@b.c"], env={"SETUP_DATABASE_URL": f"postgresql://postgres:{secreto}@127.0.0.1:1/postgres"}
-    )
+    ca = tmp_path / "ca.crt"
+    ca.write_text("certificado")
+    url = f"postgresql://postgres:{secreto}@127.0.0.1:1/postgres?sslmode=verify-full&sslrootcert={ca.as_posix()}"
+    rc = setup.main(["--email", "a@b.c"], env={"SETUP_DATABASE_URL": url})
     capturado = capsys.readouterr()
     assert rc == 1
+    assert secreto not in capturado.out + capturado.err
+
+
+@pytest.mark.parametrize("sufijo", ["", "?sslmode=require", "?sslmode=verify-full"])
+def test_sin_tls_verificado_no_conecta(setup, capsys, sufijo):
+    secreto = secrets.token_urlsafe(12)
+    url = f"postgresql://postgres:{secreto}@127.0.0.1:1/postgres{sufijo}"
+    rc = setup.main(["--email", "a@b.c"], env={"SETUP_DATABASE_URL": url})
+    capturado = capsys.readouterr()
+    assert rc == 1
+    assert "SETUP_DATABASE_URL" in capturado.err and "verify-full" in capturado.err
+    assert "No se pudo conectar" not in capturado.err
     assert secreto not in capturado.out + capturado.err

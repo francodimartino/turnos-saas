@@ -106,6 +106,12 @@ Antes del primer deploy:
    `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`. La ruta es relativa a la raíz del repo, que es donde corren
    los servicios y los Cron Jobs.
 
+Los scripts operativos que se conectan a la base real (`scripts/setup_proyecto.py` con `SETUP_DATABASE_URL`,
+`scripts/reaplicar_borrados.py` con sus variables de conexión) exigen lo mismo desde cualquier máquina: URL con
+`sslmode=verify-full` y `sslrootcert=<ruta al certificado>`, que debe existir. Sin eso no abren la conexión. El backup
+(`BACKUP_DATABASE_URL`, `pg_dump`) también: `backup-base.sh` aborta si la URL no trae `sslmode=verify-full` y un
+`sslrootcert` existente; en el workflow, la ruta relativa `config/supabase-ca.crt` apunta al archivo del repo.
+
 Si el certificado rota (Supabase avisa con anticipación), se reemplaza el archivo y se redespliega.
 
 En desarrollo y en los tests siguen valiendo `require`, `verify-ca` y `verify-full` sin `sslrootcert`. La única excepción
@@ -524,8 +530,13 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   aparece en `agendemos.ar/<slug>` sin que se haya visto su nombre y su slug; la lista de slugs reservados es la segunda
   barrera, no la primera.
 - [ ] Solo los puertos previstos abiertos: de cara a internet, 443 (y 80 solo para redirigir a HTTPS) a través de
-  Cloudflare; el origen y la base no exponen otros puertos que no hagan falta (restricciones de red del proyecto de
-  Supabase). Comprobar con un escaneo de puertos al dominio.
+  Cloudflare. Comprobar con un escaneo de puertos al dominio.
+- [ ] **Obligatorio**: en Supabase (Project Settings > Database) activar "Enforce SSL on incoming connections" y las
+  *Network Restrictions* con las IP de salida de Render (región Virginia) y la IP desde donde corre el backup (o un
+  runner con IP fija). El *project ref* es público (está en la CSP de los frontends), así que sin esto el pooler acepta
+  conexiones de cualquier IP y en claro. Comprobar con una captura del panel y con una conexión desde una IP ajena
+  (`psql "host=<pooler> sslmode=require user=x"`), que tiene que rechazarse por red; y otra con `sslmode=disable`, que
+  tiene que rechazarse por SSL.
 
 **Frontends (Vercel)**
 
@@ -818,7 +829,7 @@ credenciales de integraciones se vuelven a cargar y la clave HMAC se regenera co
 
 | Secret | Qué es |
 |---|---|
-| `BACKUP_DATABASE_URL` | Conexión a la base para el dump: pooler de Supabase en **modo sesión** (puerto 5432, usuario `postgres.<ref>`; los runners de GitHub no tienen IPv6, así que la conexión directa no sirve). Conviene un rol de solo lectura con acceso a todas las tablas de `public`, o `postgres` si no hay otro. No usar el pooler en modo transacción (6543): `pg_dump` falla ahí |
+| `BACKUP_DATABASE_URL` | Conexión a la base para el dump: pooler de Supabase en **modo sesión** (puerto 5432, usuario `postgres.<ref>`; los runners de GitHub no tienen IPv6, así que la conexión directa no sirve). Conviene un rol de solo lectura con acceso a todas las tablas de `public`, o `postgres` si no hay otro. La URL lleva `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt` (sin eso el backup aborta). No usar el pooler en modo transacción (6543): `pg_dump` falla ahí |
 | `BACKUP_AGE_PUBLIC_KEY` | Clave **pública** de age (`age1...`). La privada la guarda solo quien restaura, fuera del repo y de GitHub; el script rechaza cualquier valor que no empiece con `age1` |
 | `BACKUP_BUCKET` | Nombre del bucket de R2 |
 | `BACKUP_ENDPOINT` | Endpoint S3 de la cuenta: `https://<id-de-cuenta>.r2.cloudflarestorage.com` |

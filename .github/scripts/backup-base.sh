@@ -30,6 +30,17 @@ case "$BACKUP_AGE_PUBLIC_KEY" in
   *) echo "::error::BACKUP_AGE_PUBLIC_KEY no es una clave publica age (debe empezar con age1)." >&2; exit 1 ;;
 esac
 
+# TLS con verificacion del certificado: sin esto la contrasena y el dump podrian viajar en claro o con un servidor falso.
+case "$BACKUP_DATABASE_URL" in
+  *sslmode=verify-full*) ;;
+  *) echo "::error::BACKUP_DATABASE_URL debe llevar sslmode=verify-full (y sslrootcert con la CA de Supabase)." >&2; exit 1 ;;
+esac
+raiz_ca="$(printf '%s' "$BACKUP_DATABASE_URL" | sed -n 's/.*[?&]sslrootcert=\([^&]*\).*/\1/p')"
+if [ -z "$raiz_ca" ] || [ ! -f "$raiz_ca" ]; then
+  echo "::error::BACKUP_DATABASE_URL debe llevar sslrootcert=<archivo existente con la CA de Supabase>." >&2
+  exit 1
+fi
+
 PREFIJO="${BACKUP_PREFIJO:-turnos-saas}"
 TMP="${BACKUP_TMP:-$(mktemp -d)}"
 mkdir -p "$TMP"

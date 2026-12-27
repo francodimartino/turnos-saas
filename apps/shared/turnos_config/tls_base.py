@@ -57,15 +57,18 @@ def _verifica_certificado(dsn: str) -> bool:
     return datos["sslmode"] == "verify-full" and bool(ruta) and Path(ruta).is_file()
 
 
-def exigir_tls_en_dsn(dsn: str, nombre: str, entorno: Mapping[str, str]) -> str:
-    """Devuelve `dsn` si exige TLS (o si rige la excepción de desarrollo); si no, `ConfigInvalida` sin la URL."""
+def exigir_tls_en_dsn(dsn: str, nombre: str, entorno: Mapping[str, str], *, verificar_certificado: bool = False) -> str:
+    """Devuelve `dsn` si exige TLS (o si rige la excepción de desarrollo); si no, `ConfigInvalida` sin la URL.
+
+    En producción siempre se verifica el certificado; `verificar_certificado=True` lo exige también fuera de ella
+    (los scripts operativos apuntan siempre a la base real)."""
     if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and es_produccion(entorno):
         raise ConfigInvalida(f"{VARIABLE_EXCEPCION} no se admite en producción: {nombre} debe usar sslmode=require")
-    if (entorno.get(VARIABLE_EXCEPCION) or "") == "1":
+    if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and not verificar_certificado:
         return dsn
     if not _exige_tls(dsn):
         raise ConfigInvalida(f"{nombre} debe exigir TLS: agregá sslmode=require (o verify-full) a la URL de la base")
-    if es_produccion(entorno) and not _verifica_certificado(dsn):
+    if (verificar_certificado or es_produccion(entorno)) and not _verifica_certificado(dsn):
         raise ConfigInvalida(
             f"{nombre} debe verificar el certificado en producción: usá sslmode=verify-full y "
             "sslrootcert=<ruta a la CA de Supabase, que debe existir>"
