@@ -661,7 +661,8 @@ def test_el_monitor_externo_cubre_a_todo_servicio_web_y_ninguno_es_free():
 def test_el_chequeo_de_monitoreo_detecta_una_doc_incoherente():
     doc = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
     # Un servicio Starter queda afuera del monitor del checklist.
-    sin_admin = doc.replace("dashboard-backend, admin-backend, web-backend y enviador). Probado", "dashboard-backend, web-backend y enviador). Probado")
+    completo = "dashboard-backend, admin-backend, web-backend y enviador). Probado"
+    sin_admin = doc.replace(completo, completo.replace("admin-backend, ", ""))
     assert sin_admin != doc and _revisar_monitoreo(sin_admin)
 
 
