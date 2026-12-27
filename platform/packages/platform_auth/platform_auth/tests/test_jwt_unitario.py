@@ -1,5 +1,6 @@
 """Verificación de JWT de Supabase Auth: firma, expiración, audiencia y claims (§3.4). Tokens firmados en el test."""
 
+import json
 import secrets
 import time
 import uuid
@@ -322,8 +323,10 @@ def test_produccion_iss_correcto_pasa():
 @pytest.mark.parametrize("iss", [None, "", [], {}, 7, [EMISOR]])
 def test_produccion_iss_con_forma_rara_es_401(iss):
     v = _verificador_con_emisor()
+    # PyJWT se niega a codificar un `iss` que no es texto: el token se firma a mano, como lo haría un atacante.
+    token = jwt.PyJWS().encode(json.dumps(_claims(iss=iss)).encode(), SECRETO, algorithm="HS256")
     with pytest.raises(NoAutenticado):
-        v.verificar(jwt.encode(_claims(iss=iss), SECRETO, algorithm="HS256"))
+        v.verificar(token)
 
 
 @pytest.mark.parametrize("role", ["service_role", "anon", "supabase_admin", "", None, 1, ["authenticated"], ...])
