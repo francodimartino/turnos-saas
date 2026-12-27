@@ -251,20 +251,33 @@ describe("reautenticar tras recargar la página", () => {
     });
   });
 
-  it("la sesión se pierde mientras se verifica el código: se cancela, sin diálogo y sin repetir la acción", async () => {
-    instalarBackend({
+  it("la sesión se pierde con la verificación en curso: se cancela, sin diálogo y sin repetir la acción", async () => {
+    const backend = instalarBackend({
       "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })],
       "GET /settings": [{ status: 401 }],
       "POST /auth/refrescar": [{ status: 401 }],
       "POST /auth/mfa/verificar": () => ({ cuerpo: { expira_en: 3600, siguiente_paso: "listo" } }),
     });
+    // La respuesta de verificar queda retenida hasta que el test la libera.
+    let liberar: () => void = () => undefined;
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", async (e: RequestInfo | URL, init?: RequestInit) => {
+      if (String(e).includes("/auth/mfa/verificar")) await new Promise<void>((r) => (liberar = r));
+      return base(e, init);
+    });
     const accion = vi.fn().mockRejectedValue(pideTotp());
     const usuario = userEvent.setup();
     await usuario.click(await montarTrasRecarga(accion));
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+    await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Verificando…" })).toBeDisabled());
     await solicitar("/settings").catch(() => undefined);
+    await waitFor(() => expect(screen.getByTestId("estado-sesion")).toHaveTextContent("anonima"));
+    await act(async () => liberar());
     await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+    expect(backend.cuantas("POST /auth/mfa/verificar")).toBe(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.querySelector(".dialogo-fondo")).toBeNull();
     expect(accion).toHaveBeenCalledTimes(1);
   });
 });
