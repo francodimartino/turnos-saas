@@ -36,8 +36,9 @@ Variables:
   REAUTENTICACION_TOTP_SEG antigüedad máxima, en segundos, del último código TOTP verificado para las acciones
                            críticas del panel (defecto 300; de 30 a 1800). Pasada la ventana responden 403
                            `reautenticacion_requerida` hasta volver a verificar un código en `/auth/mfa/verificar`.
-  TURNSTILE_SECRET_KEY     secret de Cloudflare Turnstile; vacío (defecto) = captcha apagado. Con valor, el login
-                           exige `turnstile_token` válido.
+  TURNSTILE_SECRET_KEY     secret de Cloudflare Turnstile. Obligatoria en producción (sin ella no arranca); fuera de
+                           producción, vacía = captcha apagado. Con valor, el login exige `turnstile_token` válido
+                           y en producción también que el hostname sea el de `ADMIN_ORIGIN`.
 
 `SUPABASE_SERVICE_ROLE_KEY` NO se lee acá: solo la usa `platform_auth.SupabaseAuthAdmin` (Auth Admin API,
 invitaciones), construido en `main.py`, y no se guarda en `Config` para que no llegue a logs ni a reprs.
@@ -54,6 +55,7 @@ from turnos_config import (
     booleano,
     clave_de_actividad,
     clave_de_eventos,
+    config_turnstile,
     encabezado_ip,
     entero,
     entero_o_none,
@@ -103,6 +105,7 @@ class Config:
     refresco_limite_ip: int = 60
     reautenticacion_totp_seg: int = REAUTENTICACION_TOTP_DEFECTO_SEG
     turnstile_secret_key: str = field(default="", repr=False)
+    turnstile_hostname: str = ""
     config_ip: ConfigIp = ConfigIp()
     origen: ConfigOrigen = ConfigOrigen()
 
@@ -132,6 +135,7 @@ class Config:
         cookie_samesite = samesite(entorno)
         origen_cf = ConfigOrigen.desde_entorno(entorno)
         config_ip = _config_ip(entorno, origen_cf)
+        turnstile_secret, turnstile_hostname = config_turnstile(entorno, "TURNSTILE_SECRET_KEY", origen)
 
         return cls(
             database_url=database_url,
@@ -153,7 +157,8 @@ class Config:
             login_ventana_seg=entero(entorno.get("LOGIN_VENTANA_SEG"), "LOGIN_VENTANA_SEG", 900),
             refresco_limite_ip=entero(entorno.get("LOGIN_LIMITE_REFRESCO"), "LOGIN_LIMITE_REFRESCO", 60),
             reautenticacion_totp_seg=_ventana_reautenticacion(entorno.get("REAUTENTICACION_TOTP_SEG")),
-            turnstile_secret_key=texto_opcional(entorno, "TURNSTILE_SECRET_KEY"),
+            turnstile_secret_key=turnstile_secret,
+            turnstile_hostname=turnstile_hostname,
             config_ip=config_ip,
             origen=origen_cf,
         )
