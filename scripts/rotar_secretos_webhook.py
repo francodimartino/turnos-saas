@@ -3,7 +3,8 @@
 El bot rechaza con 401 un `webhook_secret` de menos de 64 caracteres (`turnos_bot.webhook`), y la carga del panel solo
 acepta de 64 a 256 (`platform_admin.integraciones`). Un negocio cargado antes de ese mínimo quedó con un secreto corto
 guardado y su bot no recibe nada. Este script lo corrige: genera un secreto nuevo, lo guarda en el Vault con la misma
-función que usa el panel (`store_tenant_integration`, vía `platform_secrets`) y vuelve a registrar el webhook en
+función que usa el panel (`store_tenant_integration`, vía `platform_secrets`; la base separa el secreto del webhook
+del token) y vuelve a registrar el webhook en
 Telegram con `setWebhook`, para que Telegram mande el secreto nuevo.
 
 Por defecto SIMULA: lista cada negocio afectado con el largo de su secreto (nunca el secreto ni el token) y no
@@ -24,8 +25,8 @@ próxima corrida lo reintenta. Un negocio que falla no frena a los demás.
 Conexiones (variables de entorno; nunca por argumento), cada una con el rol de login de mínimo permiso:
 
 - `ROTAR_WEBHOOK_ADMIN_URL`: rol `platform_admin`. Lista las integraciones y guarda el secreto nuevo.
-- `ROTAR_WEBHOOK_BOT_URL`: rol `bot_service`. Lee el secreto vigente de cada negocio, con ese negocio en contexto
-  (`platform_admin` no tiene permiso sobre la lectura de secretos).
+- `ROTAR_WEBHOOK_BOT_URL`: rol `bot_service`. Lee el token y el secreto vigente de cada negocio, con ese negocio en
+  contexto (`platform_admin` no tiene permiso sobre la lectura de secretos; el secreto del webhook solo lo lee el bot).
 
 Salida: un resumen JSON en stdout con las cantidades y, por negocio, id, largo anterior, estado y motivo. Jamás
 imprime ni registra el secreto anterior, el nuevo ni el token del bot. Código de salida: 0 sin fallas, 1 si algún
@@ -273,12 +274,28 @@ async def listar_integraciones(pool_admin: Any) -> list[Integracion]:
 
 
 def lector_de_credencial(pool_bot: Any) -> LectorCredencial:
-    """Lee el secret de la integración con el negocio en contexto (rol `bot_service`)."""
+    """Lee el token y el secreto del webhook de la integración, con el negocio en contexto (rol `bot_service`).
+
+    Se guardan por separado (`get_integration_secret` da `{bot_token}`; `get_integration_webhook_secret`, el secreto):
+    acá se juntan en memoria con la forma que espera `Credencial`, y se vuelven a separar al guardar.
+    """
 
     async def leer(integracion: Integracion) -> Credencial | None:
         async with tenant_tx(pool_bot, integracion.tenant_id) as conn:
-            secreto = await crear_almacen(conn).obtener(integracion.integration_id)
-        return credencial_desde_texto(None if secreto is None else secreto.revelar())
+            almacen = crear_almacen(conn)
+            secreto = await almacen.obtener(integracion.integration_id)
+            webhook = await almacen.obtener_secreto_webhook(integracion.integration_id)
+        texto = None if secreto is None else secreto.revelar()
+        if texto is not None:
+            try:
+                datos = json.loads(texto)
+            except ValueError:
+                datos = None
+            if isinstance(datos, dict):
+                # Sin secreto guardado queda vacío: se rota, igual que uno corto.
+                datos["webhook_secret"] = "" if webhook is None else webhook.revelar()
+                texto = json.dumps(datos)
+        return credencial_desde_texto(texto)
 
     return leer
 

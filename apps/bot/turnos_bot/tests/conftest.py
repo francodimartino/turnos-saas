@@ -15,6 +15,7 @@ def etiqueta(sql: str) -> str:
     reglas = [
         ("resolve_inbound_tenant", "resolver_tenant"),
         ("set_config('app.current_tenant_id'", "contexto_tenant"),
+        ("get_integration_webhook_secret", "leer_secret_webhook"),
         ("get_integration_secret", "leer_secret"),
         ("insert into public.inbound_messages", "dedup"),
         ("delete from public.bot_sessions", "sesion_descartar_o_borrar"),
@@ -29,6 +30,20 @@ def etiqueta(sql: str) -> str:
         if trozo in s:
             return nombre
     return s
+
+
+def _separar(secret_json: str | None) -> tuple[str | None, str | None]:
+    """`(JSON del token sin webhook_secret, webhook_secret)` de un secret con la forma vieja `{bot_token, webhook_secret}`."""
+    if secret_json is None:
+        return None, None
+    try:
+        datos = json.loads(secret_json)
+    except ValueError:
+        return secret_json, None
+    if not isinstance(datos, dict):
+        return secret_json, None
+    webhook = datos.pop("webhook_secret", None)
+    return json.dumps(datos), webhook if isinstance(webhook, str) else None
 
 
 class ConnFalsa(TransaccionPorExecute):
@@ -65,6 +80,8 @@ class ConnFalsa(TransaccionPorExecute):
 
     async def fetchval(self, sql: str, *args):
         self.pool.eventos.append(etiqueta(sql))
+        if "get_integration_webhook_secret" in sql:
+            return self.pool.webhook_secret
         if "get_integration_secret" in sql:
             return self.pool.secret
         if "enqueue_notification" in sql:
@@ -110,7 +127,8 @@ class PoolFalso:
     def __init__(self, tenant_id, secret_json: str | None) -> None:
         self.tenant_id = tenant_id  # None = el webhook_key no resuelve a ningún tenant activo
         self.integration_id = uuid.uuid4()
-        self.secret = secret_json
+        # Como la base: el token y el secreto del webhook se guardan y se leen por separado.
+        self.secret, self.webhook_secret = _separar(secret_json)
         self.eventos: list[str] = []
         self.marcas: set[str] = set()
         self.sesiones: dict[str, dict] = {}

@@ -142,7 +142,8 @@ definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arran
 | `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 
 El token del bot de Telegram y el `webhook_secret` de cada tenant **no son variables de entorno**: viven cifrados en
-el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su rol.
+el Vault de Supabase (se cargan desde el panel admin; cada uno en su propio secret) y el bot los lee con su rol: el
+`webhook_secret` solo lo puede leer el bot.
 
 ### turnos-dashboard-backend
 

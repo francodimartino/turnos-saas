@@ -12,7 +12,7 @@ select plan(14);
 create temp table definer_esperadas (fn text primary key);
 insert into definer_esperadas values
   ('custom_access_token_hook'), ('write_audit_log'), ('audit_log_append'),
-  ('resolve_inbound_tenant'), ('find_integration'), ('get_integration_secret'),
+  ('resolve_inbound_tenant'), ('find_integration'), ('get_integration_secret'), ('get_integration_webhook_secret'),
   ('store_tenant_integration'), ('store_professional_integration'), ('delete_professional_integration'),
   ('pseudonymize_channel_user'), ('find_dormant_end_customer'), ('anonymize_end_customer'),
   ('record_notification_attempt'), ('consume_oauth_state_nonce'),
@@ -61,6 +61,7 @@ insert into esperado values
   ('get_integration_secret', 'bot_service'), ('get_integration_secret', 'dashboard_service'),
   ('get_integration_secret', 'purge_job'),
   ('get_integration_secret', 'enviador'),
+  ('get_integration_webhook_secret', 'bot_service'),
   ('store_tenant_integration', 'platform_admin'),
   ('store_professional_integration', 'dashboard_service'),
   ('delete_professional_integration', 'dashboard_service'),
