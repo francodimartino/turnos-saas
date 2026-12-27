@@ -242,7 +242,7 @@ insert into casos (descr, esperado, real) values
   ('dashboard_service no puede UPDATE tenants set name', 'err 42501 permission denied%',
     pg_temp.ejecutar('dashboard_service', 'A', $q$update public.tenants set name = 'x' where id = '{A}'$q$)),
   ('dashboard_service no inserta tenants', 'err 42501 permission denied%',
-    pg_temp.ejecutar('dashboard_service', 'A', $q$insert into public.tenants (name, slug) values ('n', 'n')$q$)),
+    pg_temp.ejecutar('dashboard_service', 'A', $q$insert into public.tenants (name, slug) values ('n', 'nnn')$q$)),
   ('dashboard_service no borra tenants', 'err 42501 permission denied%',
     pg_temp.ejecutar('dashboard_service', 'A', 'delete from public.tenants')),
   ('dashboard_service sin contexto de tenant no ve nada (GUC vacío)', '0',

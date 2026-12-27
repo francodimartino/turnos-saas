@@ -267,6 +267,14 @@ async def test_alta_rechaza_slugs_con_formato_o_largo_invalido_sin_tocar_la_base
     assert pool.usadas == [] and cliente.invitados == []
 
 
+@pytest.mark.parametrize("nombre", ["Neg\x00ocio", "\x00", "Negocio\x00"])
+async def test_alta_rechaza_un_nombre_con_caracter_nul_sin_tocar_la_base_ni_invitar(nombre):
+    pool, cliente = PoolFalso(), ClienteAuthFalso()
+    with pytest.raises(DatosTenantInvalidos):
+        await create_tenant(pool, cliente, {"name": nombre, "slug": "abc"}, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+    assert pool.usadas == [] and cliente.invitados == []
+
+
 @pytest.mark.parametrize("slug", ["abc", "a" * 40, "mi-negocio-2", "123"])
 def test_el_validador_acepta_los_bordes_validos_del_slug(slug):
     assert validar_slug(slug) == slug

@@ -121,6 +121,8 @@ def _validar_alta(tenant_data: Any, owner_email: Any) -> tuple[str, str, dict]:
     nombre = tenant_data.get("name")
     if not isinstance(nombre, str) or not nombre.strip():
         raise DatosTenantInvalidos("name es obligatorio")
+    if "\x00" in nombre:  # Postgres no guarda NUL en un text: sin esto sería un 500
+        raise DatosTenantInvalidos("name tiene caracteres no permitidos")
     slug = tenant_data.get("slug")
     slug = validar_slug(slug)  # SlugInvalido / SlugReservado son DatosTenantInvalidos
     settings = tenant_data.get("settings", {})
