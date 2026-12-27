@@ -27,7 +27,7 @@ from platform_audit import registrar
 from platform_auth import ErrorAuth, VerificadorJWT, listar_permisos_vivos
 from platform_tenancy import tenant_tx
 from pydantic import BaseModel, ConfigDict, Field
-from turnos_http import http_desde_error_auth
+from turnos_http import http_desde_error_auth, respuesta_error
 from turnos_proteccion_login import LimitadorIntentos, VerificadorTurnstile
 from turnos_sesion import ServiciosAuth
 from turnos_sesion.contrasenas import cumple_la_politica
@@ -41,8 +41,15 @@ from turnos_sesion.rutas_auth import (
     servicios_de,
     siguiente_paso,
 )
-from turnos_supabase_proxy import ClienteSupabaseAuth, ContrasenaDebil, CredencialesInvalidas, ErrorSupabaseAuth
+from turnos_supabase_proxy import (
+    AuthNoDisponible,
+    ClienteSupabaseAuth,
+    ContrasenaDebil,
+    CredencialesInvalidas,
+    ErrorSupabaseAuth,
+)
 
+from dashboard_backend import eventos as eventos_dashboard
 from dashboard_backend.config import Config
 from dashboard_backend.dependencias import DependenciasDashboard, dependencias_de
 
@@ -70,7 +77,28 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
     # sin tocar a Supabase y la invitación sigue sirviendo.
     if not cumple_la_politica(datos.password):
         raise ContrasenaDebil()
-    tokens = await s.cliente.aceptar_invitacion(datos.token_hash, datos.password)
+    # Si un intento anterior canjeó el enlace pero no pudo definir la contraseña, esa sesión quedó guardada: se
+    # reintenta con ella en vez de pedir otro enlace.
+    tokens = s.cookies.invitacion_pendiente(request.cookies.get(s.cookies.invitacion))
+    if tokens is None:
+        tokens = await s.cliente.canjear_invitacion(datos.token_hash)
+    try:
+        await s.cliente.definir_contrasena_inicial(tokens.access_token, datos.password)
+    except (ContrasenaDebil, AuthNoDisponible) as e:
+        # El enlace ya se gastó: se guarda la sesión canjeada (cookie corta y firmada) para que la persona pueda
+        # volver a mandar la contraseña.
+        _log.warning("invitacion_contrasena_no_definida", extra={"codigo_error": e.codigo})
+        if isinstance(e, AuthNoDisponible):
+            eventos_dashboard.fallo_integracion(None, "supabase_auth", "no_disponible")
+        error = respuesta_error(e.status_http, e.codigo, e.mensaje)
+        s.cookies.poner_invitacion_pendiente(error, tokens)
+        return error
+    except ErrorSupabaseAuth as e:
+        # La sesión guardada ya no sirve (venció o la rechazaron): se borra y se responde el error de siempre.
+        error = respuesta_error(e.status_http, e.codigo, e.mensaje)
+        s.cookies.borrar_invitacion_pendiente(error)
+        return error
+    s.cookies.borrar_invitacion_pendiente(respuesta)
     cuerpo = {**siguiente_paso(request, tokens), "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
     await auditar_con_tokens(request, "auth_invitation_accepted", tokens)

@@ -45,6 +45,8 @@ class ConnStaff(ConnFalsa):
         return [x for x in self.sentencias() if x.lstrip().lower().startswith(("update", "delete", "insert"))]
 
     async def fetchrow(self, sql, *args):
+        if "from public.tenants t" in sql:  # la sesión viva: el `is_owner` del estado que configuró el test
+            return {**self.estado_tenant, "is_owner": self.estado_staff["is_owner"]}
         if sql == s.SQL_OBJETIVO:
             self.ejecutado.append((sql, args))
             return self.staff.get(args[1])
@@ -139,7 +141,7 @@ def auth_admin_http(auth_user_id: uuid.UUID, estado: int = 200, peticiones: list
     )
 
 
-def app_staff(*, pool=None, cliente_admin=None):
+def app_staff(*, pool=None, cliente_admin=None, cliente_email=None):
     """App con el pool falso (o el real, si se pasa `pool`). Devuelve `(app, conn)`."""
     conn = None
     if pool is None:
@@ -152,6 +154,23 @@ def app_staff(*, pool=None, cliente_admin=None):
         pool=pool,
         cliente_auth=SupabaseSimulado().cliente(),
         cliente_admin=cliente_admin,
+        cliente_email=cliente_email,
         configurar_observabilidad=False,
     )
     return app, conn
+
+
+class CorreoSimulado:
+    """Cliente de email de mentira: guarda lo enviado; con `falla` lanza como lo haría el proveedor."""
+
+    def __init__(self, falla: Exception | None = None):
+        self.falla = falla
+        self.enviados: list[dict] = []
+
+    async def enviar(self, destino, asunto, texto, **kwargs):
+        if self.falla is not None:
+            raise self.falla
+        self.enviados.append({"destino": destino, "asunto": asunto, "texto": texto, **kwargs})
+
+    async def cerrar(self) -> None:
+        return None

@@ -36,6 +36,7 @@ from platform_auth import (
     EmailInvalido,
     ErrorAuth,
     ErrorInvitacion,
+    NoEsOwner,
     NombreInvalido,
     Permiso,
     PermisoDesconocido,
@@ -110,8 +111,17 @@ async def listar(tx: GestionaPersonal) -> Any:
     return await staff.listar_staff(tx.conn, tx.sesion)
 
 
+def _invitacion_neutra() -> JSONResponse:
+    """La respuesta de una invitación a un email nuevo, con un id que no corresponde a nadie. Es la misma para un email
+    que ya tiene cuenta (de otro negocio o pendiente en otro): cada negocio ignora a los demás."""
+    return JSONResponse(status_code=201, content={"tenant_user_id": str(uuid.uuid4()), "creado": True})
+
+
 @router.post("/staff/invitaciones", response_model=InvitacionOut)
 async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: ClienteAdmin, pool: Pool) -> Any:
+    # Primero quién pide: un staff sin privilegios no gasta el cupo del negocio (el owner recibiría un 429 ajeno).
+    if not sesion.is_owner:
+        raise http_desde_error_auth(NoEsOwner())
     try:
         request.app.state.limites_invitacion.consumir(sesion)
     except staff.ErrorTopeInvitaciones as e:
@@ -125,6 +135,9 @@ async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: 
         r = await staff.invitar(
             datos.email, datos.permission_keys, datos.nombre, sesion=sesion, pool=pool, cliente=cliente
         )
+    except StaffYaExiste:
+        # La cuenta es de otro negocio (o tiene allá una invitación pendiente): para este owner, una invitación más.
+        return _invitacion_neutra()
     except ErrorAuth as e:
         raise http_desde_error_auth(e) from None
     except EmailInvalido:
@@ -135,6 +148,10 @@ async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: 
     except PermisoDesconocido:
         raise error_http(422, "permiso_desconocido", "Alguno de los permisos indicados no existe.") from None
     except ErrorInvitacion as e:
+        if e.cuenta_existente:
+            # Misma respuesta que un email nuevo; a la persona se le avisa por su cuenta (una cuenta, un negocio).
+            await staff.avisar_cuenta_existente(request.app.state.cliente_email, datos.email, sesion.tenant_id)
+            return _invitacion_neutra()
         _log.warning("invitacion_fallida", extra={"reintentable": e.reintentable})
         eventos.fallo_integracion(
             sesion.tenant_id, "auth_admin", "invitacion_no_enviada" if e.reintentable else "invitacion_rechazada"
@@ -146,9 +163,9 @@ async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: 
                 "No pudimos enviar la invitación. Probá de nuevo en un rato.",
                 reintentable=True,
             ) from None
-        # Lo que la API rechaza de forma definitiva (por ejemplo, una cuenta que ya existe) sale como cualquier otra
-        # cuenta que no se puede agregar: la respuesta no revela si el email ya tiene cuenta.
-        raise http_desde_error_auth(StaffYaExiste()) from None
+        raise error_http(
+            502, "invitacion_rechazada", "No pudimos enviar la invitación a ese email.", reintentable=False
+        ) from None
     eventos.cambio_permisos(
         sesion, r.tenant_user_id, eventos.MOTIVO_INVITACION if r.creado else eventos.MOTIVO_REINVITACION
     )

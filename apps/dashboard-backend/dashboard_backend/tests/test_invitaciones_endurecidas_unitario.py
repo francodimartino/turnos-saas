@@ -5,12 +5,14 @@ import asyncio
 import secrets
 import uuid
 
+import httpx
 import pytest
-from platform_auth import ErrorInvitacion
+from platform_auth import ErrorInvitacion, SupabaseAuthAdmin
+from turnos_email import ErrorEmail
 
 from dashboard_backend import staff
 from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, http, sesion_json, token
-from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, app_staff
+from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, CorreoSimulado, app_staff, auth_admin_http
 
 ORIGEN_H = {"Origin": ORIGEN}
 TENANT = uuid.uuid4()
@@ -53,15 +55,74 @@ async def test_aceptar_con_contrasena_valida_sigue_funcionando():
     assert r.status_code == 200, r.text
 
 
-async def test_aceptar_si_supabase_rechaza_la_contrasena_es_error_de_dominio_sin_cookies():
+async def test_si_supabase_rechaza_la_contrasena_la_sesion_canjeada_queda_para_reintentar():
+    """El enlace se gasta al canjearlo: si definir la contraseña falla, la persona reintenta sin otro enlace."""
     app, sb, _ = app_de_prueba()
+    cliente = http(app)
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
-    r = await http(app).post(
+    r = await cliente.post(
         "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": BUENA}, headers=ORIGEN_H
     )
     assert r.status_code == 422 and r.json()["detail"]["codigo"] == "contrasena_debil"
-    assert "set-cookie" not in r.headers
+    galletas = r.headers.get_list("set-cookie")
+    assert len(galletas) == 1 and galletas[0].startswith("dash_invitacion=") and "HttpOnly" in galletas[0]
+    assert "Path=/auth/invitacion" in galletas[0] and "dash_acceso" not in r.headers["set-cookie"]
+
+    # Segundo intento: otra contraseña, con la cookie; no se vuelve a canjear el enlace.
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": str(YO)})
+    verificaciones = len([x for x in sb.llamadas if x.url.path.endswith("/verify")])
+    r = await cliente.post(
+        "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": BUENA + "x"}, headers=ORIGEN_H
+    )
+    assert r.status_code == 200, r.text
+    assert len([x for x in sb.llamadas if x.url.path.endswith("/verify")]) == verificaciones
+    nombres = [g.split("=", 1)[0] for g in r.headers.get_list("set-cookie")]
+    assert "dash_acceso" in nombres and "dash_refresco" in nombres
+
+
+@pytest.mark.parametrize("estado", [500, 503])
+async def test_si_supabase_cae_al_definir_la_contrasena_tambien_se_puede_reintentar(estado):
+    app, sb, _ = app_de_prueba()
+    cliente = http(app)
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
+    sb.responder("PUT", "/auth/v1/user", estado, {})
+    r = await cliente.post(
+        "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": BUENA}, headers=ORIGEN_H
+    )
+    assert r.status_code == 502 and r.json()["detail"]["codigo"] == "auth_no_disponible"
+    assert r.headers["set-cookie"].startswith("dash_invitacion=")
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": str(YO)})
+    r = await cliente.post(
+        "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": BUENA}, headers=ORIGEN_H
+    )
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("galleta", ["", "basura", "a.b", "eyJhIjoieCJ9." + "0" * 64, "x" * 3000])
+async def test_una_cookie_de_invitacion_falsificada_no_sirve_y_sigue_el_canje_normal(galleta):
+    app, sb, _ = app_de_prueba()
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": str(YO)})
+    r = await http(app).post(
+        "/auth/invitacion/aceptar",
+        json={"token_hash": "enlace", "password": BUENA},
+        headers={**ORIGEN_H, "Cookie": f"dash_invitacion={galleta}"},
+    )
+    assert r.status_code == 200
+    assert any(x.url.path.endswith("/verify") for x in sb.llamadas)
+
+
+async def test_si_la_sesion_guardada_ya_no_vale_se_borra_la_cookie():
+    app, sb, _ = app_de_prueba()
+    cliente = http(app)
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
+    sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
+    await cliente.post("/auth/invitacion/aceptar", json={"token_hash": "e", "password": BUENA}, headers=ORIGEN_H)
+    sb.responder("PUT", "/auth/v1/user", 401, {})
+    r = await cliente.post("/auth/invitacion/aceptar", json={"token_hash": "e", "password": BUENA}, headers=ORIGEN_H)
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "invitacion_invalida"
+    assert 'dash_invitacion=""' in r.headers["set-cookie"] or "Max-Age=0" in r.headers["set-cookie"]
 
 
 # --- invitar: topes y respuesta neutra ----------------------------------------------------------------------------
@@ -82,23 +143,105 @@ def _como_owner(conn):
     conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
 
 
-async def test_un_email_que_ya_tiene_cuenta_responde_igual_que_uno_en_otro_negocio():
-    """GoTrue rechaza (no reintentable) tanto una cuenta confirmada como otra condición: se ve el mismo 409 neutro
-    que cuando la invitación choca con otro negocio."""
-    rechazada = AuthAdminSimulado(error=ErrorInvitacion("email_exists", reintentable=False))
-    app, conn = app_staff(cliente_admin=rechazada)
+def _cuenta_existente():
+    return ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
+
+
+async def _invitar_a(admin, *, conn_ajustes=None, correo=None):
+    app, conn = app_staff(cliente_admin=admin, cliente_email=correo)
     _como_owner(conn)
-    r1 = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
+    if conn_ajustes:
+        conn_ajustes(conn)
+    return await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
 
-    app2, conn2 = app_staff(cliente_admin=AuthAdminSimulado())
-    _como_owner(conn2)
-    conn2.alta_ajena = True  # el alta choca con la cuenta de otro negocio (`on conflict` sin fila propia)
-    r2 = await http(app2).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
 
-    assert r1.status_code == r2.status_code == 409
-    assert r1.json() == r2.json()
-    assert r1.json()["detail"]["codigo"] == "staff_ya_existe"
-    assert "ejemplo.invalid" not in r1.text
+def _forma(r):
+    """Todo lo que ve el dueño de la respuesta salvo el id (que no es de nadie en las que no crean nada)."""
+    cuerpo = r.json()
+    uuid.UUID(cuerpo["tenant_user_id"])
+    return r.status_code, sorted(cuerpo), cuerpo["creado"], r.headers["content-type"]
+
+
+async def test_invitar_a_un_email_con_cuenta_en_otro_negocio_responde_igual_que_a_uno_nuevo():
+    """Cada negocio ignora a los demás: el dueño no puede saber si el email ya tiene cuenta en la plataforma."""
+    nuevo = await _invitar_a(AuthAdminSimulado())
+    confirmada = await _invitar_a(AuthAdminSimulado(error=_cuenta_existente()))
+    pendiente_en_otro = await _invitar_a(AuthAdminSimulado(), conn_ajustes=lambda c: setattr(c, "alta_ajena", True))
+    assert nuevo.status_code == 201
+    assert _forma(nuevo) == _forma(confirmada) == _forma(pendiente_en_otro)
+    for r in (confirmada, pendiente_en_otro):
+        assert "ejemplo.invalid" not in r.text
+
+
+async def test_a_quien_ya_tiene_cuenta_se_le_avisa_por_email_sin_nombrar_el_negocio():
+    correo = CorreoSimulado()
+    r = await _invitar_a(AuthAdminSimulado(error=_cuenta_existente()), correo=correo)
+    assert r.status_code == 201
+    [mail] = correo.enviados
+    assert mail["destino"] == "nuevo0@ejemplo.invalid"
+    assert "otro email" in mail["texto"] and "un solo negocio" in mail["texto"]
+    assert "Ana" not in mail["texto"] and mail["clave_idempotencia"].startswith("invitacion-cuenta-existente-")
+
+
+@pytest.mark.parametrize("falla", [ErrorEmail(estado_http=502), RuntimeError("detalle interno de ejemplo.invalid")])
+async def test_si_el_aviso_no_sale_la_respuesta_es_la_misma(falla):
+    r = await _invitar_a(AuthAdminSimulado(error=_cuenta_existente()), correo=CorreoSimulado(falla=falla))
+    assert r.status_code == 201 and "detalle interno" not in r.text
+
+
+async def test_sin_cliente_de_email_la_respuesta_es_la_misma():
+    r = await _invitar_a(AuthAdminSimulado(error=_cuenta_existente()), correo=None)
+    assert r.status_code == 201
+
+
+async def test_un_email_nuevo_no_dispara_el_aviso():
+    correo = CorreoSimulado()
+    assert (await _invitar_a(AuthAdminSimulado(), correo=correo)).status_code == 201
+    assert correo.enviados == []
+
+
+@pytest.mark.parametrize("estado", [401, 403, 422])
+async def test_los_demas_rechazos_definitivos_siguen_siendo_error_de_infraestructura(estado):
+    """Una service key mal puesta o un email que Supabase no acepta no se disfrazan de invitación exitosa."""
+    app, conn = app_staff(cliente_admin=auth_admin_http(uuid.uuid4(), estado=estado), cliente_email=CorreoSimulado())
+    _como_owner(conn)
+    r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
+    assert r.status_code == 502 and r.json()["detail"]["codigo"] == "invitacion_rechazada"
+    assert r.json()["detail"]["reintentable"] is False
+
+
+async def test_la_api_que_dice_email_exists_es_cuenta_existente_de_punta_a_punta():
+    peticiones: list = []
+
+    def _atender(request: httpx.Request) -> httpx.Response:
+        peticiones.append(1)
+        return httpx.Response(422, json={"error_code": "email_exists", "msg": "ya"})
+
+    admin = SupabaseAuthAdmin(
+        "https://supabase.ejemplo.test",
+        "service-role-de-prueba",
+        http=httpx.AsyncClient(transport=httpx.MockTransport(_atender)),
+    )
+    correo = CorreoSimulado()
+    r = await _invitar_a(admin, correo=correo)
+    assert r.status_code == 201 and peticiones and len(correo.enviados) == 1
+
+
+async def test_un_staff_sin_privilegios_no_gasta_el_cupo_del_negocio():
+    admin = AuthAdminSimulado()
+    app, conn = app_staff(cliente_admin=admin)
+    conn.estado_staff = {"is_owner": False, "is_active": True, "tiene": True}
+    sin_privilegios = {
+        "Cookie": "dash_acceso=" + token(user_id=uuid.uuid4(), tenant_id=TENANT, is_owner=False, aal="aal1"),
+        "Origin": ORIGEN,
+    }
+    for i in range(staff.INVITACIONES_POR_NEGOCIO_Y_HORA + 5):
+        r = await http(app).post("/staff/invitaciones", json=_cuerpo(i), headers=sin_privilegios)
+        assert r.status_code == 403 and r.json()["detail"]["codigo"] == "no_es_owner"
+    assert admin.emails == []
+    _como_owner(conn)
+    r = await http(app).post("/staff/invitaciones", json=_cuerpo(99), headers=_h())
+    assert r.status_code == 201
 
 
 async def test_un_fallo_reintentable_sigue_siendo_503():
@@ -168,3 +311,14 @@ async def test_pedidos_en_paralelo_no_superan_el_tope():
     exitosas = [r for r in respuestas if r.status_code == 201]
     assert len(exitosas) == staff.INVITACIONES_POR_ACTOR_Y_HORA == len(admin.emails)
     assert all(r.status_code in (201, 429) for r in respuestas)
+
+
+async def test_un_cuerpo_que_la_validacion_de_forma_rechaza_no_consume_cupo():
+    admin = AuthAdminSimulado()
+    app, conn = app_staff(cliente_admin=admin)
+    _como_owner(conn)
+    for _ in range(staff.INVITACIONES_POR_ACTOR_Y_HORA + 5):
+        r = await http(app).post("/staff/invitaciones", json={"email": "a" * 300}, headers=_h())
+        assert r.status_code == 422
+    r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
+    assert r.status_code == 201

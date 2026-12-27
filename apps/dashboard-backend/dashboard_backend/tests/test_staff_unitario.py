@@ -272,7 +272,7 @@ async def test_invitar_valida_email_y_permisos(cuerpo, codigo):
     assert admin.emails == []
 
 
-@pytest.mark.parametrize(("reintentable", "estado"), [(True, 503), (False, 409)])
+@pytest.mark.parametrize(("reintentable", "estado"), [(True, 503), (False, 502)])
 async def test_invitar_traduce_el_fallo_de_la_api_sin_filtrar_detalles(reintentable, estado):
     admin = AuthAdminSimulado(error=ErrorInvitacion("detalle interno", reintentable=reintentable))
     app, conn = app_staff(cliente_admin=admin)
@@ -283,10 +283,7 @@ async def test_invitar_traduce_el_fallo_de_la_api_sin_filtrar_detalles(reintenta
         headers=_h(owner=True),
     )
     assert r.status_code == estado
-    if reintentable:
-        assert r.json()["detail"]["reintentable"] is True
-    else:
-        assert r.json()["detail"]["codigo"] == "staff_ya_existe"
+    assert r.json()["detail"]["reintentable"] is reintentable
     assert "detalle interno" not in r.text and "ejemplo.invalid" not in r.text
 
 

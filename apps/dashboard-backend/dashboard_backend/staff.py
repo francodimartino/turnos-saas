@@ -21,6 +21,8 @@ valida en una transacción corta, llama a la API sin conexión tomada y escribe 
 otra; la sesión viva se lee en una tercera, antes de empezar. Cada una es corta y ninguna sobrevive a la llamada.
 """
 
+import hashlib
+import logging
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -37,7 +39,9 @@ from platform_auth import (
 )
 from turnos_proteccion_login import LimitadorIntentos
 
-from dashboard_backend import eventos
+from dashboard_backend import correos_cuenta, eventos
+
+_log = logging.getLogger("dashboard_backend.staff")
 
 # Topes de invitaciones (memoria del proceso, como los demás límites del panel). Cada invitación crea una cuenta en
 # Auth, una fila de staff y un email que sale de la cuota compartida de todos los negocios.
@@ -191,6 +195,19 @@ class LimitesInvitacion:
             resultado = limitador.intentar(clave)
             if not resultado.permitido:
                 raise ErrorTopeInvitaciones(resultado.espera_seg)
+
+
+async def avisar_cuenta_existente(correo: Any, email: Any, tenant_id: uuid.UUID) -> None:
+    """Avisa por email a quien ya tiene cuenta que lo quisieron sumar a un negocio. Nunca lanza: la respuesta de la
+    invitación no puede depender de si el aviso salió. Sin cliente de email no hace nada."""
+    if correo is None or not isinstance(email, str):
+        return
+    destino = email.strip().lower()
+    huella = hashlib.sha256(f"{tenant_id}:{destino}".encode()).hexdigest()[:32]
+    try:
+        await correos_cuenta.avisar_cuenta_existente(correo, destino, f"invitacion-cuenta-existente-{huella}")
+    except Exception as e:  # noqa: BLE001 - el aviso es de mejor esfuerzo; el error puede nombrar el destino
+        _log.warning("aviso_cuenta_existente_fallo", extra={"error_tipo": type(e).__name__})
 
 
 async def invitar(

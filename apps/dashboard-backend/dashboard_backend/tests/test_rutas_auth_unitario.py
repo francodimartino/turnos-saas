@@ -524,3 +524,49 @@ async def test_staff_con_factor_verificado_en_aal1_si_puede_verificar_el_factor(
         headers={"Authorization": f"Bearer {jwt}", "Origin": ORIGEN},
     )
     assert r.status_code == 200
+
+
+async def test_recorrido_real_login_con_factor_cookies_rechazadas_verificar_y_aceptadas():
+    """Lo que hace un atacante con la contraseña de un staff que enroló su TOTP, y lo que hace la persona de verdad."""
+    app, sb, _pool = app_de_prueba()
+    cliente = http(app)
+    usuario = uuid.uuid4()
+    factores = [{"id": FACTOR, "factor_type": "totp", "status": "verified"}]
+    aal1 = token(user_id=usuario, tenant_id=TENANT, has_mfa=True, aal="aal1")
+    sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=aal1, factores=factores))
+
+    r = await cliente.post("/auth/login", json={"email": "ana@ejemplo.test", "password": "x"}, headers=ORIGEN_H)
+    assert r.status_code == 200 and r.json()["siguiente_paso"] == "verificar_mfa"
+    assert _cookie(r, "dash_acceso") is not None  # el login las deja: sirven solo para el segundo paso
+
+    rutas = [
+        ("GET", "/clientes", None),
+        ("GET", "/staff", None),
+        ("GET", "/auth/sesion", None),
+        (
+            "POST",
+            "/cuenta/contrasena",
+            {"contrasena_actual": "Aa1!xxxxxxxxxxxx", "contrasena_nueva": "Bb2@yyyyyyyyyyyy"},
+        ),
+        ("POST", "/cuenta/email", {"email_nuevo": "otro@ejemplo.test", "contrasena_actual": "Aa1!xxxxxxxxxxxx"}),
+        ("POST", "/cuenta/email/confirmar", {"token": "t" * 40}),
+    ]
+
+    async def pedir(metodo, ruta, cuerpo):
+        return await cliente.request(metodo, ruta, json=cuerpo, headers=ORIGEN_H)
+
+    for metodo, ruta, cuerpo in rutas:
+        r = await pedir(metodo, ruta, cuerpo)
+        assert r.status_code == 403 and r.json()["detail"]["codigo"] == "mfa_requerida", (ruta, r.text)
+
+    aal2 = token(user_id=usuario, tenant_id=TENANT, has_mfa=True, aal="aal2", totp_hace=1)
+    sb.responder("POST", f"/auth/v1/factors/{FACTOR}/challenge", 200, {"id": "desafio"})
+    sb.responder("POST", f"/auth/v1/factors/{FACTOR}/verify", 200, sesion_json(access=aal2))
+    r = await cliente.post("/auth/mfa/verificar", json={"factor_id": FACTOR, "codigo": "123456"}, headers=ORIGEN_H)
+    assert r.status_code == 200 and r.json()["siguiente_paso"] == "listo"
+
+    r = await cliente.get("/auth/sesion")
+    assert r.status_code == 200
+    for metodo, ruta, cuerpo in rutas:
+        r = await pedir(metodo, ruta, cuerpo)
+        assert r.json().get("detail", {}).get("codigo") != "mfa_requerida", (ruta, r.text)

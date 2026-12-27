@@ -251,12 +251,11 @@ async def test_la_invitacion_con_el_email_roto_es_503_o_502_de_dominio_y_no_deja
     conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
     with caplog.at_level(logging.DEBUG):
         r = await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_cookie_owner())
-    codigo = _error_de_dominio(r, (409, 503))
-    # Un timeout o un 5xx se puede reintentar (503); una respuesta inválida o un rechazo no: sale con la respuesta
-    # neutra de "no se pudo agregar" (409), la misma de una cuenta que ya existe.
+    codigo = _error_de_dominio(r, (502, 503))
+    # Un timeout o un 5xx se puede reintentar (503); una respuesta inválida o un rechazo, no (502).
     esperado = {
         503: "invitacion_no_enviada",
-        409: "staff_ya_existe",
+        502: "invitacion_rechazada",
     }[r.status_code]
     assert codigo == esperado
     assert (r.status_code == 503) == (falla.startswith(("timeout", "http_50")))
