@@ -356,36 +356,6 @@ async def test_la_cookie_de_una_invitacion_no_vale_para_el_enlace_de_otra_person
     assert len(verificaciones) == 2  # el enlace de B sí se canjeó: la cookie de A se ignoró
 
 
-# --- reinvitar: dos invitaciones seguidas dan la misma secuencia en cada caso ----------------------------------------
-
-
-async def _dos_invitaciones(admin, *, conn_ajustes=None, correo=None):
-    app, conn = app_staff(cliente_admin=admin, cliente_email=correo)
-    _como_owner(conn)
-    if conn_ajustes:
-        conn_ajustes(conn)
-    return [await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h()) for _ in range(2)]
-
-
-async def test_reinvitar_da_la_misma_secuencia_con_un_email_nuevo_que_con_una_cuenta_de_otro_negocio():
-    nuevo = await _dos_invitaciones(AuthAdminSimulado())
-    de_otro = await _dos_invitaciones(AuthAdminSimulado(error=_cuenta_existente()))
-    pendiente_en_otro = await _dos_invitaciones(
-        AuthAdminSimulado(), conn_ajustes=lambda c: setattr(c, "alta_ajena", True)
-    )
-    esperado = [(201, ["creado", "tenant_user_id"], True)] * 2
-    for secuencia in (nuevo, de_otro, pendiente_en_otro):
-        assert [_forma(r)[:3] for r in secuencia] == esperado
-
-
-async def test_la_invitacion_pendiente_en_otro_negocio_tambien_avisa_a_la_persona():
-    correo = CorreoSimulado()
-    r = await _invitar_a(AuthAdminSimulado(), conn_ajustes=lambda c: setattr(c, "alta_ajena", True), correo=correo)
-    assert r.status_code == 201
-    [mail] = correo.enviados
-    assert mail["destino"] == "nuevo0@ejemplo.invalid" and "otro email" in mail["texto"]
-
-
 # --- reinvitar a alguien del propio negocio --------------------------------------------------------------------------
 
 

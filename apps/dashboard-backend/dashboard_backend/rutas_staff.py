@@ -136,9 +136,7 @@ async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: 
             datos.email, datos.permission_keys, datos.nombre, sesion=sesion, pool=pool, cliente=cliente
         )
     except StaffYaExiste:
-        # La cuenta tiene una invitación pendiente en otro negocio: para este owner, una invitación más. A la persona
-        # se le avisa igual que a quien ya tiene cuenta.
-        await staff.avisar_cuenta_existente(request.app.state.cliente_email, datos.email, sesion.tenant_id)
+        # La cuenta tiene una invitación pendiente en otro negocio: para este owner, una invitación más.
         return _invitacion_neutra()
     except ErrorAuth as e:
         raise http_desde_error_auth(e) from None
@@ -178,9 +176,10 @@ async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: 
     eventos.cambio_permisos(
         sesion, r.tenant_user_id, eventos.MOTIVO_INVITACION if r.creado else eventos.MOTIVO_REINVITACION
     )
-    # Una invitación repetida a quien aún no aceptó se reenvía y responde igual que la primera: con un email nuevo y con
-    # una cuenta de otro negocio la secuencia de respuestas es la misma.
-    return JSONResponse(status_code=201, content={"tenant_user_id": str(r.tenant_user_id), "creado": True})
+    return JSONResponse(
+        status_code=201 if r.creado else 200,
+        content={"tenant_user_id": str(r.tenant_user_id), "creado": r.creado},
+    )
 
 
 def _evento_del_cambio(tx: Transaccion, staff_id: uuid.UUID) -> Any:

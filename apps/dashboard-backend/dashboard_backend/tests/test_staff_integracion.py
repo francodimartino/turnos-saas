@@ -325,8 +325,7 @@ async def test_owner_invita_y_el_nuevo_staff_queda_con_sus_permisos(dashboard, e
         json={"email": "nuevo@ejemplo.invalid", "nombre": "Ana Pérez", "permission_keys": []},
         headers=_h(escenario, "owner"),
     )
-    # la misma respuesta que la primera (no delata que ya estaba invitado), con el mismo id
-    assert r.status_code == 201 and r.json() == {"tenant_user_id": str(nuevo), "creado": True}
+    assert r.status_code == 200 and r.json()["creado"] is False
     assert await _permisos(db_superuser, nuevo) == ["manage_schedule", "view_bookings"]
 
 
