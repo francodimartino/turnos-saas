@@ -3,7 +3,7 @@
 Un doble clic o un reintento tras un corte de red no tiene que crear dos veces lo mismo. Quien llama genera un UUID por
 intento y lo manda en `Idempotency-Key`; si el alta ya se hizo con esa clave y el mismo pedido, el servidor devuelve la
 misma respuesta (con `Idempotent-Replayed: true`) sin repetir nada. Es el mismo esquema que las reservas de la web
-pública, con la clave atada al negocio y a la persona que la usa.
+pública, con la clave atada al negocio y a la persona (usuario de Auth) que la usa.
 
   - Sin la cabecera todo funciona como siempre. Con una clave que no es un UUID: 422 `clave_idempotencia_invalida`.
   - La misma clave con otro pedido o en otra operación: 409 `clave_reutilizada` (nunca se devuelve la respuesta ajena).
@@ -29,6 +29,7 @@ import hashlib
 import json
 import logging
 import re
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated, Any
@@ -61,27 +62,27 @@ delete from public.claves_idempotencia_panel
  where tenant_id = $1 and created_at < now() - interval '24 hours'
 """
 SQL_RECLAMAR = """
-insert into public.claves_idempotencia_panel (tenant_id, tenant_user_id, clave, operacion, huella)
-values ($1, $2, $3, $4, $5)
-on conflict (tenant_id, tenant_user_id, clave) do nothing
+insert into public.claves_idempotencia_panel (tenant_id, auth_user_id, clave, operacion, huella, toma)
+values ($1, $2, $3, $4, $5, $6)
+on conflict (tenant_id, auth_user_id, clave) do nothing
 returning clave
 """
 SQL_LEER = """
 select operacion, huella, estado_http, respuesta, extract(epoch from (now() - created_at))::float8 as segundos
   from public.claves_idempotencia_panel
- where tenant_id = $1 and tenant_user_id = $2 and clave = $3
+ where tenant_id = $1 and auth_user_id = $2 and clave = $3
 """
 SQL_GUARDAR = """
 update public.claves_idempotencia_panel set estado_http = $4, respuesta = $5::jsonb
- where tenant_id = $1 and tenant_user_id = $2 and clave = $3
+ where tenant_id = $1 and auth_user_id = $2 and clave = $3 and toma = $6
 """
 SQL_LIBERAR = """
 delete from public.claves_idempotencia_panel
- where tenant_id = $1 and tenant_user_id = $2 and clave = $3 and respuesta is null
+ where tenant_id = $1 and auth_user_id = $2 and clave = $3 and toma = $4 and respuesta is null
 """
 SQL_RETOMAR = """
-update public.claves_idempotencia_panel set created_at = now()
- where tenant_id = $1 and tenant_user_id = $2 and clave = $3 and respuesta is null
+update public.claves_idempotencia_panel set created_at = now(), toma = $4
+ where tenant_id = $1 and auth_user_id = $2 and clave = $3 and respuesta is null
    and created_at < now() - make_interval(secs => 120)
 returning clave
 """
@@ -148,32 +149,34 @@ def _como_texto(valor: Any) -> Any:
 
 async def reclamar(
     conn: Any, sesion: Any, clave: str, operacion: str, huella: str, *, retomar: bool = False
-) -> RespuestaGuardada | None:
-    """Toma la clave en la transacción de `conn`. Nueva: `None` y el alta sigue. Repetida con el mismo pedido: su
-    respuesta. Con otro pedido: 409. Sin respuesta todavía: 409 `pedido_en_curso`, salvo con `retomar` si lleva más de
-    `ESPERA_EN_CURSO_SEGUNDOS` (se toma de nuevo)."""
+) -> RespuestaGuardada | uuid.UUID:
+    """Toma la clave en la transacción de `conn`. Nueva: devuelve la `toma` (un token de esta toma, que `guardar` y
+    `liberar` exigen: un pedido que otro retomó no pisa ni borra la clave del nuevo) y el alta sigue. Repetida con el
+    mismo pedido: su respuesta. Con otro pedido: 409. Sin respuesta todavía: 409 `pedido_en_curso`, salvo con `retomar`
+    si lleva más de `ESPERA_EN_CURSO_SEGUNDOS` (se toma de nuevo con otra `toma`)."""
     tenant, usuario = sesion.tenant_id, sesion.user_id
+    toma = uuid.uuid4()
     await conn.execute(SQL_PODAR, tenant)
     for _ in range(2):
-        if await conn.fetchrow(SQL_RECLAMAR, tenant, usuario, clave, operacion, huella) is not None:
-            return None
+        if await conn.fetchrow(SQL_RECLAMAR, tenant, usuario, clave, operacion, huella, toma) is not None:
+            return toma
         previa = await conn.fetchrow(SQL_LEER, tenant, usuario, clave)
         if previa is None:  # la borró otra transacción entre el insert y la lectura: se vuelve a intentar
             continue
         if previa["operacion"] != operacion or previa["huella"] != huella:
             raise _clave_reutilizada()
         if previa["respuesta"] is None:
-            if retomar and await conn.fetchrow(SQL_RETOMAR, tenant, usuario, clave) is not None:
-                return None
+            if retomar and await conn.fetchrow(SQL_RETOMAR, tenant, usuario, clave, toma) is not None:
+                return toma
             raise _pedido_en_curso()
         return RespuestaGuardada(int(previa["estado_http"]), _como_texto(previa["respuesta"]))
     raise _pedido_en_curso()
 
 
-async def guardar(conn: Any, sesion: Any, clave: str, estado_http: int, cuerpo: Any) -> None:
-    """Guarda la respuesta del alta junto a su clave."""
+async def guardar(conn: Any, sesion: Any, clave: str, toma: uuid.UUID, estado_http: int, cuerpo: Any) -> None:
+    """Guarda la respuesta del alta junto a su clave (solo si la clave sigue siendo de esta `toma`)."""
     await conn.execute(
-        SQL_GUARDAR, sesion.tenant_id, sesion.user_id, clave, estado_http, json.dumps(cuerpo, default=str)
+        SQL_GUARDAR, sesion.tenant_id, sesion.user_id, clave, estado_http, json.dumps(cuerpo, default=str), toma
     )
 
 
@@ -190,11 +193,11 @@ async def ejecutar(
     """Corre `accion` (el alta, en la transacción `tx`) una sola vez por clave. Sin clave, solo la corre."""
     if clave is None:
         return await accion()
-    previa = await reclamar(tx.conn, tx.sesion, clave, operacion, huella_del_pedido(clave, operacion, pedido))
-    if previa is not None:
-        return respuesta_repetida(previa)
+    toma = await reclamar(tx.conn, tx.sesion, clave, operacion, huella_del_pedido(clave, operacion, pedido))
+    if isinstance(toma, RespuestaGuardada):
+        return respuesta_repetida(toma)
     resultado = await accion()
-    await guardar(tx.conn, tx.sesion, clave, estado_http, serializar(modelo, resultado))
+    await guardar(tx.conn, tx.sesion, clave, toma, estado_http, serializar(modelo, resultado))
     return resultado
 
 
@@ -209,7 +212,7 @@ async def reclamar_aparte(
     pedido: Any,
     *,
     verificar: Callable[[Any, Any], Awaitable[Any]] | None = None,
-) -> RespuestaGuardada | None:
+) -> RespuestaGuardada | uuid.UUID:
     """Como `reclamar`, en una transacción propia que se confirma enseguida (el pedido queda en curso). `verificar`
     corre antes, en esa misma transacción, y puede rechazar: quien no puede hacer el alta no deja ninguna clave."""
     huella = huella_del_pedido(clave, operacion, pedido)
@@ -219,20 +222,22 @@ async def reclamar_aparte(
         return await reclamar(conn, sesion, clave, operacion, huella, retomar=True)
 
 
-async def guardar_aparte(abrir_tx: Callable[[], Any], sesion: Any, clave: str, estado_http: int, cuerpo: Any) -> None:
+async def guardar_aparte(
+    abrir_tx: Callable[[], Any], sesion: Any, clave: str, toma: uuid.UUID, estado_http: int, cuerpo: Any
+) -> None:
     """Guarda la respuesta. Si no se puede, el alta ya está hecha: se deja el rastro y se sigue."""
     try:
         async with abrir_tx() as conn:
-            await guardar(conn, sesion, clave, estado_http, cuerpo)
+            await guardar(conn, sesion, clave, toma, estado_http, cuerpo)
     except Exception as error:  # noqa: BLE001 - el alta ya se hizo; no se la oculta por no poder guardar la respuesta
         _log.error("idempotencia_respuesta_sin_guardar", extra={"error_tipo": type(error).__name__})
 
 
-async def liberar_aparte(abrir_tx: Callable[[], Any], sesion: Any, clave: str) -> None:
-    """Suelta la clave de un alta que falló, para que el reintento la haga. Si no se puede, el pedido se retoma solo
-    pasados `ESPERA_EN_CURSO_SEGUNDOS`."""
+async def liberar_aparte(abrir_tx: Callable[[], Any], sesion: Any, clave: str, toma: uuid.UUID) -> None:
+    """Suelta la clave de un alta que falló, para que el reintento la haga (solo si sigue siendo de esta `toma`). Si no
+    se puede, el pedido se retoma solo pasados `ESPERA_EN_CURSO_SEGUNDOS`."""
     try:
         async with abrir_tx() as conn:
-            await conn.execute(SQL_LIBERAR, sesion.tenant_id, sesion.user_id, clave)
+            await conn.execute(SQL_LIBERAR, sesion.tenant_id, sesion.user_id, clave, toma)
     except Exception as error:  # noqa: BLE001
         _log.error("idempotencia_clave_sin_liberar", extra={"error_tipo": type(error).__name__})

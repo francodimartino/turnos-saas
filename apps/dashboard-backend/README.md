@@ -295,7 +295,7 @@ No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); bo
 pedido devuelve la misma respuesta (con `Idempotent-Replayed: true`) y no repite el alta; la misma clave con otro pedido
 u otra operación es 409 `clave_reutilizada`, con una clave que no es un UUID 422 `clave_idempotencia_invalida`, y mientras
 el primer pedido sigue en curso 409 `pedido_en_curso` (reintentable). Sin la cabecera todo funciona como antes. La clave es de
-cada persona del negocio (`tenant_id`, `tenant_user_id`, `clave`) y vive 24 horas en `claves_idempotencia_panel`.
+cada persona del negocio (`tenant_id`, `auth_user_id`, `clave`) y vive 24 horas en `claves_idempotencia_panel`.
 
 - Packs, turnos, servicios, profesionales y clientes toman la clave y guardan la respuesta en la MISMA transacción del
   alta: nacen juntos o no nace nada, y dos pedidos simultáneos con la misma clave dan un solo alta (el segundo espera en

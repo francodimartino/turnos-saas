@@ -123,7 +123,7 @@ async def invitar(
         return tenant_tx(pool, sesion.tenant_id, sesion.user_id)
 
     try:
-        previa = await idempotencia.reclamar_aparte(
+        toma = await idempotencia.reclamar_aparte(
             abrir_tx,
             sesion,
             clave,
@@ -133,14 +133,16 @@ async def invitar(
         )
     except ErrorAuth as e:
         raise http_desde_error_auth(e) from None
-    if previa is not None:
-        return idempotencia.respuesta_repetida(previa)
+    if isinstance(toma, idempotencia.RespuestaGuardada):
+        return idempotencia.respuesta_repetida(toma)
     try:
         respuesta = await _invitar(datos, sesion, cliente, pool)
     except Exception:
-        await idempotencia.liberar_aparte(abrir_tx, sesion, clave)
+        await idempotencia.liberar_aparte(abrir_tx, sesion, clave, toma)
         raise
-    await idempotencia.guardar_aparte(abrir_tx, sesion, clave, respuesta.status_code, json.loads(bytes(respuesta.body)))
+    await idempotencia.guardar_aparte(
+        abrir_tx, sesion, clave, toma, respuesta.status_code, json.loads(bytes(respuesta.body))
+    )
     return respuesta
 
 

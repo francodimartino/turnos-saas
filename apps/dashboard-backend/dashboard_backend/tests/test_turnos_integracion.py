@@ -820,10 +820,10 @@ async def test_las_claves_vencidas_del_negocio_se_podan_al_dar_otra_alta(dashboa
     vieja = str(uuid.uuid4())
     await db_superuser.execute(
         "insert into public.claves_idempotencia_panel "
-        "(tenant_id, tenant_user_id, clave, operacion, huella, created_at) "
-        "select $1, id, $2, 'pack', repeat('a', 64), now() - interval '25 hours' from public.tenant_users "
-        "where tenant_id = $1 and is_owner limit 1",
+        "(tenant_id, auth_user_id, clave, operacion, huella, created_at) "
+        "values ($1, $2, $3, 'pack', repeat('a', 64), now() - interval '25 hours')",
         a["tenant"],
+        escenario["usuarios"]["owner"],
         vieja,
     )
     cuerpo = {"end_customer_id": str(a["cliente"]), "service_id": str(a["servicio"]), "total_sessions": 1}
@@ -833,3 +833,163 @@ async def test_las_claves_vencidas_del_negocio_se_podan_al_dar_otra_alta(dashboa
         await db_superuser.fetchval("select count(*) from public.claves_idempotencia_panel where clave = $1", vieja)
         == 0
     )
+
+
+# --- altas con Idempotency-Key: servicio, profesional, cliente y turno manual -----------------------------------
+
+
+def _con_clave(escenario, clave=None, quien="owner"):
+    return {**_h(escenario, quien), "Idempotency-Key": clave or str(uuid.uuid4())}
+
+
+async def _guardada(db, tenant, clave):
+    fila = await db.fetchrow(
+        "select auth_user_id, operacion, estado_http, respuesta is not null as con_respuesta "
+        "from public.claves_idempotencia_panel where tenant_id = $1 and clave = $2",
+        tenant,
+        clave,
+    )
+    return None if fila is None else dict(fila)
+
+
+async def _contar(db, sql, *args):
+    return await db.fetchval(sql, *args)
+
+
+async def test_dos_altas_de_servicio_con_la_misma_clave_crean_un_servicio(dashboard, db_superuser, escenario):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    h = _con_clave(escenario, clave)
+    cuerpo = {"name": "Servicio idempotente", "duration_minutes": 45, "price": 1500}
+    primera = await http(app).post("/servicios", json=cuerpo, headers=h)
+    segunda = await http(app).post("/servicios", json=cuerpo, headers=h)
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert segunda.json() == primera.json()
+    assert segunda.headers["Idempotent-Replayed"] == "true"
+    assert (
+        await _contar(
+            db_superuser,
+            "select count(*) from public.services where tenant_id = $1 and name = 'Servicio idempotente'",
+            a["tenant"],
+        )
+        == 1
+    )
+    assert await _guardada(db_superuser, a["tenant"], clave) == {
+        "auth_user_id": escenario["usuarios"]["owner"],
+        "operacion": "servicio",
+        "estado_http": 201,
+        "con_respuesta": True,
+    }
+
+
+async def test_dos_altas_de_profesional_con_la_misma_clave_crean_un_profesional(dashboard, db_superuser, escenario):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    h = _con_clave(escenario, clave)
+    primera = await http(app).post("/profesionales", json={"name": "Profesional idempotente"}, headers=h)
+    segunda = await http(app).post("/profesionales", json={"name": "Profesional idempotente"}, headers=h)
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert segunda.json() == primera.json()
+    assert (
+        await _contar(
+            db_superuser,
+            "select count(*) from public.professionals where tenant_id = $1 and name = 'Profesional idempotente'",
+            a["tenant"],
+        )
+        == 1
+    )
+    assert (await _guardada(db_superuser, a["tenant"], clave))["operacion"] == "profesional"
+
+
+async def test_dos_altas_de_cliente_con_la_misma_clave_crean_un_cliente(dashboard, db_superuser, escenario):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    h = _con_clave(escenario, clave)
+    cuerpo = {"phone": "+5491155509876", "name": "Cliente idempotente"}
+    primera = await http(app).post("/clientes", json=cuerpo, headers=h)
+    segunda = await http(app).post("/clientes", json=cuerpo, headers=h)
+    # sin clave, el segundo pedido sería 409 `cliente_duplicado` por el teléfono: con la clave es la misma respuesta
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert segunda.json() == primera.json()
+    assert (
+        await _contar(
+            db_superuser,
+            "select count(*) from public.end_customers where tenant_id = $1 and phone = '+5491155509876'",
+            a["tenant"],
+        )
+        == 1
+    )
+    assert (await _guardada(db_superuser, a["tenant"], clave))["operacion"] == "cliente"
+
+
+async def test_dos_altas_de_turno_manual_con_la_misma_clave_crean_un_turno_y_repiten_la_respuesta_completa(
+    dashboard, db_superuser, escenario
+):
+    a = escenario["a"]
+    app, calendario, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    h = _con_clave(escenario, clave)
+    cuerpo = _alta(a)
+    primera = await http(app).post("/turnos", json=cuerpo, headers=h)
+    llamadas = len(calendario.llamadas)
+    segunda = await http(app).post("/turnos", json=cuerpo, headers=h)
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert segunda.json() == primera.json()  # completa: con el Calendar y el aviso de la primera vez
+    assert segunda.headers["Idempotent-Replayed"] == "true"
+    assert len(calendario.llamadas) == llamadas
+    assert await _contar(db_superuser, "select count(*) from public.bookings where tenant_id = $1", a["tenant"]) == 1
+    assert await _guardada(db_superuser, a["tenant"], clave) == {
+        "auth_user_id": escenario["usuarios"]["owner"],
+        "operacion": "turno",
+        "estado_http": 201,
+        "con_respuesta": True,
+    }
+
+
+async def test_un_turno_manual_rechazado_no_deja_la_clave(dashboard, db_superuser, escenario):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    h = _con_clave(escenario, clave)
+    ocupado = _alta(a)
+    assert (await http(app).post("/turnos", json=ocupado, headers=_con_clave(escenario))).status_code == 201
+    r = await http(app).post("/turnos", json=ocupado, headers=h)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "horario_ocupado"
+    assert await _guardada(db_superuser, a["tenant"], clave) is None
+
+
+async def test_dos_altas_simultaneas_de_servicio_con_la_misma_clave_crean_una_sola_vez(
+    conectar_como, db_superuser, escenario
+):
+    a = escenario["a"]
+    pool = _PoolDeVarias([await conectar_como("dashboard_service"), await conectar_como("dashboard_service")])
+    app, _, _ = app_con_pool(pool)
+    cliente = http(app)
+    for ronda in range(5):
+        h = _con_clave(escenario)
+        cuerpo = {"name": f"Carrera {ronda}", "duration_minutes": 30, "price": 10}
+        respuestas = await asyncio.gather(*(cliente.post("/servicios", json=cuerpo, headers=h) for _ in range(2)))
+        assert [r.status_code for r in respuestas] == [201, 201], (ronda, [r.text for r in respuestas])
+        assert respuestas[0].json() == respuestas[1].json()
+        assert (
+            await _contar(
+                db_superuser,
+                "select count(*) from public.services where tenant_id = $1 and name = $2",
+                a["tenant"],
+                f"Carrera {ronda}",
+            )
+            == 1
+        )
+
+
+async def test_la_clave_de_otro_usuario_del_negocio_no_devuelve_la_respuesta_ajena(dashboard, db_superuser, escenario):
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    cuerpo = {"name": "Servicio compartido", "duration_minutes": 30, "price": 10}
+    assert (await http(app).post("/servicios", json=cuerpo, headers=_con_clave(escenario, clave))).status_code == 201
+    # otro negocio con la misma clave: su propia alta, no la respuesta del primero
+    r = await http(app).post("/servicios", json=cuerpo, headers=_con_clave(escenario, clave, quien="b_owner"))
+    assert r.status_code == 201 and "Idempotent-Replayed" not in r.headers

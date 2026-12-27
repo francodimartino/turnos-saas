@@ -2,10 +2,13 @@
 
 Cubre packs, turnos manuales, servicios, profesionales, clientes e invitaciones: la misma clave con el mismo pedido
 devuelve la misma respuesta sin repetir el alta; con otro pedido o con otra operación es 409; sin clave todo funciona
-como antes. La atomicidad contra Postgres real está en `test_idempotencia_integracion.py`.
+como antes. La atomicidad contra Postgres real está en `test_turnos_integracion.py` (packs, servicio, profesional,
+cliente, turno manual y la carrera de dos pedidos) y `test_staff_integracion.py` (invitaciones).
 """
 
+import json
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from platform_auth import ErrorInvitacion
@@ -283,7 +286,8 @@ async def test_dos_altas_manuales_de_turno_con_la_misma_clave_crean_un_solo_turn
     segunda = await http(app).post("/turnos", json=cuerpo, headers=_h())
     assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
     assert len(conn.turnos_insertados) == 1
-    assert segunda.json()["id"] == primera.json()["id"]
+    assert segunda.json() == primera.json()  # la respuesta completa, con el Calendar y el aviso de la primera vez
+    assert primera.json()["calendario"]["estado"] != "no_aplica"
     assert segunda.headers["Idempotent-Replayed"] == "true"
     assert len(calendario.llamadas) == llamadas_de_calendario  # la repetición no vuelve a tocar Calendar ni avisar
     assert len([a for a in conn.auditoria if a[0] == "booking_created"]) <= 1
@@ -486,3 +490,36 @@ async def test_el_preflight_de_cada_alta_permite_la_cabecera_idempotency_key(rut
 def test_los_tiempos_del_sql_son_los_de_las_constantes():
     assert f"interval '{idem.VENTANA_HORAS} hours'" in idem.SQL_PODAR
     assert f"secs => {idem.ESPERA_EN_CURSO_SEGUNDOS}" in idem.SQL_RETOMAR
+
+
+def test_la_respuesta_completa_del_turno_reemplaza_a_la_provisional():
+    # (cubierto arriba por la igualdad de las dos respuestas; este chequea que el guardado final use la misma toma)
+    assert idem.SQL_GUARDAR.count("toma = $6") == 1
+
+
+async def test_la_clave_se_guarda_con_el_usuario_de_auth_de_la_sesion():
+    # La FK vieja a tenant_users(id) hacía fallar toda alta: la sesión trae el id de Auth, no el de la fila de staff.
+    app, conn = _app_packs()
+    await http(app).post("/packs", json=_pack(), headers=_h(usuario=STAFF))
+    assert list(conn.claves) == [(TENANT, STAFF, CLAVE)]
+    app, conn, _ = _app_invitaciones()
+    await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner())
+    assert list(conn.claves) == [(TENANT, STAFF, CLAVE)]
+
+
+async def test_un_pedido_retomado_no_deja_que_el_original_pise_ni_borre_la_clave_del_nuevo():
+    conn = ConnTurnosIdem()
+    sesion = SimpleNamespace(tenant_id=TENANT, user_id=STAFF)
+    huella = idem.huella_del_pedido(CLAVE, "invitacion", {})
+    original = await idem.reclamar(conn, sesion, CLAVE, "invitacion", huella, retomar=True)
+    assert isinstance(original, uuid.UUID)
+    conn.claves[(TENANT, STAFF, CLAVE)]["segundos"] = idem.ESPERA_EN_CURSO_SEGUNDOS + 1
+    nuevo = await idem.reclamar(conn, sesion, CLAVE, "invitacion", huella, retomar=True)
+    assert isinstance(nuevo, uuid.UUID) and nuevo != original
+    # el original termina tarde: ni guarda su respuesta ni suelta la clave del nuevo
+    await idem.guardar(conn, sesion, CLAVE, original, 201, {"de": "original"})
+    await conn.execute(idem.SQL_LIBERAR, TENANT, STAFF, CLAVE, original)
+    fila = conn.claves[(TENANT, STAFF, CLAVE)]
+    assert fila["respuesta"] is None and fila["toma"] == nuevo
+    await idem.guardar(conn, sesion, CLAVE, nuevo, 201, {"de": "nuevo"})
+    assert json.loads(conn.claves[(TENANT, STAFF, CLAVE)]["respuesta"]) == {"de": "nuevo"}

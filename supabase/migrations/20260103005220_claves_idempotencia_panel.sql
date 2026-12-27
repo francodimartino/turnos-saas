@@ -7,10 +7,14 @@
 -- (`claves_reserva_web`), con la respuesta guardada en la tabla porque las altas del panel devuelven formas distintas.
 --
 -- Tabla `claves_idempotencia_panel`:
---   * una fila por clave: negocio, usuario del panel que la usó, la clave (un UUID en minúsculas), la operación
+--   * una fila por clave: negocio, usuario de Auth del panel que la usó (`auth_user_id`, el de la sesión), la clave (un UUID en minúsculas), la operación
 --     (`pack`, `turno`, `servicio`, `profesional`, `cliente` o `invitacion`), la huella del pedido (SHA-256 en
 --     hexadecimal: no permite volver a los datos) y, cuando el alta terminó, el estado HTTP y la respuesta JSON.
---   * la clave primaria es (negocio, usuario, clave): la misma clave de otra persona del negocio no se mezcla.
+--   * la clave primaria es (negocio, usuario de Auth, clave): la misma clave de otra persona del negocio no se mezcla. No hay clave foránea a
+--     `tenant_users`: la sesión conoce el id de Auth, no el de la fila de staff, y la retención de 24 horas y la purga del
+--     negocio ya limpian la tabla.
+--   * `toma` identifica cada vez que alguien toma la clave (una nueva o una retomada). Guardar la respuesta y soltar la clave
+--     exigen la `toma` propia: un pedido que otro retomó por haber tardado demasiado no pisa ni borra la clave del nuevo.
 --   * se inserta con `ON CONFLICT DO NOTHING` en la MISMA transacción que hace el alta: si dos pedidos con la misma
 --     clave llegan a la vez, el segundo espera a que el primero cierre; si confirma, el segundo ve la fila y recibe su
 --     respuesta; si se deshace, la toma. Las altas con un paso externo (la invitación espera a la Auth Admin API)
@@ -18,11 +22,11 @@
 --     curso, y los completan al terminar o borran la fila si el alta falla (`respuesta is null`).
 --   * `estado_http` y `respuesta` van juntos: los dos nulos (en curso) o los dos con valor (2xx).
 --   * RLS con aislamiento por negocio y FORCE. Sin contexto de negocio no se ve ni se escribe nada.
---   * se borra junto con el usuario (cascada) y cuando el negocio entra en purga o queda purgado (disparador sobre
+--   * se borra cuando el negocio entra en purga o queda purgado (disparador sobre
 --     `tenants.status`, que fija el contexto del negocio de la fila mientras borra y lo deja como estaba).
 --
 -- Privilegios: el rol del panel (`dashboard_service`) puede leer, insertar y borrar claves, y actualizar solo el estado,
--- la respuesta y la fecha de creación (esta última, para retomar un pedido que quedó en curso). Ningún otro rol de la
+-- la respuesta, la fecha de creación y la `toma` (las dos últimas, para retomar un pedido que quedó en curso). Ningún otro rol de la
 -- aplicación tiene acceso. El dueño de la tabla solo la ve sin contexto de negocio con la capacidad de la purga.
 --
 -- Retención: 24 horas desde la creación. Cada alta con clave borra las vencidas de su negocio (el servicio ejecuta
@@ -36,20 +40,17 @@
 -- drop function public.borrar_claves_idempotencia_panel_de_tenant_purgado(); drop table public.claves_idempotencia_panel;
 
 create table public.claves_idempotencia_panel (
-  tenant_id uuid not null,
-  tenant_user_id uuid not null,
+  tenant_id uuid not null references public.tenants (id) on delete cascade,
+  auth_user_id uuid not null,
   clave text not null check (clave ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
   operacion text not null check (operacion in ('pack', 'turno', 'servicio', 'profesional', 'cliente', 'invitacion')),
   huella text not null check (huella ~ '^[0-9a-f]{64}$'),
   estado_http smallint null check (estado_http between 200 and 299),
   respuesta jsonb null,
+  toma uuid not null default gen_random_uuid(),
   created_at timestamptz not null default now(),
-  primary key (tenant_id, tenant_user_id, clave),
-  constraint claves_idempotencia_panel_respuesta_completa check ((estado_http is null) = (respuesta is null)),
-  constraint claves_idempotencia_panel_usuario_fkey
-    foreign key (tenant_id, tenant_user_id)
-    references public.tenant_users (tenant_id, id)
-    on delete cascade
+  primary key (tenant_id, auth_user_id, clave),
+  constraint claves_idempotencia_panel_respuesta_completa check ((estado_http is null) = (respuesta is null))
 );
 
 create index claves_idempotencia_panel_creada_idx on public.claves_idempotencia_panel (tenant_id, created_at);
@@ -74,7 +75,7 @@ create policy dueno_cruza_negocios on public.claves_idempotencia_panel
 
 revoke all on public.claves_idempotencia_panel from public, anon, authenticated, service_role;
 grant select, insert, delete on public.claves_idempotencia_panel to dashboard_service;
-grant update (estado_http, respuesta, created_at) on public.claves_idempotencia_panel to dashboard_service;
+grant update (estado_http, respuesta, created_at, toma) on public.claves_idempotencia_panel to dashboard_service;
 
 -- ---------------------------------------------------------------------------
 -- Purga del negocio: no sobrevive ninguna clave (la respuesta puede llevar datos del negocio).

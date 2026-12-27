@@ -19,13 +19,16 @@ class ClavesEnMemoria:
         self._respaldo: dict[tuple, dict] | None = None
         self.falla_al_reclamar: Exception | None = None
 
-    def sembrar_clave(self, tenant, usuario, clave, *, operacion, huella, respuesta=None, estado_http=None, edad=0):
+    def sembrar_clave(
+        self, tenant, usuario, clave, *, operacion, huella, respuesta=None, estado_http=None, edad=0, toma=None
+    ):
         self.claves[(tenant, usuario, clave)] = {
             "operacion": operacion,
             "huella": huella,
             "estado_http": estado_http,
             "respuesta": None if respuesta is None else json.dumps(respuesta),
             "segundos": edad,
+            "toma": toma,
         }
 
     async def execute(self, sql, *args):
@@ -35,13 +38,14 @@ class ClavesEnMemoria:
             self.claves = self._respaldo
         if sql == idem.SQL_GUARDAR:
             self.ejecutado.append((sql, args))
-            fila = self.claves[tuple(args[:3])]
-            fila["estado_http"], fila["respuesta"] = args[3], args[4]
+            fila = self.claves.get(tuple(args[:3]))
+            if fila is not None and fila["toma"] == args[5]:  # solo quien tiene la toma vigente guarda
+                fila["estado_http"], fila["respuesta"] = args[3], args[4]
             return None
         if sql == idem.SQL_LIBERAR:
             self.ejecutado.append((sql, args))
             fila = self.claves.get(tuple(args[:3]))
-            if fila is not None and fila["respuesta"] is None:
+            if fila is not None and fila["respuesta"] is None and fila["toma"] == args[3]:
                 del self.claves[tuple(args[:3])]
             return None
         if sql == idem.SQL_PODAR:
@@ -63,6 +67,7 @@ class ClavesEnMemoria:
                 "estado_http": None,
                 "respuesta": None,
                 "segundos": 0,
+                "toma": args[5],
             }
             return {"clave": args[2]}
         if sql == idem.SQL_LEER:
@@ -73,6 +78,7 @@ class ClavesEnMemoria:
             fila = self.claves.get(tuple(args[:3]))
             if fila is not None and fila["respuesta"] is None and fila["segundos"] >= idem.ESPERA_EN_CURSO_SEGUNDOS:
                 fila["segundos"] = 0
+                fila["toma"] = args[3]
                 return {"clave": args[2]}
             return None
         return await super().fetchrow(sql, *args)

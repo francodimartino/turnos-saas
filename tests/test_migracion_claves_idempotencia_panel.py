@@ -43,16 +43,17 @@ def test_la_tabla_no_guarda_el_pedido_solo_su_huella_y_la_respuesta():
     ]
     assert columnas == [
         "tenant_id",
-        "tenant_user_id",
+        "auth_user_id",
         "clave",
         "operacion",
         "huella",
         "estado_http",
         "respuesta",
+        "toma",
         "created_at",
     ]
     assert "huella text not null check (huella ~ '^[0-9a-f]{64}$')" in cuerpo.group(1)
-    assert "primary key (tenant_id, tenant_user_id, clave)" in cuerpo.group(1)
+    assert "primary key (tenant_id, auth_user_id, clave)" in cuerpo.group(1)
     assert "check ((estado_http is null) = (respuesta is null))" in cuerpo.group(1)
     assert "estado_http smallint null check (estado_http between 200 and 299)" in cuerpo.group(1)
 
@@ -63,13 +64,12 @@ def test_las_operaciones_de_la_tabla_son_las_del_servicio():
     assert en_tabla == en_servicio
 
 
-def test_el_usuario_se_borra_en_cascada_y_la_tabla_tiene_rls_forzada_por_negocio():
+def test_el_usuario_es_el_de_auth_de_la_sesion_sin_fk_a_tenant_users_y_el_negocio_lleva_fk():
     sql = _sql()
-    assert re.search(
-        r"foreign key \(tenant_id, tenant_user_id\) references public\.tenant_users \(tenant_id, id\) "
-        r"on delete cascade",
-        sql,
-    )
+    # La sesión trae el id de Auth, no el de la fila de staff: una FK a tenant_users(id) rechazaría toda alta.
+    assert "references public.tenant_users" not in sql
+    assert "tenant_id uuid not null references public.tenants (id) on delete cascade" in sql
+    assert "toma uuid not null" in sql
     assert f"alter table {TABLA} enable row level security" in sql
     assert f"alter table {TABLA} force row level security" in sql
     politica = re.search(rf"create policy tenant_isolation on {TABLA} using \((.*?)\) with check \((.*?)\);", sql)
@@ -81,7 +81,7 @@ def test_solo_el_panel_tiene_privilegios_y_del_update_solo_estado_respuesta_y_fe
     sql = _sql()
     assert f"revoke all on {TABLA} from public, anon, authenticated, service_role;" in sql
     assert f"grant select, insert, delete on {TABLA} to dashboard_service;" in sql
-    assert f"grant update (estado_http, respuesta, created_at) on {TABLA} to dashboard_service;" in sql
+    assert f"grant update (estado_http, respuesta, created_at, toma) on {TABLA} to dashboard_service;" in sql
     assert len(re.findall(r"grant ", sql)) == 2
 
 
