@@ -21,6 +21,7 @@ from turnos_dominio import (
     OperacionParaReintentar,
     PlazoVencido,
     ReservaRechazada,
+    TopeDeMovimientos,
     TurnoCancelado,
     TurnoMovido,
     TurnoNoEncontrado,
@@ -511,6 +512,8 @@ async def test_mover_pasado_el_plazo_dice_las_horas_y_el_contacto(esc, horas):
     ("error", "texto"),
     [
         (CambioYaPendiente("x"), flujo.TEXTO_CAMBIO_YA_PEDIDO),
+        (TopeDeMovimientos("turno"), flujo.TEXTO_DEMASIADOS_CAMBIOS),
+        (TopeDeMovimientos("cliente"), flujo.TEXTO_DEMASIADOS_CAMBIOS),
         (TurnoNoEncontrado("x"), flujo.TEXTO_TURNO_NO_DISPONIBLE),
         (TurnoNoModificable("cancelled"), flujo.TEXTO_NO_MODIFICABLE),
         (ErrorDeTurno("otro"), flujo.TEXTO_NO_SE_PUDO),

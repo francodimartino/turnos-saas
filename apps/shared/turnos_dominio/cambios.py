@@ -20,6 +20,12 @@ Reglas:
   (`booking_min_notice_minutes`, 30 por defecto), que lee el dominio de los settings, no el canal. NO se aplican el
   tope de turnos activos ni el de reservas por hora: cuentan turnos creados y mover no crea ninguno (aplicarlos
   bloquearía al cliente que está justo en el tope). Decisión explícita, fijada por test.
+- Tope de movimientos (el cliente, no el negocio): un turno se puede mover como mucho `MAX_MOVIMIENTOS_POR_TURNO` veces
+  (3) y un cliente, sumando todos sus turnos vigentes, `MAX_MOVIMIENTOS_POR_CLIENTE` (10). Cuenta cada movimiento que
+  se hizo, directo o pedido a aprobación, en `bookings.movimientos_cliente`; superarlo es `TopeDeMovimientos`, sin
+  escribir, auditar ni avisar nada. Sin él, mover un turno de ida y vuelta llenaría de avisos (y de llamadas a
+  Calendar) al negocio. El cliente que llega al tope se comunica con el negocio. Un intento que no mueve nada (mismo
+  horario, horario pasado, anticipación, cambio ya pendiente) no gasta el tope.
 - Libera los `pending` vencidos que se solapan con el horario nuevo (como el alta) en los dos caminos; los avisos se
   encolan en la misma transacción y vuelven en `TurnoMovido.liberados`.
 - La propuesta vence como máximo cuando empieza su horario propuesto (y el original): nunca queda aprobable con su
@@ -82,6 +88,10 @@ REGLA_HORAS_APROBACION = (
 
 SQLSTATE_CHECK = "23514"
 
+# Tope de movimientos que hace el cliente sobre sus turnos (ver el docstring del módulo).
+MAX_MOVIMIENTOS_POR_TURNO = 3
+MAX_MOVIMIENTOS_POR_CLIENTE = 10
+
 SQL_PLAZO = "select settings ->> 'cancelacion_plazo_horas' from public.tenants where id = $1"
 SQL_ANTICIPACION = "select settings ->> 'booking_min_notice_minutes' from public.tenants where id = $1"
 SQL_HORAS_APROBACION = "select settings ->> 'booking_approval_timeout_hours' from public.tenants where id = $1"
@@ -90,7 +100,7 @@ SQL_HORAS_APROBACION = "select settings ->> 'booking_approval_timeout_hours' fro
 SQL_CARGAR_TURNO = """
 select b.id, b.status, b.end_customer_id, b.professional_id,
        lower(b.time_range) as inicio, upper(b.time_range) as fin, b.pending_expires_at,
-       b.starts_at_propuesto, b.ends_at_propuesto, b.cambio_pendiente_expira_at,
+       b.starts_at_propuesto, b.ends_at_propuesto, b.cambio_pendiente_expira_at, b.movimientos_cliente,
        coalesce(ps.confirmation_mode, 'approval') as modo
 from public.bookings b
 left join public.professional_services ps
@@ -98,6 +108,19 @@ left join public.professional_services ps
 where b.tenant_id = $1 and b.id = $2 and ($3::uuid is null or b.end_customer_id = $3::uuid)
 """
 SQL_CARGAR_TURNO_BLOQUEANDO = SQL_CARGAR_TURNO + " for update of b"
+
+# Un lock propio (distinto del de reservas de `alta`, así no hay ciclo con él) serializa la suma de los movimientos
+# de un cliente; se toma después del lock del profesional.
+SQL_BLOQUEAR_MOVIMIENTOS_CLIENTE = (
+    "select pg_advisory_xact_lock(hashtextextended('turnos_movimientos_cliente:' || $1::text || ':' || $2::text, 0))"
+)
+SQL_MOVIMIENTOS_DEL_CLIENTE = (
+    "select coalesce(sum(movimientos_cliente), 0) from public.bookings "
+    "where tenant_id = $1 and end_customer_id = $2 and status in ('pending', 'confirmed')"
+)
+SQL_CONTAR_MOVIMIENTO = (
+    "update public.bookings set movimientos_cliente = movimientos_cliente + 1 where tenant_id = $1 and id = $2"
+)
 
 SQL_CANCELAR = (
     "update public.bookings set status = 'cancelled' "
@@ -149,6 +172,14 @@ class HorarioOcupado(ErrorDeTurno):
 
 class HorarioPasado(ErrorDeTurno):
     """El horario pedido ya pasó (o es ahora mismo): nunca se mueve un turno al pasado."""
+
+
+class TopeDeMovimientos(ErrorDeTurno):
+    """El turno (`motivo` 'turno') o el cliente (`motivo` 'cliente') ya hizo todos los movimientos que se permiten."""
+
+    def __init__(self, motivo: Literal["turno", "cliente"]) -> None:
+        super().__init__(f"tope de movimientos por {motivo}")
+        self.motivo = motivo
 
 
 class OperacionParaReintentar(ErrorDeTurno):
@@ -373,9 +404,10 @@ async def _mover(
         if nuevo_inicio == fila["inicio"]:
             raise HorarioSinCambios(str(booking_id))
         nuevo_fin = nuevo_inicio + (fila["fin"] - fila["inicio"])
+        if fila["starts_at_propuesto"] is not None and fila["cambio_pendiente_expira_at"] > ahora:
+            raise CambioYaPendiente(str(booking_id))
+        await _exigir_tope_de_movimientos(conn, tenant_id, end_customer_id, fila)
         if fila["starts_at_propuesto"] is not None:
-            if fila["cambio_pendiente_expira_at"] > ahora:
-                raise CambioYaPendiente(str(booking_id))
             # vencido y sin revertir todavía: vuelve el original (la base no deja mover mientras siga la propuesta)
             await conn.fetchrow(SQL_DESCARTAR_CAMBIO, tenant_id, booking_id)
             await _auditar(
@@ -403,8 +435,19 @@ async def _mover(
             await _auditar(
                 conn, "booking_moved_by_customer", booking_id, canal, inicio=fila["inicio"], inicio_nuevo=nuevo_inicio
             )
+        await conn.execute(SQL_CONTAR_MOVIMIENTO, tenant_id, booking_id)
         avisos = await encolar_avisos_liberados(conn, liberados, origen=_ORIGEN_DEL_CANAL[canal])
     return replace(movido, liberados=avisos)
+
+
+async def _exigir_tope_de_movimientos(conn: Any, tenant_id: uuid.UUID, end_customer_id: uuid.UUID, fila: Any) -> None:
+    """Levanta `TopeDeMovimientos` si el turno o su cliente ya no pueden hacer más movimientos. No escribe nada."""
+    if fila["movimientos_cliente"] >= MAX_MOVIMIENTOS_POR_TURNO:
+        raise TopeDeMovimientos("turno")
+    await conn.execute(SQL_BLOQUEAR_MOVIMIENTOS_CLIENTE, str(tenant_id), str(end_customer_id))
+    hechos = await conn.fetchval(SQL_MOVIMIENTOS_DEL_CLIENTE, tenant_id, end_customer_id)
+    if int(hechos or 0) >= MAX_MOVIMIENTOS_POR_CLIENTE:
+        raise TopeDeMovimientos("cliente")
 
 
 async def _mover_directo(

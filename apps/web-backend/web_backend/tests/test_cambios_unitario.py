@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, time, timedelta, timezone
 
 import pytest
+from turnos_dominio.cambios import MAX_MOVIMIENTOS_POR_CLIENTE, MAX_MOVIMIENTOS_POR_TURNO
 
 from web_backend.tests.soporte import AHORA, PROFESIONAL_1, SERVICIO_1, TENANT_A, TENANT_B, http
 from web_backend.tests.soporte_reservas import CONEXION_CAIDA
@@ -394,6 +395,70 @@ async def test_mover_al_mismo_horario_es_422_sin_cambios():
     r = await _mover(app, cookie, turno, LUNES_10)
     assert r.status_code == 422 and r.json()["detail"]["codigo"] == "horario_sin_cambios"
     _sin_cambios(pool, antes)
+
+
+async def test_mover_un_turno_de_ida_y_vuelta_tiene_un_tope_y_lo_rechazado_no_deja_avisos():
+    app, pool, cookie, turno = await _con_turno(modo="auto")
+    tope = MAX_MOVIMIENTOS_POR_TURNO
+    for i in range(tope):
+        assert (await _mover(app, cookie, turno, LUNES_11 if i % 2 == 0 else LUNES_10)).status_code == 200
+    avisos, auditoria = len(pool.conn.reservas.outbox), len(_de_turnos(pool))
+    antes = _instantanea(pool)
+    for _ in range(5):  # insistir no cambia nada
+        r = await _mover(app, cookie, turno, LUNES_12)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["codigo"] == "demasiados_cambios"
+        assert "Retry-After" not in r.headers and "retry-after" not in r.headers
+    assert (len(pool.conn.reservas.outbox), len(_de_turnos(pool))) == (avisos, auditoria)
+    _sin_cambios(pool, antes)
+    assert not any(f["template"] == "sincronizacion_calendar" for f in pool.conn.reservas.outbox[avisos:])
+
+
+async def test_el_tope_de_movimientos_tambien_corta_los_pedidos_de_cambio_a_aprobacion():
+    app, pool, cookie, turno = await _con_turno(modo="approval")
+    _booking(pool, turno)["movimientos_cliente"] = MAX_MOVIMIENTOS_POR_TURNO
+    antes = _instantanea(pool)
+    r = await _mover(app, cookie, turno, LUNES_12)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "demasiados_cambios"
+    _sin_cambios(pool, antes)
+
+
+async def test_cada_movimiento_exitoso_cuenta_y_uno_rechazado_por_otro_motivo_no():
+    app, pool, cookie, turno = await _con_turno(modo="auto")
+    assert (await _mover(app, cookie, turno, LUNES_11)).status_code == 200
+    assert _booking(pool, turno)["movimientos_cliente"] == 1
+    assert (await _mover(app, cookie, turno, LUNES_11)).status_code == 422  # el mismo horario
+    assert _booking(pool, turno)["movimientos_cliente"] == 1
+
+
+async def test_el_tope_por_cliente_suma_sus_turnos_y_no_alcanza_a_otros_clientes():
+    app, pool, cookie, turno = await _con_turno(modo="auto")
+    ficha = _ficha(pool)
+    reservas = pool.conn.reservas
+    for dia in range(3):  # tres turnos más del mismo cliente, cada uno ya con el máximo de movimientos del turno
+        otro = reservas.agregar_turno(
+            TENANT_A, ficha, SERVICIO_1, PROFESIONAL_1, LUNES_10 + timedelta(days=dia + 1), status="confirmed"
+        )
+        otro["movimientos_cliente"] = MAX_MOVIMIENTOS_POR_TURNO
+    ya_hechos = 3 * MAX_MOVIMIENTOS_POR_TURNO
+    _booking(pool, turno)["movimientos_cliente"] = MAX_MOVIMIENTOS_POR_CLIENTE - ya_hechos - 1
+    assert (await _mover(app, cookie, turno, LUNES_11)).status_code == 200  # el último permitido
+    antes = _instantanea(pool)
+    r = await _mover(app, cookie, turno, LUNES_12)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "demasiados_cambios"
+    _sin_cambios(pool, antes)
+    # otra persona, en el mismo negocio, sigue pudiendo mover
+    app_b, pool_b, cookie_b, turno_b = await _con_turno(modo="auto", email=OTRO_EMAIL)
+    assert (await _mover(app_b, cookie_b, turno_b, LUNES_11)).status_code == 200
+
+
+async def test_los_movimientos_de_turnos_cancelados_no_gastan_el_tope_del_cliente():
+    app, pool, cookie, turno = await _con_turno(modo="auto")
+    cancelado = pool.conn.reservas.agregar_turno(
+        TENANT_A, _ficha(pool), SERVICIO_1, PROFESIONAL_1, LUNES_10 + timedelta(days=1), status="cancelled"
+    )
+    cancelado["movimientos_cliente"] = MAX_MOVIMIENTOS_POR_CLIENTE
+    assert (await _mover(app, cookie, turno, LUNES_11)).status_code == 200
 
 
 async def test_el_doble_clic_en_mover_mueve_una_sola_vez():

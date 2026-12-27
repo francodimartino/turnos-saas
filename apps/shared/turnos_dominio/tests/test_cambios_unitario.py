@@ -15,6 +15,7 @@ from turnos_dominio.cambios import (
     HorarioSinCambios,
     OperacionParaReintentar,
     PlazoVencido,
+    TopeDeMovimientos,
     TurnoNoEncontrado,
     TurnoNoModificable,
     aprobar_cambio_horario,
@@ -51,6 +52,7 @@ def _turno(**cambios_):
         "ends_at_propuesto": None,
         "cambio_pendiente_expira_at": None,
         "modo": "auto",
+        "movimientos_cliente": 0,
     }
     base.update(cambios_)
     return base
@@ -69,8 +71,11 @@ class ConnFalsa:
         anticipacion=None,
         liberados=(),
         una_vez=None,
+        movimientos_del_cliente=None,
     ):
         self.turno, self.plazo, self.horas, self.anticipacion = turno, plazo, horas, anticipacion
+        # suma de movimientos de los turnos vigentes del cliente; por defecto, los del propio turno
+        self.movimientos_del_cliente = movimientos_del_cliente
         self.liberados = list(liberados)
         self.una_vez = dict(una_vez or {})  # fragmento de SQL -> excepción que se levanta solo la primera vez
         self.errores = errores or {}  # fragmento de SQL -> excepción a levantar
@@ -93,6 +98,10 @@ class ConnFalsa:
         self.hechas.append((sql, args))
         if "write_audit_log" in sql:
             return uuid.uuid4()
+        if "sum(movimientos_cliente)" in sql:
+            if self.movimientos_del_cliente is not None:
+                return self.movimientos_del_cliente
+            return self.turno["movimientos_cliente"] if self.turno else 0
         if "cancelacion_plazo_horas" in sql:
             return self.plazo
         if "booking_min_notice_minutes" in sql:
@@ -270,6 +279,75 @@ async def test_mover_en_modo_auto_mueve_directo_con_la_misma_duracion_y_audita()
     assert not conn.sentencias("starts_at_propuesto = $3")
     assert conn.auditorias()[0][0] == "booking_moved_by_customer"
     assert any("turnos_profesional" in s for s, _ in conn.hechas)
+
+
+# --- tope de movimientos ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("modo", ["auto", "approval"])
+async def test_cada_movimiento_suma_uno_al_contador_del_turno_en_los_dos_caminos(modo):
+    conn = ConnFalsa(_turno(modo=modo, movimientos_cliente=1))
+    await _mover(conn, AHORA + timedelta(days=4))
+    (sentencia, args) = conn.sentencias("set movimientos_cliente = movimientos_cliente + 1")[0]
+    assert args == (TENANT, RESERVA) and "tenant_id = $1 and id = $2" in sentencia
+
+
+async def test_el_turno_se_puede_mover_hasta_el_tope_y_el_siguiente_intento_se_rechaza():
+    tope = cambios.MAX_MOVIMIENTOS_POR_TURNO
+    await _mover(ConnFalsa(_turno(movimientos_cliente=tope - 1)), AHORA + timedelta(days=4))
+    conn = ConnFalsa(_turno(movimientos_cliente=tope))
+    with pytest.raises(TopeDeMovimientos) as error:
+        await _mover(conn, AHORA + timedelta(days=4))
+    assert error.value.motivo == "turno"
+
+
+@pytest.mark.parametrize("modo", ["auto", "approval"])
+async def test_un_movimiento_rechazado_por_el_tope_no_escribe_ni_audita_ni_libera_nada(modo):
+    conn = ConnFalsa(_turno(modo=modo, movimientos_cliente=cambios.MAX_MOVIMIENTOS_POR_TURNO))
+    with pytest.raises(TopeDeMovimientos):
+        await _mover(conn, AHORA + timedelta(days=4))
+    assert not conn.sentencias("set time_range") and not conn.sentencias("starts_at_propuesto = $3")
+    assert not conn.sentencias("set movimientos_cliente") and not conn.auditorias()
+
+
+async def test_el_cliente_tiene_un_tope_sumando_todos_sus_turnos_vigentes():
+    tope = cambios.MAX_MOVIMIENTOS_POR_CLIENTE
+    await _mover(ConnFalsa(_turno(), movimientos_del_cliente=tope - 1), AHORA + timedelta(days=4))
+    conn = ConnFalsa(_turno(movimientos_cliente=0), movimientos_del_cliente=tope)
+    with pytest.raises(TopeDeMovimientos) as error:
+        await _mover(conn, AHORA + timedelta(days=4))
+    assert error.value.motivo == "cliente"
+    assert not conn.sentencias("set movimientos_cliente") and not conn.auditorias()
+
+
+async def test_el_tope_del_cliente_se_cuenta_bajo_un_lock_por_cliente_tomado_despues_del_del_profesional():
+    conn = ConnFalsa(_turno())
+    await _mover(conn, AHORA + timedelta(days=4))
+    textos = [s for s, _ in conn.hechas]
+    profesional = next(i for i, s in enumerate(textos) if "turnos_profesional" in s)
+    bloqueo = next(i for i, s in enumerate(textos) if "pg_advisory_xact_lock" in s and "movimientos_cliente" in s)
+    suma = next(i for i, s in enumerate(textos) if "sum(movimientos_cliente)" in s)
+    assert profesional < bloqueo < suma
+
+
+async def test_los_intentos_que_no_mueven_nada_no_gastan_el_tope():
+    conn = ConnFalsa(_turno(movimientos_cliente=1))
+    with pytest.raises(HorarioSinCambios):
+        await _mover(conn, AHORA + timedelta(days=3))
+    with pytest.raises(HorarioPasado):
+        await _mover(ConnFalsa(_turno(movimientos_cliente=1)), AHORA - timedelta(hours=1))
+    assert not conn.sentencias("set movimientos_cliente")
+
+
+async def test_el_tope_se_revisa_antes_que_el_choque_de_horario_para_no_escribir_nada():
+    conn = ConnFalsa(_turno(movimientos_cliente=cambios.MAX_MOVIMIENTOS_POR_TURNO), mover="choque")
+    with pytest.raises(TopeDeMovimientos):
+        await _mover(conn, AHORA + timedelta(days=4))
+
+
+async def test_un_tope_de_movimientos_no_es_un_error_de_base_ni_un_choque_de_horario():
+    assert issubclass(TopeDeMovimientos, cambios.ErrorDeTurno)
+    assert not issubclass(TopeDeMovimientos, HorarioOcupado)
 
 
 async def test_mover_en_modo_approval_deja_el_original_y_guarda_la_propuesta():

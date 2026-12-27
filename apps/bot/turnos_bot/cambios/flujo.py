@@ -52,6 +52,7 @@ from turnos_dominio import (
     OperacionParaReintentar,
     PlazoVencido,
     ReservaRechazada,
+    TopeDeMovimientos,
     TurnoMovido,
     TurnoNoEncontrado,
     TurnoNoModificable,
@@ -113,6 +114,7 @@ TEXTO_REINTENTAR = "No pude hacerlo en este momento. Probá de nuevo en unos seg
 TEXTO_CAMBIO_YA_PEDIDO = (
     "Ya pediste mover este turno y el negocio todavía no respondió. Tu horario original se mantiene hasta que conteste."
 )
+TEXTO_DEMASIADOS_CAMBIOS = "Ya moviste este turno muchas veces. Para cambiarlo otra vez, comunicate con el negocio."
 TEXTO_OPCION_VENCIDA = 'Esa opción ya no está disponible. Entrá a "Mis turnos" para empezar de nuevo.'
 TEXTO_SIN_CAMBIOS = "Listo, no cambié nada."
 TEXTO_HORARIO_NO_DISPONIBLE = "Ese horario ya no está disponible."
@@ -493,6 +495,8 @@ async def _confirmar_mover(ctx: ContextoMensaje, cliente: EndCustomer) -> None:
 def _texto_de_error(error: ErrorDeTurno) -> str:
     if isinstance(error, CambioYaPendiente):
         return TEXTO_CAMBIO_YA_PEDIDO
+    if isinstance(error, TopeDeMovimientos):
+        return TEXTO_DEMASIADOS_CAMBIOS
     if isinstance(error, TurnoNoEncontrado):
         return TEXTO_TURNO_NO_DISPONIBLE
     if isinstance(error, TurnoNoModificable):

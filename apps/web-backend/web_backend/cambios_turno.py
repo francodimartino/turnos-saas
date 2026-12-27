@@ -43,6 +43,7 @@ from turnos_dominio import (
     OperacionParaReintentar,
     PlazoVencido,
     ReservaRechazada,
+    TopeDeMovimientos,
     TurnoCancelado,
     TurnoNoEncontrado,
     Ventana,
@@ -163,6 +164,14 @@ class CambioPedido(ErrorCambio):
     mensaje = "Ya pediste mover este turno y el negocio todavía no respondió. Tu horario original se mantiene."
 
 
+class DemasiadosCambios(ErrorCambio):
+    """El turno (o la persona) ya hizo todos los movimientos que se permiten: queda hablar con el negocio."""
+
+    estado = 409
+    codigo = "demasiados_cambios"
+    mensaje = "Ya moviste este turno muchas veces. Para cambiarlo otra vez, comunicate con el negocio."
+
+
 class ParaReintentar(ErrorCambio):
     estado = 503
     codigo = "operacion_para_reintentar"
@@ -227,6 +236,8 @@ def _traducir(error: Exception) -> ErrorCambio:
         return HorarioSinCambio()
     if isinstance(error, CambioYaPendiente):
         return CambioPedido()
+    if isinstance(error, TopeDeMovimientos):
+        return DemasiadosCambios()
     if isinstance(error, OperacionParaReintentar):
         return ParaReintentar()
     if isinstance(error, ReservaRechazada) and error.motivo == lim.MOTIVO_ANTICIPACION:

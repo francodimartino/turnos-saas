@@ -171,6 +171,16 @@ class EstadoReservas:
         if consulta_sql == alta.SQL_BLOQUEAR_CLIENTE:
             self.acceso.bloqueos.append("cliente:" + ":".join(args))
             return True
+        if consulta_sql == cambios.SQL_BLOQUEAR_MOVIMIENTOS_CLIENTE:
+            self.acceso.bloqueos.append("movimientos_cliente:" + ":".join(args))
+            return True
+        if consulta_sql == cambios.SQL_CONTAR_MOVIMIENTO:
+            self._falla(consulta_sql)
+            tenant, booking_id = args
+            b = self._turno(tenant, booking_id)
+            if b is not None:
+                b["movimientos_cliente"] = b.get("movimientos_cliente", 0) + 1
+            return True
         if consulta_sql == SQL_BLOQUEAR_PROFESIONAL:
             self.acceso.bloqueos.append("profesional:" + ":".join(args))
             return True
@@ -301,6 +311,15 @@ class EstadoReservas:
                 ):
                     return p["duracion"]
             return None
+        if consulta_sql == cambios.SQL_MOVIMIENTOS_DEL_CLIENTE:
+            tenant, ficha = args
+            return sum(
+                b.get("movimientos_cliente", 0)
+                for b in self.bookings
+                if b["tenant_id"] == tenant
+                and b["end_customer_id"] == ficha
+                and b["status"] in ("pending", "confirmed")
+            )
         if consulta_sql == cambios.SQL_HORAS_APROBACION:
             return self.settings.get(args[0], {}).get("booking_approval_timeout_hours")
         if "public.enqueue_notification" in consulta_sql:
@@ -514,7 +533,11 @@ class EstadoReservas:
         if b is None or (ficha_id is not None and b["end_customer_id"] != ficha_id):
             return None
         pareja = self.catalogo.get((tenant, b["professional_id"], b["service_id"]))
-        return {**b, "modo": "approval" if pareja is None else pareja["modo"]}
+        return {
+            **b,
+            "movimientos_cliente": b.get("movimientos_cliente", 0),
+            "modo": "approval" if pareja is None else pareja["modo"],
+        }
 
     def _turno_para_mover(self, tenant, booking_id, ficha_id, ahora):
         b = self._turno(tenant, booking_id)

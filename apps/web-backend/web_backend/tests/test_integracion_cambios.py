@@ -177,6 +177,25 @@ async def test_mover_directo_cambia_el_horario_y_avisa(servicio, escenario, db_s
     assert len(await _auditoria(db_superuser, escenario["a"], "booking_moved_by_customer")) == 1
 
 
+async def test_el_turno_se_mueve_hasta_el_tope_y_el_siguiente_da_409_sin_avisos_ni_cambios(
+    servicio, escenario, db_superuser
+):
+    token = await _sesion(servicio, escenario)
+    turno = await _reservar_turno(servicio, escenario, token)
+    horas = ["11:00", "10:00", "11:00"]
+    for hhmm in horas:
+        assert (await _mover(servicio, escenario, token, turno, hhmm)).status_code == 200
+    contador = "select movimientos_cliente from public.bookings where id = $1::uuid"
+    assert await db_superuser.fetchval(contador, turno) == len(horas)
+    avisos = await _avisos(db_superuser, escenario["a"], turno)
+    r = await _mover(servicio, escenario, token, turno, "12:00")
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "demasiados_cambios"
+    assert await db_superuser.fetchval(contador, turno) == len(horas)
+    assert await _avisos(db_superuser, escenario["a"], turno) == avisos
+    inicio = await db_superuser.fetchval("select lower(time_range) from public.bookings where id = $1::uuid", turno)
+    assert inicio == _hora(_proximo_lunes(), "11:00")
+
+
 async def test_mover_un_turno_de_un_servicio_con_aprobacion_deja_el_original_y_pide_el_cambio(
     servicio, escenario, db_superuser
 ):

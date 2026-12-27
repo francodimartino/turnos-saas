@@ -8,7 +8,7 @@ import pytest
 
 from web_backend import cookie_sesion
 from web_backend.politica import VERSION_POLITICA
-from web_backend.reservas import hash_ip_reserva
+from web_backend.reservas import NombreInvalido, hash_ip_reserva, limpiar_nombre
 from web_backend.tests.soporte import (
     AHORA,
     CAMPOS_DE_TURNO_PROPIO,
@@ -303,6 +303,18 @@ async def test_sin_nombre_o_sin_telefono_en_la_ficha_ni_en_el_pedido_no_se_reser
         ("telefono", "123", "telefono_invalido"),
         ("nombre", "   ", "nombre_invalido"),
         ("nombre", "Ana\nPérez", "nombre_invalido"),
+        ("nombre", "Ana\u202eetnaS", "nombre_invalido"),  # invierte el texto que se ve (bidi)
+        ("nombre", "Ana\u2066Pérez", "nombre_invalido"),  # aislamiento bidi
+        ("nombre", "Ana\x85Pérez", "nombre_invalido"),  # control C1
+        ("nombre", "A\u2028B", "nombre_invalido"),  # separador de línea
+        ("nombre", "A\u2029B", "nombre_invalido"),  # separador de párrafo
+        ("nombre", "Ana\u200bPérez", "nombre_invalido"),  # ancho cero
+        ("nombre", "\u200b", "nombre_invalido"),  # solo invisibles
+        ("nombre", "\ufeff", "nombre_invalido"),
+        ("nombre", "\u00a0\u3000", "nombre_invalido"),  # solo espacios raros
+        ("nombre", "1234 -- '", "nombre_invalido"),  # ninguna letra
+        ("nombre", "A" + "\u0301" * 20, "nombre_invalido"),  # marcas combinantes apiladas
+        ("nombre", "Ana\ue000", "nombre_invalido"),  # uso privado
         ("inicio", "mañana a las diez", "inicio_invalido"),
         ("inicio", "2026-11-09T10:00:00", "inicio_invalido"),  # sin zona horaria
         ("inicio", "9999-12-31T23:59:59-03:00", "inicio_invalido"),  # su hora local no existe
@@ -315,6 +327,36 @@ async def test_los_datos_invalidos_son_422_con_su_codigo_y_no_se_repiten_en_la_r
     assert r.status_code == 422 and r.json()["detail"]["codigo"] == codigo
     assert not valor.strip() or valor.strip() not in r.text
     _no_escribio_nada(pool)
+
+
+@pytest.mark.parametrize(
+    ("entrada", "esperado"),
+    [
+        ("  Ana Pérez ", "Ana Pérez"),
+        ("María José Núñez", "María José Núñez"),
+        ("O'Brien", "O'Brien"),
+        ("Jean-Luc", "Jean-Luc"),
+        ("Zoe\u0308", "Zoë"),  # descompuesto: se guarda compuesto (NFC)
+        ("李小龍", "李小龍"),
+        ("Ana 2", "Ana 2"),
+        ("A" + "\u0301" * 4, "Á\u0301\u0301\u0301"),  # tres marcas seguidas tras componer: el borde permitido
+    ],
+)
+def test_los_nombres_reales_se_aceptan_y_se_guardan_normalizados(entrada, esperado):
+    assert limpiar_nombre(entrada) == esperado
+
+
+def test_sin_nombre_no_hay_nada_que_limpiar():
+    assert limpiar_nombre(None) is None
+
+
+@pytest.mark.parametrize(
+    "entrada",
+    ["", "   ", "\t", "\u200b", "\ufeff", "\u202e", "123", "...", "A" + "\u0301" * 5, "Ana\ud800", "Ana\ue000"],
+)
+def test_un_nombre_vacio_invisible_o_sin_letras_se_rechaza(entrada):
+    with pytest.raises(NombreInvalido):
+        limpiar_nombre(entrada)
 
 
 async def test_el_inicio_con_z_se_acepta_en_python_3_10():

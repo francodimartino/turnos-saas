@@ -27,6 +27,7 @@ servicio (`WEB_CLAVE_HMAC`) y con su propio dominio.
 import hashlib
 import hmac
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -254,12 +255,36 @@ def parsear_inicio(texto: str) -> datetime:
     return inicio
 
 
+# Categorías Unicode que nunca van en un nombre: controles (Cc), de formato (Cf: bidi, ancho cero, BOM), separadores de
+# línea y de párrafo (Zl, Zp), sustitutos sueltos (Cs), uso privado (Co) y sin asignar (Cn).
+_CATEGORIAS_PROHIBIDAS_EN_NOMBRE = frozenset({"Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn"})
+MAX_MARCAS_SEGUIDAS_EN_NOMBRE = 3
+
+
 def limpiar_nombre(texto: str | None) -> str | None:
-    """Recorta; rechaza un nombre vacío o con caracteres de control. `None` si no se mandó."""
+    """Normaliza (NFC) y recorta; rechaza un nombre vacío, sin ninguna letra o con caracteres que no se ven bien.
+
+    Se rechazan los controles y los caracteres de formato Unicode (invertir el texto, ancho cero, saltos de línea
+    «invisibles»), porque el nombre se muestra en el panel del negocio y en el calendario: con ellos, «Ana» puede
+    leerse como otra cosa o quedar sin nombre visible. Hace falta al menos una letra y no más de
+    `MAX_MARCAS_SEGUIDAS_EN_NOMBRE` marcas combinantes seguidas. `None` si no se mandó.
+    """
     if texto is None:
         return None
-    nombre = texto.strip()
-    if not nombre or any(ord(c) < 32 or ord(c) == 127 for c in nombre):
+    nombre = unicodedata.normalize("NFC", texto).strip()
+    if not nombre:
+        raise NombreInvalido
+    marcas = 0
+    hay_letra = False
+    for caracter in nombre:
+        categoria = unicodedata.category(caracter)
+        if categoria in _CATEGORIAS_PROHIBIDAS_EN_NOMBRE:
+            raise NombreInvalido
+        marcas = marcas + 1 if categoria.startswith("M") else 0
+        if marcas > MAX_MARCAS_SEGUIDAS_EN_NOMBRE:
+            raise NombreInvalido
+        hay_letra = hay_letra or categoria.startswith("L")
+    if not hay_letra:
         raise NombreInvalido
     return nombre
 
