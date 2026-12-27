@@ -154,7 +154,7 @@ def _cabeceras_panel(escenario, quien: str, tenant: str) -> dict:
         is_owner=owner,
         aal="aal2" if owner else "aal1",
     )
-    return {"Origin": ORIGEN_PANEL, "Cookie": f"dash_acceso={jwt}"}
+    return {"Origin": ORIGEN_PANEL, "Cookie": f"__Host-dash_acceso={jwt}"}
 
 
 async def test_el_panel_rechaza_lo_no_permitido_sin_datos_y_un_negocio_no_ve_lo_del_otro(
@@ -243,7 +243,7 @@ async def test_cada_cliente_web_ve_solo_lo_suyo_y_el_rechazo_no_trae_datos(servi
     turno = r.json()["id"]
     marcas = (turno, f"ana-{sufijo}@ejemplo.test", _res.NOMBRE)
     panel = {
-        "Cookie": "dash_acceso=" + token(user_id=uuid.uuid4(), tenant_id=esc["a"], is_owner=True, aal="aal2"),
+        "Cookie": "__Host-dash_acceso=" + token(user_id=uuid.uuid4(), tenant_id=esc["a"], is_owner=True, aal="aal2"),
         "Authorization": "Bearer " + token(user_id=uuid.uuid4(), tenant_id=esc["a"], is_owner=True, aal="aal2"),
     }
 
