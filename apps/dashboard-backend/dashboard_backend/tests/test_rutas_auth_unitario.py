@@ -60,7 +60,8 @@ async def test_login_ok_pone_cookies_httponly_y_no_devuelve_tokens_en_el_body():
         bajo = c.lower()
         assert "httponly" in bajo and "secure" in bajo and "samesite=strict" in bajo
     assert _valor(c_acceso) == acceso
-    assert "path=/auth" in c_refresco.lower()  # el refresh solo viaja a /auth/*
+    assert "path=/;" in c_refresco.lower()  # `__Host-` exige `Path=/`
+    assert all("domain" not in c.lower() for c in (c_acceso, c_refresco))
     assert "path=/;" in c_acceso.lower() or c_acceso.lower().endswith("path=/")
     assert "no-store" in r.headers["cache-control"]
 
