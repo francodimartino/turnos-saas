@@ -13,6 +13,7 @@ import httpx
 import jwt
 from platform_auth import VerificadorJWT
 from platform_tenancy.testing import TransaccionPorExecute
+from turnos_sesion import MarcaSesion
 from turnos_supabase_proxy import ClienteSupabaseAuth
 
 from dashboard_backend.app import crear_app
@@ -194,5 +195,28 @@ def app_de_prueba(
     return app, supabase, pool
 
 
-def http(app) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE)
+class _TransporteConActividad(httpx.ASGITransport):
+    """La cookie de actividad es obligatoria: el pedido que lleva la cookie de acceso o la de refresco y no la de
+    actividad recibe una marca recién firmada, y así los tests que no hablan de la duración de la sesión se leen como
+    un navegador con sesión abierta. Los de la cookie ausente piden `http(app, completar_actividad=False)`."""
+
+    def __init__(self, app, **opciones):
+        super().__init__(app=app, **opciones)
+        self._app = app
+
+    async def handle_async_request(self, request):
+        cookies = getattr(getattr(self._app.state, "auth", None), "cookies", None)
+        galletas = request.headers.get("cookie", "")
+        if cookies is None:
+            return await super().handle_async_request(request)
+        con_sesion = f"{cookies.acceso}=" in galletas or f"{cookies.refresco}=" in galletas
+        if con_sesion and f"{cookies.actividad}=" not in galletas:
+            marca = MarcaSesion.nueva(cookies.reloj())
+            request.headers["cookie"] = f"{galletas}; {cookies.actividad}={cookies._firmada(marca)}"
+        return await super().handle_async_request(request)
+
+
+def http(app, *, completar_actividad: bool = True, **opciones) -> httpx.AsyncClient:
+    clase = _TransporteConActividad if completar_actividad else httpx.ASGITransport
+    transporte = clase(app=app, **opciones)
+    return httpx.AsyncClient(transport=transporte, base_url=BASE)

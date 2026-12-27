@@ -273,17 +273,11 @@ async def test_una_marca_invalida_se_trata_como_sesion_vencida_sin_500(valor):
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
 
 
-async def test_una_sesion_abierta_antes_de_la_politica_sigue_y_empieza_su_reloj_en_el_primer_uso():
-    reloj = Reloj(T0 + 5)
-    app, _ = _app(reloj)
-    galletas = _galletas(secrets.token_urlsafe(12), None)
-    r = await _pedir(app, galletas)
-    assert r.status_code == 200
-    assert r.headers["set-cookie"].startswith(f"adm_actividad={T0 + 5}.{T0 + 5}.")
-    # Desde ahí rige la política como en cualquier sesión.
-    reloj.avanzar(INACTIVIDAD)
-    sin_uso = _galletas(galletas["adm_acceso"], MarcaSesion(T0 + 5, T0 + 5))
-    assert (await _pedir(app, sin_uso)).status_code == 401
+async def test_una_sesion_sin_cookie_de_actividad_no_vale_y_no_se_le_pone_una_nueva():
+    app, _ = _app(Reloj(T0 + 5))
+    r = await _pedir(app, _galletas(secrets.token_urlsafe(12), None))
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    assert not any(x.startswith("adm_actividad=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie"))
 
 
 async def test_si_invalidar_en_el_proveedor_falla_igual_responde_401_y_no_500():
@@ -492,12 +486,12 @@ async def test_refrescos_simultaneos_de_una_sesion_vencida_dan_todos_401():
     assert {r.status_code for r in respuestas} == {401}
 
 
-async def test_refrescar_una_sesion_abierta_antes_de_la_politica_la_renueva_y_le_pone_marca():
+async def test_refrescar_sin_cookie_de_actividad_da_401_invalida_la_sesion_y_no_la_renueva():
     app, cliente, _ = _app_auth(Reloj(T0 + 7))
     r = await _refrescar(app, None, secrets.token_urlsafe(12))
-    assert r.status_code == 200 and cliente.cerradas == []
-    actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("adm_actividad="))
-    assert actividad.startswith(f"adm_actividad={T0 + 7}.{T0 + 7}.")
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    assert not any(x.startswith("adm_actividad=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie"))
+    assert cliente.cerradas != []
 
 
 async def test_un_pedido_rechazado_no_cuenta_como_uso():

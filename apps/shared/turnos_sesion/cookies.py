@@ -94,11 +94,13 @@ class CookiesSesion:
     def evaluar(self, galleta: str | None) -> tuple[MarcaSesion | None, MotivoVencimiento | Literal["invalida"] | None]:
         """La marca de la cookie de actividad y por qué la sesión ya no vale (`None` si vale).
 
-        Sin política siempre vale. Una cookie ausente es una sesión abierta antes de que existiera la política: vale y
-        arranca su reloj en su próximo uso (marca `None`). Una cookie presente pero ilegible, o incoherente, no vale.
+        Sin política siempre vale. Con política, la cookie es obligatoria: una ausente, ilegible o incoherente no vale
+        (`invalida`), así que quitar la cookie no reinicia ni evita los límites de la sesión.
         """
-        if self.politica is None or galleta is None:
+        if self.politica is None:
             return None, None
+        if galleta is None:
+            return None, "invalida"
         ahora = self.reloj()
         marca = self._leer(galleta)
         if marca is None:
@@ -186,9 +188,9 @@ class MiddlewareSesionCookie:
     """ASGI puro: comprobación de origen (CSRF) e inyección del access token de la cookie como Bearer.
 
     Con `cookies` que tienen política de duración, una sesión que entra por cookie y venció (inactividad o máximo, o sin
-    marca de actividad) recibe 401 `no_autenticado`, se borran sus cookies y se llama a `al_vencer(access_token)` para
-    invalidar la sesión en el proveedor (de mejor esfuerzo). Una sesión vigente renueva su último uso, como mucho una
-    vez por minuto. Un `Authorization` explícito no depende de la cookie y no pasa por la política.
+    cookie de actividad válida) recibe 401 `no_autenticado`, se borran sus cookies y se llama a
+    `al_vencer(access_token)` para invalidar la sesión en el proveedor (de mejor esfuerzo). Una sesión vigente renueva su último uso, como mucho
+    una vez por minuto. Un `Authorization` explícito no depende de la cookie y no pasa por la política.
 
     El 403 por origen emite `acceso_denegado` (`turnos_seguridad_http.rechazos`); la sesión vencida no: es el
     desenlace normal de una pestaña abierta y no un intento de acceso.
@@ -240,8 +242,8 @@ class MiddlewareSesionCookie:
                     cookies = self._cookies
                     if cookies is not None and scope["path"] not in _RUTAS_EXENTAS_DE_POLITICA:
                         marca, motivo = cookies.evaluar(jar.get(cookies.actividad))
-                        if motivo is not None:
-                            await self._rechazar_vencida(send, cookies, acceso, motivo)
+                        if motivo is not None or marca is None:
+                            await self._rechazar_vencida(send, cookies, acceso, motivo or "invalida")
                             return
                         send = self._renovando_uso(send, cookies, marca)
         await self.app(scope, receive, send)
@@ -263,16 +265,14 @@ class MiddlewareSesionCookie:
         )
         await send({"type": "http.response.body", "body": respuesta.body})
 
-    def _renovando_uso(self, send, cookies: CookiesSesion, marca: MarcaSesion | None):
+    def _renovando_uso(self, send, cookies: CookiesSesion, marca: MarcaSesion):
         """`send` que agrega la cookie de actividad con el uso de ahora, salvo que la respuesta ya la escriba o sea un
         error (un pedido rechazado no cuenta como uso).
 
-        Sin marca (sesión abierta antes de la política) empieza una ahora; con marca, la renueva a lo sumo una vez por
-        `GRANULARIDAD_USO_SEG`."""
+        La renueva a lo sumo una vez por `GRANULARIDAD_USO_SEG`."""
         ahora = cookies.reloj()
-        if marca is not None and ahora - marca.ultimo_uso < GRANULARIDAD_USO_SEG:
+        if ahora - marca.ultimo_uso < GRANULARIDAD_USO_SEG:
             return send
-        marca = MarcaSesion.nueva(ahora) if marca is None else marca
         nombre = f"{cookies.actividad}=".encode("latin-1")
 
         async def con_uso(mensaje) -> None:

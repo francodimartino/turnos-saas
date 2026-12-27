@@ -440,11 +440,16 @@ el panel de Render antes de desplegar: en producción el servicio no arranca sin
 ese servicio (vuelven a ingresar). Una sesión vencida recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase. El access
 token (hasta 1 hora, `jwt_expiry`) sigue siendo válido para quien lo mande como `Authorization` sin pasar por la cookie.
 
-**Al desplegar:** las sesiones del dashboard y del admin abiertas antes no tienen esa cookie. No se cortan: siguen
-valiendo y su reloj arranca con el primer pedido después del deploy (la inactividad y el máximo se cuentan desde ahí, así
-que una sesión vieja puede durar hasta el máximo completo después del deploy). Para forzar que todas vuelvan a ingresar
-hay que cerrarlas en Supabase Auth. Las sesiones de la web de reservas no se tocan: ya tenían estas duraciones desde la
-migración `20260103004890`. Una cookie de actividad ilegible, con la firma inválida o firmada con otra clave sí corta la sesión (401 `no_autenticado`).
+**La cookie de actividad es obligatoria:** una sesión del dashboard o del admin sin ella (ausente, ilegible, con la firma
+inválida o firmada con otra clave) no vale: recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase;
+`/auth/refrescar` tampoco renueva una sesión sin ella. Quitar o reenviar la cookie no reinicia los límites de arriba. Las
+sesiones de la web de reservas ya tenían estas duraciones desde la migración `20260103004890`.
+
+**Límite de vida de la sesión en Supabase Auth (defensa en profundidad):** configurar en Authentication > Sessions
+(depende del plan, hoy Pro o superior) un máximo de vida de la sesión (*time-box*) de **7 días** y un tiempo de
+inactividad de **12 horas**, que son los topes del dashboard (el admin, más estricto, lo corta la propia app a los 30
+minutos y las 8 horas). Así un refresh token robado también vence del lado de Supabase aunque no pase por la app. Si el
+plan no lo ofrece, queda como riesgo aceptado hasta subir de plan; el control de la app sigue rigiendo.
 
 Después de configurarlo: invitar a una cuenta de prueba que no sea del equipo de Supabase y comprobar que llega el correo,
 que el enlace abre `/invitacion` en el dashboard y que se puede elegir contraseña y enrolar el MFA.
