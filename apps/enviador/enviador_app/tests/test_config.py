@@ -39,7 +39,9 @@ def test_la_politica_de_reintentos_por_defecto_es_de_tres_reintentos_con_espera_
 
 
 def test_acepta_el_usuario_del_pooler_de_supabase():
-    c = _config(ENVIADOR_DATABASE_URL=f"postgresql://enviador.abcdef:x@h:6543/postgres?sslmode=verify-full&sslrootcert={__file__}")
+    c = _config(
+        ENVIADOR_DATABASE_URL=f"postgresql://enviador.abcdef:x@h:6543/postgres?sslmode=verify-full&sslrootcert={__file__}"
+    )
     assert c.dsn.startswith("postgresql://enviador.abcdef:")
 
 
