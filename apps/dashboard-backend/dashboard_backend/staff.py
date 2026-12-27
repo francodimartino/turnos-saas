@@ -35,8 +35,17 @@ from platform_auth import (
     invitar_staff,
     verificar_owner_vivo,
 )
+from turnos_proteccion_login import LimitadorIntentos
 
 from dashboard_backend import eventos
+
+# Topes de invitaciones (memoria del proceso, como los demás límites del panel). Cada invitación crea una cuenta en
+# Auth, una fila de staff y un email que sale de la cuota compartida de todos los negocios.
+INVITACIONES_POR_ACTOR_Y_HORA = 10
+INVITACIONES_POR_NEGOCIO_Y_HORA = 20
+INVITACIONES_POR_NEGOCIO_Y_DIA = 100
+VENTANA_HORA_SEG = 3600
+VENTANA_DIA_SEG = 86400
 
 SQL_LISTAR = """
 select u.id, u.is_owner, u.is_active, u.created_at, (u.auth_user_id = $2) as es_yo,
@@ -149,6 +158,39 @@ async def listar_staff(conn: Any, sesion: SesionDashboard) -> dict[str, Any]:
     filas = await conn.fetch(SQL_LISTAR, sesion.tenant_id, sesion.user_id)
     identidades = {i["tenant_user_id"]: i for i in await conn.fetch(SQL_IDENTIDAD, sesion.tenant_id)}
     return {"staff": [_item(f, identidades.get(f["id"])) for f in filas]}
+
+
+class ErrorTopeInvitaciones(Exception):
+    """Se agotó el cupo de invitaciones de la persona o del negocio; `espera_seg` es lo que falta para el próximo."""
+
+    def __init__(self, espera_seg: float):
+        super().__init__("tope de invitaciones")
+        self.espera_seg = espera_seg
+
+
+class LimitesInvitacion:
+    """Los tres topes de invitaciones: por persona y hora, y por negocio y hora y día. Cada pedido consume un cupo de
+    cada uno, valga lo que valga después (un pedido inválido también cuenta: es lo que se quiere acotar)."""
+
+    def __init__(self, reloj: Callable[[], float] | None = None) -> None:
+        kw: dict[str, Any] = {} if reloj is None else {"reloj": reloj}
+        self.por_actor = LimitadorIntentos(INVITACIONES_POR_ACTOR_Y_HORA, VENTANA_HORA_SEG, **kw)
+        self.por_negocio_hora = LimitadorIntentos(INVITACIONES_POR_NEGOCIO_Y_HORA, VENTANA_HORA_SEG, **kw)
+        self.por_negocio_dia = LimitadorIntentos(INVITACIONES_POR_NEGOCIO_Y_DIA, VENTANA_DIA_SEG, **kw)
+
+    def consumir(self, sesion: SesionDashboard) -> None:
+        """Cuenta una invitación de `sesion`; `ErrorTopeInvitaciones` si alguno de los topes está agotado.
+
+        Es síncrona y no cede el control entre consultar y registrar: pedidos en paralelo no pasan del tope."""
+        actor, negocio = str(sesion.user_id), str(sesion.tenant_id)
+        for limitador, clave in (
+            (self.por_actor, actor),
+            (self.por_negocio_hora, negocio),
+            (self.por_negocio_dia, negocio),
+        ):
+            resultado = limitador.intentar(clave)
+            if not resultado.permitido:
+                raise ErrorTopeInvitaciones(resultado.espera_seg)
 
 
 async def invitar(

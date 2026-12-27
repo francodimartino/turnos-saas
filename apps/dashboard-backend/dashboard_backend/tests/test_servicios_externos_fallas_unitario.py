@@ -148,7 +148,7 @@ PEDIDOS_DE_AUTH = {
     "invitacion_aceptar": (
         "POST",
         "/auth/invitacion/aceptar",
-        {"json": {"token_hash": "hash-de-prueba", "password": "una-clave-nueva-123"}},
+        {"json": {"token_hash": "hash-de-prueba", "password": "Una-clave-nueva-123"}},
         False,
     ),
 }
@@ -251,11 +251,12 @@ async def test_la_invitacion_con_el_email_roto_es_503_o_502_de_dominio_y_no_deja
     conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
     with caplog.at_level(logging.DEBUG):
         r = await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_cookie_owner())
-    codigo = _error_de_dominio(r, (502, 503))
-    # Un timeout o un 5xx se puede reintentar (503); una respuesta inválida o un rechazo, no (502).
+    codigo = _error_de_dominio(r, (409, 503))
+    # Un timeout o un 5xx se puede reintentar (503); una respuesta inválida o un rechazo no: sale con la respuesta
+    # neutra de "no se pudo agregar" (409), la misma de una cuenta que ya existe.
     esperado = {
         503: "invitacion_no_enviada",
-        502: "invitacion_rechazada",
+        409: "staff_ya_existe",
     }[r.status_code]
     assert codigo == esperado
     assert (r.status_code == 503) == (falla.startswith(("timeout", "http_50")))
@@ -561,9 +562,9 @@ async def test_la_misma_invitacion_repetida_con_el_email_roto_falla_igual_cada_v
     "cuerpo",
     [
         {},
-        {"token_hash": "", "password": "una-clave-nueva-123"},
+        {"token_hash": "", "password": "Una-clave-nueva-123"},
         {"token_hash": "x", "password": ""},
-        {"token_hash": "x" * 10_000, "password": "una-clave-nueva-123"},
+        {"token_hash": "x" * 10_000, "password": "Una-clave-nueva-123"},
         {"token_hash": "x", "password": "p" * 10_000},
     ],
     ids=["vacio", "hash_vacio", "clave_vacia", "hash_enorme", "clave_enorme"],

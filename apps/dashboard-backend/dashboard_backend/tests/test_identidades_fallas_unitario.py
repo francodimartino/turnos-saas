@@ -80,8 +80,13 @@ async def test_invitar_con_la_auth_admin_api_caida_es_error_de_dominio_y_no_deja
             json={"email": "nuevo@ejemplo.invalid", "nombre": "Ana Pérez", "permission_keys": []},
             headers={**_cookie(), "Origin": ORIGEN},
         )
-    assert r.status_code in (502, 503), r.text
-    assert r.json()["detail"]["codigo"] in ("invitacion_no_enviada", "invitacion_rechazada")
+    # Lo transitorio es 503 (reintentable); lo que la API rechaza de forma definitiva sale con la respuesta neutra de
+    # "no se pudo agregar", la misma que la de una cuenta ya existente: no revela si el email tiene cuenta.
+    if estado == 401:
+        assert r.status_code == 409 and r.json()["detail"]["codigo"] == "staff_ya_existe", r.text
+    else:
+        assert r.status_code in (502, 503), r.text
+        assert r.json()["detail"]["codigo"] in ("invitacion_no_enviada", "invitacion_rechazada")
     assert not any("insert into public.tenant_users" in s for s in conn.sentencias())
 
 

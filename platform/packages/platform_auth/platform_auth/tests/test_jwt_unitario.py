@@ -319,3 +319,15 @@ def test_un_amr_con_otra_forma_se_ignora_sin_romper(amr):
 def test_una_marca_valida_junto_a_basura_se_conserva():
     ahora = int(time.time())
     assert _totp_en([{"method": "totp", "timestamp": "x"}, None, {"method": "totp", "timestamp": ahora}]) == ahora
+
+
+# --- `has_mfa`: la cuenta tiene un factor verificado --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "valor,esperado", [(True, True), (False, False), ("true", False), (1, False), (None, False), (..., False)]
+)
+def test_has_mfa_solo_vale_con_un_true_json(valor, esperado):
+    v = VerificadorJWT(algoritmos=["HS256"], audiencia=AUD, secreto=SECRETO)
+    token = jwt.encode(_claims(has_mfa=valor), SECRETO, algorithm="HS256")
+    assert v.verificar(token).has_mfa is esperado

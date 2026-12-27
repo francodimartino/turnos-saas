@@ -390,7 +390,7 @@ async def test_aceptar_invitacion_define_la_contrasena_y_abre_sesion():
     ajeno = str(uuid.uuid4())
     r = await http(app).post(
         "/auth/invitacion/aceptar",
-        json={"token_hash": "hash-123", "password": "una-clave-nueva-123", "tenant_id": ajeno},
+        json={"token_hash": "hash-123", "password": "Una-clave-nueva-123", "tenant_id": ajeno},
         headers=ORIGEN_H,
     )
     assert r.status_code == 200
@@ -405,19 +405,19 @@ async def test_invitacion_vencida_es_400_y_sin_cookies():
     app, sb, _ = app_de_prueba()
     sb.responder("POST", "/auth/v1/verify", 403, {"error_code": "otp_expired"})
     r = await http(app).post(
-        "/auth/invitacion/aceptar", json={"token_hash": "x", "password": "una-clave-nueva-123"}, headers=ORIGEN_H
+        "/auth/invitacion/aceptar", json={"token_hash": "x", "password": "Una-clave-nueva-123"}, headers=ORIGEN_H
     )
     assert r.status_code == 400
     assert r.json()["detail"]["codigo"] == "invitacion_invalida"
     assert r.headers.get_list("set-cookie") == []
 
 
-async def test_invitacion_con_contrasena_debil_es_422():
+async def test_invitacion_con_contrasena_que_supabase_rechaza_es_422():
     app, sb, _ = app_de_prueba()
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
     r = await http(app).post(
-        "/auth/invitacion/aceptar", json={"token_hash": "x", "password": "corta1"}, headers=ORIGEN_H
+        "/auth/invitacion/aceptar", json={"token_hash": "x", "password": "Una-clave-nueva-123"}, headers=ORIGEN_H
     )
     assert r.status_code == 422
     assert r.json()["detail"]["codigo"] == "contrasena_debil"
@@ -479,3 +479,48 @@ async def test_el_navegador_nunca_recibe_la_url_de_supabase():
     r = await _login(http(app))
     assert SUPABASE_URL not in r.text
     assert SUPABASE_URL not in str(r.headers)
+
+
+# --- Staff (no owner) con un factor TOTP verificado: la sesión de solo contraseña no sirve para nada -------------
+
+
+@pytest.mark.parametrize(
+    "metodo,ruta,cuerpo",
+    [
+        ("GET", "/clientes", None),
+        ("GET", "/staff", None),
+        ("GET", "/auth/sesion", None),
+        (
+            "POST",
+            "/cuenta/contrasena",
+            {"contrasena_actual": "Aa1!xxxxxxxxxxxx", "contrasena_nueva": "Bb2@yyyyyyyyyyyy"},
+        ),
+        ("POST", "/cuenta/email", {"email_nuevo": "otro@ejemplo.test", "contrasena_actual": "Aa1!xxxxxxxxxxxx"}),
+    ],
+)
+async def test_staff_con_factor_verificado_en_aal1_no_opera_en_ninguna_ruta(metodo, ruta, cuerpo):
+    app, _sb, pool = app_de_prueba()
+    jwt = token(tenant_id=uuid.uuid4(), has_mfa=True, aal="aal1")
+    r = await http(app).request(metodo, ruta, json=cuerpo, headers={"Authorization": f"Bearer {jwt}", "Origin": ORIGEN})
+    assert r.status_code == 403 and r.json()["detail"]["codigo"] == "mfa_requerida"
+
+
+async def test_staff_con_factor_verificado_en_aal2_opera():
+    app, _sb, _pool = app_de_prueba()
+    jwt = token(tenant_id=uuid.uuid4(), has_mfa=True, aal="aal2")
+    r = await http(app).get("/auth/sesion", headers={"Authorization": f"Bearer {jwt}"})
+    assert r.status_code == 200
+
+
+async def test_staff_con_factor_verificado_en_aal1_si_puede_verificar_el_factor():
+    """La sesión de solo contraseña sirve únicamente para el segundo paso (`/auth/mfa/verificar`)."""
+    app, sb, _pool = app_de_prueba()
+    sb.responder("POST", "/auth/v1/factors/" + FACTOR + "/challenge", 200, {"id": "desafio"})
+    sb.responder("POST", "/auth/v1/factors/" + FACTOR + "/verify", 200, sesion_json())
+    jwt = token(tenant_id=uuid.uuid4(), has_mfa=True, aal="aal1")
+    r = await http(app).post(
+        "/auth/mfa/verificar",
+        json={"factor_id": FACTOR, "codigo": "123456"},
+        headers={"Authorization": f"Bearer {jwt}", "Origin": ORIGEN},
+    )
+    assert r.status_code == 200

@@ -25,6 +25,7 @@ El cliente de Auth Admin lo entrega `Depends(cliente_admin)` desde `app.state.cl
 """
 
 import logging
+import math
 import uuid
 from typing import Annotated, Any
 
@@ -39,6 +40,7 @@ from platform_auth import (
     Permiso,
     PermisoDesconocido,
     SesionDashboard,
+    StaffYaExiste,
 )
 from turnos_http import error_http, http_desde_error_auth, no_encontrado
 
@@ -109,7 +111,16 @@ async def listar(tx: GestionaPersonal) -> Any:
 
 
 @router.post("/staff/invitaciones", response_model=InvitacionOut)
-async def invitar(datos: Invitacion, sesion: Sesion, cliente: ClienteAdmin, pool: Pool) -> Any:
+async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: ClienteAdmin, pool: Pool) -> Any:
+    try:
+        request.app.state.limites_invitacion.consumir(sesion)
+    except staff.ErrorTopeInvitaciones as e:
+        _log.warning("invitaciones_tope_excedido")
+        exc = error_http(
+            429, "demasiadas_invitaciones", "Enviaste demasiadas invitaciones. Esperá un rato antes de volver a probar."
+        )
+        exc.headers = {"Retry-After": str(max(1, math.ceil(e.espera_seg)))}
+        raise exc from None
     try:
         r = await staff.invitar(
             datos.email, datos.permission_keys, datos.nombre, sesion=sesion, pool=pool, cliente=cliente
@@ -135,9 +146,9 @@ async def invitar(datos: Invitacion, sesion: Sesion, cliente: ClienteAdmin, pool
                 "No pudimos enviar la invitación. Probá de nuevo en un rato.",
                 reintentable=True,
             ) from None
-        raise error_http(
-            502, "invitacion_rechazada", "No pudimos enviar la invitación a ese email.", reintentable=False
-        ) from None
+        # Lo que la API rechaza de forma definitiva (por ejemplo, una cuenta que ya existe) sale como cualquier otra
+        # cuenta que no se puede agregar: la respuesta no revela si el email ya tiene cuenta.
+        raise http_desde_error_auth(StaffYaExiste()) from None
     eventos.cambio_permisos(
         sesion, r.tenant_user_id, eventos.MOTIVO_INVITACION if r.creado else eventos.MOTIVO_REINVITACION
     )

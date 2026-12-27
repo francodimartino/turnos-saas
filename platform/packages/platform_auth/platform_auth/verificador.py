@@ -155,4 +155,5 @@ class VerificadorJWT:
             is_platform_admin=claims.get("is_platform_admin") is True,
             aal=aal if isinstance(aal, str) else None,
             totp_en=_ultimo_totp(claims.get("amr")),
+            has_mfa=claims.get("has_mfa") is True,
         )

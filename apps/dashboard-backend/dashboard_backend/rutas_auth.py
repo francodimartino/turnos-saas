@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import http_desde_error_auth
 from turnos_proteccion_login import LimitadorIntentos, VerificadorTurnstile
 from turnos_sesion import ServiciosAuth
+from turnos_sesion.contrasenas import cumple_la_politica
 from turnos_sesion.eventos import RECURSO_INVITACION
 from turnos_sesion.respuestas_auth import SiguientePasoOut
 from turnos_sesion.rutas_auth import (
@@ -40,7 +41,7 @@ from turnos_sesion.rutas_auth import (
     servicios_de,
     siguiente_paso,
 )
-from turnos_supabase_proxy import ClienteSupabaseAuth, CredencialesInvalidas, ErrorSupabaseAuth
+from turnos_supabase_proxy import ClienteSupabaseAuth, ContrasenaDebil, CredencialesInvalidas, ErrorSupabaseAuth
 
 from dashboard_backend.config import Config
 from dashboard_backend.dependencias import DependenciasDashboard, dependencias_de
@@ -65,6 +66,10 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
     s = servicios_de(request)
     ip = limitar_ip(request)
     await exigir_turnstile(request, datos.turnstile_token, ip)
+    # Antes de gastar el enlace (que Supabase consume al canjearlo): una contraseña que no cumple la política se rechaza
+    # sin tocar a Supabase y la invitación sigue sirviendo.
+    if not cumple_la_politica(datos.password):
+        raise ContrasenaDebil()
     tokens = await s.cliente.aceptar_invitacion(datos.token_hash, datos.password)
     cuerpo = {**siguiente_paso(request, tokens), "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
