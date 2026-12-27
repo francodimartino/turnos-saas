@@ -14,7 +14,7 @@ alguna o es insegura, el proceso no arranca).
 - `apps/shared/turnos_supabase_proxy`: cliente de la REST de Supabase Auth (login, MFA TOTP, logout), **compartido** con el
   dashboard-backend (los dos backends lo importan directamente). Va con la anon
   key; los errores se traducen a mensajes genéricos.
-- Cookies `adm_acceso`/`adm_refresco` (`HttpOnly`, `Secure`, `SameSite=Strict`) y middleware de origen/cookie:
+- Cookies `__Host-adm_acceso`/`__Host-adm_refresco` (`HttpOnly`, `Secure`, `SameSite=Strict`) y middleware de origen/cookie:
   los da el paquete compartido `turnos_sesion` (`Config.cookies_sesion`), mismo mecanismo que el dashboard (ver su
   README). Los tokens nunca van en el body.
 - `dependencias.py`: el **gate**. `deps.sesion` = `platform_auth.dependencia_admin`: JWT válido + claim

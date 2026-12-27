@@ -23,7 +23,8 @@ YO = uuid.uuid4()
 
 def _h(*, owner=False, escribe=True, tenant=TENANT):
     h = {
-        "Cookie": "dash_acceso=" + token(user_id=YO, tenant_id=tenant, is_owner=owner, aal="aal2" if owner else "aal1")
+        "Cookie": "__Host-dash_acceso="
+        + token(user_id=YO, tenant_id=tenant, is_owner=owner, aal="aal2" if owner else "aal1")
     }
     if escribe:
         h["Origin"] = ORIGEN

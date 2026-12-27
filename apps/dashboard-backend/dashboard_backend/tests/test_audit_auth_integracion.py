@@ -42,23 +42,23 @@ async def test_el_flujo_completo_de_auth_queda_en_audit_log(conectar_como, escen
         200,
         {"id": factor, "type": "totp", "totp": {"qr_code": "<svg/>", "secret": "S", "uri": "otpauth://x"}},
     )
-    r = await cliente.post("/auth/mfa/enrolar", headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"})
+    r = await cliente.post("/auth/mfa/enrolar", headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"})
     assert r.status_code == 200
     sb.responder("POST", f"/auth/v1/factors/{factor}/challenge", 200, {"id": "desafio"})
     sb.responder("POST", f"/auth/v1/factors/{factor}/verify", 200, sesion_json(access=aal2))
     r = await cliente.post(
         "/auth/mfa/verificar",
         json={"factor_id": factor, "codigo": "123456"},
-        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"},
     )
     assert r.status_code == 200
 
     # refresh y logout
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=aal2, refresh="refresco-nuevo"))
-    r = await cliente.post("/auth/refrescar", headers={**ORIGEN_H, "Cookie": "dash_refresco=refresco-viejo"})
+    r = await cliente.post("/auth/refrescar", headers={**ORIGEN_H, "Cookie": "__Host-dash_refresco=refresco-viejo"})
     assert r.status_code == 200
     sb.responder("POST", "/auth/v1/logout", 204)
-    r = await cliente.post("/auth/logout", headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal2}"})
+    r = await cliente.post("/auth/logout", headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal2}"})
     assert r.status_code == 204
 
     filas = await db_superuser.fetch(
@@ -105,7 +105,7 @@ async def test_totp_invalido_e_invitacion_aceptada_quedan_en_audit_log(conectar_
     r = await cliente.post(
         "/auth/mfa/verificar",
         json={"factor_id": factor, "codigo": "654321"},
-        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"},
     )
     assert r.status_code == 401
 

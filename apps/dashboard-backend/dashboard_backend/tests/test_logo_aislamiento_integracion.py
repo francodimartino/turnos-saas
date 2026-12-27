@@ -148,7 +148,7 @@ class _Cliente:
         self.tenant = escenario["tenant"][negocio]
         self._headers = {
             "Origin": ORIGEN,
-            "Cookie": "dash_acceso="
+            "Cookie": "__Host-dash_acceso="
             + token(user_id=escenario["usuario"][negocio], tenant_id=self.tenant, is_owner=True, aal="aal2"),
         }
 

@@ -173,7 +173,7 @@ class Entorno:
         return await self.storage.atender(req)
 
     async def pedir(self, metodo, ruta, *, contenido=None, cuerpo=None, tenant=TENANT, headers=None, **kw):
-        h = {"Origin": ORIGEN, "Cookie": f"dash_acceso={token(user_id=USUARIO, tenant_id=tenant, **kw)}"}
+        h = {"Origin": ORIGEN, "Cookie": f"__Host-dash_acceso={token(user_id=USUARIO, tenant_id=tenant, **kw)}"}
         h.update(headers or {})
         return await http(self.app).request(metodo, ruta, content=contenido, json=cuerpo, headers=h)
 

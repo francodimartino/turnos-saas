@@ -130,10 +130,10 @@ def test_ninguna_cookie_vive_mas_que_el_maximo_de_la_sesion():
     respuesta = Response()
     cookies.poner(respuesta, _tokens())
     por = _por_nombre(respuesta)
-    assert f"Max-Age={MAXIMO}" in por["adm_refresco"]
-    assert f"Max-Age={MAXIMO}" in por["adm_actividad"]
-    assert "Max-Age=3600" in por["adm_acceso"]
-    assert por["adm_actividad"].startswith(f"adm_actividad={T0}.{T0}.")
+    assert f"Max-Age={MAXIMO}" in por["__Host-adm_refresco"]
+    assert f"Max-Age={MAXIMO}" in por["__Host-adm_actividad"]
+    assert "Max-Age=3600" in por["__Host-adm_acceso"]
+    assert por["__Host-adm_actividad"].startswith(f"__Host-adm_actividad={T0}.{T0}.")
 
 
 def test_al_renovar_cerca_del_maximo_las_cookies_solo_viven_lo_que_falta():
@@ -143,28 +143,28 @@ def test_al_renovar_cerca_del_maximo_las_cookies_solo_viven_lo_que_falta():
     respuesta = Response()
     cookies.poner(respuesta, _tokens(), marca=MarcaSesion(T0, T0 + MAXIMO - 700))
     por = _por_nombre(respuesta)
-    assert all("Max-Age=600" in por[n] for n in ("adm_acceso", "adm_refresco", "adm_actividad"))
-    assert por["adm_actividad"].startswith(f"adm_actividad={T0}.{T0 + MAXIMO - 600}.")
+    assert all("Max-Age=600" in por[n] for n in ("__Host-adm_acceso", "__Host-adm_refresco", "__Host-adm_actividad"))
+    assert por["__Host-adm_actividad"].startswith(f"__Host-adm_actividad={T0}.{T0 + MAXIMO - 600}.")
 
 
 def test_la_cookie_de_refresco_configurada_nunca_supera_el_maximo():
     cookies = _cookies(Reloj(), refresh_max_age=60)
     respuesta = Response()
     cookies.poner(respuesta, _tokens())
-    assert "Max-Age=60" in _por_nombre(respuesta)["adm_refresco"]
+    assert "Max-Age=60" in _por_nombre(respuesta)["__Host-adm_refresco"]
 
 
 def test_borrar_borra_tambien_la_cookie_de_actividad():
     respuesta = Response()
     _cookies(Reloj()).borrar(respuesta)
-    assert set(_por_nombre(respuesta)) == {"adm_acceso", "adm_refresco", "adm_actividad"}
+    assert set(_por_nombre(respuesta)) == {"__Host-adm_acceso", "__Host-adm_refresco", "__Host-adm_actividad"}
 
 
 def test_sin_politica_no_hay_cookie_de_actividad_ni_vence_nada():
     cookies = CookiesSesion("adm", secure=True, samesite="strict", refresh_max_age=60)
     respuesta = Response()
     cookies.poner(respuesta, _tokens())
-    assert "adm_actividad" not in _por_nombre(respuesta)
+    assert "__Host-adm_actividad" not in _por_nombre(respuesta)
     assert cookies.evaluar("basura") == (None, None)
     assert cookies.politica is None
 
@@ -207,9 +207,9 @@ def _http(app) -> AsyncClient:
 
 
 def _galletas(acceso: str, marca: MarcaSesion | None) -> dict[str, str]:
-    jar = {"adm_acceso": acceso}
+    jar = {"__Host-adm_acceso": acceso}
     if marca is not None:
-        jar["adm_actividad"] = _firmar_texto(marca.serializar())
+        jar["__Host-adm_actividad"] = _firmar_texto(marca.serializar())
     return jar
 
 
@@ -245,7 +245,11 @@ async def test_sin_uso_en_el_borde_o_mas_la_sesion_vence(antes, motivo):
     assert r.json()["detail"]["codigo"] == "no_autenticado"
     assert invalidadas == [acceso]
     borradas = r.headers.get_list("set-cookie")
-    assert {x.split("=", 1)[0] for x in borradas} == {"adm_acceso", "adm_refresco", "adm_actividad"}
+    assert {x.split("=", 1)[0] for x in borradas} == {
+        "__Host-adm_acceso",
+        "__Host-adm_refresco",
+        "__Host-adm_actividad",
+    }
     assert all("Max-Age=0" in x for x in borradas)
 
 
@@ -269,7 +273,9 @@ async def test_el_maximo_vence_la_sesion_aunque_se_use_todo_el_tiempo():
 @pytest.mark.parametrize("valor", ["basura", f"{T0}.{T0 - 1}", f"{T0}.{T0 + 100000}", f"{T0}.{T0}.{T0}"])
 async def test_una_marca_invalida_se_trata_como_sesion_vencida_sin_500(valor):
     app, _ = _app(Reloj())
-    r = await _pedir(app, {"adm_acceso": secrets.token_urlsafe(12), "adm_actividad": _firmar_texto(valor)})
+    r = await _pedir(
+        app, {"__Host-adm_acceso": secrets.token_urlsafe(12), "__Host-adm_actividad": _firmar_texto(valor)}
+    )
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
 
 
@@ -277,7 +283,9 @@ async def test_una_sesion_sin_cookie_de_actividad_no_vale_y_no_se_le_pone_una_nu
     app, _ = _app(Reloj(T0 + 5))
     r = await _pedir(app, _galletas(secrets.token_urlsafe(12), None))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
-    assert not any(x.startswith("adm_actividad=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie"))
+    assert not any(
+        x.startswith("__Host-adm_actividad=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie")
+    )
 
 
 async def test_si_invalidar_en_el_proveedor_falla_igual_responde_401_y_no_500():
@@ -319,7 +327,7 @@ async def test_usar_la_sesion_renueva_el_ultimo_uso_solo_pasado_el_minuto():
     assert "set-cookie" not in r.headers
     reloj.avanzar(1)
     r = await _pedir(app, galletas)
-    assert r.headers["set-cookie"].startswith(f"adm_actividad={T0}.{T0 + GRANULARIDAD_USO_SEG}.")
+    assert r.headers["set-cookie"].startswith(f"__Host-adm_actividad={T0}.{T0 + GRANULARIDAD_USO_SEG}.")
     assert f"Max-Age={MAXIMO - GRANULARIDAD_USO_SEG}" in r.headers["set-cookie"]
 
 
@@ -357,7 +365,7 @@ async def test_pedidos_simultaneos_con_la_misma_sesion_vencida_dan_todos_401_y_v
 async def test_un_metodo_que_escribe_sin_origen_sigue_dando_403_antes_que_la_politica():
     app, _ = _app(Reloj(T0 + MAXIMO))
     async with _http(app) as c:
-        r = await c.post("/eco", headers={"Cookie": "adm_acceso=x"})
+        r = await c.post("/eco", headers={"Cookie": "__Host-adm_acceso=x"})
     assert r.status_code == 403
 
 
@@ -423,9 +431,9 @@ def _app_auth(reloj: Reloj):
 
 
 async def _refrescar(app, marca: str | None, refresco: str):
-    galletas = {"adm_refresco": refresco}
+    galletas = {"__Host-adm_refresco": refresco}
     if marca is not None:
-        galletas["adm_actividad"] = _firmar_texto(marca)
+        galletas["__Host-adm_actividad"] = _firmar_texto(marca)
     async with _http(app) as c:
         return await c.post("/auth/refrescar", headers={"Cookie": "; ".join(f"{k}={v}" for k, v in galletas.items())})
 
@@ -436,8 +444,8 @@ async def test_el_login_empieza_la_sesion_con_su_marca():
     async with _http(app) as c:
         r = await c.post("/auth/login", json={"email": "a@b.com", "password": secrets.token_urlsafe(8)})
     assert r.status_code == 200
-    actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("adm_actividad="))
-    assert actividad.startswith(f"adm_actividad={T0}.{T0}.")
+    actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("__Host-adm_actividad="))
+    assert actividad.startswith(f"__Host-adm_actividad={T0}.{T0}.")
 
 
 async def test_refrescar_a_tiempo_conserva_el_inicio_y_actualiza_el_ultimo_uso():
@@ -446,8 +454,8 @@ async def test_refrescar_a_tiempo_conserva_el_inicio_y_actualiza_el_ultimo_uso()
     refresco = secrets.token_urlsafe(12)
     r = await _refrescar(app, f"{T0}.{T0}", refresco)
     assert r.status_code == 200 and cliente.refrescos == [refresco] and cliente.cerradas == []
-    actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("adm_actividad="))
-    assert actividad.startswith(f"adm_actividad={T0}.{T0 + INACTIVIDAD - 1}.")
+    actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("__Host-adm_actividad="))
+    assert actividad.startswith(f"__Host-adm_actividad={T0}.{T0 + INACTIVIDAD - 1}.")
     assert auditoria == ["auth_session_refreshed"]
 
 
@@ -465,9 +473,9 @@ async def test_refrescar_con_la_sesion_vencida_da_401_no_autenticado_y_la_cierra
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
     assert len(cliente.cerradas) == 1
     assert {x.split("=", 1)[0] for x in r.headers.get_list("set-cookie")} == {
-        "adm_acceso",
-        "adm_refresco",
-        "adm_actividad",
+        "__Host-adm_acceso",
+        "__Host-adm_refresco",
+        "__Host-adm_actividad",
     }
     assert auditoria == []
 
@@ -490,7 +498,9 @@ async def test_refrescar_sin_cookie_de_actividad_da_401_invalida_la_sesion_y_no_
     app, cliente, _ = _app_auth(Reloj(T0 + 7))
     r = await _refrescar(app, None, secrets.token_urlsafe(12))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
-    assert not any(x.startswith("adm_actividad=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie"))
+    assert not any(
+        x.startswith("__Host-adm_actividad=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie")
+    )
     assert cliente.cerradas != []
 
 
@@ -571,7 +581,9 @@ def test_la_clave_firmante_no_es_la_configurada_tal_cual():
     import hashlib
     import hmac
 
-    directa = hmac.new(CLAVE.encode(), f"adm_actividad.{marca.serializar()}".encode(), hashlib.sha256).hexdigest()
+    directa = hmac.new(
+        CLAVE.encode(), f"__Host-adm_actividad.{marca.serializar()}".encode(), hashlib.sha256
+    ).hexdigest()
     assert cookies._firma(marca) != directa
 
 
@@ -587,7 +599,7 @@ async def test_refrescar_con_la_firma_adulterada_da_401_y_cierra_la_sesion():
     async with _http(app) as c:
         r = await c.post(
             "/auth/refrescar",
-            headers={"Cookie": f"adm_refresco={secrets.token_urlsafe(8)}; adm_actividad={adulterada}"},
+            headers={"Cookie": f"__Host-adm_refresco={secrets.token_urlsafe(8)}; __Host-adm_actividad={adulterada}"},
         )
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
     assert len(cliente.cerradas) == 1
@@ -598,6 +610,10 @@ async def test_refrescar_con_la_cookie_de_otro_backend_da_401():
     async with _http(app) as c:
         r = await c.post(
             "/auth/refrescar",
-            headers={"Cookie": f"adm_refresco={secrets.token_urlsafe(8)}; adm_actividad={_cookie_valida('dash')}"},
+            headers={
+                "Cookie": (
+                    f"__Host-adm_refresco={secrets.token_urlsafe(8)}; __Host-adm_actividad={_cookie_valida('dash')}"
+                )
+            },
         )
     assert r.status_code == 401

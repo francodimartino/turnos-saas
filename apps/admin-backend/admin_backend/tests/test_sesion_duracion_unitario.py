@@ -36,11 +36,11 @@ def _firmar(texto: str, clave: str = CLAVE, prefijo: str = "adm") -> str:
 def _galletas(marca: str | None, refresco: str | None = None, acceso: str | None = None) -> dict[str, str]:
     jar = {}
     if acceso:
-        jar["adm_acceso"] = acceso
+        jar["__Host-adm_acceso"] = acceso
     if refresco:
-        jar["adm_refresco"] = refresco
+        jar["__Host-adm_refresco"] = refresco
     if marca is not None:
-        jar["adm_actividad"] = _firmar(marca)
+        jar["__Host-adm_actividad"] = _firmar(marca)
     return jar
 
 
@@ -75,9 +75,9 @@ async def test_el_login_deja_la_marca_y_las_cookies_no_superan_el_maximo():
         )
     assert r.status_code == 200
     por = {x.split("=", 1)[0]: x for x in r.headers.get_list("set-cookie")}
-    assert por["adm_actividad"].startswith(f"adm_actividad={T0}.{T0}.")
-    assert f"Max-Age={MAXIMO}" in por["adm_refresco"]
-    assert "Max-Age=3600" in por["adm_acceso"]
+    assert por["__Host-adm_actividad"].startswith(f"__Host-adm_actividad={T0}.{T0}.")
+    assert f"Max-Age={MAXIMO}" in por["__Host-adm_refresco"]
+    assert "Max-Age=3600" in por["__Host-adm_acceso"]
 
 
 @pytest.mark.parametrize("segundos, vence", [(INACTIVIDAD - 1, False), (INACTIVIDAD, True), (INACTIVIDAD + 1, True)])
@@ -142,8 +142,8 @@ async def test_refrescar_sin_cookie_de_actividad_da_401_invalida_el_refresco_y_b
         r = await c.post("/auth/refrescar", headers=_cabecera(_galletas(None, refresco=secrets.token_urlsafe(8))))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
     cookies = r.headers.get_list("set-cookie")
-    assert not any(x.startswith("adm_actividad=") and "Max-Age=0" not in x for x in cookies)
-    assert any(x.startswith("adm_refresco=") and "Max-Age=0" in x for x in cookies)
+    assert not any(x.startswith("__Host-adm_actividad=") and "Max-Age=0" not in x for x in cookies)
+    assert any(x.startswith("__Host-adm_refresco=") and "Max-Age=0" in x for x in cookies)
 
 
 @pytest.mark.parametrize("valor", ["", "x", "1800000000.1800000000", ".", "..", "1800000000.1800000000."])
@@ -152,7 +152,7 @@ async def test_refrescar_con_la_cookie_de_actividad_vacia_o_sin_firma_da_401_y_n
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=token(aal="aal2", is_platform_admin=True)))
     sb.responder("POST", "/auth/v1/logout", 204)
     galletas = _galletas(None, refresco=secrets.token_urlsafe(8))
-    galletas["adm_actividad"] = valor
+    galletas["__Host-adm_actividad"] = valor
     async with http(app) as c:
         r = await c.post("/auth/refrescar", headers=_cabecera(galletas))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
@@ -175,7 +175,7 @@ async def test_dos_cookies_de_actividad_repetidas_no_reinician_una_sesion_vencid
     sb.responder("POST", "/auth/v1/logout", 204)
     vieja = _firmar(f"{T0}.{T0}")
     cabecera = _cabecera(_galletas(None, refresco=secrets.token_urlsafe(8)))
-    cabecera["Cookie"] += f"; adm_actividad={vieja}; adm_actividad={vieja}"
+    cabecera["Cookie"] += f"; __Host-adm_actividad={vieja}; __Host-adm_actividad={vieja}"
     async with http(app) as c:
         r = await c.post("/auth/refrescar", headers=cabecera)
     assert r.status_code == 401
@@ -185,8 +185,8 @@ async def test_una_marca_con_la_firma_adulterada_da_401_de_dominio():
     app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
     sb.responder("POST", "/auth/v1/logout", 204)
     galletas = _galletas(f"{T0}.{T0}", acceso=token(aal="aal2", is_platform_admin=True))
-    cookie = galletas["adm_actividad"]
-    galletas["adm_actividad"] = cookie[:-1] + ("1" if cookie[-1] == "0" else "0")  # siempre distinta
+    cookie = galletas["__Host-adm_actividad"]
+    galletas["__Host-adm_actividad"] = cookie[:-1] + ("1" if cookie[-1] == "0" else "0")  # siempre distinta
     async with http(app) as c:
         r = await c.get("/tenants", headers=_cabecera(galletas))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
@@ -197,7 +197,7 @@ async def test_la_marca_de_otra_clave_u_otro_backend_o_sin_firma_no_vale(quien):
     app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
     sb.responder("POST", "/auth/v1/logout", 204)
     galletas = _galletas(f"{T0}.{T0}", acceso=token(aal="aal2", is_platform_admin=True))
-    galletas["adm_actividad"] = {
+    galletas["__Host-adm_actividad"] = {
         "otra_clave": _firmar(f"{T0}.{T0}", clave=secrets.token_urlsafe(32)),
         "otro_backend": _firmar(f"{T0}.{T0}", prefijo="dash"),
         "sin_firma": f"{T0}.{T0}",

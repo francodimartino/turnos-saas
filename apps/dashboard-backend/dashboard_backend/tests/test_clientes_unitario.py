@@ -27,7 +27,7 @@ VARIABLES_GOOGLE = (
 
 
 def _h(escribe=False, **kw):
-    h = {"Cookie": "dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, **kw)}
+    h = {"Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, **kw)}
     if escribe:
         h["Origin"] = ORIGEN
     return h

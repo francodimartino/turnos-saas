@@ -119,7 +119,7 @@ async def test_supabase_caido_emite_un_solo_fallo_de_integracion(eventos):
 async def test_el_codigo_totp_incorrecto_emite_mfa_fallido_y_el_correcto_login_ok_de_la_mfa(eventos):
     app, sb, _ = app_de_prueba()
     aal1 = token(user_id=ADMIN, aal="aal1")
-    cabeceras = {**ORIGEN_H, "Cookie": f"adm_acceso={aal1}"}
+    cabeceras = {**ORIGEN_H, "Cookie": f"__Host-adm_acceso={aal1}"}
     cuerpo = {"factor_id": FACTOR, "codigo": "654321"}
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/challenge", 200, {"id": "desafio"})
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/verify", 400, {"error_code": "mfa_verification_failed"})

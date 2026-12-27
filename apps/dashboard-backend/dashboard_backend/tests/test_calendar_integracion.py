@@ -118,7 +118,7 @@ def _h(escenario, quien, escribe=True):
     owner = quien in ("owner", "b_owner")
     tenant = escenario["b"] if quien.startswith("b_") else escenario["a"]
     h = {
-        "Cookie": "dash_acceso="
+        "Cookie": "__Host-dash_acceso="
         + token(user_id=escenario["auth"][quien], tenant_id=tenant, is_owner=owner, aal="aal2" if owner else "aal1")
     }
     if escribe:

@@ -365,14 +365,16 @@ falla queda en `audit_log` y el permiso puede seguir vivo del lado de Google has
 
 - Solo en cookies `HttpOnly`, `Secure`, `SameSite=Strict` (configurable a `Lax`; `None` no se admite). Nunca en el
   body de una respuesta ni en `localStorage`: un XSS en el frontend no puede leerlos.
-- `dash_acceso` (access token, `Path=/`, vida = `expires_in`) y `dash_refresco` (refresh token, `Path=/auth`, vida
-  `COOKIE_REFRESH_MAX_AGE`, 7 días por defecto) y `dash_actividad` (cuándo empezó la sesión y cuándo se usó por última
+- Los nombres llevan el prefijo `__Host-` (el navegador exige `Secure`, `Path=/` y ningún `Domain`: ningún subdominio
+  hermano puede plantarlas); solo con `COOKIE_SECURE=false` (desarrollo sobre http) van sin prefijo.
+- `__Host-dash_acceso` (access token, `Path=/`, vida = `expires_in`) y `__Host-dash_refresco` (refresh token, `Path=/`, vida
+  `COOKIE_REFRESH_MAX_AGE`, 7 días por defecto) y `__Host-dash_actividad` (cuándo empezó la sesión y cuándo se usó por última
   vez). La sesión vence a las 12 horas sin uso o a los 7 días desde el ingreso (`POLITICA_SESION` en `config.py`); una
-  sesión vencida recibe 401 `no_autenticado`. Las sesiones abiertas antes de ese cambio siguen y su reloj arranca con su primer pedido.
+  sesión vencida recibe 401 `no_autenticado`.  Sin la cookie de actividad la sesión no vale.
 - Para que la cookie funcione, frontend y backend deben ser el mismo sitio (mismo dominio registrable, por ejemplo
   `panel.ejemplo.com` y `api.ejemplo.com`, algo que Cloudflare permite). Con dominios distintos `SameSite=Strict`
   haría que el navegador no la mande.
-- El middleware convierte `dash_acceso` en `Authorization: Bearer ...` antes de llegar a `platform_auth`, que sigue
+- El middleware convierte `__Host-dash_acceso` en `Authorization: Bearer ...` antes de llegar a `platform_auth`, que sigue
   siendo la única puerta de verificación. Un `Authorization` explícito gana sobre la cookie.
 - CSRF: además de `SameSite`, todo método que escribe (POST/PUT/PATCH/DELETE) sin `Authorization` explícito debe
   traer `Origin` igual a `DASHBOARD_ORIGIN`; si no, 403 `origen_no_permitido`.

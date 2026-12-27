@@ -52,17 +52,41 @@ def _cliente(app: FastAPI) -> AsyncClient:
 @pytest.mark.parametrize("prefijo", ["dash", "adm"])
 async def test_poner_fija_las_dos_cookies_con_sus_atributos(prefijo):
     app, cookies = _app(prefijo)
-    assert (cookies.acceso, cookies.refresco) == (f"{prefijo}_acceso", f"{prefijo}_refresco")
+    assert (cookies.acceso, cookies.refresco) == (f"__Host-{prefijo}_acceso", f"__Host-{prefijo}_refresco")
     async with _cliente(app) as c:
         r = await c.post("/auth/entrar", headers={"Origin": ORIGEN})
     sc = r.headers.get_list("set-cookie")
-    acceso = next(x for x in sc if x.startswith(f"{prefijo}_acceso="))
-    refresco = next(x for x in sc if x.startswith(f"{prefijo}_refresco="))
+    acceso = next(x for x in sc if x.startswith(f"__Host-{prefijo}_acceso="))
+    refresco = next(x for x in sc if x.startswith(f"__Host-{prefijo}_refresco="))
     for x in (acceso, refresco):
         assert "HttpOnly" in x and "Secure" in x and "SameSite=strict" in x
     assert "Path=/;" in acceso and "Max-Age=3600" in acceso
-    assert "Path=/auth" in refresco and "Max-Age=600" in refresco
+    assert "Path=/;" in refresco and "Max-Age=600" in refresco
     assert r.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("prefijo", ["dash", "adm"])
+async def test_las_cookies_de_sesion_cumplen_las_reglas_del_prefijo_host(prefijo):
+    """`__Host-`: el navegador solo la acepta con `Secure`, `Path=/` y sin `Domain`."""
+    app, cookies = _app(prefijo)
+    async with _cliente(app) as c:
+        r = await c.post("/auth/entrar", headers={"Origin": ORIGEN})
+        salida = await c.post("/auth/salir", headers={"Origin": ORIGEN})
+    for respuesta in (r, salida):
+        sc = respuesta.headers.get_list("set-cookie")
+        assert len(sc) == 3
+        for x in sc:
+            assert x.startswith("__Host-") and "Secure" in x and "Path=/;" in x and "domain" not in x.lower()
+    assert {cookies.acceso, cookies.refresco, cookies.actividad} == {
+        f"__Host-{prefijo}_acceso",
+        f"__Host-{prefijo}_refresco",
+        f"__Host-{prefijo}_actividad",
+    }
+
+
+async def test_sin_secure_los_nombres_van_sin_prefijo_porque_el_navegador_descartaria_la_cookie():
+    _, cookies = _app("dash", secure=False)
+    assert cookies.acceso == "dash_acceso" and cookies.refresco == "dash_refresco"
 
 
 async def test_samesite_y_secure_son_configurables():
@@ -79,8 +103,8 @@ async def test_borrar_expira_ambas_cookies_en_sus_rutas(prefijo):
     async with _cliente(app) as c:
         r = await c.post("/auth/salir", headers={"Origin": ORIGEN})
     sc = r.headers.get_list("set-cookie")
-    assert any(x.startswith(f'{prefijo}_acceso=""') and "Max-Age=0" in x and "Path=/;" in x for x in sc)
-    assert any(x.startswith(f'{prefijo}_refresco=""') and "Max-Age=0" in x and "Path=/auth" in x for x in sc)
+    assert any(x.startswith(f'__Host-{prefijo}_acceso=""') and "Max-Age=0" in x and "Path=/;" in x for x in sc)
+    assert any(x.startswith(f'__Host-{prefijo}_refresco=""') and "Max-Age=0" in x and "Path=/;" in x for x in sc)
     assert r.headers["cache-control"] == "no-store"
 
 
@@ -88,7 +112,7 @@ async def test_borrar_expira_ambas_cookies_en_sus_rutas(prefijo):
 async def test_la_cookie_de_acceso_se_convierte_en_bearer_solo_con_su_prefijo(prefijo):
     app, _ = _app(prefijo)
     async with _cliente(app) as c:
-        propia = await c.get("/eco", headers={"Cookie": f"{prefijo}_acceso=tok"})
+        propia = await c.get("/eco", headers={"Cookie": f"__Host-{prefijo}_acceso=tok"})
         ajena = await c.get("/eco", headers={"Cookie": "otro_acceso=tok"})
     assert propia.json() == {"authorization": "Bearer tok"}
     assert ajena.json() == {"authorization": None}
@@ -97,7 +121,7 @@ async def test_la_cookie_de_acceso_se_convierte_en_bearer_solo_con_su_prefijo(pr
 async def test_authorization_explicito_no_se_pisa_con_la_cookie():
     app, _ = _app("dash")
     async with _cliente(app) as c:
-        r = await c.get("/eco", headers={"Cookie": "dash_acceso=tok", "Authorization": "Bearer otro"})
+        r = await c.get("/eco", headers={"Cookie": "__Host-dash_acceso=tok", "Authorization": "Bearer otro"})
     assert r.json() == {"authorization": "Bearer otro"}
 
 
@@ -105,7 +129,7 @@ async def test_authorization_explicito_no_se_pisa_con_la_cookie():
 @pytest.mark.parametrize("origen", [None, "https://malo.com", ORIGEN + ".malo.com"])
 async def test_metodo_que_escribe_con_origin_ajeno_es_403(prefijo, origen):
     app, _ = _app(prefijo)
-    headers = {"Cookie": f"{prefijo}_acceso=tok"}
+    headers = {"Cookie": f"__Host-{prefijo}_acceso=tok"}
     if origen:
         headers["Origin"] = origen
     async with _cliente(app) as c:
@@ -117,7 +141,7 @@ async def test_metodo_que_escribe_con_origin_ajeno_es_403(prefijo, origen):
 async def test_metodo_que_escribe_con_origin_propio_pasa():
     app, _ = _app("dash")
     async with _cliente(app) as c:
-        r = await c.post("/eco", headers={"Origin": ORIGEN, "Cookie": "dash_acceso=tok"})
+        r = await c.post("/eco", headers={"Origin": ORIGEN, "Cookie": "__Host-dash_acceso=tok"})
     assert r.status_code == 200 and r.json() == {"authorization": "Bearer tok"}
 
 

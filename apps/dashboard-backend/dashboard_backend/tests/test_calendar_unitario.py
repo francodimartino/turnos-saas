@@ -42,7 +42,7 @@ def test_el_dashboard_sigue_exigiendo_calendar_oauth_state_secret(monkeypatch):
 
 def _h(*, owner=False, escribe=True, tenant=TENANT):
     aal = "aal2" if owner else "aal1"
-    h = {"Cookie": "dash_acceso=" + token(user_id=YO, tenant_id=tenant, is_owner=owner, aal=aal)}
+    h = {"Cookie": "__Host-dash_acceso=" + token(user_id=YO, tenant_id=tenant, is_owner=owner, aal=aal)}
     if escribe:
         h["Origin"] = ORIGEN
     return h

@@ -164,7 +164,7 @@ async def test_el_factor_devuelto_sirve_para_reautenticar_recargar_leer_y_verifi
         {"access_token": token(), "refresh_token": "r", "expires_in": 600, "user": {"factors": [VERIFICADO]}},
     )
     acceso = token()
-    cookie = {"Cookie": f"adm_acceso={acceso}"}
+    cookie = {"Cookie": f"__Host-adm_acceso={acceso}"}
     async with http(app) as c:
         sesion = (await c.get("/auth/sesion", headers=cookie)).json()
         r = await c.post(

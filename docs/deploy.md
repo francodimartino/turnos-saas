@@ -432,13 +432,19 @@ comparar con este cuadro.
 | Dashboard | 12 horas sin uso | 7 días desde el ingreso |
 | Admin | 30 minutos sin uso | 8 horas desde el ingreso |
 
-El dashboard y el admin guardan en la cookie `dash_actividad` / `adm_actividad` cuándo empezó la sesión y cuándo se usó por
+El dashboard y el admin guardan en la cookie `__Host-dash_actividad` / `__Host-adm_actividad` cuándo empezó la sesión y cuándo se usó por
 última vez, firmada con HMAC-SHA256 con la clave `SESION_ACTIVIDAD_CLAVE` de cada servicio (más el nombre de la cookie, así que
 la de un servicio no vale en el otro). **Paso previo al deploy:** generar una clave al azar de al menos 32 caracteres por
 servicio (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), distinta en dashboard y admin, y cargarla en
 el panel de Render antes de desplegar: en producción el servicio no arranca sin ella. Rotarla corta todas las sesiones de
 ese servicio (vuelven a ingresar). Una sesión vencida recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase. El access
 token (hasta 1 hora, `jwt_expiry`) sigue siendo válido para quien lo mande como `Authorization` sin pasar por la cookie.
+
+**Nombres de las cookies:** todas las de sesión (`__Host-dash_*`, `__Host-adm_*` y `__Host-web_sesion_*`) llevan el prefijo
+`__Host-`: el navegador solo las acepta con `Secure`, `Path=/` y sin `Domain`, así que cada backend las fija en su propio
+host (`api.<dominio>`, `admin-api.<dominio>`, `reservas-api.<dominio>`) y ningún otro subdominio de `<dominio>` puede
+plantarlas ni pisarlas. Por eso la cookie de refresco ya no está limitada a `/auth` (el prefijo exige `Path=/`). Con
+`COOKIE_SECURE=false` (solo desarrollo local sobre http) los nombres van sin prefijo.
 
 **La cookie de actividad es obligatoria:** una sesión del dashboard o del admin sin ella (ausente, ilegible, con la firma
 inválida o firmada con otra clave) no vale: recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase;

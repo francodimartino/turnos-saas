@@ -26,7 +26,8 @@ from .politica import GRANULARIDAD_USO_SEG, MarcaSesion, MotivoVencimiento, Poli
 
 _log = logging.getLogger("turnos_sesion.cookies")
 
-RUTA_REFRESCO = "/auth"
+# Con el prefijo `__Host-` el navegador exige `Secure`, `Path=/` y ningún `Domain`: todas las cookies viven en `/`.
+PREFIJO_HOST = "__Host-"
 _METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -37,9 +38,10 @@ class _OpcionesCookie(TypedDict):
 
 
 class CookiesSesion:
-    """Las cookies de sesión de un backend: `<prefijo>_acceso` (todo el sitio), `<prefijo>_refresco` (`/auth`) y, con
-    una política de duración, `<prefijo>_actividad` (todo el sitio): cuándo empezó la sesión y cuándo se usó por última
-    vez.
+    """Las cookies de sesión de un backend: `__Host-<prefijo>_acceso`, `__Host-<prefijo>_refresco` y, con una política
+    de duración, `__Host-<prefijo>_actividad` (cuándo empezó la sesión y cuándo se usó por última vez). Todas con
+    `Secure`, `Path=/` y sin `Domain`, así que ningún subdominio hermano puede plantarlas ni pisarlas; sin `Secure`
+    (solo desarrollo sobre http) llevan el nombre sin el prefijo.
 
     Con `politica`, ninguna cookie vive más de lo que falta para el máximo absoluto de la sesión. `reloj` devuelve el
     epoch en segundos (se inyecta en los tests).
@@ -60,9 +62,11 @@ class CookiesSesion:
             raise ValueError("una sesión con política de duración necesita la clave que firma su cookie de actividad")
         # Clave propia de esta cookie, derivada con un contexto fijo: no se usa la clave configurada tal cual.
         self._clave = hmac.new((clave or "").encode(), b"sesion_actividad", hashlib.sha256).digest()
-        self.acceso = f"{prefijo}_acceso"
-        self.refresco = f"{prefijo}_refresco"
-        self.actividad = f"{prefijo}_actividad"
+        # `__Host-` solo con `Secure`: sin él el navegador descartaría la cookie (desarrollo sobre http).
+        base = f"{PREFIJO_HOST}{prefijo}" if secure else prefijo
+        self.acceso = f"{base}_acceso"
+        self.refresco = f"{base}_refresco"
+        self.actividad = f"{base}_actividad"
         self.politica = politica
         self.reloj = reloj
         self._refresh_max_age = refresh_max_age
@@ -127,7 +131,7 @@ class CookiesSesion:
             self.refresco,
             tokens.refresh_token,
             max_age=refresco_max_age,
-            path=RUTA_REFRESCO,
+            path="/",
             **self._opciones,
         )
         respuesta.headers["Cache-Control"] = "no-store"
@@ -140,7 +144,7 @@ class CookiesSesion:
 
     def borrar(self, respuesta: Response) -> None:
         respuesta.delete_cookie(self.acceso, path="/", **self._opciones)
-        respuesta.delete_cookie(self.refresco, path=RUTA_REFRESCO, **self._opciones)
+        respuesta.delete_cookie(self.refresco, path="/", **self._opciones)
         respuesta.delete_cookie(self.actividad, path="/", **self._opciones)
         respuesta.headers["Cache-Control"] = "no-store"
 
