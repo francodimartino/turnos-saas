@@ -7,17 +7,22 @@ es de todos los negocios. Este filtro deja pasar a la base solo lo que no se pue
 1. El secreto de la cabecera tiene que tener la forma que Telegram admite y que el panel guarda (de 64 a 256
    caracteres `A-Za-z0-9_-`). Sin cabecera, o con otra forma, es un rechazo inmediato.
 2. La resolución `webhook_key` -> (negocio, integración) se recuerda un minuto, y un `webhook_key` que no existe, 30
-   segundos. Las resoluciones nuevas salen de un presupuesto global (ráfaga y recarga por segundo): pasado el
-   presupuesto, el pedido recibe 503 con `Retry-After` y Telegram reintenta más tarde.
-3. Para una clave conocida solo se recuerda una huella (HMAC con una clave del proceso) del último secreto que se
-   autenticó de verdad. Un secreto distinto va a la base, pero a lo sumo `INTENTOS_SECRETO_POR_CLAVE` veces por
-   minuto y por clave (alcanza para una rotación del secreto); el que coincide con la huella no gasta intentos, así
-   que atacar una clave con secretos inventados no frena a los updates legítimos de ese negocio.
+   segundos. Para resolver hay dos presupuestos separados (ráfaga y recarga por segundo): uno para las claves que
+   nunca se vieron (donde pega una inundación de claves al azar) y otro para las que ya se resolvieron alguna vez
+   (los negocios reales). Pasado el presupuesto, el pedido recibe 503 con `Retry-After` y Telegram reintenta más tarde.
+   Por clave hay una sola resolución en vuelo: los pedidos concurrentes esperan la misma respuesta.
+3. De cada clave conocida se guarda, sin vencimiento propio, una huella (HMAC con una clave del proceso) del último
+   secreto que se autenticó de verdad. Un secreto distinto va a la base, pero a lo sumo `INTENTOS_SECRETO_POR_CLAVE`
+   veces por minuto y por clave (alcanza para una rotación del secreto); el que coincide con la huella no gasta
+   intentos ni se frena aunque la resolución haya vencido, así que atacar una clave (que no es secreta) con secretos
+   inventados no deja sin servicio a los updates legítimos de ese negocio. Antes de que un negocio se autentique por
+   primera vez en este proceso no hay huella y ese secreto cuenta como cualquier otro.
 
 La clave inexistente y el secreto incorrecto responden lo mismo (401, sin cuerpo): desde afuera no se distingue una
 clave válida de una inválida. Todo vive en el proceso; nada se guarda en la base ni se registra.
 """
 
+import asyncio
 import hashlib
 import hmac
 import os
@@ -25,7 +30,7 @@ import re
 import time
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import Enum
 
@@ -35,6 +40,8 @@ VIGENCIA_CLAVE_SEG = 60.0
 VIGENCIA_NEGATIVA_SEG = 30.0
 RAFAGA_RESOLUCIONES = 40
 RESOLUCIONES_POR_SEG = 10.0
+RAFAGA_CONOCIDAS = 40
+CONOCIDAS_POR_SEG = 10.0
 INTENTOS_SECRETO_POR_CLAVE = 5
 VENTANA_INTENTOS_SEG = 60.0
 MAXIMO_ENTRADAS = 10_000
@@ -46,10 +53,13 @@ _SECRETO_VALIDO = re.compile(r"[A-Za-z0-9_-]{64,256}", re.ASCII)
 Resolucion = tuple[uuid.UUID, uuid.UUID]  # (tenant_id, integration_id)
 
 
+class PresupuestoAgotado(Exception):
+    """No quedan resoluciones en el presupuesto de esta clase de claves: el pedido recibe 503 y se reintenta."""
+
+
 class Accion(Enum):
     RECHAZAR = "rechazar"  # 401 sin tocar la base
-    OCUPADO = "ocupado"  # 503: el presupuesto de resoluciones nuevas está agotado
-    RESOLVER = "resolver"  # hay que preguntarle a la base quién es esta clave
+    RESOLVER = "resolver"  # hay que preguntarle a la base quién es esta clave (con `resolver`)
     CONTINUAR = "continuar"  # la clave es conocida: sigue el flujo normal (que verifica el secreto contra la base)
 
 
@@ -64,9 +74,40 @@ class Veredicto:
 class _Entrada:
     vence: float
     resuelto: Resolucion | None  # `None`: la clave no existe o su negocio no está activo
+
+
+@dataclass
+class _Conocida:
+    """Lo que se sabe de una clave que alguna vez resolvió a un negocio. No vence con la caché de la resolución."""
+
     huella: bytes | None = None
     intentos: int = 0
     inicio_ventana: float = 0.0
+
+
+class _Cubo:
+    """Presupuesto de resoluciones: una ráfaga que se recarga con el tiempo."""
+
+    def __init__(self, rafaga: int, por_segundo: float, reloj: Callable[[], float]) -> None:
+        self._rafaga = float(rafaga)
+        self._por_segundo = por_segundo
+        self._reloj = reloj
+        self._fichas = float(rafaga)
+        self._ultima = reloj()
+
+    def tomar(self) -> bool:
+        ahora = self._reloj()
+        self._fichas = min(self._rafaga, self._fichas + (ahora - self._ultima) * self._por_segundo)
+        self._ultima = ahora
+        if self._fichas < 1.0:
+            return False
+        self._fichas -= 1.0
+        return True
+
+
+def _recortar(diccionario: OrderedDict, maximo: int) -> None:
+    while len(diccionario) > maximo:
+        diccionario.popitem(last=False)
 
 
 class Preautenticacion:
@@ -74,9 +115,11 @@ class Preautenticacion:
         self._reloj = reloj
         self._maximo = maximo_entradas
         self._entradas: OrderedDict[str, _Entrada] = OrderedDict()
+        self._conocidas: OrderedDict[str, _Conocida] = OrderedDict()
+        self._en_vuelo: dict[str, asyncio.Future[Resolucion | None]] = {}
         self._clave_huella = os.urandom(32)
-        self._fichas = float(RAFAGA_RESOLUCIONES)
-        self._ultima_recarga = reloj()
+        self._cubo_nuevas = _Cubo(RAFAGA_RESOLUCIONES, RESOLUCIONES_POR_SEG, reloj)
+        self._cubo_conocidas = _Cubo(RAFAGA_CONOCIDAS, CONOCIDAS_POR_SEG, reloj)
 
     def cantidad_de_entradas(self) -> int:
         return len(self._entradas)
@@ -88,40 +131,68 @@ class Preautenticacion:
         if len(webhook_key) > LARGO_MAXIMO_CLAVE:
             return Veredicto(Accion.RECHAZAR, eventos.MOTIVO_CLAVE_DESCONOCIDA)
         entrada = self._buscar(webhook_key)
-        if entrada is None:
-            if not self._tomar_ficha():
-                return Veredicto(Accion.OCUPADO)
-            return Veredicto(Accion.RESOLVER)
-        if entrada.resuelto is None:
+        if entrada is not None and entrada.resuelto is None:
             return Veredicto(Accion.RECHAZAR, eventos.MOTIVO_CLAVE_DESCONOCIDA)
-        if entrada.huella is not None and hmac.compare_digest(self._huella(secreto), entrada.huella):
-            return Veredicto(Accion.CONTINUAR, resuelto=entrada.resuelto)
-        if not self._gastar_intento(entrada):
-            return Veredicto(Accion.RECHAZAR, eventos.MOTIVO_SECRET_INVALIDO)
+        conocida = self._conocidas.get(webhook_key)
+        if conocida is not None:
+            self._conocidas.move_to_end(webhook_key)
+            legitimo = conocida.huella is not None and hmac.compare_digest(self._huella(secreto), conocida.huella)
+            if not legitimo and not self._gastar_intento(conocida):
+                return Veredicto(Accion.RECHAZAR, eventos.MOTIVO_SECRET_INVALIDO)
+        if entrada is None:
+            return Veredicto(Accion.RESOLVER)
         return Veredicto(Accion.CONTINUAR, resuelto=entrada.resuelto)
+
+    async def resolver(
+        self, webhook_key: str, consulta: Callable[[], Awaitable[Resolucion | None]]
+    ) -> Resolucion | None:
+        """Resuelve la clave con `consulta`, una sola vez en vuelo por clave; los demás pedidos esperan esa respuesta.
+
+        Levanta `PresupuestoAgotado` si no queda presupuesto para esta clase de clave (conocida o nueva).
+        Las fallas de la consulta se propagan a todos los que esperaban y no dejan nada guardado."""
+        pendiente = self._en_vuelo.get(webhook_key)
+        if pendiente is not None:
+            return await asyncio.shield(pendiente)
+        cubo = self._cubo_conocidas if webhook_key in self._conocidas else self._cubo_nuevas
+        if not cubo.tomar():
+            raise PresupuestoAgotado
+        futuro: asyncio.Future[Resolucion | None] = asyncio.get_running_loop().create_future()
+        futuro.add_done_callback(lambda f: f.cancelled() or f.exception())  # sin esperadores, no queda sin leer
+        self._en_vuelo[webhook_key] = futuro
+        try:
+            resuelto = await consulta()
+        except BaseException as error:
+            if isinstance(error, Exception):
+                futuro.set_exception(error)
+            else:
+                futuro.cancel()
+            raise
+        else:
+            self.registrar_resolucion(webhook_key, resuelto)
+            futuro.set_result(resuelto)
+            return resuelto
+        finally:
+            del self._en_vuelo[webhook_key]
 
     def registrar_resolucion(self, webhook_key: str, resuelto: Resolucion | None) -> None:
         """Recuerda lo que la base respondió para la clave (`None`: no existe o no está activa)."""
-        ahora = self._reloj()
         vigencia = VIGENCIA_CLAVE_SEG if resuelto is not None else VIGENCIA_NEGATIVA_SEG
-        previa = self._entradas.get(webhook_key)
-        entrada = _Entrada(vence=ahora + vigencia, resuelto=resuelto)
-        if previa is not None and previa.resuelto == resuelto:
-            entrada.huella, entrada.intentos, entrada.inicio_ventana = (
-                previa.huella,
-                previa.intentos,
-                previa.inicio_ventana,
-            )
-        self._entradas[webhook_key] = entrada
+        self._entradas[webhook_key] = _Entrada(vence=self._reloj() + vigencia, resuelto=resuelto)
         self._entradas.move_to_end(webhook_key)
-        while len(self._entradas) > self._maximo:
-            self._entradas.popitem(last=False)
+        _recortar(self._entradas, self._maximo)
+        if resuelto is not None and webhook_key not in self._conocidas:
+            self._conocidas[webhook_key] = _Conocida()
+            _recortar(self._conocidas, self._maximo)
+
+    def invalidar(self, webhook_key: str) -> None:
+        """El negocio dejó de estar activo: la clave se trata como inexistente hasta que venza la marca negativa."""
+        self.registrar_resolucion(webhook_key, None)
 
     def registrar_autenticado(self, webhook_key: str, secreto: str) -> None:
         """El secreto coincidió con el de la base: queda su huella para reconocerlo sin gastar intentos."""
-        entrada = self._entradas.get(webhook_key)
-        if entrada is not None and entrada.resuelto is not None:
-            entrada.huella = self._huella(secreto)
+        conocida = self._conocidas.get(webhook_key)
+        if conocida is not None:
+            conocida.huella = self._huella(secreto)
 
     def _huella(self, secreto: str) -> bytes:
         return hmac.new(self._clave_huella, secreto.encode("ascii"), hashlib.sha256).digest()
@@ -135,22 +206,11 @@ class Preautenticacion:
             return None
         return entrada
 
-    def _tomar_ficha(self) -> bool:
+    def _gastar_intento(self, conocida: _Conocida) -> bool:
         ahora = self._reloj()
-        self._fichas = min(
-            float(RAFAGA_RESOLUCIONES), self._fichas + (ahora - self._ultima_recarga) * RESOLUCIONES_POR_SEG
-        )
-        self._ultima_recarga = ahora
-        if self._fichas < 1.0:
+        if ahora - conocida.inicio_ventana >= VENTANA_INTENTOS_SEG:
+            conocida.inicio_ventana, conocida.intentos = ahora, 0
+        if conocida.intentos >= INTENTOS_SECRETO_POR_CLAVE:
             return False
-        self._fichas -= 1.0
-        return True
-
-    def _gastar_intento(self, entrada: _Entrada) -> bool:
-        ahora = self._reloj()
-        if ahora - entrada.inicio_ventana >= VENTANA_INTENTOS_SEG:
-            entrada.inicio_ventana, entrada.intentos = ahora, 0
-        if entrada.intentos >= INTENTOS_SECRETO_POR_CLAVE:
-            return False
-        entrada.intentos += 1
+        conocida.intentos += 1
         return True

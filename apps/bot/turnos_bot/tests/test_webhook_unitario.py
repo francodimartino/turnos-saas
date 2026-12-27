@@ -43,7 +43,7 @@ async def test_orden_exacto_de_cada_request(pool, datos_bot):
     r = await enviar(cliente, datos_bot, update())
     assert r.status_code == 200
     esperado = [
-        "resolver_tenant", "begin", "contexto_tenant", "leer_secret", "dedup",
+        "resolver_tenant", "begin", "contexto_tenant", "leer_secret", "estado_tenant", "dedup",
         "sesion_descartar_o_borrar", "sesion_leer", "commit", "http",
     ]  # fmt: skip
     assert pool.eventos == esperado

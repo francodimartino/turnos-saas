@@ -173,6 +173,7 @@ class Bot:
             fabrica_calendario=(lambda conn, http: calendario) if calendario else None,
         )
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://bot")
+        self.ultimo_estado = 0
 
     async def _enviar(self, e, cuerpo: dict) -> list[dict]:
         # Con envíos concurrentes (la carrera) las llamadas se reparten por chat: se filtra por destinatario.
@@ -181,7 +182,9 @@ class Bot:
         r = await self.http.post(
             e.ruta, json={"update_id": next(_contador), **cuerpo}, headers={CABECERA: e.webhook_secret}
         )
-        assert r.status_code == 200
+        # Un negocio dado de baja, suspendido o purgado ya no se atiende: 401 y ninguna respuesta.
+        assert r.status_code in (200, 401)
+        self.ultimo_estado = r.status_code
         return [ll for ll in self.telegram.llamadas[antes:] if ll["cuerpo"].get("chat_id") == chat]
 
     async def texto(self, e, usuario: str, texto: str):

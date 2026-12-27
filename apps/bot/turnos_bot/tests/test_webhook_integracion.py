@@ -134,7 +134,7 @@ async def _sesiones(db, tenant) -> int:
     return await db.fetchval("select count(*) from public.bot_sessions where tenant_id = $1", tenant)
 
 
-async def test_tenant_suspendido_responde_200_sin_procesar_ni_escribir(pool_bot, db_superuser, escenarios):
+async def test_tenant_suspendido_responde_401_sin_procesar_ni_escribir(pool_bot, db_superuser, escenarios):
     e = await escenarios("suspended")
     llamados = []
 
@@ -144,7 +144,7 @@ async def test_tenant_suspendido_responde_200_sin_procesar_ni_escribir(pool_bot,
 
     cliente, telegram = montar(pool_bot, [handler])
     r = await cliente.post(e.ruta, json=update(), headers={CABECERA: e.webhook_secret})
-    assert r.status_code == 200
+    assert r.status_code == 401
     assert llamados == [] and telegram.llamadas == []
     assert await _marcas(db_superuser, e.tenant_id) == 0 and await _sesiones(db_superuser, e.tenant_id) == 0
 

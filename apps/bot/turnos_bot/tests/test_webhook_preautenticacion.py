@@ -2,6 +2,7 @@
 cero conexiones (o una cantidad acotada), y la clave inexistente y el secreto incorrecto se ven idénticos."""
 
 import asyncio
+import contextlib
 import json
 import secrets
 import time
@@ -21,6 +22,7 @@ from turnos_bot.preautenticacion import (
     VIGENCIA_NEGATIVA_SEG,
     Accion,
     Preautenticacion,
+    PresupuestoAgotado,
 )
 from turnos_bot.tests.conftest import PoolFalso, TelegramFalso, update
 
@@ -197,15 +199,115 @@ def test_la_clave_positiva_y_la_negativa_vencen_a_su_hora():
     assert pre.evaluar("pos", secreto).accion is Accion.RESOLVER
 
 
-def test_el_presupuesto_de_resoluciones_se_recarga_con_el_tiempo():
+async def _resolver(pre: Preautenticacion, clave: str, resultado=None):
+    async def consulta():
+        return resultado
+
+    return await pre.resolver(clave, consulta)
+
+
+async def test_el_presupuesto_de_claves_nuevas_se_agota_y_se_recarga_con_el_tiempo():
     reloj = Reloj()
     pre = Preautenticacion(reloj=reloj)
-    secreto = _secreto()
-    acciones = [pre.evaluar(f"k{i}", secreto).accion for i in range(RAFAGA_RESOLUCIONES + 5)]
-    assert acciones.count(Accion.RESOLVER) == RAFAGA_RESOLUCIONES
-    assert acciones.count(Accion.OCUPADO) == 5
+    agotados = 0
+    for i in range(RAFAGA_RESOLUCIONES + 5):
+        try:
+            await _resolver(pre, f"k{i}")
+        except PresupuestoAgotado:
+            agotados += 1
+    assert agotados == 5
     reloj.ahora += 10
-    assert pre.evaluar("otra", secreto).accion is Accion.RESOLVER
+    await _resolver(pre, "otra")
+
+
+async def test_una_inundacion_de_claves_al_azar_no_deja_sin_presupuesto_a_las_claves_ya_conocidas():
+    reloj, secreto = Reloj(), _secreto()
+    pre = Preautenticacion(reloj=reloj)
+    ids = (uuid.uuid4(), uuid.uuid4())
+    await _resolver(pre, "negocio", ids)
+    reloj.ahora += VIGENCIA_CLAVE_SEG + 1  # la resolución venció: hay que volver a preguntar
+    for i in range(RAFAGA_RESOLUCIONES * 3):
+        with contextlib.suppress(PresupuestoAgotado):
+            await _resolver(pre, f"azar{i}")
+    with pytest.raises(PresupuestoAgotado):
+        await _resolver(pre, "otra-al-azar")
+    assert pre.evaluar("negocio", secreto).accion is Accion.RESOLVER
+    assert await _resolver(pre, "negocio", ids) == ids  # el presupuesto de las conocidas está intacto
+
+
+async def test_pedidos_concurrentes_con_la_misma_clave_hacen_una_sola_resolucion():
+    pre = Preautenticacion(reloj=Reloj())
+    llamadas = []
+
+    async def consulta():
+        llamadas.append(1)
+        await asyncio.sleep(0.05)
+        return
+
+    resultados = await asyncio.gather(*(pre.resolver("clave", consulta) for _ in range(100)))
+    assert resultados == [None] * 100
+    assert len(llamadas) == 1
+
+
+async def test_si_la_resolucion_en_vuelo_falla_todos_los_que_esperaban_la_reciben_y_nada_queda_guardado():
+    pre = Preautenticacion(reloj=Reloj())
+    llamadas = []
+
+    async def consulta():
+        llamadas.append(1)
+        await asyncio.sleep(0.02)
+        raise ConnectionError("sin base")
+
+    resultados = await asyncio.gather(*(pre.resolver("k", consulta) for _ in range(10)), return_exceptions=True)
+    assert all(isinstance(r, ConnectionError) for r in resultados) and len(llamadas) == 1
+    assert pre.evaluar("k", _secreto()).accion is Accion.RESOLVER  # no quedó cacheada
+
+
+async def test_cien_pedidos_concurrentes_con_una_clave_inexistente_hacen_una_sola_consulta():
+    pool = PoolFalso(None, None)
+    original = pool.fetchrow
+
+    async def lento(sql, *args):
+        await asyncio.sleep(0.05)
+        return await original(sql, *args)
+
+    pool.fetchrow = lento
+    cliente = montar(pool)
+    secreto = _secreto()
+    respuestas = await asyncio.gather(
+        *(cliente.post(RUTA, json=update(), headers={CABECERA: secreto}) for _ in range(100))
+    )
+    assert {r.status_code for r in respuestas} == {401}
+    assert _resoluciones(pool) == 1
+
+
+async def test_atacar_una_clave_conocida_no_corta_al_secreto_legitimo_aunque_venza_la_resolucion():
+    reloj, legitimo = Reloj(), _secreto()
+    pre = Preautenticacion(reloj=reloj)
+    ids = (uuid.uuid4(), uuid.uuid4())
+    await _resolver(pre, "negocio", ids)
+    pre.registrar_autenticado("negocio", legitimo)
+    reloj.ahora += VIGENCIA_CLAVE_SEG + 1  # vence la resolución cacheada
+    acciones = [pre.evaluar("negocio", _secreto()).accion for _ in range(INTENTOS_SECRETO_POR_CLAVE * 3)]
+    assert acciones.count(Accion.RECHAZAR) == INTENTOS_SECRETO_POR_CLAVE * 2  # los inventados se agotan
+    assert pre.evaluar("negocio", legitimo).accion is Accion.RESOLVER  # el legítimo sigue pasando
+    assert await _resolver(pre, "negocio", ids) == ids
+    assert pre.evaluar("negocio", legitimo).accion is Accion.CONTINUAR
+
+
+async def test_un_negocio_suspendido_con_la_clave_cacheada_deja_de_atenderse_de_inmediato(pool, datos_bot):
+    cliente = montar(pool)
+    cabeceras = {CABECERA: datos_bot[1]}
+    assert (await cliente.post(RUTA, json=update(1), headers=cabeceras)).status_code == 200
+    pool.estado_tenant = "suspended"  # dentro de la vigencia de la caché de la resolución
+    pool.eventos.clear()
+    r = await cliente.post(RUTA, json=update(2), headers=cabeceras)
+    assert r.status_code == 401
+    assert "dedup" not in pool.eventos and pool.marcas == {"1"}
+    pool.eventos.clear()
+    assert (await cliente.post(RUTA, json=update(3), headers=cabeceras)).status_code == 401
+    assert pool.eventos == []  # la clave quedó invalidada: ni siquiera se consulta
+    pool.estado_tenant = "active"
 
 
 def test_la_caché_tiene_tope_de_entradas():

@@ -16,6 +16,7 @@ def etiqueta(sql: str) -> str:
         ("resolve_inbound_tenant", "resolver_tenant"),
         ("set_config('app.current_tenant_id'", "contexto_tenant"),
         ("get_integration_secret", "leer_secret"),
+        ("from public.tenants where id", "estado_tenant"),
         ("insert into public.inbound_messages", "dedup"),
         ("delete from public.bot_sessions", "sesion_descartar_o_borrar"),
         ("select state from public.bot_sessions", "sesion_leer"),
@@ -67,6 +68,8 @@ class ConnFalsa(TransaccionPorExecute):
         self.pool.eventos.append(etiqueta(sql))
         if "get_integration_secret" in sql:
             return self.pool.secret
+        if "from public.tenants where id" in sql:
+            return self.pool.estado_tenant
         if "enqueue_notification" in sql:
             self.pool.encolados.append(args)
             return uuid.uuid4()
@@ -116,6 +119,7 @@ class PoolFalso:
         self.sesiones: dict[str, dict] = {}
         self.contexto: str | None = None
         self.rol = "bot_service"
+        self.estado_tenant = "active"  # lo que la base dice del estado del negocio al autenticar
         self.falla_health = False
         self.encolados: list[tuple] = []
         # Lo que da la base para la ficha del aviso: un único canal verificado, el Telegram del chat de `update()`.

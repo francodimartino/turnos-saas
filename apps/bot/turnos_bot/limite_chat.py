@@ -1,7 +1,8 @@
 """Tope de mensajes por chat: un cliente automatizado no puede saturar el bot, que es uno solo para todos los negocios.
 
 Cada chat de cada negocio puede mandar hasta `MAXIMO_POR_VENTANA` mensajes por `VENTANA_SEG`. Al pasarse, el bot
-ignora sus mensajes durante `BLOQUEO_SEG` (sin abrir consultas) y se le avisa una sola vez que espere. Los demás chats
+ignora sus mensajes durante `BLOQUEO_SEG` (sin procesarlos: no se marcan ni llegan a los handlers; la
+autenticación del webhook ya ocurrió) y se le avisa una sola vez que espere. Los demás chats
 y los demás negocios no se ven afectados. Vive en memoria del proceso y tiene un tope de chats recordados.
 """
 

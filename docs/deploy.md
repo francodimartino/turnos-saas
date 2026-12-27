@@ -133,8 +133,10 @@ variables juntas: hay una ventana corta con 403.
 
 Regla de WAF para el bot (Security > WAF > Custom rules): el webhook solo lo llama Telegram, así que en `bot.` se
 bloquea todo pedido que no sea `POST` a `/api/bot/telegram/*` desde las redes que Telegram publica para los webhooks,
-`149.154.160.0/20` y `91.108.4.0/22`. En la expresión de la regla (acción Block):
-`(http.host eq "bot.<dominio>" and not (http.request.method eq "POST" and starts_with(http.request.uri.path, "/api/bot/telegram/") and (ip.src in {149.154.160.0/20 91.108.4.0/22})))`.
+`149.154.160.0/20` y `91.108.4.0/22`. **`GET` y `HEAD` a `/health` quedan exceptuados** para que los chequeos de la
+puesta en marcha (paso 12) y el monitor de UptimeRobot (paso 15) lleguen a `https://bot.<dominio>/health`. En la
+expresión de la regla (acción Block):
+`(http.host eq "bot.<dominio>" and not (http.request.method in {"GET" "HEAD"} and http.request.uri.path eq "/health") and not (http.request.method eq "POST" and starts_with(http.request.uri.path, "/api/bot/telegram/") and (ip.src in {149.154.160.0/20 91.108.4.0/22})))`.
 Así un pedido de cualquier otra IP ni llega al servicio, y el filtro del bot (que descarta en memoria lo que no trae el
 secreto del webhook con forma válida y limita las consultas a la base de lo que sí pasa) queda como segunda barrera.
 Antes de activarla, confirmar las redes vigentes en la documentación de Telegram (Bot API, "Webhooks"). Lo que llega
