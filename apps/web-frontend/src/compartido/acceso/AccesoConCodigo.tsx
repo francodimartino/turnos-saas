@@ -82,7 +82,7 @@ function FormularioDeIngreso({
   enviando: boolean;
   onEnviar: (token: string | null) => Promise<ResultadoDeEnvio>;
 }) {
-  const turnstile = useTurnstile();
+  const turnstile = useTurnstile("pedir_codigo");
   const alEnviar = async (e: FormEvent) => {
     e.preventDefault();
     if (enviando) return;
