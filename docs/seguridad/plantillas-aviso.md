@@ -70,9 +70,9 @@ clientes con el texto que preparamos (Plantilla 1). Podés escribirnos a `seguri
 
 **Asunto:** Notificación de incidente de seguridad que afecta datos personales
 
-**1. Responsable de la base de datos.** [Razón social o nombre y CUIT/CUIL de quien opera la plataforma], con domicilio en
-[domicilio]. Contacto de seguridad: Franco Di Martino, `seguridad@agendemos.ar`. Inscripción en el Registro Nacional de
-Bases de Datos: [número, o "a confirmar con el asesor legal"].
+**1. Responsable de la base de datos.** [a completar: razón social o nombre y CUIT/CUIL de quien opera la plataforma], con domicilio en
+[a completar: domicilio]. Contacto de seguridad: Franco Di Martino, `seguridad@agendemos.ar`. Inscripción en el Registro Nacional de
+Bases de Datos: [a completar: número de inscripción, si existe].
 
 **2. Fecha y hora de detección:** [dato]. **Fecha y hora estimada de inicio y fin del incidente:** [dato].
 

@@ -42,14 +42,14 @@ panel; no hay un contacto comercial dedicado. Los plazos de retención de cada u
 | Google Calendar | Refleja los turnos en la agenda del negocio | Eventos de los turnos en el calendario que el negocio conectó (texto neutro después de anonimizar) | Cliente OAuth de producción y un token por conexión (en el Vault); un cliente distinto por entorno | Gratis | Desconectar el calendario de cada negocio; los eventos quedan en su cuenta de Google |
 | Sentry | Reporte de errores y monitor de los Cron Jobs. Región de datos EE.UU. | Errores filtrados: sin teléfono, nombre, mensajes, tokens ni IP | Un DSN por servicio (no es secreto fuerte pero no se versiona) | Developer (gratis) | Se apaga vaciando el `SENTRY_DSN`; el producto funciona igual |
 | UptimeRobot | Monitor externo de `/health` de los servicios siempre activos y alerta por email | Solo el estado y el commit desplegado | Cuenta de Franco | Gratis | Cualquier monitor de URL; Render envía además su propio aviso de fallo |
-| GitHub | Código, CI, backup nocturno (Actions) y secretos del backup | Código del producto; secretos del workflow de backup | Cuenta de Franco con segundo factor; secretos cargados con `gh secret set`; el repositorio se trata como **público** (`SECURITY.md` lo prevé), así que no puede haber secretos ni datos reales en el código ni en el historial | Free | Cualquier forja Git; hay que mover el CI y el workflow de backup |
+| GitHub | Código, CI, backup nocturno (Actions) y secretos del backup | Código del producto; secretos del workflow de backup | Cuenta de Franco con segundo factor; secretos cargados con `gh secret set`; el repositorio es **privado** (`ARCHITECTURE.md` §5.4.2; se hace privado antes del deploy), pero igual no puede haber secretos ni datos reales en el código ni en el historial | Free | Cualquier forja Git; hay que mover el CI y el workflow de backup |
 | NIC Argentina | Registro del dominio `agendemos.ar` | Datos del titular del dominio | Cuenta del titular; delegación de la zona a Cloudflare | Anual | Transferir el dominio o cambiar los servidores de nombres; no hay otro servicio que dependa de él más que el DNS |
 
 ## Activos que no son servicios
 
 | Activo | Dónde está | Dueño | Notas |
 |---|---|---|---|
-| Código y migraciones | Repositorio de GitHub | Franco | Se trata como público; ver el cuidado de arriba |
+| Código y migraciones | Repositorio de GitHub | Franco | Privado; ver el cuidado de arriba |
 | Clave privada de age (descifra el backup) | Gestor de contraseñas y una copia sin conexión | Franco | Nunca en el repositorio ni en GitHub. Sin ella los backups no se abren |
 | Cuenta de administración de plataforma | Supabase Auth, tabla de administradores | Franco | MFA TOTP obligatorio |
 | Dominio `agendemos.ar` y sus subdominios | Cloudflare (zona) y NIC Argentina (registro) | Franco | Subdominios de un solo nivel |

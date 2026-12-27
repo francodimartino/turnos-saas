@@ -28,7 +28,7 @@ proveedor avisa de un acceso no esperado. La lista completa de claves y cómo se
 | 3 | **Cerrar las sesiones.** Si hay duda de que se pudieron emitir sesiones: cambiar `SESION_ACTIVIDAD_CLAVE` del servicio (todas las sesiones de ese panel piden volver a entrar) y, para la web de reservas, `WEB_CLAVE_HMAC` (todas las sesiones y códigos dejan de valer). En Supabase Auth se pueden cerrar las sesiones de un usuario puntual | Franco |
 | 4 | **Revisar el uso indebido** durante la ventana de exposición: `audit_log`, eventos de seguridad (`login_ok` inesperados, `cambio_credenciales`, `cambio_permisos`, `acceso_admin_negocio`), usuarios y factores MFA recientes en Supabase Auth, envíos en Resend, objetos nuevos en R2 | Franco |
 | 5 | **Si se usó:** tratarlo como fuga de datos (sección 3) y suspender los negocios afectados | Franco |
-| 6 | **Si la clave estuvo en un commit,** rotarla igual: borrar el commit no alcanza, el historial público ya la copió | Franco |
+| 6 | **Si la clave estuvo en un commit,** rotarla igual: borrar el commit no alcanza, el historial, los clones y las copias de CI ya la tienen | Franco |
 | 7 | **Comprobar** que todo funciona con las claves nuevas (`/health` de cada servicio, un envío de prueba, una reserva de prueba, el login de un usuario de prueba) | Franco |
 | 8 | **Registrar** y agregar la defensa que faltaba (por ejemplo una regla del escáner de secretos) | Franco |
 

@@ -4,7 +4,7 @@ Todas las claves que el sistema usa, dónde vive cada una, qué pasa si se filtr
 valor se escribe en el repositorio, en un chat ni en un ticket**: viven en el panel de variables de Render, en los
 secretos de GitHub, en el Vault de Supabase o en el gestor de contraseñas de Franco, que es el responsable de todas.
 
-Frecuencia de rotación: la que figura abajo es la política. **Ante la sospecha de una filtración se rota enseguida, sin
+Frecuencia de rotación: las que figuran abajo son una **propuesta, a confirmar por Franco**. **Ante la sospecha de una filtración se rota enseguida, sin
 esperar al calendario**, siguiendo [`runbook-incidentes.md`](runbook-incidentes.md). Los pasos detallados de cada
 rotación están en [`docs/deploy.md`](../deploy.md) ("Rotación de las credenciales nuevas" y "Claves de la Auth Admin API:
 una por servicio").
