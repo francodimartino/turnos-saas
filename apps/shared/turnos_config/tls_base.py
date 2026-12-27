@@ -18,6 +18,7 @@ from .parsers import ConfigInvalida
 
 VARIABLE_EXCEPCION = "PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO"
 MODOS_CON_TLS = frozenset({"require", "verify-ca", "verify-full"})
+HOSTS_BASE_LOCAL = frozenset({"localhost", "127.0.0.1", "::1", "host.docker.internal"})
 
 
 def es_produccion(entorno: Mapping[str, str]) -> bool:
@@ -43,6 +44,15 @@ def _exige_tls(dsn: str) -> bool:
     return dict(pares)["sslmode"] in MODOS_CON_TLS
 
 
+def _es_base_local(dsn: str) -> bool:
+    """El host de la URL es la propia máquina (o el host visto desde un contenedor): la base local de desarrollo."""
+    try:
+        host = urlsplit(dsn).hostname
+    except ValueError:
+        return False
+    return (host or "").lower() in HOSTS_BASE_LOCAL
+
+
 def _verifica_certificado(dsn: str) -> bool:
     """`verify-full` con un `sslrootcert` que apunta a un archivo existente."""
     try:
@@ -61,10 +71,12 @@ def exigir_tls_en_dsn(dsn: str, nombre: str, entorno: Mapping[str, str], *, veri
     """Devuelve `dsn` si exige TLS (o si rige la excepción de desarrollo); si no, `ConfigInvalida` sin la URL.
 
     En producción siempre se verifica el certificado; `verificar_certificado=True` lo exige también fuera de ella
-    (los scripts operativos apuntan siempre a la base real)."""
+    (los scripts operativos apuntan a la base real). En ese caso la excepción de desarrollo solo vale para una base
+    local (`HOSTS_BASE_LOCAL`); contra cualquier host remoto se sigue exigiendo `verify-full`."""
     if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and es_produccion(entorno):
         raise ConfigInvalida(f"{VARIABLE_EXCEPCION} no se admite en producción: {nombre} debe usar sslmode=require")
-    if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and not verificar_certificado:
+    if (entorno.get(VARIABLE_EXCEPCION) or "") == "1" and (not verificar_certificado or _es_base_local(dsn)):
+        # Con verificación exigida (scripts operativos) la excepción vale solo para una base local.
         return dsn
     if not _exige_tls(dsn):
         raise ConfigInvalida(f"{nombre} debe exigir TLS: agregá sslmode=require (o verify-full) a la URL de la base")

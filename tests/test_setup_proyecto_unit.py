@@ -73,3 +73,34 @@ def test_sin_tls_verificado_no_conecta(setup, capsys, sufijo):
     assert "SETUP_DATABASE_URL" in capturado.err and "verify-full" in capturado.err
     assert "No se pudo conectar" not in capturado.err
     assert secreto not in capturado.out + capturado.err
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "host.docker.internal", "[::1]"])
+def test_con_la_excepcion_de_desarrollo_una_base_local_sin_tls_se_admite(setup, capsys, host):
+    env = {
+        "SETUP_DATABASE_URL": f"postgresql://postgres:x@{host}:1/postgres",
+        "PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1",
+    }
+    rc = setup.main(["--email", "a@b.c"], env=env)
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "verify-full" not in err  # pasó la validación de TLS: falla recién al conectar (puerto 1)
+    assert "No se pudo conectar" in err
+
+
+@pytest.mark.parametrize(
+    "host,extra",
+    [
+        ("base.supabase.com", {"PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1"}),
+        ("localhost.evil.com", {"PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1"}),
+        ("127.0.0.1", {}),
+        ("127.0.0.1", {"PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1", "RENDER": "true"}),
+        ("127.0.0.1", {"PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1", "CALENDAR_OAUTH_ENTORNO": "produccion"}),
+    ],
+)
+def test_host_remoto_o_produccion_sin_tls_verificado_se_rechaza(setup, capsys, host, extra):
+    env = {"SETUP_DATABASE_URL": f"postgresql://postgres:x@{host}:1/postgres", **extra}
+    rc = setup.main(["--email", "a@b.c"], env=env)
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "SETUP_DATABASE_URL" in err and "No se pudo conectar" not in err

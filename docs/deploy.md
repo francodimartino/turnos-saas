@@ -107,8 +107,9 @@ Antes del primer deploy:
    los servicios y los Cron Jobs.
 
 Los scripts operativos que se conectan a la base real (`scripts/setup_proyecto.py` con `SETUP_DATABASE_URL`,
-`scripts/reaplicar_borrados.py` con sus variables de conexión) exigen lo mismo desde cualquier máquina: URL con
-`sslmode=verify-full` y `sslrootcert=<ruta al certificado>`, que debe existir. Sin eso no abren la conexión. El backup
+`scripts/reaplicar_borrados.py` y `scripts/rotar_secretos_webhook.py` con sus variables de conexión) exigen lo mismo desde cualquier máquina: URL con
+`sslmode=verify-full` y `sslrootcert=<ruta al certificado>`, que debe existir. Sin eso no abren la conexión. Solo la base local de desarrollo (`localhost`, `127.0.0.1`, `::1`, `host.docker.internal`) puede usar
+`PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO=1`; con un host remoto o en producción esa variable no vale. El backup
 (`BACKUP_DATABASE_URL`, `pg_dump`) también: `backup-base.sh` aborta si la URL no trae `sslmode=verify-full` y un
 `sslrootcert` existente; en el workflow, la ruta relativa `config/supabase-ca.crt` apunta al archivo del repo.
 
@@ -711,7 +712,8 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 
     - Variables de entorno (nunca por argumento; el valor no pasa por el chat): `ROTAR_WEBHOOK_ADMIN_URL` (cadena de
       conexión del rol `platform_admin`) y `ROTAR_WEBHOOK_BOT_URL` (la del rol `bot_service`, que es el único con
-      permiso para leer el secreto vigente de cada negocio). Usar la cadena del pooler, igual que los servicios.
+      permiso para leer el secreto vigente de cada negocio). Usar la cadena del pooler, igual que los servicios, con `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`: el
+      script se niega a conectar sin eso (ver "TLS en la conexión a la base").
     - Simulación primero: `python scripts/rotar_secretos_webhook.py --url-bot https://bot.<dominio>` lista cada negocio
       afectado con el largo de su secreto y no cambia nada. Con cero negocios afectados termina con éxito y no hay nada
       más que hacer.

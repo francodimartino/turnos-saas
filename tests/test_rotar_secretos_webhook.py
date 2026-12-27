@@ -31,6 +31,9 @@ def _cargar():
     return modulo
 
 
+LOCAL = {"PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1"}  # base local de desarrollo: sin TLS
+
+
 @pytest.fixture(scope="module")
 def rs():
     return _cargar()
@@ -504,7 +507,11 @@ async def test_principal_con_base_inaccesible_sale_con_2(rs, monkeypatch, capsys
         raise OSError("sin ruta con usuario:clave@host")
 
     monkeypatch.setattr(rs, "crear_pool", falla)
-    env = {"ROTAR_WEBHOOK_ADMIN_URL": "postgresql://x", "ROTAR_WEBHOOK_BOT_URL": "postgresql://y"}
+    env = {
+        **LOCAL,
+        "ROTAR_WEBHOOK_ADMIN_URL": "postgresql://x@localhost/db",
+        "ROTAR_WEBHOOK_BOT_URL": "postgresql://y@localhost/db",
+    }
     assert await rs.principal(["--url-bot", URL_BOT], env) == 2
     err = capsys.readouterr().err
     assert "error base_inaccesible" in err and "clave" not in err
@@ -520,7 +527,11 @@ async def test_ejecutar_simula_y_aplica_con_codigos_de_salida(rs, monkeypatch, c
         return pools[-1]
 
     monkeypatch.setattr(rs, "crear_pool", abrir)
-    env = {"ROTAR_WEBHOOK_ADMIN_URL": "a", "ROTAR_WEBHOOK_BOT_URL": "b"}
+    env = {
+        **LOCAL,
+        "ROTAR_WEBHOOK_ADMIN_URL": "postgresql://a@localhost/db",
+        "ROTAR_WEBHOOK_BOT_URL": "postgresql://b@localhost/db",
+    }
     argumentos = rs._parser().parse_args(["--url-bot", URL_BOT])
     assert await rs._ejecutar(argumentos, env, telegram.fabrica()) == 0
     assert json.loads(capsys.readouterr().out)["pendientes"] == 1 and telegram.pedidos == []
@@ -532,3 +543,13 @@ async def test_ejecutar_simula_y_aplica_con_codigos_de_salida(rs, monkeypatch, c
     telegram.comportamiento = "ok"
     assert await rs._ejecutar(argumentos, env, telegram.fabrica()) == 0
     assert await rs._ejecutar(argumentos, env, telegram.fabrica()) == 0  # idempotente
+
+
+@pytest.mark.parametrize("sufijo", ["", "?sslmode=require", "?sslmode=verify-full"])
+async def test_abrir_la_base_exige_tls_verificado_y_no_filtra_la_url(rs, sufijo):
+    url = f"postgresql://postgres:clave-secreta-x@db.ejemplo.test:5432/postgres{sufijo}"
+    with pytest.raises(rs.ErrorRotacion) as error:
+        await rs._abrir_pool({"ROTAR_DATABASE_URL": url}, "ROTAR_DATABASE_URL")
+    assert error.value.codigo == "falta_configuracion"
+    assert "verify-full" in str(error.value)
+    assert "clave-secreta-x" not in str(error.value)

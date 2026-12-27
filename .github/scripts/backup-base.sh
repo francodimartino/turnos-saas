@@ -31,11 +31,16 @@ case "$BACKUP_AGE_PUBLIC_KEY" in
 esac
 
 # TLS con verificacion del certificado: sin esto la contrasena y el dump podrian viajar en claro o con un servidor falso.
-case "$BACKUP_DATABASE_URL" in
-  *sslmode=verify-full*) ;;
+consulta="${BACKUP_DATABASE_URL#*\?}"
+[ "$consulta" != "$BACKUP_DATABASE_URL" ] || consulta=""
+cuenta_sslmode="$(printf '%s' "$consulta" | tr '&' '\n' | grep -c '^sslmode=' || true)"
+cuenta_rootcert="$(printf '%s' "$consulta" | tr '&' '\n' | grep -c '^sslrootcert=' || true)"
+cuenta_ssl="$(printf '%s' "$consulta" | tr '&' '\n' | grep -c '^ssl=' || true)"
+case "$cuenta_sslmode:$cuenta_rootcert:$cuenta_ssl:&$consulta&" in
+  1:1:0:*"&sslmode=verify-full&"*) ;;
   *) echo "::error::BACKUP_DATABASE_URL debe llevar sslmode=verify-full (y sslrootcert con la CA de Supabase)." >&2; exit 1 ;;
 esac
-raiz_ca="$(printf '%s' "$BACKUP_DATABASE_URL" | sed -n 's/.*[?&]sslrootcert=\([^&]*\).*/\1/p')"
+raiz_ca="$(printf '%s' "$consulta" | tr '&' '\n' | sed -n 's/^sslrootcert=//p')"
 if [ -z "$raiz_ca" ] || [ ! -f "$raiz_ca" ]; then
   echo "::error::BACKUP_DATABASE_URL debe llevar sslrootcert=<archivo existente con la CA de Supabase>." >&2
   exit 1

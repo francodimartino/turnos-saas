@@ -166,10 +166,22 @@ def test_script_sube_solo_el_archivo_cifrado(tmp_path):
 @requiere_bash
 @pytest.mark.parametrize(
     "sufijo",
-    ["", "?sslmode=require", "?sslmode=verify-full", "?sslmode=verify-full&sslrootcert=/no/existe.crt"],
+    [
+        "",
+        "?sslmode=require",
+        "?sslmode=verify-full",
+        "?sslmode=verify-full&sslrootcert=/no/existe.crt",
+        "?sslmode=verify-full&sslmode=disable&sslrootcert={ca}",
+        "?sslmode=disable&sslmode=verify-full&sslrootcert={ca}",
+        "?sslmode=verify-fullx&sslrootcert={ca}",
+        "?ssl=false&sslmode=verify-full&sslrootcert={ca}",
+        "?x=sslmode=verify-full&sslrootcert={ca}",
+    ],
 )
 def test_script_exige_tls_con_verificacion_y_no_vuelca(tmp_path, sufijo):
-    url = "postgresql://usuario:clave-falsa@127.0.0.1:1/base" + sufijo
+    ca = tmp_path / "ca.crt"
+    ca.write_text("certificado")
+    url = "postgresql://usuario:clave-falsa@127.0.0.1:1/base" + sufijo.format(ca=ca.as_posix())
     r = _correr(_entorno(tmp_path, BACKUP_DATABASE_URL=url))
     assert r.returncode != 0 and "BACKUP_DATABASE_URL" in r.stderr
     assert "clave-falsa" not in r.stdout + r.stderr

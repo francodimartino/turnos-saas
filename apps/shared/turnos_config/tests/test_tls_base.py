@@ -134,3 +134,23 @@ def test_fuera_de_produccion_require_sigue_andando():
 def test_desarrollo_explicito_no_se_toma_por_produccion():
     entorno = {VARIABLE_EXCEPCION: "1", "CALENDAR_OAUTH_ENTORNO": "desarrollo"}
     assert exigir_tls_en_dsn(BASE, "X_DATABASE_URL", entorno) == BASE
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "[::1]", "host.docker.internal", "LOCALHOST"])
+def test_con_verificacion_exigida_la_excepcion_vale_solo_para_una_base_local(host):
+    dsn = f"postgresql://u:{SECRETO}@{host}:54322/postgres"
+    entorno = {VARIABLE_EXCEPCION: "1"}
+    assert exigir_tls_en_dsn(dsn, "X_DATABASE_URL", entorno, verificar_certificado=True) == dsn
+
+
+@pytest.mark.parametrize("host", ["db.supabase.com", "localhost.evil.com", "10.0.0.5", "evil.com"])
+def test_con_verificacion_exigida_la_excepcion_no_vale_para_un_host_remoto(host):
+    dsn = f"postgresql://u:{SECRETO}@{host}:5432/postgres"
+    with pytest.raises(ConfigInvalida) as error:
+        exigir_tls_en_dsn(dsn, "X_DATABASE_URL", {VARIABLE_EXCEPCION: "1"}, verificar_certificado=True)
+    assert SECRETO not in str(error.value)
+
+
+def test_con_verificacion_exigida_una_base_local_sin_la_excepcion_se_rechaza():
+    with pytest.raises(ConfigInvalida):
+        exigir_tls_en_dsn("postgresql://u:x@localhost/db", "X_DATABASE_URL", {}, verificar_certificado=True)
