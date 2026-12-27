@@ -33,7 +33,7 @@ def etiqueta(sql: str) -> str:
 
 
 def _separar(secret_json: str | None) -> tuple[str | None, str | None]:
-    """`(JSON del token sin webhook_secret, webhook_secret)` de un secret con la forma vieja `{bot_token, webhook_secret}`."""
+    """`(JSON del token sin webhook_secret, webhook_secret)` de un secret con la forma `{bot_token, webhook_secret}`."""
     if secret_json is None:
         return None, None
     try:

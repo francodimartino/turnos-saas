@@ -308,9 +308,7 @@ async def test_cambiar_el_token_sin_webhook_secret_conserva_el_secreto_del_webho
     )
 
 
-async def test_solo_el_bot_lee_el_secreto_del_webhook_y_los_demas_no_lo_ven_en_el_token(
-    conectar_como, dos_tenants
-):
+async def test_solo_el_bot_lee_el_secreto_del_webhook_y_los_demas_no_lo_ven_en_el_token(conectar_como, dos_tenants):
     tenant_a, _ = dos_tenants
     admin = await conectar_como("platform_admin")
     integracion = await admin.fetchval(

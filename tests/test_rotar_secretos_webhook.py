@@ -370,7 +370,8 @@ async def test_credencial_ilegible_se_informa_sin_tocar_nada(rs, texto):
 async def test_token_sin_secreto_de_webhook_guardado_se_rota(rs, webhook):
     """Un negocio con el token pero sin secreto del webhook guardado aparte queda sin bot: se le genera uno."""
     base, telegram = Base(), TelegramSimulado()
-    _, integracion, token, *_ = base.agregar(5, texto=json.dumps({"bot_token": _token_bot(), "webhook_secret": webhook}))
+    texto = json.dumps({"bot_token": _token_bot(), "webhook_secret": webhook})
+    _, integracion, *_ = base.agregar(5, texto=texto)
     resultado = await _correr(rs, base, telegram, aplicar=True)
     assert (resultado.rotados, resultado.fallidos) == (1, 0)
     assert len(json.loads(base.secretos[integracion])["webhook_secret"]) >= LARGO_MINIMO
