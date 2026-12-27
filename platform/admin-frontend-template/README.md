@@ -78,6 +78,10 @@ obligatoria para todo administrador: `RutaProtegida` solo deja ver el panel con 
 plataforma recibe 403 `sin_acceso_admin`: en el login se muestra el mensaje y, si la sesión ya existía, la guardia
 muestra "Sin acceso" en lugar del panel. La barrera real es el backend; esto es la experiencia de usuario.
 
+## Resetear el TOTP del owner
+
+La ficha del negocio tiene la sección "TOTP del owner" con el botón `Resetear TOTP` (`src/paginas/tenants/SeccionResetTotp.tsx`), una de las acciones con confirmación y reautenticación TOTP. Al pulsarlo se abre una confirmación que muestra el nombre y el email del owner, avisa de que se cierran todas sus sesiones y pide un motivo obligatorio (1 a 500 caracteres, queda en la auditoría). Al confirmar llama a `POST /tenants/{id}/owner/reset-totp`; si el servidor responde 403 `reautenticacion_requerida`, se abre el diálogo de reautenticación común y, con el código verificado, se reintenta una sola vez. Cancelar la confirmación o la reautenticación no resetea nada. El botón queda deshabilitado mientras corre la llamada y el resultado (o un mensaje propio por código de error) se muestra sin recargar. No se ofrece con la invitación pendiente (el owner todavía no tiene cuenta) ni en negocios en purga.
+
 ## Sentry sin datos personales
 
 `src/observabilidad/sentry.ts`: `dataCollection` con todo apagado (usuario, cookies, headers, cuerpos, query), sin trazas y un `beforeSend` que elimina usuario, request,
