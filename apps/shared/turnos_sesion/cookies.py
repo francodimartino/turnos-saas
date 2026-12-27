@@ -189,8 +189,9 @@ class MiddlewareSesionCookie:
 
     Con `cookies` que tienen política de duración, una sesión que entra por cookie y venció (inactividad o máximo, o sin
     cookie de actividad válida) recibe 401 `no_autenticado`, se borran sus cookies y se llama a
-    `al_vencer(access_token)` para invalidar la sesión en el proveedor (de mejor esfuerzo). Una sesión vigente renueva su último uso, como mucho
-    una vez por minuto. Un `Authorization` explícito no depende de la cookie y no pasa por la política.
+    `al_vencer(access_token)` para invalidar la sesión en el proveedor (de mejor esfuerzo). Una sesión vigente renueva
+    su último uso, como mucho una vez por minuto. Un `Authorization` explícito no depende de la cookie y no pasa por la
+    política.
 
     El 403 por origen emite `acceso_denegado` (`turnos_seguridad_http.rechazos`); la sesión vencida no: es el
     desenlace normal de una pestaña abierta y no un intento de acceso.
