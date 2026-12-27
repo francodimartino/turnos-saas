@@ -27,7 +27,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 from turnos_seguridad_http import transporte_seguro_para
 
-from turnos_almacenamiento.imagen import ImagenDemasiadoGrande, ImagenInvalida, reencodificar_logo
+from turnos_almacenamiento.imagen import ImagenDemasiadoGrande, ImagenInvalida, ImagenNoEntra, reencodificar_logo
 
 _log = logging.getLogger("turnos_almacenamiento.cliente")
 
@@ -62,6 +62,13 @@ class LogoInvalido(ErrorAlmacenamiento):
     """El archivo tiene firma de imagen pero no se puede publicar (corrupto, con datos de más, no decodifica)."""
 
     mensaje = "No se pudo procesar el logo."
+
+
+class LogoNoEntra(LogoInvalido):
+    """La copia re-codificada supera el tope aunque se bajó la calidad y las dimensiones (no es el tamaño del archivo
+    que subió la persona, que ya se validó)."""
+
+    mensaje = ImagenNoEntra.mensaje
 
 
 class LogoDemasiadoGrandeEnPixeles(LogoInvalido):
@@ -260,13 +267,13 @@ class ClienteAlmacenamiento:
         if ext is None:
             raise TipoNoPermitido
         try:
-            contenido = await asyncio.to_thread(reencodificar_logo, contenido, ext)
+            contenido = await asyncio.to_thread(reencodificar_logo, contenido, ext, TAMANO_MAXIMO_BYTES)
         except ImagenDemasiadoGrande:
             raise LogoDemasiadoGrandeEnPixeles from None
+        except ImagenNoEntra:
+            raise LogoNoEntra from None
         except ImagenInvalida:
             raise LogoInvalido from None
-        if len(contenido) > TAMANO_MAXIMO_BYTES:
-            raise ArchivoDemasiadoGrande
         ruta = ruta_logo(carpeta, ext, uuid.uuid4().hex)
         try:
             await self._pedir(

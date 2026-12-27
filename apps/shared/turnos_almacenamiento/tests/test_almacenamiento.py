@@ -1,6 +1,7 @@
 import asyncio
 import io
 import json
+import os
 import re
 import time
 import uuid
@@ -19,6 +20,7 @@ from turnos_almacenamiento import (
     ErrorAlmacenamiento,
     LogoDemasiadoGrandeEnPixeles,
     LogoInvalido,
+    LogoNoEntra,
     ObjetoNoEncontrado,
     TipoNoPermitido,
     ruta_logo,
@@ -611,3 +613,61 @@ async def test_la_transparencia_de_un_png_se_conserva():
     await _cliente(_ok(reqs)).subir(TENANT, salida.getvalue())
     with Image.open(io.BytesIO(reqs[0].content)) as p:
         assert p.convert("RGBA").getpixel((0, 0))[3] == 0
+
+
+def _png_con_trns(modo: str, transparente) -> bytes:
+    salida = io.BytesIO()
+    base = Image.new(modo, (8, 8), (10, 20, 30) if modo == "RGB" else 77)
+    base.putpixel((0, 0), transparente)
+    base.save(salida, format="PNG", transparency=transparente)
+    return salida.getvalue()
+
+
+@pytest.mark.parametrize(("modo", "color"), [("RGB", (255, 255, 255)), ("L", 255)])
+async def test_la_transparencia_trns_de_un_png_rgb_o_gris_se_conserva(modo, color):
+    original = _png_con_trns(modo, color)
+    with Image.open(io.BytesIO(original)) as o:
+        assert "transparency" in o.info
+    reqs: list[httpx.Request] = []
+    await _cliente(_ok(reqs)).subir(TENANT, original)
+    with Image.open(io.BytesIO(reqs[0].content)) as p:
+        rgba = p.convert("RGBA")
+        assert rgba.getpixel((0, 0))[3] == 0  # el pixel transparente sigue transparente
+        assert rgba.getpixel((4, 4))[3] == 255
+
+
+def test_si_la_copia_crece_baja_la_calidad_hasta_que_entre_en_el_tope():
+    from turnos_almacenamiento.imagen import reencodificar_logo
+
+    ruido = Image.frombytes("RGB", (200, 200), os.urandom(200 * 200 * 3))
+    chico = io.BytesIO()
+    ruido.save(chico, format="JPEG", quality=40)
+    original = chico.getvalue()
+    assert len(reencodificar_logo(original, "jpg")) > len(original)  # a calidad 90 la copia es más grande
+    copia = reencodificar_logo(original, "jpg", len(original))
+    assert len(copia) <= len(original)
+    with Image.open(io.BytesIO(copia)) as p:
+        assert p.format == "JPEG"
+
+
+def test_si_ni_bajando_calidad_y_dimensiones_entra_se_rechaza_con_un_error_propio():
+    from turnos_almacenamiento.imagen import ImagenNoEntra, reencodificar_logo
+
+    with pytest.raises(ImagenNoEntra):
+        reencodificar_logo(imagen_png(), "png", 10)
+
+
+async def test_un_logo_que_no_entra_tras_reducirlo_no_dice_que_el_archivo_es_demasiado_grande(monkeypatch):
+    from turnos_almacenamiento import cliente as modulo
+    from turnos_almacenamiento.imagen import ImagenNoEntra
+
+    def no_entra(contenido, formato, max_bytes=None):
+        assert max_bytes == modulo.TAMANO_MAXIMO_BYTES  # el tope se aplica a la copia dentro del reductor
+        raise ImagenNoEntra
+
+    monkeypatch.setattr(modulo, "reencodificar_logo", no_entra)
+    reqs: list[httpx.Request] = []
+    with pytest.raises(LogoNoEntra) as e:
+        await _cliente(_ok(reqs)).subir(TENANT, PNG)
+    assert not isinstance(e.value, ArchivoDemasiadoGrande) and "1 MB" not in str(e.value)
+    assert reqs == []

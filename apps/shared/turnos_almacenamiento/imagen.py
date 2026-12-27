@@ -37,6 +37,17 @@ class ImagenDemasiadoGrande(ImagenInvalida):
     mensaje = f"El logo no puede superar {LADO_MAXIMO_PX} x {LADO_MAXIMO_PX} píxeles."
 
 
+class ImagenNoEntra(ImagenInvalida):
+    mensaje = (
+        "No se pudo reducir el logo por debajo del tamaño máximo sin perder demasiada calidad. "
+        "Probá con una imagen más simple."
+    )
+
+
+_CALIDAD_MINIMA = 50
+_LADO_MINIMO_PX = 64
+
+
 def _verificar_lado(ancho: int, alto: int) -> None:
     if ancho <= 0 or alto <= 0:
         raise ImagenInvalida
@@ -119,11 +130,26 @@ def _revisar_webp(datos: bytes) -> None:
         raise ImagenInvalida
 
 
-def reencodificar_logo(contenido: bytes, formato: str) -> bytes:
+def _codificar(imagen: Image.Image, formato: str, calidad: int) -> bytes:
+    salida = io.BytesIO()
+    if formato == "png":
+        imagen.save(salida, format="PNG", optimize=True)
+    elif formato == "jpg":
+        if imagen.mode not in ("RGB", "L"):
+            imagen = imagen.convert("RGB")
+        imagen.save(salida, format="JPEG", quality=calidad, optimize=True)
+    else:
+        imagen.save(salida, format="WEBP", quality=calidad)
+    return salida.getvalue()
+
+
+def reencodificar_logo(contenido: bytes, formato: str, max_bytes: int | None = None) -> bytes:
     """Valida la estructura y devuelve la imagen re-codificada, sin metadatos, en el mismo formato.
 
-    `formato` es `png`, `jpg` o `webp` (el que detectó `detectar_formato`). Lanza `ImagenInvalida` (o
-    `ImagenDemasiadoGrande`) si la imagen no se puede publicar.
+    `formato` es `png`, `jpg` o `webp` (el que detectó `detectar_formato`). Si `max_bytes` está y la copia lo supera
+    (re-codificar puede agrandar un archivo), baja la calidad (JPG y WebP) y después las dimensiones hasta que entre;
+    si ni así entra, lanza `ImagenNoEntra`. Lanza `ImagenInvalida` (o `ImagenDemasiadoGrande`) si la imagen no se puede
+    publicar.
     """
     revisar = {"png": _revisar_png, "jpg": _revisar_jpg, "webp": _revisar_webp}.get(formato)
     if revisar is None:
@@ -138,24 +164,28 @@ def reencodificar_logo(contenido: bytes, formato: str) -> bytes:
                 imagen = ImageOps.exif_transpose(origen)
                 imagen.load()
         _verificar_lado(*imagen.size)
-        if imagen.mode == "P" and "transparency" in imagen.info:
+        if "transparency" in imagen.info:
+            # La transparencia de un PNG (tRNS) vive en `info` y no en los píxeles: se pasa a un canal alfa antes de
+            # vaciar `info`, en cualquier modo (P, L, RGB o 1).
             imagen = imagen.convert("RGBA")
         elif imagen.mode not in ("RGB", "RGBA", "L", "LA", "P"):
             imagen = imagen.convert("RGBA" if "A" in imagen.getbands() else "RGB")
         imagen.info = {}  # nada de EXIF, XMP, comentarios ni perfil de color
-        salida = io.BytesIO()
-        if formato == "png":
-            imagen.save(salida, format="PNG", optimize=True)
-        elif formato == "jpg":
-            if imagen.mode not in ("RGB", "L"):
-                imagen = imagen.convert("RGB")
-            imagen.save(salida, format="JPEG", quality=90, optimize=True)
-        else:
-            imagen.save(salida, format="WEBP", quality=90)
+        calidad = 90
+        resultado = _codificar(imagen, formato, calidad)
+        while max_bytes is not None and len(resultado) > max_bytes:
+            if formato != "png" and calidad > _CALIDAD_MINIMA:
+                calidad -= 15
+            else:
+                ancho, alto = imagen.size
+                if min(ancho, alto) <= _LADO_MINIMO_PX:
+                    raise ImagenNoEntra
+                imagen = imagen.resize((max(1, ancho * 3 // 4), max(1, alto * 3 // 4)), Image.Resampling.LANCZOS)
+            resultado = _codificar(imagen, formato, calidad)
     except ImagenInvalida:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise ImagenDemasiadoGrande from None
     except Exception:  # noqa: BLE001 - Pillow levanta OSError, SyntaxError, ValueError, Warning...: todas son "no sirve"
         raise ImagenInvalida from None
-    return salida.getvalue()
+    return resultado
