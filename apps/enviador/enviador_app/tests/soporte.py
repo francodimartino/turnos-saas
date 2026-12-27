@@ -126,6 +126,8 @@ class Mundo:
         self.calendario_conectado = set()  # profesionales con integración de Google Calendar
         self.refresh_tokens = {}  # id de integración -> secret (json) con el refresh token
         self.guardados = []  # (tenant del contexto, id de la fila, id del evento, id previo) de cada guardado
+        self.reclamo_de_fila = {}  # id de fila -> `attempts` vigente en la base (otra instancia la reclamó si difiere)
+        self.reclamos_calendario = []  # el token del reclamo con que se guardó o se registró un fallo, cada vez
         self.fallos_calendario = []  # (tenant del contexto, id de la fila, motivo, id del evento) de cada fallo
         self.falla_guardar_evento = None
         self.falla_registrar_fallo = None  # `registrar_fallo_calendar` falla: la fila no se cierra
@@ -258,11 +260,15 @@ class Conexion(TransaccionPorExecute):
                 await asyncio.sleep(self.m.demora_guardar_evento)
             if self.m.falla_guardar_evento is not None:
                 raise self.m.falla_guardar_evento
-            self.m.guardados.append((self.contexto, *args))
-            turno = self.m.turnos.get(self.m.turno_de_fila.get(args[0]))
-            if turno is None or turno["evento_id"] != args[2] or turno["evento_id"] == args[1]:
+            id_, reclamo, evento, previo = args
+            self.m.reclamos_calendario.append(reclamo)
+            if id_ in self.m.reclamo_de_fila and self.m.reclamo_de_fila[id_] != reclamo:
+                return False  # otra instancia reclamó la fila: la base no escribe
+            self.m.guardados.append((self.contexto, id_, evento, previo))
+            turno = self.m.turnos.get(self.m.turno_de_fila.get(id_))
+            if turno is None or turno["evento_id"] != previo or turno["evento_id"] == evento:
                 return False
-            turno["evento_id"] = args[1]
+            turno["evento_id"] = evento
             return True
         if "registrar_fallo_calendar" in sql:
             if self.m.demora_registrar_fallo:
@@ -270,10 +276,14 @@ class Conexion(TransaccionPorExecute):
             if self.m.falla_registrar_fallo is not None:
                 raise self.m.falla_registrar_fallo
             # la función de la base cierra la fila `failed` y deja el registro en la misma transacción
-            self.m.fallos_calendario.append((self.contexto, *args[:3]))
-            self.m.inferidos.append(args[3])
-            self.m.cierres.append((args[0], "failed", args[1], None, self.contexto))
-            return args[0] not in self.m.cierres_perdidos
+            id_, reclamo, motivo, evento, inferir = args
+            self.m.reclamos_calendario.append(reclamo)
+            if id_ in self.m.reclamo_de_fila and self.m.reclamo_de_fila[id_] != reclamo:
+                return False  # otra instancia reclamó la fila: la base no cierra ni registra nada
+            self.m.fallos_calendario.append((self.contexto, id_, motivo, evento))
+            self.m.inferidos.append(inferir)
+            self.m.cierres.append((id_, "failed", motivo, None, self.contexto))
+            return id_ not in self.m.cierres_perdidos
         if "get_integration_secret" in sql:
             if args[0] in self.m.refresh_tokens:
                 return self.m.refresh_tokens[args[0]]

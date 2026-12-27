@@ -1092,8 +1092,55 @@ async def test_el_enviador_no_puede_tocar_un_turno_que_ninguna_fila_de_sincroniz
         await enviador.execute("select set_config('app.current_tenant_id', $1, true)", str(a["tenant"]))
         # con el contexto de A, la fila de B no devuelve el turno ni deja guardar un id en él
         assert await enviador.fetch("select * from public.leer_turno_calendar($1)", id_b) == []
-        assert await enviador.fetchval("select public.guardar_evento_calendar($1, 'robado', null)", id_b) is False
+        assert await enviador.fetchval("select public.guardar_evento_calendar($1, 0, 'robado', null)", id_b) is False
     assert await _evento_de(db_superuser, b) is None
+
+
+async def test_la_instancia_que_perdio_el_arriendo_no_guarda_el_evento_ni_cierra_la_sincronizacion_de_otra(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios(bot=False)
+    await _con_calendar(conectar_como, d)
+    id_ = await _encolar_sincronizacion(db_superuser, d)
+    lenta, activa = await conectar_como("enviador"), await conectar_como("enviador")
+
+    async def en_tenant(conn, sql, *args):
+        async with conn.transaction():
+            await conn.execute("select set_config('app.current_tenant_id', $1, true)", str(d["tenant"]))
+            return await conn.fetchval(sql, *args)
+
+    reclamo_lento = [
+        f for f in await lenta.fetch("select * from public.claim_notification_outbox(50, 30, 5)") if f["id"] == id_
+    ]
+    assert [f["attempts"] for f in reclamo_lento] == [1]
+    await db_superuser.execute(
+        "update public.notification_outbox set next_attempt_at = now() - interval '1 second' where id = $1", id_
+    )
+    reclamo_activo = [
+        f for f in await activa.fetch("select * from public.claim_notification_outbox(50, 30, 5)") if f["id"] == id_
+    ]
+    assert [f["attempts"] for f in reclamo_activo] == [2]
+
+    guardar = "select public.guardar_evento_calendar($1, $2, 'evento-de-la-lenta', null)"
+    fallar = "select public.registrar_fallo_calendar($1, $2, 'error_red', 'evento-de-la-lenta')"
+    antes = await _fila(db_superuser, id_)
+    assert await en_tenant(lenta, guardar, id_, 1) is False
+    assert await en_tenant(lenta, fallar, id_, 1) is False
+    despues = await _fila(db_superuser, id_)
+    assert despues["status"] == "pending" and despues["attempts"] == 2 and despues["last_error"] == antes["last_error"]
+    assert await _evento_de(db_superuser, d) is None  # el turno no cambió
+    assert await db_superuser.fetchval("select count(*) from public.audit_log where tenant_id = $1", d["tenant"]) == (
+        await db_superuser.fetchval(
+            "select count(*) from public.audit_log where tenant_id = $1 and action not like 'calendar_%'", d["tenant"]
+        )
+    )  # y no quedó ningún registro de fallo de Calendar
+
+    # un token del futuro tampoco escribe; quien tiene el reclamo vigente, sí
+    assert await en_tenant(activa, guardar, id_, 3) is False
+    assert await en_tenant(activa, guardar, id_, 2) is True
+    assert await _evento_de(db_superuser, d) == "evento-de-la-lenta"
+    assert await en_tenant(activa, fallar, id_, 2) is True
+    assert (await _fila(db_superuser, id_))["status"] == "failed"
 
 
 def _dsn_del_rol(url_base, rol, password):

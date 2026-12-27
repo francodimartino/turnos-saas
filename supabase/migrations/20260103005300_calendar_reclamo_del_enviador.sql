@@ -1,0 +1,124 @@
+-- El enviador guarda el evento de Calendar y cierra una sincronización fallida solo si todavía tiene el reclamo
+-- de la fila (§6.4). Mismo patrón que `cerrar_outbox_reclamado` (migración 20260103005230).
+--
+-- Antes: `guardar_evento_calendar` y `registrar_fallo_calendar` filtraban solo por `status = 'pending'`. Una instancia
+-- que se trababa más allá de su arriendo (pausa del recolector, VM congelada, base lenta) y despertaba después de que
+-- otra reclamara la fila podía guardar el id de un evento en el turno, o cerrar la fila `failed` y dejar su registro en
+-- `audit_log`, pisando a la nueva dueña de la fila.
+--
+-- Ahora: cada reclamo de `claim_notification_outbox` suma uno a `attempts` y lo devuelve; ese número es el token del
+-- reclamo (crece con cada reclamo de la fila, así que el de una instancia que perdió el arriendo ya no coincide). Las
+-- dos funciones reciben el `attempts` de la fila que reclamó el enviador (segundo parámetro) y solo escriben si la
+-- fila sigue `pending` Y su `attempts` es ese número. Con el reclamo perdido devuelven `false` y no cambian nada (ni
+-- el turno, ni la fila, ni el `audit_log`).
+--
+-- 1) guardar_evento_calendar(p_outbox_id, p_reclamo, p_evento_id, p_evento_previo)
+-- 2) registrar_fallo_calendar(p_outbox_id, p_reclamo, p_motivo, p_evento_id, p_inferir_evento)
+--
+-- Solo las ejecuta el enviador, así que no hay otro llamador que adaptar. Los cuerpos son los de la migración
+-- 20260103004580 con el token en el `where`; las firmas cambian, por eso se borran y se recrean. EXECUTE solo para
+-- `enviador`. `leer_turno_calendar` (solo lectura) y `calendar_registrar_fallo` (interna: la usa también la baja de
+-- `claim_notification_outbox`, que ya tiene el reclamo por ser quien lo suma) no cambian.
+--
+-- Esta migración no depende de #539 ni de nada que ella agregue: el token es `attempts`, que el reclamo ya devuelve.
+
+drop function public.guardar_evento_calendar(uuid, text, text);
+
+create function public.guardar_evento_calendar(
+  p_outbox_id uuid, p_reclamo integer, p_evento_id text, p_evento_previo text
+)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+  v_filas integer;
+begin
+  if v_ctx is null then
+    raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
+  end if;
+  if p_reclamo is null or p_reclamo < 0 then
+    raise exception 'reclamo invalido' using errcode = 'invalid_parameter_value';
+  end if;
+  if p_evento_id is not null and length(p_evento_id) not between 1 and 1024 then
+    raise exception 'id de evento invalido' using errcode = 'invalid_parameter_value';
+  end if;
+
+  update public.bookings b
+     set google_calendar_event_id = p_evento_id
+    from public.notification_outbox o
+   where o.id = p_outbox_id
+     and o.tenant_id = v_ctx
+     and o.status = 'pending'
+     and o.attempts = p_reclamo
+     and o.destino = 'negocio'
+     and o.template = 'sincronizacion_calendar'
+     and b.tenant_id = o.tenant_id
+     and b.id = case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                     then (o.params ->> 'booking_id')::uuid end
+     and b.google_calendar_event_id is not distinct from p_evento_previo
+     and b.google_calendar_event_id is distinct from p_evento_id;
+  get diagnostics v_filas = row_count;
+  return v_filas = 1;
+end
+$$;
+
+revoke all on function public.guardar_evento_calendar(uuid, integer, text, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.guardar_evento_calendar(uuid, integer, text, text) to enviador;
+
+drop function public.registrar_fallo_calendar(uuid, text, text, boolean);
+
+create function public.registrar_fallo_calendar(
+  p_outbox_id uuid, p_reclamo integer, p_motivo text, p_evento_id text default null, p_inferir_evento boolean default false
+)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+  v_id uuid;
+begin
+  if v_ctx is null then
+    raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
+  end if;
+  if p_reclamo is null or p_reclamo < 0 then
+    raise exception 'reclamo invalido' using errcode = 'invalid_parameter_value';
+  end if;
+  if p_motivo is null or p_motivo !~ '^[a-z0-9_]{1,40}$' then
+    raise exception 'motivo invalido' using errcode = 'invalid_parameter_value';
+  end if;
+  if p_evento_id is not null and length(p_evento_id) not between 1 and 1024 then
+    raise exception 'id de evento invalido' using errcode = 'invalid_parameter_value';
+  end if;
+
+  select o.id into v_id
+    from public.notification_outbox o
+   where o.id = p_outbox_id
+     and o.tenant_id = v_ctx
+     and o.status = 'pending'
+     and o.attempts = p_reclamo
+     and o.destino = 'negocio'
+     and o.template = 'sincronizacion_calendar'
+     for update;
+  if v_id is null then
+    return false;
+  end if;
+
+  perform public.calendar_registrar_fallo(v_id, p_motivo, p_evento_id, coalesce(p_inferir_evento, false));
+  update public.notification_outbox o
+     set status = 'failed', last_error = left(p_motivo, 500), processed_at = now()
+   where o.id = v_id;
+  return true;
+end
+$$;
+
+revoke all on function public.registrar_fallo_calendar(uuid, integer, text, text, boolean)
+  from public, anon, authenticated, service_role;
+grant execute on function public.registrar_fallo_calendar(uuid, integer, text, text, boolean) to enviador;

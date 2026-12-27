@@ -596,8 +596,9 @@ class ProcesadorOutbox:
             async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
                 return bool(
                     await conn.fetchval(
-                        "select public.registrar_fallo_calendar($1, $2, $3, $4)",
+                        "select public.registrar_fallo_calendar($1, $2, $3, $4, $5)",
                         fila["id"],
+                        fila["attempts"],  # el token del reclamo: si otra instancia reclamó la fila, la base no escribe
                         motivo,
                         evento,
                         inferir_evento,

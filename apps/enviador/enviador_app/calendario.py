@@ -66,7 +66,9 @@ MAX_PASADAS = 3
 TIPO_INTEGRACION = "google_calendar"  # el tipo con el que el dashboard guarda la integración de cada profesional
 ESTADOS_QUE_VAN_AL_CALENDARIO = ("confirmed", "cancelled")
 _SQL_LEER = "select * from public.leer_turno_calendar($1)"
-_SQL_GUARDAR = "select public.guardar_evento_calendar($1, $2, $3)"
+# El segundo parámetro es el token del reclamo: el `attempts` de la fila que devolvió el reclamo del outbox. Si otra
+# instancia la reclamó después, la base no escribe y devuelve `false`.
+_SQL_GUARDAR = "select public.guardar_evento_calendar($1, $2, $3, $4)"
 
 MOTIVO_NO_CONFIGURADO = "sin_config_google"
 MOTIVO_TOKEN_VENCIDO = "token_vencido"  # noqa: S105 - código de un motivo, no una credencial
@@ -236,7 +238,7 @@ class SincronizadorCalendario:
     async def sincronizar(self, fila: Any) -> ResultadoCalendario:
         """Deja el calendario como está el turno de la fila. Lanza `FalloCalendario` si no se pudo; `CancelledError` si
         cortan (plazo de la fila o apagado): nada queda a medias, y el reintento no duplica el evento."""
-        tenant, outbox = fila["tenant_id"], fila["id"]
+        tenant, outbox, reclamo = fila["tenant_id"], fila["id"], fila["attempts"]
         base = ConexionBajoDemanda(lambda: tenant_tx(self._pool, tenant))
         esperado: TurnoDeCalendario | None = None
         ultimo: ResultadoCalendario | None = None
@@ -246,7 +248,7 @@ class SincronizadorCalendario:
                 return ResultadoCalendario("sin_turno")
             if esperado is not None and turno == esperado and ultimo is not None:
                 return ultimo  # lo aplicado sigue siendo el estado del turno
-            ultimo, evento, reintentar = await self._aplicar(base, outbox, turno)
+            ultimo, evento, reintentar = await self._aplicar(base, outbox, reclamo, turno)
             if ultimo.tipo != "sincronizado":
                 return ultimo
             esperado = None if reintentar else replace(turno, evento_id=evento)
@@ -257,7 +259,7 @@ class SincronizadorCalendario:
         return None if fila is None else TurnoDeCalendario.desde_fila(fila)
 
     async def _aplicar(
-        self, base: ConexionBajoDemanda, outbox: uuid.UUID, turno: TurnoDeCalendario
+        self, base: ConexionBajoDemanda, outbox: uuid.UUID, reclamo: int, turno: TurnoDeCalendario
     ) -> tuple[ResultadoCalendario, str | None, bool]:
         """Una pasada: habla con Google y guarda el id del evento. Devuelve el resultado, el id que quedó guardado y si
         hay que volver a leer el turno y aplicar de nuevo (otro proceso guardó un evento distinto mientras tanto)."""
@@ -283,7 +285,7 @@ class SincronizadorCalendario:
             return ResultadoCalendario(tipo, turno.evento_id), turno.evento_id, False
         if resultado.event_id == turno.evento_id:
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
-        if await self._guardar(base, outbox, resultado.event_id, turno.evento_id):
+        if await self._guardar(base, outbox, reclamo, resultado.event_id, turno.evento_id):
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
         return await self._ante_guardado_ajeno(base, outbox, servicio, turno, resultado)
 
@@ -351,14 +353,15 @@ class SincronizadorCalendario:
         return ResultadoCalendario("sincronizado", guardado), guardado, True
 
     async def _guardar(
-        self, base: ConexionBajoDemanda, outbox: uuid.UUID, evento: str | None, previo: str | None
+        self, base: ConexionBajoDemanda, outbox: uuid.UUID, reclamo: int, evento: str | None, previo: str | None
     ) -> bool:
         """Guarda el id del evento solo si el turno sigue con el id que se leyó (`previo`), con una escritura que no se
         interrumpe a la mitad: si cortan a quien espera, termina (o vence su plazo y se deshace) antes de que siga el
         corte. Un id que no se guardó no se pierde: el evento tiene un id determinístico y el reintento lo reencuentra
-        en vez de crear otro. `False` si el turno ya no tenía `previo` o ya tenía `evento`."""
+        en vez de crear otro. `False` si el turno ya no tenía `previo`, ya tenía `evento` o la fila ya no es nuestra
+        (otra instancia la reclamó después de que venció el arriendo)."""
         tarea = asyncio.ensure_future(
-            asyncio.wait_for(base.fetchval(_SQL_GUARDAR, outbox, evento, previo), self._plazo_registro)
+            asyncio.wait_for(base.fetchval(_SQL_GUARDAR, outbox, reclamo, evento, previo), self._plazo_registro)
         )
         try:
             return bool(await asyncio.shield(tarea))

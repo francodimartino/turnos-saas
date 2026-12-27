@@ -963,3 +963,33 @@ async def test_al_cancelar_un_turno_sin_id_un_5xx_queda_reintentable_sin_cerrars
     salida = await _procesar(proc, f)
     assert (salida.tipo, salida.motivo) == ("reprogramada", "http_503")
     assert m.fallos_calendario == [] and _cierre(m, f)[0] == "pending"
+
+
+# --- El token del reclamo: solo escribe quien todavía tiene la fila -----------------------------------------------
+
+
+async def test_guardar_el_evento_y_registrar_el_fallo_pasan_el_reclamo_de_la_fila():
+    f, m, t, g, proc = _escenario(intentos=3)
+    await _procesar(proc, f)
+    assert m.reclamos_calendario == [3] and t["evento_id"] is not None
+    ultima, m2, _, g2, proc2 = _escenario(estado="cancelled", intentos=MAX_INTENTOS)
+    g2.errores = [500]
+    await _procesar(proc2, ultima)
+    assert m2.reclamos_calendario == [MAX_INTENTOS] and len(m2.fallos_calendario) == 1
+
+
+async def test_una_instancia_con_el_arriendo_vencido_no_guarda_el_id_del_evento():
+    f, m, t, g, proc = _escenario(intentos=1)
+    m.reclamo_de_fila[f["id"]] = 2  # otra instancia reclamó la fila mientras esta hablaba con Google
+    salida = await _procesar(proc, f)
+    assert m.guardados == [] and t["evento_id"] is None  # la base no escribió: el turno no cambió por esta instancia
+    assert salida.tipo == "cerrada" and m.cierres == []  # la fila no se da por sincronizada ni se cierra: es de otra
+
+
+async def test_una_instancia_con_el_arriendo_vencido_no_cierra_la_fila_ni_deja_el_fallo():
+    f, m, t, g, proc = _escenario(estado="cancelled", intentos=MAX_INTENTOS)
+    g.errores = [500]
+    m.reclamo_de_fila[f["id"]] = MAX_INTENTOS + 1
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada"  # no se contó como fallo registrado: la fila ya es de otra instancia
+    assert m.fallos_calendario == [] and m.cierres == []
