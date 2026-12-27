@@ -1,38 +1,55 @@
 """Topes por cuenta de `/auth/login` y `/auth/mfa/verificar`: el dueño no queda afuera por intentos ajenos y la fuerza
 bruta distribuida (muchas IPs, un mismo email o un mismo usuario) igual se frena."""
 
+import asyncio
+import secrets
 import uuid
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from platform_auth import IdentidadJWT
 from turnos_http import respuesta_error
-from turnos_proteccion_login import ConfigIp, LimitadorIntentos, VerificadorTurnstile
-from turnos_supabase_proxy import CodigoMFAInvalido, CredencialesInvalidas, ErrorSupabaseAuth, TokensSesion
+from turnos_observabilidad import configurar_clave_eventos
+from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
+from turnos_proteccion_login import ConfigIp, LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
+from turnos_supabase_proxy import (
+    AuthNoDisponible,
+    CodigoMFAInvalido,
+    CredencialesInvalidas,
+    ErrorSupabaseAuth,
+    TokensSesion,
+)
 
 from turnos_sesion import CookiesSesion, DependenciasSesion, ServiciosAuth, rutas_auth
 
 USUARIO = uuid.uuid4()
 FACTOR = str(uuid.uuid4())
 TOKENS = TokensSesion(access_token="acc-123", refresh_token="ref-456", expires_in=3600)
-CRED = {"email": "dueno@ejemplo.test", "password": "x"}
+MALA = "m4la-y-ajena"
+DUENO = "la-del-dueno-123"
+CRED = {"email": "dueno@ejemplo.test"}
 
 
 class _Cliente:
     def __init__(self):
         self.contrasena_correcta = False
+        self.proveedor_caido = False
         self.intentos_login = 0
         self.intentos_totp = 0
         self.cerradas: list[str] = []
 
     async def login_password(self, email, password):
         self.intentos_login += 1
-        if not self.contrasena_correcta:
+        if self.proveedor_caido:
+            raise AuthNoDisponible()
+        if not (self.contrasena_correcta or password == DUENO):
             raise CredencialesInvalidas()
         return TOKENS
 
     async def verificar_totp(self, access_token, factor_id, codigo):
         self.intentos_totp += 1
+        if self.proveedor_caido:
+            raise AuthNoDisponible()
         if codigo != "000000":
             raise CodigoMFAInvalido()
         return TOKENS
@@ -53,6 +70,7 @@ class _Sesion:
 
 
 def _app(*, por_ip=10_000, por_email=5, distribuido=20, ritmo=None, mfa=5, header=""):
+    configurar_clave_eventos(secrets.token_urlsafe(32))
     cliente = _Cliente()
 
     async def auditar(accion, quien, metadata=None):
@@ -89,7 +107,7 @@ def _app(*, por_ip=10_000, por_email=5, distribuido=20, ritmo=None, mfa=5, heade
         auditar=auditar,
         cuerpo_sesion=cuerpo_sesion,
         por_email_distribuido=LimitadorIntentos(distribuido, 900),
-        ritmo_email=ritmo if ritmo is not None else LimitadorIntentos(1, 10),
+        ritmo_email=ritmo if ritmo is not None else RitmoPorClave(0.05, 0.25),
         por_cuenta_mfa=LimitadorIntentos(mfa, 900),
     )
     return app, cliente
@@ -103,8 +121,8 @@ def _ip(n):
     return {"cf-connecting-ip": n}
 
 
-async def _login(c, ip, **extra):
-    return await c.post("/auth/login", json={**CRED, **extra}, headers=_ip(ip))
+async def _login(c, ip, clave=MALA, **extra):
+    return await c.post("/auth/login", json={**CRED, "password": clave, **extra}, headers=_ip(ip))
 
 
 async def _mfa(c, ip, codigo="123456"):
@@ -150,30 +168,70 @@ async def test_las_ips_de_un_mismo_64_comparten_el_bloqueo_por_email():
     assert otro.status_code == 401
 
 
-async def test_fuerza_bruta_distribuida_por_email_se_frena_con_un_ritmo():
-    app, cliente = _app(por_email=5, distribuido=10, header="cf-connecting-ip")
-    estados = []
+async def test_fuerza_bruta_distribuida_por_email_queda_en_fila_y_solo_pasan_los_que_caben_en_ella():
+    reloj_fijo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)  # el reloj no avanza: la fila admite 6 turnos
+    app, cliente = _app(por_email=5, distribuido=10, ritmo=reloj_fijo, header="cf-connecting-ip")
     async with _http(app) as c:
-        for i in range(100):  # 100 IPs distintas, ninguna agota su propio tope
-            estados.append((await _login(c, f"198.51.100.{i + 1}")).status_code)
-    assert estados[:10] == [401] * 10
-    # Superado el umbral solo pasa un intento por ritmo (10 s): el resto es 429 y no llega a Supabase.
-    assert estados[10] == 401 and set(estados[11:]) == {429}
-    assert cliente.intentos_login == 11
+        for i in range(10):  # 10 fallos desde 10 IPs: ninguna agota su propio tope y el email llega al umbral
+            assert (await _login(c, f"198.51.100.{i + 1}")).status_code == 401
+        cliente.intentos_login = 0
+        # 100 pedidos a la vez, de 100 IPs nuevas: hacen fila de 0,05 s y la fila admite 0,25 s de espera.
+        estados = await asyncio.gather(*(_login(c, f"192.0.2.{i + 1}") for i in range(100)))
+    codigos = [r.status_code for r in estados]
+    assert codigos.count(401) == 6 and codigos.count(429) == 94
+    assert cliente.intentos_login == 6
 
 
-async def test_pasado_el_umbral_distribuido_el_dueno_entra_apenas_se_libera_el_ritmo():
-    reloj = type("R", (), {"t": 0.0, "__call__": lambda s: s.t})()
-    app, cliente = _app(distribuido=3, ritmo=LimitadorIntentos(1, 10, reloj=reloj), header="cf-connecting-ip")
+async def test_con_el_atacante_insistiendo_el_dueno_entra_desde_su_ip_sin_ningun_429():
+    app, _ = _app(por_email=5, distribuido=3, header="cf-connecting-ip")
+
+    async def atacante(c):
+        return [(await _login(c, f"198.51.100.{i + 1}")).status_code for i in range(40)]
+
+    async def dueno(c):
+        await asyncio.sleep(0.3)  # ya superado el umbral y con el atacante en plena fila
+        return [(await _login(c, "203.0.113.7", clave=DUENO)).status_code for _ in range(3)]
+
+    async with _http(app) as c:
+        del_atacante, del_dueno = await asyncio.gather(atacante(c), dueno(c))
+    assert del_dueno == [200, 200, 200]
+    assert 429 not in del_atacante
+
+
+async def test_la_demora_no_rechaza_al_dueno_aunque_pase_el_umbral_distribuido():
+    app, cliente = _app(distribuido=3, header="cf-connecting-ip")
     async with _http(app) as c:
         for i in range(4):
             await _login(c, f"198.51.100.{i + 1}")
+        r = await _login(c, "203.0.113.7", clave=DUENO)
+    assert r.status_code == 200
+
+
+async def test_los_pedidos_a_la_vez_no_pasan_el_tope_por_email_e_ip():
+    app, cliente = _app(por_email=3, header="cf-connecting-ip")
+    async with _http(app) as c:
+        estados = await asyncio.gather(*(_login(c, "198.51.100.9") for _ in range(50)))
+    assert [r.status_code for r in estados].count(401) == 3
+    assert cliente.intentos_login == 3
+
+
+async def test_un_error_del_proveedor_no_gasta_el_tope_del_login():
+    app, cliente = _app(por_email=1, distribuido=1, header="cf-connecting-ip")
+    cliente.proveedor_caido = True
+    async with _http(app) as c:
+        caidos = [(await _login(c, "198.51.100.9")).status_code for _ in range(5)]
+        cliente.proveedor_caido = False
         cliente.contrasena_correcta = True
-        bloqueado = await _login(c, "203.0.113.7")
-        reloj.t += 11
-        dueno = await _login(c, "203.0.113.7")
-    assert bloqueado.status_code == 429 and int(bloqueado.headers["retry-after"]) <= 10
-    assert dueno.status_code == 200
+        ok = await _login(c, "198.51.100.9")
+    assert caidos == [502] * 5 and ok.status_code == 200
+
+
+async def test_un_login_correcto_no_gasta_el_tope():
+    app, cliente = _app(por_email=1, header="cf-connecting-ip")
+    cliente.contrasena_correcta = True
+    async with _http(app) as c:
+        estados = [(await _login(c, "198.51.100.9")).status_code for _ in range(5)]
+    assert estados == [200] * 5
 
 
 async def test_login_con_email_raro_no_da_500_ni_comparte_clave():
@@ -196,8 +254,8 @@ async def test_cien_codigos_contra_el_mismo_factor_desde_ips_distintas_se_frenan
     async with _http(app) as c:
         for i in range(100):
             estados.append((await _mfa(c, f"198.51.100.{i + 1}")).status_code)
-    assert estados[:5] == [400] * 5 or all(e in (400, 401, 422) for e in estados[:5])
-    assert set(estados[5:]) == {429}
+    assert estados[:5] == [401] * 5
+    assert estados[5:] == [429] * 95
     assert cliente.intentos_totp == 5
 
 
@@ -211,15 +269,19 @@ async def test_las_ips_de_un_mismo_64_no_dan_un_contador_nuevo_a_cada_direccion(
     assert cliente.intentos_totp == 3
 
 
-async def test_agotar_el_tope_de_la_cuenta_cierra_la_sesion_y_deja_el_motivo_en_el_log(caplog):
+async def test_agotar_el_tope_de_la_cuenta_cierra_la_sesion_y_deja_el_evento_sin_datos_personales():
     app, cliente = _app(mfa=2, header="cf-connecting-ip")
-    async with _http(app) as c:
-        await _mfa(c, "198.51.100.1")
-        await _mfa(c, "198.51.100.2")
-        r = await _mfa(c, "198.51.100.3")
-    assert r.status_code == 429 and "retry-after" in r.headers
+    with capturar_eventos() as capturados:
+        async with _http(app) as c:
+            await _mfa(c, "198.51.100.1")
+            await _mfa(c, "198.51.100.2")
+            r = await _mfa(c, "198.51.100.3")
+    assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1
     assert cliente.cerradas == ["acc-1"]
-    assert "198.51.100" not in caplog.text and str(USUARIO) not in caplog.text
+    fallidos = capturados.de("mfa_fallido")
+    assert [e["motivo"] for e in fallidos] == ["codigo_mfa_invalido", "codigo_mfa_invalido", "limite_cuenta"]
+    for e in fallidos:
+        sin_datos_personales(e, "198.51.100", str(USUARIO))
 
 
 async def test_el_codigo_correcto_no_gasta_un_intento_del_tope():
@@ -251,3 +313,15 @@ async def test_si_cerrar_la_sesion_falla_igual_responde_429():
         await _mfa(c, "198.51.100.1")
         r = await _mfa(c, "198.51.100.2")
     assert r.status_code == 429
+
+
+async def test_un_error_del_proveedor_no_gasta_el_tope_del_codigo():
+    app, cliente = _app(mfa=1, header="cf-connecting-ip")
+    cliente.proveedor_caido = True
+    async with _http(app) as c:
+        caidos = [(await _mfa(c, "198.51.100.1")).status_code for _ in range(5)]
+        cliente.proveedor_caido = False
+        mal = await _mfa(c, "198.51.100.1")
+        agotado = await _mfa(c, "198.51.100.1")
+    assert caidos == [502] * 5
+    assert mal.status_code == 401 and agotado.status_code == 429

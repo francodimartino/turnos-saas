@@ -2,7 +2,7 @@
 
 import pytest
 
-from turnos_proteccion_login import LimitadorIntentos, limites_desde_entorno
+from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, limites_desde_entorno
 
 
 class Reloj:
@@ -107,14 +107,39 @@ def test_llenar_el_limitador_con_claves_basura_no_desaloja_una_clave_bloqueada()
     assert lim.cantidad_claves() <= 100
 
 
-def test_con_todas_las_claves_bloqueadas_no_se_agranda_ni_se_desaloja():
+def test_con_todas_las_claves_bloqueadas_la_clave_nueva_se_rechaza_y_nada_se_desaloja():
     reloj = Reloj()
     lim = LimitadorIntentos(limite=1, ventana_seg=900, max_claves=3, reloj=reloj)
     for k in ("a", "b", "c"):
         lim.intentar(k)
+    reloj.t += 100
     nuevo = lim.intentar("d")
-    assert nuevo.permitido and lim.cantidad_claves() == 3
+    assert not nuevo.permitido and nuevo.espera_seg == pytest.approx(800)
+    assert lim.cantidad_claves() == 3
     assert all(not lim.consultar(k).permitido for k in ("a", "b", "c"))
+    reloj.t += 801  # vencidas las bloqueadas, la clave nueva entra
+    assert lim.intentar("d").permitido
+
+
+def test_ritmo_por_clave_pone_en_fila_y_rechaza_solo_si_la_fila_pasa_el_maximo():
+    reloj = Reloj()
+    ritmo = RitmoPorClave(demora_seg=2, espera_max_seg=5, reloj=reloj)
+    assert ritmo.reservar("a") == 0
+    assert ritmo.reservar("a") == pytest.approx(2)
+    assert ritmo.reservar("a") == pytest.approx(4)
+    assert ritmo.reservar("a") is None  # la fila ya pide 6 s
+    assert ritmo.reservar("b") == 0  # otra clave no se afecta
+    reloj.t += 10
+    assert ritmo.reservar("a") == 0
+
+
+def test_ritmo_por_clave_tiene_tope_de_claves_y_falla_cerrado():
+    reloj = Reloj()
+    ritmo = RitmoPorClave(demora_seg=2, espera_max_seg=5, max_claves=2, reloj=reloj)
+    assert ritmo.reservar("a") == 0 and ritmo.reservar("b") == 0
+    assert ritmo.reservar("c") is None
+    reloj.t += 3
+    assert ritmo.reservar("c") == 0
 
 
 def test_una_clave_bloqueada_vencida_si_se_puede_desalojar():

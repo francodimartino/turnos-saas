@@ -232,6 +232,11 @@ async def test_los_rechazos_no_loguean_email_ip_ni_token(caplog):
 # ------------------------------------------------------------ topes por cuenta
 
 
+def _ip_mixta(i: int) -> str:
+    """Redes distintas: IPv4, direcciones de un mismo /64 de IPv6 y /64 distintos."""
+    return (f"198.51.100.{i + 1}", f"2001:db8:1:2::{i + 1:x}", f"2001:db8:{i + 1:x}::1")[i % 3]
+
+
 async def test_fallos_de_otra_ip_no_dejan_afuera_al_dueno_y_el_tope_por_ip_y_email_sigue():
     app, sb, _ = app_de_prueba(config=_config(por_email=3, config_ip=ConfigIp(header="CF-Connecting-IP")))
     _mal(sb)
@@ -259,8 +264,9 @@ async def test_cien_codigos_contra_el_mismo_factor_desde_ips_v6_de_un_64_se_fren
         r = await c.post(
             "/auth/mfa/verificar",
             json={"factor_id": factor, "codigo": "123456"},
-            headers={**ORIGEN_H, "Authorization": f"Bearer {acceso}", "CF-Connecting-IP": f"2001:db8:1:2::{i + 1:x}"},
+            headers={**ORIGEN_H, "Authorization": f"Bearer {acceso}", "CF-Connecting-IP": _ip_mixta(i)},
         )
         estados.append(r.status_code)
-    assert len([x for x in sb.llamadas if x.url.path.endswith("/verify")]) <= 5
-    assert estados.count(429) >= 95
+    assert len([x for x in sb.llamadas if x.url.path.endswith("/verify")]) == 5
+    assert estados[:5] == [401] * 5
+    assert estados[5:] == [429] * 95

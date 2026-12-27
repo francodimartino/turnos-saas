@@ -20,7 +20,8 @@ con `Retry-After`); /auth/refrescar tiene su propio contador por IP, con un tope
 impida renovar la sesión; /auth/login además bloquea un par (email, IP) tras N intentos FALLIDOS (los logins correctos
 no cuentan; lo que hagan terceros desde otras IPs no bloquea al dueño). Una IPv6 se cuenta por su /64. Contra la fuerza
 bruta repartida en muchas IPs, los fallos de un email desde cualquier IP se cuentan aparte y, pasado un umbral, solo
-se deja pasar un intento cada pocos segundos (`ritmo_email`). El segundo factor tiene además un tope por usuario
+los intentos de ese email hacen fila, uno cada pocos segundos (`ritmo_email`): el dueño espera su turno y no recibe
+429. El segundo factor tiene además un tope por usuario
 (`por_cuenta_mfa`): al agotarlo se cierra la sesión y hay que volver a iniciar sesión.
 Con Turnstile activo, el login exige `turnstile_token` (400 `turnstile_invalido`; 503
 `turnstile_no_disponible` si Cloudflare no responde: falla cerrado). El rechazo ocurre antes de llamar a Supabase
@@ -37,6 +38,7 @@ audit falla, el flujo de autenticación sigue). Si el JWKS no está disponible, 
 solo el audit.
 """
 
+import asyncio
 import logging
 import math
 import uuid
@@ -53,6 +55,7 @@ from turnos_http import http_desde_error_auth
 from turnos_proteccion_login import (
     ConfigIp,
     LimitadorIntentos,
+    RitmoPorClave,
     TurnstileNoDisponible,
     VerificadorTurnstile,
     clave_ip,
@@ -77,9 +80,11 @@ from .respuestas_auth import EnrolarMFAOut, MFAVerificadaOut, RefrescoOut, Sesio
 _log = logging.getLogger("turnos_sesion.auth")
 
 # Fuerza bruta repartida en muchas IPs contra un mismo email: el umbral es este múltiplo del tope por (email, IP) y,
-# pasado, un intento cada `RITMO_EMAIL_SEG` segundos.
+# pasado, un intento por turno cada `RITMO_EMAIL_SEG` segundos (los pedidos esperan; no se rechaza al dueño salvo que la
+# fila supere `ESPERA_MAX_EMAIL_SEG`).
 MULTIPLO_DISTRIBUIDO = 4
-RITMO_EMAIL_SEG = 10
+RITMO_EMAIL_SEG = 3
+ESPERA_MAX_EMAIL_SEG = 15
 
 # Acciones de auditoría de autenticación compartidas.
 AUDIT_LOGIN_OK = "auth_login_succeeded"
@@ -118,10 +123,11 @@ class ServiciosAuth:
     login_fallido: Callable[[str, ErrorSupabaseAuth | None], Awaitable[None]] | None = None
     # Topes por cuenta. `por_email` bloquea una clave (email, IP agrupada): quien falla desde otra IP no deja afuera al
     # dueño. Contra la fuerza bruta repartida en muchas IPs: `por_email_distribuido` cuenta los fallos del email desde
-    # cualquier IP y, al superar su umbral, `ritmo_email` deja pasar un intento cada tanto (sin bloquear al dueño por
-    # un rato largo). `por_cuenta_mfa` cuenta los intentos de código TOTP por usuario, vengan de la IP que vengan.
+    # cualquier IP y, al superar su umbral, `ritmo_email` pone en fila los intentos de ese email, un turno cada pocos
+    # segundos (el dueño espera, no se rechaza). `por_cuenta_mfa` cuenta los intentos de código TOTP por usuario,
+    # vengan de la IP que vengan.
     por_email_distribuido: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(20, 900))
-    ritmo_email: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(1, 10))
+    ritmo_email: RitmoPorClave = field(default_factory=lambda: RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG))
     por_cuenta_mfa: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(5, 900))
 
 
@@ -299,30 +305,42 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     s = servicios_de(request)
     ip = limitar_ip(request)
     await exigir_turnstile(request, datos.turnstile_token, ip)
-    # Los límites por email cuentan solo los fallos por credenciales y se consultan antes de validarlas. El principal
-    # es por (email, IP): los fallos de un tercero desde otra IP no dejan afuera al dueño.
+    # El intento se reserva ANTES de validar las credenciales (varios pedidos a la vez no pasan el tope) y solo queda
+    # contado si fue un fallo por credenciales. El tope principal es por (email, IP): los fallos de un tercero desde
+    # otra IP no dejan afuera al dueño.
     clave = f"{datos.email}|{clave_ip(ip)}"
-    bloqueo = s.por_email.consultar(clave)
+    bloqueo = s.por_email.intentar(clave)
     if not bloqueo.permitido:
         # Todavía no hay usuario: el actor es el email que se intentó (seudonimizado).
         eventos.login_fallido("limite_email", _ip_del_evento(request), email=datos.email)
         raise _demasiados_intentos(bloqueo.espera_seg, "email")
-    if not s.por_email_distribuido.consultar(datos.email).permitido:
-        ritmo = s.ritmo_email.intentar(datos.email)
-        if not ritmo.permitido:
-            eventos.login_fallido("ritmo_email", _ip_del_evento(request), email=datos.email)
-            raise _demasiados_intentos(ritmo.espera_seg, "ritmo_email")
+    fallo_de_credenciales = False
+    distribuido_reservado = False
     try:
-        tokens = await s.cliente.login_password(datos.email, datos.password)
-    except ErrorSupabaseAuth as e:
-        if isinstance(e, CredencialesInvalidas):
-            s.por_email.intentar(clave)
-            s.por_email_distribuido.intentar(datos.email)
-        if not isinstance(e, AuthNoDisponible):  # la caída de Supabase Auth la emite el manejador de errores de la app
-            eventos.login_fallido(e.codigo, _ip_del_evento(request), email=datos.email)
-        if s.login_fallido:
-            await s.login_fallido(e.codigo, e)
-        raise
+        if s.por_email_distribuido.intentar(datos.email).permitido:
+            distribuido_reservado = True
+        else:
+            # Fuerza bruta repartida en muchas IPs: sin rechazar al dueño, los intentos de ese email esperan su turno.
+            espera = s.ritmo_email.reservar(datos.email)
+            if espera is None:
+                eventos.login_fallido("ritmo_email", _ip_del_evento(request), email=datos.email)
+                raise _demasiados_intentos(s.ritmo_email.espera_max_seg, "ritmo_email")
+            if espera > 0:
+                await asyncio.sleep(espera)
+        try:
+            tokens = await s.cliente.login_password(datos.email, datos.password)
+        except ErrorSupabaseAuth as e:
+            fallo_de_credenciales = isinstance(e, CredencialesInvalidas)
+            if not isinstance(e, AuthNoDisponible):  # la caída de Supabase Auth la emite el manejador de la app
+                eventos.login_fallido(e.codigo, _ip_del_evento(request), email=datos.email)
+            if s.login_fallido:
+                await s.login_fallido(e.codigo, e)
+            raise
+    finally:
+        if not fallo_de_credenciales:  # lo que no fue un fallo de credenciales no gasta el tope
+            s.por_email.liberar(clave)
+            if distribuido_reservado:
+                s.por_email_distribuido.liberar(datos.email)
     try:
         paso = siguiente_paso(request, tokens)
     except HTTPException:
@@ -388,6 +406,10 @@ async def verificar_mfa(
         # audit, sin el código ni el factor.
         await s.auditar(AUDIT_MFA_FALLIDO, sesion_mfa, {"codigo": e.codigo})
         eventos.mfa_fallido(e.codigo, _ip_del_evento(request), sesion=sesion_mfa)
+        raise
+    except BaseException:
+        # Supabase caído, un límite del proveedor o cualquier otro error: no es un código incorrecto y no gasta el tope.
+        s.por_cuenta_mfa.liberar(cuenta)
         raise
     s.por_cuenta_mfa.liberar(cuenta)
     # La sesión sigue siendo la del login: conserva cuándo empezó (si no hay marca, empieza ahora).
