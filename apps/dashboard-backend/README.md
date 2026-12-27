@@ -288,6 +288,23 @@ No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); bo
 - El alta y el movimiento del negocio no validan reglas de disponibilidad ni bloqueos (el negocio puede pisarlos); el
   único límite duro es el choque con otro turno del mismo profesional.
 
+## Altas idempotentes (`idempotencia.py`)
+
+`POST /packs`, `/turnos`, `/servicios`, `/profesionales`, `/clientes` y `/staff/invitaciones` aceptan la cabecera
+`Idempotency-Key` (un UUID por intento; el CORS la permite). Un doble clic o un reintento con la misma clave y el mismo
+pedido devuelve la misma respuesta (con `Idempotent-Replayed: true`) y no repite el alta; la misma clave con otro pedido
+u otra operación es 409 `clave_reutilizada`, con una clave que no es un UUID 422 `clave_idempotencia_invalida`, y mientras
+el primer pedido sigue en curso 409 `pedido_en_curso` (reintentable). Sin la cabecera todo funciona como antes. La clave es de
+cada persona del negocio (`tenant_id`, `tenant_user_id`, `clave`) y vive 24 horas en `claves_idempotencia_panel`.
+
+- Packs, turnos, servicios, profesionales y clientes toman la clave y guardan la respuesta en la MISMA transacción del
+  alta: nacen juntos o no nace nada, y dos pedidos simultáneos con la misma clave dan un solo alta (el segundo espera en
+  la base). Un alta que falla deshace también la clave. En el turno manual, lo que se repite es el turno ya creado: Calendar
+  y el aviso de esa vez no se vuelven a hacer (`calendario` y `aviso` salen `no_aplica`).
+- La invitación espera a la Auth Admin API, así que no cabe en una transacción: toma la clave en una transacción corta
+  (después de verificar al owner), la libera si la invitación falla y guarda la respuesta al terminar. Un pedido que quedó en
+  curso y no terminó se retoma pasados 120 segundos.
+
 ## Google Calendar por profesional (`rutas_calendar.py`)
 
 Cada profesional conecta su propio calendario (OAuth2, sync unidireccional, ARCHITECTURE.md §7.1); lo hace el negocio

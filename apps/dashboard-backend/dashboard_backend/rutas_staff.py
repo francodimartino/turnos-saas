@@ -24,6 +24,7 @@ La excepción es la invitación, que no retiene una conexión mientras espera a 
 El cliente de Auth Admin lo entrega `Depends(cliente_admin)` desde `app.state.cliente_admin`.
 """
 
+import json
 import logging
 import uuid
 from typing import Annotated, Any
@@ -39,10 +40,12 @@ from platform_auth import (
     Permiso,
     PermisoDesconocido,
     SesionDashboard,
+    verificar_owner_vivo,
 )
+from platform_tenancy import tenant_tx
 from turnos_http import error_http, http_desde_error_auth, no_encontrado
 
-from dashboard_backend import eventos, staff
+from dashboard_backend import eventos, idempotencia, staff
 from dashboard_backend.dependencias import (
     Transaccion,
     con_transaccion,
@@ -53,6 +56,7 @@ from dashboard_backend.dependencias import (
     transaccion_solo_owner,
 )
 from dashboard_backend.esquemas_staff import Invitacion, OwnerCuerpo, PermisosCuerpo
+from dashboard_backend.idempotencia import ClaveIdempotencia
 from dashboard_backend.respuestas_staff import (
     EstadoStaffOut,
     InvitacionOut,
@@ -109,7 +113,38 @@ async def listar(tx: GestionaPersonal) -> Any:
 
 
 @router.post("/staff/invitaciones", response_model=InvitacionOut)
-async def invitar(datos: Invitacion, sesion: Sesion, cliente: ClienteAdmin, pool: Pool) -> Any:
+async def invitar(
+    datos: Invitacion, sesion: Sesion, cliente: ClienteAdmin, pool: Pool, clave: ClaveIdempotencia
+) -> Any:
+    if clave is None:
+        return await _invitar(datos, sesion, cliente, pool)
+
+    def abrir_tx() -> Any:
+        return tenant_tx(pool, sesion.tenant_id, sesion.user_id)
+
+    try:
+        previa = await idempotencia.reclamar_aparte(
+            abrir_tx,
+            sesion,
+            clave,
+            idempotencia.OPERACION_INVITACION,
+            datos.model_dump(mode="json", exclude_unset=True),
+            verificar=verificar_owner_vivo,
+        )
+    except ErrorAuth as e:
+        raise http_desde_error_auth(e) from None
+    if previa is not None:
+        return idempotencia.respuesta_repetida(previa)
+    try:
+        respuesta = await _invitar(datos, sesion, cliente, pool)
+    except Exception:
+        await idempotencia.liberar_aparte(abrir_tx, sesion, clave)
+        raise
+    await idempotencia.guardar_aparte(abrir_tx, sesion, clave, respuesta.status_code, json.loads(bytes(respuesta.body)))
+    return respuesta
+
+
+async def _invitar(datos: Invitacion, sesion: SesionDashboard, cliente: ClienteAuthAdmin, pool: Any) -> JSONResponse:
     try:
         r = await staff.invitar(
             datos.email, datos.permission_keys, datos.nombre, sesion=sesion, pool=pool, cliente=cliente

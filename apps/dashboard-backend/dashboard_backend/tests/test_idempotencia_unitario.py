@@ -1,0 +1,488 @@
+"""Altas del panel con `Idempotency-Key`: un doble clic o un reintento no crea dos veces lo mismo (sin base real).
+
+Cubre packs, turnos manuales, servicios, profesionales, clientes e invitaciones: la misma clave con el mismo pedido
+devuelve la misma respuesta sin repetir el alta; con otro pedido o con otra operación es 409; sin clave todo funciona
+como antes. La atomicidad contra Postgres real está en `test_idempotencia_integracion.py`.
+"""
+
+import uuid
+
+import pytest
+from platform_auth import ErrorInvitacion
+
+from dashboard_backend import catalogo_profesionales as cp
+from dashboard_backend import catalogo_servicios as cs
+from dashboard_backend import idempotencia as idem
+from dashboard_backend.tests.soporte import ORIGEN, ConnFalsa, PoolFalso, app_de_prueba, http, token
+from dashboard_backend.tests.soporte_clientes import ConnClientes, app_clientes
+from dashboard_backend.tests.soporte_idempotencia import ClavesEnMemoria
+from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, ConnStaff, app_staff
+from dashboard_backend.tests.soporte_turnos import INICIO, ConnTurnos, app_turnos
+
+TENANT = uuid.uuid4()
+STAFF = uuid.uuid4()
+OTRO_STAFF = uuid.uuid4()
+CLAVE = "3f2b8c1e-9d4a-4e7b-a1c2-5d6e7f8a9b0c"
+OTRA_CLAVE = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+CABECERA = "Idempotency-Key"
+
+
+class ConnTurnosIdem(ClavesEnMemoria, ConnTurnos):
+    pass
+
+
+class ConnClientesIdem(ClavesEnMemoria, ConnClientes):
+    pass
+
+
+class ConnStaffIdem(ClavesEnMemoria, ConnStaff):
+    pass
+
+
+class ConnCatalogoIdem(ClavesEnMemoria, ConnFalsa):
+    """Servicios y profesionales: el INSERT devuelve la fila y cuenta cuántos hubo."""
+
+    def __init__(self):
+        super().__init__()
+        self.altas: list[tuple] = []
+
+    async def fetchrow(self, sql, *args):
+        if sql in (cs.SQL_ALTA_SERVICIO, cp.SQL_ALTA_PROFESIONAL):
+            self.ejecutado.append((sql, args))
+            self.altas.append(args)
+            base = {"id": uuid.uuid4(), "tenant_id": args[0], "name": args[1], "is_active": True, "created_at": INICIO}
+            if sql == cs.SQL_ALTA_SERVICIO:
+                return {**base, "duration_minutes": args[2], "price": args[3], "deposit_amount": args[4]}
+            return {**base, "tenant_user_id": args[2]}
+        return await super().fetchrow(sql, *args)
+
+
+def _h(clave=CLAVE, usuario=STAFF, **extra):
+    h = {"Cookie": "dash_acceso=" + token(user_id=usuario, tenant_id=TENANT), "Origin": ORIGEN}
+    if clave is not None:
+        h[CABECERA] = clave
+    h.update(extra)
+    return h
+
+
+def _h_owner(clave=CLAVE):
+    h = {
+        "Cookie": "dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, is_owner=True, aal="aal2"),
+        "Origin": ORIGEN,
+    }
+    if clave is not None:
+        h[CABECERA] = clave
+    return h
+
+
+def _pack(**cambios):
+    cuerpo = {"end_customer_id": str(uuid.uuid4()), "service_id": str(uuid.uuid4()), "total_sessions": 5}
+    cuerpo.update(cambios)
+    return cuerpo
+
+
+def _app_packs():
+    conn = ConnTurnosIdem()
+    app, conn, _, _ = app_turnos(conn=conn)
+    conn.cliente_pack = {"id": uuid.uuid4(), "deleted_at": None}
+    return app, conn
+
+
+# --- packs ---------------------------------------------------------------------------------------------------------
+
+
+async def test_dos_altas_de_pack_con_la_misma_clave_crean_un_solo_pack_y_responden_lo_mismo():
+    app, conn = _app_packs()
+    cuerpo = _pack()
+    primera = await http(app).post("/packs", json=cuerpo, headers=_h())
+    segunda = await http(app).post("/packs", json=cuerpo, headers=_h())
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert len(conn.packs_insertados) == 1
+    assert segunda.json() == primera.json()
+    assert segunda.headers["Idempotent-Replayed"] == "true"
+    assert "Idempotent-Replayed" not in primera.headers
+    assert len([a for a in conn.auditoria if a[0] == "booking_pack_granted"]) == 1
+
+
+async def test_sin_clave_dos_altas_de_pack_siguen_creando_dos():
+    app, conn = _app_packs()
+    cuerpo = _pack()
+    await http(app).post("/packs", json=cuerpo, headers=_h(clave=None))
+    await http(app).post("/packs", json=cuerpo, headers=_h(clave=None))
+    assert len(conn.packs_insertados) == 2
+    assert conn.inserciones_de_claves() == 0
+
+
+async def test_la_misma_clave_con_otro_pedido_es_409_y_no_crea_nada():
+    app, conn = _app_packs()
+    await http(app).post("/packs", json=_pack(), headers=_h())
+    r = await http(app).post("/packs", json=_pack(total_sessions=9), headers=_h())
+    assert r.status_code == 409
+    assert r.json()["detail"]["codigo"] == "clave_reutilizada"
+    assert len(conn.packs_insertados) == 1
+
+
+async def test_la_misma_clave_en_otra_operacion_es_409():
+    conn = ConnCatalogoIdem()
+    pool = PoolFalso()
+    pool.conn = conn
+    app, _, _ = app_de_prueba(pool=pool)
+    conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
+    cuerpo_servicio = {"name": "Corte", "duration_minutes": 30, "price": 1000}
+    assert (await http(app).post("/servicios", json=cuerpo_servicio, headers=_h())).status_code == 201
+    r = await http(app).post("/profesionales", json={"name": "Ana"}, headers=_h())
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "clave_reutilizada"
+    assert len(conn.altas) == 1
+
+
+@pytest.mark.parametrize("clave", ["", "no-es-un-uuid", "x" * 200, "3f2b8c1e-9d4a-4e7b-a1c2-5d6e7f8a9b0c; drop", " "])
+async def test_una_clave_que_no_es_un_uuid_es_422_y_no_toca_nada(clave):
+    app, conn = _app_packs()
+    r = await http(app).post("/packs", json=_pack(), headers=_h(clave=clave))
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["codigo"] == "clave_idempotencia_invalida"
+    assert not conn.packs_insertados
+    assert conn.inserciones_de_claves() == 0
+
+
+async def test_la_clave_se_normaliza_a_minusculas():
+    app, conn = _app_packs()
+    cuerpo = _pack()
+    await http(app).post("/packs", json=cuerpo, headers=_h(clave=CLAVE.upper()))
+    r = await http(app).post("/packs", json=cuerpo, headers=_h(clave=CLAVE))
+    assert r.status_code == 201 and len(conn.packs_insertados) == 1
+
+
+async def test_un_alta_que_falla_no_deja_la_clave_tomada_y_se_puede_reintentar():
+    app, conn = _app_packs()
+    conn.cliente_pack = None
+    cuerpo = _pack()
+    r = await http(app).post("/packs", json=cuerpo, headers=_h())
+    assert r.status_code == 404
+    assert conn.claves == {}
+    conn.cliente_pack = {"id": uuid.uuid4(), "deleted_at": None}
+    r = await http(app).post("/packs", json=cuerpo, headers=_h())
+    assert r.status_code == 201 and len(conn.packs_insertados) == 1
+
+
+async def test_una_validacion_que_falla_con_clave_es_422_sin_tomar_la_clave():
+    app, conn = _app_packs()
+    r = await http(app).post("/packs", json=_pack(total_sessions=0), headers=_h())
+    assert r.status_code == 422
+    assert conn.inserciones_de_claves() == 0
+
+
+async def test_la_clave_es_de_cada_usuario_del_negocio():
+    app, conn = _app_packs()
+    cuerpo = _pack()
+    await http(app).post("/packs", json=cuerpo, headers=_h(usuario=STAFF))
+    r = await http(app).post("/packs", json=cuerpo, headers=_h(usuario=OTRO_STAFF))
+    assert r.status_code == 201
+    assert len(conn.packs_insertados) == 2
+    assert len(conn.claves) == 2
+
+
+async def test_sin_permiso_no_se_toma_la_clave():
+    app, conn = _app_packs()
+    conn.estado_staff["tiene"] = False
+    r = await http(app).post("/packs", json=_pack(), headers=_h())
+    assert r.status_code == 403
+    assert conn.inserciones_de_claves() == 0 and not conn.packs_insertados
+
+
+async def test_con_la_base_caida_al_reclamar_la_clave_es_503_y_nunca_500():
+    app, conn = _app_packs()
+    conn.falla_al_reclamar = ConnectionError("detalle interno de la base: no debe filtrarse")
+    r = await http(app).post("/packs", json=_pack(), headers=_h())
+    assert r.status_code == 503
+    assert "detalle interno" not in r.text
+    assert not conn.packs_insertados
+
+
+async def test_una_clave_sin_respuesta_guardada_en_la_misma_transaccion_es_409_reintentable():
+    app, conn = _app_packs()
+    cuerpo = _pack()
+    primera = await http(app).post("/packs", json=cuerpo, headers=_h())
+    (clave_guardada,) = conn.claves
+    conn.claves[clave_guardada]["respuesta"] = None  # estado imposible por la transacción, pero no puede ser 500
+    r = await http(app).post("/packs", json=cuerpo, headers=_h())
+    assert primera.status_code == 201
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "pedido_en_curso"
+    assert r.json()["detail"]["reintentable"] is True
+    assert len(conn.packs_insertados) == 1
+
+
+async def test_la_clave_desaparecida_entre_el_reclamo_y_la_lectura_se_reintenta_una_vez_y_si_no_es_409():
+    app, conn = _app_packs()
+
+    original = conn.fetchrow
+
+    async def reclamo_ocupado_y_lectura_vacia(sql, *args):
+        if sql == idem.SQL_RECLAMAR:
+            conn.ejecutado.append((sql, args))
+            return None
+        if sql == idem.SQL_LEER:
+            return None
+        return await original(sql, *args)
+
+    conn.fetchrow = reclamo_ocupado_y_lectura_vacia
+    r = await http(app).post("/packs", json=_pack(), headers=_h())
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "pedido_en_curso"
+    assert not conn.packs_insertados
+
+
+async def test_la_respuesta_guardada_no_lleva_el_tenant_ni_datos_ajenos_al_pedido():
+    app, conn = _app_packs()
+    await http(app).post("/packs", json=_pack(), headers=_h())
+    (fila,) = conn.claves.values()
+    assert "tenant_id" not in fila["respuesta"]
+    assert len(fila["huella"]) == 64 and fila["operacion"] == "pack"
+
+
+async def test_se_podan_las_claves_vencidas_del_negocio_al_reclamar():
+    app, conn = _app_packs()
+    await http(app).post("/packs", json=_pack(), headers=_h())
+    podas = [a for s, a in conn.ejecutado if s == idem.SQL_PODAR]
+    assert podas == [(TENANT,)]
+
+
+# --- turnos manuales -----------------------------------------------------------------------------------------------
+
+
+def _alta_turno(conn):
+    conn.datos_alta = {
+        "duration_minutes": 30,
+        "service_name": "Corte",
+        "service_active": True,
+        "professional_active": True,
+        "ofrece": True,
+        "customer_name": "Cliente de prueba",
+        "customer_phone": "+5491155500101",
+        "customer_deleted_at": None,
+    }
+
+
+def _cuerpo_turno(**cambios):
+    cuerpo = {
+        "end_customer_id": str(uuid.uuid4()),
+        "service_id": str(uuid.uuid4()),
+        "professional_id": str(uuid.uuid4()),
+        "start_at": INICIO.isoformat(),
+    }
+    cuerpo.update(cambios)
+    return cuerpo
+
+
+async def test_dos_altas_manuales_de_turno_con_la_misma_clave_crean_un_solo_turno():
+    conn = ConnTurnosIdem()
+    app, conn, calendario, bot = app_turnos(conn=conn)
+    _alta_turno(conn)
+    cuerpo = _cuerpo_turno()
+    primera = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    llamadas_de_calendario = len(calendario.llamadas)
+    segunda = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert len(conn.turnos_insertados) == 1
+    assert segunda.json()["id"] == primera.json()["id"]
+    assert segunda.headers["Idempotent-Replayed"] == "true"
+    assert len(calendario.llamadas) == llamadas_de_calendario  # la repetición no vuelve a tocar Calendar ni avisar
+    assert len([a for a in conn.auditoria if a[0] == "booking_created"]) <= 1
+
+
+async def test_un_alta_de_turno_con_horario_ocupado_no_deja_la_clave():
+    conn = ConnTurnosIdem()
+    app, conn, _, _ = app_turnos(conn=conn)
+    _alta_turno(conn)
+    conn.datos_alta = None  # referencia inválida: el alta falla
+    r = await http(app).post("/turnos", json=_cuerpo_turno(), headers=_h())
+    assert r.status_code >= 400 and r.status_code < 500
+    assert conn.claves == {}
+
+
+async def test_el_alta_de_turno_con_otro_pedido_y_la_misma_clave_es_409():
+    conn = ConnTurnosIdem()
+    app, conn, _, _ = app_turnos(conn=conn)
+    _alta_turno(conn)
+    await http(app).post("/turnos", json=_cuerpo_turno(), headers=_h())
+    r = await http(app).post("/turnos", json=_cuerpo_turno(), headers=_h())
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "clave_reutilizada"
+    assert len(conn.turnos_insertados) == 1
+
+
+# --- servicios y profesionales -------------------------------------------------------------------------------------
+
+
+def _app_catalogo():
+    conn = ConnCatalogoIdem()
+    pool = PoolFalso()
+    pool.conn = conn
+    app, _, _ = app_de_prueba(pool=pool)
+    conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
+    return app, conn
+
+
+async def test_dos_altas_de_servicio_con_la_misma_clave_crean_un_solo_servicio():
+    app, conn = _app_catalogo()
+    cuerpo = {"name": "Corte", "duration_minutes": 30, "price": 1000}
+    primera = await http(app).post("/servicios", json=cuerpo, headers=_h())
+    segunda = await http(app).post("/servicios", json=cuerpo, headers=_h())
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert len(conn.altas) == 1
+    assert segunda.json() == primera.json()
+    assert segunda.headers["Idempotent-Replayed"] == "true"
+
+
+async def test_dos_altas_de_profesional_con_la_misma_clave_crean_un_solo_profesional():
+    app, conn = _app_catalogo()
+    primera = await http(app).post("/profesionales", json={"name": "Ana"}, headers=_h())
+    segunda = await http(app).post("/profesionales", json={"name": "Ana"}, headers=_h())
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert len(conn.altas) == 1
+    assert segunda.json() == primera.json()
+
+
+async def test_claves_distintas_crean_dos_servicios_iguales():
+    app, conn = _app_catalogo()
+    cuerpo = {"name": "Corte", "duration_minutes": 30, "price": 1000}
+    await http(app).post("/servicios", json=cuerpo, headers=_h(clave=CLAVE))
+    await http(app).post("/servicios", json=cuerpo, headers=_h(clave=OTRA_CLAVE))
+    assert len(conn.altas) == 2
+
+
+# --- clientes ------------------------------------------------------------------------------------------------------
+
+
+async def test_dos_altas_de_cliente_con_la_misma_clave_crean_un_solo_cliente():
+    conn = ConnClientesIdem()
+    app, _, _ = app_clientes(pool=_pool_con(conn))
+    cuerpo = {"phone": "+5491155500101", "name": "Cliente de prueba"}
+    primera = await http(app).post("/clientes", json=cuerpo, headers=_h())
+    segunda = await http(app).post("/clientes", json=cuerpo, headers=_h())
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert segunda.json() == primera.json()
+    assert len(conn.clientes) == 1
+
+
+def _pool_con(conn):
+    pool = PoolFalso()
+    pool.conn = conn
+    return pool
+
+
+# --- invitaciones --------------------------------------------------------------------------------------------------
+
+
+CUERPO_INVITACION = {"email": "nuevo@ejemplo.invalid", "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+
+
+def _app_invitaciones(admin=None):
+    conn = ConnStaffIdem()
+    pool = PoolFalso()
+    pool.conn = conn
+    admin = admin or AuthAdminSimulado()
+    app, _ = app_staff(pool=pool, cliente_admin=admin)
+    conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
+    return app, conn, admin
+
+
+async def test_dos_invitaciones_con_la_misma_clave_mandan_un_solo_email():
+    app, conn, admin = _app_invitaciones()
+    primera = await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner())
+    segunda = await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner())
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert admin.emails == ["nuevo@ejemplo.invalid"]
+    assert segunda.json() == primera.json()
+    assert segunda.headers["Idempotent-Replayed"] == "true"
+
+
+async def test_sin_clave_dos_invitaciones_siguen_llamando_a_la_api_de_auth_dos_veces():
+    app, conn, admin = _app_invitaciones()
+    await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner(clave=None))
+    await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner(clave=None))
+    assert len(admin.emails) == 2
+
+
+async def test_una_invitacion_que_falla_libera_la_clave_y_el_reintento_vuelve_a_intentar():
+    admin = AuthAdminSimulado(error=ErrorInvitacion("detalle interno", reintentable=True))
+    app, conn, _ = _app_invitaciones(admin)
+    r = await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner())
+    assert r.status_code == 503
+    assert conn.claves == {}
+    admin.error = None
+    r = await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner())
+    assert r.status_code == 201
+    assert len(admin.emails) == 2
+    assert len(conn.claves) == 1
+
+
+async def test_una_invitacion_en_curso_con_la_misma_clave_es_409_reintentable_y_no_manda_otro_email():
+    app, conn, admin = _app_invitaciones()
+    huella = idem.huella_del_pedido(CLAVE, "invitacion", CUERPO_INVITACION)
+    conn.sembrar_clave(TENANT, STAFF, CLAVE, operacion="invitacion", huella=huella, edad=5)
+    r = await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner())
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "pedido_en_curso"
+    assert r.json()["detail"]["reintentable"] is True
+    assert admin.emails == []
+
+
+async def test_una_invitacion_abandonada_hace_mas_de_dos_minutos_se_retoma():
+    app, conn, admin = _app_invitaciones()
+    huella = idem.huella_del_pedido(CLAVE, "invitacion", CUERPO_INVITACION)
+    conn.sembrar_clave(
+        TENANT, STAFF, CLAVE, operacion="invitacion", huella=huella, edad=idem.ESPERA_EN_CURSO_SEGUNDOS + 1
+    )
+    r = await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner())
+    assert r.status_code == 201
+    assert len(admin.emails) == 1
+
+
+async def test_la_invitacion_con_otro_email_y_la_misma_clave_es_409():
+    app, conn, admin = _app_invitaciones()
+    await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner())
+    otro = {**CUERPO_INVITACION, "email": "otra@ejemplo.invalid"}
+    r = await http(app).post("/staff/invitaciones", json=otro, headers=_h_owner())
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "clave_reutilizada"
+    assert len(admin.emails) == 1
+
+
+async def test_una_invitacion_con_clave_invalida_es_422_antes_de_llamar_a_auth():
+    app, conn, admin = _app_invitaciones()
+    r = await http(app).post("/staff/invitaciones", json=CUERPO_INVITACION, headers=_h_owner(clave="no-uuid"))
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "clave_idempotencia_invalida"
+    assert admin.emails == []
+
+
+async def test_la_huella_no_contiene_el_pedido_en_claro():
+    huella = idem.huella_del_pedido(CLAVE, "invitacion", CUERPO_INVITACION)
+    assert len(huella) == 64 and "ejemplo" not in huella
+    assert huella != idem.huella_del_pedido(OTRA_CLAVE, "invitacion", CUERPO_INVITACION)
+    assert huella != idem.huella_del_pedido(CLAVE, "invitacion", {**CUERPO_INVITACION, "nombre": "Otra"})
+    # el orden de las claves del JSON no cambia la huella
+    assert huella == idem.huella_del_pedido(CLAVE, "invitacion", dict(reversed(list(CUERPO_INVITACION.items()))))
+
+
+# --- CORS ----------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "ruta", ["/packs", "/turnos", "/servicios", "/profesionales", "/clientes", "/staff/invitaciones"]
+)
+async def test_el_preflight_de_cada_alta_permite_la_cabecera_idempotency_key(ruta):
+    app, _, _ = app_de_prueba()
+    r = await http(app).options(
+        ruta,
+        headers={
+            "Origin": ORIGEN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,idempotency-key",
+        },
+    )
+    assert r.status_code == 200, r.text
+    permitidas = [h.strip().lower() for h in r.headers["access-control-allow-headers"].split(",")]
+    assert "idempotency-key" in permitidas
+    assert "content-type" in permitidas
+
+
+def test_los_tiempos_del_sql_son_los_de_las_constantes():
+    assert f"interval '{idem.VENTANA_HORAS} hours'" in idem.SQL_PODAR
+    assert f"secs => {idem.ESPERA_EN_CURSO_SEGUNDOS}" in idem.SQL_RETOMAR

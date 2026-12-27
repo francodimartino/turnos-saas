@@ -38,6 +38,7 @@ bot_service | tabla | public.tenants | SELECT
 dashboard_service | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
 dashboard_service | columnas | public.avisos_negocio_config | INSERT(canal_email,canal_whatsapp,recibe_avisos,tenant_id,tenant_user_id); SELECT(canal_email,canal_whatsapp,recibe_avisos,tenant_id,tenant_user_id); UPDATE(canal_email,canal_whatsapp,recibe_avisos)
 dashboard_service | columnas | public.canales_cliente | UPDATE(end_customer_id,verificado_at)
+dashboard_service | columnas | public.claves_idempotencia_panel | UPDATE(created_at,estado_http,respuesta)
 dashboard_service | columnas | public.end_customers | INSERT(email,extra_data,name,phone,tenant_id); UPDATE(email,extra_data,name,phone)
 dashboard_service | columnas | public.solicitudes_cambio_email | UPDATE(usada_at)
 dashboard_service | columnas | public.tenant_integrations | SELECT(created_at,id,integration_type,professional_id,tenant_id)
@@ -66,6 +67,7 @@ dashboard_service | tabla | public.avisos_negocio_config | DELETE
 dashboard_service | tabla | public.booking_packs | INSERT,SELECT,UPDATE
 dashboard_service | tabla | public.bookings | INSERT,SELECT,UPDATE
 dashboard_service | tabla | public.canales_cliente | INSERT,SELECT
+dashboard_service | tabla | public.claves_idempotencia_panel | DELETE,INSERT,SELECT
 dashboard_service | tabla | public.end_customers | SELECT
 dashboard_service | tabla | public.notifications_log | SELECT
 dashboard_service | tabla | public.permissions | SELECT

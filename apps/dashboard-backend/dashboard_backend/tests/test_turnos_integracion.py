@@ -151,6 +151,7 @@ async def escenario(db_superuser):
                 "services",
                 "end_customers",
                 "tenant_user_permissions",
+                "claves_idempotencia_panel",
             ):
                 await db_superuser.execute(f"delete from public.{tabla} where tenant_id = any($1::uuid[])", tenants)
         await _borrar(db_superuser, "delete from public.tenant_users where tenant_id = any($1::uuid[])", tenants)
@@ -724,3 +725,111 @@ async def test_mover_sobre_un_pendiente_vigente_sigue_siendo_409_y_no_lo_toca(da
     assert (await _fila(db_superuser, vigente))["status"] == "pending"
     assert (await _fila(db_superuser, confirmado))["inicio"] == BASE
     assert not await _avisos_vencimiento(db_superuser, cliente)
+
+
+# --- altas con Idempotency-Key -------------------------------------------------------------------------------
+
+
+async def test_dos_altas_de_pack_con_la_misma_clave_dejan_un_solo_pack_y_guardan_la_respuesta(
+    dashboard, db_superuser, escenario
+):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    cuerpo = {"end_customer_id": str(a["cliente"]), "service_id": str(a["servicio"]), "total_sessions": 4}
+    h = {**_h(escenario, "owner"), "Idempotency-Key": clave}
+    primera = await http(app).post("/packs", json=cuerpo, headers=h)
+    segunda = await http(app).post("/packs", json=cuerpo, headers=h)
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert segunda.json() == primera.json()
+    assert segunda.headers["Idempotent-Replayed"] == "true"
+    assert (
+        await db_superuser.fetchval("select count(*) from public.booking_packs where tenant_id = $1", a["tenant"]) == 1
+    )
+    guardada = await db_superuser.fetchrow(
+        "select operacion, estado_http, respuesta is not null as con_respuesta from public.claves_idempotencia_panel "
+        "where tenant_id = $1 and clave = $2",
+        a["tenant"],
+        clave,
+    )
+    assert dict(guardada) == {"operacion": "pack", "estado_http": 201, "con_respuesta": True}
+    otro_pedido = await http(app).post("/packs", json={**cuerpo, "total_sessions": 9}, headers=h)
+    assert otro_pedido.status_code == 409 and otro_pedido.json()["detail"]["codigo"] == "clave_reutilizada"
+
+
+async def test_dos_altas_simultaneas_con_la_misma_clave_crean_una_sola_vez(conectar_como, db_superuser, escenario):
+    a = escenario["a"]
+    pool = _PoolDeVarias([await conectar_como("dashboard_service"), await conectar_como("dashboard_service")])
+    app, _, _ = app_con_pool(pool)
+    cliente = http(app)
+    for ronda in range(5):
+        clave = str(uuid.uuid4())
+        cuerpo = {"end_customer_id": str(a["cliente"]), "service_id": str(a["servicio"]), "total_sessions": 2 + ronda}
+        h = {**_h(escenario, "owner"), "Idempotency-Key": clave}
+        respuestas = await asyncio.gather(*(cliente.post("/packs", json=cuerpo, headers=h) for _ in range(2)))
+        assert [r.status_code for r in respuestas] == [201, 201], (ronda, [r.text for r in respuestas])
+        assert respuestas[0].json() == respuestas[1].json()
+        creados = await db_superuser.fetchval(
+            "select count(*) from public.booking_packs where tenant_id = $1 and total_sessions = $2",
+            a["tenant"],
+            2 + ronda,
+        )
+        assert creados == 1, ronda
+
+
+async def test_un_alta_rechazada_no_deja_la_clave_y_el_reintento_funciona(dashboard, db_superuser, escenario):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    h = {**_h(escenario, "owner"), "Idempotency-Key": clave}
+    inexistente = {"end_customer_id": str(uuid.uuid4()), "service_id": str(a["servicio"]), "total_sessions": 1}
+    r = await http(app).post("/packs", json=inexistente, headers=h)
+    assert r.status_code == 404
+    assert (
+        await db_superuser.fetchval("select count(*) from public.claves_idempotencia_panel where clave = $1", clave)
+        == 0
+    )
+    valido = {"end_customer_id": str(a["cliente"]), "service_id": str(a["servicio"]), "total_sessions": 1}
+    assert (await http(app).post("/packs", json=valido, headers=h)).status_code == 201
+
+
+async def test_la_clave_de_un_usuario_no_devuelve_la_respuesta_a_otro_ni_cruza_negocios(
+    dashboard, db_superuser, escenario
+):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    cuerpo = {"end_customer_id": str(a["cliente"]), "service_id": str(a["servicio"]), "total_sessions": 3}
+    como_owner = {**_h(escenario, "owner"), "Idempotency-Key": clave}
+    assert (await http(app).post("/packs", json=cuerpo, headers=como_owner)).status_code == 201
+    # Otro usuario de otro negocio con la misma clave: su propia alta, sin ver la del primero.
+    b = escenario["b"]
+    cuerpo_b = {"end_customer_id": str(b["cliente"]), "service_id": str(b["servicio"]), "total_sessions": 3}
+    como_b = {**_h(escenario, "b_owner"), "Idempotency-Key": clave}
+    r = await http(app).post("/packs", json=cuerpo_b, headers=como_b)
+    assert r.status_code == 201 and "Idempotent-Replayed" not in r.headers
+    assert (
+        await db_superuser.fetchval("select count(*) from public.claves_idempotencia_panel where clave = $1", clave)
+        == 2
+    )
+
+
+async def test_las_claves_vencidas_del_negocio_se_podan_al_dar_otra_alta(dashboard, db_superuser, escenario):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    vieja = str(uuid.uuid4())
+    await db_superuser.execute(
+        "insert into public.claves_idempotencia_panel "
+        "(tenant_id, tenant_user_id, clave, operacion, huella, created_at) "
+        "select $1, id, $2, 'pack', repeat('a', 64), now() - interval '25 hours' from public.tenant_users "
+        "where tenant_id = $1 and is_owner limit 1",
+        a["tenant"],
+        vieja,
+    )
+    cuerpo = {"end_customer_id": str(a["cliente"]), "service_id": str(a["servicio"]), "total_sessions": 1}
+    h = {**_h(escenario, "owner"), "Idempotency-Key": str(uuid.uuid4())}
+    assert (await http(app).post("/packs", json=cuerpo, headers=h)).status_code == 201
+    assert (
+        await db_superuser.fetchval("select count(*) from public.claves_idempotencia_panel where clave = $1", vieja)
+        == 0
+    )

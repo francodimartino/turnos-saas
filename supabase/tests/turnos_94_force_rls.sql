@@ -79,6 +79,7 @@ insert into cruce values
   ('bot_sessions', array['purga'], '{}'),
   ('calendar_conexiones', array['purga'], '{}'),
   ('canales_cliente', array['purga', 'vencimiento'], '{}'),
+  ('claves_idempotencia_panel', array['purga'], '{}'),
   ('claves_reserva_web', array['purga'], '{}'),
   ('codigos_web', array['purga'], '{}'),
   ('end_customers', array['purga', 'vencimiento', 'outbox'], '{}'),

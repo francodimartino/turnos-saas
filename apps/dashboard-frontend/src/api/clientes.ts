@@ -1,4 +1,5 @@
 import { solicitar } from "./cliente";
+import { crearConClave } from "./idempotencia";
 
 import type { Esquemas } from "./tipos";
 
@@ -27,7 +28,7 @@ export function listarClientes(busqueda: string, offset: number): Promise<Listad
 }
 
 export const detalleCliente = (id: string) => solicitar<Cliente>(`/clientes/${encodeURIComponent(id)}`);
-export const crearCliente = (d: DatosCliente) => solicitar<Cliente>("/clientes", { metodo: "POST", cuerpo: d });
+export const crearCliente = (d: DatosCliente) => crearConClave<Cliente>("/clientes", d);
 export const modificarCliente = (id: string, d: Partial<DatosCliente>) =>
   solicitar<Cliente>(`/clientes/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo: d });
 export const anonimizarCliente = (id: string) =>

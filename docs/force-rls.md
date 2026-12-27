@@ -78,6 +78,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | `bot_sessions` | purga |  |
 | `calendar_conexiones` | purga |  |
 | `canales_cliente` | purga, vencimiento |  |
+| `claves_idempotencia_panel` | purga |  |
 | `claves_reserva_web` | purga |  |
 | `codigos_web` | purga |  |
 | `end_customers` | purga, vencimiento, outbox |  |

@@ -47,8 +47,9 @@ from turnos_http import error_http, http_desde_error_auth
 from turnos_observabilidad import contexto_log
 
 from dashboard_backend import gestion_turnos as g
+from dashboard_backend import idempotencia
 from dashboard_backend.avisos_turnos import OpcionesAvisos
-from dashboard_backend.cierre_turnos import CambioConfirmado, cerrar
+from dashboard_backend.cierre_turnos import CambioConfirmado, cerrar, presentar_cambio
 from dashboard_backend.dependencias import (
     ACTOR_TYPE,
     Transaccion,
@@ -60,6 +61,7 @@ from dashboard_backend.dependencias import (
 )
 from dashboard_backend.errores_db import reintentar_transaccion, traducir_errores_db
 from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, CancelacionEnBloque, MoverTurno
+from dashboard_backend.idempotencia import ClaveIdempotencia
 from dashboard_backend.respuestas_turnos import (
     CancelacionEnBloqueOut,
     ListaPacksOut,
@@ -178,14 +180,32 @@ async def crear(
     pool: Pool,
     opciones: Opciones,
     fabrica: Fabrica,
+    clave: ClaveIdempotencia,
 ):
     deps = dependencias_de(request)
-    sesion, cambio = await _transaccional(
-        lambda: deps.abrir_con_permiso(identidad, PERMISO_GESTIONAR),
-        lambda tx: g.crear(tx.conn, tx.sesion.tenant_id, datos),
-        repetir=True,
+
+    async def alta(tx: Transaccion) -> Any:
+        if clave is None:
+            return await g.crear(tx.conn, tx.sesion.tenant_id, datos)
+        pedido = datos.model_dump(mode="json", exclude_unset=True)
+        huella = idempotencia.huella_del_pedido(clave, idempotencia.OPERACION_TURNO, pedido)
+        previa = await idempotencia.reclamar(tx.conn, tx.sesion, clave, idempotencia.OPERACION_TURNO, huella)
+        if previa is not None:
+            return previa
+        cambio = await g.crear(tx.conn, tx.sesion.tenant_id, datos)
+        # Lo que se repite es el turno ya creado: Calendar y el aviso de esta vez no se vuelven a hacer.
+        sin_hacer = presentar_cambio(
+            cambio, cambio.fila["google_calendar_event_id"], {"estado": "no_aplica"}, "no_aplica"
+        )
+        await idempotencia.guardar(tx.conn, tx.sesion, clave, 201, idempotencia.serializar(TurnoCambiadoOut, sin_hacer))
+        return cambio
+
+    sesion, resultado = await _transaccional(
+        lambda: deps.abrir_con_permiso(identidad, PERMISO_GESTIONAR), alta, repetir=True
     )
-    return await _cerrar(pool, opciones, fabrica, sesion, tareas, cambio)
+    if isinstance(resultado, idempotencia.RespuestaGuardada):
+        return idempotencia.respuesta_repetida(resultado)
+    return await _cerrar(pool, opciones, fabrica, sesion, tareas, resultado)
 
 
 @router.post("/turnos/{turno_id}/aprobar", response_model=TurnoCambiadoOut)
@@ -365,9 +385,17 @@ async def listar_los_packs(
 
 
 @router.post("/packs", status_code=201, response_model=PackOut)
-async def asignar_pack(datos: AltaPack, tx: Gestionar) -> Any:
+async def asignar_pack(datos: AltaPack, tx: Gestionar, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            return await g.asignar_pack(tx.conn, tx.sesion.tenant_id, datos)
+            return await idempotencia.ejecutar(
+                tx,
+                clave,
+                idempotencia.OPERACION_PACK,
+                datos.model_dump(mode="json", exclude_unset=True),
+                lambda: g.asignar_pack(tx.conn, tx.sesion.tenant_id, datos),
+                modelo=PackOut,
+                estado_http=201,
+            )
     except g.ErrorTurno as e:
         raise error_http(e.estado, e.codigo, e.texto) from None
