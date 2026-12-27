@@ -272,10 +272,10 @@ describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
   });
 
   it("con Turnstile activo no deja enviar hasta resolver el desafío y manda el token", async () => {
-    let opciones: { callback: (t: string) => void } | null = null;
+    let opciones: { callback: (t: string) => void; action: string } | null = null;
     vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
     window.turnstile = {
-      render: vi.fn((_c: HTMLElement, o: { callback: (t: string) => void }) => {
+      render: vi.fn((_c: HTMLElement, o: { callback: (t: string) => void; action: string }) => {
         opciones = o;
         return "w1";
       }),
@@ -287,6 +287,7 @@ describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
     await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
     expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
     await waitFor(() => expect(opciones).not.toBeNull());
+    expect(opciones!.action).toBe("pedir_codigo");
     opciones!.callback("token-1");
     await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));

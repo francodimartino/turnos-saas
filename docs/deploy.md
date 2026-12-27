@@ -81,7 +81,7 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 | `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cuántos proxies propios hay delante de la app (entero >= 1, por defecto 1). No se usa con `CF-Connecting-IP`. **Lo fija Franco el día del deploy** según la cadena real: con `X-Forwarded-For` detrás de Render solo es 1; si además hay Cloudflare delante, 2. Un valor mayor al real deja entrar IPs falsificadas por el cliente; el defecto 1 es el seguro. Se valida al arrancar | Opcional, no está en el Blueprint | No | dashboard-backend, admin-backend, web-backend |
 | `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG` | Límite de intentos de login por IP (20), de fallos por email (5), de refresh por IP (60) y tamaño de la ventana en segundos (900). Un valor no numérico o menor que 1 se ignora y se usa el defecto | Opcionales, no están en el Blueprint | No | dashboard-backend, admin-backend |
 | `REAUTENTICACION_TOTP_SEG` | Antigüedad máxima, en segundos, del último código TOTP verificado para las acciones críticas: en el admin-backend dar de baja o reactivar un negocio, reenviar la invitación del owner, descartar una limpieza de Calendar y resetear el TOTP del owner (entre 30 y 1800); en el dashboard-backend cambiar la propia contraseña (entre 30 y 43200). 300 por defecto; fuera de rango el servicio no arranca | Opcional, no está en el Blueprint | No | admin-backend, dashboard-backend |
-| `TURNSTILE_SECRET_KEY` | Clave secreta de Cloudflare Turnstile (captcha del login). Vacía = Turnstile apagado. **Se activa en par** con `VITE_TURNSTILE_SITE_KEY` del frontend correspondiente (ver "Frontends"): si el backend tiene la secret y el frontend no tiene la site key, el frontend no manda token y **nadie puede iniciar sesión** | Cloudflare > Turnstile > widget (un widget por frontend; la secret va al backend de ese frontend) | Sí (`sync: false`) | dashboard-backend, admin-backend, web-backend (la de su widget; obligatoria en producción) |
+| `TURNSTILE_SECRET_KEY` | Clave secreta de Cloudflare Turnstile (captcha del login). **Obligatoria en producción** (con `RENDER` definido): vacía o ausente, el servicio no arranca; solo en desarrollo vacía = Turnstile apagado. En producción el backend también exige que el token se haya generado en el dominio de su frontend (`DASHBOARD_ORIGIN`, `ADMIN_ORIGIN`, `WEB_ORIGIN`) y para el formulario correcto: el widget del frontend declara su `action` (`login`, `aceptar_invitacion`, `pedir_codigo`, `denunciar`) y no hace falta configurarla. **Se activa en par** con `VITE_TURNSTILE_SITE_KEY` del frontend correspondiente (ver "Frontends"): si el backend tiene la secret y el frontend no tiene la site key, el frontend no manda token y **nadie puede iniciar sesión** | Cloudflare > Turnstile > widget (un widget por frontend; la secret va al backend de ese frontend) | Sí (`sync: false`) | dashboard-backend, admin-backend, web-backend (la de su widget; obligatoria en producción) |
 | `HTTP_MAX_BODY_BYTES` | Límite de tamaño del body (413 si se supera). Por defecto 1048576 (1 MiB); un valor inválido o <= 0 cae al defecto. El web-backend tiene su propio defecto, de 16384 (ver su sección) y rechaza un valor inválido en lugar de caer al defecto | Opcional, no está en el Blueprint | No | bot, dashboard-backend, admin-backend, web-backend |
 
 Sin las tres variables de Google compartidas (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`) y, en el dashboard-backend, `CALENDAR_OAUTH_STATE_SECRET`, conectar calendarios responde 503 en el dashboard y el paso de calendario de la
@@ -263,6 +263,10 @@ El job solo vence y encola: no envía avisos ni usa credenciales de ningún cana
 
 Vite las incrusta en el bundle **al compilar**: son públicas, nunca llevan secretos, y cambiarlas exige un redeploy.
 Se cargan en Vercel > Settings > Environment Variables (entorno Production).
+
+**Orden: los frontends se publican antes que los backends.** En producción cada backend rechaza un token de Turnstile que no traiga la `action` de su formulario (`login`, `aceptar_invitacion`, `pedir_codigo`, `denunciar`) y el hostname de su frontend. Un frontend viejo no declara la `action`: con el backend nuevo delante nadie podría iniciar sesión ni pedir un código. Un frontend nuevo con un backend viejo no rompe nada (el backend viejo ignora la `action`). Por eso se publica primero el frontend (Vercel) y recién después se despliega el backend (Render); lo mismo vale al revertir: primero el backend, después el frontend.
+
+Fuera de producción (sin `RENDER`) el backend no compara hostname ni `action`: las claves de prueba de Cloudflare no devuelven el dominio ni la `action` del formulario, así que solo se verifica el token.
 
 | Variable | Para qué | De dónde sale |
 |---|---|---|
@@ -485,6 +489,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Perímetro (Cloudflare, requiere dominio propio)**
 
+- [ ] Turnstile: los tres backends (`dashboard-backend`, `admin-backend`, `web-backend`) tienen cargada `TURNSTILE_SECRET_KEY` (obligatoria: sin ella no arrancan) y cada frontend tiene `VITE_TURNSTILE_SITE_KEY` del mismo widget. El widget de Cloudflare permite el dominio del frontend (el backend rechaza un token generado en otro dominio). Probar el login y el pedido de código en producción.
+
 - [ ] El bucket público `logos` existe (ver "Bucket `logos` de Storage"): subir un logo desde el dashboard responde 200.
 - [ ] Los registros de `api.`, `admin-api.`, `reservas-api.` y `bot.` están en modo proxy (nube naranja) y las respuestas
   traen el header `cf-ray`: `curl -sI https://api.<dominio>/health | grep -i cf-ray`. Los de la raíz, `app.` y `admin.`
@@ -521,6 +527,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Frontends (Vercel)**
 
+- [ ] Los tres frontends se publicaron **antes** de desplegar los backends (ver "Frontends (Vercel)": el backend de producción exige la `action` y el hostname del widget).
 - [ ] Headers verificados con curl sobre el dominio real: `curl -sI https://app.<dominio>/` y
   `curl -sI https://admin.<dominio>/` traen `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y
   `Content-Security-Policy`.
@@ -763,6 +770,7 @@ se rota de inmediato sin esperar al calendario.
 
 ## Desplegar y revertir
 
+- **Orden entre frontends y backends:** primero Vercel, después Render (ver "Frontends (Vercel)").
 - **Desplegar una versión:** merge a `main` (PR con CI en verde) y, recién después, deploy manual: Render > servicio >
   Manual Deploy > "Deploy latest commit" (o `render deploys create <service-id>`); Vercel: `vercel deploy --prod` o
   Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Un cambio de `purge_tenant_data` y el

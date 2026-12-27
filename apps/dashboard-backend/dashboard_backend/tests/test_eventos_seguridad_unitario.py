@@ -63,7 +63,7 @@ def _config_con_limites(por_ip=100, por_email=100):
 
 def _turnstile(exito=True, estado=200):
     def atender(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(estado, json={"success": exito})
+        return httpx.Response(estado, json={"success": exito, "action": "login"})
 
     return VerificadorTurnstile("turnstile-" + secrets.token_urlsafe(8), transport=httpx.MockTransport(atender))
 
@@ -744,7 +744,12 @@ def test_la_config_exige_la_clave_de_los_eventos_en_produccion_y_su_largo_minimo
     from dashboard_backend.config import Config
     from dashboard_backend.tests.test_sesion_duracion_unitario import _ENTORNO
 
-    produccion = {**_ENTORNO, "RENDER": "true", "SESION_ACTIVIDAD_CLAVE": secrets.token_urlsafe(32)}
+    produccion = {
+        **_ENTORNO,
+        "RENDER": "true",
+        "TURNSTILE_SECRET_KEY": "0x-prueba",
+        "SESION_ACTIVIDAD_CLAVE": secrets.token_urlsafe(32),
+    }
     with pytest.raises(ConfigInvalida, match="DASHBOARD_CLAVE_HMAC"):
         Config.desde_entorno(produccion)
     with pytest.raises(ConfigInvalida, match="DASHBOARD_CLAVE_HMAC"):
