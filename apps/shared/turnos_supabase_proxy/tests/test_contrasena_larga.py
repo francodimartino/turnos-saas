@@ -47,7 +47,7 @@ async def test_todas_las_vias_mandan_la_misma_forma_reducida(operacion):
     elif operacion == "cambiar":
         await cliente.cambiar_contrasena("a-1", larga)
     else:
-        await cliente.aceptar_invitacion("h-1", larga)
+        await cliente.aceptar_invitacion("token-hash-de-prueba", larga)
     enviadas = [c.get("password") for c in cuerpos if "password" in c]
     assert enviadas == [para_gotrue(larga)]
     assert larga not in json.dumps(cuerpos)

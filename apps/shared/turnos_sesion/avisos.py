@@ -55,7 +55,7 @@ async def enviar_aviso(correo: Any, destino: str, tipo: str) -> bool:
             clave_idempotencia=f"aviso-{tipo}-{uuid.uuid4()}",
         )
     except ErrorEmail as e:
-        _log.warning("aviso_seguridad_no_enviado", extra={"tipo": tipo, "estado": e.estado_http})
+        _log.warning("aviso_seguridad_no_enviado", extra={"codigo_error": tipo, "estado": e.estado_http})
         return False
     return True
 
@@ -64,11 +64,11 @@ async def avisar_al_titular(correo: Any, cliente_auth: Any, access_token: str, t
     """Avisa al email de la cuenta dueña del token. Sin cliente de email, sin dirección o con el proveedor caído, deja
     el motivo en el log y devuelve `False`."""
     if correo is None:
-        _log.warning("aviso_seguridad_sin_cliente_de_email", extra={"tipo": tipo})
+        _log.warning("aviso_seguridad_sin_cliente_de_email", extra={"codigo_error": tipo})
         return False
     try:
         destino = await cliente_auth.email_de_la_cuenta(access_token)
     except ErrorSupabaseAuth:
-        _log.warning("aviso_seguridad_sin_direccion", extra={"tipo": tipo})
+        _log.warning("aviso_seguridad_sin_direccion", extra={"codigo_error": tipo})
         return False
     return await enviar_aviso(correo, destino, tipo)
