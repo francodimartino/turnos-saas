@@ -148,8 +148,9 @@ jobs:
       - name: Instalar como en Render (pip install . en un virtualenv limpio)
         run: |
           python -m venv "$RUNNER_TEMP/venv-render"
+          "$RUNNER_TEMP/venv-render/bin/pip" install -r requirements-build.lock
           "$RUNNER_TEMP/venv-render/bin/pip" install -r requirements.lock
-          "$RUNNER_TEMP/venv-render/bin/pip" install --no-deps .
+          "$RUNNER_TEMP/venv-render/bin/pip" install --no-deps --no-build-isolation .
           # Desde otro directorio, para no importar el código del repo: solo lo que instaló pip.
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/venv-render/bin/python" -c "

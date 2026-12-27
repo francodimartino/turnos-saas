@@ -28,7 +28,7 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 | `turnos-job-purga` | cron, Starter, `0 6 * * *` (06:00 UTC = 03:00 Argentina) | `python -m jobs_purga` | `purge_job` | `PURGE_DATABASE_URL` |
 | `turnos-job-vencimiento` | cron, Starter, `*/15 * * * *` | `python -m jobs_vencimiento` | `scheduler_job` | `SCHEDULER_DATABASE_URL` |
 
-Build de todos: `pip install -r requirements.lock && pip install --no-deps .` (primero las dependencias exactas del lock, después los paquetes locales sin resolver nada de nuevo). Los web
+Build de todos: `pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .` (primero el backend de build, `setuptools`, fijado con hash en `requirements-build.lock`; después las dependencias exactas del lock; al final los paquetes locales sin resolver nada de nuevo: `--no-build-isolation` evita que pip baje de PyPI, sin hash, un `setuptools` suelto para un entorno de build aparte). Los web
 services exponen `GET /health` (200 solo si hay conexión a la base; el bot además comprueba que el rol sea
 `bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. La respuesta trae `estado` y `commit`: el SHA del deploy, que sale de
 `RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia`: Render no tiene São Paulo (donde está
@@ -605,7 +605,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Backup externo**
 
-- [ ] El workflow "Backup externo" está hoy **deshabilitado**. Secrets `BACKUP_*` cargados, workflow habilitado
+- [ ] El workflow "Backup externo" está hoy **deshabilitado**. Environment `backup` creado (solo `main`), rol `backup_dump` creado, secrets `BACKUP_*` cargados en el environment, workflow habilitado
   (`gh workflow enable "Backup externo"`), regla de ciclo de vida de 30 días activa en el bucket de R2 y una corrida
   manual en verde con su objeto cifrado en el bucket (ver "Backup externo"). Restauración de prueba hecha. Todo esto
   **antes de abrir a clientes**.
@@ -713,8 +713,8 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
 16. **Backup externo (antes de abrir a clientes).** El workflow "Backup externo" está deshabilitado hasta este paso. Hacer el
-    alta de la sección "Backup externo" (bucket de R2, claves de age, regla de 30 días), cargar los secrets `BACKUP_*`
-    con `gh secret set`, habilitarlo con `gh workflow enable "Backup externo"`, correrlo a mano (Actions > Backup
+    alta de la sección "Backup externo" (bucket de R2, claves de age, regla de 30 días), crear el environment `backup` y el rol `backup_dump`, cargar los secrets `BACKUP_*`
+    en el environment con `gh secret set --env backup`, habilitarlo con `gh workflow enable "Backup externo"`, correrlo a mano (Actions > Backup
     externo > Run workflow) y comprobar que termina en verde y que hay un objeto cifrado en el bucket. No se abre a
     clientes sin esta copia comprobada.
 
@@ -806,19 +806,57 @@ Supabase. El dump nunca toca el disco sin cifrar y no se guarda como artefacto d
 de `tenant_integrations` no deben salir de Supabase ni quedar en otro lado). Tras restaurar en una base nueva, las
 credenciales de integraciones se vuelven a cargar y la clave HMAC se regenera con `scripts/setup_proyecto.py`.
 
-### Secrets del repo (nombres; los valores los carga quien administra el repo)
+### Secrets del environment `backup` (nombres; los valores los carga quien administra el repo)
+
+Los seis secrets viven en un **environment** de GitHub llamado `backup`, no entre los secrets del repositorio: un
+secret de repositorio lo puede leer cualquier workflow de cualquier rama (con el repo público, un paso agregado en una
+rama que lo imprima codificado lo expone), mientras que los de un environment con restricción de ramas solo los recibe
+una corrida de `main`. El job de `backup.yml` declara `environment: backup`; `.github/scripts/politica_workflows.py`
+(corrido por el CI) falla si otro workflow menciona `secrets.BACKUP_*` o si un job los usa sin ese environment.
 
 | Secret | Qué es |
 |---|---|
-| `BACKUP_DATABASE_URL` | Conexión a la base para el dump: pooler de Supabase en **modo sesión** (puerto 5432, usuario `postgres.<ref>`; los runners de GitHub no tienen IPv6, así que la conexión directa no sirve). Conviene un rol de solo lectura con acceso a todas las tablas de `public`, o `postgres` si no hay otro. No usar el pooler en modo transacción (6543): `pg_dump` falla ahí |
+| `BACKUP_DATABASE_URL` | Conexión a la base para el dump con el rol propio `backup_dump` (ver "Rol de dump"): pooler de Supabase en **modo sesión** (puerto 5432, usuario `backup_dump.<ref>`; los runners de GitHub no tienen IPv6, así que la conexión directa no sirve). **Nunca `postgres`**. No usar el pooler en modo transacción (6543): `pg_dump` falla ahí |
 | `BACKUP_AGE_PUBLIC_KEY` | Clave **pública** de age (`age1...`). La privada la guarda solo quien restaura, fuera del repo y de GitHub; el script rechaza cualquier valor que no empiece con `age1` |
 | `BACKUP_BUCKET` | Nombre del bucket de R2 |
 | `BACKUP_ENDPOINT` | Endpoint S3 de la cuenta: `https://<id-de-cuenta>.r2.cloudflarestorage.com` |
 | `BACKUP_ACCESS_KEY_ID` | Id de la clave de API de R2 |
 | `BACKUP_SECRET_ACCESS_KEY` | Secreto de la clave de API de R2 |
 
-Cada secret se carga en una terminal aparte con `gh secret set NOMBRE`, que pide el valor sin dejarlo en el historial
-(nunca pegarlo en un chat ni pasarlo como argumento).
+Cada secret se carga en una terminal aparte con `gh secret set NOMBRE --env backup`, que pide el valor sin dejarlo en el
+historial (nunca pegarlo en un chat ni pasarlo como argumento). Sin `--env backup` el secret quedaría a nivel
+repositorio, que es justo lo que se evita.
+
+### Environment `backup` y rol de dump (una sola vez, el día del deploy)
+
+Lo hace quien administra el repo y la base; el repo ya trae el workflow listo y no crea ni modifica nada de esto solo.
+
+1. **Environment**: GitHub > Settings > Environments > New environment > `backup`. En "Deployment branches and tags"
+   elegir **Selected branches and tags** y agregar solo `main`. Opcional: "Required reviewers" con quien administra el
+   repo, para que cada corrida (también la nocturna) espere una aprobación; si se activa, la corrida programada queda
+   pendiente hasta que se apruebe. Verificar con `gh api repos/<dueño>/<repo>/environments/backup` que
+   `deployment_branch_policy.custom_branch_policies` es `true` y que la única regla es `main`.
+2. **Rol de dump** (Supabase > SQL Editor, con el rol `postgres`). Contraseña larga y al azar generada en un gestor de
+   contraseñas y pegada directo en el editor; nunca en un chat:
+
+```sql
+create role backup_dump login password '<contraseña-larga-al-azar>';
+grant usage on schema public to backup_dump;
+grant select on all tables in schema public to backup_dump;
+grant select on all sequences in schema public to backup_dump;
+alter default privileges in schema public grant select on tables to backup_dump;
+alter default privileges in schema public grant select on sequences to backup_dump;
+```
+
+   Sin acceso a `vault` (el dump ya lo excluye), sin `BYPASSRLS` ni ser miembro de otro rol. Si `pg_dump` falla por
+   RLS (una política que filtra filas para este rol), el dump saldría incompleto sin avisar: en ese caso se agrega
+   `alter role backup_dump bypassrls;` y solo eso. Comprobar en la primera corrida que el dump trae las filas esperadas
+   (restauración de prueba, paso 7 del alta).
+3. Si alguna vez se cargó la contraseña de `postgres` como `BACKUP_DATABASE_URL`, **rotar la contraseña de `postgres`** en
+   Supabase y borrar el secret viejo del repositorio (`gh secret delete BACKUP_DATABASE_URL`).
+4. Cargar los seis secrets en el environment (`gh secret set NOMBRE --env backup`) y comprobar con
+   `gh secret list --env backup` que están los seis y con `gh secret list` que **no** queda ninguno `BACKUP_*` a nivel
+   repositorio.
 
 ### Alta (una sola vez, el día del deploy)
 
@@ -828,7 +866,7 @@ Cada secret se carga en una terminal aparte con `gh secret set NOMBRE`, que pide
 3. Generar el par de claves de age en una máquina de confianza: `age-keygen -o clave-backup.txt`. Imprime la clave
    pública (`age1...`). Guardar `clave-backup.txt` (la privada) en un gestor de contraseñas y en una copia offline;
    **sin ella los backups no se pueden abrir**, y no debe estar nunca en el repo ni en GitHub.
-4. Cargar los seis secrets de la tabla con `gh secret set`.
+4. Cargar los seis secrets de la tabla en el environment `backup` con `gh secret set NOMBRE --env backup` (ver "Environment `backup` y rol de dump").
    Habilitar el workflow, que hoy está deshabilitado: `gh workflow enable "Backup externo"`.
 5. **Retención de 30 días**: el workflow no borra nada (así el token del bucket no necesita permiso de borrado). La
    retención la aplica el bucket: R2 > bucket > Settings > Object lifecycle rules > agregar regla "Delete uploaded
@@ -876,7 +914,7 @@ trabajo tienen que terminar con código 0. Necesita Supabase local levantado (`s
 instaladas.
 
 - **En el CI** (job `Tests de integración Python (Supabase local)`, Python 3.12): el job instala el proyecto con
-  `pip install -r requirements.lock` y `pip install --no-deps .` (sin `-e`, igual que el `buildCommand` de Render) en un virtualenv limpio, comprueba desde otro
+  `pip install -r requirements-build.lock`, `pip install -r requirements.lock` y `pip install --no-deps --no-build-isolation .` (sin `-e`, igual que el `buildCommand` de Render) en un virtualenv limpio, comprueba desde otro
   directorio que se puedan importar los módulos de arranque de los servicios y los jobs, sus paquetes compartidos y todos los `platform_*`, y corre el script con el
   intérprete de ese virtualenv. Se eligió el CI porque la máquina local tiene Python 3.10 (el proyecto pide 3.11+) y
   `pip install .` solo se puede probar con una versión soportada.
@@ -893,8 +931,12 @@ Hay dos locks, ambos con `==` y hashes, para Python 3.12 en Linux (lo que usan R
 `render.yaml`, y el CI):
 
 - `requirements.lock`: solo runtime (`[project].dependencies` y sus transitivas). Es lo que instala Render
-  (`pip install -r requirements.lock && pip install --no-deps .`); producción no lleva pytest, ruff ni otras
+  (`pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .`); producción no lleva pytest, ruff ni otras
   herramientas de desarrollo. El paso "Instalar como en Render" del CI instala solo este archivo.
+- `requirements-build.lock`: solo el backend de build (`setuptools`), con hash. Render y el paso "Instalar como en Render"
+  del CI lo instalan antes que el de runtime y construyen con `--no-build-isolation`, así que el build no baja nada de
+  PyPI sin hash. Se actualiza a mano (versión y hashes del wheel y del sdist: `pip download setuptools==X --no-deps` y
+  `pip hash <archivo>`); la versión tiene que cumplir el `requires` de `[build-system]` en `pyproject.toml`.
 - `requirements-dev.lock`: runtime + dev (`[project.optional-dependencies].dev`). Se genera con `-c requirements.lock`,
   así que las versiones de runtime son idénticas a las de producción. Lo instalan los jobs de Python del CI y el
   desarrollo local (`pip install -r requirements-dev.lock && pip install --no-deps -e .`).
