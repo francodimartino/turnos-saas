@@ -3,6 +3,13 @@
 begin;
 select plan(11);
 
+-- el rol de la prueba tiene que poder asumir dashboard_service (como en turnos_107)
+do $$
+begin
+  execute 'grant dashboard_service to current_user with inherit false, set true';
+end
+$$;
+
 select has_function('public', 'cuenta_tiene_otro_negocio', array['uuid', 'uuid'], 'la función existe');  -- 1
 select is((select prosecdef from pg_proc where oid = 'public.cuenta_tiene_otro_negocio(uuid, uuid)'::regprocedure),
   true, 'es SECURITY DEFINER');  -- 2
@@ -42,7 +49,7 @@ select is(public.cuenta_tiene_otro_negocio('00000000-0000-0000-0000-0000000080c1
 reset role;
 select is(
   (select count(*) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()),
-  1::bigint, 'toma un lock de transacción por cuenta');  -- 11
+  2::bigint, 'toma un lock de transacción por cada cuenta consultada (dos cuentas distintas)');  -- 11
 
 select * from finish();
 rollback;
