@@ -375,7 +375,9 @@ class SincronizadorCalendario:
         comprobar se toma como perdido: es el lado seguro (no se toca nada de la nueva dueña) y la fila, si seguía
         siendo nuestra, la retoma el reclamo al vencer el arriendo."""
         try:
-            return bool(await asyncio.wait_for(base.fetchval(_SQL_RECLAMO_VIGENTE, outbox, reclamo), self._plazo_registro))
+            return bool(
+                await asyncio.wait_for(base.fetchval(_SQL_RECLAMO_VIGENTE, outbox, reclamo), self._plazo_registro)
+            )
         except Exception as error:  # noqa: BLE001 - base caída o plazo: no se sabe, se asume perdido
             log.warning("reclamo_sin_comprobar", extra={"outbox_id": str(outbox), "error": type(error).__name__})
             return False
@@ -405,7 +407,7 @@ class SincronizadorCalendario:
                     )
                     log.warning("evento_huerfano_retirado", extra={"outbox_id": str(outbox)})
                 except (FalloCalendario, ErrorConexionEliminada):
-                    # la fila no es nuestra: no se puede dejar el fallo registrado; la nueva dueña lo limpia al procesarla
+                    # la fila no es nuestra: no queda fallo registrado; la nueva dueña lo limpia al procesarla
                     log.warning("evento_huerfano_sin_retirar", extra={"outbox_id": str(outbox)})
         log.warning("reclamo_perdido_al_guardar", extra={"outbox_id": str(outbox)})
         return ResultadoCalendario("reclamo_perdido", turno.evento_id), turno.evento_id, False

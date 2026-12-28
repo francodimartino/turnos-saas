@@ -592,8 +592,8 @@ class ProcesadorOutbox:
         return SalidaFila("fallo" if cerrada else "cerrada", fallo.motivo, [canal])
 
     async def _reclamo_vigente(self, fila: Any) -> bool:
-        """Si la fila sigue siendo de esta instancia (`calendar_reclamo_vigente`). Si no se puede saber, `True`: se sigue
-        como antes de consultar."""
+        """Si la fila sigue siendo de esta instancia (`calendar_reclamo_vigente`). Si no se puede saber, `True`: se
+        sigue como antes de consultar."""
         try:
             async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
                 return bool(

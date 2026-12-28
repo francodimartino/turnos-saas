@@ -500,8 +500,8 @@ async def test_dos_instancias_con_la_misma_fila_dejan_un_solo_evento():
     g.demora = 0.02
     a, b = _procesador(m, g), _procesador(m, g)
     salidas = await asyncio.gather(_procesar(a, f), _procesar(b, f))
-    tipos = [s.tipo for s in salidas]
-    assert "enviada" in tipos and set(tipos) <= {"enviada", "cerrada"}  # la que llega tarde ya no encuentra la fila abierta
+    tipos = [s.tipo for s in salidas]  # la que llega tarde ya no encuentra la fila abierta
+    assert "enviada" in tipos and set(tipos) <= {"enviada", "cerrada"}
     assert g.creados == 1 and list(g.eventos) == [id_evento_de_turno(t["booking_id"])]
     assert t["evento_id"] == id_evento_de_turno(t["booking_id"])
 
@@ -1015,7 +1015,8 @@ async def test_si_la_nueva_duena_ya_cerro_la_fila_la_vencida_no_borra_su_evento(
     assert salida.tipo == "cerrada"
     assert f["id"] in m.filas_cerradas
     assert "DELETE" not in g.metodos()
-    assert list(g.eventos) == [id_evento_de_turno(t["booking_id"])] and t["evento_id"] == id_evento_de_turno(t["booking_id"])
+    esperado = id_evento_de_turno(t["booking_id"])
+    assert list(g.eventos) == [esperado] and t["evento_id"] == esperado
 
 
 async def test_si_no_se_puede_comprobar_el_reclamo_la_instancia_no_toca_google():
