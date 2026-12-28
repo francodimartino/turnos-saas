@@ -35,10 +35,10 @@ BUENA = "Aa1!" + secrets.token_urlsafe(12)
     "password",
     [
         "corta1A!",
-        "todo-en-minusculas-123!",
-        "SIN-MINUSCULAS-123!",
-        "SinNumeros-ni-nada!",
-        "SinSimbolos1234Abc",
+        "123456789012",
+        "passwordpassword",
+        "qwertyuiopasdfghjkl",
+        "Password-Password-1",
         "á" * 40,
     ],
 )

@@ -4,8 +4,8 @@ Ningún endpoint toma `tenant_id`, `is_owner` ni `aal` del body: los modelos sol
 resto se ignora) y la identidad sale del token que emitió Supabase, verificado con `platform_auth`.
 
   POST /auth/login           email + password -> cookies de sesión; indica el siguiente paso (MFA)
-  POST /auth/mfa/enrolar     alta de un factor TOTP (sesión aal1; si ya hay un factor verificado exige aal2,
-                             403 `mfa_ya_configurada`)
+  POST /auth/mfa/enrolar     alta de un factor TOTP (sesión aal1; si ya hay un factor verificado exige aal2
+                             con un TOTP reciente, 403 `reautenticacion_requerida`; avisa por email)
   POST /auth/mfa/verificar   código TOTP -> sesión aal2 (reemplaza las cookies)
   POST /auth/refrescar       renueva las cookies con el refresh token
   POST /auth/logout          cierra la sesión y borra las cookies
@@ -35,6 +35,7 @@ solo el audit.
 
 import logging
 import math
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
@@ -65,9 +66,15 @@ from turnos_supabase_proxy import (
     TokensSesion,
 )
 
-from . import eventos
+from . import avisos, eventos
 from .cookies import CookiesSesion, respuesta_sesion_vencida
 from .dependencias import dependencias_de
+from .reautenticacion import (
+    CODIGO_REAUTENTICACION_REQUERIDA,
+    REAUTENTICACION_TOTP_DEFECTO_SEG,
+    ReautenticacionRequerida,
+    exigir_totp_reciente,
+)
 from .respuestas_auth import EnrolarMFAOut, MFAVerificadaOut, RefrescoOut, SesionOut, SiguientePasoOut
 
 _log = logging.getLogger("turnos_sesion.auth")
@@ -325,6 +332,21 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     return cuerpo
 
 
+def _exigir_totp_reciente(request: Request, sesion: Any) -> None:
+    """Agregar un factor desde una sesión que ya es `aal2` pide un código TOTP reciente: una sesión robada que dura
+    horas no alcanza para dejarle al atacante su propio autenticador (403 `reautenticacion_requerida`)."""
+    config = getattr(request.app.state, "config", None)
+    reloj = getattr(config, "reloj_sesion", time.time)
+    ventana = getattr(config, "reautenticacion_totp_seg", REAUTENTICACION_TOTP_DEFECTO_SEG)
+    try:
+        exigir_totp_reciente(sesion.identidad, ahora=reloj(), ventana_seg=ventana)
+    except ReautenticacionRequerida as e:
+        _log.warning("reautenticacion_requerida", extra={"ruta": "/auth/mfa/enrolar"})
+        raise HTTPException(
+            status_code=403, detail={"codigo": CODIGO_REAUTENTICACION_REQUERIDA, "mensaje": str(e)}
+        ) from None
+
+
 @router.post("/mfa/enrolar", response_model=EnrolarMFAOut)
 async def enrolar_mfa(
     request: Request, respuesta: Response, sesion_mfa: Annotated[Any, Depends(_sesion_enrollment)]
@@ -335,8 +357,13 @@ async def enrolar_mfa(
     # aal2; si no, quien robó una sesión aal1 enrolaría su propio TOTP. Si la consulta falla, se rechaza.
     if sesion_mfa.aal != "aal2" and await s.cliente.factores_verificados(acceso):
         raise MFAYaConfigurada()
+    if sesion_mfa.aal == "aal2":
+        _exigir_totp_reciente(request, sesion_mfa)
     e = await s.cliente.enrolar_totp(acceso, s.nombre_totp)
     await s.auditar(AUDIT_MFA_ENROLADO, sesion_mfa, None)
+    await avisos.avisar_al_titular(
+        getattr(request.app.state, "cliente_email", None), s.cliente, acceso, avisos.FACTOR_AGREGADO
+    )
     respuesta.headers["Cache-Control"] = "no-store"
     return {"factor_id": e.factor_id, "qr_code": e.qr_code, "secret": e.secret, "uri": e.uri}
 
@@ -365,13 +392,17 @@ async def verificar_mfa(
     return {"siguiente_paso": "listo", "expira_en": tokens.expires_in}
 
 
-async def _invalidar_sesion(s: ServiciosAuth, refresco: str) -> None:
+async def _invalidar_sesion(request: Request, s: ServiciosAuth, refresco: str) -> None:
     """Cierra en Supabase la sesión de un refresh token que ya no debe valer. De mejor esfuerzo: nunca lanza."""
     try:
         tokens = await s.cliente.refrescar(refresco)
     except ErrorSupabaseAuth:
         return
     await s.cliente.cerrar_sesion(tokens.access_token)
+    # Es la misma sesión que la del access que ya había salido: sus tokens también dejan de valer.
+    identidad = identidad_del_ingreso(request, tokens)
+    if identidad is not None:
+        s.verificador.revocar(identidad)
 
 
 @router.post("/refrescar", response_model=RefrescoOut)
@@ -385,7 +416,7 @@ async def refrescar(request: Request, respuesta: Response) -> Any:
     if motivo is not None:
         # Venció por inactividad o por el máximo (o la marca es ilegible): se invalida y se vuelve al login.
         _log.info("sesion_vencida", extra={"motivo": motivo})
-        await _invalidar_sesion(s, refresco)
+        await _invalidar_sesion(request, s, refresco)
         return respuesta_sesion_vencida(s.cookies)
     try:
         tokens = await s.cliente.refrescar(refresco)
@@ -411,13 +442,27 @@ async def logout(request: Request) -> Response:
             acceso = extraer_bearer(request.headers["authorization"])
         except ErrorAuth:
             acceso = None
+    cerrada = False
     if acceso:
         # JWKS caído: la sesión se cierra igual y se omite solo el audit. Token vencido o inválido: no hay identidad
         # confiable que auditar.
         hay, quien = _identidad_para_audit(s, AUDIT_LOGOUT, acceso)
-        await s.cliente.cerrar_sesion(acceso)
+        # Un token vencido o inválido no cierra nada en Supabase, y con el JWKS caído no se sabe si servía: en los dos
+        # casos (`quien is None`) se sigue con el refresh.
+        cerrada = quien is not None
+        if cerrada or not hay:
+            # Si Supabase no pudo cerrarla (500, 429, red), el refresh sigue vivo: se prueba con él más abajo.
+            cerrada = await s.cliente.cerrar_sesion(acceso) and cerrada
+        if quien is not None:
+            # El access token que ya salió sigue siendo un JWT válido hasta su `exp`: se recuerda la sesión cerrada.
+            s.verificador.revocar(quien)
         if hay and quien is not None:
             await s.auditar(AUDIT_LOGOUT, quien, None)
+    refresco = request.cookies.get(s.cookies.refresco)
+    if refresco and not cerrada:
+        # El access ya venció (dura menos que el refresh) o no vino: sin él Supabase no cierra la sesión, así que se
+        # canjea el refresh por un access nuevo solo para cerrarla. Si no, el refresh quedaría vivo tras el logout.
+        await _invalidar_sesion(request, s, refresco)
     salida = Response(status_code=204)
     s.cookies.borrar(salida)
     return salida

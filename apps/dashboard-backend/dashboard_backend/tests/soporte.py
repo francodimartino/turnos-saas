@@ -37,6 +37,7 @@ def token(
     exp=600,
     totp_hace=None,
     amr=None,
+    session_id=None,
 ):
     """JWT firmado. `totp_hace` son los segundos desde el último código TOTP verificado (`None`: sin marca) y `amr`
     reemplaza el claim entero (para probar formas raras)."""
@@ -57,6 +58,8 @@ def token(
         claims["has_mfa"] = has_mfa
     if amr is not None:
         claims["amr"] = amr
+    if session_id is not None:
+        claims["session_id"] = str(session_id)
     return jwt.encode(claims, SECRETO, algorithm="HS256")
 
 
@@ -68,6 +71,7 @@ class ConnFalsa(TransaccionPorExecute):
         self.estado_tenant = {"status": "active", "is_owner": False, "is_active": True}
         self.estado_staff = {"is_owner": False, "is_active": True, "tiene": True}
         self.ping_falla = False
+        self.nombre_negocio = "Negocio de prueba"
         self.auditoria: list[tuple] = []
         self.permisos_staff: list[str] = []
         self.catalogo_permisos = [
@@ -100,6 +104,8 @@ class ConnFalsa(TransaccionPorExecute):
         return []
 
     async def fetchval(self, sql, *args):
+        if "select name from public.tenants" in sql:
+            return self.nombre_negocio
         if "cuenta_tiene_otro_negocio" in sql:  # rechazo transitorio del alta: no está en otro negocio
             return False
         if "write_audit_log" in sql:
@@ -132,7 +138,7 @@ def sesion_json(access=None, refresh=None, expires_in=3600, factores=()):
         "refresh_token": refresh or "refresco-" + secrets.token_urlsafe(12),
         "token_type": "bearer",
         "expires_in": expires_in,
-        "user": {"id": str(uuid.uuid4()), "factors": [dict(f) for f in factores]},
+        "user": {"id": str(uuid.uuid4()), "email": "persona@ejemplo.test", "factors": [dict(f) for f in factores]},
     }
 
 
@@ -141,7 +147,8 @@ class SupabaseSimulado:
 
     def __init__(self):
         self.llamadas: list[httpx.Request] = []
-        self.rutas: dict[tuple[str, str], object] = {}
+        # La cuenta que dice ser el access token (la usa el alta por invitación para rechazar contraseñas con el email).
+        self.rutas: dict[tuple[str, str], object] = {("GET", "/auth/v1/user"): (200, {"email": "persona@ejemplo.test"})}
         self.cliente_http = httpx.AsyncClient(transport=httpx.MockTransport(self._atender))
 
     def responder(self, metodo: str, ruta: str, estado: int = 200, cuerpo=None):

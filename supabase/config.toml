@@ -26,7 +26,8 @@ jwt_expiry = 3600
 enable_signup = false
 # Política de contraseñas (la de Auth hosteado se configura en el panel del proveedor; ver ARCHITECTURE.md).
 minimum_password_length = 12
-password_requirements = "lower_upper_letters_digits_symbols"
+# Sin reglas de composición (mayúsculas, dígitos, símbolos): cuenta el largo y la lista de contraseñas comunes.
+password_requirements = ""
 # Rotación de refresh tokens: cada uso emite uno nuevo; el anterior tolera reuso solo 10 s (carreras de red).
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10

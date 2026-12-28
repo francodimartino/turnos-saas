@@ -388,11 +388,15 @@ class _Cliente:
 
     async def cerrar_sesion(self, acceso):
         self.cerradas.append(acceso)
+        return True
 
 
 class _Verificador:
     def verificar(self, token):
         return IdentidadJWT(user_id=uuid.uuid4(), tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2")
+
+    def revocar(self, identidad):
+        pass
 
 
 def _app_auth(reloj: Reloj):

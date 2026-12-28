@@ -27,6 +27,7 @@ import jwt
 from platform_auth.errores import ConfigJWTInvalida, NoAutenticado
 from platform_auth.identidad import IdentidadJWT
 from platform_auth.jwks import ProveedorJWKS
+from platform_auth.sesiones_revocadas import SesionesRevocadas
 
 _SIMETRICOS = frozenset({"HS256", "HS384", "HS512"})
 _ASIMETRICOS = frozenset({"ES256", "ES384", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "EdDSA"})
@@ -50,6 +51,22 @@ def _uuid_o_none(valor: Any) -> uuid.UUID | None:
         return uuid.UUID(str(valor))
     except ValueError:
         raise NoAutenticado() from None
+
+
+def _uuid_tolerante(valor: Any) -> uuid.UUID | None:
+    """Un UUID si el claim lo es; si no, None (un `session_id` ilegible no invalida un token con firma válida)."""
+    if not isinstance(valor, str):
+        return None
+    try:
+        return uuid.UUID(valor)
+    except ValueError:
+        return None
+
+
+def _numero_finito(valor: Any) -> float | None:
+    if isinstance(valor, bool) or not isinstance(valor, int | float) or not math.isfinite(valor):
+        return None
+    return float(valor)
 
 
 def _ultimo_totp(amr: Any) -> float | None:
@@ -98,6 +115,7 @@ class VerificadorJWT:
         self.algoritmos = algoritmos
         self.audiencia = audiencia
         self.emisor = emisor or None
+        self.sesiones_revocadas = SesionesRevocadas()
         self._secreto = secreto
         self._proveedor = proveedor_clave
 
@@ -146,6 +164,11 @@ class VerificadorJWT:
             return self._secreto
         return self._proveedor.get_signing_key_from_jwt(token).key
 
+    def revocar(self, identidad: IdentidadJWT) -> None:
+        """Anota la sesión de esta identidad como cerrada: sus tokens dejan de valer, aunque no hayan vencido."""
+        if identidad.session_id is not None and identidad.expira_en is not None:
+            self.sesiones_revocadas.revocar(identidad.session_id, identidad.expira_en)
+
     def verificar(self, token: str) -> IdentidadJWT:
         """Devuelve la identidad del token o lanza `NoAutenticado` (401). Nunca otra excepción por un token malo."""
         try:
@@ -168,6 +191,9 @@ class VerificadorJWT:
         if user_id is None:
             raise NoAutenticado()
         aal = claims.get("aal")
+        session_id = _uuid_tolerante(claims.get("session_id"))
+        if session_id is not None and self.sesiones_revocadas.esta_revocada(session_id):
+            raise NoAutenticado()
         return IdentidadJWT(
             user_id=user_id,
             tenant_id=_uuid_o_none(claims.get("tenant_id")),
@@ -176,5 +202,7 @@ class VerificadorJWT:
             is_platform_admin=claims.get("is_platform_admin") is True,
             aal=aal if isinstance(aal, str) else None,
             totp_en=_ultimo_totp(claims.get("amr")),
+            session_id=session_id,
+            expira_en=_numero_finito(claims.get("exp")),
             has_mfa=claims.get("has_mfa") is True,
         )
