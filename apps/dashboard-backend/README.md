@@ -161,7 +161,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
   (`<tenant_id>/logo-<id>.<ext>`), así que ninguna operación borra lo que otra guardó; tras el COMMIT se borra el
   objeto reemplazado y lo viejo que no sea el `logo_ruta` vigente (con una gracia de 5 minutos). `DELETE` quita primero
   la clave y después borra el objeto: la ruta nunca apunta a algo inexistente y un fallo deja a lo sumo un huérfano en
-  el log. Tipo inválido: 422 `logo_tipo_invalido`; más de 1 MB: 413; Storage caído, sin respuesta o sin configurar: 503
+  el log. Tipo inválido: 422 `logo_tipo_invalido`; imagen corrupta, con datos después de su fin o de más de 4096 x 4096 px: 422 `logo_invalido` (lo que se guarda es una copia re-codificada, sin EXIF ni ubicación); más de 1 MB: 413; Storage caído, sin respuesta o sin configurar: 503
   `almacenamiento_no_disponible` (la base no cambia).
   `PATCH /local/apariencia` guarda `color_principal`, `color_secundario` (`#RRGGBB`) y `cancelacion_plazo_horas`
   (0-720); un valor inválido es 422 `apariencia_invalida` sin repetir lo recibido. El cliente de Storage se crea al
@@ -196,7 +196,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 | `POST /staff/invitaciones` `{email, nombre, permission_keys}` | owner vivo | Invita por la Auth Admin API (`platform_auth.invitar_staff`) y envía `nombre` como user metadata `full_name`. `nombre` es obligatorio (texto de 1 a 120 caracteres; se limpian los espacios): si falta o es inválido, 422 `{detail: {codigo: "nombre_invalido", mensaje: "Nombre inválido: ..."}}` sin repetir el valor y sin llamar a la API. Respuesta: 201 `{tenant_user_id, creado: true}` si es nuevo, 200 `{..., creado: false}` si ya estaba invitado en este negocio (no cambia permisos). Un email con una cuenta confirmada en otro negocio, o con una invitación pendiente en otro, recibe hoy la misma respuesta que un email nuevo (201 `creado: true`, con un id que no corresponde a nadie), para que el owner no pueda saber si el email ya tiene cuenta; en el caso de la cuenta confirmada la persona recibe un aviso por email: ya tiene una cuenta y necesita otro email para sumarse a otro negocio. Toda respuesta exitosa tarda al menos 1,5 s (`staff.DURACION_MINIMA_INVITACION_SEG`) para que el tiempo tampoco delate si el email ya tiene cuenta. Esta respuesta es transitoria: queda como está hasta que una misma persona pueda ser staff de varios negocios con el mismo email. Si el email es de alguien del propio equipo con la cuenta confirmada (activo o desactivado), 409 `ya_es_parte_del_equipo` y sin aviso. Topes en memoria, contados por pedido que pasa la validación de forma y después de comprobar que quien pide es owner vivo (403 `no_es_owner` no gasta cupo): 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día; agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la API. Un rechazo definitivo de la API que no sea cuenta existente (clave de servicio mal configurada, email que Supabase no acepta) es 502 `invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`. |
 | `PUT /staff/{id}/permisos` `{permission_keys}` | owner vivo | Reemplaza el set. 422 `permiso_desconocido` si alguna clave no está en el catálogo. |
 | `PUT /staff/{id}/owner` `{is_owner}` | owner vivo | Da o quita `is_owner`. No se le da a alguien desactivado (409 `staff_inactivo`). |
-| `POST /staff/{id}/desactivar`, `/reactivar` | `manage_staff` (owner vivo si el objetivo es owner) | `is_active` false/true; nunca se borra la fila. |
+| `POST /staff/{id}/desactivar`, `/reactivar` | `manage_staff` (owner vivo si el objetivo es owner) | `is_active` false/true; nunca se borra la fila. Reactivar sin ser owner deja a la persona sin permisos (se borran antes de reactivar y queda `staff_permissions_changed` en `audit_log`); si reactiva un owner, los permisos se conservan. |
 
 - `manage_staff` no alcanza para dar permisos ni `is_owner` (se podría auto-promover): esas rutas piden owner vivo, leído
   de la base en la misma transacción que la escritura. Un staff desactivado pierde el acceso en su próximo request.
@@ -302,13 +302,15 @@ desde el dashboard, no Franco (§2.11.5).
 | Método y ruta | Resultado |
 |---|---|
 | `POST /profesionales/{id}/calendar/conexion` | `{url}` de Google con un `state` firmado (HMAC, 10 minutos) que ata tenant y profesional. |
-| `GET /calendar/callback?code&state` | Vuelta de Google: valida, guarda y redirige (303) a `DASHBOARD_ORIGIN/profesionales?google_calendar=<resultado>&profesional=<id>`. |
-| `POST /calendar/callback` `{code, state}` | Lo mismo, con JSON (`{resultado, profesional_id}`) o el error 4xx/5xx del resultado. |
-| `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado}`; nunca credenciales. |
+| `GET /calendar/callback?code&state` | Sin efecto: no lee `code` ni `state`, no toca la base ni llama a Google; solo redirige (303) a `DASHBOARD_ORIGIN/profesionales`. La conexión se completa por el `POST`. |
+| `POST /calendar/callback` `{code, state}` | Vuelta de Google: valida el `state`, canjea el código, guarda y responde JSON (`{resultado, profesional_id}`) o el error 4xx/5xx del resultado. |
+| `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado, puede_conectar}`; nunca credenciales. |
 | `DELETE /profesionales/{id}/calendar` | Revoca el token en Google, desconecta y borra el secret de Vault; idempotente (`habia_conexion`). |
 
 - **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) maneja SU calendario sin
-  permisos extra; el de cualquier otro profesional del tenant exige `manage_staff` (el owner vivo siempre lo tiene).
+  permisos extra. Para el de otro profesional del tenant, **conectarlo o reemplazar su conexión** (iniciar y callback) exige
+  owner vivo (403 `sin_permiso_calendar` al iniciar, `sin_permiso` en el callback); **ver el estado y desconectarlo**
+  exigen `manage_staff`. `puede_conectar` le dice al panel si la sesión puede conectarlo.
   Profesional de otro tenant o inexistente: 404.
 - **Resultados del callback:** `ok`, `cancelado` (el usuario negó el acceso o no vino `code`), `state_invalido` (firma,
   vencimiento, state ya usado, sin marca de PKCE, o tenant o usuario distinto al de la sesión), `sin_permiso`, `profesional_invalido` (inexistente o inactivo),
@@ -335,9 +337,10 @@ desde el dashboard, no Franco (§2.11.5).
   HTTP sale por `TransporteSeguro` con los hosts de Google: otro host, una IP privada (también si el DNS de un host
   permitido resuelve a una) o una redirección fallan sin enviar el pedido y Calendar lo trata como una falla de red
   (`ErrorRedCalendar`), nunca como un 500.
-- **Cookie en el callback:** el `GET` llega por una navegación desde google.com y con `COOKIE_SAMESITE=strict` el navegador
-  no manda la cookie de sesión (401). O se corre con `lax`, o la `GOOGLE_OAUTH_REDIRECT_URI` apunta a una página del
-  dashboard que hace el `POST /calendar/callback` (mismo sitio, sí lleva cookie).
+- **Cookie en el callback:** el `GET /calendar/callback` no exige sesión ni lee la cookie: solo redirige al dashboard,
+  así que la navegación desde google.com no depende de `SameSite`. La conexión la completa el `POST /calendar/callback`,
+  que sí exige la cookie de sesión (y el `Origin` del dashboard): lo hace la página del dashboard a la que apunta
+  `GOOGLE_OAUTH_REDIRECT_URI`, del mismo sitio, por lo que `COOKIE_SAMESITE=strict` la manda.
 - El canje del código con Google ocurre dentro de la transacción de la request (timeout de 10 s del cliente HTTP).
 - **Revocación en Google:** al desconectar un calendario, o al borrar un profesional que lo tenía conectado, la
   transacción lee el `refresh_token` y borra la integración y su secret (con un lock por profesional, así dos pedidos

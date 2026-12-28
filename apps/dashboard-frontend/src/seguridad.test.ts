@@ -52,10 +52,25 @@ describe("restricciones de seguridad del frontend", () => {
     expect(csp).toBe(
       "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob: https://tpbvxikgynwqvwsrjuyx.supabase.co; font-src 'self'; " +
         "connect-src 'self' https://api.agendemos.ar https://*.ingest.us.sentry.io; " +
-        "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );
     expect(csp).not.toMatch(/unsafe-/);
     expect(csp).not.toMatch(/connect-src[^;]*\shttps:(\s|;|$)/);
+  });
+
+  it("fija HSTS por un año con subdominios, nosniff, no-referrer, X-Frame-Options y una CSP sin base ni objetos", () => {
+    const vercel = JSON.parse(readFileSync(join(RAIZ, "vercel.json"), "utf8")) as {
+      headers: { headers: { key: string; value: string }[] }[];
+    };
+    const h = Object.fromEntries(vercel.headers.flatMap((x) => x.headers).map((x) => [x.key, x.value]));
+    expect(h["Strict-Transport-Security"]).toBe("max-age=31536000; includeSubDomains");
+    expect(h["X-Content-Type-Options"]).toBe("nosniff");
+    expect(h["X-Frame-Options"]).toBe("DENY");
+    expect(h["Referrer-Policy"]).toBe("no-referrer");
+    const csp = h["Content-Security-Policy"] ?? "";
+    expect(csp).toContain("base-uri 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("frame-ancestors 'none'");
   });
 
   it("Turnstile solo está permitido en script-src y frame-src, sin aflojar el resto", () => {
