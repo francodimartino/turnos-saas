@@ -408,6 +408,8 @@ async def test_mover_un_turno_de_ida_y_vuelta_tiene_un_tope_y_lo_rechazado_no_de
         r = await _mover(app, cookie, turno, LUNES_12)
         assert r.status_code == 409, r.text
         assert r.json()["detail"]["codigo"] == "demasiados_cambios"
+        assert r.json()["detail"]["motivo"] == "turno"
+        assert "este turno ya se movió" in r.json()["detail"]["mensaje"].lower()
         assert "Retry-After" not in r.headers and "retry-after" not in r.headers
     assert (len(pool.conn.reservas.outbox), len(_de_turnos(pool))) == (avisos, auditoria)
     _sin_cambios(pool, antes)
@@ -420,6 +422,7 @@ async def test_el_tope_de_movimientos_tambien_corta_los_pedidos_de_cambio_a_apro
     antes = _instantanea(pool)
     r = await _mover(app, cookie, turno, LUNES_12)
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "demasiados_cambios"
+    assert r.json()["detail"]["motivo"] == "turno"
     _sin_cambios(pool, antes)
 
 
@@ -446,6 +449,8 @@ async def test_el_tope_por_cliente_suma_sus_turnos_y_no_alcanza_a_otros_clientes
     antes = _instantanea(pool)
     r = await _mover(app, cookie, turno, LUNES_12)
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "demasiados_cambios"
+    assert r.json()["detail"]["motivo"] == "cliente"
+    assert "para tus turnos" in r.json()["detail"]["mensaje"]
     _sin_cambios(pool, antes)
     # otra persona, en el mismo negocio, sigue pudiendo mover
     app_b, pool_b, cookie_b, turno_b = await _con_turno(modo="auto", email=OTRO_EMAIL)

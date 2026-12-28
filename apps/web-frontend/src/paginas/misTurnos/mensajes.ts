@@ -27,6 +27,13 @@ export function textoFueraDePlazo(accion: AccionDeTurno, horasPlazo: number | nu
   return horasPlazo === null ? base : `${base} Solo se puede ${verbo} un turno hasta ${horas(horasPlazo)} antes.`;
 }
 
+/** Texto del tope de movimientos: dice cuál se alcanzó (el del turno o el de la persona) si el servidor lo informó. */
+export function textoDemasiadosCambios(motivo: string | null): string {
+  if (motivo === "turno") return "Este turno ya se movió el máximo de veces permitido. Para cambiarlo, comunicate con el negocio.";
+  if (motivo === "cliente") return "Llegaste al máximo de cambios de horario permitidos para tus turnos. Para cambiar este, comunicate con el negocio.";
+  return "Llegaste al máximo de cambios de horario permitidos. Para cambiar este turno, comunicate con el negocio.";
+}
+
 /** Cómo se presenta un error de cancelar, mover o pedir los horarios para mover (los tres comparten códigos). */
 export function falloDeTurno(e: unknown, accion: AccionDeTurno): FalloDeTurno {
   const red = deRed(e);
@@ -39,7 +46,7 @@ export function falloDeTurno(e: unknown, accion: AccionDeTurno): FalloDeTurno {
         return { tipo: "fuera_de_plazo", mensaje: textoFueraDePlazo(accion, e.horasPlazo) };
       case "demasiados_cambios":
         // Tope de movimientos del turno o de la persona: no se arregla reintentando ni con otro horario.
-        return { tipo: "fuera_de_plazo", mensaje: "Llegaste al máximo de cambios de horario permitidos. Para cambiar este turno, comunicate con el negocio." };
+        return { tipo: "fuera_de_plazo", mensaje: textoDemasiadosCambios(e.motivo) };
       case "turno_no_modificable":
         return { tipo: "actualizar", mensaje: "Este turno ya no se puede modificar: ya estaba cancelado o terminó." };
       case "cambio_ya_pendiente":

@@ -512,8 +512,8 @@ async def test_mover_pasado_el_plazo_dice_las_horas_y_el_contacto(esc, horas):
     ("error", "texto"),
     [
         (CambioYaPendiente("x"), flujo.TEXTO_CAMBIO_YA_PEDIDO),
-        (TopeDeMovimientos("turno"), flujo.TEXTO_DEMASIADOS_CAMBIOS),
-        (TopeDeMovimientos("cliente"), flujo.TEXTO_DEMASIADOS_CAMBIOS),
+        (TopeDeMovimientos("turno"), flujo.TEXTO_DEMASIADOS_CAMBIOS_TURNO),
+        (TopeDeMovimientos("cliente"), flujo.TEXTO_DEMASIADOS_CAMBIOS_CLIENTE),
         (TurnoNoEncontrado("x"), flujo.TEXTO_TURNO_NO_DISPONIBLE),
         (TurnoNoModificable("cancelled"), flujo.TEXTO_NO_MODIFICABLE),
         (ErrorDeTurno("otro"), flujo.TEXTO_NO_SE_PUDO),
@@ -526,6 +526,12 @@ async def test_cada_error_del_dominio_al_mover_cierra_el_flujo_con_su_texto(esc,
     ctx = await esc.enviar(dato="cam:ok")
     assert textos(ctx) == texto and esc.sesion.cambio is None
     assert esc.avisos_negocio == [] and ctx.posteriores == []
+
+
+def test_los_textos_de_cada_tope_son_distintos_y_mandan_al_negocio():
+    assert flujo.TEXTO_DEMASIADOS_CAMBIOS_TURNO != flujo.TEXTO_DEMASIADOS_CAMBIOS_CLIENTE
+    assert "comunicate con el negocio" in flujo.TEXTO_DEMASIADOS_CAMBIOS_TURNO
+    assert "comunicate con el negocio" in flujo.TEXTO_DEMASIADOS_CAMBIOS_CLIENTE
 
 
 async def test_un_deadlock_persistente_deja_reintentar_sin_perder_la_eleccion(esc):

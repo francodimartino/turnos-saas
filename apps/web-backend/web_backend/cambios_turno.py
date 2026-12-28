@@ -170,6 +170,19 @@ class DemasiadosCambios(ErrorCambio):
     estado = 409
     codigo = "demasiados_cambios"
     mensaje = "Llegaste al máximo de cambios de horario permitidos. Para cambiar este turno, comunicate con el negocio."
+    _MENSAJES = {
+        "turno": "Este turno ya se movió el máximo de veces permitido. Para cambiarlo, comunicate con el negocio.",
+        "cliente": (
+            "Llegaste al máximo de cambios de horario permitidos para tus turnos. "
+            "Para cambiar este, comunicate con el negocio."
+        ),
+    }
+
+    def __init__(self, motivo: str | None = None) -> None:
+        super().__init__(f"tope de movimientos por {motivo}")
+        if motivo in self._MENSAJES:  # `turno` o `cliente`: el cliente ve cuál de los dos topes se alcanzó
+            self.mensaje = self._MENSAJES[motivo]
+            self.extra = {"motivo": motivo}
 
 
 class ParaReintentar(ErrorCambio):
@@ -237,7 +250,7 @@ def _traducir(error: Exception) -> ErrorCambio:
     if isinstance(error, CambioYaPendiente):
         return CambioPedido()
     if isinstance(error, TopeDeMovimientos):
-        return DemasiadosCambios()
+        return DemasiadosCambios(error.motivo)
     if isinstance(error, OperacionParaReintentar):
         return ParaReintentar()
     if isinstance(error, ReservaRechazada) and error.motivo == lim.MOTIVO_ANTICIPACION:

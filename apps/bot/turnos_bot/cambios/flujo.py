@@ -114,8 +114,11 @@ TEXTO_REINTENTAR = "No pude hacerlo en este momento. Probá de nuevo en unos seg
 TEXTO_CAMBIO_YA_PEDIDO = (
     "Ya pediste mover este turno y el negocio todavía no respondió. Tu horario original se mantiene hasta que conteste."
 )
-TEXTO_DEMASIADOS_CAMBIOS = (
-    "Llegaste al máximo de cambios de horario permitidos. Para cambiar este turno, comunicate con el negocio."
+TEXTO_DEMASIADOS_CAMBIOS_TURNO = (
+    "Este turno ya se movió el máximo de veces permitido. Para cambiarlo, comunicate con el negocio."
+)
+TEXTO_DEMASIADOS_CAMBIOS_CLIENTE = (
+    "Llegaste al máximo de cambios de horario permitidos para tus turnos. Para cambiar este, comunicate con el negocio."
 )
 TEXTO_OPCION_VENCIDA = 'Esa opción ya no está disponible. Entrá a "Mis turnos" para empezar de nuevo.'
 TEXTO_SIN_CAMBIOS = "Listo, no cambié nada."
@@ -498,7 +501,7 @@ def _texto_de_error(error: ErrorDeTurno) -> str:
     if isinstance(error, CambioYaPendiente):
         return TEXTO_CAMBIO_YA_PEDIDO
     if isinstance(error, TopeDeMovimientos):
-        return TEXTO_DEMASIADOS_CAMBIOS
+        return TEXTO_DEMASIADOS_CAMBIOS_TURNO if error.motivo == "turno" else TEXTO_DEMASIADOS_CAMBIOS_CLIENTE
     if isinstance(error, TurnoNoEncontrado):
         return TEXTO_TURNO_NO_DISPONIBLE
     if isinstance(error, TurnoNoModificable):

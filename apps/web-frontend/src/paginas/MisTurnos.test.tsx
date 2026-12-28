@@ -790,7 +790,26 @@ describe("mover un turno", () => {
     const aviso = await screen.findByRole("alert");
     expect(aviso).toHaveTextContent("comunicate con el negocio");
     expect(screen.queryByRole("button", { name: /reintentar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Día" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "15:30" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mover el turno" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
     expect(b.cuantas(MOVER(ID_COLOR))).toBe(1);
+    expect(b.cuantas(HUECOS(ID_COLOR))).toBe(1);
+  });
+
+  it.each([
+    ["turno", /Este turno ya se movió el máximo de veces/],
+    ["cliente", /máximo de cambios de horario permitidos para tus turnos/],
+  ])("409 demasiados_cambios (motivo %s) al mover: muestra el texto de ese tope", async (motivo, texto) => {
+    await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [{ status: 409, cuerpo: { detail: { codigo: "demasiados_cambios", mensaje: "x", motivo } } }],
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(texto);
+    expect(screen.queryByRole("button", { name: "Mover el turno" })).not.toBeInTheDocument();
   });
 
   it("409 demasiados_cambios al pedir los horarios: lo explica y no ofrece el selector", async () => {
