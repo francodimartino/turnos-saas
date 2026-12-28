@@ -280,4 +280,47 @@ describe("reautenticar tras recargar la página", () => {
     expect(document.querySelector(".dialogo-fondo")).toBeNull();
     expect(accion).toHaveBeenCalledTimes(1);
   });
+
+  it("la respuesta de verificar llega justo al perderse la sesión: cancela sin repetir la acción ni dejar el diálogo", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-sesion" })],
+      "GET /settings": [{ status: 401 }],
+      "POST /auth/refrescar": [{ status: 401 }],
+    });
+    let liberar: () => void = () => undefined;
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", async (e: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(e).includes("/auth/mfa/verificar")) return base(e, init);
+      await new Promise<void>((r) => (liberar = r));
+      // El cuerpo se lee sin E/S: así todo lo que sigue a `liberar` corre antes de la próxima tarea de React.
+      return { ok: true, status: 200, json: async () => OK_MFA.cuerpo } as Response;
+    });
+    const accion = vi.fn().mockRejectedValue(pideTotp());
+    const usuario = userEvent.setup();
+    await usuario.click(await montarTrasRecarga(accion));
+    await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+    await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Verificando…" })).toBeDisabled());
+
+    // Los MutationObserver corren apenas cambia el DOM, antes que los efectos diferidos de React: fuerza siempre el
+    // orden que bajo carga se daba a veces.
+    const estadoSesion = screen.getByTestId("estado-sesion");
+    const alPerderSesion = new MutationObserver(() => {
+      if (estadoSesion.textContent !== "anonima") return;
+      alPerderSesion.disconnect();
+      liberar();
+    });
+    alPerderSesion.observe(estadoSesion, { childList: true, characterData: true, subtree: true });
+    let fondoAlResolver: Element | null | undefined;
+    const alResolver = new MutationObserver(() => {
+      fondoAlResolver = document.querySelector(".dialogo-fondo");
+    });
+    alResolver.observe(document.body, { attributeFilter: ["data-resultado"] });
+
+    await solicitar("/settings").catch(() => undefined);
+    await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+    alResolver.disconnect();
+    expect(fondoAlResolver).toBeNull();
+    expect(accion).toHaveBeenCalledTimes(1);
+  });
 });
