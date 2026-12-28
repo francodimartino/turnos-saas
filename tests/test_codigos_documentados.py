@@ -14,11 +14,18 @@ from turnos_observabilidad import TipoEvento
 
 RAIZ = Path(__file__).resolve().parent.parent
 
-# Un código de error se cita como estado HTTP seguido del código entre comillas invertidas: 502 `sesiones_no_cerradas`.
-CODIGO_CITADO = re.compile(r"\b[45]\d\d\s+`([a-z][a-z0-9_]*)`")
+# Un código de error se cita como estado HTTP y código, de dos formas: 502 `sesiones_no_cerradas` (el código solo entre
+# comillas invertidas) o `502 sesiones_no_cerradas` (todo dentro). Después puede seguir una lista: 409 `a` / `b`.
+CODIGO_CITADO = re.compile(
+    r"(?:\b[45]\d\d\s+`|`[45]\d\d\s+)([a-z][a-z0-9_]*)`((?:\s*(?:/|,|o|y)\s*`[a-z][a-z0-9_]*`)*)"
+)
 # Una enumeración de eventos de seguridad: lo que va entre paréntesis después de `TipoEvento`:.
 EVENTOS_DEL_CATALOGO = re.compile(r"`TipoEvento`:\s*([^)]*)\)")
 TOKEN = re.compile(r"`([a-z][a-z0-9_]*)`")
+# Las listas de eventos que emite cada servicio (README: "Emite: `a`, `b` y `c` ...") y las acciones que quedan en el
+# `audit_log`, que se reconocen por su prefijo.
+EMITE = re.compile(r"Emite:(.*?)(?:\.\s|\n\n)", re.S)
+ACCION_DE_AUDITORIA = re.compile(r"`((?:owner_totp_|auth_)[a-z0-9_]*|tenant_slug_change|tenant_purge_step|reaplicado)`")
 
 # Citas que no son un literal del código: el estado y el motivo los ponen el proxy o la plataforma, no el servicio.
 SIN_LITERAL_EN_EL_CODIGO: frozenset[str] = frozenset()
@@ -67,8 +74,9 @@ def _codigos_citados() -> dict[str, list[str]]:
     citados: dict[str, list[str]] = {}
     for ruta in _documentos():
         texto = (RAIZ / ruta).read_text(encoding="utf-8")
-        for codigo in CODIGO_CITADO.findall(texto):
-            citados.setdefault(codigo, []).append(ruta)
+        for codigo, resto in CODIGO_CITADO.findall(texto):
+            for nombre in [codigo, *TOKEN.findall(resto)]:
+                citados.setdefault(nombre, []).append(ruta)
     return citados
 
 
@@ -80,6 +88,30 @@ def _eventos_citados() -> dict[str, list[str]]:
             for evento in TOKEN.findall(enumeracion):
                 citados.setdefault(evento, []).append(ruta)
     return citados
+
+
+def _eventos_emitidos_por_los_servicios() -> dict[str, list[str]]:
+    """Los eventos de las listas "Emite:" de los README y de la tabla de eventos del web-backend."""
+    citados: dict[str, list[str]] = {}
+    for ruta in _documentos():
+        texto = (RAIZ / ruta).read_text(encoding="utf-8").replace("\r\n", "\n")
+        tokens = [t for lista in EMITE.findall(texto) for t in TOKEN.findall(lista)]
+        if "| Evento | Cuándo |" in texto:
+            tabla = texto[texto.index("| Evento | Cuándo |") :].split("\n\n")[0]
+            for fila in tabla.splitlines()[2:]:
+                primera = fila.split("|")[1] if fila.count("|") >= 2 else ""
+                tokens += TOKEN.findall(primera.split("(")[0])
+        for token in tokens:
+            citados.setdefault(token, []).append(ruta)
+    return citados
+
+
+def _acciones_de_auditoria_citadas() -> dict[str, list[str]]:
+    citadas: dict[str, list[str]] = {}
+    for ruta in _documentos():
+        for accion in ACCION_DE_AUDITORIA.findall((RAIZ / ruta).read_text(encoding="utf-8")):
+            citadas.setdefault(accion, []).append(ruta)
+    return citadas
 
 
 def test_el_chequeo_encuentra_codigos_y_documentos():
@@ -118,11 +150,48 @@ def test_el_detector_de_codigos_no_acepta_uno_inventado():
 
 
 def test_los_patrones_reconocen_las_citas_de_los_documentos():
-    assert CODIGO_CITADO.findall("falla con 502 `sesiones_no_cerradas` o 409 `x_y`; 12 `no`") == [
+    assert [c for c, _ in CODIGO_CITADO.findall("falla con 502 `sesiones_no_cerradas` o 409 `x_y`; 12 `no`")] == [
         "sesiones_no_cerradas",
         "x_y",
     ]
+    assert [c for c, _ in CODIGO_CITADO.findall("- `502 sesiones_no_cerradas`: falló")] == ["sesiones_no_cerradas"]
     assert TOKEN.findall(EVENTOS_DEL_CATALOGO.findall("(`TipoEvento`: `login_ok`, `baja_staff`). Más")[0]) == [
         "login_ok",
         "baja_staff",
     ]
+
+
+def test_los_eventos_que_emite_cada_servicio_existen():
+    catalogo = {tipo.value for tipo in TipoEvento}
+    citados = _eventos_emitidos_por_los_servicios()
+    assert {"login_ok", "acceso_admin_negocio", "fallo_integracion"} <= set(citados)
+    inexistentes = {
+        e: sorted(set(rutas)) for e, rutas in citados.items() if e not in catalogo and not _existe_como_literal(e)
+    }
+    assert not inexistentes, inexistentes
+
+
+def test_las_acciones_de_auditoria_citadas_existen_en_el_codigo():
+    citadas = _acciones_de_auditoria_citadas()
+    assert {"owner_totp_reset", "owner_totp_reset_failed", "reaplicado"} <= set(citadas)
+    inexistentes = {a: sorted(set(rutas)) for a, rutas in citadas.items() if not _existe_como_literal(a)}
+    assert not inexistentes, inexistentes
+
+
+def test_un_codigo_renombrado_en_los_documentos_se_detecta(tmp_path):
+    """Las dos formas de cita, y una lista, con un código que no existe: el chequeo lo marca; con uno real, no."""
+    texto = "- `502 codigo_que_nadie_define_jamas`: x\n- 409 `sesiones_no_cerradas` / `otro_inventado_jamas`: y\n"
+    nombres = [c for c, resto in CODIGO_CITADO.findall(texto)] + [
+        t for _, resto in CODIGO_CITADO.findall(texto) for t in TOKEN.findall(resto)
+    ]
+    assert nombres == ["codigo_que_nadie_define_jamas", "sesiones_no_cerradas", "otro_inventado_jamas"]
+    assert [n for n in nombres if not _existe_como_literal(n)] == [
+        "codigo_que_nadie_define_jamas",
+        "otro_inventado_jamas",
+    ]
+
+
+def test_un_evento_inventado_en_una_lista_emite_se_detecta():
+    lista = EMITE.findall("obligatoria). Emite: `login_ok`, `evento_inventado` y `fallo_integracion`. Las respuestas")
+    assert TOKEN.findall(lista[0]) == ["login_ok", "evento_inventado", "fallo_integracion"]
+    assert not _existe_como_literal("evento_inventado")

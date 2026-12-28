@@ -11,4 +11,4 @@ Servicio siempre activo que procesa el outbox de avisos (`notification_outbox`):
 
 ## Cliente HTTP
 
-El cliente HTTP de Telegram y de Google Calendar se arma al arrancar (`crear_cliente_http`) y sale por `TransporteSeguro`: solo habla con los hosts de Telegram y de Google. Un destino privado, uno fuera de la lista o una redirección fallan sin enviar el pedido y el envío se trata como una falla de red: la fila queda `pending` y se reintenta, no se pierde. Una `TELEGRAM_API_BASE_URL` de loopback (simulador local) solo se admite fuera de producción; en producción el servicio no arranca (`ConfigInvalida`).
+El cliente HTTP de Telegram y de Google Calendar se arma al arrancar (`crear_cliente_http`) y sale por `TransporteSeguro`: solo habla con los hosts de Telegram y de Google. Un destino privado o uno fuera de la lista fallan sin enviar el pedido y el envío se trata como una falla de red: la fila queda `pending` y se reintenta, no se pierde. Una redirección nunca se sigue: el 3xx llega como una respuesta más. Una `TELEGRAM_API_BASE_URL` de loopback (simulador local) solo se admite fuera de producción; en producción el servicio no arranca (`ConfigInvalida`).
