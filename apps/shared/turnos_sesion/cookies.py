@@ -187,10 +187,10 @@ class CookiesSesion:
 
     def poner_invitacion_pendiente(self, respuesta: Response, tokens: TokensSesion, enlace: str) -> bool:
         """Guarda la sesión de una invitación ya canjeada cuya contraseña inicial no se pudo definir, para reintentar
-        sin gastar otro enlace. Cookie HttpOnly, firmada y de vida corta, con `Path=/` por el prefijo `__Host-` (el backend solo la lee
-        al aceptar la invitación). Sin clave de firma no guarda nada y devuelve `False`. Queda atada al `enlace` (el `token_hash` del pedido): solo vale para
-        reintentar con ese mismo enlace, nunca para el de otra persona en el mismo navegador."""
-        if not self._con_clave:
+        sin gastar otro enlace. Cookie HttpOnly, firmada y de vida corta, con `Path=/` por el prefijo `__Host-`
+        (el backend solo la lee al aceptar la invitación). Sin clave de firma no guarda nada y devuelve `False`.
+        Queda atada al `enlace` (el `token_hash` del pedido): solo vale para reintentar con ese mismo enlace, nunca
+        para el de otra persona en el mismo navegador."""
             return False
         vence = int(self.reloj()) + VIDA_INVITACION_PENDIENTE_SEG
         cuerpo = json.dumps(
