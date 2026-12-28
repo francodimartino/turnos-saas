@@ -334,9 +334,10 @@ desde el dashboard, no Franco (§2.11.5).
   HTTP sale por `TransporteSeguro` con los hosts de Google: otro host, una IP privada (también si el DNS de un host
   permitido resuelve a una) o una redirección fallan sin enviar el pedido y Calendar lo trata como una falla de red
   (`ErrorRedCalendar`), nunca como un 500.
-- **Cookie en el callback:** el `GET` llega por una navegación desde google.com y con `COOKIE_SAMESITE=strict` el navegador
-  no manda la cookie de sesión (401). O se corre con `lax`, o la `GOOGLE_OAUTH_REDIRECT_URI` apunta a una página del
-  dashboard que hace el `POST /calendar/callback` (mismo sitio, sí lleva cookie).
+- **Cookie en el callback:** el `GET /calendar/callback` no exige sesión ni lee la cookie: solo redirige al dashboard,
+  así que la navegación desde google.com no depende de `SameSite`. La conexión la completa el `POST /calendar/callback`,
+  que sí exige la cookie de sesión (y el `Origin` del dashboard): lo hace la página del dashboard a la que apunta
+  `GOOGLE_OAUTH_REDIRECT_URI`, del mismo sitio, por lo que `COOKIE_SAMESITE=strict` la manda.
 - El canje del código con Google ocurre dentro de la transacción de la request (timeout de 10 s del cliente HTTP).
 - **Revocación en Google:** al desconectar un calendario, o al borrar un profesional que lo tenía conectado, la
   transacción lee el `refresh_token` y borra la integración y su secret (con un lock por profesional, así dos pedidos
