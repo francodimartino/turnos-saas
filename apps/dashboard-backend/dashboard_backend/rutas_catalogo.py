@@ -46,7 +46,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from platform_auth import IdentidadJWT, Permiso
 from turnos_http import http_desde_error_auth, no_encontrado
 
-from dashboard_backend import catalogo_asignaciones, catalogo_profesionales, catalogo_servicios, conexion_calendar
+from dashboard_backend import (
+    catalogo_asignaciones,
+    catalogo_profesionales,
+    catalogo_servicios,
+    conexion_calendar,
+    idempotencia,
+)
 from dashboard_backend.catalogo_asignaciones import ErrorAsignacionInexistente
 from dashboard_backend.catalogo_profesionales import ErrorProfesionalInexistente, ErrorSoloOwner
 from dashboard_backend.catalogo_servicios import ErrorServicioInexistente
@@ -66,6 +72,8 @@ from dashboard_backend.esquemas_catalogo import (
     ServicioIn,
     ServicioParche,
 )
+from dashboard_backend.idempotencia_http import ClaveIdempotencia
+from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.respuestas_catalogo import AsignacionOut, ProfesionalOut, ServicioOut
 from dashboard_backend.rutas_calendar import conexion_corta, fabrica_calendario
 
@@ -111,17 +119,25 @@ async def ver_servicio(servicio_id: uuid.UUID, tx: Lectura) -> Any:
 
 
 @router.post("/servicios", status_code=201, response_model=ServicioOut)
-async def crear_servicio(datos: ServicioIn, tx: EditaPrecios) -> Any:
+async def crear_servicio(datos: ServicioIn, tx: EditaPrecios, clave: ClaveIdempotencia) -> Any:
     with traducir_errores_db():
-        return await catalogo_servicios.crear_servicio(
-            tx.conn,
-            tx.sesion.tenant_id,
-            name=datos.name,
-            duration_minutes=datos.duration_minutes,
-            price=datos.price,
-            deposit_amount=datos.deposit_amount,
-            is_active=datos.is_active,
-            campos=set(datos.model_fields_set),
+        return await ejecutar_idempotente(
+            tx,
+            clave,
+            idempotencia.OPERACION_SERVICIO,
+            datos.model_dump(mode="json", exclude_unset=True),
+            lambda: catalogo_servicios.crear_servicio(
+                tx.conn,
+                tx.sesion.tenant_id,
+                name=datos.name,
+                duration_minutes=datos.duration_minutes,
+                price=datos.price,
+                deposit_amount=datos.deposit_amount,
+                is_active=datos.is_active,
+                campos=set(datos.model_fields_set),
+            ),
+            modelo=ServicioOut,
+            estado_http=201,
         )
 
 
@@ -166,16 +182,24 @@ async def ver_profesional(profesional_id: uuid.UUID, tx: Lectura) -> Any:
 
 
 @router.post("/profesionales", status_code=201, response_model=ProfesionalOut)
-async def crear_profesional(datos: ProfesionalIn, tx: GestionaPersonal) -> Any:
+async def crear_profesional(datos: ProfesionalIn, tx: GestionaPersonal, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            return await catalogo_profesionales.crear_profesional(
-                tx.conn,
-                tx.sesion,
-                name=datos.name,
-                tenant_user_id=datos.tenant_user_id,
-                is_active=datos.is_active,
-                campos=set(datos.model_fields_set),
+            return await ejecutar_idempotente(
+                tx,
+                clave,
+                idempotencia.OPERACION_PROFESIONAL,
+                datos.model_dump(mode="json", exclude_unset=True),
+                lambda: catalogo_profesionales.crear_profesional(
+                    tx.conn,
+                    tx.sesion,
+                    name=datos.name,
+                    tenant_user_id=datos.tenant_user_id,
+                    is_active=datos.is_active,
+                    campos=set(datos.model_fields_set),
+                ),
+                modelo=ProfesionalOut,
+                estado_http=201,
             )
     except ErrorSoloOwner as e:
         raise _no_es_owner(e) from None
