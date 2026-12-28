@@ -24,6 +24,9 @@ class AlmacenEnMemoria(AlmacenSecretos):
             raise AccesoSecretoDenegado("no disponible")
         return self.integraciones[integration_id][2]
 
+    async def obtener_secreto_webhook(self, integration_id):
+        raise AssertionError("platform_calendar no lee el secreto del webhook")
+
     async def buscar(self, integration_type, professional_id=None):
         return self.por_profesional.get(professional_id)
 

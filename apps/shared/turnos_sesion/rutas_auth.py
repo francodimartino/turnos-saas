@@ -46,7 +46,14 @@ from fastapi.responses import JSONResponse
 from platform_auth import ClavesNoDisponibles, ErrorAuth, IdentidadJWT, NoAutenticado, VerificadorJWT, extraer_bearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from turnos_http import http_desde_error_auth
-from turnos_proteccion_login import ConfigIp, LimitadorIntentos, TurnstileNoDisponible, VerificadorTurnstile, ip_real
+from turnos_proteccion_login import (
+    ConfigIp,
+    LimitadorIntentos,
+    TurnstileNoDisponible,
+    VerificadorTurnstile,
+    ip_real,
+    ip_visitante,
+)
 from turnos_supabase_proxy import (
     AuthNoDisponible,
     ClienteSupabaseAuth,
@@ -155,11 +162,11 @@ def _limitar_ip(request: Request, al_agotarse: Callable[[Request], None]) -> str
     if not resultado.permitido:
         al_agotarse(request)
         raise _demasiados_intentos(resultado.espera_seg, "ip")
-    return ip
+    return ip_visitante(request, s.config_ip)  # a Turnstile va la IP real, no la clave agrupada del tope
 
 
 def limitar_ip(request: Request) -> str:
-    """Cuenta un intento de la IP real; 429 si la agotó (`login_fallido`). Devuelve la IP (para Turnstile)."""
+    """Cuenta un intento del origen (IPv6 por /64); 429 si lo agotó. Devuelve la IP real (para Turnstile)."""
     return _limitar_ip(request, lambda r: eventos.login_fallido("limite_ip", _ip_del_evento(r)))
 
 

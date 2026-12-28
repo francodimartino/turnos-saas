@@ -12,7 +12,7 @@ select plan(14);
 create temp table definer_esperadas (fn text primary key);
 insert into definer_esperadas values
   ('custom_access_token_hook'), ('write_audit_log'), ('audit_log_append'),
-  ('resolve_inbound_tenant'), ('find_integration'), ('get_integration_secret'),
+  ('resolve_inbound_tenant'), ('find_integration'), ('get_integration_secret'), ('get_integration_webhook_secret'),
   ('store_tenant_integration'), ('store_professional_integration'), ('delete_professional_integration'),
   ('pseudonymize_channel_user'), ('find_dormant_end_customer'), ('anonymize_end_customer'),
   ('record_notification_attempt'), ('consume_oauth_state_nonce'),
@@ -39,7 +39,8 @@ insert into definer_esperadas values
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('registrar_entrega_reclamada'), ('encolar_aviso_negocio'),
   ('consultar_entregas_outbox'), ('cerrar_outbox_reclamado'),
   ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_registrar_fallo'),
-  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions');
+  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions'),
+  ('cuenta_tiene_otro_negocio');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -63,6 +64,7 @@ insert into esperado values
   ('get_integration_secret', 'bot_service'), ('get_integration_secret', 'dashboard_service'),
   ('get_integration_secret', 'purge_job'),
   ('get_integration_secret', 'enviador'),
+  ('get_integration_webhook_secret', 'bot_service'),
   ('store_tenant_integration', 'platform_admin'),
   ('store_professional_integration', 'dashboard_service'),
   ('delete_professional_integration', 'dashboard_service'),
@@ -110,6 +112,7 @@ insert into esperado values
   ('audit_chain_heads', 'purge_job'), ('audit_chain_heads', 'platform_admin'),
   ('cambiar_slug_tenant', 'platform_admin'),
   ('resolver_slug_tenant', 'web_reservas'),
+  ('cuenta_tiene_otro_negocio', 'dashboard_service'), ('cuenta_tiene_otro_negocio', 'platform_admin'),
   ('registrar_pedido_codigo_global', 'web_reservas'),
   ('reclamar_clave_reserva_web', 'web_reservas'),
   ('podar_datos_web_vencidos', 'scheduler_job');
