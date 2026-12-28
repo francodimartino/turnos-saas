@@ -162,5 +162,20 @@ def test_los_documentos_del_dashboard_y_del_reset_totp_describen_el_comportamien
     assert "un aviso por pedido" in _texto("apps/dashboard-frontend/README.md")
     assert "no se navega a `/mfa/verificar`" in _texto("apps/dashboard-frontend/README.md")
     assert "(también con `null`) exige ser owner" in _texto("apps/dashboard-backend/README.md")
-    assert "si falla el cierre final" in _texto("apps/admin-backend/README.md")
-    assert "Si falló el cierre final" in _texto("docs/reset-totp-owner.md")
+    for ruta in ("ARCHITECTURE.md", "apps/admin-backend/README.md", "docs/reset-totp-owner.md"):
+        assert "sesiones_no_cerradas_tras_borrar" in _texto(ruta), f"{ruta} no documenta el 502 del cierre final"
+
+
+def test_architecture_describe_el_aviso_unico_por_pedido_de_la_cancelacion_en_bloque():
+    texto = _texto("ARCHITECTURE.md")
+    assert "encola el mismo aviso `turno_cancelado` que la cancelación individual" not in texto
+    assert "un solo aviso `turno_cancelado` por pedido" in texto
+    assert "el aviso individual sale solo si se cancela un único turno" in texto
+
+
+def test_architecture_separa_el_reset_del_totp_del_parrafo_de_la_reautenticacion():
+    parrafos = _texto("ARCHITECTURE.md").split("\n\n")
+    reset = [p for p in parrafos if p.startswith("**El reset del TOTP de un owner")]
+    assert len(reset) == 1
+    assert "La regla vive en `turnos_sesion/reautenticacion.py`" not in reset[0]
+    assert any("La regla vive en `turnos_sesion/reautenticacion.py`" in p for p in parrafos)
