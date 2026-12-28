@@ -25,6 +25,7 @@ from platform_audit import registrar
 from platform_tenancy import admin_tx
 
 from platform_admin.auth_admin import ClienteAuthAdmin
+from platform_admin.cambio_slug import validar_slug
 from platform_admin.errores import (
     DatosTenantInvalidos,
     InvitacionNoPendiente,
@@ -34,10 +35,8 @@ from platform_admin.errores import (
     TenantNoEncontrado,
     TransicionInvalida,
 )
-from platform_admin.slugs_reservados import es_slug_reservado
 
-_SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _NOMBRE_MAX = 120
 _CAMPOS_ALTA = frozenset({"name", "slug", "settings"})
 _ESTADOS = frozenset({"active", "suspended", "inactive", "purging", "purged"})
@@ -130,15 +129,14 @@ def _validar_alta(tenant_data: Any, owner_email: Any) -> tuple[str, str, dict]:
     nombre = tenant_data.get("name")
     if not isinstance(nombre, str) or not nombre.strip():
         raise DatosTenantInvalidos("name es obligatorio")
+    if "\x00" in nombre:  # Postgres no guarda NUL en un text: sin esto sería un 500
+        raise DatosTenantInvalidos("name tiene caracteres no permitidos")
     slug = tenant_data.get("slug")
-    if not isinstance(slug, str) or not _SLUG.match(slug):
-        raise DatosTenantInvalidos("slug es obligatorio: minúsculas, números y guiones")
-    if es_slug_reservado(slug):
-        raise DatosTenantInvalidos("slug reservado: elegí otro nombre para la dirección del negocio")
+    slug = validar_slug(slug)  # SlugInvalido / SlugReservado son DatosTenantInvalidos
     settings = tenant_data.get("settings", {})
     if not isinstance(settings, dict):
         raise DatosTenantInvalidos("settings debe ser un objeto")
-    if not isinstance(owner_email, str) or not _EMAIL.match(owner_email):
+    if not isinstance(owner_email, str) or not _EMAIL.fullmatch(owner_email):
         raise DatosTenantInvalidos("owner_email no es un email válido")
     return nombre.strip(), slug, settings
 
@@ -293,7 +291,7 @@ async def reenviar_invitacion(
     """
     if owner_nombre is not None:
         owner_nombre = _validar_nombre_persona(owner_nombre)
-    if owner_email is not None and (not isinstance(owner_email, str) or not _EMAIL.match(owner_email)):
+    if owner_email is not None and (not isinstance(owner_email, str) or not _EMAIL.fullmatch(owner_email)):
         raise DatosTenantInvalidos("owner_email no es un email válido")
     async with admin_tx(pool, actor_id) as conn:
         owner = await conn.fetchrow(
