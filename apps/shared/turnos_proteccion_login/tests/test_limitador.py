@@ -2,7 +2,7 @@
 
 import pytest
 
-from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, limites_desde_entorno
+from turnos_proteccion_login import ClavesConocidas, LimitadorIntentos, RitmoPorClave, limites_desde_entorno
 
 
 class Reloj:
@@ -159,3 +159,23 @@ def test_liberar_devuelve_el_ultimo_intento():
     lim.liberar("a")
     assert lim.consultar("a").permitido and lim.cantidad_claves() == 0
     lim.liberar("no-existe")  # no rompe
+
+
+def test_el_rechazo_por_limitador_lleno_se_distingue_del_tope_de_la_clave():
+    limitador = LimitadorIntentos(1, 100, max_claves=1, reloj=lambda: 0.0)
+    assert limitador.intentar("a").permitido
+    propio = limitador.intentar("a")
+    nueva = limitador.intentar("b")
+    assert not propio.permitido and not propio.lleno
+    assert not nueva.permitido and nueva.lleno
+
+
+def test_claves_conocidas_vencen_y_tienen_tope():
+    ahora = [0.0]
+    conocidas = ClavesConocidas(vida_seg=10, max_claves=2, reloj=lambda: ahora[0])
+    conocidas.agregar("a")
+    conocidas.agregar("b")
+    conocidas.agregar("c")  # sale la más vieja
+    assert not conocidas.contiene("a") and conocidas.contiene("b") and conocidas.contiene("c")
+    ahora[0] = 10
+    assert not conocidas.contiene("b")

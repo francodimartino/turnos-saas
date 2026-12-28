@@ -19,9 +19,15 @@ Protección contra fuerza bruta: /auth/login y /auth/mfa/verificar cuentan inten
 con `Retry-After`); /auth/refrescar tiene su propio contador por IP, con un tope mayor, para que un login agotado no
 impida renovar la sesión; /auth/login además bloquea un par (email, IP) tras N intentos FALLIDOS (los logins correctos
 no cuentan; lo que hagan terceros desde otras IPs no bloquea al dueño). Una IPv6 se cuenta por su /64. Contra la fuerza
-bruta repartida en muchas IPs, los fallos de un email desde cualquier IP se cuentan aparte y, pasado un umbral, solo
-los intentos de ese email hacen fila, uno cada pocos segundos (`ritmo_email`): el dueño espera su turno y no recibe
-429. El segundo factor tiene además un tope por usuario
+bruta repartida en muchas IPs, los fallos de un email desde cualquier IP se cuentan aparte (umbral: 4 veces el tope por
+par) y, pasado el umbral, los intentos de ese email hacen fila, uno cada pocos segundos (`ritmo_email`), y se rechazan
+con 429 si la fila ya pide más de unos 15 s. Esa fila la puede llenar un atacante con un flujo chico y sostenido desde
+varias IPs: por eso quien ya entró con la contraseña correcta desde su (email, IP) queda en `claves_conocidas` y, desde
+ahí, no hace fila ni la llena; sigue sujeto al tope por (email, IP). Quien entra por primera vez desde una IP nueva
+mientras dura un ataque sostenido puede recibir 429 `demasiados_intentos` (límite aceptado: no se puede distinguirlo de
+otra IP del atacante antes de validar la contraseña; con Turnstile activo el atacante además paga un desafío).
+Si el limitador por par se llena de bloqueos (falla cerrada), el login no se corta para todos: se degrada al freno
+distribuido por email. El segundo factor tiene además un tope por usuario
 (`por_cuenta_mfa`): al agotarlo se cierra la sesión y hay que volver a iniciar sesión.
 Con Turnstile activo, el login exige `turnstile_token` (400 `turnstile_invalido`; 503
 `turnstile_no_disponible` si Cloudflare no responde: falla cerrado). El rechazo ocurre antes de llamar a Supabase
@@ -53,6 +59,7 @@ from platform_auth import ClavesNoDisponibles, ErrorAuth, IdentidadJWT, NoAutent
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from turnos_http import http_desde_error_auth
 from turnos_proteccion_login import (
+    ClavesConocidas,
     ConfigIp,
     LimitadorIntentos,
     RitmoPorClave,
@@ -127,11 +134,12 @@ class ServiciosAuth:
     # Topes por cuenta. `por_email` bloquea una clave (email, IP agrupada): quien falla desde otra IP no deja afuera al
     # dueño. Contra la fuerza bruta repartida en muchas IPs: `por_email_distribuido` cuenta los fallos del email desde
     # cualquier IP y, al superar su umbral, `ritmo_email` pone en fila los intentos de ese email, un turno cada pocos
-    # segundos (el dueño espera, no se rechaza). `por_cuenta_mfa` cuenta los intentos de código TOTP por usuario,
-    # vengan de la IP que vengan.
+    # segundos; quien ya entró desde su (email, IP) (`claves_conocidas`) no hace esa fila.
+    # `por_cuenta_mfa` cuenta los intentos de código TOTP por usuario, vengan de la IP que vengan.
     por_email_distribuido: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(20, 900))
     ritmo_email: RitmoPorClave = field(default_factory=lambda: RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG))
     por_cuenta_mfa: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(5, 900))
+    claves_conocidas: ClavesConocidas = field(default_factory=ClavesConocidas)
 
 
 def servicios_de(request: Request) -> ServiciosAuth:
@@ -313,8 +321,12 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     # contado si fue un fallo por credenciales. El tope principal es por (email, IP): los fallos de un tercero desde
     # otra IP no dejan afuera al dueño.
     clave = f"{datos.email}|{clave_ip(ip)}"
+    conocida = s.claves_conocidas.contiene(clave)
     bloqueo = s.por_email.intentar(clave)
-    if not bloqueo.permitido:
+    # Sin lugar para una clave nueva (el limitador está lleno de bloqueos) no se rechaza a todos: se degrada al freno
+    # distribuido por email, que sigue acotando la fuerza bruta contra cada cuenta.
+    por_email_reservado = bloqueo.permitido
+    if not bloqueo.permitido and not bloqueo.lleno:
         # Todavía no hay usuario: el actor es el email que se intentó (seudonimizado).
         eventos.login_fallido("limite_email", _ip_del_evento(request), email=datos.email)
         raise _demasiados_intentos(bloqueo.espera_seg, "email")
@@ -323,8 +335,9 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     try:
         if s.por_email_distribuido.intentar(datos.email).permitido:
             distribuido_reservado = True
-        else:
-            # Fuerza bruta repartida en muchas IPs: sin rechazar al dueño, los intentos de ese email esperan su turno.
+        elif not conocida:
+            # Fuerza bruta repartida en muchas IPs: los intentos de ese email esperan su turno. Quien ya entró desde
+            # esta IP (clave conocida) tiene su carril: no comparte la fila con el atacante, así que no se la llena.
             espera = s.ritmo_email.reservar(datos.email)
             if espera is None:
                 eventos.login_fallido("ritmo_email", _ip_del_evento(request), email=datos.email)
@@ -342,9 +355,11 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
             raise
     finally:
         if not fallo_de_credenciales:  # lo que no fue un fallo de credenciales no gasta el tope
-            s.por_email.liberar(clave)
+            if por_email_reservado:
+                s.por_email.liberar(clave)
             if distribuido_reservado:
                 s.por_email_distribuido.liberar(datos.email)
+    s.claves_conocidas.agregar(clave)  # contraseña verificada: esta IP queda en el carril del dueño
     try:
         paso = siguiente_paso(request, tokens)
     except HTTPException:

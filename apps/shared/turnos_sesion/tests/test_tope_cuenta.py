@@ -69,7 +69,7 @@ class _Sesion:
     tenant_id = None
 
 
-def _app(*, por_ip=10_000, por_email=5, distribuido=20, ritmo=None, mfa=5, header=""):
+def _app(*, por_ip=10_000, por_email=5, distribuido=20, ritmo=None, mfa=5, header="", max_claves_email=10_000):
     configurar_clave_eventos(secrets.token_urlsafe(32))
     cliente = _Cliente()
 
@@ -97,7 +97,7 @@ def _app(*, por_ip=10_000, por_email=5, distribuido=20, ritmo=None, mfa=5, heade
         turnstile=VerificadorTurnstile(None),
         config_ip=ConfigIp(header=header),
         por_ip=LimitadorIntentos(por_ip, 900),
-        por_email=LimitadorIntentos(por_email, 900),
+        por_email=LimitadorIntentos(por_email, 900, max_claves=max_claves_email),
         por_ip_refresco=LimitadorIntentos(100, 900),
         nombre_totp="Turnos",
         codigo_sin_acceso="sin_acceso_x",
@@ -196,6 +196,59 @@ async def test_con_el_atacante_insistiendo_el_dueno_entra_desde_su_ip_sin_ningun
         del_atacante, del_dueno = await asyncio.gather(atacante(c), dueno(c))
     assert del_dueno == [200, 200, 200]
     assert 429 not in del_atacante
+
+
+async def test_con_un_atacante_concurrente_y_sostenido_el_dueno_ya_conocido_entra_desde_otra_ip():
+    app, _ = _app(por_email=5, distribuido=3, ritmo=RitmoPorClave(0.05, 0.25), header="cf-connecting-ip")
+    async with _http(app) as c:
+        # El dueño ya había entrado alguna vez desde su IP (el carril propio queda registrado).
+        assert (await _login(c, "203.0.113.7", clave=DUENO)).status_code == 200
+
+        async def atacante():
+            # Oleadas de pedidos a la vez desde muchas IPs, sin pausa: la fila por email queda llena todo el rato.
+            codigos = []
+            for oleada in range(4):
+                rs = await asyncio.gather(*(_login(c, f"198.51.{oleada}.{i + 1}") for i in range(60)))
+                codigos += [r.status_code for r in rs]
+            return codigos
+
+        async def dueno():
+            await asyncio.sleep(0.1)
+            return [(await _login(c, "203.0.113.7", clave=DUENO)).status_code for _ in range(5)]
+
+        del_atacante, del_dueno = await asyncio.gather(atacante(), dueno())
+    assert del_dueno == [200] * 5
+    assert del_atacante.count(429) > 100  # la fuerza bruta distribuida sigue frenada
+
+
+async def test_el_atacante_no_gana_el_carril_del_dueno_con_contrasenas_incorrectas():
+    ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
+    app, cliente = _app(por_email=5, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    async with _http(app) as c:
+        for i in range(2):  # fallos desde varias IPs: ninguna queda como conocida
+            await _login(c, f"198.51.100.{i + 1}")
+        cliente.intentos_login = 0
+        estados = await asyncio.gather(*(_login(c, f"192.0.2.{i + 1}") for i in range(50)))
+    assert [r.status_code for r in estados].count(401) == 6 and cliente.intentos_login == 6
+
+
+async def test_con_el_limitador_por_email_lleno_de_bloqueos_el_login_no_se_corta_para_todos():
+    app, cliente = _app(por_email=1, distribuido=20, max_claves_email=2, header="cf-connecting-ip")
+    async with _http(app) as c:
+        cliente.contrasena_correcta = True
+        assert (await _login(c, "203.0.113.7")).status_code == 200  # el dueño ya es conocido
+        cliente.contrasena_correcta = False
+        for ip in ("198.51.100.1", "198.51.100.2"):  # dos claves bloqueadas llenan el limitador
+            assert (await _login(c, ip)).status_code == 401
+            assert (await _login(c, ip)).status_code == 429
+        cliente.contrasena_correcta = True
+        nuevo = await _login(c, "203.0.113.99")  # un dueño desde una IP nueva: no hay lugar, pero entra
+        conocido = await _login(c, "203.0.113.7")
+        cliente.contrasena_correcta = False
+        # La fuerza bruta contra el email sigue acotada por el tope distribuido (20) y su fila.
+        rs = await asyncio.gather(*(_login(c, f"192.0.2.{i + 1}") for i in range(100)))
+    assert nuevo.status_code == 200 and conocido.status_code == 200
+    assert 429 in [r.status_code for r in rs]
 
 
 async def test_la_demora_no_rechaza_al_dueno_aunque_pase_el_umbral_distribuido():
