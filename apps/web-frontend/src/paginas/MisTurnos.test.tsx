@@ -272,10 +272,10 @@ describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
   });
 
   it("con Turnstile activo no deja enviar hasta resolver el desafío y manda el token", async () => {
-    let opciones: { callback: (t: string) => void } | null = null;
+    let opciones: { callback: (t: string) => void; action: string } | null = null;
     vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
     window.turnstile = {
-      render: vi.fn((_c: HTMLElement, o: { callback: (t: string) => void }) => {
+      render: vi.fn((_c: HTMLElement, o: { callback: (t: string) => void; action: string }) => {
         opciones = o;
         return "w1";
       }),
@@ -287,6 +287,7 @@ describe("/<slug>/mis-turnos: sin sesión o con la sesión vencida", () => {
     await userEvent.type(await screen.findByLabelText("Email"), "ana@ejemplo.com");
     expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
     await waitFor(() => expect(opciones).not.toBeNull());
+    expect(opciones!.action).toBe("pedir_codigo");
     opciones!.callback("token-1");
     await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
@@ -777,6 +778,45 @@ describe("mover un turno", () => {
     await waitFor(() => expect(b.cuantas(HUECOS(ID_COLOR))).toBe(2));
     expect(await screen.findByRole("radio", { name: "15:30" })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Mover el turno" })).toBeDisabled();
+  });
+
+  it("409 demasiados_cambios al mover: dice que se comunique con el negocio, sin reintentar ni elegir otro horario", async () => {
+    const b = await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [errorDePrueba(409, "demasiados_cambios")],
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    const aviso = await screen.findByRole("alert");
+    expect(aviso).toHaveTextContent("comunicate con el negocio");
+    expect(screen.queryByRole("button", { name: /reintentar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Día" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "15:30" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mover el turno" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
+    expect(b.cuantas(MOVER(ID_COLOR))).toBe(1);
+    expect(b.cuantas(HUECOS(ID_COLOR))).toBe(1);
+  });
+
+  it.each([
+    ["turno", /Este turno ya se movió el máximo de veces/],
+    ["cliente", /máximo de cambios de horario permitidos para tus turnos/],
+  ])("409 demasiados_cambios (motivo %s) al mover: muestra el texto de ese tope", async (motivo, texto) => {
+    await abrirMover({
+      [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }),
+      [MOVER(ID_COLOR)]: [{ status: 409, cuerpo: { detail: { codigo: "demasiados_cambios", mensaje: "x", motivo } } }],
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mover el turno" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(texto);
+    expect(screen.queryByRole("button", { name: "Mover el turno" })).not.toBeInTheDocument();
+  });
+
+  it("409 demasiados_cambios al pedir los horarios: lo explica y no ofrece el selector", async () => {
+    await abrirMover({ [HUECOS(ID_COLOR)]: [errorDePrueba(409, "demasiados_cambios")] });
+    expect(await screen.findByRole("alert")).toHaveTextContent("comunicate con el negocio");
+    expect(screen.queryByRole("group", { name: "Día" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reintentar/i })).not.toBeInTheDocument();
   });
 
   it("409 fuera_de_plazo al mover: lo dice con las horas", async () => {

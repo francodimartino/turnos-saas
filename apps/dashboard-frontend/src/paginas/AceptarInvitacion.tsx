@@ -2,9 +2,8 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { aceptarInvitacion } from "../api/auth";
 import { useContinuarTrasLogin } from "../auth/useContinuarTrasLogin";
+import { incumplimientoDePolitica } from "../compartido/politicaContrasena";
 import { mensajeDeError, useTurnstile } from "../compartido/WidgetTurnstile";
-
-const LARGO_MINIMO = 8;
 
 /** Destino del mail de invitación (`?token_hash=...`): el invitado elige su contraseña y queda con sesión abierta. */
 export function AceptarInvitacion() {
@@ -15,7 +14,7 @@ export function AceptarInvitacion() {
   const [repetida, setRepetida] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
-  const turnstile = useTurnstile();
+  const turnstile = useTurnstile("aceptar_invitacion");
 
   if (!tokenHash) {
     return (
@@ -29,8 +28,9 @@ export function AceptarInvitacion() {
   async function enviar(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (password.length < LARGO_MINIMO) {
-      setError(`La contraseña debe tener al menos ${LARGO_MINIMO} caracteres`);
+    const incumplimiento = incumplimientoDePolitica(password);
+    if (incumplimiento) {
+      setError(incumplimiento);
       return;
     }
     if (password !== repetida) {

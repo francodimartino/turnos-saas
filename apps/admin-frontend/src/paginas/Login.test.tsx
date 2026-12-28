@@ -8,6 +8,7 @@ import { instalarBackend, SIN_SESION, sesionDe, type RespuestaFalsa } from "../t
 
 type OpcionesWidget = {
   sitekey: string;
+  action: string;
   callback: (t: string) => void;
   "error-callback": () => void;
 };
@@ -92,6 +93,7 @@ describe("login con Turnstile configurado", () => {
 
     await waitFor(() => expect(opciones).toHaveLength(1));
     expect(opciones[0]?.sitekey).toBe("clave-publica");
+    expect(opciones[0]?.action).toBe("login");
     expect(screen.getByRole("button", { name: "Ingresar" })).toBeDisabled();
 
     opciones[0]?.callback("token-abc");

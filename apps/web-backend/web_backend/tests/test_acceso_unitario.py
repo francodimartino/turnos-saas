@@ -220,6 +220,27 @@ async def test_turnstile_recibe_el_token_y_la_ip_real_del_visitante():
     assert app.state.turnstile.consultas == [(CAPTCHA, "198.51.100.7")]
 
 
+async def test_turnstile_se_consulta_con_la_action_del_formulario_de_pedir_codigo():
+    app, _ = app_de_prueba()
+    await _pedir(http(app))
+    assert app.state.turnstile.acciones == ["pedir_codigo"]
+
+
+async def test_con_el_verificador_real_un_token_de_otro_dominio_se_rechaza():
+    app, pool = app_de_prueba()
+    app.state.turnstile = VerificadorTurnstile(
+        "secreto-de-prueba",
+        httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"success": True, "action": "pedir_codigo", "hostname": "otro.test"})
+        ),
+        reutilizar_cliente=True,
+        hostname_esperado="agendemos.ar",
+    )
+    r = await _pedir(http(app))
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "turnstile_invalido"
+    assert pool.conn.acceso.codigos == []
+
+
 async def test_con_turnstile_invalido_no_se_genera_ni_se_guarda_ni_se_envia_nada():
     app, pool = app_de_prueba()
     app.state.turnstile.valido = False
@@ -263,7 +284,9 @@ def _verificador_real(handler) -> VerificadorTurnstile:
     ("respuesta", "estado", "codigo"),
     [
         (lambda r: httpx.Response(200, json={"success": False}), 400, "turnstile_invalido"),
-        (lambda r: httpx.Response(200, json={"success": True}), 202, None),
+        (lambda r: httpx.Response(200, json={"success": True, "action": "pedir_codigo"}), 202, None),
+        (lambda r: httpx.Response(200, json={"success": True, "action": "denunciar"}), 400, "turnstile_invalido"),
+        (lambda r: httpx.Response(200, json={"success": True}), 400, "turnstile_invalido"),
         (lambda r: httpx.Response(502), 503, "turnstile_no_disponible"),
         (lambda r: httpx.Response(200, content=b"no es json"), 503, "turnstile_no_disponible"),
     ],
@@ -384,7 +407,7 @@ async def test_un_pedido_con_envio_fallido_sigue_contando_para_el_tope_general()
     cliente = http(app)
     app.state.cliente_email.error = ErrorEmail()
     assert [(await _pedir(cliente, ip=f"198.51.100.{n + 1}")).status_code for n in range(6)] == [503] * 6
-    assert len(pool.conn.acceso.pedidos_globales) == 6
+    assert len(pool.conn.acceso.globales_de_email()) == 6
     app.state.cliente_email.error = None
     r = await _pedir(cliente, ip="198.51.100.50")
     assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_pedidos"
@@ -621,7 +644,7 @@ async def _pedidos(cliente, cantidad, *, email=None, ip=None, slug="sol"):
     return respuestas
 
 
-async def test_el_tope_por_email_es_de_cinco_por_hora_y_el_sexto_da_429_con_retry_after():
+async def test_el_tope_por_email_es_de_cinco_en_quince_minutos_y_el_sexto_da_429_con_retry_after():
     app, pool = app_de_prueba()
     cliente = http(app)
     primeras = await _pedidos(cliente, 5, email="ana@ejemplo.test")  # cada una desde otra IP
@@ -630,7 +653,7 @@ async def test_el_tope_por_email_es_de_cinco_por_hora_y_el_sexto_da_429_con_retr
         fila["edad_seg"] = 600
     sexta = await _pedir(cliente, email="ana@ejemplo.test", ip="192.0.2.99")
     assert sexta.status_code == 429 and sexta.json()["detail"]["codigo"] == "demasiados_pedidos"
-    assert sexta.headers["retry-after"] == str(3600 - 600)
+    assert sexta.headers["retry-after"] == str(900 - 600)
     assert len(pool.conn.acceso.codigos) == 5 and len(app.state.cliente_email.enviados) == 5
 
 
@@ -689,12 +712,12 @@ async def test_los_dos_topes_dan_la_misma_respuesta_y_no_revelan_el_contador():
         assert 1 <= int(r.headers["retry-after"]) <= 3600
 
 
-async def test_los_pedidos_de_hace_mas_de_una_hora_no_cuentan():
+async def test_los_pedidos_de_hace_mas_de_quince_minutos_no_cuentan_para_el_email():
     app, pool = app_de_prueba()
     cliente = http(app)
     await _pedidos(cliente, 5, email="ana@ejemplo.test")
     for fila in pool.conn.acceso.codigos:
-        fila["edad_seg"] = 3601
+        fila["edad_seg"] = 901
     assert (await _pedir(cliente, email="ana@ejemplo.test", ip="192.0.2.50")).status_code == 202
 
 
@@ -1289,3 +1312,71 @@ async def test_pedidos_simultaneos_de_distintas_personas_no_se_pisan():
     cliente = http(app)
     r = await asyncio.gather(*[_pedir(cliente, email=f"p{n}@ejemplo.test", ip=f"192.0.2.{n + 1}") for n in range(5)])
     assert [x.status_code for x in r] == [202] * 5 and len(pool.conn.acceso.codigos) == 5
+
+
+# --- El verificador por defecto, armado desde una Config de producción -----------------------------------------
+
+
+def _config_de_produccion():
+    """La Config que arma `desde_entorno` con origen público; solo se apagan las defensas de Cloudflare."""
+    import dataclasses
+
+    from turnos_seguridad_http import ConfigOrigen
+
+    from web_backend.config import Config
+    from web_backend.tests.test_config_unitario import entorno
+
+    config = Config.desde_entorno(entorno())
+    return dataclasses.replace(config, origen=ConfigOrigen(), ip=ConfigIp(header="cf-connecting-ip"))
+
+
+@pytest.mark.parametrize(
+    ("hostname", "action", "estado"),
+    [
+        ("agendemos.ar", "pedir_codigo", 202),
+        ("otro.ar", "pedir_codigo", 400),
+        ("agendemos.ar", "denunciar", 400),
+        ("agendemos.ar", None, 400),
+        (None, "pedir_codigo", 400),
+    ],
+)
+async def test_el_verificador_por_defecto_valida_hostname_y_action_con_la_config_de_produccion(
+    monkeypatch, hostname, action, estado
+):
+    from web_backend.app import crear_app
+    from web_backend.tests.soporte import AHORA, PoolFalso
+    from web_backend.tests.soporte_acceso import EmailFalso
+
+    config = _config_de_produccion()
+    assert config.turnstile_hostname == "agendemos.ar"
+    cuerpo = {"success": True}
+    if hostname is not None:
+        cuerpo["hostname"] = hostname
+    if action is not None:
+        cuerpo["action"] = action
+    vistos = []
+
+    def atender(request: httpx.Request) -> httpx.Response:
+        vistos.append(request.read().decode())
+        return httpx.Response(200, json=cuerpo)
+
+    monkeypatch.setattr(
+        "turnos_proteccion_login.turnstile.transporte_seguro_para", lambda _url: httpx.MockTransport(atender)
+    )
+    pool = PoolFalso()
+    app = crear_app(  # sin inyectar `turnstile`: el que arma `crear_app`
+        config,
+        pool=pool,
+        reloj=lambda: AHORA,
+        configurar_observabilidad=False,
+        cliente_email=EmailFalso(pool.conn.bitacora),
+    )
+    r = await http(app).post(
+        "/negocios/sol/codigos",
+        json={"email": EMAIL, "turnstile_token": CAPTCHA},
+        headers={"CF-Connecting-IP": IP, "Origin": config.web_origin},
+    )
+    assert len(vistos) == 1
+    assert r.status_code == estado
+    if estado == 400:
+        assert r.json()["detail"]["codigo"] == "turnstile_invalido"

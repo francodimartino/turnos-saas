@@ -174,19 +174,23 @@ async def test_un_canal_que_falla_no_repite_el_que_ya_salio(conectar_como, db_su
     await tx.commit()
 
     emisor = await conectar_como("enviador")
-    registrar = "select public.registrar_entrega_outbox($1, $2, $3, $4)"
-    assert await _en_tenant(emisor, tenant, registrar, id_, claves["telegram"], "sent", None) is True
-    assert await _en_tenant(emisor, tenant, registrar, id_, claves["email"], "failed", "timeout") is True
-    await _en_tenant(emisor, tenant, "select public.complete_notification_outbox($1, 'pending', 'email', 0)", id_)
+    registrar = "select public.registrar_entrega_reclamada($1, $2, $3, $4, $5)"
+    # sin reclamar, `attempts` vale 0: ese es el token
+    assert await _en_tenant(emisor, tenant, registrar, id_, 0, claves["telegram"], "sent", None) is True
+    assert await _en_tenant(emisor, tenant, registrar, id_, 0, claves["email"], "failed", "timeout") is True
+    await _en_tenant(emisor, tenant, "select public.cerrar_outbox_reclamado($1, 0, 'pending', 'email', 0)", id_)
 
     # el reintento lo reclama de nuevo y sabe que el telegram ya salió y que el email no
     reclamadas = await emisor.fetch("select id from public.claim_notification_outbox(50)")
     assert id_ in {f["id"] for f in reclamadas}
     entregas = await db_superuser.fetchval("select entregas::text from public.notification_outbox where id = $1", id_)
     assert "u-outbox" not in entregas and "it-outbox@mail.test" not in entregas
-    assert await _en_tenant(emisor, tenant, registrar, id_, claves["telegram"], "failed", "otra vez") is False
-    assert await _en_tenant(emisor, tenant, registrar, id_, claves["email"], "sent", None) is True
-    assert await _en_tenant(emisor, tenant, "select public.complete_notification_outbox($1, 'sent')", id_) is True
+    # el reclamo subió el token a 1: el 0 de antes ya no escribe
+    assert await _en_tenant(emisor, tenant, registrar, id_, 0, claves["email"], "failed", "viejo") is False
+    assert await _en_tenant(emisor, tenant, "select public.cerrar_outbox_reclamado($1, 0, 'sent')", id_) is False
+    assert await _en_tenant(emisor, tenant, registrar, id_, 1, claves["telegram"], "failed", "otra vez") is False
+    assert await _en_tenant(emisor, tenant, registrar, id_, 1, claves["email"], "sent", None) is True
+    assert await _en_tenant(emisor, tenant, "select public.cerrar_outbox_reclamado($1, 1, 'sent')", id_) is True
     estados = await db_superuser.fetchval(
         "select jsonb_object_agg(k, v ->> 'estado')::text from public.notification_outbox o, "
         "jsonb_each(o.entregas) as e(k, v) where o.id = $1",
@@ -216,7 +220,7 @@ async def test_dos_registros_concurrentes_del_mismo_canal_no_pisan_lo_entregado(
 
     job_a = await conectar_como("enviador")
     job_b = await conectar_como("enviador")
-    registrar = "select public.registrar_entrega_outbox($1, $2, $3, $4)"
+    registrar = "select public.registrar_entrega_reclamada($1, 0, $2, $3, $4)"
     tx_a, tx_b = job_a.transaction(), job_b.transaction()
     await tx_a.start()
     await job_a.execute("select set_config('app.current_tenant_id', $1, true)", str(tenant))

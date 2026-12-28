@@ -130,4 +130,8 @@ class FactoresNoDisponibles(ErrorDominioAdmin):
 
 
 class SesionesNoCerradas(ErrorDominioAdmin):
-    """La base falló al cerrar las sesiones del owner. No se tocó ningún factor; se puede reintentar."""
+    """La base falló al cerrar las sesiones del owner antes de borrar nada: el factor sigue ahí; se puede reintentar."""
+
+
+class SesionesNoCerradasTrasBorrar(SesionesNoCerradas):
+    """El factor ya se borró pero falló el cierre final de sesiones: el reset quedó a medias; reintentar lo completa."""

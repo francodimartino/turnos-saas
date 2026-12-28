@@ -46,7 +46,14 @@ from fastapi.responses import JSONResponse
 from platform_auth import ClavesNoDisponibles, ErrorAuth, IdentidadJWT, NoAutenticado, VerificadorJWT, extraer_bearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from turnos_http import http_desde_error_auth
-from turnos_proteccion_login import ConfigIp, LimitadorIntentos, TurnstileNoDisponible, VerificadorTurnstile, ip_real
+from turnos_proteccion_login import (
+    ConfigIp,
+    LimitadorIntentos,
+    TurnstileNoDisponible,
+    VerificadorTurnstile,
+    ip_real,
+    ip_visitante,
+)
 from turnos_supabase_proxy import (
     AuthNoDisponible,
     ClienteSupabaseAuth,
@@ -66,6 +73,9 @@ from .respuestas_auth import EnrolarMFAOut, MFAVerificadaOut, RefrescoOut, Sesio
 _log = logging.getLogger("turnos_sesion.auth")
 
 # Acciones de auditoría de autenticación compartidas.
+# `action` de Turnstile del formulario de login: el widget del frontend la declara igual y el verificador la compara.
+ACCION_TURNSTILE_LOGIN = "login"
+
 AUDIT_LOGIN_OK = "auth_login_succeeded"
 AUDIT_MFA_ENROLADO = "auth_mfa_enrolled"
 AUDIT_MFA_VERIFICADO = "auth_mfa_verified"
@@ -152,11 +162,11 @@ def _limitar_ip(request: Request, al_agotarse: Callable[[Request], None]) -> str
     if not resultado.permitido:
         al_agotarse(request)
         raise _demasiados_intentos(resultado.espera_seg, "ip")
-    return ip
+    return ip_visitante(request, s.config_ip)  # a Turnstile va la IP real, no la clave agrupada del tope
 
 
 def limitar_ip(request: Request) -> str:
-    """Cuenta un intento de la IP real; 429 si la agotó (`login_fallido`). Devuelve la IP (para Turnstile)."""
+    """Cuenta un intento del origen (IPv6 por /64); 429 si lo agotó. Devuelve la IP real (para Turnstile)."""
     return _limitar_ip(request, lambda r: eventos.login_fallido("limite_ip", _ip_del_evento(r)))
 
 
@@ -172,9 +182,10 @@ def _limitar_ip_refresco(request: Request) -> None:
         raise _demasiados_intentos(resultado.espera_seg, "ip_refresco")
 
 
-async def exigir_turnstile(request: Request, token: str | None, ip: str) -> None:
+async def exigir_turnstile(request: Request, token: str | None, ip: str, accion: str) -> None:
+    """Exige un token de Turnstile generado para `accion` (la del formulario que lo mandó)."""
     try:
-        valido = await servicios_de(request).turnstile.verificar(token, ip)
+        valido = await servicios_de(request).turnstile.verificar(token, ip, accion)
     except TurnstileNoDisponible:
         eventos.fallo_integracion("turnstile", "no_disponible")
         raise HTTPException(
@@ -275,7 +286,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     s = servicios_de(request)
     ip = limitar_ip(request)
-    await exigir_turnstile(request, datos.turnstile_token, ip)
+    await exigir_turnstile(request, datos.turnstile_token, ip, ACCION_TURNSTILE_LOGIN)
     # El límite por email cuenta solo los fallos por credenciales y se consulta antes de validarlas.
     bloqueo = s.por_email.consultar(datos.email)
     if not bloqueo.permitido:

@@ -120,11 +120,13 @@ def _entorno(tmp_path: Path, **extra) -> dict:
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
     log = tmp_path / "log"
     log.mkdir(exist_ok=True)
+    ca = tmp_path / "ca.crt"
+    ca.write_text("certificado")
     env = {
         **os.environ,
         "PATH": f"{bin_dir.as_posix()}{os.pathsep}{os.environ['PATH']}",
         "FAKE_LOG": log.as_posix(),
-        "BACKUP_DATABASE_URL": "postgresql://usuario:clave-falsa@127.0.0.1:1/base",
+        "BACKUP_DATABASE_URL": f"postgresql://usuario:clave-falsa@127.0.0.1:1/base?sslmode=verify-full&sslrootcert={ca.as_posix()}",
         "BACKUP_AGE_PUBLIC_KEY": "age1clavepublicafalsa",
         "BACKUP_BUCKET": "bucket-falso",
         "BACKUP_ENDPOINT": "http://127.0.0.1:1",
@@ -159,6 +161,31 @@ def test_script_sube_solo_el_archivo_cifrado(tmp_path):
     salida = r.stdout + r.stderr
     assert "valor-falso" not in salida and "clave-falsa" not in salida
     assert not (tmp_path / "tmp").exists()  # el temporal se borra
+
+
+@requiere_bash
+@pytest.mark.parametrize(
+    "sufijo",
+    [
+        "",
+        "?sslmode=require",
+        "?sslmode=verify-full",
+        "?sslmode=verify-full&sslrootcert=/no/existe.crt",
+        "?sslmode=verify-full&sslmode=disable&sslrootcert={ca}",
+        "?sslmode=disable&sslmode=verify-full&sslrootcert={ca}",
+        "?sslmode=verify-fullx&sslrootcert={ca}",
+        "?ssl=false&sslmode=verify-full&sslrootcert={ca}",
+        "?x=sslmode=verify-full&sslrootcert={ca}",
+    ],
+)
+def test_script_exige_tls_con_verificacion_y_no_vuelca(tmp_path, sufijo):
+    ca = tmp_path / "ca.crt"
+    ca.write_text("certificado")
+    url = "postgresql://usuario:clave-falsa@127.0.0.1:1/base" + sufijo.format(ca=ca.as_posix())
+    r = _correr(_entorno(tmp_path, BACKUP_DATABASE_URL=url))
+    assert r.returncode != 0 and "BACKUP_DATABASE_URL" in r.stderr
+    assert "clave-falsa" not in r.stdout + r.stderr
+    assert not (tmp_path / "log" / "pg_dump.args").exists()
 
 
 @requiere_bash

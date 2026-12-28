@@ -31,6 +31,9 @@ def _cargar():
     return modulo
 
 
+LOCAL = {"PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1"}  # base local de desarrollo: sin TLS
+
+
 @pytest.fixture(scope="module")
 def rs():
     return _cargar()
@@ -54,6 +57,20 @@ class Transaccion:
         return False
 
 
+def _partes(texto):
+    """`(texto del token sin webhook_secret, webhook_secret o None)`: lo que la base entrega por cada función."""
+    if texto is None:
+        return None, None
+    try:
+        datos = json.loads(texto)
+    except ValueError:
+        return texto, None
+    if not isinstance(datos, dict):
+        return texto, None
+    secreto = datos.pop("webhook_secret", None)
+    return json.dumps(datos), secreto if isinstance(secreto, str) and secreto else None
+
+
 class Conexion:
     def __init__(self, base):
         self.base = base
@@ -72,10 +89,16 @@ class Conexion:
     async def fetchval(self, sql, *args):
         if "pg_try_advisory_xact_lock" in sql:
             return args[0] not in self.base.bloqueados
+        if "get_integration_webhook_secret" in sql:
+            # Como la base: el secreto del webhook vive aparte del token y solo lo entrega esta función.
+            if self.base.falla_lectura:
+                raise asyncpg.InterfaceError("conexión cerrada")
+            self.base.lecturas_webhook.append(args[0])
+            return _partes(self.base.secretos.get(args[0]))[1]
         if "get_integration_secret" in sql:
             if self.base.falla_lectura:
                 raise asyncpg.InterfaceError("conexión cerrada")
-            return self.base.secretos.get(args[0])
+            return _partes(self.base.secretos.get(args[0]))[0]
         if "store_tenant_integration" in sql:
             if self.base.falla_guardado:
                 raise asyncpg.PostgresError()
@@ -121,6 +144,7 @@ class Base:
         self.falla_listado = False
         self.falla_lectura = False
         self.falla_guardado = False
+        self.lecturas_webhook = []
         self.credenciales = {}  # id de integración -> (bot_token, secreto original)
 
     def agregar(self, largo_secreto, *, bot_token=None, config=None, texto=None, tenant=None):
@@ -167,6 +191,17 @@ def _lector(rs, base):
 async def _correr(rs, base, telegram, *, aplicar):
     integraciones = await rs.listar_integraciones(Pool(base))
     return await rs.rotar(integraciones, URL_BOT, Pool(base), _lector(rs, base), telegram.fabrica(), aplicar=aplicar)
+
+
+# ---------------------------------------------------------------------------
+# el secreto del webhook se lee de su propia función, nunca del JSON del token
+# ---------------------------------------------------------------------------
+async def test_el_secreto_vigente_se_lee_con_la_funcion_del_webhook(rs):
+    base = Base()
+    _, integracion, _, secreto, _ = base.agregar(70)
+    credencial = await _lector(rs, base)((await rs.listar_integraciones(Pool(base)))[0])
+    assert base.lecturas_webhook == [integracion]
+    assert credencial.largo_secreto == len(secreto) == 70
 
 
 # ---------------------------------------------------------------------------
@@ -324,9 +359,6 @@ async def test_el_listado_con_la_base_caida_es_un_error_de_dominio(rs):
         "null",
         json.dumps({"webhook_secret": "corto"}),
         json.dumps({"bot_token": "", "webhook_secret": "corto"}),
-        json.dumps({"bot_token": _token_bot()}),
-        json.dumps({"bot_token": _token_bot(), "webhook_secret": 123}),
-        json.dumps({"bot_token": _token_bot(), "webhook_secret": None}),
     ],
 )
 async def test_credencial_ilegible_se_informa_sin_tocar_nada(rs, texto):
@@ -335,6 +367,17 @@ async def test_credencial_ilegible_se_informa_sin_tocar_nada(rs, texto):
     resultado = await _correr(rs, base, telegram, aplicar=True)
     assert [(i.estado, i.motivo) for i in resultado.items] == [("fallido", "credencial_invalida")]
     assert base.secretos[integracion] == texto and telegram.pedidos == []
+
+
+@pytest.mark.parametrize("webhook", [None, 123, ""])
+async def test_token_sin_secreto_de_webhook_guardado_se_rota(rs, webhook):
+    """Un negocio con el token pero sin secreto del webhook guardado aparte queda sin bot: se le genera uno."""
+    base, telegram = Base(), TelegramSimulado()
+    texto = json.dumps({"bot_token": _token_bot(), "webhook_secret": webhook})
+    _, integracion, *_ = base.agregar(5, texto=texto)
+    resultado = await _correr(rs, base, telegram, aplicar=True)
+    assert (resultado.rotados, resultado.fallidos) == (1, 0)
+    assert len(json.loads(base.secretos[integracion])["webhook_secret"]) >= LARGO_MINIMO
 
 
 async def test_secret_inexistente_se_informa(rs):
@@ -504,7 +547,11 @@ async def test_principal_con_base_inaccesible_sale_con_2(rs, monkeypatch, capsys
         raise OSError("sin ruta con usuario:clave@host")
 
     monkeypatch.setattr(rs, "crear_pool", falla)
-    env = {"ROTAR_WEBHOOK_ADMIN_URL": "postgresql://x", "ROTAR_WEBHOOK_BOT_URL": "postgresql://y"}
+    env = {
+        **LOCAL,
+        "ROTAR_WEBHOOK_ADMIN_URL": "postgresql://x@localhost/db",
+        "ROTAR_WEBHOOK_BOT_URL": "postgresql://y@localhost/db",
+    }
     assert await rs.principal(["--url-bot", URL_BOT], env) == 2
     err = capsys.readouterr().err
     assert "error base_inaccesible" in err and "clave" not in err
@@ -520,7 +567,11 @@ async def test_ejecutar_simula_y_aplica_con_codigos_de_salida(rs, monkeypatch, c
         return pools[-1]
 
     monkeypatch.setattr(rs, "crear_pool", abrir)
-    env = {"ROTAR_WEBHOOK_ADMIN_URL": "a", "ROTAR_WEBHOOK_BOT_URL": "b"}
+    env = {
+        **LOCAL,
+        "ROTAR_WEBHOOK_ADMIN_URL": "postgresql://a@localhost/db",
+        "ROTAR_WEBHOOK_BOT_URL": "postgresql://b@localhost/db",
+    }
     argumentos = rs._parser().parse_args(["--url-bot", URL_BOT])
     assert await rs._ejecutar(argumentos, env, telegram.fabrica()) == 0
     assert json.loads(capsys.readouterr().out)["pendientes"] == 1 and telegram.pedidos == []
@@ -532,3 +583,14 @@ async def test_ejecutar_simula_y_aplica_con_codigos_de_salida(rs, monkeypatch, c
     telegram.comportamiento = "ok"
     assert await rs._ejecutar(argumentos, env, telegram.fabrica()) == 0
     assert await rs._ejecutar(argumentos, env, telegram.fabrica()) == 0  # idempotente
+
+
+@pytest.mark.parametrize("sufijo", ["", "?sslmode=require", "?sslmode=verify-full"])
+async def test_abrir_la_base_exige_tls_verificado_y_no_filtra_la_url(rs, sufijo):
+    clave = secrets.token_urlsafe(12)
+    url = f"postgresql://postgres:{clave}@db.ejemplo.test:5432/postgres{sufijo}"
+    with pytest.raises(rs.ErrorRotacion) as error:
+        await rs._abrir_pool({"ROTAR_DATABASE_URL": url}, "ROTAR_DATABASE_URL")
+    assert error.value.codigo == "falta_configuracion"
+    assert "verify-full" in str(error.value)
+    assert clave not in str(error.value)
