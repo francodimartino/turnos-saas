@@ -167,8 +167,10 @@ class ClavesConocidas:
     """Claves que ya probaron algo difícil de falsificar (un login con la contraseña correcta), durante `vida_seg`.
 
     Sirve de carril aparte para el dueño de una cuenta: quien ya entró desde una clave (email e IP) no hace fila detrás
-    de una fuerza bruta distribuida. Solo `agregar` tras una credencial verificada: un atacante no puede meter claves.
-    Tiene tope de claves; al llenarse sale la más vieja. El estado vive en el proceso (se pierde al reiniciar).
+    de una fuerza bruta distribuida. Cada clave guarda una `huella` de la credencial con la que entró y `contiene` solo
+    dice que sí a quien presenta esa misma huella: si la contraseña cambió, la clave deja de valer sola. Solo `agregar`
+    tras una credencial verificada: un atacante no puede meter claves. Tiene tope de claves; al llenarse sale la más
+    vieja. El estado vive en el proceso (se pierde al reiniciar).
     """
 
     def __init__(
@@ -180,22 +182,22 @@ class ClavesConocidas:
         self._vida = vida_seg
         self._max_claves = max_claves
         self._reloj = reloj
-        self._vence: OrderedDict[str, float] = OrderedDict()
+        self._vence: OrderedDict[str, tuple[float, str]] = OrderedDict()
 
-    def agregar(self, clave: str) -> None:
-        self._vence[clave] = self._reloj() + self._vida
+    def agregar(self, clave: str, huella: str = "") -> None:
+        self._vence[clave] = (self._reloj() + self._vida, huella)
         self._vence.move_to_end(clave)
         while len(self._vence) > self._max_claves:
             self._vence.popitem(last=False)
 
-    def contiene(self, clave: str) -> bool:
-        vence = self._vence.get(clave)
-        if vence is None:
+    def contiene(self, clave: str, huella: str = "") -> bool:
+        entrada = self._vence.get(clave)
+        if entrada is None:
             return False
-        if self._reloj() >= vence:
+        if self._reloj() >= entrada[0]:
             del self._vence[clave]
             return False
-        return True
+        return entrada[1] == huella
 
 
 class RitmoPorClave:

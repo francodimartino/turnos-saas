@@ -293,9 +293,10 @@ async def test_con_el_limitador_por_ip_lleno_de_bloqueos_login_mfa_y_refresco_no
     assert dueno.status_code == 200
 
 
-def _cookie_de(app, email, emitida):
+def _cookie_de(app, email, emitida, password=MALA):
     c = app.state.auth.cookies
-    return f"{c.dispositivo}={int(emitida)}.{c._sello_dispositivo(email, int(emitida))}"
+    huella = c.huella_credencial(email, password)
+    return f"{c.dispositivo}={int(emitida)}.{c._sello_dispositivo(email, huella, int(emitida))}"
 
 
 @pytest.mark.parametrize(
@@ -331,12 +332,47 @@ async def test_una_cookie_de_dispositivo_invalida_no_da_carril_y_nunca_da_500(ca
 async def test_una_cookie_de_dispositivo_vigente_si_da_carril():
     ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
     app, cliente = _app(por_email=5, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
-    cookie = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj() - 80 * 24 * 3600)
+    cookie = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj() - 80 * 24 * 3600, DUENO)
     async with _http(app) as c:
         for i in range(2):
             await _login(c, f"198.51.100.{i + 1}")
         estados = await asyncio.gather(*(_login(c, f"192.0.2.{i + 1}", clave=DUENO, cookie=cookie) for i in range(20)))
     assert [r.status_code for r in estados] == [200] * 20
+
+
+async def test_tras_cambiar_la_contrasena_la_cookie_y_el_carril_por_ip_anteriores_no_dan_carril():
+    ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
+    app, cliente = _app(por_email=5, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    nueva = "la-nueva-del-dueno-456"
+    cookie_vieja = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj(), DUENO)  # emitida antes del cambio
+    app.state.auth.claves_conocidas.agregar(
+        f"{CRED['email']}|203.0.113.7", app.state.auth.cookies.huella_credencial(CRED["email"], DUENO)
+    )
+    async with _http(app) as c:
+        for i in range(2):
+            await _login(c, f"198.51.100.{i + 1}")
+        cliente.contrasena_correcta = True  # la contraseña nueva es la correcta; la vieja ya no entra
+        cliente.intentos_login = 0
+        con_cookie = await asyncio.gather(
+            *(_login(c, f"192.0.2.{i + 1}", clave=nueva, cookie=cookie_vieja) for i in range(50))
+        )
+        cliente.intentos_login = 0
+        con_ip = await asyncio.gather(*(_login(c, "203.0.113.7", clave=nueva) for _ in range(50)))
+    # Sin carril: solo caben los que entran en la fila (6) y el resto recibe 429.
+    assert [r.status_code for r in con_cookie].count(200) == 6
+    assert [r.status_code for r in con_ip].count(429) > 0
+
+
+async def test_una_cookie_valida_con_una_contrasena_equivocada_no_da_carril():
+    ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
+    app, cliente = _app(por_email=5, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    cookie = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj(), DUENO)
+    async with _http(app) as c:
+        for i in range(2):
+            await _login(c, f"198.51.100.{i + 1}")
+        cliente.intentos_login = 0
+        estados = await asyncio.gather(*(_login(c, f"192.0.2.{i + 1}", cookie=cookie) for i in range(50)))
+    assert [r.status_code for r in estados].count(401) == 6  # quien roba la cookie sin la contraseña no gana carril
 
 
 async def test_el_atacante_no_gana_el_carril_del_dueno_con_contrasenas_incorrectas():

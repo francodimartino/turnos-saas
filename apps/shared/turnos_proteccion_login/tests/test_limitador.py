@@ -179,3 +179,10 @@ def test_claves_conocidas_vencen_y_tienen_tope():
     assert not conocidas.contiene("a") and conocidas.contiene("b") and conocidas.contiene("c")
     ahora[0] = 10
     assert not conocidas.contiene("b")
+
+
+def test_claves_conocidas_solo_valen_con_la_misma_huella():
+    conocidas = ClavesConocidas(vida_seg=10, reloj=lambda: 0.0)
+    conocidas.agregar("a", "huella-vieja")
+    assert conocidas.contiene("a", "huella-vieja")
+    assert not conocidas.contiene("a", "huella-nueva")

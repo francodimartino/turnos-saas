@@ -24,7 +24,9 @@ par) y, pasado el umbral, los intentos de ese email hacen fila, uno cada pocos s
 con 429 si la fila ya pide más de unos 15 s. Esa fila la puede llenar un atacante con un flujo chico y sostenido desde
 varias IPs: por eso quien ya entró con la contraseña correcta tiene un carril que no hace fila ni la llena, ya sea por
 su (email, IP) (`claves_conocidas`, en memoria) o por la cookie de dispositivo firmada (`<prefijo>_dispositivo`, un
-HMAC del email con la clave del servidor, 90 días: sobrevive a reinicios y a cambios de IP); sigue sujeto al tope por
+HMAC del email y de una huella de la contraseña con la clave del servidor, 90 días: sobrevive a reinicios y a cambios de
+IP). Ambos carriles solo valen para un pedido que trae la misma contraseña con la que se ganaron: al cambiarla (desde
+la cuenta, por recuperación o por un reset) dejan de valer solos, sin estado que borrar. Siguen sujetos al tope por
 (email, IP). Límite que queda: quien entra desde un navegador y una IP que nunca entraron, mientras dura un ataque
 sostenido que mantiene llena la fila, puede recibir 429 `demasiados_intentos` (antes de validar la contraseña no se
 lo distingue de otra IP del atacante; con Turnstile activo el atacante además paga un desafío por pedido).
@@ -327,8 +329,11 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     clave = f"{datos.email}|{ip_real(request, s.config_ip)}"
     # Carril del dueño: ya entró desde esta (email, IP) o desde este navegador (cookie firmada, que sobrevive a
     # reinicios y a cambios de IP).
-    conocida = s.claves_conocidas.contiene(clave) or s.cookies.es_dispositivo_de(
-        request.cookies.get(s.cookies.dispositivo), datos.email
+    # Solo vale para un pedido que trae la misma contraseña con la que el carril se ganó: tras cambiarla (desde la
+    # cuenta, por recuperación o por un reset) el carril anterior deja de valer sin guardar nada.
+    huella = s.cookies.huella_credencial(datos.email, datos.password)
+    conocida = s.claves_conocidas.contiene(clave, huella) or s.cookies.es_dispositivo_de(
+        request.cookies.get(s.cookies.dispositivo), datos.email, datos.password
     )
     bloqueo = s.por_email.intentar(clave)
     # Sin lugar para una clave nueva (el limitador está lleno de bloqueos) no se rechaza a todos: se degrada al freno
@@ -367,7 +372,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
                 s.por_email.liberar(clave)
             if distribuido_reservado:
                 s.por_email_distribuido.liberar(datos.email)
-    s.claves_conocidas.agregar(clave)  # contraseña verificada: esta IP queda en el carril del dueño
+    s.claves_conocidas.agregar(clave, huella)  # contraseña verificada: esta IP queda en el carril del dueño
     try:
         paso = siguiente_paso(request, tokens)
     except HTTPException:
@@ -380,7 +385,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
         raise
     cuerpo = {**paso, "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
-    s.cookies.poner_dispositivo(respuesta, datos.email)
+    s.cookies.poner_dispositivo(respuesta, datos.email, datos.password)
     evento_de_ingreso(request, tokens, eventos.RECURSO_SESION, paso["siguiente_paso"])
     await auditar_con_tokens(request, AUDIT_LOGIN_OK, tokens, {"siguiente_paso": paso["siguiente_paso"]})
     return cuerpo
