@@ -750,8 +750,8 @@ def test_la_version_de_python_de_render_el_ci_y_local_es_la_misma_y_exacta():
     assert _versiones_de_python_del_ci() == {version}
     dockerfile = (RAIZ / "local" / "Dockerfile.python").read_text(encoding="utf-8")
     assert re.search(rf"^FROM python:{re.escape(version)}-slim\b", dockerfile, re.MULTILINE)
-    # Con los parches de tarfile de 2025 (3.12.11 o posterior).
-    assert int(version.split(".")[2]) >= 11
+    # Con las correcciones de tarfile de 3.12.14 a 3.12.16: nada anterior a la última versión fijada.
+    assert int(version.split(".")[2]) >= 16
 
 
 FRONTENDS_VERCEL = ("admin-frontend", "dashboard-frontend", "web-frontend")

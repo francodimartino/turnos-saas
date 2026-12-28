@@ -215,3 +215,31 @@ def test_configurar_logging_deja_sin_salida_el_access_log_de_uvicorn():
     finally:
         acceso.disabled = False
         acceso.propagate = True
+
+
+def test_sentry_before_send_quita_el_querystring_del_pedido_y_de_los_breadcrumbs():
+    evento = {
+        "request": {
+            "url": "https://api.test/clientes?busqueda=Zoilo+Perez&q=otro",
+            "query_string": "busqueda=Zoilo+Perez&q=otro",
+            "method": "GET",
+        },
+        "breadcrumbs": {
+            "values": [
+                {
+                    "type": "http",
+                    "data": {"url": "https://api.test/clientes", "http.query": "q=Zoilo+Perez", "http.fragment": "f"},
+                }
+            ]
+        },
+    }
+    salida = sentry_before_send(evento)
+    assert "Zoilo" not in repr(salida)
+    assert "query_string" not in salida["request"]
+    assert salida["request"]["url"] == "https://api.test/clientes" and salida["request"]["method"] == "GET"
+
+
+def test_busqueda_es_un_campo_de_pii_en_claves_y_en_querystrings():
+    assert "busqueda" in PII_CAMPOS
+    assert "Zoilo" not in repr(sentry_before_send({"extra": {"busqueda": "Zoilo Perez"}}))
+    assert "Zoilo" not in repr(sentry_before_send({"message": "GET /clientes?busqueda=Zoilo+Perez 500"}))

@@ -36,7 +36,7 @@ Supabase), es la más cercana.
 
 Todos los servicios uvicorn (bot, dashboard, admin, web y enviador, en Render y en local) arrancan con `--no-access-log`
 (el access log de uvicorn registraría rutas con datos de la persona; `configurar_logging` además lo apaga por su cuenta). La
-versión de Python (3.12.12, con los parches de `tarfile` de 2025) es la misma en Render, el CI y la imagen local; un test falla si divergen. El enviador procesa el outbox de avisos en segundos y no es un Cron Job: es un
+versión de Python (3.12.16, con las correcciones de `tarfile` de 3.12.14 a 3.12.16) es la misma en Render, el CI y la imagen local; un test falla si divergen. El enviador procesa el outbox de avisos en segundos y no es un Cron Job: es un
 servicio que corre siempre. Al recibir la señal de apagado espera hasta 20 s a las filas en curso (más un margen de 10 s),
 y Render corta por defecto a los 30 s, así que el Blueprint le fija `maxShutdownDelaySeconds: 60`; un test verifica que
 ese plazo supere lo que el servicio necesita. Sin el enviador, los avisos por email y los de las fichas con varios canales
@@ -68,7 +68,7 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 
 | Variable | Para qué | De dónde sale | Secreto | Servicios |
 |---|---|---|---|---|
-| `PYTHON_VERSION` | Versión de Python de Render (`3.12.12`; el proyecto exige 3.11+) | Fija en el Blueprint | No | todos |
+| `PYTHON_VERSION` | Versión de Python de Render (`3.12.16`; el proyecto exige 3.11+) | Fija en el Blueprint | No | todos |
 | `SUPABASE_URL` | URL del proyecto: `https://tpbvxikgynwqvwsrjuyx.supabase.co` | Se carga en el panel de Render (Supabase > Settings > API) | No (va con `sync: false` para que el Blueprint no quede atado a un proyecto) | dashboard-backend, admin-backend, web-backend (solo la URL pública del logo), job-purga |
 | `SUPABASE_ANON_KEY` | Clave anónima: la usa el proxy de login/MFA | Supabase > Settings > API Keys (`anon` / publishable) | Sí (aunque es pública por diseño, no se versiona) | dashboard-backend, admin-backend |
 | `SUPABASE_SERVICE_ROLE_KEY` | `service_role`: solo para la Auth Admin API (invitar usuarios, eliminar cuentas en la purga) y para el bucket `logos` de Storage: el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio. **No va al bot ni al job de vencimiento.** | Supabase > Settings > API Keys (`service_role` / secret) | Sí. **Una clave `sb_secret_…` distinta por servicio** (misma variable, valor distinto; ver "Claves de la Auth Admin API: una por servicio") | dashboard-backend (invitar al staff), admin-backend (invitar al owner de un tenant nuevo), job-purga |

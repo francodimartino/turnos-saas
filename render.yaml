@@ -23,7 +23,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.12
+        value: 3.12.16
       - key: BOT_DATABASE_URL # rol bot_service
         sync: false
       - key: BOT_CLAVE_HMAC # clave de los seudónimos de los eventos de seguridad (al menos 32 caracteres; docs/deploy.md)
@@ -52,7 +52,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.12
+        value: 3.12.16
       - key: DASHBOARD_DATABASE_URL # rol dashboard_service
         sync: false
       - key: DB_STATEMENT_CACHE_SIZE # pooler en modo transacción
@@ -113,7 +113,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.12
+        value: 3.12.16
       - key: ADMIN_DATABASE_URL # rol platform_admin
         sync: false
       - key: ADMIN_READONLY_DATABASE_URL # rol platform_admin_readonly
@@ -163,7 +163,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.12
+        value: 3.12.16
       - key: WEB_DATABASE_URL # rol web_reservas
         sync: false
       - key: DB_STATEMENT_CACHE_SIZE # pooler en modo transacción
@@ -205,7 +205,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.12
+        value: 3.12.16
       - key: ENVIADOR_DATABASE_URL # rol enviador
         sync: false
       - key: RESEND_API_KEY
@@ -238,7 +238,7 @@ services:
     startCommand: python -m jobs_purga
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.12
+        value: 3.12.16
       - key: PURGE_DATABASE_URL # rol purge_job
         sync: false
       - key: PURGA_CRON
@@ -272,7 +272,7 @@ services:
     startCommand: python -m jobs_vencimiento
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.12
+        value: 3.12.16
       - key: SCHEDULER_DATABASE_URL # rol scheduler_job
         sync: false
       - key: VENCIMIENTO_CRON # monitor de cron de Sentry: igual al schedule
