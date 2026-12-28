@@ -1,5 +1,6 @@
 """/staff con conexión falsa: quién puede qué, mapeo de errores y auditoría sin PII (ARCHITECTURE.md §2.4, §2.9)."""
 
+import json
 import uuid
 
 import pytest
@@ -154,16 +155,56 @@ async def test_no_se_puede_hacer_owner_a_alguien_desactivado():
 # --- desactivar / reactivar -----------------------------------------------------------------------------------
 
 
-async def test_gestor_desactiva_y_reactiva_staff_sin_borrar_nunca():
+async def test_gestor_desactiva_y_reactiva_sin_borrar_la_fila_y_la_reactivacion_vuelve_sin_permisos():
     app, conn = app_staff()
-    destino = conn.agregar(permisos=("view_bookings",))
+    destino = conn.agregar(permisos=("view_bookings", "delete_customers"))
     _como(conn, owner=False)
     r = await http(app).post(f"/staff/{destino}/desactivar", headers=_h(owner=False))
     assert r.status_code == 200 and r.json()["is_active"] is False
     r = await http(app).post(f"/staff/{destino}/reactivar", headers=_h(owner=False))
     assert r.status_code == 200 and r.json()["is_active"] is True
-    assert _acciones(conn) == ["staff_deactivated", "staff_reactivated"]
-    assert not any(x.lstrip().lower().startswith("delete") for x in conn.sentencias())
+    assert conn.staff[destino]["permission_keys"] == []
+    assert _acciones(conn) == ["staff_deactivated", "staff_permissions_changed", "staff_reactivated"]
+    assert json.loads(conn.auditoria[1][3]) == {"agregados": [], "quitados": ["delete_customers", "view_bookings"]}
+    assert not any(x.lstrip().lower().startswith("delete from public.tenant_users") for x in conn.sentencias())
+
+
+async def test_gestor_reactiva_a_quien_dio_de_baja_el_owner_sin_devolverle_los_permisos():
+    app, conn = app_staff()
+    destino = conn.agregar(is_active=False, permisos=("approve_bookings", "delete_customers"))
+    _como(conn, owner=False)
+    r = await http(app).post(f"/staff/{destino}/reactivar", headers=_h(owner=False))
+    assert r.status_code == 200 and r.json()["is_active"] is True
+    assert conn.staff[destino]["permission_keys"] == []
+
+
+async def test_el_owner_reactiva_y_la_persona_conserva_sus_permisos():
+    app, conn = app_staff()
+    destino = conn.agregar(is_active=False, permisos=("view_bookings",))
+    _como(conn, owner=True)
+    r = await http(app).post(f"/staff/{destino}/reactivar", headers=_h(owner=True))
+    assert r.status_code == 200 and r.json()["is_active"] is True
+    assert conn.staff[destino]["permission_keys"] == ["view_bookings"]
+    assert _acciones(conn) == ["staff_reactivated"]
+
+
+async def test_gestor_reactiva_a_quien_ya_estaba_activo_no_le_quita_nada():
+    app, conn = app_staff()
+    destino = conn.agregar(permisos=("view_bookings",))
+    _como(conn, owner=False)
+    r = await http(app).post(f"/staff/{destino}/reactivar", headers=_h(owner=False))
+    assert r.status_code == 200 and r.json()["is_active"] is True
+    assert conn.staff[destino]["permission_keys"] == ["view_bookings"]
+    assert conn.auditoria == []
+
+
+async def test_gestor_reactiva_a_alguien_sin_permisos_no_audita_un_cambio_de_permisos_vacio():
+    app, conn = app_staff()
+    destino = conn.agregar(is_active=False)
+    _como(conn, owner=False)
+    r = await http(app).post(f"/staff/{destino}/reactivar", headers=_h(owner=False))
+    assert r.status_code == 200
+    assert _acciones(conn) == ["staff_reactivated"]
 
 
 async def test_desactivar_sin_manage_staff_es_403():

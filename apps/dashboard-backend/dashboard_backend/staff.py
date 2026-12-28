@@ -6,6 +6,9 @@ sesión viva. La auditoría se escribe en la misma transacción que el cambio: s
 Escalación de privilegios: `manage_staff` NO alcanza para dar permisos ni `is_owner`; esos endpoints piden owner vivo
 (lo verifica la dependencia del router, dentro de la transacción de la escritura). Tampoco alcanza para desactivar o
 reactivar a un owner: `cambiar_activo` lo exige con `verificar_owner_vivo` (`ErrorAuth` sube al router).
+Si quien reactiva a alguien no es owner, la persona vuelve SIN permisos (se borran en la misma transacción y queda
+auditado): así `manage_staff` no deshace la baja que hizo un owner devolviéndole sus poderes; el owner se los asigna
+de nuevo. Cuando reactiva un owner, los permisos se conservan.
 
 El último owner activo lo protege un trigger de la base; acá su rechazo se traduce a `ErrorUltimoOwner`. Otro trigger
 impide dejar al local sin ningún destinatario de avisos por email (desactivar, quitar `approve_bookings` o `is_owner`
@@ -367,6 +370,25 @@ async def cambiar_owner(
     return _estado(fila)
 
 
+async def _quitar_permisos_si_no_es_owner(conn: Any, sesion: SesionDashboard, staff_id: uuid.UUID) -> None:
+    """Antes de reactivar: si quien llama no es owner vivo, la persona vuelve sin ningún permiso (y queda auditado).
+
+    Se hace con la persona todavía inactiva: no puede ser destinatario de avisos, así que el trigger de la base no se
+    entera del borrado.
+    """
+    try:
+        await verificar_owner_vivo(conn, sesion)
+        return
+    except NoEsOwner:
+        pass
+    quitar = sorted(f["permission_key"] for f in await conn.fetch(SQL_PERMISOS_DE, staff_id))
+    if not quitar:
+        return
+    with _traducir_rechazos_de_la_base():
+        await conn.execute(SQL_QUITAR_PERMISOS, staff_id, [])
+    await registrar(conn, "staff_permissions_changed", "tenant_user", staff_id, {"agregados": [], "quitados": quitar})
+
+
 async def cambiar_activo(
     conn: Any,
     sesion: SesionDashboard,
@@ -387,6 +409,8 @@ async def cambiar_activo(
             exigir_totp()
     if objetivo["is_active"] is activo:
         return _estado(objetivo)
+    if activo:
+        await _quitar_permisos_si_no_es_owner(conn, sesion, objetivo["id"])
     with _traducir_rechazos_de_la_base():
         fila = await conn.fetchrow(SQL_CAMBIAR_ACTIVO, sesion.tenant_id, staff_id, activo)
     await registrar(conn, "staff_reactivated" if activo else "staff_deactivated", "tenant_user", staff_id)

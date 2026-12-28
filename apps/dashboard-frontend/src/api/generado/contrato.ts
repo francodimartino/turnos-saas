@@ -1291,6 +1291,8 @@ export interface components {
             google_configurado: boolean;
             /** Profesional Id */
             profesional_id: string;
+            /** Puede Conectar */
+            puede_conectar: boolean;
         };
         /** EstadoStaffOut */
         EstadoStaffOut: {
