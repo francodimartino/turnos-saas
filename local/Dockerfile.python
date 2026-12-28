@@ -2,7 +2,7 @@
 # Solo trae las dependencias, con las mismas versiones y hashes que el CI (requirements-dev.lock): el código del repo
 # se monta en /app al correr (docker-compose.yml). El contexto de build es la raíz del repo; el archivo
 # Dockerfile.python.dockerignore deja pasar únicamente el lock.
-FROM python:3.12-slim
+FROM python:3.12.16-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements-dev.lock /tmp/requirements-dev.lock
 RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements-dev.lock && rm /tmp/requirements-dev.lock

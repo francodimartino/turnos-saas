@@ -131,7 +131,15 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
   `postgres` de Supabase tiene `BYPASSRLS` (comprobado en el CI local: `superuser=false, bypassrls=true`), así que hoy la
   protección efectiva son las policies de los roles de la aplicación, que no cambian; FORCE y las policies de esta página
   cubren a un dueño futuro sin `BYPASSRLS`. El pgTAP `turnos_94` lo prueba reasignando tablas y funciones a un rol propio
-  sin `BYPASSRLS`; no se cambia el dueño real de las tablas.
+  sin `BYPASSRLS`; no se cambia el dueño real de las tablas. Consecuencia: **en producción las tablas no pueden ser
+  propiedad de un rol con `BYPASSRLS` si se quiere que FORCE proteja algo**; mientras el dueño sea `postgres`, la barrera de
+  las funciones definer es su chequeo explícito del negocio, no FORCE. El camino a mediano plazo es un dueño propio
+  `NOLOGIN NOBYPASSRLS` (las funciones que tocan Vault serían una excepción documentada).
+- **`application_name` se hereda.** La capacidad de cruzar negocios se lee de `application_name`. Una función definer que
+  no declara capacidad conserva el de la sesión, así que un rol de la aplicación comprometido podría fijarlo antes de
+  llamarla. Hoy no hay explotación directa porque las funciones definer expuestas a esos roles validan el negocio de forma
+  explícita; toda función nueva expuesta debe hacerlo. Fijar `set application_name = ''` en las que no declaran capacidad
+  cierra el hueco y queda como endurecimiento pendiente.
 - **Qué no se ejerce con ese dueño de prueba.** La purga completa borra secretos de Vault y la pseudonimización usa la clave
   de Vault: solo se ejercen si la plataforma deja conceder esos privilegios al rol de prueba; si no, queda cubierta con el
   dueño real y por la verificación estática de las tablas de la capacidad.
