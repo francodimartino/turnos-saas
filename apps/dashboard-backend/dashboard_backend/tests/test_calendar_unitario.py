@@ -76,7 +76,7 @@ async def test_el_profesional_vinculado_conecta_el_suyo_sin_permisos_extra():
     assert parse_qs(url.query)["client_id"] == [google.config.client_id]
 
 
-async def test_otro_profesional_exige_manage_staff_u_owner():
+async def test_otro_profesional_solo_lo_conecta_el_owner():
     app, conn, _ = app_calendar()
     ajeno = conn.agregar_profesional(TENANT, vinculado_a=uuid.uuid4())
     sin_vinculo = conn.agregar_profesional(TENANT)
@@ -86,11 +86,49 @@ async def test_otro_profesional_exige_manage_staff_u_owner():
         assert r.status_code == 403, r.text
         assert "url" not in r.json()
 
+    # `manage_staff` ya no alcanza: con ese permiso tampoco se inicia la conexión del calendario de otro.
     _como(conn, manage_staff=True)
-    assert (await http(app).post(f"/profesionales/{ajeno}/calendar/conexion", headers=_h())).status_code == 200
+    for prof in (ajeno, sin_vinculo):
+        r = await http(app).post(f"/profesionales/{prof}/calendar/conexion", headers=_h())
+        assert r.status_code == 403, r.text
+        assert r.json()["detail"]["codigo"] == "sin_permiso_calendar"
+        assert "url" not in r.json()
+
     _como(conn, owner=True)
     r = await http(app).post(f"/profesionales/{sin_vinculo}/calendar/conexion", headers=_h(owner=True))
     assert r.status_code == 200
+
+
+async def test_manage_staff_no_reemplaza_la_conexion_existente_de_otro_profesional():
+    app, conn, google = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=uuid.uuid4())
+    conn.conectar(prof)
+    antes = dict(conn.integraciones[prof])
+    _como(conn, manage_staff=True)
+    r = await http(app).post(f"/profesionales/{prof}/calendar/conexion", headers=_h())
+    assert r.status_code == 403 and r.json()["detail"]["codigo"] == "sin_permiso_calendar"
+    r = await http(app).post(
+        "/calendar/callback", json={"code": "c", "state": google.state_de(TENANT, prof, YO)}, headers=_h()
+    )
+    assert r.status_code == 403 and r.json()["detail"]["codigo"] == "sin_permiso"
+    assert google.pedidos == [] and conn.nonces_consumidos == set()
+    assert conn.integraciones[prof] == antes and conn.auditoria == []
+    assert conn.sentencias_de_escritura_directa() == []
+
+
+async def test_el_estado_dice_si_la_sesion_puede_conectar():
+    app, conn, _ = app_calendar()
+    propio = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    ajeno = conn.agregar_profesional(TENANT, vinculado_a=uuid.uuid4())
+    _como(conn)
+    r = await http(app).get(f"/profesionales/{propio}/calendar", headers=_h(escribe=False))
+    assert r.json()["puede_conectar"] is True
+    _como(conn, manage_staff=True)
+    r = await http(app).get(f"/profesionales/{ajeno}/calendar", headers=_h(escribe=False))
+    assert r.status_code == 200 and r.json()["puede_conectar"] is False
+    _como(conn, owner=True)
+    r = await http(app).get(f"/profesionales/{ajeno}/calendar", headers=_h(owner=True, escribe=False))
+    assert r.json()["puede_conectar"] is True
 
 
 async def test_iniciar_profesional_inexistente_o_de_otro_tenant_es_404():
@@ -213,11 +251,11 @@ async def test_callback_guarda_solo_el_refresh_token_y_redirige_con_ok():
     assert conn.sentencias_de_escritura_directa() == []
 
 
-@pytest.mark.parametrize("como", ["propio_sin_permisos", "manage_staff", "owner"])
+@pytest.mark.parametrize("como", ["propio_sin_permisos", "owner"])
 async def test_callback_respeta_el_mismo_permiso_que_iniciar(como):
     app, conn, google = app_calendar()
     prof = conn.agregar_profesional(TENANT, vinculado_a=YO if como == "propio_sin_permisos" else uuid.uuid4())
-    _como(conn, owner=como == "owner", manage_staff=como == "manage_staff")
+    _como(conn, owner=como == "owner")
     r = await http(app).post(
         "/calendar/callback", json={"code": "c", "state": google.state_de(TENANT, prof, YO)}, headers=_h()
     )
@@ -377,13 +415,14 @@ async def test_estado_de_conexion_sin_exponer_credenciales():
         "conectado": False,
         "conectado_desde": None,
         "google_configurado": True,
+        "puede_conectar": True,
     }
 
     conn.conectar(prof)
     r = await http(app).get(f"/profesionales/{prof}/calendar", headers=_h(escribe=False))
     cuerpo = r.json()
     assert cuerpo["conectado"] is True and cuerpo["conectado_desde"].startswith("2030-01-01")
-    assert set(cuerpo) == {"profesional_id", "conectado", "conectado_desde", "google_configurado"}
+    assert set(cuerpo) == {"profesional_id", "conectado", "conectado_desde", "google_configurado", "puede_conectar"}
 
 
 async def test_estado_funciona_sin_google_configurado_e_informa_que_no_lo_esta(monkeypatch):
@@ -436,6 +475,17 @@ async def test_desconectar_sin_permiso_u_otro_tenant():
     assert (await http(app).delete(f"/profesionales/{de_otro}/calendar", headers=_h(owner=True))).status_code == 404
     assert de_otro in conn.integraciones
     assert (await http(app).delete(f"/profesionales/{ajeno}/calendar", headers=_h(owner=True))).status_code == 200
+
+
+async def test_manage_staff_sin_ser_owner_ni_el_profesional_desconecta_el_calendario_de_otro():
+    app, conn, _ = app_calendar()
+    ajeno = conn.agregar_profesional(TENANT, vinculado_a=uuid.uuid4())
+    conn.conectar(ajeno)
+    _como(conn, manage_staff=True)
+    r = await http(app).delete(f"/profesionales/{ajeno}/calendar", headers=_h())
+    assert r.status_code == 200, r.text
+    assert r.json() == {"profesional_id": str(ajeno), "conectado": False, "habia_conexion": True}
+    assert ajeno not in conn.integraciones and conn.auditoria == [("disconnect_google_calendar", ajeno)]
 
 
 async def test_desconectar_funciona_aunque_google_no_este_configurado(monkeypatch):
