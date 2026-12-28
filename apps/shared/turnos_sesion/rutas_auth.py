@@ -66,6 +66,9 @@ from .respuestas_auth import EnrolarMFAOut, MFAVerificadaOut, RefrescoOut, Sesio
 _log = logging.getLogger("turnos_sesion.auth")
 
 # Acciones de auditoría de autenticación compartidas.
+# `action` de Turnstile del formulario de login: el widget del frontend la declara igual y el verificador la compara.
+ACCION_TURNSTILE_LOGIN = "login"
+
 AUDIT_LOGIN_OK = "auth_login_succeeded"
 AUDIT_MFA_ENROLADO = "auth_mfa_enrolled"
 AUDIT_MFA_VERIFICADO = "auth_mfa_verified"
@@ -172,9 +175,10 @@ def _limitar_ip_refresco(request: Request) -> None:
         raise _demasiados_intentos(resultado.espera_seg, "ip_refresco")
 
 
-async def exigir_turnstile(request: Request, token: str | None, ip: str) -> None:
+async def exigir_turnstile(request: Request, token: str | None, ip: str, accion: str) -> None:
+    """Exige un token de Turnstile generado para `accion` (la del formulario que lo mandó)."""
     try:
-        valido = await servicios_de(request).turnstile.verificar(token, ip)
+        valido = await servicios_de(request).turnstile.verificar(token, ip, accion)
     except TurnstileNoDisponible:
         eventos.fallo_integracion("turnstile", "no_disponible")
         raise HTTPException(
@@ -275,7 +279,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     s = servicios_de(request)
     ip = limitar_ip(request)
-    await exigir_turnstile(request, datos.turnstile_token, ip)
+    await exigir_turnstile(request, datos.turnstile_token, ip, ACCION_TURNSTILE_LOGIN)
     # El límite por email cuenta solo los fallos por credenciales y se consulta antes de validarlas.
     bloqueo = s.por_email.consultar(datos.email)
     if not bloqueo.permitido:

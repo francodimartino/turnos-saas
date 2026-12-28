@@ -73,6 +73,7 @@ from platform_notifications import BASE_URL_OFICIAL, ErrorEnvio, TelegramAdapter
 from platform_secrets import ErrorSecretos, Secreto, crear_almacen  # noqa: E402
 from platform_tenancy import admin_tx, crear_pool, tenant_tx  # noqa: E402
 from turnos_bot.webhook import LARGO_MINIMO_SECRETO_WEBHOOK  # noqa: E402
+from turnos_config import ConfigInvalida, exigir_tls_en_dsn  # noqa: E402
 from turnos_seguridad_http import transporte_seguro_para  # noqa: E402
 
 TIPO_TELEGRAM = "telegram_bot"
@@ -402,6 +403,10 @@ async def _abrir_pool(env: Mapping[str, str], variable: str) -> Any:
     dsn = env.get(variable)
     if not dsn:
         raise ErrorRotacion("falta_configuracion", f"falta la variable de entorno {variable}")
+    try:
+        exigir_tls_en_dsn(dsn, variable, env, verificar_certificado=True)
+    except ConfigInvalida as error:
+        raise ErrorRotacion("falta_configuracion", str(error)) from None
     try:
         # statement_cache_size=0: compatible con el pooler de Supabase en modo transacción.
         return await crear_pool(dsn, statement_cache_size=0, min_size=1, max_size=2)
