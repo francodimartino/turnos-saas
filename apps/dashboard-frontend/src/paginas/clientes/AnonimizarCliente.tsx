@@ -52,6 +52,7 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
     try {
       const r = await reautenticar(() => anonimizarCliente(cliente.id, pideContrasena ? contrasena : undefined));
       setContrasena("");
+      setTexto("");
       setAbierto(false);
       alAnonimizar(r);
     } catch (e) {
@@ -59,6 +60,14 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
       if (!esAccionCancelada(e)) setError(erroresDeApi(e).general ?? "No se pudo anonimizar");
     }
     setTrabajando(false);
+  }
+
+  /** Cancelar no deja nada escrito: en una PC compartida, quien reabra el panel no confirma con un clic. */
+  function cancelar() {
+    setTexto("");
+    setContrasena("");
+    setError(null);
+    setAbierto(false);
   }
 
   if (!abierto) {
@@ -118,7 +127,7 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
           <button type="submit" disabled={!coincide || trabajando}>
             Confirmar anonimización
           </button>
-          <button type="button" onClick={() => setAbierto(false)}>
+          <button type="button" onClick={cancelar}>
             Cancelar
           </button>
         </div>

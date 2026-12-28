@@ -189,3 +189,53 @@ async def test_sin_el_permiso_de_anonimizar_la_contrasena_ni_se_consulta():
     assert r.status_code == 403, r.text
     assert sb.llamadas == []
     assert conn.clientes[CLIENTE]["name"] == "Cai"
+
+
+async def test_el_staff_aal1_con_factor_verificado_no_anonimiza_ni_con_la_contrasena_correcta():
+    # Login sin completar el código (ex owner degradado a staff): la sesión es aal1 pero SÍ tiene segundo factor.
+    app, conn, sb = _staff_aal1_que_anonimiza()
+    sb.responder(
+        "GET",
+        "/auth/v1/user",
+        200,
+        {
+            "id": str(YO),
+            "email": "ana@ejemplo.test",
+            "factors": [{"id": "factor-1", "factor_type": "totp", "status": "verified"}],
+        },
+    )
+    r = await http(app).post(f"/clientes/{CLIENTE}/anonimizar", json={"contrasena_actual": CLAVE}, headers=_cab_staff())
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"]["codigo"] == "reautenticacion_requerida"
+    assert conn.clientes[CLIENTE]["name"] == "Cai"
+    assert not any(c.url.path == "/auth/v1/token" for c in sb.llamadas)
+
+
+async def test_un_factor_sin_verificar_no_cuenta_como_segundo_factor():
+    app, conn, sb = _staff_aal1_que_anonimiza()
+    sb.responder(
+        "GET",
+        "/auth/v1/user",
+        200,
+        {
+            "id": str(YO),
+            "email": "ana@ejemplo.test",
+            "factors": [{"id": "factor-1", "factor_type": "totp", "status": "unverified"}],
+        },
+    )
+    r = await http(app).post(f"/clientes/{CLIENTE}/anonimizar", json={"contrasena_actual": CLAVE}, headers=_cab_staff())
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("falla", ["red", 500, 401])
+async def test_si_falla_la_consulta_de_factores_se_rechaza_sin_anonimizar(falla):
+    app, conn, sb = _staff_aal1_que_anonimiza()
+    if falla == "red":
+        sb.fallar_red("GET", "/auth/v1/user")
+    else:
+        sb.responder("GET", "/auth/v1/user", falla, {"error": "x"})
+    r = await http(app).post(f"/clientes/{CLIENTE}/anonimizar", json={"contrasena_actual": CLAVE}, headers=_cab_staff())
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"]["codigo"] == "reautenticacion_requerida"
+    assert conn.clientes[CLIENTE]["name"] == "Cai"
+    assert not any(c.url.path == "/auth/v1/token" for c in sb.llamadas)

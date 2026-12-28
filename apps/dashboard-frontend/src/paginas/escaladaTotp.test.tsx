@@ -248,6 +248,91 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     expect(backend.cuantas(MFA)).toBe(0);
   });
 
+  const ANA_C = {
+    id: "c-1",
+    channel: "telegram",
+    phone: "+5491155551234",
+    email: null,
+    canales: [],
+    name: "Ana Pérez",
+    deleted_at: null,
+    created_at: "2026-01-01T10:00:00Z",
+    sin_cliente_identificable: false,
+    extra_data: {},
+  };
+  const STAFF_AAL1 = {
+    estado: "activa",
+    sesion: { userId: "u-3", tenantId: "t-1", isOwner: false, aal: "aal1", permisos: ["delete_customers"] },
+  };
+
+  it("anonimizar: un staff aal1 que sí tiene factor recibe el 403, ve el diálogo de código y el reintento funciona", async () => {
+    sesion.estado = STAFF_AAL1;
+    const backend = instalarBackend({
+      "GET /local/settings": [{ cuerpo: { settings: {} } }],
+      "GET /clientes": [{ cuerpo: { clientes: [ANA_C], limite: 50, offset: 0 } }],
+      "GET /clientes/c-1": [{ cuerpo: ANA_C }, { cuerpo: { ...ANA_C, name: null, phone: null, sin_cliente_identificable: true } }],
+      "POST /clientes/c-1/anonimizar": [
+        PIDE_TOTP,
+        { cuerpo: { id: "c-1", sin_cliente_identificable: true, calendario: { estado: "ok", eventos: 0, no_limpiados: 0 } } },
+      ],
+      [MFA]: [MFA_OK],
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaClientes />);
+    await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
+    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
+    await u.type(screen.getByLabelText(/Tu contraseña actual/), CLAVE);
+    await u.click(screen.getByRole("button", { name: "Confirmar anonimización" }));
+    await pedirCodigo(u);
+    expect(await screen.findByText(/fue anonimizado\. Ya no se puede/)).toBeInTheDocument();
+    expect(backend.cuantas("POST /clientes/c-1/anonimizar")).toBe(2);
+    expect(backend.cuantas(MFA)).toBe(1);
+  });
+
+  it("anonimizar: un staff aal1 con factor y sin factorMfaId (sesión recargada) ve qué hacer y no se anonimiza", async () => {
+    sesion.estado = STAFF_AAL1;
+    sesion.factorMfaId = null;
+    const backend = instalarBackend({
+      "GET /local/settings": [{ cuerpo: { settings: {} } }],
+      "GET /clientes": [{ cuerpo: { clientes: [ANA_C], limite: 50, offset: 0 } }],
+      "GET /clientes/c-1": [{ cuerpo: ANA_C }],
+      "POST /clientes/c-1/anonimizar": [PIDE_TOTP],
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaClientes />);
+    await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
+    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
+    await u.type(screen.getByLabelText(/Tu contraseña actual/), CLAVE);
+    await u.click(screen.getByRole("button", { name: "Confirmar anonimización" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Confirmá tu identidad" });
+    expect(within(dialogo).getByRole("alert")).toHaveTextContent(/Cerrá sesión y volvé a ingresar/);
+    expect(within(dialogo).getByRole("button", { name: "Cerrar sesión" })).toBeInTheDocument();
+    expect(backend.cuantas("POST /clientes/c-1/anonimizar")).toBe(1);
+    expect(backend.cuantas(MFA)).toBe(0);
+  });
+
+  it("anonimizar: Cancelar borra la contraseña y la palabra escritas", async () => {
+    sesion.estado = STAFF_AAL1;
+    instalarBackend({
+      "GET /local/settings": [{ cuerpo: { settings: {} } }],
+      "GET /clientes": [{ cuerpo: { clientes: [ANA_C], limite: 50, offset: 0 } }],
+      "GET /clientes/c-1": [{ cuerpo: ANA_C }],
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaClientes />);
+    await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
+    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
+    await u.type(screen.getByLabelText(/Tu contraseña actual/), CLAVE);
+    await u.click(screen.getByRole("button", { name: "Cancelar" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
+    expect(screen.getByLabelText(/Para confirmar, escribí/)).toHaveValue("");
+    expect(screen.getByLabelText(/Tu contraseña actual/)).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Confirmar anonimización" })).toBeDisabled();
+  });
+
   it("quien tiene segundo factor no ve el campo de contraseña al anonimizar", async () => {
     sesion.estado = { estado: "activa", sesion: { userId: "u-1", tenantId: "t-1", isOwner: true, aal: "aal2", permisos: [] } };
     instalarBackend({
