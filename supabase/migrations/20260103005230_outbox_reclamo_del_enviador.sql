@@ -13,14 +13,14 @@
 --    Mismo cierre que `complete_notification_outbox` (`sent`, `failed` o `pending` con reintento), con el token en el
 --    `where`. Devuelve `false` si la fila ya no es de quien la cierra. EXECUTE solo para `enviador`.
 --
--- 2) registrar_entrega_outbox(p_id, p_reclamo, p_clave, p_estado, p_error)
---    Sobrecarga nueva, con el token. Un `failed` exige el token vigente. Un `sent` NO: si una instancia que perdió el
+-- 2) registrar_entrega_reclamada(p_id, p_reclamo, p_clave, p_estado, p_error)
+--    Función nueva (no una sobrecarga: el meta-test de funciones definer no admite dos con el mismo nombre), con el token. Un `failed` exige el token vigente. Un `sent` NO: si una instancia que perdió el
 --    arriendo logró enviar igual, registrar que ese canal salió es lo único que evita que la instancia vigente lo
 --    reenvíe; no cambia el estado de la fila ni cierra nada. La fila tiene que seguir `pending`, la clave ser de un
 --    destinatario actual y el canal no estar ya `sent`. EXECUTE solo para `enviador`.
 --
--- Compatibilidad del deploy (dos pasos): esta migración solo agrega. `complete_notification_outbox` y la firma de
--- cuatro argumentos de `registrar_entrega_outbox` siguen intactas y con su EXECUTE para `enviador`, así el enviador
+-- Compatibilidad del deploy (dos pasos): esta migración solo agrega. `complete_notification_outbox` y
+-- `registrar_entrega_outbox` siguen intactas y con su EXECUTE para `enviador`, así el enviador
 -- de la versión anterior sigue funcionando entre la migración y su redeploy. Una migración posterior, ya con el
 -- enviador nuevo corriendo, les quita ese EXECUTE y elimina la firma vieja.
 
@@ -73,7 +73,7 @@ revoke all on function public.cerrar_outbox_reclamado(uuid, integer, text, text,
   from public, anon, authenticated, service_role;
 grant execute on function public.cerrar_outbox_reclamado(uuid, integer, text, text, integer) to enviador;
 
-create function public.registrar_entrega_outbox(
+create function public.registrar_entrega_reclamada(
   p_id uuid,
   p_reclamo integer,
   p_clave text,
@@ -118,6 +118,6 @@ begin
 end
 $$;
 
-revoke all on function public.registrar_entrega_outbox(uuid, integer, text, text, text)
+revoke all on function public.registrar_entrega_reclamada(uuid, integer, text, text, text)
   from public, anon, authenticated, service_role;
-grant execute on function public.registrar_entrega_outbox(uuid, integer, text, text, text) to enviador;
+grant execute on function public.registrar_entrega_reclamada(uuid, integer, text, text, text) to enviador;

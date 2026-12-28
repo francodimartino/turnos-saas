@@ -174,7 +174,7 @@ async def test_un_canal_que_falla_no_repite_el_que_ya_salio(conectar_como, db_su
     await tx.commit()
 
     emisor = await conectar_como("enviador")
-    registrar = "select public.registrar_entrega_outbox($1, $2, $3, $4, $5)"
+    registrar = "select public.registrar_entrega_reclamada($1, $2, $3, $4, $5)"
     # sin reclamar, `attempts` vale 0: ese es el token
     assert await _en_tenant(emisor, tenant, registrar, id_, 0, claves["telegram"], "sent", None) is True
     assert await _en_tenant(emisor, tenant, registrar, id_, 0, claves["email"], "failed", "timeout") is True
@@ -220,7 +220,7 @@ async def test_dos_registros_concurrentes_del_mismo_canal_no_pisan_lo_entregado(
 
     job_a = await conectar_como("enviador")
     job_b = await conectar_como("enviador")
-    registrar = "select public.registrar_entrega_outbox($1, 0, $2, $3, $4)"
+    registrar = "select public.registrar_entrega_reclamada($1, 0, $2, $3, $4)"
     tx_a, tx_b = job_a.transaction(), job_b.transaction()
     await tx_a.start()
     await job_a.execute("select set_config('app.current_tenant_id', $1, true)", str(tenant))

@@ -799,10 +799,10 @@ se rota de inmediato sin esperar al calendario.
   redeploy de `turnos-job-purga` van juntos, en la misma ventana. El enviador se redeploya sin cortar filas: se apaga
   ordenadamente y las filas en curso se devuelven a `pending`.
   **Token de reclamo del outbox** (migración `20260103005230`): la migración solo agrega funciones y deja las anteriores
-  (`complete_notification_outbox` y `registrar_entrega_outbox` sin token) con su EXECUTE para el enviador, así que el
+  (`complete_notification_outbox` y `registrar_entrega_outbox`, sin token) con su EXECUTE para el enviador, así que el
   enviador anterior sigue funcionando entre la migración y su redeploy. Orden: migración, redeploy del enviador y,
-  con el enviador nuevo ya sano, una migración posterior de limpieza que le quite ese EXECUTE al enviador y elimine la
-  firma sin token. Hasta esa limpieza, el rol `enviador` conserva esas dos vías sin token.
+  con el enviador nuevo ya sano, una migración posterior de limpieza que le quite ese EXECUTE al enviador y elimine
+  `registrar_entrega_outbox`. Hasta esa limpieza, el rol `enviador` conserva esas dos vías sin token.
 - **Revertir:** Render > servicio > Events/Deploys > "Rollback" al deploy anterior; Vercel > Deployments > "Promote to
   Production" sobre el anterior. Una migración ya aplicada no se revierte sola: se corrige con otra migración.
 

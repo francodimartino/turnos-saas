@@ -279,7 +279,7 @@ async def test_la_instancia_que_perdio_el_arriendo_no_cierra_ni_registra_sobre_l
 
     # la instancia lenta despierta: ni registra el canal ni cierra la fila, y no cambia nada
     antes = await _fila(db_superuser, id_)
-    registrar = "select public.registrar_entrega_outbox($1, $2, $3, $4, null)"
+    registrar = "select public.registrar_entrega_reclamada($1, $2, $3, $4, null)"
     cerrar = "select public.cerrar_outbox_reclamado($1, $2, $3, null, null)"
     assert await en_tenant(lenta, registrar, id_, 1, clave, "failed") is False
     assert await en_tenant(lenta, cerrar, id_, 1, "sent") is False
@@ -348,7 +348,7 @@ async def test_el_telegram_ya_registrado_no_se_repite_y_solo_sale_el_email(conec
     previo = await conectar_como("enviador")
     async with previo.transaction():
         await previo.execute("select set_config('app.current_tenant_id', $1, true)", str(d["tenant"]))
-        assert await previo.fetchval("select public.registrar_entrega_outbox($1, 0, $2, 'sent', null)", id_, clave)
+        assert await previo.fetchval("select public.registrar_entrega_reclamada($1, 0, $2, 'sent', null)", id_, clave)
     bot, correo = BotApi(), CorreoSimulado()
     await _enviador(await conectar_como("enviador"), bot, correo).ciclo(asyncio.Event())
     assert bot.pedidos == [] and [x for x, _, _ in correo.enviados] == [d["correo"]]
@@ -1325,7 +1325,7 @@ async def test_con_el_contexto_de_un_negocio_el_rol_enviador_no_ve_ni_modifica_l
         assert await enviador.fetch("select * from public.resolve_outbox_delivery($1)", id_b) == []
         assert await enviador.fetch("select * from public.consultar_entregas_outbox($1)", id_b) == []
         assert (
-            await enviador.fetchval("select public.registrar_entrega_outbox($1, 0, 'cc:tg', 'sent', null)", id_b)
+            await enviador.fetchval("select public.registrar_entrega_reclamada($1, 0, 'cc:tg', 'sent', null)", id_b)
             is False
         )
         assert (

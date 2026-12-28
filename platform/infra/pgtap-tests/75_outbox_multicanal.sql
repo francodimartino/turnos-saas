@@ -1,5 +1,5 @@
 -- Outbox multicanal (§2.12, §6.4): destino (cliente o negocio), plantillas con CHECK, destinatarios por canal
--- (resolve_outbox_delivery), resultado por canal (registrar_entrega_outbox), aviso al negocio
+-- (resolve_outbox_delivery), resultado por canal (registrar_entrega_reclamada), aviso al negocio
 -- (encolar_aviso_negocio), privilegios exactos de las funciones y del tenant, y borrado en anonimización y
 -- purga. El reclamo con dos conexiones concurrentes está en tests/integracion/test_notification_outbox.py (pgTAP
 -- corre en una sola sesión).
@@ -275,8 +275,8 @@ select is((select string_agg(r, ',' order by r)  -- 19
 select is((select string_agg(r, ',' order by r)  -- 20
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
                                'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
-            where has_function_privilege(r, 'public.registrar_entrega_outbox(uuid, integer, text, text, text)', 'execute')),
-  'enviador', 'registrar_entrega_outbox: solo el enviador');
+            where has_function_privilege(r, 'public.registrar_entrega_reclamada(uuid, integer, text, text, text)', 'execute')),
+  'enviador', 'registrar_entrega_reclamada: solo el enviador');
 select is((select string_agg(r, ',' order by r)  -- 21
              from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
                                'purge_job', 'scheduler_job', 'enviador', 'anon', 'authenticated', 'service_role']) r
@@ -301,7 +301,7 @@ select is_empty($q$select p.oid::regprocedure::text  -- 25
   from pg_proc p
   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
  where p.oid in ('public.resolve_outbox_delivery(uuid)'::regprocedure,
-                 'public.registrar_entrega_outbox(uuid, integer, text, text, text)'::regprocedure,
+                 'public.registrar_entrega_reclamada(uuid, integer, text, text, text)'::regprocedure,
                  'public.encolar_aviso_negocio(text, jsonb, integer)'::regprocedure,
                  'public.outbox_destinatarios(uuid, uuid)'::regprocedure,
                  'public.claim_notification_outbox(integer, integer, integer)'::regprocedure,
@@ -310,7 +310,7 @@ select is_empty($q$select p.oid::regprocedure::text  -- 25
   'ninguna de las funciones del outbox tiene EXECUTE para PUBLIC');
 select is((select count(*)::int from pg_proc p  -- 26
             where p.oid in ('public.resolve_outbox_delivery(uuid)'::regprocedure,
-                            'public.registrar_entrega_outbox(uuid, integer, text, text, text)'::regprocedure,
+                            'public.registrar_entrega_reclamada(uuid, integer, text, text, text)'::regprocedure,
                             'public.encolar_aviso_negocio(text, jsonb, integer)'::regprocedure,
                             'public.outbox_destinatarios(uuid, uuid)'::regprocedure,
                                        'public.claim_notification_outbox(integer, integer, integer)'::regprocedure,
@@ -492,48 +492,48 @@ select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000075a1',  -
   'err 42501', 'enqueue_notification sigue rechazando un cliente de otro tenant');
 
 -- ---------------------------------------------------------------------------
--- registrar_entrega_outbox: resultado por canal
+-- registrar_entrega_reclamada: resultado por canal
 -- ---------------------------------------------------------------------------
 select is(pg_temp.como('enviador', '',  -- 58
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'sent')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'err 42501', 'sin contexto de tenant lanza insufficient_privilege');
 select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000075a1',  -- +
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'sent')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'err 42501', 'bot_service no puede marcar un canal como entregado');
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000075a1',  -- +
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'sent')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'err 42501', 'dashboard_service no puede marcar un canal como entregado');
 select is(pg_temp.como('platform_admin', '00000000-0000-0000-0000-0000000075a1',  -- 59
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'sent')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'err 42501', 'un rol sin EXECUTE no puede registrar');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 60
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'enviado')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'enviado')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'err 22023', 'un estado inválido se rechaza');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 61
-  $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750001', 0, '', 'sent')::text$q$),
+  $q$select public.registrar_entrega_reclamada('00000000-0000-0000-0000-000000750001', 0, '', 'sent')::text$q$),
   'err 22023', 'una clave vacía se rechaza');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 62
-  $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750001', 0, 'cc:inventada', 'sent')::text$q$),
+  $q$select public.registrar_entrega_reclamada('00000000-0000-0000-0000-000000750001', 0, 'cc:inventada', 'sent')::text$q$),
   'false', 'una clave que no es de un destinatario de la fila no se registra');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 63
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'sent')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-3'))),
   'false', 'el canal de un cliente de otro tenant no se registra en la fila');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a2',  -- 64
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'sent')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'false', 'aislamiento: con el contexto de B no se registra nada en la fila de A');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 65
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'sent')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'true', 'el canal telegram sale: se registra sent');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 66
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'failed', repeat('x', 500))::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'failed', repeat('x', 500))::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('uno@mail.test'))),
   'true', 'el canal email falla: se registra failed sin afectar al telegram');
 select is((select ((o.entregas -> pg_temp.clave('tg-75-1')) ->> 'estado') || '|'  -- 67
@@ -549,7 +549,7 @@ select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  
   'telegram:tg-75-1:true:cliente,email:uno@mail.test:false:cliente',
   'reintento: resolve marca como entregado el canal que ya salió y deja pendiente el que falló');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 70
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'failed', 'otra vez')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'failed', 'otra vez')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('tg-75-1'))),
   'false', 'un canal ya entregado no se pisa');
 select is((select (o.entregas -> pg_temp.clave('tg-75-1')) ->> 'estado' from public.notification_outbox o  -- 71
@@ -576,7 +576,7 @@ select is((select string_agg(r, ',' order by r)
             where has_function_privilege(r, 'public.cerrar_outbox_reclamado(uuid, integer, text, text, integer)', 'execute')),
   'enviador', 'cerrar_outbox_reclamado: solo el enviador');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
-  format($q$select public.registrar_entrega_outbox(%L, 0, %L, 'failed', 'tardio')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 0, %L, 'failed', 'tardio')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('uno@mail.test'))),
   'false', 'el reclamo viejo no registra un fallo de canal');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
@@ -598,31 +598,31 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
   $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000750001', null::integer, 'sent')::text$q$),
   'err 22023', 'cerrar_outbox_reclamado: un token nulo se rechaza');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
-  $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750001', null::integer, 'cc:x', 'sent')::text$q$),
-  'err 22023', 'registrar_entrega_outbox: un token nulo se rechaza');
+  $q$select public.registrar_entrega_reclamada('00000000-0000-0000-0000-000000750001', null::integer, 'cc:x', 'sent')::text$q$),
+  'err 22023', 'registrar_entrega_reclamada: un token nulo se rechaza');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
-  $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750001', -1, 'cc:x', 'sent')::text$q$),
-  'err 22023', 'registrar_entrega_outbox: un token negativo se rechaza');
+  $q$select public.registrar_entrega_reclamada('00000000-0000-0000-0000-000000750001', -1, 'cc:x', 'sent')::text$q$),
+  'err 22023', 'registrar_entrega_reclamada: un token negativo se rechaza');
 select is((select o.status || '|' || ((o.entregas -> pg_temp.clave('uno@mail.test')) ->> 'estado')
              from public.notification_outbox o where o.id = '00000000-0000-0000-0000-000000750001'),
   'pending|failed', 'la fila no cambió: sigue pending y el email sigue failed');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 76
-  format($q$select public.registrar_entrega_outbox(%L, 1, %L, 'sent')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 1, %L, 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('uno@mail.test'))),
   'true', 'el reintento del email sale: failed pasa a sent');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 77
   $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000750001', 1, 'sent')::text$q$),
   'true', 'la fila se cierra sent con los dos canales entregados');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 78
-  format($q$select public.registrar_entrega_outbox(%L, 1, %L, 'failed')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 1, %L, 'failed')::text$q$,
          '00000000-0000-0000-0000-000000750001', pg_temp.clave('uno@mail.test'))),
   'false', 'una fila cerrada no admite más resultados');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 79
-  format($q$select public.registrar_entrega_outbox(%L, 7, 'tu:00000000-0000-0000-0000-0000000075b3:email', 'sent')::text$q$,
+  format($q$select public.registrar_entrega_reclamada(%L, 7, 'tu:00000000-0000-0000-0000-0000000075b3:email', 'sent')::text$q$,
          '00000000-0000-0000-0000-000000750003')),
   'true', 'el aviso al negocio registra el resultado por miembro, y un sent se acepta aunque el token sea viejo');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 80
-  $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750003', 0,
+  $q$select public.registrar_entrega_reclamada('00000000-0000-0000-0000-000000750003', 0,
        'tu:00000000-0000-0000-0000-0000000075b2:email', 'sent')::text$q$),
   'false', 'el miembro que la configuración dejó fuera no es destinatario: no se registra');
 select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  -- 81

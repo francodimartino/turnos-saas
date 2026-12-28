@@ -3,11 +3,11 @@
 Una fila del cliente se envía a todos los canales verificados de la persona (Telegram y email); una del negocio, al
 personal que el negocio configuró (email). Cada canal es independiente: uno que falla no impide los demás ni repite el
 que ya salió. Antes de enviar se consultan las entregas ya registradas de la fila (`entregado`) y cada canal enviado
-se registra con `registrar_entrega_outbox` justo después de salir, no al final de la fila: si el proceso muere a mitad
-de fila, el reintento solo repite lo que no quedó registrado.
+se registra con `registrar_entrega_reclamada` justo después de salir, no al final de la fila: si el proceso muere a
+mitad de fila, el reintento solo repite lo que no quedó registrado.
 
 Token del reclamo: `claim_notification_outbox` suma uno a `attempts` en cada reclamo y lo devuelve. Cada cierre
-(`cerrar_outbox_reclamado`) y cada registro de un canal (`registrar_entrega_outbox`) lo lleva, y la base solo escribe
+(`cerrar_outbox_reclamado`) y cada registro de un canal (`registrar_entrega_reclamada`) lo lleva, y la base solo escribe
 si la fila sigue `pending` y ese número es el vigente: una instancia que perdió el arriendo no cierra ni reprograma la
 fila que otra reclamó después. Excepción deliberada: un `sent` se registra aunque el token sea viejo (solo evita que la
 instancia vigente reenvíe ese canal; no cambia el estado de la fila); un `failed` no. Un registro que la base rechaza
@@ -125,7 +125,7 @@ def _nombre_de_negocio(turno: Any) -> str | None:
 # Cierre y registro de entregas con el token del reclamo: el `attempts` de la fila que devolvió el reclamo.
 # Si otra instancia la reclamó después, la base no escribe y devuelve `false`.
 _SQL_CERRAR = "select public.cerrar_outbox_reclamado($1, $2, $3, $4, $5)"
-_SQL_REGISTRAR_ENTREGA = "select public.registrar_entrega_outbox($1, $2, $3, $4, $5)"
+_SQL_REGISTRAR_ENTREGA = "select public.registrar_entrega_reclamada($1, $2, $3, $4, $5)"
 
 # Tope de destinatarios de una fila. `notification_outbox.entregas` tiene un CHECK de 16000 caracteres y cada
 # destinatario ocupa su clave (hasta 45) más su resultado (hasta unos 150 con el código corto de error): 100 caben con
@@ -672,8 +672,8 @@ class ProcesadorOutbox:
         bitacora: dict[str, ResultadoCanal] | None = None,
         resultado: ResultadoCanal | None = None,
     ) -> bool:
-        """`registrar_entrega_outbox` que no se interrumpe a la mitad: si cancelan al que espera, la escritura termina o
-        vence su plazo (`plazo_registro_seg`, y la transacción se deshace) antes de que siga la cancelación. Así un
+        """`registrar_entrega_reclamada` que no se interrumpe a la mitad: si cancelan al que espera, la escritura termina
+        o vence su plazo (`plazo_registro_seg`, y la transacción se deshace) antes de que siga la cancelación. Así un
         mensaje ya enviado no pierde su entrega. `False` si no se pudo escribir. Con `bitacora` y `resultado`, deja
         anotado en la bitácora si la entrega quedó registrada, también cuando la cancelación sigue su camino."""
         tarea = asyncio.ensure_future(

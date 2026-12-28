@@ -230,7 +230,7 @@ class Conexion(TransaccionPorExecute):
 
     async def fetchval(self, sql, *args):
         assert self.contexto is not None, f"sin contexto de tenant: {sql}"
-        if "registrar_entrega_outbox" in sql:
+        if "registrar_entrega_reclamada" in sql:
             if self.m.demora_entrega:
                 await asyncio.sleep(self.m.demora_entrega)
             self.m.entregas_llamadas.append((self.contexto, args[0], *args[2:]))
