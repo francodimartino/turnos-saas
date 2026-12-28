@@ -433,7 +433,10 @@ async def test_con_el_presupuesto_de_resoluciones_agotado_la_respuesta_es_igual_
     assert _resoluciones(desconocida) < RAFAGA_RESOLUCIONES + 10  # el presupuesto se agotó de verdad
     primera, ultima = respuestas[0], respuestas[-1]
     assert primera.status_code == ultima.status_code == 401
-    assert (primera.content, primera.headers.get("content-type")) == (ultima.content, ultima.headers.get("content-type"))
+    assert (primera.content, primera.headers.get("content-type")) == (
+        ultima.content,
+        ultima.headers.get("content-type"),
+    )
     assert "retry-after" not in ultima.headers
     # Y es la misma que da una clave conocida con un secreto incorrecto.
     incorrecto = await montar(pool).post(RUTA, json=update(), headers={CABECERA: _secreto()})
