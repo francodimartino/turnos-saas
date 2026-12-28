@@ -23,7 +23,8 @@ es de todos los negocios. Este filtro deja pasar a la base solo lo que no se pue
    la huella; los otros ya coinciden), y las lecturas por secretos incorrectos siguen acotadas por
    `INTENTOS_SECRETO_POR_CLAVE`, porque cada una paga su intento antes de leer. Si la lectura no llega a obtener el
    secreto (base caída, pool agotado, pedido cancelado) el intento se devuelve, y cada lector cierra solo su propia
-   lectura. Los intentos fallidos no bloquean al secreto correcto. Único hueco: si el atacante dejó agotado el presupuesto justo antes de una rotación del secreto,
+   lectura. Los intentos fallidos no bloquean al secreto correcto. Único hueco: si el atacante dejó agotado el
+   presupuesto justo antes de una rotación del secreto,
    el secreto nuevo espera hasta que se abra la ventana siguiente (a lo sumo `VENTANA_INTENTOS_SEG`) y Telegram
    reintenta; el primer intento de esa ventana actualiza la huella.
 
