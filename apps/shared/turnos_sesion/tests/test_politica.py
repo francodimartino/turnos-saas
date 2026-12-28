@@ -389,6 +389,7 @@ class _Cliente:
         self.refrescos: list[str] = []
         self.verificados: list[str] = []
         self.refresco_falla = False
+        self.error_de_refresco: Exception = SesionExpirada()
         self.tokens = _tokens()
 
     async def login_password(self, email, password):
@@ -397,7 +398,7 @@ class _Cliente:
     async def refrescar(self, refresh):
         self.refrescos.append(refresh)
         if self.refresco_falla:
-            raise SesionExpirada()
+            raise self.error_de_refresco
         return self.tokens
 
     async def cerrar_sesion(self, acceso):
@@ -781,3 +782,42 @@ def test_sesion_de_acceso_con_un_payload_muy_anidado_no_lanza():
     from turnos_sesion.cookies import sesion_de_acceso
 
     assert sesion_de_acceso(f"a.{_b64(b'[' * 100_000)}.c") is None
+
+
+# --- /auth/refrescar sin cookie de actividad ------------------------------------------------------------------------
+
+
+def _sin_cookies_nuevas(r) -> bool:
+    """Ninguna cookie emitida con valor: solo borrados (`Max-Age=0`)."""
+    return all("Max-Age=0" in x for x in r.headers.get_list("set-cookie"))
+
+
+@pytest.mark.parametrize("error", [SesionExpirada(), AuthNoDisponible()])
+async def test_refrescar_sin_cookie_de_actividad_con_el_proveedor_fallando_da_401_y_borra_las_tres_cookies(error):
+    app, cliente, _ = _app_auth(Reloj(T0 + 5))
+    cliente.refresco_falla = True
+    cliente.error_de_refresco = error
+    r = await _refrescar(app, None, secrets.token_urlsafe(12))
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    borradas = {x.split("=", 1)[0] for x in r.headers.get_list("set-cookie")}
+    assert borradas == {"__Host-adm_acceso", "__Host-adm_refresco", "__Host-adm_actividad"}
+    assert _sin_cookies_nuevas(r)
+    assert cliente.cerradas == []
+
+
+async def test_refrescos_simultaneos_sin_cookie_de_actividad_dan_todos_401_y_ninguna_cookie_nueva():
+    app, cliente, _ = _app_auth(Reloj(T0 + 5))
+    respuestas = await asyncio.gather(*[_refrescar(app, None, secrets.token_urlsafe(12)) for _ in range(8)])
+    assert {r.status_code for r in respuestas} == {401}
+    assert all(_sin_cookies_nuevas(r) for r in respuestas)
+    assert all(r.json()["detail"]["codigo"] == "no_autenticado" for r in respuestas)
+    assert len(cliente.cerradas) == 8
+
+
+async def test_refrescos_simultaneos_sin_cookie_de_actividad_con_el_proveedor_fallando_dan_todos_401():
+    app, cliente, _ = _app_auth(Reloj(T0 + 5))
+    cliente.refresco_falla = True
+    cliente.error_de_refresco = AuthNoDisponible()
+    respuestas = await asyncio.gather(*[_refrescar(app, None, secrets.token_urlsafe(12)) for _ in range(8)])
+    assert {r.status_code for r in respuestas} == {401}
+    assert all(_sin_cookies_nuevas(r) for r in respuestas)
