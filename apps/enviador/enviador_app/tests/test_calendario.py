@@ -6,8 +6,10 @@ token revocado). Lo que depende de SQL está en los tests de integración.
 """
 
 import asyncio
+import json
 import logging
 import uuid
+from datetime import timedelta
 
 import asyncpg
 import httpx
@@ -985,8 +987,8 @@ async def test_una_instancia_con_el_arriendo_vencido_no_guarda_el_id_del_evento(
     salida = await _procesar(proc, f)
     assert m.guardados == [] and t["evento_id"] is None  # la base no escribió: el turno no cambió por esta instancia
     assert salida.tipo == "cerrada" and m.cierres == []  # la fila no se da por sincronizada ni se cierra: es de otra
-    # sin turno con id guardado, el evento es el del id determinístico: puede ser el de la nueva dueña, no se borra
-    assert "DELETE" not in g.metodos() and g.metodos() == ["POST"]
+    # el evento es el del id determinístico (puede ser el de la nueva dueña): no se borra; se lo deja como está el turno
+    assert "DELETE" not in g.metodos()
     assert list(g.eventos) == [id_evento_de_turno(t["booking_id"])]
     assert m.fallos_calendario == [] and m.entregas == {}
 
@@ -1054,19 +1056,82 @@ async def test_con_el_turno_cancelado_y_la_fila_cerrada_por_la_nueva_duena_se_re
     assert g.metodos() == ["POST", "DELETE"] and g.eventos == {}  # sin huérfano con el nombre de la persona
 
 
-async def test_con_el_turno_anonimizado_pero_confirmado_y_la_fila_cerrada_no_se_toca_el_evento_de_la_nueva_duena():
+async def test_con_la_ficha_anonimizada_y_la_fila_cerrada_el_post_atrasado_no_repone_el_nombre():
+    f, m, t, g, proc = _escenario(intentos=1)
+    det = id_evento_de_turno(t["booking_id"])
+
+    def la_nueva_duena_ya_sincronizo_el_turno_anonimizado(mundo):
+        t["cliente_anonimizado"] = True
+        g.eventos[det] = {"summary": "Corte de pelo"}  # lo dejó la nueva dueña, sin el nombre
+        m.reclamo_de_fila[f["id"]] = 2
+        m.filas_cerradas.add(f["id"])
+
+    m.cambios_al_leer = [la_nueva_duena_ya_sincronizo_el_turno_anonimizado]  # tras la lectura (vieja) de la vencida
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and m.cierres == [] and "DELETE" not in g.metodos()
+    assert g.metodos()[-1] == "PUT"  # el POST da 409, el PUT repone el cuerpo viejo y luego se reescribe el vigente
+    assert "Ana Perez" not in json.dumps(g.eventos[det], ensure_ascii=False)  # el texto final no lleva el nombre
+
+
+async def test_con_el_turno_movido_y_la_fila_cerrada_la_vencida_deja_el_horario_vigente():
+    f, m, t, g, proc = _escenario(intentos=1)
+    det = id_evento_de_turno(t["booking_id"])
+    nuevo_inicio = t["inicio"] + timedelta(hours=2)
+
+    def la_nueva_duena_ya_movio_el_turno(mundo):
+        t["inicio"], t["fin"] = nuevo_inicio, t["fin"] + timedelta(hours=2)
+        g.eventos[det] = {"summary": "movido por la nueva dueña"}
+        m.reclamo_de_fila[f["id"]] = 2
+        m.filas_cerradas.add(f["id"])
+
+    m.cambios_al_leer = [la_nueva_duena_ya_movio_el_turno]
+    await _procesar(proc, f)
+    referencia = _escenario(inicio=nuevo_inicio, fin=t["fin"])
+    await _procesar(referencia[4], referencia[0])
+    esperado = referencia[3].eventos[id_evento_de_turno(referencia[2]["booking_id"])]
+    assert g.eventos[det]["start"] == esperado["start"] and g.eventos[det]["end"] == esperado["end"]
+
+
+async def test_el_put_de_la_vencida_sobre_el_mismo_id_no_hace_reaparecer_un_turno_cancelado():
+    f, m, t, g, proc = _escenario(intentos=1, evento_id="evento-guardado")
+    g.eventos["evento-guardado"] = {"summary": "Corte de pelo — Ana Perez"}
+
+    def cancelan_y_otra_instancia_reclama(mundo):
+        t["estado"] = "cancelled"
+        m.reclamo_de_fila[f["id"]] = 2
+
+    m.cambios_al_leer = [cancelan_y_otra_instancia_reclama]
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and m.cierres == []
+    assert g.eventos == {} and g.metodos()[-1] == "DELETE"  # tras el PUT atrasado se lo vuelve a borrar
+
+
+async def test_si_falla_el_guardado_y_el_reclamo_se_perdio_se_reconcilia_el_evento_que_se_creo():
     f, m, t, g, proc = _escenario(intentos=1)
 
-    async def anonimizan_y_la_nueva_duena_sincroniza_y_cierra():
-        t["cliente_anonimizado"] = True
-        nueva = {**dict(f), "attempts": 2}
+    async def cancelan_y_otra_instancia_reclama():
+        t["estado"] = "cancelled"
         m.reclamo_de_fila[f["id"]] = 2
-        assert (await _procesar(proc, nueva)).tipo == "enviada"
+        m.falla_guardar_evento = RuntimeError("base caída")  # el guardado de la vencida falla
 
-    m.antes_de_guardar.append(anonimizan_y_la_nueva_duena_sincroniza_y_cierra)
+    m.antes_de_guardar.append(cancelan_y_otra_instancia_reclama)
     salida = await _procesar(proc, f)
-    assert salida.tipo == "cerrada" and "DELETE" not in g.metodos()
-    assert list(g.eventos) == [id_evento_de_turno(t["booking_id"])]
+    assert salida.tipo == "cerrada" and m.cierres == [] and m.fallos_calendario == []
+    assert g.eventos == {}  # el evento creado no queda con el nombre de la persona
+
+
+async def test_si_no_se_puede_reconciliar_el_evento_queda_registrado_para_la_limpieza_diaria():
+    f, m, t, g, proc = _escenario(intentos=1)
+    g.errores = [None, 503]  # el POST sale; el DELETE de la reconciliación falla
+
+    async def cancelan_y_otra_instancia_reclama():
+        t["estado"] = "cancelled"
+        m.reclamo_de_fila[f["id"]] = 2
+
+    m.antes_de_guardar.append(cancelan_y_otra_instancia_reclama)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and m.cierres == []
+    assert m.sobrantes == [(str(TENANT), f["id"], id_evento_de_turno(t["booking_id"]), "reclamo_perdido")]
 
 
 async def test_una_instancia_vencida_con_un_fallo_transitorio_no_reprograma_la_fila_de_otra():

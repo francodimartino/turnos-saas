@@ -8,7 +8,7 @@
 --   3. con un reclamo del futuro, nulo o negativo no escriben (los dos últimos son parámetros inválidos);
 --   4. las versiones viejas (sin el token) ya no existen y EXECUTE es solo del enviador.
 begin;
-select plan(30);
+select plan(32);
 
 do $$
 declare
@@ -168,12 +168,20 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120002',
   $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 2)).vigente$$),
   '<null>', 'con el contexto de otro negocio no devuelve nada');  -- 28
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
-  $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)).turno_estado$$),
+  $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)).estado$$),
   'confirmed', 'trae el estado del turno aunque la fila ya esté cerrada');  -- 29
 update public.bookings set status = 'cancelled' where id = '00000000-0000-0000-0000-0000011200f2';
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
   $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)).a_limpiar$$),
   'true', 'y marca para limpiar el turno cancelado');  -- 30
+
+-- registrar_sobrante_calendar: deja el evento para la limpieza diaria sin exigir el reclamo vigente
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
+  $$select public.registrar_sobrante_calendar('00000000-0000-0000-0000-000001120012', 'evento-sobrante', 'reclamo_perdido')$$),
+  'true', 'registra el sobrante de una fila que ya no es de esta instancia');  -- 31
+select is((select count(*) from public.audit_log where action = 'calendar_scrub_failed'
+                                                    and metadata ->> 'event_id' = 'evento-sobrante'),
+  1::bigint, 'y queda el calendar_scrub_failed para la limpieza diaria');  -- 32
 
 select * from finish();
 rollback;

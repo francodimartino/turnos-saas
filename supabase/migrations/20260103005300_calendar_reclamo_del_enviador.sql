@@ -15,7 +15,10 @@
 -- 1) guardar_evento_calendar(p_outbox_id, p_reclamo, p_evento_id, p_evento_previo)
 -- 2) registrar_fallo_calendar(p_outbox_id, p_reclamo, p_motivo, p_evento_id, p_inferir_evento)
 -- 3) calendar_reclamo_vigente(p_outbox_id, p_reclamo): `vigente` es `true` si la fila sigue `pending` con ese `attempts`
---    (y trae el estado del turno aunque la fila ya esté cerrada). Es la señal
+--    (y trae el turno como `leer_turno_calendar`, aunque la fila ya esté cerrada).
+-- 4) registrar_sobrante_calendar(p_outbox_id, p_evento_id, p_motivo): deja el `calendar_scrub_failed` de un evento que
+--    quien perdió el reclamo no pudo retirar.
+--    Es la señal
 --    explícita con la que el enviador distingue "perdí el reclamo" de "el turno cambió de id" cuando `guardar_evento_calendar`
 --    devuelve `false`: no lo infiere del estado del turno.
 --
@@ -132,7 +135,8 @@ revoke all on function public.registrar_fallo_calendar(uuid, integer, text, text
 grant execute on function public.registrar_fallo_calendar(uuid, integer, text, text, boolean) to enviador;
 
 create function public.calendar_reclamo_vigente(p_outbox_id uuid, p_reclamo integer)
-returns table (vigente boolean, turno_estado text, a_limpiar boolean)
+returns table (vigente boolean, booking_id uuid, estado text, profesional_id uuid, evento_id text, inicio timestamptz,
+               fin timestamptz, servicio text, cliente text, cliente_anonimizado boolean, a_limpiar boolean)
 language plpgsql
 stable
 security definer
@@ -148,18 +152,29 @@ begin
   if p_reclamo is null or p_reclamo < 0 then
     raise exception 'reclamo invalido' using errcode = 'invalid_parameter_value';
   end if;
-  -- `vigente`: la fila sigue `pending` con ese `attempts`. `turno_estado` y `a_limpiar` describen el turno de la
-  -- fila aunque ya esté cerrada (sin turno: estado nulo y a_limpiar verdadero, el criterio de privacidad), para que
-  -- quien perdió el reclamo sepa si el evento que acaba de crear no debería existir.
+  -- `vigente`: la fila sigue `pending` con ese `attempts`. El resto es el turno de la fila como lo leería
+  -- `leer_turno_calendar`, pero aunque la fila ya esté cerrada: quien perdió el reclamo lo necesita para dejar el evento
+  -- como dice el turno ahora. Sin turno, `booking_id` es nulo y `a_limpiar` verdadero (el criterio de privacidad).
   return query
   select (o.status = 'pending' and o.attempts = p_reclamo),
-         (select b.status::text from public.bookings b where b.tenant_id = o.tenant_id and b.id = v.booking_id),
+         b.id,
+         b.status::text,
+         b.professional_id,
+         b.google_calendar_event_id,
+         lower(b.time_range),
+         upper(b.time_range),
+         s.name::text,
+         case when ec.deleted_at is null then ec.name::text end,
+         coalesce(ec.deleted_at is not null, false),
          public.calendar_turno_a_limpiar(o.tenant_id, v.booking_id)
     from public.notification_outbox o
    cross join lateral (
      select case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
                  then (o.params ->> 'booking_id')::uuid end as booking_id
    ) v
+    left join public.bookings b on b.tenant_id = o.tenant_id and b.id = v.booking_id
+    left join public.services s on s.tenant_id = b.tenant_id and s.id = b.service_id
+    left join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
    where o.id = p_outbox_id
      and o.tenant_id = v_ctx
      and o.destino = 'negocio'
@@ -169,3 +184,40 @@ $$;
 
 revoke all on function public.calendar_reclamo_vigente(uuid, integer) from public, anon, authenticated, service_role;
 grant execute on function public.calendar_reclamo_vigente(uuid, integer) to enviador;
+
+-- registrar_sobrante_calendar: deja en `audit_log` un evento que quedó en Google con el nombre de la persona y que
+-- quien perdió el reclamo no pudo retirar (`calendar_scrub_failed`, que la limpieza diaria retoma). No exige el reclamo
+-- vigente: la fila ya es de otra instancia, pero el evento es de esta pasada. Solo escribe si la fila es una
+-- sincronización de Calendar del negocio del contexto.
+create function public.registrar_sobrante_calendar(p_outbox_id uuid, p_evento_id text, p_motivo text)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+begin
+  if v_ctx is null then
+    raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
+  end if;
+  if p_motivo is null or p_motivo !~ '^[a-z0-9_]{1,40}$' then
+    raise exception 'motivo invalido' using errcode = 'invalid_parameter_value';
+  end if;
+  if p_evento_id is null or length(p_evento_id) not between 1 and 1024 then
+    raise exception 'id de evento invalido' using errcode = 'invalid_parameter_value';
+  end if;
+  if not exists (
+    select 1 from public.notification_outbox o
+     where o.id = p_outbox_id and o.tenant_id = v_ctx
+       and o.destino = 'negocio' and o.template = 'sincronizacion_calendar'
+  ) then
+    return false;
+  end if;
+  return public.calendar_registrar_fallo(p_outbox_id, p_motivo, p_evento_id, false);
+end
+$$;
+
+revoke all on function public.registrar_sobrante_calendar(uuid, text, text) from public, anon, authenticated, service_role;
+grant execute on function public.registrar_sobrante_calendar(uuid, text, text) to enviador;

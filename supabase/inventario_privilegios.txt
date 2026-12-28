@@ -92,6 +92,7 @@ enviador | funcion | public.record_notification_attempt(p_end_customer_id uuid, 
 enviador | funcion | public.registrar_entrega_outbox(p_id uuid, p_clave text, p_estado text, p_error text) | EXECUTE
 enviador | funcion | public.registrar_entrega_reclamada(p_id uuid, p_reclamo integer, p_clave text, p_estado text, p_error text) | EXECUTE
 enviador | funcion | public.registrar_fallo_calendar(p_outbox_id uuid, p_reclamo integer, p_motivo text, p_evento_id text, p_inferir_evento boolean) | EXECUTE
+enviador | funcion | public.registrar_sobrante_calendar(p_outbox_id uuid, p_evento_id text, p_motivo text) | EXECUTE
 enviador | funcion | public.resolve_outbox_delivery(p_outbox_id uuid) | EXECUTE
 platform_admin | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
 platform_admin | esquema | public | USAGE

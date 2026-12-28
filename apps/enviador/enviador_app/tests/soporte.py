@@ -134,6 +134,7 @@ class Mundo:
         self.fallos_calendario = []  # (tenant del contexto, id de la fila, motivo, id del evento) de cada fallo
         self.falla_guardar_evento = None
         self.falla_reclamo_vigente = None
+        self.sobrantes = []  # (tenant, id de la fila, id del evento, motivo) de cada `registrar_sobrante_calendar`
         self.antes_de_guardar = []  # corutinas (una por guardado) que corren justo antes de que la base responda
         self.falla_registrar_fallo = None  # `registrar_fallo_calendar` falla: la fila no se cierra
         self.demora_registrar_fallo = 0.0
@@ -200,9 +201,24 @@ class Conexion(TransaccionPorExecute):
             id_, reclamo = args
             vigente = id_ not in self.m.filas_cerradas and self.m.reclamo_de_fila.get(id_, reclamo) == reclamo
             turno = self.m.turnos.get(self.m.turno_de_fila.get(id_))  # el turno se lee aunque la fila esté cerrada
-            a_limpiar = turno is None or turno["estado"] == "cancelled" or turno["cliente_anonimizado"]
+            if turno is None:
+                vacio = {k: None for k in ("booking_id", "estado", "profesional_id", "evento_id", "inicio", "fin")}
+                return [
+                    {
+                        **vacio,
+                        "vigente": vigente,
+                        "servicio": None,
+                        "cliente": None,
+                        "cliente_anonimizado": False,
+                        "a_limpiar": True,
+                    }
+                ]
             return [
-                {"vigente": vigente, "turno_estado": None if turno is None else turno["estado"], "a_limpiar": a_limpiar}
+                {
+                    **turno,
+                    "vigente": vigente,
+                    "a_limpiar": turno["estado"] == "cancelled" or turno["cliente_anonimizado"],
+                }
             ]
         if "claim_notification_outbox" in sql:
             self.m.reclamos.append(args)
@@ -278,6 +294,9 @@ class Conexion(TransaccionPorExecute):
                     args[1] if args[1] in self.m.calendario_conectado else None
                 )  # el id de la integración es el del profesional
             return uuid.uuid4() if self.m.integraciones.get(self.contexto) is not None else None
+        if "registrar_sobrante_calendar" in sql:
+            self.m.sobrantes.append((self.contexto, *args))
+            return True
         if "guardar_evento_calendar" in sql:
             if self.m.antes_de_guardar:
                 await self.m.antes_de_guardar.pop(0)()

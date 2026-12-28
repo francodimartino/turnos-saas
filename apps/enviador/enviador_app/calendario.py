@@ -23,12 +23,18 @@ movió), se aplica de nuevo, hasta `MAX_PASADAS` veces. Eso cubre dos instancias
 a la vez.
 
 Reclamo perdido. Si esta instancia tardó más que su arriendo y otra reclamó la fila, la base se niega a guardar el id
-(`guardar_evento_calendar` devuelve `false` y no cambia nada). Ese `false` también significa que el turno cambió de id,
-así que la causa no se infiere del turno: se pregunta a la base (`calendar_reclamo_vigente`). Si el reclamo se perdió
-(o no se pudo comprobar) esta instancia sale con `reclamo_perdido`: no reaplica, no cierra ni reprograma la fila y no
-borra nada en Google, porque el evento con el id determinístico puede ser el de la nueva dueña. La única excepción es
-un turno cancelado, borrado o con la ficha anonimizada (no confirmado), esté la fila abierta o ya cerrada por la
-nueva dueña: ahí el evento que esta misma pasada acaba de crear no debería existir y se retira.
+(`guardar_evento_calendar` devuelve `false` y no cambia nada), pero lo que esta instancia ya escribió en Google salió
+de un estado que puede estar viejo: el turno pudo cancelarse, moverse o anonimizarse, y la nueva dueña pudo ya
+sincronizarlo y cerrar la fila (un POST atrasado que da 409 reescribe el cuerpo viejo). Por eso, cuando la pasada
+falla, o termina sin guardar nada, se pregunta a la base si el reclamo sigue vigente (`calendar_reclamo_vigente`, que
+devuelve además el turno como está ahora aunque la fila esté cerrada). Si se perdió, o no se pudo comprobar, esta
+instancia sale con `reclamo_perdido`: no guarda ningún id, no cierra ni reprograma la fila y no la reaplica con el
+estado viejo. Si pudo leer el turno, deja el evento como dice ahora (`_reconciliar`: lo reescribe, lo anonimiza o lo
+borra, y retira el evento que creó esta pasada si el turno ya no debe tenerlo). Si esa reconciliación falla, el evento
+queda registrado en `audit_log` (`registrar_sobrante_calendar`) para la limpieza diaria. Límites: la reconciliación
+escribe sin reclamo, a partir de una lectura fresca, así que una escritura de otra instancia entre esa lectura y la de
+esta es posible pero cae en la ventana de milisegundos; cualquier cambio posterior del turno encola su propia
+sincronización. Si no se pudo ni leer la base, no se toca nada y la fila la retoma el reclamo al vencer el arriendo.
 
 Las llamadas a Google tienen timeout explícito (`plazo_llamada_seg` para el conjunto y el del cliente HTTP por pedido)
 y ninguna ocurre dentro de una transacción: cada lectura de la base abre y cierra la suya (`ConexionBajoDemanda`). El id
@@ -77,7 +83,8 @@ _SQL_LEER = "select * from public.leer_turno_calendar($1)"
 # El segundo parámetro es el token del reclamo: el `attempts` de la fila que devolvió el reclamo del outbox. Si otra
 # instancia la reclamó después, la base no escribe y devuelve `false`.
 _SQL_GUARDAR = "select public.guardar_evento_calendar($1, $2, $3, $4)"
-_SQL_RECLAMO_VIGENTE = "select * from public.calendar_reclamo_vigente($1, $2)"  # vigente, estado del turno, a_limpiar
+_SQL_RECLAMO_VIGENTE = "select * from public.calendar_reclamo_vigente($1, $2)"  # vigente y el turno de la fila
+_SQL_SOBRANTE = "select public.registrar_sobrante_calendar($1, $2, $3)"
 
 MOTIVO_NO_CONFIGURADO = "sin_config_google"
 MOTIVO_TOKEN_VENCIDO = "token_vencido"  # noqa: S105 - código de un motivo, no una credencial
@@ -88,6 +95,7 @@ MOTIVO_INESPERADO = "error_inesperado"
 MOTIVO_EVENTO_SIN_GUARDAR = "evento_sin_guardar"
 MOTIVO_CAMBIANTE = "turno_cambiante"
 MOTIVO_SIN_INTEGRACION = "sin_integracion"
+MOTIVO_RECLAMO_PERDIDO = "reclamo_perdido"
 _MOTIVOS_DE_CREACION_DUDOSA = frozenset(
     {MOTIVO_RED, MOTIVO_PLAZO, MOTIVO_EVENTO_SIN_GUARDAR, MOTIVO_INESPERADO, MOTIVO_CAMBIANTE}
 )
@@ -272,7 +280,21 @@ class SincronizadorCalendario:
         self, base: ConexionBajoDemanda, outbox: uuid.UUID, reclamo: int, turno: TurnoDeCalendario
     ) -> tuple[ResultadoCalendario, str | None, bool]:
         """Una pasada: habla con Google y guarda el id del evento. Devuelve el resultado, el id que quedó guardado y si
-        hay que volver a leer el turno y aplicar de nuevo (otro proceso guardó un evento distinto mientras tanto)."""
+        hay que volver a leer el turno y aplicar de nuevo (otro proceso guardó un evento distinto mientras tanto).
+        Si la pasada falla (Google, el plazo, el guardado) y el reclamo ya no es de esta instancia, lo que haya
+        llegado a escribir en Google se reconcilia igual que en `_reclamo_perdido`; si el reclamo sigue vigente, el
+        fallo sigue su camino (reintento o registro)."""
+        try:
+            return await self._pasada(base, outbox, reclamo, turno)
+        except FalloCalendario as fallo:
+            estado = await self._estado_del_reclamo(base, outbox, reclamo)
+            if estado is None or estado["vigente"]:
+                raise
+            return await self._reclamo_perdido(base, outbox, turno, None, estado, fallo.evento_a_limpiar)
+
+    async def _pasada(
+        self, base: ConexionBajoDemanda, outbox: uuid.UUID, reclamo: int, turno: TurnoDeCalendario
+    ) -> tuple[ResultadoCalendario, str | None, bool]:
         if turno.estado not in ESTADOS_QUE_VAN_AL_CALENDARIO and not _es_evento_a_anonimizar(turno):
             return ResultadoCalendario("ignorado", turno.evento_id), turno.evento_id, False
         almacen = crear_almacen(base)
@@ -294,10 +316,15 @@ class SincronizadorCalendario:
             tipo = "sin_calendar" if resultado.accion is AccionSync.SIN_CONEXION else "ignorado"
             return ResultadoCalendario(tipo, turno.evento_id), turno.evento_id, False
         if resultado.event_id == turno.evento_id:
+            # No hay guardado que confirme el reclamo: lo reescrito o borrado en Google salió del estado leído al
+            # empezar, y si mientras tanto otra instancia reclamó la fila ese estado puede estar viejo.
+            estado = await self._estado_del_reclamo(base, outbox, reclamo)
+            if estado is None or not estado["vigente"]:
+                return await self._reclamo_perdido(base, outbox, turno, resultado, estado, None)
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
         if await self._guardar(base, outbox, reclamo, resultado.event_id, turno.evento_id):
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
-        return await self._ante_guardado_ajeno(base, outbox, reclamo, servicio, turno, resultado)
+        return await self._ante_guardado_ajeno(base, outbox, reclamo, turno, resultado)
 
     def _sin_calendario(self, turno: TurnoDeCalendario) -> tuple[ResultadoCalendario, str | None, bool]:
         """El profesional no tiene Calendar conectado. Un evento guardado que puede tener un nombre que ya no debe estar
@@ -318,7 +345,9 @@ class SincronizadorCalendario:
             raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=sobrante)
         return self._sin_calendario(turno)
 
-    async def _con_google(self, operacion: Awaitable[T], turno: TurnoDeCalendario, evento: str | None = None) -> T:
+    async def _con_google(
+        self, operacion: Awaitable[T], turno: TurnoDeCalendario | None, evento: str | None = None
+    ) -> T:
         """Corre una operación contra Google con el tope del conjunto y traduce lo que falle a un `FalloCalendario`
         (con el evento que podría quedar en Google, para dejarlo visible si no se reintenta con éxito)."""
         try:
@@ -326,11 +355,13 @@ class SincronizadorCalendario:
         except ErrorConexionEliminada:
             raise
         except asyncio.TimeoutError:  # noqa: UP041 - en 3.10 no es el mismo tipo que TimeoutError
-            raise FalloCalendario(MOTIVO_PLAZO, evento_a_limpiar=evento or _a_limpiar(turno, MOTIVO_PLAZO)) from None
+            raise FalloCalendario(
+                MOTIVO_PLAZO, evento_a_limpiar=evento or (_a_limpiar(turno, MOTIVO_PLAZO) if turno else None)
+            ) from None
         except Exception as error:  # noqa: BLE001 - cualquier fallo de Google o de la base se traduce a un motivo
             motivo, permanente = _motivo_de(error)
             raise FalloCalendario(
-                motivo, permanente=permanente, evento_a_limpiar=evento or _a_limpiar(turno, motivo)
+                motivo, permanente=permanente, evento_a_limpiar=evento or (_a_limpiar(turno, motivo) if turno else None)
             ) from None
 
     async def _ante_guardado_ajeno(
@@ -338,27 +369,26 @@ class SincronizadorCalendario:
         base: ConexionBajoDemanda,
         outbox: uuid.UUID,
         reclamo: int,
-        servicio: ServicioCalendario,
         turno: TurnoDeCalendario,
         resultado: ResultadoSync,
     ) -> tuple[ResultadoCalendario, str | None, bool]:
         """No se guardó el id. La base rechaza el guardado por tres causas: la fila ya no es de esta instancia (otra
         la reclamó o la cerró), el turno ya no tenía el id que se leyó, o ya tenía el nuevo. Primero se le pregunta a la
         base si el reclamo sigue vigente (`calendar_reclamo_vigente`); si no, o si no se pudo comprobar, se sale con
-        `reclamo_perdido` sin reaplicar ni cerrar la fila y sin tocar Google (ver `_reclamo_perdido`). Con el reclamo
-        vigente el rechazo fue por el id:
+        `reclamo_perdido` (ver `_reclamo_perdido`). Con el reclamo vigente el rechazo fue por el id:
         - guardó este mismo id otra instancia (id determinístico): nada que hacer;
         - guardó otro (el bot o el dashboard movieron el turno mientras acá se creaba el evento): el evento creado acá
           es uno de más, con el nombre de la persona. Se lo retira y se vuelve a leer el turno para converger al evento
           que quedó guardado."""
         estado = await self._estado_del_reclamo(base, outbox, reclamo)
         if estado is None or not estado["vigente"]:
-            return await self._reclamo_perdido(outbox, servicio, turno, resultado, estado)
+            return await self._reclamo_perdido(base, outbox, turno, resultado, estado, None)
         actual = await self._leer(base, outbox)
         if actual is not None and actual.evento_id == resultado.event_id:
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
         if resultado.accion is AccionSync.CREADO and resultado.event_id:
             sobrante = resultado.event_id
+            servicio = self._servicio(base)
             try:
                 retiro = await self._con_google(
                     servicio.retirar_evento(turno.profesional_id, sobrante), turno, sobrante
@@ -371,47 +401,93 @@ class SincronizadorCalendario:
         guardado = actual.evento_id if actual is not None else None
         return ResultadoCalendario("sincronizado", guardado), guardado, True
 
-    async def _estado_del_reclamo(self, base: ConexionBajoDemanda, outbox: uuid.UUID, reclamo: int) -> Any | None:
-        """La fila de `calendar_reclamo_vigente`: si el reclamo sigue vigente y cómo está el turno (aunque la fila ya
-        esté cerrada). `None` si no se pudo comprobar: se toma como reclamo perdido, el lado seguro (no se toca nada de
-        la nueva dueña) y, si la fila seguía siendo nuestra, la retoma el reclamo al vencer el arriendo."""
+    def _servicio(self, base: ConexionBajoDemanda) -> ServicioCalendario:
+        if self._google is None:
+            raise FalloCalendario(MOTIVO_NO_CONFIGURADO)
+        return crear_calendario(self._google, crear_almacen(base), self._http, self._reloj, self._tokens)
+
+    async def _con_plazo(self, operacion: Awaitable[T]) -> T:
+        """Corre una lectura o escritura chica de la base con el plazo de registro. A diferencia de `asyncio.wait_for`
+        (en 3.10 puede tragarse un corte que llega justo cuando la operación termina), un corte siempre se propaga."""
+        tarea = asyncio.ensure_future(operacion)
         try:
-            return await asyncio.wait_for(base.fetchrow(_SQL_RECLAMO_VIGENTE, outbox, reclamo), self._plazo_registro)
+            hechas, _ = await asyncio.wait({tarea}, timeout=self._plazo_registro)
+        except asyncio.CancelledError:
+            tarea.cancel()
+            raise
+        if not hechas:
+            tarea.cancel()
+            raise TimeoutError
+        return tarea.result()
+
+    async def _estado_del_reclamo(self, base: ConexionBajoDemanda, outbox: uuid.UUID, reclamo: int) -> Any | None:
+        """La fila de `calendar_reclamo_vigente`: si el reclamo sigue vigente y el turno como está ahora (aunque la fila
+        ya esté cerrada). `None` si no se pudo comprobar: se toma como reclamo perdido, el lado seguro (no se pisa nada
+        de la nueva dueña) y, si la fila seguía siendo nuestra, la retoma el reclamo al vencer el arriendo."""
+        try:
+            return await self._con_plazo(base.fetchrow(_SQL_RECLAMO_VIGENTE, outbox, reclamo))
         except Exception as error:  # noqa: BLE001 - base caída o plazo: no se sabe, se asume perdido
             log.warning("reclamo_sin_comprobar", extra={"outbox_id": str(outbox), "error": type(error).__name__})
             return None
 
     async def _reclamo_perdido(
         self,
+        base: ConexionBajoDemanda,
         outbox: uuid.UUID,
-        servicio: ServicioCalendario,
         turno: TurnoDeCalendario,
-        resultado: ResultadoSync,
+        resultado: ResultadoSync | None,
         estado: Any | None,
+        sobrante_dudoso: str | None,
     ) -> tuple[ResultadoCalendario, str | None, bool]:
-        """La fila es de otra instancia. No se reaplica, no se cierra ni se reprograma la fila y no se toca Google, con
-        una excepción: si el evento lo creó esta pasada y la base muestra el turno cancelado, ausente o con la ficha
-        anonimizada (y no confirmado), ese evento no debería existir. Puede haber quedado después de que la nueva dueña
-        cerró la fila sin encontrar nada que borrar, con el nombre de la persona: se retira el que Google devolvió en
-        esta pasada. El estado del turno se lee aunque la fila ya esté cerrada. Sin poder leerlo (`estado` nulo) no se
-        toca nada: el evento puede ser el de la nueva dueña."""
-        if (
-            resultado.accion is AccionSync.CREADO
-            and resultado.event_id
-            and estado is not None
-            and estado["a_limpiar"]
-            and estado["turno_estado"] != "confirmed"
-        ):
+        """La fila es de otra instancia: no se reaplica, no se guarda nada y no se cierra ni se reprograma la fila. Pero
+        lo que esta pasada escribió en Google salió de un estado que puede estar viejo (el turno se canceló, se movió o
+        se anonimizó, y la nueva dueña ya lo sincronizó o cerró la fila), así que se lo reconcilia con el turno como
+        está ahora (`_reconciliar`). Si la reconciliación falla, el evento queda registrado para la limpieza diaria
+        (`registrar_sobrante_calendar`). Sin poder leer el estado (`estado` nulo) no se toca nada."""
+        creado = resultado.event_id if resultado is not None and resultado.accion is AccionSync.CREADO else None
+        sobrante = creado or sobrante_dudoso
+        if estado is not None and self._google is not None:
             try:
-                await self._con_google(
-                    servicio.retirar_evento(turno.profesional_id, resultado.event_id), turno, resultado.event_id
-                )
-                log.warning("evento_huerfano_retirado", extra={"outbox_id": str(outbox)})
+                await self._reconciliar(base, estado, sobrante)
             except (FalloCalendario, ErrorConexionEliminada):
-                # la fila no es nuestra: no queda fallo registrado; la limpieza diaria lo retoma
-                log.warning("evento_huerfano_sin_retirar", extra={"outbox_id": str(outbox)})
+                evento = sobrante or estado["evento_id"] or id_evento_de_turno(turno.turno_id)
+                await self._dejar_para_la_limpieza(base, outbox, evento)
         log.warning("reclamo_perdido_al_guardar", extra={"outbox_id": str(outbox)})
         return ResultadoCalendario("reclamo_perdido", turno.evento_id), turno.evento_id, False
+
+    async def _reconciliar(self, base: ConexionBajoDemanda, estado: Any, sobrante: str | None) -> None:
+        """Deja el evento como dice el turno ahora: confirmado, se reescribe con el cuerpo vigente (nombre anonimizado y
+        horario incluidos); cancelado o anonimizado, se borra o se anonimiza. Un evento creado por esta pasada que el
+        turno no guarda y que no debe existir (turno no confirmado, o sin turno) se retira. No guarda el id: eso es de
+        quien tiene el reclamo, y el id determinístico hace que la sincronización de la nueva dueña lo reencuentre."""
+        servicio = self._servicio(base)
+        if estado["booking_id"] is None:
+            if sobrante:
+                await self._con_google(self._retirar_sobrante(servicio, estado, sobrante), None, sobrante)
+            return
+        actual = TurnoDeCalendario.desde_fila(estado)
+        hecho = await self._con_google(aplicar_turno(servicio, actual), actual, sobrante)
+        ya_borrado = hecho.accion is AccionSync.BORRADO and sobrante in (
+            actual.evento_id,
+            id_evento_de_turno(actual.turno_id),
+        )
+        if sobrante and actual.estado != "confirmed" and sobrante != actual.evento_id and not ya_borrado:
+            await self._con_google(self._retirar_sobrante(servicio, estado, sobrante), actual, sobrante)
+        log.warning("evento_reconciliado", extra={"estado": actual.estado})
+
+    @staticmethod
+    async def _retirar_sobrante(servicio: ServicioCalendario, estado: Any, evento: str) -> ResultadoSync:
+        profesional = estado["profesional_id"]
+        if profesional is None:
+            raise ErrorCalendar("sin profesional")
+        return await servicio.retirar_evento(profesional, evento)
+
+    async def _dejar_para_la_limpieza(self, base: ConexionBajoDemanda, outbox: uuid.UUID, evento: str) -> None:
+        """Registra el evento que no se pudo reconciliar: la limpieza diaria lo retoma desde `audit_log`."""
+        try:
+            await self._con_plazo(base.fetchval(_SQL_SOBRANTE, outbox, evento, MOTIVO_RECLAMO_PERDIDO))
+        except Exception as error:  # noqa: BLE001 - sin poder registrarlo solo queda el log
+            log.error("sobrante_sin_registrar", extra={"outbox_id": str(outbox), "error": type(error).__name__})
 
     async def _guardar(
         self, base: ConexionBajoDemanda, outbox: uuid.UUID, reclamo: int, evento: str | None, previo: str | None
