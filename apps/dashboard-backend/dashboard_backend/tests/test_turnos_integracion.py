@@ -14,6 +14,7 @@ pytestmark = pytest.mark.integracion
 
 asyncpg = pytest.importorskip("asyncpg")
 
+from dashboard_backend.respuestas_turnos import TurnoCambiadoOut  # noqa: E402
 from dashboard_backend.tests.soporte import ORIGEN, http, token  # noqa: E402
 from dashboard_backend.tests.soporte_turnos import (  # noqa: E402
     CalendarioSimulado,
@@ -943,6 +944,72 @@ async def test_anonimizar_la_ficha_borra_las_claves_que_guardan_sus_datos_y_deja
     assert r.status_code == 200, r.text
     assert await _guardada(db_superuser, a["tenant"], de_ana) is None  # su nombre y teléfono ya no están en la base
     assert await _guardada(db_superuser, a["tenant"], de_otra) is not None
+
+
+async def test_anonimizar_como_web_reservas_borra_las_claves_que_guardan_los_datos_de_la_ficha(
+    dashboard, conectar_como, db_superuser, escenario
+):
+    """El borrado que pide la propia persona desde la web no pasa por el panel: lo cubre el disparador de la base."""
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    alta = await http(app).post(
+        "/clientes", json={"phone": "+5491155507003", "name": "Web Idem"}, headers=_con_clave(escenario, clave)
+    )
+    assert alta.status_code == 201, alta.text
+    assert await _guardada(db_superuser, a["tenant"], clave) is not None
+    web = await conectar_como("web_reservas")
+    async with web.transaction():
+        await web.execute("select set_config('app.current_tenant_id', $1, true)", str(a["tenant"]))
+        await web.fetchval("select public.anonymize_end_customer($1)", uuid.UUID(alta.json()["id"]))
+    assert await _guardada(db_superuser, a["tenant"], clave) is None
+
+
+async def test_una_provisional_abandonada_se_reconstruye_desde_la_fila_real_del_turno(
+    dashboard, db_superuser, escenario
+):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    clave = str(uuid.uuid4())
+    h = _con_clave(escenario, clave)
+    cuerpo = _alta(a, BASE + timedelta(days=40))
+    primera = await http(app).post("/turnos", json=cuerpo, headers=h)
+    assert primera.status_code == 201, primera.text
+    turno = primera.json()["id"]
+    # el proceso murió tras el COMMIT: queda la provisional, vieja, y el evento de Calendar ya guardado en el turno
+    await db_superuser.execute(
+        "update public.claves_idempotencia_panel set estado_http = 202, created_at = now() - interval '10 minutes', "
+        "respuesta = jsonb_build_object('id', $3::text) where tenant_id = $1 and clave = $2",
+        a["tenant"],
+        clave,
+        turno,
+    )
+    await db_superuser.execute(
+        "update public.bookings set google_calendar_event_id = 'evt-reconstruido' where id = $1", uuid.UUID(turno)
+    )
+    repetida = await http(app).post("/turnos", json=cuerpo, headers=h)
+    assert repetida.status_code == 201, repetida.text
+    assert repetida.headers["Idempotent-Replayed"] == "true"
+    reconstruida = TurnoCambiadoOut.model_validate(repetida.json())  # la fila real de detalle_booking cumple el modelo
+    assert str(reconstruida.id) == turno
+    assert reconstruida.google_calendar_event_id == "evt-reconstruido"
+    assert reconstruida.calendario.estado == "creado" and reconstruida.aviso == "no_aplica"
+    assert (await _guardada(db_superuser, a["tenant"], clave))["estado_http"] == 201
+    # sin evento y sin Calendar conectado: lo que habría respondido la sincronización
+    await db_superuser.execute(
+        "update public.bookings set google_calendar_event_id = null where id = $1", uuid.UUID(turno)
+    )
+    await db_superuser.execute(
+        "update public.claves_idempotencia_panel set estado_http = 202, created_at = now() - interval '10 minutes', "
+        "respuesta = jsonb_build_object('id', $3::text) where tenant_id = $1 and clave = $2",
+        a["tenant"],
+        clave,
+        turno,
+    )
+    sin_calendar = await http(app).post("/turnos", json=cuerpo, headers=h)
+    assert sin_calendar.status_code == 201, sin_calendar.text
+    assert TurnoCambiadoOut.model_validate(sin_calendar.json()).calendario.estado == "sin_conexion"
+    assert await _contar(db_superuser, "select count(*) from public.bookings where id = $1", uuid.UUID(turno)) == 1
 
 
 async def test_la_poda_global_borra_las_claves_vencidas_de_todos_los_negocios_sin_nuevas_altas(

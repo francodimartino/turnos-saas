@@ -8,10 +8,11 @@
 --   4. completar la respuesta, retomar un pedido en curso y soltar la clave de un alta fallida;
 --   5. aislamiento entre dos negocios con roles reales, y sin contexto de negocio no se ve ni se escribe nada;
 --   6. purga: al entrar un negocio en purga se borran sus claves y no las de otro;
---   7. poda global (job de vencimiento): borra las vencidas de todos los negocios, sin contexto, y deja las vigentes.
+--   7. anonimizar una ficha (por cualquier camino) borra las claves que la mencionan, solo en su negocio;
+--   8. poda global (job de vencimiento): borra las vencidas de todos los negocios, sin contexto, y deja las vigentes.
 -- La concurrencia real (dos conexiones a la vez) está en apps/dashboard-backend/dashboard_backend/tests/test_turnos_integracion.py y test_staff_integracion.py.
 begin;
-select plan(41);
+select plan(46);
 
 do $$
 declare
@@ -244,6 +245,42 @@ select is((select count(*) from public.claves_idempotencia_panel where clave = '
 select pg_temp.ctx('00000000-0000-0000-0000-0000000107a1');
 select is((select count(*) from public.claves_idempotencia_panel where tenant_id = '00000000-0000-0000-0000-0000000107a1'), 2::bigint,
   'la poda global no toca las vigentes de A');  -- 41
+
+-- ---------------------------------------------------------------------------
+-- 8. Anonimizar una ficha borra, por disparador, las claves de su negocio cuya respuesta la menciona
+-- ---------------------------------------------------------------------------
+select is((select string_agg(r.rol, ',' order by r.rol)
+             from unnest(array['anon', 'authenticated', 'service_role', 'bot_service', 'dashboard_service', 'platform_admin',
+                               'purge_job', 'scheduler_job', 'web_reservas', 'enviador']) as r(rol)
+            where has_function_privilege(r.rol, 'public.borrar_claves_idempotencia_panel_de_ficha_anonimizada()', 'execute')),
+  null, 'ningún rol ejecuta por su cuenta la función del disparador de la anonimización');  -- 42
+insert into public.end_customers (id, tenant_id, name, phone, email) values
+  ('00000000-0000-0000-0000-0000000107e1', '00000000-0000-0000-0000-0000000107a1', 'Ana Idem', '+5491100107001', 'ana@idem.test'),
+  ('00000000-0000-0000-0000-0000000107e2', '00000000-0000-0000-0000-0000000107a1', 'Bea Idem', '+5491100107002', 'bea@idem.test');
+select pg_temp.ctx('00000000-0000-0000-0000-0000000107a1');
+insert into public.claves_idempotencia_panel (tenant_id, auth_user_id, clave, operacion, huella, estado_http, respuesta) values
+  ('00000000-0000-0000-0000-0000000107a1', '00000000-0000-0000-0000-000000107a01', '11111111-1111-4111-8111-111111111111', 'cliente', repeat('1', 64), 201,
+   '{"id": "00000000-0000-0000-0000-0000000107e1", "name": "Ana Idem", "phone": "+5491100107001"}'),
+  ('00000000-0000-0000-0000-0000000107a1', '00000000-0000-0000-0000-000000107a02', '22222222-2222-4222-8222-222222222222', 'turno', repeat('2', 64), 201,
+   '{"end_customer_id": "00000000-0000-0000-0000-0000000107e1", "customer_name": "Ana Idem"}'),
+  ('00000000-0000-0000-0000-0000000107a1', '00000000-0000-0000-0000-000000107a01', '33333333-3333-4333-8333-333333333333', 'cliente', repeat('3', 64), 201,
+   '{"id": "00000000-0000-0000-0000-0000000107e2", "name": "Bea Idem"}');
+select pg_temp.ctx('00000000-0000-0000-0000-0000000107b1');
+insert into public.claves_idempotencia_panel (tenant_id, auth_user_id, clave, operacion, huella, estado_http, respuesta) values
+  ('00000000-0000-0000-0000-0000000107b1', '00000000-0000-0000-0000-000000107b01', '44444444-4444-4444-8444-444444444444', 'cliente', repeat('4', 64), 201,
+   '{"id": "00000000-0000-0000-0000-0000000107e1"}');
+select pg_temp.ctx('00000000-0000-0000-0000-0000000107a1');
+select public.anonymize_end_customer_core('00000000-0000-0000-0000-0000000107e1', 'web', null);
+select is((select count(*) from public.claves_idempotencia_panel
+            where tenant_id = '00000000-0000-0000-0000-0000000107a1' and clave in ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')),
+  0::bigint, 'anonimizar a Ana (actor web) borra las claves de su negocio que la mencionan, sean de quien sean');  -- 43
+select is((select count(*) from public.claves_idempotencia_panel where clave = '33333333-3333-4333-8333-333333333333'), 1::bigint,
+  'la clave que menciona a otra persona sigue');  -- 44
+select is((select current_setting('app.current_tenant_id', true)), '00000000-0000-0000-0000-0000000107a1',
+  'el disparador deja el contexto de negocio como estaba');  -- 46
+select pg_temp.ctx('00000000-0000-0000-0000-0000000107b1');
+select is((select count(*) from public.claves_idempotencia_panel where clave = '44444444-4444-4444-8444-444444444444'), 1::bigint,
+  'una clave de otro negocio no se toca aunque mencione el mismo id');  -- 45
 
 select * from finish();
 rollback;

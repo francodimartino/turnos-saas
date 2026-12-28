@@ -21,6 +21,7 @@ from dashboard_backend import catalogo_servicios as cs
 from dashboard_backend import idempotencia as idem
 from dashboard_backend.app import crear_app
 from dashboard_backend.esquemas_turnos import AltaTurno
+from dashboard_backend.gestion_turnos import SQL_INTEGRACION_CALENDAR
 from dashboard_backend.tests.soporte import ORIGEN, ConnFalsa, PoolFalso, app_de_prueba, config_prueba, http, token
 from dashboard_backend.tests.soporte_clientes import ConnClientes, app_clientes
 from dashboard_backend.tests.soporte_idempotencia import ClavesEnMemoria
@@ -36,7 +37,13 @@ CABECERA = "Idempotency-Key"
 
 
 class ConnTurnosIdem(ClavesEnMemoria, ConnTurnos):
-    pass
+    integracion_calendar = None  # lo que devuelve `find_integration`: nulo = el profesional no conectó Calendar
+
+    async def fetchval(self, sql, *args):
+        if sql == SQL_INTEGRACION_CALENDAR:
+            self.ejecutado.append((sql, args))
+            return self.integracion_calendar
+        return await super().fetchval(sql, *args)
 
 
 class ConnClientesIdem(ClavesEnMemoria, ConnClientes):
@@ -613,13 +620,27 @@ async def test_una_provisional_abandonada_se_reconstruye_con_el_estado_real_de_c
     assert otra.json() == r.json()
 
 
-async def test_una_provisional_abandonada_sin_dato_de_calendar_en_la_base_sigue_siendo_pedido_en_curso():
+async def test_una_provisional_abandonada_con_calendar_conectado_y_sin_evento_sigue_siendo_pedido_en_curso():
     app, conn, _, cuerpo, _ = _turno_con_provisional_abandonada(None)
+    conn.integracion_calendar = uuid.uuid4()  # conectó Calendar y no hay evento: no consta qué pasó
     conn.claves[(TENANT, STAFF, CLAVE)]["segundos"] = idem.ESPERA_EN_CURSO_SEGUNDOS + 1
     r = await http(app).post("/turnos", json=cuerpo, headers=_h())
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "pedido_en_curso"
     assert "Idempotent-Replayed" not in r.headers
     assert conn.claves[(TENANT, STAFF, CLAVE)]["estado_http"] == idem.ESTADO_PROVISIONAL
+    assert len(conn.turnos_insertados) == 0
+
+
+async def test_una_provisional_abandonada_con_el_profesional_sin_calendar_se_reconstruye_como_sin_conexion():
+    app, conn, _, cuerpo, turno_id = _turno_con_provisional_abandonada(None)
+    conn.claves[(TENANT, STAFF, CLAVE)]["segundos"] = idem.ESPERA_EN_CURSO_SEGUNDOS + 1
+    r = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert r.status_code == 201, r.text
+    assert r.headers["Idempotent-Replayed"] == "true"
+    assert r.json()["id"] == str(turno_id)
+    assert r.json()["google_calendar_event_id"] is None
+    assert r.json()["calendario"] == {"estado": "sin_conexion"}
+    assert conn.claves[(TENANT, STAFF, CLAVE)]["estado_http"] == 201
     assert len(conn.turnos_insertados) == 0
 
 
@@ -665,48 +686,6 @@ def test_la_app_fija_el_secreto_de_las_huellas_con_la_clave_hmac_de_su_configura
     config = config_prueba()
     crear_app(config, verificador=None, pool=PoolFalso(), cliente_auth=None, configurar_observabilidad=False)
     assert fijados == [config.clave_hmac]
-
-
-# --- la persona anonimizada o unida no queda en las respuestas guardadas ----------------------------------------------
-
-
-def _sembrar_respuesta(conn, clave, operacion, respuesta, tenant=TENANT):
-    conn.sembrar_clave(tenant, STAFF, clave, operacion=operacion, huella="0" * 64, respuesta=respuesta, estado_http=201)
-
-
-@pytest.mark.parametrize("campo", ["id", "end_customer_id"])
-async def test_anonimizar_una_ficha_borra_las_claves_cuya_respuesta_la_menciona(campo):
-    conn = ConnClientesIdem()
-    app, _, _ = app_clientes(pool=_pool_con(conn))
-    persona, otra = uuid.uuid4(), uuid.uuid4()
-    conn.clientes[persona] = conn._fila(id=persona, tenant_id=TENANT, phone="+5491155500102", name="Ana")
-    c1, c2, c3 = (str(uuid.uuid4()) for _ in range(3))
-    _sembrar_respuesta(conn, c1, "cliente", {campo: str(persona), "name": "Ana", "phone": "+5491155500101"})
-    _sembrar_respuesta(conn, c2, "cliente", {campo: str(otra), "name": "Beto"})
-    _sembrar_respuesta(conn, c3, "cliente", {campo: str(persona)}, tenant=uuid.uuid4())  # otro negocio: no se toca
-    r = await http(app).post(f"/clientes/{persona}/anonimizar", headers=_h_owner(clave=None))
-    assert r.status_code == 200, r.text
-    assert (TENANT, STAFF, c1) not in conn.claves
-    assert (TENANT, STAFF, c2) in conn.claves
-    assert any(k[2] == c3 for k in conn.claves)
-    assert any(s == idem.SQL_PODAR for s, _ in conn.ejecutado)  # y de paso poda las vencidas del negocio
-
-
-async def test_unir_fichas_borra_las_claves_que_mencionan_a_cualquiera_de_las_dos():
-    conn = ConnClientesIdem()
-    app, _, _ = app_clientes(pool=_pool_con(conn))
-    principal, absorbida, otra = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    conn.clientes[principal] = conn._fila(id=principal, tenant_id=TENANT, phone="+5491155500102", name="Ana")
-    conn.clientes[absorbida] = conn._fila(id=absorbida, tenant_id=TENANT, phone="+5491155500103", name="Ana B")
-    claves = [str(uuid.uuid4()) for _ in range(3)]
-    _sembrar_respuesta(conn, claves[0], "turno", {"end_customer_id": str(principal), "customer_name": "Ana"})
-    _sembrar_respuesta(conn, claves[1], "pack", {"end_customer_id": str(absorbida)})
-    _sembrar_respuesta(conn, claves[2], "pack", {"end_customer_id": str(otra)})
-    r = await http(app).post(
-        f"/clientes/{principal}/unir", json={"absorber_id": str(absorbida)}, headers=_h_owner(clave=None)
-    )
-    assert r.status_code == 200, r.text
-    assert [k[2] for k in conn.claves] == [claves[2]]
 
 
 async def test_la_clave_se_guarda_con_el_usuario_de_auth_de_la_sesion():

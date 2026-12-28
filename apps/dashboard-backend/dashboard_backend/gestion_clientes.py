@@ -37,7 +37,6 @@ from turnos_queries import listar_clientes
 from turnos_telefonos import normalizar_e164
 
 from dashboard_backend import clientes as c
-from dashboard_backend import idempotencia
 from dashboard_backend.calendario import FabricaCalendario
 
 MOTIVO_SIN_INTEGRACION = "sin_integracion"
@@ -272,9 +271,7 @@ async def editar(
 
 
 async def anonimizar(conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID) -> None:
-    """Primera etapa del borrado, dentro de la transacción del endpoint (el permiso ya está verificado).
-
-    Además de anonimizar la ficha, borra las claves de idempotencia del panel cuya respuesta guardada la menciona."""
+    """Primera etapa del borrado, dentro de la transacción del endpoint (el permiso ya está verificado)."""
     # Inexistente y de otro tenant son indistinguibles (404): el filtro por tenant es explícito.
     if await conn.fetchval(c.SQL_EXISTE, tenant_id, cliente_id) is None:
         raise ErrorClienteInexistente
@@ -284,7 +281,6 @@ async def anonimizar(conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID) -> 
         if getattr(e, "sqlstate", None) == SQLSTATE_PRIVILEGIO_INSUFICIENTE:
             raise ErrorClienteInexistente from None
         raise
-    await idempotencia.olvidar_personas(conn, tenant_id, [cliente_id])
 
 
 async def unir(conn: Any, tenant_id: uuid.UUID, principal_id: uuid.UUID, absorbida_id: uuid.UUID) -> dict[str, Any]:
@@ -309,7 +305,6 @@ async def unir(conn: Any, tenant_id: uuid.UUID, principal_id: uuid.UUID, absorbi
         if sqlstate == c.UNION_MISMA_FICHA:
             raise ErrorUnionMismaFicha from None
         raise
-    await idempotencia.olvidar_personas(conn, tenant_id, [principal_id, absorbida_id])
     return {"cliente": await detalle(conn, tenant_id, principal_id), "absorbida_id": str(absorbida_id), **movido}
 
 

@@ -23,15 +23,16 @@ Respuesta provisional (el turno manual): el turno se crea en la transacción y l
 avisos) espera a la red. Con el turno ya creado se guarda una respuesta PROVISIONAL (`ESTADO_PROVISIONAL`) y, al
 terminar, se la reemplaza por la completa. Una provisional nunca se devuelve como repetición: mientras es
 reciente (el primer pedido sigue trabajando) la repetición es `PedidoEnCurso`, y jamás se crea un segundo turno. Si
-pasan `ESPERA_EN_CURSO_SEGUNDOS` sin que se complete (el proceso murió después del COMMIT), quien repite reconstruye
-la respuesta real a partir del turno ya creado y de lo que consta en la base (`reconstruir`), la guarda como completa
-y la devuelve; si no se puede reconstruir, sigue siendo `PedidoEnCurso`.
+pasan `ESPERA_EN_CURSO_SEGUNDOS` sin que se complete (el proceso murió después del COMMIT), quien repite
+reconstruye la respuesta real a partir del turno ya creado y de lo que consta en la base (`reconstruir`: el evento
+de Calendar, o que el profesional no tiene Calendar conectado), la guarda como completa y la devuelve; si no se
+puede reconstruir, sigue siendo `PedidoEnCurso`.
 
 Retención: la base conserva la clave y la respuesta `VENTANA_HORAS` horas; cada alta con clave borra las vencidas de su
-negocio, la poda global del job de vencimiento las de todos, anonimizar o unir fichas borra las que mencionan a la
-persona (`olvidar_personas`) y la purga del negocio las borra todas. La huella del pedido es un HMAC-SHA256 con un
-secreto del servidor que la base no ve (`configurar_secreto`): sin ese secreto no permite volver a los datos ni
-comprobar una conjetura sobre ellos.
+negocio, la poda global del job de vencimiento las de todos, anonimizar una ficha por cualquier camino (panel, web,
+bot, reaplicación de borrados) borra las que la mencionan (un disparador de la base sobre `end_customers`) y la purga
+del negocio las borra todas. La huella del pedido es un HMAC-SHA256 con un secreto del servidor que la base no ve
+(`configurar_secreto`): sin ese secreto no permite volver a los datos ni comprobar una conjetura sobre ellos.
 """
 
 import hashlib
@@ -40,7 +41,7 @@ import json
 import logging
 import secrets
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -97,11 +98,6 @@ delete from public.claves_idempotencia_panel
 SQL_COMPLETAR_ABANDONADA = """
 update public.claves_idempotencia_panel set estado_http = $4, respuesta = $5::jsonb
  where tenant_id = $1 and auth_user_id = $2 and clave = $3 and estado_http = 202
-"""
-SQL_OLVIDAR_PERSONAS = """
-delete from public.claves_idempotencia_panel c
- where c.tenant_id = $1 and c.respuesta is not null
-   and exists (select 1 from unnest($2::text[]) p(id) where position(p.id in c.respuesta::text) > 0)
 """
 SQL_RETOMAR = """
 update public.claves_idempotencia_panel set created_at = now(), toma = $4
@@ -245,13 +241,6 @@ async def ejecutar(
     resultado = await accion()
     await guardar(conn, sesion, clave, toma, estado_http, serializar(modelo, resultado))
     return Resultado(resultado)
-
-
-async def olvidar_personas(conn: Any, tenant_id: Any, personas: Sequence[uuid.UUID]) -> None:
-    """Borra las claves cuya respuesta menciona a alguna de estas personas (la respuesta guardada lleva su nombre,
-    teléfono o email) y las vencidas del negocio. Va en la transacción de anonimizar o unir fichas."""
-    await conn.execute(SQL_PODAR, tenant_id)
-    await conn.execute(SQL_OLVIDAR_PERSONAS, tenant_id, [str(p) for p in personas])
 
 
 # --- en transacciones cortas propias (altas con un paso externo) -----------------------------------------------------

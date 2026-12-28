@@ -53,6 +53,10 @@ from dashboard_backend.clientes import ErrorEmailInvalido, normalizar_email
 from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, CancelacionEnBloque, MoverTurno
 from dashboard_backend.respuestas_turnos import TurnoCambiadoOut
 
+# La integración de Calendar de un profesional (nula si no la conectó): la misma consulta de la sincronización.
+TIPO_INTEGRACION_CALENDAR = "google_calendar"
+SQL_INTEGRACION_CALENDAR = "select public.find_integration($1, $2)"
+
 PERMISO_VER = Permiso.VER_TURNOS
 PERMISO_GESTIONAR = Permiso.APROBAR_TURNOS
 
@@ -586,17 +590,22 @@ async def crear_con_clave(
 
 async def reconstruir_alta(conn: Any, tenant_id: uuid.UUID, provisional: Any) -> Any | None:
     """La respuesta real de un alta cuya etapa posterior al COMMIT no se completó (el proceso murió), a partir del turno
-    ya creado: su estado actual y lo que consta en la base de Calendar (el id del evento: `creado`). El aviso de un alta
-    manual nunca existe (`no_aplica`). Sin id de evento no consta qué pasó con Calendar (no conectado, con error o sin
-    llegar a correr): `None`, y quien repite sigue recibiendo `PedidoEnCurso`."""
+    ya creado y de lo que consta en la base sobre Calendar: con el id del evento, `creado`; sin él y con el profesional
+    sin Calendar conectado, `sin_conexion` (lo que habría respondido la sincronización). El aviso de un alta manual
+    nunca existe (`no_aplica`). Si el profesional tiene Calendar conectado y no hay id de evento, no consta qué pasó
+    (con error o sin llegar a correr): `None`, y quien repite sigue recibiendo `PedidoEnCurso`."""
     try:
         turno_id = uuid.UUID(str(provisional["id"]))
         actual = await detalle(conn, tenant_id, turno_id)
     except (KeyError, TypeError, ValueError, TurnoNoEncontrado):
         return None
-    if not actual.get("google_calendar_event_id"):
+    if actual.get("google_calendar_event_id"):
+        estado = AccionSync.CREADO
+    elif await conn.fetchval(SQL_INTEGRACION_CALENDAR, TIPO_INTEGRACION_CALENDAR, actual["professional_id"]) is None:
+        estado = AccionSync.SIN_CONEXION
+    else:
         return None
-    completa = {**actual, "calendario": {"estado": AccionSync.CREADO.value}, "aviso": "no_aplica"}
+    completa = {**actual, "calendario": {"estado": estado.value}, "aviso": "no_aplica"}
     return idempotencia.serializar(TurnoCambiadoOut, completa)
 
 

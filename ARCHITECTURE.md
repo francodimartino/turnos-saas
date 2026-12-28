@@ -231,13 +231,13 @@ claves_idempotencia_panel (
 -- junto con el turno, una respuesta PROVISIONAL (estado 202: el turno existe pero faltan Calendar y el aviso) y al terminar la
 -- reemplaza por la completa (201): una provisional nunca se devuelve como repetición, un segundo pedido mientras es reciente
 -- recibe 409 `pedido_en_curso` y nunca se crea un segundo turno; si pasan 120 s sin completarse (el proceso murió tras el
--- COMMIT) la repetición reconstruye la respuesta real desde el turno ya creado (con el evento de Calendar que conste en la base; el
--- alta manual nunca avisa), la guarda como completa y la devuelve, y si en la base no consta qué pasó con Calendar sigue siendo 409
+-- COMMIT) la repetición reconstruye la respuesta real desde el turno ya creado (con el evento de Calendar que conste en la base, o `sin_conexion` si
+-- el profesional no tiene Calendar conectado; el alta manual nunca avisa), la guarda como completa y la devuelve, y si en la base no consta qué pasó con Calendar sigue siendo 409
 -- `pedido_en_curso`. La invitación (que espera a la Auth Admin API) la toma en
 -- una transacción corta aparte y la libera si falla; un pedido en curso sin respuesta se retoma a los 120 s con otra `toma`.
 -- dashboard_service: SELECT, INSERT, DELETE y UPDATE solo de estado_http, respuesta, created_at y toma. RLS por tenant y FORCE.
 -- Retención 24 horas: cada alta con clave borra las vencidas de su negocio, la poda global (`podar_datos_web_vencidos`, la del job de
--- vencimiento, que las cuenta en `claves`) las de todos los negocios, haya o no altas, anonimizar o unir fichas borra las claves cuya
+-- vencimiento, que las cuenta en `claves`) las de todos los negocios, haya o no altas, anonimizar una ficha, por cualquier camino (disparador `claves_idempotencia_panel_borrar_al_anonimizar` sobre `end_customers`, migración `20260103005320`), borra las claves cuya
 -- respuesta menciona a la persona (la respuesta guarda su nombre, teléfono o email) y la purga del negocio las borra todas.
 
 tenant_users (
