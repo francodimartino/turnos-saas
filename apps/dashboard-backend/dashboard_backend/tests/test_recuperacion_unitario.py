@@ -65,9 +65,7 @@ class Escenario:
         self.supabase.responder("GET", "/auth/v1/user", 200, self.usuario)
         self.supabase.responder("PUT", "/auth/v1/user", 200, self.usuario)
         self.supabase.responder("POST", "/auth/v1/logout", 204)
-        self.app, _, self.pool = app_de_prueba(
-            supabase=self.supabase, config=config, verificador_turnstile=turnstile
-        )
+        self.app, _, self.pool = app_de_prueba(supabase=self.supabase, config=config, verificador_turnstile=turnstile)
         self.correo = CorreoFalso()
         self.app.state.cliente_email = self.correo
 
@@ -83,7 +81,7 @@ def _confirmacion(**cambios):
     return {"token_hash": "hash-del-enlace", "password": FUERTE, **cambios}
 
 
-# --- Pedir el enlace ---------------------------------------------------------------------------------------------------
+# --- Pedir el enlace ---
 
 
 async def test_pedir_el_enlace_dispara_el_email_de_supabase():
@@ -376,7 +374,7 @@ async def test_sin_negocio_cambia_igual_y_no_audita():
     assert not e.pool.conn.auditoria
 
 
-# --- Con segundo factor -------------------------------------------------------------------------------------------------
+# --- Con segundo factor ---
 
 
 def _con_factor(**kw):
@@ -446,7 +444,7 @@ async def test_desde_otro_origen_se_rechaza(ruta):
     assert not e.supabase.llamadas
 
 
-# --- El caso de la invitación con la contraseña rechazada --------------------------------------------------------------
+# --- El caso de la invitación con la contraseña rechazada ---
 
 
 async def test_quien_gasto_la_invitacion_con_una_contrasena_rechazada_recupera_el_acceso():
@@ -459,7 +457,9 @@ async def test_quien_gasto_la_invitacion_con_una_contrasena_rechazada_recupera_e
 
     async with http(e.app) as otro_navegador:
         e.supabase.responder("POST", "/auth/v1/verify", 403, {"error_code": "otp_expired"})
-        gastada = await _post(otro_navegador, "/auth/invitacion/aceptar", {"token_hash": "invitacion", "password": FUERTE})
+        gastada = await _post(
+            otro_navegador, "/auth/invitacion/aceptar", {"token_hash": "invitacion", "password": FUERTE}
+        )
         assert gastada.json()["detail"]["codigo"] == "invitacion_invalida"
 
         e.supabase.responder("POST", "/auth/v1/verify", 200, sesion_json(access=e.acceso))

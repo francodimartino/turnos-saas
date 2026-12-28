@@ -478,6 +478,7 @@ def _actions_de_turnstile_en_backends() -> set[str]:
     rutas = {
         "apps/shared/turnos_sesion/rutas_auth.py": r'ACCION_TURNSTILE_LOGIN = "(\w+)"',
         "apps/dashboard-backend/dashboard_backend/rutas_auth.py": r'exigir_turnstile\([^)]*"(\w+)"\)',
+        "apps/dashboard-backend/dashboard_backend/rutas_recuperacion.py": r'ACCION_TURNSTILE_\w+ = "(\w+)"',
         "apps/web-backend/web_backend/rutas_acceso.py": r'verificar_captcha\([^)]*"(\w+)"\)',
         "apps/web-backend/web_backend/rutas_reportes.py": r'verificar_captcha\([^)]*"(\w+)"\)',
     }

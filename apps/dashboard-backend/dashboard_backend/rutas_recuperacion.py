@@ -21,7 +21,7 @@ import logging
 import math
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from turnos_http import error_http, respuesta_error
 from turnos_sesion import avisos
