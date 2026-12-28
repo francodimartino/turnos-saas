@@ -455,6 +455,7 @@ async def test_tras_el_rechazo_por_el_email_la_persona_puede_reintentar_con_la_m
     app, sb, _ = app_de_prueba()
     sesion = sesion_json(access=token(tenant_id=TENANT))
     sesion["user"]["email"] = "ana.perez@ejemplo.test"
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion)
     sb.responder("PUT", "/auth/v1/user", 200, {"id": "u"})
     cliente = http(app)
@@ -480,6 +481,7 @@ async def test_tras_el_rechazo_por_el_email_la_persona_puede_reintentar_con_la_m
 
 async def test_si_supabase_rechaza_la_contrasena_tras_el_canje_tambien_se_puede_reintentar():
     app, sb, _ = app_de_prueba()
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
     cliente = http(app)
@@ -493,6 +495,7 @@ async def test_si_supabase_rechaza_la_contrasena_tras_el_canje_tambien_se_puede_
 @pytest.mark.parametrize("falla", ["500", "429", "red"])
 async def test_si_el_pedido_de_la_contrasena_falla_tras_el_canje_el_enlace_no_se_gasta(falla):
     app, sb, _ = app_de_prueba()
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(tenant_id=TENANT)))
     if falla == "red":
         sb.fallar_red("PUT", "/auth/v1/user")

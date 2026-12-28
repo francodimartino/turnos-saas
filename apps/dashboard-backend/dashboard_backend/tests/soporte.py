@@ -147,8 +147,7 @@ class SupabaseSimulado:
 
     def __init__(self):
         self.llamadas: list[httpx.Request] = []
-        # La cuenta que dice ser el access token (la usa el alta por invitación para rechazar contraseñas con el email).
-        self.rutas: dict[tuple[str, str], object] = {("GET", "/auth/v1/user"): (200, {"email": "persona@ejemplo.test"})}
+        self.rutas: dict[tuple[str, str], object] = {}
         self.cliente_http = httpx.AsyncClient(transport=httpx.MockTransport(self._atender))
 
     def responder(self, metodo: str, ruta: str, estado: int = 200, cuerpo=None):
