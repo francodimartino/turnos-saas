@@ -77,7 +77,7 @@ describe("Olvidé mi contraseña", () => {
     ["/recuperar/nueva", "nueva_contrasena", "Guardar contraseña"],
   ])("%s usa su propia action de Turnstile", async (ruta, accion, boton) => {
     vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
-    const dibujar = vi.fn((_c: HTMLElement, _o: { action: string; callback: (t: string) => void }) => "w");
+    const dibujar = vi.fn<(c: HTMLElement, o: { action: string; callback: (t: string) => void }) => string>(() => "w");
     window.turnstile = { render: dibujar, reset: vi.fn(), remove: vi.fn() };
     instalarBackend({ "GET /auth/sesion": [SIN_SESION] });
     window.history.replaceState(null, "", `${ruta}#token_hash=abc123`);
