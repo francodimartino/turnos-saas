@@ -225,6 +225,10 @@ declare
   v_json jsonb;
   v_webhook_secret_id uuid;
 begin
+  -- Corre como dueño y con FORCE RLS no vería ninguna fila sin la capacidad de plataforma (docs/force-rls.md,
+  -- "Scripts y migraciones que corren como dueño"): se fija solo dentro de esta transacción.
+  perform set_config('application_name', 'cruza_negocios:plataforma', true);
+
   for v_fila in
     select ti.id, ti.secret_id, ti.webhook_secret_id
       from public.tenant_integrations ti
@@ -252,5 +256,7 @@ begin
     end if;
     perform vault.update_secret(v_fila.secret_id, (v_json - 'webhook_secret')::text);
   end loop;
+
+  perform set_config('application_name', '', true);
 end
 $$;

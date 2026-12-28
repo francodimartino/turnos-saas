@@ -8,7 +8,9 @@ el trigger se desactiva únicamente en la limpieza).
 """
 
 import json
+import re
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -384,3 +386,41 @@ async def test_los_roles_de_aplicacion_no_leen_vault_ni_tenant_integrations_dire
             await conn.fetch("select decrypted_secret from vault.decrypted_secrets")
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await conn.fetch("select secret_id from public.tenant_integrations")
+
+
+MIGRACION_WEBHOOK = (
+    Path(__file__).resolve().parents[2] / "supabase" / "migrations" / "20260103005250_webhook_secret_separado.sql"
+)
+
+
+async def test_la_migracion_mueve_el_webhook_secret_de_datos_existentes_a_su_secret_propio(db_superuser, dos_tenants):
+    tenant_a, _ = dos_tenants
+    # Una integración con el formato anterior: el JSON del token trae el webhook_secret adentro.
+    secret_id = await db_superuser.fetchval(
+        "select vault.create_secret($1, $2)",
+        json.dumps({"bot_token": "tok-viejo", "webhook_secret": "ws-viejo"}),
+        f"it-viejo-{uuid.uuid4()}",
+    )
+    integracion = uuid.uuid4()
+    await db_superuser.execute(
+        "insert into public.tenant_integrations (id, tenant_id, integration_type, secret_id, config) "
+        "values ($1, $2, 'telegram_bot', $3, $4::jsonb)",
+        integracion,
+        tenant_a,
+        secret_id,
+        json.dumps({"webhook_key": f"it-{uuid.uuid4()}"}),
+    )
+    bloques = re.findall(r"^do \$\$.*?^\$\$;", MIGRACION_WEBHOOK.read_text(encoding="utf-8"), re.S | re.M)
+    assert bloques, "no se encontró el bloque DO de datos existentes"
+    for _ in range(2):  # repetirlo no cambia nada
+        await db_superuser.execute(bloques[-1])
+
+    fila = await db_superuser.fetchrow("select * from public.tenant_integrations where id = $1", integracion)
+    assert fila["webhook_secret_id"] is not None and fila["webhook_secret_id"] != fila["secret_id"]
+    token = await db_superuser.fetchval(
+        "select decrypted_secret from vault.decrypted_secrets where id = $1", fila["secret_id"]
+    )
+    webhook = await db_superuser.fetchval(
+        "select decrypted_secret from vault.decrypted_secrets where id = $1", fila["webhook_secret_id"]
+    )
+    assert json.loads(token) == {"bot_token": "tok-viejo"} and webhook == "ws-viejo"

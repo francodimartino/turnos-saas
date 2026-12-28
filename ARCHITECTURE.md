@@ -176,6 +176,7 @@ tenant_integrations (
   integration_type text not null,   -- 'telegram_bot' (piloto) | 'whatsapp_business' (después del piloto) | 'google_calendar' | 'mercadopago'
   professional_id uuid null,  -- seteado solo para integraciones por-profesional (ej. google_calendar); null para integraciones de tenant (bot, WhatsApp)
   secret_id uuid unique,   -- referencia a Supabase Vault, nunca la credencial en claro (§4) — unique para que un bug no pueda hacer que dos filas (de tenants distintos, incluso) compartan el mismo secret sin que nadie lo note
+  webhook_secret_id uuid null unique,   -- referencia a otro secret de Vault con el secreto del webhook (solo telegram_bot); lo lee únicamente bot_service con get_integration_webhook_secret(uuid); se borra al purgar o borrar la integración
   config jsonb default '{}',   -- datos NO secretos: 'webhook_key' (telegram_bot), 'phone_number_id' (whatsapp_business), §2.6
   created_at
 )
