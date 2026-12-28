@@ -175,7 +175,9 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
   $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)).a_limpiar$$),
   'true', 'y marca para limpiar el turno cancelado');  -- 30
 
--- registrar_sobrante_calendar: deja el evento para la limpieza diaria sin exigir el reclamo vigente
+-- registrar_sobrante_calendar: deja el evento para la limpieza diaria sin exigir el reclamo vigente (el turno guarda el
+-- evento: sin integración conectada, la base solo registra el que el turno tiene)
+update public.bookings set google_calendar_event_id = 'evento-sobrante' where id = '00000000-0000-0000-0000-0000011200f2';
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
   $$select public.registrar_sobrante_calendar('00000000-0000-0000-0000-000001120012', 'evento-sobrante', 'reclamo_perdido')$$),
   'true', 'registra el sobrante de una fila que ya no es de esta instancia');  -- 31
