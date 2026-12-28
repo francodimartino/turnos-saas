@@ -28,6 +28,10 @@ services:
         sync: false
       - key: BOT_CLAVE_HMAC # clave de los seudónimos de los eventos de seguridad (al menos 32 caracteres; docs/deploy.md)
         sync: false
+      - key: ORIGEN_CABECERA_NOMBRE # nombre de la cabecera que agrega la regla de Cloudflare (docs/deploy.md, "Origen exclusivo de Cloudflare")
+        sync: false
+      - key: ORIGEN_CABECERA_SECRETO # valor de esa cabecera (32 a 256 caracteres); el mismo en la regla de Cloudflare. Nunca versionar
+        sync: false
       - key: SENTRY_DSN # proyecto turnos-bot
         sync: false
       - key: GOOGLE_OAUTH_CLIENT_ID
