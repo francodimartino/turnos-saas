@@ -85,7 +85,7 @@ where b.tenant_id = $1 and e.tenant_id = $1
 # Lock por (tenant, buzón de fondo): las fichas de un mismo buzón se serializan al contar. Va entre el del cliente y el
 # del profesional (siempre en ese orden). Sin email en la ficha el alias es nulo y el lock no hace nada.
 SQL_BLOQUEAR_BUZON = (
-    "select pg_advisory_xact_lock(hashtextextended('turnos_buzon:' || $1::text || ':' || "
+    "select pg_advisory_xact_lock(hashtextextended('turnos_buzon:' || $1::uuid::text || ':' || "
     "(select email_alias from public.end_customers where tenant_id = $1 and id = $2), 0))"
 )
 

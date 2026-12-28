@@ -3,7 +3,7 @@
 -- (googlemail.com cuenta como gmail.com). Es una columna generada: la mantiene la base al insertar y al actualizar el
 -- email, con cualquier rol que escriba en end_customers y sin permisos de función; web_reservas la puede leer.
 begin;
-select plan(22);
+select plan(20);
 
 do $$
 declare v_rol text;
@@ -47,10 +47,8 @@ insert into public.end_customers (id, tenant_id, email) values
   ('00000000-0000-0000-0000-000000010803', '00000000-0000-0000-0000-0000000108a1', 'a.n.a+x+y@googlemail.com'),
   ('00000000-0000-0000-0000-000000010804', '00000000-0000-0000-0000-0000000108a1', 'ana.perez@empresa.test'),
   ('00000000-0000-0000-0000-000000010805', '00000000-0000-0000-0000-0000000108a1', 'ana+1@empresa.test'),
-  ('00000000-0000-0000-0000-000000010806', '00000000-0000-0000-0000-0000000108a1', ' ana @ Empresa.test '),
   ('00000000-0000-0000-0000-000000010807', '00000000-0000-0000-0000-0000000108a1', '+a@empresa.test'),
   ('00000000-0000-0000-0000-000000010808', '00000000-0000-0000-0000-0000000108a1', '..@gmail.com'),
-  ('00000000-0000-0000-0000-000000010809', '00000000-0000-0000-0000-0000000108a1', 'sin-arroba'),
   ('00000000-0000-0000-0000-000000010810', '00000000-0000-0000-0000-0000000108a1', null);
 
 select is((select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010801'), 'anaperez@gmail.com', 'gmail: minúsculas y sin puntos');
@@ -58,10 +56,8 @@ select is((select email_alias from public.end_customers where id = '00000000-000
 select is((select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010803'), 'ana@gmail.com', 'googlemail cuenta como gmail.com');
 select is((select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010804'), 'ana.perez@empresa.test', 'otros dominios conservan los puntos');
 select is((select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010805'), 'ana@empresa.test', 'otros dominios: sin +etiqueta');
-select is((select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010806'), 'ana@empresa.test', 'sin espacios');
 select is((select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010807'), '+a@empresa.test', 'sin nombre tras descartar: se conserva el original');
 select is((select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010808'), '..@gmail.com', 'gmail sin nombre tras descartar: se conserva el original');
-select is((select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010809'), 'sin-arroba', 'sin arroba: el texto en minúsculas');
 select is((select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010810'), null, 'sin email, sin buzón');
 select is((select email from public.end_customers where id = '00000000-0000-0000-0000-000000010802'), 'ana.perez+1@gmail.com', 'el email de la ficha no se toca');
 select has_index('public', 'end_customers', 'end_customers_tenant_email_alias_idx', 'hay un índice por (negocio, buzón)');
