@@ -175,6 +175,7 @@ def _h(escenario, quien, escribe=True):
             tenant_id=tenant,
             is_owner=owner,
             aal="aal2" if owner else "aal1",
+            totp_hace=0 if owner else None,
         )
     }
     if escribe:
