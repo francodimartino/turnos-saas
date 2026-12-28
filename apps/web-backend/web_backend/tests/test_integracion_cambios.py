@@ -177,6 +177,25 @@ async def test_mover_directo_cambia_el_horario_y_avisa(servicio, escenario, db_s
     assert len(await _auditoria(db_superuser, escenario["a"], "booking_moved_by_customer")) == 1
 
 
+async def test_el_turno_se_mueve_hasta_el_tope_y_el_siguiente_da_409_sin_avisos_ni_cambios(
+    servicio, escenario, db_superuser
+):
+    token = await _sesion(servicio, escenario)
+    turno = await _reservar_turno(servicio, escenario, token)
+    horas = ["11:00", "10:00", "11:00"]
+    for hhmm in horas:
+        assert (await _mover(servicio, escenario, token, turno, hhmm)).status_code == 200
+    contador = "select movimientos_cliente from public.bookings where id = $1::uuid"
+    assert await db_superuser.fetchval(contador, turno) == len(horas)
+    avisos = await _avisos(db_superuser, escenario["a"], turno)
+    r = await _mover(servicio, escenario, token, turno, "12:00")
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "demasiados_cambios"
+    assert await db_superuser.fetchval(contador, turno) == len(horas)
+    assert await _avisos(db_superuser, escenario["a"], turno) == avisos
+    inicio = await db_superuser.fetchval("select lower(time_range) from public.bookings where id = $1::uuid", turno)
+    assert inicio == _hora(_proximo_lunes(), "11:00")
+
+
 async def test_mover_un_turno_de_un_servicio_con_aprobacion_deja_el_original_y_pide_el_cambio(
     servicio, escenario, db_superuser
 ):
@@ -282,6 +301,23 @@ async def test_dos_personas_que_mueven_al_mismo_horario_a_la_vez_terminan_en_un_
     )
     assert en_las_11 == 1
     assert len(await _auditoria(db_superuser, escenario["a"], "booking_moved_by_customer")) == 1
+
+
+async def test_con_el_tope_agotado_el_listado_de_horarios_es_409_y_no_ofrece_nada(servicio, escenario, db_superuser):
+    token = await _sesion(servicio, escenario)
+    turno = await _reservar_turno(servicio, escenario, token)
+    dia = _proximo_lunes()
+    r = await http(servicio).get(
+        _url(escenario, turno, "huecos"), params={"desde": dia, "hasta": dia}, headers=_cookie(token, escenario["a"])
+    )
+    assert r.status_code == 200 and r.json()["huecos"]
+    await db_superuser.execute("update public.bookings set movimientos_cliente = 3 where id = $1::uuid", turno)
+    r = await http(servicio).get(
+        _url(escenario, turno, "huecos"), params={"desde": dia, "hasta": dia}, headers=_cookie(token, escenario["a"])
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["codigo"] == "demasiados_cambios" and r.json()["detail"]["motivo"] == "turno"
+    assert "huecos" not in r.json()
 
 
 async def test_la_doble_cancelacion_simultanea_cancela_y_avisa_una_sola_vez(conectar_como, escenario, db_superuser):
@@ -451,6 +487,8 @@ async def test_si_el_servicio_ahora_dura_mas_se_ofrece_y_se_acepta_lo_que_dura_e
     assert "10:00" in horarios and "10:30" not in horarios and "11:30" in horarios  # 11:30 termina en el cierre
     assert (await _mover(servicio, escenario, token, turno, "10:30")).status_code == 409
     for ofrecido in ofrecidos:
+        # El tope de movimientos no es lo que se prueba acá: cada movimiento parte de cero.
+        await db_superuser.execute("update public.bookings set movimientos_cliente = 0 where id = $1::uuid", turno)
         r = await http(servicio).post(
             _url(escenario, turno, "mover"),
             json={"inicio": ofrecido["inicio"]},
@@ -485,6 +523,8 @@ async def test_si_el_servicio_ahora_dura_menos_el_turno_largo_no_se_mueve_sobre_
     assert (fila["inicio"], fila["duracion"]) == (_hora(_proximo_lunes(), "09:00"), timedelta(hours=1))
     assert len(await _avisos(db_superuser, escenario["a"], turno)) == avisos
     for ofrecido in ofrecidos:
+        # El tope de movimientos no es lo que se prueba acá: cada movimiento parte de cero.
+        await db_superuser.execute("update public.bookings set movimientos_cliente = 0 where id = $1::uuid", turno)
         r = await http(servicio).post(
             _url(escenario, turno, "mover"),
             json={"inicio": ofrecido["inicio"]},

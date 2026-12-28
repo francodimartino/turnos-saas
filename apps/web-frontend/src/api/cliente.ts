@@ -19,6 +19,8 @@ export class ErrorApi extends Error {
   readonly campos: readonly string[];
   /** Horas del plazo del negocio (`fuera_de_plazo`). */
   readonly horasPlazo: number | null;
+  /** Cuál de los topes se alcanzó (`demasiados_cambios`: `turno` o `cliente`). */
+  readonly motivo: string | null;
   /** Dirección vigente del negocio (`slug_redirigido`). */
   readonly slugVigente: string | null;
   /** Segundos que indicó `Retry-After` (429 y 503). `null` si no vino o no es un número. */
@@ -28,7 +30,7 @@ export class ErrorApi extends Error {
     estado: number,
     codigo: string,
     mensaje: string,
-    extra: { campos?: readonly string[]; horasPlazo?: number | null; slugVigente?: string | null; reintentarEnSeg?: number | null } = {},
+    extra: { campos?: readonly string[]; horasPlazo?: number | null; motivo?: string | null; slugVigente?: string | null; reintentarEnSeg?: number | null } = {},
   ) {
     super(mensaje);
     this.name = "ErrorApi";
@@ -36,6 +38,7 @@ export class ErrorApi extends Error {
     this.codigo = codigo;
     this.campos = extra.campos ?? [];
     this.horasPlazo = extra.horasPlazo ?? null;
+    this.motivo = extra.motivo ?? null;
     this.slugVigente = extra.slugVigente ?? null;
     this.reintentarEnSeg = extra.reintentarEnSeg ?? null;
   }
@@ -100,8 +103,9 @@ async function errorDeRespuesta(r: Response, leerJson: LectorJson): Promise<Erro
   const mensaje = typeof detalle["mensaje"] === "string" ? detalle["mensaje"] : "No se pudo completar la operación";
   const campos = Array.isArray(detalle["campos"]) ? detalle["campos"].filter((c): c is string => typeof c === "string") : [];
   const horasPlazo = typeof detalle["horas_plazo"] === "number" ? detalle["horas_plazo"] : null;
+  const motivo = typeof detalle["motivo"] === "string" ? detalle["motivo"] : null;
   const slugVigente = typeof detalle["slug_vigente"] === "string" ? detalle["slug_vigente"] : null;
-  return new ErrorApi(r.status, codigo, mensaje, { campos, horasPlazo, slugVigente, reintentarEnSeg });
+  return new ErrorApi(r.status, codigo, mensaje, { campos, horasPlazo, motivo, slugVigente, reintentarEnSeg });
 }
 
 function direccion(ruta: string, consulta: Opciones["consulta"]): string {
