@@ -1,4 +1,4 @@
-import { MOTIVO_MAXIMO } from "../../api/panel";
+import { MOTIVO_MAXIMO } from "../api/panel";
 
 /** Cantidad de caracteres como los cuenta el backend (puntos de código, no unidades UTF-16). */
 export function largoDelMotivo(texto: string): number {
