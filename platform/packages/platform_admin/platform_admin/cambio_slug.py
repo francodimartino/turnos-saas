@@ -26,7 +26,7 @@ from platform_admin.errores import (
 )
 from platform_admin.slugs_reservados import es_slug_reservado
 
-_FORMATO = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+_FORMATO = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 LARGO_MINIMO = 3
 LARGO_MAXIMO = 40
 
@@ -45,8 +45,12 @@ class ResultadoCambioSlug:
     slug_nuevo: str
 
 
-def _validar_slug(slug: Any) -> str:
-    if not isinstance(slug, str) or not _FORMATO.match(slug) or not LARGO_MINIMO <= len(slug) <= LARGO_MAXIMO:
+def validar_slug(slug: Any) -> str:
+    """Único validador del slug (alta y cambio): ASCII en minúsculas, largo de 3 a 40 y no reservado.
+
+    Usa `fullmatch`: el `$` de Python acepta un salto de línea final.
+    """
+    if not isinstance(slug, str) or _FORMATO.fullmatch(slug) is None or not LARGO_MINIMO <= len(slug) <= LARGO_MAXIMO:
         raise SlugInvalido(
             f"slug inválido: minúsculas, números y guiones, de {LARGO_MINIMO} a {LARGO_MAXIMO} caracteres"
         )
@@ -77,7 +81,7 @@ async def cambiar_slug(pool: Any, tenant_id: Any, slug_nuevo: Any, *, actor_id: 
     `SlugSinCambio`, `SlugEnUso` (otro tenant, o enlace anterior vigente de otro negocio), `PurgaEnCurso` /
     `TransicionInvalida` (tenant en purga o purgado) y `CambioSlugConcurrente` (carrera con otro cambio).
     """
-    slug = _validar_slug(slug_nuevo)
+    slug = validar_slug(slug_nuevo)
     try:
         async with admin_tx(pool, actor_id) as conn:
             # for update: la misma fila que bloquea la función; serializa dos cambios sobre el mismo tenant

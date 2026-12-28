@@ -468,3 +468,46 @@ def test_la_migracion_de_vencimiento_encola_solo_fichas_vigentes_y_tenants_activ
     assert sql.count("t.status = 'active'") == 2 and sql.count("ec.deleted_at is null") == 2
     assert sql.count("cc.verificado_at is not null") == 2
     assert len(re.findall(r"now\(\)\s+from destinos d", sql)) == 2  # sin demora: lo envía el enviador, no el job
+
+
+# --- Actions de Turnstile: backends contra frontends ---------------------------------------------------------------
+
+
+def _actions_de_turnstile_en_backends() -> set[str]:
+    """Las actions con que cada backend pide verificar el captcha (cadenas en `rutas_auth`, `rutas_acceso`, ...)."""
+    rutas = {
+        "apps/shared/turnos_sesion/rutas_auth.py": r'ACCION_TURNSTILE_LOGIN = "(\w+)"',
+        "apps/dashboard-backend/dashboard_backend/rutas_auth.py": r'exigir_turnstile\([^)]*"(\w+)"\)',
+        "apps/web-backend/web_backend/rutas_acceso.py": r'verificar_captcha\([^)]*"(\w+)"\)',
+        "apps/web-backend/web_backend/rutas_reportes.py": r'verificar_captcha\([^)]*"(\w+)"\)',
+    }
+    encontradas: set[str] = set()
+    for ruta, patron in rutas.items():
+        coincidencias = re.findall(patron, _leer(ruta))
+        assert coincidencias, f"{ruta}: no se encontró la action de Turnstile"
+        encontradas.update(coincidencias)
+    return encontradas
+
+
+def _actions_de_turnstile_en_frontends() -> set[str]:
+    """Las actions que declaran los widgets: `useTurnstile("...")` del dashboard y la web, `ACCION_LOGIN` del admin."""
+    encontradas = set(
+        re.findall(r'ACCION_LOGIN = "(\w+)"', _leer("apps/admin-frontend/src/compartido/WidgetTurnstile.tsx"))
+    )
+    for app in ("dashboard-frontend", "web-frontend"):
+        for archivo in (RAIZ / "apps" / app / "src").rglob("*.tsx"):
+            if ".test." not in archivo.name:
+                encontradas.update(re.findall(r'useTurnstile\("(\w+)"\)', archivo.read_text(encoding="utf-8")))
+    return encontradas
+
+
+def test_las_actions_de_turnstile_de_los_backends_son_las_de_los_frontends():
+    backends = _actions_de_turnstile_en_backends()
+    assert backends == {"login", "aceptar_invitacion", "pedir_codigo", "denunciar"}
+    assert _actions_de_turnstile_en_frontends() == backends
+
+
+def test_las_actions_de_turnstile_son_validas_para_cloudflare():
+    # Cloudflare admite hasta 32 caracteres: letras, números, guion y guion bajo.
+    for accion in _actions_de_turnstile_en_backends():
+        assert re.fullmatch(r"[A-Za-z0-9_-]{1,32}", accion), accion

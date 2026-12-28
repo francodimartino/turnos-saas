@@ -457,10 +457,12 @@ class TurnstileFalso:
         self.error: BaseException | None = None
         self.demora: float | None = None  # segundos que tarda en contestar (para probar el plazo)
         self.consultas: list[tuple[str | None, str | None]] = []
+        self.acciones: list[str | None] = []
         self.cerrado = False
 
-    async def verificar(self, token: str | None, ip: str | None = None) -> bool:
+    async def verificar(self, token: str | None, ip: str | None = None, action: str | None = None) -> bool:
         self.bitacora.append("turnstile")
+        self.acciones.append(action)
         self.consultas.append((token, ip))
         if self.demora is not None:
             import asyncio

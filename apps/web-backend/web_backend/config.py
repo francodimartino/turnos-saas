@@ -15,8 +15,9 @@ Acceso de clientes con código por email (ARCHITECTURE.md §2.12):
   WEB_CLAVE_HMAC           clave secreta (al menos 32 caracteres) con la que se calculan los hashes de email, IP, código
                            y token que se guardan en la base. La base no la ve: sin ella, un código de 6 dígitos se
                            adivinaría por fuerza bruta desde un volcado de `codigos_web`.
-  TURNSTILE_SECRET_KEY     secreto de Cloudflare Turnstile. Obligatorio salvo con `WEB_ORIGIN` hacia una máquina local
-                           (desarrollo), donde vacío deja el captcha apagado.
+  TURNSTILE_SECRET_KEY     secreto de Cloudflare Turnstile. Obligatorio (y se verifica que el hostname sea el de
+                           `WEB_ORIGIN`) salvo con `WEB_ORIGIN` hacia una máquina local fuera de Render (desarrollo),
+                           donde vacío deja el captcha apagado.
   RESEND_API_KEY           clave de Resend para enviar el código.
   EMAIL_REMITENTE          remitente `@agendemos.ar` (o `Nombre <dirección>`).
   CODIGOS_LIMITE_EMAIL_HORA  códigos que se pueden pedir para un mismo email en un negocio en una ventana de 15 minutos
@@ -63,9 +64,11 @@ from urllib.parse import urlsplit
 
 from turnos_config import (
     ConfigInvalida,
+    config_turnstile,
     encabezado_ip,
     entero,
     entero_o_none,
+    es_produccion,
     exigir_tls_en_dsn,
     obligatoria,
     remitente_email,
@@ -170,6 +173,7 @@ class Config:
     clave_hmac: str = field(repr=False)
     email: ConfigEmail
     turnstile_secret: str = field(default="", repr=False)
+    turnstile_hostname: str = ""
     ip: ConfigIp = ConfigIp()
     origen: ConfigOrigen = ConfigOrigen()
     limite_codigos_por_email: int = LIMITE_CODIGOS_EMAIL_DEFECTO
@@ -206,9 +210,9 @@ class Config:
             raise ConfigInvalida("SUPABASE_URL no puede llevar credenciales, query ni fragmento")
 
         local = urlsplit(origen).hostname in _LOOPBACK
-        turnstile = texto_opcional(entorno, "TURNSTILE_SECRET_KEY")
-        if not turnstile and not local:
-            raise ConfigInvalida("Falta la variable de entorno TURNSTILE_SECRET_KEY")
+        turnstile, turnstile_hostname = config_turnstile(
+            entorno, "TURNSTILE_SECRET_KEY", origen, exigida=es_produccion(entorno) or not local
+        )
         header_ip = encabezado_ip(entorno)
         origen_cf = ConfigOrigen.desde_entorno(entorno)
         if not header_ip and not local:
@@ -227,6 +231,7 @@ class Config:
                 tope_espera=TIMEOUT_EMAIL_ESPERA_MAXIMA_SEG,
             ),
             turnstile_secret=turnstile,
+            turnstile_hostname=turnstile_hostname,
             ip=ConfigIp(
                 header=header_ip,
                 proxies_confiables=entero(
