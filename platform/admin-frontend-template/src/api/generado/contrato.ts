@@ -321,10 +321,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Bookings */
-        get: operations["bookings_tenants__tenant_id__impersonar_bookings_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Bookings */
+        post: operations["bookings_tenants__tenant_id__impersonar_bookings_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -338,10 +338,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Booking */
-        get: operations["booking_tenants__tenant_id__impersonar_bookings__booking_id__get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Booking */
+        post: operations["booking_tenants__tenant_id__impersonar_bookings__booking_id__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -355,10 +355,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Clientes */
-        get: operations["clientes_tenants__tenant_id__impersonar_clientes_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Clientes */
+        post: operations["clientes_tenants__tenant_id__impersonar_clientes_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -372,10 +372,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Packs */
-        get: operations["packs_tenants__tenant_id__impersonar_packs_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Packs */
+        post: operations["packs_tenants__tenant_id__impersonar_packs_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -389,10 +389,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Profesionales */
-        get: operations["profesionales_tenants__tenant_id__impersonar_profesionales_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Profesionales */
+        post: operations["profesionales_tenants__tenant_id__impersonar_profesionales_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -406,10 +406,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Servicios */
-        get: operations["servicios_tenants__tenant_id__impersonar_servicios_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Servicios */
+        post: operations["servicios_tenants__tenant_id__impersonar_servicios_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1772,7 +1772,7 @@ export interface operations {
             };
         };
     };
-    bookings_tenants__tenant_id__impersonar_bookings_get: {
+    bookings_tenants__tenant_id__impersonar_bookings_post: {
         parameters: {
             query: {
                 desde: string;
@@ -1811,7 +1811,7 @@ export interface operations {
             };
         };
     };
-    booking_tenants__tenant_id__impersonar_bookings__booking_id__get: {
+    booking_tenants__tenant_id__impersonar_bookings__booking_id__post: {
         parameters: {
             query?: {
                 motivo?: string | null;
@@ -1845,7 +1845,7 @@ export interface operations {
             };
         };
     };
-    clientes_tenants__tenant_id__impersonar_clientes_get: {
+    clientes_tenants__tenant_id__impersonar_clientes_post: {
         parameters: {
             query?: {
                 busqueda?: string | null;
@@ -1881,7 +1881,7 @@ export interface operations {
             };
         };
     };
-    packs_tenants__tenant_id__impersonar_packs_get: {
+    packs_tenants__tenant_id__impersonar_packs_post: {
         parameters: {
             query?: {
                 end_customer_id?: string | null;
@@ -1917,7 +1917,7 @@ export interface operations {
             };
         };
     };
-    profesionales_tenants__tenant_id__impersonar_profesionales_get: {
+    profesionales_tenants__tenant_id__impersonar_profesionales_post: {
         parameters: {
             query?: {
                 incluir_inactivos?: boolean;
@@ -1953,7 +1953,7 @@ export interface operations {
             };
         };
     };
-    servicios_tenants__tenant_id__impersonar_servicios_get: {
+    servicios_tenants__tenant_id__impersonar_servicios_post: {
         parameters: {
             query?: {
                 incluir_inactivos?: boolean;
