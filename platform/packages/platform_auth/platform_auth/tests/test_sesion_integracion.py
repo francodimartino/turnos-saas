@@ -64,6 +64,7 @@ def _token(user_id, tenant_id, *, is_owner=False, is_platform_admin=False, aal="
         {
             "sub": str(user_id),
             "aud": AUD,
+            "role": "authenticated",
             "exp": int(time.time()) + 600,
             "aal": aal,
             "tenant_id": None if tenant_id is None else str(tenant_id),

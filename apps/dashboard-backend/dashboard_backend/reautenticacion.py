@@ -55,7 +55,8 @@ def _candado_de(clave: str) -> asyncio.Lock:
 
 
 def requiere_totp(sesion: SesionDashboard) -> bool:
-    """Los owners (el segundo factor es obligatorio) y quien ya entró con él piden un código TOTP reciente."""
+    """Los owners (el segundo factor es obligatorio) y quien ya entró con él piden un código TOTP reciente. Quien tiene
+    un factor verificado y entró solo con la contraseña no llega acá: la sesión `aal1` ya se rechazó antes."""
     return sesion.is_owner or sesion.aal == "aal2"
 
 

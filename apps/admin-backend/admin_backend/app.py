@@ -18,20 +18,22 @@ from typing import Any
 
 import asyncpg
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from platform_admin import ClienteAuthAdmin, ErrorDominioAdmin, FactoresNoDisponibles, SesionesNoCerradas
-from platform_auth import VerificadorJWT
+from platform_auth import ErrorAuth, NoEsPlatformAdmin, VerificadorJWT, exigir_mfa, extraer_bearer
 from platform_secrets import ErrorSecretosTransitorio
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_http import (
     SaludOut,
+    crear_guardia,
     cuerpo_error,
     cuerpo_salud,
     es_cuerpo_ilegible,
+    http_desde_error_auth,
     instalar_validacion,
     respuesta_error,
     respuesta_parametros_invalidos,
@@ -61,6 +63,14 @@ from admin_backend.rutas_panel import router as router_panel
 from admin_backend.rutas_visores import router as router_visores
 
 SERVICIO = "admin-backend"
+
+# Denegar por defecto (ARCHITECTURE.md §5.4.3.2): toda ruta exige un JWT de administrador de la plataforma salvo estas,
+# que son una lista explícita y cerrada. El estado vivo (aal2, `platform_admins`) lo comprueba cada router.
+RUTAS_PUBLICAS = frozenset({("GET", "/health"), ("POST", "/auth/login"), ("POST", "/auth/logout")})
+# Se autentican por su cuenta: el refresh token y el access token `aal1` de quien está enrolando el segundo factor.
+RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
+    {("POST", "/auth/refrescar"), ("POST", "/auth/mfa/enrolar"), ("POST", "/auth/mfa/verificar")}
+)
 TIMEOUT_HEALTH_SEG = 3.0
 _log = logging.getLogger("admin_backend")
 
@@ -184,7 +194,31 @@ def crear_app(
                 await contenedor.pool.close()
                 contenedor.pool = None
 
-    app = FastAPI(title="turnos-saas admin-backend", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    def _exigir_jwt_de_admin(request: Request) -> None:
+        # Sin tocar la base: el token tiene que ser válido, de un administrador y con `aal2` (segundo factor). Quien
+        # solo puso la contraseña (`aal1`) no pasa por una ruta nueva; las de enrolamiento están en la lista propia.
+        # Lo que exige la base (que el administrador siga vigente en `platform_admins`) es de cada router.
+        try:
+            identidad = verificador.verificar(extraer_bearer(request.headers.get("authorization")))
+            if not identidad.is_platform_admin:
+                raise NoEsPlatformAdmin()
+            exigir_mfa(identidad)
+        except ErrorAuth as error:
+            raise http_desde_error_auth(error) from None
+
+    guardia = crear_guardia(
+        publicas=RUTAS_PUBLICAS,
+        con_autenticacion_propia=RUTAS_CON_AUTENTICACION_PROPIA,
+        autenticar=_exigir_jwt_de_admin,
+    )
+    app = FastAPI(
+        title="turnos-saas admin-backend",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        dependencies=[Depends(guardia)],
+    )
     cliente = cliente_auth or ClienteSupabaseAuth.desde_config(config)
     deps = DependenciasAdmin(verificador, contenedor.obtener)
     app.state.dependencias = deps

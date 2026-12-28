@@ -28,7 +28,7 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 | `turnos-job-purga` | cron, Starter, `0 6 * * *` (06:00 UTC = 03:00 Argentina) | `python -m jobs_purga` | `purge_job` | `PURGE_DATABASE_URL` |
 | `turnos-job-vencimiento` | cron, Starter, `*/15 * * * *` | `python -m jobs_vencimiento` | `scheduler_job` | `SCHEDULER_DATABASE_URL` |
 
-Build de todos: `pip install -r requirements.lock && pip install --no-deps .` (primero las dependencias exactas del lock, después los paquetes locales sin resolver nada de nuevo). Los web
+Build de todos: `pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .` (primero el backend de build, `setuptools`, fijado con hash en `requirements-build.lock`; después las dependencias exactas del lock; al final los paquetes locales sin resolver nada de nuevo: `--no-build-isolation` evita que pip baje de PyPI, sin hash, un `setuptools` suelto para un entorno de build aparte). Los web
 services exponen `GET /health` (200 solo si hay conexión a la base; el bot además comprueba que el rol sea
 `bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. La respuesta trae `estado` y `commit`: el SHA del deploy, que sale de
 `RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia`: Render no tiene São Paulo (donde está
@@ -158,7 +158,8 @@ definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arran
 | `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 
 El token del bot de Telegram y el `webhook_secret` de cada tenant **no son variables de entorno**: viven cifrados en
-el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su rol.
+el Vault de Supabase (se cargan desde el panel admin; cada uno en su propio secret) y el bot los lee con su rol: el
+`webhook_secret` solo lo puede leer el bot.
 
 ### turnos-dashboard-backend
 
@@ -169,14 +170,15 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `DASHBOARD_CLAVE_HMAC` | Clave (al menos 32 caracteres) con la que se seudonimizan el actor y la IP de los eventos de seguridad: nunca salen en claro. **Obligatoria**: sin ella el servicio no arranca en Render. Generada al azar: `python -c "import secrets; print(secrets.token_hex(32))"`, **distinta en cada servicio**. Cargarla **antes del deploy**. Si se cambia, los seudónimos de antes y de después dejan de poder compararse; nada más se rompe | Generada al azar, en el gestor de contraseñas | Sí |
 | `SUPABASE_JWKS_URL` | Verificación de JWT con claves asimétricas: `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`, o sea `https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1/.well-known/jwks.json` | Se carga en el panel de Render | No (`sync: false`) |
 | `SUPABASE_JWT_SECRET` | Alternativa a `SUPABASE_JWKS_URL` (HS256) si el proyecto no usa claves asimétricas. **Una u otra, nunca las dos**: dejar vacía `SUPABASE_JWKS_URL` (o quitarla del Blueprint) y cargar esta | Supabase > Settings > JWT | Sí |
-| `SUPABASE_JWT_AUDIENCE`, `SUPABASE_JWT_ISSUER` | Opcionales: audiencia (por defecto `authenticated`) y emisor esperado (`https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1`) | No están en el Blueprint; se agregan si se quiere validar el emisor | No |
+| `SUPABASE_JWT_ISSUER` | Emisor esperado del JWT: `<SUPABASE_URL>/auth/v1`, o sea `https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1`. **Obligatoria** en Render (https): sin ella el servicio no arranca, y un token con otro `iss` o sin `iss` da 401 | Se carga en el panel de Render | No (`sync: false`) |
+| `SUPABASE_JWT_AUDIENCE` | Opcional: audiencia esperada (por defecto `authenticated`). Solo se acepta un access token de usuario (`role=authenticated`) | No está en el Blueprint | No |
 | `RESEND_API_KEY` | Clave de Resend con la que se envían los emails de la cuenta del panel (el enlace para confirmar un email nuevo y el aviso al email viejo). **Obligatoria** en Render: sin ella el servicio no arranca. Conviene una clave propia de este servicio | Resend > API Keys | Sí |
 | `EMAIL_REMITENTE` | Remitente: una dirección `@agendemos.ar` (o `Nombre <dirección>`) con el dominio verificado en Resend. **Obligatoria** | **Depende del dominio** | No |
 | `COOKIE_SECURE` | `true` (fija) | Blueprint | No |
 | `COOKIE_SAMESITE` | `strict` (fija); `none` no se admite | Blueprint | No |
 | `COOKIE_REFRESH_MAX_AGE` | Vida de la cookie del refresh token en segundos; opcional (por defecto el máximo de la sesión, 7 días en el dashboard y 8 horas en el admin; un valor mayor se recorta a ese máximo) | No está en el Blueprint | No |
 | `SESION_ACTIVIDAD_CLAVE` | Clave que firma la cookie de actividad de la sesión: al azar, mínimo 32 caracteres, **distinta en cada servicio**. Obligatoria: sin ella el servicio no arranca en Render. Cargarla **antes del deploy** (ver "Duración de las sesiones") | Se genera y se carga en el panel de Render (`sync: false`) | Sí |
-| `CALENDAR_OAUTH_STATE_SECRET` | Clave HMAC que firma el `state` de OAuth (mínimo 16 caracteres). Es de este servicio, que inicia y completa OAuth (firma el `state`, atado al usuario y de un solo uso); el bot y el job de purga no la llevan ni la necesitan | Generada al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Sí |
+| `CALENDAR_OAUTH_STATE_SECRET` | Clave HMAC que firma el `state` de OAuth (mínimo 16 caracteres; en producción, **mínimo 43 caracteres** —32 bytes aleatorios— y sin patrones repetidos: con una más corta el servicio no arranca). Es de este servicio, que inicia y completa OAuth (firma el `state`, atado al usuario y de un solo uso); el bot y el job de purga no la llevan ni la necesitan | Generada al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Sí |
 | `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | Ver "Origen exclusivo de Cloudflare". Obligatorias en producción | Nombre elegido por vos; valor generado al azar (ver esa sección) | El secreto: Sí |
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `DB_STATEMENT_CACHE_SIZE` | Ver "Compartidas" | | |
@@ -215,8 +217,9 @@ los clientes con código por email usa Resend, Turnstile y una clave propia de h
 | `ORIGEN_CABECERA_SECRETO` | Valor secreto de esa cabecera (32 a 256 caracteres); sin ella, 403. **Obligatoria** | Generado al azar, en el gestor de contraseñas; el mismo valor va en la regla de Cloudflare | Sí |
 | `LOGIN_IP_HEADER` | Header de la IP real del visitante: `CF-Connecting-IP` en producción (detrás del proxy de Cloudflare). **Obligatoria en producción**: sin ella los topes por IP cuentan a todos juntos. Solo es confiable con el acceso directo a `*.onrender.com` bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No |
 | `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cantidad de proxies propios delante del servicio (por defecto 1). No se usa con `CF-Connecting-IP` | Opcional, no está en el Blueprint | No |
-| `CODIGOS_LIMITE_EMAIL_HORA` | Códigos que se pueden pedir por hora para un mismo email (por defecto 5, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
-| `CODIGOS_LIMITE_EMAIL_TOTAL_HORA` | Códigos que se pueden pedir por hora para un mismo email sumando todos los negocios (por defecto 10, entre 1 y 1000, nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor impide arrancar) | Opcional, no está en el Blueprint | No |
+| `CODIGOS_LIMITE_EMAIL_HORA` | Códigos que se pueden pedir en 15 minutos para un mismo email en un negocio (por defecto 5, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
+| `CODIGOS_LIMITE_EMAIL_TOTAL_HORA` | Códigos que se pueden pedir en 15 minutos para un mismo email sumando todos los negocios (por defecto 10, entre 1 y 1000, nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor impide arrancar) | Opcional, no está en el Blueprint | No |
+| `CODIGOS_LIMITE_SERVICIO_HORA` | Códigos que envía el servicio entero por hora, sumando todos los emails, IP y negocios (por defecto 500, entre 1 y 100000); protege la cuota de Resend y, al llenarse, alerta a Sentry | Opcional, no está en el Blueprint | No |
 | `CODIGOS_LIMITE_IP_HORA` | Códigos que se pueden pedir por hora desde una misma IP (por defecto 20, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
 | `CODIGO_LIMITE_FALLOS_IP` | Intentos fallidos que una misma IP puede gastar sobre el código vigente de un email antes de recibir 429 (por defecto 3, entre 1 y 4: siempre menor que los 5 intentos de cada código; un valor mayor o igual impide arrancar) | Opcional, no está en el Blueprint | No |
 | `CODIGO_LIMITE_FALLOS_IP_HORA` | Intentos fallidos que una misma IP puede gastar por hora y negocio sumando todos los emails (por defecto 20, entre 1 y 1000) | Opcional, no está en el Blueprint | No |
@@ -503,6 +506,11 @@ Lo que no se resuelve en código y hay que verificar con el sistema real antes d
 con la evidencia (salida del `curl`, captura del panel), no de memoria. Los valores y la configuración de Auth están
 en "Variables de entorno por servicio" y "Supabase Auth".
 
+**Antes de desplegar esta versión (arranque de `dashboard-backend` y `admin-backend`)**
+
+- [ ] `SUPABASE_JWT_ISSUER` cargada a mano en el panel de Render del `dashboard-backend` y del `admin-backend` (`<SUPABASE_URL>/auth/v1`, https; no se sincroniza desde el blueprint). Sin ella los dos servicios no arrancan, y un token con otro `iss` o sin `iss` da 401.
+- [ ] `CALENDAR_OAUTH_STATE_SECRET` del `dashboard-backend` revisada: en producción tiene que tener al menos 43 caracteres y no ser un patrón repetido. Si la actual es más corta (por ejemplo `token_hex(16)`), rotala antes del deploy con `python -c "import secrets; print(secrets.token_urlsafe(32))"`: con una clave más corta el servicio no arranca. Rotarla invalida solo los `state` en vuelo (conexiones de Calendar que se estaban haciendo en ese momento, de 10 minutos de vida).
+
 **Perímetro (Cloudflare, requiere dominio propio)**
 
 - [ ] Turnstile: los tres backends (`dashboard-backend`, `admin-backend`, `web-backend`) tienen cargada `TURNSTILE_SECRET_KEY` (obligatoria: sin ella no arrancan) y cada frontend tiene `VITE_TURNSTILE_SITE_KEY` del mismo widget. El widget de Cloudflare permite el dominio del frontend (el backend rechaza un token generado en otro dominio). Probar el login y el pedido de código en producción.
@@ -633,7 +641,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Backup externo**
 
-- [ ] El workflow "Backup externo" está hoy **deshabilitado**. Secrets `BACKUP_*` cargados, workflow habilitado
+- [ ] El workflow "Backup externo" está hoy **deshabilitado**. Environment `backup` creado (solo `main`), rol `backup_dump` creado, secrets `BACKUP_*` cargados en el environment, workflow habilitado
   (`gh workflow enable "Backup externo"`), regla de ciclo de vida de 30 días activa en el bucket de R2 y una corrida
   manual en verde con su objeto cifrado en el bucket (ver "Backup externo"). Restauración de prueba hecha. Todo esto
   **antes de abrir a clientes**.
@@ -735,6 +743,14 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     - La salida (JSON en stdout) trae cantidades y, por negocio, el id, el largo anterior y el motivo del fallo; nunca el
       secreto anterior, el nuevo ni el token del bot.
     - Después, `getWebhookInfo` de cada bot rotado no debe mostrar errores, y un mensaje de prueba al bot debe responder.
+    - **Si `setWebhook` tiene éxito pero falla el `COMMIT` de la rotación** (la conexión se cae justo después de que
+      Telegram aceptó el secreto nuevo): Telegram queda con el secreto nuevo y la base con el viejo, así que el bot
+      responde 401 a cada update de ese negocio hasta que se repita la rotación. El negocio figura como fallido en la
+      salida y el código de salida es 1. Se resuelve volviendo a correr el mismo comando con `--aplicar`: como el
+      secreto guardado sigue siendo el corto, el script lo rota de nuevo (genera otro secreto, lo guarda y llama a
+      `setWebhook` otra vez), y Telegram y la base vuelven a coincidir. Telegram reintenta durante un tiempo
+      las entregas rechazadas, pero las que venzan antes de esa corrida se pierden. Si el comando sigue
+      fallando, revisar la conexión a la base y que el token del bot siga vigente, y verificar con `getWebhookInfo`.
 15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio Starter: bot, web-backend y
     enviador (éste se consulta por su URL de Render, sin dominio propio). Los backends Free no llevan monitor externo
     (ver "Plan Free de Render"). Sentry: el monitor de
@@ -742,8 +758,8 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
 16. **Backup externo (antes de abrir a clientes).** El workflow "Backup externo" está deshabilitado hasta este paso. Hacer el
-    alta de la sección "Backup externo" (bucket de R2, claves de age, regla de 30 días), cargar los secrets `BACKUP_*`
-    con `gh secret set`, habilitarlo con `gh workflow enable "Backup externo"`, correrlo a mano (Actions > Backup
+    alta de la sección "Backup externo" (bucket de R2, claves de age, regla de 30 días), crear el environment `backup` y el rol `backup_dump`, cargar los secrets `BACKUP_*`
+    en el environment con `gh secret set --env backup`, habilitarlo con `gh workflow enable "Backup externo"`, correrlo a mano (Actions > Backup
     externo > Run workflow) y comprobar que termina en verde y que hay un objeto cifrado en el bucket. No se abre a
     clientes sin esta copia comprobada.
 
@@ -798,6 +814,11 @@ se rota de inmediato sin esperar al calendario.
   Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Un cambio de `purge_tenant_data` y el
   redeploy de `turnos-job-purga` van juntos, en la misma ventana. El enviador se redeploya sin cortar filas: se apaga
   ordenadamente y las filas en curso se devuelven a `pending`.
+  **Token de reclamo del outbox** (migración `20260103005230`): la migración solo agrega funciones y deja las anteriores
+  (`complete_notification_outbox` y `registrar_entrega_outbox`, sin token) con su EXECUTE para el enviador, así que el
+  enviador anterior sigue funcionando entre la migración y su redeploy. Orden: migración, redeploy del enviador y,
+  con el enviador nuevo ya sano, una migración posterior de limpieza que le quite ese EXECUTE al enviador y elimine
+  `registrar_entrega_outbox`. Hasta esa limpieza, el rol `enviador` conserva esas dos vías sin token.
 - **Revertir:** Render > servicio > Events/Deploys > "Rollback" al deploy anterior; Vercel > Deployments > "Promote to
   Production" sobre el anterior. Una migración ya aplicada no se revierte sola: se corrige con otra migración.
 
@@ -836,19 +857,72 @@ Supabase. El dump nunca toca el disco sin cifrar y no se guarda como artefacto d
 de `tenant_integrations` no deben salir de Supabase ni quedar en otro lado). Tras restaurar en una base nueva, las
 credenciales de integraciones se vuelven a cargar y la clave HMAC se regenera con `scripts/setup_proyecto.py`.
 
-### Secrets del repo (nombres; los valores los carga quien administra el repo)
+### Secrets del environment `backup` (nombres; los valores los carga quien administra el repo)
+
+Los seis secrets viven en un **environment** de GitHub llamado `backup`, no entre los secrets del repositorio: un
+secret de repositorio lo puede leer cualquier workflow de cualquier rama (con el repo público, un paso agregado en una
+rama que lo imprima codificado lo expone), mientras que los de un environment con restricción de ramas solo los recibe
+una corrida de `main`. El job de `backup.yml` declara `environment: backup`; `.github/scripts/politica_workflows.py`
+(corrido por el CI) falla si otro workflow menciona `secrets.BACKUP_*` o si un job los usa sin ese environment.
 
 | Secret | Qué es |
 |---|---|
-| `BACKUP_DATABASE_URL` | Conexión a la base para el dump: pooler de Supabase en **modo sesión** (puerto 5432, usuario `postgres.<ref>`; los runners de GitHub no tienen IPv6, así que la conexión directa no sirve). Conviene un rol de solo lectura con acceso a todas las tablas de `public`, o `postgres` si no hay otro. La URL lleva `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt` (sin eso el backup aborta). No usar el pooler en modo transacción (6543): `pg_dump` falla ahí |
+| `BACKUP_DATABASE_URL` | Conexión a la base para el dump con el rol propio `backup_dump` (ver "Rol de dump"): pooler de Supabase en **modo sesión** (puerto 5432, usuario `backup_dump.<ref>`; los runners de GitHub no tienen IPv6, así que la conexión directa no sirve). **Nunca `postgres`**. La URL lleva `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt` (sin eso el backup aborta). No usar el pooler en modo transacción (6543): `pg_dump` falla ahí |
 | `BACKUP_AGE_PUBLIC_KEY` | Clave **pública** de age (`age1...`). La privada la guarda solo quien restaura, fuera del repo y de GitHub; el script rechaza cualquier valor que no empiece con `age1` |
 | `BACKUP_BUCKET` | Nombre del bucket de R2 |
 | `BACKUP_ENDPOINT` | Endpoint S3 de la cuenta: `https://<id-de-cuenta>.r2.cloudflarestorage.com` |
 | `BACKUP_ACCESS_KEY_ID` | Id de la clave de API de R2 |
 | `BACKUP_SECRET_ACCESS_KEY` | Secreto de la clave de API de R2 |
 
-Cada secret se carga en una terminal aparte con `gh secret set NOMBRE`, que pide el valor sin dejarlo en el historial
-(nunca pegarlo en un chat ni pasarlo como argumento).
+Cada secret se carga en una terminal aparte con `gh secret set NOMBRE --env backup`, que pide el valor sin dejarlo en el
+historial (nunca pegarlo en un chat ni pasarlo como argumento). Sin `--env backup` el secret quedaría a nivel
+repositorio, que es justo lo que se evita.
+
+### Environment `backup` y rol de dump (una sola vez, el día del deploy)
+
+Lo hace quien administra el repo y la base; el repo ya trae el workflow listo y no crea ni modifica nada de esto solo.
+
+1. **Environment**: GitHub > Settings > Environments > New environment > `backup`. En "Deployment branches and tags"
+   elegir **Selected branches and tags** y agregar solo `main`. Opcional: "Required reviewers" con quien administra el
+   repo, para que cada corrida (también la nocturna) espere una aprobación; si se activa, la corrida programada queda
+   pendiente hasta que se apruebe. Verificar con `gh api repos/<dueño>/<repo>/environments/backup` que
+   `deployment_branch_policy.custom_branch_policies` es `true` y que la única regla es `main`.
+2. **Rol de dump** (Supabase > SQL Editor, con el rol `postgres`). Contraseña larga y al azar generada en un gestor de
+   contraseñas y pegada directo en el editor; nunca en un chat:
+
+```sql
+-- BYPASSRLS es obligatorio: las tablas tienen RLS (varias con FORCE) y pg_dump corre con row_security=off,
+-- así que sin él aborta con error en la primera tabla protegida.
+create role backup_dump login bypassrls password '<contraseña-larga-al-azar>';
+
+-- El dump cubre todos los esquemas menos vault (public, auth, storage, etc.): lectura en cada uno.
+do $$
+declare s text;
+begin
+  for s in
+    select nspname from pg_namespace
+    where nspname <> 'vault' and nspname <> 'information_schema' and nspname not like 'pg\_%'
+  loop
+    execute format('grant usage on schema %I to backup_dump', s);
+    execute format('grant select on all tables in schema %I to backup_dump', s);
+    execute format('grant select on all sequences in schema %I to backup_dump', s);
+  end loop;
+end $$;
+
+alter default privileges in schema public grant select on tables to backup_dump;
+alter default privileges in schema public grant select on sequences to backup_dump;
+```
+
+   El rol no tiene acceso a `vault` (el dump ya lo excluye) ni es miembro de otro rol. Este SQL **no se probó** contra
+   una base real: algunos esquemas gestionados por Supabase (por ejemplo `auth` o `storage`) pueden rechazar el `grant`
+   desde `postgres`; en ese caso el error aparece en el SQL Editor y hay que resolverlo antes de habilitar el workflow.
+   Si cambia el conjunto de esquemas del dump, se vuelve a correr el bloque `do`. La restauración de prueba (paso 7 del
+   alta) confirma que el dump está completo.
+3. Si alguna vez se cargó la contraseña de `postgres` como `BACKUP_DATABASE_URL`, **rotar la contraseña de `postgres`** en
+   Supabase y borrar el secret viejo del repositorio (`gh secret delete BACKUP_DATABASE_URL`).
+4. Cargar los seis secrets en el environment (`gh secret set NOMBRE --env backup`) y comprobar con
+   `gh secret list --env backup` que están los seis y con `gh secret list` que **no** queda ninguno `BACKUP_*` a nivel
+   repositorio.
 
 ### Alta (una sola vez, el día del deploy)
 
@@ -858,7 +932,7 @@ Cada secret se carga en una terminal aparte con `gh secret set NOMBRE`, que pide
 3. Generar el par de claves de age en una máquina de confianza: `age-keygen -o clave-backup.txt`. Imprime la clave
    pública (`age1...`). Guardar `clave-backup.txt` (la privada) en un gestor de contraseñas y en una copia offline;
    **sin ella los backups no se pueden abrir**, y no debe estar nunca en el repo ni en GitHub.
-4. Cargar los seis secrets de la tabla con `gh secret set`.
+4. Cargar los seis secrets de la tabla en el environment `backup` con `gh secret set NOMBRE --env backup` (ver "Environment `backup` y rol de dump").
    Habilitar el workflow, que hoy está deshabilitado: `gh workflow enable "Backup externo"`.
 5. **Retención de 30 días**: el workflow no borra nada (así el token del bucket no necesita permiso de borrado). La
    retención la aplica el bucket: R2 > bucket > Settings > Object lifecycle rules > agregar regla "Delete uploaded
@@ -906,7 +980,7 @@ trabajo tienen que terminar con código 0. Necesita Supabase local levantado (`s
 instaladas.
 
 - **En el CI** (job `Tests de integración Python (Supabase local)`, Python 3.12): el job instala el proyecto con
-  `pip install -r requirements.lock` y `pip install --no-deps .` (sin `-e`, igual que el `buildCommand` de Render) en un virtualenv limpio, comprueba desde otro
+  `pip install -r requirements-build.lock`, `pip install -r requirements.lock` y `pip install --no-deps --no-build-isolation .` (sin `-e`, igual que el `buildCommand` de Render) en un virtualenv limpio, comprueba desde otro
   directorio que se puedan importar los módulos de arranque de los servicios y los jobs, sus paquetes compartidos y todos los `platform_*`, y corre el script con el
   intérprete de ese virtualenv. Se eligió el CI porque la máquina local tiene Python 3.10 (el proyecto pide 3.11+) y
   `pip install .` solo se puede probar con una versión soportada.
@@ -923,8 +997,12 @@ Hay dos locks, ambos con `==` y hashes, para Python 3.12 en Linux (lo que usan R
 `render.yaml`, y el CI):
 
 - `requirements.lock`: solo runtime (`[project].dependencies` y sus transitivas). Es lo que instala Render
-  (`pip install -r requirements.lock && pip install --no-deps .`); producción no lleva pytest, ruff ni otras
+  (`pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .`); producción no lleva pytest, ruff ni otras
   herramientas de desarrollo. El paso "Instalar como en Render" del CI instala solo este archivo.
+- `requirements-build.lock`: solo el backend de build (`setuptools`), con hash. Render y el paso "Instalar como en Render"
+  del CI lo instalan antes que el de runtime y construyen con `--no-build-isolation`, así que el build no baja nada de
+  PyPI sin hash. Se actualiza a mano (versión y hashes del wheel y del sdist: `pip download setuptools==X --no-deps` y
+  `pip hash <archivo>`); la versión tiene que cumplir el `requires` de `[build-system]` en `pyproject.toml`.
 - `requirements-dev.lock`: runtime + dev (`[project.optional-dependencies].dev`). Se genera con `-c requirements.lock`,
   así que las versiones de runtime son idénticas a las de producción. Lo instalan los jobs de Python del CI y el
   desarrollo local (`pip install -r requirements-dev.lock && pip install --no-deps -e .`).

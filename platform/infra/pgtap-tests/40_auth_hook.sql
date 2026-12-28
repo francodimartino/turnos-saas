@@ -1,7 +1,7 @@
 -- Auth Hook custom_access_token_hook (§3.4): claims tenant_id / is_owner / is_platform_admin
 -- en tres casos (staff activo, staff desactivado, Franco sin fila en tenant_users) y privilegios.
 begin;
-select plan(22);
+select plan(26);
 
 insert into public.tenants (id, name, slug) values
   ('00000000-0000-0000-0000-0000000000a1', 'A', 'hook-a');
@@ -17,6 +17,10 @@ insert into public.tenant_users (tenant_id, auth_user_id, is_owner, is_active) v
   ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c3', false, false);
 insert into public.platform_admins (auth_user_id) values
   ('00000000-0000-0000-0000-0000000000c4');
+
+insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at) values
+  ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000c2', 'totp', 'verified', now(), now()),
+  ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000c3', 'totp', 'unverified', now(), now());
 
 create function pg_temp.hook(p_user uuid) returns jsonb language sql as $$
   select public.custom_access_token_hook(jsonb_build_object(
@@ -77,6 +81,16 @@ select is_empty(
 -- Conserva los claims que ya traía el evento
 select is(pg_temp.hook('00000000-0000-0000-0000-0000000000c1') -> 'claims' ->> 'aud',
   'authenticated', 'el hook conserva los claims originales del token');
+
+-- has_mfa: solo un factor verificado cuenta
+select is(pg_temp.hook('00000000-0000-0000-0000-0000000000c2') -> 'claims' -> 'has_mfa',
+  'true'::jsonb, 'staff con un factor verificado: has_mfa = true');
+select is(pg_temp.hook('00000000-0000-0000-0000-0000000000c3') -> 'claims' -> 'has_mfa',
+  'false'::jsonb, 'un factor sin verificar no cuenta: has_mfa = false');
+select is(pg_temp.hook('00000000-0000-0000-0000-0000000000c1') -> 'claims' -> 'has_mfa',
+  'false'::jsonb, 'owner sin factor: has_mfa = false');
+select is(pg_temp.hook('00000000-0000-0000-0000-0000000000c5') -> 'claims' -> 'has_mfa',
+  'false'::jsonb, 'cuenta sin filas: has_mfa = false');
 
 -- Definición: SECURITY DEFINER con search_path fijo
 select ok((select p.prosecdef from pg_proc p where p.oid = 'public.custom_access_token_hook(jsonb)'::regprocedure),

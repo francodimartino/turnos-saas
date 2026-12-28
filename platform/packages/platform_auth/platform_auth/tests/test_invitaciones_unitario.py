@@ -63,8 +63,8 @@ class _Conn(TransaccionPorExecute):
                 self.base.fallar_insert_una_vez = False
                 raise RuntimeError("caída de la base")
             auth_id = args[1]
-            if auth_id in self.base.tenant_users or auth_id in self.base.en_otro_tenant:
-                return None  # on conflict do nothing
+            if auth_id in self.base.tenant_users:
+                return None  # on conflict (tenant_id, auth_user_id) do nothing: reintento en el mismo negocio
             nuevo = uuid.uuid4()
             self._pendiente.append(lambda: self.base.tenant_users.__setitem__(auth_id, nuevo))
             return {"id": nuevo}
@@ -78,6 +78,8 @@ class _Conn(TransaccionPorExecute):
 
     async def fetchval(self, sql, *args):
         self.base.sql.append(sql)
+        if "cuenta_tiene_otro_negocio" in sql:
+            return args[0] in self.base.en_otro_tenant
         if "write_audit_log" in sql:
             self.base.auditoria.append(args)
             return uuid.uuid4()
@@ -256,8 +258,41 @@ async def test_staff_ya_existe_usa_un_mensaje_neutro_que_no_revela_otro_negocio(
             await _invitar(base, cliente, email=email)
         errores.append(e.value)
 
+    # rechazo transitorio: consulta explícita antes del INSERT; nunca se escribe la fila
+    assert not any("insert into public.tenant_users" in s for s in base.sql)
+    assert any("cuenta_tiene_otro_negocio" in s for s in base.sql)
     a, b = errores
     assert (a.status_code, a.codigo, a.mensaje, str(a)) == (b.status_code, b.codigo, b.mensaje, str(b))
     assert (a.status_code, a.codigo) == (409, "staff_ya_existe")
     for palabra in ("negocio", "tenant", "otro", "pertenece", "pendiente", "invitaci"):
         assert palabra not in a.mensaje.lower()
+
+
+async def test_si_el_alta_choca_y_la_fila_ya_no_esta_se_rechaza_neutro_y_no_revienta():
+    """Carrera: el alta no insertó (conflicto) y la fila existente desapareció; antes era un TypeError (500)."""
+
+    class _BaseCarrera(_BaseFalsa):
+        pass
+
+    class _ConnCarrera(_Conn):
+        async def fetchrow(self, sql, *args):
+            if "insert into public.tenant_users" in sql:
+                self.base.sql.append(sql)
+                return None
+            return await super().fetchrow(sql, *args)
+
+    class _PoolCarrera(_Pool):
+        @asynccontextmanager
+        async def acquire(self):
+            yield _ConnCarrera(self.base)
+
+    base = _BaseCarrera()
+    with pytest.raises(StaffYaExiste):
+        await invitar_staff(
+            "x@ejemplo.invalid",
+            [],
+            nombre="Ana Pérez",
+            sesion=_sesion(),
+            pool=_PoolCarrera(base),
+            cliente=_ClienteFalso(),
+        )

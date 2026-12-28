@@ -19,24 +19,45 @@ Invitar (`invitar`) es la única operación que no cabe en una sola transacción
 API (red, sin límite corto de tiempo) y no debe retener una conexión del pool mientras espera. Por eso `invitar_staff`
 valida en una transacción corta, llama a la API sin conexión tomada y escribe el alta, los permisos y la auditoría en
 otra; la sesión viva se lee en una tercera, antes de empezar. Cada una es corta y ninguna sobrevive a la llamada.
+La orquestación de la invitación (owner vivo, topes, respuesta neutra, duración mínima) también vive acá: el router
+solo traduce el resultado.
 """
 
+import asyncio
+import hashlib
+import logging
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 from asyncpg.exceptions import PostgresError
 from platform_audit import registrar
 from platform_auth import (
     ClienteAuthAdmin,
-    ResultadoInvitacion,
+    ErrorInvitacion,
+    NoEsOwner,
     SesionDashboard,
+    StaffYaExiste,
     invitar_staff,
     verificar_owner_vivo,
 )
+from platform_tenancy import tenant_tx
+from turnos_proteccion_login import LimitadorIntentos
 
-from dashboard_backend import eventos
+from dashboard_backend import correos_cuenta, eventos
+
+_log = logging.getLogger("dashboard_backend.staff")
+
+# Topes de invitaciones (memoria del proceso, como los demás límites del panel). Cada invitación crea una cuenta en
+# Auth, una fila de staff y un email que sale de la cuota compartida de todos los negocios.
+INVITACIONES_POR_ACTOR_Y_HORA = 10
+INVITACIONES_POR_NEGOCIO_Y_HORA = 20
+INVITACIONES_POR_NEGOCIO_Y_DIA = 100
+VENTANA_HORA_SEG = 3600
+VENTANA_DIA_SEG = 86400
 
 SQL_LISTAR = """
 select u.id, u.is_owner, u.is_active, u.created_at, (u.auth_user_id = $2) as es_yo,
@@ -151,6 +172,118 @@ async def listar_staff(conn: Any, sesion: SesionDashboard) -> dict[str, Any]:
     return {"staff": [_item(f, identidades.get(f["id"])) for f in filas]}
 
 
+class ErrorTopeInvitaciones(Exception):
+    """Se agotó el cupo de invitaciones de la persona o del negocio; `espera_seg` es lo que falta para el próximo."""
+
+    def __init__(self, espera_seg: float):
+        super().__init__("tope de invitaciones")
+        self.espera_seg = espera_seg
+
+
+class LimitesInvitacion:
+    """Los tres topes de invitaciones: por persona y hora, y por negocio y hora y día. Cada pedido consume un cupo de
+    cada uno, valga lo que valga después (un pedido inválido también cuenta: es lo que se quiere acotar)."""
+
+    def __init__(self, reloj: Callable[[], float] | None = None) -> None:
+        kw: dict[str, Any] = {} if reloj is None else {"reloj": reloj}
+        self.por_actor = LimitadorIntentos(INVITACIONES_POR_ACTOR_Y_HORA, VENTANA_HORA_SEG, **kw)
+        self.por_negocio_hora = LimitadorIntentos(INVITACIONES_POR_NEGOCIO_Y_HORA, VENTANA_HORA_SEG, **kw)
+        self.por_negocio_dia = LimitadorIntentos(INVITACIONES_POR_NEGOCIO_Y_DIA, VENTANA_DIA_SEG, **kw)
+
+    def consumir(self, sesion: SesionDashboard) -> None:
+        """Cuenta una invitación de `sesion`; `ErrorTopeInvitaciones` si alguno de los topes está agotado.
+
+        Es síncrona y no cede el control entre consultar y registrar: pedidos en paralelo no pasan del tope."""
+        actor, negocio = str(sesion.user_id), str(sesion.tenant_id)
+        for limitador, clave in (
+            (self.por_actor, actor),
+            (self.por_negocio_hora, negocio),
+            (self.por_negocio_dia, negocio),
+        ):
+            resultado = limitador.intentar(clave)
+            if not resultado.permitido:
+                raise ErrorTopeInvitaciones(resultado.espera_seg)
+
+
+async def es_miembro_del_equipo(pool: Any, sesion: SesionDashboard, email: Any) -> bool:
+    """`True` si `email` es el de alguien del equipo de este negocio (activo, desactivado o invitado y pendiente).
+
+    Solo mira el propio negocio (`get_tenant_staff_identity` responde por el tenant del contexto): lo que devuelve
+    ya lo ve el owner en `GET /staff`."""
+    if not isinstance(email, str):
+        return False
+    destino = email.strip().lower()
+    async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
+        filas = await conn.fetch(SQL_IDENTIDAD, sesion.tenant_id)
+    return any(isinstance(f["email"], str) and f["email"].strip().lower() == destino for f in filas)
+
+
+async def avisar_cuenta_existente(correo: Any, email: Any, tenant_id: uuid.UUID) -> None:
+    """Avisa por email a quien ya tiene cuenta que lo quisieron sumar a un negocio. Nunca lanza: la respuesta de la
+    invitación no puede depender de si el aviso salió. Sin cliente de email no hace nada."""
+    if correo is None or not isinstance(email, str):
+        return
+    destino = email.strip().lower()
+    huella = hashlib.sha256(f"{tenant_id}:{destino}".encode()).hexdigest()[:32]
+    try:
+        await correos_cuenta.avisar_cuenta_existente(correo, destino, f"invitacion-cuenta-existente-{huella}")
+    except Exception as e:  # noqa: BLE001 - el aviso es de mejor esfuerzo; el error puede nombrar el destino
+        _log.warning("aviso_cuenta_existente_fallo", extra={"error_tipo": type(e).__name__})
+
+
+# Lo mínimo que tarda en responder una invitación que sale bien (a un email nuevo, a uno con cuenta en otro negocio o a
+# uno con invitación pendiente en otro). Un email nuevo espera a la Auth Admin API; uno con cuenta ajena no envía nada:
+# sin un piso común, la diferencia de tiempo delataría si el email ya tiene cuenta. Los errores no se igualan. Es un
+# piso de la respuesta, no una medición de la API: si Supabase tarda más, ese caso responde más lento.
+DURACION_MINIMA_INVITACION_SEG = 1.5
+
+
+class ErrorYaEsParteDelEquipo(Exception):
+    """El email es de alguien del propio equipo (activo, desactivado o pendiente): el owner ya lo conoce."""
+
+
+@dataclass(frozen=True)
+class RespuestaInvitacion:
+    """Lo que el router traduce a HTTP.
+
+    `real` es `False` en la respuesta neutra (el `tenant_user_id` no corresponde a nadie y no hay nada que auditar).
+    `avisar_a` es el email al que hay que avisar, después de responder, que lo quisieron sumar (cuenta confirmada)."""
+
+    tenant_user_id: uuid.UUID
+    creado: bool
+    real: bool = True
+    avisar_a: str | None = None
+
+
+def _neutra(avisar_a: str | None = None) -> RespuestaInvitacion:
+    """La respuesta de una invitación a un email nuevo, con un id que no corresponde a nadie."""
+    return RespuestaInvitacion(uuid.uuid4(), True, real=False, avisar_a=avisar_a)
+
+
+async def _invitar_sin_igualar(
+    email: str,
+    permission_keys: list[str],
+    nombre: Any,
+    *,
+    sesion: SesionDashboard,
+    pool: Any,
+    cliente: ClienteAuthAdmin,
+) -> RespuestaInvitacion:
+    try:
+        r = await invitar_staff(email, permission_keys, nombre=nombre, sesion=sesion, pool=pool, cliente=cliente)
+    except StaffYaExiste:
+        # Invitación pendiente en otro negocio: para este owner, una invitación más.
+        return _neutra()
+    except ErrorInvitacion as e:
+        if not e.cuenta_existente:
+            raise
+        if await es_miembro_del_equipo(pool, sesion, email):
+            raise ErrorYaEsParteDelEquipo from None
+        # Cuenta de otro negocio: misma respuesta que un email nuevo, y a la persona se le avisa.
+        return _neutra(avisar_a=email)
+    return RespuestaInvitacion(r.tenant_user_id, r.creado)
+
+
 async def invitar(
     email: str,
     permission_keys: list[str],
@@ -159,9 +292,23 @@ async def invitar(
     sesion: SesionDashboard,
     pool: Any,
     cliente: ClienteAuthAdmin,
-) -> ResultadoInvitacion:
-    """Invita por email con `platform_auth.invitar_staff`; sus errores (`ErrorAuth`, `EmailInvalido`, ...) suben."""
-    return await invitar_staff(email, permission_keys, nombre=nombre, sesion=sesion, pool=pool, cliente=cliente)
+    limites: LimitesInvitacion,
+) -> RespuestaInvitacion:
+    """Invita por email: el orden es quién pide (`NoEsOwner`, que no gasta cupo), los topes (`ErrorTopeInvitaciones`) y
+    `platform_auth.invitar_staff`, cuyos errores (`ErrorAuth`, `EmailInvalido`, `ErrorInvitacion`...) suben.
+
+    Un email con cuenta confirmada en otro negocio, o con invitación pendiente en otro, recibe la respuesta neutra (cada
+    negocio ignora a los demás); uno del propio equipo, `ErrorYaEsParteDelEquipo`. Las respuestas exitosas tardan al
+    menos `DURACION_MINIMA_INVITACION_SEG`."""
+    if not sesion.is_owner:
+        raise NoEsOwner()
+    limites.consumir(sesion)
+    inicio = time.monotonic()
+    r = await _invitar_sin_igualar(email, permission_keys, nombre, sesion=sesion, pool=pool, cliente=cliente)
+    falta = DURACION_MINIMA_INVITACION_SEG - (time.monotonic() - inicio)
+    if falta > 0:
+        await asyncio.sleep(falta)
+    return r
 
 
 def _nada(_motivo: str) -> None:

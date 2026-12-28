@@ -230,10 +230,10 @@ insert into casos (rol, ctx, sentencia, esperado, descripcion) values
    $q$select count(*) from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000790004')$q$,
    array['0'], 'enviador con el contexto de A no resuelve un aviso al negocio de B'),
   ('enviador', '00000000-0000-0000-0000-0000000079a1',
-   $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000790002', 'cc:x', 'sent')::text$q$,
+   $q$select public.registrar_entrega_reclamada('00000000-0000-0000-0000-000000790002', 0, 'cc:x', 'sent')::text$q$,
    array['false'], 'enviador con el contexto de A no registra la entrega de un aviso de B'),
   ('enviador', '00000000-0000-0000-0000-0000000079a1',
-   $q$select public.complete_notification_outbox('00000000-0000-0000-0000-000000790002', 'sent')::text$q$,
+   $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000790002', 0, 'sent')::text$q$,
    array['false'], 'enviador con el contexto de A no completa un aviso de B'),
   ('enviador', '00000000-0000-0000-0000-0000000079a1',
    $q$select public.get_integration_secret('00000000-0000-0000-0000-0000000079b9')::text$q$,
@@ -254,10 +254,10 @@ insert into casos (rol, ctx, sentencia, esperado, descripcion) values
    $q$select count(*) from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000790001')$q$,
    array['err 42501'], 'enviador sin contexto no resuelve ningún aviso'),
   ('enviador', '',
-   $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000790001', 'cc:x', 'sent')::text$q$,
+   $q$select public.registrar_entrega_reclamada('00000000-0000-0000-0000-000000790001', 0, 'cc:x', 'sent')::text$q$,
    array['err 42501'], 'enviador sin contexto no registra entregas'),
   ('enviador', '',
-   $q$select public.complete_notification_outbox('00000000-0000-0000-0000-000000790001', 'sent')::text$q$,
+   $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000790001', 0, 'sent')::text$q$,
    array['err 42501'], 'enviador sin contexto no completa avisos'),
   ('enviador', '',
    $q$select public.find_integration('telegram_bot')::text$q$,
@@ -309,7 +309,7 @@ select is((select count(*) from public.notification_outbox where tenant_id = '00
 
 -- enviador: completa y registra solo con el contexto del aviso
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000079a1',
-  $q$select public.complete_notification_outbox('00000000-0000-0000-0000-000000790003', 'sent')::text$q$),
+  $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000790003', 0, 'sent')::text$q$),
   'true', 'enviador con el contexto de A completa un aviso de A');  -- 9
 select is((select status from public.notification_outbox where id = '00000000-0000-0000-0000-000000790003'), 'sent',
   'el aviso de A quedó enviado');  -- 10

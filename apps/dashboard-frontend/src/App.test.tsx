@@ -188,14 +188,14 @@ describe("aceptar invitación", () => {
     });
     const usuario = userEvent.setup();
     montar("/invitacion?token_hash=abc123");
-    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una-clave-larga");
-    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "una-clave-larga");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "Una-clave-larga-1");
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "Una-clave-larga-1");
     await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
 
     await waitFor(() => expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(1));
     expect(backend.llamadas.find((l) => l.clave === "POST /auth/invitacion/aceptar")?.cuerpo).toEqual({
       token_hash: "abc123",
-      password: "una-clave-larga",
+      password: "Una-clave-larga-1",
     });
   });
 
@@ -208,8 +208,8 @@ describe("aceptar invitación", () => {
     });
     const usuario = userEvent.setup();
     montar("/invitacion?token_hash=abc123");
-    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una-clave-larga");
-    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "una-clave-larga");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "Una-clave-larga-1");
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "Una-clave-larga-1");
     await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
     expect(await screen.findByRole("heading", { name: /Configurá la verificación/ })).toBeInTheDocument();
   });
@@ -218,8 +218,8 @@ describe("aceptar invitación", () => {
     const backend = instalarBackend({ "GET /auth/sesion": [SIN_SESION], "POST /auth/refrescar": [SIN_SESION] });
     const usuario = userEvent.setup();
     montar("/invitacion?token_hash=abc123");
-    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una-clave-larga");
-    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "otra-distinta-1");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "Una-clave-larga-1");
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "Otra-distinta-12");
     await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("no coinciden");
     expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(0);

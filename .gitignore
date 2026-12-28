@@ -37,3 +37,7 @@ supabase/tests/platform_*.sql
 
 # Entorno local (scripts/local.py): estado y copias de trabajo, nunca se versionan
 .local/
+
+# Notas y logs de trabajo local
+PLAN-HARDENING.md
+debug.log

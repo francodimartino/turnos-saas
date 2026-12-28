@@ -26,6 +26,7 @@ OBLIGATORIAS = {
         "DASHBOARD_DATABASE_URL",
         "SUPABASE_URL",
         "SUPABASE_ANON_KEY",
+        "SUPABASE_JWT_ISSUER",
         "DASHBOARD_ORIGIN",
         "DASHBOARD_CLAVE_HMAC",
         "RESEND_API_KEY",
@@ -37,6 +38,7 @@ OBLIGATORIAS = {
         "SUPABASE_URL",
         "SUPABASE_ANON_KEY",
         "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_JWT_ISSUER",
         "ADMIN_ORIGIN",
         "ADMIN_CLAVE_HMAC",
     },
@@ -65,6 +67,7 @@ DEPENDEN_DEL_DOMINIO = {
     "GOOGLE_OAUTH_REDIRECT_URI",
     "SUPABASE_URL",
     "SUPABASE_JWKS_URL",
+    "SUPABASE_JWT_ISSUER",
 }
 
 
@@ -435,7 +438,8 @@ def test_render_y_ci_instalan_desde_el_lock_sin_resolver_de_nuevo():
         build = servicio["buildCommand"]
         assert "pip install -r requirements.lock" in build, nombre
         assert "requirements-dev" not in build, nombre
-        assert build.rstrip().endswith("pip install --no-deps ."), nombre
+        assert build.startswith("pip install -r requirements-build.lock && "), nombre
+        assert build.rstrip().endswith("pip install --no-deps --no-build-isolation ."), nombre
     ci = yaml.safe_load((RAIZ / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     for job in ("python", "integracion"):
         pasos = [
@@ -452,7 +456,9 @@ def test_render_y_ci_instalan_desde_el_lock_sin_resolver_de_nuevo():
             assert "--no-deps" in paso["run"], (job, paso["run"])
         assert not any("pip install ." in p["run"] or '".[dev]"' in p["run"] for p in pasos)
     render = next(p for p in ci["jobs"]["integracion"]["steps"] if "Instalar como en Render" in p.get("name", ""))
-    assert "install -r requirements.lock" in render["run"] and "install --no-deps ." in render["run"]
+    assert "install -r requirements.lock" in render["run"]
+    assert "install -r requirements-build.lock" in render["run"]
+    assert "install --no-deps --no-build-isolation ." in render["run"]
     assert "requirements-dev" not in render["run"]
 
 
@@ -553,7 +559,10 @@ def test_servicios_de_la_web_estan_completos_y_sin_autodeploy(nombre):
     assert servicio["autoDeploy"] is False
     assert servicio["runtime"] == "python" and servicio["region"] == "virginia"
     assert servicio["healthCheckPath"] == "/health"
-    assert servicio["buildCommand"] == "pip install -r requirements.lock && pip install --no-deps ."
+    assert servicio["buildCommand"] == (
+        "pip install -r requirements-build.lock && pip install -r requirements.lock"
+        " && pip install --no-deps --no-build-isolation ."
+    )
     assert "requirements-dev" not in servicio["buildCommand"]
 
 
@@ -709,6 +718,14 @@ def test_el_chequeo_de_la_rotacion_detecta_la_advertencia_borrada():
     assert sin_advertencia != doc
     rotacion = _plano(_seccion(sin_advertencia, "Rotación de las credenciales nuevas"))
     assert "administrador de plataforma ya cargado" not in rotacion
+
+
+@pytest.mark.parametrize(
+    "ruta", ["apps/dashboard-frontend", "apps/admin-frontend", "apps/web-frontend", "platform/admin-frontend-template"]
+)
+def test_vercel_instala_sin_scripts_de_paquetes(ruta):
+    config = json.loads((RAIZ / ruta / "vercel.json").read_text(encoding="utf-8"))
+    assert config["installCommand"] == "npm ci --ignore-scripts"
 
 
 def _comandos_uvicorn() -> list[str]:

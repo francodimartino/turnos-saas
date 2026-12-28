@@ -62,6 +62,7 @@ def _token(user_id, tenant_id, *, is_owner=False, aal="aal2"):
         {
             "sub": str(user_id),
             "aud": AUD,
+            "role": "authenticated",
             "exp": int(time.time()) + 600,
             "aal": aal,
             "tenant_id": str(tenant_id),
