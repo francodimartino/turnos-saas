@@ -22,13 +22,15 @@ no cuentan; lo que hagan terceros desde otras IPs no bloquea al dueño). Una IPv
 bruta repartida en muchas IPs, los fallos de un email desde cualquier IP se cuentan aparte (umbral: 4 veces el tope por
 par) y, pasado el umbral, los intentos de ese email hacen fila, uno cada pocos segundos (`ritmo_email`), y se rechazan
 con 429 si la fila ya pide más de unos 15 s. Esa fila la puede llenar un atacante con un flujo chico y sostenido desde
-varias IPs: por eso quien ya entró con la contraseña correcta desde su (email, IP) queda en `claves_conocidas` y, desde
-ahí, no hace fila ni la llena; sigue sujeto al tope por (email, IP). Quien entra por primera vez desde una IP nueva
-mientras dura un ataque sostenido puede recibir 429 `demasiados_intentos` (límite aceptado: no se puede distinguirlo de
-otra IP del atacante antes de validar la contraseña; con Turnstile activo el atacante además paga un desafío).
-Si el limitador por par se llena de bloqueos (falla cerrada), el login no se corta para todos: se degrada al freno
-distribuido por email. El segundo factor tiene además un tope por usuario
-(`por_cuenta_mfa`): al agotarlo se cierra la sesión y hay que volver a iniciar sesión.
+varias IPs: por eso quien ya entró con la contraseña correcta tiene un carril que no hace fila ni la llena, ya sea por
+su (email, IP) (`claves_conocidas`, en memoria) o por la cookie de dispositivo firmada (`<prefijo>_dispositivo`, un
+HMAC del email con la clave del servidor, 90 días: sobrevive a reinicios y a cambios de IP); sigue sujeto al tope por
+(email, IP). Límite que queda: quien entra desde un navegador y una IP que nunca entraron, mientras dura un ataque
+sostenido que mantiene llena la fila, puede recibir 429 `demasiados_intentos` (antes de validar la contraseña no se
+lo distingue de otra IP del atacante; con Turnstile activo el atacante además paga un desafío por pedido).
+Los limitadores por IP (login, MFA, refresco) y por (email, IP) no rechazan a toda clave nueva cuando se llenan de
+bloqueos (`lleno`): se degradan y siguen valiendo los topes por cuenta. El segundo factor tiene además un tope
+por usuario (`por_cuenta_mfa`): al agotarlo se cierra la sesión y hay que volver a iniciar sesión.
 Con Turnstile activo, el login exige `turnstile_token` (400 `turnstile_invalido`; 503
 `turnstile_no_disponible` si Cloudflare no responde: falla cerrado). El rechazo ocurre antes de llamar a Supabase
 Auth. Nada de esto loguea email, IP ni token.
@@ -134,7 +136,8 @@ class ServiciosAuth:
     # Topes por cuenta. `por_email` bloquea una clave (email, IP agrupada): quien falla desde otra IP no deja afuera al
     # dueño. Contra la fuerza bruta repartida en muchas IPs: `por_email_distribuido` cuenta los fallos del email desde
     # cualquier IP y, al superar su umbral, `ritmo_email` pone en fila los intentos de ese email, un turno cada pocos
-    # segundos; quien ya entró desde su (email, IP) (`claves_conocidas`) no hace esa fila.
+    # segundos; quien ya entró desde su (email, IP) (`claves_conocidas`) o desde su navegador
+    # (cookie de dispositivo) no hace esa fila.
     # `por_cuenta_mfa` cuenta los intentos de código TOTP por usuario, vengan de la IP que vengan.
     por_email_distribuido: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(20, 900))
     ritmo_email: RitmoPorClave = field(default_factory=lambda: RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG))
@@ -189,7 +192,9 @@ def _limitar_ip(request: Request, al_agotarse: Callable[[Request], None]) -> str
     s = servicios_de(request)
     ip = ip_real(request, s.config_ip)
     resultado = s.por_ip.intentar(clave_ip(ip))
-    if not resultado.permitido:
+    # Con el limitador lleno de IPs bloqueadas (`lleno`) no se rechaza a toda IP nueva: el tope por IP se degrada y
+    # siguen valiendo los topes por cuenta (email, usuario) y Turnstile.
+    if not resultado.permitido and not resultado.lleno:
         al_agotarse(request)
         raise _demasiados_intentos(resultado.espera_seg, "ip")
     return ip
@@ -208,7 +213,7 @@ def _limitar_ip_mfa(request: Request) -> str:
 def _limitar_ip_refresco(request: Request) -> None:
     s = servicios_de(request)
     resultado = s.por_ip_refresco.intentar(clave_ip(ip_real(request, s.config_ip)))
-    if not resultado.permitido:
+    if not resultado.permitido and not resultado.lleno:  # lleno de bloqueos: se degrada, no se corta a toda IP nueva
         raise _demasiados_intentos(resultado.espera_seg, "ip_refresco")
 
 
@@ -321,7 +326,11 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     # contado si fue un fallo por credenciales. El tope principal es por (email, IP): los fallos de un tercero desde
     # otra IP no dejan afuera al dueño.
     clave = f"{datos.email}|{clave_ip(ip)}"
-    conocida = s.claves_conocidas.contiene(clave)
+    # Carril del dueño: ya entró desde esta (email, IP) o desde este navegador (cookie firmada, que sobrevive a
+    # reinicios y a cambios de IP).
+    conocida = s.claves_conocidas.contiene(clave) or s.cookies.es_dispositivo_de(
+        request.cookies.get(s.cookies.dispositivo), datos.email
+    )
     bloqueo = s.por_email.intentar(clave)
     # Sin lugar para una clave nueva (el limitador está lleno de bloqueos) no se rechaza a todos: se degrada al freno
     # distribuido por email, que sigue acotando la fuerza bruta contra cada cuenta.
@@ -372,6 +381,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
         raise
     cuerpo = {**paso, "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
+    s.cookies.poner_dispositivo(respuesta, datos.email)
     evento_de_ingreso(request, tokens, eventos.RECURSO_SESION, paso["siguiente_paso"])
     await auditar_con_tokens(request, AUDIT_LOGIN_OK, tokens, {"siguiente_paso": paso["siguiente_paso"]})
     return cuerpo

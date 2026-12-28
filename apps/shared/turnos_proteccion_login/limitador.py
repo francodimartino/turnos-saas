@@ -8,7 +8,8 @@ escala del piloto). Nunca se loguea la clave (puede ser un email o una IP).
 Con el tope de claves lleno el limitador no desaloja claves bloqueadas (inundarlo con claves basura no debe
 desbloquear a nadie): si todas las vivas están bloqueadas, la clave nueva se rechaza (falla cerrada) y el resultado
 trae `lleno=True`. Así el llamador puede distinguir "esta clave agotó su tope" de "no hay lugar" y degradar a otro
-freno, para que el limitador lleno no se vuelva un bloqueo global del login (lo hace `/auth/login`).
+freno, para que el limitador lleno no se vuelva un bloqueo global del login: `/auth/login`, `/auth/mfa/verificar` y
+`/auth/refrescar` degradan el tope por IP o por (email, IP) y siguen valiendo los topes por cuenta.
 
 Otras piezas del módulo: `RitmoPorClave` pone en fila los intentos de una clave (un turno cada pocos segundos, sin
 rechazar mientras la fila sea corta) y `ClavesConocidas` recuerda las claves que ya autenticaron bien, el carril que

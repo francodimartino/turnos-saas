@@ -2,6 +2,7 @@
 bruta distribuida (muchas IPs, un mismo email o un mismo usuario) igual se frena."""
 
 import asyncio
+import dataclasses
 import secrets
 import uuid
 
@@ -11,7 +12,7 @@ from platform_auth import IdentidadJWT
 from turnos_http import respuesta_error
 from turnos_observabilidad import configurar_clave_eventos
 from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
-from turnos_proteccion_login import ConfigIp, LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
+from turnos_proteccion_login import ClavesConocidas, ConfigIp, LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
 from turnos_supabase_proxy import (
     AuthNoDisponible,
     CodigoMFAInvalido,
@@ -69,7 +70,18 @@ class _Sesion:
     tenant_id = None
 
 
-def _app(*, por_ip=10_000, por_email=5, distribuido=20, ritmo=None, mfa=5, header="", max_claves_email=10_000):
+def _app(
+    *,
+    por_ip=10_000,
+    por_email=5,
+    distribuido=20,
+    ritmo=None,
+    mfa=5,
+    header="",
+    max_claves_email=10_000,
+    max_claves_ip=10_000,
+    por_ip_refresco=100,
+):
     configurar_clave_eventos(secrets.token_urlsafe(32))
     cliente = _Cliente()
 
@@ -96,9 +108,9 @@ def _app(*, por_ip=10_000, por_email=5, distribuido=20, ritmo=None, mfa=5, heade
         cookies=CookiesSesion("t", secure=True, samesite="strict", refresh_max_age=60),
         turnstile=VerificadorTurnstile(None),
         config_ip=ConfigIp(header=header),
-        por_ip=LimitadorIntentos(por_ip, 900),
+        por_ip=LimitadorIntentos(por_ip, 900, max_claves=max_claves_ip),
         por_email=LimitadorIntentos(por_email, 900, max_claves=max_claves_email),
-        por_ip_refresco=LimitadorIntentos(100, 900),
+        por_ip_refresco=LimitadorIntentos(por_ip_refresco, 900, max_claves=max_claves_ip),
         nombre_totp="Turnos",
         codigo_sin_acceso="sin_acceso_x",
         mensaje_sin_acceso="sin acceso",
@@ -121,8 +133,9 @@ def _ip(n):
     return {"cf-connecting-ip": n}
 
 
-async def _login(c, ip, clave=MALA, **extra):
-    return await c.post("/auth/login", json={**CRED, "password": clave, **extra}, headers=_ip(ip))
+async def _login(c, ip, clave=MALA, cookie=None, **extra):
+    cabeceras = {**_ip(ip), **({"cookie": cookie} if cookie else {})}
+    return await c.post("/auth/login", json={**CRED, "password": clave, **extra}, headers=cabeceras)
 
 
 async def _mfa(c, ip, codigo="123456"):
@@ -198,7 +211,7 @@ async def test_con_el_atacante_insistiendo_el_dueno_entra_desde_su_ip_sin_ningun
     assert 429 not in del_atacante
 
 
-async def test_con_un_atacante_concurrente_y_sostenido_el_dueno_ya_conocido_entra_desde_otra_ip():
+async def test_con_un_atacante_concurrente_y_sostenido_el_dueno_ya_conocido_sigue_entrando():
     app, _ = _app(por_email=5, distribuido=3, ritmo=RitmoPorClave(0.05, 0.25), header="cf-connecting-ip")
     async with _http(app) as c:
         # El dueño ya había entrado alguna vez desde su IP (el carril propio queda registrado).
@@ -219,6 +232,64 @@ async def test_con_un_atacante_concurrente_y_sostenido_el_dueno_ya_conocido_entr
         del_atacante, del_dueno = await asyncio.gather(atacante(), dueno())
     assert del_dueno == [200] * 5
     assert del_atacante.count(429) > 100  # la fuerza bruta distribuida sigue frenada
+
+
+async def test_el_dueno_con_su_navegador_entra_desde_otra_ip_y_tras_un_reinicio_con_la_fila_llena():
+    app, _ = _app(por_email=5, distribuido=3, ritmo=RitmoPorClave(0.05, 0.25), header="cf-connecting-ip")
+    async with _http(app) as c:
+        primero = await _login(c, "203.0.113.7", clave=DUENO)
+        assert primero.status_code == 200
+        cookie = next(x.split(";")[0] for x in primero.headers.get_list("set-cookie") if "_dispositivo=" in x)
+        app.state.auth = dataclasses.replace(
+            app.state.auth, claves_conocidas=ClavesConocidas()
+        )  # reinicio: carril por IP vacío
+
+        async def atacante():
+            codigos = []
+            for oleada in range(4):
+                rs = await asyncio.gather(*(_login(c, f"198.51.{oleada}.{i + 1}") for i in range(60)))
+                codigos += [r.status_code for r in rs]
+            return codigos
+
+        async def dueno():
+            await asyncio.sleep(0.1)  # con la fila ya llena, desde una IP que nunca vio el servidor
+            return [(await _login(c, "203.0.113.200", clave=DUENO, cookie=cookie)).status_code for _ in range(5)]
+
+        del_atacante, del_dueno = await asyncio.gather(atacante(), dueno())
+    assert del_dueno == [200] * 5
+    assert del_atacante.count(429) > 100
+
+
+async def test_una_cookie_de_dispositivo_ajena_o_falsa_no_da_carril():
+    app, cliente = _app(
+        por_email=5, distribuido=2, ritmo=RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0), header="cf-connecting-ip"
+    )
+    async with _http(app) as c:
+        for i in range(2):
+            await _login(c, f"198.51.100.{i + 1}")
+        cliente.intentos_login = 0
+        falsa = "t_dispositivo=" + "0" * 64
+        estados = await asyncio.gather(*(_login(c, f"192.0.2.{i + 1}", cookie=falsa) for i in range(50)))
+    assert [r.status_code for r in estados].count(401) == 6
+
+
+async def test_con_el_limitador_por_ip_lleno_de_bloqueos_login_mfa_y_refresco_no_cortan_a_toda_ip_nueva():
+    app, cliente = _app(por_ip=1, max_claves_ip=2, por_ip_refresco=1, header="cf-connecting-ip")
+    async with _http(app) as c:
+        for ip in ("198.51.100.1", "198.51.100.2"):  # dos IPs bloqueadas llenan el limitador
+            assert (await _login(c, ip)).status_code == 401
+            assert (await _login(c, ip)).status_code == 429
+            assert (await _mfa(c, ip)).status_code == 429
+            assert (await c.post("/auth/refrescar", headers=_ip(ip))).status_code in (401, 429)
+        login = await _login(c, "203.0.113.50")
+        mfa = await _mfa(c, "203.0.113.51")
+        refresco = await c.post("/auth/refrescar", headers=_ip("203.0.113.52"))
+        cliente.contrasena_correcta = True
+        dueno = await _login(c, "203.0.113.53")
+    assert login.status_code == 401
+    assert mfa.status_code == 401
+    assert refresco.status_code == 401  # sin cookie de refresco; no es un 429
+    assert dueno.status_code == 200
 
 
 async def test_el_atacante_no_gana_el_carril_del_dueno_con_contrasenas_incorrectas():

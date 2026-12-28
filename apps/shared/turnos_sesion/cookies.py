@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import logging
+import secrets
 import time
 from collections.abc import Awaitable, Callable
 from http.cookies import CookieError, SimpleCookie
@@ -27,6 +28,7 @@ from .politica import GRANULARIDAD_USO_SEG, MarcaSesion, MotivoVencimiento, Poli
 _log = logging.getLogger("turnos_sesion.cookies")
 
 RUTA_REFRESCO = "/auth"
+VIDA_DISPOSITIVO_SEG = 90 * 24 * 3600
 _METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -60,6 +62,13 @@ class CookiesSesion:
             raise ValueError("una sesión con política de duración necesita la clave que firma su cookie de actividad")
         # Clave propia de esta cookie, derivada con un contexto fijo: no se usa la clave configurada tal cual.
         self._clave = hmac.new((clave or "").encode(), b"sesion_actividad", hashlib.sha256).digest()
+        # Cookie de dispositivo conocido: sin clave configurada (tests) es aleatoria y vale en este proceso.
+        self._clave_dispositivo = (
+            hmac.new(clave.encode(), b"dispositivo_conocido", hashlib.sha256).digest()
+            if clave
+            else secrets.token_bytes(32)
+        )
+        self.dispositivo = f"{prefijo}_dispositivo"
         self.acceso = f"{prefijo}_acceso"
         self.refresco = f"{prefijo}_refresco"
         self.actividad = f"{prefijo}_actividad"
@@ -135,6 +144,23 @@ class CookiesSesion:
             return
         restante = self.politica.restante_seg(marca, self.reloj())
         respuesta.set_cookie(self.actividad, self._firmada(marca), max_age=restante, path="/", **self._opciones)
+
+    def _sello_dispositivo(self, email: str) -> str:
+        return hmac.new(self._clave_dispositivo, email.encode(), hashlib.sha256).hexdigest()
+
+    def poner_dispositivo(self, respuesta: Response, email: str) -> None:
+        """Marca este navegador como el de quien ya entró con la contraseña de `email`. El valor es un HMAC del email
+        con la clave del servidor (no se puede fabricar sin haber entrado) y sobrevive a reinicios y a cambios de IP."""
+        respuesta.set_cookie(
+            self.dispositivo,
+            self._sello_dispositivo(email),
+            max_age=VIDA_DISPOSITIVO_SEG,
+            path=RUTA_REFRESCO,
+            **self._opciones,
+        )
+
+    def es_dispositivo_de(self, galleta: str | None, email: str) -> bool:
+        return bool(galleta) and hmac.compare_digest(galleta or "", self._sello_dispositivo(email))
 
     def borrar(self, respuesta: Response) -> None:
         respuesta.delete_cookie(self.acceso, path="/", **self._opciones)
