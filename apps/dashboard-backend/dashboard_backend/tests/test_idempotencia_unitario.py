@@ -82,7 +82,8 @@ def _h(clave=CLAVE, usuario=STAFF, **extra):
 
 def _h_owner(clave=CLAVE):
     h = {
-        "Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, is_owner=True, aal="aal2", totp_hace=30),
+        "Cookie": "__Host-dash_acceso="
+        + token(user_id=STAFF, tenant_id=TENANT, is_owner=True, aal="aal2", totp_hace=30),
         "Origin": ORIGEN,
     }
     if clave is not None:

@@ -18,7 +18,8 @@ CLIENTE = uuid.uuid4()
 def _headers(*, owner=True, aal="aal2", totp_hace=None):
     return {
         "Origin": ORIGEN,
-        "Cookie": "__Host-dash_acceso=" + token(user_id=YO, tenant_id=TENANT, is_owner=owner, aal=aal, totp_hace=totp_hace),
+        "Cookie": "__Host-dash_acceso="
+        + token(user_id=YO, tenant_id=TENANT, is_owner=owner, aal=aal, totp_hace=totp_hace),
     }
 
 
