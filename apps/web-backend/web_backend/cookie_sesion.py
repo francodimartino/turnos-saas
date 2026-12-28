@@ -4,9 +4,9 @@ Una cookie por negocio: una persona que reserva en dos negocios no pierde la ses
 lleva un identificador opaco derivado del negocio (un hash, no el id ni el slug), así que mirar los encabezados no
 revela de qué negocio es. Lo que ata la sesión al negocio no es el nombre sino el servidor: busca el token en el
 negocio del pedido, y el de otro negocio no existe ahí (401). Una cookie con un nombre desconocido se ignora (401).
-El token nunca va en el cuerpo de una
-respuesta. `Path=/` sin `Domain`: la cookie es solo de este servicio. `SameSite=Strict` alcanza porque la web y la
-API son del mismo sitio (`agendemos.ar` y `reservas-api.agendemos.ar`).
+El token nunca va en el cuerpo de una respuesta. El prefijo `__Host-` obliga al navegador a exigir `Secure`,
+`Path=/` y ningún `Domain`: la cookie es solo de este servicio y ningún subdominio hermano puede plantarla.
+`SameSite=Strict` alcanza porque la web y la API son del mismo sitio (`agendemos.ar` y `reservas-api.agendemos.ar`).
 """
 
 import hashlib
@@ -14,7 +14,7 @@ import uuid
 
 from starlette.responses import Response
 
-PREFIJO = "web_sesion_"
+PREFIJO = "__Host-web_sesion_"
 _LARGO_HUELLA = 16
 _OPCIONES = {"path": "/", "httponly": True, "secure": True, "samesite": "strict"}
 

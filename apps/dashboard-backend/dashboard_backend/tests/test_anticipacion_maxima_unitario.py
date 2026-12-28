@@ -16,7 +16,7 @@ def _owner(conn):
 
 
 def _crudo(app, cuerpo: bytes):
-    h = {"Origin": ORIGEN, "Cookie": f"dash_acceso={token(user_id=USUARIO, tenant_id=TENANT)}"}
+    h = {"Origin": ORIGEN, "Cookie": f"__Host-dash_acceso={token(user_id=USUARIO, tenant_id=TENANT)}"}
     return http(app).request(
         "PATCH", "/local/settings", content=cuerpo, headers={**h, "Content-Type": "application/json"}
     )
@@ -135,7 +135,7 @@ async def test_la_lectura_trae_el_valor_del_negocio_o_90(entorno, guardado, espe
     conn.fila = {"settings": guardado}
     r = await http(app).get(
         "/local/settings",
-        headers={"Origin": ORIGEN, "Cookie": f"dash_acceso={token(user_id=USUARIO, tenant_id=TENANT)}"},
+        headers={"Origin": ORIGEN, "Cookie": f"__Host-dash_acceso={token(user_id=USUARIO, tenant_id=TENANT)}"},
     )
     assert r.status_code == 200, r.text
     assert r.json()["settings"][CLAVE] == esperado

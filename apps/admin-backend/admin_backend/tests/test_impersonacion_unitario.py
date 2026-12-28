@@ -141,7 +141,10 @@ async def test_el_post_de_impersonacion_con_cookie_exige_el_origin_del_admin_y_n
     app, eventos, _, _ = escenario
     ruta = f"/tenants/{TENANT}/impersonar/servicios?motivo={MOTIVO}"
     async with http(app) as c:
-        for cabeceras in ({"Cookie": "adm_acceso=x"}, {"Cookie": "adm_acceso=x", "Origin": "https://atacante.example"}):
+        for cabeceras in (
+            {"Cookie": "__Host-adm_acceso=x"},
+            {"Cookie": "__Host-adm_acceso=x", "Origin": "https://atacante.example"},
+        ):
             r = await c.post(ruta, headers=cabeceras)
             assert r.status_code == 403 and r.json()["detail"]["codigo"] == "origen_no_permitido"
     assert eventos == []

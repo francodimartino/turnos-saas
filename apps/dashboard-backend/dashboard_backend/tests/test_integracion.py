@@ -112,7 +112,7 @@ async def app(conectar_como):
 
 
 def _cookie(**kw):
-    return {"Cookie": f"dash_acceso={token(**kw)}"}
+    return {"Cookie": f"__Host-dash_acceso={token(**kw)}"}
 
 
 async def test_health_200_con_la_base_real(app):

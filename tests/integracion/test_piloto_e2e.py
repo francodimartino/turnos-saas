@@ -42,6 +42,7 @@ from dashboard_backend.avisos_turnos import OpcionesAvisos
 from dashboard_backend.tests.soporte import ORIGEN as ORIGEN_DASHBOARD
 from dashboard_backend.tests.soporte import SupabaseSimulado as SupabaseSimuladoDashboard
 from dashboard_backend.tests.soporte import config_prueba as config_dashboard
+from dashboard_backend.tests.soporte import http as http_panel
 from jobs_purga import borrador_desde_entorno
 from jobs_purga import ejecutar as ejecutar_purga
 from jobs_purga import exit_code as codigo_de_salida_purga
@@ -247,6 +248,7 @@ class Mundo:
         ahora = int(time.time())
         # `amr` con el TOTP recién verificado: las acciones críticas del admin lo exigen (ventana corta).
         amr = [{"method": "totp", "timestamp": ahora}]
+        # `session_id`: la cookie de actividad del dashboard va ligada a la sesión que Supabase puso en el token.
         base = {
             "aud": AUD,
             "role": "authenticated",
@@ -255,6 +257,7 @@ class Mundo:
             "amr": amr,
             "tenant_id": None,
             "is_owner": False,
+            "session_id": "sesion-de-prueba",
         }
         base.update({k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in claims.items()})
         return jwt.encode(base, self.secreto_jwt, algorithm="HS256")
@@ -267,7 +270,7 @@ class Mundo:
     def cab_owner(self, n: Negocio) -> dict[str, str]:
         """Cookie de sesión del dashboard + `Origin`, como lo manda el navegador."""
         t = self.token(sub=n.owner_id, tenant_id=n.tenant_id, is_owner=True, is_platform_admin=False)
-        return {"Cookie": f"dash_acceso={t}", "Origin": ORIGEN_DASHBOARD}
+        return {"Cookie": f"__Host-dash_acceso={t}", "Origin": ORIGEN_DASHBOARD}
 
 
 @pytest.fixture
@@ -319,7 +322,7 @@ async def mundo(database_url, roles_password, db_superuser, clave_hmac, monkeypa
             configurar_observabilidad=False,
         )
         m.admin = httpx.AsyncClient(transport=httpx.ASGITransport(app=app_admin), base_url="http://admin.test")
-        m.dash = httpx.AsyncClient(transport=httpx.ASGITransport(app=app_dashboard), base_url="http://dash.test")
+        m.dash = http_panel(app_dashboard)  # agrega la cookie de actividad que exige la sesión
         clientes += [m.admin, m.dash]
         m.bot = reserva.Bot(m.pools["bot_service"], m.google_bot)
         clientes.append(m.bot.http)

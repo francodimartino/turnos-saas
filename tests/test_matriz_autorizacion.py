@@ -273,7 +273,7 @@ class ServicioPanel:
                 aal="aal2" if es_owner else "aal1",
                 totp_hace=0 if es_owner else None,
             )
-            cabeceras["Cookie"] = f"dash_acceso={jwt}; dash_refresco=refresco-{secrets.token_hex(4)}"
+            cabeceras["Cookie"] = f"__Host-dash_acceso={jwt}; __Host-dash_refresco=refresco-{secrets.token_hex(4)}"
         elif llamada.rol == "cliente_web":
             tenant_cliente = TENANT_A if llamada.quien.endswith("_a") else TENANT_B
             cabeceras["Cookie"] = f"{cookie_sesion.nombre(tenant_cliente)}={secrets.token_hex(16)}"
@@ -374,7 +374,7 @@ class ServicioWeb:
         cabeceras = {"Origin": ORIGEN_WEB, "CF-Connecting-IP": "198.51.100.9"}
         if llamada.rol in ("staff", "owner"):
             # Credenciales del panel: el servicio público no las conoce.
-            cabeceras["Cookie"] = "dash_acceso=" + token_panel(user_id=uuid.uuid4(), tenant_id=uuid.uuid4())
+            cabeceras["Cookie"] = "__Host-dash_acceso=" + token_panel(user_id=uuid.uuid4(), tenant_id=uuid.uuid4())
             cabeceras["Authorization"] = "Bearer " + token_panel(user_id=uuid.uuid4(), tenant_id=uuid.uuid4())
         elif llamada.rol == "cliente_web":
             propio = self.negocio if llamada.quien == "cliente_del_negocio" else ("B" if self.negocio == "A" else "A")

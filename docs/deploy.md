@@ -472,7 +472,7 @@ comparar con este cuadro.
 | Dashboard | 12 horas sin uso | 7 días desde el ingreso |
 | Admin | 30 minutos sin uso | 8 horas desde el ingreso |
 
-El dashboard y el admin guardan en la cookie `dash_actividad` / `adm_actividad` cuándo empezó la sesión y cuándo se usó por
+El dashboard y el admin guardan en la cookie `__Host-dash_actividad` / `__Host-adm_actividad` cuándo empezó la sesión y cuándo se usó por
 última vez, firmada con HMAC-SHA256 con la clave `SESION_ACTIVIDAD_CLAVE` de cada servicio (más el nombre de la cookie, así que
 la de un servicio no vale en el otro). **Paso previo al deploy:** generar una clave al azar de al menos 32 caracteres por
 servicio (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), distinta en dashboard y admin, y cargarla en
@@ -480,11 +480,27 @@ el panel de Render antes de desplegar: en producción el servicio no arranca sin
 ese servicio (vuelven a ingresar). Una sesión vencida recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase. El access
 token (hasta 1 hora, `jwt_expiry`) sigue siendo válido para quien lo mande como `Authorization` sin pasar por la cookie.
 
-**Al desplegar:** las sesiones del dashboard y del admin abiertas antes no tienen esa cookie. No se cortan: siguen
-valiendo y su reloj arranca con el primer pedido después del deploy (la inactividad y el máximo se cuentan desde ahí, así
-que una sesión vieja puede durar hasta el máximo completo después del deploy). Para forzar que todas vuelvan a ingresar
-hay que cerrarlas en Supabase Auth. Las sesiones de la web de reservas no se tocan: ya tenían estas duraciones desde la
-migración `20260103004890`. Una cookie de actividad ilegible, con la firma inválida o firmada con otra clave sí corta la sesión (401 `no_autenticado`).
+**Nombres de las cookies:** todas las de sesión (`__Host-dash_*`, `__Host-adm_*` y `__Host-web_sesion_*`) llevan el prefijo
+`__Host-`: el navegador solo las acepta con `Secure`, `Path=/` y sin `Domain`, así que cada backend las fija en su propio
+host (`api.<dominio>`, `admin-api.<dominio>`, `reservas-api.<dominio>`) y ningún otro subdominio de `<dominio>` puede
+plantarlas ni pisarlas. Por eso la cookie de refresco ya no está limitada a `/auth` (el prefijo exige `Path=/`). Con
+`COOKIE_SECURE=false` (solo desarrollo local sobre http) los nombres van sin prefijo.
+
+**La cookie de actividad es obligatoria y va ligada a la sesión:** además de la firma con `SESION_ACTIVIDAD_CLAVE`, lo
+firmado incluye el `session_id` que Supabase pone en el access token (el mismo durante toda la vida de la sesión, aunque
+el token se renueve). Una sesión del dashboard o del admin sin la cookie (ausente, ilegible, con la firma inválida,
+firmada con otra clave o **firmada para otra sesión**, aunque sea de la misma cuenta) no vale: recibe 401
+`no_autenticado`, se le borran las cookies y se cierra en Supabase. Lo mismo vale para `/auth/refrescar` (compara la
+cookie con la sesión que Supabase acaba de renovar, y si no coincide la cierra) y para `/auth/mfa/verificar`, también con
+`Authorization` explícito. Por eso quitar la cookie, reenviar una vencida o acompañar un refresh token robado con la
+cookie de otro login no reinicia los límites de arriba. Si Supabase emitiera un token sin `session_id`, la sesión no se
+abre (502). Las sesiones de la web de reservas ya tenían estas duraciones desde la migración `20260103004890`.
+
+**Límite de vida de la sesión en Supabase Auth (defensa en profundidad):** configurar en Authentication > Sessions
+(depende del plan, hoy Pro o superior) un máximo de vida de la sesión (*time-box*) de **7 días** y un tiempo de
+inactividad de **12 horas**, que son los topes del dashboard (el admin, más estricto, lo corta la propia app a los 30
+minutos y las 8 horas). Así un refresh token robado también vence del lado de Supabase aunque no pase por la app. Si el
+plan no lo ofrece, queda como riesgo aceptado hasta subir de plan; el control de la app sigue rigiendo.
 
 Después de configurarlo: invitar a una cuenta de prueba que no sea del equipo de Supabase y comprobar que llega el correo,
 que el enlace abre `/invitacion` en el dashboard y que se puede elegir contraseña y enrolar el MFA.
