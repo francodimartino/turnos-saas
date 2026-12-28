@@ -12,7 +12,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 MIGRACIONES = RAIZ / "supabase" / "migrations"
-NUMERO = "20260103005230"
+NUMERO = "20260103005290"
 MIGRACION = next(MIGRACIONES.glob(f"{NUMERO}_*.sql"), MIGRACIONES / f"{NUMERO}_no_existe.sql")
 ANTERIOR = next(MIGRACIONES.glob("20260103005180_*.sql"))
 

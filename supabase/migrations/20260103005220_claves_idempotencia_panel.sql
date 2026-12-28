@@ -32,7 +32,7 @@
 -- Retención: 24 horas desde la creación. Cada alta con clave borra las vencidas de su negocio (el servicio ejecuta
 -- `delete ... where tenant_id = $1 and created_at < now() - interval '24 hours'`), y la clave vencida nunca cuenta
 -- porque se borra antes de reclamarla. Además, la poda global que corre el job de vencimiento (migración
--- 20260103005230) borra las vencidas de todos los negocios, haya o no altas. Anonimizar o unir fichas borra las claves
+-- 20260103005290) borra las vencidas de todos los negocios, haya o no altas. Anonimizar o unir fichas borra las claves
 -- cuya respuesta menciona a la persona (el servicio, en la misma transacción), y la purga del negocio las borra todas.
 --
 -- No es destructiva: crea una tabla, una función y un disparador. No toca datos existentes.
