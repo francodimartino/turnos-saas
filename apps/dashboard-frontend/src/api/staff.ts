@@ -1,5 +1,6 @@
 import type { Permiso } from "./generado/permisos";
 import { solicitar } from "./cliente";
+import { crearConClave } from "./idempotencia";
 
 import type { Esquemas } from "./tipos";
 
@@ -8,10 +9,7 @@ export type EstadoStaff = Esquemas["EstadoStaffOut"];
 
 export const listarStaff = () => solicitar<Esquemas["ListaStaffOut"]>("/staff");
 export const invitarStaff = (email: string, nombre: string, permissionKeys: Permiso[]) =>
-  solicitar<Esquemas["InvitacionOut"]>("/staff/invitaciones", {
-    metodo: "POST",
-    cuerpo: { email, nombre, permission_keys: permissionKeys },
-  });
+  crearConClave<Esquemas["InvitacionOut"]>("/staff/invitaciones", { email, nombre, permission_keys: permissionKeys });
 export const cambiarPermisos = (id: string, permissionKeys: Permiso[]) =>
   solicitar<Esquemas["PermisosStaffOut"]>(`/staff/${encodeURIComponent(id)}/permisos`, {
     metodo: "PUT",

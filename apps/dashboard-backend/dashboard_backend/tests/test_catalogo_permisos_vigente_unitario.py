@@ -82,7 +82,7 @@ async def test_otorgar_view_reports_por_la_api_de_staff_es_422_permiso_desconoci
     conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
     cabeceras = {
         "Cookie": "__Host-dash_acceso="
-        + token(user_id=uuid.uuid4(), tenant_id=uuid.uuid4(), is_owner=True, aal="aal2"),
+        + token(user_id=uuid.uuid4(), tenant_id=uuid.uuid4(), is_owner=True, aal="aal2", totp_hace=0),
         "Origin": ORIGEN,
     }
     r = await http(app).put(

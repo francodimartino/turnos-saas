@@ -46,7 +46,7 @@ class AuthAdminQueMira(AuthAdminSimulado):
 def _headers():
     return {
         "Origin": ORIGEN,
-        "Cookie": "__Host-dash_acceso=" + token(user_id=YO, tenant_id=TENANT, is_owner=True, aal="aal2"),
+        "Cookie": "__Host-dash_acceso=" + token(user_id=YO, tenant_id=TENANT, is_owner=True, aal="aal2", totp_hace=0),
     }
 
 

@@ -95,6 +95,13 @@ def _fabrica(pool: PoolUno, **kw):
     return _f
 
 
+def _h_aal2():
+    return {
+        "Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, aal="aal2", totp_hace=0),
+        "Origin": ORIGEN,
+    }
+
+
 def _h():
     return {"Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT), "Origin": ORIGEN}
 
@@ -178,7 +185,7 @@ def _app_clientes(**kw):
 async def test_anonimizar_limpia_google_sin_retener_la_conexion_y_registra_los_fallidos():
     app, conn, pool, fabrica = _app_clientes(fallidos=[evento_no_limpiado("evt-1", "token_vencido")])
     cid = _cliente_con_eventos(conn)
-    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h())
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h_aal2())
     assert r.status_code == 200, r.text
     assert r.json()["calendario"] == {"estado": "ok", "eventos": 2, "no_limpiados": 1}
     assert pool.bloqueos == 0
@@ -191,7 +198,7 @@ async def test_anonimizar_limpia_google_sin_retener_la_conexion_y_registra_los_f
 async def test_anonimizar_con_google_caido_registra_un_fallo_por_evento_sin_retener_la_conexion():
     app, conn, pool, fabrica = _app_clientes(error=RuntimeError("detalle interno"))
     cid = _cliente_con_eventos(conn)
-    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h())
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h_aal2())
     assert r.status_code == 200
     assert r.json()["calendario"] == {"estado": "ok", "eventos": 2, "no_limpiados": 2}
     assert [json.loads(a[3])["motivo"] for a in conn.auditoria] == ["error_inesperado"] * 2

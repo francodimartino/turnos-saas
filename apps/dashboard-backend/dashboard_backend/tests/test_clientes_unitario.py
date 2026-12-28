@@ -252,7 +252,7 @@ def _cliente_con_eventos(conn, n=2):
 async def test_anonimizar_hace_commit_y_recien_despues_limpia_el_calendario():
     app, conn, cal = app_clientes(servicio=CalendarioSimulado)
     cid = _cliente_con_eventos(conn)
-    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True))
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
     assert r.status_code == 200
     antes = cal.sentencias_al_limpiar
     i_anon = next(i for i, s in enumerate(antes) if "anonymize_end_customer" in s)
@@ -270,7 +270,7 @@ async def test_los_eventos_no_limpiados_quedan_como_calendar_scrub_failed_sin_pi
         servicio=lambda c: CalendarioSimulado(c, fallidos=[evento_no_limpiado("evt-1", "token_vencido")])
     )
     cid = _cliente_con_eventos(conn)
-    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True))
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
     assert r.status_code == 200
     assert r.json()["calendario"]["no_limpiados"] == 1
     assert len(conn.auditoria) == 1
@@ -285,7 +285,7 @@ async def test_un_evento_sin_integracion_tambien_se_registra_como_fallido():
     app, conn, cal = app_clientes(servicio=CalendarioSimulado)
     cid = _cliente_con_eventos(conn, n=1)
     conn.targets[0]["integration_id"] = None
-    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True))
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
     assert r.status_code == 200
     assert cal.pares is None  # sin pares no se llama al calendario
     assert json.loads(conn.auditoria[0][3]) == {"event_id": "evt-0", "motivo": "sin_integracion"}
@@ -296,7 +296,7 @@ async def test_sin_google_configurado_el_borrado_sigue_y_se_registra_el_motivo_d
         monkeypatch.delenv(v, raising=False)
     app, conn, _ = app_clientes()  # fábrica por defecto: lee el entorno
     cid = _cliente_con_eventos(conn)
-    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True))
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
     assert r.status_code == 200
     assert conn.clientes[cid]["deleted_at"] is not None
     assert [json.loads(a[3]) for a in conn.auditoria] == [
@@ -316,7 +316,7 @@ async def test_si_el_calendario_falla_de_forma_inesperada_el_borrado_confirmado_
 
     app, conn, _ = app_clientes(servicio=Roto)
     cid = _cliente_con_eventos(conn)
-    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True))
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
     assert r.status_code == 200
     assert conn.clientes[cid]["deleted_at"] is not None
     assert {json.loads(a[3])["motivo"] for a in conn.auditoria} == {"error_inesperado"}
@@ -325,7 +325,7 @@ async def test_si_el_calendario_falla_de_forma_inesperada_el_borrado_confirmado_
 
 async def test_anonimizar_un_cliente_inexistente_o_ajeno_es_404_y_no_llama_a_la_funcion():
     app, conn, _ = app_clientes()
-    r = await http(app).post(f"/clientes/{uuid.uuid4()}/anonimizar", headers=_h(escribe=True))
+    r = await http(app).post(f"/clientes/{uuid.uuid4()}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
     assert r.status_code == 404
     assert not conn.sentencias_que_contienen("anonymize_end_customer")
 
@@ -339,7 +339,7 @@ async def test_anonimizar_emite_el_log_estructurado_obligatorio_sin_pii(caplog, 
     app, conn, _ = app_clientes(servicio=CalendarioSimulado)
     cid = _cliente_con_eventos(conn)
     with caplog.at_level(logging.INFO, logger="turnos_observabilidad.eventos"):
-        await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True))
+        await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
     eventos = [r for r in caplog.records if getattr(r, "evento", None) == "anonymize_end_customer"]
     assert len(eventos) == 1
     assert eventos[0].end_customer_id == str(cid)

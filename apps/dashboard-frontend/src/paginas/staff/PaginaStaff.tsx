@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Permiso } from "../../api/generado/permisos";
+import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { useSesion } from "../../auth/SesionContext";
 import {
   cambiarOwner,
@@ -28,15 +29,17 @@ function EditorPermisos({ nombre, miembro, alGuardar, alCancelar }: PropsEditor)
   const [seleccion, setSeleccion] = useState<Permiso[]>(miembro.permission_keys.filter(esPermisoConocido));
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const reautenticar = useReautenticar();
 
   async function guardar() {
     setEnviando(true);
     setError(null);
     try {
-      await cambiarPermisos(miembro.id, seleccion);
+      await reautenticar(() => cambiarPermisos(miembro.id, seleccion));
       alGuardar();
     } catch (e) {
-      setError(erroresDeApi(e).general ?? "No se pudieron guardar los permisos");
+      // Cancelar el código no es un error: no se guardó nada y el editor sigue abierto.
+      if (!esAccionCancelada(e)) setError(erroresDeApi(e).general ?? "No se pudieron guardar los permisos");
       setEnviando(false);
     }
   }
@@ -62,6 +65,7 @@ const etiquetaDe = (m: MiembroStaff, i: number) => m.nombre ?? m.email ?? `Perso
 
 export function PaginaStaff() {
   const { estado } = useSesion();
+  const reautenticar = useReautenticar();
   const soyOwner = estado.estado === "activa" && estado.sesion.isOwner;
   const { carga, recargar } = useCarga(listarStaff);
   const [invitando, setInvitando] = useState(false);
@@ -73,10 +77,12 @@ export function PaginaStaff() {
     setError(null);
     setAviso(null);
     try {
-      await accion();
+      // Hacer owner, dar de baja a un owner y las demás escaladas piden un código TOTP reciente.
+      await reautenticar(accion);
       setAviso(exito);
       recargar();
     } catch (e) {
+      if (esAccionCancelada(e)) return;
       // Un 409 `ultimo_owner` trae su propio mensaje: explica qué hacer antes.
       setError(erroresDeApi(e).general ?? "No se pudo completar la operación");
     }

@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -82,7 +83,9 @@ export function ProveedorReautenticacion({ children }: { children: ReactNode }) 
 
   // Si la sesión deja de estar activa (cerrar sesión, refresh fallido) el pedido abierto se cancela: el fondo del
   // diálogo taparía el ingreso. La ref permite saber el estado actual aunque la acción haya empezado antes.
-  useEffect(() => {
+  // Tiene que ser un efecto de layout (corre dentro del mismo commit): con uno diferido, una verificación que
+  // respondía justo en ese hueco repetía la acción ya sin sesión, y el rechazo llegaba con el diálogo aún en pantalla.
+  useLayoutEffect(() => {
     sesionPerdidaRef.current = sesionPerdida;
     if (sesionPerdida && pedido.current) cerrar(false);
   }, [sesionPerdida, cerrar]);
