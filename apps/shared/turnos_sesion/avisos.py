@@ -23,7 +23,9 @@ FACTOR_ELIMINADO = "factor_eliminado"
 _AVISOS = {
     CONTRASENA_CAMBIADA: (
         "Cambió la contraseña de tu cuenta",
-        "La contraseña de tu cuenta de Agendemos se cambió hace un momento. Las sesiones que ya estaban abiertas no se pueden renovar, pero pueden seguir funcionando hasta una hora más.\n\n"
+        "La contraseña de tu cuenta de Agendemos se cambió hace un momento. "
+        "Las sesiones que ya estaban abiertas no se pueden renovar,"
+        " pero pueden seguir funcionando hasta una hora más.\n\n"
         "Si fuiste vos, no tenés que hacer nada. Si no fuiste vos, avisale enseguida a la persona que administra tu "
         "negocio o a soporte: alguien puede tener acceso a tu cuenta.",
     ),
@@ -36,7 +38,9 @@ _AVISOS = {
     ),
     FACTOR_ELIMINADO: (
         "Se quitó un método de verificación de tu cuenta",
-        "Se quitó el método de verificación en dos pasos de tu cuenta de Agendemos. Las sesiones que ya estaban abiertas no se pueden renovar, pero pueden seguir funcionando hasta una hora más. "
+        "Se quitó el método de verificación en dos pasos de tu cuenta de Agendemos. "
+        "Las sesiones que ya estaban abiertas no se pueden renovar,"
+        " pero pueden seguir funcionando hasta una hora más. "
         "En tu próximo ingreso vas a configurar uno nuevo.\n\n"
         "Si no pediste este cambio, avisale enseguida a la persona que administra tu negocio o a soporte.",
     ),
