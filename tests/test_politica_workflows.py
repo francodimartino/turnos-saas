@@ -126,3 +126,73 @@ def test_el_procedimiento_de_rollback_esta_documentado():
     texto = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
     for clave in ("Render", "Vercel", "Rollback", "Registro de deploys"):
         assert clave in texto
+
+
+# --- Secrets del backup: solo en backup.yml y con el environment protegido ---
+
+_JOB_BACKUP = (
+    "permissions:\n  contents: read\njobs:\n  b:\n    runs-on: ubuntu-latest\n{entorno}"
+    "    steps:\n      - run: echo\n        env:\n          X: ${{{{ secrets.BACKUP_DATABASE_URL }}}}\n"
+)
+
+
+def _backup(entorno: str) -> str:
+    return _wf("on: workflow_dispatch", _JOB_BACKUP.format(entorno=entorno))
+
+
+def test_el_secret_del_backup_sin_environment_se_rechaza():
+    codigos = [v.codigo for v in pol.revisar(_backup(""), "backup.yml")]
+    assert codigos == ["secret_de_backup_sin_environment"]
+
+
+def test_el_secret_del_backup_con_otro_environment_se_rechaza():
+    codigos = [v.codigo for v in pol.revisar(_backup("    environment: produccion\n"), "backup.yml")]
+    assert codigos == ["secret_de_backup_sin_environment"]
+
+
+@pytest.mark.parametrize("entorno", ["    environment: backup\n", "    environment:\n      name: backup\n"])
+def test_el_secret_del_backup_con_su_environment_pasa(entorno):
+    assert pol.revisar(_backup(entorno), "backup.yml") == []
+
+
+def test_otro_workflow_no_puede_mencionar_los_secrets_del_backup():
+    codigos = [v.codigo for v in pol.revisar(_backup("    environment: backup\n"), "ci.yml")]
+    assert codigos == ["secret_de_backup_ajeno"]
+
+
+@pytest.mark.parametrize(
+    "expresion",
+    [
+        "${{ secrets['BACKUP_DATABASE_URL'] }}",
+        '${{ secrets["BACKUP_BUCKET"] }}',
+        "${{ secrets . BACKUP_BUCKET }}",
+        "${{ toJSON(secrets) }}",
+    ],
+)
+def test_otras_formas_de_leer_los_secrets_del_backup_tambien_se_rechazan(expresion):
+    texto = _backup("").replace("${{ secrets.BACKUP_DATABASE_URL }}", expresion)
+    assert [v.codigo for v in pol.revisar(texto, "backup.yml")] == ["secret_de_backup_sin_environment"]
+    assert [v.codigo for v in pol.revisar(texto, "ci.yml")] == ["secret_de_backup_ajeno"]
+
+
+def test_secrets_inherit_en_otro_workflow_se_rechaza():
+    texto = _wf(
+        "on: workflow_dispatch",
+        "permissions:\n  contents: read\njobs:\n  llamar:\n"
+        "    uses: ./.github/workflows/backup.yml\n    secrets: inherit\n",
+    )
+    assert [v.codigo for v in pol.revisar(texto, "ci.yml")] == ["secret_de_backup_ajeno"]
+
+
+def test_un_env_de_nivel_de_workflow_con_secrets_del_backup_se_rechaza():
+    texto = (
+        "name: x\non: workflow_dispatch\npermissions:\n  contents: read\n"
+        "env:\n  URL: ${{ secrets.BACKUP_DATABASE_URL }}\n"
+        "jobs:\n  b:\n    runs-on: ubuntu-latest\n    environment: backup\n    steps:\n      - run: echo\n"
+    )
+    assert [v.codigo for v in pol.revisar(texto, "backup.yml")] == ["secret_de_backup_fuera_de_un_job"]
+
+
+def test_un_workflow_sin_secrets_del_backup_pasa_aunque_use_otros_secrets():
+    texto = _wf("on: push", BASE.replace("- run: echo", "- run: echo ${{ secrets.OTRO }}"))
+    assert pol.revisar(texto, "ci.yml") == []

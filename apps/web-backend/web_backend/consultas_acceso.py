@@ -14,6 +14,8 @@ INACTIVIDAD_SESION = "14 days"  # sin uso (`sesion_web_vigente` de la base repit
 # Ventana de los topes de pedidos de código. La base conserva los códigos una hora desde su creación justamente para
 # que estos conteos sigan viéndolos aunque ya hayan vencido.
 VENTANA_TOPES = "1 hour"
+# El tope por email de un negocio cuenta en una ventana más corta (bloqueo ajeno de 15 minutos como máximo; `acceso`).
+VENTANA_EMAIL = "15 minutes"
 
 # Un pedido nace pendiente (sin `activado_at`) y se activa solo cuando el email salió bien: el canje solo mira códigos
 # activados, así que el anterior vale hasta entonces. Para el tope por email cuentan los activados y los pendientes de
@@ -27,23 +29,24 @@ VENTANA_TOPES = "1 hour"
 # `email:` o `ip:`.
 SQL_BLOQUEAR_PEDIDOS = "select pg_advisory_xact_lock(hashtextextended($1, 0))"
 
-# Segundos que faltan para que el pedido que deja el conteo por debajo del tope salga de la ventana, o ninguna fila si
-# todavía hay lugar. `$3` es el tope: de los pedidos de la ventana, del más nuevo al más viejo, el que está en la
-# posición `$3` es el último que tiene que vencer para que se pueda pedir otro. Cuenta por el buzón de fondo (`$2`, el
+# Segundos que faltan (la ventana es `VENTANA_EMAIL`) para que el pedido que deja el conteo por debajo del tope salga de
+# la ventana, o ninguna fila si todavía hay lugar. `$3` es el tope: de los pedidos de la ventana, del más nuevo al más
+# viejo, el que está en la posición `$3` es el último que tiene que vencer para que se pueda pedir otro. Cuenta por
+# el buzón de fondo (`$2`, el
 # HMAC del email sin alias) y, para los pedidos anteriores a esa columna (sin `alias_hash`), por el HMAC del email
 # exacto (`$4`). Son dos ramas disjuntas (con y sin `alias_hash`) que se combinan en lugar de un `or`: así cada una
 # recorre su propio índice (`codigos_web_alias_idx` y `codigos_web_email_idx`) y se queda con los `$3` más nuevos.
 SQL_ESPERA_TOPE_EMAIL = """
-select greatest(1, ceil(extract(epoch from (created_at + interval '1 hour' - now()))))::int as espera_seg
+select greatest(1, ceil(extract(epoch from (created_at + interval '15 minutes' - now()))))::int as espera_seg
 from (
   (select created_at from public.codigos_web
-   where tenant_id = $1 and alias_hash = $2 and created_at > now() - interval '1 hour'
+   where tenant_id = $1 and alias_hash = $2 and created_at > now() - interval '15 minutes'
      and (activado_at is not null or (usado_at is null and created_at > now() - interval '2 minutes'))
    order by created_at desc
    limit $3::int)
   union all
   (select created_at from public.codigos_web
-   where tenant_id = $1 and alias_hash is null and email_hash = $4 and created_at > now() - interval '1 hour'
+   where tenant_id = $1 and alias_hash is null and email_hash = $4 and created_at > now() - interval '15 minutes'
      and (activado_at is not null or (usado_at is null and created_at > now() - interval '2 minutes'))
    order by created_at desc
    limit $3::int)
@@ -67,7 +70,8 @@ limit 1
 # sin el negocio y, si hay lugar, registra el nuevo. Devuelve solo si se admitió y cuántos segundos esperar. Se llama
 # después de los dos topes por negocio y de sus locks, y es lo último que toma un lock (el suyo, `global:` dentro de la
 # función): el orden fijo (email, IP, global) no puede cerrar un ciclo con los demás pedidos. Un pedido que ya pasó por
-# acá y falla después termina con la transacción y no deja nada.
+# acá y falla después termina con la transacción y no deja nada. La misma función cuenta el tope del servicio entero con
+# una clave fija (`acceso.hash_servicio`), y el del email con una clave por período de 15 minutos.
 SQL_TOPE_GLOBAL_EMAIL = "select admitido, espera_seg from public.registrar_pedido_codigo_global($1, $2)"
 
 # Tope de intentos fallidos al canjear un código, por IP. `fallos_codigo_web` tiene una fila por canje rechazado (haya o
