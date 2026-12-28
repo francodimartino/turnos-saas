@@ -24,12 +24,16 @@ import httpx
 class ErrorInvitacion(Exception):
     """Falló la llamada a la Auth Admin API. `reintentable` dice si repetirla puede funcionar.
 
+    `cuenta_existente` es verdadero solo cuando la API dice que el email ya tiene una cuenta (`email_exists` o
+    `user_already_exists`): cualquier otro rechazo es un error de configuración o de validación, no eso.
+
     El mensaje nunca incluye el email ni la clave de servicio ni el cuerpo de la respuesta.
     """
 
-    def __init__(self, mensaje: str, *, reintentable: bool = False):
+    def __init__(self, mensaje: str, *, reintentable: bool = False, cuenta_existente: bool = False):
         super().__init__(mensaje)
         self.reintentable = reintentable
+        self.cuenta_existente = cuenta_existente
 
 
 class ErrorEliminacionCuenta(Exception):
@@ -61,6 +65,9 @@ def _codigo_de_error(r: httpx.Response) -> str:
         return ""
     codigo = cuerpo.get("error_code") or cuerpo.get("code")
     return codigo if isinstance(codigo, str) else ""
+
+
+CODIGOS_CUENTA_EXISTENTE = frozenset({"email_exists", "user_already_exists"})
 
 
 class SupabaseAuthAdmin:
@@ -126,6 +133,8 @@ class SupabaseAuthAdmin:
             raise ErrorInvitacion("No se pudo contactar a la Auth Admin API", reintentable=True) from None
         if r.status_code == 429 or r.status_code >= 500:
             raise ErrorInvitacion(f"La Auth Admin API respondió {r.status_code}", reintentable=True)
+        if r.status_code in (400, 409, 422) and _codigo_de_error(r) in CODIGOS_CUENTA_EXISTENTE:
+            raise ErrorInvitacion("El email ya tiene una cuenta", reintentable=False, cuenta_existente=True)
         if r.status_code != 200:
             raise ErrorInvitacion(f"La Auth Admin API rechazó la invitación ({r.status_code})", reintentable=False)
         try:

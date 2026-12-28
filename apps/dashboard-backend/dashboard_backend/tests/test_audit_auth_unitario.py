@@ -10,7 +10,7 @@ FACTOR = str(uuid.uuid4())
 TENANT = uuid.uuid4()
 USUARIO = uuid.uuid4()
 EMAIL = "ana@ejemplo.test"
-CLAVE_USUARIO = "clave-" + secrets.token_urlsafe(12)
+CLAVE_USUARIO = "Aa1!" + secrets.token_urlsafe(12)
 ORIGEN_H = {"Origin": ORIGEN}
 ACCIONES = {
     "auth_login_succeeded",
