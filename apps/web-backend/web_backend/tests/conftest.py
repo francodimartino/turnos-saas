@@ -8,6 +8,17 @@ import os
 
 import pytest
 
+from web_backend import acceso
+
+# Un instante fijo (a 100 segundos del inicio de un período de 15 minutos): el período del tope por email entre negocios
+# no cambia a mitad de un test y las esperas son deterministas.
+AHORA_DE_PRUEBA = 1_800_000_100.0
+
+
+@pytest.fixture(autouse=True)
+def _reloj_fijo_para_los_topes(monkeypatch):
+    monkeypatch.setattr(acceso, "_ahora", lambda: AHORA_DE_PRUEBA)
+
 
 @pytest.fixture(autouse=True)
 async def _sin_pedidos_globales_de_otros_tests(request, conectar_dsn):

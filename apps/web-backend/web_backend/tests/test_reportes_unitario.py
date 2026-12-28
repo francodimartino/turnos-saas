@@ -65,6 +65,12 @@ async def test_el_captcha_se_verifica_con_la_ip_real_antes_de_tocar_la_base():
     assert pool.conn.bitacora.index("turnstile") < pool.conn.bitacora.index("BEGIN")
 
 
+async def test_el_captcha_se_verifica_con_la_action_de_denunciar():
+    app, _ = app_de_prueba()
+    await _denunciar(http(app))
+    assert app.state.turnstile.acciones == ["denunciar"]
+
+
 async def test_el_email_sale_despues_de_cerrar_la_transaccion_de_los_topes():
     app, pool = app_de_prueba()
     await _denunciar(http(app))

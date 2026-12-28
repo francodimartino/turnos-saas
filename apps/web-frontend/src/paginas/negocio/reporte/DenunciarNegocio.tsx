@@ -64,7 +64,7 @@ function FormularioDeReporte({ slug, onEnviado, onCancelar }: { slug: string; on
   const [enviando, setEnviando] = useState(false);
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
-  const turnstile = useTurnstile();
+  const turnstile = useTurnstile("denunciar");
   const id = useId();
   const idTexto = `${id}-texto`;
   const idErrorTexto = `${id}-error-texto`;

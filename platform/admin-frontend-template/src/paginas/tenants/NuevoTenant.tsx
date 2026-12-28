@@ -73,12 +73,13 @@ export function NuevoTenant() {
           Slug
           <input
             required
-            maxLength={100}
+            minLength={3}
+            maxLength={40}
             pattern="[a-z0-9]+(-[a-z0-9]+)*"
             value={slug}
             onChange={(e) => setSlug(e.target.value)}
           />
-          <span className="ayuda">Minúsculas, números y guiones. No se puede repetir.</span>
+          <span className="ayuda">Minúsculas, números y guiones, de 3 a 40 caracteres. No se puede repetir.</span>
         </label>
         <label className="campo">
           Nombre del owner

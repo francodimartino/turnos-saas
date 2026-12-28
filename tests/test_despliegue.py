@@ -435,7 +435,8 @@ def test_render_y_ci_instalan_desde_el_lock_sin_resolver_de_nuevo():
         build = servicio["buildCommand"]
         assert "pip install -r requirements.lock" in build, nombre
         assert "requirements-dev" not in build, nombre
-        assert build.rstrip().endswith("pip install --no-deps ."), nombre
+        assert build.startswith("pip install -r requirements-build.lock && "), nombre
+        assert build.rstrip().endswith("pip install --no-deps --no-build-isolation ."), nombre
     ci = yaml.safe_load((RAIZ / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     for job in ("python", "integracion"):
         pasos = [
@@ -452,7 +453,9 @@ def test_render_y_ci_instalan_desde_el_lock_sin_resolver_de_nuevo():
             assert "--no-deps" in paso["run"], (job, paso["run"])
         assert not any("pip install ." in p["run"] or '".[dev]"' in p["run"] for p in pasos)
     render = next(p for p in ci["jobs"]["integracion"]["steps"] if "Instalar como en Render" in p.get("name", ""))
-    assert "install -r requirements.lock" in render["run"] and "install --no-deps ." in render["run"]
+    assert "install -r requirements.lock" in render["run"]
+    assert "install -r requirements-build.lock" in render["run"]
+    assert "install --no-deps --no-build-isolation ." in render["run"]
     assert "requirements-dev" not in render["run"]
 
 
@@ -553,7 +556,10 @@ def test_servicios_de_la_web_estan_completos_y_sin_autodeploy(nombre):
     assert servicio["autoDeploy"] is False
     assert servicio["runtime"] == "python" and servicio["region"] == "virginia"
     assert servicio["healthCheckPath"] == "/health"
-    assert servicio["buildCommand"] == "pip install -r requirements.lock && pip install --no-deps ."
+    assert servicio["buildCommand"] == (
+        "pip install -r requirements-build.lock && pip install -r requirements.lock"
+        " && pip install --no-deps --no-build-isolation ."
+    )
     assert "requirements-dev" not in servicio["buildCommand"]
 
 
@@ -686,3 +692,70 @@ def test_el_chequeo_de_la_rotacion_detecta_la_advertencia_borrada():
     assert sin_advertencia != doc
     rotacion = _plano(_seccion(sin_advertencia, "Rotación de las credenciales nuevas"))
     assert "administrador de plataforma ya cargado" not in rotacion
+
+
+@pytest.mark.parametrize(
+    "ruta", ["apps/dashboard-frontend", "apps/admin-frontend", "apps/web-frontend", "platform/admin-frontend-template"]
+)
+def test_vercel_instala_sin_scripts_de_paquetes(ruta):
+    config = json.loads((RAIZ / ruta / "vercel.json").read_text(encoding="utf-8"))
+    assert config["installCommand"] == "npm ci --ignore-scripts"
+
+
+def _comandos_uvicorn() -> list[str]:
+    """Todo comando de arranque con uvicorn: Blueprint de Render, compose local y cualquier Dockerfile."""
+    compose = yaml.safe_load((RAIZ / "local" / "docker-compose.yml").read_text(encoding="utf-8"))
+    comandos = [str(s["startCommand"]) for s in SERVICIOS.values() if "uvicorn" in str(s.get("startCommand", ""))]
+    comandos += [str(s["command"]) for s in compose["services"].values() if "uvicorn" in str(s.get("command", ""))]
+    for dockerfile in RAIZ.rglob("Dockerfile*"):
+        if "node_modules" in dockerfile.parts or dockerfile.name.endswith("dockerignore"):
+            continue
+        comandos += [
+            linea for linea in dockerfile.read_text(encoding="utf-8").splitlines() if "uvicorn" in linea.split("#")[0]
+        ]
+    return comandos
+
+
+def test_todo_uvicorn_arranca_sin_access_log():
+    comandos = _comandos_uvicorn()
+    assert len(comandos) >= len(WEB) + 1
+    for comando in comandos:
+        assert "--no-access-log" in comando, comando
+
+
+VERSION_DE_PYTHON = re.compile(r"^3\.12\.\d+$")
+
+
+def _versiones_de_python_del_ci() -> set[str]:
+    versiones = set()
+    for flujo in (RAIZ / ".github" / "workflows").glob("*.y*ml"):
+        versiones |= set(re.findall(r"python-version:\s*\"?([\d.]+)\"?", flujo.read_text(encoding="utf-8")))
+    return versiones
+
+
+def test_la_version_de_python_de_render_el_ci_y_local_es_la_misma_y_exacta():
+    de_render = {v["value"] for s in SERVICIOS.values() for v in s["envVars"] if v["key"] == "PYTHON_VERSION"}
+    assert len(de_render) == 1, de_render
+    (version,) = de_render
+    assert VERSION_DE_PYTHON.match(version), version
+    assert _versiones_de_python_del_ci() == {version}
+    dockerfile = (RAIZ / "local" / "Dockerfile.python").read_text(encoding="utf-8")
+    assert re.search(rf"^FROM python:{re.escape(version)}-slim\b", dockerfile, re.MULTILINE)
+    # Con las correcciones de tarfile de 3.12.14 a 3.12.16: nada anterior a la última versión fijada.
+    assert int(version.split(".")[2]) >= 16
+
+
+FRONTENDS_VERCEL = ("admin-frontend", "dashboard-frontend", "web-frontend")
+
+
+def test_node_del_ci_y_el_de_vercel_son_el_mismo_lts_vigente():
+    flujo = (RAIZ / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    del_ci = set(re.findall(r"node-version:\s*\"?([\d.x]+)\"?", flujo))
+    assert len(del_ci) == 1, del_ci
+    (mayor_ci,) = {v.split(".")[0] for v in del_ci}
+    assert int(mayor_ci) >= 22, "Node 20 está fuera de soporte"
+    for app in FRONTENDS_VERCEL:
+        paquete = json.loads((RAIZ / "apps" / app / "package.json").read_text(encoding="utf-8"))
+        assert paquete["engines"]["node"] == f"{mayor_ci}.x", (app, paquete["engines"])
+        bloqueo = json.loads((RAIZ / "apps" / app / "package-lock.json").read_text(encoding="utf-8"))
+        assert bloqueo["packages"][""]["engines"]["node"] == f"{mayor_ci}.x", app

@@ -2,6 +2,7 @@ name: Backup externo
 
 # Backup nocturno de la base: pg_dump cifrado con age y subido a un bucket S3-compatible
 # (Cloudflare R2). Alta, retención y restauración: docs/deploy.md > "Backup externo".
+# Los seis BACKUP_* viven en el environment `backup`, no en el repositorio.
 # Sin los secrets cargados el job falla enseguida y no sube nada.
 on:
   schedule:
@@ -22,6 +23,9 @@ jobs:
     name: pg_dump cifrado a R2
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Environment protegido: sus secrets solo los lee una corrida de la rama `main`
+    # (restricción de ramas del environment, ver docs/deploy.md > "Backup externo").
+    environment: backup
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Instalar cliente de Postgres 17 y age

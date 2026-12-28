@@ -12,7 +12,7 @@ import {
 import { ConCarga } from "../../compartido/ConCarga";
 import { useCarga, type Carga } from "../../compartido/useCarga";
 import { fechaHora, hoyBuenosAires, sumarDias } from "../../formato";
-import { largoDelMotivo, validarMotivo } from "./motivo";
+import { largoDelMotivo, validarMotivo } from "../../compartido/motivo";
 
 type Vista = "turnos" | "clientes" | "servicios" | "profesionales" | "packs";
 

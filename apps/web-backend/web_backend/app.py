@@ -25,15 +25,16 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_email import ClienteEmail
-from turnos_http import SaludOut, cuerpo_error, cuerpo_salud
+from turnos_http import SaludOut, crear_guardia, cuerpo_error, cuerpo_salud
 from turnos_observabilidad import (
+    apagar_registro_de_accesos,
     configurar_clave_eventos,
     configurar_logging,
     contexto_log,
@@ -59,6 +60,43 @@ from web_backend.rutas_reportes import router as router_reportes
 from web_backend.rutas_reservas import router as router_reservas
 
 SERVICIO = "web-backend"
+
+# Denegar por defecto (ARCHITECTURE.md §5.4.3.2): toda ruta responde 401 salvo estas, que son una lista explícita y
+# cerrada de lo que una persona anónima puede hacer, y las que verifican la sesión por su cuenta (más abajo).
+RUTAS_PUBLICAS = frozenset(
+    {
+        ("GET", "/health"),
+        ("GET", "/negocios/{slug}"),
+        ("GET", "/negocios/{slug}/huecos"),
+        ("POST", "/negocios/{slug}/codigos"),
+        ("POST", "/negocios/{slug}/sesion"),
+        ("POST", "/negocios/{slug}/reportes"),
+    }
+)
+# Las rutas de la persona con sesión comprueban la cookie ellas mismas, contra la base y el negocio de la ruta, y
+# responden con más detalle que el guardia (404 del negocio, borrado de la cookie, evento de acceso denegado).
+RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
+    {
+        ("GET", "/negocios/{slug}/sesion"),
+        ("POST", "/negocios/{slug}/sesion/cerrar"),
+        ("POST", "/negocios/{slug}/sesion/reautenticar"),
+        ("POST", "/negocios/{slug}/reservas"),
+        ("GET", "/negocios/{slug}/mis-turnos"),
+        ("POST", "/negocios/{slug}/reservas/{reserva_id}/cancelar"),
+        ("POST", "/negocios/{slug}/reservas/{reserva_id}/mover"),
+        ("GET", "/negocios/{slug}/reservas/{reserva_id}/huecos"),
+        ("GET", "/negocios/{slug}/mis-datos"),
+        ("DELETE", "/negocios/{slug}/mis-datos"),
+    }
+)
+
+
+# Sin `autenticar`: una ruta que no está en las dos listas responde siempre 401. Una cookie con el prefijo de sesión no
+# prueba nada (cualquiera puede mandar `web_sesion_x=1`): la sesión solo se comprueba contra la base y el negocio.
+_guardia = crear_guardia(
+    publicas=RUTAS_PUBLICAS,
+    con_autenticacion_propia=RUTAS_CON_AUTENTICACION_PROPIA,
+)
 TIMEOUT_HEALTH_SEG = 3.0
 CODIGO_BASE_NO_DISPONIBLE = "base_no_disponible"
 MENSAJE_BASE_NO_DISPONIBLE = "El servicio no está disponible. Reintentá en unos segundos."
@@ -106,19 +144,6 @@ def _evento_de_acceso_denegado(request: Request, estado: int, codigo: str) -> No
         ficha_id=request.scope.get(eventos.CLAVE_ACTOR_EN_SCOPE),
         recurso_id=recurso_id,
     )
-
-
-def apagar_access_log() -> None:
-    """Deja sin emitir el access log de uvicorn.
-
-    Ese logger tiene su propio handler (`configurar_logging` no lo toca) y escribe la IP del cliente y la ruta con el
-    query completo sin pasar por el filtro de datos personales. El servicio loguea sus peticiones con `_LogDePeticiones`
-    (método, ruta sin query, estado y duración).
-    """
-    acceso = logging.getLogger("uvicorn.access")
-    acceso.handlers.clear()
-    acceso.propagate = False
-    acceso.disabled = True
 
 
 class _ContenedorPool:
@@ -179,7 +204,7 @@ def crear_app(
     turnstile: Any = None,
     cliente_email: Any = None,
 ) -> FastAPI:
-    apagar_access_log()
+    apagar_registro_de_accesos()
     configurar_clave_eventos(config.clave_hmac)
     if configurar_observabilidad:
         configurar_logging()
@@ -194,7 +219,12 @@ def crear_app(
     turnstile_propio = turnstile is None
     correo_propio = cliente_email is None
     if turnstile is None:
-        turnstile = VerificadorTurnstile(config.turnstile_secret, reutilizar_cliente=True)
+        turnstile = VerificadorTurnstile(
+            config.turnstile_secret,
+            reutilizar_cliente=True,
+            hostname_esperado=config.turnstile_hostname,
+            validar_action=bool(config.turnstile_hostname),
+        )
     if cliente_email is None:
         cliente_email = ClienteEmail(config.email)
 
@@ -218,6 +248,7 @@ def crear_app(
     # Sin `redirect_slashes`: la barra final sería un 307 fuera de la forma única; es un 404 como cualquier otro.
     app = FastAPI(
         title="turnos-saas web-backend",
+        dependencies=[Depends(_guardia)],
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,

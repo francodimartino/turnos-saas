@@ -15,14 +15,22 @@ Acceso de clientes con código por email (ARCHITECTURE.md §2.12):
   WEB_CLAVE_HMAC           clave secreta (al menos 32 caracteres) con la que se calculan los hashes de email, IP, código
                            y token que se guardan en la base. La base no la ve: sin ella, un código de 6 dígitos se
                            adivinaría por fuerza bruta desde un volcado de `codigos_web`.
-  TURNSTILE_SECRET_KEY     secreto de Cloudflare Turnstile. Obligatorio salvo con `WEB_ORIGIN` hacia una máquina local
-                           (desarrollo), donde vacío deja el captcha apagado.
+  TURNSTILE_SECRET_KEY     secreto de Cloudflare Turnstile. Obligatorio (y se verifica que el hostname sea el de
+                           `WEB_ORIGIN`) salvo con `WEB_ORIGIN` hacia una máquina local fuera de Render (desarrollo),
+                           donde vacío deja el captcha apagado.
   RESEND_API_KEY           clave de Resend para enviar el código.
   EMAIL_REMITENTE          remitente `@agendemos.ar` (o `Nombre <dirección>`).
-  CODIGOS_LIMITE_EMAIL_HORA  códigos que se pueden pedir por hora para un mismo email (defecto 5; entero 1 a 1000).
-  CODIGOS_LIMITE_EMAIL_TOTAL_HORA  códigos que se pueden pedir por hora para un mismo email sumando todos los negocios
-                           (defecto 10; entero 1 a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor
+  CODIGOS_LIMITE_EMAIL_HORA  códigos que se pueden pedir para un mismo email en un negocio en una ventana de 15 minutos
+                           (defecto 5; entero 1 a 1000). El nombre dice "hora" por compatibilidad: quien pide códigos
+                           a nombre de otra persona la bloquea 15 minutos como máximo, no una hora.
+  CODIGOS_LIMITE_EMAIL_TOTAL_HORA  códigos que se pueden pedir en 15 minutos para un mismo email sumando todos los
+                           negocios (defecto 10; entero 1 a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor
+                           menor
                            impide arrancar).
+  CODIGOS_LIMITE_SERVICIO_HORA  códigos que el servicio entero envía por hora, sumando todos los emails, IP y negocios
+                           (defecto 500; entero 1 a 100000). Protege la cuota del proveedor de email, que
+                           comparte con los avisos de turnos (esos no cuentan acá). Al llenarse, los pedidos dan 429
+                           y se alerta a Sentry.
   CODIGOS_LIMITE_IP_HORA   códigos que se pueden pedir por hora desde una misma IP (defecto 20; entero 1 a 1000).
   CODIGO_LIMITE_FALLOS_IP  intentos fallidos que una misma IP puede gastar sobre el código vigente de un email
                            (defecto 3; entero de 1 a 4: siempre menor que los 5 intentos que admite cada código, para
@@ -56,9 +64,11 @@ from urllib.parse import urlsplit
 
 from turnos_config import (
     ConfigInvalida,
+    config_turnstile,
     encabezado_ip,
     entero,
     entero_o_none,
+    es_produccion,
     exigir_tls_en_dsn,
     obligatoria,
     remitente_email,
@@ -80,6 +90,8 @@ MIN_LARGO_CLAVE_HMAC = 32
 LIMITE_CODIGOS_EMAIL_DEFECTO = 5
 LIMITE_CODIGOS_EMAIL_TOTAL_DEFECTO = 10
 LIMITE_CODIGOS_IP_DEFECTO = 20
+LIMITE_CODIGOS_SERVICIO_DEFECTO = 500
+LIMITE_CODIGOS_SERVICIO_MAXIMO = 100_000
 LIMITE_CODIGOS_MAXIMO = 1000
 LIMITE_FALLOS_IP_CODIGO_DEFECTO = 3
 LIMITE_FALLOS_IP_HORA_DEFECTO = 20
@@ -121,6 +133,11 @@ def _validar_limite_total_de_codigos(por_email: int, total: int) -> None:
         )
 
 
+def _validar_limite_del_servicio(valor: int) -> None:
+    if not 1 <= valor <= LIMITE_CODIGOS_SERVICIO_MAXIMO:
+        raise ConfigInvalida(f"CODIGOS_LIMITE_SERVICIO_HORA debe estar entre 1 y {LIMITE_CODIGOS_SERVICIO_MAXIMO}")
+
+
 def _validar_limites_de_fallos(por_codigo: int, por_hora: int) -> None:
     if not 1 <= por_codigo < MAX_INTENTOS:
         raise ConfigInvalida(
@@ -156,11 +173,13 @@ class Config:
     clave_hmac: str = field(repr=False)
     email: ConfigEmail
     turnstile_secret: str = field(default="", repr=False)
+    turnstile_hostname: str = ""
     ip: ConfigIp = ConfigIp()
     origen: ConfigOrigen = ConfigOrigen()
     limite_codigos_por_email: int = LIMITE_CODIGOS_EMAIL_DEFECTO
     limite_codigos_por_ip: int = LIMITE_CODIGOS_IP_DEFECTO
     limite_codigos_por_email_total: int = LIMITE_CODIGOS_EMAIL_TOTAL_DEFECTO
+    limite_codigos_por_servicio: int = LIMITE_CODIGOS_SERVICIO_DEFECTO
     limite_fallos_por_ip_codigo: int = LIMITE_FALLOS_IP_CODIGO_DEFECTO
     limite_fallos_por_ip_hora: int = LIMITE_FALLOS_IP_HORA_DEFECTO
     limite_reservas_por_ip: int = LIMITE_RESERVAS_IP_DEFECTO
@@ -176,6 +195,7 @@ class Config:
         _validar_limite_total_de_codigos(self.limite_codigos_por_email, self.limite_codigos_por_email_total)
         _validar_limites_de_fallos(self.limite_fallos_por_ip_codigo, self.limite_fallos_por_ip_hora)
         _validar_destino_de_reportes(self.reportes_destino)
+        _validar_limite_del_servicio(self.limite_codigos_por_servicio)
         if not 1 <= self.limite_reportes_por_ip <= LIMITE_CODIGOS_MAXIMO:
             raise ConfigInvalida(f"REPORTES_LIMITE_IP_HORA debe estar entre 1 y {LIMITE_CODIGOS_MAXIMO}")
 
@@ -190,9 +210,9 @@ class Config:
             raise ConfigInvalida("SUPABASE_URL no puede llevar credenciales, query ni fragmento")
 
         local = urlsplit(origen).hostname in _LOOPBACK
-        turnstile = texto_opcional(entorno, "TURNSTILE_SECRET_KEY")
-        if not turnstile and not local:
-            raise ConfigInvalida("Falta la variable de entorno TURNSTILE_SECRET_KEY")
+        turnstile, turnstile_hostname = config_turnstile(
+            entorno, "TURNSTILE_SECRET_KEY", origen, exigida=es_produccion(entorno) or not local
+        )
         header_ip = encabezado_ip(entorno)
         origen_cf = ConfigOrigen.desde_entorno(entorno)
         if not header_ip and not local:
@@ -211,6 +231,7 @@ class Config:
                 tope_espera=TIMEOUT_EMAIL_ESPERA_MAXIMA_SEG,
             ),
             turnstile_secret=turnstile,
+            turnstile_hostname=turnstile_hostname,
             ip=ConfigIp(
                 header=header_ip,
                 proxies_confiables=entero(
@@ -225,6 +246,11 @@ class Config:
             limite_codigos_por_ip=_limite_por_hora(entorno, "CODIGOS_LIMITE_IP_HORA", LIMITE_CODIGOS_IP_DEFECTO),
             limite_codigos_por_email_total=_limite_por_hora(
                 entorno, "CODIGOS_LIMITE_EMAIL_TOTAL_HORA", LIMITE_CODIGOS_EMAIL_TOTAL_DEFECTO
+            ),
+            limite_codigos_por_servicio=entero(
+                entorno.get("CODIGOS_LIMITE_SERVICIO_HORA"),
+                "CODIGOS_LIMITE_SERVICIO_HORA",
+                LIMITE_CODIGOS_SERVICIO_DEFECTO,
             ),
             limite_fallos_por_ip_codigo=entero(
                 entorno.get("CODIGO_LIMITE_FALLOS_IP"), "CODIGO_LIMITE_FALLOS_IP", LIMITE_FALLOS_IP_CODIGO_DEFECTO
