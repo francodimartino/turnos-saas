@@ -213,6 +213,8 @@ class ConnPanel(ConnFalsa):
     async def fetchval(self, sql, *args):
         self.ejecutado.append((sql, args))
         self._romper_si_corresponde(sql)
+        if "cuenta_tiene_otro_negocio" in sql:  # rechazo transitorio del alta: la cuenta no está en otro negocio
+            return False
         if "write_audit_log" in sql:
             accion, _entidad, entidad_id, cuerpo, _tenant = args
             self.auditoria.append((accion, None if entidad_id is None else str(entidad_id), json.loads(cuerpo or "{}")))
