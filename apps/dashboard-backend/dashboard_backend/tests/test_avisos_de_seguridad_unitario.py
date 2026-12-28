@@ -72,6 +72,14 @@ async def test_cambiar_la_contrasena_avisa_por_email_al_titular_sin_datos_sensib
     assert mensaje["cabeceras"]["Auto-Submitted"] == "auto-generated"
 
 
+async def test_el_aviso_no_promete_mas_de_lo_que_se_hace_con_las_otras_sesiones():
+    app, _, correo = _armar()
+    await _cambiar_contrasena(app, _jwt())
+    texto = correo.a(EMAIL)[0]["texto"]
+    assert "cerramos" not in texto.lower()
+    assert "no se pueden renovar" in texto and "hasta una hora" in texto
+
+
 async def test_si_el_aviso_no_se_puede_enviar_el_cambio_de_contrasena_igual_se_hace():
     app, sb, correo = _armar()
     correo.falla["contraseña"] = True

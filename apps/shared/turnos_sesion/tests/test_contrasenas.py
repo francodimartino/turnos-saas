@@ -57,6 +57,11 @@ def test_el_borde_del_largo_maximo_cuenta_caracteres():
         "mi-contrasena-123",
         "agendemos2026!!",
         "Turnos-Turnos",
+        "password2019",
+        "iloveyou1999",
+        "Contraseña2019!",
+        "Password9999",
+        "Qwerty-8472615",
         "aaaaaaaaaaaaaaaa",
         "abababababababab",
     ],
@@ -73,3 +78,9 @@ def test_se_rechaza_una_palabra_del_contexto_del_usuario():
 
 def test_el_contexto_vacio_o_corto_no_rechaza_nada():
     assert cumple_la_politica("un mate amargo al atardecer", contexto=("", " ", "a"))
+
+
+def test_una_cola_numerica_o_de_simbolos_no_salva_a_una_comun_pero_una_frase_con_numero_si_vale():
+    assert not cumple_la_politica("password" + "7" * 6)
+    assert cumple_la_politica("un mate amargo 2026")
+    assert cumple_la_politica("1357246800129")  # solo números: no queda nada contra qué comparar

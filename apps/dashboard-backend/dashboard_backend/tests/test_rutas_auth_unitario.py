@@ -449,6 +449,57 @@ async def test_invitacion_con_contrasena_armada_con_el_email_de_la_invitacion_se
     assert r.headers.get_list("set-cookie") == []
 
 
+async def test_tras_el_rechazo_por_el_email_la_persona_puede_reintentar_con_la_misma_invitacion():
+    app, sb, _ = app_de_prueba()
+    sesion = sesion_json(access=token(tenant_id=TENANT))
+    sesion["user"]["email"] = "ana.perez@ejemplo.test"
+    sb.responder("POST", "/auth/v1/verify", 200, sesion)
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": "u"})
+    cliente = http(app)
+    cuerpo = {"token_hash": "enlace-de-un-solo-uso"}
+    primero = await cliente.post(
+        "/auth/invitacion/aceptar", json={**cuerpo, "password": "ana.perez.2026"}, headers=ORIGEN_H
+    )
+    assert primero.status_code == 422 and primero.json()["detail"]["codigo"] == "contrasena_debil"
+    segundo = await cliente.post(
+        "/auth/invitacion/aceptar", json={**cuerpo, "password": "un mate amargo al atardecer"}, headers=ORIGEN_H
+    )
+    assert segundo.status_code == 200, segundo.text
+    assert _cookie(segundo, "dash_acceso") is not None
+    # El enlace se canjeó una sola vez y la contraseña se definió una sola vez, con la válida.
+    assert [c.url.path for c in sb.llamadas] == ["/auth/v1/verify", "/auth/v1/user"]
+    assert sb.cuerpo(-1) == {"password": "un mate amargo al atardecer"}
+
+
+async def test_si_supabase_rechaza_la_contrasena_tras_el_canje_tambien_se_puede_reintentar():
+    app, sb, _ = app_de_prueba()
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(tenant_id=TENANT)))
+    sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
+    cliente = http(app)
+    cuerpo = {"token_hash": "otro-enlace", "password": "un mate amargo al atardecer"}
+    assert (await cliente.post("/auth/invitacion/aceptar", json=cuerpo, headers=ORIGEN_H)).status_code == 422
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": "u"})
+    assert (await cliente.post("/auth/invitacion/aceptar", json=cuerpo, headers=ORIGEN_H)).status_code == 200
+    assert [c.url.path for c in sb.llamadas].count("/auth/v1/verify") == 1
+
+
+async def test_un_enlace_distinto_o_ya_aceptado_no_reutiliza_el_canje_anterior():
+    app, sb, _ = app_de_prueba()
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(tenant_id=TENANT)))
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": "u"})
+    cliente = http(app)
+    clave = "un mate amargo al atardecer"
+    assert (
+        await cliente.post("/auth/invitacion/aceptar", json={"token_hash": "a", "password": clave}, headers=ORIGEN_H)
+    ).status_code == 200
+    sb.responder("POST", "/auth/v1/verify", 403, {"error_code": "otp_expired"})
+    # La misma invitación ya aceptada: el canje guardado se borró al terminar bien, así que se vuelve a Supabase.
+    r = await cliente.post("/auth/invitacion/aceptar", json={"token_hash": "a", "password": clave}, headers=ORIGEN_H)
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "invitacion_invalida"
+    r = await cliente.post("/auth/invitacion/aceptar", json={"token_hash": "b", "password": clave}, headers=ORIGEN_H)
+    assert r.status_code == 400
+
+
 # ---------------------------------------------------------------- refresh y logout
 
 

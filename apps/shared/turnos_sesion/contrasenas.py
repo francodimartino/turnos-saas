@@ -43,7 +43,8 @@ def _normalizada(texto: str) -> str:
 
 def _variantes(contrasena: str) -> set[str]:
     """La contraseña en las formas con que se la compara contra la lista: tal cual, sin acentos, sin símbolos y con
-    las sustituciones típicas deshechas, cada una también sin lo que tenga al final que no sea una letra."""
+    las sustituciones típicas deshechas, cada una también sin la cola de números y símbolos que tenga al final
+    (`password2019`, `Qwerty-8472615!`): la lista guarda la palabra base, no cada número que se le pueda pegar."""
     base = _normalizada(contrasena)
     formas = {base, _sin_acentos(base)}
     for forma in tuple(formas):
@@ -54,6 +55,7 @@ def _variantes(contrasena: str) -> set[str]:
     resultado: set[str] = set()
     for forma in formas:
         resultado.add(forma)
+        resultado.add(_COLA.sub("", forma))
         resultado.add(_NO_ALFANUMERICO.sub("", forma))
         resultado.add(forma.rstrip("!?.,;:*#$%&/=+-_ ").rstrip())
         resultado.add(_NO_ALFANUMERICO.sub("", forma).rstrip("!?.,;:*#$%&/=+-_ "))

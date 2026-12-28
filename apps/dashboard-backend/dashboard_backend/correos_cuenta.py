@@ -30,7 +30,7 @@ def _texto_confirmacion(enlace: str, vigencia_horas: int) -> str:
 def _texto_aviso() -> str:
     return (
         "El email de acceso de tu cuenta de Agendemos se cambió a otra dirección y ya no vas a entrar con este.\n\n"
-        "Cerramos tus otras sesiones abiertas. Si no fuiste vos, avisale enseguida a la persona que administra tu "
+        "Las sesiones que ya estaban abiertas no se pueden renovar, pero pueden seguir funcionando hasta una hora más. Si no fuiste vos, avisale enseguida a la persona que administra tu "
         "negocio y cambiá tu contraseña."
     )
 
