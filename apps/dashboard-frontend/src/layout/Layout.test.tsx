@@ -71,7 +71,7 @@ describe("Layout", () => {
 
 describe("seccionesVisibles", () => {
   it("filtra por permission_key", () => {
-    const sesion = { userId: "u", tenantId: "t", isOwner: false, aal: "aal1" as const, permisos: ["manage_schedule"] };
+    const sesion = { userId: "u", tenantId: "t", isOwner: false, aal: "aal1" as const, factorMfaId: null, permisos: ["manage_schedule"] };
     expect(seccionesVisibles(SECCIONES, sesion).map((s) => s.etiqueta)).toEqual(["Inicio", "Horarios"]);
   });
 });

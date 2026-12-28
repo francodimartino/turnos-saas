@@ -193,6 +193,7 @@ async def test_la_cookie_de_acceso_autentica_los_endpoints_protegidos():
         "is_owner": False,
         "aal": "aal1",
         "permisos": [],
+        "factor_mfa_id": None,
     }
 
 
