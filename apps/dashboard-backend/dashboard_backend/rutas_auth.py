@@ -177,6 +177,8 @@ def servicios_auth(
         por_email_distribuido=LimitadorIntentos(limites.por_email * MULTIPLO_DISTRIBUIDO, limites.ventana_seg),
         ritmo_email=RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG),
         por_cuenta_mfa=LimitadorIntentos(limites.por_email, limites.ventana_seg),
+        por_carril=LimitadorIntentos(limites.por_email, limites.ventana_seg),
+        por_carril_dudoso=LimitadorIntentos(1, limites.ventana_seg),
         nombre_totp=NOMBRE_TOTP,
         codigo_sin_acceso="sin_acceso_dashboard",
         mensaje_sin_acceso=(

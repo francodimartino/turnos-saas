@@ -168,7 +168,7 @@ class ClavesConocidas:
 
     Sirve de carril aparte para el dueño de una cuenta: quien ya entró desde una clave (email e IP) no hace fila detrás
     de una fuerza bruta distribuida. Cada clave guarda una `huella` de la credencial con la que entró y `contiene` solo
-    dice que sí a quien presenta esa misma huella: si la contraseña cambió, la clave deja de valer sola. Solo `agregar`
+    permite saber si el pedido trae esa misma huella (`contiene`). Solo `agregar`
     tras una credencial verificada: un atacante no puede meter claves. Tiene tope de claves; al llenarse sale la más
     vieja. El estado vive en el proceso (se pierde al reiniciar).
     """
@@ -190,14 +190,18 @@ class ClavesConocidas:
         while len(self._vence) > self._max_claves:
             self._vence.popitem(last=False)
 
-    def contiene(self, clave: str, huella: str = "") -> bool:
+    def huella_de(self, clave: str) -> str | None:
+        """La huella con la que `clave` entró, o `None` si no es conocida (o venció)."""
         entrada = self._vence.get(clave)
         if entrada is None:
-            return False
+            return None
         if self._reloj() >= entrada[0]:
             del self._vence[clave]
-            return False
-        return entrada[1] == huella
+            return None
+        return entrada[1]
+
+    def contiene(self, clave: str, huella: str = "") -> bool:
+        return self.huella_de(clave) == huella
 
 
 class RitmoPorClave:

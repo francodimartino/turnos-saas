@@ -25,9 +25,11 @@ con 429 si la fila ya pide más de unos 15 s. Esa fila la puede llenar un atacan
 varias IPs: por eso quien ya entró con la contraseña correcta tiene un carril que no hace fila ni la llena, ya sea por
 su (email, IP) (`claves_conocidas`, en memoria) o por la cookie de dispositivo firmada (`<prefijo>_dispositivo`, un
 HMAC del email y de una huella de la contraseña con la clave del servidor, 90 días: sobrevive a reinicios y a cambios de
-IP). Ambos carriles solo valen para un pedido que trae la misma contraseña con la que se ganaron: al cambiarla (desde
-la cuenta, por recuperación o por un reset) dejan de valer solos, sin estado que borrar. Siguen sujetos al tope por
-(email, IP). Límite que queda: quien entra desde un navegador y una IP que nunca entraron, mientras dura un ataque
+IP). Los carriles se reconocen aunque la contraseña enviada no coincida (si no, quien tiene la cookie probaría contraseñas
+sin freno) y cada uno gasta un tope propio de fallos, por cookie y por clave (`por_carril`: el mismo valor que el tope
+por (email, IP), con la contraseña con la que se ganó el carril; `por_carril_dudoso`: un solo fallo, con otra contraseña,
+sea equivocada o cambiada desde entonces). Agotado, se pierde el carril y el pedido hace fila. El rechazo de la fila
+también gasta el tope por (email, IP). Siguen sujetos al tope por (email, IP). Límite que queda: quien entra desde un navegador y una IP que nunca entraron, mientras dura un ataque
 sostenido que mantiene llena la fila, puede recibir 429 `demasiados_intentos` (antes de validar la contraseña no se
 lo distingue de otra IP del atacante; con Turnstile activo el atacante además paga un desafío por pedido).
 Los limitadores por IP (login, MFA, refresco) y por (email, IP) no rechazan a toda clave nueva cuando se llenan de
@@ -145,6 +147,10 @@ class ServiciosAuth:
     ritmo_email: RitmoPorClave = field(default_factory=lambda: RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG))
     por_cuenta_mfa: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(5, 900))
     claves_conocidas: ClavesConocidas = field(default_factory=ClavesConocidas)
+    # Topes de fallos de los carriles del dueño (por cookie y por clave): con la misma contraseña con la que se ganó el
+    # carril (`por_carril`) y con otra (`por_carril_dudoso`, un solo fallo).
+    por_carril: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(5, 900))
+    por_carril_dudoso: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(1, 900))
 
 
 def servicios_de(request: Request) -> ServiciosAuth:
@@ -328,13 +334,24 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     # otra IP no dejan afuera al dueño.
     clave = f"{datos.email}|{ip_real(request, s.config_ip)}"
     # Carril del dueño: ya entró desde esta (email, IP) o desde este navegador (cookie firmada, que sobrevive a
-    # reinicios y a cambios de IP).
-    # Solo vale para un pedido que trae la misma contraseña con la que el carril se ganó: tras cambiarla (desde la
-    # cuenta, por recuperación o por un reset) el carril anterior deja de valer sin guardar nada.
+    # reinicios y a cambios de IP). Se reconoce aunque la contraseña no coincida (si no, quien tiene la cookie probaría
+    # contraseñas sin freno) y cada carril gasta un tope propio de fallos, por cookie y por clave: un pedido con la
+    # misma contraseña con la que se ganó (`huella`) tiene el tope normal; uno con otra (equivocada, o cambiada desde
+    # entonces) tiene un tope de un solo fallo. Agotado, se pierde el carril.
     huella = s.cookies.huella_credencial(datos.email, datos.password)
-    conocida = s.claves_conocidas.contiene(clave, huella) or s.cookies.es_dispositivo_de(
-        request.cookies.get(s.cookies.dispositivo), datos.email, datos.password
-    )
+    candidatos: list[tuple[str, bool]] = []
+    dispositivo = s.cookies.leer_dispositivo(request.cookies.get(s.cookies.dispositivo), datos.email)
+    if dispositivo is not None:
+        candidatos.append((f"d|{dispositivo[1]}", dispositivo[0] == huella))
+    huella_clave = s.claves_conocidas.huella_de(clave)
+    if huella_clave is not None:
+        candidatos.append((f"c|{clave}", huella_clave == huella))
+    carriles: list[tuple[LimitadorIntentos, str]] = []
+    for llave, coincide in candidatos:
+        limitador = s.por_carril if coincide else s.por_carril_dudoso
+        if limitador.intentar(llave).permitido:
+            carriles.append((limitador, llave))
+    conocida = bool(carriles)
     bloqueo = s.por_email.intentar(clave)
     # Sin lugar para una clave nueva (el limitador está lleno de bloqueos) no se rechaza a todos: se degrada al freno
     # distribuido por email, que sigue acotando la fuerza bruta contra cada cuenta.
@@ -345,6 +362,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
         raise _demasiados_intentos(bloqueo.espera_seg, "email")
     fallo_de_credenciales = False
     distribuido_reservado = False
+    rechazado_por_ritmo = False
     try:
         if s.por_email_distribuido.intentar(datos.email).permitido:
             distribuido_reservado = True
@@ -354,6 +372,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
             espera = s.ritmo_email.reservar(datos.email)
             if espera is None:
                 eventos.login_fallido("ritmo_email", _ip_del_evento(request), email=datos.email)
+                rechazado_por_ritmo = True  # el rechazo gasta el tope por (email, IP): no se devuelve
                 raise _demasiados_intentos(s.ritmo_email.espera_max_seg, "ritmo_email")
             if espera > 0:
                 await asyncio.sleep(espera)
@@ -368,7 +387,9 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
             raise
     finally:
         if not fallo_de_credenciales:  # lo que no fue un fallo de credenciales no gasta el tope
-            if por_email_reservado:
+            for limitador, llave in carriles:
+                limitador.liberar(llave)
+            if por_email_reservado and not rechazado_por_ritmo:
                 s.por_email.liberar(clave)
             if distribuido_reservado:
                 s.por_email_distribuido.liberar(datos.email)
