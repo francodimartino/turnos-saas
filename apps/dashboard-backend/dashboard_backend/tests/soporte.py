@@ -96,7 +96,7 @@ class ConnFalsa(TransaccionPorExecute):
         return []
 
     async def fetchval(self, sql, *args):
-        if "cuenta_tiene_otro_negocio" in sql:  # rechazo transitorio del alta: por defecto, la cuenta no está en otro negocio
+        if "cuenta_tiene_otro_negocio" in sql:  # rechazo transitorio del alta: no está en otro negocio
             return False
         if "write_audit_log" in sql:
             self.ejecutado.append((sql, args))
