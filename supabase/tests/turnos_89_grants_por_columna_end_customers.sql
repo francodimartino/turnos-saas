@@ -83,12 +83,12 @@ create function pg_temp.lista(p_rol text, p_priv text) returns text language sql
 $$;
 
 select is(pg_temp.lista('bot_service', 'SELECT'),
-  'channel_user_hash,created_at,deleted_at,email,extra_data,id,name,phone,politica_aceptada_at,politica_version,tenant_id',
+  'channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,phone,politica_aceptada_at,politica_version,tenant_id',
   'bot_service lee todas las columnas de end_customers');
 select is(pg_temp.lista('bot_service', 'INSERT'), 'phone,tenant_id', 'bot_service inserta solo tenant_id y phone');
 select is(pg_temp.lista('bot_service', 'UPDATE'), 'name,phone', 'bot_service actualiza solo name y phone');
 select is(pg_temp.lista('dashboard_service', 'SELECT'),
-  'channel_user_hash,created_at,deleted_at,email,extra_data,id,name,phone,politica_aceptada_at,politica_version,tenant_id',
+  'channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,phone,politica_aceptada_at,politica_version,tenant_id',
   'dashboard_service lee todas las columnas de end_customers');
 select is(pg_temp.lista('dashboard_service', 'INSERT'), 'email,extra_data,name,phone,tenant_id',
   'dashboard_service inserta solo tenant_id, phone, name, extra_data y email');
