@@ -34,6 +34,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_email import ClienteEmail
 from turnos_http import SaludOut, cuerpo_error, cuerpo_salud
 from turnos_observabilidad import (
+    apagar_registro_de_accesos,
     configurar_clave_eventos,
     configurar_logging,
     contexto_log,
@@ -108,19 +109,6 @@ def _evento_de_acceso_denegado(request: Request, estado: int, codigo: str) -> No
     )
 
 
-def apagar_access_log() -> None:
-    """Deja sin emitir el access log de uvicorn.
-
-    Ese logger tiene su propio handler (`configurar_logging` no lo toca) y escribe la IP del cliente y la ruta con el
-    query completo sin pasar por el filtro de datos personales. El servicio loguea sus peticiones con `_LogDePeticiones`
-    (método, ruta sin query, estado y duración).
-    """
-    acceso = logging.getLogger("uvicorn.access")
-    acceso.handlers.clear()
-    acceso.propagate = False
-    acceso.disabled = True
-
-
 class _ContenedorPool:
     """Referencia al pool de `web_reservas`; se llena al arrancar (o al construir, si se inyecta)."""
 
@@ -179,7 +167,7 @@ def crear_app(
     turnstile: Any = None,
     cliente_email: Any = None,
 ) -> FastAPI:
-    apagar_access_log()
+    apagar_registro_de_accesos()
     configurar_clave_eventos(config.clave_hmac)
     if configurar_observabilidad:
         configurar_logging()
@@ -194,7 +182,12 @@ def crear_app(
     turnstile_propio = turnstile is None
     correo_propio = cliente_email is None
     if turnstile is None:
-        turnstile = VerificadorTurnstile(config.turnstile_secret, reutilizar_cliente=True)
+        turnstile = VerificadorTurnstile(
+            config.turnstile_secret,
+            reutilizar_cliente=True,
+            hostname_esperado=config.turnstile_hostname,
+            validar_action=bool(config.turnstile_hostname),
+        )
     if cliente_email is None:
         cliente_email = ClienteEmail(config.email)
 
