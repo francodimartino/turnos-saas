@@ -24,7 +24,7 @@ from turnos_bot.preautenticacion import (
     Preautenticacion,
     PresupuestoAgotado,
 )
-from turnos_bot.tests.conftest import PoolFalso, TelegramFalso, update
+from turnos_bot.tests.conftest import ConnFalsa, PoolFalso, TelegramFalso, update
 
 CABECERA = "X-Telegram-Bot-Api-Secret-Token"
 RUTA = "/api/bot/telegram/clave-no-secreta"
@@ -320,7 +320,10 @@ async def test_atacar_una_clave_conocida_no_corta_al_secreto_legitimo_aunque_ven
     await _resolver(pre, "negocio", ids)
     pre.registrar_secreto_vigente("negocio", legitimo)
     reloj.ahora += VIGENCIA_CLAVE_SEG + 1  # vence la resolución cacheada
-    acciones = [pre.evaluar("negocio", _secreto()).accion for _ in range(INTENTOS_SECRETO_POR_CLAVE * 3)]
+    acciones = []
+    for _ in range(INTENTOS_SECRETO_POR_CLAVE * 3):
+        acciones.append(pre.evaluar("negocio", _secreto()).accion)
+        pre.liberar_lectura("negocio")  # la lectura de cada intento que pasa a la base termina antes de la siguiente
     assert acciones.count(Accion.RECHAZAR) == INTENTOS_SECRETO_POR_CLAVE * 2  # los inventados se agotan
     assert pre.evaluar("negocio", legitimo).accion is Accion.RESOLVER  # el legítimo sigue pasando
     assert await _resolver(pre, "negocio", ids) == ids
@@ -464,3 +467,67 @@ async def test_un_ataque_sostenido_tras_rotar_el_secreto_no_deja_sin_servicio_al
     for _ in range(INTENTOS_SECRETO_POR_CLAVE * 8):
         await cliente.post(RUTA, json=update(), headers={CABECERA: _secreto()})
     assert (await cliente.post(RUTA, json=update(2), headers={CABECERA: nuevo})).status_code == 200
+
+
+# --- Lectura única del secreto vigente: concurrencia sin huella previa ---------------------------------
+
+
+def _con_latencia(pool, monkeypatch, segundos: float = 0.02):
+    """La resolución de la clave y las lecturas de la base tardan: todos los pedidos concurrentes se pisan."""
+    original = pool.fetchrow
+
+    async def fetchrow(sql, *args):
+        await asyncio.sleep(segundos)
+        return await original(sql, *args)
+
+    pool.fetchrow = fetchrow
+    leer = ConnFalsa.fetchval
+
+    async def fetchval(self, sql, *args):
+        await asyncio.sleep(segundos)
+        return await leer(self, sql, *args)
+
+    monkeypatch.setattr(ConnFalsa, "fetchval", fetchval)
+
+
+async def test_cuarenta_updates_legitimos_concurrentes_sobre_una_app_recien_armada_pasan_todos(
+    pool, datos_bot, monkeypatch
+):
+    _con_latencia(pool, monkeypatch)
+    cliente = montar(pool)  # recién armada (deploy): sin huella del secreto vigente
+    respuestas = await asyncio.gather(
+        *(cliente.post(RUTA, json=update(numero), headers={CABECERA: datos_bot[1]}) for numero in range(1, 61))
+    )
+    assert [r.status_code for r in respuestas] == [200] * 60
+    assert _resoluciones(pool) == 1
+    assert pool.eventos.count("leer_secret_webhook") <= 60  # cada update verifica contra la base, no se rechaza ninguno
+
+
+async def test_updates_legitimos_concurrentes_tras_rotar_el_secreto_pasan_todos(pool, datos_bot, monkeypatch):
+    _con_latencia(pool, monkeypatch)
+    cliente = montar(pool)
+    assert (await cliente.post(RUTA, json=update(1000), headers={CABECERA: datos_bot[1]})).status_code == 200
+    nuevo = _secreto()
+    pool.webhook_secret = nuevo
+    respuestas = await asyncio.gather(
+        *(cliente.post(RUTA, json=update(numero), headers={CABECERA: nuevo}) for numero in range(1, 41))
+    )
+    assert [r.status_code for r in respuestas] == [200] * 40
+
+
+async def test_correctos_e_incorrectos_concurrentes_pasan_los_correctos_y_las_lecturas_siguen_acotadas(
+    pool, datos_bot, monkeypatch
+):
+    _con_latencia(pool, monkeypatch)
+    cliente = montar(pool)
+    pedidos = []
+    for numero in range(1, 81):
+        malo = numero % 2 == 0
+        secreto = _secreto() if malo else datos_bot[1]
+        pedidos.append(cliente.post(RUTA, json=update(numero), headers={CABECERA: secreto}))
+    respuestas = await asyncio.gather(*pedidos)
+    codigos = {numero: r.status_code for numero, r in zip(range(1, 81), respuestas, strict=True)}
+    assert all(codigos[n] == 200 for n in codigos if n % 2 == 1)
+    assert all(codigos[n] == 401 for n in codigos if n % 2 == 0)
+    incorrectos_leidos = pool.eventos.count("leer_secret_webhook") - 40  # 40 correctos leen una vez cada uno
+    assert 0 <= incorrectos_leidos <= INTENTOS_SECRETO_POR_CLAVE

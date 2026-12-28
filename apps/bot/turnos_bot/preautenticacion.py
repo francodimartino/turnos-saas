@@ -16,12 +16,15 @@ es de todos los negocios. Este filtro deja pasar a la base solo lo que no se pue
    vigente: el webhook la actualiza con el secreto que lee de la base en CADA lectura, coincida o no el que mandó el
    pedido (`registrar_secreto_vigente`). Un secreto distinto de la huella va a la base, pero a lo sumo
    `INTENTOS_SECRETO_POR_CLAVE` veces por minuto y por clave; el que coincide con la huella no gasta intentos ni se
-   frena aunque la resolución haya vencido. Así los intentos fallidos no pueden bloquear al secreto correcto: el primer
-   intento de un atacante que llega a la base ya deja la huella del secreto verdadero (también tras una rotación, que
-   la reemplaza), y desde ahí el legítimo se reconoce sin depender del presupuesto. Único hueco: si el atacante dejó
-   agotado el presupuesto justo antes de una rotación del secreto, el secreto nuevo espera hasta que se abra la
-   ventana siguiente (a lo sumo `VENTANA_INTENTOS_SEG`) y Telegram reintenta; el primer intento de esa ventana
-   actualiza la huella.
+   frena aunque la resolución haya vencido. La lectura del secreto de una clave es de una sola en vuelo (la hace el
+   primer pedido que no coincide con la huella, que paga un intento): los demás pedidos que tampoco coinciden
+   (`Accion.ESPERAR`) esperan sin gastar intentos a que termine y se evalúan de nuevo con la huella ya actualizada.
+   Así, tras un deploy o una rotación, una ráfaga de updates legítimos concurrentes pasa entera (el primero lee y deja
+   la huella; los otros ya coinciden), y las lecturas por secretos incorrectos siguen acotadas por
+   `INTENTOS_SECRETO_POR_CLAVE`, porque cada una paga su intento antes de leer. Los intentos fallidos no bloquean al
+   secreto correcto. Único hueco: si el atacante dejó agotado el presupuesto justo antes de una rotación del secreto,
+   el secreto nuevo espera hasta que se abra la ventana siguiente (a lo sumo `VENTANA_INTENTOS_SEG`) y Telegram
+   reintenta; el primer intento de esa ventana actualiza la huella.
 
 La clave inexistente, el secreto incorrecto y el presupuesto de resoluciones agotado responden lo mismo (401, mismo
 cuerpo): desde afuera no se distingue una clave válida de una inválida, ni siquiera bajo una inundación de claves al
@@ -71,6 +74,7 @@ class Accion(Enum):
     RECHAZAR = "rechazar"  # 401 sin tocar la base
     RESOLVER = "resolver"  # hay que preguntarle a la base quién es esta clave (con `resolver`)
     CONTINUAR = "continuar"  # la clave es conocida: sigue el flujo normal (que verifica el secreto contra la base)
+    ESPERAR = "esperar"  # otro pedido está leyendo el secreto vigente de esta clave: esperar y evaluar de nuevo
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,8 @@ class Veredicto:
     motivo: str | None = None
     resuelto: Resolucion | None = None
     cobrado: bool = False  # la clave ya era conocida y `evaluar` le cobró el intento a este pedido
+    espera: "asyncio.Future[None] | None" = None  # con `ESPERAR`: se completa cuando termina la lectura en vuelo
+    lector: bool = False  # este pedido es el que lee el secreto vigente: tiene que cerrar con `liberar_lectura`
 
 
 @dataclass
@@ -94,6 +100,7 @@ class _Conocida:
     huella: bytes | None = None
     intentos: int = 0
     inicio_ventana: float = 0.0
+    lectura: "asyncio.Future[None] | None" = None  # la lectura del secreto vigente que está en vuelo
 
 
 class _Cubo:
@@ -147,23 +154,52 @@ class Preautenticacion:
         conocida = self._conocidas.get(webhook_key)
         if conocida is not None:
             self._conocidas.move_to_end(webhook_key)
-            legitimo = conocida.huella is not None and hmac.compare_digest(self._huella(secreto), conocida.huella)
-            if not legitimo and not self._gastar_intento(conocida):
-                return Veredicto(Accion.RECHAZAR, eventos.MOTIVO_SECRET_INVALIDO)
+            rechazo, lector = self._admitir_conocida(conocida, secreto)
+            if rechazo is not None:
+                return rechazo
+        else:
+            lector = False
         if entrada is None:
-            return Veredicto(Accion.RESOLVER, cobrado=conocida is not None)
-        return Veredicto(Accion.CONTINUAR, resuelto=entrada.resuelto, cobrado=True)
+            return Veredicto(Accion.RESOLVER, cobrado=conocida is not None, lector=lector)
+        return Veredicto(Accion.CONTINUAR, resuelto=entrada.resuelto, cobrado=True, lector=lector)
 
-    def admitir_tras_resolver(self, webhook_key: str, secreto: str) -> bool:
+    def admitir_tras_resolver(self, webhook_key: str, secreto: str) -> Veredicto:
         """Cobra el intento de secreto a un pedido que esperó la resolución de una clave que no conocíamos.
 
         Todos los pedidos concurrentes de una clave nueva llegan acá con la misma resolución: sin este cobro, cada uno
-        iría a la base. El secreto que coincide con la huella no gasta intentos."""
+        iría a la base. El secreto que coincide con la huella no gasta intentos. Devuelve `CONTINUAR` (con `lector` si
+        este pedido lee el secreto vigente), `ESPERAR` (hay una lectura en vuelo: esperar y volver a `evaluar`) o
+        `RECHAZAR`."""
         conocida = self._conocidas.get(webhook_key)
         if conocida is None:
-            return True
-        legitimo = conocida.huella is not None and hmac.compare_digest(self._huella(secreto), conocida.huella)
-        return legitimo or self._gastar_intento(conocida)
+            return Veredicto(Accion.CONTINUAR)
+        rechazo, lector = self._admitir_conocida(conocida, secreto)
+        return rechazo if rechazo is not None else Veredicto(Accion.CONTINUAR, lector=lector)
+
+    def liberar_lectura(self, webhook_key: str) -> None:
+        """Termina la lectura del secreto vigente en vuelo (con o sin éxito) y despierta a los que esperaban."""
+        conocida = self._conocidas.get(webhook_key)
+        if conocida is None or conocida.lectura is None:
+            return
+        lectura, conocida.lectura = conocida.lectura, None
+        if not lectura.done():
+            lectura.set_result(None)
+
+    def _admitir_conocida(self, conocida: _Conocida, secreto: str) -> tuple[Veredicto | None, bool]:
+        """`(rechazo o espera, lector)`: `None` en el primero si el pedido puede seguir hacia la base."""
+        if conocida.huella is not None and hmac.compare_digest(self._huella(secreto), conocida.huella):
+            return None, False
+        if conocida.lectura is not None:
+            # Otro pedido está leyendo el secreto vigente: su huella puede hacer legítimo a este, así que no se le
+            # cobra ni se lo rechaza hasta que termine.
+            return Veredicto(Accion.ESPERAR, espera=conocida.lectura), False
+        if not self._gastar_intento(conocida):
+            return Veredicto(Accion.RECHAZAR, eventos.MOTIVO_SECRET_INVALIDO), False
+        try:
+            conocida.lectura = asyncio.get_running_loop().create_future()
+        except RuntimeError:  # fuera de un loop (tests síncronos): sin lectura única en vuelo
+            return None, False
+        return None, True
 
     async def resolver(
         self, webhook_key: str, consulta: Callable[[], Awaitable[Resolucion | None]]
@@ -216,6 +252,7 @@ class Preautenticacion:
         conocida = self._conocidas.get(webhook_key)
         if conocida is not None:
             conocida.huella = self._huella(secreto)
+            self.liberar_lectura(webhook_key)
 
     def _huella(self, secreto: str) -> bytes:
         return hmac.new(self._clave_huella, secreto.encode("utf-8"), hashlib.sha256).digest()

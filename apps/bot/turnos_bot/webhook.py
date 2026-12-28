@@ -41,6 +41,7 @@ transacción se revirtió) y el canal reentrega el update; nunca un 500 por eso.
 máxima del negocio la respuesta es igual un 503 con el código `anticipacion_maxima_no_disponible`.
 """
 
+import asyncio
 import dataclasses
 import hmac
 import json
@@ -277,9 +278,15 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
     estado = request.app.state
     pool, despachador = estado.pool, estado.despachador
     preautenticacion: Preautenticacion = estado.preautenticacion
+    lector = False  # este pedido es el que lee el secreto vigente de la clave: tiene que cerrar la lectura al salir
     try:
         secreto_cabecera = request.headers.get(CABECERA_SECRET)
         veredicto = preautenticacion.evaluar(webhook_key, secreto_cabecera)
+        while veredicto.accion is Accion.ESPERAR:
+            # Otro pedido lee el secreto vigente de esta clave: su huella puede hacer legítimo a este.
+            await asyncio.shield(veredicto.espera)
+            veredicto = preautenticacion.evaluar(webhook_key, secreto_cabecera)
+        lector = veredicto.lector
         if veredicto.accion is Accion.RECHAZAR:
             # Sin tocar la base: no hay secreto con forma válida, la clave no existe o ya se agotaron los intentos.
             logger.warning("update_rechazado", extra={"motivo": veredicto.motivo})
@@ -294,12 +301,16 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
                 logger.warning("update_rechazado", extra={"motivo": "resoluciones_agotadas"})
                 eventos.acceso_denegado(None, eventos.MOTIVO_CLAVE_DESCONOCIDA)
                 return _no_autorizado()
-            if resuelto is not None and not (
-                veredicto.cobrado or preautenticacion.admitir_tras_resolver(webhook_key, secreto_cabecera or "")
-            ):
-                logger.warning("update_rechazado", extra={"motivo": eventos.MOTIVO_SECRET_INVALIDO})
-                eventos.acceso_denegado(None, eventos.MOTIVO_SECRET_INVALIDO)
-                return _no_autorizado()
+            if resuelto is not None and not veredicto.cobrado:
+                admision = preautenticacion.admitir_tras_resolver(webhook_key, secreto_cabecera or "")
+                while admision.accion is Accion.ESPERAR:
+                    await asyncio.shield(admision.espera)
+                    admision = preautenticacion.admitir_tras_resolver(webhook_key, secreto_cabecera or "")
+                lector = lector or admision.lector
+                if admision.accion is Accion.RECHAZAR:
+                    logger.warning("update_rechazado", extra={"motivo": eventos.MOTIVO_SECRET_INVALIDO})
+                    eventos.acceso_denegado(None, eventos.MOTIVO_SECRET_INVALIDO)
+                    return _no_autorizado()
             if resuelto is None:
                 # Igual que un secreto incorrecto: desde afuera no se distingue una clave válida de una inexistente.
                 logger.info("update_descartado", extra={"motivo": "tenant_no_activo_o_desconocido"})
@@ -421,3 +432,6 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
         logger.exception("error_procesando_update")
         sentry_sdk.capture_exception(error)
         return JSONResponse({"detail": "error interno"}, status_code=500)
+    finally:
+        if lector:
+            preautenticacion.liberar_lectura(webhook_key)  # idempotente: ya se cerró si se leyó el secreto
