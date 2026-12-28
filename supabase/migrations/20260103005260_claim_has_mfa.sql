@@ -6,6 +6,8 @@
 -- trata como "sin factor"; vive a lo sumo lo que dure el token de acceso.
 --
 -- El hook corre como `supabase_auth_admin` y es SECURITY DEFINER: lee `auth.mfa_factors` con los permisos del dueño.
+-- `create or replace` reemplaza la configuración de la función: se vuelve a declarar su capacidad de cruce de negocios
+-- (`cruza_negocios:resolucion`, la que fija la migración de FORCE RLS), que si no se perdería.
 
 create or replace function public.custom_access_token_hook(event jsonb)
 returns jsonb
@@ -13,6 +15,7 @@ language plpgsql
 stable
 security definer
 set search_path = ''
+set application_name = 'cruza_negocios:resolucion'
 as $$
 declare
   v_user uuid := (event ->> 'user_id')::uuid;

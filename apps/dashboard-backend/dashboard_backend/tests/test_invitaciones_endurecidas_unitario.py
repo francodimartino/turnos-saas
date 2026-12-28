@@ -17,6 +17,13 @@ from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, CorreoSimul
 ORIGEN_H = {"Origin": ORIGEN}
 TENANT = uuid.uuid4()
 YO = uuid.uuid4()
+
+
+def _datos(enlace: str, contrasena: str) -> dict[str, str]:
+    """El cuerpo de `POST /auth/invitacion/aceptar`."""
+    return dict(zip(("token_hash", "password"), (enlace, contrasena), strict=True))
+
+
 BUENA = "Aa1!" + secrets.token_urlsafe(12)
 
 
@@ -36,9 +43,7 @@ BUENA = "Aa1!" + secrets.token_urlsafe(12)
 )
 async def test_aceptar_con_una_contrasena_que_no_cumple_la_politica_es_422_y_no_gasta_la_invitacion(password):
     app, sb, _ = app_de_prueba()
-    r = await http(app).post(
-        "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": password}, headers=ORIGEN_H
-    )
+    r = await http(app).post("/auth/invitacion/aceptar", json=_datos("enlace", password), headers=ORIGEN_H)
     assert r.status_code == 422 and r.json()["detail"]["codigo"] == "contrasena_debil"
     assert sb.llamadas == []  # ni siquiera se llamó a /verify: el enlace sigue sirviendo
     assert "set-cookie" not in r.headers
@@ -49,9 +54,7 @@ async def test_aceptar_con_contrasena_valida_sigue_funcionando():
     app, sb, _ = app_de_prueba()
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 200, {"id": str(YO)})
-    r = await http(app).post(
-        "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": BUENA}, headers=ORIGEN_H
-    )
+    r = await http(app).post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
     assert r.status_code == 200, r.text
 
 
@@ -61,9 +64,7 @@ async def test_si_supabase_rechaza_la_contrasena_la_sesion_canjeada_queda_para_r
     cliente = http(app)
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
-    r = await cliente.post(
-        "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": BUENA}, headers=ORIGEN_H
-    )
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
     assert r.status_code == 422 and r.json()["detail"]["codigo"] == "contrasena_debil"
     galletas = r.headers.get_list("set-cookie")
     assert len(galletas) == 1 and galletas[0].startswith("dash_invitacion=") and "HttpOnly" in galletas[0]
@@ -72,9 +73,7 @@ async def test_si_supabase_rechaza_la_contrasena_la_sesion_canjeada_queda_para_r
     # Segundo intento: otra contraseña, con la cookie; no se vuelve a canjear el enlace.
     sb.responder("PUT", "/auth/v1/user", 200, {"id": str(YO)})
     verificaciones = len([x for x in sb.llamadas if x.url.path.endswith("/verify")])
-    r = await cliente.post(
-        "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": BUENA + "x"}, headers=ORIGEN_H
-    )
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA + "x"), headers=ORIGEN_H)
     assert r.status_code == 200, r.text
     assert len([x for x in sb.llamadas if x.url.path.endswith("/verify")]) == verificaciones
     nombres = [g.split("=", 1)[0] for g in r.headers.get_list("set-cookie")]
@@ -87,15 +86,11 @@ async def test_si_supabase_cae_al_definir_la_contrasena_tambien_se_puede_reinten
     cliente = http(app)
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", estado, {})
-    r = await cliente.post(
-        "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": BUENA}, headers=ORIGEN_H
-    )
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
     assert r.status_code == 502 and r.json()["detail"]["codigo"] == "auth_no_disponible"
     assert r.headers["set-cookie"].startswith("dash_invitacion=")
     sb.responder("PUT", "/auth/v1/user", 200, {"id": str(YO)})
-    r = await cliente.post(
-        "/auth/invitacion/aceptar", json={"token_hash": "enlace", "password": BUENA}, headers=ORIGEN_H
-    )
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
     assert r.status_code == 200
 
 
@@ -106,7 +101,7 @@ async def test_una_cookie_de_invitacion_falsificada_no_sirve_y_sigue_el_canje_no
     sb.responder("PUT", "/auth/v1/user", 200, {"id": str(YO)})
     r = await http(app).post(
         "/auth/invitacion/aceptar",
-        json={"token_hash": "enlace", "password": BUENA},
+        json=_datos("enlace", BUENA),
         headers={**ORIGEN_H, "Cookie": f"dash_invitacion={galleta}"},
     )
     assert r.status_code == 200
@@ -118,9 +113,9 @@ async def test_si_la_sesion_guardada_ya_no_vale_se_borra_la_cookie():
     cliente = http(app)
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
-    await cliente.post("/auth/invitacion/aceptar", json={"token_hash": "e", "password": BUENA}, headers=ORIGEN_H)
+    await cliente.post("/auth/invitacion/aceptar", json=_datos("e", BUENA), headers=ORIGEN_H)
     sb.responder("PUT", "/auth/v1/user", 401, {})
-    r = await cliente.post("/auth/invitacion/aceptar", json={"token_hash": "e", "password": BUENA}, headers=ORIGEN_H)
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("e", BUENA), headers=ORIGEN_H)
     assert r.status_code == 400 and r.json()["detail"]["codigo"] == "invitacion_invalida"
     assert 'dash_invitacion=""' in r.headers["set-cookie"] or "Max-Age=0" in r.headers["set-cookie"]
 
@@ -337,17 +332,13 @@ async def test_la_cookie_de_una_invitacion_no_vale_para_el_enlace_de_otra_person
     acceso_b = token(user_id=cuenta_b, tenant_id=TENANT)
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=acceso_a))
     sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
-    r = await cliente.post(
-        "/auth/invitacion/aceptar", json={"token_hash": "enlace-de-a", "password": BUENA}, headers=ORIGEN_H
-    )
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace-de-a", BUENA), headers=ORIGEN_H)
     assert r.headers["set-cookie"].startswith("dash_invitacion=")
 
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=acceso_b))
     sb.responder("PUT", "/auth/v1/user", 200, {"id": str(cuenta_b)})
     contrasena_de_b = BUENA + "b"
-    r = await cliente.post(
-        "/auth/invitacion/aceptar", json={"token_hash": "enlace-de-b", "password": contrasena_de_b}, headers=ORIGEN_H
-    )
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace-de-b", contrasena_de_b), headers=ORIGEN_H)
     assert r.status_code == 200, r.text
     puts = [x for x in sb.llamadas if x.method == "PUT"]
     assert puts[-1].headers["authorization"] == f"Bearer {acceso_b}"
