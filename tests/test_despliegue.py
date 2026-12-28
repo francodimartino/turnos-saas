@@ -759,3 +759,14 @@ def test_node_del_ci_y_el_de_vercel_son_el_mismo_lts_vigente():
         assert paquete["engines"]["node"] == f"{mayor_ci}.x", (app, paquete["engines"])
         bloqueo = json.loads((RAIZ / "apps" / app / "package-lock.json").read_text(encoding="utf-8"))
         assert bloqueo["packages"][""]["engines"]["node"] == f"{mayor_ci}.x", app
+
+
+def test_la_region_de_la_base_es_eeuu_este_y_la_guia_no_manda_al_proyecto_de_sao_paulo():
+    guia = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "supabase link --project-ref <ref-del-proyecto>" in guia
+    assert "### Migrar el proyecto Supabase de São Paulo a `us-east-1`" in guia
+    assert "tpbvxikgynwqvwsrjuyx" not in guia
+    politica = (RAIZ / "apps" / "web-frontend" / "src" / "politica.ts").read_text(encoding="utf-8")
+    assert "São Paulo" not in politica and "Estados Unidos" in politica
+    blueprint = (RAIZ / "render.yaml").read_text(encoding="utf-8")
+    assert "se duerme" not in blueprint and "São Paulo (la de Supabase)" not in blueprint

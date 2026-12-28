@@ -51,7 +51,7 @@ verifica (`tests/test_despliegue.py`).
 Render no tiene salida IPv6, y la conexión directa de Supabase es solo IPv6 en el plan Free: los servicios usan el
 **pooler en modo transacción** (Supabase > Connect > Transaction pooler, puerto 6543). Dos detalles:
 
-- El usuario del pooler es `<rol>.<ref-del-proyecto>`, por ejemplo `bot_service.tpbvxikgynwqvwsrjuyx`. El bot acepta
+- El usuario del pooler es `<rol>.<ref-del-proyecto>`, por ejemplo `bot_service.<ref-del-proyecto>`. El bot acepta
   ese formato (valida el prefijo y, además, comprueba el rol real en la base al arrancar y en cada `/health`).
 - El código ya usa `statement_cache_size=0`, que el pooler en modo transacción exige (el bot y los jobs lo fijan
   solos; en `dashboard-backend` y `admin-backend` lo fija `DB_STATEMENT_CACHE_SIZE=0`, ya puesto en el Blueprint).
@@ -69,7 +69,7 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 | Variable | Para qué | De dónde sale | Secreto | Servicios |
 |---|---|---|---|---|
 | `PYTHON_VERSION` | Versión de Python de Render (`3.12.16`; el proyecto exige 3.11+) | Fija en el Blueprint | No | todos |
-| `SUPABASE_URL` | URL del proyecto: `https://tpbvxikgynwqvwsrjuyx.supabase.co` | Se carga en el panel de Render (Supabase > Settings > API) | No (va con `sync: false` para que el Blueprint no quede atado a un proyecto) | dashboard-backend, admin-backend, web-backend (solo la URL pública del logo), job-purga |
+| `SUPABASE_URL` | URL del proyecto: `https://<ref-del-proyecto>.supabase.co` | Se carga en el panel de Render (Supabase > Settings > API) | No (va con `sync: false` para que el Blueprint no quede atado a un proyecto) | dashboard-backend, admin-backend, web-backend (solo la URL pública del logo), job-purga |
 | `SUPABASE_ANON_KEY` | Clave anónima: la usa el proxy de login/MFA | Supabase > Settings > API Keys (`anon` / publishable) | Sí (aunque es pública por diseño, no se versiona) | dashboard-backend, admin-backend |
 | `SUPABASE_SERVICE_ROLE_KEY` | `service_role`: solo para la Auth Admin API (invitar usuarios, eliminar cuentas en la purga) y para el bucket `logos` de Storage: el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio. **No va al bot ni al job de vencimiento.** | Supabase > Settings > API Keys (`service_role` / secret) | Sí. **Una clave `sb_secret_…` distinta por servicio** (misma variable, valor distinto; ver "Claves de la Auth Admin API: una por servicio") | dashboard-backend (invitar al staff), admin-backend (invitar al owner de un tenant nuevo), job-purga |
 | `SENTRY_DSN` | DSN del proyecto de Sentry del servicio; vacío = Sentry apagado | Sentry (org `nesso-jx`) > proyecto > Client Keys. Un proyecto por servicio: `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend`, `turnos-bot`, `turnos-enviador` (a crear) y `turnos-jobs` para los dos Cron Jobs | Sí (no se versiona) | todos |
@@ -167,9 +167,9 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `DASHBOARD_DATABASE_URL` | Conexión como `dashboard_service` | Pooler, rol `dashboard_service` | Sí |
 | `DASHBOARD_ORIGIN` | Único origen del dashboard-frontend (CORS y comprobación de origen): `https://app.<dominio>`, sin barra ni ruta | **Depende del dominio** | No |
 | `DASHBOARD_CLAVE_HMAC` | Clave (al menos 32 caracteres) con la que se seudonimizan el actor y la IP de los eventos de seguridad: nunca salen en claro. **Obligatoria**: sin ella el servicio no arranca en Render. Generada al azar: `python -c "import secrets; print(secrets.token_hex(32))"`, **distinta en cada servicio**. Cargarla **antes del deploy**. Si se cambia, los seudónimos de antes y de después dejan de poder compararse; nada más se rompe | Generada al azar, en el gestor de contraseñas | Sí |
-| `SUPABASE_JWKS_URL` | Verificación de JWT con claves asimétricas: `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`, o sea `https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1/.well-known/jwks.json` | Se carga en el panel de Render | No (`sync: false`) |
+| `SUPABASE_JWKS_URL` | Verificación de JWT con claves asimétricas: `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`, o sea `https://<ref-del-proyecto>.supabase.co/auth/v1/.well-known/jwks.json` | Se carga en el panel de Render | No (`sync: false`) |
 | `SUPABASE_JWT_SECRET` | Alternativa a `SUPABASE_JWKS_URL` (HS256) si el proyecto no usa claves asimétricas. **Una u otra, nunca las dos**: dejar vacía `SUPABASE_JWKS_URL` (o quitarla del Blueprint) y cargar esta | Supabase > Settings > JWT | Sí |
-| `SUPABASE_JWT_AUDIENCE`, `SUPABASE_JWT_ISSUER` | Opcionales: audiencia (por defecto `authenticated`) y emisor esperado (`https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1`) | No están en el Blueprint; se agregan si se quiere validar el emisor | No |
+| `SUPABASE_JWT_AUDIENCE`, `SUPABASE_JWT_ISSUER` | Opcionales: audiencia (por defecto `authenticated`) y emisor esperado (`https://<ref-del-proyecto>.supabase.co/auth/v1`) | No están en el Blueprint; se agregan si se quiere validar el emisor | No |
 | `RESEND_API_KEY` | Clave de Resend con la que se envían los emails de la cuenta del panel (el enlace para confirmar un email nuevo y el aviso al email viejo). **Obligatoria** en Render: sin ella el servicio no arranca. Conviene una clave propia de este servicio | Resend > API Keys | Sí |
 | `EMAIL_REMITENTE` | Remitente: una dirección `@agendemos.ar` (o `Nombre <dirección>`) con el dominio verificado en Resend. **Obligatoria** | **Depende del dominio** | No |
 | `COOKIE_SECURE` | `true` (fija) | Blueprint | No |
@@ -644,7 +644,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 Requisitos: dominio `agendemos.ar` con su zona en Cloudflare; cuentas de Render, Vercel, Sentry y Resend listas; CLI de
 Supabase con sesión (`supabase login`). El orden importa: cada paso depende de los anteriores.
 
-1. **Migraciones en producción.** `supabase link --project-ref tpbvxikgynwqvwsrjuyx` y, antes de aplicar nada,
+1. **Migraciones en producción.** `supabase link --project-ref <ref-del-proyecto>` y, antes de aplicar nada,
    `supabase db push --dry-run` para ver qué va a aplicar (pide la contraseña de la base; no se escribe en archivos). Tres
    migraciones están numeradas **antes** de otras que ya existen en el historial: `20260103004000`, `20260103004100` y
    `20260103004350`. La CLI rechaza por defecto aplicar una migración local anterior a la última ya aplicada en la base
@@ -945,6 +945,51 @@ reactivarlo desde Actions si pasara.
 Todos los servicios web van en Starter (siempre encendidos, sin suspensión por inactividad ni tope de horas del plan Free):
 bot, dashboard-backend, admin-backend, web-backend y enviador. Por eso UptimeRobot puede vigilar los cinco sin agotar horas.
 Render y Supabase quedan en EE.UU. este: el proyecto de Supabase de producción se crea en `us-east-1` (North Virginia).
+Monitorear los cinco servicios Starter no consume horas gratuitas: el plan Starter no tiene tope de horas.
+
+### Migrar el proyecto Supabase de São Paulo a `us-east-1`
+
+Aplica mientras el proyecto de producción siga en South America (São Paulo) y todavía no tenga datos reales de
+clientes. Si ya los tuviera, antes de empezar se hace un backup (ver "Backup externo") y se planifica una ventana
+de corte: este procedimiento crea un proyecto vacío y no copia datos. `<ref-del-proyecto-viejo>` es el del proyecto de
+São Paulo y `<ref-del-proyecto>` el del nuevo; el ref cambia, así que todo lo que lo contiene se actualiza.
+
+1. **Crear el proyecto** en Supabase (New project) con región East US (North Virginia, `us-east-1`), un nombre
+   distinto del viejo y la contraseña de la base generada al azar en el gestor de contraseñas. Anotar el `<ref-del-proyecto>`
+   (Settings > General). **Desactivar la Data API (PostgREST)**, igual que en el proyecto viejo.
+2. **Migraciones.** `supabase link --project-ref <ref-del-proyecto>` y seguir el paso 1 de "Primer deploy, paso a
+   paso" (base vacía: `supabase db push --dry-run` y después `supabase db push`). Verificar con `supabase migration list`
+   que local y remoto coinciden.
+3. **Roles y primer administrador.** Crear la cuenta del primer administrador en Authentication > Users y correr
+   `SETUP_DATABASE_URL=<...> python scripts/setup_proyecto.py --email <email> --pedir-passwords` (paso 2 de "Primer
+   deploy"): asigna las contraseñas de los 8 roles de login y siembra `channel_user_hmac_key` en el Vault. Las
+   contraseñas son **nuevas**: las del proyecto viejo no sirven.
+4. **Auth.** Reconstruir la configuración del cuadro de "Supabase Auth" (Auth Hook `custom_access_token_hook`, plantilla de
+   invitación, Site URL, URLs de redirección, MFA TOTP, signup desactivado, política de contraseñas, protección de
+   contraseñas filtradas, SMTP propio). Los usuarios no se copian: se vuelven a crear o invitar en el proyecto nuevo.
+   Las claves de la Auth Admin API (secret keys) y las de Storage son nuevas: se generan en Settings > API Keys y se
+   cargan en Render (ver "Claves de la Auth Admin API: una por servicio").
+5. **Bucket `logos`.** Crearlo en el proyecto nuevo, público, con los mismos límites (ver "Bucket `logos` de Storage") y
+   probar la lectura anónima. Los logos del proyecto viejo no se migran; si hubiera, se vuelven a subir.
+6. **Variables de Render.** En cada servicio que las tenga, actualizar: `SUPABASE_URL`
+   (`https://<ref-del-proyecto>.supabase.co`), `SUPABASE_JWKS_URL` (`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`),
+   `SUPABASE_JWT_ISSUER` (`<SUPABASE_URL>/auth/v1`), las claves de API (`SUPABASE_SERVICE_ROLE_KEY` y las de la Auth Admin
+   API) y todos los `*_DATABASE_URL`: el host del pooler de `us-east-1` y el usuario `<rol>.<ref-del-proyecto>`, con
+   las contraseñas del paso 3 y `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`. Después, redeploy manual de
+   cada servicio.
+7. **CSP de los frontends.** `apps/dashboard-frontend/vercel.json` y `apps/web-frontend/vercel.json` permiten en
+   `img-src` el host `<ref-del-proyecto-viejo>.supabase.co` (los logos). Reemplazarlo en ambos por el
+   `<ref-del-proyecto>.supabase.co` nuevo (un host exacto: no se usa un comodín `*.supabase.co`, que dejaría cargar
+   imágenes de cualquier proyecto de Supabase), actualizar la CSP esperada en `apps/dashboard-frontend/src/seguridad.test.ts` y
+   `apps/web-frontend/src/seguridad.test.ts`, correr `npm test` en cada app y desplegar los dos frontends. Si no se
+   hace, los logos quedan bloqueados.
+8. **Backup.** Recrear el rol `backup_dump` en el proyecto nuevo (ver "Environment `backup` y rol de dump") y actualizar en
+   el environment `backup` el secret `BACKUP_DATABASE_URL` (host del pooler de `us-east-1`, usuario `backup_dump.<ref-del-proyecto>`)
+   con `gh secret set BACKUP_DATABASE_URL --env backup`. Correr el workflow a mano y comprobar que termina en verde.
+9. **Verificar y dar de baja el proyecto viejo.** `GET /health` de los cinco servicios responde 200, se puede iniciar
+   sesión en el dashboard y el admin, y el logo de un negocio de prueba se ve. Recién entonces se pausa y se elimina el
+   proyecto de São Paulo en Supabase (Settings > General). Los Telegram webhooks y las credenciales de integraciones de los
+   negocios se cargan de nuevo desde el panel admin (el Vault no migra).
 
 ## Verificación de arranque
 

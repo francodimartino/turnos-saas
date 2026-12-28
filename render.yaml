@@ -3,8 +3,8 @@
 # - Sin valores secretos: toda variable secreta, que depende del dominio o es propia del proyecto Supabase va con `sync: false` (Render la pide al
 #   crear el Blueprint y se carga en su panel). Acá solo hay valores fijos y no secretos.
 # - `autoDeploy: false` en todo: un merge a `main` NO despliega. El deploy se hace a mano (docs/deploy.md).
-# - Render no tiene región en São Paulo (la de Supabase): `virginia` (EE.UU. este) es la más cercana. Todos los
-#   servicios van en la misma región para que la latencia hacia la base sea homogénea.
+# - Región `virginia` (EE.UU. este), la misma zona que el proyecto Supabase (`us-east-1`). Todos los servicios van en
+#   la misma región para que la latencia hacia la base sea mínima y homogénea.
 # - Los `*_DATABASE_URL` usan el pooler de Supabase en modo transacción (puerto 6543), con el rol de login
 #   de cada servicio; el código ya fija statement_cache_size=0 para ese pooler.
 #   Cada URL termina en `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`: sin verificar el certificado el servicio no arranca (docs/deploy.md, "TLS en la conexión a la base"). Los valores
@@ -44,7 +44,7 @@ services:
   - type: web
     name: turnos-dashboard-backend
     runtime: python
-    plan: starter # siempre encendido: el plan free se duerme y el primer acceso tarda ~1 min
+    plan: starter # siempre encendido
     region: virginia
     autoDeploy: false
     buildCommand: pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .
@@ -105,7 +105,7 @@ services:
   - type: web
     name: turnos-admin-backend
     runtime: python
-    plan: starter # siempre encendido (ídem dashboard-backend)
+    plan: starter # siempre encendido
     region: virginia
     autoDeploy: false
     buildCommand: pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .
