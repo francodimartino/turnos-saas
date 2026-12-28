@@ -70,10 +70,9 @@ async def denunciar_negocio(
     correo: Correo,
 ):
     ip = ip_real(request, config.ip)
+    ip_captcha = ip_visitante(request, config.ip)  # a Turnstile va la IP real, no la clave agrupada del tope
     try:
-        await externos.verificar_captcha(
-            turnstile, datos.turnstile_token, ip_visitante(request, config.ip), "denunciar"
-        )
+        await externos.verificar_captcha(turnstile, datos.turnstile_token, ip_captcha, "denunciar")
     except externos.CaptchaInvalido:
         raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None
     except externos.CaptchaNoDisponible:
