@@ -57,7 +57,7 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 - `/cancelar-por-email`: cancelación en bloque de los turnos futuros de un cliente por su email (`approve_bookings`).
   Primero cuenta (`POST /turnos/cancelar-por-email` sin `confirmar`) y muestra la cantidad; para confirmar pide un
   motivo y manda esa `cantidad_esperada` (409 `cantidad_distinta` si cambió). Cancela de a 50 como máximo por pedido y
-  avisa cuántos faltan. El cliente recibe un solo aviso con todos sus turnos.
+  avisa cuántos faltan. El cliente recibe un aviso por pedido, con los turnos cancelados en ese pedido.
 
 ## Clientes, equipo y Google Calendar
 
@@ -100,8 +100,9 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 - `/cuenta` (cualquier persona con sesión): cambiar la propia contraseña (`POST /cuenta/contrasena`) y el email
   (`POST /cuenta/email`; el enlace de confirmación llega al email nuevo y abre `/cuenta/confirmar-email`, que llama a
   `POST /cuenta/email/confirmar`). Ambos piden reautenticación: el owner o una sesión `aal2` manda su contraseña actual
-  y un código TOTP reciente (sin él, 403 `reautenticacion_requerida`: se vuelve a verificar en `/mfa/verificar` y se
-  repite); el staff sin segundo factor confirma solo con su contraseña actual. Al cambiar la contraseña se cierran las
+  y un código TOTP reciente (sin él, 403 `reautenticacion_requerida`: no se navega a `/mfa/verificar`, se abre el diálogo de
+  `useReautenticar` (`src/auth/Reautenticacion.tsx`), que verifica el código con `POST /auth/mfa/verificar` y reintenta
+  una sola vez; si se cancela, no se hace el cambio); el staff sin segundo factor confirma solo con su contraseña actual. Al cambiar la contraseña se cierran las
   demás sesiones.
 
 ## Regla central: el navegador nunca habla con Supabase

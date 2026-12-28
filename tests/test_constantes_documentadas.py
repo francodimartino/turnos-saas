@@ -13,7 +13,7 @@ from dashboard_backend import config as config_dashboard
 from turnos_dominio import settings_tenant as dominio
 from turnos_negocio.turnos_cancelados import MAX_TURNOS_AGRUPADOS
 from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
-from web_backend import acceso, huecos
+from web_backend import acceso, esquemas_reportes, huecos
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -153,4 +153,14 @@ def test_el_readme_del_web_frontend_describe_la_denuncia_de_un_negocio():
     )
     for dato in datos:
         assert dato in texto, f"el README del web-frontend ya no menciona: {dato}"
-    assert re.search(r"hasta (\d+) caracteres", texto)
+    ruta = "apps/web-frontend/README.md"
+    assert {c[0] for c in _citas(ruta, r"hasta (\d+) caracteres")} == {esquemas_reportes.MAX_LARGO_TEXTO}
+    assert {c[0] for c in _citas(ruta, r"al menos (\d+) caracteres")} == {esquemas_reportes.MIN_LARGO_TEXTO_OTRO}
+
+
+def test_los_documentos_del_dashboard_y_del_reset_totp_describen_el_comportamiento_real():
+    assert "un aviso por pedido" in _texto("apps/dashboard-frontend/README.md")
+    assert "no se navega a `/mfa/verificar`" in _texto("apps/dashboard-frontend/README.md")
+    assert "(también con `null`) exige ser owner" in _texto("apps/dashboard-backend/README.md")
+    assert "si falla el cierre final" in _texto("apps/admin-backend/README.md")
+    assert "Si falló el cierre final" in _texto("docs/reset-totp-owner.md")

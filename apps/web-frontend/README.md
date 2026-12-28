@@ -94,7 +94,7 @@ Debajo de los pasos de reserva de `/<slug>` hay un formulario "Reportar este neg
 
 - **Motivo** (obligatorio, uno de la lista): `suplantacion`, `contenido_inapropiado`, `fraude`, `spam` u `otro`.
 - **Detalle**: texto de hasta 500 caracteres (contados en caracteres, ya sin espacios en los bordes), sin `<` ni `>` ni
-  caracteres de control. Es opcional salvo con `otro`, que pide al menos 10. La validación local (`validacion.ts`) corre antes
+  caracteres de control. Es opcional salvo con `otro`, que pide al menos 10 caracteres. La validación local (`validacion.ts`) corre antes
   de enviar y no gasta el token de verificación.
 - **Turnstile**: con la clave configurada el envío queda bloqueado hasta resolver el desafío y el token viaja como
   `turnstile_token`; tras un envío rechazado el desafío se reinicia y pide un token nuevo.

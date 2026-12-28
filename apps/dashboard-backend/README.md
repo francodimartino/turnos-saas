@@ -176,7 +176,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
   settings`; el resto de las columnas de `tenants` no es escribible por este rol. Acepta `booking_max_advance_days` (la
   anticipación máxima de reserva: entero de 1 a 365, 90 si no se configuró; fuera de rango o no entero, 422
   `anticipacion_maxima_invalida`), y `GET` y `PATCH /local/settings` la devuelven siempre, con el default si el negocio no
-  la configuró.
+  la configuró. Mandar `booking_max_advance_days` en el `PATCH` (también con `null`) exige ser owner: si no lo es, 403.
 - **Auditoría** (`platform_audit.registrar`, en la misma transacción del cambio: si el registro falla, el cambio se
   revierte; el actor es el staff de la sesión, sin datos personales ni nombres en la metadata):
 

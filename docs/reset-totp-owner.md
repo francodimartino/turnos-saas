@@ -30,5 +30,5 @@ Cada reset deja en `audit_log` (visible solo para el admin, nunca para el negoci
 - `409 usuario_no_es_owner`: el usuario no es el owner de ese negocio.
 - `409 owner_sin_cuenta`: el owner todavía no aceptó la invitación, no hay nada que resetear.
 - `502 auth_no_disponible`: falló la Auth Admin API; se puede reintentar.
-- `502 sesiones_no_cerradas`: falló el cierre de sesiones en la base; el factor no se tocó; se puede reintentar.
+- `502 sesiones_no_cerradas`: falló el cierre de sesiones en la base. Si falló el primer cierre, el factor no se tocó. Si falló el cierre final (después de borrar el factor), el factor ya está borrado y quedan sesiones sin cerrar. En ambos casos se repite el pedido: es inocuo y termina de cerrar las sesiones.
 - `403`: la sesión del admin no es `aal2`.
