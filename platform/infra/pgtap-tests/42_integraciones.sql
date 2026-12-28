@@ -185,8 +185,8 @@ select is_empty(
      where table_schema = 'public' and table_name = 'tenant_integrations'
        and (column_name ilike '%secret%' or column_name ilike '%token%' or column_name ilike '%password%'
             or column_name ilike '%credential%')
-       and not (column_name = 'secret_id' and data_type = 'uuid')$$,
-  'tenant_integrations no tiene ninguna columna de credencial en claro (solo secret_id uuid)');
+       and not (column_name in ('secret_id', 'webhook_secret_id') and data_type = 'uuid')$$,
+  'tenant_integrations no tiene ninguna columna de credencial en claro (solo secret_id y webhook_secret_id uuid)');
 
 -- ---------------------------------------------------------------------------
 -- OAuth de un profesional vía función definer (dashboard_service)

@@ -46,7 +46,7 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
   const [lista, setLista] = useState<Lista>({ tipo: "cargando" });
   const [intento, setIntento] = useState(0);
   const [accion, setAccion] = useState<Accion | null>(null);
-  const [errorDeAccion, setErrorDeAccion] = useState<{ turnoId: string; mensaje: string } | null>(null);
+  const [errorDeAccion, setErrorDeAccion] = useState<{ turnoId: string; mensaje: string; sinSalida: boolean } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [avisoDeIngreso, setAvisoDeIngreso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -106,6 +106,10 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
       case "sesion":
         sesionVencida(fallo.mensaje);
         break;
+      case "fuera_de_plazo":
+        // No se arregla con otro horario ni reintentando: queda el mensaje y cerrar el panel.
+        setErrorDeAccion({ turnoId, mensaje: fallo.mensaje, sinSalida: true });
+        break;
       case "actualizar":
         setAviso(fallo.mensaje);
         setAccion(null);
@@ -113,11 +117,11 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
         break;
       case "elegir_otro":
         // El horario elegido no sirve: se limpia y se vuelven a pedir los horarios.
-        setErrorDeAccion({ turnoId, mensaje: fallo.mensaje });
+        setErrorDeAccion({ turnoId, mensaje: fallo.mensaje, sinSalida: false });
         setAccion((a) => (a !== null && a.panel.tipo === "mover" ? { ...a, panel: { tipo: "mover", elegido: null, version: a.panel.version + 1 } } : a));
         break;
       default:
-        setErrorDeAccion({ turnoId, mensaje: fallo.mensaje });
+        setErrorDeAccion({ turnoId, mensaje: fallo.mensaje, sinSalida: false });
     }
   };
 
@@ -264,6 +268,7 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
                   panel={propio?.panel ?? null}
                   ocupado={ocupado}
                   mensaje={errorDeAccion?.turnoId === turno.id ? errorDeAccion.mensaje : null}
+                  sinSalida={errorDeAccion?.turnoId === turno.id && errorDeAccion.sinSalida}
                   onAbrir={(tipo) => abrir(turno, tipo)}
                   onCerrar={() => {
                     setAccion(null);

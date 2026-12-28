@@ -26,8 +26,25 @@ def _lista(texto: str) -> list[str]:
     return re.findall(r"'(\w+)'", texto)
 
 
+def _funciones_posteriores() -> dict[str, str]:
+    """Funciones que una migración posterior a la de FORCE crea ya con su capacidad (`set application_name`)."""
+    resultado = {}
+    for migracion in sorted(MIGRACIONES.glob("*.sql")):
+        if migracion.name <= MIGRACION.name:
+            continue
+        sql = re.sub(
+            r"\s+", " ", "\n".join(x for x in _texto(migracion).splitlines() if not x.lstrip().startswith("--"))
+        )
+        for nombre, resto in re.findall(r"create (?:or replace )?function public\.(\w+)\((.*?)\$\$", sql, re.I):
+            capacidad = re.search(r"set application_name = 'cruza_negocios:(\w+)'", resto)
+            if capacidad:
+                resultado[nombre] = capacidad.group(1)
+    return resultado
+
+
 def _funciones_migracion() -> dict[str, str]:
-    return dict(re.findall(r"^\s+\('(\w+)', '(\w+)'\),?$", _texto(MIGRACION), re.M))
+    de_force = dict(re.findall(r"^\s+\('(\w+)', '(\w+)'\),?$", _texto(MIGRACION), re.M))
+    return {**de_force, **_funciones_posteriores()}
 
 
 def _funciones_pgtap() -> dict[str, str]:
