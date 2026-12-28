@@ -10,8 +10,8 @@ se suma un endpoint:
                                   `contrasena_debil`, el enlace sigue sirviendo). Supabase consume el enlace al
                                   canjearlo: si después rechaza la contraseña, no responde o responde 429, la sesión
                                   canjeada queda
-                                  en la cookie `dash_invitacion` (HttpOnly, firmada, 15 minutos, solo para
-                                  `/auth/invitacion` y atada al `token_hash`) y la persona reintenta sin otro enlace.
+                                  en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, firmada, 15 minutos,
+                                  solo se lee en esta ruta y atada al `token_hash`) y la persona reintenta sin otro enlace.
 
 Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
   - Solo entra quien tiene un negocio (`tenant_id`): sin él, 403 `sin_acceso_dashboard` y sin cookies.

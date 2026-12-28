@@ -29,7 +29,6 @@ _log = logging.getLogger("turnos_sesion.cookies")
 
 # Con el prefijo `__Host-` el navegador exige `Secure`, `Path=/` y ningún `Domain`: las de sesión viven en `/`.
 PREFIJO_HOST = "__Host-"
-RUTA_INVITACION = "/auth/invitacion"
 VIDA_INVITACION_PENDIENTE_SEG = 900
 _METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 _LARGO_MAX_SESION = 128
@@ -94,8 +93,7 @@ class CookiesSesion:
         self.acceso = f"{base}_acceso"
         self.refresco = f"{base}_refresco"
         self.actividad = f"{base}_actividad"
-        # La de la invitación pendiente vive solo en `/auth/invitacion`: `__Host-` exige `Path=/`, va sin prefijo.
-        self.invitacion = f"{prefijo}_invitacion"
+        self.invitacion = f"{base}_invitacion"
         # Clave propia de la cookie de la invitación canjeada: otro contexto, para que una cookie no valga por la otra.
         self._clave_invitacion = hmac.new((clave or "").encode(), b"sesion_invitacion", hashlib.sha256).digest()
         self._con_clave = bool(clave)
@@ -189,8 +187,8 @@ class CookiesSesion:
 
     def poner_invitacion_pendiente(self, respuesta: Response, tokens: TokensSesion, enlace: str) -> bool:
         """Guarda la sesión de una invitación ya canjeada cuya contraseña inicial no se pudo definir, para reintentar
-        sin gastar otro enlace. Cookie HttpOnly, firmada y de vida corta, solo para `/auth/invitacion`. Sin clave de
-        firma no guarda nada y devuelve `False`. Queda atada al `enlace` (el `token_hash` del pedido): solo vale para
+        sin gastar otro enlace. Cookie HttpOnly, firmada y de vida corta, con `Path=/` por el prefijo `__Host-` (el backend solo la lee
+        al aceptar la invitación). Sin clave de firma no guarda nada y devuelve `False`. Queda atada al `enlace` (el `token_hash` del pedido): solo vale para
         reintentar con ese mismo enlace, nunca para el de otra persona en el mismo navegador."""
         if not self._con_clave:
             return False
@@ -211,7 +209,7 @@ class CookiesSesion:
             self.invitacion,
             f"{texto}.{firma}",
             max_age=VIDA_INVITACION_PENDIENTE_SEG,
-            path=RUTA_INVITACION,
+            path="/",
             **self._opciones,
         )
         respuesta.headers["Cache-Control"] = "no-store"
@@ -244,7 +242,7 @@ class CookiesSesion:
         return TokensSesion(acceso, refresco, expira)
 
     def borrar_invitacion_pendiente(self, respuesta: Response) -> None:
-        respuesta.delete_cookie(self.invitacion, path=RUTA_INVITACION, **self._opciones)
+        respuesta.delete_cookie(self.invitacion, path="/", **self._opciones)
 
     def borrar(self, respuesta: Response) -> None:
         respuesta.delete_cookie(self.acceso, path="/", **self._opciones)
