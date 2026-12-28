@@ -86,6 +86,21 @@ def configurar_logging(nivel: int = logging.INFO, stream: IO[str] | None = None)
     # httpx/httpcore escriben la URL completa (token del bot de Telegram) a nivel INFO/DEBUG.
     for nombre in ("httpx", "httpcore"):
         logging.getLogger(nombre).setLevel(logging.WARNING)
+    apagar_registro_de_accesos()
+
+
+def apagar_registro_de_accesos() -> None:
+    """Deja sin salida el access log de uvicorn, aunque el servicio arranque sin `--no-access-log`.
+
+    Ese logger tiene su propio handler, así que el filtro de datos personales del logger raíz no lo alcanza, y escribe
+    la IP del cliente y la ruta con el querystring completo (búsquedas con nombres, emails). Lo llama
+    `configurar_logging`; los servicios que no la usan en sus tests lo llaman directo. Los pedidos se registran con el
+    middleware de cada servicio (método, ruta sin query, estado y duración).
+    """
+    acceso = logging.getLogger("uvicorn.access")
+    acceso.handlers.clear()
+    acceso.propagate = False
+    acceso.disabled = True
 
 
 def log_evento_obligatorio(evento: str, **campos: Any) -> None:

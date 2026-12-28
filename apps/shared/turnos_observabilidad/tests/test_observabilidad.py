@@ -198,3 +198,48 @@ def test_reportar_a_sentry_envia_un_mensaje_con_etiquetas_y_sin_otros_datos():
     assert len(eventos) == 1
     assert eventos[0]["message"] == "falló un aviso" and eventos[0]["level"] == "error"
     assert eventos[0]["tags"] == {"motivo": "http_403", "tenant_id": "t-1"}
+
+
+def test_configurar_logging_deja_sin_salida_el_access_log_de_uvicorn():
+    """El access log de uvicorn escribe IP y ruta con query (nombres, emails) sin pasar por el filtro de PII."""
+    acceso = logging.getLogger("uvicorn.access")
+    salida = io.StringIO()
+    acceso.disabled = False
+    acceso.propagate = True
+    acceso.addHandler(logging.StreamHandler(salida))
+    try:
+        configurar_logging(stream=io.StringIO())
+        acceso.info('%s - "GET /clientes?busqueda=%s HTTP/1.1" 200', "203.0.113.9", "Maria Perez")
+        assert salida.getvalue() == ""
+        assert acceso.disabled is True and acceso.propagate is False and acceso.handlers == []
+    finally:
+        acceso.disabled = False
+        acceso.propagate = True
+
+
+def test_sentry_before_send_quita_el_querystring_del_pedido_y_de_los_breadcrumbs():
+    evento = {
+        "request": {
+            "url": "https://api.test/clientes?busqueda=Zoilo+Perez&q=otro",
+            "query_string": "busqueda=Zoilo+Perez&q=otro",
+            "method": "GET",
+        },
+        "breadcrumbs": {
+            "values": [
+                {
+                    "type": "http",
+                    "data": {"url": "https://api.test/clientes", "http.query": "q=Zoilo+Perez", "http.fragment": "f"},
+                }
+            ]
+        },
+    }
+    salida = sentry_before_send(evento)
+    assert "Zoilo" not in repr(salida)
+    assert "query_string" not in salida["request"]
+    assert salida["request"]["url"] == "https://api.test/clientes" and salida["request"]["method"] == "GET"
+
+
+def test_busqueda_es_un_campo_de_pii_en_claves_y_en_querystrings():
+    assert "busqueda" in PII_CAMPOS
+    assert "Zoilo" not in repr(sentry_before_send({"extra": {"busqueda": "Zoilo Perez"}}))
+    assert "Zoilo" not in repr(sentry_before_send({"message": "GET /clientes?busqueda=Zoilo+Perez 500"}))

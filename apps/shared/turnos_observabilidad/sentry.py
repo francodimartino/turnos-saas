@@ -84,6 +84,30 @@ def _sin_cabeceras_por_nombre(valor: Any, nombres: frozenset[str]) -> Any:
     return valor
 
 
+def _sin_query_del_pedido(evento: dict[str, Any]) -> None:
+    """Quita el querystring del pedido y de las URLs del evento (`request`, breadcrumbs de pedidos HTTP).
+
+    Los filtros por clave no alcanzan: una búsqueda (`?busqueda=<nombre>`, `?q=...`) lleva datos de la persona bajo
+    cualquier nombre de parámetro. La ruta y el método alcanzan para diagnosticar.
+    """
+    pedido = evento.get("request")
+    if isinstance(pedido, dict):
+        pedido.pop("query_string", None)
+        if isinstance(pedido.get("url"), str):
+            pedido["url"] = pedido["url"].split("?", 1)[0].split("#", 1)[0]
+    migas = evento.get("breadcrumbs")
+    migas = migas.get("values") if isinstance(migas, dict) else migas
+    for miga in migas if isinstance(migas, list) else []:
+        datos = miga.get("data") if isinstance(miga, dict) else None
+        if not isinstance(datos, dict):
+            continue
+        datos.pop("http.query", None)
+        datos.pop("http.fragment", None)
+        for clave in ("url", "http.url"):
+            if isinstance(datos.get(clave), str):
+                datos[clave] = datos[clave].split("?", 1)[0].split("#", 1)[0]
+
+
 def sentry_before_send(
     evento: Any,
     hint: Any = None,
@@ -98,6 +122,8 @@ def sentry_before_send(
     se quitan del pedido por nombre. Un evento anidado más allá del límite de recursión se descarta (`None`)."""
     try:
         copia = copy.deepcopy(evento)
+        if isinstance(copia, dict):
+            _sin_query_del_pedido(copia)
         if isinstance(copia, dict) and "request" in copia:
             copia["request"] = _sin_ip_del_cliente(copia["request"])
             if cabecera_secreta:
