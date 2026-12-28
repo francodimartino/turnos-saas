@@ -194,6 +194,16 @@ async def test_invitar_a_un_email_con_cuenta_en_otro_negocio_responde_igual_que_
         assert "ejemplo.invalid" not in r.text
 
 
+async def test_con_cuenta_en_otro_negocio_el_flujo_real_no_escribe_nada_y_responde_201():
+    """Regresión (choque #530/#549): se consulta cuenta_tiene_otro_negocio y no se llega al alta; nunca 409 ni 500."""
+    app, conn = app_staff(cliente_admin=AuthAdminSimulado(), cliente_email=None)
+    _como_owner(conn)
+    conn.alta_ajena = True
+    r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
+    assert r.status_code == 201
+    assert not any("insert into public.tenant_users" in sql for sql, _ in conn.ejecutado)
+
+
 async def test_las_respuestas_exitosas_tardan_lo_mismo_sin_importar_si_el_email_ya_tiene_cuenta(monkeypatch):
     """Un email nuevo espera a la API y uno con cuenta ajena no envía nada: un piso común tapa esa diferencia."""
     piso = 0.4
