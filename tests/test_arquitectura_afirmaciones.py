@@ -69,3 +69,16 @@ def test_los_reintentos_del_enviador_no_se_describen_como_background_tasks():
     assert "enviador_app/bucle.py" in parrafo
     assert "no usan `BackgroundTasks`" in parrafo
     assert not parrafo.startswith("**Ejecución sin bloquear el request**: los reintentos corren como")
+
+
+def test_las_excepciones_nombran_cada_grupo_y_su_mecanismo():
+    parrafo = _parrafo("**Request autenticado del dashboard**")
+    assert "(con `sesion_actual`, no `tx`)" not in parrafo
+    for archivo in ("rutas_turnos.py", "rutas_catalogo.py", "rutas_clientes.py", "rutas_marca.py", "rutas_calendar.py"):
+        assert archivo in parrafo, archivo
+    assert "_transaccional" in parrafo and "COMMIT" in parrafo
+
+
+def test_la_frase_del_enviador_va_despues_de_la_explicacion_del_webhook():
+    parrafo = _parrafo("**Ejecución sin bloquear el request**")
+    assert parrafo.index("Sin esto, el webhook") < parrafo.index("no usan `BackgroundTasks`")

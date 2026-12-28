@@ -158,7 +158,8 @@ definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arran
 | `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 
 El token del bot de Telegram y el `webhook_secret` de cada tenant **no son variables de entorno**: viven cifrados en
-el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su rol.
+el Vault de Supabase (se cargan desde el panel admin; cada uno en su propio secret) y el bot los lee con su rol: el
+`webhook_secret` solo lo puede leer el bot.
 
 ### turnos-dashboard-backend
 
@@ -169,14 +170,15 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `DASHBOARD_CLAVE_HMAC` | Clave (al menos 32 caracteres) con la que se seudonimizan el actor y la IP de los eventos de seguridad: nunca salen en claro. **Obligatoria**: sin ella el servicio no arranca en Render. Generada al azar: `python -c "import secrets; print(secrets.token_hex(32))"`, **distinta en cada servicio**. Cargarla **antes del deploy**. Si se cambia, los seudónimos de antes y de después dejan de poder compararse; nada más se rompe | Generada al azar, en el gestor de contraseñas | Sí |
 | `SUPABASE_JWKS_URL` | Verificación de JWT con claves asimétricas: `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`, o sea `https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1/.well-known/jwks.json` | Se carga en el panel de Render | No (`sync: false`) |
 | `SUPABASE_JWT_SECRET` | Alternativa a `SUPABASE_JWKS_URL` (HS256) si el proyecto no usa claves asimétricas. **Una u otra, nunca las dos**: dejar vacía `SUPABASE_JWKS_URL` (o quitarla del Blueprint) y cargar esta | Supabase > Settings > JWT | Sí |
-| `SUPABASE_JWT_AUDIENCE`, `SUPABASE_JWT_ISSUER` | Opcionales: audiencia (por defecto `authenticated`) y emisor esperado (`https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1`) | No están en el Blueprint; se agregan si se quiere validar el emisor | No |
+| `SUPABASE_JWT_ISSUER` | Emisor esperado del JWT: `<SUPABASE_URL>/auth/v1`, o sea `https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1`. **Obligatoria** en Render (https): sin ella el servicio no arranca, y un token con otro `iss` o sin `iss` da 401 | Se carga en el panel de Render | No (`sync: false`) |
+| `SUPABASE_JWT_AUDIENCE` | Opcional: audiencia esperada (por defecto `authenticated`). Solo se acepta un access token de usuario (`role=authenticated`) | No está en el Blueprint | No |
 | `RESEND_API_KEY` | Clave de Resend con la que se envían los emails de la cuenta del panel (el enlace para confirmar un email nuevo y el aviso al email viejo). **Obligatoria** en Render: sin ella el servicio no arranca. Conviene una clave propia de este servicio | Resend > API Keys | Sí |
 | `EMAIL_REMITENTE` | Remitente: una dirección `@agendemos.ar` (o `Nombre <dirección>`) con el dominio verificado en Resend. **Obligatoria** | **Depende del dominio** | No |
 | `COOKIE_SECURE` | `true` (fija) | Blueprint | No |
 | `COOKIE_SAMESITE` | `strict` (fija); `none` no se admite | Blueprint | No |
 | `COOKIE_REFRESH_MAX_AGE` | Vida de la cookie del refresh token en segundos; opcional (por defecto el máximo de la sesión, 7 días en el dashboard y 8 horas en el admin; un valor mayor se recorta a ese máximo) | No está en el Blueprint | No |
 | `SESION_ACTIVIDAD_CLAVE` | Clave que firma la cookie de actividad de la sesión: al azar, mínimo 32 caracteres, **distinta en cada servicio**. Obligatoria: sin ella el servicio no arranca en Render. Cargarla **antes del deploy** (ver "Duración de las sesiones") | Se genera y se carga en el panel de Render (`sync: false`) | Sí |
-| `CALENDAR_OAUTH_STATE_SECRET` | Clave HMAC que firma el `state` de OAuth (mínimo 16 caracteres). Es de este servicio, que inicia y completa OAuth (firma el `state`, atado al usuario y de un solo uso); el bot y el job de purga no la llevan ni la necesitan | Generada al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Sí |
+| `CALENDAR_OAUTH_STATE_SECRET` | Clave HMAC que firma el `state` de OAuth (mínimo 16 caracteres; en producción, **mínimo 43 caracteres** —32 bytes aleatorios— y sin patrones repetidos: con una más corta el servicio no arranca). Es de este servicio, que inicia y completa OAuth (firma el `state`, atado al usuario y de un solo uso); el bot y el job de purga no la llevan ni la necesitan | Generada al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Sí |
 | `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | Ver "Origen exclusivo de Cloudflare". Obligatorias en producción | Nombre elegido por vos; valor generado al azar (ver esa sección) | El secreto: Sí |
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `DB_STATEMENT_CACHE_SIZE` | Ver "Compartidas" | | |
@@ -504,6 +506,11 @@ Lo que no se resuelve en código y hay que verificar con el sistema real antes d
 con la evidencia (salida del `curl`, captura del panel), no de memoria. Los valores y la configuración de Auth están
 en "Variables de entorno por servicio" y "Supabase Auth".
 
+**Antes de desplegar esta versión (arranque de `dashboard-backend` y `admin-backend`)**
+
+- [ ] `SUPABASE_JWT_ISSUER` cargada a mano en el panel de Render del `dashboard-backend` y del `admin-backend` (`<SUPABASE_URL>/auth/v1`, https; no se sincroniza desde el blueprint). Sin ella los dos servicios no arrancan, y un token con otro `iss` o sin `iss` da 401.
+- [ ] `CALENDAR_OAUTH_STATE_SECRET` del `dashboard-backend` revisada: en producción tiene que tener al menos 43 caracteres y no ser un patrón repetido. Si la actual es más corta (por ejemplo `token_hex(16)`), rotala antes del deploy con `python -c "import secrets; print(secrets.token_urlsafe(32))"`: con una clave más corta el servicio no arranca. Rotarla invalida solo los `state` en vuelo (conexiones de Calendar que se estaban haciendo en ese momento, de 10 minutos de vida).
+
 **Perímetro (Cloudflare, requiere dominio propio)**
 
 - [ ] Turnstile: los tres backends (`dashboard-backend`, `admin-backend`, `web-backend`) tienen cargada `TURNSTILE_SECRET_KEY` (obligatoria: sin ella no arrancan) y cada frontend tiene `VITE_TURNSTILE_SITE_KEY` del mismo widget. El widget de Cloudflare permite el dominio del frontend (el backend rechaza un token generado en otro dominio). Probar el login y el pedido de código en producción.
@@ -736,6 +743,14 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     - La salida (JSON en stdout) trae cantidades y, por negocio, el id, el largo anterior y el motivo del fallo; nunca el
       secreto anterior, el nuevo ni el token del bot.
     - Después, `getWebhookInfo` de cada bot rotado no debe mostrar errores, y un mensaje de prueba al bot debe responder.
+    - **Si `setWebhook` tiene éxito pero falla el `COMMIT` de la rotación** (la conexión se cae justo después de que
+      Telegram aceptó el secreto nuevo): Telegram queda con el secreto nuevo y la base con el viejo, así que el bot
+      responde 401 a cada update de ese negocio hasta que se repita la rotación. El negocio figura como fallido en la
+      salida y el código de salida es 1. Se resuelve volviendo a correr el mismo comando con `--aplicar`: como el
+      secreto guardado sigue siendo el corto, el script lo rota de nuevo (genera otro secreto, lo guarda y llama a
+      `setWebhook` otra vez), y Telegram y la base vuelven a coincidir. Telegram reintenta durante un tiempo
+      las entregas rechazadas, pero las que venzan antes de esa corrida se pierden. Si el comando sigue
+      fallando, revisar la conexión a la base y que el token del bot siga vigente, y verificar con `getWebhookInfo`.
 15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio Starter: bot, web-backend y
     enviador (éste se consulta por su URL de Render, sin dominio propio). Los backends Free no llevan monitor externo
     (ver "Plan Free de Render"). Sentry: el monitor de
@@ -799,6 +814,11 @@ se rota de inmediato sin esperar al calendario.
   Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Un cambio de `purge_tenant_data` y el
   redeploy de `turnos-job-purga` van juntos, en la misma ventana. El enviador se redeploya sin cortar filas: se apaga
   ordenadamente y las filas en curso se devuelven a `pending`.
+  **Token de reclamo del outbox** (migración `20260103005230`): la migración solo agrega funciones y deja las anteriores
+  (`complete_notification_outbox` y `registrar_entrega_outbox`, sin token) con su EXECUTE para el enviador, así que el
+  enviador anterior sigue funcionando entre la migración y su redeploy. Orden: migración, redeploy del enviador y,
+  con el enviador nuevo ya sano, una migración posterior de limpieza que le quite ese EXECUTE al enviador y elimine
+  `registrar_entrega_outbox`. Hasta esa limpieza, el rol `enviador` conserva esas dos vías sin token.
 - **Revertir:** Render > servicio > Events/Deploys > "Rollback" al deploy anterior; Vercel > Deployments > "Promote to
   Production" sobre el anterior. Una migración ya aplicada no se revierte sola: se corrige con otra migración.
 

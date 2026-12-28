@@ -143,6 +143,7 @@ def _fila(**datos):
         "fin": inicio + MEDIA_HORA,
         "pending_expires_at": None,
         "cambio_pendiente": False,
+        "movimientos_cliente": 0,
     }
     fila.update(datos)
     return fila
@@ -170,6 +171,11 @@ BORDES = {
         flujo_bot.TEXTO_NO_MODIFICABLE,
     ),
     "pendiente_vigente": (_fila(status="pending", pending_expires_at=AHORA + timedelta(seconds=1)), None, "ofrecer"),
+    "tope_de_movimientos_del_turno": (
+        _fila(movimientos_cliente=cambios.MAX_MOVIMIENTOS_POR_TURNO),
+        "demasiados_cambios",
+        flujo_bot.TEXTO_DEMASIADOS_CAMBIOS_TURNO,
+    ),
     "cambio_ya_pedido": (_fila(cambio_pendiente=True), "cambio_ya_pendiente", flujo_bot.TEXTO_CAMBIO_YA_PEDIDO),
     "inexistente_o_ajeno": (None, "no_encontrado", flujo_bot.TEXTO_TURNO_NO_DISPONIBLE),
 }

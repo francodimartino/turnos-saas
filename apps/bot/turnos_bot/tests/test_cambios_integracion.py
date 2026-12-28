@@ -795,6 +795,10 @@ async def test_todo_horario_ofrecido_se_acepta_al_confirmar_con_el_mismo_fin(
     ofrecidos = await _ofrecidos(bot, a, "5005", turno)
     assert ofrecidos
     for epoch in ofrecidos:
+        # El tope de movimientos del turno no es lo que se prueba acá: cada vuelta parte de cero movimientos.
+        await db_superuser.execute(
+            "update public.bookings set movimientos_cliente = 0 where tenant_id = $1", a.tenant_id
+        )
         await bot.boton(a, "5005", f"cam:m:{turno}")
         await bot.boton(a, "5005", f"cam:h:{epoch}")
         assert "Listo, moví tu turno" in textos(await bot.boton(a, "5005", "cam:ok")), epoch

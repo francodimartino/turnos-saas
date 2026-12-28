@@ -33,4 +33,4 @@ class IntegracionNoConfigurada(ErrorCredencial):
 
 
 class CredencialInvalida(ErrorCredencial):
-    """El secret de la integración no tiene la forma esperada (`{bot_token, webhook_secret}`)."""
+    """El secret de la integración no tiene la forma esperada (`{bot_token}`)."""

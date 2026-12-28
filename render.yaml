@@ -65,6 +65,8 @@ services:
         sync: false
       - key: SUPABASE_JWKS_URL # <SUPABASE_URL>/auth/v1/.well-known/jwks.json; si el proyecto no usa claves asimétricas, ver docs/deploy.md
         sync: false
+      - key: SUPABASE_JWT_ISSUER # <SUPABASE_URL>/auth/v1: sin él el servicio no arranca en producción; un token de otro emisor se rechaza
+        sync: false
       - key: DASHBOARD_ORIGIN # origen del dashboard-frontend (a completar con el dominio)
         sync: false
       - key: DASHBOARD_CLAVE_HMAC # clave de los seudónimos de los eventos de seguridad (al menos 32 caracteres; docs/deploy.md)
@@ -127,6 +129,8 @@ services:
       - key: SUPABASE_SERVICE_ROLE_KEY # Auth Admin API: invitar al owner de un tenant nuevo
         sync: false
       - key: SUPABASE_JWKS_URL # <SUPABASE_URL>/auth/v1/.well-known/jwks.json
+        sync: false
+      - key: SUPABASE_JWT_ISSUER # <SUPABASE_URL>/auth/v1: sin él el servicio no arranca en producción; un token de otro emisor se rechaza
         sync: false
       - key: ADMIN_ORIGIN # origen del admin-frontend (a completar con el dominio)
         sync: false
