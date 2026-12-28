@@ -37,7 +37,7 @@ insert into definer_esperadas values
   ('tenants_validar_slug'), ('tenants_borrar_slugs_anteriores'), ('resolver_slug_tenant'), ('cambiar_slug_tenant'),
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('encolar_aviso_negocio'),
   ('consultar_entregas_outbox'),
-  ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_registrar_fallo'),
+  ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_reclamo_vigente'), ('calendar_registrar_fallo'),
   ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
@@ -100,7 +100,7 @@ insert into esperado values
   ('calendar_scrub_debe_limpiarse', 'purge_job'),
   ('revoke_user_sessions', 'platform_admin'),
   ('leer_turno_calendar', 'enviador'), ('guardar_evento_calendar', 'enviador'),
-  ('registrar_fallo_calendar', 'enviador'),
+  ('registrar_fallo_calendar', 'enviador'), ('calendar_reclamo_vigente', 'enviador'),
   ('revert_expired_booking_changes', 'scheduler_job'),
   ('unir_end_customers', 'dashboard_service'),
   ('discard_calendar_scrub', 'platform_admin'),

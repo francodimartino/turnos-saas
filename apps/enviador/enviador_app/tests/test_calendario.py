@@ -500,7 +500,8 @@ async def test_dos_instancias_con_la_misma_fila_dejan_un_solo_evento():
     g.demora = 0.02
     a, b = _procesador(m, g), _procesador(m, g)
     salidas = await asyncio.gather(_procesar(a, f), _procesar(b, f))
-    assert [s.tipo for s in salidas] == ["enviada", "enviada"]
+    tipos = [s.tipo for s in salidas]
+    assert "enviada" in tipos and set(tipos) <= {"enviada", "cerrada"}  # la que llega tarde ya no encuentra la fila abierta
     assert g.creados == 1 and list(g.eventos) == [id_evento_de_turno(t["booking_id"])]
     assert t["evento_id"] == id_evento_de_turno(t["booking_id"])
 
@@ -1001,10 +1002,46 @@ async def test_la_nueva_duena_de_la_fila_sincroniza_despues_y_queda_con_su_event
     assert list(g.eventos) == [t["evento_id"]] and "DELETE" not in g.metodos()
 
 
-async def test_una_instancia_con_el_arriendo_vencido_no_cierra_la_fila_ni_deja_el_fallo():
-    f, m, t, g, proc = _escenario(estado="cancelled", intentos=MAX_INTENTOS)
-    g.errores = [500]
-    m.reclamo_de_fila[f["id"]] = MAX_INTENTOS + 1
+async def test_si_la_nueva_duena_ya_cerro_la_fila_la_vencida_no_borra_su_evento():
+    f, m, t, g, proc = _escenario(intentos=1)
+    m.reclamo_de_fila[f["id"]] = 2
+    nueva = {**dict(f), "attempts": 2}
+
+    async def la_nueva_duena_sincroniza_y_cierra():
+        assert (await _procesar(proc, nueva)).tipo == "enviada"
+
+    m.antes_de_guardar.append(la_nueva_duena_sincroniza_y_cierra)  # entre el POST de la vencida y su guardado
     salida = await _procesar(proc, f)
-    assert salida.tipo == "cerrada"  # no se contó como fallo registrado: la fila ya es de otra instancia
-    assert m.fallos_calendario == [] and m.cierres == []
+    assert salida.tipo == "cerrada"
+    assert f["id"] in m.filas_cerradas
+    assert "DELETE" not in g.metodos()
+    assert list(g.eventos) == [id_evento_de_turno(t["booking_id"])] and t["evento_id"] == id_evento_de_turno(t["booking_id"])
+
+
+async def test_si_no_se_puede_comprobar_el_reclamo_la_instancia_no_toca_google():
+    f, m, t, g, proc = _escenario(intentos=1)
+    m.reclamo_de_fila[f["id"]] = 2
+    m.falla_reclamo_vigente = RuntimeError("base caída")
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and "DELETE" not in g.metodos() and m.cierres == []
+
+
+async def test_con_el_reclamo_perdido_y_el_turno_ya_cancelado_se_retira_el_evento_que_creo_esta_pasada():
+    f, m, t, g, proc = _escenario(intentos=1)
+
+    async def cancelan_y_otra_instancia_reclama():
+        t["estado"] = "cancelled"  # la nueva dueña ya lo borró; el POST atrasado de esta pasada lo volvió a crear
+        m.reclamo_de_fila[f["id"]] = 2
+
+    m.antes_de_guardar.append(cancelan_y_otra_instancia_reclama)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and m.cierres == [] and m.fallos_calendario == []
+    assert g.metodos() == ["POST", "DELETE"] and g.eventos == {}  # sin huérfano con el nombre de la persona
+
+
+async def test_una_instancia_vencida_con_un_fallo_transitorio_no_reprograma_la_fila_de_otra():
+    f, m, t, g, proc = _escenario(intentos=1)
+    g.errores = [503]
+    m.reclamo_de_fila[f["id"]] = 2
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and m.cierres == [] and m.fallos_calendario == []

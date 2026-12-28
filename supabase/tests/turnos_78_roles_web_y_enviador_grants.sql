@@ -96,6 +96,7 @@ insert into fn_esperado values
   ('enviador', ('public.leer_turno_calendar(uuid)'::regprocedure)::text),
   ('enviador', ('public.guardar_evento_calendar(uuid, integer, text, text)'::regprocedure)::text),
   ('enviador', ('public.registrar_fallo_calendar(uuid, integer, text, text, boolean)'::regprocedure)::text),
+  ('enviador', ('public.calendar_reclamo_vigente(uuid, integer)'::regprocedure)::text),
   ('enviador', ('public.find_integration(text, uuid)'::regprocedure)::text),
   ('enviador', ('public.get_integration_secret(uuid)'::regprocedure)::text),
   ('enviador',

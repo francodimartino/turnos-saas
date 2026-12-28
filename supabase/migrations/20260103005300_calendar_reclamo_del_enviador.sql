@@ -14,6 +14,9 @@
 --
 -- 1) guardar_evento_calendar(p_outbox_id, p_reclamo, p_evento_id, p_evento_previo)
 -- 2) registrar_fallo_calendar(p_outbox_id, p_reclamo, p_motivo, p_evento_id, p_inferir_evento)
+-- 3) calendar_reclamo_vigente(p_outbox_id, p_reclamo): `true` si la fila sigue `pending` con ese `attempts`. Es la señal
+--    explícita con la que el enviador distingue "perdí el reclamo" de "el turno cambió de id" cuando `guardar_evento_calendar`
+--    devuelve `false`: no lo infiere del estado del turno.
 --
 -- Solo las ejecuta el enviador, así que no hay otro llamador que adaptar. Los cuerpos son los de la migración
 -- 20260103004580 con el token en el `where`; las firmas cambian, por eso se borran y se recrean. EXECUTE solo para
@@ -120,3 +123,35 @@ $$;
 revoke all on function public.registrar_fallo_calendar(uuid, integer, text, text, boolean)
   from public, anon, authenticated, service_role;
 grant execute on function public.registrar_fallo_calendar(uuid, integer, text, text, boolean) to enviador;
+
+create function public.calendar_reclamo_vigente(p_outbox_id uuid, p_reclamo integer)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+begin
+  if v_ctx is null then
+    raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
+  end if;
+  if p_reclamo is null or p_reclamo < 0 then
+    raise exception 'reclamo invalido' using errcode = 'invalid_parameter_value';
+  end if;
+  return exists (
+    select 1
+      from public.notification_outbox o
+     where o.id = p_outbox_id
+       and o.tenant_id = v_ctx
+       and o.status = 'pending'
+       and o.attempts = p_reclamo
+       and o.destino = 'negocio'
+       and o.template = 'sincronizacion_calendar'
+  );
+end
+$$;
+
+revoke all on function public.calendar_reclamo_vigente(uuid, integer) from public, anon, authenticated, service_role;
+grant execute on function public.calendar_reclamo_vigente(uuid, integer) to enviador;

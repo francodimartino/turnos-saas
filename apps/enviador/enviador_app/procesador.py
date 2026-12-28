@@ -582,10 +582,29 @@ class ProcesadorOutbox:
             extra={"tenant_id": str(fila["tenant_id"]), "outbox_id": str(fila["id"]), "motivo": fallo.motivo},
         )
         if not fallo.permanente and fila["attempts"] < self._max_intentos:
+            if not await self._reclamo_vigente(fila):
+                # `complete_notification_outbox` no recibe el token del reclamo: reprogramar una fila que otra instancia
+                # reclamó pisaría su arriendo. Se la deja a la nueva dueña.
+                return SalidaFila("cerrada", "reclamo_perdido", [canal])
             cerrada = await self._cerrar(fila, "pending", fallo.motivo, self._espera_calendario(fila["attempts"]))
             return SalidaFila("reprogramada" if cerrada else "cerrada", fallo.motivo, [canal])
         cerrada = await self._cerrar_calendario_fallida(fila, fallo.motivo, fallo.evento_a_limpiar)
         return SalidaFila("fallo" if cerrada else "cerrada", fallo.motivo, [canal])
+
+    async def _reclamo_vigente(self, fila: Any) -> bool:
+        """Si la fila sigue siendo de esta instancia (`calendar_reclamo_vigente`). Si no se puede saber, `True`: se sigue
+        como antes de consultar."""
+        try:
+            async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
+                return bool(
+                    await asyncio.wait_for(
+                        conn.fetchval("select public.calendar_reclamo_vigente($1, $2)", fila["id"], fila["attempts"]),
+                        self._plazo_registro,
+                    )
+                )
+        except Exception as error:  # noqa: BLE001 - sin poder consultarlo se mantiene el comportamiento de siempre
+            log.warning("calendario_reclamo_sin_consultar", extra={"error": type(error).__name__})
+            return True
 
     async def _cerrar_calendario_fallida(
         self, fila: Any, motivo: str, evento: str | None, *, inferir_evento: bool = False

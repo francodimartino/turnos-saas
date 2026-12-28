@@ -8,7 +8,7 @@
 --   3. con un reclamo del futuro, nulo o negativo no escriben (los dos últimos son parámetros inválidos);
 --   4. las versiones viejas (sin el token) ya no existen y EXECUTE es solo del enviador.
 begin;
-select plan(24);
+select plan(28);
 
 do $$
 declare
@@ -153,6 +153,20 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-00000112000
 select is(pg_temp.como('enviador', '',
   $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000001120012', 2, 'error_red')$$),
   'err 42501', 'sin contexto de tenant falla');  -- 24
+
+-- calendar_reclamo_vigente: la señal explícita del reclamo ---------------------------------------------------------
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
+  $$select public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 2)$$),
+  'true', 'con el reclamo vigente de una fila pending es true');  -- 25
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
+  $$select public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 1)$$),
+  'false', 'con un reclamo viejo es false');  -- 26
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
+  $$select public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)$$),
+  'false', 'una fila que ya se cerró no tiene reclamo vigente');  -- 27
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120002',
+  $$select public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 2)$$),
+  'false', 'con el contexto de otro negocio es false');  -- 28
 
 select * from finish();
 rollback;
