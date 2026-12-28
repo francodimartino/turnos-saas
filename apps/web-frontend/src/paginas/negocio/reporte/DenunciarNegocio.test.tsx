@@ -258,12 +258,13 @@ describe("Reportar este negocio: errores del servidor y de la red", () => {
 
 describe("Reportar este negocio: Turnstile", () => {
   function activarTurnstile() {
-    const o: { callback: ((t: string) => void) | null } = { callback: null };
+    const o: { callback: ((t: string) => void) | null; action: string | null } = { callback: null, action: null };
     vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
     const reset = vi.fn();
     window.turnstile = {
-      render: vi.fn((_c: HTMLElement, opciones: { callback: (t: string) => void }) => {
+      render: vi.fn((_c: HTMLElement, opciones: { callback: (t: string) => void; action: string }) => {
         o.callback = opciones.callback;
+        o.action = opciones.action;
         return "w1";
       }),
       reset,
@@ -279,6 +280,7 @@ describe("Reportar este negocio: Turnstile", () => {
     await elegir("Spam");
     expect(enviar()).toBeDisabled();
     await waitFor(() => expect(o.callback).not.toBeNull());
+    expect(o.action).toBe("denunciar");
     o.callback!("token-1");
     await waitFor(() => expect(enviar()).toBeEnabled());
     await userEvent.click(enviar());

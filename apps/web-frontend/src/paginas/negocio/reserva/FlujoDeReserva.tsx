@@ -404,7 +404,7 @@ function DatosConVerificacion({
   onEnviar: (token: string | null) => Promise<ResultadoDeEnvio>;
   cambiar: ReactNode;
 }) {
-  const turnstile = useTurnstile();
+  const turnstile = useTurnstile("pedir_codigo");
   const enviar = async () => {
     if (turnstile.activo && turnstile.token === null) return;
     // El token se gasta al llegar al servidor: una validación local fallida lo conserva, y solo un intento rechazado pide uno nuevo.

@@ -5,7 +5,7 @@ import secrets
 import pytest
 
 from turnos_observabilidad import sentry_before_send
-from turnos_observabilidad.pii import MARCA_FILTRADO, PII_CAMPOS, es_clave_credencial
+from turnos_observabilidad.pii import PII_CAMPOS, es_clave_credencial
 
 SECCIONES = ["request", "user", "extra", "breadcrumbs", "contexts", "exception"]
 
@@ -42,7 +42,7 @@ def test_cada_campo_de_la_lista_se_limpia_en_todas_las_secciones(clave):
     assert salida["user"] == {"id": "u1"}
     assert salida["request"]["headers"] == {"Accept": "json"}
     assert salida["contexts"]["app"] == {"nombre_app": "x"}
-    assert MARCA_FILTRADO in salida["request"]["query_string"]
+    assert "query_string" not in salida["request"]  # el querystring entero se quita, no solo las claves conocidas
 
 
 def test_el_evento_original_no_se_modifica():
