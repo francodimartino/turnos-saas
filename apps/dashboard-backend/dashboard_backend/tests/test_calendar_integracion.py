@@ -163,6 +163,16 @@ async def _auditoria(db, tenant):
     return [(f["action"], json.loads(f["metadata"] or "{}")) for f in filas]
 
 
+async def _auditoria_con_actor(db, tenant):
+    """(acción, actor_id, metadata) de las filas de Calendar; cada operación es su propia transacción."""
+    filas = await db.fetch(
+        "select action, actor_id, metadata::text as metadata from public.audit_log "
+        "where tenant_id = $1 and action like '%google_calendar' order by created_at, id",
+        tenant,
+    )
+    return [(f["action"], f["actor_id"], json.loads(f["metadata"] or "{}")) for f in filas]
+
+
 # --- el profesional conecta el suyo, de punta a punta ------------------------------------------------------------
 
 
@@ -205,6 +215,11 @@ async def test_el_profesional_conecta_su_calendario_y_solo_se_guarda_el_refresh_
     assert _resultado(r) == "ok"
     otra = await _integraciones(db_superuser, pa1)
     assert [f["id"] for f in otra] == [filas[0]["id"]] and otra[0]["secret_id"] == filas[0]["secret_id"]
+    prof = escenario["auth"]["profesional"]
+    assert await _auditoria_con_actor(db_superuser, escenario["a"]) == [
+        ("connect_google_calendar", prof, {"professional_id": str(pa1)}),
+        ("connect_google_calendar", prof, {"professional_id": str(pa1)}),
+    ]
 
 
 async def test_quien_no_es_el_profesional_ni_gestiona_staff_no_conecta_a_otro(dashboard, escenario, db_superuser):
@@ -254,7 +269,34 @@ async def test_el_gestor_no_conecta_ni_reemplaza_el_calendario_de_otro_y_el_owne
     r = await http(app).delete(f"/profesionales/{pa2}/calendar", headers=_h(escenario, "gestor"))
     assert r.status_code == 200 and r.json()["habia_conexion"] is True, r.text
     assert await _integraciones(db_superuser, pa2) == []
-    assert "disconnect_google_calendar" in [a for a, _ in await _auditoria(db_superuser, escenario["a"])]
+    assert await _auditoria_con_actor(db_superuser, escenario["a"]) == [
+        ("connect_google_calendar", escenario["auth"]["owner"], {"professional_id": str(pa2)}),
+        ("disconnect_google_calendar", escenario["auth"]["gestor"], {"professional_id": str(pa2)}),
+    ]
+
+
+async def test_el_owner_reemplaza_la_conexion_de_otro_profesional_y_queda_auditado_con_cada_actor(
+    dashboard, escenario, db_superuser
+):
+    app, google = _app(dashboard)
+    pa1 = escenario["prof"]["pa1"]
+    auth = escenario["auth"]
+    assert _resultado(await _volver_de_google(app, google, escenario, "profesional", escenario["a"], pa1)) == "ok"
+    antes = await _integraciones(db_superuser, pa1)
+    assert len(antes) == 1
+
+    assert _resultado(await _volver_de_google(app, google, escenario, "owner", escenario["a"], pa1)) == "ok"
+    despues = await _integraciones(db_superuser, pa1)
+    assert [f["id"] for f in despues] == [antes[0]["id"]]
+
+    r = await http(app).delete(f"/profesionales/{pa1}/calendar", headers=_h(escenario, "gestor"))
+    assert r.status_code == 200 and r.json()["habia_conexion"] is True, r.text
+    metadata = {"professional_id": str(pa1)}
+    assert await _auditoria_con_actor(db_superuser, escenario["a"]) == [
+        ("connect_google_calendar", auth["profesional"], metadata),
+        ("connect_google_calendar", auth["owner"], metadata),
+        ("disconnect_google_calendar", auth["gestor"], metadata),
+    ]
 
 
 # --- desconectar -------------------------------------------------------------------------------------------------
@@ -542,5 +584,5 @@ async def test_la_conexion_queda_auditada_con_quien_la_hizo_y_solo_ids(dashboard
         "where tenant_id = $1 and action = 'connect_google_calendar'",
         escenario["a"],
     )
-    assert fila["actor_id"] is not None
+    assert fila["actor_id"] == escenario["auth"]["profesional"]
     assert json.loads(fila["metadata"]) == {"professional_id": str(pa1)}

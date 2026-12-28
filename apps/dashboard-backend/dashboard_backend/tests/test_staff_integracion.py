@@ -226,8 +226,12 @@ async def test_gestor_reactiva_a_quien_dio_de_baja_el_owner_y_vuelve_sin_permiso
     assert r.status_code == 200 and r.json()["is_active"] is True, r.text
     assert await _permisos(db_superuser, lectura) == []
     audit = await _auditoria(db_superuser, escenario["a"])
-    assert [a[0] for a in audit] == ["staff_deactivated", "staff_permissions_changed", "staff_reactivated"]
-    assert audit[1][2] == lectura and audit[1][3] == {"agregados": [], "quitados": ["view_bookings"]}
+    # Las dos últimas filas nacen en la misma transacción (mismo created_at): no se asume su orden relativo.
+    assert sorted(a[0] for a in audit) == ["staff_deactivated", "staff_permissions_changed", "staff_reactivated"]
+    assert audit[0][0] == "staff_deactivated"
+    permisos = [a for a in audit if a[0] == "staff_permissions_changed"]
+    assert len(permisos) == 1
+    assert permisos[0][2] == lectura and permisos[0][3] == {"agregados": [], "quitados": ["view_bookings"]}
 
 
 async def test_el_owner_reactiva_y_la_persona_conserva_sus_permisos_en_la_base(dashboard, escenario, db_superuser):
