@@ -109,7 +109,8 @@ async def test_cien_pedidos_concurrentes_con_secreto_incorrecto_sobre_una_clave_
     )
     assert {r.status_code for r in respuestas} == {401}
     assert _resoluciones(pool) == 1
-    assert pool.eventos.count("leer_secret") <= INTENTOS_SECRETO_POR_CLAVE
+    lecturas = pool.eventos.count("leer_secret_webhook")  # el secreto del webhook; "leer_secret" es el token del bot
+    assert 1 <= lecturas <= INTENTOS_SECRETO_POR_CLAVE
 
 
 # --- Claves inexistentes: caché y tope de resoluciones ----------------------------------------
@@ -146,7 +147,8 @@ async def test_secretos_incorrectos_contra_una_clave_conocida_hacen_pocas_consul
     cliente = montar(pool)
     codigos = {(await cliente.post(RUTA, json=update(), headers={CABECERA: _secreto()})).status_code for _ in range(60)}
     assert codigos == {401}
-    assert pool.eventos.count("leer_secret") <= INTENTOS_SECRETO_POR_CLAVE + 1  # el primero va con la resolución
+    lecturas = pool.eventos.count("leer_secret_webhook")  # "leer_secret" es el token: con secreto malo nunca se lee
+    assert 1 <= lecturas <= INTENTOS_SECRETO_POR_CLAVE + 1  # el primero va con la resolución
     assert _resoluciones(pool) == 1
 
 
@@ -160,7 +162,9 @@ async def test_el_secreto_correcto_sigue_pasando_aunque_atacan_con_secretos_malo
         r = await cliente.post(RUTA, json=update(numero), headers={CABECERA: datos_bot[1]})
         assert r.status_code == 200
     assert _resoluciones(pool) == 1  # la clave quedó en la caché desde el primer update legítimo
-    assert pool.eventos.count("leer_secret") <= 4 + INTENTOS_SECRETO_POR_CLAVE + 1
+    # Una lectura por cada update legítimo (4) más, como mucho, los intentos que el tope deja pasar a los inventados.
+    assert pool.eventos.count("leer_secret_webhook") <= 4 + INTENTOS_SECRETO_POR_CLAVE
+    assert pool.eventos.count("leer_secret") == 4  # el token solo se lee con el secreto correcto
 
 
 async def test_tras_rotar_el_secreto_el_nuevo_se_acepta(pool, datos_bot):

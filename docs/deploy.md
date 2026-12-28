@@ -159,8 +159,8 @@ Antes de activarla, confirmar las redes vigentes en la documentación de Telegra
 directo a `bot.onrender.com` recibe 403 por la cabecera de origen, igual que en los otros tres servicios.
 
 El bot responde 401 (con el mismo cuerpo) tanto a un `webhook_key` que no existe como a un secreto ausente o incorrecto, y
-503 con `Retry-After` si hay una ráfaga de claves nuevas que agota su presupuesto de consultas; Telegram reintenta esos
-updates más tarde.
+también cuando una ráfaga de claves nuevas agota su presupuesto de consultas (siempre 401, sin `Retry-After`, para que
+no se distinga una clave válida de una inexistente); Telegram reintenta cualquier respuesta que no sea 2xx.
 
 Local: `scripts/local.py` escribe `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1`, que desactiva la verificación; con `RENDER`
 definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arranque. Nunca se carga en Render.

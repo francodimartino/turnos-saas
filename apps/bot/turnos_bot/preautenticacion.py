@@ -63,7 +63,8 @@ Resolucion = tuple[uuid.UUID, uuid.UUID]  # (tenant_id, integration_id)
 
 
 class PresupuestoAgotado(Exception):
-    """No quedan resoluciones en el presupuesto de esta clase de claves: el pedido recibe 503 y se reintenta."""
+    """No quedan resoluciones en el presupuesto de esta clase de claves: el pedido recibe el mismo 401 que una clave
+    inexistente."""
 
 
 class Accion(Enum):
