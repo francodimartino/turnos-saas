@@ -922,6 +922,48 @@
         "title": "NotificacionConProblema",
         "type": "object"
       },
+      "OwnerOut": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "nombre": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nombre"
+          },
+          "tiene_cuenta": {
+            "title": "Tiene Cuenta",
+            "type": "boolean"
+          },
+          "usuario_id": {
+            "title": "Usuario Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "usuario_id",
+          "nombre",
+          "email",
+          "tiene_cuenta"
+        ],
+        "title": "OwnerOut",
+        "type": "object"
+      },
       "PackOut": {
         "properties": {
           "created_at": {
@@ -3230,6 +3272,53 @@
           }
         },
         "summary": "Reset Totp Owner",
+        "tags": [
+          "panel"
+        ]
+      }
+    },
+    "/tenants/{tenant_id}/owners": {
+      "get": {
+        "operationId": "owners_tenants__tenant_id__owners_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OwnerOut"
+                  },
+                  "title": "Response Owners Tenants  Tenant Id  Owners Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Owners",
         "tags": [
           "panel"
         ]
