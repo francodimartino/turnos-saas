@@ -96,7 +96,7 @@ async def test_login_pone_cookies_fuera_del_body_y_audita():
         r = await c.post("/auth/login", json={"email": "a@b.com", "password": "x"})
     assert r.status_code == 200
     assert r.json() == {"siguiente_paso": "enrolar_mfa", "expira_en": 3600}
-    assert "acc-123" not in r.text and "t_acceso" in r.headers["set-cookie"]
+    assert "acc-123" not in r.text and "__Host-t_acceso" in r.headers["set-cookie"]
     assert auditoria == [("auth_login_succeeded", USUARIO, {"siguiente_paso": "enrolar_mfa"})]
 
 
@@ -146,7 +146,7 @@ async def test_logout_con_el_jwks_caido_tambien_revoca_el_refresh():
     app, cliente, verificador, _ = _app()
     verificador.jwks_caido = True
     async with _http(app) as c:
-        r = await c.post("/auth/logout", headers={"cookie": "t_acceso=abc; t_refresco=ref-viejo"})
+        r = await c.post("/auth/logout", headers={"cookie": "__Host-t_acceso=abc; __Host-t_refresco=ref-viejo"})
     assert r.status_code == 204
     # No se pudo verificar el access: no se sabe si servía, así que el refresh se canjea y se cierra igual.
     assert cliente.cerradas == ["abc", "acc-nuevo"] and cliente.refrescados == ["ref-viejo"]
@@ -155,7 +155,7 @@ async def test_logout_con_el_jwks_caido_tambien_revoca_el_refresh():
 async def test_logout_con_un_access_valido_no_canjea_el_refresh():
     app, cliente, _, _ = _app()
     async with _http(app) as c:
-        await c.post("/auth/logout", headers={"cookie": "t_acceso=abc; t_refresco=ref-viejo"})
+        await c.post("/auth/logout", headers={"cookie": "__Host-t_acceso=abc; __Host-t_refresco=ref-viejo"})
     assert cliente.cerradas == ["abc"] and cliente.refrescados == []
 
 
@@ -163,7 +163,7 @@ async def test_si_supabase_no_pudo_cerrar_con_el_access_el_logout_prueba_con_el_
     app, cliente, _, _ = _app()
     cliente.logout_falla = True
     async with _http(app) as c:
-        r = await c.post("/auth/logout", headers={"cookie": "t_acceso=abc; t_refresco=ref-viejo"})
+        r = await c.post("/auth/logout", headers={"cookie": "__Host-t_acceso=abc; __Host-t_refresco=ref-viejo"})
     # El POST /logout falló (500, 429 o red): el refresh puede seguir vivo, así que se canjea y se cierra con él.
     assert r.status_code == 204
     assert cliente.cerradas == ["abc", "acc-nuevo"] and cliente.refrescados == ["ref-viejo"]
