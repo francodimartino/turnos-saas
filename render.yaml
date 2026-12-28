@@ -18,12 +18,12 @@ services:
     plan: starter # siempre encendido: Telegram necesita respuesta inmediata en el webhook
     region: virginia
     autoDeploy: false
-    buildCommand: pip install -r requirements.lock && pip install --no-deps .
-    startCommand: uvicorn turnos_bot.main:app --no-server-header --host 0.0.0.0 --port $PORT
+    buildCommand: pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .
+    startCommand: uvicorn turnos_bot.main:app --no-server-header --no-access-log --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.8
+        value: 3.12.16
       - key: BOT_DATABASE_URL # rol bot_service
         sync: false
       - key: BOT_CLAVE_HMAC # clave de los seudónimos de los eventos de seguridad (al menos 32 caracteres; docs/deploy.md)
@@ -47,12 +47,12 @@ services:
     plan: free # se duerme tras 15 min sin tráfico; pasar a starter si molesta en el piloto
     region: virginia
     autoDeploy: false
-    buildCommand: pip install -r requirements.lock && pip install --no-deps .
-    startCommand: uvicorn dashboard_backend.main:crear_app_desde_entorno --factory --no-server-header --host 0.0.0.0 --port $PORT
+    buildCommand: pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .
+    startCommand: uvicorn dashboard_backend.main:crear_app_desde_entorno --factory --no-server-header --no-access-log --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.8
+        value: 3.12.16
       - key: DASHBOARD_DATABASE_URL # rol dashboard_service
         sync: false
       - key: DB_STATEMENT_CACHE_SIZE # pooler en modo transacción
@@ -64,6 +64,8 @@ services:
       - key: SUPABASE_SERVICE_ROLE_KEY # invitar al staff (Auth Admin API) y subir/borrar el logo en Storage
         sync: false
       - key: SUPABASE_JWKS_URL # <SUPABASE_URL>/auth/v1/.well-known/jwks.json; si el proyecto no usa claves asimétricas, ver docs/deploy.md
+        sync: false
+      - key: SUPABASE_JWT_ISSUER # <SUPABASE_URL>/auth/v1: sin él el servicio no arranca en producción; un token de otro emisor se rechaza
         sync: false
       - key: DASHBOARD_ORIGIN # origen del dashboard-frontend (a completar con el dominio)
         sync: false
@@ -108,12 +110,12 @@ services:
     plan: free
     region: virginia
     autoDeploy: false
-    buildCommand: pip install -r requirements.lock && pip install --no-deps .
-    startCommand: uvicorn admin_backend.main:crear_app_desde_entorno --factory --no-server-header --host 0.0.0.0 --port $PORT
+    buildCommand: pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .
+    startCommand: uvicorn admin_backend.main:crear_app_desde_entorno --factory --no-server-header --no-access-log --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.8
+        value: 3.12.16
       - key: ADMIN_DATABASE_URL # rol platform_admin
         sync: false
       - key: ADMIN_READONLY_DATABASE_URL # rol platform_admin_readonly
@@ -127,6 +129,8 @@ services:
       - key: SUPABASE_SERVICE_ROLE_KEY # Auth Admin API: invitar al owner de un tenant nuevo
         sync: false
       - key: SUPABASE_JWKS_URL # <SUPABASE_URL>/auth/v1/.well-known/jwks.json
+        sync: false
+      - key: SUPABASE_JWT_ISSUER # <SUPABASE_URL>/auth/v1: sin él el servicio no arranca en producción; un token de otro emisor se rechaza
         sync: false
       - key: ADMIN_ORIGIN # origen del admin-frontend (a completar con el dominio)
         sync: false
@@ -158,12 +162,12 @@ services:
     plan: starter
     region: virginia
     autoDeploy: false
-    buildCommand: pip install -r requirements.lock && pip install --no-deps .
+    buildCommand: pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .
     startCommand: uvicorn web_backend.main:crear_app_desde_entorno --factory --no-server-header --no-access-log --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.8
+        value: 3.12.16
       - key: WEB_DATABASE_URL # rol web_reservas
         sync: false
       - key: DB_STATEMENT_CACHE_SIZE # pooler en modo transacción
@@ -200,12 +204,12 @@ services:
     region: virginia
     autoDeploy: false
     maxShutdownDelaySeconds: 60
-    buildCommand: pip install -r requirements.lock && pip install --no-deps .
-    startCommand: uvicorn enviador_app.main:crear_app_desde_entorno --factory --no-server-header --host 0.0.0.0 --port $PORT
+    buildCommand: pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .
+    startCommand: uvicorn enviador_app.main:crear_app_desde_entorno --factory --no-server-header --no-access-log --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.8
+        value: 3.12.16
       - key: ENVIADOR_DATABASE_URL # rol enviador
         sync: false
       - key: RESEND_API_KEY
@@ -234,11 +238,11 @@ services:
     region: virginia
     autoDeploy: false
     schedule: "0 6 * * *"
-    buildCommand: pip install -r requirements.lock && pip install --no-deps .
+    buildCommand: pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .
     startCommand: python -m jobs_purga
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.8
+        value: 3.12.16
       - key: PURGE_DATABASE_URL # rol purge_job
         sync: false
       - key: PURGA_CRON
@@ -268,11 +272,11 @@ services:
     region: virginia
     autoDeploy: false
     schedule: "*/15 * * * *"
-    buildCommand: pip install -r requirements.lock && pip install --no-deps .
+    buildCommand: pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .
     startCommand: python -m jobs_vencimiento
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.8
+        value: 3.12.16
       - key: SCHEDULER_DATABASE_URL # rol scheduler_job
         sync: false
       - key: VENCIMIENTO_CRON # monitor de cron de Sentry: igual al schedule

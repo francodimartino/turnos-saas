@@ -16,12 +16,12 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from platform_notifications import BACKOFF_POR_DEFECTO
 from platform_tenancy import crear_pool
 from turnos_email import ClienteEmail
-from turnos_http import cuerpo_salud
+from turnos_http import crear_guardia, cuerpo_salud
 from turnos_observabilidad import configurar_logging, iniciar_sentry, reportar_a_sentry
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, transporte_seguro_para
 
@@ -30,6 +30,10 @@ from enviador_app.config import ROL, SERVICIO, TIMEOUT_TELEGRAM_SEG, Config
 from enviador_app.procesador import ProcesadorOutbox
 
 TIMEOUT_HEALTH_SEG = 3.0
+
+# Denegar por defecto (ARCHITECTURE.md §5.4.3.2): el enviador solo expone `/health`; cualquier otra ruta responde 401.
+RUTAS_PUBLICAS = frozenset({("GET", "/health")})
+_guardia = crear_guardia(publicas=RUTAS_PUBLICAS)
 # Cuánto puede llevar fallando el reclamo del outbox antes de que `/health` responda 503 (un corte breve de la base no
 # da falsa alarma; uno sostenido sí, aunque la conexión de `/health` responda).
 GRACIA_RECLAMO_SEG = 60.0
@@ -136,7 +140,14 @@ def crear_app(
                 await app.state.pool.close()
             app.state.pool = None
 
-    app = FastAPI(title=SERVICIO, lifespan=ciclo_de_vida, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title=SERVICIO,
+        lifespan=ciclo_de_vida,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        dependencies=[Depends(_guardia)],
+    )
     app.state.pool = pool
     app.add_middleware(MiddlewareHeadersSeguridad)
 

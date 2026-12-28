@@ -7,6 +7,7 @@ commit con un archivo por caso y UN escaneo por grupo; cada caso afirma sobre su
 salida. Todo subprocess lleva timeout explicito.
 """
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -52,14 +53,23 @@ def _entorno(repo: Path) -> dict[str, str]:
     return env
 
 
-def _git(cwd: Path, *args: str) -> str:
+def _git(cwd: Path, *args: str, timeout: int = TIMEOUT) -> str:
     cwd = _guardia(cwd)
     return run_git(
-        "-C", str(cwd), "-c", "user.email=t@t", "-c", "user.name=t", *args, cwd=cwd, env=_entorno(cwd)
+        "-C",
+        str(cwd),
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "user.name=t",
+        *args,
+        cwd=cwd,
+        env=_entorno(cwd),
+        timeout=timeout,
     ).stdout.strip()
 
 
-def _escanear(repo: Path, rango: str) -> subprocess.CompletedProcess:
+def _escanear(repo: Path, rango: str, timeout: int = TIMEOUT) -> subprocess.CompletedProcess:
     # ruta relativa al cwd del repo temporal: bash de Git for Windows no entiende "C:\..." sin escapar
     return subprocess.run(
         [BASH, SCRIPT.as_posix(), rango],
@@ -69,7 +79,7 @@ def _escanear(repo: Path, rango: str) -> subprocess.CompletedProcess:
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=TIMEOUT,
+        timeout=timeout,
     )
 
 
@@ -104,6 +114,9 @@ def _valores() -> dict[str, str]:
         "Sentry": "https://" + h32 + "@o123.ingest.sentry.io/456",
         "sb_secret": "sb" + "_secret_" + a + "abcdef",
         "sbp": "sb" + "p_" + h32 + "01234567",
+        "Resend": "r" + "e_" + "AbCdEfGh1234" + "_" + "x" * 20,
+        "age": "AGE-SECRET" + "-KEY-1" + "Q" * 58,
+        "Turnstile": "0x4" + "AAAAAAA" + "abcdefghij0123456789_-XYZ",
     }
 
 
@@ -116,6 +129,9 @@ NOMBRES = {
     "Sentry": "DSN de Sentry",
     "sb_secret": "secret key de Supabase (sb_secret)",
     "sbp": "access token de Supabase (sbp)",
+    "Resend": "API key de Resend",
+    "age": "clave privada de age",
+    "Turnstile": "secret key de Turnstile",
 }
 
 # Claves con forma de clave real aunque contengan [<{$] pasada la zona de la clave.
@@ -190,7 +206,11 @@ def test_no_marca_valores_locales_conocidos(negativos, indice):
 
 
 def test_el_contenido_actual_del_repo_pasa_limpio(tmp_path):
-    """Un rango que agrega todo el arbol versionado en un repo temporal sale con codigo 0."""
+    """Un rango que agrega todo el arbol versionado en un repo temporal sale con codigo 0.
+
+    Recorre el arbol completo: con la maquina cargada puede pasar de los 120 s comunes, asi que
+    tiene un timeout propio (600 s por defecto, configurable con ESCANER_TIMEOUT_ARBOL_SEG)."""
+    timeout = int(os.environ.get("ESCANER_TIMEOUT_ARBOL_SEG", "600"))
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "vacio")
     base = _git(tmp_path, "rev-parse", "HEAD")
@@ -202,9 +222,9 @@ def test_el_contenido_actual_del_repo_pasa_limpio(tmp_path):
         destino = tmp_path / rel
         destino.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(origen, destino)
-    _git(tmp_path, "add", "-A")
-    _git(tmp_path, "commit", "-qm", "arbol")
-    r = _escanear(tmp_path, f"{base}...HEAD")
+    _git(tmp_path, "add", "-A", timeout=timeout)
+    _git(tmp_path, "commit", "-qm", "arbol", timeout=timeout)
+    r = _escanear(tmp_path, f"{base}...HEAD", timeout=timeout)
     assert r.returncode == 0, r.stdout + r.stderr
 
 
