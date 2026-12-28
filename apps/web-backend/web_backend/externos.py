@@ -42,10 +42,10 @@ class EnvioNoDisponible(Exception):
     """El proveedor de email no aceptó el mensaje o no respondió."""
 
 
-async def verificar_captcha(turnstile: Any, token: str | None, ip: str) -> None:
-    """Pasa si el captcha es válido (o está apagado en desarrollo local); si no, levanta el error que corresponde."""
+async def verificar_captcha(turnstile: Any, token: str | None, ip: str, accion: str) -> None:
+    """Pasa si el captcha de `accion` es válido (o está apagado en desarrollo); si no, levanta el error."""
     try:
-        valido = await asyncio.wait_for(turnstile.verificar(token, ip), TIMEOUT_CAPTCHA_SEG)
+        valido = await asyncio.wait_for(turnstile.verificar(token, ip, accion), TIMEOUT_CAPTCHA_SEG)
     except (TurnstileNoDisponible, asyncio.TimeoutError):  # noqa: UP041 - en 3.10 no es el mismo tipo que TimeoutError
         _log.warning("captcha_no_disponible")
         raise CaptchaNoDisponible from None

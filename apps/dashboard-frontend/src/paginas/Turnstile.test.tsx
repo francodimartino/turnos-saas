@@ -82,7 +82,7 @@ describe("Turnstile en el login", () => {
     await usuario.type(screen.getByLabelText("Contraseña"), "secreta123");
     expect(screen.getByTestId("turnstile")).toBeInTheDocument();
     await waitFor(() => expect(renderFalso).toHaveBeenCalledTimes(1));
-    expect(renderFalso.mock.calls[0]?.[1]).toMatchObject({ sitekey: "1x00000000000000000000AA" });
+    expect(renderFalso.mock.calls[0]?.[1]).toMatchObject({ sitekey: "1x00000000000000000000AA", action: "login" });
     expect(screen.getByRole("button", { name: "Ingresar" })).toBeDisabled();
 
     await resolverDesafio("tok-123");
@@ -141,6 +141,16 @@ describe("Turnstile en aceptar invitación", () => {
       token_hash: "abc",
       password: "claveLarga1",
     });
+  });
+
+  it("la invitación declara la action aceptar_invitacion", async () => {
+    activarWidget();
+    const usuario = userEvent.setup();
+    instalarBackend({ "GET /auth/sesion": [SIN_SESION], "POST /auth/invitacion/aceptar": [OK] });
+    montar("/invitacion?token_hash=abc");
+    await completar(usuario);
+    await waitFor(() => expect(renderFalso).toHaveBeenCalledTimes(1));
+    expect(renderFalso.mock.calls[0]?.[1]).toMatchObject({ action: "aceptar_invitacion" });
   });
 
   it("con site key bloquea el envío hasta tener token y lo manda", async () => {
