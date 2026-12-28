@@ -45,6 +45,7 @@ MODULOS_DE_DOMINIO_CONVERTIDOS = {
     "apps/dashboard-backend/dashboard_backend/esquemas_turnos.py",
     "apps/dashboard-backend/dashboard_backend/gestion_clientes.py",
     "apps/dashboard-backend/dashboard_backend/gestion_turnos.py",
+    "apps/dashboard-backend/dashboard_backend/idempotencia.py",
     "apps/dashboard-backend/dashboard_backend/settings_local.py",
     "apps/dashboard-backend/dashboard_backend/staff.py",
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ErrorApi, registrarAlPerderSesion, solicitar } from "./cliente";
+import { ErrorApi, registrarAlPerderSesion, reiniciarEstadoDeRefresh, solicitar } from "./cliente";
 import { instalarBackend, SIN_SESION } from "../test/falsoBackend";
 
 const OK = { cuerpo: { dato: 1 } };
@@ -138,5 +138,30 @@ describe("solicitar: renovación ante 401", () => {
     const backend = instalarBackend({ [`${metodo} ${ruta}`]: [SIN_SESION], "POST /auth/refrescar": [{}] });
     await expect(solicitar(ruta, { metodo })).rejects.toMatchObject({ estado: 401 });
     expect(backend.cuantas("POST /auth/refrescar")).toBe(0);
+  });
+});
+
+describe("solicitar: cabeceras extra", () => {
+  it("las manda junto al tipo de contenido y las conserva al reintentar tras renovar la sesión", async () => {
+    const envios: Array<Headers> = [];
+    const original = globalThis.fetch;
+    let intento = 0;
+    globalThis.fetch = (async (entrada: RequestInfo | URL, init?: RequestInit) => {
+      if (String(entrada).endsWith("/auth/refrescar")) return new Response("{}", { status: 200 });
+      envios.push(new Headers(init?.headers));
+      intento += 1;
+      return intento === 1 ? new Response("{}", { status: 401 }) : new Response('{"ok":true}', { status: 200 });
+    }) as typeof fetch;
+    try {
+      await solicitar("/a", { metodo: "POST", cuerpo: { x: 1 }, cabeceras: { "Idempotency-Key": "k-1" } });
+    } finally {
+      globalThis.fetch = original;
+      reiniciarEstadoDeRefresh();
+    }
+    expect(envios).toHaveLength(2);
+    for (const h of envios) {
+      expect(h.get("Idempotency-Key")).toBe("k-1");
+      expect(h.get("Content-Type")).toBe("application/json");
+    }
   });
 });
