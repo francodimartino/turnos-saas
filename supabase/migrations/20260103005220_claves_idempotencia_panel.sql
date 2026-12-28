@@ -8,8 +8,8 @@
 --
 -- Tabla `claves_idempotencia_panel`:
 --   * una fila por clave: negocio, usuario de Auth del panel que la usó (`auth_user_id`, el de la sesión), la clave (un UUID en minúsculas), la operación
---     (`pack`, `turno`, `servicio`, `profesional`, `cliente` o `invitacion`), la huella del pedido (SHA-256 en
---     hexadecimal: no permite volver a los datos) y, cuando el alta terminó, el estado HTTP y la respuesta JSON.
+--     (`pack`, `turno`, `servicio`, `profesional`, `cliente` o `invitacion`), la huella del pedido (HMAC-SHA256 en
+--     hexadecimal con un secreto del servicio que la base no ve: no permite volver a los datos) y, cuando el alta terminó, el estado HTTP y la respuesta JSON.
 --   * la clave primaria es (negocio, usuario de Auth, clave): la misma clave de otra persona del negocio no se mezcla. No hay clave foránea a
 --     `tenant_users`: la sesión conoce el id de Auth, no el de la fila de staff, y la retención de 24 horas y la purga del
 --     negocio ya limpian la tabla.
@@ -31,8 +31,9 @@
 --
 -- Retención: 24 horas desde la creación. Cada alta con clave borra las vencidas de su negocio (el servicio ejecuta
 -- `delete ... where tenant_id = $1 and created_at < now() - interval '24 hours'`), y la clave vencida nunca cuenta
--- porque se borra antes de reclamarla. Como la poda corre cuando el negocio da un alta, en un negocio sin altas durante
--- días las filas quedan sin contar para nada hasta la próxima alta o la purga del negocio.
+-- porque se borra antes de reclamarla. Además, la poda global que corre el job de vencimiento (migración
+-- 20260103005230) borra las vencidas de todos los negocios, haya o no altas. Anonimizar o unir fichas borra las claves
+-- cuya respuesta menciona a la persona (el servicio, en la misma transacción), y la purga del negocio las borra todas.
 --
 -- No es destructiva: crea una tabla, una función y un disparador. No toca datos existentes.
 --

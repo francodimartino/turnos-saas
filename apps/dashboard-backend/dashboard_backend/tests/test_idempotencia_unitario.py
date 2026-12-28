@@ -7,6 +7,8 @@ cliente, turno manual y la carrera de dos pedidos) y `test_staff_integracion.py`
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import uuid
 from types import SimpleNamespace
@@ -17,12 +19,13 @@ from platform_auth import ErrorInvitacion
 from dashboard_backend import catalogo_profesionales as cp
 from dashboard_backend import catalogo_servicios as cs
 from dashboard_backend import idempotencia as idem
+from dashboard_backend.app import crear_app
 from dashboard_backend.esquemas_turnos import AltaTurno
-from dashboard_backend.tests.soporte import ORIGEN, ConnFalsa, PoolFalso, app_de_prueba, http, token
+from dashboard_backend.tests.soporte import ORIGEN, ConnFalsa, PoolFalso, app_de_prueba, config_prueba, http, token
 from dashboard_backend.tests.soporte_clientes import ConnClientes, app_clientes
 from dashboard_backend.tests.soporte_idempotencia import ClavesEnMemoria
 from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, ConnStaff, app_staff
-from dashboard_backend.tests.soporte_turnos import INICIO, CalendarioSimulado, ConnTurnos, app_turnos
+from dashboard_backend.tests.soporte_turnos import INICIO, CalendarioSimulado, ConnTurnos, app_turnos, fila_turno
 
 TENANT = uuid.uuid4()
 STAFF = uuid.uuid4()
@@ -525,7 +528,7 @@ async def test_la_respuesta_completa_del_turno_reemplaza_a_la_provisional():
     primera = await primera
     assert primera.status_code == 201, primera.text
     assert primera.json()["calendario"]["estado"] != "no_aplica"
-    # lo guardado ahora es la respuesta completa, y es lo que devuelve la repetición
+    # al terminar, lo guardado es la respuesta completa, y es lo que devuelve la repetición
     guardada = conn.claves[(TENANT, STAFF, CLAVE)]
     assert guardada["estado_http"] == 201
     assert json.loads(guardada["respuesta"]) == primera.json()
@@ -556,11 +559,20 @@ async def test_un_segundo_pedido_con_el_turno_creado_y_la_respuesta_sin_guardar_
     assert len([a for a in conn.auditoria if a[0] == "booking_created"]) == 1
 
 
-async def test_una_respuesta_provisional_abandonada_repite_el_turno_ya_creado_sin_crear_otro():
+def _turno_con_provisional_abandonada(evento):
+    """Una app con un alta de turno cuyo proceso murió tras el COMMIT: provisional guardada hace más de la espera."""
     conn = ConnTurnosIdem()
     app, conn, calendario, _ = app_turnos(conn=conn)
     _alta_turno(conn)
     cuerpo = _cuerpo_turno()
+    turno_id = uuid.uuid4()
+    conn.detalle = fila_turno(
+        TENANT,
+        id=turno_id,
+        status="confirmed",
+        google_calendar_event_id=evento,
+        end_customer_id=uuid.UUID(cuerpo["end_customer_id"]),
+    )
     pedido = AltaTurno(**cuerpo).model_dump(mode="json", exclude_unset=True)
     conn.sembrar_clave(
         TENANT,
@@ -569,20 +581,136 @@ async def test_una_respuesta_provisional_abandonada_repite_el_turno_ya_creado_si
         operacion="turno",
         huella=idem.huella_del_pedido(CLAVE, idem.OPERACION_TURNO, pedido),
         estado_http=idem.ESTADO_PROVISIONAL,
-        respuesta={"id": "t1"},
+        respuesta={"id": str(turno_id), "calendario": {"estado": "no_aplica"}, "aviso": "no_aplica"},
         edad=1,
     )
-    reciente = await http(app).post("/turnos", json=cuerpo, headers=_h())
-    assert reciente.status_code == 409 and reciente.json()["detail"]["codigo"] == "pedido_en_curso"
-    conn.claves[(TENANT, STAFF, CLAVE)]["segundos"] = idem.ESPERA_EN_CURSO_SEGUNDOS + 1
-    abandonada = await http(app).post("/turnos", json=cuerpo, headers=_h())
-    assert (abandonada.status_code, abandonada.json()) == (201, {"id": "t1"})
-    assert abandonada.headers["Idempotent-Replayed"] == "true"
+    return app, conn, calendario, cuerpo, turno_id
+
+
+async def test_una_provisional_reciente_nunca_se_devuelve_ni_crea_otro_turno():
+    app, conn, _, cuerpo, _ = _turno_con_provisional_abandonada("evt-1")
+    r = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "pedido_en_curso"
+    assert "Idempotent-Replayed" not in r.headers
+    assert conn.claves[(TENANT, STAFF, CLAVE)]["estado_http"] == idem.ESTADO_PROVISIONAL
     assert len(conn.turnos_insertados) == 0
 
 
+async def test_una_provisional_abandonada_se_reconstruye_con_el_estado_real_de_calendar_y_se_guarda_completa():
+    app, conn, calendario, cuerpo, turno_id = _turno_con_provisional_abandonada("evt-1")
+    conn.claves[(TENANT, STAFF, CLAVE)]["segundos"] = idem.ESPERA_EN_CURSO_SEGUNDOS + 1
+    r = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert r.status_code == 201, r.text
+    assert r.headers["Idempotent-Replayed"] == "true"
+    assert r.json()["id"] == str(turno_id)
+    assert r.json()["google_calendar_event_id"] == "evt-1"
+    assert r.json()["calendario"] == {"estado": "creado"}  # el evento consta en la base: Calendar sí se sincronizó
+    assert r.json()["aviso"] == "no_aplica"  # el alta manual nunca avisa
+    assert len(conn.turnos_insertados) == 0 and not calendario.llamadas
+    guardada = conn.claves[(TENANT, STAFF, CLAVE)]
+    assert guardada["estado_http"] == 201 and json.loads(guardada["respuesta"]) == r.json()
+    otra = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert otra.json() == r.json()
+
+
+async def test_una_provisional_abandonada_sin_dato_de_calendar_en_la_base_sigue_siendo_pedido_en_curso():
+    app, conn, _, cuerpo, _ = _turno_con_provisional_abandonada(None)
+    conn.claves[(TENANT, STAFF, CLAVE)]["segundos"] = idem.ESPERA_EN_CURSO_SEGUNDOS + 1
+    r = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "pedido_en_curso"
+    assert "Idempotent-Replayed" not in r.headers
+    assert conn.claves[(TENANT, STAFF, CLAVE)]["estado_http"] == idem.ESTADO_PROVISIONAL
+    assert len(conn.turnos_insertados) == 0
+
+
+async def test_una_provisional_abandonada_de_un_turno_borrado_sigue_siendo_pedido_en_curso():
+    app, conn, _, cuerpo, _ = _turno_con_provisional_abandonada("evt-1")
+    conn.detalle = None
+    conn.claves[(TENANT, STAFF, CLAVE)]["segundos"] = idem.ESPERA_EN_CURSO_SEGUNDOS + 1
+    r = await http(app).post("/turnos", json=cuerpo, headers=_h())
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "pedido_en_curso"
+
+
+# --- la huella ------------------------------------------------------------------------------------------------------
+
+
+def test_la_huella_es_un_hmac_con_el_secreto_del_servidor_y_no_un_hash_que_se_pueda_probar():
+    pedido = {"name": "Ana", "phone": "+5491155500101"}
+    sin_sal = hashlib.sha256(
+        "\x00".join((CLAVE, "cliente", json.dumps(pedido, sort_keys=True, separators=(",", ":")))).encode()
+    ).hexdigest()
+    try:
+        idem.configurar_secreto("a" * 32)
+        con_a = idem.huella_del_pedido(CLAVE, "cliente", pedido)
+        idem.configurar_secreto("b" * 32)
+        con_b = idem.huella_del_pedido(CLAVE, "cliente", pedido)
+        idem.configurar_secreto("a" * 32)
+        assert idem.huella_del_pedido(CLAVE, "cliente", pedido) == con_a  # determinista con el mismo secreto
+        assert con_a != con_b  # otro secreto, otra huella
+        assert sin_sal not in (con_a, con_b)  # quien conozca la clave y el pedido no la reproduce sin el secreto
+        assert len(con_a) == 64 and int(con_a, 16) >= 0
+        esperado = hmac.new(
+            b"a" * 32,
+            f"{CLAVE}\x00cliente\x00{json.dumps(pedido, sort_keys=True, separators=(',', ':'))}".encode(),
+            hashlib.sha256,
+        )
+        assert con_a == esperado.hexdigest()
+    finally:
+        idem.configurar_secreto("clave-de-prueba-" + "0" * 16)
+
+
+def test_la_app_fija_el_secreto_de_las_huellas_con_la_clave_hmac_de_su_configuracion(monkeypatch):
+    fijados = []
+    monkeypatch.setattr("dashboard_backend.app.configurar_secreto_idempotencia", fijados.append)
+    config = config_prueba()
+    crear_app(config, verificador=None, pool=PoolFalso(), cliente_auth=None, configurar_observabilidad=False)
+    assert fijados == [config.clave_hmac]
+
+
+# --- la persona anonimizada o unida no queda en las respuestas guardadas ----------------------------------------------
+
+
+def _sembrar_respuesta(conn, clave, operacion, respuesta, tenant=TENANT):
+    conn.sembrar_clave(tenant, STAFF, clave, operacion=operacion, huella="0" * 64, respuesta=respuesta, estado_http=201)
+
+
+@pytest.mark.parametrize("campo", ["id", "end_customer_id"])
+async def test_anonimizar_una_ficha_borra_las_claves_cuya_respuesta_la_menciona(campo):
+    conn = ConnClientesIdem()
+    app, _, _ = app_clientes(pool=_pool_con(conn))
+    persona, otra = uuid.uuid4(), uuid.uuid4()
+    conn.clientes[persona] = conn._fila(id=persona, tenant_id=TENANT, phone="+5491155500102", name="Ana")
+    c1, c2, c3 = (str(uuid.uuid4()) for _ in range(3))
+    _sembrar_respuesta(conn, c1, "cliente", {campo: str(persona), "name": "Ana", "phone": "+5491155500101"})
+    _sembrar_respuesta(conn, c2, "cliente", {campo: str(otra), "name": "Beto"})
+    _sembrar_respuesta(conn, c3, "cliente", {campo: str(persona)}, tenant=uuid.uuid4())  # otro negocio: no se toca
+    r = await http(app).post(f"/clientes/{persona}/anonimizar", headers=_h_owner(clave=None))
+    assert r.status_code == 200, r.text
+    assert (TENANT, STAFF, c1) not in conn.claves
+    assert (TENANT, STAFF, c2) in conn.claves
+    assert any(k[2] == c3 for k in conn.claves)
+    assert any(s == idem.SQL_PODAR for s, _ in conn.ejecutado)  # y de paso poda las vencidas del negocio
+
+
+async def test_unir_fichas_borra_las_claves_que_mencionan_a_cualquiera_de_las_dos():
+    conn = ConnClientesIdem()
+    app, _, _ = app_clientes(pool=_pool_con(conn))
+    principal, absorbida, otra = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    conn.clientes[principal] = conn._fila(id=principal, tenant_id=TENANT, phone="+5491155500102", name="Ana")
+    conn.clientes[absorbida] = conn._fila(id=absorbida, tenant_id=TENANT, phone="+5491155500103", name="Ana B")
+    claves = [str(uuid.uuid4()) for _ in range(3)]
+    _sembrar_respuesta(conn, claves[0], "turno", {"end_customer_id": str(principal), "customer_name": "Ana"})
+    _sembrar_respuesta(conn, claves[1], "pack", {"end_customer_id": str(absorbida)})
+    _sembrar_respuesta(conn, claves[2], "pack", {"end_customer_id": str(otra)})
+    r = await http(app).post(
+        f"/clientes/{principal}/unir", json={"absorber_id": str(absorbida)}, headers=_h_owner(clave=None)
+    )
+    assert r.status_code == 200, r.text
+    assert [k[2] for k in conn.claves] == [claves[2]]
+
+
 async def test_la_clave_se_guarda_con_el_usuario_de_auth_de_la_sesion():
-    # La FK vieja a tenant_users(id) hacía fallar toda alta: la sesión trae el id de Auth, no el de la fila de staff.
+    # La sesión trae el id de Auth, no el de la fila de staff: la clave se guarda con ese.
     app, conn = _app_packs()
     await http(app).post("/packs", json=_pack(), headers=_h(usuario=STAFF))
     assert list(conn.claves) == [(TENANT, STAFF, CLAVE)]

@@ -925,6 +925,61 @@ async def test_dos_altas_de_cliente_con_la_misma_clave_crean_un_cliente(dashboar
     assert (await _guardada(db_superuser, a["tenant"], clave))["operacion"] == "cliente"
 
 
+async def test_anonimizar_la_ficha_borra_las_claves_que_guardan_sus_datos_y_deja_las_de_otras(
+    dashboard, db_superuser, escenario
+):
+    a = escenario["a"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    de_ana, de_otra = str(uuid.uuid4()), str(uuid.uuid4())
+    ana = await http(app).post(
+        "/clientes", json={"phone": "+5491155507001", "name": "Ana Idem"}, headers=_con_clave(escenario, de_ana)
+    )
+    otra = await http(app).post(
+        "/clientes", json={"phone": "+5491155507002", "name": "Otra Idem"}, headers=_con_clave(escenario, de_otra)
+    )
+    assert (ana.status_code, otra.status_code) == (201, 201), (ana.text, otra.text)
+    assert await _guardada(db_superuser, a["tenant"], de_ana) is not None
+    r = await http(app).post(f"/clientes/{ana.json()['id']}/anonimizar", headers=_h(escenario, "owner"))
+    assert r.status_code == 200, r.text
+    assert await _guardada(db_superuser, a["tenant"], de_ana) is None  # su nombre y teléfono ya no están en la base
+    assert await _guardada(db_superuser, a["tenant"], de_otra) is not None
+
+
+async def test_la_poda_global_borra_las_claves_vencidas_de_todos_los_negocios_sin_nuevas_altas(
+    dashboard, db_superuser, escenario
+):
+    a, b = escenario["a"], escenario["b"]
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    vencida, vigente = str(uuid.uuid4()), str(uuid.uuid4())
+    for clave in (vencida, vigente):
+        pack = {"end_customer_id": str(a["cliente"]), "service_id": str(a["servicio"]), "total_sessions": 2}
+        r = await http(app).post("/packs", json=pack, headers=_con_clave(escenario, clave))
+        assert r.status_code == 201, r.text
+    await db_superuser.execute(
+        "update public.claves_idempotencia_panel set created_at = now() - interval '25 hours' "
+        "where tenant_id = $1 and clave = $2",
+        a["tenant"],
+        vencida,
+    )
+    await db_superuser.execute(
+        "insert into public.claves_idempotencia_panel (tenant_id, auth_user_id, clave, operacion, huella, created_at) "
+        "values ($1, $2, $3, 'pack', $4, now() - interval '30 hours')",
+        b["tenant"],
+        escenario["usuarios"]["b_owner"],
+        str(uuid.uuid4()),
+        "0" * 64,
+    )
+    await db_superuser.execute("select * from public.podar_datos_web_vencidos()")
+    assert await _guardada(db_superuser, a["tenant"], vencida) is None
+    assert await _guardada(db_superuser, a["tenant"], vigente) is not None
+    assert (
+        await _contar(
+            db_superuser, "select count(*) from public.claves_idempotencia_panel where tenant_id = $1", b["tenant"]
+        )
+        == 0
+    )
+
+
 async def test_dos_altas_de_turno_manual_con_la_misma_clave_crean_un_turno_y_repiten_la_respuesta_completa(
     dashboard, db_superuser, escenario
 ):

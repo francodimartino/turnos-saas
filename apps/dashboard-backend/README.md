@@ -306,8 +306,13 @@ cada persona del negocio (`tenant_id`, `auth_user_id`, `clave`) y vive 24 horas 
   aviso): con el turno ya creado guarda una respuesta PROVISIONAL (estado 202, sin Calendar ni aviso) y al terminar la
   reemplaza por la completa (201). La provisional nunca se devuelve como repetición: mientras es reciente el segundo pedido
   recibe 409 `pedido_en_curso` (reintentable) y nunca se crea un segundo turno; ya terminado, la repetición devuelve la
-  respuesta completa de la primera vez. Si el proceso murió después del COMMIT, pasados 120 s la repetición devuelve el
-  turno ya creado con lo que había (`calendario` y `aviso` en `no_aplica`).
+  respuesta completa de la primera vez. Si el proceso murió después del COMMIT, pasados 120 s la repetición reconstruye la
+  respuesta real desde el turno ya creado (el evento de Calendar que conste en la base, `calendario` `creado`; el alta
+  manual nunca avisa), la guarda como completa y la devuelve; si en la base no consta qué pasó con Calendar sigue siendo
+  409 `pedido_en_curso`.
+- La respuesta guardada lleva datos de la persona atendida (nombre, teléfono, email): anonimizar o unir fichas borra las
+  claves que la mencionan, la poda global del job de vencimiento (`podar_datos_web_vencidos`) borra las vencidas de todos
+  los negocios y la huella del pedido es un HMAC-SHA256 con `DASHBOARD_CLAVE_HMAC`.
 - La lógica (reglas, SQL, errores propios `ClaveReutilizada` y `PedidoEnCurso`) vive en `idempotencia.py`, sin FastAPI;
   `idempotencia_http.py` es el adaptador (cabecera, respuesta repetida y traducción de los errores).
 - La invitación espera a la Auth Admin API, así que no cabe en una transacción: toma la clave en una transacción corta

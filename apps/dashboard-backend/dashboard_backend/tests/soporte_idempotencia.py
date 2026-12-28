@@ -51,6 +51,22 @@ class ClavesEnMemoria:
         if sql == idem.SQL_PODAR:
             self.ejecutado.append((sql, args))
             return None
+        if sql == idem.SQL_COMPLETAR_ABANDONADA:
+            self.ejecutado.append((sql, args))
+            fila = self.claves.get(tuple(args[:3]))
+            if fila is not None and fila["estado_http"] == idem.ESTADO_PROVISIONAL:
+                fila["estado_http"], fila["respuesta"] = args[3], args[4]
+            return None
+        if sql == idem.SQL_OLVIDAR_PERSONAS:
+            self.ejecutado.append((sql, args))
+            tenant, personas = args
+            for clave in [
+                k
+                for k, f in self.claves.items()
+                if k[0] == tenant and f["respuesta"] is not None and any(p in f["respuesta"] for p in personas)
+            ]:
+                del self.claves[clave]
+            return None
         return await super().execute(sql, *args)
 
     async def fetchrow(self, sql, *args):

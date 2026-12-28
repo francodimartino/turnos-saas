@@ -69,6 +69,7 @@ from dashboard_backend.errores_db import (
     es_conflicto_de_concurrencia,
     es_falla_del_servicio,
 )
+from dashboard_backend.idempotencia import configurar_secreto as configurar_secreto_idempotencia
 from dashboard_backend.idempotencia_http import instalar as instalar_idempotencia
 from dashboard_backend.rutas_auth import router as router_auth
 from dashboard_backend.rutas_auth import servicios_auth
@@ -159,6 +160,7 @@ def crear_app(
     configurar_observabilidad: bool = True,
 ) -> FastAPI:
     configurar_clave_eventos(config.clave_hmac)
+    configurar_secreto_idempotencia(config.clave_hmac)
     if configurar_observabilidad:
         configurar_logging()
         iniciar_sentry(config.sentry_dsn, SERVICIO, cabecera_secreta=config.origen.para_sentry)

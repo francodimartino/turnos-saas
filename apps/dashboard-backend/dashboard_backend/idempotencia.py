@@ -20,23 +20,27 @@ Dos formas de usarla, con la misma tabla (`claves_idempotencia_panel`):
     token (`toma`) y solo esa toma puede guardar o soltar la clave.
 
 Respuesta provisional (el turno manual): el turno se crea en la transacción y la etapa posterior al COMMIT (Calendar,
-avisos) espera a la red. Con el turno ya creado se guarda una respuesta PROVISIONAL
-(`ESTADO_PROVISIONAL`) y, al terminar,
-se la reemplaza por la completa. Una provisional nunca se devuelve como repetición: mientras es reciente (el primer
-pedido sigue trabajando) la repetición es `PedidoEnCurso`, y jamás se crea un segundo turno. Si pasan
-`ESPERA_EN_CURSO_SEGUNDOS` sin que se complete (el proceso murió después del COMMIT), la repetición devuelve el turno ya
-creado con lo que había (sin Calendar ni aviso de esa vez): sigue sin crearse un segundo turno.
+avisos) espera a la red. Con el turno ya creado se guarda una respuesta PROVISIONAL (`ESTADO_PROVISIONAL`) y, al
+terminar, se la reemplaza por la completa. Una provisional nunca se devuelve como repetición: mientras es
+reciente (el primer pedido sigue trabajando) la repetición es `PedidoEnCurso`, y jamás se crea un segundo turno. Si
+pasan `ESPERA_EN_CURSO_SEGUNDOS` sin que se complete (el proceso murió después del COMMIT), quien repite reconstruye
+la respuesta real a partir del turno ya creado y de lo que consta en la base (`reconstruir`), la guarda como completa
+y la devuelve; si no se puede reconstruir, sigue siendo `PedidoEnCurso`.
 
 Retención: la base conserva la clave y la respuesta `VENTANA_HORAS` horas; cada alta con clave borra las vencidas de su
-negocio y la purga del negocio las borra todas. La huella del pedido es un SHA-256 salado con la propia clave: no
-permite volver a los datos.
+negocio, la poda global del job de vencimiento las de todos, anonimizar o unir fichas borra las que mencionan a la
+persona (`olvidar_personas`) y la purga del negocio las borra todas. La huella del pedido es un HMAC-SHA256 con un
+secreto del servidor que la base no ve (`configurar_secreto`): sin ese secreto no permite volver a los datos ni
+comprobar una conjetura sobre ellos.
 """
 
 import hashlib
+import hmac
 import json
 import logging
+import secrets
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -44,10 +48,20 @@ from pydantic import TypeAdapter
 
 _log = logging.getLogger("dashboard_backend.idempotencia")
 
+# Secreto de las huellas. La app lo fija al arrancar (`configurar_secreto`); mientras tanto, uno al azar del proceso.
+_secreto = secrets.token_bytes(32)
+
+
+def configurar_secreto(secreto: str) -> None:
+    """Fija el secreto del servidor con el que se calcula la huella de cada pedido (HMAC-SHA256)."""
+    global _secreto  # noqa: PLW0603 - un único secreto por proceso, igual que la clave de los eventos de seguridad
+    _secreto = secreto.encode()
+
+
 VENTANA_HORAS = 24
 ESPERA_EN_CURSO_SEGUNDOS = 120
 ESTADO_PROVISIONAL = 202  # una respuesta guardada con este estado todavía no es la definitiva: no es una repetición
-ESTADO_ALTA = 201  # el estado con que se repite una provisional abandonada (solo las altas guardan provisionales)
+ESTADO_ALTA = 201  # el estado de la respuesta completa de un alta con respuesta provisional
 
 OPERACION_PACK = "pack"
 OPERACION_TURNO = "turno"
@@ -79,6 +93,15 @@ update public.claves_idempotencia_panel set estado_http = $4, respuesta = $5::js
 SQL_LIBERAR = """
 delete from public.claves_idempotencia_panel
  where tenant_id = $1 and auth_user_id = $2 and clave = $3 and toma = $4 and respuesta is null
+"""
+SQL_COMPLETAR_ABANDONADA = """
+update public.claves_idempotencia_panel set estado_http = $4, respuesta = $5::jsonb
+ where tenant_id = $1 and auth_user_id = $2 and clave = $3 and estado_http = 202
+"""
+SQL_OLVIDAR_PERSONAS = """
+delete from public.claves_idempotencia_panel c
+ where c.tenant_id = $1 and c.respuesta is not null
+   and exists (select 1 from unnest($2::text[]) p(id) where position(p.id in c.respuesta::text) > 0)
 """
 SQL_RETOMAR = """
 update public.claves_idempotencia_panel set created_at = now(), toma = $4
@@ -125,9 +148,10 @@ class PedidoEnCurso(ErrorIdempotencia):
 
 
 def huella_del_pedido(clave: str, operacion: str, pedido: Any) -> str:
-    """Identifica el contenido de un pedido: SHA-256 de la clave, la operación y el pedido en JSON canónico."""
+    """Identifica el contenido de un pedido: HMAC-SHA256, con el secreto del servidor, de la clave, la operación y el
+    pedido en JSON canónico."""
     cuerpo = json.dumps(pedido, sort_keys=True, ensure_ascii=True, separators=(",", ":"), default=str)
-    return hashlib.sha256("\x00".join((clave, operacion, cuerpo)).encode()).hexdigest()
+    return hmac.new(_secreto, "\x00".join((clave, operacion, cuerpo)).encode(), hashlib.sha256).hexdigest()
 
 
 def serializar(modelo: Any, resultado: Any) -> Any:
@@ -140,15 +164,26 @@ def _como_texto(valor: Any) -> Any:
     return json.loads(valor) if isinstance(valor, (str, bytes)) else valor
 
 
+Reconstructor = Callable[[Any], Awaitable[Any | None]]
+
+
 async def reclamar(
-    conn: Any, sesion: Any, clave: str, operacion: str, huella: str, *, retomar: bool = False
+    conn: Any,
+    sesion: Any,
+    clave: str,
+    operacion: str,
+    huella: str,
+    *,
+    retomar: bool = False,
+    reconstruir: Reconstructor | None = None,
 ) -> RespuestaGuardada | uuid.UUID:
     """Toma la clave en la transacción de `conn`. Nueva: devuelve la `toma` (un token de esta toma, que `guardar` y
     `liberar` exigen: un pedido que otro retomó no pisa ni borra la clave del nuevo) y el alta sigue. Repetida con el
-    mismo pedido: su respuesta definitiva. Con otro pedido: `ClaveReutilizada`. Sin respuesta, o con una provisional
-    reciente: `PedidoEnCurso`, salvo con `retomar` si no hay respuesta y lleva más de
-    `ESPERA_EN_CURSO_SEGUNDOS` (se toma
-    de nuevo con otra `toma`). Una provisional vieja se repite con lo que tenía (el alta ya está hecha)."""
+    mismo pedido: su respuesta definitiva. Con otro pedido: `ClaveReutilizada`. Sin respuesta: `PedidoEnCurso`, salvo
+    con `retomar` si lleva más de `ESPERA_EN_CURSO_SEGUNDOS` (se toma de nuevo con otra `toma`). Con una respuesta
+    provisional: `PedidoEnCurso` mientras es reciente; pasado ese tiempo el alta ya está hecha y `reconstruir`
+    (recibe la provisional) arma la respuesta real, que se guarda como completa y se devuelve; sin `reconstruir`, o
+    si devuelve `None`, sigue siendo `PedidoEnCurso`. Nunca se devuelve una provisional."""
     tenant, usuario = sesion.tenant_id, sesion.user_id
     toma = uuid.uuid4()
     await conn.execute(SQL_PODAR, tenant)
@@ -165,9 +200,15 @@ async def reclamar(
                 return toma
             raise PedidoEnCurso
         if previa["estado_http"] == ESTADO_PROVISIONAL:
-            if previa["segundos"] < ESPERA_EN_CURSO_SEGUNDOS:
+            if previa["segundos"] < ESPERA_EN_CURSO_SEGUNDOS or reconstruir is None:
                 raise PedidoEnCurso
-            return RespuestaGuardada(ESTADO_ALTA, _como_texto(previa["respuesta"]))
+            completa = await reconstruir(_como_texto(previa["respuesta"]))
+            if completa is None:
+                raise PedidoEnCurso
+            await conn.execute(
+                SQL_COMPLETAR_ABANDONADA, tenant, usuario, clave, ESTADO_ALTA, json.dumps(completa, default=str)
+            )
+            return RespuestaGuardada(ESTADO_ALTA, completa)
         return RespuestaGuardada(int(previa["estado_http"]), _como_texto(previa["respuesta"]))
     raise PedidoEnCurso
 
@@ -204,6 +245,13 @@ async def ejecutar(
     resultado = await accion()
     await guardar(conn, sesion, clave, toma, estado_http, serializar(modelo, resultado))
     return Resultado(resultado)
+
+
+async def olvidar_personas(conn: Any, tenant_id: Any, personas: Sequence[uuid.UUID]) -> None:
+    """Borra las claves cuya respuesta menciona a alguna de estas personas (la respuesta guardada lleva su nombre,
+    teléfono o email) y las vencidas del negocio. Va en la transacción de anonimizar o unir fichas."""
+    await conn.execute(SQL_PODAR, tenant_id)
+    await conn.execute(SQL_OLVIDAR_PERSONAS, tenant_id, [str(p) for p in personas])
 
 
 # --- en transacciones cortas propias (altas con un paso externo) -----------------------------------------------------

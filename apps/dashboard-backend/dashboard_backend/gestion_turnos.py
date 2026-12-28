@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 
 from platform_audit import registrar
 from platform_auth import Permiso, PermisoDenegado, SesionDashboard, verificar_permiso
+from platform_calendar import AccionSync
 from turnos_dominio import (
     CambioNoPendiente,
     CambioResuelto,
@@ -563,7 +564,14 @@ async def crear_con_clave(
     Devuelve el cambio y la `toma` con que `completar_alta_con_clave` guarda la respuesta definitiva."""
     pedido = datos.model_dump(mode="json", exclude_unset=True)
     huella = idempotencia.huella_del_pedido(clave, idempotencia.OPERACION_TURNO, pedido)
-    toma = await idempotencia.reclamar(conn, sesion, clave, idempotencia.OPERACION_TURNO, huella)
+    toma = await idempotencia.reclamar(
+        conn,
+        sesion,
+        clave,
+        idempotencia.OPERACION_TURNO,
+        huella,
+        reconstruir=lambda provisional: reconstruir_alta(conn, sesion.tenant_id, provisional),
+    )
     if isinstance(toma, idempotencia.RespuestaGuardada):
         return toma, None
     cambio = await crear(conn, sesion.tenant_id, datos)
@@ -574,6 +582,22 @@ async def crear_con_clave(
         conn, sesion, clave, toma, idempotencia.serializar(TurnoCambiadoOut, provisional)
     )
     return cambio, toma
+
+
+async def reconstruir_alta(conn: Any, tenant_id: uuid.UUID, provisional: Any) -> Any | None:
+    """La respuesta real de un alta cuya etapa posterior al COMMIT no se completó (el proceso murió), a partir del turno
+    ya creado: su estado actual y lo que consta en la base de Calendar (el id del evento: `creado`). El aviso de un alta
+    manual nunca existe (`no_aplica`). Sin id de evento no consta qué pasó con Calendar (no conectado, con error o sin
+    llegar a correr): `None`, y quien repite sigue recibiendo `PedidoEnCurso`."""
+    try:
+        turno_id = uuid.UUID(str(provisional["id"]))
+        actual = await detalle(conn, tenant_id, turno_id)
+    except (KeyError, TypeError, ValueError, TurnoNoEncontrado):
+        return None
+    if not actual.get("google_calendar_event_id"):
+        return None
+    completa = {**actual, "calendario": {"estado": AccionSync.CREADO.value}, "aviso": "no_aplica"}
+    return idempotencia.serializar(TurnoCambiadoOut, completa)
 
 
 async def completar_alta_con_clave(

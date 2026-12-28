@@ -7,10 +7,11 @@
 --   3. una sola fila por (negocio, usuario de Auth, clave): la repetida se rechaza y la de otro usuario no choca;
 --   4. completar la respuesta, retomar un pedido en curso y soltar la clave de un alta fallida;
 --   5. aislamiento entre dos negocios con roles reales, y sin contexto de negocio no se ve ni se escribe nada;
---   6. purga: al entrar un negocio en purga se borran sus claves y no las de otro.
+--   6. purga: al entrar un negocio en purga se borran sus claves y no las de otro;
+--   7. poda global (job de vencimiento): borra las vencidas de todos los negocios, sin contexto, y deja las vigentes.
 -- La concurrencia real (dos conexiones a la vez) está en apps/dashboard-backend/dashboard_backend/tests/test_turnos_integracion.py y test_staff_integracion.py.
 begin;
-select plan(38);
+select plan(41);
 
 do $$
 declare
@@ -228,6 +229,21 @@ select is((select status from public.tenants where id = '00000000-0000-0000-0000
 select pg_temp.ctx('00000000-0000-0000-0000-0000000107a1');
 select is((select count(*) from public.claves_idempotencia_panel where tenant_id = '00000000-0000-0000-0000-0000000107a1'), 2::bigint,
   'las de A siguen: la purga de C no las toca');  -- 40
+
+-- ---------------------------------------------------------------------------
+-- 7. Poda global: `podar_datos_web_vencidos()` (scheduler_job, sin contexto de negocio) borra las claves de más de 24 horas
+-- ---------------------------------------------------------------------------
+select pg_temp.ctx('00000000-0000-0000-0000-0000000107b1');
+insert into public.claves_idempotencia_panel (tenant_id, auth_user_id, clave, operacion, huella, created_at)
+values ('00000000-0000-0000-0000-0000000107b1', '00000000-0000-0000-0000-000000107b01', '99999999-9999-4999-8999-999999999999', 'pack', repeat('d', 64), now() - interval '30 hours');
+select is(pg_temp.como('scheduler_job', '', 'select claves from public.podar_datos_web_vencidos()'), '1',
+  'la poda global borra la clave vencida de B, sin contexto de negocio');  -- 39
+select pg_temp.ctx('00000000-0000-0000-0000-0000000107b1');
+select is((select count(*) from public.claves_idempotencia_panel where clave = '99999999-9999-4999-8999-999999999999'), 0::bigint,
+  'la clave vencida de B ya no está');  -- 40
+select pg_temp.ctx('00000000-0000-0000-0000-0000000107a1');
+select is((select count(*) from public.claves_idempotencia_panel where tenant_id = '00000000-0000-0000-0000-0000000107a1'), 2::bigint,
+  'la poda global no toca las vigentes de A');  -- 41
 
 select * from finish();
 rollback;
