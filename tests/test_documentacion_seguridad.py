@@ -270,12 +270,32 @@ def test_la_politica_de_seguridad_no_depende_de_que_el_repositorio_sea_publico()
 
 def test_la_limpieza_de_calendar_se_ubica_donde_la_hace_el_codigo():
     for nombre in ("mapa-datos.md", "derechos-titulares.md"):
-        assert "Cron Job de purga solo reintenta" in _leer(nombre) or "solo reintenta los fallos" in _leer(nombre)
+        texto = _leer(nombre)
+        assert "después del COMMIT" in texto and "solo reintenta los fallos" in texto, nombre
     assert "desde el Cron Job;" not in _leer("derechos-titulares.md")
-    assert "def limpiar_calendario" in (
-        RAIZ / "apps/dashboard-backend/dashboard_backend/gestion_clientes.py"
-    ).read_text(encoding="utf-8")
-    assert (RAIZ / "apps/bot/turnos_bot/identidad/calendario.py").exists()
+    panel = (RAIZ / "apps/dashboard-backend/dashboard_backend/rutas_clientes.py").read_text(encoding="utf-8")
+    assert panel.index("tras_confirmar(") < panel.index("g.limpiar_calendario(")  # primero el COMMIT, después Calendar
+    bot = (RAIZ / "apps/bot/turnos_bot/identidad/calendario.py").read_text(encoding="utf-8")
+    assert "AccionPosterior" in bot and "def limpiar_calendario_de" in bot
+    web = (RAIZ / "apps/web-backend/web_backend/datos_propios.py").read_text(encoding="utf-8")
+    assert "encolar_sincronizacion_calendario" in web  # la web no limpia: encola y el enviador reescribe
+    assert (RAIZ / "apps/jobs/jobs_purga/reintento_calendar.py").exists()
+
+
+def test_el_mapa_declara_el_contenido_real_del_evento_de_calendar():
+    calendario = (RAIZ / "apps/shared/turnos_negocio/calendario.py").read_text(encoding="utf-8")
+    mapa = _leer("mapa-datos.md")
+    fila_cliente = next(x for x in mapa.splitlines() if x.startswith("| Nombre, teléfono (E.164), email"))
+    fila_evento = next(x for x in mapa.splitlines() if x.startswith("| Evento en el calendario del negocio"))
+    if "Cliente: {cliente}" in calendario:  # el evento lleva el nombre del cliente
+        assert "Google Calendar" in fila_cliente and "sale el nombre" in fila_cliente
+        assert "nombre del cliente" in fila_evento and "Cliente" in fila_evento
+        assert "{telefono" not in calendario and "phone" not in calendario  # y nunca el teléfono
+        assert "nunca el teléfono" in fila_cliente
+    inventario = next(x for x in _leer("inventario-activos.md").splitlines() if x.startswith("| Google Calendar"))
+    assert "nombre del cliente" in inventario
+    from_neutro = re.search(r'TextoNeutro\("([^"]+)", "([^"]+)"\)', calendario)
+    assert from_neutro and from_neutro.group(1) in fila_evento and from_neutro.group(2) in fila_evento
 
 
 def test_el_mapa_cubre_nombres_e_invitaciones_pendientes():
