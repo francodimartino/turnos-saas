@@ -76,7 +76,7 @@ from turnos_bot.compartido import falla_de_la_base
 from turnos_bot.despachador import ContextoMensaje, Despachador, Recursos, Respuesta
 from turnos_bot.limite_chat import Decision
 from turnos_bot.modelo_sesion import SesionBot
-from turnos_bot.preautenticacion import Accion, Preautenticacion, PresupuestoAgotado
+from turnos_bot.preautenticacion import Accion, Preautenticacion, PresupuestoAgotado, Veredicto
 from turnos_bot.sesiones import borrar_sesion, guardar_sesion, leer_sesion
 
 logger = logging.getLogger("bot.webhook")
@@ -255,6 +255,12 @@ CODIGO_NO_AUTORIZADO = "no_autorizado"
 MENSAJE_NO_AUTORIZADO = "No autorizado."
 
 
+async def _esperar(veredicto: Veredicto) -> None:
+    """Espera a que termine la lectura del secreto vigente que hace otro pedido (sin cancelarla si este se cae)."""
+    if veredicto.espera is not None:
+        await asyncio.shield(veredicto.espera)
+
+
 def _no_autorizado() -> JSONResponse:
     """El único 401 del webhook: la misma respuesta para una clave inexistente, un secreto ausente y uno incorrecto."""
     return JSONResponse(cuerpo_error(CODIGO_NO_AUTORIZADO, MENSAJE_NO_AUTORIZADO), status_code=401)
@@ -284,7 +290,7 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
         veredicto = preautenticacion.evaluar(webhook_key, secreto_cabecera)
         while veredicto.accion is Accion.ESPERAR:
             # Otro pedido lee el secreto vigente de esta clave: su huella puede hacer legítimo a este.
-            await asyncio.shield(veredicto.espera)
+            await _esperar(veredicto)
             veredicto = preautenticacion.evaluar(webhook_key, secreto_cabecera)
         lector = veredicto.lector
         if veredicto.accion is Accion.RECHAZAR:
@@ -304,7 +310,7 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
             if resuelto is not None and not veredicto.cobrado:
                 admision = preautenticacion.admitir_tras_resolver(webhook_key, secreto_cabecera or "")
                 while admision.accion is Accion.ESPERAR:
-                    await asyncio.shield(admision.espera)
+                    await _esperar(admision)
                     admision = preautenticacion.admitir_tras_resolver(webhook_key, secreto_cabecera or "")
                 lector = lector or admision.lector
                 if admision.accion is Accion.RECHAZAR:
