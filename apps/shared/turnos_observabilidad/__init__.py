@@ -13,7 +13,13 @@ from .eventos_seguridad import (
     fijar_id_de_pedido,
     nuevo_id_de_pedido,
 )
-from .logs import EVENTOS_OBLIGATORIOS, configurar_logging, contexto_log, log_evento_obligatorio
+from .logs import (
+    EVENTOS_OBLIGATORIOS,
+    apagar_registro_de_accesos,
+    configurar_logging,
+    contexto_log,
+    log_evento_obligatorio,
+)
 from .pii import PII_CAMPOS
 from .sentry import iniciar_sentry, reportar_a_sentry, sentry_before_send
 
@@ -28,6 +34,7 @@ __all__ = [
     "actor_de",
     "actor_id_de",
     "configurar_clave_eventos",
+    "apagar_registro_de_accesos",
     "configurar_logging",
     "contexto_log",
     "emitir_evento_seguridad",

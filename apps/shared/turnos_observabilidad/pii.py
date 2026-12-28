@@ -55,6 +55,7 @@ PII_CAMPOS = frozenset(
         "codigo",
         "token",
         "ip",
+        "busqueda",
     }
 )
 
