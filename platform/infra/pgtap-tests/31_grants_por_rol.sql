@@ -73,8 +73,8 @@ cross join unnest(array[
   'fallos_codigo_web', 'pedidos_codigo_web_global', 'claves_reserva_web']) as t(tabla)
 left join esperado e on e.rol = r.rol and e.tabla = t.tabla;
 
--- 8 roles x 23 tablas + 18 chequeos puntuales
-select plan((select count(*)::int from casos) + 18);
+-- 8 roles x 23 tablas + 19 chequeos puntuales
+select plan((select count(*)::int from casos) + 19);
 
 select is(real, esperado, 'privilegios de tabla: ' || descr) from casos order by n;
 
@@ -100,6 +100,12 @@ select ok(not has_column_privilege('dashboard_service', 'public.tenants', 'deact
 select ok(has_column_privilege('dashboard_service', 'public.tenant_users', 'display_name', 'SELECT,INSERT,UPDATE')
           and has_column_privilege('dashboard_service', 'public.tenant_users', 'aceptada_at', 'SELECT,INSERT,UPDATE'),
   'dashboard_service lee, inserta y actualiza tenant_users.display_name y aceptada_at');
+select is(  -- el UPDATE de dashboard_service sobre tenant_users es mínimo (migración 20260103005210 y las dos columnas nuevas)
+  (select string_agg(attname::text, ',' order by attname) from pg_attribute
+    where attrelid = 'public.tenant_users'::regclass and attnum > 0 and not attisdropped
+      and has_column_privilege('dashboard_service', attrelid, attnum, 'UPDATE')),
+  'aceptada_at,display_name,is_active,is_owner',
+  'dashboard_service no actualiza auth_user_id, tenant_id, id ni created_at de tenant_users');
 select ok(not has_any_column_privilege('platform_admin_readonly', 'public.tenant_users', 'INSERT,UPDATE')
           and not has_column_privilege('platform_admin_readonly', 'public.tenant_users', 'display_name', 'SELECT')
           and not has_column_privilege('platform_admin_readonly', 'public.tenant_users', 'aceptada_at', 'SELECT'),

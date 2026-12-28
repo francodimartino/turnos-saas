@@ -91,6 +91,14 @@ class TenantAdmin:
     owner_nombre: str | None  # `full_name` de la cuenta; null mientras no vincule la cuenta
 
 
+@dataclass(frozen=True)
+class OwnerDelNegocio:
+    usuario_id: uuid.UUID  # `tenant_users.id`: es el `usuario_id` que acepta el reset del TOTP
+    nombre: str | None
+    email: str | None
+    tiene_cuenta: bool  # false mientras la invitación sigue pendiente: no hay factor que resetear
+
+
 def _sqlstate(exc: BaseException) -> str | None:
     return getattr(exc, "sqlstate", None)
 
@@ -397,3 +405,21 @@ async def obtener_tenant(pool: Any, tenant_id: Any, *, actor_id: Any = None) -> 
     if fila is None:
         raise TenantNoEncontrado("El tenant no existe")
     return _tenant(fila)
+
+
+async def listar_owners(pool: Any, tenant_id: Any, *, actor_id: Any = None) -> list[OwnerDelNegocio]:
+    """Los owners del negocio (puede haber varios), del más antiguo al más nuevo. `TenantNoEncontrado` si no existe."""
+    async with admin_tx(pool, actor_id) as conn:
+        if await conn.fetchval("select 1 from public.tenants where id = $1", tenant_id) is None:
+            raise TenantNoEncontrado("El tenant no existe")
+        filas = await conn.fetch(
+            """
+            select u.id as usuario_id, i.nombre, i.email, (u.auth_user_id is not null) as tiene_cuenta
+              from public.tenant_users u
+              join public.get_tenant_staff_identity($1) i on i.tenant_user_id = u.id
+             where u.tenant_id = $1 and u.is_owner
+             order by u.created_at, u.id
+            """,
+            tenant_id,
+        )
+    return [OwnerDelNegocio(**{campo: f[campo] for campo in OwnerDelNegocio.__dataclass_fields__}) for f in filas]
