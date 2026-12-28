@@ -22,12 +22,12 @@ OTRO_ALIAS = "b" * 64
 EMAIL_VIEJO = "c" * 64
 TOPE = 3
 
-# La consulta anterior (con `or`), como referencia de que el resultado no cambió.
+# La consulta anterior (con `or`), con la misma ventana de 15 minutos, como referencia de que el resultado no cambió.
 CONSULTA_CON_OR = """
-select greatest(1, ceil(extract(epoch from (created_at + interval '1 hour' - now()))))::int as espera_seg
+select greatest(1, ceil(extract(epoch from (created_at + interval '15 minutes' - now()))))::int as espera_seg
 from public.codigos_web
 where tenant_id = $1 and (alias_hash = $2 or (alias_hash is null and email_hash = $4))
-  and created_at > now() - interval '1 hour'
+  and created_at > now() - interval '15 minutes'
   and (activado_at is not null or (usado_at is null and created_at > now() - interval '2 minutes'))
 order by created_at desc
 offset ($3::int - 1)

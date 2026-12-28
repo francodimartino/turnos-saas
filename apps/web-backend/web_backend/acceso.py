@@ -25,8 +25,10 @@ contexto de la transacción, no de un parámetro); la metadata nunca lleva email
 import hashlib
 import hmac
 import logging
+import math
 import re
 import secrets
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -51,6 +53,10 @@ VIGENCIA_SESION_SEG = 30 * 24 * 3600
 # re-autenticación): con exactamente 10 minutos ya no vale.
 VIGENCIA_VERIFICACION_SEG = VIGENCIA_CODIGO_MIN * 60
 IP_DESCONOCIDA = "desconocida"
+# Los topes por email cuentan en ventanas de 15 minutos: quien conoce el email de otra persona y pide códigos a su
+# nombre la deja sin poder pedir uno solo ese rato, no una hora. Los topes por IP y el del
+# servicio siguen siendo por hora.
+VENTANA_EMAIL_SEG = 15 * 60
 
 # Mismo formato que el check `end_customers_email_formato` y que el alta manual del dashboard.
 _FORMA_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -81,6 +87,10 @@ class TopeExcedido(Exception):
         self.espera_seg = espera_seg
 
 
+class TopeDelServicioExcedido(TopeExcedido):
+    """Se llenó el tope de códigos del servicio entero en la última hora, sea cual sea el email y el negocio."""
+
+
 class TopeDeFallosExcedido(Exception):
     """Una IP se pasó de los intentos fallidos de canje. No dice cuál de los dos topes ni si había un código."""
 
@@ -96,6 +106,9 @@ class LimitesDeCodigos:
     por_email: int
     por_ip: int
     por_email_total: int
+    # Códigos que admite el servicio entero por hora, sumando todos los emails y negocios (protege la cuota del
+    # enviador).
+    por_servicio: int = 500
 
 
 @dataclass(frozen=True)
@@ -193,9 +206,28 @@ def hash_alias(clave: str, tenant_id: uuid.UUID, email: str) -> str:
     return _hmac(clave, "alias", str(tenant_id), email_alias(email))
 
 
-def hash_email_global(clave: str, email: str) -> str:
-    """El buzón de fondo para el tope entre negocios: dominio propio y sin negocio, así no coincide con `hash_email`."""
-    return _hmac(clave, "email_global", email_alias(email))
+def _ahora() -> float:
+    """El reloj del servicio, en segundos: solo para elegir el período del tope entre negocios (los tests lo fijan)."""
+    return time.time()
+
+
+def periodo_de(instante: float) -> int:
+    """El número de la ventana de 15 minutos a la que pertenece un instante (segundos de época)."""
+    return int(instante // VENTANA_EMAIL_SEG)
+
+
+def hash_email_global(clave: str, email: str, periodo: int) -> str:
+    """El buzón de fondo para el tope entre negocios en un período de 15 minutos.
+
+    Dominio propio y sin negocio, así no coincide con `hash_email`. Lleva el período: cada ventana cuenta aparte, así la
+    base (que cuenta por hora) alcanza para un tope que se renueva cada 15 minutos.
+    """
+    return _hmac(clave, "email_global", str(periodo), email_alias(email))
+
+
+def hash_servicio(clave: str) -> str:
+    """La clave única del tope del servicio entero: dominio propio, sin email ni negocio."""
+    return _hmac(clave, "servicio_global")
 
 
 def hash_ip(clave: str, tenant_id: uuid.UUID, ip: str) -> str:
@@ -241,9 +273,10 @@ async def pedir_codigo(
     email, solo mientras dure el envío).
 
     Existe o no la ficha del email, el camino es el mismo y siempre deja un código (la primera reserva crea la ficha).
-    `TopeExcedido` si el email o la IP ya pidieron el máximo en la última hora en este negocio, o el email ya pidió el
-    máximo sumando todos los negocios: en ese caso no se escribe nada y el pedido no cuenta en ningún tope (el general
-    se consulta y se anota al final, solo si pasaron los otros).
+    `TopeExcedido` si el email ya pidió el máximo en los últimos 15 minutos en este negocio o sumando todos, o la IP ya
+    pidió el máximo en la última hora; `TopeDelServicioExcedido` si el servicio entero llegó a su máximo por hora. En
+    ese caso no se escribe nada y el pedido no cuenta en ningún tope (los generales se consultan y se anotan al final,
+    solo si pasaron los otros).
     """
     email_h = hash_email(clave, tenant_id, email)
     alias_h = hash_alias(clave, tenant_id, email)
@@ -266,9 +299,20 @@ async def pedir_codigo(
     if excedidas:
         raise TopeExcedido(max(excedidas))
     # Último lock del pedido (lo toma la función, `global:`): siempre después de los de este negocio.
-    general = await conn.fetchrow(sql.SQL_TOPE_GLOBAL_EMAIL, hash_email_global(clave, email), limites.por_email_total)
+    ahora = _ahora()
+    periodo = periodo_de(ahora)
+    general = await conn.fetchrow(
+        sql.SQL_TOPE_GLOBAL_EMAIL, hash_email_global(clave, email, periodo), limites.por_email_total
+    )
     if not general["admitido"]:
-        raise TopeExcedido(int(general["espera_seg"]))
+        # El período se renueva solo: la espera es lo que falta para que termine, nunca más de 15 minutos.
+        raise TopeExcedido(max(1, math.ceil((periodo + 1) * VENTANA_EMAIL_SEG - ahora)))
+    # Después, el tope del servicio entero: una sola clave para todos los pedidos, por hora. Va al final para que un
+    # pedido rechazado por cualquier otro tope no gaste cupo, y si este lo rechaza la transacción vuelve atrás y
+    # deshace el registro del tope entre negocios.
+    servicio = await conn.fetchrow(sql.SQL_TOPE_GLOBAL_EMAIL, hash_servicio(clave), limites.por_servicio)
+    if not servicio["admitido"]:
+        raise TopeDelServicioExcedido(int(servicio["espera_seg"]))
 
     ficha = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
     ficha_id = None if ficha is None else ficha["id"]
