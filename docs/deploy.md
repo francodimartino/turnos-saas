@@ -21,8 +21,8 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 | Servicio (Render) | Tipo / plan | Arranque | Rol de Postgres | Variable de conexión |
 |---|---|---|---|---|
 | `turnos-bot` | web, Starter (siempre encendido) | `uvicorn turnos_bot.main:app` | `bot_service` | `BOT_DATABASE_URL` |
-| `turnos-dashboard-backend` | web, Free | `uvicorn dashboard_backend.main:crear_app_desde_entorno --factory` | `dashboard_service` | `DASHBOARD_DATABASE_URL` |
-| `turnos-admin-backend` | web, Free | `uvicorn admin_backend.main:crear_app_desde_entorno --factory` | `platform_admin` y `platform_admin_readonly` | `ADMIN_DATABASE_URL`, `ADMIN_READONLY_DATABASE_URL` |
+| `turnos-dashboard-backend` | web, Starter (siempre encendido) | `uvicorn dashboard_backend.main:crear_app_desde_entorno --factory` | `dashboard_service` | `DASHBOARD_DATABASE_URL` |
+| `turnos-admin-backend` | web, Starter (siempre encendido) | `uvicorn admin_backend.main:crear_app_desde_entorno --factory` | `platform_admin` y `platform_admin_readonly` | `ADMIN_DATABASE_URL`, `ADMIN_READONLY_DATABASE_URL` |
 | `turnos-web-backend` | web, Starter (siempre encendido; público en `reservas-api.agendemos.ar`) | `uvicorn web_backend.main:crear_app_desde_entorno --factory --no-access-log` | `web_reservas` | `WEB_DATABASE_URL` |
 | `turnos-enviador` | web, Starter (siempre activo, no es un Cron Job; sin dominio propio) | `uvicorn enviador_app.main:crear_app_desde_entorno --factory` | `enviador` | `ENVIADOR_DATABASE_URL` |
 | `turnos-job-purga` | cron, Starter, `0 6 * * *` (06:00 UTC = 03:00 Argentina) | `python -m jobs_purga` | `purge_job` | `PURGE_DATABASE_URL` |
@@ -31,8 +31,8 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 Build de todos: `pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .` (primero el backend de build, `setuptools`, fijado con hash en `requirements-build.lock`; después las dependencias exactas del lock; al final los paquetes locales sin resolver nada de nuevo: `--no-build-isolation` evita que pip baje de PyPI, sin hash, un `setuptools` suelto para un entorno de build aparte). Los web
 services exponen `GET /health` (200 solo si hay conexión a la base; el bot además comprueba que el rol sea
 `bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. La respuesta trae `estado` y `commit`: el SHA del deploy, que sale de
-`RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia`: Render no tiene São Paulo (donde está
-Supabase), es la más cercana.
+`RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia` (EE.UU. este): Render no tiene São Paulo. El proyecto de Supabase de producción se crea en la
+región EE.UU. este (North Virginia, `us-east-1`), la misma zona que Render, para que la latencia hacia la base sea mínima.
 
 Todos los servicios uvicorn (bot, dashboard, admin, web y enviador, en Render y en local) arrancan con `--no-access-log`
 (el access log de uvicorn registraría rutas con datos de la persona; `configurar_logging` además lo apaga por su cuenta). La
@@ -51,7 +51,7 @@ verifica (`tests/test_despliegue.py`).
 Render no tiene salida IPv6, y la conexión directa de Supabase es solo IPv6 en el plan Free: los servicios usan el
 **pooler en modo transacción** (Supabase > Connect > Transaction pooler, puerto 6543). Dos detalles:
 
-- El usuario del pooler es `<rol>.<ref-del-proyecto>`, por ejemplo `bot_service.tpbvxikgynwqvwsrjuyx`. El bot acepta
+- El usuario del pooler es `<rol>.<ref-del-proyecto>`, por ejemplo `bot_service.<ref-del-proyecto>`. El bot acepta
   ese formato (valida el prefijo y, además, comprueba el rol real en la base al arrancar y en cada `/health`).
 - El código ya usa `statement_cache_size=0`, que el pooler en modo transacción exige (el bot y los jobs lo fijan
   solos; en `dashboard-backend` y `admin-backend` lo fija `DB_STATEMENT_CACHE_SIZE=0`, ya puesto en el Blueprint).
@@ -69,7 +69,7 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 | Variable | Para qué | De dónde sale | Secreto | Servicios |
 |---|---|---|---|---|
 | `PYTHON_VERSION` | Versión de Python de Render (`3.12.16`; el proyecto exige 3.11+) | Fija en el Blueprint | No | todos |
-| `SUPABASE_URL` | URL del proyecto: `https://tpbvxikgynwqvwsrjuyx.supabase.co` | Se carga en el panel de Render (Supabase > Settings > API) | No (va con `sync: false` para que el Blueprint no quede atado a un proyecto) | dashboard-backend, admin-backend, web-backend (solo la URL pública del logo), job-purga |
+| `SUPABASE_URL` | URL del proyecto: `https://<ref-del-proyecto>.supabase.co` | Se carga en el panel de Render (Supabase > Settings > API) | No (va con `sync: false` para que el Blueprint no quede atado a un proyecto) | dashboard-backend, admin-backend, web-backend (solo la URL pública del logo), job-purga |
 | `SUPABASE_ANON_KEY` | Clave anónima: la usa el proxy de login/MFA | Supabase > Settings > API Keys (`anon` / publishable) | Sí (aunque es pública por diseño, no se versiona) | dashboard-backend, admin-backend |
 | `SUPABASE_SERVICE_ROLE_KEY` | `service_role`: solo para la Auth Admin API (invitar usuarios, eliminar cuentas en la purga) y para el bucket `logos` de Storage: el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio. **No va al bot ni al job de vencimiento.** | Supabase > Settings > API Keys (`service_role` / secret) | Sí. **Una clave `sb_secret_…` distinta por servicio** (misma variable, valor distinto; ver "Claves de la Auth Admin API: una por servicio") | dashboard-backend (invitar al staff), admin-backend (invitar al owner de un tenant nuevo), job-purga |
 | `SENTRY_DSN` | DSN del proyecto de Sentry del servicio; vacío = Sentry apagado | Sentry (org `nesso-jx`) > proyecto > Client Keys. Un proyecto por servicio: `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend`, `turnos-bot`, `turnos-enviador` (a crear) y `turnos-jobs` para los dos Cron Jobs | Sí (no se versiona) | todos |
@@ -168,9 +168,9 @@ el Vault de Supabase (se cargan desde el panel admin; cada uno en su propio secr
 | `DASHBOARD_DATABASE_URL` | Conexión como `dashboard_service` | Pooler, rol `dashboard_service` | Sí |
 | `DASHBOARD_ORIGIN` | Único origen del dashboard-frontend (CORS y comprobación de origen): `https://app.<dominio>`, sin barra ni ruta | **Depende del dominio** | No |
 | `DASHBOARD_CLAVE_HMAC` | Clave (al menos 32 caracteres) con la que se seudonimizan el actor y la IP de los eventos de seguridad: nunca salen en claro. También firma (HMAC-SHA256) la huella de los pedidos de las altas con `Idempotency-Key` que se guarda en la base. **Obligatoria**: sin ella el servicio no arranca en Render. Generada al azar: `python -c "import secrets; print(secrets.token_hex(32))"`, **distinta en cada servicio**. Cargarla **antes del deploy**. Si se cambia, los seudónimos de antes y de después dejan de poder compararse y un reintento de un alta de las últimas 24 horas con la misma clave da 409 `clave_reutilizada` (hay que generar otra clave); nada más se rompe | Generada al azar, en el gestor de contraseñas | Sí |
-| `SUPABASE_JWKS_URL` | Verificación de JWT con claves asimétricas: `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`, o sea `https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1/.well-known/jwks.json` | Se carga en el panel de Render | No (`sync: false`) |
+| `SUPABASE_JWKS_URL` | Verificación de JWT con claves asimétricas: `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`, o sea `https://<ref-del-proyecto>.supabase.co/auth/v1/.well-known/jwks.json` | Se carga en el panel de Render | No (`sync: false`) |
 | `SUPABASE_JWT_SECRET` | Alternativa a `SUPABASE_JWKS_URL` (HS256) si el proyecto no usa claves asimétricas. **Una u otra, nunca las dos**: dejar vacía `SUPABASE_JWKS_URL` (o quitarla del Blueprint) y cargar esta | Supabase > Settings > JWT | Sí |
-| `SUPABASE_JWT_ISSUER` | Emisor esperado del JWT: `<SUPABASE_URL>/auth/v1`, o sea `https://tpbvxikgynwqvwsrjuyx.supabase.co/auth/v1`. **Obligatoria** en Render (https): sin ella el servicio no arranca, y un token con otro `iss` o sin `iss` da 401 | Se carga en el panel de Render | No (`sync: false`) |
+| `SUPABASE_JWT_ISSUER` | Emisor esperado del JWT: `<SUPABASE_URL>/auth/v1`, o sea `https://<ref-del-proyecto>.supabase.co/auth/v1`. **Obligatoria** en Render (https): sin ella el servicio no arranca, y un token con otro `iss` o sin `iss` da 401 | Se carga en el panel de Render | No (`sync: false`) |
 | `SUPABASE_JWT_AUDIENCE` | Opcional: audiencia esperada (por defecto `authenticated`). Solo se acepta un access token de usuario (`role=authenticated`) | No está en el Blueprint | No |
 | `RESEND_API_KEY` | Clave de Resend con la que se envían los emails de la cuenta del panel (el enlace para confirmar un email nuevo y el aviso al email viejo). **Obligatoria** en Render: sin ella el servicio no arranca. Conviene una clave propia de este servicio | Resend > API Keys | Sí |
 | `EMAIL_REMITENTE` | Remitente: una dirección `@agendemos.ar` (o `Nombre <dirección>`) con el dominio verificado en Resend. **Obligatoria** | **Depende del dominio** | No |
@@ -633,7 +633,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Monitoreo**
 
-- [ ] Monitor de `GET /health` (UptimeRobot, alerta por email) en los servicios Starter: bot, web-backend y enviador. Los dos backends Free se chequean a mano o pasan a Starter (ver "Plan Free de Render"). Probado que la alerta llega.
+- [ ] Monitor de `GET /health` (UptimeRobot, alerta por email) en todos los servicios web (todos Starter: bot, dashboard-backend, admin-backend, web-backend y enviador). Probado que la alerta llega.
 - [ ] Sentry recibe un error de prueba de cada proyecto y el monitor de cron de la purga queda creado.
 - [ ] El plan de Sentry admite el segundo monitor de cron (`vencimiento-turnos`, junto al de la purga) y queda creado.
   `VENCIMIENTO_CRON` en el job de vencimiento es igual al `schedule` de `render.yaml` (`*/15 * * * *`); si se cambia uno,
@@ -651,7 +651,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 Requisitos: dominio `agendemos.ar` con su zona en Cloudflare; cuentas de Render, Vercel, Sentry y Resend listas; CLI de
 Supabase con sesión (`supabase login`). El orden importa: cada paso depende de los anteriores.
 
-1. **Migraciones en producción.** `supabase link --project-ref tpbvxikgynwqvwsrjuyx` y, antes de aplicar nada,
+1. **Migraciones en producción.** `supabase link --project-ref <ref-del-proyecto>` y, antes de aplicar nada,
    `supabase db push --dry-run` para ver qué va a aplicar (pide la contraseña de la base; no se escribe en archivos). Tres
    migraciones están numeradas **antes** de otras que ya existen en el historial: `20260103004000`, `20260103004100` y
    `20260103004350`. La CLI rechaza por defecto aplicar una migración local anterior a la última ya aplicada en la base
@@ -751,9 +751,8 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
       `setWebhook` otra vez), y Telegram y la base vuelven a coincidir. Telegram reintenta durante un tiempo
       las entregas rechazadas, pero las que venzan antes de esa corrida se pierden. Si el comando sigue
       fallando, revisar la conexión a la base y que el token del bot siga vigente, y verificar con `getWebhookInfo`.
-15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio Starter: bot, web-backend y
-    enviador (éste se consulta por su URL de Render, sin dominio propio). Los backends Free no llevan monitor externo
-    (ver "Plan Free de Render"). Sentry: el monitor de
+15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio web (todos Starter): bot, dashboard-backend,
+    admin-backend, web-backend y enviador (éste se consulta por su URL de Render, sin dominio propio). Sentry: el monitor de
     cron `purga-diaria-tenants` se crea solo en la primera corrida de la purga (el job lo declara en su check-in); lo
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
@@ -961,14 +960,56 @@ reactivarlo desde Actions si pasara.
    [`docs/restaurar-backup.md`](restaurar-backup.md). La lista de borrados se exporta **antes** de restaurar.
 6. Borrar `base.dump` (sin cifrar) cuando termine.
 
-## Plan Free de Render
+## Planes de Render y región
 
-Los dos backends Free se duermen tras 15 minutos sin tráfico y el primer acceso tarda cerca de 1 minuto; las
-instancias Free comparten 750 horas al mes por workspace. Un monitor de UptimeRobot (ping cada 5 minutos) los
-mantiene despiertos, y dos servicios despiertos todo el mes (≈1.490 h) superan esas horas: Render suspendería los
-servicios Free hasta el mes siguiente. Hasta decidirlo, conviene que UptimeRobot vigile los servicios Starter (bot, web-backend y
-enviador, que no se duermen: esta limitación de horas no los afecta) y que los dos backends Free (dashboard y admin) se
-chequeen a mano, o pasarlos a Starter cuando arranque el piloto.
+Todos los servicios web van en Starter (siempre encendidos, sin suspensión por inactividad ni tope de horas del plan Free):
+bot, dashboard-backend, admin-backend, web-backend y enviador. Por eso UptimeRobot puede vigilar los cinco sin agotar horas.
+Render y Supabase quedan en EE.UU. este: el proyecto de Supabase de producción se crea en `us-east-1` (North Virginia).
+Monitorear los cinco servicios Starter no consume horas gratuitas: el plan Starter no tiene tope de horas.
+
+### Migrar el proyecto Supabase de São Paulo a `us-east-1`
+
+Aplica mientras el proyecto de producción siga en South America (São Paulo) y todavía no tenga datos reales de
+clientes. Si ya los tuviera, antes de empezar se hace un backup (ver "Backup externo") y se planifica una ventana
+de corte: este procedimiento crea un proyecto vacío y no copia datos. `<ref-del-proyecto-viejo>` es el del proyecto de
+São Paulo y `<ref-del-proyecto>` el del nuevo; el ref cambia, así que todo lo que lo contiene se actualiza.
+
+1. **Crear el proyecto** en Supabase (New project) con región East US (North Virginia, `us-east-1`), un nombre
+   distinto del viejo y la contraseña de la base generada al azar en el gestor de contraseñas. Anotar el `<ref-del-proyecto>`
+   (Settings > General). **Desactivar la Data API (PostgREST)**, igual que en el proyecto viejo.
+2. **Migraciones.** `supabase link --project-ref <ref-del-proyecto>` y seguir el paso 1 de "Primer deploy, paso a
+   paso" (base vacía: `supabase db push --dry-run` y después `supabase db push`). Verificar con `supabase migration list`
+   que local y remoto coinciden.
+3. **Roles y primer administrador.** Crear la cuenta del primer administrador en Authentication > Users y correr
+   `SETUP_DATABASE_URL=<...> python scripts/setup_proyecto.py --email <email> --pedir-passwords` (paso 2 de "Primer
+   deploy"): asigna las contraseñas de los 8 roles de login y siembra `channel_user_hmac_key` en el Vault. Las
+   contraseñas son **nuevas**: las del proyecto viejo no sirven.
+4. **Auth.** Reconstruir la configuración del cuadro de "Supabase Auth" (Auth Hook `custom_access_token_hook`, plantilla de
+   invitación, Site URL, URLs de redirección, MFA TOTP, signup desactivado, política de contraseñas, protección de
+   contraseñas filtradas, SMTP propio). Los usuarios no se copian: se vuelven a crear o invitar en el proyecto nuevo.
+   Las claves de la Auth Admin API (secret keys) y las de Storage son nuevas: se generan en Settings > API Keys y se
+   cargan en Render (ver "Claves de la Auth Admin API: una por servicio").
+5. **Bucket `logos`.** Crearlo en el proyecto nuevo, público, con los mismos límites (ver "Bucket `logos` de Storage") y
+   probar la lectura anónima. Los logos del proyecto viejo no se migran; si hubiera, se vuelven a subir.
+6. **Variables de Render.** En cada servicio que las tenga, actualizar: `SUPABASE_URL`
+   (`https://<ref-del-proyecto>.supabase.co`), `SUPABASE_JWKS_URL` (`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`),
+   `SUPABASE_JWT_ISSUER` (`<SUPABASE_URL>/auth/v1`), las claves de API (`SUPABASE_SERVICE_ROLE_KEY` y las de la Auth Admin
+   API) y todos los `*_DATABASE_URL`: el host del pooler de `us-east-1` y el usuario `<rol>.<ref-del-proyecto>`, con
+   las contraseñas del paso 3 y `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`. Después, redeploy manual de
+   cada servicio.
+7. **CSP de los frontends.** `apps/dashboard-frontend/vercel.json` y `apps/web-frontend/vercel.json` permiten en
+   `img-src` el host `<ref-del-proyecto-viejo>.supabase.co` (los logos). Reemplazarlo en ambos por el
+   `<ref-del-proyecto>.supabase.co` nuevo (un host exacto: no se usa un comodín `*.supabase.co`, que dejaría cargar
+   imágenes de cualquier proyecto de Supabase), actualizar la CSP esperada en `apps/dashboard-frontend/src/seguridad.test.ts` y
+   `apps/web-frontend/src/seguridad.test.ts`, correr `npm test` en cada app y desplegar los dos frontends. Si no se
+   hace, los logos quedan bloqueados.
+8. **Backup.** Recrear el rol `backup_dump` en el proyecto nuevo (ver "Environment `backup` y rol de dump") y actualizar en
+   el environment `backup` el secret `BACKUP_DATABASE_URL` (host del pooler de `us-east-1`, usuario `backup_dump.<ref-del-proyecto>`)
+   con `gh secret set BACKUP_DATABASE_URL --env backup`. Correr el workflow a mano y comprobar que termina en verde.
+9. **Verificar y dar de baja el proyecto viejo.** `GET /health` de los cinco servicios responde 200, se puede iniciar
+   sesión en el dashboard y el admin, y el logo de un negocio de prueba se ve. Recién entonces se pausa y se elimina el
+   proyecto de São Paulo en Supabase (Settings > General). Los Telegram webhooks y las credenciales de integraciones de los
+   negocios se cargan de nuevo desde el panel admin (el Vault no migra).
 
 ## Verificación de arranque
 
