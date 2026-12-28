@@ -164,6 +164,8 @@ async def invitar_staff(
         if fila is None:
             # solo choca con la fila de este mismo negocio (reintento de una invitación ya completada)
             existente = await conn.fetchrow(_SQL_EXISTENTE, sesion.tenant_id, auth_user_id)
+            if existente is None:  # carrera: la fila ya no está; nunca un 500 que distinga este caso
+                raise StaffYaExiste()
             return ResultadoInvitacion(existente["id"], auth_user_id, creado=False)
         tenant_user_id = fila["id"]
         if claves:
