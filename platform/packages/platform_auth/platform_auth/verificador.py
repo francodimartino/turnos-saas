@@ -1,11 +1,15 @@
-"""Verificación de JWT de Supabase Auth (§3.4): firma, expiración, audiencia (y emisor, si se configura).
+"""Verificación de JWT de Supabase Auth (§3.4): firma, expiración, audiencia, emisor y tipo de token.
 
 La clave sale de la configuración por entorno, nunca del código:
   - `SUPABASE_JWKS_URL`: claves asimétricas (proyectos nuevos y hosteados), precargadas y refrescadas en segundo plano
     (`jwks.py`).
   - `SUPABASE_JWT_SECRET`: secreto HS256 (Supabase local / proyectos con secreto legado).
   Exactamente una de las dos. `SUPABASE_JWT_AUDIENCE` (por defecto `authenticated`) y `SUPABASE_JWT_ISSUER`
-  (opcional) completan la validación.
+  completan la validación. El emisor es obligatorio en producción (sin él el servicio no arranca) y, cuando está
+  configurado, un token con otro `iss` o sin `iss` se rechaza.
+
+Solo se acepta un access token de usuario: `role` tiene que ser `authenticated` (una `service_role`, una `anon` o un
+token de otro tipo se rechaza) y una sesión anónima de Supabase tampoco identifica a nadie.
 
 La lista de algoritmos es fija por modo y nunca incluye `none`: un token firmado con otra familia de algoritmo
 (ataque de confusión HS256 con la clave pública) se rechaza.
@@ -28,6 +32,15 @@ _SIMETRICOS = frozenset({"HS256", "HS384", "HS512"})
 _ASIMETRICOS = frozenset({"ES256", "ES384", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "EdDSA"})
 _ASIMETRICOS_POR_DEFECTO = ("ES256", "RS256", "EdDSA")
 _HOSTS_LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
+_ROL_USUARIO = "authenticated"
+
+
+def _es_produccion(entorno: Mapping[str, str]) -> bool:
+    """Mismo criterio de "producción" que el resto del producto: Render define `RENDER` o `CALENDAR_OAUTH_ENTORNO`."""
+    return (
+        bool((entorno.get("RENDER") or "").strip())
+        or (entorno.get("CALENDAR_OAUTH_ENTORNO") or "").strip() == "produccion"
+    )
 
 
 def _uuid_o_none(valor: Any) -> uuid.UUID | None:
@@ -96,7 +109,12 @@ class VerificadorJWT:
         secreto = entorno.get("SUPABASE_JWT_SECRET") or None
         url = entorno.get("SUPABASE_JWKS_URL") or None
         audiencia = entorno.get("SUPABASE_JWT_AUDIENCE") or "authenticated"
-        emisor = entorno.get("SUPABASE_JWT_ISSUER") or None
+        emisor = (entorno.get("SUPABASE_JWT_ISSUER") or "").strip() or None
+        if _es_produccion(entorno):
+            if emisor is None:
+                raise ConfigJWTInvalida("En producción SUPABASE_JWT_ISSUER es obligatoria (<SUPABASE_URL>/auth/v1)")
+            if urlsplit(emisor).scheme != "https":
+                raise ConfigJWTInvalida("En producción SUPABASE_JWT_ISSUER debe ser una URL https")
         if secreto and url:
             raise ConfigJWTInvalida("Definí SUPABASE_JWT_SECRET o SUPABASE_JWKS_URL, no ambas")
         if secreto:
@@ -137,12 +155,15 @@ class VerificadorJWT:
                 algorithms=list(self.algoritmos),
                 audience=self.audiencia,
                 issuer=self.emisor,
-                options={"require": ["exp", "sub", "aud"]},
+                options={"require": ["exp", "sub", "aud", *(("iss",) if self.emisor else ())]},
             )
         except (jwt.PyJWTError, ValueError, TypeError):
             # Incluye firma, expiración, audiencia, emisor, formato y `kid` desconocido (sin red: JWKS en memoria).
             raise NoAutenticado() from None
 
+        # Solo un access token de usuario: no una `service_role`, `anon` ni una sesión anónima.
+        if claims.get("role") != _ROL_USUARIO or claims.get("is_anonymous") is True:
+            raise NoAutenticado()
         user_id = _uuid_o_none(claims.get("sub"))
         if user_id is None:
             raise NoAutenticado()

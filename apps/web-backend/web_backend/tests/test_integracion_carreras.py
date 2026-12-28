@@ -28,6 +28,7 @@ from web_backend.tests.test_integracion_acceso import (  # noqa: E402
     _cookie,
     _encabezados,
     _equivocado,
+    _globales_de_email,
     _pedir,
     _token,
 )
@@ -278,7 +279,7 @@ async def test_veinte_pedidos_simultaneos_del_mismo_email_no_pasan_el_tope_por_e
     assert sorted(r.status_code for r in respuestas) == [202] * tope + [429] * (CANTIDAD - tope)
     assert all(int(r.headers["retry-after"]) >= 1 for r in respuestas if r.status_code == 429)
     assert await _contar(db_superuser, "codigos_web", escenario["a"]) == tope
-    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == tope
+    assert await _globales_de_email(db_superuser) == tope
 
 
 async def test_pedidos_simultaneos_con_alias_distintos_del_mismo_buzon_suman_en_un_solo_tope(
@@ -296,7 +297,7 @@ async def test_pedidos_simultaneos_con_alias_distintos_del_mismo_buzon_suman_en_
     assert sorted(r.status_code for r in respuestas) == [202] * 3 + [429] * (CANTIDAD - 3)
     assert await _contar(db_superuser, "codigos_web", escenario["a"]) == 3
     assert await db_superuser.fetchval("select count(distinct alias_hash) from public.codigos_web") == 1
-    assert await db_superuser.fetchval("select count(*) from public.pedidos_codigo_web_global") == 3
+    assert await _globales_de_email(db_superuser) == 3
 
 
 async def test_veintiun_pedidos_simultaneos_de_una_ip_con_emails_distintos_dejan_pasar_exactamente_veinte(
