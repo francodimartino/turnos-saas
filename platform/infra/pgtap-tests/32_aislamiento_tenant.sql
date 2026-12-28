@@ -261,7 +261,7 @@ insert into casos (descr, esperado, real) values
       $q$insert into public.tenant_users (tenant_id) values ('{A}')$q$)),
   ('dashboard_service no actualiza tenant_users de B', 'ok 0',
     pg_temp.ejecutar('dashboard_service', 'A', $q$update public.tenant_users set is_active = false where tenant_id = '{B}'$q$)),
-  ('dashboard_service no puede mover un tenant_user propio a B', 'err 42501 new row violates%',
+  ('dashboard_service no puede mover un tenant_user propio a B', 'err 42501 permission denied%',
     pg_temp.ejecutar('dashboard_service', 'A',
       $q$update public.tenant_users set tenant_id = '{B}' where id = '00000000-0000-0000-0000-0000000000b3'$q$)),
   ('dashboard_service no borra tenant_users', 'err 42501 permission denied%',

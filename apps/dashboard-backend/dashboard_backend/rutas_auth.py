@@ -67,7 +67,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respuesta: Response) -> Any:
     s = servicios_de(request)
     ip = limitar_ip(request)
-    await exigir_turnstile(request, datos.turnstile_token, ip)
+    await exigir_turnstile(request, datos.turnstile_token, ip, "aceptar_invitacion")
     tokens = await s.cliente.aceptar_invitacion(datos.token_hash, datos.password)
     cuerpo = {**siguiente_paso(request, tokens), "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
@@ -124,7 +124,12 @@ def servicios_auth(
         cliente=cliente,
         verificador=verificador,
         cookies=config.cookies_sesion,
-        turnstile=turnstile or VerificadorTurnstile(config.turnstile_secret),
+        turnstile=turnstile
+        or VerificadorTurnstile(
+            config.turnstile_secret,
+            hostname_esperado=config.turnstile_hostname,
+            validar_action=bool(config.turnstile_hostname),
+        ),
         config_ip=config.config_ip,
         por_ip=LimitadorIntentos(limites.por_ip, limites.ventana_seg),
         por_email=LimitadorIntentos(limites.por_email, limites.ventana_seg),

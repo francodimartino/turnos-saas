@@ -15,7 +15,7 @@ export function AceptarInvitacion() {
   const [repetida, setRepetida] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
-  const turnstile = useTurnstile();
+  const turnstile = useTurnstile("aceptar_invitacion");
 
   if (!tokenHash) {
     return (

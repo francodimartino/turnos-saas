@@ -91,7 +91,7 @@ async def test_la_ip_se_toma_del_header_configurado():
 
 
 def _transporte(exito: bool):
-    return httpx.MockTransport(lambda _req: httpx.Response(200, json={"success": exito}))
+    return httpx.MockTransport(lambda _req: httpx.Response(200, json={"success": exito, "action": "login"}))
 
 
 async def test_con_turnstile_sin_token_o_invalido_da_400_y_no_llega_a_supabase():
@@ -261,3 +261,71 @@ async def test_cien_codigos_contra_el_mismo_factor_desde_ips_v6_de_un_64_se_fren
     assert len(verificaciones) == 5
     assert estados[:5] == [401] * 5
     assert estados[5:] == [429] * 95
+
+
+async def test_con_turnstile_un_token_de_otra_action_se_rechaza():
+    otra = httpx.MockTransport(lambda _req: httpx.Response(200, json={"success": True, "action": "aceptar_invitacion"}))
+    app, sb = _app(config_prueba(turnstile_secret_key="secreto-ts"), VerificadorTurnstile("secreto-ts", transport=otra))
+    async with http(app) as c:
+        r = await c.post("/auth/login", json={**CRED, "turnstile_token": "bueno"}, headers=H)
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "turnstile_invalido"
+    assert sb.llamadas == []
+
+
+# --- El verificador por defecto, armado desde una Config de producción -----------------------------------------
+
+
+def _config_de_produccion() -> Config:
+    """La Config que arma `desde_entorno` en producción; solo se apagan las defensas de Cloudflare."""
+    import dataclasses
+
+    from turnos_seguridad_http import ConfigOrigen
+
+    from admin_backend.tests.test_config_unitario import ENTORNO_PRODUCCION
+
+    config = Config.desde_entorno({**ENTORNO_PRODUCCION, "TURNSTILE_SECRET_KEY": "0x-secreta"})
+    return dataclasses.replace(config, origen=ConfigOrigen(), config_ip=ConfigIp())
+
+
+def _siteverify_simulado(monkeypatch, respuesta: dict) -> list[str]:
+    vistos: list[str] = []
+
+    def atender(request: httpx.Request) -> httpx.Response:
+        vistos.append(request.read().decode())
+        return httpx.Response(200, json=respuesta)
+
+    monkeypatch.setattr(
+        "turnos_proteccion_login.turnstile.transporte_seguro_para", lambda _url: httpx.MockTransport(atender)
+    )
+    return vistos
+
+
+@pytest.mark.parametrize(
+    ("hostname", "action", "estado"),
+    [
+        ("admin.ejemplo.test", "login", 200),
+        ("Admin.Ejemplo.Test", "login", 200),
+        ("otro.ejemplo.test", "login", 400),
+        ("admin.ejemplo.test", "aceptar_invitacion", 400),
+        ("admin.ejemplo.test", "", 400),
+        (None, "login", 400),
+    ],
+)
+async def test_el_verificador_por_defecto_valida_hostname_y_action_con_la_config_de_produccion(
+    monkeypatch, hostname, action, estado
+):
+    config = _config_de_produccion()
+    assert config.turnstile_hostname == "admin.ejemplo.test"
+    cuerpo = {"success": True, "action": action}
+    if hostname is not None:
+        cuerpo["hostname"] = hostname
+    vistos = _siteverify_simulado(monkeypatch, cuerpo)
+    app, _ = _app(config)  # sin inyectar verificador: el que arma `servicios_auth`
+    async with http(app) as c:
+        r = await c.post(
+            "/auth/login", json={**CRED, "turnstile_token": "tok"}, headers={"Origin": config.admin_origin}
+        )
+    assert len(vistos) == 1
+    assert r.status_code == estado
+    if estado == 400:
+        assert r.json()["detail"]["codigo"] == "turnstile_invalido"

@@ -41,7 +41,7 @@ def _turnstile(exito=True, estado=200):
 
     def atender(request: httpx.Request) -> httpx.Response:
         llamadas.append(request)
-        return httpx.Response(estado, json={"success": exito})
+        return httpx.Response(estado, json={"success": exito, "action": "login"})
 
     return VerificadorTurnstile("secreto-de-prueba", transport=httpx.MockTransport(atender)), llamadas
 
@@ -270,3 +270,71 @@ async def test_cien_codigos_contra_el_mismo_factor_desde_ips_v6_de_un_64_se_fren
     assert len([x for x in sb.llamadas if x.url.path.endswith("/verify")]) == 5
     assert estados[:5] == [401] * 5
     assert estados[5:] == [429] * 95
+
+
+async def test_con_turnstile_un_token_de_otra_action_se_rechaza_en_login_e_invitacion():
+    verificador, _ = _turnstile()  # la respuesta de Cloudflare trae action "login"
+    app, sb, _ = app_de_prueba(config=_config(), verificador_turnstile=verificador)
+    _ok(sb)
+    c = http(app)
+    assert (await _login(c, turnstile_token="bueno")).status_code == 200
+    r = await c.post(
+        "/auth/invitacion/aceptar",
+        json={"token_hash": "abc", "password": CLAVE, "turnstile_token": "bueno"},
+        headers=ORIGEN_H,
+    )
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "turnstile_invalido"
+
+
+# --- El verificador por defecto, armado desde una Config de producción -----------------------------------------
+
+
+def _config_de_produccion():
+    """La Config que arma `desde_entorno` en producción; solo se apagan las defensas de Cloudflare."""
+    from turnos_seguridad_http import ConfigOrigen
+
+    from dashboard_backend.config import Config
+    from dashboard_backend.tests.test_config_unitario import ENTORNO_PRODUCCION
+
+    config = Config.desde_entorno({**ENTORNO_PRODUCCION, "TURNSTILE_SECRET_KEY": "0x-secreta"})
+    return dataclasses.replace(config, origen=ConfigOrigen(), config_ip=ConfigIp())
+
+
+def _siteverify_simulado(monkeypatch, respuesta: dict) -> list[str]:
+    vistos: list[str] = []
+
+    def atender(request: httpx.Request) -> httpx.Response:
+        vistos.append(request.read().decode())
+        return httpx.Response(200, json=respuesta)
+
+    monkeypatch.setattr(
+        "turnos_proteccion_login.turnstile.transporte_seguro_para", lambda _url: httpx.MockTransport(atender)
+    )
+    return vistos
+
+
+@pytest.mark.parametrize(
+    ("ruta", "action_ok"), [("/auth/login", "login"), ("/auth/invitacion/aceptar", "aceptar_invitacion")]
+)
+@pytest.mark.parametrize(
+    ("hostname", "action_es_la_del_formulario", "estado_esperado_ok"),
+    [("panel.ejemplo.test", True, True), ("otro.ejemplo.test", True, False), ("panel.ejemplo.test", False, False)],
+)
+async def test_el_verificador_por_defecto_valida_hostname_y_action_con_la_config_de_produccion(
+    monkeypatch, ruta, action_ok, hostname, action_es_la_del_formulario, estado_esperado_ok
+):
+    config = _config_de_produccion()
+    assert config.turnstile_hostname == "panel.ejemplo.test"
+    action = action_ok if action_es_la_del_formulario else "otra_action"
+    vistos = _siteverify_simulado(monkeypatch, {"success": True, "hostname": hostname, "action": action})
+    app, sb, _ = app_de_prueba(config=config)  # sin inyectar verificador: el que arma `servicios_auth`
+    _ok(sb)
+    cuerpo = {"email": EMAIL, "password": CLAVE} if ruta == "/auth/login" else {"token_hash": "abc", "password": CLAVE}
+    r = await http(app).post(
+        ruta, json={**cuerpo, "turnstile_token": "tok"}, headers={"Origin": config.dashboard_origin}
+    )
+    assert len(vistos) == 1
+    if estado_esperado_ok:
+        assert r.status_code != 400 or r.json()["detail"]["codigo"] != "turnstile_invalido"
+    else:
+        assert r.status_code == 400 and r.json()["detail"]["codigo"] == "turnstile_invalido"
