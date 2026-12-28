@@ -274,3 +274,28 @@ async def test_config_legitimo_de_pocos_niveles_sigue_pasando():
     conn = _conn()
     await _cargar(PoolFalso(conn), {"a": {"b": {"c": {"d": "ok"}}}}, _secreto())
     assert conn.con("public.store_tenant_integration")
+
+
+async def test_un_bot_id_con_ceros_a_la_izquierda_se_normaliza_y_choca_con_el_mismo_bot_de_otro_negocio():
+    conn = _conn(bot_en_otro=1)
+    secreto = json.dumps({"bot_token": "000987654:ABC-def_GHI", "webhook_secret": "w" * 64})
+    with pytest.raises(BotYaConectado):
+        await _cargar(PoolFalso(conn), {}, secreto)
+    assert not conn.con("public.store_tenant_integration")
+    assert conn.con("config ->> 'bot_id'")[0][1][1:] == ("987654", TENANT)
+
+
+async def test_el_bot_id_con_ceros_se_guarda_sin_ellos():
+    conn = _conn()
+    secreto = json.dumps({"bot_token": "0987654:ABC-def_GHI", "webhook_secret": "w" * 64})
+    await _cargar(PoolFalso(conn), {}, secreto)
+    assert json.loads(conn.con("public.store_tenant_integration")[0][1][2])["bot_id"] == "987654"
+
+
+@pytest.mark.parametrize("token", ["0:ABC", "000:ABC", "123\n:ABC", "١٢٣:ABC", "1" * 21 + ":ABC", "123:ABC\n"])
+async def test_un_bot_id_nulo_demasiado_largo_o_no_ascii_se_rechaza(token):
+    conn = _conn()
+    secreto = json.dumps({"bot_token": token, "webhook_secret": "w" * 64})
+    with pytest.raises(DatosInvalidos):
+        await _cargar(PoolFalso(conn), {}, secreto)
+    assert not conn.con("public.store_tenant_integration")
