@@ -19,12 +19,13 @@ afterEach(() => {
 const ANA = { id: "p-1", name: "Ana", is_active: true, tenant_user_id: null };
 const OWNER = sesionDe({ is_owner: true, aal: "aal2" });
 const URL_GOOGLE = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x";
-const ESTADO = (conectado: boolean, configurado = true) => ({
+const ESTADO = (conectado: boolean, configurado = true, puedeConectar = true) => ({
   cuerpo: {
     profesional_id: "p-1",
     conectado,
     conectado_desde: conectado ? "2026-03-01T15:00:00Z" : null,
     google_configurado: configurado,
+    puede_conectar: puedeConectar,
   },
 });
 
@@ -90,6 +91,19 @@ describe("Google Calendar de un profesional", () => {
     await u.click(await screen.findByRole("button", { name: "Google Calendar de Ana" }));
     expect(await screen.findByText(/todavía no está disponible/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Conectar Google Calendar" })).toBeDisabled();
+  });
+
+  it("quien no es owner ni el propio profesional no ve el botón de conectar y se le explica", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /profesionales": [{ cuerpo: [ANA] }],
+      "GET /profesionales/p-1/calendar": [ESTADO(false, true, false)],
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await u.click(await screen.findByRole("button", { name: "Google Calendar de Ana" }));
+    expect(await screen.findByText(/solo puede conectarlo el owner o el propio profesional/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Conectar Google Calendar" })).not.toBeInTheDocument();
   });
 
   it("un 403 del backend se muestra como mensaje", async () => {
