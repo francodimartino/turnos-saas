@@ -321,7 +321,12 @@ def test_la_config_exige_la_clave_de_los_eventos_en_produccion_y_su_largo_minimo
     from admin_backend.config import Config
     from admin_backend.tests.test_sesion_duracion_unitario import _ENTORNO
 
-    produccion = {**_ENTORNO, "RENDER": "true", "SESION_ACTIVIDAD_CLAVE": secrets.token_urlsafe(32)}
+    produccion = {
+        **_ENTORNO,
+        "RENDER": "true",
+        "TURNSTILE_SECRET_KEY": "0x-prueba",
+        "SESION_ACTIVIDAD_CLAVE": secrets.token_urlsafe(32),
+    }
     with pytest.raises(ConfigInvalida, match="ADMIN_CLAVE_HMAC"):
         Config.desde_entorno(produccion)
     with pytest.raises(ConfigInvalida, match="ADMIN_CLAVE_HMAC"):

@@ -57,3 +57,32 @@ def test_url_de_solo_lectura_va_aparte_y_no_se_muestra_en_el_repr():
     assert c.readonly_database_url == "postgresql://ro:clave-ro@localhost/db?sslmode=require"
     assert c.readonly_database_url != c.database_url
     assert "clave-ro" not in repr(c)
+
+
+ENTORNO_PRODUCCION = {
+    **BASE,
+    "RENDER": "true",
+    "SESION_ACTIVIDAD_CLAVE": secrets.token_urlsafe(32),
+    "ADMIN_CLAVE_HMAC": secrets.token_urlsafe(32),
+}
+
+
+@pytest.mark.parametrize("valor", [None, "", "   "])
+def test_en_produccion_la_clave_de_turnstile_es_obligatoria(valor):
+    entorno = dict(ENTORNO_PRODUCCION)
+    if valor is not None:
+        entorno["TURNSTILE_SECRET_KEY"] = valor
+    with pytest.raises(ConfigInvalida, match="TURNSTILE_SECRET_KEY"):
+        Config.desde_entorno(entorno)
+
+
+def test_en_produccion_con_la_clave_de_turnstile_arranca_y_espera_el_hostname_del_origen():
+    c = Config.desde_entorno({**ENTORNO_PRODUCCION, "TURNSTILE_SECRET_KEY": "0x-secreta"})
+    assert c.turnstile_secret_key == "0x-secreta"
+    assert c.turnstile_hostname == "admin.ejemplo.test"
+
+
+def test_en_desarrollo_la_clave_de_turnstile_sigue_siendo_opcional_y_no_se_compara_el_hostname():
+    c = Config.desde_entorno(BASE)
+    assert c.turnstile_secret_key == ""
+    assert c.turnstile_hostname == ""

@@ -6,6 +6,7 @@ interface ApiTurnstile {
     contenedor: HTMLElement,
     opciones: {
       sitekey: string;
+      action: string;
       callback: (token: string) => void;
       "expired-callback": () => void;
       "error-callback": () => void;
@@ -22,6 +23,9 @@ declare global {
 
 const TEXTO_FALLA_WIDGET = "No se pudo completar la verificación anti-bots. Recargá la página e intentá de nuevo.";
 const TEXTO_FALLA_SCRIPT = "No se pudo cargar la verificación anti-bots. Revisá tu conexión y recargá la página.";
+
+/** Formulario al que pertenece el token: el backend la compara con la que devuelve Cloudflare. */
+const ACCION_LOGIN = "login";
 
 const URL_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
@@ -71,6 +75,7 @@ export function WidgetTurnstile({ siteKey, alCambiarToken }: Props) {
         api = turnstile;
         idWidget = turnstile.render(contenedor.current, {
           sitekey: siteKey,
+          action: ACCION_LOGIN,
           callback: (token) => {
             setFalla(null);
             aviso.current(token);
