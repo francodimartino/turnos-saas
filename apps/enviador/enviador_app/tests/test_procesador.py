@@ -1395,7 +1395,8 @@ async def test_un_registro_de_entrega_que_la_base_rechaza_queda_en_el_log_y_no_c
     proc, tg, _ = _procesador(m)
     with caplog.at_level(logging.WARNING):
         salida = await _procesar(proc, f)
-    assert tg.chats == [CHAT] and salida.tipo in {"enviada", "cerrada"}
+    assert tg.chats == [CHAT] and salida.tipo == "enviada"
+    assert _cierre(m, f)[0] == "sent"  # la fila se cierra igual
     rechazos = [r for r in caplog.records if r.getMessage() == "entrega_no_registrada"]
     assert len(rechazos) == 1
     assert rechazos[0].estado == "sent" and rechazos[0].intento == 2 and rechazos[0].outbox_id == str(f["id"])

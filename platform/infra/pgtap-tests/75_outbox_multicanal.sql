@@ -4,7 +4,7 @@
 -- purga. El reclamo con dos conexiones concurrentes está en tests/integracion/test_notification_outbox.py (pgTAP
 -- corre en una sola sesión).
 begin;
-select plan(107);
+select plan(113);
 
 do $$
 declare
@@ -585,6 +585,24 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
   $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000750001', -1, 'sent')::text$q$),
   'err 22023', 'un token negativo se rechaza');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
+  $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000750001', 1, 'enviado')::text$q$),
+  'err 22023', 'cerrar_outbox_reclamado: un estado inválido se rechaza');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
+  $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000750001', 1, 'pending')::text$q$),
+  'err 22023', 'cerrar_outbox_reclamado: reprogramar sin p_retry_in_seconds se rechaza');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
+  $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000750001', 1, 'pending', 'x', 86401)::text$q$),
+  'err 22023', 'cerrar_outbox_reclamado: reprogramar fuera de 0..86400 se rechaza');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
+  $q$select public.cerrar_outbox_reclamado('00000000-0000-0000-0000-000000750001', null::integer, 'sent')::text$q$),
+  'err 22023', 'cerrar_outbox_reclamado: un token nulo se rechaza');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
+  $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750001', null::integer, 'cc:x', 'sent')::text$q$),
+  'err 22023', 'registrar_entrega_outbox: un token nulo se rechaza');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000000075a1',
+  $q$select public.registrar_entrega_outbox('00000000-0000-0000-0000-000000750001', -1, 'cc:x', 'sent')::text$q$),
+  'err 22023', 'registrar_entrega_outbox: un token negativo se rechaza');
 select is((select o.status || '|' || ((o.entregas -> pg_temp.clave('uno@mail.test')) ->> 'estado')
              from public.notification_outbox o where o.id = '00000000-0000-0000-0000-000000750001'),
   'pending|failed', 'la fila no cambió: sigue pending y el email sigue failed');
