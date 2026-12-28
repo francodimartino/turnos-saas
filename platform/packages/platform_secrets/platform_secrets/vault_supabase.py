@@ -59,6 +59,10 @@ class AlmacenVault(AlmacenSecretos):
         valor = await self._llamar("select public.get_integration_secret($1)", integration_id)
         return None if valor is None else Secreto(valor)
 
+    async def obtener_secreto_webhook(self, integration_id: uuid.UUID) -> Secreto | None:
+        valor = await self._llamar("select public.get_integration_webhook_secret($1)", integration_id)
+        return None if valor is None else Secreto(valor)
+
     async def buscar(self, integration_type: str, professional_id: uuid.UUID | None = None) -> uuid.UUID | None:
         return await self._llamar("select public.find_integration($1, $2)", integration_type, professional_id)
 
