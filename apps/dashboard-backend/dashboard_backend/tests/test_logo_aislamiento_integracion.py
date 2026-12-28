@@ -17,11 +17,13 @@ pytestmark = pytest.mark.integracion
 
 pytest.importorskip("asyncpg")
 
+from turnos_almacenamiento.testing import imagen_jpg, imagen_png, imagen_png_de_tamano, imagen_webp  # noqa: E402
+
 from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, http, token  # noqa: E402
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
-WEBP = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 64
+PNG = imagen_png()
+JPG = imagen_jpg()
+WEBP = imagen_webp()
 MEGA = 1024 * 1024
 UNA_HORA = 3600
 CLAVE_STORAGE = "clave-de-servicio-ultra-secreta"
@@ -236,12 +238,14 @@ async def test_un_cuerpo_que_no_es_png_jpg_o_webp_da_422_sin_tocar_storage_ni_la
     assert storage.pedidos == [] and await _logo_ruta(db_superuser, a.tenant) is None
 
 
-async def test_el_borde_de_1_mb_se_acepta_y_un_byte_mas_da_413_sin_dejar_nada(a, storage, db_superuser):
-    ok = await a("POST", "/local/logo", contenido=PNG + b"\x00" * (MEGA - len(PNG)))
+async def test_exactamente_1_mb_se_acepta_y_1_mb_mas_un_byte_da_413_sin_dejar_nada(a, storage, db_superuser):
+    justo = imagen_png_de_tamano(MEGA)
+    assert len(justo) == MEGA
+    ok = await a("POST", "/local/logo", contenido=justo)
     assert ok.status_code == 200, ok.text
     guardada = await _logo_ruta(db_superuser, a.tenant)
 
-    largo = await a("POST", "/local/logo", contenido=PNG + b"\x00" * (MEGA - len(PNG) + 1))
+    largo = await a("POST", "/local/logo", contenido=imagen_png_de_tamano(MEGA + 1))
 
     assert largo.status_code == 413
     assert await _logo_ruta(db_superuser, a.tenant) == guardada and storage.de(a.tenant) == [guardada]

@@ -151,7 +151,7 @@ async def test_si_la_sesion_guardada_ya_no_vale_se_borra_la_cookie():
 
 def _h(*, user=YO):
     return {
-        "Cookie": "dash_acceso=" + token(user_id=user, tenant_id=TENANT, is_owner=True, aal="aal2"),
+        "Cookie": "dash_acceso=" + token(user_id=user, tenant_id=TENANT, is_owner=True, aal="aal2", totp_hace=0),
         "Origin": ORIGEN,
     }
 

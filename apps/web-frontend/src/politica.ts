@@ -5,7 +5,7 @@
  * Al cambiar el texto de la política se cambia en los dos lugares; un test de pytest los compara. Quien aceptó una
  * versión anterior vuelve a aceptar la nueva en su próxima reserva.
  */
-export const VERSION_POLITICA = "2026-12-18";
+export const VERSION_POLITICA = "2026-12-28";
 
 /**
  * Plazos que la política le promete a la persona. Cada uno repite una constante del web-backend (`web_backend/acceso.py`
@@ -27,7 +27,7 @@ export const PLAZOS = {
 
 /** Servicios de terceros que tocan datos personales y qué hace cada uno. Un test exige que la política nombre a todos. */
 export const PROVEEDORES = [
-  { nombre: "Supabase", para: "guarda la base de datos del sistema (región São Paulo)" },
+  { nombre: "Supabase", para: "guarda la base de datos del sistema, en servidores de Estados Unidos (región este): tus datos personales salen de Argentina hacia ese país" },
   { nombre: "Render", para: "ejecuta los servicios que procesan reservas, avisos y borrados" },
   { nombre: "Vercel", para: "entrega esta página web" },
   { nombre: "Cloudflare", para: "protege y filtra el tráfico hacia los servicios y gestiona el dominio" },

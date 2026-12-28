@@ -201,7 +201,7 @@ async def test_pedidos_rechazados_a_la_vez_emiten_cada_uno_su_evento(eventos):
 async def test_cada_vista_de_impersonacion_emite_acceso_admin_negocio(eventos, escenario, ruta, vista):  # noqa: F811
     app, *_ = escenario
     union = "&" if "?" in ruta else "?"
-    r = await http(app).get(
+    r = await http(app).post(
         f"/tenants/{TENANT}/impersonar/{ruta}{union}motivo=consulta+del+soporte", headers=bearer(user_id=ADMIN)
     )
     assert r.status_code == 200
@@ -216,7 +216,7 @@ async def test_cada_vista_de_impersonacion_emite_acceso_admin_negocio(eventos, e
 
 async def test_ver_un_turno_emite_el_evento_aunque_no_exista_y_no_lleva_el_id_del_turno(eventos, escenario):  # noqa: F811
     app, _, _, pool_ro = escenario
-    r = await http(app).get(
+    r = await http(app).post(
         f"/tenants/{TENANT}/impersonar/bookings/{uuid.uuid4()}?motivo=consulta+del+soporte",
         headers=bearer(user_id=ADMIN),
     )
@@ -232,7 +232,7 @@ async def test_impersonar_un_tenant_inexistente_no_emite_acceso_admin_negocio(ev
         return None
 
     pool_admin.conn.fetchval = sin_tenant
-    r = await http(app).get(
+    r = await http(app).post(
         f"/tenants/{TENANT}/impersonar/servicios?motivo=consulta+del+soporte", headers=bearer(user_id=ADMIN)
     )
     assert r.status_code == 404
@@ -241,7 +241,7 @@ async def test_impersonar_un_tenant_inexistente_no_emite_acceso_admin_negocio(ev
 
 async def test_una_vista_con_parametros_invalidos_no_emite_nada(eventos, escenario):  # noqa: F811
     app, *_ = escenario
-    r = await http(app).get(f"/tenants/{TENANT}/impersonar/servicios?limite=0", headers=bearer(user_id=ADMIN))
+    r = await http(app).post(f"/tenants/{TENANT}/impersonar/servicios?limite=0", headers=bearer(user_id=ADMIN))
     assert r.status_code == 422
     assert eventos.todos() == []
 
@@ -358,7 +358,7 @@ async def test_el_login_y_el_acceso_a_un_negocio_del_mismo_admin_comparten_actor
     _ok(sb)
     assert (await _login(http(app_login))).status_code == 200
     app, *_ = escenario
-    r = await http(app).get(
+    r = await http(app).post(
         f"/tenants/{TENANT}/impersonar/servicios?motivo=consulta+del+soporte", headers=bearer(user_id=ADMIN)
     )
     assert r.status_code == 200

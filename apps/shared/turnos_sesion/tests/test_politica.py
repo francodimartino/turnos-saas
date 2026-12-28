@@ -4,6 +4,7 @@ import asyncio
 import re
 import secrets
 import uuid
+from http.cookies import SimpleCookie
 
 import pytest
 from fastapi import FastAPI, Request, Response
@@ -13,6 +14,7 @@ from turnos_proteccion_login import ConfigIp, LimitadorIntentos, VerificadorTurn
 from turnos_supabase_proxy import AuthNoDisponible, SesionExpirada, TokensSesion
 
 from turnos_sesion import CookiesSesion, DependenciasSesion, MiddlewareSesionCookie, ServiciosAuth, rutas_auth
+from turnos_sesion.cookies import VIDA_INVITACION_PENDIENTE_SEG
 from turnos_sesion.politica import GRANULARIDAD_USO_SEG, TOLERANCIA_RELOJ_SEG, MarcaSesion, PoliticaSesion
 
 ORIGEN = "https://panel.ejemplo.com"
@@ -611,3 +613,30 @@ async def test_refrescar_con_la_cookie_de_otro_backend_da_401():
             headers={"Cookie": f"adm_refresco={secrets.token_urlsafe(8)}; adm_actividad={_cookie_valida('dash')}"},
         )
     assert r.status_code == 401
+
+
+# --- La sesión guardada de una invitación pendiente ------------------------------------------------------------------
+
+
+def _valor_invitacion(respuesta: Response) -> str:
+    jarra: SimpleCookie = SimpleCookie()
+    jarra.load(_por_nombre(respuesta)["adm_invitacion"])
+    return jarra["adm_invitacion"].value
+
+
+@pytest.mark.parametrize(("pasan_seg", "vale"), [(0, True), (VIDA_INVITACION_PENDIENTE_SEG - 1, True),
+                                                  (VIDA_INVITACION_PENDIENTE_SEG, True),
+                                                  (VIDA_INVITACION_PENDIENTE_SEG + 1, False)])  # fmt: skip
+def test_la_sesion_de_una_invitacion_pendiente_vale_hasta_los_900_segundos_y_despues_no(pasan_seg, vale):
+    reloj = Reloj()
+    cookies = _cookies(reloj)
+    tokens = _tokens()
+    respuesta = Response()
+    assert cookies.poner_invitacion_pendiente(respuesta, tokens, "enlace-1") is True
+    assert f"Max-Age={VIDA_INVITACION_PENDIENTE_SEG}" in _por_nombre(respuesta)["adm_invitacion"]
+    reloj.avanzar(pasan_seg)
+    guardada = cookies.invitacion_pendiente(_valor_invitacion(respuesta), "enlace-1")
+    if vale:
+        assert guardada is not None and guardada.access_token == tokens.access_token
+    else:
+        assert guardada is None  # vencida: no se usa, el enlace ya está gastado

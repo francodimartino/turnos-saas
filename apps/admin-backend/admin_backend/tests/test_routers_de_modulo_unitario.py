@@ -35,7 +35,7 @@ async def test_el_gate_aal2_sigue_aplicando_en_los_tres_routers():
             f"/tenants/{TENANT}/audit-log/verificar-cadena",
             f"/tenants/{TENANT}/impersonar/servicios",
         ):
-            r = await c.get(ruta, headers=cabeceras)
+            r = await c.request("POST" if "impersonar" in ruta else "GET", ruta, headers=cabeceras)
             assert r.status_code in (401, 403), ruta
 
 
