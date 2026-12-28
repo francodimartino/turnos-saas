@@ -456,8 +456,10 @@ select is((select status from public.notification_outbox where id = '00000000-00
   'failed', 'y la cierra con su registro');
 
 -- calendar_scrub_debe_limpiarse: el job de purga vuelve a evaluar la regla antes de tocar un evento
+-- los reclamos de arriba también tomaron esta fila: se fija su reclamo vigente para registrar con él
+update public.notification_outbox set attempts = 7 where id = '00000000-0000-0000-0000-00000077001b';
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077001b', 0, 'error_red', 'evento-sano')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077001b', 7, 'error_red', 'evento-sano')$$),
   'true', 'un fallo final en un turno confirmado de una ficha vigente registra el evento posible');
 select is((select metadata ->> 'booking_id' from public.audit_log
             where action = 'calendar_scrub_failed' and metadata ->> 'event_id' = 'evento-sano'),
