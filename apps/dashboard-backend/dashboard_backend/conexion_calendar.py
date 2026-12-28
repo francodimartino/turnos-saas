@@ -3,9 +3,10 @@
 Cada profesional conecta su propio calendario por OAuth2 y el sync es unidireccional (lo hace `platform_calendar`).
 
 Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) conecta, ve y desconecta SU
-calendario sin permisos extra; para el de cualquier otro profesional del tenant hace falta `manage_staff` (el owner
-vivo siempre lo tiene). `autorizar` devuelve `None` si el profesional no existe en el tenant y deja subir `ErrorAuth`
-si existe pero la sesión no puede gestionarlo.
+calendario sin permisos extra. Para el de cualquier otro profesional del tenant: ver su estado y desconectarlo pide
+`manage_staff`, pero CONECTARLO (o reemplazar su conexión) pide owner vivo: con `manage_staff` alguien podría apuntar
+los turnos de otra persona (con el nombre de sus clientes) a su propia cuenta de Google. `autorizar` devuelve `None`
+si el profesional no existe en el tenant y deja subir `ErrorAuth` si existe pero la sesión no puede.
 
 Flujo del callback, sin conexión del pool tomada durante la espera a Google:
   1. transacción corta de validación (`validar`): sesión viva, `state` firmado, permisos y nonce de un solo uso;
@@ -27,7 +28,15 @@ from datetime import datetime, timezone  # noqa: UP017 (el entorno local puede s
 from typing import Any, cast
 
 from platform_audit import registrar
-from platform_auth import ErrorAuth, IdentidadJWT, Permiso, verificar_permiso
+from platform_auth import (
+    ErrorAuth,
+    IdentidadJWT,
+    NoEsOwner,
+    Permiso,
+    Prohibido,
+    verificar_owner_vivo,
+    verificar_permiso,
+)
 from platform_calendar import (
     ErrorApiCalendar,
     ErrorCalendar,
@@ -41,6 +50,14 @@ from platform_secrets import AccesoSecretoDenegado, ErrorSecretos, Secreto, crea
 _log = logging.getLogger("dashboard_backend.calendar")
 
 PERMISO_GESTION = Permiso.GESTIONAR_PERSONAL
+
+
+class SoloOwnerOProfesional(Prohibido):
+    """403: el calendario de un profesional lo conecta el owner o el propio profesional, no cualquier gestor."""
+
+    codigo = "sin_permiso_calendar"
+    mensaje = "Solo el owner o el propio profesional pueden conectar ese calendario."
+
 
 # Una sola consulta: ¿existe en este tenant?, ¿está activo?, ¿es el profesional vinculado a la sesión?
 SQL_PROFESIONAL = """
@@ -61,17 +78,35 @@ where tenant_id = $1 and integration_type = 'google_calendar' and professional_i
 SQL_CONSUMIR_NONCE = "select public.consume_oauth_state_nonce($1, $2)"
 
 
-async def autorizar(conn: Any, sesion: Any, professional_id: uuid.UUID) -> Any | None:
+async def autorizar(conn: Any, sesion: Any, professional_id: uuid.UUID, *, para_conectar: bool = False) -> Any | None:
     """La fila del profesional si existe en el tenant y la sesión puede gestionarlo; `None` si no existe.
 
-    Levanta `ErrorAuth` (403) si existe pero no es el vinculado ni tiene `manage_staff`.
+    Levanta `ErrorAuth` (403) si existe pero no es el vinculado ni tiene `manage_staff`. Con `para_conectar` exige
+    además ser el propio profesional o un owner vivo (`SoloOwnerOProfesional`): `manage_staff` no alcanza.
     """
     fila = await conn.fetchrow(SQL_PROFESIONAL, sesion.tenant_id, professional_id, sesion.user_id)
     if fila is None:
         return None
     if fila["es_el_propio"] is not True:
-        await verificar_permiso(conn, sesion, PERMISO_GESTION)
+        if para_conectar:
+            try:
+                await verificar_owner_vivo(conn, sesion)
+            except NoEsOwner:
+                raise SoloOwnerOProfesional() from None
+        else:
+            await verificar_permiso(conn, sesion, PERMISO_GESTION)
     return fila
+
+
+async def puede_conectar(conn: Any, sesion: Any, fila: Any) -> bool:
+    """¿Esta sesión puede conectar el calendario del profesional de `fila` (ya autorizada para verlo)?"""
+    if fila["es_el_propio"] is True:
+        return True
+    try:
+        await verificar_owner_vivo(conn, sesion)
+    except ErrorAuth:
+        return False
+    return True
 
 
 async def leer_integracion(conn: Any, sesion: Any, professional_id: uuid.UUID) -> Any:
@@ -103,7 +138,7 @@ async def validar(
         if error or not code:
             return "cancelado", profesional
         try:
-            fila = await autorizar(tx.conn, tx.sesion, profesional)
+            fila = await autorizar(tx.conn, tx.sesion, profesional, para_conectar=True)
         except ErrorAuth:
             return "sin_permiso", profesional
         if fila is None or fila["is_active"] is not True:

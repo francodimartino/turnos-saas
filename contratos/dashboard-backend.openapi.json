@@ -1197,13 +1197,18 @@
           "profesional_id": {
             "title": "Profesional Id",
             "type": "string"
+          },
+          "puede_conectar": {
+            "title": "Puede Conectar",
+            "type": "boolean"
           }
         },
         "required": [
           "profesional_id",
           "conectado",
           "conectado_desde",
-          "google_configurado"
+          "google_configurado",
+          "puede_conectar"
         ],
         "title": "EstadoCalendarOut",
         "type": "object"

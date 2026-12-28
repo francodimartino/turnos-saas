@@ -24,6 +24,7 @@ class EstadoCalendarOut(BaseModel):
     conectado: bool
     conectado_desde: FechaHora | None
     google_configurado: bool
+    puede_conectar: bool
 
 
 class DesconexionOut(BaseModel):
