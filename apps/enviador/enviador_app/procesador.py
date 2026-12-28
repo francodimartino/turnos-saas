@@ -3,8 +3,19 @@
 Una fila del cliente se envía a todos los canales verificados de la persona (Telegram y email); una del negocio, al
 personal que el negocio configuró (email). Cada canal es independiente: uno que falla no impide los demás ni repite el
 que ya salió. Antes de enviar se consultan las entregas ya registradas de la fila (`entregado`) y cada canal enviado
-se registra con `registrar_entrega_outbox` justo después de salir, no al final de la fila: si el proceso muere a mitad
-de fila, el reintento solo repite lo que no quedó registrado.
+se registra con `registrar_entrega_reclamada` justo después de salir, no al final de la fila: si el proceso muere a
+mitad de fila, el reintento solo repite lo que no quedó registrado.
+
+Token del reclamo: `claim_notification_outbox` suma uno a `attempts` en cada reclamo y lo devuelve. Cada cierre
+(`cerrar_outbox_reclamado`) y cada registro de un canal (`registrar_entrega_reclamada`) lo lleva, y la base solo escribe
+si la fila sigue `pending` y ese número es el vigente: una instancia que perdió el arriendo no cierra ni reprograma la
+fila que otra reclamó después. Excepción deliberada: un `sent` se registra aunque el token sea viejo (solo evita que la
+instancia vigente reenvíe ese canal; no cambia el estado de la fila); un `failed` no. Un registro que la base rechaza
+se loguea (`entrega_no_registrada`). Límite: la instancia vencida no puede cortar los envíos que ya tiene en curso, así
+que, si la vigente alcanza a enviar el mismo canal antes de que aquella registre, el aviso puede salir dos veces
+(Telegram no tiene idempotencia). Los cierres `sent` y `pending` de una fila de Calendar pasan por el mismo cierre y
+sí lo usan; el cierre `failed` (`registrar_fallo_calendar`, también desde `cerrar_agotada`) y el guardado del evento
+(`guardar_evento_calendar`) todavía escriben sin token.
 
 Cierre de la fila (varios canales por fila):
 - todos los canales salieron: `sent`;
@@ -58,7 +69,6 @@ from platform_calendar import ConfigGoogle
 from platform_notifications import (
     BotAdapter,
     CanalVigilado,
-    CompletadorOutboxFuncion,
     EnvioPedido,
     ErrorCredencial,
     ErrorEnvio,
@@ -111,6 +121,11 @@ def _nombre_de_negocio(turno: Any) -> str | None:
         return None
     return " ".join(crudo.split()) or None
 
+
+# Cierre y registro de entregas con el token del reclamo: el `attempts` de la fila que devolvió el reclamo.
+# Si otra instancia la reclamó después, la base no escribe y devuelve `false`.
+_SQL_CERRAR = "select public.cerrar_outbox_reclamado($1, $2, $3, $4, $5)"
+_SQL_REGISTRAR_ENTREGA = "select public.registrar_entrega_reclamada($1, $2, $3, $4, $5)"
 
 # Tope de destinatarios de una fila. `notification_outbox.entregas` tiene un CHECK de 16000 caracteres y cada
 # destinatario ocupa su clave (hasta 45) más su resultado (hasta unos 150 con el código corto de error): 100 caben con
@@ -250,13 +265,12 @@ class ProcesadorOutbox:
             entregas = await conn.fetch("select * from public.consultar_entregas_outbox($1)", fila["id"])
         return destinos, {e["clave"]: (e["estado"], e["error"]) for e in entregas}
 
-    def _completador(self, tenant: Any) -> CompletadorOutboxFuncion:
-        return CompletadorOutboxFuncion(lambda: tenant_tx(self._pool, tenant))
-
     async def _cerrar(self, fila: Any, status: str, motivo: str | None, reintento: int | None = None) -> bool:
-        """Cierra o reprograma la fila sin propagar fallos. `False` si no se pudo o si ya no estaba `pending`."""
+        """Cierra o reprograma la fila sin propagar fallos. `False` si no se pudo, si ya no estaba `pending` o si otra
+        instancia la reclamó después (la base compara el `attempts` que devolvió nuestro reclamo)."""
         try:
-            return bool(await self._completador(fila["tenant_id"]).completar(fila["id"], status, motivo, reintento))
+            async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
+                return bool(await conn.fetchval(_SQL_CERRAR, fila["id"], fila["attempts"], status, motivo, reintento))
         except Exception as error:  # noqa: BLE001 - queda pending: otra instancia la retoma al vencer el arriendo
             log.warning("outbox_sin_cerrar", extra={"tenant_id": str(fila["tenant_id"]), "error": type(error).__name__})
             return False
@@ -287,11 +301,22 @@ class ProcesadorOutbox:
     async def _registrar_entrega(self, fila: Any, clave: str, estado: str, codigo: str | None) -> bool:
         try:
             async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
-                return bool(
-                    await conn.fetchval(
-                        "select public.registrar_entrega_outbox($1, $2, $3, $4)", fila["id"], clave, estado, codigo
-                    )
+                registrada = bool(
+                    await conn.fetchval(_SQL_REGISTRAR_ENTREGA, fila["id"], fila["attempts"], clave, estado, codigo)
                 )
+            if not registrada:
+                # la fila ya no es nuestra (otra instancia la reclamó y el resultado era un fallo), ya se cerró o el
+                # canal ya figuraba entregado: queda constancia, porque un envío no registrado puede repetirse
+                log.warning(
+                    "entrega_no_registrada",
+                    extra={
+                        "tenant_id": str(fila["tenant_id"]),
+                        "outbox_id": str(fila["id"]),
+                        "estado": estado,
+                        "intento": fila["attempts"],
+                    },
+                )
+            return registrada
         except Exception as error:  # noqa: BLE001 - el envío ya ocurrió: el peor caso es un duplicado en el reintento
             log.warning(
                 "entrega_sin_registrar",
@@ -647,10 +672,11 @@ class ProcesadorOutbox:
         bitacora: dict[str, ResultadoCanal] | None = None,
         resultado: ResultadoCanal | None = None,
     ) -> bool:
-        """`registrar_entrega_outbox` que no se interrumpe a la mitad: si cancelan al que espera, la escritura termina o
-        vence su plazo (`plazo_registro_seg`, y la transacción se deshace) antes de que siga la cancelación. Así un
-        mensaje ya enviado no pierde su entrega. `False` si no se pudo escribir. Con `bitacora` y `resultado`, deja
-        anotado en la bitácora si la entrega quedó registrada, también cuando la cancelación sigue su camino."""
+        """`registrar_entrega_reclamada` que no se interrumpe a la mitad: si cancelan al que espera, la escritura
+        termina o vence su plazo (`plazo_registro_seg`, y la transacción se deshace) antes de que siga la
+        cancelación. Así un mensaje ya enviado no pierde su entrega. `False` si no se pudo escribir. Con `bitacora` y
+        `resultado`, deja anotado en la bitácora si la entrega quedó registrada, también cuando la cancelación sigue su
+        camino."""
         tarea = asyncio.ensure_future(
             asyncio.wait_for(self._registrar_entrega(fila, clave, estado, codigo), self._plazo_registro)
         )
