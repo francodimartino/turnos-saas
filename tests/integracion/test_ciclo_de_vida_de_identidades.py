@@ -153,7 +153,13 @@ def _cab(escenario, quien, *, escribe=False):
     tenant = escenario["b"] if quien.startswith("b_") else escenario["a"]
     h = {
         "Cookie": "dash_acceso="
-        + token(user_id=escenario["auth"][quien], tenant_id=tenant, is_owner=owner, aal="aal2" if owner else "aal1")
+        + token(
+            user_id=escenario["auth"][quien],
+            tenant_id=tenant,
+            is_owner=owner,
+            aal="aal2" if owner else "aal1",
+            totp_hace=0,
+        )
     }
     if escribe:
         h["Origin"] = ORIGEN
@@ -440,7 +446,7 @@ async def test_dos_owners_que_se_dan_de_baja_a_la_vez_nunca_dejan_al_negocio_sin
     def _owner(quien):
         return {
             "Cookie": "dash_acceso="
-            + token(user_id=escenario["auth"][quien], tenant_id=escenario["a"], is_owner=True, aal="aal2"),
+            + token(user_id=escenario["auth"][quien], tenant_id=escenario["a"], is_owner=True, aal="aal2", totp_hace=0),
             "Origin": ORIGEN,
         }
 

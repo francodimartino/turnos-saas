@@ -42,7 +42,9 @@ async def test_cada_endpoint_abre_una_sola_transaccion(metodo, ruta, cuerpo):
     pool = PoolFalso()
     pool.conn = conn
     app, _, _ = app_clientes(pool=pool)
-    r = await http(app).request(metodo, ruta, json=cuerpo, headers=_h(escribe=True, is_owner=True, aal="aal2"))
+    r = await http(app).request(
+        metodo, ruta, json=cuerpo, headers=_h(escribe=True, is_owner=True, aal="aal2", totp_hace=0)
+    )
     assert r.status_code < 300, r.text
     assert pool.adquisiciones == 1
 
@@ -53,7 +55,9 @@ async def test_anonimizar_usa_una_transaccion_para_la_sesion_y_el_borrado_y_otra
     pool = PoolFalso()
     pool.conn = conn
     app, _, _ = app_clientes(pool=pool)
-    r = await http(app).post(f"/clientes/{ID}/anonimizar", headers=_h(escribe=True, is_owner=True, aal="aal2"))
+    r = await http(app).post(
+        f"/clientes/{ID}/anonimizar", headers=_h(escribe=True, is_owner=True, aal="aal2", totp_hace=0)
+    )
     assert r.status_code == 200, r.text
     # 1 = sesión viva + permiso + anonimización; 2 = lectura corta de los eventos de Calendar, ya con COMMIT hecho.
     assert pool.adquisiciones == 2

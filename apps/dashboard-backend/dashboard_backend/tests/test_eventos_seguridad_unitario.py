@@ -505,7 +505,7 @@ async def test_anonimizar_un_cliente_emite_borrado_datos_despues_del_commit(even
 
     app, conn, _ = app_clientes(servicio=CalendarioSimulado)
     cid = _cliente_con_eventos(conn)
-    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h_clientes(escribe=True))
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h_clientes(escribe=True, aal="aal2", totp_hace=0))
     assert r.status_code == 200
     [evento] = eventos.todos()
     assert evento["evento"] == "borrado_datos" and evento["resultado"] == "ok"
@@ -522,7 +522,9 @@ async def test_anonimizar_un_cliente_ajeno_emite_acceso_denegado_y_no_borrado_da
 
     app, _conn, _ = app_clientes()
     ajeno = uuid.uuid4()
-    r = await http(app).post(f"/clientes/{ajeno}/anonimizar", headers=_h_clientes(escribe=True))
+    r = await http(app).post(
+        f"/clientes/{ajeno}/anonimizar", headers=_h_clientes(escribe=True, aal="aal2", totp_hace=0)
+    )
     assert r.status_code == 404
     assert eventos.tipos() == ["acceso_denegado"]
     assert eventos.todos()[0]["recurso"] == f"clientes:{ajeno}"

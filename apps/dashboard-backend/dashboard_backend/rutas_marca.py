@@ -6,8 +6,10 @@
 
 El logo llega como cuerpo binario (no multipart) y su tipo se decide por los bytes, nunca por el `Content-Type` ni el
 nombre del archivo. El tope de 1 MB lo cumple el middleware de límite de body (413) y, por defensa, el cliente de
-Storage (413). Un tipo inválido es 422 `logo_tipo_invalido`; settings que superarían el tope, 422
-`settings_demasiado_grandes`; Storage caído o sin configurar, 503 `almacenamiento_no_disponible` (nunca 500). Las
+Storage (413). Un tipo inválido es 422 `logo_tipo_invalido`; una imagen corrupta, con datos después de su fin o
+de más de 4096 x 4096 px, 422 `logo_invalido` (el logo que se publica es una copia re-codificada, sin EXIF);
+settings que superarían el tope, 422 `settings_demasiado_grandes`;
+Storage caído o sin configurar, 503 `almacenamiento_no_disponible` (nunca 500). Las
 respuestas de subir y quitar el logo traen además `logo_url`, la URL pública del logo guardado (ver `url_logo`). Los
 errores no reflejan lo recibido. Las reglas y la orquestación están en `marca_local`; este módulo solo traduce HTTP.
 """
@@ -20,6 +22,7 @@ from turnos_almacenamiento import (
     AlmacenamientoNoDisponible,
     ArchivoDemasiadoGrande,
     ErrorAlmacenamiento,
+    LogoInvalido,
     TipoNoPermitido,
 )
 from turnos_dominio.settings_tenant import MAX_BYTES_SETTINGS
@@ -71,6 +74,8 @@ def _http_desde_dominio(error: Exception) -> HTTPException:
 def _http_desde_almacenamiento(error: ErrorAlmacenamiento, identidad: IdentidadJWT) -> HTTPException:
     if isinstance(error, TipoNoPermitido):
         return error_http(422, "logo_tipo_invalido", "El logo debe ser una imagen PNG, JPG o WebP.")
+    if isinstance(error, LogoInvalido):  # mensaje fijo del paquete: no refleja nada de lo recibido
+        return error_http(422, "logo_invalido", str(error))
     if isinstance(error, ArchivoDemasiadoGrande):
         return error_http(413, "logo_demasiado_grande", "El logo supera el máximo de 1 MB.")
     if isinstance(error, (AlmacenamientoNoDisponible, marca_local.ErrorAlmacenamientoNoConfigurado)):
