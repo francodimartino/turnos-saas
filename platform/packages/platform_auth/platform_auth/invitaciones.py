@@ -77,7 +77,7 @@ _SQL_PERMISOS = "select key from public.permissions"
 _SQL_ALTA = """
 insert into public.tenant_users (tenant_id, auth_user_id, is_owner, is_active)
 values ($1, $2, false, true)
-on conflict (auth_user_id) do nothing
+on conflict (tenant_id, auth_user_id) do nothing
 returning id
 """
 _SQL_EXISTENTE = "select id from public.tenant_users where tenant_id = $1 and auth_user_id = $2"

@@ -73,8 +73,8 @@ cross join unnest(array[
   'fallos_codigo_web', 'pedidos_codigo_web_global', 'claves_reserva_web']) as t(tabla)
 left join esperado e on e.rol = r.rol and e.tabla = t.tabla;
 
--- 8 roles x 23 tablas + 16 chequeos puntuales
-select plan((select count(*)::int from casos) + 16);
+-- 8 roles x 23 tablas + 18 chequeos puntuales
+select plan((select count(*)::int from casos) + 18);
 
 select is(real, esperado, 'privilegios de tabla: ' || descr) from casos order by n;
 
@@ -94,6 +94,16 @@ select ok(not has_column_privilege('dashboard_service', 'public.tenants', 'plan'
   'dashboard_service no puede actualizar tenants.plan');
 select ok(not has_column_privilege('dashboard_service', 'public.tenants', 'deactivated_at', 'UPDATE'),
   'dashboard_service no puede actualizar tenants.deactivated_at');
+
+-- tenant_users (multi-negocio): dashboard_service lee, inserta y actualiza display_name y aceptada_at, pero el UPDATE
+-- no vuelve a abrirse sobre la identidad de la fila; platform_admin_readonly no gana columnas nuevas
+select ok(has_column_privilege('dashboard_service', 'public.tenant_users', 'display_name', 'SELECT,INSERT,UPDATE')
+          and has_column_privilege('dashboard_service', 'public.tenant_users', 'aceptada_at', 'SELECT,INSERT,UPDATE'),
+  'dashboard_service lee, inserta y actualiza tenant_users.display_name y aceptada_at');
+select ok(not has_any_column_privilege('platform_admin_readonly', 'public.tenant_users', 'INSERT,UPDATE')
+          and not has_column_privilege('platform_admin_readonly', 'public.tenant_users', 'display_name', 'SELECT')
+          and not has_column_privilege('platform_admin_readonly', 'public.tenant_users', 'aceptada_at', 'SELECT'),
+  'platform_admin_readonly no lee ni escribe las columnas nuevas de tenant_users');
 
 -- notifications_log: ni privilegio de tabla ni de columna de escritura para los roles de aplicación
 select ok(not has_any_column_privilege('bot_service', 'public.notifications_log', 'INSERT,UPDATE')
