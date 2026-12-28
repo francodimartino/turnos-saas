@@ -256,7 +256,7 @@ def test_toda_sentencia_filtra_por_tenant_id_explicito(nombre):
     elif sql.lstrip().lower().startswith("insert"):
         assert "(tenant_id," in sql and "values ($1," in sql
     elif "pg_advisory_xact_lock" in sql:
-        # la clave del lock lleva el tenant como primer componente (con el tipo explícito si la sentencia también lo compara)
+        # el tenant es el primer componente de la clave (con tipo explícito si la sentencia también lo compara)
         assert "$1::text" in sql or "$1::uuid::text" in sql
     else:
         assert tablas_sin_filtro(sql) == [], f"{nombre}: falta `tenant_id = $1`"
