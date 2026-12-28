@@ -18,6 +18,8 @@ export interface Llamada {
   credentials: RequestCredentials | undefined;
   /** `Content-Type` enviado (los cuerpos binarios no se parsean: se guardan en `cuerpo` como `Blob`). */
   tipoContenido: string | undefined;
+  /** Valor de `Idempotency-Key` enviado, si lo hubo. */
+  claveIdempotencia: string | undefined;
 }
 
 /**
@@ -33,8 +35,10 @@ export function instalarBackend(rutas: Record<string, ManejadorFalso | Respuesta
     const clave = `${init?.method ?? "GET"} ${ruta}`;
     const cuerpo: unknown =
       typeof init?.body === "string" ? JSON.parse(init.body) : init?.body instanceof Blob ? init.body : undefined;
-    const tipoContenido = new Headers(init?.headers).get("Content-Type") ?? undefined;
-    llamadas.push({ clave, url: String(entrada), cuerpo, credentials: init?.credentials, tipoContenido });
+    const cabeceras = new Headers(init?.headers);
+    const tipoContenido = cabeceras.get("Content-Type") ?? undefined;
+    const claveIdempotencia = cabeceras.get("Idempotency-Key") ?? undefined;
+    llamadas.push({ clave, url: String(entrada), cuerpo, credentials: init?.credentials, tipoContenido, claveIdempotencia });
 
     const manejador = rutas[clave];
     if (!manejador) return new Response(JSON.stringify({ detail: "no existe" }), { status: 404 });
