@@ -273,7 +273,10 @@ def _base_url_telegram(estado) -> str:
 
 
 async def _resolver_clave(pool: Any, webhook_key: str) -> tuple[uuid.UUID, uuid.UUID] | None:
-    fila = await pool.fetchrow(_RESOLVER, webhook_key)
+    try:
+        fila = await pool.fetchrow(_RESOLVER, webhook_key)
+    except asyncpg.DataError:  # red de seguridad: un texto que Postgres no admite no es una clave de ningún negocio
+        return None
     return None if fila is None else (fila["tenant_id"], fila["integration_id"])
 
 
@@ -283,7 +286,8 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
     pool, despachador = estado.pool, estado.despachador
     preautenticacion = _preautenticacion(estado)
     try:
-        veredicto = preautenticacion.evaluar(webhook_key, request.headers.get(CABECERA_SECRET))
+        secreto_cabecera = request.headers.get(CABECERA_SECRET)
+        veredicto = preautenticacion.evaluar(webhook_key, secreto_cabecera)
         if veredicto.accion is Accion.RECHAZAR:
             # Sin tocar la base: no hay secreto con forma válida, la clave no existe o ya se agotaron los intentos.
             logger.warning("update_rechazado", extra={"motivo": veredicto.motivo})
@@ -295,6 +299,12 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
             except PresupuestoAgotado:
                 logger.warning("servicio_ocupado: resoluciones_agotadas")
                 return JSONResponse(cuerpo_servicio_ocupado(), status_code=503, headers={"Retry-After": "5"})
+            if resuelto is not None and not (
+                veredicto.cobrado or preautenticacion.admitir_tras_resolver(webhook_key, secreto_cabecera or "")
+            ):
+                logger.warning("update_rechazado", extra={"motivo": eventos.MOTIVO_SECRET_INVALIDO})
+                eventos.acceso_denegado(None, eventos.MOTIVO_SECRET_INVALIDO)
+                return _no_autorizado()
             if resuelto is None:
                 # Igual que un secreto incorrecto: desde afuera no se distingue una clave válida de una inexistente.
                 logger.info("update_descartado", extra={"motivo": "tenant_no_activo_o_desconocido"})

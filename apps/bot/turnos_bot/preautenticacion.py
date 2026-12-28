@@ -15,8 +15,10 @@ es de todos los negocios. Este filtro deja pasar a la base solo lo que no se pue
    secreto que se autenticó de verdad. Un secreto distinto va a la base, pero a lo sumo `INTENTOS_SECRETO_POR_CLAVE`
    veces por minuto y por clave (alcanza para una rotación del secreto); el que coincide con la huella no gasta
    intentos ni se frena aunque la resolución haya vencido, así que atacar una clave (que no es secreta) con secretos
-   inventados no deja sin servicio a los updates legítimos de ese negocio. Antes de que un negocio se autentique por
-   primera vez en este proceso no hay huella y ese secreto cuenta como cualquier otro.
+   inventados no deja sin servicio a los updates legítimos de ese negocio. Límite conocido: en un proceso recién
+   arrancado (deploy) o tras rotar el secreto no hay huella del secreto vigente, y quien conozca la clave puede gastar
+   los intentos del minuto antes de que llegue el primer update legítimo, que recibe 401 y Telegram reintenta. Dura a
+   lo sumo `VENTANA_INTENTOS_SEG` y el primer update autenticado deja la huella.
 
 La clave inexistente y el secreto incorrecto responden lo mismo (401, sin cuerpo): desde afuera no se distingue una
 clave válida de una inválida. Todo vive en el proceso; nada se guarda en la base ni se registra.
@@ -45,10 +47,13 @@ CONOCIDAS_POR_SEG = 10.0
 INTENTOS_SECRETO_POR_CLAVE = 5
 VENTANA_INTENTOS_SEG = 60.0
 MAXIMO_ENTRADAS = 10_000
-LARGO_MAXIMO_CLAVE = 256
+LARGO_MAXIMO_CLAVE = 64
 
 # Forma del secreto del webhook: la que admite Telegram (A-Za-z0-9_-) con el largo que el panel exige guardar.
 _SECRETO_VALIDO = re.compile(r"[A-Za-z0-9_-]{64,256}", re.ASCII)
+# Forma del `webhook_key` (un uuid con guiones): cualquier otra cosa no puede existir y nunca llega al pool; un NUL o un
+# byte inválido en la consulta es un error de Postgres, no una clave desconocida.
+_CLAVE_VALIDA = re.compile(r"[A-Za-z0-9_-]{1,64}", re.ASCII)
 
 Resolucion = tuple[uuid.UUID, uuid.UUID]  # (tenant_id, integration_id)
 
@@ -68,6 +73,7 @@ class Veredicto:
     accion: Accion
     motivo: str | None = None
     resuelto: Resolucion | None = None
+    cobrado: bool = False  # la clave ya era conocida y `evaluar` le cobró el intento a este pedido
 
 
 @dataclass
@@ -128,7 +134,7 @@ class Preautenticacion:
         """Qué hacer con un pedido antes de tocar la base."""
         if secreto is None or not _SECRETO_VALIDO.fullmatch(secreto):
             return Veredicto(Accion.RECHAZAR, eventos.MOTIVO_SECRET_INVALIDO)
-        if len(webhook_key) > LARGO_MAXIMO_CLAVE:
+        if not _CLAVE_VALIDA.fullmatch(webhook_key):
             return Veredicto(Accion.RECHAZAR, eventos.MOTIVO_CLAVE_DESCONOCIDA)
         entrada = self._buscar(webhook_key)
         if entrada is not None and entrada.resuelto is None:
@@ -140,8 +146,19 @@ class Preautenticacion:
             if not legitimo and not self._gastar_intento(conocida):
                 return Veredicto(Accion.RECHAZAR, eventos.MOTIVO_SECRET_INVALIDO)
         if entrada is None:
-            return Veredicto(Accion.RESOLVER)
-        return Veredicto(Accion.CONTINUAR, resuelto=entrada.resuelto)
+            return Veredicto(Accion.RESOLVER, cobrado=conocida is not None)
+        return Veredicto(Accion.CONTINUAR, resuelto=entrada.resuelto, cobrado=True)
+
+    def admitir_tras_resolver(self, webhook_key: str, secreto: str) -> bool:
+        """Cobra el intento de secreto a un pedido que esperó la resolución de una clave que no conocíamos.
+
+        Todos los pedidos concurrentes de una clave nueva llegan acá con la misma resolución: sin este cobro, cada uno
+        iría a la base. El secreto que coincide con la huella no gasta intentos."""
+        conocida = self._conocidas.get(webhook_key)
+        if conocida is None:
+            return True
+        legitimo = conocida.huella is not None and hmac.compare_digest(self._huella(secreto), conocida.huella)
+        return legitimo or self._gastar_intento(conocida)
 
     async def resolver(
         self, webhook_key: str, consulta: Callable[[], Awaitable[Resolucion | None]]

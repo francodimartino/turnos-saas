@@ -72,15 +72,43 @@ async def test_clave_inexistente_y_secreto_incorrecto_responden_igual(datos_bot)
     assert r1.status_code == 401
 
 
-async def test_clave_gigante_o_rara_da_401_y_nunca_500(pool):
+@pytest.mark.parametrize(
+    "clave", ["x" * 5000, "a" * 65, "%00", "..%2f..", "a%20b", "%E2%82%AC", "%0a", "a.b", "a%2Fb", "%ff%fe"]
+)
+async def test_una_clave_con_forma_invalida_da_401_sin_llegar_al_pool(pool, clave):
     cliente = montar(pool)
-    for clave in ("x" * 5000, "a" * 257):
-        r = await cliente.post(f"/api/bot/telegram/{clave}", json=update(), headers={CABECERA: _secreto()})
-        assert r.status_code == 401, clave
-    assert pool.eventos == []  # una clave más larga que cualquiera válida ni se pregunta a la base
-    for clave in ("%00", "..%2f..", "a%20b", "%E2%82%AC"):
-        r = await cliente.post(f"/api/bot/telegram/{clave}", json=update(), headers={CABECERA: _secreto()})
-        assert r.status_code in (401, 404), clave
+    r = await cliente.post(f"/api/bot/telegram/{clave}", json=update(), headers={CABECERA: _secreto()})
+    assert r.status_code in (401, 404), clave
+    assert pool.eventos == []
+
+
+async def test_una_clave_que_postgres_rechaza_nunca_da_500(pool, datos_bot):
+    import asyncpg
+
+    async def fetchrow(sql, *args):
+        raise asyncpg.exceptions.CharacterNotInRepertoireError("secuencia de bytes no válida")
+
+    pool.fetchrow = fetchrow
+    cliente = montar(pool)
+    r = await cliente.post(RUTA, json=update(), headers={CABECERA: datos_bot[1]})
+    assert r.status_code == 401
+
+
+async def test_cien_pedidos_concurrentes_con_secreto_incorrecto_sobre_una_clave_existente_no_pasan_del_tope(pool):
+    original = pool.fetchrow
+
+    async def lento(sql, *args):
+        await asyncio.sleep(0.05)
+        return await original(sql, *args)
+
+    pool.fetchrow = lento
+    cliente = montar(pool)
+    respuestas = await asyncio.gather(
+        *(cliente.post(RUTA, json=update(), headers={CABECERA: _secreto()}) for _ in range(100))
+    )
+    assert {r.status_code for r in respuestas} == {401}
+    assert _resoluciones(pool) == 1
+    assert pool.eventos.count("leer_secret") <= INTENTOS_SECRETO_POR_CLAVE
 
 
 # --- Claves inexistentes: caché y tope de resoluciones ----------------------------------------
