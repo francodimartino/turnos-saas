@@ -8,7 +8,9 @@ el trigger se desactiva únicamente en la limpieza).
 """
 
 import json
+import re
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -217,14 +219,22 @@ async def test_store_tenant_integration_guarda_en_vault_y_solo_referencia_el_sec
     en_vault = await db_superuser.fetchval(
         "select decrypted_secret from vault.decrypted_secrets where id = $1", fila["secret_id"]
     )
-    assert en_vault == secreto
+    # el secreto del webhook ya no va con el token: está en su propio secret
+    assert json.loads(en_vault) == {"bot_token": "tok-it-123"}
+    assert fila["webhook_secret_id"] is not None and fila["webhook_secret_id"] != fila["secret_id"]
+    assert (
+        await db_superuser.fetchval(
+            "select decrypted_secret from vault.decrypted_secrets where id = $1", fila["webhook_secret_id"]
+        )
+        == "ws-it-456"
+    )
     # la credencial en claro tampoco quedó en audit_log
     metadata = await db_superuser.fetchval(
         "select metadata::text from public.audit_log where action = 'store_tenant_integration' and tenant_id = $1",
         tenant_a,
     )
     assert metadata is not None
-    assert "tok-it-123" not in metadata
+    assert "tok-it-123" not in metadata and "ws-it-456" not in metadata
     actor = await db_superuser.fetchval(
         "select actor_type from public.audit_log where action = 'store_tenant_integration' and tenant_id = $1",
         tenant_a,
@@ -255,6 +265,80 @@ async def test_store_tenant_integration_vuelve_a_guardar_sobre_la_misma_integrac
         primera,
     )
     assert nuevo == "v2"
+
+
+async def test_cambiar_el_token_sin_webhook_secret_conserva_el_secreto_del_webhook(
+    conectar_como, db_superuser, dos_tenants
+):
+    tenant_a, _ = dos_tenants
+    config = json.dumps({"webhook_key": f"it-{uuid.uuid4()}"})
+    admin = await conectar_como("platform_admin")
+    integracion = await admin.fetchval(
+        "select public.store_tenant_integration($1, 'telegram_bot', $2, $3)",
+        tenant_a,
+        config,
+        json.dumps({"bot_token": "tok-1", "webhook_secret": "ws-1"}),
+    )
+    await admin.fetchval(
+        "select public.store_tenant_integration($1, 'telegram_bot', $2, $3)",
+        tenant_a,
+        config,
+        json.dumps({"bot_token": "tok-2"}),
+    )
+    fila = await db_superuser.fetchrow("select * from public.tenant_integrations where id = $1", integracion)
+    token = await db_superuser.fetchval(
+        "select decrypted_secret from vault.decrypted_secrets where id = $1", fila["secret_id"]
+    )
+    webhook = await db_superuser.fetchval(
+        "select decrypted_secret from vault.decrypted_secrets where id = $1", fila["webhook_secret_id"]
+    )
+    assert json.loads(token) == {"bot_token": "tok-2"} and webhook == "ws-1"
+    # y cambiarlo reemplaza el valor en el mismo secret de Vault
+    await admin.fetchval(
+        "select public.store_tenant_integration($1, 'telegram_bot', $2, $3)",
+        tenant_a,
+        config,
+        json.dumps({"bot_token": "tok-2", "webhook_secret": "ws-2"}),
+    )
+    otra = await db_superuser.fetchrow("select * from public.tenant_integrations where id = $1", integracion)
+    assert otra["webhook_secret_id"] == fila["webhook_secret_id"]
+    assert (
+        await db_superuser.fetchval(
+            "select decrypted_secret from vault.decrypted_secrets where id = $1", otra["webhook_secret_id"]
+        )
+        == "ws-2"
+    )
+
+
+async def test_solo_el_bot_lee_el_secreto_del_webhook_y_los_demas_no_lo_ven_en_el_token(conectar_como, dos_tenants):
+    tenant_a, _ = dos_tenants
+    admin = await conectar_como("platform_admin")
+    integracion = await admin.fetchval(
+        "select public.store_tenant_integration($1, 'telegram_bot', $2, $3)",
+        tenant_a,
+        json.dumps({"webhook_key": f"it-{uuid.uuid4()}"}),
+        json.dumps({"bot_token": "tok-sep", "webhook_secret": "ws-sep"}),
+    )
+    bot = await conectar_como("bot_service")
+    tx = await _contexto(bot, tenant_a)
+    try:
+        assert await bot.fetchval("select public.get_integration_webhook_secret($1)", integracion) == "ws-sep"
+    finally:
+        await tx.rollback()
+    for rol in ("dashboard_service", "enviador", "purge_job"):
+        conn = await conectar_como(rol)
+        tx = await _contexto(conn, tenant_a)
+        try:
+            token = await conn.fetchval("select public.get_integration_secret($1)", integracion)
+            assert "ws-sep" not in token and json.loads(token) == {"bot_token": "tok-sep"}
+        finally:
+            await tx.rollback()
+        tx = await _contexto(conn, tenant_a)
+        try:
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                await conn.fetchval("select public.get_integration_webhook_secret($1)", integracion)
+        finally:
+            await tx.rollback()
 
 
 async def test_store_tenant_integration_rechaza_integraciones_por_profesional_y_tenants_inexistentes(
@@ -302,3 +386,41 @@ async def test_los_roles_de_aplicacion_no_leen_vault_ni_tenant_integrations_dire
             await conn.fetch("select decrypted_secret from vault.decrypted_secrets")
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await conn.fetch("select secret_id from public.tenant_integrations")
+
+
+MIGRACION_WEBHOOK = (
+    Path(__file__).resolve().parents[2] / "supabase" / "migrations" / "20260103005250_webhook_secret_separado.sql"
+)
+
+
+async def test_la_migracion_mueve_el_webhook_secret_de_datos_existentes_a_su_secret_propio(db_superuser, dos_tenants):
+    tenant_a, _ = dos_tenants
+    # Una integración con el formato anterior: el JSON del token trae el webhook_secret adentro.
+    secret_id = await db_superuser.fetchval(
+        "select vault.create_secret($1, $2)",
+        json.dumps({"bot_token": "tok-viejo", "webhook_secret": "ws-viejo"}),
+        f"it-viejo-{uuid.uuid4()}",
+    )
+    integracion = uuid.uuid4()
+    await db_superuser.execute(
+        "insert into public.tenant_integrations (id, tenant_id, integration_type, secret_id, config) "
+        "values ($1, $2, 'telegram_bot', $3, $4::jsonb)",
+        integracion,
+        tenant_a,
+        secret_id,
+        json.dumps({"webhook_key": f"it-{uuid.uuid4()}"}),
+    )
+    bloques = re.findall(r"^do \$\$.*?^\$\$;", MIGRACION_WEBHOOK.read_text(encoding="utf-8"), re.S | re.M)
+    assert bloques, "no se encontró el bloque DO de datos existentes"
+    for _ in range(2):  # repetirlo no cambia nada
+        await db_superuser.execute(bloques[-1])
+
+    fila = await db_superuser.fetchrow("select * from public.tenant_integrations where id = $1", integracion)
+    assert fila["webhook_secret_id"] is not None and fila["webhook_secret_id"] != fila["secret_id"]
+    token = await db_superuser.fetchval(
+        "select decrypted_secret from vault.decrypted_secrets where id = $1", fila["secret_id"]
+    )
+    webhook = await db_superuser.fetchval(
+        "select decrypted_secret from vault.decrypted_secrets where id = $1", fila["webhook_secret_id"]
+    )
+    assert json.loads(token) == {"bot_token": "tok-viejo"} and webhook == "ws-viejo"

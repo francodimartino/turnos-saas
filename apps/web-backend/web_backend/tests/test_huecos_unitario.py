@@ -220,9 +220,9 @@ async def test_mas_alla_del_limite_un_servicio_inexistente_sigue_dando_404(calcu
     assert r.status_code == 404 and r.json()["detail"]["codigo"] == "no_encontrado"
 
 
-async def test_el_limite_es_el_mismo_para_todos_los_negocios_y_no_depende_de_sus_settings(calculo):
-    # El límite de anticipación (hoy + 90 días) es global por diseño: no hay un setting por negocio ni negocio "sin
-    # límite". Por eso no hay prueba de aislamiento entre negocios con límites distintos: no puede haberlos.
+async def test_dos_negocios_sin_la_clave_usan_el_default_de_anticipacion_maxima(calculo):
+    # Sin `booking_max_advance_days` configurada, cada negocio usa el default (hoy + 90 días). Que un negocio con
+    # la clave propia tenga otro límite se prueba aparte, en las pruebas de la anticipación máxima.
     app, pool = app_de_prueba()
     pool.conn.aviso_minimo = "1440"
     for slug in ("sol", "luna"):

@@ -288,6 +288,13 @@ def _credencial() -> str:
     return json.dumps({"bot_token": f"123456:{secrets.token_urlsafe(24)}", "webhook_secret": secrets.token_urlsafe(48)})
 
 
+def _sin_webhook_secret(credencial: str) -> str:
+    # El secreto del webhook va a su propio secret de Vault: el del token solo guarda el bot_token.
+    datos = json.loads(credencial)
+    datos.pop("webhook_secret", None)
+    return json.dumps(datos)
+
+
 async def _leer_secret(conectar_como, tenant_id, integration_id) -> str:
     conn = await conectar_como("bot_service")
     tx = conn.transaction()
@@ -314,7 +321,9 @@ async def test_cargar_telegram_guarda_en_vault_genera_webhook_key_y_no_devuelve_
     assert json.loads(fila["c"]) == {"webhook_key": res.webhook_key, "bot_id": "123456"}
     assert fila["professional_id"] is None and fila["secret_id"] is not None
     assert credencial not in fila["c"]
-    assert await _leer_secret(conectar_como, tenant, res.integration_id) == credencial
+    assert json.loads(await _leer_secret(conectar_como, tenant, res.integration_id)) == json.loads(
+        _sin_webhook_secret(credencial)
+    )
     auditoria = await db_superuser.fetchrow(
         "select actor_type, actor_id, metadata::text as m from public.audit_log "
         "where tenant_id = $1 and action = 'store_tenant_integration'",
@@ -330,7 +339,9 @@ async def test_recargar_conserva_el_webhook_key_y_rota_la_credencial(pool, conec
     segunda = await cargar_integracion_tenant(pool, tenant, "telegram_bot", {}, nueva, actor_id=ACTOR)
 
     assert segunda.integration_id == primera.integration_id and segunda.webhook_key == primera.webhook_key
-    assert await _leer_secret(conectar_como, tenant, segunda.integration_id) == nueva
+    assert json.loads(await _leer_secret(conectar_como, tenant, segunda.integration_id)) == json.loads(
+        _sin_webhook_secret(nueva)
+    )
 
 
 async def test_integraciones_por_profesional_y_whatsapp_se_rechazan_sin_tocar_la_base(pool, db_superuser, tenant):
