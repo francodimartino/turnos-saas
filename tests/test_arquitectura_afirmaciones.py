@@ -42,3 +42,30 @@ def test_el_corte_por_plazo_distingue_los_canales_que_no_empezaron():
     assert "no deja rastro" in parrafo
     assert "último reclamo" in parrafo
     assert not re.search(r"cada canal queda `sent` si el proveedor", parrafo)
+
+
+RAIZ = Path(__file__).resolve().parent.parent
+# Módulos que llaman a Google con la conexión tomada: ninguno impone un tope total a la operación.
+MODULOS_CALENDAR_CON_CONEXION = (
+    "apps/bot/turnos_bot/reserva/calendario.py",
+    "apps/bot/turnos_bot/cambios/calendario.py",
+    "apps/bot/turnos_bot/identidad/calendario.py",
+    "apps/bot/turnos_bot/compartido.py",
+    "platform/packages/platform_admin/platform_admin/purga.py",
+)
+_TOPE_TOTAL = re.compile(r"wait_for|asyncio\.timeout|anyio\.fail_after|move_on_after|plazo_total", re.IGNORECASE)
+
+
+def test_no_se_afirma_un_tope_total_que_el_codigo_no_tiene():
+    parrafo = _parrafo("**Llamadas a Google y conexiones tomadas**")
+    afirma_tope = re.search(r"lo acotan[^.]*tope total|y el tope total de la operaci", parrafo)
+    con_tope = [m for m in MODULOS_CALENDAR_CON_CONEXION if _TOPE_TOTAL.search((RAIZ / m).read_text("utf-8"))]
+    assert not (afirma_tope and not con_tope), "el párrafo afirma un tope total que esos módulos no implementan"
+    assert "no hay un tope total" in parrafo or con_tope
+
+
+def test_los_reintentos_del_enviador_no_se_describen_como_background_tasks():
+    parrafo = _parrafo("**Ejecución sin bloquear el request**")
+    assert "enviador_app/bucle.py" in parrafo
+    assert "no usan `BackgroundTasks`" in parrafo
+    assert not parrafo.startswith("**Ejecución sin bloquear el request**: los reintentos corren como")
