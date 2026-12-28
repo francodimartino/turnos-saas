@@ -21,6 +21,7 @@ from turnos_queries.bloqueo import SQL_BLOQUEAR_PROFESIONAL
 
 from web_backend import consultas_datos as sql_datos
 from web_backend import consultas_reservas as sql
+from web_backend.acceso import email_alias
 from web_backend.tests.soporte_acceso import NO_MANEJADA, EstadoAcceso
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC no existe en Python 3.10
@@ -168,8 +169,21 @@ class EstadoReservas:
 
     def execute(self, consulta_sql: str, args: tuple) -> bool:
         """Locks y savepoints: no cambian datos. Devuelve si la sentencia era de las que maneja este doble."""
+        if consulta_sql == alta.SQL_BLOQUEAR_BUZON:
+            self.acceso.bloqueos.append("buzon:" + ":".join(str(a) for a in args))
+            return True
         if consulta_sql == alta.SQL_BLOQUEAR_CLIENTE:
             self.acceso.bloqueos.append("cliente:" + ":".join(args))
+            return True
+        if consulta_sql == cambios.SQL_BLOQUEAR_MOVIMIENTOS_CLIENTE:
+            self.acceso.bloqueos.append("movimientos_cliente:" + ":".join(args))
+            return True
+        if consulta_sql == cambios.SQL_CONTAR_MOVIMIENTO:
+            self._falla(consulta_sql)
+            tenant, booking_id = args
+            b = self._turno(tenant, booking_id)
+            if b is not None:
+                b["movimientos_cliente"] = b.get("movimientos_cliente", 0) + 1
             return True
         if consulta_sql == SQL_BLOQUEAR_PROFESIONAL:
             self.acceso.bloqueos.append("profesional:" + ":".join(args))
@@ -249,6 +263,8 @@ class EstadoReservas:
             return self._registrar_ip(*args)
         if consulta_sql == alta.SQL_CONTAR_RESERVAS:
             return self._contar(*args)
+        if consulta_sql == alta.SQL_CONTAR_RESERVAS_POR_BUZON:
+            return self._contar_por_buzon(*args)
         if consulta_sql == alta.SQL_INSERTAR_TURNO:
             return self._insertar_turno(*args)
         if consulta_sql == alta.SQL_INSERTAR_TURNO_CON_ID:
@@ -301,6 +317,16 @@ class EstadoReservas:
                 ):
                     return p["duracion"]
             return None
+        if consulta_sql == cambios.SQL_MOVIMIENTOS_DEL_CLIENTE:
+            tenant, ficha, ahora = args
+            return sum(
+                b.get("movimientos_cliente", 0)
+                for b in self.bookings
+                if b["tenant_id"] == tenant
+                and b["end_customer_id"] == ficha
+                and b["status"] in ("pending", "confirmed")
+                and b["fin"] > ahora
+            )
         if consulta_sql == cambios.SQL_HORAS_APROBACION:
             return self.settings.get(args[0], {}).get("booking_approval_timeout_hours")
         if "public.enqueue_notification" in consulta_sql:
@@ -366,6 +392,21 @@ class EstadoReservas:
         activos = sum(1 for b in propios if b["status"] in ("pending", "confirmed") and b["inicio"] > ahora)
         ultima_hora = sum(1 for b in propios if b["created_at"] > desde_hora)
         return (activos, ultima_hora)
+
+    def _fichas_del_buzon(self, tenant, ficha_id) -> set:
+        """La ficha y las del negocio con el mismo buzón de fondo (`acceso.email_alias`)."""
+        emails = {ficha: email for (t, email), ficha in self.acceso.fichas.items() if t == tenant}
+        propio = emails.get(ficha_id)
+        if propio is None:
+            return {ficha_id}
+        alias = email_alias(propio)
+        return {ficha for ficha, email in emails.items() if email_alias(email) == alias} | {ficha_id}
+
+    def _contar_por_buzon(self, tenant, ficha_id, ahora, desde_hora):
+        fichas = self._fichas_del_buzon(tenant, ficha_id)
+        propios = [b for b in self.bookings if b["tenant_id"] == tenant and b["end_customer_id"] in fichas]
+        activos = sum(1 for b in propios if b["status"] in ("pending", "confirmed") and b["inicio"] > ahora)
+        return (activos, sum(1 for b in propios if b["created_at"] > desde_hora))
 
     def _ocupa(self, b: dict) -> bool:
         vencido = b["status"] == "pending" and b["pending_expires_at"] <= self.ahora
@@ -514,7 +555,11 @@ class EstadoReservas:
         if b is None or (ficha_id is not None and b["end_customer_id"] != ficha_id):
             return None
         pareja = self.catalogo.get((tenant, b["professional_id"], b["service_id"]))
-        return {**b, "modo": "approval" if pareja is None else pareja["modo"]}
+        return {
+            **b,
+            "movimientos_cliente": b.get("movimientos_cliente", 0),
+            "modo": "approval" if pareja is None else pareja["modo"],
+        }
 
     def _turno_para_mover(self, tenant, booking_id, ficha_id, ahora):
         b = self._turno(tenant, booking_id)
@@ -527,6 +572,7 @@ class EstadoReservas:
             "inicio": b["inicio"],
             "fin": b["fin"],
             "pending_expires_at": b["pending_expires_at"],
+            "movimientos_cliente": b.get("movimientos_cliente", 0),
             "cambio_pendiente": b.get("starts_at_propuesto") is not None and b["cambio_pendiente_expira_at"] > ahora,
         }
 

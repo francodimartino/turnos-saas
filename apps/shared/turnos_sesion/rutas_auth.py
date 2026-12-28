@@ -67,8 +67,8 @@ from turnos_proteccion_login import (
     RitmoPorClave,
     TurnstileNoDisponible,
     VerificadorTurnstile,
-    clave_ip,
     ip_real,
+    ip_visitante,
 )
 from turnos_supabase_proxy import (
     AuthNoDisponible,
@@ -190,18 +190,17 @@ def _ip_del_evento(request: Request) -> str | None:
 
 def _limitar_ip(request: Request, al_agotarse: Callable[[Request], None]) -> str:
     s = servicios_de(request)
-    ip = ip_real(request, s.config_ip)
-    resultado = s.por_ip.intentar(clave_ip(ip))
+    resultado = s.por_ip.intentar(ip_real(request, s.config_ip))
     # Con el limitador lleno de IPs bloqueadas (`lleno`) no se rechaza a toda IP nueva: el tope por IP se degrada y
     # siguen valiendo los topes por cuenta (email, usuario) y Turnstile.
     if not resultado.permitido and not resultado.lleno:
         al_agotarse(request)
         raise _demasiados_intentos(resultado.espera_seg, "ip")
-    return ip
+    return ip_visitante(request, s.config_ip)  # a Turnstile va la IP real, no la clave agrupada del tope
 
 
 def limitar_ip(request: Request) -> str:
-    """Cuenta un intento de la IP real; 429 si la agotó (`login_fallido`). Devuelve la IP (para Turnstile)."""
+    """Cuenta un intento del origen (IPv6 por /64); 429 si lo agotó. Devuelve la IP real (para Turnstile)."""
     return _limitar_ip(request, lambda r: eventos.login_fallido("limite_ip", _ip_del_evento(r)))
 
 
@@ -212,7 +211,7 @@ def _limitar_ip_mfa(request: Request) -> str:
 
 def _limitar_ip_refresco(request: Request) -> None:
     s = servicios_de(request)
-    resultado = s.por_ip_refresco.intentar(clave_ip(ip_real(request, s.config_ip)))
+    resultado = s.por_ip_refresco.intentar(ip_real(request, s.config_ip))
     if not resultado.permitido and not resultado.lleno:  # lleno de bloqueos: se degrada, no se corta a toda IP nueva
         raise _demasiados_intentos(resultado.espera_seg, "ip_refresco")
 
@@ -325,7 +324,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     # El intento se reserva ANTES de validar las credenciales (varios pedidos a la vez no pasan el tope) y solo queda
     # contado si fue un fallo por credenciales. El tope principal es por (email, IP): los fallos de un tercero desde
     # otra IP no dejan afuera al dueño.
-    clave = f"{datos.email}|{clave_ip(ip)}"
+    clave = f"{datos.email}|{ip_real(request, s.config_ip)}"
     # Carril del dueño: ya entró desde esta (email, IP) o desde este navegador (cookie firmada, que sobrevive a
     # reinicios y a cambios de IP).
     conocida = s.claves_conocidas.contiene(clave) or s.cookies.es_dispositivo_de(
