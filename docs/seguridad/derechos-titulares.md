@@ -57,7 +57,7 @@ la persona puede reclamar ante la AAIP, por lo que **el plazo interno es la mita
      códigos de la web y desvincula los turnos de la persona. Luego hay que borrar a mano lo de afuera:
        - Resend: buscar y borrar los emails enviados a esa dirección desde su panel o su API.
        - Sentry: buscar por la persona y borrar si algún evento la incluyera.
-       - Google Calendar: la anonimización limpia los eventos desde el Cron Job; verificar que se hizo.
+       - Google Calendar: el panel (y el bot, después del COMMIT) limpian los eventos al anonimizar; la web encola una sincronización que el enviador aplica. Verificar en el calendario del negocio que el evento quedó neutro; el Cron Job de purga solo reintenta los fallos.
        - Telegram: los mensajes del chat los controla la persona; no se pueden borrar desde el servidor.
      Los backups caducan por retención (7 y 30 días): no se editan. Si se restaura uno, se reaplica la anonimización
      (ver [`docs/restaurar-backup.md`](../restaurar-backup.md)).

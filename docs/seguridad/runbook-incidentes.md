@@ -42,8 +42,9 @@ Casos particulares:
 - **Clave privada de age:** el backup que cifra con ella sigue siendo ilegible para quien no la tenga, pero quien tenga
   la privada y el archivo lo abre. Generar un par nuevo, cambiar `BACKUP_AGE_PUBLIC_KEY`, y borrar del bucket los
   backups cuya clave se expuso si también se pudo acceder al bucket.
-- **Cuenta del administrador de plataforma comprometida:** cambiar la contraseña y el factor, cerrar sus sesiones en
-  Supabase Auth y revisar todo lo que hizo en `audit_log` desde la sospecha.
+- **Cuenta del administrador de plataforma comprometida:** desde el panel de Supabase (Authentication) cambiar la
+  contraseña, borrar sus factores MFA y cerrar sus sesiones; después volver a enrolar el factor desde el login. No usar
+  `docs/reset-totp-owner.md`: es solo para owners y exige la sesión del propio administrador. Revisar todo lo que hizo en `audit_log` desde la sospecha.
 
 ## 2. Caída
 

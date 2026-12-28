@@ -90,9 +90,12 @@ flowchart LR
     env -->|"avisos de turnos"| tg
     bot -->|"respuestas del chat"| tg
     env -->|"sincroniza eventos"| gcal
-    dash -->|"vuelta de OAuth y limpieza de eventos al anonimizar"| gcal
+    dash -->|"crea, mueve y confirma eventos con datos del cliente; vuelta de OAuth; limpieza al anonimizar"| gcal
     bot -->|"sincroniza eventos con datos del cliente"| gcal
     dash -->|"avisos directos"| tg
+    webb -->|"verifica Turnstile"| cf
+    dash -->|"verifica Turnstile"| cf
+    adm -->|"verifica Turnstile"| cf
     webb -->|"denuncia pública, por email"| resend
     resend -->|"entrega en seguridad@"| casillas
     auth -->|"SMTP de Supabase Auth"| resend
@@ -127,7 +130,7 @@ flowchart LR
 | Frontend a backend | Navegador de la persona | Backend de su producto | Cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CORS acotado a un solo origen; CSP estricta en los tres frontends |
 | Backend a base | Código de cada servicio | Postgres | Un rol de login por servicio con el mínimo privilegio, TLS obligatorio con verificación del certificado (`sslmode=verify-full`), RLS y FORCE RLS en todas las tablas |
 | Tenant a tenant | Un negocio | Otro negocio | RLS por `tenant_id` más filtro en la aplicación; el aislamiento lo prueba pgTAP en cada cambio |
-| Backend a terceros | Servicios propios | Resend, Telegram (el bot, el enviador y el panel del negocio), Google, Supabase Auth, Sentry | Cliente HTTP con transporte seguro y destinos fijos; filtro de datos personales y credenciales antes de enviar a Sentry y a los logs |
+| Backend a terceros | Servicios propios | Resend, Telegram (el bot, el enviador y el panel del negocio), Google, Supabase Auth, Sentry, Cloudflare Turnstile (verificación del captcha desde los tres backends públicos) | Cliente HTTP con transporte seguro y destinos fijos; filtro de datos personales y credenciales antes de enviar a Sentry y a los logs |
 | Operación a producción | Máquina de Franco y GitHub Actions | Base y backups | Contraseñas y claves en el gestor de contraseñas y en los secretos de cada panel; backup cifrado con una clave pública (la privada no está en el repo ni en GitHub); el backup lleva también el esquema `auth` |
 
 ## Puntos de entrada

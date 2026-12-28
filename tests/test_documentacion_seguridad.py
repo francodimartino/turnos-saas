@@ -264,3 +264,43 @@ def test_derechos_dice_como_anonimizar_sin_el_administrador_de_plataforma():
 
 def test_la_politica_de_seguridad_no_depende_de_que_el_repositorio_sea_publico():
     assert "sea público" not in (RAIZ / "SECURITY.md").read_text(encoding="utf-8")
+
+
+def test_la_limpieza_de_calendar_se_ubica_donde_la_hace_el_codigo():
+    for nombre in ("mapa-datos.md", "derechos-titulares.md"):
+        assert "Cron Job de purga solo reintenta" in _leer(nombre) or "solo reintenta los fallos" in _leer(nombre)
+    assert "desde el Cron Job;" not in _leer("derechos-titulares.md")
+    assert "def limpiar_calendario" in (
+        RAIZ / "apps/dashboard-backend/dashboard_backend/gestion_clientes.py"
+    ).read_text(encoding="utf-8")
+    assert (RAIZ / "apps/bot/turnos_bot/identidad/calendario.py").exists()
+
+
+def test_el_mapa_cubre_nombres_e_invitaciones_pendientes():
+    mapa = _leer("mapa-datos.md")
+    for dato in ("pending_invite_email", "pending_invite_name", "full_name"):
+        assert dato in mapa, dato
+
+
+def test_la_cuenta_del_administrador_no_se_revoca_con_el_reset_de_owners():
+    claves = _leer("claves.md")
+    fila = next(x for x in claves.splitlines() if x.startswith("| Contraseña y segundo factor de la cuenta"))
+    assert "no sirve para esta cuenta" in fila and "`usuario_no_es_owner`" in fila
+    assert "usuario_no_es_owner" in "".join(
+        p.read_text(encoding="utf-8")
+        for p in (RAIZ / "apps").rglob("*.py")
+        if "admin" in p.as_posix() and "test" not in p.as_posix()
+    )
+    assert "No usar\n  `docs/reset-totp-owner.md`" in _leer("runbook-incidentes.md")
+
+
+def test_el_diagrama_muestra_calendar_desde_el_panel_y_turnstile_desde_los_backends():
+    bloque = re.findall(r"```mermaid\n(.*?)```", _leer("diagrama.md"), re.S)[0]
+    assert re.search(r"dash -->\|[^|]*crea, mueve y confirma[^|]*\| gcal", bloque)
+    for origen in ("webb", "dash", "adm"):
+        assert re.search(rf"{origen} -->\|\"verifica Turnstile\"\| cf", bloque), origen
+
+
+def test_claves_lista_los_secretos_opcionales_del_ci():
+    ci = (RAIZ / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "secrets.DOCKERHUB_TOKEN" in ci and "DOCKERHUB_TOKEN" in _leer("claves.md")

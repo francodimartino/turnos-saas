@@ -29,7 +29,7 @@ los trata Agendemos directamente.
 | Aceptación de la política de privacidad | Postgres: versión y fecha | Negocio, web-backend | Ninguno | Hasta la anonimización |
 | Avisos pendientes y enviados (cola de salida) | Postgres: parámetros del aviso y destino | Enviador y bot con sus roles | Resend, Telegram | Se podan a los 30 días |
 | Registro de notificaciones | Postgres | Negocio y administrador de plataforma | Ninguno | Mientras el negocio exista |
-| Evento en el calendario del negocio | Google Calendar del negocio | El negocio | Google | La anonimización y la purga limpian los eventos desde el Cron Job de purga |
+| Evento en el calendario del negocio | Google Calendar del negocio | El negocio | Google | El panel los limpia al terminar el pedido de anonimización y el bot lo hace después del COMMIT; la web encola una sincronización y el enviador reescribe el evento anonimizado. El Cron Job de purga solo reintenta los fallos y limpia al purgar un negocio |
 
 ## Datos de negocios y staff
 
@@ -37,6 +37,8 @@ los trata Agendemos directamente.
 |---|---|---|---|---|
 | Email, contraseña (hash), factores TOTP | Supabase Auth (esquema `auth`). **También sale en el backup externo** a R2, cifrado con age | La persona; Supabase; quien tenga la clave privada de age | Supabase; Resend (invitaciones y avisos de cambio de email); Cloudflare (el backup cifrado) | Mientras la cuenta exista; la purga del negocio elimina las cuentas. En los backups, hasta que caducan (7 y 30 días) |
 | Solicitud de cambio de email (`solicitudes_cambio_email`) | Postgres: email nuevo del staff, hash del token, vencimiento | Panel del negocio, con su rol | Resend (el enlace viaja al email nuevo y se avisa al viejo) | Vence a las 48 horas y se poda 24 horas después: como mucho 72 horas desde que se creó; se borra con el usuario y con la purga del negocio |
+| Nombre del owner y del staff | Metadatos de Supabase Auth (`full_name`) y, en una invitación pendiente, `tenant_users.pending_invite_name` en Postgres | La persona; el owner del negocio; Supabase | Supabase; Resend (la invitación) | Mientras la cuenta exista; el dato de invitación pendiente se borra al aceptarse o con la purga del negocio |
+| Email y nombre de una invitación pendiente | Postgres, esquema `public` (`tenant_users.pending_invite_email` y `pending_invite_name`), **no solo en `auth`** | Owner del negocio y panel, con su rol; administrador de plataforma en lectura | Resend (el enlace de invitación) | Hasta que la invitación se acepta o se cancela, o hasta la purga del negocio |
 | Permisos, rol y vínculo con el negocio | Postgres | Owner (los gestiona), administrador de plataforma | Ninguno | Mientras la cuenta exista |
 | Datos del negocio (nombre, dirección, horarios) y logo | Postgres y bucket público de Storage | Cualquiera ve lo que se publica en la página de reservas (incluido el logo) | Supabase | Hasta la purga: la baja deja una gracia de 90 días por defecto (mínimo 30) y después se purga |
 | Credenciales de integraciones (token del bot, conexión de Calendar) | Vault de Supabase, cifradas | Solo los roles autorizados de cada servicio | Telegram y Google, al usarlas | Hasta que se revocan o se purga el negocio. No salen en ningún backup |
