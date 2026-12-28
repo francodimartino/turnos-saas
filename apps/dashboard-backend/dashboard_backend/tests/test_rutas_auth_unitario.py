@@ -469,7 +469,7 @@ async def test_tras_el_rechazo_por_el_email_la_persona_puede_reintentar_con_la_m
     assert segundo.status_code == 200, segundo.text
     assert _cookie(segundo, "dash_acceso") is not None
     # El enlace se canjeó una sola vez y la contraseña se definió una sola vez, con la válida.
-    # Canje una sola vez; el reintento (con la sesión de la cookie) consulta el email de la cuenta y define la contraseña.
+    # El reintento (con la sesión de la cookie) consulta el email de la cuenta y define la contraseña.
     assert [(c.method, c.url.path) for c in sb.llamadas] == [
         ("POST", "/auth/v1/verify"),
         ("GET", "/auth/v1/user"),
