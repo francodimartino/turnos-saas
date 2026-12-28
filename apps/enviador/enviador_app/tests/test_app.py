@@ -176,3 +176,18 @@ def test_health_con_una_variable_invalida_dice_desconocido(monkeypatch):
         r = cliente.get("/health")
     assert (r.status_code, r.json()) == (200, {"estado": "ok", "commit": "desconocido"})
     assert "datos-internos" not in r.text
+
+
+def test_una_ruta_nueva_sin_autenticacion_responde_401_a_un_anonimo():
+    app, _ = _app()
+
+    @app.get("/ruta-nueva-olvidada")
+    async def nueva():
+        return {"dato": "sensible"}
+
+    with TestClient(app) as cliente:
+        r = cliente.get("/ruta-nueva-olvidada")
+        salud = cliente.get("/health")
+    assert r.status_code == 401
+    assert "sensible" not in r.text
+    assert salud.status_code == 200

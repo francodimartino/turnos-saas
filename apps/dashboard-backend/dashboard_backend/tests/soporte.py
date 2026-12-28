@@ -45,6 +45,7 @@ def token(
     claims = {
         "sub": str(user_id or uuid.uuid4()),
         "aud": AUD,
+        "role": "authenticated",
         "exp": ahora + exp,
         "aal": aal,
         "tenant_id": None if tenant_id is None else str(tenant_id),
@@ -96,6 +97,8 @@ class ConnFalsa(TransaccionPorExecute):
         return []
 
     async def fetchval(self, sql, *args):
+        if "cuenta_tiene_otro_negocio" in sql:  # rechazo transitorio del alta: no está en otro negocio
+            return False
         if "write_audit_log" in sql:
             self.ejecutado.append((sql, args))
             self.auditoria.append(args)

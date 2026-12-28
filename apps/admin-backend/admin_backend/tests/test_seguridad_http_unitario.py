@@ -83,6 +83,9 @@ async def test_500_no_manejado_lleva_headers_y_cuerpo_generico():
 
     app, *_ = app_de_prueba()
 
+    # Esta prueba mira el 500 sin manejar, no la autenticación: se apaga el guardia de denegar por defecto.
+    app.dependency_overrides[app.router.dependencies[0].dependency] = lambda: None
+
     @app.get("/ruta-que-explota")
     async def explota():
         raise RuntimeError("detalle-interno-secreto")

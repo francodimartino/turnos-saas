@@ -21,7 +21,7 @@ ANA = "ana@ejemplo.test"
 
 
 def _globales(pool) -> list[dict]:
-    return pool.conn.acceso.pedidos_globales
+    return pool.conn.acceso.globales_de_email()
 
 
 def _config_de_dos_negocios(total: int = 6):
@@ -36,7 +36,9 @@ async def test_el_defecto_es_diez_y_cada_pedido_admitido_se_anota_con_un_hash_si
     assert config_prueba().limite_codigos_por_email_total == 10
     app, pool = app_de_prueba()
     assert (await _pedir(http(app), email=ANA)).status_code == 202
-    assert [p["email_hash"] for p in _globales(pool)] == [acceso.hash_email_global(CLAVE_HMAC, ANA)]
+    assert [p["email_hash"] for p in _globales(pool)] == [
+        acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora()))
+    ]
 
 
 async def test_el_ultimo_pedido_dentro_del_tope_pasa_y_el_siguiente_da_429_aunque_el_negocio_tenga_lugar():
@@ -63,14 +65,13 @@ async def test_la_respuesta_del_tope_general_es_la_misma_que_la_de_los_topes_por
         assert not any(c.isdigit() for c in r.text)  # ni el contador, ni el tope, ni la espera
 
 
-async def test_la_espera_es_la_del_pedido_mas_viejo_que_tiene_que_salir_de_la_hora():
-    app, pool = app_de_prueba(config=_config_de_dos_negocios(2))
+async def test_la_espera_es_lo_que_falta_para_que_termine_el_periodo_de_quince_minutos():
+    app, _ = app_de_prueba(config=_config_de_dos_negocios(2))
     cliente = http(app)
     await _pedir(cliente, email=ANA, ip="192.0.2.1")
     await _pedir(cliente, email=ANA, slug="luna", ip="192.0.2.2")
-    _globales(pool)[0]["edad_seg"] = 3000  # el más viejo de los dos
     r = await _pedir(cliente, email=ANA, slug="luna", ip="192.0.2.3")
-    assert r.status_code == 429 and int(r.headers["retry-after"]) == 600
+    assert r.status_code == 429 and int(r.headers["retry-after"]) == 800  # el reloj de prueba está a 100 s del inicio
 
 
 async def test_los_pedidos_de_mas_de_una_hora_no_cuentan_y_se_podan():
@@ -118,7 +119,9 @@ async def test_un_pedido_rechazado_por_el_tope_de_ip_no_cuenta_en_el_general():
     antes = len(_globales(pool))
     assert (await _pedir(cliente, email=ANA, ip="192.0.2.5")).status_code == 429
     assert len(_globales(pool)) == antes
-    assert acceso.hash_email_global(CLAVE_HMAC, ANA) not in [p["email_hash"] for p in _globales(pool)]
+    assert acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora())) not in [
+        p["email_hash"] for p in _globales(pool)
+    ]
 
 
 async def test_un_pedido_rechazado_por_el_tope_general_no_cuenta_en_el_del_negocio_ni_en_el_de_ip_ni_audita():
@@ -156,20 +159,20 @@ async def test_si_el_envio_falla_el_pedido_igual_cuenta_en_el_general():
 async def test_el_tope_general_se_consulta_despues_de_los_dos_locks_y_de_los_dos_conteos_del_negocio():
     app, pool = app_de_prueba()
     await _pedir(http(app))
-    assert pool.conn.acceso.orden == ["lock", "lock", "conteo", "conteo", "conteo_global"]
+    assert pool.conn.acceso.orden == ["lock", "lock", "conteo", "conteo", "conteo_global", "conteo_global"]
 
 
 async def test_con_ip_desconocida_el_general_igual_se_consulta_al_final(monkeypatch):
     monkeypatch.setattr(rutas_acceso, "ip_real", lambda *_: acceso.IP_DESCONOCIDA)
     app, pool = app_de_prueba()
     await _pedir(http(app))
-    assert pool.conn.acceso.orden == ["lock", "conteo", "conteo_global"]
+    assert pool.conn.acceso.orden == ["lock", "conteo", "conteo_global", "conteo_global"]
 
 
 def test_el_hash_general_lleva_dominio_propio_sin_negocio_y_depende_de_la_clave():
-    h = acceso.hash_email_global(CLAVE_HMAC, ANA)
-    assert len(h) == 64 and h == acceso.hash_email_global(CLAVE_HMAC, ANA)
-    assert h != acceso.hash_email_global("otra-clave-" + CLAVE_HMAC, ANA)
+    h = acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora()))
+    assert len(h) == 64 and h == acceso.hash_email_global(CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora()))
+    assert h != acceso.hash_email_global("otra-clave-" + CLAVE_HMAC, ANA, acceso.periodo_de(acceso._ahora()))
     assert h != acceso.hash_email(CLAVE_HMAC, TENANT_A, ANA)  # no coincide con el de `codigos_web`
     assert h != acceso.hash_ip(CLAVE_HMAC, TENANT_A, ANA)
     assert ANA not in h
@@ -195,7 +198,7 @@ async def test_ni_el_email_ni_el_hash_ni_la_ip_aparecen_en_los_logs_ni_en_el_cue
         EMAIL,
         EMAIL_NORMALIZADO,
         IP,
-        acceso.hash_email_global(CLAVE_HMAC, EMAIL_NORMALIZADO),
+        acceso.hash_email_global(CLAVE_HMAC, EMAIL_NORMALIZADO, acceso.periodo_de(acceso._ahora())),
         acceso.hash_email(CLAVE_HMAC, TENANT_A, EMAIL_NORMALIZADO),
     )
     for secreto in secretos:

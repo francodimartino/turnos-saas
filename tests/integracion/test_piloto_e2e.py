@@ -247,7 +247,15 @@ class Mundo:
         ahora = int(time.time())
         # `amr` con el TOTP recién verificado: las acciones críticas del admin lo exigen (ventana corta).
         amr = [{"method": "totp", "timestamp": ahora}]
-        base = {"aud": AUD, "exp": ahora + 600, "aal": "aal2", "amr": amr, "tenant_id": None, "is_owner": False}
+        base = {
+            "aud": AUD,
+            "role": "authenticated",
+            "exp": ahora + 600,
+            "aal": "aal2",
+            "amr": amr,
+            "tenant_id": None,
+            "is_owner": False,
+        }
         base.update({k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in claims.items()})
         return jwt.encode(base, self.secreto_jwt, algorithm="HS256")
 

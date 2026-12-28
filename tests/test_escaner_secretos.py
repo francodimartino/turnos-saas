@@ -114,6 +114,9 @@ def _valores() -> dict[str, str]:
         "Sentry": "https://" + h32 + "@o123.ingest.sentry.io/456",
         "sb_secret": "sb" + "_secret_" + a + "abcdef",
         "sbp": "sb" + "p_" + h32 + "01234567",
+        "Resend": "r" + "e_" + "AbCdEfGh1234" + "_" + "x" * 20,
+        "age": "AGE-SECRET" + "-KEY-1" + "Q" * 58,
+        "Turnstile": "0x4" + "AAAAAAA" + "abcdefghij0123456789_-XYZ",
     }
 
 
@@ -126,6 +129,9 @@ NOMBRES = {
     "Sentry": "DSN de Sentry",
     "sb_secret": "secret key de Supabase (sb_secret)",
     "sbp": "access token de Supabase (sbp)",
+    "Resend": "API key de Resend",
+    "age": "clave privada de age",
+    "Turnstile": "secret key de Turnstile",
 }
 
 # Claves con forma de clave real aunque contengan [<{$] pasada la zona de la clave.
