@@ -18,7 +18,7 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
   credenciales) para armar la URL pública del logo, y `DB_STATEMENT_CACHE_SIZE` (`0` si se conecta por el pooler de
   Supabase en modo transacción). El servicio no tiene ninguna clave de Storage ni de Supabase. Del
   acceso por código: `WEB_CLAVE_HMAC`, `TURNSTILE_SECRET_KEY`, `RESEND_API_KEY`, `EMAIL_REMITENTE`,
-  `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, `CODIGOS_LIMITE_IP_HORA`, `CODIGO_LIMITE_FALLOS_IP`, `CODIGO_LIMITE_FALLOS_IP_HORA`,
+  `CODIGOS_LIMITE_EMAIL_HORA`, `CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, `CODIGOS_LIMITE_SERVICIO_HORA`, `CODIGOS_LIMITE_IP_HORA`, `CODIGO_LIMITE_FALLOS_IP`, `CODIGO_LIMITE_FALLOS_IP_HORA`,
   `LOGIN_IP_HEADER` y `LOGIN_PROXIES_CONFIABLES` (ver abajo). Del origen exclusivo de Cloudflare: `ORIGEN_CABECERA_NOMBRE` y
   `ORIGEN_CABECERA_SECRETO` (cabecera secreta que Cloudflare agrega a cada pedido; sin ella, 403, salvo `GET /health`; sin las
   dos el servicio no arranca) y, solo en desarrollo, `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1` (se rechaza en producción). De las reservas: `RESERVAS_LIMITE_IP_HORA` (reservas por
@@ -87,10 +87,13 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **Código.** Se compara con `hmac.compare_digest` (también cuando el email no pidió ningún código). Solo vale el más
   reciente pedido para ese email. Un código equivocado gasta un intento; con 5 gastados ya no se acepta ni el correcto.
   Código inexistente, vencido, usado, sin intentos o equivocado dan la misma respuesta (401 `codigo_invalido`).
-- **Topes por hora** (sobre los códigos de la última hora, en la base, así valen con varias instancias): por email
-  (`CODIGOS_LIMITE_EMAIL_HORA`, 5) y por IP real (`CODIGOS_LIMITE_IP_HORA`, 20), cada uno por negocio e independiente del
-  otro. Al pasarse, 429 `demasiados_pedidos` con `Retry-After` (segundos hasta que el pedido que corresponde sale de la
-  hora); la respuesta es la misma para los dos y no dice el contador. Un pedido rechazado no cuenta. La IP sale del
+- **Topes de pedidos** (en la base, así valen con varias instancias): por email en un negocio, en los últimos **15 minutos**
+  (`CODIGOS_LIMITE_EMAIL_HORA`, 5; el nombre dice "hora" por compatibilidad) y por IP real en la última hora
+  (`CODIGOS_LIMITE_IP_HORA`, 20), cada uno por negocio e independiente del otro. Los de email son cortos a propósito:
+  quien conoce el email de otra persona y pide códigos a su nombre la bloquea como máximo 15 minutos, no una hora. Desde
+  el 4.º pedido de un email en la ventana el captcha de Turnstile sigue siendo obligatorio (lo es en todos los pedidos).
+  Al pasarse, 429 `demasiados_pedidos` con `Retry-After` (segundos hasta que el pedido que corresponde sale de la
+  ventana); la respuesta es la misma para los dos y no dice el contador. Un pedido rechazado no cuenta. La IP sale del
   encabezado de `LOGIN_IP_HEADER` (`CF-Connecting-IP` detrás de Cloudflare, y solo se confía en pedidos que pasaron la
   verificación de la cabecera secreta de origen; con `X-Forwarded-For`, `LOGIN_PROXIES_CONFIABLES`) y solo se guarda su HMAC.
   **Todos los topes por IP (códigos, canjes fallidos, reservas y denuncias) cuentan el origen por red:** una IPv4 por su
@@ -99,9 +102,10 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **Topes de reserva por buzón.** `booking_max_active_per_customer` y `booking_max_per_hour` suman los turnos de todas las
   fichas del negocio con el mismo buzón de fondo (`email_alias`: sin `+etiqueta` y, en Gmail, sin puntos): `ana.perez`,
   `anaperez` y `ana+1` comparten el cupo. El email de la ficha no cambia.
-- **Tope general por email, sumando todos los negocios** (`CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, 10 por defecto; entero de 1
-  a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor impide arrancar). Sin él, una persona podría
-  recibir 5 códigos por hora de cada negocio. Se cuenta en `pedidos_codigo_web_global`, una tabla que no es de ningún
+- **Tope general por email, sumando todos los negocios** (`CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, 10 por defecto en cada
+  período de 15 minutos; entero de 1 a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor impide arrancar).
+  Sin él, una persona podría recibir 5 códigos de cada negocio. La clave que se cuenta lleva el período de 15 minutos en
+  curso, así el tope se renueva solo y el `Retry-After` nunca pasa de 15 minutos. Se cuenta en `pedidos_codigo_web_global`, una tabla que no es de ningún
   negocio y que el rol `web_reservas` no puede leer ni escribir: solo ejecuta `registrar_pedido_codigo_global`, que
   cuenta y registra en un paso y devuelve únicamente si se admite y cuánto esperar. Guarda un HMAC del email con un
   dominio propio y sin el negocio (no coincide con el `email_hash` de `codigos_web`), y cada llamada borra los
@@ -109,6 +113,12 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   último que toma un lock, así que no puede formar un deadlock con ellos. Al pasarse, la misma respuesta 429 que los
   otros topes. Un pedido rechazado por cualquiera de los tres no cuenta en ninguno; si el envío falla, el pedido sí
   cuenta.
+- **Tope del servicio entero** (`CODIGOS_LIMITE_SERVICIO_HORA`, 500 por defecto; entero de 1 a 100000): los códigos que
+  envía el servicio en la última hora, sea cual sea el email, la IP o el negocio. Corta un abuso que pasó los demás topes y
+  protege la cuota de Resend, que comparten los avisos de turnos: esos no pasan por este tope y se siguen enviando. Usa la
+  misma función de la base con una clave fija (HMAC con dominio propio, sin email ni negocio) y se consulta al final, así un
+  pedido rechazado por otro tope no gasta cupo. Al llenarse: 429 `demasiados_pedidos` con `Retry-After`, igual que los
+  demás, y una alerta `tope_global_de_codigos_lleno` a Sentry (sin email ni IP).
 - **Topes de intentos fallidos por IP** (al canjear, en `POST /sesion` y en `POST /sesion/reautenticar`, que comparten el
   mismo conteo). Cada código admite 5 intentos en total; quien conozca el email de otra persona podría gastarlos desde su
   conexión y dejarla sin entrar, y un tope solo por hora no alcanza (5 intentos entran en cualquier tope razonable). Por
