@@ -22,6 +22,12 @@ Después de aplicar se vuelve a leer el turno: si cambió mientras se hablaba co
 movió), se aplica de nuevo, hasta `MAX_PASADAS` veces. Eso cubre dos instancias procesando filas del mismo turno
 a la vez.
 
+Reclamo perdido. Si esta instancia tardó más que su arriendo y otra reclamó la fila, la base se niega a guardar el id
+(`guardar_evento_calendar` devuelve `false` y no cambia nada). Eso se distingue de que el turno haya cambiado de id: si
+el turno sigue con el id que se leyó, lo único que pudo rechazar el guardado es el reclamo. Entonces esta instancia
+sale con `reclamo_perdido`, sin retirar el evento (puede ser el de la nueva dueña, que usa el mismo id determinístico),
+sin volver a aplicar y sin cerrar ni reprogramar la fila, que ya no es suya.
+
 Las llamadas a Google tienen timeout explícito (`plazo_llamada_seg` para el conjunto y el del cliente HTTP por pedido)
 y ninguna ocurre dentro de una transacción: cada lectura de la base abre y cierra la suya (`ConexionBajoDemanda`). El id
 del evento se guarda aparte, con una escritura que no se interrumpe a la mitad. Nada de lo que se loguea lleva el nombre
@@ -122,7 +128,8 @@ class TurnoDeCalendario:
 class ResultadoCalendario:
     """Cómo terminó una fila de sincronización: `sincronizado` (se creó, movió o borró el evento, o ya estaba al día),
     `sin_calendar` (el profesional no conectó Calendar), `ignorado` (el estado del turno no va al calendario) o
-    `sin_turno` (el turno o la fila ya no existen)."""
+    `sin_turno` (el turno o la fila ya no existen) o `reclamo_perdido` (otra instancia reclamó la fila mientras esta
+    hablaba con Google: esta no escribe nada más y la fila es de la otra)."""
 
     tipo: str
     evento_id: str | None = None
@@ -331,13 +338,21 @@ class SincronizadorCalendario:
         turno: TurnoDeCalendario,
         resultado: ResultadoSync,
     ) -> tuple[ResultadoCalendario, str | None, bool]:
-        """No se guardó el id: el turno ya no tenía el que se leyó. O alguien guardó este mismo id (otra instancia con
-        el id determinístico: nada que hacer) o guardó otro (el bot o el dashboard movieron el turno mientras acá se
-        creaba el evento): el evento creado acá es uno de más, con el nombre de la persona. Se lo retira y se vuelve a
-        leer el turno para converger al evento que quedó guardado."""
+        """No se guardó el id. La base rechaza el guardado por tres causas: la fila ya no es de esta instancia (otra
+        la reclamó), el turno ya no tenía el id que se leyó, o ya tenía el nuevo. Se relee el turno para distinguirlas:
+        - el turno sigue con el id que se leyó: solo pudo ser el reclamo perdido. Se sale con `reclamo_perdido` sin
+          tocar Google (el evento puede ser el de la nueva dueña, mismo id determinístico), sin reaplicar y sin cerrar
+          la fila;
+        - guardó este mismo id otra instancia (id determinístico): nada que hacer;
+        - guardó otro (el bot o el dashboard movieron el turno mientras acá se creaba el evento): el evento creado acá
+          es uno de más, con el nombre de la persona. Se lo retira y se vuelve a leer el turno para converger al evento
+          que quedó guardado."""
         actual = await self._leer(base, outbox)
         if actual is not None and actual.evento_id == resultado.event_id:
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
+        if actual is not None and actual.evento_id == turno.evento_id:
+            log.warning("reclamo_perdido_al_guardar", extra={"outbox_id": str(outbox)})
+            return ResultadoCalendario("reclamo_perdido", turno.evento_id), turno.evento_id, False
         if resultado.accion is AccionSync.CREADO and resultado.event_id:
             sobrante = resultado.event_id
             try:

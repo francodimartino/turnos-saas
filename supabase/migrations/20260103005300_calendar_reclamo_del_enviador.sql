@@ -1,5 +1,5 @@
 -- El enviador guarda el evento de Calendar y cierra una sincronización fallida solo si todavía tiene el reclamo
--- de la fila (§6.4). Mismo patrón que `cerrar_outbox_reclamado` (migración 20260103005230).
+-- de la fila (§6.4).
 --
 -- Antes: `guardar_evento_calendar` y `registrar_fallo_calendar` filtraban solo por `status = 'pending'`. Una instancia
 -- que se trababa más allá de su arriendo (pausa del recolector, VM congelada, base lenta) y despertaba después de que
@@ -19,8 +19,6 @@
 -- 20260103004580 con el token en el `where`; las firmas cambian, por eso se borran y se recrean. EXECUTE solo para
 -- `enviador`. `leer_turno_calendar` (solo lectura) y `calendar_registrar_fallo` (interna: la usa también la baja de
 -- `claim_notification_outbox`, que ya tiene el reclamo por ser quien lo suma) no cambian.
---
--- Esta migración no depende de #539 ni de nada que ella agregue: el token es `attempts`, que el reclamo ya devuelve.
 
 drop function public.guardar_evento_calendar(uuid, text, text);
 

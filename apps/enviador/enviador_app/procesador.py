@@ -554,6 +554,9 @@ class ProcesadorOutbox:
             return await self._fallo_de_calendario(fila, FalloCalendario(MOTIVO_INESPERADO))
         if resultado.tipo == "sin_turno":
             return await self._descartar(fila, "turno_inexistente")
+        if resultado.tipo == "reclamo_perdido":
+            # otra instancia reclamó la fila: no se registra entrega ni se cierra nada, es de la otra
+            return SalidaFila("cerrada", "reclamo_perdido")
         log.info(
             "calendario_sincronizado",
             extra={"tenant_id": str(fila["tenant_id"]), "outbox_id": str(fila["id"]), "resultado": resultado.tipo},

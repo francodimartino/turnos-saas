@@ -984,6 +984,21 @@ async def test_una_instancia_con_el_arriendo_vencido_no_guarda_el_id_del_evento(
     salida = await _procesar(proc, f)
     assert m.guardados == [] and t["evento_id"] is None  # la base no escribió: el turno no cambió por esta instancia
     assert salida.tipo == "cerrada" and m.cierres == []  # la fila no se da por sincronizada ni se cierra: es de otra
+    # sin turno con id guardado, el evento es el del id determinístico: puede ser el de la nueva dueña, no se borra
+    assert "DELETE" not in g.metodos() and g.metodos() == ["POST"]
+    assert list(g.eventos) == [id_evento_de_turno(t["booking_id"])]
+    assert m.fallos_calendario == [] and m.entregas == {}
+
+
+async def test_la_nueva_duena_de_la_fila_sincroniza_despues_y_queda_con_su_evento():
+    f, m, t, g, proc = _escenario(intentos=1)
+    m.reclamo_de_fila[f["id"]] = 2
+    await _procesar(proc, f)  # la instancia vencida crea el evento y no puede guardarlo
+    nueva = {**dict(f), "attempts": 2}
+    salida = await _procesar(proc, nueva)
+    assert salida.tipo == "enviada"
+    assert t["evento_id"] == id_evento_de_turno(t["booking_id"])
+    assert list(g.eventos) == [t["evento_id"]] and "DELETE" not in g.metodos()
 
 
 async def test_una_instancia_con_el_arriendo_vencido_no_cierra_la_fila_ni_deja_el_fallo():
