@@ -15,7 +15,7 @@ se loguea (`entrega_no_registrada`). Límite: la instancia vencida no puede cort
 que, si la vigente alcanza a enviar el mismo canal antes de que aquella registre, el aviso puede salir dos veces
 (Telegram no tiene idempotencia). Los cierres `sent` y `pending` de una fila de Calendar pasan por el mismo cierre y
 sí lo usan; el cierre `failed` (`registrar_fallo_calendar`, también desde `cerrar_agotada`) y el guardado del evento
-(`guardar_evento_calendar`) todavía escriben sin token.
+(`guardar_evento_calendar`) llevan el mismo token.
 
 Cierre de la fila (varios canales por fila):
 - todos los canales salieron: `sent`;

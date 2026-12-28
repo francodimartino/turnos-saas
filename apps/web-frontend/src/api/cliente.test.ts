@@ -72,6 +72,11 @@ describe("ErrorApi: las variantes de error del backend", () => {
     await expect(solicitar("/a", { metodo: "POST" })).rejects.toMatchObject({ estado: 409, codigo: "fuera_de_plazo", horasPlazo: 24 });
   });
 
+  it("409 demasiados_cambios trae el motivo del tope", async () => {
+    instalarBackend({ "POST /a": [{ status: 409, cuerpo: { detail: { codigo: "demasiados_cambios", mensaje: "Tope.", motivo: "cliente" } } }] });
+    await expect(solicitar("/a", { metodo: "POST" })).rejects.toMatchObject({ estado: 409, codigo: "demasiados_cambios", motivo: "cliente" });
+  });
+
   it("301 slug_redirigido, si llegara hasta acá, trae el slug vigente", async () => {
     instalarBackend({
       "GET /a": [{ status: 301, cuerpo: { detail: { codigo: "slug_redirigido", mensaje: "El negocio cambió su dirección.", slug_vigente: "barberia-nueva" } } }],

@@ -1,6 +1,7 @@
 """Credencial del bot del tenant (§2.6): `find_integration` + `get_integration_secret` vía platform_secrets.
 
-El secret de la integración `telegram_bot` es un JSON `{bot_token, webhook_secret}`. Se usa dentro de la
+El secret de la integración `telegram_bot` es un JSON `{bot_token}`: el secreto del webhook se guarda aparte y solo
+lo lee el bot (`AlmacenSecretos.obtener_secreto_webhook`), así que acá nunca aparece. Se usa dentro de la
 transacción con contexto de tenant (el almacén está ligado a esa conexión); el valor queda en `Secreto`.
 """
 
@@ -19,7 +20,6 @@ TIPO_INTEGRACION_TELEGRAM = "telegram_bot"
 @dataclass(frozen=True)
 class CredencialTelegram:
     bot_token: Secreto
-    webhook_secret: Secreto | None
 
 
 def _parsear(valor: str) -> dict | None:
@@ -40,13 +40,10 @@ async def leer_credencial_telegram(almacen: AlmacenSecretos) -> CredencialTelegr
     datos = _parsear(secreto.revelar())
     if datos is None:
         raise CredencialInvalida("el secret de Telegram no es un objeto JSON")
-    token, webhook = datos.get("bot_token"), datos.get("webhook_secret")
+    token = datos.get("bot_token")
     if not isinstance(token, str) or token == "":
         raise CredencialInvalida("el secret de Telegram no tiene bot_token")
-    return CredencialTelegram(
-        bot_token=Secreto(token),
-        webhook_secret=Secreto(webhook) if isinstance(webhook, str) and webhook else None,
-    )
+    return CredencialTelegram(bot_token=Secreto(token))
 
 
 async def adapter_telegram_del_tenant(

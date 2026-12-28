@@ -1040,6 +1040,35 @@ async def test_con_el_reclamo_perdido_y_el_turno_ya_cancelado_se_retira_el_event
     assert g.metodos() == ["POST", "DELETE"] and g.eventos == {}  # sin huérfano con el nombre de la persona
 
 
+async def test_con_el_turno_cancelado_y_la_fila_cerrada_por_la_nueva_duena_se_retira_el_evento_que_creo_la_vencida():
+    f, m, t, g, proc = _escenario(intentos=1)
+
+    async def cancelan_y_la_nueva_duena_cierra_sin_nada_que_borrar():
+        t["estado"] = "cancelled"
+        m.reclamo_de_fila[f["id"]] = 2
+        m.filas_cerradas.add(f["id"])  # la nueva dueña no encontró evento y cerró la fila sent
+
+    m.antes_de_guardar.append(cancelan_y_la_nueva_duena_cierra_sin_nada_que_borrar)  # tras leer el turno confirmado
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and m.cierres == [] and m.fallos_calendario == []
+    assert g.metodos() == ["POST", "DELETE"] and g.eventos == {}  # sin huérfano con el nombre de la persona
+
+
+async def test_con_el_turno_anonimizado_pero_confirmado_y_la_fila_cerrada_no_se_toca_el_evento_de_la_nueva_duena():
+    f, m, t, g, proc = _escenario(intentos=1)
+
+    async def anonimizan_y_la_nueva_duena_sincroniza_y_cierra():
+        t["cliente_anonimizado"] = True
+        nueva = {**dict(f), "attempts": 2}
+        m.reclamo_de_fila[f["id"]] = 2
+        assert (await _procesar(proc, nueva)).tipo == "enviada"
+
+    m.antes_de_guardar.append(anonimizan_y_la_nueva_duena_sincroniza_y_cierra)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and "DELETE" not in g.metodos()
+    assert list(g.eventos) == [id_evento_de_turno(t["booking_id"])]
+
+
 async def test_una_instancia_vencida_con_un_fallo_transitorio_no_reprograma_la_fila_de_otra():
     f, m, t, g, proc = _escenario(intentos=1)
     g.errores = [503]

@@ -8,7 +8,7 @@
 --   3. con un reclamo del futuro, nulo o negativo no escriben (los dos últimos son parámetros inválidos);
 --   4. las versiones viejas (sin el token) ya no existen y EXECUTE es solo del enviador.
 begin;
-select plan(28);
+select plan(30);
 
 do $$
 declare
@@ -154,19 +154,26 @@ select is(pg_temp.como('enviador', '',
   $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000001120012', 2, 'error_red')$$),
   'err 42501', 'sin contexto de tenant falla');  -- 24
 
--- calendar_reclamo_vigente: la señal explícita del reclamo ---------------------------------------------------------
+-- calendar_reclamo_vigente: la señal explícita del reclamo y el estado del turno aunque la fila esté cerrada ---------------------------------------------------------
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
-  $$select public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 2)$$),
+  $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 2)).vigente$$),
   'true', 'con el reclamo vigente de una fila pending es true');  -- 25
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
-  $$select public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 1)$$),
+  $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 1)).vigente$$),
   'false', 'con un reclamo viejo es false');  -- 26
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
-  $$select public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)$$),
+  $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)).vigente$$),
   'false', 'una fila que ya se cerró no tiene reclamo vigente');  -- 27
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120002',
-  $$select public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 2)$$),
-  'false', 'con el contexto de otro negocio es false');  -- 28
+  $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120011', 2)).vigente$$),
+  '<null>', 'con el contexto de otro negocio no devuelve nada');  -- 28
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
+  $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)).turno_estado$$),
+  'confirmed', 'trae el estado del turno aunque la fila ya esté cerrada');  -- 29
+update public.bookings set status = 'cancelled' where id = '00000000-0000-0000-0000-0000011200f2';
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
+  $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)).a_limpiar$$),
+  'true', 'y marca para limpiar el turno cancelado');  -- 30
 
 select * from finish();
 rollback;

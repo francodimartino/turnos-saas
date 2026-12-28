@@ -194,6 +194,16 @@ class Conexion(TransaccionPorExecute):
         return filas[0] if filas else None
 
     async def fetch(self, sql, *args):
+        if "calendar_reclamo_vigente" in sql:
+            if self.m.falla_reclamo_vigente is not None:
+                raise self.m.falla_reclamo_vigente
+            id_, reclamo = args
+            vigente = id_ not in self.m.filas_cerradas and self.m.reclamo_de_fila.get(id_, reclamo) == reclamo
+            turno = self.m.turnos.get(self.m.turno_de_fila.get(id_))  # el turno se lee aunque la fila esté cerrada
+            a_limpiar = turno is None or turno["estado"] == "cancelled" or turno["cliente_anonimizado"]
+            return [
+                {"vigente": vigente, "turno_estado": None if turno is None else turno["estado"], "a_limpiar": a_limpiar}
+            ]
         if "claim_notification_outbox" in sql:
             self.m.reclamos.append(args)
             if self.m.falla_reclamo:
@@ -268,11 +278,6 @@ class Conexion(TransaccionPorExecute):
                     args[1] if args[1] in self.m.calendario_conectado else None
                 )  # el id de la integración es el del profesional
             return uuid.uuid4() if self.m.integraciones.get(self.contexto) is not None else None
-        if "calendar_reclamo_vigente" in sql:
-            if self.m.falla_reclamo_vigente is not None:
-                raise self.m.falla_reclamo_vigente
-            id_, reclamo = args
-            return id_ not in self.m.filas_cerradas and self.m.reclamo_de_fila.get(id_, reclamo) == reclamo
         if "guardar_evento_calendar" in sql:
             if self.m.antes_de_guardar:
                 await self.m.antes_de_guardar.pop(0)()
