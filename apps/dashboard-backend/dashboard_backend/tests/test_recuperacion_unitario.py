@@ -4,6 +4,7 @@ import uuid
 from urllib.parse import parse_qs
 
 import httpx
+import jwt
 import pytest
 from turnos_email import ErrorEmail
 from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
@@ -11,6 +12,7 @@ from turnos_proteccion_login import VerificadorTurnstile
 
 from dashboard_backend.tests.soporte import (
     ORIGEN,
+    SECRETO,
     SupabaseSimulado,
     app_de_prueba,
     config_prueba,
@@ -37,11 +39,17 @@ class CorreoFalso:
 
     async def enviar(self, destino, asunto, texto, **_):
         if self.falla:
-            raise ErrorEmail("caído", estado_http=500)
+            raise ErrorEmail(estado_http=500)
         self.enviados.append((destino, asunto, texto))
 
     async def cerrar(self):
         return None
+
+
+def _con_sesion(acceso):
+    """El mismo token con el `session_id` que Supabase pone en todos (sin él no hay sesión que revocar)."""
+    claims = jwt.decode(acceso, SECRETO, algorithms=["HS256"], audience="authenticated")
+    return jwt.encode({**claims, "session_id": str(uuid.uuid4())}, SECRETO, algorithm="HS256")
 
 
 class Escenario:
@@ -49,7 +57,7 @@ class Escenario:
         self.supabase = supabase or SupabaseSimulado()
         self.user_id = user_id or uuid.uuid4()
         self.tenant_id = uuid.uuid4() if tenant else None
-        self.acceso = token(user_id=self.user_id, tenant_id=self.tenant_id, is_owner=bool(factores))
+        self.acceso = _con_sesion(token(user_id=self.user_id, tenant_id=self.tenant_id, is_owner=bool(factores)))
         sesion = sesion_json(access=self.acceso, factores=factores)
         self.supabase.responder("POST", "/auth/v1/recover", 200, {})
         self.supabase.responder("POST", "/auth/v1/verify", 200, sesion)
@@ -108,8 +116,8 @@ async def test_con_la_red_caida_tambien_responde_igual_y_deja_el_evento():
             r = await _post(c, SOLICITAR, {"email": EMAIL})
 
     assert (r.status_code, r.json()) == (202, {"enviado": True})
-    assert [ev for ev in eventos if ev["evento"] == "fallo_integracion"]
-    sin_datos_personales(eventos, EMAIL)
+    (fallo,) = eventos.de("fallo_integracion")
+    sin_datos_personales(fallo, EMAIL)
 
 
 async def test_un_error_inesperado_al_pedir_no_es_un_500():
@@ -243,9 +251,9 @@ async def test_fijar_la_contrasena_cierra_las_sesiones_audita_y_avisa():
     assert EMAIL not in str(fila) and FUERTE not in str(fila)
     assert [d for d, _, _ in e.correo.enviados] == [EMAIL]
     assert FUERTE not in e.correo.enviados[0][2]
-    cambios = [ev for ev in eventos if ev["evento"] == "cambio_credenciales"]
-    assert [ev["resultado"] for ev in cambios] == ["ok"]
-    sin_datos_personales(eventos, EMAIL, FUERTE)
+    (cambio_evento,) = eventos.de("cambio_credenciales")
+    assert cambio_evento["resultado"] == "ok"
+    sin_datos_personales(cambio_evento, EMAIL, FUERTE)
     # No queda ninguna sesión abierta en este navegador: hay que ingresar (y pasar por el segundo factor).
     assert not [v for v in r.headers.get_list("set-cookie") if "Max-Age=0" not in v]
     # El access token de la sesión de recuperación deja de valer aunque no haya vencido.
