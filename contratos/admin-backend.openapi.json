@@ -2453,8 +2453,8 @@
       }
     },
     "/tenants/{tenant_id}/impersonar/bookings": {
-      "get": {
-        "operationId": "bookings_tenants__tenant_id__impersonar_bookings_get",
+      "post": {
+        "operationId": "bookings_tenants__tenant_id__impersonar_bookings_post",
         "parameters": [
           {
             "in": "path",
@@ -2571,7 +2571,7 @@
                   "items": {
                     "$ref": "#/components/schemas/BookingResumenOut"
                   },
-                  "title": "Response Bookings Tenants  Tenant Id  Impersonar Bookings Get",
+                  "title": "Response Bookings Tenants  Tenant Id  Impersonar Bookings Post",
                   "type": "array"
                 }
               }
@@ -2596,8 +2596,8 @@
       }
     },
     "/tenants/{tenant_id}/impersonar/bookings/{booking_id}": {
-      "get": {
-        "operationId": "booking_tenants__tenant_id__impersonar_bookings__booking_id__get",
+      "post": {
+        "operationId": "booking_tenants__tenant_id__impersonar_bookings__booking_id__post",
         "parameters": [
           {
             "in": "path",
@@ -2665,8 +2665,8 @@
       }
     },
     "/tenants/{tenant_id}/impersonar/clientes": {
-      "get": {
-        "operationId": "clientes_tenants__tenant_id__impersonar_clientes_get",
+      "post": {
+        "operationId": "clientes_tenants__tenant_id__impersonar_clientes_post",
         "parameters": [
           {
             "in": "path",
@@ -2744,7 +2744,7 @@
                   "items": {
                     "$ref": "#/components/schemas/ClienteOut"
                   },
-                  "title": "Response Clientes Tenants  Tenant Id  Impersonar Clientes Get",
+                  "title": "Response Clientes Tenants  Tenant Id  Impersonar Clientes Post",
                   "type": "array"
                 }
               }
@@ -2769,8 +2769,8 @@
       }
     },
     "/tenants/{tenant_id}/impersonar/packs": {
-      "get": {
-        "operationId": "packs_tenants__tenant_id__impersonar_packs_get",
+      "post": {
+        "operationId": "packs_tenants__tenant_id__impersonar_packs_post",
         "parameters": [
           {
             "in": "path",
@@ -2848,7 +2848,7 @@
                   "items": {
                     "$ref": "#/components/schemas/PackOut"
                   },
-                  "title": "Response Packs Tenants  Tenant Id  Impersonar Packs Get",
+                  "title": "Response Packs Tenants  Tenant Id  Impersonar Packs Post",
                   "type": "array"
                 }
               }
@@ -2873,8 +2873,8 @@
       }
     },
     "/tenants/{tenant_id}/impersonar/profesionales": {
-      "get": {
-        "operationId": "profesionales_tenants__tenant_id__impersonar_profesionales_get",
+      "post": {
+        "operationId": "profesionales_tenants__tenant_id__impersonar_profesionales_post",
         "parameters": [
           {
             "in": "path",
@@ -2945,7 +2945,7 @@
                   "items": {
                     "$ref": "#/components/schemas/ProfesionalOut"
                   },
-                  "title": "Response Profesionales Tenants  Tenant Id  Impersonar Profesionales Get",
+                  "title": "Response Profesionales Tenants  Tenant Id  Impersonar Profesionales Post",
                   "type": "array"
                 }
               }
@@ -2970,8 +2970,8 @@
       }
     },
     "/tenants/{tenant_id}/impersonar/servicios": {
-      "get": {
-        "operationId": "servicios_tenants__tenant_id__impersonar_servicios_get",
+      "post": {
+        "operationId": "servicios_tenants__tenant_id__impersonar_servicios_post",
         "parameters": [
           {
             "in": "path",
@@ -3042,7 +3042,7 @@
                   "items": {
                     "$ref": "#/components/schemas/ServicioOut"
                   },
-                  "title": "Response Servicios Tenants  Tenant Id  Impersonar Servicios Get",
+                  "title": "Response Servicios Tenants  Tenant Id  Impersonar Servicios Post",
                   "type": "array"
                 }
               }

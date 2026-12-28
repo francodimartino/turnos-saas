@@ -1,11 +1,12 @@
 """Impersonación de SOLO LECTURA: Franco ve lo que ve el dashboard de un tenant (ARCHITECTURE.md §2.11.4, §3.2).
+Cada vista se pide por POST porque deja `audit_log`.
 
-  GET /tenants/{id}/impersonar/bookings?motivo=&desde=&hasta=&estados=&professional_id=&limite=&offset=
-  GET /tenants/{id}/impersonar/bookings/{booking_id}?motivo=
-  GET /tenants/{id}/impersonar/clientes?motivo=&busqueda=
-  GET /tenants/{id}/impersonar/servicios?motivo=&incluir_inactivos=
-  GET /tenants/{id}/impersonar/profesionales?motivo=&incluir_inactivos=
-  GET /tenants/{id}/impersonar/packs?motivo=&end_customer_id=
+  POST /tenants/{id}/impersonar/bookings?motivo=&desde=&hasta=&estados=&professional_id=&limite=&offset=
+  POST /tenants/{id}/impersonar/bookings/{booking_id}?motivo=
+  POST /tenants/{id}/impersonar/clientes?motivo=&busqueda=
+  POST /tenants/{id}/impersonar/servicios?motivo=&incluir_inactivos=
+  POST /tenants/{id}/impersonar/profesionales?motivo=&incluir_inactivos=
+  POST /tenants/{id}/impersonar/packs?motivo=&end_customer_id=
 
 Todas piden `motivo` (1 a 500 caracteres, sin datos personales): sin él, 422 `motivo_invalido` y no se abre ni se
 audita nada (`acceso_datos.py`).
@@ -19,7 +20,9 @@ Garantías:
     (`actor_type='platform_admin'`, `action='impersonate_view'`, metadata con la vista y el
     motivo, sin datos del tenant). La
     policy RESTRICTIVE de `audit_log` esconde esas filas al `dashboard_service`: el tenant nunca las ve.
-  - Solo hay rutas GET: no existe ninguna ruta de escritura de impersonación.
+  - Son POST y no GET porque cada vista escribe `audit_log` y emite una alerta: un GET no cambia estado, y el POST
+    pasa por la defensa CSRF por `Origin` de la sesión en cookie. Un GET a estas rutas responde 405 y no escribe nada.
+    Los datos del tenant no se modifican: no existe ninguna ruta que los escriba.
 
 Router de módulo (`router`, registrado con `include_router`): la sesión y los dos pools (`platform_admin` para el audit,
 `platform_admin_readonly` para leer) se toman con `Depends` de `app.state` (`dependencias`); `_vista` los recibe.
@@ -105,7 +108,7 @@ async def _vista(
         return await consulta(conn)
 
 
-@router.get("/bookings")
+@router.post("/bookings")
 async def bookings(
     tenant_id: uuid.UUID,
     admin: Admin,
@@ -136,7 +139,7 @@ async def bookings(
     )
 
 
-@router.get("/bookings/{booking_id}")
+@router.post("/bookings/{booking_id}")
 async def booking(
     tenant_id: uuid.UUID, booking_id: uuid.UUID, admin: Admin, motivo: Motivo, pools: PoolsDeps
 ) -> BookingDetalleOut:
@@ -154,7 +157,7 @@ async def booking(
     return detalle
 
 
-@router.get("/clientes")
+@router.post("/clientes")
 async def clientes(
     tenant_id: uuid.UUID,
     admin: Admin,
@@ -173,7 +176,7 @@ async def clientes(
     )
 
 
-@router.get("/servicios")
+@router.post("/servicios")
 async def servicios(
     tenant_id: uuid.UUID,
     admin: Admin,
@@ -194,7 +197,7 @@ async def servicios(
     )
 
 
-@router.get("/profesionales")
+@router.post("/profesionales")
 async def profesionales(
     tenant_id: uuid.UUID,
     admin: Admin,
@@ -215,7 +218,7 @@ async def profesionales(
     )
 
 
-@router.get("/packs")
+@router.post("/packs")
 async def packs(
     tenant_id: uuid.UUID,
     admin: Admin,
