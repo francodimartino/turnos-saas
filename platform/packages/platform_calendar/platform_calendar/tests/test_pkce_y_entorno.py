@@ -173,7 +173,8 @@ def test_produccion_con_cliente_listado_y_https_arranca(monkeypatch):
     assert ConfigGoogle.desde_entorno().redirect_uri == REDIRECT
 
 
-CLAVE_PRODUCCION = "clave-de-prueba-state-calendar-abcdefghijkl"  # valor falso de prueba, más de 32 caracteres
+CLAVE_PRODUCCION = "clave-de-prueba-state-calendar-abcdefghijkl"  # valor falso de prueba, 43 caracteres
+assert len(CLAVE_PRODUCCION) == 43
 
 
 def _produccion(monkeypatch, **cambios):
@@ -186,12 +187,22 @@ def _produccion(monkeypatch, **cambios):
     )
 
 
-def test_produccion_con_clave_de_state_de_32_caracteres_arranca(monkeypatch):
+def test_produccion_con_clave_de_state_de_43_caracteres_arranca(monkeypatch):
     _produccion(monkeypatch, CALENDAR_OAUTH_STATE_SECRET=CLAVE_PRODUCCION)
     assert ConfigGoogle.desde_entorno().state_secret == CLAVE_PRODUCCION.encode()
 
 
-@pytest.mark.parametrize("clave", ["clave-de-estado-0123456789", CLAVE_PRODUCCION[:31], "a" * 64, "ab" * 40])
+@pytest.mark.parametrize(
+    "clave",
+    [
+        "clave-de-estado-0123456789",
+        CLAVE_PRODUCCION[:42],
+        "0123456789abcdef0123456789abcdef",  # forma de token_hex(16): 32 caracteres, 16 bytes
+        "a" * 64,
+        "ab" * 40,
+        "abcdefghijkl" * 4,
+    ],
+)
 def test_produccion_con_clave_de_state_corta_o_de_poca_entropia_no_arranca(monkeypatch, clave):
     _produccion(monkeypatch, CALENDAR_OAUTH_STATE_SECRET=clave)
     with pytest.raises(ErrorConfiguracionCalendar) as e:

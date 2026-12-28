@@ -177,7 +177,7 @@ el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su ro
 | `COOKIE_SAMESITE` | `strict` (fija); `none` no se admite | Blueprint | No |
 | `COOKIE_REFRESH_MAX_AGE` | Vida de la cookie del refresh token en segundos; opcional (por defecto el máximo de la sesión, 7 días en el dashboard y 8 horas en el admin; un valor mayor se recorta a ese máximo) | No está en el Blueprint | No |
 | `SESION_ACTIVIDAD_CLAVE` | Clave que firma la cookie de actividad de la sesión: al azar, mínimo 32 caracteres, **distinta en cada servicio**. Obligatoria: sin ella el servicio no arranca en Render. Cargarla **antes del deploy** (ver "Duración de las sesiones") | Se genera y se carga en el panel de Render (`sync: false`) | Sí |
-| `CALENDAR_OAUTH_STATE_SECRET` | Clave HMAC que firma el `state` de OAuth (mínimo 16 caracteres; en producción, 32 caracteres aleatorios). Es de este servicio, que inicia y completa OAuth (firma el `state`, atado al usuario y de un solo uso); el bot y el job de purga no la llevan ni la necesitan | Generada al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Sí |
+| `CALENDAR_OAUTH_STATE_SECRET` | Clave HMAC que firma el `state` de OAuth (mínimo 16 caracteres; en producción, **mínimo 43 caracteres** —32 bytes aleatorios— y sin patrones repetidos: con una más corta el servicio no arranca). Es de este servicio, que inicia y completa OAuth (firma el `state`, atado al usuario y de un solo uso); el bot y el job de purga no la llevan ni la necesitan | Generada al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Sí |
 | `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | Ver "Origen exclusivo de Cloudflare". Obligatorias en producción | Nombre elegido por vos; valor generado al azar (ver esa sección) | El secreto: Sí |
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `DB_STATEMENT_CACHE_SIZE` | Ver "Compartidas" | | |
@@ -503,6 +503,11 @@ ahí: es esperado.
 Lo que no se resuelve en código y hay que verificar con el sistema real antes de abrir al público. Cada punto se marca
 con la evidencia (salida del `curl`, captura del panel), no de memoria. Los valores y la configuración de Auth están
 en "Variables de entorno por servicio" y "Supabase Auth".
+
+**Antes de desplegar esta versión (arranque de `dashboard-backend` y `admin-backend`)**
+
+- [ ] `SUPABASE_JWT_ISSUER` cargada a mano en el panel de Render del `dashboard-backend` y del `admin-backend` (`<SUPABASE_URL>/auth/v1`, https; no se sincroniza desde el blueprint). Sin ella los dos servicios no arrancan, y un token con otro `iss` o sin `iss` da 401.
+- [ ] `CALENDAR_OAUTH_STATE_SECRET` del `dashboard-backend` revisada: en producción tiene que tener al menos 43 caracteres y no ser un patrón repetido. Si la actual es más corta (por ejemplo `token_hex(16)`), rotala antes del deploy con `python -c "import secrets; print(secrets.token_urlsafe(32))"`: con una clave más corta el servicio no arranca. Rotarla invalida solo los `state` en vuelo (conexiones de Calendar que se estaban haciendo en ese momento, de 10 minutos de vida).
 
 **Perímetro (Cloudflare, requiere dominio propio)**
 

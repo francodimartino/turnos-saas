@@ -14,9 +14,10 @@ VARIABLES = (
 )
 VARIABLE_STATE = "CALENDAR_OAUTH_STATE_SECRET"
 MINIMO_STATE = 16
-# En producción la clave del `state` tiene que valer al menos 32 bytes de entropía: largo mínimo y variedad de
-# caracteres (rechaza "aaaa…" o un patrón repetido), como la que genera `secrets.token_urlsafe(32)`.
-_MINIMO_STATE_PRODUCCION = 32
+# En producción la clave del `state` tiene que valer 32 bytes de entropía: 43 caracteres base64url, que es lo que
+# genera `secrets.token_urlsafe(32)` (una clave de `token_hex(16)` tiene 32 caracteres pero solo 16 bytes).
+# Además se rechazan los patrones repetidos ("aaaa…", "abab…").
+_MINIMO_STATE_PRODUCCION = 43
 _MINIMO_CARACTERES_DISTINTOS_PRODUCCION = 12
 # Entorno del servicio y client ids conocidos de producción: con ellos el arranque comprueba que desarrollo y
 # producción no compartan cliente OAuth (un token de desarrollo nunca debe poder pedirse con el cliente de producción).
@@ -31,8 +32,18 @@ def _es_produccion(entorno: Mapping[str, str]) -> bool:
     return (entorno.get(VARIABLE_ENTORNO) or "").strip() == "produccion" or bool((entorno.get("RENDER") or "").strip())
 
 
+def _es_patron_repetido(clave: bytes) -> bool:
+    """True si la clave es un bloque corto repetido (hasta la mitad de su largo)."""
+    n = len(clave)
+    return any(n % b == 0 and clave == clave[:b] * (n // b) for b in range(1, n // 2 + 1))
+
+
 def _clave_state_robusta(clave: bytes) -> bool:
-    return len(clave) >= _MINIMO_STATE_PRODUCCION and len(set(clave)) >= _MINIMO_CARACTERES_DISTINTOS_PRODUCCION
+    return (
+        len(clave) >= _MINIMO_STATE_PRODUCCION
+        and len(set(clave)) >= _MINIMO_CARACTERES_DISTINTOS_PRODUCCION
+        and not _es_patron_repetido(clave)
+    )
 
 
 def _redirect_uri_exacta(redirect_uri: str, entorno: str) -> bool:
@@ -129,7 +140,8 @@ class ConfigGoogle:
         if clave is not None and _es_produccion(os.environ) and not _clave_state_robusta(clave):
             raise ErrorConfiguracionCalendar(
                 f"{VARIABLE_STATE} es demasiado débil para producción "
-                f"(mínimo {_MINIMO_STATE_PRODUCCION} caracteres aleatorios; generala con `secrets.token_urlsafe(32)`)"
+                f"(mínimo {_MINIMO_STATE_PRODUCCION} caracteres, 32 bytes aleatorios; "
+                "generala con `secrets.token_urlsafe(32)`)"
             )
         return cls(
             client_id=os.environ["GOOGLE_OAUTH_CLIENT_ID"],
