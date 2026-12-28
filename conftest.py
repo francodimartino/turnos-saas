@@ -72,6 +72,17 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _sondeo_de_salud_sin_cache(monkeypatch):
+    """Los tests de `/health` cambian el estado de la base entre pedidos: sin ventana de caché. Los de la caché misma
+    la vuelven a poner."""
+    try:
+        from turnos_http import salud
+    except ImportError:  # entorno sin las apps en el pythonpath
+        return
+    monkeypatch.setattr(salud, "VIGENCIA_SONDEO_SEG", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def _tope_por_test_integracion(request):
     """Watchdog por test de integración (sin dependencias): si un test no termina, vuelca las trazas y corta."""
     if "integracion" not in request.keywords:

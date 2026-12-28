@@ -69,7 +69,7 @@ async def test_agotar_el_limite_de_login_no_impide_refrescar_desde_la_misma_ip()
     async with http(app) as c:
         assert (await c.post("/auth/login", json=CRED, headers=H)).status_code == 200
         assert (await c.post("/auth/login", json=CRED, headers=H)).status_code == 429
-        r = await c.post("/auth/refrescar", headers={**H, "Cookie": "adm_refresco=abc"})
+        r = await c.post("/auth/refrescar", headers={**H, "Cookie": "__Host-adm_refresco=abc"})
     assert r.status_code == 200
 
 
@@ -77,7 +77,7 @@ async def test_refrescar_tiene_su_propio_tope_configurable_con_429_y_retry_after
     app, sb, _ = app_de_prueba(config=config_prueba(login_limite_ip=100, refresco_limite_ip=2))
     _ok(sb)
     async with http(app) as c:
-        h = {**H, "Cookie": "adm_refresco=abc"}
+        h = {**H, "Cookie": "__Host-adm_refresco=abc"}
         assert (await c.post("/auth/refrescar", headers=h)).status_code == 200
         assert (await c.post("/auth/refrescar", headers=h)).status_code == 200
         r = await c.post("/auth/refrescar", headers=h)
@@ -103,7 +103,7 @@ async def test_logout_con_jwks_caido_cierra_la_sesion_omite_solo_el_audit_y_logu
     app, sb, pool = _app_jwks_caido()
     sb.responder("POST", "/auth/v1/logout", 204)
     async with http(app) as c:
-        r = await c.post("/auth/logout", headers={**H, "Cookie": f"adm_acceso={token(user_id=uuid.uuid4())}"})
+        r = await c.post("/auth/logout", headers={**H, "Cookie": f"__Host-adm_acceso={token(user_id=uuid.uuid4())}"})
     assert r.status_code == 204
     assert [x.url.path for x in sb.llamadas] == ["/auth/v1/logout"]
     assert pool.conn.auditados == []
@@ -114,7 +114,7 @@ async def test_refrescar_con_jwks_caido_omite_el_audit_y_loguea_el_motivo(caplog
     app, sb, pool = _app_jwks_caido()
     _ok(sb)
     async with http(app) as c:
-        r = await c.post("/auth/refrescar", headers={**H, "Cookie": "adm_refresco=abc"})
+        r = await c.post("/auth/refrescar", headers={**H, "Cookie": "__Host-adm_refresco=abc"})
     assert r.status_code == 200
     assert pool.conn.auditados == []
     assert any(x.getMessage() == "audit_omitido_jwks_no_disponible" for x in caplog.records)

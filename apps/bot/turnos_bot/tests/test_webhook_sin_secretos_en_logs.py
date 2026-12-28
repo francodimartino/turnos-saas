@@ -122,7 +122,7 @@ async def test_un_secreto_corto_se_registra_sin_su_valor_y_sin_500(datos_bot, re
     corto = secrets.token_urlsafe(8)
     pool = _pool_con_secreto(datos_bot, corto)
     cliente, _ = montar(pool)
-    r = await cliente.post(RUTA, json=update(8), headers={CABECERA: corto})
+    r = await cliente.post(RUTA, json=update(8), headers={CABECERA: "c" * 64})
     assert r.status_code == 401
     registrado = _todo(registros)
     assert "credencial_de_integracion_invalida" in registrado

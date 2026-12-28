@@ -36,7 +36,7 @@ alguna o es insegura, el proceso no arranca).
 | `POST /auth/login` | `email`, `password` | Cookies de sesión + `{"siguiente_paso": "listo" \| "verificar_mfa" (con `factor_id`) \| "enrolar_mfa", "expira_en"}`. 403 `sin_acceso_dashboard` si la cuenta no tiene tenant (no se entregan cookies). |
 | `POST /auth/mfa/enrolar` | — | `{factor_id, qr_code, secret, uri}`. Acepta sesión `aal1` de owner (excepción de §3.6); con una sesión `aal2` exige un código TOTP reciente (403 `reautenticacion_requerida`) y avisa por email. |
 | `POST /auth/mfa/verificar` | `factor_id`, `codigo` (6 dígitos) | Reemplaza las cookies por la sesión `aal2`. |
-| `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, sin reglas de composición, rechazando las contraseñas comunes; la comprobación contra el email se hace después del canje): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `dash_invitacion` (HttpOnly, firmada, 15 minutos, solo para `/auth/invitacion`, atada a ese `token_hash`) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Límite conocido: Si vencen los 15 minutos, o la persona cambia de navegador después de un rechazo posterior al canje, el enlace ya está gastado y queda sin contraseña hasta que use "olvidé mi contraseña"; reinvitar no sirve (409 `ya_es_parte_del_equipo`). |
+| `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, sin reglas de composición, rechazando las contraseñas comunes; la comprobación contra el email se hace después del canje): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, sin Domain, firmada, 15 minutos, atada a ese `token_hash`; el backend solo la lee en esta ruta) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Límite conocido: Si vencen los 15 minutos, o la persona cambia de navegador después de un rechazo posterior al canje, el enlace ya está gastado y queda sin contraseña hasta que use "olvidé mi contraseña"; reinvitar no sirve (409 `ya_es_parte_del_equipo`). |
 | `POST /auth/refrescar` | — | Renueva las cookies con el refresh token de la cookie; si venció, 401 y borra las cookies. |
 | `POST /auth/logout` | — | 204; cierra la sesión en Supabase (mejor esfuerzo) y borra las cookies. |
 | `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal}`. |
@@ -408,14 +408,16 @@ falla queda en `audit_log` y el permiso puede seguir vivo del lado de Google has
 
 - Solo en cookies `HttpOnly`, `Secure`, `SameSite=Strict` (configurable a `Lax`; `None` no se admite). Nunca en el
   body de una respuesta ni en `localStorage`: un XSS en el frontend no puede leerlos.
-- `dash_acceso` (access token, `Path=/`, vida = `expires_in`) y `dash_refresco` (refresh token, `Path=/auth`, vida
-  `COOKIE_REFRESH_MAX_AGE`, 7 días por defecto) y `dash_actividad` (cuándo empezó la sesión y cuándo se usó por última
+- Los nombres llevan el prefijo `__Host-` (el navegador exige `Secure`, `Path=/` y ningún `Domain`: ningún subdominio
+  hermano puede plantarlas); solo con `COOKIE_SECURE=false` (desarrollo sobre http) van sin prefijo.
+- `__Host-dash_acceso` (access token, `Path=/`, vida = `expires_in`) y `__Host-dash_refresco` (refresh token, `Path=/`, vida
+  `COOKIE_REFRESH_MAX_AGE`, 7 días por defecto) y `__Host-dash_actividad` (cuándo empezó la sesión y cuándo se usó por última
   vez). La sesión vence a las 12 horas sin uso o a los 7 días desde el ingreso (`POLITICA_SESION` en `config.py`); una
-  sesión vencida recibe 401 `no_autenticado`. Las sesiones abiertas antes de ese cambio siguen y su reloj arranca con su primer pedido.
+  sesión vencida recibe 401 `no_autenticado`.  Sin la cookie de actividad la sesión no vale.
 - Para que la cookie funcione, frontend y backend deben ser el mismo sitio (mismo dominio registrable, por ejemplo
   `panel.ejemplo.com` y `api.ejemplo.com`, algo que Cloudflare permite). Con dominios distintos `SameSite=Strict`
   haría que el navegador no la mande.
-- El middleware convierte `dash_acceso` en `Authorization: Bearer ...` antes de llegar a `platform_auth`, que sigue
+- El middleware convierte `__Host-dash_acceso` en `Authorization: Bearer ...` antes de llegar a `platform_auth`, que sigue
   siendo la única puerta de verificación. Un `Authorization` explícito gana sobre la cookie.
 - CSRF: además de `SameSite`, todo método que escribe (POST/PUT/PATCH/DELETE) sin `Authorization` explícito debe
   traer `Origin` igual a `DASHBOARD_ORIGIN`; si no, 403 `origen_no_permitido`.

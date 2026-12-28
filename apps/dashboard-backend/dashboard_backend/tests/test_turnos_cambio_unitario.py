@@ -30,7 +30,7 @@ PROPUESTO = INICIO + timedelta(days=1)
 
 
 def _h(escribe=True, user=STAFF):
-    h = {"Cookie": "dash_acceso=" + token(user_id=user, tenant_id=TENANT)}
+    h = {"Cookie": "__Host-dash_acceso=" + token(user_id=user, tenant_id=TENANT)}
     if escribe:
         h["Origin"] = ORIGEN
     return h

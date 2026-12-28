@@ -8,11 +8,20 @@ import pytest
 from turnos_sesion import CookiesSesion, MarcaSesion
 
 from dashboard_backend.config import POLITICA_SESION, Config, ConfigInvalida
-from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, config_prueba, http, sesion_json, token
+from dashboard_backend.tests.soporte import (
+    ORIGEN,
+    SESION_DE_PRUEBA,
+    app_de_prueba,
+    config_prueba,
+    http,
+    sesion_json,
+    token,
+)
 
 INACTIVIDAD = 12 * 3600
 MAXIMO = 7 * 24 * 3600
 T0 = 1_800_000_000
+FACTOR_PRUEBA = str(uuid.uuid4())
 CLAVE = secrets.token_urlsafe(32)
 RAIZ = Path(__file__).resolve().parents[4]
 
@@ -25,23 +34,23 @@ class Reloj:
         return self.ahora
 
 
-def _firmar(texto: str, clave: str = CLAVE, prefijo: str = "dash") -> str:
+def _firmar(texto: str, clave: str = CLAVE, sesion: str = SESION_DE_PRUEBA, prefijo: str = "dash") -> str:
     """La marca `inicio.ultimo` firmada como la firmaría el backend con esa clave."""
     inicio, ultimo = (int(x) for x in texto.split("."))
     cookies = CookiesSesion(
         prefijo, secure=True, samesite="strict", refresh_max_age=60, politica=POLITICA_SESION, clave=clave
     )
-    return cookies._firmada(MarcaSesion(inicio, ultimo))
+    return cookies._firmada(MarcaSesion(inicio, ultimo), sesion)
 
 
 def _galletas(marca: str | None, refresco: str | None = None, acceso: str | None = None) -> dict[str, str]:
     jar = {}
     if acceso:
-        jar["dash_acceso"] = acceso
+        jar["__Host-dash_acceso"] = acceso
     if refresco:
-        jar["dash_refresco"] = refresco
+        jar["__Host-dash_refresco"] = refresco
     if marca is not None:
-        jar["dash_actividad"] = _firmar(marca)
+        jar["__Host-dash_actividad"] = _firmar(marca)
     return jar
 
 
@@ -76,9 +85,9 @@ async def test_el_login_deja_la_marca_y_las_cookies_no_superan_el_maximo():
         )
     assert r.status_code == 200
     por = {x.split("=", 1)[0]: x for x in r.headers.get_list("set-cookie")}
-    assert por["dash_actividad"].startswith(f"dash_actividad={T0}.{T0}.")
-    assert f"Max-Age={MAXIMO}" in por["dash_refresco"]
-    assert "Max-Age=3600" in por["dash_acceso"]
+    assert por["__Host-dash_actividad"].startswith(f"__Host-dash_actividad={T0}.{T0}.")
+    assert f"Max-Age={MAXIMO}" in por["__Host-dash_refresco"]
+    assert "Max-Age=3600" in por["__Host-dash_acceso"]
 
 
 @pytest.mark.parametrize("segundos, vence", [(INACTIVIDAD - 1, False), (INACTIVIDAD, True), (INACTIVIDAD + 1, True)])
@@ -136,22 +145,59 @@ async def test_si_supabase_no_responde_al_invalidar_igual_da_401_y_no_500():
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
 
 
-async def test_una_sesion_anterior_al_despliegue_sigue_y_empieza_su_reloj_con_el_primer_uso():
+async def test_refrescar_sin_cookie_de_actividad_da_401_invalida_el_refresco_y_borra_las_cookies():
     app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=token(aal="aal2", tenant_id=uuid.uuid4())))
-    async with http(app) as c:
+    sb.responder("POST", "/auth/v1/logout", 204)
+    async with http(app, completar_actividad=False) as c:
         r = await c.post("/auth/refrescar", headers=_cabecera(_galletas(None, refresco=secrets.token_urlsafe(8))))
-    assert r.status_code == 200
-    actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("dash_actividad="))
-    assert actividad.startswith(f"dash_actividad={T0}.{T0}.")
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    cookies = r.headers.get_list("set-cookie")
+    assert not any(x.startswith("__Host-dash_actividad=") and "Max-Age=0" not in x for x in cookies)
+    assert any(x.startswith("__Host-dash_refresco=") and "Max-Age=0" in x for x in cookies)
+
+
+@pytest.mark.parametrize("valor", ["", "x", "1800000000.1800000000", ".", "..", "1800000000.1800000000."])
+async def test_refrescar_con_la_cookie_de_actividad_vacia_o_sin_firma_da_401_y_no_500(valor):
+    app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
+    sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=token(aal="aal2", tenant_id=uuid.uuid4())))
+    sb.responder("POST", "/auth/v1/logout", 204)
+    galletas = _galletas(None, refresco=secrets.token_urlsafe(8))
+    galletas["__Host-dash_actividad"] = valor
+    async with http(app) as c:
+        r = await c.post("/auth/refrescar", headers=_cabecera(galletas))
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+
+
+async def test_una_ruta_protegida_con_acceso_y_sin_cookie_de_actividad_da_401():
+    app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
+    sb.responder("POST", "/auth/v1/logout", 204)
+    async with http(app, completar_actividad=False) as c:
+        r = await c.get(
+            "/auth/sesion", headers=_cabecera(_galletas(None, acceso=token(aal="aal2", tenant_id=uuid.uuid4())))
+        )
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+
+
+async def test_dos_cookies_de_actividad_repetidas_no_reinician_una_sesion_vencida():
+    reloj = Reloj(T0 + INACTIVIDAD)
+    app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=reloj))
+    sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=token(aal="aal2", tenant_id=uuid.uuid4())))
+    sb.responder("POST", "/auth/v1/logout", 204)
+    vieja = _firmar(f"{T0}.{T0}")
+    cabecera = _cabecera(_galletas(None, refresco=secrets.token_urlsafe(8)))
+    cabecera["Cookie"] += f"; __Host-dash_actividad={vieja}; __Host-dash_actividad={vieja}"
+    async with http(app) as c:
+        r = await c.post("/auth/refrescar", headers=cabecera)
+    assert r.status_code == 401
 
 
 async def test_una_marca_con_la_firma_adulterada_da_401_de_dominio():
     app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
     sb.responder("POST", "/auth/v1/logout", 204)
     galletas = _galletas(f"{T0}.{T0}", acceso=token(aal="aal2", tenant_id=uuid.uuid4()))
-    cookie = galletas["dash_actividad"]
-    galletas["dash_actividad"] = cookie[:-1] + ("1" if cookie[-1] == "0" else "0")  # siempre distinta
+    cookie = galletas["__Host-dash_actividad"]
+    galletas["__Host-dash_actividad"] = cookie[:-1] + ("1" if cookie[-1] == "0" else "0")  # siempre distinta
     async with http(app) as c:
         r = await c.get("/local/avisos", headers=_cabecera(galletas))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
@@ -162,7 +208,7 @@ async def test_la_marca_de_otra_clave_u_otro_backend_o_sin_firma_no_vale(quien):
     app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
     sb.responder("POST", "/auth/v1/logout", 204)
     galletas = _galletas(f"{T0}.{T0}", acceso=token(aal="aal2", tenant_id=uuid.uuid4()))
-    galletas["dash_actividad"] = {
+    galletas["__Host-dash_actividad"] = {
         "otra_clave": _firmar(f"{T0}.{T0}", clave=secrets.token_urlsafe(32)),
         "otro_backend": _firmar(f"{T0}.{T0}", prefijo="adm"),
         "sin_firma": f"{T0}.{T0}",
@@ -170,6 +216,67 @@ async def test_la_marca_de_otra_clave_u_otro_backend_o_sin_firma_no_vale(quien):
     async with http(app) as c:
         r = await c.get("/local/avisos", headers=_cabecera(galletas))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+
+
+async def test_refrescar_la_sesion_a_con_la_marca_valida_de_la_sesion_b_da_401_y_no_renueva():
+    app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
+    sb.responder(
+        "POST",
+        "/auth/v1/token",
+        200,
+        sesion_json(access=token(aal="aal2", tenant_id=uuid.uuid4(), is_owner=True, session_id="sesion-a")),
+    )
+    sb.responder("POST", "/auth/v1/logout", 204)
+    galletas = _galletas(None, refresco=secrets.token_urlsafe(8))
+    galletas["__Host-dash_actividad"] = _firmar(f"{T0}.{T0}", sesion="sesion-b")
+    async with http(app) as c:
+        r = await c.post("/auth/refrescar", headers=_cabecera(galletas))
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    renovadas = [x for x in r.headers.get_list("set-cookie") if "Max-Age=0" not in x]
+    assert renovadas == []
+    assert any(c.url.path == "/auth/v1/logout" for c in sb.llamadas)
+
+
+async def _verificar_mfa(app, sb, cookie: str | None):
+    sb.responder("POST", f"/auth/v1/factors/{FACTOR_PRUEBA}/challenge", 200, {"id": "desafio"})
+    sb.responder(
+        "POST",
+        f"/auth/v1/factors/{FACTOR_PRUEBA}/verify",
+        200,
+        sesion_json(access=token(aal="aal2", tenant_id=uuid.uuid4(), is_owner=True)),
+    )
+    cabecera = {"Origin": ORIGEN, "Authorization": "Bearer " + token(aal="aal1", tenant_id=uuid.uuid4(), is_owner=True)}
+    if cookie is not None:
+        cabecera["Cookie"] = f"__Host-dash_actividad={cookie}"
+    async with http(app, completar_actividad=False) as c:
+        return await c.post(
+            "/auth/mfa/verificar", json={"factor_id": FACTOR_PRUEBA, "codigo": "123456"}, headers=cabecera
+        )
+
+
+@pytest.mark.parametrize("caso", ["ausente", "inactividad", "maximo", "otra_sesion"])
+async def test_verificar_mfa_con_authorization_y_la_marca_ausente_vencida_o_ajena_da_401_sin_cookies(caso):
+    segundos = {"inactividad": INACTIVIDAD, "maximo": MAXIMO}.get(caso, 5)
+    app, sb, pool = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj(T0 + segundos)))
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    cookie = (
+        None
+        if caso == "ausente"
+        else _firmar(f"{T0}.{T0}", sesion="sesion-b" if caso == "otra_sesion" else SESION_DE_PRUEBA)
+    )
+    r = await _verificar_mfa(app, sb, cookie)
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    assert "set-cookie" not in r.headers
+    assert not any(c.url.path.endswith("/verify") for c in sb.llamadas)
+
+
+async def test_verificar_mfa_con_la_marca_de_su_sesion_conserva_cuando_empezo():
+    app, sb, pool = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj(T0 + 600)))
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    r = await _verificar_mfa(app, sb, _firmar(f"{T0}.{T0 + 100}"))
+    assert r.status_code == 200
+    actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("__Host-dash_actividad="))
+    assert actividad.startswith(f"__Host-dash_actividad={T0}.{T0 + 600}.")
 
 
 _ENTORNO = {

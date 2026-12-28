@@ -153,7 +153,9 @@ jobs:
           "$RUNNER_TEMP/venv-render/bin/pip" install --no-deps --no-build-isolation .
           # Desde otro directorio, para no importar el código del repo: solo lo que instaló pip.
           cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/venv-render/bin/python" -c "
+          # `turnos_bot.main` arma la app al importarse y el bot exige la cabecera de origen de Cloudflare: acá solo se
+          # prueba que el paquete instalado importa, así que se declara el origen sin verificar (solo desarrollo).
+          ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1 "$RUNNER_TEMP/venv-render/bin/python" -c "
           import importlib, pathlib
           modulos = ['turnos_bot.main', 'dashboard_backend.main', 'admin_backend.main', 'web_backend.main',
                      'jobs_purga.__main__', 'jobs_vencimiento.__main__', 'jobs_comun', 'enviador_app.main',
