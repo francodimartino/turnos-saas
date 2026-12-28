@@ -42,7 +42,7 @@ _CLAVES_DE_CREDENCIAL = frozenset(
         "client_secret",
     }
 )
-_RE_BOT_TOKEN = re.compile(r"[0-9]+:[A-Za-z0-9_-]+")
+_RE_BOT_TOKEN = re.compile(r"[0-9]{1,20}:[A-Za-z0-9_-]+")
 _UNIQUE_VIOLATION = "23505"
 _RE_WEBHOOK_SECRET = re.compile(r"[A-Za-z0-9_-]{64,256}")
 
@@ -143,7 +143,11 @@ def _validar_credencial_telegram(secret: Any) -> str:
         raise DatosInvalidos(
             "webhook_secret falta o no tiene el formato esperado: 64 a 256 caracteres de letras, números, _ o -"
         )
-    return bot_token.split(":", 1)[0]
+    bot_id = int(bot_token.split(":", 1)[0])
+    if bot_id == 0:
+        raise DatosInvalidos("bot_token no tiene el formato esperado: el número del bot no puede ser cero")
+    # sin ceros a la izquierda: "0123" y "123" son el mismo bot y tienen que chocar en la unicidad
+    return str(bot_id)
 
 
 async def cargar_integracion_tenant(

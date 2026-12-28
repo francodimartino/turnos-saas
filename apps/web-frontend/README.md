@@ -87,6 +87,23 @@ Cada botón se deshabilita mientras su pedido está en vuelo y un segundo toque 
 memoria de la pantalla: nada va a `localStorage`, `sessionStorage`, la URL ni Sentry, y el código del frontend nunca lee la
 cookie de sesión (`HttpOnly`).
 
+## Denunciar un negocio
+
+Debajo de los pasos de reserva de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/negocio/reporte/`, llamada en
+`src/api/reportes.ts`). No pide sesión ni datos de quien denuncia.
+
+- **Motivo** (obligatorio, uno de la lista): `suplantacion`, `contenido_inapropiado`, `fraude`, `spam` u `otro`.
+- **Detalle**: texto de hasta 500 caracteres (contados en caracteres, ya sin espacios en los bordes), sin `<` ni `>` ni
+  caracteres de control. Es opcional salvo con `otro`, que pide al menos 10 caracteres. La validación local (`validacion.ts`) corre antes
+  de enviar y no gasta el token de verificación.
+- **Turnstile**: con la clave configurada el envío queda bloqueado hasta resolver el desafío y el token viaja como
+  `turnstile_token`; tras un envío rechazado el desafío se reinicia y pide un token nuevo.
+- **Envío**: `POST /negocios/{slug}/reportes`. El servidor responde 202 igual exista o no el negocio y la denuncia llega
+  por email a la casilla de reportes de la plataforma (`REPORTES_EMAIL_DESTINO`); no se guarda.
+- **Errores** (`mensajes.ts`): 400 o `turnstile_invalido` pide repetir la verificación; 429 (`demasiados_pedidos`) y
+  503 (`turnstile_no_disponible`, `envio_no_disponible`) muestran el tiempo de espera de `Retry-After` si vino; 422 pide
+  revisar motivo y detalle; la red caída y el tiempo agotado tienen su aviso.
+
 ## Mis turnos
 
 `src/paginas/misTurnos/` (`PanelDeMisTurnos.tsx`) trabaja con la sesión del negocio (cookie `HttpOnly`):
@@ -144,7 +161,7 @@ cookie de sesión (`HttpOnly`).
   (`{detail: {codigo, mensaje}}`) salen como `ErrorApi` (`estado`, `codigo`, `campos`, `horasPlazo`, `slugVigente` y
   `reintentarEnSeg`, de `Retry-After`); la red caída, el tiempo agotado y una respuesta que no es JSON, como `ErrorRed`.
 - `negocios.ts`: `verNegocio(slug)` y `verHuecos(slug, consulta)`. `sesion.ts`: `consultarSesion`, `pedirCodigo`, `iniciarSesion`,
-  `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos` y `borrarMisDatos`. `reservas.ts`: `reservar` (con la clave de idempotencia). `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
+  `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos` y `borrarMisDatos`. `reservas.ts`: `reservar` (con la clave de idempotencia). `reportes.ts`: `denunciarNegocio`. `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
   vigente (el 301 lleva CORS), así que `Negocio.slug` es siempre el vigente y la pantalla reemplaza la dirección.
 - `entorno.ts`: valida `VITE_API_URL`.
 - `relojDelServidor.ts`: la diferencia entre la hora del servidor (cabecera `Date` de cualquier respuesta, `cliente.ts` la
@@ -168,7 +185,7 @@ npm run api:verificar # falla si los tipos no coinciden con el contrato
 npm test          # vitest (componentes con Testing Library)
 ```
 
-Requiere Node 20.19 o superior.
+Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`).
 
 ## Reglas
 

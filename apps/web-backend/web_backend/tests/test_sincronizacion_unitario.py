@@ -124,7 +124,7 @@ def test_las_vigencias_y_la_ventana_del_sql_son_las_constantes_del_codigo():
     assert f"interval '{consultas_acceso.VIGENCIA_CODIGO}'" in consultas_acceso.SQL_INSERTAR_CODIGO
     assert f"interval '{consultas_acceso.VIGENCIA_SESION}'" in consultas_acceso.SQL_CREAR_SESION
     # El tope por email filtra la ventana en sus dos ramas y la usa una vez más para calcular la espera.
-    assert consultas_acceso.SQL_ESPERA_TOPE_EMAIL.count(f"interval '{consultas_acceso.VENTANA_TOPES}'") == 3
+    assert consultas_acceso.SQL_ESPERA_TOPE_EMAIL.count(f"interval '{consultas_acceso.VENTANA_EMAIL}'") == 3
     assert consultas_acceso.SQL_ESPERA_TOPE_IP.count(f"interval '{consultas_acceso.VENTANA_TOPES}'") == 2
     for sql in (consultas_acceso.SQL_ESPERA_TOPE_FALLOS_CODIGO, consultas_acceso.SQL_ESPERA_TOPE_FALLOS_HORA):
         assert sql.count(f"interval '{consultas_acceso.VENTANA_TOPES}'") == 2

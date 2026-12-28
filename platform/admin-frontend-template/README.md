@@ -40,7 +40,7 @@ npm run api:generar   # regenera src/api/generado/contrato.ts desde contratos/ad
 npm run api:verificar # falla si ese archivo no coincide con el contrato
 ```
 
-Requiere Node 20.19 o superior.
+Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`).
 
 
 ## Tipos de la API
@@ -77,6 +77,18 @@ access token venció se renueva con `POST /auth/refrescar` y se reintenta una ve
 obligatoria para todo administrador: `RutaProtegida` solo deja ver el panel con `aal2`. Una cuenta que no es de la
 plataforma recibe 403 `sin_acceso_admin`: en el login se muestra el mensaje y, si la sesión ya existía, la guardia
 muestra "Sin acceso" en lugar del panel. La barrera real es el backend; esto es la experiencia de usuario.
+
+## Reautenticación con código TOTP
+
+Las acciones críticas piden un código TOTP reciente además de la sesión `aal2`. Desde las pantallas se piden así: dar de
+baja y reactivar un negocio, reenviar la invitación, descartar una limpieza de Google Calendar, cambiar el slug, cargar la
+credencial del bot de Telegram, editar los settings y resetear el TOTP de un owner (ver "Resetear el TOTP de los owners").
+
+Cuando el código reciente no está, el servidor responde 403 `reautenticacion_requerida` y no ejecuta nada. El panel
+(`src/auth/Reautenticacion.tsx`, hook `useReautenticar`) abre un diálogo que pide el código, lo verifica con
+`POST /auth/mfa/verificar` y repite la acción una sola vez. Si la persona cierra el diálogo, la acción no se repite y la
+pantalla avisa que quedó cancelada. Varias acciones que fallan a la vez comparten un único diálogo, y sin sesión activa no se
+abre. El código solo vive en el diálogo mientras se escribe: no se guarda.
 
 ## Resetear el TOTP de los owners
 

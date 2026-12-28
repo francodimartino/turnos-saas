@@ -7,11 +7,11 @@ from admin_backend.config import Config, ConfigInvalida
 BASE = {
     "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",
     "ORIGEN_CABECERA_SECRETO": secrets.token_urlsafe(32),
-    "ADMIN_DATABASE_URL": "postgresql://x@localhost/db?sslmode=require",
+    "ADMIN_DATABASE_URL": f"postgresql://x@localhost/db?sslmode=verify-full&sslrootcert={__file__}",
     "SUPABASE_URL": "https://p.supabase.test",
     "SUPABASE_ANON_KEY": "anon",
     "ADMIN_ORIGIN": "https://admin.ejemplo.test",
-    "ADMIN_READONLY_DATABASE_URL": "postgresql://ro@localhost/db?sslmode=require",
+    "ADMIN_READONLY_DATABASE_URL": f"postgresql://ro@localhost/db?sslmode=verify-full&sslrootcert={__file__}",
 }
 
 

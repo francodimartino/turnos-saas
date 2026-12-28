@@ -55,31 +55,31 @@ select is(
   '48'::jsonb, 'tras el rechazo queda el último valor válido');
 
 select lives_ok(
-  $$insert into public.tenants (name, slug, settings) values ('S', 'l1', '{"booking_max_active_per_customer": 1}')$$,
+  $$insert into public.tenants (name, slug, settings) values ('S', 'lim-1', '{"booking_max_active_per_customer": 1}')$$,
   'booking_max_active_per_customer: el mínimo es válido');
 select lives_ok(
-  $$insert into public.tenants (name, slug, settings) values ('S', 'l2', '{"booking_max_active_per_customer": 50}')$$,
+  $$insert into public.tenants (name, slug, settings) values ('S', 'lim-2', '{"booking_max_active_per_customer": 50}')$$,
   'booking_max_active_per_customer: el máximo es válido');
 select throws_ok(
-  $$insert into public.tenants (name, slug, settings) values ('S', 'l3', '{"booking_max_active_per_customer": 0}')$$,
+  $$insert into public.tenants (name, slug, settings) values ('S', 'lim-3', '{"booking_max_active_per_customer": 0}')$$,
   '23514', null, 'booking_max_active_per_customer: bajo el mínimo es rechazado');
 select throws_ok(
-  $$insert into public.tenants (name, slug, settings) values ('S', 'l4', '{"booking_max_active_per_customer": 51}')$$,
+  $$insert into public.tenants (name, slug, settings) values ('S', 'lim-4', '{"booking_max_active_per_customer": 51}')$$,
   '23514', null, 'booking_max_active_per_customer: sobre el máximo es rechazado');
 select throws_ok(
-  $$insert into public.tenants (name, slug, settings) values ('S', 'l5', '{"booking_max_active_per_customer": 1.5}')$$,
+  $$insert into public.tenants (name, slug, settings) values ('S', 'lim-5', '{"booking_max_active_per_customer": 1.5}')$$,
   '23514', null, 'booking_max_active_per_customer: un decimal es rechazado');
 select throws_ok(
-  $$insert into public.tenants (name, slug, settings) values ('S', 'l6', '{"booking_max_active_per_customer": "5"}')$$,
+  $$insert into public.tenants (name, slug, settings) values ('S', 'lim-6', '{"booking_max_active_per_customer": "5"}')$$,
   '23514', null, 'booking_max_active_per_customer: un string es rechazado');
 select throws_ok(
-  $$insert into public.tenants (name, slug, settings) values ('S', 'l7', '{"booking_max_active_per_customer": null}')$$,
+  $$insert into public.tenants (name, slug, settings) values ('S', 'lim-7', '{"booking_max_active_per_customer": null}')$$,
   '23514', null, 'booking_max_active_per_customer: un null JSON es rechazado');
 select throws_ok(
-  $$insert into public.tenants (name, slug, settings) values ('S', 'l8', '{"booking_max_active_per_customer": true}')$$,
+  $$insert into public.tenants (name, slug, settings) values ('S', 'lim-8', '{"booking_max_active_per_customer": true}')$$,
   '23514', null, 'booking_max_active_per_customer: un booleano es rechazado');
 select throws_ok(
-  $$insert into public.tenants (name, slug, settings) values ('S', 'l9', '{"booking_max_active_per_customer": -3}')$$,
+  $$insert into public.tenants (name, slug, settings) values ('S', 'lim-9', '{"booking_max_active_per_customer": -3}')$$,
   '23514', null, 'booking_max_active_per_customer: un negativo es rechazado');
 select lives_ok(
   $$insert into public.tenants (name, slug, settings) values ('S', 'l10', '{"booking_max_per_hour": 1}')$$,
