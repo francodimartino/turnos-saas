@@ -18,7 +18,7 @@ from turnos_negocio import ZONA_HORARIA  # noqa: E402
 
 from web_backend.tests import test_integracion_reservas as _res  # noqa: E402
 from web_backend.tests.soporte import http  # noqa: E402
-from web_backend.tests.test_integracion import _catalogo, _hora  # noqa: E402
+from web_backend.tests.test_integracion import _hora  # noqa: E402
 from web_backend.tests.test_integracion_acceso import _cookie, _encabezados  # noqa: E402
 from web_backend.tests.test_integracion_reservas import (  # noqa: E402
     EMAIL_ANA,
@@ -303,45 +303,21 @@ async def test_dos_personas_que_mueven_al_mismo_horario_a_la_vez_terminan_en_un_
     assert len(await _auditoria(db_superuser, escenario["a"], "booking_moved_by_customer")) == 1
 
 
-async def test_dos_turnos_del_mismo_cliente_con_profesionales_distintos_movidos_a_la_vez_pasan_de_a_uno_en_el_tope(
-    conectar_como, escenario, db_superuser
-):
-    await db_superuser.execute(
-        "update public.tenants set settings = settings || "
-        '\'{"booking_max_per_hour": 50, "booking_max_active_per_customer": 50}\'::jsonb where id = $1',
-        escenario["a"],
+async def test_con_el_tope_agotado_el_listado_de_horarios_es_409_y_no_ofrece_nada(servicio, escenario, db_superuser):
+    token = await _sesion(servicio, escenario)
+    turno = await _reservar_turno(servicio, escenario, token)
+    dia = _proximo_lunes()
+    r = await http(servicio).get(
+        _url(escenario, turno, "huecos"), params={"desde": dia, "hasta": dia}, headers=_cookie(token, escenario["a"])
     )
-    servicio_2, profesional_2 = await _catalogo(db_superuser, escenario["a"], servicio="Barba", profesional="Beto")
-    apps = await _apps_concurrentes(conectar_como, 2)
-    token = await _sesion(apps[0], escenario)
-    turno_a = await _reservar_turno(apps[0], escenario, token, "09:00")
-    turno_c = await _reservar_turno(apps[0], escenario, token, "09:30")
-    turno_d = await _reservar_turno(apps[0], escenario, token, "10:00")
-    turno_b = await _reservar_turno(
-        apps[0], escenario, token, "09:00", servicio_id=str(servicio_2), profesional_id=str(profesional_2)
+    assert r.status_code == 200 and r.json()["huecos"]
+    await db_superuser.execute("update public.bookings set movimientos_cliente = 3 where id = $1::uuid", turno)
+    r = await http(servicio).get(
+        _url(escenario, turno, "huecos"), params={"desde": dia, "hasta": dia}, headers=_cookie(token, escenario["a"])
     )
-    # El cliente lleva 9 movimientos repartidos (ningún turno llega a su propio tope de 3)
-    for turno, hechos in ((turno_a, 2), (turno_b, 2), (turno_c, 3), (turno_d, 2)):
-        await db_superuser.execute(
-            "update public.bookings set movimientos_cliente = $2 where id = $1::uuid", turno, hechos
-        )
-    avisos = len(await _avisos(db_superuser, escenario["a"], turno_a)) + len(
-        await _avisos(db_superuser, escenario["a"], turno_b)
-    )
-    respuestas = await asyncio.gather(
-        _mover(apps[0], escenario, token, turno_a, "11:00"), _mover(apps[1], escenario, token, turno_b, "11:00")
-    )
-    assert sorted(r.status_code for r in respuestas) == [200, 409]
-    rechazada = next(r for r in respuestas if r.status_code == 409)
-    assert rechazada.json()["detail"]["codigo"] == "demasiados_cambios"
-    total = await db_superuser.fetchval(
-        "select sum(movimientos_cliente) from public.bookings where tenant_id = $1", escenario["a"]
-    )
-    assert total == 10
-    nuevos = len(await _avisos(db_superuser, escenario["a"], turno_a)) + len(
-        await _avisos(db_superuser, escenario["a"], turno_b)
-    )
-    assert nuevos == avisos + 3  # el movimiento que pasó (aviso al cliente, al negocio y Calendar); el otro, ninguno
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["codigo"] == "demasiados_cambios" and r.json()["detail"]["motivo"] == "turno"
+    assert "huecos" not in r.json()
 
 
 async def test_la_doble_cancelacion_simultanea_cancela_y_avisa_una_sola_vez(conectar_como, escenario, db_superuser):

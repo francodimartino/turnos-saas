@@ -408,7 +408,7 @@ async def _mover(
         nuevo_fin = nuevo_inicio + (fila["fin"] - fila["inicio"])
         if fila["starts_at_propuesto"] is not None and fila["cambio_pendiente_expira_at"] > ahora:
             raise CambioYaPendiente(str(booking_id))
-        await _exigir_tope_de_movimientos(conn, tenant_id, end_customer_id, fila, ahora)
+        await exigir_tope_de_movimientos(conn, tenant_id, end_customer_id, fila, ahora)
         if fila["starts_at_propuesto"] is not None:
             # vencido y sin revertir todavía: vuelve el original (la base no deja mover mientras siga la propuesta)
             await conn.fetchrow(SQL_DESCARTAR_CAMBIO, tenant_id, booking_id)
@@ -442,13 +442,18 @@ async def _mover(
     return replace(movido, liberados=avisos)
 
 
-async def _exigir_tope_de_movimientos(
-    conn: Any, tenant_id: uuid.UUID, end_customer_id: uuid.UUID, fila: Any, ahora: datetime
+async def exigir_tope_de_movimientos(
+    conn: Any, tenant_id: uuid.UUID, end_customer_id: uuid.UUID, fila: Any, ahora: datetime, *, bloquear: bool = True
 ) -> None:
-    """Levanta `TopeDeMovimientos` si el turno o su cliente ya no pueden hacer más movimientos. No escribe nada."""
+    """Levanta `TopeDeMovimientos` si el turno o su cliente ya no pueden hacer más movimientos. No escribe nada.
+
+    Al mover se toma el lock por cliente antes de sumar (dos movimientos simultáneos no pasan los dos el último lugar).
+    Al solo ofrecer horarios (`bloquear=False`) no hace falta: la revisión que cuenta es la de mover.
+    """
     if fila["movimientos_cliente"] >= MAX_MOVIMIENTOS_POR_TURNO:
         raise TopeDeMovimientos("turno")
-    await conn.execute(SQL_BLOQUEAR_MOVIMIENTOS_CLIENTE, str(tenant_id), str(end_customer_id))
+    if bloquear:
+        await conn.execute(SQL_BLOQUEAR_MOVIMIENTOS_CLIENTE, str(tenant_id), str(end_customer_id))
     hechos = await conn.fetchval(SQL_MOVIMIENTOS_DEL_CLIENTE, tenant_id, end_customer_id, ahora)
     if int(hechos or 0) >= MAX_MOVIMIENTOS_POR_CLIENTE:
         raise TopeDeMovimientos("cliente")

@@ -572,6 +572,7 @@ class EstadoReservas:
             "inicio": b["inicio"],
             "fin": b["fin"],
             "pending_expires_at": b["pending_expires_at"],
+            "movimientos_cliente": b.get("movimientos_cliente", 0),
             "cambio_pendiente": b.get("starts_at_propuesto") is not None and b["cambio_pendiente_expira_at"] > ahora,
         }
 

@@ -52,7 +52,7 @@ insert into esperado_tabla values
   ('web_reservas', 'tenants', 'SELECT', array['id', 'name', 'settings']),
   ('web_reservas', 'end_customers', 'SELECT',
     array['id', 'tenant_id', 'name', 'phone', 'email', 'created_at', 'deleted_at', 'politica_version',
-          'politica_aceptada_at']),
+          'politica_aceptada_at', 'email_alias']),
   ('web_reservas', 'end_customers', 'INSERT',
     array['tenant_id', 'name', 'phone', 'email', 'politica_version', 'politica_aceptada_at']),
   ('web_reservas', 'end_customers', 'UPDATE',

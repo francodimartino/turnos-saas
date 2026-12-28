@@ -108,6 +108,7 @@ class Escenario:
         self.pedidos_huecos: list[tuple] = []
         self.error_cancelar: Exception | None = None
         self.error_mover: Exception | None = None
+        self.error_tope: Exception | None = None  # el tope de movimientos al ofrecer horarios
         self.libre_al_confirmar = True  # lo que dice la comprobación de confirmar (`horario_libre`)
         self.pedidos_libre: list[dict] = []
         self.resultado_mover: TurnoMovido | None = None
@@ -118,6 +119,7 @@ class Escenario:
         monkeypatch.setattr(mover_dominio, "calcular_huecos", self._calcular_huecos)
         monkeypatch.setattr(mover_dominio, "horario_libre", self._horario_libre)
         monkeypatch.setattr(mover_dominio, "anticipacion_minima_minutos", self._anticipacion)
+        monkeypatch.setattr(mover_dominio, "exigir_tope_de_movimientos", self._tope)
         monkeypatch.setattr(mover_dominio, "_turno_para_mover", self._fila_para_mover)
         monkeypatch.setattr(flujo, "encolar_aviso_negocio", self._aviso_negocio)
         monkeypatch.setattr(flujo, "anticipacion_minima_minutos", self._anticipacion)
@@ -142,8 +144,13 @@ class Escenario:
             "inicio": turno_.inicio,
             "fin": turno_.fin,
             "pending_expires_at": turno_.pending_expires_at,
+            "movimientos_cliente": 0,
             "cambio_pendiente": turno_.id in self.con_cambio_pedido,
         }
+
+    async def _tope(self, conn, tenant_id, end_customer_id, fila, ahora, **_):
+        if self.error_tope:
+            raise self.error_tope
 
     async def _cancelar(self, conn, **datos):
         self.cancelaciones.append(datos)
@@ -526,6 +533,17 @@ async def test_cada_error_del_dominio_al_mover_cierra_el_flujo_con_su_texto(esc,
     ctx = await esc.enviar(dato="cam:ok")
     assert textos(ctx) == texto and esc.sesion.cambio is None
     assert esc.avisos_negocio == [] and ctx.posteriores == []
+
+
+@pytest.mark.parametrize(
+    ("motivo", "texto"),
+    [("turno", flujo.TEXTO_DEMASIADOS_CAMBIOS_TURNO), ("cliente", flujo.TEXTO_DEMASIADOS_CAMBIOS_CLIENTE)],
+)
+async def test_con_el_tope_agotado_el_bot_no_ofrece_horarios_y_manda_al_negocio(esc, motivo, texto):
+    esc.error_tope = TopeDeMovimientos(motivo)
+    ctx = await hasta_horarios(esc)
+    assert textos(ctx) == texto and esc.sesion.cambio is None
+    assert esc.pedidos_huecos == [] and flujo.TEXTO_ELEGIR_HORARIO not in textos(ctx)
 
 
 def test_los_textos_de_cada_tope_son_distintos_y_mandan_al_negocio():

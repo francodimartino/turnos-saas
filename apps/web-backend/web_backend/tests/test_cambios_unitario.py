@@ -637,6 +637,32 @@ async def test_los_horarios_para_mover_no_cuentan_el_propio_turno_y_no_ofrecen_e
     assert r.json()["limite_alcanzado"] is False and r.json()["ultima_fecha"] == "2027-01-31"
 
 
+async def test_con_el_tope_del_turno_agotado_no_se_ofrece_ningun_horario():
+    app, pool, cookie, turno = await _con_turno()
+    _booking(pool, turno)["movimientos_cliente"] = MAX_MOVIMIENTOS_POR_TURNO
+    r = await _huecos(app, cookie, turno)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["codigo"] == "demasiados_cambios" and r.json()["detail"]["motivo"] == "turno"
+    assert "huecos" not in r.json()
+
+
+async def test_con_el_tope_del_cliente_agotado_no_se_ofrece_ningun_horario():
+    app, pool, cookie, turno = await _con_turno()
+    ficha = _ficha(pool)
+    otro = pool.conn.reservas.agregar_turno(TENANT_A, ficha, SERVICIO_1, PROFESIONAL_1, LUNES_12, status="confirmed")
+    otro["movimientos_cliente"] = MAX_MOVIMIENTOS_POR_CLIENTE
+    r = await _huecos(app, cookie, turno)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["codigo"] == "demasiados_cambios" and r.json()["detail"]["motivo"] == "cliente"
+
+
+async def test_con_movimientos_por_debajo_del_tope_se_siguen_ofreciendo_horarios():
+    app, pool, cookie, turno = await _con_turno()
+    _booking(pool, turno)["movimientos_cliente"] = MAX_MOVIMIENTOS_POR_TURNO - 1
+    r = await _huecos(app, cookie, turno)
+    assert r.status_code == 200 and _inicios(r)
+
+
 async def test_los_horarios_para_mover_exigen_sesion_y_que_el_turno_sea_propio():
     app, pool, cookie, turno = await _con_turno()
     cookie_beto = await _entrar(app, email=OTRO_EMAIL)

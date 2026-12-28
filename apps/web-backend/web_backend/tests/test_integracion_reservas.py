@@ -19,7 +19,7 @@ pytest.importorskip("asyncpg")
 from platform_tenancy import tenant_tx  # noqa: E402
 from turnos_negocio import ZONA_HORARIA  # noqa: E402
 
-from web_backend import cookie_sesion  # noqa: E402
+from web_backend import acceso, cookie_sesion  # noqa: E402
 from web_backend.app import crear_app  # noqa: E402
 from web_backend.politica import VERSION_POLITICA  # noqa: E402
 from web_backend.reservas import hash_ip_reserva  # noqa: E402
@@ -864,3 +864,34 @@ async def test_la_poda_de_claves_vencidas_no_rompe_la_reserva(servicio, escenari
     assert (await _reservar_con_clave(servicio, escenario, token)).status_code == 201
     assert await _contar(db_superuser, "claves_reserva_web", escenario["b"]) == 0
     assert await _contar(db_superuser, "claves_reserva_web", escenario["a"]) == 1
+
+
+EMAILS_DEL_ALIAS = (
+    "Ana.Perez@Gmail.com",
+    "ana.perez+tienda@gmail.com",
+    "a.b.c+x@googlemail.com",
+    "..@gmail.com",
+    "+.a@gmail.com",
+    "Juan.Perez+1@Ejemplo.test",
+    "juan.perez@ejemplo.test",
+    "+a@ejemplo.test",
+    "a++b@ejemplo.test",
+    "a+@ejemplo.test",
+    "Ñandú.Pérez+x@Ejemplo.TEST",
+    "ana.perez@gmail.com.ar",
+    "ana.perez@mail.googlemail.com",
+)
+
+
+async def test_el_alias_de_la_columna_generada_es_el_mismo_que_calcula_el_backend(escenario, db_superuser):
+    """La regla está escrita dos veces (`acceso.email_alias` y la columna generada): mismos casos."""
+    for email in EMAILS_DEL_ALIAS:
+        await db_superuser.execute(
+            "insert into public.end_customers (tenant_id, email) values ($1, $2)", escenario["a"], email
+        )
+    filas = await db_superuser.fetch(
+        "select email, email_alias from public.end_customers where tenant_id = $1", escenario["a"]
+    )
+    assert {f["email"] for f in filas} == set(EMAILS_DEL_ALIAS)
+    for fila in filas:
+        assert fila["email_alias"] == acceso.email_alias(fila["email"]), fila["email"]
