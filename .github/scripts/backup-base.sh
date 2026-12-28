@@ -2,7 +2,7 @@
 # Backup externo de la base: pg_dump -> cifrado con age -> bucket S3-compatible (Cloudflare R2).
 #
 # El dump viaja por un pipe directo a `age`: nunca existe en disco sin cifrar. Solo el archivo
-# `.age` se escribe y se sube. Todo valor sensible llega por variables de entorno (secrets del repo).
+# `.age` se escribe y se sube. Todo valor sensible llega por variables de entorno (secrets del environment `backup` de GitHub).
 #
 # Variables obligatorias:
 #   BACKUP_DATABASE_URL    conexion a la base (pooler en modo sesion o conexion directa)
@@ -29,6 +29,22 @@ case "$BACKUP_AGE_PUBLIC_KEY" in
   age1*) ;;
   *) echo "::error::BACKUP_AGE_PUBLIC_KEY no es una clave publica age (debe empezar con age1)." >&2; exit 1 ;;
 esac
+
+# TLS con verificacion del certificado: sin esto la contrasena y el dump podrian viajar en claro o con un servidor falso.
+consulta="${BACKUP_DATABASE_URL#*\?}"
+[ "$consulta" != "$BACKUP_DATABASE_URL" ] || consulta=""
+cuenta_sslmode="$(printf '%s' "$consulta" | tr '&' '\n' | grep -c '^sslmode=' || true)"
+cuenta_rootcert="$(printf '%s' "$consulta" | tr '&' '\n' | grep -c '^sslrootcert=' || true)"
+cuenta_ssl="$(printf '%s' "$consulta" | tr '&' '\n' | grep -c '^ssl=' || true)"
+case "$cuenta_sslmode:$cuenta_rootcert:$cuenta_ssl:&$consulta&" in
+  1:1:0:*"&sslmode=verify-full&"*) ;;
+  *) echo "::error::BACKUP_DATABASE_URL debe llevar sslmode=verify-full (y sslrootcert con la CA de Supabase)." >&2; exit 1 ;;
+esac
+raiz_ca="$(printf '%s' "$consulta" | tr '&' '\n' | sed -n 's/^sslrootcert=//p')"
+if [ -z "$raiz_ca" ] || [ ! -f "$raiz_ca" ]; then
+  echo "::error::BACKUP_DATABASE_URL debe llevar sslrootcert=<archivo existente con la CA de Supabase>." >&2
+  exit 1
+fi
 
 PREFIJO="${BACKUP_PREFIJO:-turnos-saas}"
 TMP="${BACKUP_TMP:-$(mktemp -d)}"
