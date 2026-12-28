@@ -54,6 +54,7 @@ Capacidades:
 | `custom_access_token_hook` | resolucion | Resuelve el negocio de una cuenta de Auth antes de que exista contexto. |
 | `resolve_inbound_tenant` | resolucion | Resuelve el negocio de un mensaje entrante por un identificador no secreto. |
 | `resolver_slug_tenant` | resolucion | Resuelve el negocio de la web pública por su slug, sin contexto. |
+| `cuenta_tiene_otro_negocio` | resolucion | Dice si una cuenta de Auth ya tiene una fila en otro negocio (rechazo transitorio del alta), sin contexto. |
 | `registrar_pedido_codigo_global` | resolucion | Tope global por email: tabla sin negocio. |
 | `store_tenant_integration` | plataforma | Plataforma carga la integración de un negocio puntual sin contexto. |
 | `cambiar_slug_tenant` | plataforma | Plataforma cambia el slug de un negocio puntual sin contexto. |

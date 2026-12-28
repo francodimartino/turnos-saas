@@ -9,9 +9,13 @@ llama a la API (que crea la cuenta de Auth y envía el mail) y recién entonces 
 y el audit en UNA transacción. Así:
   - si la API falla no queda ninguna fila (nunca un `tenant_user` huérfano) y el error dice si conviene reintentar;
   - si la API anduvo y la base falló, el reintento recibe la misma cuenta de Auth (la invitación a una cuenta aún no
-    confirmada es idempotente) y `tenant_users.auth_user_id` es único: no se duplica nada;
+    confirmada es idempotente) y `tenant_users` es único por (negocio, cuenta): no se duplica nada;
   - reintentar una invitación ya completada devuelve `creado=False` y no toca los permisos existentes (cambiarlos es
     otra operación, de owner).
+
+Una cuenta ya vinculada a OTRO negocio se rechaza con `StaffYaExiste` (transitorio: la base ya admite la misma cuenta
+en varios negocios, pero hasta que existan la aceptación de la invitación y el hook multi-negocio, el alta sigue
+siendo de un solo negocio; al llegar esas piezas se quita esa consulta).
 """
 
 import re
@@ -44,7 +48,7 @@ class PermisoDesconocido(ValueError):
 
 
 class StaffYaExiste(ErrorAuth):
-    """409: esa cuenta no se puede dar de alta acá (§2.7: una persona, un solo tenant).
+    """409: esa cuenta no se puede dar de alta acá (transitorio: ya pertenece a otro negocio).
 
     El mensaje es neutro a propósito: no dice que la cuenta pertenece a otro negocio ni distingue entre una cuenta ya
     vinculada y una invitación pendiente, para que el dueño de un negocio no pueda averiguar quién es cliente de otro.
@@ -80,6 +84,11 @@ values ($1, $2, false, true)
 on conflict (tenant_id, auth_user_id) do nothing
 returning id
 """
+# TRANSITORIO: rechazo de una cuenta que ya está en otro negocio. La base ya lo admite (unique por negocio y cuenta),
+# pero el hook y el resto del flujo todavía suponen un solo negocio por cuenta. Va por una función definer porque la
+# RLS no deja ver las filas de otros negocios; además toma un lock de transacción por cuenta (dos altas simultáneas no
+# pasan las dos). Se quita cuando existan la aceptación de la invitación y el hook multi-negocio.
+_SQL_OTRO_NEGOCIO = "select public.cuenta_tiene_otro_negocio($1, $2)"
 _SQL_EXISTENTE = "select id from public.tenant_users where tenant_id = $1 and auth_user_id = $2"
 _SQL_ASIGNAR = """
 insert into public.tenant_user_permissions (tenant_user_id, permission_key)
@@ -149,11 +158,12 @@ async def invitar_staff(
     # 3) Una transacción: owner vivo de nuevo, alta, permisos y audit.
     async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
         await verificar_owner_vivo(conn, sesion)
+        if await conn.fetchval(_SQL_OTRO_NEGOCIO, auth_user_id, sesion.tenant_id):
+            raise StaffYaExiste()  # transitorio, ver _SQL_OTRO_NEGOCIO
         fila = await conn.fetchrow(_SQL_ALTA, sesion.tenant_id, auth_user_id)
         if fila is None:
+            # solo choca con la fila de este mismo negocio (reintento de una invitación ya completada)
             existente = await conn.fetchrow(_SQL_EXISTENTE, sesion.tenant_id, auth_user_id)
-            if existente is None:
-                raise StaffYaExiste()
             return ResultadoInvitacion(existente["id"], auth_user_id, creado=False)
         tenant_user_id = fila["id"]
         if claves:

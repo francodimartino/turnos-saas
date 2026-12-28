@@ -48,6 +48,7 @@ dashboard_service | funcion | public.anonymize_end_customer(p_id uuid) | EXECUTE
 dashboard_service | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
 dashboard_service | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
 dashboard_service | funcion | public.consume_oauth_state_nonce(p_nonce text, p_expira timestamp with time zone) | EXECUTE
+dashboard_service | funcion | public.cuenta_tiene_otro_negocio(p_auth_user_id uuid, p_tenant_id uuid) | EXECUTE
 dashboard_service | funcion | public.delete_professional_integration(p_professional_id uuid) | EXECUTE
 dashboard_service | funcion | public.encolar_aviso_negocio(p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
 dashboard_service | funcion | public.enqueue_notification(p_end_customer_id uuid, p_channel text, p_template text, p_params jsonb, p_first_attempt_delay_seconds integer) | EXECUTE
@@ -93,6 +94,7 @@ platform_admin | esquema | public | USAGE
 platform_admin | funcion | public.audit_chain_heads() | EXECUTE
 platform_admin | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
 platform_admin | funcion | public.cambiar_slug_tenant(p_tenant_id uuid, p_slug_nuevo text) | EXECUTE
+platform_admin | funcion | public.cuenta_tiene_otro_negocio(p_auth_user_id uuid, p_tenant_id uuid) | EXECUTE
 platform_admin | funcion | public.discard_calendar_scrub(p_tenant_id uuid, p_event_id text, p_motivo text) | EXECUTE
 platform_admin | funcion | public.get_tenant_staff_identity(p_tenant_id uuid) | EXECUTE
 platform_admin | funcion | public.revoke_user_sessions(p_auth_user_id uuid) | EXECUTE

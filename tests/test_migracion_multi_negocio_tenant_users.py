@@ -56,7 +56,7 @@ def test_grants_de_las_columnas_nuevas_solo_para_dashboard_service():
     assert "grant insert (display_name, aceptada_at) on public.tenant_users to dashboard_service" in sql
     assert "grant update (display_name, aceptada_at) on public.tenant_users to dashboard_service" in sql
     # nada para el readonly ni para otros roles, y no se vuelve a abrir el UPDATE recortado
-    destinos = re.findall(r"grant [^;]*? to ([a-z_]+)", sql)
+    destinos = re.findall(r"grant (?:select|insert|update) \([^)]*\) on public\.tenant_users to ([a-z_]+)", sql)
     assert set(destinos) == {"dashboard_service"}
     assert "auth_user_id" not in " ".join(re.findall(r"grant update \([^)]*\)", sql))
 
@@ -74,3 +74,32 @@ def test_el_alta_de_staff_usa_la_clave_de_conflicto_nueva():
     codigo = (RAIZ / "platform/packages/platform_auth/platform_auth/invitaciones.py").read_text(encoding="utf-8")
     assert "on conflict (tenant_id, auth_user_id) do nothing" in codigo
     assert "on conflict (auth_user_id)" not in codigo
+
+
+def test_el_relleno_corre_con_la_capacidad_de_purga_y_la_suelta():
+    sql = _sql()
+    i = sql.index("update public.tenant_users set aceptada_at")
+    assert "select set_config('application_name', 'cruza_negocios:purga', true);" in sql[:i]
+    assert "select set_config('application_name', '', true);" in sql[i:]
+
+
+def test_la_funcion_de_rechazo_transitorio_es_definer_con_capacidad_y_grants_justos():
+    sql = _sql()
+    inicio = sql.index("create function public.cuenta_tiene_otro_negocio(")
+    cuerpo = sql[inicio:]
+    assert "security definer" in cuerpo and "set search_path = ''" in cuerpo
+    assert "set application_name = 'cruza_negocios:resolucion'" in cuerpo
+    assert "pg_catalog.pg_advisory_xact_lock" in cuerpo
+    revoke = "revoke all on function public.cuenta_tiene_otro_negocio(uuid, uuid)"
+    assert f"{revoke} from public, anon, authenticated, service_role" in cuerpo
+    assert (
+        "grant execute on function public.cuenta_tiene_otro_negocio(uuid, uuid) to dashboard_service, platform_admin;"
+        in cuerpo
+    )
+
+
+def test_la_funcion_esta_en_la_lista_de_funciones_que_cruzan_negocios():
+    docs = (RAIZ / "docs" / "force-rls.md").read_text(encoding="utf-8")
+    pgtap = (RAIZ / "supabase" / "tests" / "turnos_94_force_rls.sql").read_text(encoding="utf-8")
+    assert "| `cuenta_tiene_otro_negocio` | resolucion |" in docs
+    assert "('cuenta_tiene_otro_negocio', 'resolucion'," in pgtap
