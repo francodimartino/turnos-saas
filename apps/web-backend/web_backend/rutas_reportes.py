@@ -71,7 +71,7 @@ async def denunciar_negocio(
 ):
     ip = ip_real(request, config.ip)
     try:
-        await externos.verificar_captcha(turnstile, datos.turnstile_token, ip)
+        await externos.verificar_captcha(turnstile, datos.turnstile_token, ip, "denunciar")
     except externos.CaptchaInvalido:
         raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None
     except externos.CaptchaNoDisponible:

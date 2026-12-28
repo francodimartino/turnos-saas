@@ -259,3 +259,18 @@ def test_las_claves_del_acceso_no_salen_en_el_repr():
     texto = repr(Config.desde_entorno(entorno()))
     for secreto in (CLAVE_HMAC, CLAVE_EMAIL, CLAVE_TURNSTILE):
         assert secreto not in texto
+
+
+def test_con_origen_local_pero_en_render_la_clave_de_turnstile_es_obligatoria():
+    with pytest.raises(ConfigInvalida, match="TURNSTILE_SECRET_KEY"):
+        Config.desde_entorno(entorno(**LOCAL, RENDER="true"))
+
+
+def test_sin_la_clave_de_turnstile_y_con_origen_publico_no_arranca():
+    with pytest.raises(ConfigInvalida, match="TURNSTILE_SECRET_KEY"):
+        Config.desde_entorno(entorno(TURNSTILE_SECRET_KEY="   "))
+
+
+def test_en_produccion_se_espera_el_hostname_del_origen_y_en_local_no():
+    assert Config.desde_entorno(entorno()).turnstile_hostname == "agendemos.ar"
+    assert Config.desde_entorno(entorno(**LOCAL)).turnstile_hostname == ""
