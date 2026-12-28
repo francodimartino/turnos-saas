@@ -19,6 +19,7 @@ Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
 """
 
 import logging
+import re
 import uuid
 from typing import Any
 
@@ -58,6 +59,14 @@ class AceptarInvitacionIn(BaseModel):
     turnstile_token: str | None = Field(default=None, max_length=4096)
 
 
+def _contexto_de_email(email: str | None) -> tuple[str, ...]:
+    """Las palabras de un email que no pueden ser la contraseña: la parte local entera y sus partes."""
+    if not email:
+        return ()
+    local = email.partition("@")[0]
+    return (local, *[p for p in re.split(r"[._\-+]+", local) if len(p) >= 4])
+
+
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -65,11 +74,16 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respuesta: Response) -> Any:
     s = servicios_de(request)
     ip = limitar_ip(request)
-    await exigir_turnstile(request, datos.turnstile_token, ip)
-    # La política propia se aplica antes de gastar el enlace de la invitación (que es de un solo uso).
+    await exigir_turnstile(request, datos.turnstile_token, ip, "aceptar_invitacion")
+    # La política propia se aplica antes de gastar el enlace de la invitación (que es de un solo uso)...
     if not cumple_la_politica(datos.password):
         raise ContrasenaDebil()
-    tokens = await s.cliente.aceptar_invitacion(datos.token_hash, datos.password)
+    # ...y otra vez, con el email que sale del canje del token, para rechazar una contraseña armada con él.
+    tokens = await s.cliente.aceptar_invitacion(
+        datos.token_hash,
+        datos.password,
+        validar_contrasena=lambda email: cumple_la_politica(datos.password, contexto=_contexto_de_email(email)),
+    )
     cuerpo = {**siguiente_paso(request, tokens), "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
     await auditar_con_tokens(request, "auth_invitation_accepted", tokens)
@@ -125,7 +139,12 @@ def servicios_auth(
         cliente=cliente,
         verificador=verificador,
         cookies=config.cookies_sesion,
-        turnstile=turnstile or VerificadorTurnstile(config.turnstile_secret),
+        turnstile=turnstile
+        or VerificadorTurnstile(
+            config.turnstile_secret,
+            hostname_esperado=config.turnstile_hostname,
+            validar_action=bool(config.turnstile_hostname),
+        ),
         config_ip=config.config_ip,
         por_ip=LimitadorIntentos(limites.por_ip, limites.ventana_seg),
         por_email=LimitadorIntentos(limites.por_email, limites.ventana_seg),

@@ -9,7 +9,7 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
-  const turnstile = useTurnstile();
+  const turnstile = useTurnstile("login");
 
   async function enviar(e: FormEvent) {
     e.preventDefault();

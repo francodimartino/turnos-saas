@@ -23,17 +23,19 @@ fila de auditoría (`auth_password_changed`, `auth_email_changed`).
 
 import logging
 import math
+import re
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from platform_auth import EmailEnUso, ErrorCambioEmail, SesionDashboard, extraer_bearer
+from platform_tenancy import tenant_tx
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_email import ErrorEmail
 from turnos_http import error_http
 from turnos_sesion import avisos
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.contrasenas import cumple_la_politica
-from turnos_supabase_proxy import ContrasenaDebil, MismaContrasena, SesionesNoCerradas
+from turnos_supabase_proxy import ContrasenaDebil, ErrorSupabaseAuth, MismaContrasena, SesionesNoCerradas
 
 from dashboard_backend import cambio_email, correos_cuenta, eventos
 from dashboard_backend.cambio_email import ClienteCambioEmail, EmailInvalido, ErrorSolicitudEmail
@@ -76,6 +78,10 @@ async def cambiar_contrasena(
         raise MismaContrasena()
     servicios = request.app.state.auth
     acceso = extraer_bearer(request.headers.get("authorization"))
+    # Con la persona identificada: no puede ser su email ni el nombre de su negocio.
+    if not cumple_la_politica(datos.contrasena_nueva, contexto=await _contexto_de_la_cuenta(request, sesion, acceso)):
+        eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_DEBIL, ip=ip)
+        raise ContrasenaDebil()
     try:
         await servicios.cliente.cambiar_contrasena(acceso, datos.contrasena_nueva)
     except ContrasenaDebil:
@@ -98,6 +104,26 @@ async def cambiar_contrasena(
         raise
     respuesta.headers["Cache-Control"] = "no-store"
     return {"otras_sesiones_cerradas": True}
+
+
+async def _contexto_de_la_cuenta(request: Request, sesion: SesionDashboard, acceso: str) -> tuple[str, ...]:
+    """Palabras que no pueden ser la contraseña: el email (entero y por partes) y el nombre del negocio. De mejor
+    esfuerzo: lo que no se pueda leer no suma contexto, y nunca rompe el cambio."""
+    palabras: list[str] = []
+    try:
+        email = await request.app.state.auth.cliente.email_de_la_cuenta(acceso)
+        local = email.partition("@")[0]
+        palabras += [local, *[p for p in re.split(r"[._\-+]+", local) if len(p) >= 4]]
+    except ErrorSupabaseAuth:
+        _log.warning("cuenta_contexto_sin_email")
+    try:
+        async with tenant_tx(pool_actual(request), sesion.tenant_id, sesion.user_id) as conn:
+            nombre = await conn.fetchval("select name from public.tenants where id = $1", sesion.tenant_id)
+        if isinstance(nombre, str):
+            palabras.append(nombre)
+    except Exception as e:  # noqa: BLE001 - el contexto es un refuerzo: sin él se aplica el resto de la política
+        _log.warning("cuenta_contexto_sin_negocio", extra={"error_tipo": type(e).__name__})
+    return tuple(palabras)
 
 
 class SolicitarCambioEmailIn(BaseModel):

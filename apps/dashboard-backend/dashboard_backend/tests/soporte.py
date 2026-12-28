@@ -67,6 +67,7 @@ class ConnFalsa(TransaccionPorExecute):
         self.estado_tenant = {"status": "active", "is_owner": False, "is_active": True}
         self.estado_staff = {"is_owner": False, "is_active": True, "tiene": True}
         self.ping_falla = False
+        self.nombre_negocio = "Negocio de prueba"
         self.auditoria: list[tuple] = []
         self.permisos_staff: list[str] = []
         self.catalogo_permisos = [
@@ -99,6 +100,8 @@ class ConnFalsa(TransaccionPorExecute):
         return []
 
     async def fetchval(self, sql, *args):
+        if "select name from public.tenants" in sql:
+            return self.nombre_negocio
         if "write_audit_log" in sql:
             self.ejecutado.append((sql, args))
             self.auditoria.append(args)

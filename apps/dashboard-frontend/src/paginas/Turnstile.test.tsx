@@ -82,7 +82,7 @@ describe("Turnstile en el login", () => {
     await usuario.type(screen.getByLabelText("Contraseña"), "secreta123");
     expect(screen.getByTestId("turnstile")).toBeInTheDocument();
     await waitFor(() => expect(renderFalso).toHaveBeenCalledTimes(1));
-    expect(renderFalso.mock.calls[0]?.[1]).toMatchObject({ sitekey: "1x00000000000000000000AA" });
+    expect(renderFalso.mock.calls[0]?.[1]).toMatchObject({ sitekey: "1x00000000000000000000AA", action: "login" });
     expect(screen.getByRole("button", { name: "Ingresar" })).toBeDisabled();
 
     await resolverDesafio("tok-123");
@@ -125,8 +125,8 @@ describe("Turnstile en el login", () => {
 
 describe("Turnstile en aceptar invitación", () => {
   async function completar(usuario: ReturnType<typeof userEvent.setup>) {
-    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "claveLarga1");
-    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "claveLarga1");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una clave larga de prueba");
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "una clave larga de prueba");
   }
 
   it("sin site key no hay widget ni se manda turnstile_token", async () => {
@@ -139,8 +139,18 @@ describe("Turnstile en aceptar invitación", () => {
     await waitFor(() => expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(1));
     expect(backend.llamadas.find((l) => l.clave === "POST /auth/invitacion/aceptar")?.cuerpo).toEqual({
       token_hash: "abc",
-      password: "claveLarga1",
+      password: "una clave larga de prueba",
     });
+  });
+
+  it("la invitación declara la action aceptar_invitacion", async () => {
+    activarWidget();
+    const usuario = userEvent.setup();
+    instalarBackend({ "GET /auth/sesion": [SIN_SESION], "POST /auth/invitacion/aceptar": [OK] });
+    montar("/invitacion?token_hash=abc");
+    await completar(usuario);
+    await waitFor(() => expect(renderFalso).toHaveBeenCalledTimes(1));
+    expect(renderFalso.mock.calls[0]?.[1]).toMatchObject({ action: "aceptar_invitacion" });
   });
 
   it("con site key bloquea el envío hasta tener token y lo manda", async () => {
@@ -156,7 +166,7 @@ describe("Turnstile en aceptar invitación", () => {
     await waitFor(() => expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(1));
     expect(backend.llamadas.find((l) => l.clave === "POST /auth/invitacion/aceptar")?.cuerpo).toEqual({
       token_hash: "abc",
-      password: "claveLarga1",
+      password: "una clave larga de prueba",
       turnstile_token: "tok-9",
     });
   });
@@ -214,8 +224,8 @@ describe("Espera indicada por Retry-After ante un 429", () => {
       ],
     });
     montar("/invitacion?token_hash=abc");
-    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "claveLarga1");
-    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "claveLarga1");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una clave larga de prueba");
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "una clave larga de prueba");
     await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Probá de nuevo en 1 segundo.");
   });

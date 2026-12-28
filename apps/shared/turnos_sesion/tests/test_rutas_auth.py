@@ -18,6 +18,7 @@ TOKENS = TokensSesion(access_token="acc-123", refresh_token="ref-456", expires_i
 class _Cliente:
     def __init__(self):
         self.cerradas: list[str] = []
+        self.refrescados: list[str] = []
         self.falla = False
 
     async def login_password(self, email, password):
@@ -28,6 +29,10 @@ class _Cliente:
     async def cerrar_sesion(self, acceso):
         self.cerradas.append(acceso)
 
+    async def refrescar(self, refresco):
+        self.refrescados.append(refresco)
+        return TokensSesion(access_token="acc-nuevo", refresh_token="ref-nuevo", expires_in=3600)
+
 
 class _Verificador:
     jwks_caido = False
@@ -36,6 +41,9 @@ class _Verificador:
         if self.jwks_caido:
             raise ClavesNoDisponibles()
         return IdentidadJWT(user_id=USUARIO, tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2")
+
+    def revocar(self, identidad):
+        pass
 
 
 def _app(limite_ip=100, limite_email=100, exige_mfa=True):
@@ -113,6 +121,23 @@ async def test_logout_cierra_la_sesion_aunque_el_jwks_no_este_disponible_y_omite
     async with _http(app) as c:
         r = await c.post("/auth/logout", headers={"authorization": "Bearer abc"})
     assert r.status_code == 204 and cliente.cerradas == ["abc"] and auditoria == []
+
+
+async def test_logout_con_el_jwks_caido_tambien_revoca_el_refresh():
+    app, cliente, verificador, _ = _app()
+    verificador.jwks_caido = True
+    async with _http(app) as c:
+        r = await c.post("/auth/logout", headers={"cookie": "t_acceso=abc; t_refresco=ref-viejo"})
+    assert r.status_code == 204
+    # No se pudo verificar el access: no se sabe si servía, así que el refresh se canjea y se cierra igual.
+    assert cliente.cerradas == ["abc", "acc-nuevo"] and cliente.refrescados == ["ref-viejo"]
+
+
+async def test_logout_con_un_access_valido_no_canjea_el_refresh():
+    app, cliente, _, _ = _app()
+    async with _http(app) as c:
+        await c.post("/auth/logout", headers={"cookie": "t_acceso=abc; t_refresco=ref-viejo"})
+    assert cliente.cerradas == ["abc"] and cliente.refrescados == []
 
 
 async def test_sesion_delega_en_el_cuerpo_del_backend():

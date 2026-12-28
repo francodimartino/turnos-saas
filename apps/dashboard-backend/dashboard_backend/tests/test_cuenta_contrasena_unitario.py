@@ -93,11 +93,12 @@ async def test_el_owner_con_totp_reciente_cambia_la_contrasena_y_se_cierran_las_
         ("GET", "/auth/v1/user", None),
         ("POST", "/auth/v1/token", None),
         ("POST", "/auth/v1/logout", "local"),
+        ("GET", "/auth/v1/user", None),  # el email, como contexto de la política
         ("PUT", "/auth/v1/user", None),
         ("POST", "/auth/v1/logout", "others"),
     ]
     assert sb.cuerpo(1) == {"email": EMAIL, "password": ACTUAL}
-    assert sb.cuerpo(3) == {"password": NUEVA}
+    assert sb.cuerpo(4) == {"password": NUEVA}
     assert sb.llamadas[3].headers["authorization"] == f"Bearer {jwt}"
     assert sb.llamadas[4].headers["authorization"] == f"Bearer {jwt}"
     [evento] = eventos.de("cambio_credenciales")
@@ -269,6 +270,31 @@ async def test_una_frase_larga_en_minusculas_y_con_enie_se_acepta_y_llega_a_supa
     r = await _pedir(app, _jwt(), nueva=frase)
     assert r.status_code == 200, r.text
     assert frase not in r.text
+
+
+async def test_una_contrasena_armada_con_el_email_de_la_persona_se_rechaza_antes_de_cambiarla(eventos):
+    app, sb, _ = _app()
+    _preparar(sb)
+    r = await _pedir(app, _jwt(), nueva="ana.perez.2026")
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "contrasena_debil"
+    assert ("PUT", "/auth/v1/user", None) not in _rutas(sb)
+    assert eventos.de("cambio_credenciales")[0]["motivo"] == "contrasena_debil"
+
+
+async def test_una_contrasena_armada_con_el_nombre_del_negocio_se_rechaza():
+    app, sb, pool = _app()
+    pool.conn.nombre_negocio = "Peluqueria Lola"
+    _preparar(sb)
+    r = await _pedir(app, _jwt(), nueva="peluqueria lola 99")
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "contrasena_debil"
+    assert ("PUT", "/auth/v1/user", None) not in _rutas(sb)
+
+
+async def test_si_no_se_puede_leer_el_nombre_del_negocio_el_cambio_sigue_con_el_email_como_contexto():
+    app, sb, pool = _app()
+    pool.conn.nombre_negocio = None
+    _preparar(sb)
+    assert (await _pedir(app, _jwt(), nueva="un mate amargo al atardecer")).status_code == 200
 
 
 async def test_la_nueva_igual_a_la_actual_es_un_error_de_dominio_y_no_cambia_nada(eventos):

@@ -85,7 +85,7 @@ services:
         sync: false
       - key: ORIGEN_CABECERA_SECRETO # valor de esa cabecera (32 a 256 caracteres); el mismo en la regla de Cloudflare. Nunca versionar
         sync: false
-      - key: TURNSTILE_SECRET_KEY # se carga junto con VITE_TURNSTILE_SITE_KEY del frontend (docs/deploy.md)
+      - key: TURNSTILE_SECRET_KEY # obligatoria en producción (sin ella no arranca); se carga junto con VITE_TURNSTILE_SITE_KEY del frontend (docs/deploy.md)
         sync: false
       - key: SENTRY_DSN # proyecto turnos-dashboard-backend
         sync: false
@@ -148,7 +148,7 @@ services:
         sync: false
       - key: ORIGEN_CABECERA_SECRETO # valor de esa cabecera (32 a 256 caracteres); el mismo en la regla de Cloudflare. Nunca versionar
         sync: false
-      - key: TURNSTILE_SECRET_KEY # se carga junto con VITE_TURNSTILE_SITE_KEY del frontend (docs/deploy.md)
+      - key: TURNSTILE_SECRET_KEY # obligatoria en producción (sin ella no arranca); se carga junto con VITE_TURNSTILE_SITE_KEY del frontend (docs/deploy.md)
         sync: false
       - key: SENTRY_DSN # proyecto turnos-admin-backend
         sync: false
@@ -178,7 +178,7 @@ services:
         sync: false
       - key: WEB_CLAVE_HMAC # clave de los hashes de email, IP, código y token (al menos 32 caracteres)
         sync: false
-      - key: TURNSTILE_SECRET_KEY # captcha al pedir el código; en par con la site key del web-frontend (docs/deploy.md)
+      - key: TURNSTILE_SECRET_KEY # obligatoria en producción: captcha al pedir el código; en par con la site key del web-frontend (docs/deploy.md)
         sync: false
       - key: RESEND_API_KEY # email con el código de acceso
         sync: false

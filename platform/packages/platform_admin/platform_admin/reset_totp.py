@@ -41,6 +41,7 @@ from platform_admin.errores import (
     MotivoInvalido,
     OwnerSinCuenta,
     SesionesNoCerradas,
+    SesionesNoCerradasTrasBorrar,
     TenantNoEncontrado,
     UsuarioNoEsOwner,
 )
@@ -141,8 +142,9 @@ async def resetear_totp_owner(
     """Borra los factores TOTP del owner del negocio. Sin `usuario_id`, el del owner del negocio.
 
     Errores de dominio: `MotivoInvalido` (422), `TenantNoEncontrado` (404), `UsuarioNoEsOwner` y `OwnerSinCuenta`
-    (409), `FactoresNoDisponibles` (la Auth Admin API falló; reintentable) y `SesionesNoCerradas` (la base falló al
-    cerrar las sesiones, antes o después del borrado; se puede reintentar).
+    (409), `FactoresNoDisponibles` (la Auth Admin API falló; puede haber borrado solo una parte), `SesionesNoCerradas`
+    (falló el primer cierre: no se tocó ningún factor) y `SesionesNoCerradasTrasBorrar` (falló el cierre final: el
+    factor ya se borró). Los tres son reintentables.
     """
     texto = _validar_motivo(motivo)
     async with admin_tx(pool, actor_id) as conn:
@@ -184,7 +186,9 @@ async def resetear_totp_owner(
             ACCION_FALLIDO,
             {**base, "paso": "sesiones_final", "factores_eliminados": borrados},
         )
-        raise SesionesNoCerradas("No se pudieron cerrar las sesiones del owner: reintentá en unos segundos") from None
+        raise SesionesNoCerradasTrasBorrar(
+            "No se pudieron cerrar las sesiones del owner: reintentá en unos segundos"
+        ) from None
     async with admin_tx(pool, actor_id) as conn:
         await registrar(
             conn,

@@ -14,6 +14,7 @@ import logging
 import re
 import unicodedata
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
@@ -187,6 +188,12 @@ def _factores_totp_verificados(usuario: Any) -> tuple[str, ...]:
     )
 
 
+def _email_del_usuario(r: httpx.Response) -> str | None:
+    usuario = _json(r).get("user")
+    email = usuario.get("email") if isinstance(usuario, dict) else None
+    return email if isinstance(email, str) and "@" in email else None
+
+
 def _sesion(r: httpx.Response) -> TokensSesion:
     cuerpo = _json(r)
     acceso, refresco, expira = cuerpo.get("access_token"), cuerpo.get("refresh_token"), cuerpo.get("expires_in")
@@ -325,14 +332,25 @@ class ClienteSupabaseAuth:
             raise AuthNoDisponible()
         return _sesion(r)
 
-    async def aceptar_invitacion(self, token_hash: str, password: str) -> TokensSesion:
-        """Canjea el `token_hash` del mail de invitación por una sesión y define la contraseña."""
+    async def aceptar_invitacion(
+        self,
+        token_hash: str,
+        password: str,
+        *,
+        validar_contrasena: Callable[[str | None], bool] | None = None,
+    ) -> TokensSesion:
+        """Canjea el `token_hash` del mail de invitación por una sesión y define la contraseña.
+
+        `validar_contrasena(email)` se llama con el email de la invitación, que recién se conoce con el canje; si
+        devuelve `False`, la contraseña no se define (`ContrasenaDebil`) y la invitación queda gastada."""
         r = await self._llamar("POST", "/verify", json={"type": "invite", "token_hash": token_hash})
         if 400 <= r.status_code < 500:
             raise InvitacionInvalida()
         if r.status_code != 200:
             raise AuthNoDisponible()
         tokens = _sesion(r)
+        if validar_contrasena is not None and not validar_contrasena(_email_del_usuario(r)):
+            raise ContrasenaDebil()
         r = await self._llamar(
             "PUT", "/user", json={"password": para_gotrue(password)}, access_token=tokens.access_token
         )

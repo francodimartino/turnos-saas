@@ -436,6 +436,19 @@ async def test_invitacion_con_contrasena_que_no_cumple_la_politica_propia_no_lle
     assert clave not in r.text
 
 
+async def test_invitacion_con_contrasena_armada_con_el_email_de_la_invitacion_se_rechaza_tras_el_canje():
+    app, sb, _ = app_de_prueba()
+    sesion = sesion_json(access=token(tenant_id=TENANT))
+    sesion["user"]["email"] = "ana.perez@ejemplo.test"
+    sb.responder("POST", "/auth/v1/verify", 200, sesion)
+    r = await http(app).post(
+        "/auth/invitacion/aceptar", json={"token_hash": "x", "password": "ana.perez.2026"}, headers=ORIGEN_H
+    )
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "contrasena_debil"
+    assert [c.url.path for c in sb.llamadas] == ["/auth/v1/verify"]  # nunca se llegó a definir la contraseña
+    assert r.headers.get_list("set-cookie") == []
+
+
 # ---------------------------------------------------------------- refresh y logout
 
 

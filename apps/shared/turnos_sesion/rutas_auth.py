@@ -73,6 +73,9 @@ from .respuestas_auth import EnrolarMFAOut, MFAVerificadaOut, RefrescoOut, Sesio
 _log = logging.getLogger("turnos_sesion.auth")
 
 # Acciones de auditoría de autenticación compartidas.
+# `action` de Turnstile del formulario de login: el widget del frontend la declara igual y el verificador la compara.
+ACCION_TURNSTILE_LOGIN = "login"
+
 AUDIT_LOGIN_OK = "auth_login_succeeded"
 AUDIT_MFA_ENROLADO = "auth_mfa_enrolled"
 AUDIT_MFA_VERIFICADO = "auth_mfa_verified"
@@ -179,9 +182,10 @@ def _limitar_ip_refresco(request: Request) -> None:
         raise _demasiados_intentos(resultado.espera_seg, "ip_refresco")
 
 
-async def exigir_turnstile(request: Request, token: str | None, ip: str) -> None:
+async def exigir_turnstile(request: Request, token: str | None, ip: str, accion: str) -> None:
+    """Exige un token de Turnstile generado para `accion` (la del formulario que lo mandó)."""
     try:
-        valido = await servicios_de(request).turnstile.verificar(token, ip)
+        valido = await servicios_de(request).turnstile.verificar(token, ip, accion)
     except TurnstileNoDisponible:
         eventos.fallo_integracion("turnstile", "no_disponible")
         raise HTTPException(
@@ -246,13 +250,6 @@ def identidad_del_ingreso(request: Request, tokens: TokensSesion) -> IdentidadJW
         return None
 
 
-def identidad_del_ingreso_de(s: ServiciosAuth, tokens: TokensSesion) -> IdentidadJWT | None:
-    try:
-        return s.verificador.verificar(tokens.access_token)
-    except ErrorAuth:
-        return None
-
-
 def evento_de_ingreso(request: Request, tokens: TokensSesion, recurso: str, motivo: str | None = None) -> None:
     """Emite `login_ok` de la sesión recién emitida (un token que no verifica ya falló antes, en `siguiente_paso`)."""
     identidad = identidad_del_ingreso(request, tokens)
@@ -289,7 +286,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     s = servicios_de(request)
     ip = limitar_ip(request)
-    await exigir_turnstile(request, datos.turnstile_token, ip)
+    await exigir_turnstile(request, datos.turnstile_token, ip, ACCION_TURNSTILE_LOGIN)
     # El límite por email cuenta solo los fallos por credenciales y se consulta antes de validarlas.
     bloqueo = s.por_email.consultar(datos.email)
     if not bloqueo.permitido:
@@ -383,7 +380,7 @@ async def verificar_mfa(
     return {"siguiente_paso": "listo", "expira_en": tokens.expires_in}
 
 
-async def _invalidar_sesion(s: ServiciosAuth, refresco: str) -> None:
+async def _invalidar_sesion(request: Request, s: ServiciosAuth, refresco: str) -> None:
     """Cierra en Supabase la sesión de un refresh token que ya no debe valer. De mejor esfuerzo: nunca lanza."""
     try:
         tokens = await s.cliente.refrescar(refresco)
@@ -391,7 +388,7 @@ async def _invalidar_sesion(s: ServiciosAuth, refresco: str) -> None:
         return
     await s.cliente.cerrar_sesion(tokens.access_token)
     # Es la misma sesión que la del access que ya había salido: sus tokens también dejan de valer.
-    identidad = identidad_del_ingreso_de(s, tokens)
+    identidad = identidad_del_ingreso(request, tokens)
     if identidad is not None:
         s.verificador.revocar(identidad)
 
@@ -407,7 +404,7 @@ async def refrescar(request: Request, respuesta: Response) -> Any:
     if motivo is not None:
         # Venció por inactividad o por el máximo (o la marca es ilegible): se invalida y se vuelve al login.
         _log.info("sesion_vencida", extra={"motivo": motivo})
-        await _invalidar_sesion(s, refresco)
+        await _invalidar_sesion(request, s, refresco)
         return respuesta_sesion_vencida(s.cookies)
     try:
         tokens = await s.cliente.refrescar(refresco)
@@ -438,8 +435,10 @@ async def logout(request: Request) -> Response:
         # JWKS caído: la sesión se cierra igual y se omite solo el audit. Token vencido o inválido: no hay identidad
         # confiable que auditar.
         hay, quien = _identidad_para_audit(s, AUDIT_LOGOUT, acceso)
-        cerrada = quien is not None or not hay
-        if cerrada:  # un token vencido o inválido no cierra nada en Supabase: se sigue con el refresh
+        # Un token vencido o inválido no cierra nada en Supabase, y con el JWKS caído no se sabe si servía: en los dos
+        # casos (`quien is None`) se sigue con el refresh.
+        cerrada = quien is not None
+        if cerrada or not hay:
             await s.cliente.cerrar_sesion(acceso)
         if quien is not None:
             # El access token que ya salió sigue siendo un JWT válido hasta su `exp`: se recuerda la sesión cerrada.
@@ -450,7 +449,7 @@ async def logout(request: Request) -> Response:
     if refresco and not cerrada:
         # El access ya venció (dura menos que el refresh) o no vino: sin él Supabase no cierra la sesión, así que se
         # canjea el refresh por un access nuevo solo para cerrarla. Si no, el refresh quedaría vivo tras el logout.
-        await _invalidar_sesion(s, refresco)
+        await _invalidar_sesion(request, s, refresco)
     salida = Response(status_code=204)
     s.cookies.borrar(salida)
     return salida

@@ -14,6 +14,7 @@ Las operaciones viven en `platform_admin` y corren con el rol Postgres
   GET  /tenants?status=                         lista
   POST /tenants                                 alta (name, slug, settings?, owner_email, owner_nombre) + invitación
   GET  /tenants/{id}                            ficha (con owner_nombre y owner_email)
+  GET  /tenants/{id}/owners                     los owners del negocio (usuario_id, nombre, email, tiene_cuenta)
   POST /tenants/{id}/suspender                  active -> suspended
   POST /tenants/{id}/levantar-suspension        suspended -> active
   POST /tenants/{id}/dar-de-baja                active|suspended -> inactive (arranca el período de gracia)
@@ -54,6 +55,7 @@ from admin_backend.dependencias import cliente_auth_admin_de, pool_admin, sesion
 from admin_backend.esquemas_salida import (
     CambioSlugOut,
     InvitacionOut,
+    OwnerOut,
     ResetTotpOut,
     SettingEditadoOut,
     SettingsPlataformaOut,
@@ -155,6 +157,15 @@ async def alta(datos: AltaTenantIn, admin: Admin, obtener_pool: Pool, cliente_au
 @router.get("/tenants/{tenant_id}")
 async def ficha(tenant_id: uuid.UUID, admin: Admin, obtener_pool: Pool) -> pa.TenantAdmin:
     return await pa.obtener_tenant(obtener_pool(), tenant_id, actor_id=admin.user_id)
+
+
+@router.get("/tenants/{tenant_id}/owners", response_model=list[OwnerOut])
+async def owners(tenant_id: uuid.UUID, admin: Admin, obtener_pool: Pool) -> list[OwnerOut]:
+    lista = await pa.listar_owners(obtener_pool(), tenant_id, actor_id=admin.user_id)
+    return [
+        OwnerOut(usuario_id=str(o.usuario_id), nombre=o.nombre, email=o.email, tiene_cuenta=o.tiene_cuenta)
+        for o in lista
+    ]
 
 
 @router.post("/tenants/{tenant_id}/suspender", status_code=204)
