@@ -165,11 +165,62 @@ def test_desarrollo_con_su_propio_cliente_arranca(monkeypatch):
 def test_produccion_con_cliente_listado_y_https_arranca(monkeypatch):
     _entorno(
         monkeypatch,
+        CALENDAR_OAUTH_STATE_SECRET="clave-de-prueba-state-calendar-abcdefghijkl",
         CALENDAR_OAUTH_ENTORNO="produccion",
         GOOGLE_OAUTH_CLIENT_ID="cliente-de-produccion",
         GOOGLE_OAUTH_REDIRECT_URI=REDIRECT,
     )
     assert ConfigGoogle.desde_entorno().redirect_uri == REDIRECT
+
+
+CLAVE_PRODUCCION = "clave-de-prueba-state-calendar-abcdefghijkl"  # valor falso de prueba, 43 caracteres
+assert len(CLAVE_PRODUCCION) == 43
+
+
+def _produccion(monkeypatch, **cambios):
+    _entorno(
+        monkeypatch,
+        CALENDAR_OAUTH_ENTORNO="produccion",
+        GOOGLE_OAUTH_CLIENT_ID="cliente-de-produccion",
+        GOOGLE_OAUTH_REDIRECT_URI=REDIRECT,
+        **cambios,
+    )
+
+
+def test_produccion_con_clave_de_state_de_43_caracteres_arranca(monkeypatch):
+    _produccion(monkeypatch, CALENDAR_OAUTH_STATE_SECRET=CLAVE_PRODUCCION)
+    assert ConfigGoogle.desde_entorno().state_secret == CLAVE_PRODUCCION.encode()
+
+
+@pytest.mark.parametrize(
+    "clave",
+    [
+        "clave-de-estado-0123456789",
+        CLAVE_PRODUCCION[:42],
+        "0123456789abcdef0123456789abcdef",  # forma de token_hex(16): 32 caracteres, 16 bytes
+        "a" * 64,
+        "ab" * 40,
+        "abcdefghijkl" * 4,
+    ],
+)
+def test_produccion_con_clave_de_state_corta_o_de_poca_entropia_no_arranca(monkeypatch, clave):
+    _produccion(monkeypatch, CALENDAR_OAUTH_STATE_SECRET=clave)
+    with pytest.raises(ErrorConfiguracionCalendar) as e:
+        ConfigGoogle.desde_entorno()
+    assert "CALENDAR_OAUTH_STATE_SECRET" in str(e.value) and clave not in str(e.value)
+
+
+def test_produccion_por_render_tambien_exige_clave_larga(monkeypatch):
+    _entorno(monkeypatch)
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("CALENDAR_OAUTH_STATE_SECRET", "clave-de-estado-0123456789")
+    with pytest.raises(ErrorConfiguracionCalendar, match="CALENDAR_OAUTH_STATE_SECRET"):
+        ConfigGoogle.desde_entorno()
+
+
+def test_desarrollo_acepta_la_clave_de_state_de_16_caracteres(monkeypatch):
+    _entorno(monkeypatch, CALENDAR_OAUTH_STATE_SECRET="clave-de-16-chars")
+    assert ConfigGoogle.desde_entorno().state_secret == b"clave-de-16-chars"
 
 
 def test_desarrollo_con_el_cliente_de_produccion_no_arranca(monkeypatch):
