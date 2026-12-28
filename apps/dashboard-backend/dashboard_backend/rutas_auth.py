@@ -8,7 +8,7 @@ se suma un endpoint:
                                   por IP, exige Turnstile (si está activo) y deja `auth_invitation_accepted`. La
                                   contraseña pasa por la política del panel ANTES de canjear el enlace (422
                                   `contrasena_debil`, el enlace sigue sirviendo). Supabase consume el enlace al
-                                  canjearlo: si después rechaza la contraseña o no responde, la sesión canjeada queda
+                                  canjearlo: si después rechaza la contraseña, no responde o responde 429, la sesión canjeada queda
                                   en la cookie `dash_invitacion` (HttpOnly, firmada, 15 minutos, solo para
                                   `/auth/invitacion` y atada al `token_hash`) y la persona reintenta sin otro enlace.
 
