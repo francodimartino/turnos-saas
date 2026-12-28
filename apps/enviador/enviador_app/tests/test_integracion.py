@@ -248,6 +248,58 @@ async def test_envia_a_los_dos_negocios_con_su_propio_token_y_registra_cada_uno_
     assert env.contadores.por_canal == {"telegram": {"sent": 2, "failed": 0}, "email": {"sent": 2, "failed": 0}}
 
 
+async def test_la_instancia_que_perdio_el_arriendo_no_cierra_ni_registra_sobre_la_fila_que_otra_reclamo(
+    conectar_como, db_superuser, negocios
+):
+    d = await negocios()
+    id_ = await _encolar(db_superuser, d)
+    clave = "cc:" + str(
+        await db_superuser.fetchval(
+            "select id from public.canales_cliente where tenant_id = $1 and canal = 'telegram'", d["tenant"]
+        )
+    )
+    lenta, activa = await conectar_como("enviador"), await conectar_como("enviador")
+
+    async def en_tenant(conn, sql, *args):
+        async with conn.transaction():
+            await conn.execute("select set_config('app.current_tenant_id', $1, true)", str(d["tenant"]))
+            return await conn.fetchval(sql, *args)
+
+    reclamo_lento = [
+        f for f in await lenta.fetch("select * from public.claim_notification_outbox(50, 30, 5)") if f["id"] == id_
+    ]
+    assert [f["attempts"] for f in reclamo_lento] == [1]
+    await db_superuser.execute(
+        "update public.notification_outbox set next_attempt_at = now() - interval '1 second' where id = $1", id_
+    )
+    reclamo_activo = [
+        f for f in await activa.fetch("select * from public.claim_notification_outbox(50, 30, 5)") if f["id"] == id_
+    ]
+    assert [f["attempts"] for f in reclamo_activo] == [2]
+
+    # la instancia lenta despierta: ni registra el canal ni cierra la fila, y no cambia nada
+    antes = await _fila(db_superuser, id_)
+    registrar = "select public.registrar_entrega_reclamada($1, $2, $3, $4, null)"
+    cerrar = "select public.cerrar_outbox_reclamado($1, $2, $3, null, null)"
+    assert await en_tenant(lenta, registrar, id_, 1, clave, "failed") is False
+    assert await en_tenant(lenta, cerrar, id_, 1, "sent") is False
+    assert await en_tenant(lenta, cerrar, id_, 1, "failed") is False
+    despues = await _fila(db_superuser, id_)
+    assert despues["status"] == "pending" and despues["entregas"] == antes["entregas"] == "{}"
+    assert despues["attempts"] == 2
+
+    # un `sent` tardio si queda registrado (solo evita que la instancia vigente lo reenvie) y no cambia la fila
+    assert await en_tenant(lenta, registrar, id_, 1, clave, "sent") is True
+    tardia = await _fila(db_superuser, id_)
+    assert tardia["status"] == "pending" and tardia["attempts"] == 2 and tardia["entregas"].count('"sent"') == 1
+
+    # quien tiene el reclamo vigente sí escribe; un token inventado (futuro) tampoco
+    assert await en_tenant(activa, cerrar, id_, 3, "sent") is False
+    assert await en_tenant(activa, registrar, id_, 2, clave, "sent") is False  # ya figura entregado: no se pisa
+    assert await en_tenant(activa, cerrar, id_, 2, "sent") is True
+    assert (await _fila(db_superuser, id_))["status"] == "sent"
+
+
 async def test_dos_instancias_no_envian_la_misma_fila(conectar_como, db_superuser, negocios):
     d = await negocios()
     ids = {await _encolar(db_superuser, d) for _ in range(6)}
@@ -296,7 +348,7 @@ async def test_el_telegram_ya_registrado_no_se_repite_y_solo_sale_el_email(conec
     previo = await conectar_como("enviador")
     async with previo.transaction():
         await previo.execute("select set_config('app.current_tenant_id', $1, true)", str(d["tenant"]))
-        assert await previo.fetchval("select public.registrar_entrega_outbox($1, $2, 'sent', null)", id_, clave)
+        assert await previo.fetchval("select public.registrar_entrega_reclamada($1, 0, $2, 'sent', null)", id_, clave)
     bot, correo = BotApi(), CorreoSimulado()
     await _enviador(await conectar_como("enviador"), bot, correo).ciclo(asyncio.Event())
     assert bot.pedidos == [] and [x for x, _, _ in correo.enviados] == [d["correo"]]
@@ -971,7 +1023,9 @@ async def test_si_el_apagado_libera_la_fila_en_el_ultimo_intento_el_reclamo_sigu
     async with enviador.transaction():  # el apagado la devuelve a `pending`, disponible ya
         await enviador.execute("select set_config('app.current_tenant_id', $1, true)", str(d["tenant"]))
         assert await enviador.fetchval(
-            "select public.complete_notification_outbox($1, 'pending', 'enviador_detenido', 0)", id_
+            "select public.cerrar_outbox_reclamado($1, $2, 'pending', 'enviador_detenido', 0)",
+            id_,
+            reclamadas[0]["attempts"],
         )
     await enviador.fetch("select * from public.claim_notification_outbox(10, 300, 5)")
     assert (await _fila(db_superuser, id_))["status"] == "failed"
@@ -1318,10 +1372,11 @@ async def test_con_el_contexto_de_un_negocio_el_rol_enviador_no_ve_ni_modifica_l
         assert await enviador.fetch("select * from public.resolve_outbox_delivery($1)", id_b) == []
         assert await enviador.fetch("select * from public.consultar_entregas_outbox($1)", id_b) == []
         assert (
-            await enviador.fetchval("select public.registrar_entrega_outbox($1, 'cc:tg', 'sent', null)", id_b) is False
+            await enviador.fetchval("select public.registrar_entrega_reclamada($1, 0, 'cc:tg', 'sent', null)", id_b)
+            is False
         )
         assert (
-            await enviador.fetchval("select public.complete_notification_outbox($1, 'sent', null, null)", id_b) is False
+            await enviador.fetchval("select public.cerrar_outbox_reclamado($1, 0, 'sent', null, null)", id_b) is False
         )
         assert await enviador.fetchval("select public.find_integration('google_calendar', $1)", b["prof"]) is None
         with pytest.raises(asyncpg.InsufficientPrivilegeError):  # la integración existe, pero es de otro negocio

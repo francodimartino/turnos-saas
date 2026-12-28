@@ -104,6 +104,8 @@ class Mundo:
         self.cierres_perdidos = set()  # ids de filas que otro proceso ya cerró
         self.falla_resolver = False
         self.falla_registrar_entrega = None
+        self.registro_rechazado = False  # la base devuelve `false` al registrar: la fila ya no es de esta instancia
+        self.reclamos_usados = []  # el token del reclamo (`attempts`) con que se cerró o se registró cada vez
         self.falla_registro_envio = None
         self.falla_cierre = None
         self.entregas_llamadas = []  # (tenant del contexto, id, clave, estado, error)
@@ -233,23 +235,29 @@ class Conexion(TransaccionPorExecute):
 
     async def fetchval(self, sql, *args):
         assert self.contexto is not None, f"sin contexto de tenant: {sql}"
-        if "registrar_entrega_outbox" in sql:
+        if "registrar_entrega_reclamada" in sql:
             if self.m.demora_entrega:
                 await asyncio.sleep(self.m.demora_entrega)
-            self.m.entregas_llamadas.append((self.contexto, *args))
+            self.m.entregas_llamadas.append((self.contexto, args[0], *args[2:]))
             if self.m.falla_registrar_entrega is not None:
                 raise self.m.falla_registrar_entrega
-            id_, clave, estado, error = args
+            id_, reclamo, clave, estado, error = args
+            self.m.reclamos_usados.append(reclamo)
+            if self.m.registro_rechazado:
+                return False
             previo = self.m.entregas.get((id_, clave))
             if previo is not None and previo[0] == "sent":
                 return False
             self.m.entregas[(id_, clave)] = (estado, error)
             return True
-        if "complete_notification_outbox" in sql:
+        if "cerrar_outbox_reclamado" in sql:
             if self.m.falla_cierre is not None:
                 raise self.m.falla_cierre
-            self.m.cierres.append((*args, self.contexto))
-            if args[1] in ("sent", "failed") and args[0] not in self.m.cierres_perdidos:
+            self.m.reclamos_usados.append(args[1])
+            if args[0] in self.m.filas_cerradas or self.m.reclamo_de_fila.get(args[0], args[1]) != args[1]:
+                return False  # la base solo cierra una fila `pending` con el reclamo de quien la cierra
+            self.m.cierres.append((args[0], *args[2:], self.contexto))
+            if args[2] in ("sent", "failed") and args[0] not in self.m.cierres_perdidos:
                 self.m.filas_cerradas.add(args[0])
             return args[0] not in self.m.cierres_perdidos
         if "find_integration" in sql:
