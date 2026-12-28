@@ -185,8 +185,8 @@ def test_sin_politica_no_hay_cookie_de_actividad_ni_vence_nada():
 # --- El middleware --------------------------------------------------------------------------------------------------
 
 
-def _app(reloj: Reloj, *, al_vencer=None):
-    cookies = _cookies(reloj)
+def _app(reloj: Reloj, *, al_vencer=None, prefijo: str = "adm"):
+    cookies = _cookies(reloj, prefijo)
     app = FastAPI()
 
     @app.get("/eco")
@@ -734,3 +734,50 @@ async def test_verificar_mfa_con_la_marca_de_su_sesion_conserva_cuando_empezo():
     assert r.status_code == 200 and cliente.verificados != []
     actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("__Host-adm_actividad="))
     assert actividad.startswith(f"__Host-adm_actividad={T0}.{T0 + 600}.")
+
+
+# --- Un access token ilegible nunca termina en 500 ------------------------------------------------------------------
+
+
+def _b64(crudo: bytes) -> str:
+    return base64.urlsafe_b64encode(crudo).decode().rstrip("=")
+
+
+_PAYLOADS_ILEGIBLES = {
+    "muy_anidado": _b64(b"[" * 5000),
+    "muy_anidado_y_enorme": _b64(b"[" * 200_000),
+    "no_es_base64": "!!!%%%###",
+    "no_es_json": _b64(b"esto no es json"),
+    "no_es_utf8": _b64(b"\xff\xfe\xfa"),
+    "json_no_es_objeto": _b64(b'["session_id", "x"]'),
+    "json_sin_session_id": _b64(b'{"sub": "x"}'),
+    "session_id_no_es_texto": _b64(b'{"session_id": 5}'),
+    "session_id_vacio": _b64(b'{"session_id": ""}'),
+    "session_id_enorme": _b64(json.dumps({"session_id": "x" * 5000}).encode()),
+    "vacio": "",
+}
+
+
+@pytest.mark.parametrize("prefijo", ["dash", "adm"])
+@pytest.mark.parametrize("caso", list(_PAYLOADS_ILEGIBLES))
+async def test_un_access_token_ilegible_en_la_cookie_da_401_no_autenticado_y_nunca_500(prefijo, caso):
+    app, cookies = _app(Reloj(T0 + 5), prefijo=prefijo)
+    galletas = {
+        cookies.acceso: f"a.{_PAYLOADS_ILEGIBLES[caso]}.c",
+        cookies.actividad: _firmar_texto(f"{T0}.{T0}", prefijo=prefijo),
+    }
+    r = await _pedir(app, galletas)
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+
+
+@pytest.mark.parametrize("token", ["", "a", "a.b", "a.b.c.d", "...", "a..c"])
+def test_sesion_de_acceso_con_la_forma_equivocada_es_sin_sesion(token):
+    from turnos_sesion.cookies import sesion_de_acceso
+
+    assert sesion_de_acceso(token) is None
+
+
+def test_sesion_de_acceso_con_un_payload_muy_anidado_no_lanza():
+    from turnos_sesion.cookies import sesion_de_acceso
+
+    assert sesion_de_acceso(f"a.{_b64(b'[' * 100_000)}.c") is None

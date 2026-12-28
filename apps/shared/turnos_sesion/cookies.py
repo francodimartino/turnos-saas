@@ -31,6 +31,7 @@ _log = logging.getLogger("turnos_sesion.cookies")
 PREFIJO_HOST = "__Host-"
 _METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 _LARGO_MAX_SESION = 128
+_LARGO_MAX_PAYLOAD = 8192  # un JWT de Supabase pesa unos pocos cientos de bytes; más que esto no es un token legítimo
 
 
 def sesion_de_acceso(token: str | None) -> str | None:
@@ -43,11 +44,11 @@ def sesion_de_acceso(token: str | None) -> str | None:
     if not token:
         return None
     partes = token.split(".")
-    if len(partes) != 3:
+    if len(partes) != 3 or not partes[1] or len(partes[1]) > _LARGO_MAX_PAYLOAD:
         return None
     try:
         cuerpo = json.loads(base64.urlsafe_b64decode(partes[1] + "=" * (-len(partes[1]) % 4)))
-    except (ValueError, UnicodeDecodeError):
+    except Exception:  # noqa: BLE001 - cualquier cosa ilegible (base64, UTF-8, JSON, anidado profundo) es "sin sesión"
         return None
     sesion = cuerpo.get("session_id") if isinstance(cuerpo, dict) else None
     if not isinstance(sesion, str) or not sesion or len(sesion) > _LARGO_MAX_SESION:
