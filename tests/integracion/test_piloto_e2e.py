@@ -251,6 +251,7 @@ class Mundo:
         # `session_id`: la cookie de actividad del dashboard va ligada a la sesión que Supabase puso en el token.
         base = {
             "aud": AUD,
+            "role": "authenticated",
             "exp": ahora + 600,
             "aal": "aal2",
             "amr": amr,

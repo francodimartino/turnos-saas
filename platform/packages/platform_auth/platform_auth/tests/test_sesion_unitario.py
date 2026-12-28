@@ -57,6 +57,7 @@ def _token(**extra):
     claims = {
         "sub": str(uuid.uuid4()),
         "aud": AUD,
+        "role": "authenticated",
         "exp": int(time.time()) + 300,
         "aal": "aal1",
         "tenant_id": str(uuid.uuid4()),
