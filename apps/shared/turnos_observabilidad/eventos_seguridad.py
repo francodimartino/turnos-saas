@@ -29,7 +29,8 @@ valor suelto: el evento se descarta (`actor_invalido`) si el actor no es un `Act
   FICHA_CLIENTE  el id de la ficha (`end_customers.id`) de un cliente final del negocio, el mismo para la web y el bot:
                  nunca el id del chat de Telegram ni el teléfono. Es el actor de todo evento de un cliente con ficha.
   EMAIL          el email normalizado, solo cuando todavía no hay identificador estable: un login fallido por
-                 credenciales incorrectas, el límite de intentos por email, el pedido de un código de ingreso (`pedido_codigo`) y
+                 credenciales incorrectas, el límite de intentos por email, el pedido de un código de ingreso
+                 (`pedido_codigo`) y
                  el `login_fallido` de la web (código incorrecto, tope de intentos o captcha rechazado). En
                  cuanto el login tiene éxito, el evento ya usa el identificador estable del actor (usuario o ficha),
                  de modo que el `login_ok` y los eventos que siguen comparten `actor_id`. El email de un intento
