@@ -82,6 +82,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
+set application_name = 'cruza_negocios:plataforma'
 as $$
 declare
   v_config jsonb := coalesce(p_config, '{}'::jsonb);
