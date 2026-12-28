@@ -114,7 +114,9 @@ TEXTO_REINTENTAR = "No pude hacerlo en este momento. Probá de nuevo en unos seg
 TEXTO_CAMBIO_YA_PEDIDO = (
     "Ya pediste mover este turno y el negocio todavía no respondió. Tu horario original se mantiene hasta que conteste."
 )
-TEXTO_DEMASIADOS_CAMBIOS = "Ya moviste este turno muchas veces. Para cambiarlo otra vez, comunicate con el negocio."
+TEXTO_DEMASIADOS_CAMBIOS = (
+    "Llegaste al máximo de cambios de horario permitidos. Para cambiar este turno, comunicate con el negocio."
+)
 TEXTO_OPCION_VENCIDA = 'Esa opción ya no está disponible. Entrá a "Mis turnos" para empezar de nuevo.'
 TEXTO_SIN_CAMBIOS = "Listo, no cambié nada."
 TEXTO_HORARIO_NO_DISPONIBLE = "Ese horario ya no está disponible."

@@ -28,7 +28,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from turnos_http import error_http
 from turnos_observabilidad import reportar_a_sentry
-from turnos_proteccion_login import ip_real
+from turnos_proteccion_login import ip_real, ip_visitante
 
 from web_backend import acceso, cookie_sesion, datos_propios, eventos, externos
 from web_backend.dependencias import (
@@ -123,7 +123,7 @@ async def pedir_codigo(
         ip = ip_real(request, config.ip)
         eventos.pedido_codigo(resuelto.tenant_id, email, ip)
         try:
-            await externos.verificar_captcha(turnstile, datos.turnstile_token, ip)
+            await externos.verificar_captcha(turnstile, datos.turnstile_token, ip_visitante(request, config.ip))
         except externos.CaptchaInvalido:
             eventos.login_fallido(resuelto.tenant_id, email, ip, "turnstile_invalido")
             raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None

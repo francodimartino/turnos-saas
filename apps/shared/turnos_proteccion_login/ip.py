@@ -89,7 +89,8 @@ def _origen_verificado(request: Any) -> bool:
 _SIN_PROXY = ConfigIp()
 
 
-def ip_real(request: Any, config: ConfigIp = _SIN_PROXY) -> str:
+def ip_visitante(request: Any, config: ConfigIp = _SIN_PROXY) -> str:
+    """La IP real del visitante, sin agrupar: la que se le manda a un tercero (`remoteip` de Turnstile)."""
     nombre = config.header.strip().lower()
     if nombre:
         if nombre not in _HEADERS_SOPORTADOS:
@@ -100,7 +101,15 @@ def ip_real(request: Any, config: ConfigIp = _SIN_PROXY) -> str:
             else:
                 ip = _del_header(request, nombre, config.proxies_confiables)
                 if ip:
-                    return agrupar_ip(ip)
+                    return ip
                 logger.debug("login_ip_header_ausente_o_invalido")
     client = getattr(request, "client", None)
-    return agrupar_ip(client.host) if client and client.host else IP_DESCONOCIDA
+    return client.host if client and client.host else IP_DESCONOCIDA
+
+
+def ip_real(request: Any, config: ConfigIp = _SIN_PROXY) -> str:
+    """La clave del origen para los topes por IP: la IP del visitante con las IPv6 agrupadas por su /64 (`agrupar_ip`).
+
+    No es la dirección del visitante: para mandarla a un tercero se usa `ip_visitante`.
+    """
+    return agrupar_ip(ip_visitante(request, config))

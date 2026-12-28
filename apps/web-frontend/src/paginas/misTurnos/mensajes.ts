@@ -7,7 +7,7 @@ export type AccionDeTurno = "cancelar" | "mover";
 export type FalloDeTurno =
   /** La sesión venció: hay que pedir un código nuevo (y se sigue con lo que se estaba haciendo). */
   | { tipo: "sesion"; mensaje: string }
-  /** Fuera del plazo del negocio: hay que contactarlo. */
+  /** Fuera del plazo del negocio o al tope de cambios: hay que contactarlo, sin reintentar. */
   | { tipo: "fuera_de_plazo"; mensaje: string }
   /** El turno cambió (ya no existe, no se puede modificar, ya tiene un cambio pendiente): se actualiza la lista. */
   | { tipo: "actualizar"; mensaje: string }
@@ -37,6 +37,9 @@ export function falloDeTurno(e: unknown, accion: AccionDeTurno): FalloDeTurno {
         return { tipo: "sesion", mensaje: "Tu sesión venció. Pedí un código nuevo para seguir." };
       case "fuera_de_plazo":
         return { tipo: "fuera_de_plazo", mensaje: textoFueraDePlazo(accion, e.horasPlazo) };
+      case "demasiados_cambios":
+        // Tope de movimientos del turno o de la persona: no se arregla reintentando ni con otro horario.
+        return { tipo: "fuera_de_plazo", mensaje: "Llegaste al máximo de cambios de horario permitidos. Para cambiar este turno, comunicate con el negocio." };
       case "turno_no_modificable":
         return { tipo: "actualizar", mensaje: "Este turno ya no se puede modificar: ya estaba cancelado o terminó." };
       case "cambio_ya_pendiente":

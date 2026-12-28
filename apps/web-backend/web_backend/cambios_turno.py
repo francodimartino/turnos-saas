@@ -169,7 +169,7 @@ class DemasiadosCambios(ErrorCambio):
 
     estado = 409
     codigo = "demasiados_cambios"
-    mensaje = "Ya moviste este turno muchas veces. Para cambiarlo otra vez, comunicate con el negocio."
+    mensaje = "Llegaste al máximo de cambios de horario permitidos. Para cambiar este turno, comunicate con el negocio."
 
 
 class ParaReintentar(ErrorCambio):

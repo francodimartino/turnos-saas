@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from turnos_proteccion_login import ConfigIp, ip_real
+from turnos_proteccion_login import ConfigIp, ip_real, ip_visitante
 
 
 def req(headers=None, host="10.0.0.9"):
@@ -123,3 +123,13 @@ def test_x_forwarded_for_y_socket_tambien_se_agrupan():
 
 def test_un_socket_que_no_es_una_ip_se_deja_como_esta():
     assert ip_real(req({}, host="testclient")) == "testclient"
+
+
+def test_ip_visitante_es_la_ip_real_sin_agrupar_y_ip_real_es_su_clave_de_tope():
+    cfg = ConfigIp(header="CF-Connecting-IP")
+    r = req({"cf-connecting-ip": "2001:db8:1:2::abcd"})
+    assert ip_visitante(r, cfg) == "2001:db8:1:2::abcd"
+    assert ip_real(r, cfg) == "2001:db8:1:2::"
+    assert ip_visitante(req({"cf-connecting-ip": "203.0.113.7"}), cfg) == "203.0.113.7"
+    assert ip_visitante(req({}, host="testclient"), cfg) == "testclient"
+    assert ip_visitante(SimpleNamespace(headers={}, client=None)) == "desconocida"

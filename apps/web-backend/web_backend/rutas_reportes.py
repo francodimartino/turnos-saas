@@ -21,7 +21,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from turnos_http import error_http
 from turnos_observabilidad import reportar_a_sentry
-from turnos_proteccion_login import ip_real
+from turnos_proteccion_login import ip_real, ip_visitante
 
 from web_backend import acceso, eventos, externos, negocio, reportes
 from web_backend.dependencias import (
@@ -71,7 +71,7 @@ async def denunciar_negocio(
 ):
     ip = ip_real(request, config.ip)
     try:
-        await externos.verificar_captcha(turnstile, datos.turnstile_token, ip)
+        await externos.verificar_captcha(turnstile, datos.turnstile_token, ip_visitante(request, config.ip))
     except externos.CaptchaInvalido:
         raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None
     except externos.CaptchaNoDisponible:

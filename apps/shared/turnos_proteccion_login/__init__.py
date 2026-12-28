@@ -4,7 +4,7 @@ Ver los docstrings de `limitador` (variables `LOGIN_LIMITE_*` y sus valores por 
 `LOGIN_PROXIES_CONFIABLES`) y `turnstile` (`TURNSTILE_SECRET_KEY`).
 """
 
-from .ip import ConfigIp, ip_real
+from .ip import ConfigIp, ip_real, ip_visitante
 from .limitador import LimitadorIntentos, LimitesLogin, ResultadoIntento, limites_desde_entorno
 from .turnstile import TurnstileNoDisponible, VerificadorTurnstile
 
@@ -16,5 +16,6 @@ __all__ = [
     "VerificadorTurnstile",
     "ConfigIp",
     "ip_real",
+    "ip_visitante",
     "limites_desde_entorno",
 ]

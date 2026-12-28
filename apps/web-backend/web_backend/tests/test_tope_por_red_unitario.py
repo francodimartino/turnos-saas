@@ -122,3 +122,13 @@ async def test_otro_buzon_no_comparte_el_cupo_y_el_email_de_la_ficha_no_cambia()
     assert resultados == [(201, None), (201, None)]
     emails = {e for (_, e) in pool.conn.acceso.fichas}
     assert emails == {"ana.perez@gmail.com", "beto@gmail.com"}  # el email que cargó la persona se conserva
+
+
+async def test_turnstile_recibe_la_ip_real_del_visitante_y_no_la_clave_agrupada_del_tope():
+    app, _ = app_de_prueba()
+    cliente = http(app)
+    ip = "2001:db8:1:2::abcd"
+    assert (await _pedir(cliente, ip=ip)).status_code == 202
+    assert (await _denunciar(cliente, "sol", ip=ip)).status_code == 202
+    ips = [consulta[1] for consulta in app.state.turnstile.consultas]
+    assert ips == [ip, ip]  # la dirección completa, no `2001:db8:1:2::`
