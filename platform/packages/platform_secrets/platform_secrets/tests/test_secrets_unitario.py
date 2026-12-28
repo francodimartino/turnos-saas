@@ -179,3 +179,22 @@ async def test_un_error_permanente_de_la_base_no_se_marca_como_transitorio():
     with pytest.raises(ErrorSecretos) as exc:
         await crear_almacen(ConexionFalsa(error=error)).obtener(uuid.uuid4())
     assert not isinstance(exc.value, ErrorSecretosTransitorio)
+
+
+async def test_obtener_secreto_webhook_usa_su_propia_funcion_y_devuelve_secreto_opaco():
+    conn = ConexionFalsa(resultado=VALOR)
+    integracion = uuid.uuid4()
+    secreto = await crear_almacen(conn).obtener_secreto_webhook(integracion)
+    assert isinstance(secreto, Secreto) and secreto.revelar() == VALOR and VALOR not in repr(secreto)
+    assert conn.llamadas == [("select public.get_integration_webhook_secret($1)", (integracion,))]
+
+
+async def test_obtener_secreto_webhook_sin_secreto_devuelve_none():
+    assert await crear_almacen(ConexionFalsa(resultado=None)).obtener_secreto_webhook(uuid.uuid4()) is None
+
+
+async def test_obtener_secreto_webhook_traduce_el_permiso_denegado_sin_valores():
+    conn = ConexionFalsa(error=asyncpg.InsufficientPrivilegeError("permission denied"))
+    with pytest.raises(AccesoSecretoDenegado) as info:
+        await crear_almacen(conn).obtener_secreto_webhook(uuid.uuid4())
+    assert info.value.__cause__ is None

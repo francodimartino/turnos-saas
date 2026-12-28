@@ -41,20 +41,26 @@ def _fila(**cambios):
         "fin": inicio + MEDIA_HORA,
         "pending_expires_at": None,
         "cambio_pendiente": False,
+        "movimientos_cliente": 0,
     }
     base.update(cambios)
     return base
 
 
 class ConnFalsa:
-    def __init__(self, fila=None) -> None:
+    def __init__(self, fila=None, movimientos_del_cliente=0) -> None:
         self.fila = fila
+        self.movimientos_del_cliente = movimientos_del_cliente
         self.hechas: list[str] = []
 
     async def fetchrow(self, sql, *args):
         assert sql == mover.SQL_TURNO_PARA_MOVER
         assert args == (TENANT, RESERVA, CLIENTE, AHORA)
         return self.fila
+
+    async def fetchval(self, sql, *args):
+        assert sql == cambios.SQL_MOVIMIENTOS_DEL_CLIENTE
+        return self.movimientos_del_cliente
 
     async def execute(self, sql, *args):
         self.hechas.append(sql)
@@ -221,6 +227,30 @@ def test_un_confirmado_nunca_vence_y_un_pendiente_sin_vencimiento_tampoco():
 
 
 # --- horarios_para_mover ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fila", "del_cliente", "motivo"),
+    [
+        (_fila(movimientos_cliente=cambios.MAX_MOVIMIENTOS_POR_TURNO), 0, "turno"),
+        (_fila(), cambios.MAX_MOVIMIENTOS_POR_CLIENTE, "cliente"),
+    ],
+)
+async def test_con_el_tope_agotado_no_se_ofrece_ningun_horario_ni_se_pide_la_agenda(dominio, fila, del_cliente, motivo):
+    dominio.huecos = [Ventana(fila["inicio"] + timedelta(hours=1), fila["fin"] + timedelta(hours=1))]
+    conn = ConnFalsa(fila, movimientos_del_cliente=del_cliente)
+    with pytest.raises(cambios.TopeDeMovimientos) as visto:
+        await _pedir_horarios(conn)
+    assert visto.value.motivo == motivo
+    assert dominio.pedidos_huecos == [] and conn.hechas == []  # no consulta la agenda ni toma locks al solo ofrecer
+
+
+async def test_un_movimiento_menos_que_el_tope_sigue_ofreciendo_horarios(dominio):
+    fila = _fila(movimientos_cliente=cambios.MAX_MOVIMIENTOS_POR_TURNO - 1)
+    otro = Ventana(fila["inicio"] + timedelta(hours=1), fila["fin"] + timedelta(hours=1))
+    dominio.huecos = [otro]
+    conn = ConnFalsa(fila, movimientos_del_cliente=cambios.MAX_MOVIMIENTOS_POR_CLIENTE - 1)
+    assert await _pedir_horarios(conn) == [otro]
 
 
 async def test_los_horarios_salen_de_la_agenda_del_turno_sin_contarlo_y_sin_ofrecer_su_horario_actual(dominio):

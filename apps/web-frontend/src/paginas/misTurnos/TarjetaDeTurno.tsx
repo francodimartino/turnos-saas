@@ -14,6 +14,8 @@ interface Props {
   ocupado: boolean;
   /** Error del último intento sobre este turno. */
   mensaje: string | null;
+  /** El error no se arregla reintentando ni con otro horario (fuera de plazo, tope de cambios): el panel de mover solo se cierra. */
+  sinSalida: boolean;
   onAbrir: (tipo: "cancelar" | "mover") => void;
   onCerrar: () => void;
   onConfirmarCancelar: () => void;
@@ -29,7 +31,7 @@ function texto(iso: string, zona: string): string {
 }
 
 /** Un turno propio: cuándo es, con quién, en qué estado está y qué se puede hacer (mover y cancelar). */
-export function TarjetaDeTurno({ slug, turno, zona, panel, ocupado, mensaje, onAbrir, onCerrar, onConfirmarCancelar, onElegirHorario, onConfirmarMover, onSesionVencida, onActualizar }: Props) {
+export function TarjetaDeTurno({ slug, turno, zona, panel, ocupado, mensaje, sinSalida, onAbrir, onCerrar, onConfirmarCancelar, onElegirHorario, onConfirmarMover, onSesionVencida, onActualizar }: Props) {
   const cambioPendiente = turno.inicio_propuesto !== null;
   const aprobacionPendiente = turno.estado === "pending";
   const vence = turno.cambio_vence_en === null ? null : texto(turno.cambio_vence_en, zona);
@@ -105,6 +107,7 @@ export function TarjetaDeTurno({ slug, turno, zona, panel, ocupado, mensaje, onA
             onElegir={onElegirHorario}
             ocupado={ocupado}
             mensaje={mensaje}
+            sinSalida={sinSalida}
             onConfirmar={onConfirmarMover}
             onCerrar={onCerrar}
             onSesionVencida={onSesionVencida}

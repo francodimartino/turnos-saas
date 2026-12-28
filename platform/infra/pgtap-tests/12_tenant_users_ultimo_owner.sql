@@ -1,6 +1,6 @@
 -- Invariante del último owner activo de un tenant (§2.9).
 begin;
-select plan(12);
+select plan(15);
 
 insert into public.tenants (id, name, slug) values
   ('00000000-0000-0000-0000-0000000000a1', 'A', 'owner-a'),
@@ -70,6 +70,26 @@ select lives_ok(
 select ok(
   (select auth_user_id is null from public.tenant_users where id = '00000000-0000-0000-0000-0000000000b1'),
   'la fila de tenant_users sobrevive con auth_user_id null');
+
+-- el último owner se cuenta por negocio: la misma cuenta, owner en dos negocios, no se cubre a sí misma
+-- (ya quedó sin vincular b1 arriba: se usa una cuenta nueva)
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000c2');
+insert into public.tenants (id, name, slug) values
+  ('00000000-0000-0000-0000-0000000000a3', 'C', 'owner-c'),
+  ('00000000-0000-0000-0000-0000000000a4', 'D', 'owner-d');
+select lives_ok(
+  $$insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner) values
+      ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000a3',
+       '00000000-0000-0000-0000-0000000000c2', true),
+      ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000a4',
+       '00000000-0000-0000-0000-0000000000c2', true)$$,
+  'la misma cuenta puede ser owner de dos negocios');
+select throws_ok(
+  $$update public.tenant_users set is_owner = false where id = '00000000-0000-0000-0000-0000000000d1'$$,
+  '23514', null, 'ser owner en otro negocio no cuenta: es el último owner de este negocio');
+select throws_ok(
+  $$delete from public.tenant_users where id = '00000000-0000-0000-0000-0000000000d2'$$,
+  '23514', null, 'tampoco se puede borrar al último owner del otro negocio');
 
 select * from finish();
 rollback;

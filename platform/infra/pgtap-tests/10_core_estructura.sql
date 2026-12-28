@@ -1,6 +1,6 @@
 -- Migración de plataforma 1: estructura, roles de login, checks y datos semilla.
 begin;
-select plan(32);
+select plan(42);
 
 select has_table('public', t, 'existe la tabla ' || t)
 from unnest(array['tenants', 'tenant_users', 'permissions', 'tenant_user_permissions',
@@ -77,10 +77,54 @@ select lives_ok(
 insert into public.tenant_users (id, tenant_id, auth_user_id) values
   ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000a1',
    '00000000-0000-0000-0000-0000000000c1');
+-- la misma cuenta puede ser staff de varios negocios (decisión 2026-12-27; reemplaza §2.7) ...
+select lives_ok(
+  $$insert into public.tenant_users (tenant_id, auth_user_id)
+    values ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000c1')$$,
+  'la misma cuenta se puede agregar a otro negocio');
+-- ... pero una sola vez por negocio
 select throws_ok(
   $$insert into public.tenant_users (tenant_id, auth_user_id)
     values ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000c1')$$,
-  '23505', null, 'auth_user_id es único: una persona, un solo tenant (§2.7)');
+  '23505', null, 'unique (tenant_id, auth_user_id): la misma cuenta no se repite en un negocio');
+select ok(
+  not exists (
+    select 1 from pg_constraint c
+    where c.conrelid = 'public.tenant_users'::regclass and c.contype = 'u'
+      and (select array_agg(a.attname::text) from pg_attribute a
+            where a.attrelid = c.conrelid and a.attnum = any (c.conkey)) = array['auth_user_id']),
+  'ya no hay unique sobre auth_user_id solo');
+select ok(
+  exists (
+    select 1 from pg_constraint c
+    where c.conrelid = 'public.tenant_users'::regclass and c.contype = 'u'
+      and (select array_agg(a.attname::text order by a.attname) from pg_attribute a
+            where a.attrelid = c.conrelid and a.attnum = any (c.conkey)) = array['auth_user_id', 'tenant_id']),
+  'tenant_users tiene unique (tenant_id, auth_user_id)');
+select ok(
+  exists (
+    select 1 from pg_index i
+     where i.indrelid = 'public.tenant_users'::regclass
+       and (select array_agg(a.attname::text) from pg_attribute a
+             where a.attrelid = i.indrelid and a.attnum = any (i.indkey)) = array['auth_user_id']),
+  'hay un índice por auth_user_id para buscar las pertenencias de una cuenta');
+
+-- display_name y aceptada_at
+select col_is_null('public', 'tenant_users', 'display_name', 'tenant_users.display_name admite null');
+select col_is_null('public', 'tenant_users', 'aceptada_at', 'tenant_users.aceptada_at admite null');
+select throws_ok(
+  $$update public.tenant_users set display_name = '' where id = '00000000-0000-0000-0000-0000000000b2'$$,
+  '23514', null, 'display_name no puede ser vacío');
+select throws_ok(
+  $$update public.tenant_users set display_name = repeat('x', 121) where id = '00000000-0000-0000-0000-0000000000b2'$$,
+  '23514', null, 'display_name no puede superar 120 caracteres');
+select throws_ok(
+  $$update public.tenant_users set display_name = E'Ana\nPérez' where id = '00000000-0000-0000-0000-0000000000b2'$$,
+  '23514', null, 'display_name no admite caracteres de control');
+select lives_ok(
+  $$update public.tenant_users set display_name = 'Ana Pérez', aceptada_at = now()
+    where id = '00000000-0000-0000-0000-0000000000b2'$$,
+  'display_name válido y aceptada_at se pueden guardar');
 
 select ok(
   exists (

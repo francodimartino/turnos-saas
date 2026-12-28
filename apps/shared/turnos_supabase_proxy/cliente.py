@@ -305,20 +305,28 @@ class ClienteSupabaseAuth:
 
     async def aceptar_invitacion(self, token_hash: str, password: str) -> TokensSesion:
         """Canjea el `token_hash` del mail de invitación por una sesión y define la contraseña."""
+        tokens = await self.canjear_invitacion(token_hash)
+        await self.definir_contrasena_inicial(tokens.access_token, password)
+        return tokens
+
+    async def canjear_invitacion(self, token_hash: str) -> TokensSesion:
+        """Canjea el `token_hash` por una sesión. Supabase lo consume acá: el enlace no sirve una segunda vez."""
         r = await self._llamar("POST", "/verify", json={"type": "invite", "token_hash": token_hash})
         if 400 <= r.status_code < 500:
             raise InvitacionInvalida()
         if r.status_code != 200:
             raise AuthNoDisponible()
-        tokens = _sesion(r)
-        r = await self._llamar("PUT", "/user", json={"password": password}, access_token=tokens.access_token)
+        return _sesion(r)
+
+    async def definir_contrasena_inicial(self, access_token: str, password: str) -> None:
+        """Define la contraseña de una cuenta recién invitada con la sesión que dio `canjear_invitacion`."""
+        r = await self._llamar("PUT", "/user", json={"password": password}, access_token=access_token)
         if r.status_code == 422 or (r.status_code == 400 and re.search("password", _codigo_error(r))):
             raise ContrasenaDebil()
         if r.status_code in (400, 401, 403):
             raise InvitacionInvalida()
         if r.status_code != 200:
             raise AuthNoDisponible()
-        return tokens
 
     async def email_de_la_cuenta(self, access_token: str) -> str:
         """El email de acceso del dueño del token (`GET /user`). Cualquier duda lanza."""
