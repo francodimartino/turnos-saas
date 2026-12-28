@@ -10,10 +10,10 @@ un ex owner degradado a staff): en esa rama se consultan los factores verificado
     `/auth/mfa/verificar` y repite la acción. La dependencia es `reautenticar`.
   - Staff `aal1` con un factor TOTP verificado: igual que el anterior, 403 `reautenticacion_requerida` aunque mande la
     contraseña correcta (verifica un código y reintenta). Si no se puede consultar los factores, se rechaza igual.
-  - Staff `aal1` sin ningún factor verificado: su contraseña actual, que se comprueba contra Supabase Auth con el mismo tope de
-    intentos FALLIDOS que el login (`Config.login_limites.por_email` en la ventana de `ventana_seg`); agotado, 429
-    `demasiados_intentos`. La función es `confirmar_contrasena_actual`, que cada endpoint llama con la contraseña que
-    recibió en su cuerpo.
+  - Staff `aal1` sin ningún factor verificado: su contraseña actual, que se comprueba contra Supabase Auth con el
+    mismo tope de intentos FALLIDOS que el login (`Config.login_limites.por_email` en la ventana de `ventana_seg`);
+    agotado, 429 `demasiados_intentos`. La función es `confirmar_contrasena_actual`, que cada endpoint llama con la
+    contraseña que recibió en su cuerpo.
 
 Los dos helpers son los que reutiliza cualquier acción de la cuenta: nunca toman el usuario del cuerpo del pedido, sino
 de la sesión viva.
@@ -99,9 +99,10 @@ def reautenticar_accion_irreversible(permiso: Permiso):  # noqa: ANN201
     """Dependencia de un acto irreversible que exige `permiso` (anonimizar un cliente).
 
     Quien es owner o `aal2` pasa por el TOTP reciente, decidido con los claims. Un staff `aal1` con un factor TOTP
-    verificado también lo necesita (403 `reautenticacion_requerida`, sin mirar la contraseña); si la consulta de factores
-    falla, se rechaza igual. Solo el staff `aal1` sin ningún factor confirma con su contraseña actual, en el cuerpo `{"contrasena_actual": ...}`: sin ella, 403
-    `reautenticacion_requerida`; incorrecta, 400 `contrasena_actual_incorrecta` (con el tope de intentos de siempre).
+    verificado también lo necesita (403 `reautenticacion_requerida`, sin mirar la contraseña); si la consulta de
+    factores falla, se rechaza igual. Solo el staff `aal1` sin ningún factor confirma con su contraseña actual, en el
+    cuerpo `{"contrasena_actual": ...}`: sin ella, 403 `reautenticacion_requerida`; incorrecta, 400
+    `contrasena_actual_incorrecta` (con el tope de intentos de siempre).
     Antes de pedir o mirar la contraseña se comprueba el permiso en una transacción corta, que se cierra antes de llamar
     a Supabase: quien no puede hacer la acción no gasta intentos y ninguna conexión espera a la red."""
 
