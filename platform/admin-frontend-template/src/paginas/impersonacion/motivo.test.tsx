@@ -58,7 +58,7 @@ describe("motivo antes de impersonar", () => {
     return instalarBackend({
       "GET /auth/sesion": [sesionDe({ aal: "aal2" })],
       [`GET /tenants/${ID}`]: [TENANT],
-      [`GET ${BASE}/bookings`]: [{ cuerpo: [] }],
+      [`POST ${BASE}/bookings`]: [{ cuerpo: [] }],
       ...extra,
     });
   }
@@ -97,8 +97,8 @@ describe("motivo antes de impersonar", () => {
     await usuario.click(campo);
     await usuario.paste("b".repeat(500));
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    await waitFor(() => expect(b.cuantas(`GET ${BASE}/bookings`)).toBe(1));
-    const q = new URL(b.llamadas.find((l) => l.clave === `GET ${BASE}/bookings`)!.url, "http://x").searchParams;
+    await waitFor(() => expect(b.cuantas(`POST ${BASE}/bookings`)).toBe(1));
+    const q = new URL(b.llamadas.find((l) => l.clave === `POST ${BASE}/bookings`)!.url, "http://x").searchParams;
     expect(q.get("motivo")).toBe("b".repeat(500));
   });
 
@@ -108,14 +108,14 @@ describe("motivo antes de impersonar", () => {
     montarEn(BASE);
     await usuario.type(await screen.findByLabelText("Motivo"), "Ticket #12 & más");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    await waitFor(() => expect(b.cuantas(`GET ${BASE}/bookings`)).toBe(1));
-    const llamada = b.llamadas.find((l) => l.clave === `GET ${BASE}/bookings`)!;
+    await waitFor(() => expect(b.cuantas(`POST ${BASE}/bookings`)).toBe(1));
+    const llamada = b.llamadas.find((l) => l.clave === `POST ${BASE}/bookings`)!;
     expect(new URL(llamada.url, "http://x").searchParams.get("motivo")).toBe("Ticket #12 & más");
   });
 
   it("si el backend responde 422 motivo_invalido vuelve a pedir el motivo con el mensaje", async () => {
     const b = backend({
-      [`GET ${BASE}/bookings`]: [
+      [`POST ${BASE}/bookings`]: [
         {
           status: 422,
           cuerpo: { detail: { codigo: "motivo_invalido", mensaje: "motivo: es obligatorio y no puede estar vacío" } },
@@ -133,7 +133,7 @@ describe("motivo antes de impersonar", () => {
 
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
     await screen.findByRole("navigation", { name: "Datos del tenant" });
-    expect(b.cuantas(`GET ${BASE}/bookings`)).toBe(2);
+    expect(b.cuantas(`POST ${BASE}/bookings`)).toBe(2);
   });
 
   it("un error de red al consultar se muestra como error de carga, no como motivo inválido", async () => {
@@ -163,7 +163,7 @@ describe("motivo antes de impersonar", () => {
   });
 
   it("se puede cambiar el motivo y las consultas siguientes usan el nuevo", async () => {
-    const b = backend({ [`GET ${BASE}/clientes`]: [{ cuerpo: [] }] });
+    const b = backend({ [`POST ${BASE}/clientes`]: [{ cuerpo: [] }] });
     const usuario = userEvent.setup();
     montarEn(BASE);
     await usuario.type(await screen.findByLabelText("Motivo"), "Primero");
@@ -175,8 +175,8 @@ describe("motivo antes de impersonar", () => {
     await usuario.type(campo, "Segundo");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
     await usuario.click(await screen.findByRole("button", { name: "Clientes" }));
-    await waitFor(() => expect(b.cuantas(`GET ${BASE}/clientes`)).toBe(1));
-    const llamada = b.llamadas.find((l) => l.clave === `GET ${BASE}/clientes`)!;
+    await waitFor(() => expect(b.cuantas(`POST ${BASE}/clientes`)).toBe(1));
+    const llamada = b.llamadas.find((l) => l.clave === `POST ${BASE}/clientes`)!;
     expect(new URL(llamada.url, "http://x").searchParams.get("motivo")).toBe("Segundo");
   });
 });
