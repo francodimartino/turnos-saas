@@ -33,7 +33,7 @@ class _PoolCaido:
 
 
 def _cookie(**kw):
-    return {"Cookie": f"dash_acceso={token(tenant_id=TENANT, is_owner=True, aal='aal2', **kw)}"}
+    return {"Cookie": f"dash_acceso={token(tenant_id=TENANT, is_owner=True, aal='aal2', totp_hace=0, **kw)}"}
 
 
 ERRORES = [

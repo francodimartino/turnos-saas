@@ -1,5 +1,7 @@
 import asyncio
+import io
 import json
+import os
 import re
 import time
 import uuid
@@ -7,6 +9,7 @@ from datetime import datetime, timezone
 
 import httpx
 import pytest
+from PIL import Image
 
 from turnos_almacenamiento import (
     AlmacenamientoNoDisponible,
@@ -15,14 +18,24 @@ from turnos_almacenamiento import (
     ClienteAlmacenamiento,
     ConfiguracionAlmacenamientoInvalida,
     ErrorAlmacenamiento,
+    LogoDemasiadoGrandeEnPixeles,
+    LogoInvalido,
+    LogoNoEntra,
     ObjetoNoEncontrado,
     TipoNoPermitido,
     ruta_logo,
 )
+from turnos_almacenamiento.testing import (
+    exif_con_gps,
+    imagen_jpg,
+    imagen_png,
+    imagen_webp,
+    png_que_declara,
+)
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 20
-JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 20
-WEBP = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 20
+PNG = imagen_png()
+JPG = imagen_jpg()
+WEBP = imagen_webp()
 SVG = b'<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"></svg>'
 TENANT = uuid.UUID("11111111-2222-3333-4444-555555555555")
 ID = "0123456789abcdef0123456789abcdef"
@@ -61,7 +74,10 @@ async def test_sube_el_formato_detectado_por_bytes_con_un_nombre_unico(bytes_, e
     assert subida.headers["content-type"] == mime
     assert subida.headers["authorization"] == f"Bearer {CLAVE}"
     assert "x-upsert" not in subida.headers  # nunca pisa un objeto existente
-    assert subida.content == bytes_
+    # Lo que se publica es la imagen re-codificada, no los bytes recibidos.
+    with Image.open(io.BytesIO(subida.content)) as publicada:
+        assert publicada.size == (8, 8)
+        assert publicada.format == {"png": "PNG", "jpg": "JPEG", "webp": "WEBP"}[ext]
 
 
 async def test_cada_subida_tiene_su_propio_nombre():
@@ -96,7 +112,9 @@ async def test_rechaza_mas_de_un_mega():
     with pytest.raises(ArchivoDemasiadoGrande):
         await c.subir(TENANT, PNG + b"\x00" * (1024 * 1024))
     assert reqs == []
-    await c.subir(TENANT, PNG + b"\x00" * (1024 * 1024 - len(PNG)))  # justo 1 MB
+    with pytest.raises(LogoInvalido):  # justo 1 MB entra en el tope, pero el relleno después de la imagen no
+        await c.subir(TENANT, PNG + b"\x00" * (1024 * 1024 - len(PNG)))
+    assert reqs == []
 
 
 @pytest.mark.parametrize(
@@ -513,3 +531,156 @@ async def test_cien_subidas_simultaneas_de_dos_negocios_nunca_repiten_nombre_ni_
     assert len(set(rutas)) == 100
     assert all(r.startswith(f"{TENANT}/" if i % 2 else f"{OTRO}/") for i, r in enumerate(rutas))
     assert len(reqs) == 100
+
+
+# --- Estructura y metadatos del logo (se re-codifica antes de publicar) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "contenido",
+    [png_que_declara(100_000, 100_000), png_que_declara(4097, 8), png_que_declara(8, 4097), imagen_png(4097, 1)],
+)
+async def test_rechaza_un_logo_que_declara_mas_de_4096_px_sin_decodificarlo(contenido):
+    reqs: list[httpx.Request] = []
+    with pytest.raises(LogoDemasiadoGrandeEnPixeles):
+        await _cliente(_ok(reqs)).subir(TENANT, contenido)
+    assert reqs == []
+
+
+async def test_el_borde_de_4096_px_se_acepta():
+    reqs: list[httpx.Request] = []
+    await _cliente(_ok(reqs)).subir(TENANT, imagen_png(4096, 1))
+    assert len(reqs) == 1
+
+
+@pytest.mark.parametrize("original", [PNG, JPG, WEBP], ids=["png", "jpg", "webp"])
+async def test_rechaza_datos_despues_del_fin_de_la_imagen(original):
+    reqs: list[httpx.Request] = []
+    for extra in (b"\x00", b"<script>alert(1)</script>", b"PK\x03\x04" + b"\x00" * 30):
+        with pytest.raises(LogoInvalido):
+            await _cliente(_ok(reqs)).subir(TENANT, original + extra)
+    assert reqs == []
+
+
+@pytest.mark.parametrize("original", [PNG, JPG, WEBP], ids=["png", "jpg", "webp"])
+async def test_rechaza_una_imagen_truncada_o_corrupta(original):
+    reqs: list[httpx.Request] = []
+    c = _cliente(_ok(reqs))
+    with pytest.raises(LogoInvalido):
+        await c.subir(TENANT, original[: len(original) // 2])
+    with pytest.raises(LogoInvalido):
+        await c.subir(TENANT, original[:20] + b"\xff" * 30 + original[50:])
+    assert reqs == []
+
+
+async def test_un_png_de_relleno_con_la_firma_correcta_no_se_publica():
+    with pytest.raises(LogoInvalido):
+        await _cliente(_ok([])).subir(TENANT, b"\x89PNG\r\n\x1a\n" + b"\x00" * 20)
+
+
+async def test_se_publica_sin_exif_ni_gps():
+    reqs: list[httpx.Request] = []
+    original = imagen_jpg(16, 8, exif=exif_con_gps())
+    assert b"Celular de prueba" in original  # la prueba parte de una foto que sí trae la ubicación
+    with Image.open(io.BytesIO(original)) as o:
+        assert o.getexif().get_ifd(0x8825)
+    await _cliente(_ok(reqs)).subir(TENANT, original)
+    publicado = reqs[0].content
+    assert b"Celular de prueba" not in publicado and b"Exif" not in publicado
+    with Image.open(io.BytesIO(publicado)) as p:
+        assert not p.getexif() and not p.getexif().get_ifd(0x8825)
+        assert p.size == (16, 8)
+
+
+async def test_se_descartan_los_textos_y_el_perfil_de_un_png():
+    from PIL import PngImagePlugin
+
+    info = PngImagePlugin.PngInfo()
+    info.add_text("Comment", "ubicacion secreta -34.6,-58.4")
+    salida = io.BytesIO()
+    Image.new("RGB", (8, 8), (1, 2, 3)).save(salida, format="PNG", pnginfo=info, icc_profile=b"perfil" * 10)
+    original = salida.getvalue()
+    assert b"ubicacion secreta" in original
+    reqs: list[httpx.Request] = []
+    await _cliente(_ok(reqs)).subir(TENANT, original)
+    assert b"ubicacion secreta" not in reqs[0].content and b"iCCP" not in reqs[0].content
+
+
+async def test_la_transparencia_de_un_png_se_conserva():
+    salida = io.BytesIO()
+    Image.new("RGBA", (8, 8), (255, 0, 0, 0)).save(salida, format="PNG")
+    reqs: list[httpx.Request] = []
+    await _cliente(_ok(reqs)).subir(TENANT, salida.getvalue())
+    with Image.open(io.BytesIO(reqs[0].content)) as p:
+        assert p.convert("RGBA").getpixel((0, 0))[3] == 0
+
+
+def _png_con_trns(modo: str, transparente) -> bytes:
+    salida = io.BytesIO()
+    base = Image.new(modo, (8, 8), (10, 20, 30) if modo == "RGB" else 77)
+    base.putpixel((0, 0), transparente)
+    base.save(salida, format="PNG", transparency=transparente)
+    return salida.getvalue()
+
+
+@pytest.mark.parametrize(("modo", "color"), [("RGB", (255, 255, 255)), ("L", 255)])
+async def test_la_transparencia_trns_de_un_png_rgb_o_gris_se_conserva(modo, color):
+    original = _png_con_trns(modo, color)
+    with Image.open(io.BytesIO(original)) as o:
+        assert "transparency" in o.info
+    reqs: list[httpx.Request] = []
+    await _cliente(_ok(reqs)).subir(TENANT, original)
+    with Image.open(io.BytesIO(reqs[0].content)) as p:
+        rgba = p.convert("RGBA")
+        assert rgba.getpixel((0, 0))[3] == 0  # el pixel transparente sigue transparente
+        assert rgba.getpixel((4, 4))[3] == 255
+
+
+def test_si_la_copia_crece_baja_la_calidad_hasta_que_entre_en_el_tope():
+    from turnos_almacenamiento.imagen import reencodificar_logo
+
+    ruido = Image.frombytes("RGB", (200, 200), os.urandom(200 * 200 * 3))
+    chico = io.BytesIO()
+    ruido.save(chico, format="JPEG", quality=40)
+    original = chico.getvalue()
+    assert len(reencodificar_logo(original, "jpg")) > len(original)  # a calidad 90 la copia es más grande
+    copia = reencodificar_logo(original, "jpg", len(original))
+    assert len(copia) <= len(original)
+    with Image.open(io.BytesIO(copia)) as p:
+        assert p.format == "JPEG"
+
+
+def test_si_ni_bajando_calidad_y_dimensiones_entra_se_rechaza_con_un_error_propio():
+    from turnos_almacenamiento.imagen import ImagenNoEntra, reencodificar_logo
+
+    with pytest.raises(ImagenNoEntra):
+        reencodificar_logo(imagen_png(), "png", 10)
+
+
+async def test_un_logo_que_no_entra_tras_reducirlo_no_dice_que_el_archivo_es_demasiado_grande(monkeypatch):
+    from turnos_almacenamiento import cliente as modulo
+    from turnos_almacenamiento.imagen import ImagenNoEntra
+
+    def no_entra(contenido, formato, max_bytes=None):
+        assert max_bytes == modulo.TAMANO_MAXIMO_BYTES  # el tope se aplica a la copia dentro del reductor
+        raise ImagenNoEntra
+
+    monkeypatch.setattr(modulo, "reencodificar_logo", no_entra)
+    reqs: list[httpx.Request] = []
+    with pytest.raises(LogoNoEntra) as e:
+        await _cliente(_ok(reqs)).subir(TENANT, PNG)
+    assert not isinstance(e.value, ArchivoDemasiadoGrande) and "1 MB" not in str(e.value)
+    assert reqs == []
+
+
+async def test_un_png_gris_de_16_bits_se_escala_a_8_bits_y_no_queda_casi_blanco():
+    gris = Image.new("I;16", (8, 8), 30000)  # ~46 % de gris: a 8 bits, 117
+    gris.putpixel((7, 7), 0)
+    salida = io.BytesIO()
+    gris.save(salida, format="PNG")
+    reqs: list[httpx.Request] = []
+    await _cliente(_ok(reqs)).subir(TENANT, salida.getvalue())
+    with Image.open(io.BytesIO(reqs[0].content)) as p:
+        rgb = p.convert("RGB")
+        assert rgb.getpixel((0, 0)) == (117, 117, 117)
+        assert rgb.getpixel((7, 7)) == (0, 0, 0)

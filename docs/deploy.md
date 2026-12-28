@@ -557,9 +557,11 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 **Frontends (Vercel)**
 
 - [ ] Los tres frontends se publicaron **antes** de desplegar los backends (ver "Frontends (Vercel)": el backend de producción exige la `action` y el hostname del widget).
-- [ ] Headers verificados con curl sobre el dominio real: `curl -sI https://app.<dominio>/` y
-  `curl -sI https://admin.<dominio>/` traen `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y
-  `Content-Security-Policy`.
+- [ ] Headers verificados en vivo con curl sobre el dominio real de los tres frontends: `curl -sI https://app.<dominio>/`,
+  `curl -sI https://admin.<dominio>/` y `curl -sI https://<dominio-de-la-web>/` traen `Strict-Transport-Security`
+  (`max-age=31536000; includeSubDomains`), `X-Content-Type-Options: nosniff`, `X-Frame-Options`, `Referrer-Policy` y
+  `Content-Security-Policy` con `base-uri 'none'`, `object-src 'none'` y `frame-ancestors 'none'`. Los headers viven solo
+  en cada `vercel.json`: si un frontend se publica en otro hosting, hay que trasladarlos allí y repetir la comprobación.
 - [ ] La CSP del dashboard-frontend (`apps/dashboard-frontend/vercel.json`) trae `img-src 'self' data: blob:` más el host
   del proyecto de Supabase (`https://<proyecto>.supabase.co`): `blob:` permite la vista previa del logo antes de subirlo y
   el host es de donde el bucket público `logos` sirve el logo guardado. Comprobarlo con `curl -sI https://app.<dominio>/` y,
@@ -595,6 +597,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 - `.github/workflows/auditoria-dependencias.yml` audita los locks de Python (`pip-audit`) y los de npm (`npm audit`) en cada PR y una vez por semana. Bloquean las vulnerabilidades altas y críticas (en Python, todas) que no tengan una excepción vigente en `.github/auditoria-excepciones.json`.
 - Cada excepción exige `id`, `motivo` y `vence` (YYYY-MM-DD, hasta 90 días adelante). Al vencer, el job falla: se sube la versión afectada (lo preferible), o se renueva con el motivo actualizado, o se quita.
+- Excepción vigente: CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) de Pillow, sin arreglo publicado, que afecta solo a `PIL.ImageMath`. El repo usa solo `Image` e `ImageOps` para el logo y `tests/test_pillow_sin_imagemath.py` falla si algún código importa `ImageMath`. Vence el 2027-03-15: al renovarla, se revisa antes si Pillow ya publicó el arreglo.
 - `.github/workflows/scorecard.yml` corre OpenSSF Scorecard cada semana; el informe queda como artefacto de la corrida (se ve en Actions).
 - Instalación sin scripts: los frontends usan `npm ci --ignore-scripts`. Los únicos paquetes con script de instalación en los lockfiles son `esbuild` (trae su binario como paquete opcional por plataforma; el script solo lo valida) y `fsevents` (solo macOS, no se instala en Linux). Con la opción, lint, typecheck, tests y build de los tres frontends pasan; `tests/test_auditoria_dependencias.py` falla si aparece otro paquete con script de instalación sin revisar.
 - Cuarentena de versiones: `cooldown` de 7 días en `dependabot.yml` (las actualizaciones de seguridad no esperan) y `min-release-age=7` en el `.npmrc` de cada frontend (npm 11.10 o superior; las anteriores lo ignoran).

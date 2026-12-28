@@ -92,7 +92,7 @@ async def test_vistas_de_impersonacion_devuelven_las_mismas_claves_tipos_y_nulos
     }
     async with http(app) as c:
         for nombre, ruta in pedidos.items():
-            r = await c.get(ruta, headers=bearer())
+            r = await c.post(ruta, headers=bearer())
             assert r.status_code == 200, (nombre, r.text)
             assert r.json() == ESPERADO[nombre], nombre
 

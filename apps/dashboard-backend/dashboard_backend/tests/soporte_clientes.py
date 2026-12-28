@@ -189,7 +189,7 @@ def evento_no_limpiado(event_id="evt-1", motivo="token_vencido"):
     return EventoNoLimpiado(uuid.uuid4(), event_id, motivo)
 
 
-def app_clientes(*, servicio=None, fabrica=None, pool=None):
+def app_clientes(*, servicio=None, fabrica=None, pool=None, supabase=None):
     """App con el pool falso (o el real, si se pasa `pool`). Devuelve `(app, conn, calendario)`.
 
     `servicio` es una función `conn -> calendario simulado`; sin él (ni `fabrica`) se usa la fábrica por defecto
@@ -206,7 +206,7 @@ def app_clientes(*, servicio=None, fabrica=None, pool=None):
         config_prueba(),
         verificador=VerificadorJWT(algoritmos=["HS256"], audiencia=AUD, secreto=SECRETO),
         pool=pool,
-        cliente_auth=SupabaseSimulado().cliente(),
+        cliente_auth=(supabase or SupabaseSimulado()).cliente(),
         configurar_observabilidad=False,
         fabrica_calendario=fabrica,
     )

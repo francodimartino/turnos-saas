@@ -82,7 +82,7 @@ def test_el_error_no_repite_el_valor_recibido():
 async def test_sin_motivo_valido_422_de_dominio_sin_auditar_ni_leer(escenario, vista, params):
     app, eventos = escenario
     async with http(app) as c:
-        r = await c.get(_url(vista), params=params, headers=bearer())
+        r = await c.post(_url(vista), params=params, headers=bearer())
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["codigo"] == "motivo_invalido"
     assert eventos == []
@@ -92,7 +92,7 @@ async def test_el_error_de_motivo_no_devuelve_lo_que_se_mando(escenario):
     app, eventos = escenario
     largo = "ñ" * (MOTIVO_MAXIMO + 1)
     async with http(app) as c:
-        r = await c.get(_url("servicios"), params={"motivo": largo}, headers=bearer())
+        r = await c.post(_url("servicios"), params={"motivo": largo}, headers=bearer())
     assert r.status_code == 422 and largo not in r.text
 
 
@@ -100,7 +100,7 @@ async def test_el_error_de_motivo_no_devuelve_lo_que_se_mando(escenario):
 async def test_con_motivo_queda_en_el_audit_antes_de_leer_recortado(escenario, vista):
     app, eventos = escenario
     async with http(app) as c:
-        r = await c.get(_url(vista), params={"motivo": "  ticket de soporte  "}, headers=bearer())
+        r = await c.post(_url(vista), params={"motivo": "  ticket de soporte  "}, headers=bearer())
     assert r.status_code in (200, 404), r.text
     assert eventos[0][0] == "audit" and eventos[0][1] == "impersonate_view"
     assert eventos[0][2]["motivo"] == "ticket de soporte"
@@ -110,7 +110,7 @@ async def test_con_motivo_queda_en_el_audit_antes_de_leer_recortado(escenario, v
 async def test_motivo_en_el_largo_maximo_pasa(escenario):
     app, eventos = escenario
     async with http(app) as c:
-        r = await c.get(_url("servicios"), params={"motivo": "a" * MOTIVO_MAXIMO}, headers=bearer())
+        r = await c.post(_url("servicios"), params={"motivo": "a" * MOTIVO_MAXIMO}, headers=bearer())
     assert r.status_code == 200
     assert eventos[0][2]["motivo"] == "a" * MOTIVO_MAXIMO
 
@@ -118,7 +118,7 @@ async def test_motivo_en_el_largo_maximo_pasa(escenario):
 async def test_motivo_repetido_usa_uno_solo_y_audita_una_vez(escenario):
     app, eventos = escenario
     async with http(app) as c:
-        r = await c.get(f"{_url('servicios')}?motivo=primero&motivo=segundo", headers=bearer())
+        r = await c.post(f"{_url('servicios')}?motivo=primero&motivo=segundo", headers=bearer())
     assert r.status_code == 200
     audits = [e for e in eventos if e[0] == "audit"]
     assert len(audits) == 1 and audits[0][2]["motivo"] in ("primero", "segundo")
@@ -128,7 +128,7 @@ async def test_con_otro_negocio_inexistente_responde_404_de_dominio_sin_audit(es
     app, eventos = escenario
     app.state.obtener_pool().conn.fetchval = _sin_tenant
     async with http(app) as c:
-        r = await c.get(_url("servicios"), params={"motivo": "soporte"}, headers=bearer())
+        r = await c.post(_url("servicios"), params={"motivo": "soporte"}, headers=bearer())
     assert r.status_code == 404 and r.json()["detail"]["codigo"] == "tenant_no_encontrado"
     assert eventos == []
 
@@ -140,7 +140,7 @@ async def _sin_tenant(sql, *args):
 async def test_sin_aal2_no_se_llega_al_motivo_ni_al_audit(escenario):
     app, eventos = escenario
     async with http(app) as c:
-        r = await c.get(_url("servicios"), params={"motivo": "soporte"}, headers=bearer(aal="aal1"))
+        r = await c.post(_url("servicios"), params={"motivo": "soporte"}, headers=bearer(aal="aal1"))
     assert r.status_code == 403
     assert eventos == []
 
@@ -151,7 +151,7 @@ async def test_pedidos_simultaneos_con_y_sin_motivo_auditan_solo_los_que_traen_m
     async def pedir(i):
         params = {"motivo": f"consulta {i}"} if i % 2 == 0 else {}
         async with http(app) as c:
-            return await c.get(_url("servicios"), params=params, headers=bearer())
+            return await c.post(_url("servicios"), params=params, headers=bearer())
 
     respuestas = await asyncio.gather(*(pedir(i) for i in range(20)))
     assert [r.status_code for r in respuestas] == [200 if i % 2 == 0 else 422 for i in range(20)]
@@ -167,6 +167,6 @@ async def test_si_falla_la_base_al_auditar_no_se_lee_y_la_respuesta_no_es_un_500
 
     monkeypatch.setattr(rutas_impersonacion, "registrar", registrar_que_falla)
     async with http(app) as c:
-        r = await c.get(_url("servicios"), params={"motivo": "soporte"}, headers=bearer())
+        r = await c.post(_url("servicios"), params={"motivo": "soporte"}, headers=bearer())
     assert r.status_code == 503 and "detalle interno" not in r.text
     assert eventos == []

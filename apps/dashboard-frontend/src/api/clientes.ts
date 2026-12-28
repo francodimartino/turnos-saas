@@ -31,8 +31,12 @@ export const detalleCliente = (id: string) => solicitar<Cliente>(`/clientes/${en
 export const crearCliente = (d: DatosCliente) => crearConClave<Cliente>("/clientes", d);
 export const modificarCliente = (id: string, d: Partial<DatosCliente>) =>
   solicitar<Cliente>(`/clientes/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo: d });
-export const anonimizarCliente = (id: string) =>
-  solicitar<ResultadoAnonimizar>(`/clientes/${encodeURIComponent(id)}/anonimizar`, { metodo: "POST" });
+/** `contrasenaActual`: la confirma quien no tiene segundo factor (con TOTP, el código se pide aparte). */
+export const anonimizarCliente = (id: string, contrasenaActual?: string) =>
+  solicitar<ResultadoAnonimizar>(`/clientes/${encodeURIComponent(id)}/anonimizar`, {
+    metodo: "POST",
+    ...(contrasenaActual === undefined ? {} : { cuerpo: { contrasena_actual: contrasenaActual } }),
+  });
 /** La ficha `id` queda; `absorberId` se mueve a ella y se anonimiza (irreversible). */
 export const unirClientes = (id: string, absorberId: string) =>
   solicitar<ResultadoUnion>(`/clientes/${encodeURIComponent(id)}/unir`, {

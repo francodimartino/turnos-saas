@@ -12,6 +12,12 @@ podría auto-promoverse); el chequeo es de owner vivo, en la misma transacción 
 desactivar o reactivar a un owner. Un staff desactivado pierde el acceso en su próximo request (el estado se lee en
 vivo) y la baja nunca borra la fila: `dashboard_service` no tiene DELETE sobre `tenant_users` (§3.2).
 
+Escalada con TOTP reciente (§3.6): invitar, cambiar permisos, dar o quitar `is_owner` y desactivar a un owner exigen
+un código TOTP verificado hace poco (403 `reautenticacion_requerida`), además de `aal2`: un panel abierto en una PC
+compartida no alcanza para escalar. Invitar, permisos y owners lo deciden con la dependencia `totp_reciente`, solo con
+los claims y antes de tocar la base; desactivar a un owner lo decide dentro de su transacción, cuando ve que el
+objetivo es owner, y al fallar la deshace.
+
 El último owner activo lo protege un trigger de la base; acá solo se traduce su rechazo a 409 `ultimo_owner`.
 Si el cambio dejaría al local sin destinatario de avisos por email, la base lo rechaza y acá es 409
 `sin_destinatario_de_avisos`.
@@ -71,6 +77,7 @@ from dashboard_backend.dependencias import (
 )
 from dashboard_backend.esquemas_staff import Invitacion, OwnerCuerpo, PermisosCuerpo
 from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_repetida
+from dashboard_backend.reautenticacion import exigir_totp_de_la_identidad, requiere_totp, totp_reciente
 from dashboard_backend.respuestas_staff import (
     EstadoStaffOut,
     InvitacionOut,
@@ -126,7 +133,7 @@ async def listar(tx: GestionaPersonal) -> Any:
     return await staff.listar_staff(tx.conn, tx.sesion)
 
 
-@router.post("/staff/invitaciones", response_model=InvitacionOut)
+@router.post("/staff/invitaciones", response_model=InvitacionOut, dependencies=[Depends(totp_reciente)])
 async def invitar(
     datos: Invitacion,
     request: Request,
@@ -246,7 +253,7 @@ def _evento_del_cambio(tx: Transaccion, staff_id: uuid.UUID) -> Any:
     return al_cambiar
 
 
-@router.put("/staff/{staff_id}/permisos", response_model=PermisosStaffOut)
+@router.put("/staff/{staff_id}/permisos", response_model=PermisosStaffOut, dependencies=[Depends(totp_reciente)])
 async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, tx: SoloOwner) -> Any:
     try:
         return await staff.cambiar_permisos(
@@ -260,7 +267,7 @@ async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, tx: SoloO
         raise error_http(409, "sin_destinatario_de_avisos", _MENSAJE_SIN_DESTINATARIO) from None
 
 
-@router.put("/staff/{staff_id}/owner", response_model=EstadoStaffOut)
+@router.put("/staff/{staff_id}/owner", response_model=EstadoStaffOut, dependencies=[Depends(totp_reciente)])
 async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, tx: SoloOwner) -> Any:
     try:
         return await staff.cambiar_owner(tx.conn, tx.sesion, staff_id, datos.is_owner, _evento_del_cambio(tx, staff_id))
@@ -274,9 +281,15 @@ async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, tx: SoloOwner) 
         raise error_http(409, "sin_destinatario_de_avisos", _MENSAJE_SIN_DESTINATARIO) from None
 
 
-async def _cambiar_activo(tx: Transaccion, staff_id: uuid.UUID, activo: bool) -> Any:
+async def _cambiar_activo(request: Request, tx: Transaccion, staff_id: uuid.UUID, activo: bool) -> Any:
+    def exigir_totp() -> None:
+        # Dar de baja a un owner es una escalada: pide un código reciente aunque la sesión sea `aal2` de hace horas.
+        exigir_totp_de_la_identidad(request, tx.sesion.identidad, requiere=requiere_totp(tx.sesion))
+
     try:
-        return await staff.cambiar_activo(tx.conn, tx.sesion, staff_id, activo, _evento_del_cambio(tx, staff_id))
+        return await staff.cambiar_activo(
+            tx.conn, tx.sesion, staff_id, activo, _evento_del_cambio(tx, staff_id), exigir_totp
+        )
     except ErrorStaffInexistente:
         raise no_encontrado("La persona del equipo") from None
     except ErrorAuth as e:
@@ -288,10 +301,10 @@ async def _cambiar_activo(tx: Transaccion, staff_id: uuid.UUID, activo: bool) ->
 
 
 @router.post("/staff/{staff_id}/desactivar", response_model=EstadoStaffOut)
-async def desactivar(staff_id: uuid.UUID, tx: GestionaPersonal) -> Any:
-    return await _cambiar_activo(tx, staff_id, False)
+async def desactivar(staff_id: uuid.UUID, request: Request, tx: GestionaPersonal) -> Any:
+    return await _cambiar_activo(request, tx, staff_id, False)
 
 
 @router.post("/staff/{staff_id}/reactivar", response_model=EstadoStaffOut)
-async def reactivar(staff_id: uuid.UUID, tx: GestionaPersonal) -> Any:
-    return await _cambiar_activo(tx, staff_id, True)
+async def reactivar(staff_id: uuid.UUID, request: Request, tx: GestionaPersonal) -> Any:
+    return await _cambiar_activo(request, tx, staff_id, True)

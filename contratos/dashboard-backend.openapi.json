@@ -935,6 +935,21 @@
         "title": "ConfirmarCambioEmailOut",
         "type": "object"
       },
+      "ContrasenaActualIn": {
+        "properties": {
+          "contrasena_actual": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Contrasena Actual",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contrasena_actual"
+        ],
+        "title": "ContrasenaActualIn",
+        "type": "object"
+      },
       "CuerpoCallback": {
         "properties": {
           "code": {
@@ -3883,6 +3898,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ContrasenaActualIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Datos"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
