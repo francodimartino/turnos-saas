@@ -299,8 +299,8 @@ desde el dashboard, no Franco (§2.11.5).
 | Método y ruta | Resultado |
 |---|---|
 | `POST /profesionales/{id}/calendar/conexion` | `{url}` de Google con un `state` firmado (HMAC, 10 minutos) que ata tenant y profesional. |
-| `GET /calendar/callback?code&state` | Vuelta de Google: valida, guarda y redirige (303) a `DASHBOARD_ORIGIN/profesionales?google_calendar=<resultado>&profesional=<id>`. |
-| `POST /calendar/callback` `{code, state}` | Lo mismo, con JSON (`{resultado, profesional_id}`) o el error 4xx/5xx del resultado. |
+| `GET /calendar/callback?code&state` | Sin efecto: no lee `code` ni `state`, no toca la base ni llama a Google; solo redirige (303) a `DASHBOARD_ORIGIN/profesionales`. La conexión se completa por el `POST`. |
+| `POST /calendar/callback` `{code, state}` | Vuelta de Google: valida el `state`, canjea el código, guarda y responde JSON (`{resultado, profesional_id}`) o el error 4xx/5xx del resultado. |
 | `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado, puede_conectar}`; nunca credenciales. |
 | `DELETE /profesionales/{id}/calendar` | Revoca el token en Google, desconecta y borra el secret de Vault; idempotente (`habia_conexion`). |
 
