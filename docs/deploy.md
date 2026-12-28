@@ -34,8 +34,9 @@ services exponen `GET /health` (200 solo si hay conexión a la base; el bot adem
 `RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia`: Render no tiene São Paulo (donde está
 Supabase), es la más cercana.
 
-El web-backend arranca con `--no-access-log` (el access log de uvicorn registraría rutas con datos de la persona; el
-servicio además lo apaga por su cuenta). El enviador procesa el outbox de avisos en segundos y no es un Cron Job: es un
+Todos los servicios uvicorn (bot, dashboard, admin, web y enviador, en Render y en local) arrancan con `--no-access-log`
+(el access log de uvicorn registraría rutas con datos de la persona; `configurar_logging` además lo apaga por su cuenta). La
+versión de Python (3.12.16, con las correcciones de `tarfile` de 3.12.14 a 3.12.16) es la misma en Render, el CI y la imagen local; un test falla si divergen. El enviador procesa el outbox de avisos en segundos y no es un Cron Job: es un
 servicio que corre siempre. Al recibir la señal de apagado espera hasta 20 s a las filas en curso (más un margen de 10 s),
 y Render corta por defecto a los 30 s, así que el Blueprint le fija `maxShutdownDelaySeconds: 60`; un test verifica que
 ese plazo supere lo que el servicio necesita. Sin el enviador, los avisos por email y los de las fichas con varios canales
@@ -55,7 +56,7 @@ Render no tiene salida IPv6, y la conexión directa de Supabase es solo IPv6 en 
 - El código ya usa `statement_cache_size=0`, que el pooler en modo transacción exige (el bot y los jobs lo fijan
   solos; en `dashboard-backend` y `admin-backend` lo fija `DB_STATEMENT_CACHE_SIZE=0`, ya puesto en el Blueprint).
 
-Formato: `postgresql://<rol>.<ref>:<contraseña>@<host-del-pooler>:6543/postgres?sslmode=require`. La contraseña es la que se asignó
+Formato: `postgresql://<rol>.<ref>:<contraseña>@<host-del-pooler>:6543/postgres?sslmode=verify-full&sslrootcert=config/supabase-ca.crt` (ver "TLS en la conexión a la base"). La contraseña es la que se asignó
 al rol en el paso 2 del primer deploy; si tiene caracteres especiales va codificada como URL.
 
 ## Variables de entorno por servicio
@@ -67,7 +68,7 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 
 | Variable | Para qué | De dónde sale | Secreto | Servicios |
 |---|---|---|---|---|
-| `PYTHON_VERSION` | Versión de Python de Render (`3.12.8`; el proyecto exige 3.11+) | Fija en el Blueprint | No | todos |
+| `PYTHON_VERSION` | Versión de Python de Render (`3.12.16`; el proyecto exige 3.11+) | Fija en el Blueprint | No | todos |
 | `SUPABASE_URL` | URL del proyecto: `https://tpbvxikgynwqvwsrjuyx.supabase.co` | Se carga en el panel de Render (Supabase > Settings > API) | No (va con `sync: false` para que el Blueprint no quede atado a un proyecto) | dashboard-backend, admin-backend, web-backend (solo la URL pública del logo), job-purga |
 | `SUPABASE_ANON_KEY` | Clave anónima: la usa el proxy de login/MFA | Supabase > Settings > API Keys (`anon` / publishable) | Sí (aunque es pública por diseño, no se versiona) | dashboard-backend, admin-backend |
 | `SUPABASE_SERVICE_ROLE_KEY` | `service_role`: solo para la Auth Admin API (invitar usuarios, eliminar cuentas en la purga) y para el bucket `logos` de Storage: el dashboard-backend sube y borra el logo, y el job-purga lo borra al purgar un negocio. **No va al bot ni al job de vencimiento.** | Supabase > Settings > API Keys (`service_role` / secret) | Sí. **Una clave `sb_secret_…` distinta por servicio** (misma variable, valor distinto; ver "Claves de la Auth Admin API: una por servicio") | dashboard-backend (invitar al staff), admin-backend (invitar al owner de un tenant nuevo), job-purga |
@@ -81,7 +82,7 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 | `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cuántos proxies propios hay delante de la app (entero >= 1, por defecto 1). No se usa con `CF-Connecting-IP`. **Lo fija Franco el día del deploy** según la cadena real: con `X-Forwarded-For` detrás de Render solo es 1; si además hay Cloudflare delante, 2. Un valor mayor al real deja entrar IPs falsificadas por el cliente; el defecto 1 es el seguro. Se valida al arrancar | Opcional, no está en el Blueprint | No | dashboard-backend, admin-backend, web-backend |
 | `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG` | Límite de intentos de login por IP (20), de fallos por email (5), de refresh por IP (60) y tamaño de la ventana en segundos (900). Un valor no numérico o menor que 1 se ignora y se usa el defecto | Opcionales, no están en el Blueprint | No | dashboard-backend, admin-backend |
 | `REAUTENTICACION_TOTP_SEG` | Antigüedad máxima, en segundos, del último código TOTP verificado para las acciones críticas: en el admin-backend dar de baja o reactivar un negocio, reenviar la invitación del owner, descartar una limpieza de Calendar y resetear el TOTP del owner (entre 30 y 1800); en el dashboard-backend cambiar la propia contraseña (entre 30 y 43200). 300 por defecto; fuera de rango el servicio no arranca | Opcional, no está en el Blueprint | No | admin-backend, dashboard-backend |
-| `TURNSTILE_SECRET_KEY` | Clave secreta de Cloudflare Turnstile (captcha del login). Vacía = Turnstile apagado. **Se activa en par** con `VITE_TURNSTILE_SITE_KEY` del frontend correspondiente (ver "Frontends"): si el backend tiene la secret y el frontend no tiene la site key, el frontend no manda token y **nadie puede iniciar sesión** | Cloudflare > Turnstile > widget (un widget por frontend; la secret va al backend de ese frontend) | Sí (`sync: false`) | dashboard-backend, admin-backend, web-backend (la de su widget; obligatoria en producción) |
+| `TURNSTILE_SECRET_KEY` | Clave secreta de Cloudflare Turnstile (captcha del login). **Obligatoria en producción** (con `RENDER` definido): vacía o ausente, el servicio no arranca; solo en desarrollo vacía = Turnstile apagado. En producción el backend también exige que el token se haya generado en el dominio de su frontend (`DASHBOARD_ORIGIN`, `ADMIN_ORIGIN`, `WEB_ORIGIN`) y para el formulario correcto: el widget del frontend declara su `action` (`login`, `aceptar_invitacion`, `pedir_codigo`, `denunciar`) y no hace falta configurarla. **Se activa en par** con `VITE_TURNSTILE_SITE_KEY` del frontend correspondiente (ver "Frontends"): si el backend tiene la secret y el frontend no tiene la site key, el frontend no manda token y **nadie puede iniciar sesión** | Cloudflare > Turnstile > widget (un widget por frontend; la secret va al backend de ese frontend) | Sí (`sync: false`) | dashboard-backend, admin-backend, web-backend (la de su widget; obligatoria en producción) |
 | `HTTP_MAX_BODY_BYTES` | Límite de tamaño del body (413 si se supera). Por defecto 1048576 (1 MiB); un valor inválido o <= 0 cae al defecto. El web-backend tiene su propio defecto, de 16384 (ver su sección) y rechaza un valor inválido en lugar de caer al defecto | Opcional, no está en el Blueprint | No | bot, dashboard-backend, admin-backend, web-backend |
 
 Sin las tres variables de Google compartidas (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`) y, en el dashboard-backend, `CALENDAR_OAUTH_STATE_SECRET`, conectar calendarios responde 503 en el dashboard y el paso de calendario de la
@@ -91,19 +92,34 @@ primer tenant conecte su calendario, no para arrancar.
 
 ### TLS en la conexión a la base
 
-Todos los `*_DATABASE_URL` de los servicios y de los Cron Jobs terminan en `?sslmode=require`. Cada servicio se niega a
-arrancar si su URL no lo trae (o trae `disable`, `allow`, `prefer`, un `sslmode` repetido o el alias `ssl=`), con un
-mensaje que nombra la variable y nunca la URL. Se eligió `require` y no `verify-full`: el pooler de Supabase presenta
-un certificado de una autoridad propia del proyecto, y `verify-full` exigiría distribuir ese certificado a cada servicio
-(`sslrootcert`); `require` cifra la conexión (sin verificar la identidad del servidor). Si se quiere `verify-full` en el
-futuro, `verify-ca` y `verify-full` ya se aceptan.
+En producción (Render define `RENDER`, o `CALENDAR_OAUTH_ENTORNO=produccion`) todos los `*_DATABASE_URL` de los servicios
+y de los Cron Jobs terminan en `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`. Cada servicio se niega a
+arrancar si su URL no lo trae: con `require` (cifra pero no valida el certificado, y quien se interponga entre Render y
+Supabase puede presentar el suyo) o con `verify-ca`, sin `sslrootcert`, con un `sslrootcert` que apunta a un archivo
+inexistente, o con `disable`, `allow`, `prefer`, un `sslmode` repetido o el alias `ssl=`. El mensaje nombra la variable y
+nunca la URL.
 
-La única excepción es la base local: `PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO=1` (valor exacto) la admite sin TLS. Con
-`RENDER` definido (Render lo define siempre) o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arranque
-aunque la URL ya exija TLS: nunca se carga en Render.
+Antes del primer deploy:
 
-Al desplegar por primera vez con esta validación, cada `*_DATABASE_URL` cargada en Render (todas son `sync: false`) tiene
-que terminar en `?sslmode=require` antes del deploy; si no, el servicio no arranca.
+1. En Supabase, Project Settings > Database > SSL Configuration, bajar el certificado raíz del proyecto.
+2. Guardarlo en el repo como `config/supabase-ca.crt` (es público, no es un secreto) y mergearlo a `main`.
+3. En Render, en cada `*_DATABASE_URL` (todas son `sync: false`), reemplazar el final `?sslmode=require` por
+   `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`. La ruta es relativa a la raíz del repo, que es donde corren
+   los servicios y los Cron Jobs.
+
+Los scripts operativos que se conectan a la base real (`scripts/setup_proyecto.py` con `SETUP_DATABASE_URL`,
+`scripts/reaplicar_borrados.py` y `scripts/rotar_secretos_webhook.py` con sus variables de conexión) exigen lo mismo desde cualquier máquina: URL con
+`sslmode=verify-full` y `sslrootcert=<ruta al certificado>`, que debe existir. Sin eso no abren la conexión. Solo la base local de desarrollo (`localhost`, `127.0.0.1`, `::1`, `host.docker.internal`) puede usar
+`PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO=1`; con un host remoto o en producción esa variable no vale. El backup
+(`BACKUP_DATABASE_URL`, `pg_dump`) también: `backup-base.sh` aborta si la URL no trae `sslmode=verify-full` y un
+`sslrootcert` existente; en el workflow, la ruta relativa `config/supabase-ca.crt` apunta al archivo del repo.
+
+Si el certificado rota (Supabase avisa con anticipación), se reemplaza el archivo y se redespliega.
+
+En desarrollo y en los tests siguen valiendo `require`, `verify-ca` y `verify-full` sin `sslrootcert`. La única excepción
+es la base local: `PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO=1` (valor exacto) la admite sin TLS. Con `RENDER` definido o
+`CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arranque aunque la URL ya exija TLS: nunca se carga en
+Render.
 
 ### Origen exclusivo de Cloudflare
 
@@ -263,6 +279,10 @@ El job solo vence y encola: no envía avisos ni usa credenciales de ningún cana
 
 Vite las incrusta en el bundle **al compilar**: son públicas, nunca llevan secretos, y cambiarlas exige un redeploy.
 Se cargan en Vercel > Settings > Environment Variables (entorno Production).
+
+**Orden: los frontends se publican antes que los backends.** En producción cada backend rechaza un token de Turnstile que no traiga la `action` de su formulario (`login`, `aceptar_invitacion`, `pedir_codigo`, `denunciar`) y el hostname de su frontend. Un frontend viejo no declara la `action`: con el backend nuevo delante nadie podría iniciar sesión ni pedir un código. Un frontend nuevo con un backend viejo no rompe nada (el backend viejo ignora la `action`). Por eso se publica primero el frontend (Vercel) y recién después se despliega el backend (Render); lo mismo vale al revertir: primero el backend, después el frontend.
+
+Fuera de producción (sin `RENDER`) el backend no compara hostname ni `action`: las claves de prueba de Cloudflare no devuelven el dominio ni la `action` del formulario, así que solo se verifica el token.
 
 | Variable | Para qué | De dónde sale |
 |---|---|---|
@@ -485,6 +505,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 **Perímetro (Cloudflare, requiere dominio propio)**
 
+- [ ] Turnstile: los tres backends (`dashboard-backend`, `admin-backend`, `web-backend`) tienen cargada `TURNSTILE_SECRET_KEY` (obligatoria: sin ella no arrancan) y cada frontend tiene `VITE_TURNSTILE_SITE_KEY` del mismo widget. El widget de Cloudflare permite el dominio del frontend (el backend rechaza un token generado en otro dominio). Probar el login y el pedido de código en producción.
+
 - [ ] El bucket público `logos` existe (ver "Bucket `logos` de Storage"): subir un logo desde el dashboard responde 200.
 - [ ] Los registros de `api.`, `admin-api.`, `reservas-api.` y `bot.` están en modo proxy (nube naranja) y las respuestas
   traen el header `cf-ray`: `curl -sI https://api.<dominio>/health | grep -i cf-ray`. Los de la raíz, `app.` y `admin.`
@@ -516,11 +538,17 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   aparece en `agendemos.ar/<slug>` sin que se haya visto su nombre y su slug; la lista de slugs reservados es la segunda
   barrera, no la primera.
 - [ ] Solo los puertos previstos abiertos: de cara a internet, 443 (y 80 solo para redirigir a HTTPS) a través de
-  Cloudflare; el origen y la base no exponen otros puertos que no hagan falta (restricciones de red del proyecto de
-  Supabase). Comprobar con un escaneo de puertos al dominio.
+  Cloudflare. Comprobar con un escaneo de puertos al dominio.
+- [ ] **Obligatorio**: en Supabase (Project Settings > Database) activar "Enforce SSL on incoming connections" y las
+  *Network Restrictions* con las IP de salida de Render (región Virginia) y la IP desde donde corre el backup (o un
+  runner con IP fija). El *project ref* es público (está en la CSP de los frontends), así que sin esto el pooler acepta
+  conexiones de cualquier IP y en claro. Comprobar con una captura del panel y con una conexión desde una IP ajena
+  (`psql "host=<pooler> sslmode=require user=x"`), que tiene que rechazarse por red; y otra con `sslmode=disable`, que
+  tiene que rechazarse por SSL.
 
 **Frontends (Vercel)**
 
+- [ ] Los tres frontends se publicaron **antes** de desplegar los backends (ver "Frontends (Vercel)": el backend de producción exige la `action` y el hostname del widget).
 - [ ] Headers verificados con curl sobre el dominio real: `curl -sI https://app.<dominio>/` y
   `curl -sI https://admin.<dominio>/` traen `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y
   `Content-Security-Policy`.
@@ -692,7 +720,8 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 
     - Variables de entorno (nunca por argumento; el valor no pasa por el chat): `ROTAR_WEBHOOK_ADMIN_URL` (cadena de
       conexión del rol `platform_admin`) y `ROTAR_WEBHOOK_BOT_URL` (la del rol `bot_service`, que es el único con
-      permiso para leer el secreto vigente de cada negocio). Usar la cadena del pooler, igual que los servicios.
+      permiso para leer el secreto vigente de cada negocio). Usar la cadena del pooler, igual que los servicios, con `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`: el
+      script se niega a conectar sin eso (ver "TLS en la conexión a la base").
     - Simulación primero: `python scripts/rotar_secretos_webhook.py --url-bot https://bot.<dominio>` lista cada negocio
       afectado con el largo de su secreto y no cambia nada. Con cero negocios afectados termina con éxito y no hay nada
       más que hacer.
@@ -763,6 +792,7 @@ se rota de inmediato sin esperar al calendario.
 
 ## Desplegar y revertir
 
+- **Orden entre frontends y backends:** primero Vercel, después Render (ver "Frontends (Vercel)").
 - **Desplegar una versión:** merge a `main` (PR con CI en verde) y, recién después, deploy manual: Render > servicio >
   Manual Deploy > "Deploy latest commit" (o `render deploys create <service-id>`); Vercel: `vercel deploy --prod` o
   Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Un cambio de `purge_tenant_data` y el
@@ -810,7 +840,7 @@ credenciales de integraciones se vuelven a cargar y la clave HMAC se regenera co
 
 | Secret | Qué es |
 |---|---|
-| `BACKUP_DATABASE_URL` | Conexión a la base para el dump: pooler de Supabase en **modo sesión** (puerto 5432, usuario `postgres.<ref>`; los runners de GitHub no tienen IPv6, así que la conexión directa no sirve). Conviene un rol de solo lectura con acceso a todas las tablas de `public`, o `postgres` si no hay otro. No usar el pooler en modo transacción (6543): `pg_dump` falla ahí |
+| `BACKUP_DATABASE_URL` | Conexión a la base para el dump: pooler de Supabase en **modo sesión** (puerto 5432, usuario `postgres.<ref>`; los runners de GitHub no tienen IPv6, así que la conexión directa no sirve). Conviene un rol de solo lectura con acceso a todas las tablas de `public`, o `postgres` si no hay otro. La URL lleva `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt` (sin eso el backup aborta). No usar el pooler en modo transacción (6543): `pg_dump` falla ahí |
 | `BACKUP_AGE_PUBLIC_KEY` | Clave **pública** de age (`age1...`). La privada la guarda solo quien restaura, fuera del repo y de GitHub; el script rechaza cualquier valor que no empiece con `age1` |
 | `BACKUP_BUCKET` | Nombre del bucket de R2 |
 | `BACKUP_ENDPOINT` | Endpoint S3 de la cuenta: `https://<id-de-cuenta>.r2.cloudflarestorage.com` |

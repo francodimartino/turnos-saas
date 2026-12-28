@@ -61,7 +61,8 @@ async def usuario_auth(db_superuser):
 
 
 def entorno(database_url):
-    return {"SETUP_DATABASE_URL": database_url}
+    # La base de integración es local y sin TLS: excepción de desarrollo, que solo vale para un host local.
+    return {"SETUP_DATABASE_URL": database_url, "PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO": "1"}
 
 
 async def clave_en_vault(conn):
