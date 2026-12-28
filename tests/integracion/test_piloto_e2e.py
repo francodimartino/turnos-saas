@@ -248,7 +248,16 @@ class Mundo:
         ahora = int(time.time())
         # `amr` con el TOTP recién verificado: las acciones críticas del admin lo exigen (ventana corta).
         amr = [{"method": "totp", "timestamp": ahora}]
-        base = {"aud": AUD, "exp": ahora + 600, "aal": "aal2", "amr": amr, "tenant_id": None, "is_owner": False}
+        # `session_id`: la cookie de actividad del dashboard va ligada a la sesión que Supabase puso en el token.
+        base = {
+            "aud": AUD,
+            "exp": ahora + 600,
+            "aal": "aal2",
+            "amr": amr,
+            "tenant_id": None,
+            "is_owner": False,
+            "session_id": "sesion-de-prueba",
+        }
         base.update({k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in claims.items()})
         return jwt.encode(base, self.secreto_jwt, algorithm="HS256")
 
