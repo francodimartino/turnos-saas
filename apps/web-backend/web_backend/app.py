@@ -349,7 +349,7 @@ def crear_app(
         CORSMiddleware,
         allow_origins=[config.web_origin],
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Idempotency-Key"],  # la reserva manda Idempotency-Key
         expose_headers=["Retry-After", "Date"],  # 429: cuánto esperar; Date: la web corrige el reloj del navegador
         allow_credentials=True,  # la sesión viaja en una cookie
     )
