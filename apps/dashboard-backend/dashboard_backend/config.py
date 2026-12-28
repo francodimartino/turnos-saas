@@ -18,8 +18,9 @@ Variables:
   COOKIE_REFRESH_MAX_AGE   segundos de vida de la cookie del refresh token (defecto el máximo de la sesión).
   DB_STATEMENT_CACHE_SIZE  "0" si se conecta por el pooler de Supabase en modo transacción (ver platform_tenancy).
   SENTRY_DSN               opcional; vacío = Sentry apagado.
-  TURNSTILE_SECRET_KEY     opcional; con valor, POST /auth/login y /auth/invitacion/aceptar exigen un
-                           `turnstile_token` válido de Cloudflare Turnstile; vacío = captcha apagado (el campo es
+  TURNSTILE_SECRET_KEY     obligatoria en producción (sin ella no arranca); allí, POST /auth/login y
+                           /auth/invitacion/aceptar exigen un `turnstile_token` válido de Cloudflare Turnstile, con el
+                           hostname de `DASHBOARD_ORIGIN`. Fuera de producción vacía = captcha apagado (el campo es
                            opcional y se ignora).
   ORIGEN_CABECERA_NOMBRE / ORIGEN_CABECERA_SECRETO
                            cabecera secreta que Cloudflare agrega a cada pedido al origen; sin ella, 403 (excepto
@@ -58,6 +59,7 @@ from turnos_config import (
     booleano,
     clave_de_actividad,
     clave_de_eventos,
+    config_turnstile,
     encabezado_ip,
     entero,
     entero_o_none,
@@ -110,6 +112,7 @@ class Config:
     statement_cache_size: int | None = None
     sentry_dsn: str | None = field(default=None, repr=False)
     turnstile_secret: str = field(default="", repr=False)
+    turnstile_hostname: str = ""
     refresco_limite_ip: int = 60
     reautenticacion_totp_seg: int = REAUTENTICACION_TOTP_DEFECTO_SEG
     # Emails de la cuenta (cambio de email). Sin configuración (app armada a mano) responden 503 `email_no_disponible`.
@@ -145,6 +148,7 @@ class Config:
         cookie_samesite = samesite(entorno)
         header_ip = encabezado_ip(entorno)
         origen_cf = ConfigOrigen.desde_entorno(entorno)
+        turnstile_secret, turnstile_hostname = config_turnstile(entorno, "TURNSTILE_SECRET_KEY", origen)
         proxies = entero(entorno.get("LOGIN_PROXIES_CONFIABLES"), "LOGIN_PROXIES_CONFIABLES", 1)
         limites = LimitesLogin(
             por_ip=entero(entorno.get("LOGIN_LIMITE_IP"), "LOGIN_LIMITE_IP", LIMITE_IP_DEFECTO),
@@ -166,7 +170,8 @@ class Config:
             ),
             statement_cache_size=entero_o_none(entorno.get("DB_STATEMENT_CACHE_SIZE"), "DB_STATEMENT_CACHE_SIZE"),
             sentry_dsn=texto_opcional(entorno, "SENTRY_DSN") or None,
-            turnstile_secret=texto_opcional(entorno, "TURNSTILE_SECRET_KEY"),
+            turnstile_secret=turnstile_secret,
+            turnstile_hostname=turnstile_hostname,
             login_limites=limites,
             config_ip=ConfigIp(
                 header=header_ip,

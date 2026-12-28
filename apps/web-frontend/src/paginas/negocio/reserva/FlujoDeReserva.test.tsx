@@ -738,6 +738,7 @@ describe("verificación anti-bots (Turnstile)", () => {
   interface OpcionesFalsas {
     callback: (token: string) => void;
     "refresh-expired"?: string;
+    action: string;
     "expired-callback": () => void;
     "error-callback": () => void;
   }
@@ -784,6 +785,7 @@ describe("verificación anti-bots (Turnstile)", () => {
     expect(await screen.findByTestId("turnstile")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
     await resolver("token-1");
+    expect(opciones!.action).toBe("pedir_codigo");
     await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
     await enviarDatos();
     await screen.findByLabelText("Código");
