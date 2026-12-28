@@ -129,7 +129,7 @@ async def dashboard(conectar_como):
 def _h(escenario, quien, tenant="a", escribe=True):
     owner = quien in ("owner", "b_owner")
     h = {
-        "Cookie": "dash_acceso="
+        "Cookie": "__Host-dash_acceso="
         + token(
             user_id=escenario[quien],
             tenant_id=escenario[tenant],

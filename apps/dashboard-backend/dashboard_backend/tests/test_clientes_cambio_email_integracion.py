@@ -100,7 +100,7 @@ async def escenario(db_superuser):
 
 def _headers(escenario, *, escribe=True):
     h = {
-        "Cookie": "dash_acceso="
+        "Cookie": "__Host-dash_acceso="
         + token(user_id=escenario["owner"], tenant_id=escenario["tenant"], is_owner=True, aal="aal2", totp_hace=0)
     }
     if escribe:

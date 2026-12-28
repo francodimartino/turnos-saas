@@ -159,7 +159,7 @@ def _h(escenario, quien):
     tenant = escenario["b" if quien == "b_owner" else "a"]["tenant"]
     return {
         "Origin": ORIGEN,
-        "Cookie": "dash_acceso="
+        "Cookie": "__Host-dash_acceso="
         + token(
             user_id=escenario["usuarios"][quien],
             tenant_id=tenant,

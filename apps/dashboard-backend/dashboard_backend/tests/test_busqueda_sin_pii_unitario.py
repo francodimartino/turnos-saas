@@ -9,13 +9,12 @@ import logging
 import uuid
 from contextlib import redirect_stderr, redirect_stdout
 
-import httpx
 import pytest
 import sentry_sdk
 from sentry_sdk.transport import Transport
 from turnos_observabilidad import configurar_logging, iniciar_sentry
 
-from dashboard_backend.tests.soporte import BASE, ORIGEN, token
+from dashboard_backend.tests.soporte import ORIGEN, http, token
 from dashboard_backend.tests.soporte_clientes import app_clientes
 
 TENANT = uuid.uuid4()
@@ -25,7 +24,7 @@ DSN = "https://" + "0123456789abcdef" * 2 + "@o1.ingest.sentry.io/1"
 
 
 def _h():
-    return {"Cookie": "dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT), "Origin": ORIGEN}
+    return {"Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT), "Origin": ORIGEN}
 
 
 @pytest.fixture
@@ -64,7 +63,7 @@ def salidas():
 
 
 def _cliente(app):
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url=BASE)
+    return http(app, raise_app_exceptions=False)
 
 
 def _nada_con_el_nombre(buffer, eventos, registros, capturado):

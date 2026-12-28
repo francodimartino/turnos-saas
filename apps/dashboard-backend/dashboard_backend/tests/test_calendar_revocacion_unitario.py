@@ -88,7 +88,10 @@ def _entorno(google=None, fabrica=None):
 
 
 def _h():
-    return {"Origin": ORIGEN, "Cookie": "dash_acceso=" + token(user_id=YO, tenant_id=TENANT, is_owner=True, aal="aal2")}
+    return {
+        "Origin": ORIGEN,
+        "Cookie": "__Host-dash_acceso=" + token(user_id=YO, tenant_id=TENANT, is_owner=True, aal="aal2"),
+    }
 
 
 def _fallos(conn):
