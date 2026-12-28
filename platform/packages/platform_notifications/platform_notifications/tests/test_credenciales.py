@@ -17,8 +17,13 @@ from platform_notifications import (
 
 
 class AlmacenFalso(AlmacenSecretos):
-    def __init__(self, integracion, valor):
+    def __init__(self, integracion, valor, webhook=None):
         self.integracion, self.valor, self.buscado = integracion, valor, []
+        self.webhook, self.webhook_leido = webhook, 0
+
+    async def obtener_secreto_webhook(self, integration_id):
+        self.webhook_leido += 1
+        return None if self.webhook is None else Secreto(self.webhook)
 
     async def obtener(self, integration_id):
         return None if self.valor is None else Secreto(self.valor)
@@ -34,12 +39,13 @@ class AlmacenFalso(AlmacenSecretos):
     async def eliminar_profesional(self, *a, **k): ...
 
 
-async def test_lee_bot_token_y_webhook_secret(token):
+async def test_lee_solo_el_bot_token_y_nunca_el_secreto_del_webhook(token):
     ws = "ws-" + uuid.uuid4().hex
-    almacen = AlmacenFalso(uuid.uuid4(), json.dumps({"bot_token": token, "webhook_secret": ws}))
+    almacen = AlmacenFalso(uuid.uuid4(), json.dumps({"bot_token": token}), ws)
     cred = await leer_credencial_telegram(almacen)
     assert almacen.buscado == [("telegram_bot", None)]
-    assert cred.bot_token.revelar() == token and cred.webhook_secret.revelar() == ws
+    assert cred.bot_token.revelar() == token and not hasattr(cred, "webhook_secret")
+    assert almacen.webhook_leido == 0
     assert token not in repr(cred) and ws not in repr(cred)
 
 

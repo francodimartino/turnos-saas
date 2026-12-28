@@ -6,6 +6,7 @@ import dataclasses
 import secrets
 import uuid
 
+import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from platform_auth import IdentidadJWT
@@ -134,7 +135,7 @@ def _ip(n):
 
 
 async def _login(c, ip, clave=MALA, cookie=None, **extra):
-    cabeceras = {**_ip(ip), **({"cookie": cookie} if cookie else {})}
+    cabeceras = {**_ip(ip), **({"cookie": cookie.encode()} if cookie else {})}
     return await c.post("/auth/login", json={**CRED, "password": clave, **extra}, headers=cabeceras)
 
 
@@ -290,6 +291,52 @@ async def test_con_el_limitador_por_ip_lleno_de_bloqueos_login_mfa_y_refresco_no
     assert mfa.status_code == 401
     assert refresco.status_code == 401  # sin cookie de refresco; no es un 429
     assert dueno.status_code == 200
+
+
+def _cookie_de(app, email, emitida):
+    c = app.state.auth.cookies
+    return f"{c.dispositivo}={int(emitida)}.{c._sello_dispositivo(email, int(emitida))}"
+
+
+@pytest.mark.parametrize(
+    "caso",
+    ["otro_email", "no_ascii", "vieja", "futura", "sin_fecha", "numero_enorme", "firma_no_ascii", "vacia"],
+)
+async def test_una_cookie_de_dispositivo_invalida_no_da_carril_y_nunca_da_500(caso):
+    ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
+    app, cliente = _app(por_email=5, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    c0 = app.state.auth.cookies
+    ahora = c0.reloj()
+    nombre = c0.dispositivo
+    cookies = {
+        "otro_email": _cookie_de(app, "otro@ejemplo.test", ahora),
+        "no_ascii": f"{nombre}=\u00e9\u00f1.\u00fc\u00e9",
+        "vieja": _cookie_de(app, CRED["email"], ahora - 91 * 24 * 3600),
+        "futura": _cookie_de(app, CRED["email"], ahora + 3600),
+        "sin_fecha": f"{nombre}=abc",
+        "numero_enorme": f"{nombre}={'9' * 400}.ab",
+        "firma_no_ascii": f"{nombre}={int(ahora)}.\u00e9\u00e9\u00e9",
+        "vacia": f"{nombre}=",
+    }
+    async with _http(app) as c:
+        for i in range(2):
+            await _login(c, f"198.51.100.{i + 1}")
+        cliente.intentos_login = 0
+        estados = await asyncio.gather(*(_login(c, f"192.0.2.{i + 1}", cookie=cookies[caso]) for i in range(50)))
+    codigos = [r.status_code for r in estados]
+    assert 500 not in codigos
+    assert codigos.count(401) == 6  # solo caben los de la fila: no hubo carril
+
+
+async def test_una_cookie_de_dispositivo_vigente_si_da_carril():
+    ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
+    app, cliente = _app(por_email=5, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    cookie = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj() - 80 * 24 * 3600)
+    async with _http(app) as c:
+        for i in range(2):
+            await _login(c, f"198.51.100.{i + 1}")
+        estados = await asyncio.gather(*(_login(c, f"192.0.2.{i + 1}", clave=DUENO, cookie=cookie) for i in range(20)))
+    assert [r.status_code for r in estados] == [200] * 20
 
 
 async def test_el_atacante_no_gana_el_carril_del_dueno_con_contrasenas_incorrectas():

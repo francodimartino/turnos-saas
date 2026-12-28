@@ -43,6 +43,10 @@ class CookiesSesion:
     una política de duración, `<prefijo>_actividad` (todo el sitio): cuándo empezó la sesión y cuándo se usó por última
     vez.
 
+    Hay una cuarta cookie, `<prefijo>_dispositivo` (path `/auth`, 90 días), que marca el navegador de quien ya entró con
+    la contraseña correcta y le da un carril en la fila del login contra la fuerza bruta distribuida. Va firmada con la
+    misma `clave` (con un contexto propio): rotarla invalida todos los dispositivos conocidos.
+
     Con `politica`, ninguna cookie vive más de lo que falta para el máximo absoluto de la sesión. `reloj` devuelve el
     epoch en segundos (se inyecta en los tests).
     """
@@ -145,22 +149,37 @@ class CookiesSesion:
         restante = self.politica.restante_seg(marca, self.reloj())
         respuesta.set_cookie(self.actividad, self._firmada(marca), max_age=restante, path="/", **self._opciones)
 
-    def _sello_dispositivo(self, email: str) -> str:
-        return hmac.new(self._clave_dispositivo, email.encode(), hashlib.sha256).hexdigest()
+    def _sello_dispositivo(self, email: str, emitida: int) -> str:
+        return hmac.new(self._clave_dispositivo, f"{emitida}|{email}".encode(), hashlib.sha256).hexdigest()
 
     def poner_dispositivo(self, respuesta: Response, email: str) -> None:
-        """Marca este navegador como el de quien ya entró con la contraseña de `email`. El valor es un HMAC del email
-        con la clave del servidor (no se puede fabricar sin haber entrado) y sobrevive a reinicios y a cambios de IP."""
+        """Marca este navegador como el de quien ya entró con la contraseña de `email`: `<emisión>.<HMAC>`, con la
+        fecha de emisión y el email dentro de lo firmado. No se puede fabricar sin haber entrado y sobrevive a reinicios
+        y a cambios de IP. Vence en el servidor a los 90 días. Solo da un carril en la fila del login (no autentica
+        nada: la contraseña se valida igual); no se invalida al cambiar la contraseña, el límite es el vencimiento y la
+        rotación de la clave."""
+        emitida = int(self.reloj())
         respuesta.set_cookie(
             self.dispositivo,
-            self._sello_dispositivo(email),
+            f"{emitida}.{self._sello_dispositivo(email, emitida)}",
             max_age=VIDA_DISPOSITIVO_SEG,
             path=RUTA_REFRESCO,
             **self._opciones,
         )
 
     def es_dispositivo_de(self, galleta: str | None, email: str) -> bool:
-        return bool(galleta) and hmac.compare_digest(galleta or "", self._sello_dispositivo(email))
+        """`True` solo si la cookie es nuestra, de este email y no venció; cualquier valor raro es "sin cookie"."""
+        if not galleta:
+            return False
+        emision, separador, firma = galleta.partition(".")
+        if not separador or not emision.isascii() or not emision.isdigit() or len(emision) > 12:
+            return False
+        emitida = int(emision)
+        edad = self.reloj() - emitida
+        if edad < -60 or edad > VIDA_DISPOSITIVO_SEG:
+            return False
+        esperada = self._sello_dispositivo(email, emitida).encode()
+        return hmac.compare_digest(firma.encode("utf-8", "replace"), esperada)
 
     def borrar(self, respuesta: Response) -> None:
         respuesta.delete_cookie(self.acceso, path="/", **self._opciones)
