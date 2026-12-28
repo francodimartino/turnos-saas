@@ -43,7 +43,7 @@ async def test_orden_exacto_de_cada_request(pool, datos_bot):
     r = await enviar(cliente, datos_bot, update())
     assert r.status_code == 200
     esperado = [
-        "resolver_tenant", "begin", "contexto_tenant", "leer_secret", "dedup",
+        "resolver_tenant", "begin", "contexto_tenant", "leer_secret_webhook", "leer_secret", "dedup",
         "sesion_descartar_o_borrar", "sesion_leer", "commit", "http",
     ]  # fmt: skip
     assert pool.eventos == esperado
@@ -76,7 +76,7 @@ async def test_secret_erroneo_da_401_con_rollback_y_sin_marca(pool, datos_bot, s
     cliente, telegram = montar(pool, [handler])
     r = await cliente.post(RUTA, json=update(), headers={CABECERA: secret})
     assert r.status_code == 401
-    assert pool.eventos == ["resolver_tenant", "begin", "contexto_tenant", "leer_secret", "rollback"]
+    assert pool.eventos == ["resolver_tenant", "begin", "contexto_tenant", "leer_secret_webhook", "rollback"]
     assert pool.marcas == set() and llamados == [] and telegram.llamadas == []
 
 
@@ -88,11 +88,29 @@ async def test_sin_cabecera_da_401(pool, datos_bot):
 
 
 async def test_integracion_sin_webhook_secret_da_401(pool, datos_bot):
-    pool.secret = json.dumps({"bot_token": datos_bot[0]})
+    pool.webhook_secret = None
     cliente, _ = montar(pool)
     r = await enviar(cliente, datos_bot, update())
     assert r.status_code == 401
     assert "dedup" not in pool.eventos
+
+
+async def test_el_secreto_del_webhook_no_se_lee_del_json_del_token(pool, datos_bot):
+    """Un `webhook_secret` dentro del JSON del token (forma vieja) no vale: solo cuenta el guardado aparte."""
+    token, webhook = datos_bot
+    pool.webhook_secret = None
+    pool.secret = json.dumps({"bot_token": token, "webhook_secret": webhook})
+    cliente, _ = montar(pool)
+    r = await enviar(cliente, datos_bot, update())
+    assert r.status_code == 401
+    assert "dedup" not in pool.eventos
+
+
+async def test_el_token_no_se_lee_si_el_secreto_del_webhook_no_coincide(pool, datos_bot):
+    cliente, _ = montar(pool)
+    r = await cliente.post(RUTA, json=update(), headers={CABECERA: "incorrecto"})
+    assert r.status_code == 401
+    assert "leer_secret" not in pool.eventos
 
 
 async def test_la_comparacion_del_header_es_en_tiempo_constante(pool, datos_bot, monkeypatch):

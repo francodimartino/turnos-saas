@@ -12,7 +12,7 @@ select plan(14);
 create temp table definer_esperadas (fn text primary key);
 insert into definer_esperadas values
   ('custom_access_token_hook'), ('write_audit_log'), ('audit_log_append'),
-  ('resolve_inbound_tenant'), ('find_integration'), ('get_integration_secret'),
+  ('resolve_inbound_tenant'), ('find_integration'), ('get_integration_secret'), ('get_integration_webhook_secret'),
   ('store_tenant_integration'), ('store_professional_integration'), ('delete_professional_integration'),
   ('pseudonymize_channel_user'), ('find_dormant_end_customer'), ('anonymize_end_customer'),
   ('record_notification_attempt'), ('consume_oauth_state_nonce'),
@@ -35,10 +35,11 @@ insert into definer_esperadas values
   ('podar_reservas_web_ip_del_tenant'), ('borrar_reservas_web_ip_de_tenant_purgado'),
   ('reclamar_clave_reserva_web'), ('borrar_claves_reserva_web_de_tenant_purgado'),
   ('tenants_validar_slug'), ('tenants_borrar_slugs_anteriores'), ('resolver_slug_tenant'), ('cambiar_slug_tenant'),
-  ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('encolar_aviso_negocio'),
-  ('consultar_entregas_outbox'),
+  ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('registrar_entrega_reclamada'), ('encolar_aviso_negocio'),
+  ('consultar_entregas_outbox'), ('cerrar_outbox_reclamado'),
   ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_registrar_fallo'),
-  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions');
+  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions'),
+  ('cuenta_tiene_otro_negocio');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -61,6 +62,7 @@ insert into esperado values
   ('get_integration_secret', 'bot_service'), ('get_integration_secret', 'dashboard_service'),
   ('get_integration_secret', 'purge_job'),
   ('get_integration_secret', 'enviador'),
+  ('get_integration_webhook_secret', 'bot_service'),
   ('store_tenant_integration', 'platform_admin'),
   ('store_professional_integration', 'dashboard_service'),
   ('delete_professional_integration', 'dashboard_service'),
@@ -89,11 +91,11 @@ insert into esperado values
   ('enqueue_notification_con_origen', 'bot_service'), ('enqueue_notification_con_origen', 'dashboard_service'),
   ('enqueue_notification_con_origen', 'web_reservas'),
   ('complete_notification_outbox', 'bot_service'), ('complete_notification_outbox', 'dashboard_service'),
-  ('complete_notification_outbox', 'enviador'),
+  ('complete_notification_outbox', 'enviador'), ('cerrar_outbox_reclamado', 'enviador'),
   ('claim_notification_outbox', 'enviador'),
   ('prune_notification_outbox', 'scheduler_job'),
   ('resolve_outbox_delivery', 'enviador'),
-  ('registrar_entrega_outbox', 'enviador'),
+  ('registrar_entrega_outbox', 'enviador'), ('registrar_entrega_reclamada', 'enviador'),
   ('encolar_aviso_negocio', 'bot_service'), ('encolar_aviso_negocio', 'dashboard_service'),
   ('encolar_aviso_negocio', 'web_reservas'),
   ('consultar_entregas_outbox', 'enviador'),
@@ -108,6 +110,7 @@ insert into esperado values
   ('audit_chain_heads', 'purge_job'), ('audit_chain_heads', 'platform_admin'),
   ('cambiar_slug_tenant', 'platform_admin'),
   ('resolver_slug_tenant', 'web_reservas'),
+  ('cuenta_tiene_otro_negocio', 'dashboard_service'), ('cuenta_tiene_otro_negocio', 'platform_admin'),
   ('registrar_pedido_codigo_global', 'web_reservas'),
   ('reclamar_clave_reserva_web', 'web_reservas'),
   ('podar_datos_web_vencidos', 'scheduler_job');

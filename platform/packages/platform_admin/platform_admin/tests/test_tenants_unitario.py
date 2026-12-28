@@ -23,6 +23,7 @@ from platform_admin import (
     reenviar_invitacion,
     suspender,
 )
+from platform_admin.cambio_slug import validar_slug
 
 ACTOR = uuid.UUID("22222222-2222-2222-2222-222222222222")
 TENANT = uuid.UUID("33333333-3333-3333-3333-333333333333")
@@ -169,10 +170,6 @@ async def test_create_tenant_invite_falla_guarda_el_email_pendiente_pero_no_lo_a
     assert conn.sqls()[-1] == "COMMIT"
 
 
-class Unica(Exception):
-    sqlstate = "23505"
-
-
 async def test_create_tenant_con_invitacion_pendiente_en_otro_tenant_es_owner_no_disponible_y_no_crea_nada():
     conn = _conn_creacion(respuestas_extra={"pending_invite_email) = lower": True})
     cliente = ClienteAuthFalso()
@@ -185,17 +182,19 @@ async def test_create_tenant_con_invitacion_pendiente_en_otro_tenant_es_owner_no
 
 
 async def test_create_tenant_con_cuenta_ya_vinculada_en_otro_tenant_revierte_todo_con_owner_no_disponible():
-    conn = _conn_creacion(falla_en=("update public.tenant_users set auth_user_id", Unica("duplicate key")))
+    conn = _conn_creacion(respuestas_extra={"cuenta_tiene_otro_negocio": True})
     cliente = ClienteAuthFalso()
     with pytest.raises(OwnerNoDisponible):
         await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
     assert conn.sqls()[-1] == "ROLLBACK" and "COMMIT" not in conn.sqls()
+    # el rechazo (transitorio) es una consulta explícita ANTES de vincular: no se llega a escribir la cuenta
+    assert not any("update public.tenant_users set auth_user_id" in s for s in conn.sqls())
     assert "tenant_invite_sent" not in [a[0] for a in conn.auditorias()]
 
 
 async def test_ambos_casos_de_owner_no_disponible_dan_el_mismo_error():
     pendiente = _conn_creacion(respuestas_extra={"pending_invite_email) = lower": True})
-    vinculada = _conn_creacion(falla_en=("update public.tenant_users set auth_user_id", Unica("duplicate key")))
+    vinculada = _conn_creacion(respuestas_extra={"cuenta_tiene_otro_negocio": True})
     errores = []
     for conn in (pendiente, vinculada):
         with pytest.raises(OwnerNoDisponible) as e:
@@ -229,6 +228,54 @@ async def test_create_tenant_datos_invalidos_no_toca_la_base_ni_invita(datos):
     with pytest.raises(DatosTenantInvalidos):
         await create_tenant(pool, cliente, datos, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
     assert pool.usadas == [] and cliente.invitados == []
+
+
+@pytest.mark.parametrize(
+    "slug",
+    [
+        "admin\n",
+        "api\n",
+        "mi-negocio\n",
+        "\nmi-negocio",
+        " mi-negocio",
+        "mi-negocio ",
+        "Mi-Negocio",
+        "mi negocio",
+        "mi_negocio",
+        "negocío",
+        "аdmin",  # la primera letra es cirílica
+        "ｍｉｎｅｇｏｃｉｏ",  # anchos completos
+        "٣٣٣",  # dígitos árabes
+        "ab",
+        "a",
+        "",
+        "a" * 41,
+        "a" * 100,
+        "-abc",
+        "abc-",
+        "a--b",
+    ],
+)
+async def test_alta_rechaza_slugs_con_formato_o_largo_invalido_sin_tocar_la_base_ni_invitar(slug):
+    pool, cliente = PoolFalso(), ClienteAuthFalso()
+    with pytest.raises(DatosTenantInvalidos):
+        await create_tenant(
+            pool, cliente, {"name": "Negocio", "slug": slug}, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR
+        )
+    assert pool.usadas == [] and cliente.invitados == []
+
+
+@pytest.mark.parametrize("nombre", ["Neg\x00ocio", "\x00", "Negocio\x00"])
+async def test_alta_rechaza_un_nombre_con_caracter_nul_sin_tocar_la_base_ni_invitar(nombre):
+    pool, cliente = PoolFalso(), ClienteAuthFalso()
+    with pytest.raises(DatosTenantInvalidos):
+        await create_tenant(pool, cliente, {"name": nombre, "slug": "abc"}, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+    assert pool.usadas == [] and cliente.invitados == []
+
+
+@pytest.mark.parametrize("slug", ["abc", "a" * 40, "mi-negocio-2", "123"])
+def test_el_validador_acepta_los_bordes_validos_del_slug(slug):
+    assert validar_slug(slug) == slug
 
 
 @pytest.mark.parametrize("email", ["", "sin-arroba", "a@b", "a b@c.com", None])

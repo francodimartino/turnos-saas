@@ -235,9 +235,11 @@ SENTENCIAS = {n: v for n, v in vars(alta).items() if n.startswith("SQL_") and is
 def test_el_modulo_declara_todas_sus_sentencias():
     assert set(SENTENCIAS) == {
         "SQL_APLICAR_CAMBIO_PENDIENTE",
+        "SQL_BLOQUEAR_BUZON",
         "SQL_BLOQUEAR_CLIENTE",
         "SQL_CONSUMIR_PACK",
         "SQL_CONTAR_RESERVAS",
+        "SQL_CONTAR_RESERVAS_POR_BUZON",
         "SQL_INSERTAR_TURNO",
         "SQL_INSERTAR_TURNO_CON_ID",
         "SQL_MOVER_TURNO",
@@ -254,7 +256,8 @@ def test_toda_sentencia_filtra_por_tenant_id_explicito(nombre):
     elif sql.lstrip().lower().startswith("insert"):
         assert "(tenant_id," in sql and "values ($1," in sql
     elif "pg_advisory_xact_lock" in sql:
-        assert "$1::text" in sql  # la clave del lock lleva el tenant como primer componente
+        # el tenant es el primer componente de la clave (con tipo explícito si la sentencia también lo compara)
+        assert "$1::text" in sql or "$1::uuid::text" in sql
     else:
         assert tablas_sin_filtro(sql) == [], f"{nombre}: falta `tenant_id = $1`"
         assert re.search(r"tenant_id\s*=\s*\$1", sql)

@@ -30,6 +30,7 @@ from turnos_dominio.cambios import (
     anticipacion_minima_minutos,
     exigir_en_plazo,
     exigir_modificable,
+    exigir_tope_de_movimientos,
     mover_turno_cliente,
 )
 from turnos_dominio.consulta import calcular_huecos, horario_libre
@@ -45,6 +46,7 @@ SAVEPOINT_REVALIDAR = "confirmar_mover"
 SQL_TURNO_PARA_MOVER = """
 select b.status, b.service_id, b.professional_id,
        lower(b.time_range) as inicio, upper(b.time_range) as fin, b.pending_expires_at,
+       b.movimientos_cliente,
        (b.starts_at_propuesto is not null and b.cambio_pendiente_expira_at > $4::timestamptz) as cambio_pendiente
 from public.bookings b
 where b.tenant_id = $1 and b.id = $2 and b.end_customer_id = $3
@@ -151,7 +153,8 @@ async def horarios_para_mover(
     """Los horarios libres del profesional del turno, para el servicio del turno, donde se lo puede mover.
 
     Solo para un turno de la persona que todavía se puede cambiar: vigente (`TurnoNoModificable`), dentro del plazo del
-    negocio (`PlazoVencido`) y sin un cambio esperando respuesta (`CambioYaPendiente`). El turno no cuenta como
+    negocio (`PlazoVencido`) y sin un cambio esperando respuesta (`CambioYaPendiente`) ni el tope de movimientos agotado
+    (`TopeDeMovimientos`). El turno no cuenta como
     ocupado (se lo puede correr a un horario que se solape con el actual), su horario actual no se ofrece y se respeta
     la anticipación mínima del negocio. Cada horario dura lo que dura el turno, no la actual del servicio: lo que se
     ofrece es el intervalo que se escribiría.
@@ -162,6 +165,8 @@ async def horarios_para_mover(
     await exigir_en_plazo(conn, tenant_id, fila["inicio"], ahora)
     if fila["cambio_pendiente"]:
         raise CambioYaPendiente(str(booking_id))
+    # Con el tope agotado (del turno o de la persona) no se ofrece ningún horario: elegir uno terminaría en el 409.
+    await exigir_tope_de_movimientos(conn, tenant_id, end_customer_id, fila, ahora, bloquear=False)
     minutos = await anticipacion_minima_minutos(conn, tenant_id)
     return await huecos_de_movimiento(
         conn,

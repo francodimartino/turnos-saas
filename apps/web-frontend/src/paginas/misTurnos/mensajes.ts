@@ -7,7 +7,7 @@ export type AccionDeTurno = "cancelar" | "mover";
 export type FalloDeTurno =
   /** La sesión venció: hay que pedir un código nuevo (y se sigue con lo que se estaba haciendo). */
   | { tipo: "sesion"; mensaje: string }
-  /** Fuera del plazo del negocio: hay que contactarlo. */
+  /** Fuera del plazo del negocio o al tope de cambios: hay que contactarlo, sin reintentar. */
   | { tipo: "fuera_de_plazo"; mensaje: string }
   /** El turno cambió (ya no existe, no se puede modificar, ya tiene un cambio pendiente): se actualiza la lista. */
   | { tipo: "actualizar"; mensaje: string }
@@ -27,6 +27,13 @@ export function textoFueraDePlazo(accion: AccionDeTurno, horasPlazo: number | nu
   return horasPlazo === null ? base : `${base} Solo se puede ${verbo} un turno hasta ${horas(horasPlazo)} antes.`;
 }
 
+/** Texto del tope de movimientos: dice cuál se alcanzó (el del turno o el de la persona) si el servidor lo informó. */
+export function textoDemasiadosCambios(motivo: string | null): string {
+  if (motivo === "turno") return "Este turno ya se movió el máximo de veces permitido. Para cambiarlo, comunicate con el negocio.";
+  if (motivo === "cliente") return "Llegaste al máximo de cambios de horario permitidos para tus turnos. Para cambiar este, comunicate con el negocio.";
+  return "Llegaste al máximo de cambios de horario permitidos. Para cambiar este turno, comunicate con el negocio.";
+}
+
 /** Cómo se presenta un error de cancelar, mover o pedir los horarios para mover (los tres comparten códigos). */
 export function falloDeTurno(e: unknown, accion: AccionDeTurno): FalloDeTurno {
   const red = deRed(e);
@@ -37,6 +44,9 @@ export function falloDeTurno(e: unknown, accion: AccionDeTurno): FalloDeTurno {
         return { tipo: "sesion", mensaje: "Tu sesión venció. Pedí un código nuevo para seguir." };
       case "fuera_de_plazo":
         return { tipo: "fuera_de_plazo", mensaje: textoFueraDePlazo(accion, e.horasPlazo) };
+      case "demasiados_cambios":
+        // Tope de movimientos del turno o de la persona: no se arregla reintentando ni con otro horario.
+        return { tipo: "fuera_de_plazo", mensaje: textoDemasiadosCambios(e.motivo) };
       case "turno_no_modificable":
         return { tipo: "actualizar", mensaje: "Este turno ya no se puede modificar: ya estaba cancelado o terminó." };
       case "cambio_ya_pendiente":

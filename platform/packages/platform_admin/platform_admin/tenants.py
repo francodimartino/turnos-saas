@@ -25,6 +25,7 @@ from platform_audit import registrar
 from platform_tenancy import admin_tx
 
 from platform_admin.auth_admin import ClienteAuthAdmin
+from platform_admin.cambio_slug import validar_slug
 from platform_admin.errores import (
     DatosTenantInvalidos,
     InvitacionNoPendiente,
@@ -34,10 +35,8 @@ from platform_admin.errores import (
     TenantNoEncontrado,
     TransicionInvalida,
 )
-from platform_admin.slugs_reservados import es_slug_reservado
 
-_SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _NOMBRE_MAX = 120
 _CAMPOS_ALTA = frozenset({"name", "slug", "settings"})
 _ESTADOS = frozenset({"active", "suspended", "inactive", "purging", "purged"})
@@ -130,15 +129,14 @@ def _validar_alta(tenant_data: Any, owner_email: Any) -> tuple[str, str, dict]:
     nombre = tenant_data.get("name")
     if not isinstance(nombre, str) or not nombre.strip():
         raise DatosTenantInvalidos("name es obligatorio")
+    if "\x00" in nombre:  # Postgres no guarda NUL en un text: sin esto sería un 500
+        raise DatosTenantInvalidos("name tiene caracteres no permitidos")
     slug = tenant_data.get("slug")
-    if not isinstance(slug, str) or not _SLUG.match(slug):
-        raise DatosTenantInvalidos("slug es obligatorio: minúsculas, números y guiones")
-    if es_slug_reservado(slug):
-        raise DatosTenantInvalidos("slug reservado: elegí otro nombre para la dirección del negocio")
+    slug = validar_slug(slug)  # SlugInvalido / SlugReservado son DatosTenantInvalidos
     settings = tenant_data.get("settings", {})
     if not isinstance(settings, dict):
         raise DatosTenantInvalidos("settings debe ser un objeto")
-    if not isinstance(owner_email, str) or not _EMAIL.match(owner_email):
+    if not isinstance(owner_email, str) or not _EMAIL.fullmatch(owner_email):
         raise DatosTenantInvalidos("owner_email no es un email válido")
     return nombre.strip(), slug, settings
 
@@ -163,6 +161,12 @@ async def _guardar_invite_fallido(
 
 
 async def _vincular_owner(conn: Any, tenant_id: uuid.UUID, owner_id: uuid.UUID, auth_user_id: uuid.UUID) -> None:
+    # TRANSITORIO: la base ya admite la misma cuenta en varios negocios (unique por negocio y cuenta), pero el hook y el
+    # resto del flujo todavía suponen un solo negocio por cuenta: una cuenta ya vinculada a otro negocio se rechaza acá.
+    # Va por una función definer (la RLS no deja ver otros negocios) que además toma un lock por cuenta. Se quita
+    # cuando existan la aceptación de la invitación y el hook multi-negocio.
+    if await conn.fetchval("select public.cuenta_tiene_otro_negocio($1, $2)", auth_user_id, tenant_id):
+        raise OwnerNoDisponible()
     await conn.execute(
         "update public.tenant_users set auth_user_id = $2 where id = $1 and auth_user_id is null",
         owner_id,
@@ -207,21 +211,16 @@ async def _invitar_en_alta(
     """Paso 2 del alta, dentro de la misma transacción que el paso 1.
 
     Si la Auth Admin API devuelve una cuenta que ya está vinculada a otro tenant (la invitación a una cuenta aún no
-    confirmada es idempotente), `auth_user_id` es único: la violación se traduce a `OwnerNoDisponible` y la
-    transacción entera se revierte (no queda ni el tenant ni el owner). Un fallo del invite en sí no revierte
-    nada: queda pendiente.
+    confirmada es idempotente), `_vincular_owner` lo detecta y lanza `OwnerNoDisponible` (rechazo transitorio: la base
+    ya admite una cuenta en varios negocios, pero el flujo todavía no): la transacción se revierte (no queda ni el
+    tenant ni el owner). Un fallo del invite en sí no revierte nada: queda pendiente.
     """
     try:
         auth_user_id = await cliente.invitar(owner_email, owner_nombre)
     except Exception as exc:  # cualquier fallo del cliente (red, 4xx/5xx) deja la invitación pendiente
         await _guardar_invite_fallido(conn, tenant_id, owner_id, owner_email, owner_nombre, exc)
         return INVITE_PENDIENTE
-    try:
-        await _vincular_owner(conn, tenant_id, owner_id, auth_user_id)
-    except Exception as exc:
-        if _sqlstate(exc) == _UNIQUE_VIOLATION:
-            raise OwnerNoDisponible() from None
-        raise
+    await _vincular_owner(conn, tenant_id, owner_id, auth_user_id)
     return INVITE_OK
 
 
@@ -239,7 +238,9 @@ async def create_tenant(
     1) Se crea el tenant y su primer `tenant_user` (`is_owner=true`, sin cuenta todavía).
     2) Se invita a `owner_email` por la Auth Admin API y se vincula la cuenta al owner.
     Si el email ya tiene cuenta vinculada o invitación pendiente en otro tenant, `OwnerNoDisponible` (409) y se
-    revierte todo: no queda ni el tenant ni el owner (el rol no puede borrarlos después, por eso se decide acá).
+    revierte todo: no queda ni el tenant ni el owner (el rol no puede borrarlos después, por eso se decide acá). Es un
+    rechazo transitorio: la base ya admite una cuenta en varios negocios, pero hasta la aceptación de la invitación y
+    el hook multi-negocio el alta de un owner sigue siendo de un solo negocio.
     Un slug reservado es `DatosTenantInvalidos`; uno ya usado, o anterior y aún vigente de otro negocio, es
     `SlugEnUso` (409); en ambos casos no se invita a nadie.
     Si el invite falla (red, 4xx/5xx), el tenant y el owner quedan creados y el estado devuelto es `invite_pendiente`
@@ -293,7 +294,7 @@ async def reenviar_invitacion(
     """
     if owner_nombre is not None:
         owner_nombre = _validar_nombre_persona(owner_nombre)
-    if owner_email is not None and (not isinstance(owner_email, str) or not _EMAIL.match(owner_email)):
+    if owner_email is not None and (not isinstance(owner_email, str) or not _EMAIL.fullmatch(owner_email)):
         raise DatosTenantInvalidos("owner_email no es un email válido")
     async with admin_tx(pool, actor_id) as conn:
         owner = await conn.fetchrow(

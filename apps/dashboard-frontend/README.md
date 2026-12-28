@@ -54,6 +54,11 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   `error`, `sin_integracion`, `cliente_anonimizado` y `sin_canal` tienen su propio texto. Los textos salen de
   `avisoDeResultado` (`paginas/turnos/errores.ts`) y `errores.test.ts` comprueba que cada estado siga existiendo en el backend.
 
+- `/cancelar-por-email`: cancelación en bloque de los turnos futuros de un cliente por su email (`approve_bookings`).
+  Primero cuenta (`POST /turnos/cancelar-por-email` sin `confirmar`) y muestra la cantidad; para confirmar pide un
+  motivo y manda esa `cantidad_esperada` (409 `cantidad_distinta` si cambió). Cancela de a 50 como máximo por pedido y
+  avisa cuántos faltan. El cliente recibe un aviso por pedido, con los turnos cancelados en ese pedido.
+
 ## Clientes, equipo y Google Calendar
 
 - `/clientes` (`view_bookings`): búsqueda, alta manual (`manage_customers`), edición y anonimización (`delete_customers`,
@@ -85,6 +90,20 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   (`GET` y `PUT /local/avisos`). Los cambios de varias personas viajan en un solo pedido (así se puede pasar el aviso de
   una persona a otra); "Volver al default" borra la configuración propia de esa persona. WhatsApp se muestra
   deshabilitado con su aclaración: el backend lo rechaza (`canal_no_disponible`).
+
+## Datos del local y mi cuenta
+
+- `/local` (`manage_schedule`; solo lectura sin ese permiso): datos de contacto y horarios. El campo de anticipación
+  máxima de reserva (`booking_max_advance_days`: entero de 1 a 365 días, 90 por defecto) lo edita solo el owner, con
+  `PATCH /local/settings`; el backend la devuelve siempre en `GET` y `PATCH`, y un valor inválido es 422
+  `anticipacion_maxima_invalida`.
+- `/cuenta` (cualquier persona con sesión): cambiar la propia contraseña (`POST /cuenta/contrasena`) y el email
+  (`POST /cuenta/email`; el enlace de confirmación llega al email nuevo y abre `/cuenta/confirmar-email`, que llama a
+  `POST /cuenta/email/confirmar`). Ambos piden reautenticación: el owner o una sesión `aal2` manda su contraseña actual
+  y un código TOTP reciente (sin él, 403 `reautenticacion_requerida`: no se navega a `/mfa/verificar`, se abre el diálogo de
+  `useReautenticar` (`src/auth/Reautenticacion.tsx`), que verifica el código con `POST /auth/mfa/verificar` y reintenta
+  una sola vez; si se cancela, no se hace el cambio); el staff sin segundo factor confirma solo con su contraseña actual. Al cambiar la contraseña se cierran las
+  demás sesiones.
 
 ## Regla central: el navegador nunca habla con Supabase
 
