@@ -79,6 +79,32 @@ async def test_errores_permanentes_no_son_reintentables(status):
     assert e.value.reintentable is False
 
 
+@pytest.mark.parametrize("estado", [400, 409, 422])
+@pytest.mark.parametrize("codigo", ["email_exists", "user_already_exists"])
+async def test_una_cuenta_existente_se_distingue_de_los_demas_rechazos(estado, codigo):
+    with pytest.raises(ErrorInvitacion) as e:
+        await _cliente(lambda r: httpx.Response(estado, json={"error_code": codigo})).invitar_por_email(EMAIL)
+    assert e.value.cuenta_existente is True and e.value.reintentable is False
+    assert EMAIL not in str(e.value)
+
+
+@pytest.mark.parametrize(
+    ("estado", "cuerpo"),
+    [
+        (401, {"error_code": "bad_jwt"}),
+        (403, {"error_code": "not_admin"}),
+        (422, {"error_code": "email_address_invalid"}),
+        (422, {"msg": "email_exists en el texto, no en el código"}),
+        (400, "no es un objeto"),
+        (422, {"error_code": ["email_exists"]}),
+    ],
+)
+async def test_los_otros_rechazos_no_son_cuenta_existente(estado, cuerpo):
+    with pytest.raises(ErrorInvitacion) as e:
+        await _cliente(lambda r: httpx.Response(estado, json=cuerpo)).invitar_por_email(EMAIL)
+    assert e.value.cuenta_existente is False and e.value.reintentable is False
+
+
 async def test_respuesta_sin_id_valido_es_error_no_reintentable():
     with pytest.raises(ErrorInvitacion) as e:
         await _cliente(lambda r: httpx.Response(200, json={"id": "no-es-uuid"})).invitar_por_email(EMAIL)

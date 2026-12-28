@@ -13,6 +13,8 @@ class IdentidadJWT:
     claim `amr` del token; None si no hay ninguna o el claim no es utilizable. `session_id` es la sesión de Supabase
     Auth a la que pertenece el token (claim `session_id`) y `expira_en` cuándo vence el token: con ellos se recuerda una
     sesión cerrada hasta que su token ya no valdría; None si el claim no está o no sirve.
+    `has_mfa` es el claim que emite el Auth Hook cuando la cuenta tiene un factor TOTP verificado: esa cuenta solo opera
+    con una sesión `aal2`, sea o no owner (un token sin el claim se trata como "sin factor").
     """
 
     user_id: uuid.UUID
@@ -23,3 +25,4 @@ class IdentidadJWT:
     totp_en: float | None = None
     session_id: uuid.UUID | None = None
     expira_en: float | None = None
+    has_mfa: bool = False

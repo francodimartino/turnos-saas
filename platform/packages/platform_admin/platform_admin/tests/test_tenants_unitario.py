@@ -170,10 +170,6 @@ async def test_create_tenant_invite_falla_guarda_el_email_pendiente_pero_no_lo_a
     assert conn.sqls()[-1] == "COMMIT"
 
 
-class Unica(Exception):
-    sqlstate = "23505"
-
-
 async def test_create_tenant_con_invitacion_pendiente_en_otro_tenant_es_owner_no_disponible_y_no_crea_nada():
     conn = _conn_creacion(respuestas_extra={"pending_invite_email) = lower": True})
     cliente = ClienteAuthFalso()
@@ -186,17 +182,19 @@ async def test_create_tenant_con_invitacion_pendiente_en_otro_tenant_es_owner_no
 
 
 async def test_create_tenant_con_cuenta_ya_vinculada_en_otro_tenant_revierte_todo_con_owner_no_disponible():
-    conn = _conn_creacion(falla_en=("update public.tenant_users set auth_user_id", Unica("duplicate key")))
+    conn = _conn_creacion(respuestas_extra={"cuenta_tiene_otro_negocio": True})
     cliente = ClienteAuthFalso()
     with pytest.raises(OwnerNoDisponible):
         await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
     assert conn.sqls()[-1] == "ROLLBACK" and "COMMIT" not in conn.sqls()
+    # el rechazo (transitorio) es una consulta explícita ANTES de vincular: no se llega a escribir la cuenta
+    assert not any("update public.tenant_users set auth_user_id" in s for s in conn.sqls())
     assert "tenant_invite_sent" not in [a[0] for a in conn.auditorias()]
 
 
 async def test_ambos_casos_de_owner_no_disponible_dan_el_mismo_error():
     pendiente = _conn_creacion(respuestas_extra={"pending_invite_email) = lower": True})
-    vinculada = _conn_creacion(falla_en=("update public.tenant_users set auth_user_id", Unica("duplicate key")))
+    vinculada = _conn_creacion(respuestas_extra={"cuenta_tiene_otro_negocio": True})
     errores = []
     for conn in (pendiente, vinculada):
         with pytest.raises(OwnerNoDisponible) as e:

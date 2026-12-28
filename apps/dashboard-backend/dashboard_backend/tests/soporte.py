@@ -32,6 +32,7 @@ def token(
     tenant_id=None,
     is_owner=False,
     is_platform_admin=False,
+    has_mfa=None,
     aal="aal1",
     exp=600,
     totp_hace=None,
@@ -53,6 +54,8 @@ def token(
         "is_owner": is_owner,
         "is_platform_admin": is_platform_admin,
     }
+    if has_mfa is not None:
+        claims["has_mfa"] = has_mfa
     if amr is not None:
         claims["amr"] = amr
     if session_id is not None:
@@ -103,6 +106,8 @@ class ConnFalsa(TransaccionPorExecute):
     async def fetchval(self, sql, *args):
         if "select name from public.tenants" in sql:
             return self.nombre_negocio
+        if "cuenta_tiene_otro_negocio" in sql:  # rechazo transitorio del alta: no está en otro negocio
+            return False
         if "write_audit_log" in sql:
             self.ejecutado.append((sql, args))
             self.auditoria.append(args)
@@ -133,7 +138,7 @@ def sesion_json(access=None, refresh=None, expires_in=3600, factores=()):
         "refresh_token": refresh or "refresco-" + secrets.token_urlsafe(12),
         "token_type": "bearer",
         "expires_in": expires_in,
-        "user": {"id": str(uuid.uuid4()), "factors": [dict(f) for f in factores]},
+        "user": {"id": str(uuid.uuid4()), "email": "persona@ejemplo.test", "factors": [dict(f) for f in factores]},
     }
 
 
@@ -142,7 +147,8 @@ class SupabaseSimulado:
 
     def __init__(self):
         self.llamadas: list[httpx.Request] = []
-        self.rutas: dict[tuple[str, str], object] = {}
+        # La cuenta que dice ser el access token (la usa el alta por invitación para rechazar contraseñas con el email).
+        self.rutas: dict[tuple[str, str], object] = {("GET", "/auth/v1/user"): (200, {"email": "persona@ejemplo.test"})}
         self.cliente_http = httpx.AsyncClient(transport=httpx.MockTransport(self._atender))
 
     def responder(self, metodo: str, ruta: str, estado: int = 200, cuerpo=None):

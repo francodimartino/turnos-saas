@@ -63,3 +63,31 @@ def test_default_sin_enrollment_rechaza_privilegiado_aal1(owner, admin):
 @pytest.mark.parametrize("owner,admin", PRIVILEGIOS)
 def test_enrollment_true_explicito_acepta_aal1(owner, admin):
     exigir_mfa(_ident(owner=owner, admin=admin, aal="aal1"), enrollment=True)
+
+
+# --- Quien tiene un factor verificado (claim `has_mfa`) también necesita aal2, sea o no owner -----------------
+
+
+def _staff_con_factor(*, aal):
+    return IdentidadJWT(
+        user_id=uuid.uuid4(), tenant_id=uuid.uuid4(), is_owner=False, is_platform_admin=False, aal=aal, has_mfa=True
+    )
+
+
+@pytest.mark.parametrize("aal", ["aal1", None, "", "aal3"])
+def test_staff_con_factor_verificado_sin_aal2_es_rechazado(aal):
+    with pytest.raises(MFARequerida) as e:
+        exigir_mfa(_staff_con_factor(aal=aal))
+    assert e.value.status_code == 403
+
+
+def test_staff_con_factor_verificado_y_aal2_pasa():
+    exigir_mfa(_staff_con_factor(aal="aal2"))
+
+
+def test_staff_con_factor_verificado_aal1_pasa_solo_en_enrollment():
+    exigir_mfa(_staff_con_factor(aal="aal1"), enrollment=True)
+
+
+def test_staff_sin_factor_sigue_entrando_con_aal1():
+    exigir_mfa(_ident(owner=False, admin=False, aal="aal1"))

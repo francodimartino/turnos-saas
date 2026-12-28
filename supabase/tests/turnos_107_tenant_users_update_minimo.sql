@@ -47,14 +47,16 @@ select is(
   (select string_agg(attname::text, ',' order by attname) from pg_attribute
     where attrelid = 'public.tenant_users'::regclass and attnum > 0 and not attisdropped
       and has_column_privilege('dashboard_service', attrelid, attnum, 'UPDATE')),
-  'is_active,is_owner', 'dashboard_service actualiza solo is_active e is_owner de tenant_users');
+  'aceptada_at,display_name,is_active,is_owner',
+  'dashboard_service actualiza solo is_active, is_owner y las columnas de perfil (display_name, aceptada_at) de tenant_users');
 select ok(not has_table_privilege('dashboard_service', 'public.tenant_users', 'UPDATE'),
   'dashboard_service no tiene UPDATE de tabla completa en tenant_users');
 select is(
   (select string_agg(attname::text, ',' order by attname) from pg_attribute
     where attrelid = 'public.tenant_users'::regclass and attnum > 0 and not attisdropped
       and has_column_privilege('dashboard_service', attrelid, attnum, 'INSERT')),
-  'auth_user_id,created_at,id,is_active,is_owner,tenant_id', 'dashboard_service conserva el INSERT de tenant_users');
+  'aceptada_at,auth_user_id,created_at,display_name,id,is_active,is_owner,tenant_id',
+  'dashboard_service conserva el INSERT de tenant_users');
 select ok(not has_column_privilege('dashboard_service', 'public.tenant_users', 'pending_invite_email', 'SELECT')
           and not has_column_privilege('dashboard_service', 'public.tenant_users', 'pending_invite_email', 'UPDATE'),
   'dashboard_service sigue sin ver ni escribir pending_invite_email');

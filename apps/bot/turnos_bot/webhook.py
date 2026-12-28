@@ -6,8 +6,10 @@ Orden de cada request (no se altera: cada paso depende del anterior):
    200 y se descarta (para que Telegram no reintente). Es previo al contexto de tenant, por eso va por el pool
    sin transacción: la función es `SECURITY DEFINER` y no toca datos de tenant.
 2. `tenant_tx`: abre la transacción y fija `app.current_tenant_id` con `set local`.
-3. `get_integration_secret(integration_id)` y comparación en tiempo constante del header
-   `X-Telegram-Bot-Api-Secret-Token`: si no coincide, 401 y rollback (no queda ninguna marca).
+3. `get_integration_webhook_secret(integration_id)` y comparación en tiempo constante del header
+   `X-Telegram-Bot-Api-Secret-Token`: si no coincide, 401 y rollback (no queda ninguna marca). Solo después se lee
+   el token del bot con `get_integration_secret(integration_id)`: el secreto del webhook se guarda aparte del token
+   y solo el bot puede leerlo.
 4. El update se valida contra un esquema (`platform_notifications.esquema_telegram`): vacío, ilegible, con tipos
    erróneos o sin campos requeridos se descarta con 200, sin marca y registrado (`motivo=payload_invalido`), nunca con
    500; los campos de más se ignoran.
@@ -28,7 +30,8 @@ aparece uno más corto guardado, el paso 3 lo trata como credencial inválida y 
 
 Base caída o saturada: el pool agotado o una consulta colgada dan 503 `servicio_ocupado`; una base caída o una
 conexión rota, 503 `base_no_disponible`. Los dos llevan `Retry-After: 5`, no dejan marca de deduplicación (la
-transacción se revirtió) y el canal reentrega el update; nunca un 500 por eso.
+transacción se revirtió) y el canal reentrega el update; nunca un 500 por eso. Si falla la lectura de la anticipación
+máxima del negocio la respuesta es igual un 503 con el código `anticipacion_maxima_no_disponible`.
 """
 
 import dataclasses
@@ -113,8 +116,8 @@ class _RegistradorNulo(RegistradorIntentos):
         return uuid.uuid4()
 
 
-def _credencial(valor: str | None) -> tuple[Secreto, Secreto] | None:
-    """`(bot_token, webhook_secret)` del JSON de la integración, o `None` si no tiene la forma esperada."""
+def _token_del_bot(valor: str | None) -> Secreto | None:
+    """El `bot_token` del JSON de la integración, o `None` si no tiene la forma esperada."""
     if valor is None:
         return None
     try:
@@ -123,12 +126,17 @@ def _credencial(valor: str | None) -> tuple[Secreto, Secreto] | None:
         return None
     if not isinstance(datos, dict):
         return None
-    token, secreto = datos.get("bot_token"), datos.get("webhook_secret")
-    if not (isinstance(token, str) and token and isinstance(secreto, str)):
+    token = datos.get("bot_token")
+    if not (isinstance(token, str) and token):
         return None
-    if len(secreto) < LARGO_MINIMO_SECRETO_WEBHOOK:
+    return Secreto(token)
+
+
+def _secreto_del_webhook(valor: Secreto | None) -> Secreto | None:
+    """El secreto del webhook guardado aparte, o `None` si falta o es más corto que el mínimo."""
+    if valor is None or len(valor.revelar()) < LARGO_MINIMO_SECRETO_WEBHOOK:
         return None
-    return Secreto(token), Secreto(secreto)
+    return valor
 
 
 def _coincide(recibido: str | None, esperado: Secreto) -> bool:
@@ -242,17 +250,25 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
             adapter = None
             try:
                 async with tenant_tx(pool, tenant_id) as conn:
+                    almacen = crear_almacen(conn)
                     try:
-                        valor = await crear_almacen(conn).obtener(integration_id)
+                        esperado = _secreto_del_webhook(await almacen.obtener_secreto_webhook(integration_id))
                     except AccesoSecretoDenegado:
                         raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA) from None
-                    credencial = _credencial(None if valor is None else valor.revelar())
-                    if credencial is None:
+                    if esperado is None:
                         logger.error("credencial_de_integracion_invalida")
                         raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA)
-                    token, esperado = credencial
                     if not _coincide(request.headers.get(CABECERA_SECRET), esperado):
                         raise _NoAutorizado(eventos.MOTIVO_SECRET_INVALIDO)
+                    # El token solo se lee con el secreto del webhook ya verificado.
+                    try:
+                        valor = await almacen.obtener(integration_id)
+                    except AccesoSecretoDenegado:
+                        raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA) from None
+                    token = _token_del_bot(None if valor is None else valor.revelar())
+                    if token is None:
+                        logger.error("credencial_de_integracion_invalida")
+                        raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA)
                     try:
                         mensaje = TelegramAdapter.parsear_update(await _leer_json(request))
                     except UpdateInvalido as invalido:

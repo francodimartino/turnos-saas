@@ -63,7 +63,7 @@ describe("AceptarInvitacion: política de contraseñas", () => {
     await enviarCon("ana.perez.2026x");
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent("ni contener tu email");
-    expect(alerta).toHaveTextContent("10 minutos");
+    expect(alerta).toHaveTextContent("15 minutos");
     expect(backend.cuantas(RUTA)).toBe(1);
   });
 });

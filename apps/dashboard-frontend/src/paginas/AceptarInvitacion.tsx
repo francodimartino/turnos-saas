@@ -8,7 +8,7 @@ import { mensajeDeError, useTurnstile } from "../compartido/WidgetTurnstile";
 
 const TEXTO_CONTRASENA_DEBIL =
   "Esa contraseña no sirve: no puede ser común ni repetida, ni una secuencia como 123456789012, ni contener tu email. " +
-  "Elegí otra, mejor una frase larga, y volvé a enviar: tenés unos 10 minutos para reintentar con este mismo enlace.";
+  "Elegí otra, mejor una frase larga, y volvé a enviar: tenés 15 minutos para reintentar con este mismo enlace.";
 
 /** Destino del mail de invitación (`?token_hash=...`): el invitado elige su contraseña y queda con sesión abierta. */
 export function AceptarInvitacion() {

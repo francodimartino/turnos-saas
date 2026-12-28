@@ -158,7 +158,8 @@ definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arran
 | `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 
 El token del bot de Telegram y el `webhook_secret` de cada tenant **no son variables de entorno**: viven cifrados en
-el Vault de Supabase (se cargan desde el panel admin) y el bot los lee con su rol.
+el Vault de Supabase (se cargan desde el panel admin; cada uno en su propio secret) y el bot los lee con su rol: el
+`webhook_secret` solo lo puede leer el bot.
 
 ### turnos-dashboard-backend
 
@@ -744,6 +745,14 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     - La salida (JSON en stdout) trae cantidades y, por negocio, el id, el largo anterior y el motivo del fallo; nunca el
       secreto anterior, el nuevo ni el token del bot.
     - Después, `getWebhookInfo` de cada bot rotado no debe mostrar errores, y un mensaje de prueba al bot debe responder.
+    - **Si `setWebhook` tiene éxito pero falla el `COMMIT` de la rotación** (la conexión se cae justo después de que
+      Telegram aceptó el secreto nuevo): Telegram queda con el secreto nuevo y la base con el viejo, así que el bot
+      responde 401 a cada update de ese negocio hasta que se repita la rotación. El negocio figura como fallido en la
+      salida y el código de salida es 1. Se resuelve volviendo a correr el mismo comando con `--aplicar`: como el
+      secreto guardado sigue siendo el corto, el script lo rota de nuevo (genera otro secreto, lo guarda y llama a
+      `setWebhook` otra vez), y Telegram y la base vuelven a coincidir. Telegram reintenta durante un tiempo
+      las entregas rechazadas, pero las que venzan antes de esa corrida se pierden. Si el comando sigue
+      fallando, revisar la conexión a la base y que el token del bot siga vigente, y verificar con `getWebhookInfo`.
 15. **Monitores.** UptimeRobot: un monitor HTTP sobre `/health` (alerta por email) en cada servicio Starter: bot, web-backend y
     enviador (éste se consulta por su URL de Render, sin dominio propio). Los backends Free no llevan monitor externo
     (ver "Plan Free de Render"). Sentry: el monitor de

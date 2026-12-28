@@ -204,4 +204,5 @@ class VerificadorJWT:
             totp_en=_ultimo_totp(claims.get("amr")),
             session_id=session_id,
             expira_en=_numero_finito(claims.get("exp")),
+            has_mfa=claims.get("has_mfa") is True,
         )

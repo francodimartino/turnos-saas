@@ -2,7 +2,8 @@
 
 import uuid
 
-from fastapi import FastAPI
+import pytest
+from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 from platform_auth import ClavesNoDisponibles, IdentidadJWT, NoAutenticado
 from turnos_http import respuesta_error
@@ -115,6 +116,22 @@ async def test_el_limite_por_email_cuenta_solo_fallos_y_responde_429_con_retry_a
     assert primero.status_code != 429
     assert segundo.status_code == 429 and int(segundo.headers["retry-after"]) >= 1
     assert segundo.json()["detail"]["codigo"] == "demasiados_intentos"
+
+
+def test_limitar_ip_cuenta_por_red_64_pero_devuelve_la_ip_real_para_turnstile():
+    from types import SimpleNamespace
+
+    app, *_ = _app(limite_ip=2)
+    app.state.auth = ServiciosAuth(**{**vars(app.state.auth), "config_ip": ConfigIp(header="CF-Connecting-IP")})
+
+    def pedido(ip):
+        return SimpleNamespace(app=app, headers={"cf-connecting-ip": ip}, client=SimpleNamespace(host="10.0.0.9"))
+
+    assert rutas_auth.limitar_ip(pedido("2001:db8:1:2::1")) == "2001:db8:1:2::1"  # la real, no `2001:db8:1:2::`
+    assert rutas_auth.limitar_ip(pedido("2001:db8:1:2::ffff")) == "2001:db8:1:2::ffff"
+    with pytest.raises(HTTPException) as error:  # una tercera dirección de la misma /64 agota el tope
+        rutas_auth.limitar_ip(pedido("2001:db8:1:2::abcd"))
+    assert error.value.status_code == 429
 
 
 async def test_logout_cierra_la_sesion_aunque_el_jwks_no_este_disponible_y_omite_el_audit():

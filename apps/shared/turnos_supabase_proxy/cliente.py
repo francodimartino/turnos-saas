@@ -12,10 +12,8 @@ import base64
 import hashlib
 import logging
 import re
-import time
 import unicodedata
 import uuid
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
@@ -27,8 +25,6 @@ _log = logging.getLogger("turnos_supabase_proxy.cliente")
 _EXPIRADO = (400, 401, 403, 422)
 
 
-VIGENCIA_CANJE_SEG = 600  # cuánto se puede reintentar una invitación cuya contraseña se rechazó
-MAX_CANJES_PENDIENTES = 500
 LARGO_MAXIMO_BYTES_BCRYPT = 72  # bcrypt (el hash de Supabase Auth) rechaza o corta lo que pase de acá
 
 
@@ -141,6 +137,7 @@ class TokensSesion:
     refresh_token: str = field(repr=False)
     expires_in: int
     factores_verificados: tuple[str, ...] = ()
+    email: str | None = field(default=None, repr=False)  # el de la cuenta, si la respuesta lo trae
 
 
 @dataclass(frozen=True)
@@ -191,12 +188,6 @@ def _factores_totp_verificados(usuario: Any) -> tuple[str, ...]:
     )
 
 
-def _email_del_usuario(r: httpx.Response) -> str | None:
-    usuario = _json(r).get("user")
-    email = usuario.get("email") if isinstance(usuario, dict) else None
-    return email if isinstance(email, str) and "@" in email else None
-
-
 def _sesion(r: httpx.Response) -> TokensSesion:
     cuerpo = _json(r)
     acceso, refresco, expira = cuerpo.get("access_token"), cuerpo.get("refresh_token"), cuerpo.get("expires_in")
@@ -205,7 +196,11 @@ def _sesion(r: httpx.Response) -> TokensSesion:
     if not isinstance(expira, int) or isinstance(expira, bool) or expira <= 0:
         raise AuthNoDisponible()
     verificados = _factores_totp_verificados(cuerpo.get("user"))
-    return TokensSesion(acceso, refresco, expira, verificados)
+    usuario = cuerpo.get("user")
+    email = usuario.get("email") if isinstance(usuario, dict) else None
+    return TokensSesion(
+        acceso, refresco, expira, verificados, email if isinstance(email, str) and "@" in email else None
+    )
 
 
 class ClienteSupabaseAuth:
@@ -218,8 +213,6 @@ class ClienteSupabaseAuth:
         self._anon = anon_key
         self._http = http
         self._timeout = timeout
-        # Canjes de invitación con la contraseña rechazada, para reintentar (ver `aceptar_invitacion`).
-        self._canjes: dict[str, tuple[float, tuple[TokensSesion, str | None]]] = {}
         # Se arma acá, una sola vez: una URL de loopback en producción falla al arrancar y no en cada pedido.
         self._transporte = transporte_seguro_para(self._base) if http is None else None
 
@@ -337,64 +330,30 @@ class ClienteSupabaseAuth:
             raise AuthNoDisponible()
         return _sesion(r)
 
-    async def aceptar_invitacion(
-        self,
-        token_hash: str,
-        password: str,
-        *,
-        validar_contrasena: Callable[[str | None], bool] | None = None,
-    ) -> TokensSesion:
-        """Canjea el `token_hash` del mail de invitación por una sesión y define la contraseña.
+    async def aceptar_invitacion(self, token_hash: str, password: str) -> TokensSesion:
+        """Canjea el `token_hash` del mail de invitación por una sesión y define la contraseña."""
+        tokens = await self.canjear_invitacion(token_hash)
+        await self.definir_contrasena_inicial(tokens.access_token, password)
+        return tokens
 
-        `validar_contrasena(email)` se llama con el email de la invitación, que recién se conoce con el canje. El enlace
-        es de un solo uso: si la contraseña se rechaza después del canje (por el email o porque Supabase la rechaza), la
-        sesión del canje se guarda unos minutos en memoria, atada al hash del enlace, para que la persona pueda
-        reintentar con otra contraseña sin quedarse con una cuenta sin contraseña. Al definirla bien, se borra."""
-        clave = hashlib.sha256(token_hash.encode()).hexdigest()
-        canje = self._canje_pendiente(clave)
-        if canje is None:
-            r = await self._llamar("POST", "/verify", json={"type": "invite", "token_hash": token_hash})
-            if 400 <= r.status_code < 500:
-                raise InvitacionInvalida()
-            if r.status_code != 200:
-                raise AuthNoDisponible()
-            canje = (_sesion(r), _email_del_usuario(r))
-        tokens, email = canje
-        # Desde acá el enlace ya se gastó: la sesión del canje queda guardada hasta que la contraseña se defina bien,
-        # así que ni un rechazo ni una caída de red, un 5xx o un 429 obligan a pedir otra invitación.
-        self._guardar_canje(clave, canje)
-        if validar_contrasena is not None and not validar_contrasena(email):
-            raise ContrasenaDebil()
-        r = await self._llamar(
-            "PUT", "/user", json={"password": para_gotrue(password)}, access_token=tokens.access_token
-        )
-        if r.status_code == 422 or (r.status_code == 400 and re.search("password", _codigo_error(r))):
-            raise ContrasenaDebil()
-        if r.status_code in (400, 401, 403):
-            self._canjes.pop(clave, None)  # la sesión del canje ya no sirve
+    async def canjear_invitacion(self, token_hash: str) -> TokensSesion:
+        """Canjea el `token_hash` por una sesión. Supabase lo consume acá: el enlace no sirve una segunda vez."""
+        r = await self._llamar("POST", "/verify", json={"type": "invite", "token_hash": token_hash})
+        if 400 <= r.status_code < 500:
             raise InvitacionInvalida()
         if r.status_code != 200:
             raise AuthNoDisponible()
-        self._canjes.pop(clave, None)
-        return tokens
+        return _sesion(r)
 
-    def _canje_pendiente(self, clave: str) -> tuple[TokensSesion, str | None] | None:
-        guardado = self._canjes.get(clave)
-        if guardado is None:
-            return None
-        vence, canje = guardado
-        if vence <= time.monotonic():
-            del self._canjes[clave]
-            return None
-        return canje
-
-    def _guardar_canje(self, clave: str, canje: tuple[TokensSesion, str | None]) -> None:
-        ahora = time.monotonic()
-        for vieja in [k for k, (vence, _) in self._canjes.items() if vence <= ahora]:
-            del self._canjes[vieja]
-        if len(self._canjes) >= MAX_CANJES_PENDIENTES and clave not in self._canjes:
-            self._canjes.pop(next(iter(self._canjes)))
-        self._canjes[clave] = (ahora + VIGENCIA_CANJE_SEG, canje)
+    async def definir_contrasena_inicial(self, access_token: str, password: str) -> None:
+        """Define la contraseña de una cuenta recién invitada con la sesión que dio `canjear_invitacion`."""
+        r = await self._llamar("PUT", "/user", json={"password": para_gotrue(password)}, access_token=access_token)
+        if r.status_code == 422 or (r.status_code == 400 and re.search("password", _codigo_error(r))):
+            raise ContrasenaDebil()
+        if r.status_code in (400, 401, 403):
+            raise InvitacionInvalida()
+        if r.status_code != 200:
+            raise AuthNoDisponible()
 
     async def email_de_la_cuenta(self, access_token: str) -> str:
         """El email de acceso del dueño del token (`GET /user`). Cualquier duda lanza."""

@@ -18,17 +18,31 @@ Si el cambio dejaría al local sin destinatario de avisos por email, la base lo 
 
 Identidad: nombre y email se ven siempre (decisión de producto). La respuesta nunca trae el `auth_user_id`.
 
-Este módulo solo traduce HTTP: las reglas, el SQL y la auditoría están en `staff`, que no conoce FastAPI. Cada
+Invitaciones: quien pide tiene que ser owner vivo (403 `no_es_owner`, que no gasta cupo) y recién después se cuenta el
+pedido contra tres topes en memoria: 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día (`staff`);
+agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la Auth Admin API. Cada negocio ignora a
+los demás: un email con una cuenta confirmada en otro negocio, o con una invitación pendiente en otro, recibe la misma
+respuesta que uno nuevo (201 `creado: true`, con un id que no corresponde a nadie); a quien tiene la cuenta confirmada
+se le avisa por email después de responder, y toda respuesta exitosa tarda al menos
+`staff.DURACION_MINIMA_INVITACION_SEG` para que el tiempo tampoco delate si el email ya tiene cuenta. Esta respuesta
+neutra es transitoria, hasta que una misma persona pueda ser staff de varios negocios. Un email del propio equipo con
+la cuenta confirmada (activo o desactivado) es 409 `ya_es_parte_del_equipo`. Reinvitar a quien ya estaba invitado en
+este negocio es 200 `creado: false`. Un rechazo definitivo de la API que no es "cuenta existente" es 502
+`invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`.
+
+Este módulo solo traduce HTTP: las reglas (incluidos el chequeo de owner, los topes y la respuesta neutra de la
+invitación), el SQL y la auditoría están en `staff`, que no conoce FastAPI. Cada
 endpoint usa una única transacción (la dependencia `transaccion*`) para la sesión viva, el permiso y la escritura.
 La excepción es la invitación, que no retiene una conexión mientras espera a la Auth Admin API (ver `staff`).
 El cliente de Auth Admin lo entrega `Depends(cliente_admin)` desde `app.state.cliente_admin`.
 """
 
 import logging
+import math
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from platform_auth import (
     ClienteAuthAdmin,
@@ -109,11 +123,31 @@ async def listar(tx: GestionaPersonal) -> Any:
 
 
 @router.post("/staff/invitaciones", response_model=InvitacionOut)
-async def invitar(datos: Invitacion, sesion: Sesion, cliente: ClienteAdmin, pool: Pool) -> Any:
+async def invitar(
+    datos: Invitacion,
+    request: Request,
+    tareas: BackgroundTasks,
+    sesion: Sesion,
+    cliente: ClienteAdmin,
+    pool: Pool,
+) -> Any:
     try:
         r = await staff.invitar(
-            datos.email, datos.permission_keys, datos.nombre, sesion=sesion, pool=pool, cliente=cliente
+            datos.email,
+            datos.permission_keys,
+            datos.nombre,
+            sesion=sesion,
+            pool=pool,
+            cliente=cliente,
+            limites=request.app.state.limites_invitacion,
         )
+    except staff.ErrorTopeInvitaciones as e:
+        _log.warning("invitaciones_tope_excedido")
+        exc = error_http(
+            429, "demasiadas_invitaciones", "Enviaste demasiadas invitaciones. Esperá un rato antes de volver a probar."
+        )
+        exc.headers = {"Retry-After": str(max(1, math.ceil(e.espera_seg)))}
+        raise exc from None
     except ErrorAuth as e:
         raise http_desde_error_auth(e) from None
     except EmailInvalido:
@@ -123,6 +157,12 @@ async def invitar(datos: Invitacion, sesion: Sesion, cliente: ClienteAdmin, pool
         raise error_http(422, "nombre_invalido", f"Nombre inválido: {e}.") from None
     except PermisoDesconocido:
         raise error_http(422, "permiso_desconocido", "Alguno de los permisos indicados no existe.") from None
+    except staff.ErrorYaEsParteDelEquipo:
+        raise error_http(
+            409,
+            "ya_es_parte_del_equipo",
+            "Esa persona ya es parte de tu equipo. Si está desactivada, reactivala desde la lista.",
+        ) from None
     except ErrorInvitacion as e:
         _log.warning("invitacion_fallida", extra={"reintentable": e.reintentable})
         eventos.fallo_integracion(
@@ -138,13 +178,19 @@ async def invitar(datos: Invitacion, sesion: Sesion, cliente: ClienteAdmin, pool
         raise error_http(
             502, "invitacion_rechazada", "No pudimos enviar la invitación a ese email.", reintentable=False
         ) from None
-    eventos.cambio_permisos(
-        sesion, r.tenant_user_id, eventos.MOTIVO_INVITACION if r.creado else eventos.MOTIVO_REINVITACION
-    )
-    return JSONResponse(
+    if r.real:
+        eventos.cambio_permisos(
+            sesion, r.tenant_user_id, eventos.MOTIVO_INVITACION if r.creado else eventos.MOTIVO_REINVITACION
+        )
+    if r.avisar_a is not None:
+        # Después de responder: a la persona con cuenta se le avisa sin que eso afecte la respuesta.
+        tareas.add_task(staff.avisar_cuenta_existente, request.app.state.cliente_email, r.avisar_a, sesion.tenant_id)
+    respuesta = JSONResponse(
         status_code=201 if r.creado else 200,
         content={"tenant_user_id": str(r.tenant_user_id), "creado": r.creado},
     )
+    respuesta.background = tareas
+    return respuesta
 
 
 def _evento_del_cambio(tx: Transaccion, staff_id: uuid.UUID) -> Any:
