@@ -22,12 +22,14 @@ from .parsers import (
     validar_url_supabase,
 )
 from .tls_base import es_produccion, exigir_tls_en_dsn
+from .turnstile import config_turnstile
 
 __all__ = [
     "ConfigInvalida",
     "booleano",
     "clave_de_actividad",
     "clave_de_eventos",
+    "config_turnstile",
     "encabezado_ip",
     "es_produccion",
     "exigir_tls_en_dsn",

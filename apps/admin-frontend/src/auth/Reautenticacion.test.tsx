@@ -8,7 +8,11 @@ import { SeccionInvitacion } from "../paginas/tenants/SeccionInvitacion";
 import { instalarBackend } from "../test/falsoBackend";
 import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
 
-const sesion = vi.hoisted(() => ({ factorMfaId: "factor-1" as string | null, salir: vi.fn() }));
+const sesion = vi.hoisted(() => ({
+  factorMfaId: "factor-1" as string | null,
+  salir: vi.fn(),
+  estado: { estado: "activa" } as { estado: string },
+}));
 vi.mock("./SesionContext", () => ({ useSesion: () => sesion }));
 
 const REAUTENTICACION = {
@@ -17,7 +21,7 @@ const REAUTENTICACION = {
 };
 const CODIGO_MAL = {
   status: 401,
-  cuerpo: { detail: { codigo: "codigo_invalido", mensaje: "El código es incorrecto" } },
+  cuerpo: { detail: { codigo: "codigo_mfa_invalido", mensaje: "El código es incorrecto" } },
 };
 
 beforeEach(() => {
@@ -278,7 +282,7 @@ describe("reautenticación con TOTP", () => {
     expect(backend.cuantas("POST /auth/mfa/verificar")).toBe(1);
   });
 
-  it("sin factor conocido (sesión recargada) explica que hay que volver a ingresar y permite salir", async () => {
+  it("sin factor en la sesión explica que hay que volver a ingresar y permite salir", async () => {
     sesion.factorMfaId = null;
     const backend = instalarBackend({});
     const usuario = userEvent.setup();
