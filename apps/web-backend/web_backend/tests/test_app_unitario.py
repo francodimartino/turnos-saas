@@ -105,6 +105,21 @@ async def test_el_preflight_del_origen_permitido_solo_admite_get_post_y_delete_c
         assert r.status_code == 400
 
 
+async def test_el_preflight_de_la_reserva_admite_la_clave_de_idempotencia():
+    """La web manda `Idempotency-Key` al reservar: sin esto el navegador no envía el POST."""
+    app, _ = app_de_prueba()
+    r = await http(app).options(
+        "/negocios/sol/reservas",
+        headers={
+            "Origin": ORIGEN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,idempotency-key",
+        },
+    )
+    assert r.status_code == 200
+    assert "idempotency-key" in r.headers["access-control-allow-headers"].lower()
+
+
 async def test_nunca_hay_comodin_en_cors():
     app, _ = app_de_prueba()
     for origen in (ORIGEN, "https://otro.ejemplo.test"):

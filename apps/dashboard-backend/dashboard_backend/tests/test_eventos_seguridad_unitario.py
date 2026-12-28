@@ -192,7 +192,7 @@ async def test_el_codigo_totp_incorrecto_emite_mfa_fallido_con_el_actor(eventos)
     r = await http(app).post(
         "/auth/mfa/verificar",
         json={"factor_id": FACTOR, "codigo": "654321"},
-        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"},
     )
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "codigo_mfa_invalido"
     [evento] = eventos.todos()
@@ -214,7 +214,7 @@ async def test_el_segundo_factor_correcto_emite_login_ok_de_la_mfa(eventos):
     r = await http(app).post(
         "/auth/mfa/verificar",
         json={"factor_id": FACTOR, "codigo": "123456"},
-        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"},
     )
     assert r.status_code == 200
     [evento] = eventos.todos()
@@ -226,7 +226,7 @@ async def test_agotar_el_limite_de_la_mfa_emite_mfa_fallido(eventos):
     app, sb, _ = app_de_prueba(config=_config_con_limites(por_ip=1))
     aal1 = token(user_id=USUARIO, tenant_id=TENANT, is_owner=True, aal="aal1")
     cuerpo = {"factor_id": FACTOR, "codigo": "123456"}
-    cabeceras = {**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"}
+    cabeceras = {**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"}
     cliente = http(app)
     await cliente.post("/auth/mfa/verificar", json=cuerpo, headers=cabeceras)
     r = await cliente.post("/auth/mfa/verificar", json=cuerpo, headers=cabeceras)
@@ -267,7 +267,7 @@ async def test_un_pedido_sin_sesion_emite_acceso_denegado_sin_actor(eventos):
 async def test_un_token_vencido_emite_acceso_denegado_sin_actor(eventos):
     app, _ = app_staff()
     vencido = token(user_id=USUARIO, tenant_id=TENANT, exp=-60)
-    r = await http(app).get("/staff", headers={"Cookie": f"dash_acceso={vencido}"})
+    r = await http(app).get("/staff", headers={"Cookie": f"__Host-dash_acceso={vencido}"})
     assert r.status_code == 401
     [evento] = eventos.todos()
     assert evento["actor_id"] is None and evento["motivo"] == r.json()["detail"]["codigo"]
@@ -778,7 +778,7 @@ async def test_el_login_y_el_fallo_del_segundo_factor_del_mismo_usuario_comparte
     r = await cliente.post(
         "/auth/mfa/verificar",
         json={"factor_id": FACTOR, "codigo": "654321"},
-        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"},
     )
     assert r.status_code == 401
     [login] = eventos.de("login_ok")

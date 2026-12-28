@@ -36,7 +36,10 @@ CREADO = datetime.datetime(2026, 1, 1, 12, 30, tzinfo=datetime.timezone.utc)  # 
 
 
 def _h(escribe=True, owner=True):
-    h = {"Cookie": "dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, is_owner=owner, aal="aal2", totp_hace=0)}
+    h = {
+        "Cookie": "__Host-dash_acceso="
+        + token(user_id=STAFF, tenant_id=TENANT, is_owner=owner, aal="aal2", totp_hace=0)
+    }
     if escribe:
         h["Origin"] = ORIGEN
     return h

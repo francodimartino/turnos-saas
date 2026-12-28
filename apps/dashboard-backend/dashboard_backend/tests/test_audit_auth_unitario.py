@@ -80,7 +80,7 @@ async def test_mfa_enrolar_y_verificar_dejan_su_fila():
     )
     aal1 = token(user_id=USUARIO, tenant_id=TENANT, is_owner=True, aal="aal1")
     cliente = http(app)
-    r = await cliente.post("/auth/mfa/enrolar", headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"})
+    r = await cliente.post("/auth/mfa/enrolar", headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"})
     assert r.status_code == 200
     assert _acciones(pool) == ["auth_mfa_enrolled"]
     assert _tenant_y_actor(pool) == (str(TENANT), str(USUARIO))
@@ -91,7 +91,7 @@ async def test_mfa_enrolar_y_verificar_dejan_su_fila():
     r = await cliente.post(
         "/auth/mfa/verificar",
         json={"factor_id": FACTOR, "codigo": "123456"},
-        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"},
     )
     assert r.status_code == 200
     assert _acciones(pool) == ["auth_mfa_enrolled", "auth_mfa_verified"]
@@ -103,11 +103,11 @@ async def test_refrescar_y_logout_dejan_su_fila():
     nuevo = token(user_id=USUARIO, tenant_id=TENANT)
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=nuevo, refresh="refresco-nuevo"))
     cliente = http(app)
-    r = await cliente.post("/auth/refrescar", headers={**ORIGEN_H, "Cookie": "dash_refresco=refresco-viejo"})
+    r = await cliente.post("/auth/refrescar", headers={**ORIGEN_H, "Cookie": "__Host-dash_refresco=refresco-viejo"})
     assert r.status_code == 200
     assert r.json() == {"expira_en": 3600}  # solo cuándo vence: los tokens van en cookies
     sb.responder("POST", "/auth/v1/logout", 204)
-    r = await cliente.post("/auth/logout", headers={**ORIGEN_H, "Cookie": f"dash_acceso={nuevo}"})
+    r = await cliente.post("/auth/logout", headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={nuevo}"})
     assert r.status_code == 204
     assert _acciones(pool) == ["auth_session_refreshed", "auth_logged_out"]
     assert "refresco" not in json.dumps(pool.conn.auditoria, default=str)
@@ -128,7 +128,7 @@ async def test_si_el_audit_falla_el_login_sigue_y_el_log_no_lleva_pii(caplog):
         r = await _login(http(app))
     assert r.status_code == 200
     assert r.json()["siguiente_paso"] == "listo"
-    assert "dash_acceso" in "".join(r.headers.get_list("set-cookie"))
+    assert "__Host-dash_acceso" in "".join(r.headers.get_list("set-cookie"))
     registros = [x for x in caplog.records if x.getMessage() == "audit_auth_fallo"]
     assert len(registros) == 1
     assert EMAIL not in caplog.text and CLAVE_USUARIO not in caplog.text
@@ -171,7 +171,7 @@ async def test_codigo_totp_invalido_deja_auth_mfa_failed_con_tenant_actor_y_sin_
     r = await http(app).post(
         "/auth/mfa/verificar",
         json={"factor_id": FACTOR, "codigo": "654321"},
-        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"},
     )
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "codigo_mfa_invalido"
     assert _acciones(pool) == ["auth_mfa_failed"]
@@ -210,5 +210,5 @@ async def test_si_el_audit_de_la_invitacion_falla_la_sesion_se_entrega(caplog):
             "/auth/invitacion/aceptar", json={"token_hash": "h", "password": CLAVE_USUARIO}, headers=ORIGEN_H
         )
     assert r.status_code == 200
-    assert "dash_acceso" in "".join(r.headers.get_list("set-cookie"))
+    assert "__Host-dash_acceso" in "".join(r.headers.get_list("set-cookie"))
     assert any(x.getMessage() == "audit_auth_fallo" for x in caplog.records)

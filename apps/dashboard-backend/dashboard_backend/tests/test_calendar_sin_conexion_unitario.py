@@ -97,13 +97,13 @@ def _fabrica(pool: PoolUno, **kw):
 
 def _h_aal2():
     return {
-        "Cookie": "dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, aal="aal2", totp_hace=0),
+        "Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, aal="aal2", totp_hace=0),
         "Origin": ORIGEN,
     }
 
 
 def _h():
-    return {"Cookie": "dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT), "Origin": ORIGEN}
+    return {"Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT), "Origin": ORIGEN}
 
 
 def _app_turnos(**kw):

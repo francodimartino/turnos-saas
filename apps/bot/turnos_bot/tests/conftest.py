@@ -17,6 +17,7 @@ def etiqueta(sql: str) -> str:
         ("set_config('app.current_tenant_id'", "contexto_tenant"),
         ("get_integration_webhook_secret", "leer_secret_webhook"),
         ("get_integration_secret", "leer_secret"),
+        ("from public.tenants where id", "estado_tenant"),
         ("insert into public.inbound_messages", "dedup"),
         ("delete from public.bot_sessions", "sesion_descartar_o_borrar"),
         ("select state from public.bot_sessions", "sesion_leer"),
@@ -84,6 +85,8 @@ class ConnFalsa(TransaccionPorExecute):
             return self.pool.webhook_secret
         if "get_integration_secret" in sql:
             return self.pool.secret
+        if "from public.tenants where id" in sql:
+            return self.pool.estado_tenant
         if "enqueue_notification" in sql:
             self.pool.encolados.append(args)
             return uuid.uuid4()
@@ -134,6 +137,7 @@ class PoolFalso:
         self.sesiones: dict[str, dict] = {}
         self.contexto: str | None = None
         self.rol = "bot_service"
+        self.estado_tenant = "active"  # lo que la base dice del estado del negocio al autenticar
         self.falla_health = False
         self.encolados: list[tuple] = []
         # Lo que da la base para la ficha del aviso: un único canal verificado, el Telegram del chat de `update()`.
@@ -192,3 +196,9 @@ def update(update_id: int = 1, texto: str = "hola", usuario: int = 111) -> dict:
         "update_id": update_id,
         "message": {"message_id": 1, "from": {"id": usuario}, "chat": {"id": usuario}, "text": texto},
     }
+
+
+@pytest.fixture(autouse=True)
+def _origen_sin_verificar_en_los_tests(monkeypatch):
+    """Los tests arman la app sin Cloudflare por delante: la excepción de desarrollo desactiva la cabecera de origen."""
+    monkeypatch.setenv("ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO", "1")

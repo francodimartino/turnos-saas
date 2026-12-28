@@ -162,7 +162,7 @@ def _h(escenario, quien, escribe=True):
     owner = quien in ("owner", "b_owner")
     tenant = escenario["b" if quien == "b_owner" else "a"]["tenant"]
     h = {
-        "Cookie": "dash_acceso="
+        "Cookie": "__Host-dash_acceso="
         + token(
             user_id=escenario["usuarios"][quien],
             tenant_id=tenant,

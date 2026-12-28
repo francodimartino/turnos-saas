@@ -106,7 +106,7 @@ def _h(escenario, quien, escribe=True):
     owner = quien in ("owner", "b_owner")
     tenant = escenario["b"] if quien.startswith("b_") else escenario["a"]
     h = {
-        "Cookie": "dash_acceso="
+        "Cookie": "__Host-dash_acceso="
         + token(
             user_id=escenario["auth"][quien],
             tenant_id=tenant,
@@ -295,7 +295,7 @@ async def test_con_dos_owners_uno_puede_dejar_de_serlo_y_el_otro_queda_protegido
     assert r.status_code == 200 and r.json()["is_owner"] is False
     # el que queda es el último: no se puede tocar
     nuevo_owner = {
-        "Cookie": "dash_acceso="
+        "Cookie": "__Host-dash_acceso="
         + token(user_id=escenario["auth"]["gestor"], tenant_id=escenario["a"], is_owner=True, aal="aal2", totp_hace=0),
         "Origin": ORIGEN,
     }

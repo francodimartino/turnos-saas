@@ -24,7 +24,7 @@ RUTA = "/turnos/cancelar-por-email"
 
 
 def _h(escribe=True):
-    h = {"Cookie": "dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT)}
+    h = {"Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT)}
     if escribe:
         h["Origin"] = ORIGEN
     return h

@@ -130,7 +130,7 @@ def _crudo(app, metodo, ruta, cuerpo, headers):
 async def test_settings_rechaza_no_finitos_aun_anidados(entorno, literal, plantilla):  # noqa: F811
     app, conn = entorno
     conn.fila = {"settings": {}}
-    h = {"Origin": ORIGEN, "Cookie": f"dash_acceso={token(user_id=USUARIO, tenant_id=TENANT)}"}
+    h = {"Origin": ORIGEN, "Cookie": f"__Host-dash_acceso={token(user_id=USUARIO, tenant_id=TENANT)}"}
     r = await _crudo(app, "PATCH", "/local/settings", plantilla.replace("LIT", literal).encode(), h)
     assert r.status_code == 422, r.text
     assert conn.escrituras() == []
@@ -186,7 +186,7 @@ def test_validar_extra_data_rechaza_floats_no_finitos(valor):
 )
 async def test_campos_monetarios_rechazan_no_finitos(entorno, literal, metodo, ruta, plantilla):  # noqa: F811
     app, conn = entorno
-    h = {"Origin": ORIGEN, "Cookie": f"dash_acceso={token(user_id=USUARIO, tenant_id=TENANT)}"}
+    h = {"Origin": ORIGEN, "Cookie": f"__Host-dash_acceso={token(user_id=USUARIO, tenant_id=TENANT)}"}
     r = await _crudo(app, metodo, ruta, plantilla.replace("LIT", literal).encode(), h)
     assert r.status_code == 422, r.text
     assert conn.escrituras() == []

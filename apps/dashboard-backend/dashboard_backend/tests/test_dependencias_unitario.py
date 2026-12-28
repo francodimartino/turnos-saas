@@ -64,7 +64,7 @@ def _con_rutas(app):
 
 
 def _auth(**kw):
-    return {"Cookie": f"dash_acceso={token(**kw)}"}
+    return {"Cookie": f"__Host-dash_acceso={token(**kw)}"}
 
 
 async def test_la_transaccion_ya_trae_tenant_y_actor_seteados_desde_el_jwt():
@@ -198,9 +198,9 @@ async def test_un_request_autenticado_toma_una_conexion_y_abre_una_sola_transacc
 @pytest.mark.parametrize(
     "cabeceras",
     [
-        {"Cookie": "dash_acceso=basura"},
-        {"Cookie": f"dash_acceso={token(tenant_id=TENANT, exp=-60)}"},
-        {"Cookie": f"dash_acceso={token(tenant_id=None)}"},
+        {"Cookie": "__Host-dash_acceso=basura"},
+        {"Cookie": f"__Host-dash_acceso={token(tenant_id=TENANT, exp=-60)}"},
+        {"Cookie": f"__Host-dash_acceso={token(tenant_id=None)}"},
         {},
     ],
 )
@@ -306,7 +306,7 @@ async def test_el_log_de_acceso_no_lleva_cookies_ni_tokens():
     configurar_logging(stream=salida)
     try:
         acceso = token(tenant_id=TENANT)
-        await http(app).get("/health", headers={"Cookie": f"dash_acceso={acceso}"})
+        await http(app).get("/health", headers={"Cookie": f"__Host-dash_acceso={acceso}"})
     finally:
         logging.getLogger().handlers = [
             h for h in logging.getLogger().handlers if not getattr(h, "_observabilidad_handler", False)

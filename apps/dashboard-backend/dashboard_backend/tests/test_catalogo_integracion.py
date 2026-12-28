@@ -128,7 +128,7 @@ class Cliente:
         self._http = http(app)
         self._headers = {
             "Origin": ORIGEN,
-            "Cookie": "dash_acceso="
+            "Cookie": "__Host-dash_acceso="
             + token(
                 user_id=escenario["usuario"][nombre],
                 tenant_id=escenario["de"][nombre],
