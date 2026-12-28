@@ -3,6 +3,7 @@ respuesta que no revela si un email ya tiene cuenta. Supabase Auth y la Auth Adm
 
 import asyncio
 import secrets
+import time
 import uuid
 
 import httpx
@@ -94,6 +95,31 @@ async def test_si_supabase_cae_al_definir_la_contrasena_tambien_se_puede_reinten
     assert r.status_code == 200
 
 
+async def test_un_429_de_supabase_al_definir_la_contrasena_conserva_la_sesion_canjeada_y_el_reintento_funciona():
+    """Un tope transitorio de Supabase no puede gastar la invitación: ni en el primer intento ni en el reintento."""
+    app, sb, _ = app_de_prueba()
+    cliente = http(app)
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
+    sb.responder("PUT", "/auth/v1/user", 429, {})
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
+    assert r.status_code == 429 and r.json()["detail"]["codigo"] == "demasiados_intentos"
+    assert r.headers["set-cookie"].startswith("dash_invitacion=") and "Max-Age=0" not in r.headers["set-cookie"]
+    verificaciones = len([x for x in sb.llamadas if x.url.path.endswith("/verify")])
+    assert verificaciones == 1
+
+    # El reintento con la cookie vuelve a recibir 429: la cookie se conserva y no se llama a /verify.
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
+    assert r.status_code == 429
+    assert r.headers["set-cookie"].startswith("dash_invitacion=") and "Max-Age=0" not in r.headers["set-cookie"]
+    assert len([x for x in sb.llamadas if x.url.path.endswith("/verify")]) == verificaciones
+
+    # Pasado el tope, el siguiente intento entra sin volver a canjear el enlace.
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": str(YO)})
+    r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
+    assert r.status_code == 200, r.text
+    assert len([x for x in sb.llamadas if x.url.path.endswith("/verify")]) == verificaciones
+
+
 @pytest.mark.parametrize("galleta", ["", "basura", "a.b", "eyJhIjoieCJ9." + "0" * 64, "x" * 3000])
 async def test_una_cookie_de_invitacion_falsificada_no_sirve_y_sigue_el_canje_normal(galleta):
     app, sb, _ = app_de_prueba()
@@ -166,6 +192,32 @@ async def test_invitar_a_un_email_con_cuenta_en_otro_negocio_responde_igual_que_
     assert _forma(nuevo) == _forma(confirmada) == _forma(pendiente_en_otro)
     for r in (confirmada, pendiente_en_otro):
         assert "ejemplo.invalid" not in r.text
+
+
+async def test_las_respuestas_exitosas_tardan_lo_mismo_sin_importar_si_el_email_ya_tiene_cuenta(monkeypatch):
+    """Un email nuevo espera a la API y uno con cuenta ajena no envía nada: un piso común tapa esa diferencia."""
+    piso = 0.4
+    monkeypatch.setattr(staff, "DURACION_MINIMA_INVITACION_SEG", piso)
+    duraciones = []
+    for admin in (
+        AuthAdminSimulado(),
+        AuthAdminSimulado(error=_cuenta_existente()),
+        AuthAdminSimulado(),  # invitación pendiente en otro negocio (abajo)
+    ):
+        inicio = time.monotonic()
+        r = await _invitar_a(
+            admin, conn_ajustes=(lambda c: setattr(c, "alta_ajena", True)) if len(duraciones) == 2 else None
+        )
+        duraciones.append(time.monotonic() - inicio)
+        assert r.status_code == 201
+    assert all(d >= piso - 0.02 for d in duraciones), duraciones
+
+
+async def test_los_errores_no_se_demoran_hasta_el_piso(monkeypatch):
+    monkeypatch.setattr(staff, "DURACION_MINIMA_INVITACION_SEG", 5.0)
+    inicio = time.monotonic()
+    r = await _invitar_a(AuthAdminSimulado(error=ErrorInvitacion("x", reintentable=True)))
+    assert r.status_code == 503 and time.monotonic() - inicio < 2.0
 
 
 async def test_a_quien_ya_tiene_cuenta_se_le_avisa_por_email_sin_nombrar_el_negocio():
