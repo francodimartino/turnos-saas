@@ -17,7 +17,7 @@ def _acceso(**cambios):
 
 
 def _cookie(acceso):
-    return {"Cookie": f"dash_acceso={acceso}"}
+    return {"Cookie": f"__Host-dash_acceso={acceso}"}
 
 
 async def test_devuelve_el_factor_verificado_consultado_con_el_token_de_la_sesion():
