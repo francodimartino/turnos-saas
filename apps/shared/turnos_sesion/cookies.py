@@ -4,6 +4,7 @@
 método que escribe pasa sin `Origin` propio, ni siquiera con un `Authorization` explícito.
 """
 
+import base64
 import hashlib
 import hmac
 import json
@@ -20,7 +21,7 @@ from turnos_seguridad_http.rechazos import (
     MOTIVO_ORIGEN_AUSENTE,
     emitir_rechazo_de_origen,
 )
-from turnos_supabase_proxy import TokensSesion
+from turnos_supabase_proxy import AuthNoDisponible, TokensSesion
 
 from .politica import GRANULARIDAD_USO_SEG, MarcaSesion, MotivoVencimiento, PoliticaSesion
 
@@ -29,6 +30,29 @@ _log = logging.getLogger("turnos_sesion.cookies")
 # Con el prefijo `__Host-` el navegador exige `Secure`, `Path=/` y ningún `Domain`: todas las cookies viven en `/`.
 PREFIJO_HOST = "__Host-"
 _METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
+_LARGO_MAX_SESION = 128
+
+
+def sesion_de_token(token: str | None) -> str | None:
+    """El `session_id` que Supabase pone en el access token (el mismo durante toda la vida de la sesión, aunque el token
+    se renueve), o `None` si el token no lo trae o no es legible.
+
+    No verifica la firma: la cookie de actividad solo se compara contra este dato, y el token que se usa para
+    autenticar siempre se verifica aparte (`platform_auth`). Un token adulterado no autentica.
+    """
+    if not token:
+        return None
+    partes = token.split(".")
+    if len(partes) != 3:
+        return None
+    try:
+        cuerpo = json.loads(base64.urlsafe_b64decode(partes[1] + "=" * (-len(partes[1]) % 4)))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    sesion = cuerpo.get("session_id") if isinstance(cuerpo, dict) else None
+    if not isinstance(sesion, str) or not sesion or len(sesion) > _LARGO_MAX_SESION:
+        return None
+    return sesion
 
 
 class _OpcionesCookie(TypedDict):
@@ -77,47 +101,57 @@ class CookiesSesion:
             "samesite": cast(Literal["lax", "strict", "none"], samesite),
         }
 
-    def _firma(self, marca: MarcaSesion) -> str:
-        # El prefijo entra en lo firmado: una cookie de otro backend no vale aunque compartiera la clave.
-        mensaje = f"{self.actividad}.{marca.serializar()}".encode()
+    def _firma(self, marca: MarcaSesion, sesion: str) -> str:
+        # El nombre de la cookie entra en lo firmado (una cookie de otro backend no vale aunque compartiera la clave) y
+        # también la sesión: la marca de una sesión no vale para otra, ni siquiera de la misma cuenta.
+        mensaje = json.dumps([self.actividad, marca.serializar(), sesion]).encode()
         return hmac.new(self._clave, mensaje, hashlib.sha256).hexdigest()
 
-    def _firmada(self, marca: MarcaSesion) -> str:
-        return f"{marca.serializar()}.{self._firma(marca)}"
+    def _firmada(self, marca: MarcaSesion, sesion: str) -> str:
+        return f"{marca.serializar()}.{self._firma(marca, sesion)}"
 
-    def _leer(self, galleta: str) -> MarcaSesion | None:
-        """La marca de una cookie firmada, o `None` si la firma falta, es inválida o la marca es ilegible."""
+    def _leer(self, galleta: str, sesion: str) -> MarcaSesion | None:
+        """La marca de una cookie firmada para esa sesión, o `None` si la firma falta, es inválida, es de otra sesión o
+        la marca es ilegible."""
         marca_texto, separador, firma = galleta.rpartition(".")
         if not separador:
             return None
         marca = MarcaSesion.parsear(marca_texto, self.reloj())
-        if marca is None or not hmac.compare_digest(firma.encode("latin-1", "replace"), self._firma(marca).encode()):
+        esperada = self._firma(marca, sesion).encode() if marca is not None else b""
+        if marca is None or not hmac.compare_digest(firma.encode("latin-1", "replace"), esperada):
             return None
         return marca
 
-    def evaluar(self, galleta: str | None) -> tuple[MarcaSesion | None, MotivoVencimiento | Literal["invalida"] | None]:
-        """La marca de la cookie de actividad y por qué la sesión ya no vale (`None` si vale).
+    def evaluar(
+        self, galleta: str | None, sesion: str | None
+    ) -> tuple[MarcaSesion | None, MotivoVencimiento | Literal["invalida"] | None]:
+        """La marca de la cookie de actividad de esa sesión y por qué la sesión ya no vale (`None` si vale).
 
-        Sin política siempre vale. Con política, la cookie es obligatoria: una ausente, ilegible o incoherente no vale
-        (`invalida`), así que quitar la cookie no reinicia ni evita los límites de la sesión.
+        Sin política siempre vale. Con política, la cookie es obligatoria y va ligada a la sesión (`sesion`, el
+        `session_id` del access token): una ausente, ilegible, incoherente o firmada para otra sesión no vale
+        (`invalida`). Así quitar la cookie, reenviar una vieja o usar la de otro login no reinicia los límites.
         """
         if self.politica is None:
             return None, None
-        if galleta is None:
+        if galleta is None or not sesion:
             return None, "invalida"
-        ahora = self.reloj()
-        marca = self._leer(galleta)
+        marca = self._leer(galleta, sesion)
         if marca is None:
             return None, "invalida"
-        return marca, self.politica.motivo_de_vencimiento(marca, ahora)
+        return marca, self.politica.motivo_de_vencimiento(marca, self.reloj())
 
-    def marca_de(self, galleta: str | None) -> MarcaSesion | None:
-        """La marca de la cookie de actividad, o `None` si falta o no es válida."""
-        return self._leer(galleta) if galleta is not None else None
+    def marca_de(self, galleta: str | None, sesion: str | None) -> MarcaSesion | None:
+        """La marca de la cookie de actividad de esa sesión, o `None` si falta o no es válida."""
+        return self._leer(galleta, sesion) if galleta is not None and sesion else None
 
     def poner(self, respuesta: Response, tokens: TokensSesion, *, marca: MarcaSesion | None = None) -> None:
         """Pone las cookies de una sesión. `marca` es la de la sesión que se renueva; sin ella empieza una."""
         ahora = self.reloj()
+        sesion = sesion_de_token(tokens.access_token) if self.politica is not None else None
+        if self.politica is not None and sesion is None:
+            # Supabase siempre lo emite: sin él no se puede ligar la marca y la sesión no se abre.
+            _log.error("token_emitido_sin_sesion")
+            raise AuthNoDisponible()
         acceso_max_age = tokens.expires_in
         refresco_max_age = self._refresh_max_age
         if self.politica is not None:
@@ -125,7 +159,7 @@ class CookiesSesion:
             restante = self.politica.restante_seg(marca, ahora)
             acceso_max_age = min(acceso_max_age, restante)
             refresco_max_age = min(refresco_max_age, restante)
-            self.poner_actividad(respuesta, marca)
+            self.poner_actividad(respuesta, marca, sesion or "")
         respuesta.set_cookie(self.acceso, tokens.access_token, max_age=acceso_max_age, path="/", **self._opciones)
         respuesta.set_cookie(
             self.refresco,
@@ -136,11 +170,11 @@ class CookiesSesion:
         )
         respuesta.headers["Cache-Control"] = "no-store"
 
-    def poner_actividad(self, respuesta: Response, marca: MarcaSesion) -> None:
+    def poner_actividad(self, respuesta: Response, marca: MarcaSesion, sesion: str) -> None:
         if self.politica is None:
             return
         restante = self.politica.restante_seg(marca, self.reloj())
-        respuesta.set_cookie(self.actividad, self._firmada(marca), max_age=restante, path="/", **self._opciones)
+        respuesta.set_cookie(self.actividad, self._firmada(marca, sesion), max_age=restante, path="/", **self._opciones)
 
     def borrar(self, respuesta: Response) -> None:
         respuesta.delete_cookie(self.acceso, path="/", **self._opciones)
@@ -246,11 +280,12 @@ class MiddlewareSesionCookie:
                     scope = {**scope, "headers": [*headers, (b"authorization", valor)]}
                     cookies = self._cookies
                     if cookies is not None and scope["path"] not in _RUTAS_EXENTAS_DE_POLITICA:
-                        marca, motivo = cookies.evaluar(jar.get(cookies.actividad))
-                        if motivo is not None or marca is None:
+                        sesion = sesion_de_token(acceso)
+                        marca, motivo = cookies.evaluar(jar.get(cookies.actividad), sesion)
+                        if motivo is not None or marca is None or sesion is None:
                             await self._rechazar_vencida(send, cookies, acceso, motivo or "invalida")
                             return
-                        send = self._renovando_uso(send, cookies, marca)
+                        send = self._renovando_uso(send, cookies, marca, sesion)
         await self.app(scope, receive, send)
 
     async def _rechazar_vencida(self, send, cookies: CookiesSesion, acceso: str, motivo: str) -> None:
@@ -270,7 +305,7 @@ class MiddlewareSesionCookie:
         )
         await send({"type": "http.response.body", "body": respuesta.body})
 
-    def _renovando_uso(self, send, cookies: CookiesSesion, marca: MarcaSesion):
+    def _renovando_uso(self, send, cookies: CookiesSesion, marca: MarcaSesion, sesion: str):
         """`send` que agrega la cookie de actividad con el uso de ahora, salvo que la respuesta ya la escriba o sea un
         error (un pedido rechazado no cuenta como uso).
 
@@ -286,7 +321,7 @@ class MiddlewareSesionCookie:
                 escribe = any(n.lower() == b"set-cookie" and v.startswith(nombre) for n, v in cabeceras)
                 if not escribe:
                     nueva = Response()
-                    cookies.poner_actividad(nueva, marca.usada(ahora))
+                    cookies.poner_actividad(nueva, marca.usada(ahora), sesion)
                     cabeceras.append((b"set-cookie", nueva.headers["set-cookie"].encode("latin-1")))
                     mensaje = {**mensaje, "headers": cabeceras}
             await send(mensaje)

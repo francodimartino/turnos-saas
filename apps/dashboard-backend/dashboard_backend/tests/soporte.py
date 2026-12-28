@@ -14,12 +14,15 @@ import jwt
 from platform_auth import VerificadorJWT
 from platform_tenancy.testing import TransaccionPorExecute
 from turnos_sesion import MarcaSesion
+from turnos_sesion.cookies import sesion_de_token
 from turnos_supabase_proxy import ClienteSupabaseAuth
 
 from dashboard_backend.app import crear_app
 from dashboard_backend.config import Config
 
 AUD = "authenticated"
+# El `session_id` de los tokens de prueba (Supabase lo pone en todos): el mismo salvo que un test pida otro.
+SESION_DE_PRUEBA = "sesion-de-prueba"
 SECRETO = secrets.token_urlsafe(48)
 ANON_KEY = "anon-" + secrets.token_urlsafe(24)
 ORIGEN = "https://panel.ejemplo.test"
@@ -37,6 +40,7 @@ def token(
     exp=600,
     totp_hace=None,
     amr=None,
+    session_id=SESION_DE_PRUEBA,
 ):
     """JWT firmado. `totp_hace` son los segundos desde el último código TOTP verificado (`None`: sin marca) y `amr`
     reemplaza el claim entero (para probar formas raras)."""
@@ -52,6 +56,8 @@ def token(
         "is_owner": is_owner,
         "is_platform_admin": is_platform_admin,
     }
+    if session_id is not None:
+        claims["session_id"] = session_id
     if amr is not None:
         claims["amr"] = amr
     return jwt.encode(claims, SECRETO, algorithm="HS256")
@@ -196,9 +202,10 @@ def app_de_prueba(
 
 
 class _TransporteConActividad(httpx.ASGITransport):
-    """La cookie de actividad es obligatoria: el pedido que lleva la cookie de acceso o la de refresco y no la de
-    actividad recibe una marca recién firmada, y así los tests que no hablan de la duración de la sesión se leen como
-    un navegador con sesión abierta. Los de la cookie ausente piden `http(app, completar_actividad=False)`."""
+    """La cookie de actividad es obligatoria: el pedido que lleva la sesión (cookie de acceso o de refresco, o
+    `Bearer`) y no la de actividad recibe una marca recién firmada para esa sesión, y así los tests que no hablan de la
+    duración de la sesión se leen como un navegador con sesión abierta. Los de la cookie ausente piden
+    `http(app, completar_actividad=False)`."""
 
     def __init__(self, app, **opciones):
         super().__init__(app=app, **opciones)
@@ -209,10 +216,18 @@ class _TransporteConActividad(httpx.ASGITransport):
         galletas = request.headers.get("cookie", "")
         if cookies is None:
             return await super().handle_async_request(request)
-        con_sesion = f"{cookies.acceso}=" in galletas or f"{cookies.refresco}=" in galletas
+        bearer = request.headers.get("authorization", "")
+        con_sesion = (
+            f"{cookies.acceso}=" in galletas or f"{cookies.refresco}=" in galletas or bearer.startswith("Bearer ")
+        )
         if con_sesion and f"{cookies.actividad}=" not in galletas:
             marca = MarcaSesion.nueva(cookies.reloj())
-            request.headers["cookie"] = f"{galletas}; {cookies.actividad}={cookies._firmada(marca)}"
+            acceso = next(
+                (c.split("=", 1)[1] for c in galletas.split("; ") if c.startswith(f"{cookies.acceso}=")), None
+            ) or bearer.removeprefix("Bearer ")
+            sesion = sesion_de_token(acceso) or SESION_DE_PRUEBA
+            nueva = f"{cookies.actividad}={cookies._firmada(marca, sesion)}"
+            request.headers["cookie"] = f"{galletas}; {nueva}" if galletas else nueva
         return await super().handle_async_request(request)
 
 

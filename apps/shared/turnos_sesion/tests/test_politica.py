@@ -1,9 +1,12 @@
 """Duración de la sesión del panel: inactividad y máximo absoluto, con el reloj controlado en cada borde."""
 
 import asyncio
+import base64
+import json
 import re
 import secrets
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, Request, Response
@@ -21,6 +24,18 @@ MAXIMO = 8 * 3600
 POLITICA = PoliticaSesion(inactividad_seg=INACTIVIDAD, maximo_seg=MAXIMO)
 T0 = 1_800_000_000
 CLAVE = secrets.token_urlsafe(32)
+SESION = "sesion-a"
+OTRA_SESION = "sesion-b"
+
+
+def _acceso(sesion: str | None = SESION) -> str:
+    """Un access token con el `session_id` que Supabase le pone (la firma no se verifica en el paquete)."""
+
+    def parte(datos: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(datos).encode()).decode().rstrip("=")
+
+    cuerpo = {"sub": str(uuid.uuid4())} | ({} if sesion is None else {"session_id": sesion})
+    return f"{parte({'alg': 'none'})}.{parte(cuerpo)}.{secrets.token_urlsafe(8)}"
 
 
 class Reloj:
@@ -35,9 +50,7 @@ class Reloj:
 
 
 def _tokens() -> TokensSesion:
-    return TokensSesion(
-        access_token=secrets.token_urlsafe(16), refresh_token=secrets.token_urlsafe(16), expires_in=3600
-    )
+    return TokensSesion(access_token=_acceso(), refresh_token=secrets.token_urlsafe(16), expires_in=3600)
 
 
 # --- La política y la marca -----------------------------------------------------------------------------------------
@@ -112,12 +125,12 @@ def _cookies(reloj: Reloj, prefijo: str = "adm", clave: str = CLAVE, **kw) -> Co
     )  # fmt: skip
 
 
-def _firmar_texto(texto: str, prefijo: str = "adm", clave: str = CLAVE) -> str:
+def _firmar_texto(texto: str, prefijo: str = "adm", clave: str = CLAVE, sesion: str = SESION) -> str:
     """La marca `inicio.ultimo` con su firma; lo que no tiene esa forma se deja tal cual (una cookie ilegible)."""
     if re.fullmatch(r"\d+\.\d+", texto) is None:
         return texto
     inicio, ultimo = (int(x) for x in texto.split("."))
-    return _cookies(Reloj(), prefijo, clave)._firmada(MarcaSesion(inicio, ultimo))
+    return _cookies(Reloj(), prefijo, clave)._firmada(MarcaSesion(inicio, ultimo), sesion)
 
 
 def _por_nombre(respuesta: Response) -> dict[str, str]:
@@ -165,7 +178,7 @@ def test_sin_politica_no_hay_cookie_de_actividad_ni_vence_nada():
     respuesta = Response()
     cookies.poner(respuesta, _tokens())
     assert "__Host-adm_actividad" not in _por_nombre(respuesta)
-    assert cookies.evaluar("basura") == (None, None)
+    assert cookies.evaluar("basura", SESION) == (None, None)
     assert cookies.politica is None
 
 
@@ -222,7 +235,7 @@ async def _pedir(app, galletas, ruta="/eco", **kw):
 async def test_una_sesion_vigente_pasa_con_el_acceso_como_bearer():
     reloj = Reloj()
     app, _ = _app(reloj)
-    acceso = secrets.token_urlsafe(12)
+    acceso = _acceso()
     r = await _pedir(app, _galletas(acceso, MarcaSesion(T0, T0)))
     assert r.status_code == 200 and r.json() == {"authorization": f"Bearer {acceso}"}
 
@@ -239,7 +252,7 @@ async def test_sin_uso_en_el_borde_o_mas_la_sesion_vence(antes, motivo):
         invalidadas.append(acceso)
 
     app, _ = _app(reloj, al_vencer=al_vencer)
-    acceso = secrets.token_urlsafe(12)
+    acceso = _acceso()
     r = await _pedir(app, _galletas(acceso, MarcaSesion(T0, T0)))
     assert r.status_code == 401
     assert r.json()["detail"]["codigo"] == "no_autenticado"
@@ -256,32 +269,30 @@ async def test_sin_uso_en_el_borde_o_mas_la_sesion_vence(antes, motivo):
 async def test_un_segundo_antes_del_borde_de_inactividad_la_sesion_vale():
     reloj = Reloj(T0 + INACTIVIDAD - 1)
     app, _ = _app(reloj)
-    r = await _pedir(app, _galletas(secrets.token_urlsafe(12), MarcaSesion(T0, T0)))
+    r = await _pedir(app, _galletas(_acceso(), MarcaSesion(T0, T0)))
     assert r.status_code == 200
 
 
 async def test_el_maximo_vence_la_sesion_aunque_se_use_todo_el_tiempo():
     reloj = Reloj(T0 + MAXIMO)
     app, _ = _app(reloj)
-    r = await _pedir(app, _galletas(secrets.token_urlsafe(12), MarcaSesion(T0, T0 + MAXIMO - 5)))
+    r = await _pedir(app, _galletas(_acceso(), MarcaSesion(T0, T0 + MAXIMO - 5)))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
     reloj.ahora = T0 + MAXIMO - 1
-    r = await _pedir(app, _galletas(secrets.token_urlsafe(12), MarcaSesion(T0, T0 + MAXIMO - 5)))
+    r = await _pedir(app, _galletas(_acceso(), MarcaSesion(T0, T0 + MAXIMO - 5)))
     assert r.status_code == 200
 
 
 @pytest.mark.parametrize("valor", ["basura", f"{T0}.{T0 - 1}", f"{T0}.{T0 + 100000}", f"{T0}.{T0}.{T0}"])
 async def test_una_marca_invalida_se_trata_como_sesion_vencida_sin_500(valor):
     app, _ = _app(Reloj())
-    r = await _pedir(
-        app, {"__Host-adm_acceso": secrets.token_urlsafe(12), "__Host-adm_actividad": _firmar_texto(valor)}
-    )
+    r = await _pedir(app, {"__Host-adm_acceso": _acceso(), "__Host-adm_actividad": _firmar_texto(valor)})
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
 
 
 async def test_una_sesion_sin_cookie_de_actividad_no_vale_y_no_se_le_pone_una_nueva():
     app, _ = _app(Reloj(T0 + 5))
-    r = await _pedir(app, _galletas(secrets.token_urlsafe(12), None))
+    r = await _pedir(app, _galletas(_acceso(), None))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
     assert not any(
         x.startswith("__Host-adm_actividad=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie")
@@ -295,7 +306,7 @@ async def test_si_invalidar_en_el_proveedor_falla_igual_responde_401_y_no_500():
         raise AuthNoDisponible()
 
     app, _ = _app(reloj, al_vencer=al_vencer)
-    r = await _pedir(app, _galletas(secrets.token_urlsafe(12), MarcaSesion(T0, T0)))
+    r = await _pedir(app, _galletas(_acceso(), MarcaSesion(T0, T0)))
     assert r.status_code == 401
 
 
@@ -315,14 +326,14 @@ async def test_sin_cookie_de_acceso_el_middleware_no_decide_nada():
 
 async def test_entrar_renovar_y_salir_se_resuelven_aunque_la_sesion_haya_vencido():
     app, _ = _app(Reloj(T0 + MAXIMO * 2))
-    r = await _pedir(app, _galletas(secrets.token_urlsafe(12), MarcaSesion(T0, T0)), ruta="/auth/login")
+    r = await _pedir(app, _galletas(_acceso(), MarcaSesion(T0, T0)), ruta="/auth/login")
     assert r.status_code == 200
 
 
 async def test_usar_la_sesion_renueva_el_ultimo_uso_solo_pasado_el_minuto():
     reloj = Reloj(T0 + GRANULARIDAD_USO_SEG - 1)
     app, _ = _app(reloj)
-    galletas = _galletas(secrets.token_urlsafe(12), MarcaSesion(T0, T0))
+    galletas = _galletas(_acceso(), MarcaSesion(T0, T0))
     r = await _pedir(app, galletas)
     assert "set-cookie" not in r.headers
     reloj.avanzar(1)
@@ -334,9 +345,9 @@ async def test_usar_la_sesion_renueva_el_ultimo_uso_solo_pasado_el_minuto():
 async def test_renovar_el_uso_extiende_la_inactividad_pero_no_el_maximo():
     reloj = Reloj(T0 + INACTIVIDAD - 10)
     app, _ = _app(reloj)
-    acceso = secrets.token_urlsafe(12)
+    acceso = _acceso()
     r = await _pedir(app, _galletas(acceso, MarcaSesion(T0, T0)))
-    nueva = _cookies(reloj).marca_de(r.headers["set-cookie"].split(";")[0].split("=", 1)[1])
+    nueva = _cookies(reloj).marca_de(r.headers["set-cookie"].split(";")[0].split("=", 1)[1], SESION)
     assert nueva == MarcaSesion(T0, T0 + INACTIVIDAD - 10)
     reloj.avanzar(INACTIVIDAD - 1)
     assert (await _pedir(app, _galletas(acceso, nueva))).status_code == 200
@@ -348,13 +359,13 @@ async def test_una_falla_del_servicio_no_toca_la_cookie_de_actividad_ni_se_traga
     reloj = Reloj(T0 + GRANULARIDAD_USO_SEG)
     app, _ = _app(reloj)
     with pytest.raises(RuntimeError):
-        await _pedir(app, _galletas(secrets.token_urlsafe(12), MarcaSesion(T0, T0)), ruta="/error")
+        await _pedir(app, _galletas(_acceso(), MarcaSesion(T0, T0)), ruta="/error")
 
 
 async def test_pedidos_simultaneos_con_la_misma_sesion_vencida_dan_todos_401_y_vigente_todos_200():
     reloj = Reloj(T0 + 10)
     app, _ = _app(reloj)
-    galletas = _galletas(secrets.token_urlsafe(12), MarcaSesion(T0, T0))
+    galletas = _galletas(_acceso(), MarcaSesion(T0, T0))
     ok = await asyncio.gather(*[_pedir(app, galletas) for _ in range(10)])
     assert {r.status_code for r in ok} == {200}
     reloj.ahora = T0 + INACTIVIDAD
@@ -376,6 +387,7 @@ class _Cliente:
     def __init__(self):
         self.cerradas: list[str] = []
         self.refrescos: list[str] = []
+        self.verificados: list[str] = []
         self.refresco_falla = False
         self.tokens = _tokens()
 
@@ -391,10 +403,18 @@ class _Cliente:
     async def cerrar_sesion(self, acceso):
         self.cerradas.append(acceso)
 
+    async def verificar_totp(self, acceso, factor_id, codigo):
+        self.verificados.append(acceso)
+        return self.tokens
+
 
 class _Verificador:
     def verificar(self, token):
         return IdentidadJWT(user_id=uuid.uuid4(), tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2")
+
+
+async def _sin_sesion(request: Request):
+    return SimpleNamespace(user_id=uuid.uuid4(), tenant_id=None, aal="aal1")
 
 
 def _app_auth(reloj: Reloj):
@@ -408,7 +428,7 @@ def _app_auth(reloj: Reloj):
 
     app = FastAPI()
     app.include_router(rutas_auth.router)
-    app.state.dependencias = DependenciasSesion(lambda r: None, lambda r: None, actor_type="x")
+    app.state.dependencias = DependenciasSesion(_sin_sesion, _sin_sesion, actor_type="x")
     cookies = _cookies(reloj)
     app.state.auth = ServiciosAuth(
         cliente=cliente,  # type: ignore[arg-type]
@@ -507,7 +527,7 @@ async def test_refrescar_sin_cookie_de_actividad_da_401_invalida_la_sesion_y_no_
 async def test_un_pedido_rechazado_no_cuenta_como_uso():
     reloj = Reloj(T0 + GRANULARIDAD_USO_SEG)
     app, _ = _app(reloj)
-    r = await _pedir(app, _galletas(secrets.token_urlsafe(12), MarcaSesion(T0, T0)), ruta="/no-existe")
+    r = await _pedir(app, _galletas(_acceso(), MarcaSesion(T0, T0)), ruta="/no-existe")
     assert r.status_code == 404 and "set-cookie" not in r.headers
 
 
@@ -523,11 +543,11 @@ def _con_cookie(prefijo: str, cookie_actividad: str, reloj: Reloj, clave: str = 
         return {"ok": True}
 
     app.add_middleware(MiddlewareSesionCookie, origen_permitido=ORIGEN, cookie_acceso=cookies.acceso, cookies=cookies)
-    return app, {cookies.acceso: secrets.token_urlsafe(12), cookies.actividad: cookie_actividad}
+    return app, {cookies.acceso: _acceso(), cookies.actividad: cookie_actividad}
 
 
 def _cookie_valida(prefijo: str = "adm", clave: str = CLAVE, marca: MarcaSesion | None = None) -> str:
-    return _cookies(Reloj(), prefijo, clave)._firmada(marca or MarcaSesion(T0, T0))
+    return _cookies(Reloj(), prefijo, clave)._firmada(marca or MarcaSesion(T0, T0), SESION)
 
 
 async def _eco(prefijo, cookie, reloj=None, clave=CLAVE):
@@ -584,7 +604,7 @@ def test_la_clave_firmante_no_es_la_configurada_tal_cual():
     directa = hmac.new(
         CLAVE.encode(), f"__Host-adm_actividad.{marca.serializar()}".encode(), hashlib.sha256
     ).hexdigest()
-    assert cookies._firma(marca) != directa
+    assert cookies._firma(marca, SESION) != directa
 
 
 def test_una_politica_sin_clave_no_se_puede_armar():
@@ -617,3 +637,100 @@ async def test_refrescar_con_la_cookie_de_otro_backend_da_401():
             },
         )
     assert r.status_code == 401
+
+
+# --- La marca va ligada a la sesión ---------------------------------------------------------------------------------
+
+
+async def test_refrescar_la_sesion_a_con_la_cookie_valida_de_la_sesion_b_da_401_y_no_renueva():
+    app, cliente, _ = _app_auth(Reloj(T0 + 5))
+    cliente.tokens = TokensSesion(access_token=_acceso(SESION), refresh_token="refresco-a", expires_in=3600)
+    cookie_de_b = _firmar_texto(f"{T0}.{T0}", sesion=OTRA_SESION)
+    async with _http(app) as c:
+        r = await c.post(
+            "/auth/refrescar",
+            headers={"Cookie": f"__Host-adm_refresco=refresco-a; __Host-adm_actividad={cookie_de_b}"},
+        )
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    assert cliente.cerradas == [cliente.tokens.access_token]
+    assert not any(
+        x.startswith("__Host-adm_actividad=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie")
+    )
+    assert not any(
+        x.startswith("__Host-adm_acceso=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie")
+    )
+
+
+async def test_refrescar_con_un_token_sin_session_id_da_401_y_no_renueva():
+    app, cliente, _ = _app_auth(Reloj(T0 + 5))
+    cliente.tokens = TokensSesion(access_token=_acceso(None), refresh_token="refresco-a", expires_in=3600)
+    r = await _refrescar(app, f"{T0}.{T0}", "refresco-a")
+    assert r.status_code == 401
+    assert not any(
+        x.startswith("__Host-adm_acceso=") and "Max-Age=0" not in x for x in r.headers.get_list("set-cookie")
+    )
+
+
+async def test_el_middleware_rechaza_la_cookie_de_actividad_de_otra_sesion():
+    app, _ = _app(Reloj(T0 + 5))
+    galletas = {
+        "__Host-adm_acceso": _acceso(SESION),
+        "__Host-adm_actividad": _firmar_texto(f"{T0}.{T0}", sesion=OTRA_SESION),
+    }
+    r = await _pedir(app, galletas)
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+
+
+async def test_el_middleware_rechaza_un_access_token_sin_session_id():
+    app, _ = _app(Reloj(T0 + 5))
+    r = await _pedir(app, {"__Host-adm_acceso": _acceso(None), "__Host-adm_actividad": _firmar_texto(f"{T0}.{T0}")})
+    assert r.status_code == 401
+
+
+async def test_la_cookie_renovada_por_el_middleware_sigue_ligada_a_la_misma_sesion():
+    reloj = Reloj(T0 + GRANULARIDAD_USO_SEG)
+    app, cookies = _app(reloj)
+    r = await _pedir(app, _galletas(_acceso(SESION), MarcaSesion(T0, T0)))
+    valor = r.headers["set-cookie"].split(";")[0].split("=", 1)[1]
+    assert cookies.marca_de(valor, SESION) is not None
+    assert cookies.marca_de(valor, OTRA_SESION) is None
+
+
+async def _verificar_mfa(app, acceso: str, cookie: str | None):
+    headers = {"Authorization": f"Bearer {acceso}", "Origin": ORIGEN}
+    if cookie is not None:
+        headers["Cookie"] = f"__Host-adm_actividad={cookie}"
+    async with _http(app) as c:
+        return await c.post(
+            "/auth/mfa/verificar", json={"factor_id": str(uuid.uuid4()), "codigo": "123456"}, headers=headers
+        )
+
+
+async def test_verificar_mfa_con_authorization_y_la_marca_ausente_da_401_sin_cookies_nuevas():
+    app, cliente, _ = _app_auth(Reloj(T0 + 5))
+    r = await _verificar_mfa(app, _acceso(SESION), None)
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    assert "set-cookie" not in r.headers and cliente.verificados == []
+
+
+@pytest.mark.parametrize("segundos", [INACTIVIDAD, MAXIMO])
+async def test_verificar_mfa_con_la_marca_vencida_da_401_sin_cookies_nuevas(segundos):
+    app, cliente, _ = _app_auth(Reloj(T0 + segundos))
+    r = await _verificar_mfa(app, _acceso(SESION), _firmar_texto(f"{T0}.{T0}"))
+    assert r.status_code == 401
+    assert "set-cookie" not in r.headers and cliente.verificados == []
+
+
+async def test_verificar_mfa_con_la_marca_de_otra_sesion_da_401_sin_cookies_nuevas():
+    app, cliente, _ = _app_auth(Reloj(T0 + 5))
+    r = await _verificar_mfa(app, _acceso(SESION), _firmar_texto(f"{T0}.{T0}", sesion=OTRA_SESION))
+    assert r.status_code == 401
+    assert "set-cookie" not in r.headers and cliente.verificados == []
+
+
+async def test_verificar_mfa_con_la_marca_de_su_sesion_conserva_cuando_empezo():
+    app, cliente, _ = _app_auth(Reloj(T0 + 600))
+    r = await _verificar_mfa(app, _acceso(SESION), _firmar_texto(f"{T0}.{T0 + 100}"))
+    assert r.status_code == 200 and cliente.verificados != []
+    actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("__Host-adm_actividad="))
+    assert actividad.startswith(f"__Host-adm_actividad={T0}.{T0 + 600}.")

@@ -465,10 +465,15 @@ host (`api.<dominio>`, `admin-api.<dominio>`, `reservas-api.<dominio>`) y ningú
 plantarlas ni pisarlas. Por eso la cookie de refresco ya no está limitada a `/auth` (el prefijo exige `Path=/`). Con
 `COOKIE_SECURE=false` (solo desarrollo local sobre http) los nombres van sin prefijo.
 
-**La cookie de actividad es obligatoria:** una sesión del dashboard o del admin sin ella (ausente, ilegible, con la firma
-inválida o firmada con otra clave) no vale: recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase;
-`/auth/refrescar` tampoco renueva una sesión sin ella. Quitar o reenviar la cookie no reinicia los límites de arriba. Las
-sesiones de la web de reservas ya tenían estas duraciones desde la migración `20260103004890`.
+**La cookie de actividad es obligatoria y va ligada a la sesión:** además de la firma con `SESION_ACTIVIDAD_CLAVE`, lo
+firmado incluye el `session_id` que Supabase pone en el access token (el mismo durante toda la vida de la sesión, aunque
+el token se renueve). Una sesión del dashboard o del admin sin la cookie (ausente, ilegible, con la firma inválida,
+firmada con otra clave o **firmada para otra sesión**, aunque sea de la misma cuenta) no vale: recibe 401
+`no_autenticado`, se le borran las cookies y se cierra en Supabase. Lo mismo vale para `/auth/refrescar` (compara la
+cookie con la sesión que Supabase acaba de renovar, y si no coincide la cierra) y para `/auth/mfa/verificar`, también con
+`Authorization` explícito. Por eso quitar la cookie, reenviar una vencida o acompañar un refresh token robado con la
+cookie de otro login no reinicia los límites de arriba. Si Supabase emitiera un token sin `session_id`, la sesión no se
+abre (502). Las sesiones de la web de reservas ya tenían estas duraciones desde la migración `20260103004890`.
 
 **Límite de vida de la sesión en Supabase Auth (defensa en profundidad):** configurar en Authentication > Sessions
 (depende del plan, hoy Pro o superior) un máximo de vida de la sesión (*time-box*) de **7 días** y un tiempo de

@@ -1,17 +1,19 @@
 """Duración de la sesión del admin (30 minutos sin uso, 8 horas en total), con el reloj controlado."""
 
 import secrets
+import uuid
 from pathlib import Path
 
 import pytest
 from turnos_sesion import CookiesSesion, MarcaSesion
 
 from admin_backend.config import POLITICA_SESION, Config, ConfigInvalida
-from admin_backend.tests.soporte import ORIGEN, app_de_prueba, config_prueba, http, sesion_json, token
+from admin_backend.tests.soporte import ORIGEN, SESION_DE_PRUEBA, app_de_prueba, config_prueba, http, sesion_json, token
 
 INACTIVIDAD = 30 * 60
 MAXIMO = 8 * 3600
 T0 = 1_800_000_000
+FACTOR_PRUEBA = str(uuid.uuid4())
 CLAVE = secrets.token_urlsafe(32)
 RAIZ = Path(__file__).resolve().parents[4]
 
@@ -24,13 +26,13 @@ class Reloj:
         return self.ahora
 
 
-def _firmar(texto: str, clave: str = CLAVE, prefijo: str = "adm") -> str:
+def _firmar(texto: str, clave: str = CLAVE, sesion: str = SESION_DE_PRUEBA, prefijo: str = "adm") -> str:
     """La marca `inicio.ultimo` firmada como la firmaría el backend con esa clave."""
     inicio, ultimo = (int(x) for x in texto.split("."))
     cookies = CookiesSesion(
         prefijo, secure=True, samesite="strict", refresh_max_age=60, politica=POLITICA_SESION, clave=clave
     )
-    return cookies._firmada(MarcaSesion(inicio, ultimo))
+    return cookies._firmada(MarcaSesion(inicio, ultimo), sesion)
 
 
 def _galletas(marca: str | None, refresco: str | None = None, acceso: str | None = None) -> dict[str, str]:
@@ -205,6 +207,65 @@ async def test_la_marca_de_otra_clave_u_otro_backend_o_sin_firma_no_vale(quien):
     async with http(app) as c:
         r = await c.get("/tenants", headers=_cabecera(galletas))
     assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+
+
+async def test_refrescar_la_sesion_a_con_la_marca_valida_de_la_sesion_b_da_401_y_no_renueva():
+    app, sb, _ = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj()))
+    sb.responder(
+        "POST",
+        "/auth/v1/token",
+        200,
+        sesion_json(access=token(aal="aal2", is_platform_admin=True, session_id="sesion-a")),
+    )
+    sb.responder("POST", "/auth/v1/logout", 204)
+    galletas = _galletas(None, refresco=secrets.token_urlsafe(8))
+    galletas["__Host-adm_actividad"] = _firmar(f"{T0}.{T0}", sesion="sesion-b")
+    async with http(app) as c:
+        r = await c.post("/auth/refrescar", headers=_cabecera(galletas))
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    renovadas = [x for x in r.headers.get_list("set-cookie") if "Max-Age=0" not in x]
+    assert renovadas == []
+    assert any(c.url.path == "/auth/v1/logout" for c in sb.llamadas)
+
+
+async def _verificar_mfa(app, sb, cookie: str | None):
+    sb.responder("POST", f"/auth/v1/factors/{FACTOR_PRUEBA}/challenge", 200, {"id": "desafio"})
+    sb.responder(
+        "POST",
+        f"/auth/v1/factors/{FACTOR_PRUEBA}/verify",
+        200,
+        sesion_json(access=token(aal="aal2", is_platform_admin=True)),
+    )
+    cabecera = {"Origin": ORIGEN, "Authorization": "Bearer " + token(aal="aal1", is_platform_admin=True)}
+    if cookie is not None:
+        cabecera["Cookie"] = f"__Host-adm_actividad={cookie}"
+    async with http(app, completar_actividad=False) as c:
+        return await c.post(
+            "/auth/mfa/verificar", json={"factor_id": FACTOR_PRUEBA, "codigo": "123456"}, headers=cabecera
+        )
+
+
+@pytest.mark.parametrize("caso", ["ausente", "inactividad", "maximo", "otra_sesion"])
+async def test_verificar_mfa_con_authorization_y_la_marca_ausente_vencida_o_ajena_da_401_sin_cookies(caso):
+    segundos = {"inactividad": INACTIVIDAD, "maximo": MAXIMO}.get(caso, 5)
+    app, sb, pool = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj(T0 + segundos)))
+    cookie = (
+        None
+        if caso == "ausente"
+        else _firmar(f"{T0}.{T0}", sesion="sesion-b" if caso == "otra_sesion" else SESION_DE_PRUEBA)
+    )
+    r = await _verificar_mfa(app, sb, cookie)
+    assert r.status_code == 401 and r.json()["detail"]["codigo"] == "no_autenticado"
+    assert "set-cookie" not in r.headers
+    assert not any(c.url.path.endswith("/verify") for c in sb.llamadas)
+
+
+async def test_verificar_mfa_con_la_marca_de_su_sesion_conserva_cuando_empezo():
+    app, sb, pool = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj(T0 + 600)))
+    r = await _verificar_mfa(app, sb, _firmar(f"{T0}.{T0 + 100}"))
+    assert r.status_code == 200
+    actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("__Host-adm_actividad="))
+    assert actividad.startswith(f"__Host-adm_actividad={T0}.{T0 + 600}.")
 
 
 _ENTORNO = {
