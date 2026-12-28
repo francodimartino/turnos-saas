@@ -27,7 +27,7 @@ class ConnStaff(ConnFalsa):
         self.identidades: dict[uuid.UUID, dict] = {}  # lo que devolvería get_tenant_staff_identity
         self.ultimo_owner = False  # simula que el trigger de la base rechaza el cambio
         self.sin_destinatario = False  # simula el rechazo de la garantía de destinatarios de avisos
-        self.alta_ajena = False  # simula que la cuenta invitada ya es staff de otro negocio
+        self.alta_ajena = False  # simula que la cuenta invitada ya está en otro negocio (cuenta_tiene_otro_negocio)
 
     def agregar(self, *, is_owner=False, is_active=True, permisos=(), es_yo=False) -> uuid.UUID:
         i = uuid.uuid4()
@@ -61,7 +61,7 @@ class ConnStaff(ConnFalsa):
             return fila
         if "insert into public.tenant_users" in sql:
             self.ejecutado.append((sql, args))
-            return None if self.alta_ajena else {"id": uuid.uuid4()}
+            return {"id": uuid.uuid4()}
         return await super().fetchrow(sql, *args)
 
     async def fetch(self, sql, *args):
@@ -86,6 +86,8 @@ class ConnStaff(ConnFalsa):
         return await super().fetch(sql, *args)
 
     async def fetchval(self, sql, *args):
+        if "cuenta_tiene_otro_negocio" in sql:  # el flujo real consulta esto ANTES del alta: nunca llega al insert
+            return self.alta_ajena
         if "write_audit_log" in sql:
             self.ejecutado.append((sql, args))
             self.auditoria.append(args)
