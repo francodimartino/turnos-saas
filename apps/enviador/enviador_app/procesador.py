@@ -673,8 +673,8 @@ class ProcesadorOutbox:
         resultado: ResultadoCanal | None = None,
     ) -> bool:
         """`registrar_entrega_reclamada` que no se interrumpe a la mitad: si cancelan al que espera, la escritura
-        termina o vence su plazo (`plazo_registro_seg`, y la transacción se deshace) antes de que siga la cancelación. Así un
-        mensaje ya enviado no pierde su entrega. `False` si no se pudo escribir. Con `bitacora` y `resultado`, deja
+        termina o vence su plazo (`plazo_registro_seg`, y la transacción se deshace) antes de que siga la cancelación.
+        Así un mensaje ya enviado no pierde su entrega. `False` si no se pudo escribir. Con `bitacora` y `resultado`, deja
         anotado en la bitácora si la entrega quedó registrada, también cuando la cancelación sigue su camino."""
         tarea = asyncio.ensure_future(
             asyncio.wait_for(self._registrar_entrega(fila, clave, estado, codigo), self._plazo_registro)
