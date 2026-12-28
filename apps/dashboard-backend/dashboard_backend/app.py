@@ -214,8 +214,9 @@ def crear_app(
     app.state.dependencias = deps
     app.state.auth = servicios_auth(config, cliente, deps, verificador, verificador_turnstile)
     app.state.config = config
-    # Intentos fallidos al confirmar la contraseña actual (cambios de la propia cuenta): el tope del login por email.
+    # Topes de invitaciones de staff: por persona, y por negocio y hora y día.
     app.state.limites_invitacion = staff.LimitesInvitacion()
+    # Intentos fallidos al confirmar la contraseña actual (cambios de la propia cuenta): el tope del login por email.
     app.state.limite_cuenta = LimitadorIntentos(config.login_limites.por_email, config.login_limites.ventana_seg)
     # Pedidos de cambio de email por persona y hora, y confirmaciones con un enlace que no existe o no es de la persona.
     app.state.limite_cambio_email = LimitadorIntentos(

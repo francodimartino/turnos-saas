@@ -18,6 +18,17 @@ Si el cambio dejaría al local sin destinatario de avisos por email, la base lo 
 
 Identidad: nombre y email se ven siempre (decisión de producto). La respuesta nunca trae el `auth_user_id`.
 
+Invitaciones: quien pide tiene que ser owner vivo (403 `no_es_owner`, que no gasta cupo) y recién después se cuenta el
+pedido contra tres topes en memoria: 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día (`staff`);
+agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la Auth Admin API. Cada negocio ignora a
+los demás: un email con una cuenta confirmada en otro negocio, o con una invitación pendiente en otro, recibe la misma
+respuesta que uno nuevo (201 `creado: true`, con un id que no corresponde a nadie); a quien tiene la cuenta confirmada
+se le avisa por email después de responder. Esta respuesta neutra es transitoria, hasta que una misma persona pueda ser
+staff de varios negocios. Un email del propio equipo con la cuenta confirmada (activo o desactivado) es 409
+`ya_es_parte_del_equipo`. Reinvitar a quien ya estaba invitado en este negocio es 200 `creado: false`. Un rechazo
+definitivo de la API que no es "cuenta existente" es 502 `invitacion_rechazada`; una falla transitoria, 503
+`invitacion_no_enviada`.
+
 Este módulo solo traduce HTTP: las reglas, el SQL y la auditoría están en `staff`, que no conoce FastAPI. Cada
 endpoint usa una única transacción (la dependencia `transaccion*`) para la sesión viva, el permiso y la escritura.
 La excepción es la invitación, que no retiene una conexión mientras espera a la Auth Admin API (ver `staff`).
@@ -29,7 +40,7 @@ import math
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from platform_auth import (
     ClienteAuthAdmin,
@@ -118,7 +129,14 @@ def _invitacion_neutra() -> JSONResponse:
 
 
 @router.post("/staff/invitaciones", response_model=InvitacionOut)
-async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: ClienteAdmin, pool: Pool) -> Any:
+async def invitar(
+    datos: Invitacion,
+    request: Request,
+    tareas: BackgroundTasks,
+    sesion: Sesion,
+    cliente: ClienteAdmin,
+    pool: Pool,
+) -> Any:
     # Primero quién pide: un staff sin privilegios no gasta el cupo del negocio (el owner recibiría un 429 ajeno).
     if not sesion.is_owner:
         raise http_desde_error_auth(NoEsOwner())
@@ -157,8 +175,13 @@ async def invitar(datos: Invitacion, request: Request, sesion: Sesion, cliente: 
                     "Esa persona ya es parte de tu equipo. Si está desactivada, reactivala desde la lista.",
                 ) from None
             # Si no, misma respuesta que un email nuevo; a la persona se le avisa (una cuenta, un negocio).
-            await staff.avisar_cuenta_existente(request.app.state.cliente_email, datos.email, sesion.tenant_id)
-            return _invitacion_neutra()
+            # Después de responder: el tiempo de la respuesta no debe delatar que el email ya tiene cuenta.
+            tareas.add_task(
+                staff.avisar_cuenta_existente, request.app.state.cliente_email, datos.email, sesion.tenant_id
+            )
+            response = _invitacion_neutra()
+            response.background = tareas
+            return response
         _log.warning("invitacion_fallida", extra={"reintentable": e.reintentable})
         eventos.fallo_integracion(
             sesion.tenant_id, "auth_admin", "invitacion_no_enviada" if e.reintentable else "invitacion_rechazada"

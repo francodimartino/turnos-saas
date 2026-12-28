@@ -1,7 +1,11 @@
-"""Los emails de la cuenta del panel: el enlace para confirmar el email nuevo y el aviso al viejo.
+"""Los emails de la cuenta del panel: el enlace para confirmar el email nuevo, el aviso al viejo y el aviso a quien ya
+tiene una cuenta y fue invitado a otro negocio.
 
 Los textos no llevan el nombre del negocio ni el email de la otra dirección: quien recibe el aviso del cambio se entera
-de que pasó, no de a qué dirección. Ningún error ni log de este módulo lleva destinos, enlaces ni tokens.
+de que pasó, no de a qué dirección. El aviso de cuenta existente (`avisar_cuenta_existente`) le dice a quien ya tiene
+una cuenta confirmada que lo quisieron sumar a un negocio y que, como una cuenta pertenece a un solo negocio, necesita
+otro email; no nombra el negocio ni a quien invitó, y se manda después de responder la invitación.
+Ningún error ni log de este módulo lleva destinos, enlaces ni tokens.
 """
 
 import uuid

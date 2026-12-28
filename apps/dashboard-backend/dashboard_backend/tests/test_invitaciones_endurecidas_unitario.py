@@ -411,3 +411,36 @@ async def test_el_tope_diario_por_negocio_corta_aunque_cada_hora_tenga_lugar():
     reloj.t += staff.VENTANA_DIA_SEG
     r = await http(app).post("/staff/invitaciones", json=_cuerpo(500), headers=_h(user=uuid.uuid4()))
     assert r.status_code == 201
+
+
+# --- el aviso sale después de responder -----------------------------------------------------------------------------
+
+
+async def test_el_aviso_de_cuenta_existente_sale_despues_de_responder():
+    """El tiempo de la respuesta no puede depender del envío: el email se manda cuando la respuesta ya salió."""
+    orden: list[str] = []
+
+    class _CorreoLento(CorreoSimulado):
+        async def enviar(self, destino, asunto, texto, **kwargs):
+            orden.append("envio")
+            await super().enviar(destino, asunto, texto, **kwargs)
+
+    correo = _CorreoLento()
+    app, conn = app_staff(cliente_admin=AuthAdminSimulado(error=_cuenta_existente()), cliente_email=correo)
+    _como_owner(conn)
+
+    class _Espia:
+        """ASGI que anota cuándo termina de salir el cuerpo de la respuesta."""
+
+        async def __call__(self, scope, receive, send):
+            async def enviar(mensaje):
+                await send(mensaje)
+                if mensaje["type"] == "http.response.body" and not mensaje.get("more_body", False):
+                    orden.append("respuesta")
+
+            await app(scope, receive, enviar)
+
+    cliente = httpx.AsyncClient(transport=httpx.ASGITransport(app=_Espia()), base_url="http://testserver")
+    r = await cliente.post("/staff/invitaciones", json=_cuerpo(), headers=_h())
+    assert r.status_code == 201
+    assert orden == ["respuesta", "envio"] and len(correo.enviados) == 1

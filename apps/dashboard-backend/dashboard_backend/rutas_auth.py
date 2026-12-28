@@ -5,7 +5,12 @@ Login, MFA (enrolar y verificar), refrescar, logout y sesión los define una sol
 se suma un endpoint:
 
   POST /auth/invitacion/aceptar   token_hash del mail de invitación + contraseña nueva -> sesión; cuenta intentos
-                                  por IP, exige Turnstile (si está activo) y deja `auth_invitation_accepted`.
+                                  por IP, exige Turnstile (si está activo) y deja `auth_invitation_accepted`. La
+                                  contraseña pasa por la política del panel ANTES de canjear el enlace (422
+                                  `contrasena_debil`, el enlace sigue sirviendo). Supabase consume el enlace al
+                                  canjearlo: si después rechaza la contraseña o no responde, la sesión canjeada queda
+                                  en la cookie `dash_invitacion` (HttpOnly, firmada, 15 minutos, solo para
+                                  `/auth/invitacion` y atada al `token_hash`) y la persona reintenta sin otro enlace.
 
 Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
   - Solo entra quien tiene un negocio (`tenant_id`): sin él, 403 `sin_acceso_dashboard` y sin cookies.
