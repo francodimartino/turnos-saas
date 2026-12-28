@@ -54,7 +54,7 @@ from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.rutas_auth import router as router_auth_compartido
 from turnos_supabase_proxy import AuthNoDisponible, ClienteSupabaseAuth, ErrorSupabaseAuth
 
-from dashboard_backend import cambio_email, eventos
+from dashboard_backend import cambio_email, eventos, staff
 from dashboard_backend.avisos_turnos import OpcionesAvisos
 from dashboard_backend.calendario import FabricaCalendario, ProveedorCalendario
 from dashboard_backend.config import Config
@@ -243,6 +243,8 @@ def crear_app(
     app.state.dependencias = deps
     app.state.auth = servicios_auth(config, cliente, deps, verificador, verificador_turnstile)
     app.state.config = config
+    # Topes de invitaciones de staff: por persona, y por negocio y hora y día.
+    app.state.limites_invitacion = staff.LimitesInvitacion()
     # Intentos fallidos al confirmar la contraseña actual (cambios de la propia cuenta): el tope del login por email.
     app.state.limite_cuenta = LimitadorIntentos(config.login_limites.por_email, config.login_limites.ventana_seg)
     # Pedidos de cambio de email por persona y hora, y confirmaciones con un enlace que no existe o no es de la persona.
