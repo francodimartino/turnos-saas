@@ -16,6 +16,7 @@ EMAIL = "ana.perez@ejemplo.com"
 IP = "203.0.113.77"
 NEGOCIO_A = str(uuid.uuid4())
 NEGOCIO_B = str(uuid.uuid4())
+USUARIO_MFA = str(uuid.uuid4())
 
 
 class Reloj:
@@ -88,6 +89,21 @@ def _login_admin(actor=EMAIL):
     _emitir("login_ok", actor=_email(actor), ip=IP)
 
 
+def _fallo_de_login():
+    _emitir("login_fallido", resultado="fallido", actor=_email(EMAIL), ip=IP, motivo="credenciales_invalidas")
+
+
+def _fallo_de_mfa():
+    _emitir(
+        "mfa_fallido",
+        resultado="fallido",
+        recurso="mfa",
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO_MFA),
+        ip=IP,
+        motivo="codigo_mfa_invalido",
+    )
+
+
 # (nombre, emisor de un hecho, umbral)
 CASOS = [
     (al.ACCESOS_DENEGADOS, _denegado, al.UMBRAL_ACCESOS_DENEGADOS),
@@ -96,6 +112,8 @@ CASOS = [
     (al.PICO_RECHAZOS_TURNSTILE, _turnstile, al.UMBRAL_RECHAZOS_TURNSTILE),
     (al.CAMBIO_PERMISOS_DUENO, _owner, al.UMBRAL_CAMBIOS_DUENO),
     (al.INGRESO_PLATAFORMA, _login_admin, al.UMBRAL_INGRESOS_PLATAFORMA),
+    (al.RAFAGA_FALLOS_LOGIN, _fallo_de_login, al.UMBRAL_FALLOS_LOGIN),
+    (al.RAFAGA_FALLOS_MFA, _fallo_de_mfa, al.UMBRAL_FALLOS_MFA),
 ]
 IDS = [c[0] for c in CASOS]
 
@@ -466,3 +484,17 @@ def test_solo_el_admin_backend_activa_la_alerta_de_ingresos():
         and "alertar_ingresos_plataforma=True" in p.read_text(encoding="utf-8")
     )
     assert quienes == ["admin-backend"]
+
+
+def test_las_rafagas_de_fallos_cuentan_por_cuenta_y_no_se_mezclan(alertas):
+    for _ in range(al.UMBRAL_FALLOS_LOGIN - 1):
+        _fallo_de_login()
+    for _ in range(al.UMBRAL_FALLOS_LOGIN - 1):
+        _emitir("login_fallido", resultado="fallido", actor=_email("otra@ejemplo.com"), motivo="credenciales_invalidas")
+    assert alertas == []
+
+
+def test_un_fallo_de_login_sin_actor_no_suma_a_ninguna_cuenta(alertas):
+    for _ in range(al.UMBRAL_FALLOS_LOGIN * 2):
+        _emitir("login_fallido", resultado="fallido", ip=IP, motivo="limite_ip")
+    assert alertas == []
