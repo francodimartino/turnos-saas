@@ -6,6 +6,6 @@ La política se muestra en el frontend de la web, que declara su versión en `ap
 política nueva se cambia en los dos lugares y cada persona la vuelve a aceptar en su próxima reserva.
 """
 
-VERSION_POLITICA = "2026-12-18"
+VERSION_POLITICA = "2026-12-28"
 # Largo máximo de la columna (`end_customers_politica_version_largo`).
 MAX_LARGO_VERSION = 50
