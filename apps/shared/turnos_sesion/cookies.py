@@ -4,6 +4,7 @@
 método que escribe pasa sin `Origin` propio, ni siquiera con un `Authorization` explícito.
 """
 
+import base64
 import hashlib
 import hmac
 import json
@@ -29,6 +30,9 @@ _log = logging.getLogger("turnos_sesion.cookies")
 
 RUTA_REFRESCO = "/auth"
 VIDA_DISPOSITIVO_SEG = 90 * 24 * 3600
+
+RUTA_INVITACION = "/auth/invitacion"
+VIDA_INVITACION_PENDIENTE_SEG = 900
 _METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -76,6 +80,10 @@ class CookiesSesion:
         self.acceso = f"{prefijo}_acceso"
         self.refresco = f"{prefijo}_refresco"
         self.actividad = f"{prefijo}_actividad"
+        self.invitacion = f"{prefijo}_invitacion"
+        # Clave propia de la cookie de la invitación canjeada: otro contexto, para que una cookie no valga por la otra.
+        self._clave_invitacion = hmac.new((clave or "").encode(), b"sesion_invitacion", hashlib.sha256).digest()
+        self._con_clave = bool(clave)
         self.politica = politica
         self.reloj = reloj
         self._refresh_max_age = refresh_max_age
@@ -180,6 +188,68 @@ class CookiesSesion:
             return False
         esperada = self._sello_dispositivo(email, emitida).encode()
         return hmac.compare_digest(firma.encode("utf-8", "replace"), esperada)
+
+    def _huella_enlace(self, enlace: str) -> str:
+        return hmac.new(self._clave_invitacion, b"enlace:" + enlace.encode(), hashlib.sha256).hexdigest()[:32]
+
+    def poner_invitacion_pendiente(self, respuesta: Response, tokens: TokensSesion, enlace: str) -> bool:
+        """Guarda la sesión de una invitación ya canjeada cuya contraseña inicial no se pudo definir, para reintentar
+        sin gastar otro enlace. Cookie HttpOnly, firmada y de vida corta, solo para `/auth/invitacion`. Sin clave de
+        firma no guarda nada y devuelve `False`. Queda atada al `enlace` (el `token_hash` del pedido): solo vale para
+        reintentar con ese mismo enlace, nunca para el de otra persona en el mismo navegador."""
+        if not self._con_clave:
+            return False
+        vence = int(self.reloj()) + VIDA_INVITACION_PENDIENTE_SEG
+        cuerpo = json.dumps(
+            {
+                "a": tokens.access_token,
+                "r": tokens.refresh_token,
+                "e": tokens.expires_in,
+                "v": vence,
+                "h": self._huella_enlace(enlace),
+            },
+            separators=(",", ":"),
+        ).encode()
+        texto = base64.urlsafe_b64encode(cuerpo).decode()
+        firma = hmac.new(self._clave_invitacion, texto.encode(), hashlib.sha256).hexdigest()
+        respuesta.set_cookie(
+            self.invitacion,
+            f"{texto}.{firma}",
+            max_age=VIDA_INVITACION_PENDIENTE_SEG,
+            path=RUTA_INVITACION,
+            **self._opciones,
+        )
+        respuesta.headers["Cache-Control"] = "no-store"
+        return True
+
+    def invitacion_pendiente(self, galleta: str | None, enlace: str) -> TokensSesion | None:
+        """La sesión guardada por `poner_invitacion_pendiente`, o `None` si falta, está vencida, no es auténtica o es
+        de otro enlace."""
+        if not galleta or not self._con_clave:
+            return None
+        texto, separador, firma = galleta.rpartition(".")
+        if not separador:
+            return None
+        esperada = hmac.new(self._clave_invitacion, texto.encode("latin-1", "replace"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(firma.encode("latin-1", "replace"), esperada.encode()):
+            return None
+        try:
+            datos = json.loads(base64.urlsafe_b64decode(texto.encode("latin-1")))
+            acceso, refresco, expira, vence, huella = datos["a"], datos["r"], datos["e"], datos["v"], datos["h"]
+        except (ValueError, KeyError, TypeError):
+            return None
+        if not (isinstance(acceso, str) and isinstance(refresco, str) and isinstance(expira, int) and expira > 0):
+            return None
+        if not isinstance(vence, int) or isinstance(vence, bool) or vence < self.reloj():
+            return None
+        if not isinstance(huella, str) or not hmac.compare_digest(
+            huella.encode(), self._huella_enlace(enlace).encode()
+        ):
+            return None
+        return TokensSesion(acceso, refresco, expira)
+
+    def borrar_invitacion_pendiente(self, respuesta: Response) -> None:
+        respuesta.delete_cookie(self.invitacion, path=RUTA_INVITACION, **self._opciones)
 
     def borrar(self, respuesta: Response) -> None:
         respuesta.delete_cookie(self.acceso, path="/", **self._opciones)

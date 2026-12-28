@@ -32,6 +32,7 @@ def token(
     tenant_id=None,
     is_owner=False,
     is_platform_admin=False,
+    has_mfa=None,
     aal="aal1",
     exp=600,
     totp_hace=None,
@@ -52,6 +53,8 @@ def token(
         "is_owner": is_owner,
         "is_platform_admin": is_platform_admin,
     }
+    if has_mfa is not None:
+        claims["has_mfa"] = has_mfa
     if amr is not None:
         claims["amr"] = amr
     return jwt.encode(claims, SECRETO, algorithm="HS256")

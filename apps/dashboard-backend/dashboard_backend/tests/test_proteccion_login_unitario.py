@@ -66,7 +66,7 @@ async def test_login_supera_el_limite_por_ip_con_429_y_retry_after():
 async def test_el_limite_por_ip_aplica_a_mfa_e_invitacion():
     cuerpos = {
         "/auth/mfa/verificar": {"factor_id": str(uuid.uuid4()), "codigo": "123456"},
-        "/auth/invitacion/aceptar": {"token_hash": "abc", "password": "clave-larga-123"},
+        "/auth/invitacion/aceptar": {"token_hash": "abc", "password": "Clave-larga-123"},
     }
     for ruta, cuerpo in cuerpos.items():
         app, _, _ = app_de_prueba(config=_config(por_ip=1))
@@ -156,7 +156,7 @@ async def test_con_turnstile_activo_token_invalido_en_login_e_invitacion():
     assert r.status_code == 400 and r.json()["detail"]["codigo"] == "turnstile_invalido"
     r = await c.post(
         "/auth/invitacion/aceptar",
-        json={"token_hash": "abc", "password": "clave-larga-123", "turnstile_token": "malo"},
+        json={"token_hash": "abc", "password": "Clave-larga-123", "turnstile_token": "malo"},
         headers=ORIGEN_H,
     )
     assert r.status_code == 400 and r.json()["detail"]["codigo"] == "turnstile_invalido"
