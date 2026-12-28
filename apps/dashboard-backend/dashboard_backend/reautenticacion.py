@@ -1,14 +1,19 @@
-"""Reautenticación de las acciones sobre la propia cuenta del panel (cambiar la contraseña o el email).
+"""Reautenticación de las acciones sensibles del panel: sobre la propia cuenta (cambiar la contraseña o el email) y las
+de escalada o irreversibles (invitar, permisos, owners, anonimizar un cliente).
 
-Quién tiene segundo factor lo usa; quien no, confirma con su contraseña actual:
+Quien tiene un segundo factor verificado lo usa; quien no tiene ninguno, confirma con su contraseña actual. Una sesión
+`aal1` no prueba que no haya factor (alguien con factor puede tener cookies `aal1` antes de dar el código, por ejemplo
+un ex owner degradado a staff): en esa rama se consultan los factores verificados.
 
   - Owner (o una sesión `aal2`): un código TOTP verificado hace poco (`Config.reautenticacion_totp_seg`, 300 por
     defecto). Sin él, 403 `reautenticacion_requerida`: la persona vuelve a verificar un código en
     `/auth/mfa/verificar` y repite la acción. La dependencia es `reautenticar`.
-  - Staff sin segundo factor: su contraseña actual, que se comprueba contra Supabase Auth con el mismo tope de
-    intentos FALLIDOS que el login (`Config.login_limites.por_email` en la ventana de `ventana_seg`); agotado, 429
-    `demasiados_intentos`. La función es `confirmar_contrasena_actual`, que cada endpoint llama con la contraseña que
-    recibió en su cuerpo.
+  - Staff `aal1` con un factor TOTP verificado: igual que el anterior, 403 `reautenticacion_requerida` aunque mande la
+    contraseña correcta (verifica un código y reintenta). Si no se puede consultar los factores, se rechaza igual.
+  - Staff `aal1` sin ningún factor verificado: su contraseña actual, que se comprueba contra Supabase Auth con el
+    mismo tope de intentos FALLIDOS que el login (`Config.login_limites.por_email` en la ventana de `ventana_seg`);
+    agotado, 429 `demasiados_intentos`. La función es `confirmar_contrasena_actual`, que cada endpoint llama con la
+    contraseña que recibió en su cuerpo.
 
 Los dos helpers son los que reutiliza cualquier acción de la cuenta: nunca toman el usuario del cuerpo del pedido, sino
 de la sesión viva.
@@ -20,8 +25,9 @@ import math
 import weakref
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request
-from platform_auth import SesionDashboard, extraer_bearer
+from fastapi import Body, Depends, HTTPException, Request
+from platform_auth import IdentidadJWT, Permiso, SesionDashboard, extraer_bearer
+from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import error_http
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.reautenticacion import (
@@ -29,10 +35,10 @@ from turnos_sesion.reautenticacion import (
     ReautenticacionRequerida,
     exigir_totp_reciente,
 )
-from turnos_supabase_proxy import CredencialesInvalidas
+from turnos_supabase_proxy import AuthNoDisponible, CredencialesInvalidas, SesionExpirada
 
 from dashboard_backend import eventos
-from dashboard_backend.dependencias import sesion_actual
+from dashboard_backend.dependencias import dependencias_de, identidad_actual, sesion_actual
 
 _log = logging.getLogger("dashboard_backend.reautenticacion")
 
@@ -54,19 +60,85 @@ def requiere_totp(sesion: SesionDashboard) -> bool:
     return sesion.is_owner or sesion.aal == "aal2"
 
 
+def exigir_totp_de_la_identidad(request: Request, identidad: IdentidadJWT, *, requiere: bool) -> None:
+    """403 `reautenticacion_requerida` si `requiere` (owner o `aal2`) y el último código TOTP verificado del token no es
+    reciente."""
+    if not requiere:
+        return
+    config = request.app.state.config
+    try:
+        exigir_totp_reciente(identidad, ahora=config.reloj_sesion(), ventana_seg=config.reautenticacion_totp_seg)
+    except ReautenticacionRequerida as e:
+        ruta = getattr(request.scope.get("route"), "path", None)
+        _log.warning("reautenticacion_requerida", extra={"ruta": ruta})
+        raise error_http(403, CODIGO_REAUTENTICACION_REQUERIDA, str(e)) from None
+
+
 async def reautenticar(request: Request, sesion: Annotated[SesionDashboard, Depends(sesion_actual)]) -> SesionDashboard:
     """Dependencia: la sesión viva, con un TOTP reciente si le corresponde; si no, 403 `reautenticacion_requerida`."""
-    if requiere_totp(sesion):
-        config = request.app.state.config
-        try:
-            exigir_totp_reciente(
-                sesion.identidad, ahora=config.reloj_sesion(), ventana_seg=config.reautenticacion_totp_seg
-            )
-        except ReautenticacionRequerida as e:
-            ruta = getattr(request.scope.get("route"), "path", None)
-            _log.warning("reautenticacion_requerida", extra={"ruta": ruta})
-            raise error_http(403, CODIGO_REAUTENTICACION_REQUERIDA, str(e)) from None
+    exigir_totp_de_la_identidad(request, sesion.identidad, requiere=requiere_totp(sesion))
     return sesion
+
+
+async def totp_reciente(request: Request, identidad: Annotated[IdentidadJWT, Depends(identidad_actual)]) -> None:
+    """Dependencia de las acciones de escalada (staff, permisos, owners, anonimizar): exige el TOTP reciente antes de
+    abrir ninguna transacción. Se decide solo con los claims: no toma ninguna conexión.
+    La usan las acciones de un owner (invitar, permisos, owners). Anonimizar, que también puede hacer un empleado sin
+    owner, usa `reautenticar_accion_irreversible`, que además resuelve la rama `aal1`."""
+    exigir_totp_de_la_identidad(request, identidad, requiere=identidad.is_owner or identidad.aal == "aal2")
+
+
+class ContrasenaActualIn(BaseModel):
+    """Cuerpo opcional de las acciones irreversibles: la contraseña actual de quien no tiene segundo factor."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    contrasena_actual: str = Field(min_length=1, max_length=1024)
+
+
+def reautenticar_accion_irreversible(permiso: Permiso):  # noqa: ANN201
+    """Dependencia de un acto irreversible que exige `permiso` (anonimizar un cliente).
+
+    Quien es owner o `aal2` pasa por el TOTP reciente, decidido con los claims. Un staff `aal1` con un factor TOTP
+    verificado también lo necesita (403 `reautenticacion_requerida`, sin mirar la contraseña); si la consulta de
+    factores falla, se rechaza igual. Solo el staff `aal1` sin ningún factor confirma con su contraseña actual, en el
+    cuerpo `{"contrasena_actual": ...}`: sin ella, 403 `reautenticacion_requerida`; incorrecta, 400
+    `contrasena_actual_incorrecta` (con el tope de intentos de siempre).
+    Antes de pedir o mirar la contraseña se comprueba el permiso en una transacción corta, que se cierra antes de llamar
+    a Supabase: quien no puede hacer la acción no gasta intentos y ninguna conexión espera a la red."""
+
+    async def dependencia(
+        request: Request,
+        identidad: Annotated[IdentidadJWT, Depends(identidad_actual)],
+        datos: Annotated[ContrasenaActualIn | None, Body()] = None,
+    ) -> None:
+        if identidad.is_owner or identidad.aal == "aal2":
+            exigir_totp_de_la_identidad(request, identidad, requiere=True)
+            return
+        async with dependencias_de(request).abrir_con_permiso(identidad, permiso) as tx:
+            sesion = tx.sesion
+        if datos is None:
+            raise error_http(
+                403, CODIGO_REAUTENTICACION_REQUERIDA, "Hace falta confirmar con tu contraseña actual para esta acción"
+            )
+        if await _tiene_factor_verificado(request):
+            raise error_http(
+                403, CODIGO_REAUTENTICACION_REQUERIDA, "Hace falta verificar un código de tu app autenticadora"
+            )
+        await confirmar_contrasena_actual(request, sesion, datos.contrasena_actual)
+
+    return dependencia
+
+
+async def _tiene_factor_verificado(request: Request) -> bool:
+    """¿La persona tiene un factor TOTP verificado? Si la consulta falla, se asume que sí (falla cerrada): ante la duda
+    se le pide el código, nunca se acepta solo la contraseña."""
+    acceso = extraer_bearer(request.headers.get("authorization"))
+    try:
+        return bool(await request.app.state.auth.cliente.factores_verificados(acceso))
+    except (SesionExpirada, AuthNoDisponible):
+        _log.warning("factores_no_consultables")
+        return True
 
 
 def _demasiados_intentos(espera_seg: float) -> HTTPException:

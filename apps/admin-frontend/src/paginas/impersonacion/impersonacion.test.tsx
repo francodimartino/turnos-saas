@@ -29,7 +29,7 @@ function backendBase() {
         },
       },
     ],
-    [`GET ${BASE}/bookings`]: [
+    [`POST ${BASE}/bookings`]: [
       {
         cuerpo: [
           {
@@ -44,14 +44,14 @@ function backendBase() {
         ],
       },
     ],
-    [`GET ${BASE}/clientes`]: [
+    [`POST ${BASE}/clientes`]: [
       { cuerpo: [{ id: "c-1", name: "María Pérez", phone: "+5491100000000", channel: "telegram", deleted_at: null }] },
     ],
-    [`GET ${BASE}/servicios`]: [
+    [`POST ${BASE}/servicios`]: [
       { cuerpo: [{ id: "s-1", name: "Corte", duration_minutes: 30, price: "5000.00", is_active: true }] },
     ],
-    [`GET ${BASE}/profesionales`]: [{ cuerpo: [{ id: "p-1", name: "Ana", is_active: true }] }],
-    [`GET ${BASE}/packs`]: [
+    [`POST ${BASE}/profesionales`]: [{ cuerpo: [{ id: "p-1", name: "Ana", is_active: true }] }],
+    [`POST ${BASE}/packs`]: [
       {
         cuerpo: [
           {
@@ -97,7 +97,7 @@ describe("impersonación de solo lectura", () => {
     const fila = (await screen.findByText("María Pérez")).closest("tr")!;
     expect(within(fila).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
     expect(within(fila).getByText("Confirmado")).toBeInTheDocument();
-    const llamada = backend.llamadas.find((l) => l.clave === `GET ${BASE}/bookings`)!;
+    const llamada = backend.llamadas.find((l) => l.clave === `POST ${BASE}/bookings`)!;
     const q = new URL(llamada.url, "http://x").searchParams;
     expect(q.get("desde")).toMatch(/T00:00:00-03:00$/);
     expect(q.get("hasta")).toMatch(/T23:59:59-03:00$/);
@@ -119,7 +119,7 @@ describe("impersonación de solo lectura", () => {
     expect(await screen.findByText("2 de 5")).toBeInTheDocument();
   });
 
-  it("no ofrece ningún control de escritura y solo hace GET", async () => {
+  it("no ofrece ningún control de escritura y pide las vistas por POST", async () => {
     const backend = backendBase();
     const usuario = userEvent.setup();
     const { container } = montarEn(BASE);
@@ -144,15 +144,19 @@ describe("impersonación de solo lectura", () => {
     for (const l of backend.llamadas.filter((x) => x.url.includes("/impersonar/"))) {
       expect(new URL(l.url, "http://x").searchParams.get("motivo")).toBe("Reclamo de soporte");
     }
-    const metodos = backend.llamadas.map((l) => l.clave.split(" ")[0]);
-    expect(metodos.every((m) => m === "GET")).toBe(true);
+    // Cada vista deja audit_log: las de impersonación van por POST (un GET nunca escribe) y no hay otra escritura.
+    const impersonacion = backend.llamadas.filter((l) => l.url.includes("/impersonar/"));
+    expect(impersonacion.length).toBeGreaterThan(0);
+    expect(impersonacion.every((l) => l.clave.startsWith("POST "))).toBe(true);
+    const resto = backend.llamadas.filter((l) => !l.url.includes("/impersonar/"));
+    expect(resto.every((l) => l.clave.startsWith("GET "))).toBe(true);
   });
 
   it("muestra el error si el backend rechaza la consulta", async () => {
     instalarBackend({
       "GET /auth/sesion": [sesionDe({ aal: "aal2" })],
       [`GET /tenants/${ID}`]: [{ status: 404, cuerpo: { detail: { codigo: "tenant_no_encontrado", mensaje: "x" } } }],
-      [`GET ${BASE}/bookings`]: [
+      [`POST ${BASE}/bookings`]: [
         { status: 404, cuerpo: { detail: { codigo: "tenant_no_encontrado", mensaje: "El tenant no existe" } } },
       ],
     });

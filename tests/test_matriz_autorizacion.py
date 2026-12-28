@@ -186,6 +186,8 @@ class ServicioPanel:
             config=config_prueba(config_ip=ConfigIp(header=ENCABEZADO_IP)),
         )
         self.supabase.responder("POST", "/auth/v1/token", 200, sesion_json())
+        # El staff sin segundo factor (aal1): su cuenta no tiene factores verificados.
+        self.supabase.responder("GET", "/auth/v1/user", 200, {"id": str(uuid.uuid4()), "email": "ana@ejemplo.test"})
         self.app.state.cliente_admin = self.admin
         self.correo = _CorreoPanel()
         self.app.state.cliente_email = self.correo
