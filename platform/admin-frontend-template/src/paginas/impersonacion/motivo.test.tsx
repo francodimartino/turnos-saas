@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
 import { montarEn } from "../../test/montar";
-import { largoDelMotivo, validarMotivo } from "./motivo";
+import { largoDelMotivo, validarMotivo } from "../../compartido/motivo";
 
 const ID = "aaaaaaaa-0000-0000-0000-000000000001";
 const BASE = `/tenants/${ID}/impersonar`;
