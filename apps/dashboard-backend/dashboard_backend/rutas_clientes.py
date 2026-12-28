@@ -9,7 +9,8 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
                                            de lectura masiva)
   POST  /clientes, PATCH /clientes/{id}    `manage_customers`  (alta y corrección de datos)
   POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona)
-  POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar)
+  POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar; pide TOTP reciente a
+                                           quien tiene segundo factor y la contraseña actual, en el cuerpo, a quien no)
 
 No hay ruta DELETE: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
 
@@ -47,6 +48,7 @@ from dashboard_backend.dependencias import (
 )
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_clientes import AltaCliente, EdicionCliente, UnionClientes
+from dashboard_backend.reautenticacion import reautenticar_accion_irreversible
 from dashboard_backend.respuestas_clientes import (
     AnonimizacionOut,
     ClienteOut,
@@ -176,7 +178,11 @@ async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> An
         raise _traducir(e) from None
 
 
-@router.post("/{cliente_id}/anonimizar", response_model=AnonimizacionOut)
+@router.post(
+    "/{cliente_id}/anonimizar",
+    response_model=AnonimizacionOut,
+    dependencies=[Depends(reautenticar_accion_irreversible(PERMISO_ANONIMIZAR))],
+)
 async def anonimizar(
     cliente_id: uuid.UUID,
     request: Request,
