@@ -75,6 +75,8 @@ class ConnFalsa(TransaccionPorExecute):
         return None
 
     async def fetchval(self, sql, *args):
+        if "cuenta_tiene_otro_negocio" in sql:  # rechazo transitorio del alta: por defecto, la cuenta no está en otro negocio
+            return False
         if "write_audit_log" in sql:
             if self.audit_falla:
                 raise ConnectionError("audit caído")
