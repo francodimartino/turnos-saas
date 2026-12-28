@@ -149,7 +149,7 @@ PEDIDOS_DE_AUTH = {
     "invitacion_aceptar": (
         "POST",
         "/auth/invitacion/aceptar",
-        {"json": {"token_hash": "hash-de-prueba", "password": "una-clave-nueva-123"}},
+        {"json": {"token_hash": "hash-de-prueba", "password": "Una-clave-nueva-123"}},
         False,
     ),
 }
@@ -562,9 +562,9 @@ async def test_la_misma_invitacion_repetida_con_el_email_roto_falla_igual_cada_v
     "cuerpo",
     [
         {},
-        {"token_hash": "", "password": "una-clave-nueva-123"},
+        {"token_hash": "", "password": "Una-clave-nueva-123"},
         {"token_hash": "x", "password": ""},
-        {"token_hash": "x" * 10_000, "password": "una-clave-nueva-123"},
+        {"token_hash": "x" * 10_000, "password": "Una-clave-nueva-123"},
         {"token_hash": "x", "password": "p" * 10_000},
     ],
     ids=["vacio", "hash_vacio", "clave_vacia", "hash_enorme", "clave_enorme"],
