@@ -396,3 +396,13 @@ async def test_aplicar_sin_las_conexiones_de_destino_es_un_error_de_dominio(rb, 
     archivo.write_text(rb.plan_a_json(rb.armar_plan(DESDE, [], [])), encoding="utf-8")
     assert await rb.principal(["--lista", str(archivo), "--aplicar"], {}) == 2
     assert "falta_configuracion" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("sufijo", ["", "?sslmode=require", "?sslmode=verify-full"])
+async def test_la_conexion_exige_tls_verificado_y_no_filtra_la_url(rb, sufijo):
+    url = f"postgresql://postgres:clave-secreta-x@127.0.0.1:1/postgres{sufijo}"
+    with pytest.raises(rb.ErrorReaplicado) as e:
+        await rb._conectar({"AUDITORIA_DATABASE_URL": url}, "AUDITORIA_DATABASE_URL")
+    assert e.value.codigo == "falta_configuracion"
+    assert "verify-full" in str(e.value)
+    assert "clave-secreta-x" not in str(e.value)

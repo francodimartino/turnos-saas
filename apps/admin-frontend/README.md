@@ -40,7 +40,7 @@ npm run api:generar   # regenera src/api/generado/contrato.ts desde contratos/ad
 npm run api:verificar # falla si ese archivo no coincide con el contrato
 ```
 
-Requiere Node 20.19 o superior.
+Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`).
 
 
 ## Tipos de la API

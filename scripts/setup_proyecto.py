@@ -141,7 +141,12 @@ async def ejecutar(argv: Sequence[str], env: Mapping[str, str]) -> int:
                         passwords[rol] = valor
 
         import asyncpg
+        from turnos_config import ConfigInvalida, exigir_tls_en_dsn
 
+        try:
+            url = exigir_tls_en_dsn(url, VAR_URL, env, verificar_certificado=True)
+        except ConfigInvalida as exc:
+            raise ErrorSetup(str(exc)) from None
         try:
             conn = await asyncpg.connect(url)
         except Exception as exc:  # el mensaje de la librería puede incluir datos de la URL: solo el tipo
