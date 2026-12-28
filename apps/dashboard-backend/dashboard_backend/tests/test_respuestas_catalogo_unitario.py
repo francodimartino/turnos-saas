@@ -260,6 +260,7 @@ async def test_forma_del_estado_y_la_desconexion_de_calendar():
         "conectado": False,
         "conectado_desde": None,
         "google_configurado": r.json()["google_configurado"],
+        "puede_conectar": True,
     }
     assert isinstance(r.json()["google_configurado"], bool)
 
