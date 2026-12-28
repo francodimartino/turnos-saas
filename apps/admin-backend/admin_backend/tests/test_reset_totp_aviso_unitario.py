@@ -91,7 +91,7 @@ async def test_un_cliente_de_auth_sin_busqueda_de_email_no_rompe_el_reset(result
     assert app.state.cliente_email.enviados == []
 
 
-async def test_un_reset_que_falla_no_avisa_nada(monkeypatch):
+async def test_un_reset_que_falla_sin_borrar_nada_no_avisa(monkeypatch):
     async def resetear(*args, **kwargs):
         raise pa.FactoresNoDisponibles("f")
 
@@ -100,3 +100,25 @@ async def test_un_reset_que_falla_no_avisa_nada(monkeypatch):
     app.state.cliente_email = correo = CorreoFalso()
     assert (await _resetear(app)).status_code == 502
     assert correo.enviados == []
+
+
+def _falla_tras_borrar(clase):
+    falla = clase("a medias")
+    falla.auth_user_id, falla.factores_borrados = CUENTA, 1
+    return falla
+
+
+@pytest.mark.parametrize(("clase", "estado"), [(pa.FactoresNoDisponibles, 502), (pa.SesionesNoCerradasTrasBorrar, 502)])
+async def test_un_reset_que_falla_despues_de_borrar_un_factor_igual_avisa_al_owner(monkeypatch, clase, estado):
+    async def resetear(*args, **kwargs):
+        raise _falla_tras_borrar(clase)
+
+    monkeypatch.setattr(pa, "resetear_totp_owner", resetear)
+    auth_admin, correo = AuthAdminConEmail(), CorreoFalso()
+    app, _, _ = app_de_prueba(auth_admin=auth_admin)
+    app.state.cliente_email = correo
+    r = await _resetear(app)
+    assert r.status_code == estado
+    assert auth_admin.consultados == [CUENTA]
+    [mensaje] = correo.enviados
+    assert mensaje["destino"] == EMAIL_OWNER

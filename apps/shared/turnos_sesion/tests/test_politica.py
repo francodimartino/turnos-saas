@@ -388,6 +388,7 @@ class _Cliente:
 
     async def cerrar_sesion(self, acceso):
         self.cerradas.append(acceso)
+        return True
 
 
 class _Verificador:

@@ -229,14 +229,20 @@ async def reset_totp_owner(
 ) -> ResetTotpOut:
     # Sin cuerpo es lo mismo que sin motivo: `motivo_invalido` (422), no un error genérico de validación.
     datos = datos or ResetTotpIn()
-    res = await pa.resetear_totp_owner(
-        obtener_pool(),
-        cliente_auth_admin,
-        tenant_id,
-        datos.motivo,
-        usuario_id=datos.usuario_id,
-        actor_id=admin.user_id,
-    )
+    try:
+        res = await pa.resetear_totp_owner(
+            obtener_pool(),
+            cliente_auth_admin,
+            tenant_id,
+            datos.motivo,
+            usuario_id=datos.usuario_id,
+            actor_id=admin.user_id,
+        )
+    except (pa.FactoresNoDisponibles, pa.SesionesNoCerradasTrasBorrar) as e:
+        # El reset falló a medias pero ya se borró algún factor: el owner tiene que enterarse igual.
+        if e.factores_borrados > 0:
+            await _avisar_baja_de_factor(request, cliente_auth_admin, e.auth_user_id)
+        raise
     await _avisar_baja_de_factor(request, cliente_auth_admin, res.auth_user_id)
     return ResetTotpOut(
         tenant_id=str(res.tenant_id),

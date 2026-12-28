@@ -49,7 +49,7 @@ from turnos_observabilidad import (
 )
 from turnos_proteccion_login import VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
-from turnos_sesion import MiddlewareSesionCookie
+from turnos_sesion import MiddlewareSesionCookie, cerrar_al_vencer
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.rutas_auth import router as router_auth
 from turnos_supabase_proxy import AuthNoDisponible, ClienteSupabaseAuth, ErrorSupabaseAuth
@@ -309,7 +309,7 @@ def crear_app(
         origen_permitido=config.admin_origin,
         cookie_acceso=config.cookies_sesion.acceso,
         cookies=config.cookies_sesion,
-        al_vencer=cliente.cerrar_sesion,
+        al_vencer=cerrar_al_vencer(cliente, verificador),
         config_ip=config.config_ip,
     )
     app.add_middleware(MiddlewareLimiteBody)

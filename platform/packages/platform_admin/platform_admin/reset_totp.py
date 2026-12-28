@@ -114,7 +114,9 @@ async def _borrar_factores(cliente: ClienteFactoresAuth, auth_user_id: uuid.UUID
         raise
     except Exception as exc:
         _log.warning("borrado_factores_fallido: %s", type(exc).__name__)
-        raise FactoresNoDisponibles("No se pudo borrar el factor: reintentá en unos segundos") from None
+        falla = FactoresNoDisponibles("No se pudo borrar el factor: reintentá en unos segundos")
+        falla.auth_user_id, falla.factores_borrados = auth_user_id, borrados
+        raise falla from None
     return borrados
 
 
@@ -186,9 +188,11 @@ async def resetear_totp_owner(
             ACCION_FALLIDO,
             {**base, "paso": "sesiones_final", "factores_eliminados": borrados},
         )
-        raise SesionesNoCerradasTrasBorrar(
+        falla_final = SesionesNoCerradasTrasBorrar(
             "No se pudieron cerrar las sesiones del owner: reintentá en unos segundos"
-        ) from None
+        )
+        falla_final.auth_user_id, falla_final.factores_borrados = owner["auth_user_id"], borrados
+        raise falla_final from None
     async with admin_tx(pool, actor_id) as conn:
         await registrar(
             conn,

@@ -27,12 +27,13 @@ cada backend lo parametriza con un `ServiciosAuth` en `app.state.auth`.
 Este paquete no importa código de las apps.
 """
 
-from .cookies import RUTA_REFRESCO, CookiesSesion, MiddlewareOrigen, MiddlewareSesionCookie
+from .cookies import RUTA_REFRESCO, CookiesSesion, MiddlewareOrigen, MiddlewareSesionCookie, cerrar_al_vencer
 from .dependencias import DependenciasSesion, dependencias_de, sesion_de_app
 from .politica import MarcaSesion, PoliticaSesion
 from .rutas_auth import ServiciosAuth
 
 __all__ = [
+    "cerrar_al_vencer",
     "RUTA_REFRESCO",
     "CookiesSesion",
     "DependenciasSesion",

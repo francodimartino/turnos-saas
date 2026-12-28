@@ -441,9 +441,15 @@ class ClienteSupabaseAuth:
         if r.status_code not in (200, 204):
             raise SesionesNoCerradas()
 
-    async def cerrar_sesion(self, access_token: str) -> None:
-        """Invalida la sesión en Supabase (solo esta, `scope=local`). Es de mejor esfuerzo: nunca lanza."""
+    async def cerrar_sesion(self, access_token: str) -> bool:
+        """Invalida la sesión en Supabase (solo esta, `scope=local`). Es de mejor esfuerzo: nunca lanza. Devuelve si
+        la sesión quedó cerrada (también si Supabase ya no la conocía); `False` si falló (5xx, 429 o red)."""
         try:
-            await self._llamar("POST", "/logout", params={"scope": "local"}, access_token=access_token)
+            r = await self._llamar("POST", "/logout", params={"scope": "local"}, access_token=access_token)
         except ErrorSupabaseAuth:
             _log.warning("supabase_logout_fallido")
+            return False
+        if r.status_code < 300 or r.status_code in (401, 403, 404):
+            return True
+        _log.warning("supabase_logout_fallido")
+        return False

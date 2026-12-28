@@ -48,7 +48,7 @@ from turnos_seguridad_http import (
     MiddlewareOrigenVerificado,
     transporte_seguro_para,
 )
-from turnos_sesion import MiddlewareSesionCookie
+from turnos_sesion import MiddlewareSesionCookie, cerrar_al_vencer
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.rutas_auth import router as router_auth_compartido
 from turnos_supabase_proxy import AuthNoDisponible, ClienteSupabaseAuth, ErrorSupabaseAuth
@@ -357,7 +357,7 @@ def crear_app(
         origen_permitido=config.dashboard_origin,
         cookie_acceso=config.cookies_sesion.acceso,
         cookies=config.cookies_sesion,
-        al_vencer=cliente.cerrar_sesion,
+        al_vencer=cerrar_al_vencer(cliente, verificador),
         config_ip=config.config_ip,
     )
     app.add_middleware(MiddlewareLimiteBody)

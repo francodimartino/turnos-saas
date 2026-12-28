@@ -53,4 +53,17 @@ describe("AceptarInvitacion: política de contraseñas", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("más de 128 caracteres");
     expect(backend.cuantas(RUTA)).toBe(0);
   });
+
+  it("si el servidor rechaza la contraseña dice qué corregir y que hay un plazo para reintentar", async () => {
+    const rechazo: RespuestaFalsa = {
+      status: 422,
+      cuerpo: { detail: { codigo: "contrasena_debil", mensaje: "La contraseña no cumple los requisitos de seguridad" } },
+    };
+    const backend = instalarBackend({ [RUTA]: [rechazo] });
+    await enviarCon("ana.perez.2026x");
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("ni contener tu email");
+    expect(alerta).toHaveTextContent("10 minutos");
+    expect(backend.cuantas(RUTA)).toBe(1);
+  });
 });

@@ -182,6 +182,20 @@ _RUTAS_EXENTAS_DE_POLITICA = frozenset({"/auth/login", "/auth/refrescar", "/auth
 AlVencer = Callable[[str], Awaitable[None]]
 
 
+def cerrar_al_vencer(cliente, verificador) -> AlVencer:
+    """El `al_vencer` de los backends: anota la sesión en las revocadas (su access, usado como Bearer, deja de valer
+    aunque no haya vencido) y la cierra en Supabase. Un access ya vencido no se puede verificar ni hace falta."""
+
+    async def al_vencer(acceso: str) -> None:
+        try:
+            verificador.revocar(verificador.verificar(acceso))
+        except Exception:  # noqa: BLE001 - vencido o ilegible: no hay sesión que anotar
+            _log.debug("sesion_vencida_sin_anotar")
+        await cliente.cerrar_sesion(acceso)
+
+    return al_vencer
+
+
 class MiddlewareSesionCookie:
     """ASGI puro: comprobación de origen (CSRF) e inyección del access token de la cookie como Bearer.
 

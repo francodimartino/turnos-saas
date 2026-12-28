@@ -439,7 +439,8 @@ async def logout(request: Request) -> Response:
         # casos (`quien is None`) se sigue con el refresh.
         cerrada = quien is not None
         if cerrada or not hay:
-            await s.cliente.cerrar_sesion(acceso)
+            # Si Supabase no pudo cerrarla (500, 429, red), el refresh sigue vivo: se prueba con él más abajo.
+            cerrada = await s.cliente.cerrar_sesion(acceso) and cerrada
         if quien is not None:
             # El access token que ya salió sigue siendo un JWT válido hasta su `exp`: se recuerda la sesión cerrada.
             s.verificador.revocar(quien)
