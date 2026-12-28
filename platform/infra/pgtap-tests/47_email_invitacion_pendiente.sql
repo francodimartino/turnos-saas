@@ -70,8 +70,9 @@ select is_empty(  -- 8
 select is_empty(  -- 9
   $$select c from unnest(array['id', 'tenant_id', 'auth_user_id', 'is_owner', 'is_active', 'created_at']) c
      where not has_column_privilege('dashboard_service', 'public.tenant_users', c, 'INSERT')
-        or not has_column_privilege('dashboard_service', 'public.tenant_users', c, 'UPDATE')$$,
-  'dashboard_service conserva INSERT y UPDATE sobre el resto de las columnas');
+        or (c in ('is_owner', 'is_active')
+            and not has_column_privilege('dashboard_service', 'public.tenant_users', c, 'UPDATE'))$$,
+  'dashboard_service conserva INSERT sobre el resto de las columnas y UPDATE de is_owner e is_active');
 select ok(not has_column_privilege('platform_admin_readonly', 'public.tenant_users', 'is_owner', 'UPDATE'),  -- 10
   'platform_admin_readonly sigue sin escribir');
 

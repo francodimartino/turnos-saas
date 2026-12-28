@@ -210,7 +210,7 @@ async def test_la_marca_de_otra_clave_u_otro_backend_o_sin_firma_no_vale(quien):
 
 
 _ENTORNO = {
-    "DASHBOARD_DATABASE_URL": "postgresql://x@localhost/db?sslmode=require",
+    "DASHBOARD_DATABASE_URL": f"postgresql://x@localhost/db?sslmode=verify-full&sslrootcert={__file__}",
     "SUPABASE_URL": "https://p.supabase.test",
     "SUPABASE_ANON_KEY": secrets.token_urlsafe(8),
     "DASHBOARD_ORIGIN": "https://panel.ejemplo.test",
@@ -223,7 +223,7 @@ _ENTORNO = {
 
 def test_en_produccion_la_clave_de_la_cookie_de_actividad_es_obligatoria():
     with pytest.raises(ConfigInvalida, match="SESION_ACTIVIDAD_CLAVE"):
-        Config.desde_entorno({**_ENTORNO, "RENDER": "true"})
+        Config.desde_entorno({**_ENTORNO, "RENDER": "true", "TURNSTILE_SECRET_KEY": "0x-prueba"})
 
 
 def test_la_clave_de_la_cookie_de_actividad_tiene_largo_minimo():
@@ -235,7 +235,13 @@ def test_la_clave_configurada_se_usa_y_en_desarrollo_se_genera_una_por_proceso()
     clave = secrets.token_urlsafe(32)
     assert (
         Config.desde_entorno(
-            {**_ENTORNO, "RENDER": "true", "SESION_ACTIVIDAD_CLAVE": clave, "DASHBOARD_CLAVE_HMAC": clave}
+            {
+                **_ENTORNO,
+                "RENDER": "true",
+                "TURNSTILE_SECRET_KEY": "0x-prueba",
+                "SESION_ACTIVIDAD_CLAVE": clave,
+                "DASHBOARD_CLAVE_HMAC": clave,
+            }
         ).sesion_actividad_clave
         == clave
     )

@@ -137,3 +137,65 @@ async def test_por_defecto_no_hay_cliente_persistente_y_cerrar_es_inofensivo():
     v = VerificadorTurnstile(secret="s3cr3t", transport=transporte(lambda r: httpx.Response(200, json={})))
     assert v._http is None
     await v.cerrar()
+
+
+def _verificador_que_responde(cuerpo, **opciones):
+    return VerificadorTurnstile(
+        secret="s", transport=transporte(lambda r: httpx.Response(200, json=cuerpo)), **opciones
+    )
+
+
+async def test_el_hostname_de_la_respuesta_tiene_que_ser_el_esperado():
+    v = _verificador_que_responde(
+        {"success": True, "hostname": "panel.ejemplo.test"}, hostname_esperado="panel.ejemplo.test"
+    )
+    assert await v.verificar("tok") is True
+
+
+@pytest.mark.parametrize(
+    "cuerpo_hostname", [{"hostname": "otro.test"}, {"hostname": ""}, {"hostname": None}, {"hostname": 7}, {}]
+)
+async def test_un_hostname_distinto_ausente_o_mal_tipado_rechaza(cuerpo_hostname):
+    v = _verificador_que_responde({"success": True, **cuerpo_hostname}, hostname_esperado="panel.ejemplo.test")
+    assert await v.verificar("tok") is False
+
+
+async def test_el_hostname_se_compara_sin_distinguir_mayusculas():
+    v = _verificador_que_responde(
+        {"success": True, "hostname": "Panel.Ejemplo.Test"}, hostname_esperado="panel.ejemplo.test"
+    )
+    assert await v.verificar("tok") is True
+
+
+async def test_sin_hostname_esperado_no_se_compara():
+    v = _verificador_que_responde({"success": True, "hostname": "cualquiera.test"})
+    assert await v.verificar("tok") is True
+
+
+async def test_la_action_de_la_respuesta_tiene_que_ser_la_del_formulario():
+    v = _verificador_que_responde({"success": True, "action": "login"})
+    assert await v.verificar("tok", action="login") is True
+    assert await v.verificar("tok", action="aceptar_invitacion") is False
+
+
+@pytest.mark.parametrize("cuerpo_action", [{"action": ""}, {"action": None}, {"action": ["login"]}, {}])
+async def test_una_action_ausente_o_mal_tipada_rechaza_si_se_esperaba_una(cuerpo_action):
+    v = _verificador_que_responde({"success": True, **cuerpo_action})
+    assert await v.verificar("tok", action="login") is False
+
+
+async def test_si_el_token_es_invalido_no_importa_que_hostname_y_action_coincidan():
+    v = _verificador_que_responde(
+        {"success": False, "hostname": "h.test", "action": "login"}, hostname_esperado="h.test"
+    )
+    assert await v.verificar("tok", action="login") is False
+
+
+async def test_apagado_ignora_hostname_y_action():
+    v = VerificadorTurnstile(secret="", hostname_esperado="h.test")
+    assert await v.verificar(None, action="login") is True
+
+
+async def test_sin_validar_action_no_se_compara_la_action():
+    v = _verificador_que_responde({"success": True}, validar_action=False)
+    assert await v.verificar("tok", action="login") is True

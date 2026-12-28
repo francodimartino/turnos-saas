@@ -123,7 +123,7 @@ async def pedir_codigo(
         ip = ip_real(request, config.ip)
         eventos.pedido_codigo(resuelto.tenant_id, email, ip)
         try:
-            await externos.verificar_captcha(turnstile, datos.turnstile_token, ip)
+            await externos.verificar_captcha(turnstile, datos.turnstile_token, ip, "pedir_codigo")
         except externos.CaptchaInvalido:
             eventos.login_fallido(resuelto.tenant_id, email, ip, "turnstile_invalido")
             raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None

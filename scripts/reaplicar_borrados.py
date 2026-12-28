@@ -388,6 +388,12 @@ async def _conectar(env: Mapping[str, str], variable: str) -> Any:
     if not dsn:
         raise ErrorReaplicado("falta_configuracion", f"falta la variable de entorno {variable}")
     try:
+        from turnos_config import ConfigInvalida, exigir_tls_en_dsn
+
+        exigir_tls_en_dsn(dsn, variable, env, verificar_certificado=True)
+    except ConfigInvalida as error:
+        raise ErrorReaplicado("falta_configuracion", str(error)) from None
+    try:
         import asyncpg
 
         # statement_cache_size=0: compatible con el pooler de Supabase en modo transacción.
