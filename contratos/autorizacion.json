@@ -740,6 +740,11 @@
             "admin_aal2"
           ]
         },
+        "GET /tenants/{tenant_id}/owners": {
+          "acceso": [
+            "admin_aal2"
+          ]
+        },
         "GET /tenants/{tenant_id}/audit-log": {
           "acceso": [
             "admin_aal2"
