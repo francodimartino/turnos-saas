@@ -29,6 +29,7 @@ from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servic
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_http import (
     SaludOut,
+    SondeoCacheado,
     crear_guardia,
     cuerpo_error,
     cuerpo_salud,
@@ -280,11 +281,15 @@ def crear_app(
     for clase_error in ERRORES_SERVICIO_OCUPADO:
         app.add_exception_handler(clase_error, _servicio_ocupado)
 
+    sondeo_salud = SondeoCacheado()
+
     @app.get("/health", response_model=SaludOut, responses={503: {"model": SaludOut}})
     async def health():
         """200 solo si el servicio responde y Postgres contesta; 503 sin detalles internos en cualquier otro caso."""
         try:
-            await asyncio.wait_for(_ping(contenedor.obtener()), timeout=TIMEOUT_HEALTH_SEG)
+            await sondeo_salud.ejecutar(
+                lambda: asyncio.wait_for(_ping(contenedor.obtener()), timeout=TIMEOUT_HEALTH_SEG)
+            )
         except Exception as error:
             # WARNING conciso: sin traceback (con el pool caído serían un ERROR/Sentry por cada sondeo del balanceador).
             _log.warning("health_fallido: %s", type(error).__name__)

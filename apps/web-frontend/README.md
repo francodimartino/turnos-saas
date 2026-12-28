@@ -31,7 +31,7 @@ Rutas:
 - **Logo**: solo una URL `https`; la CSP (`vercel.json`) permite en `img-src` únicamente el host exacto del proyecto de
   Supabase Storage (`https://<proyecto>.supabase.co`); si cambia el proyecto hay que actualizarlo ahí y en
   `src/seguridad.test.ts`.
-- **Horarios**: se piden de hoy a 31 días adelante (`DIAS_CONSULTADOS`, el máximo de un pedido del backend) y se muestran en la zona horaria del
+- **Horarios**: se piden 31 días contando hoy (`DIAS_CONSULTADOS`, el máximo de un pedido del backend) y se muestran en la zona horaria del
   negocio, nunca la del navegador. "Cualquiera" pide los horarios de cada profesional del servicio (hasta 3 pedidos a la vez)
   y junta los que coinciden, guardando quién tiene cada uno; si algún pedido falla se muestran los demás con un aviso. Al
   pasar la medianoche del negocio se vuelve a consultar con el día nuevo. Al cambiar servicio o profesional se descarta lo

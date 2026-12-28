@@ -27,14 +27,14 @@ interface Props {
 
 /**
  * Elegir el nuevo día y hora de un turno: los horarios salen del endpoint del turno (servicio y profesional son los del
- * turno y el propio turno no cuenta como ocupado); el selector es el mismo de la página del negocio.
+ * turno y el propio turno no cuenta como ocupado); el selector es el mismo de la página del negocio, con su "Ver más fechas" hasta el último día reservable.
  */
 export function MoverTurno({ slug, turno, zona, elegido, onElegir, ocupado, mensaje, sinSalida, onConfirmar, onCerrar, onSesionVencida, onActualizar }: Props) {
   const fuentes = useMemo(
     () => [{ id: turno.id, nombre: "los horarios del turno", consultar: (rango: { desde: string; hasta: string }, senal: AbortSignal) => verHuecosDeTurno(slug, turno.id, rango, senal) }],
     [slug, turno.id],
   );
-  const { estado, reintentar } = useHorarios({ fuentes, zonaHoraria: zona });
+  const { estado, reintentar, verMas } = useHorarios({ fuentes, zonaHoraria: zona });
 
   const fallo = estado.tipo === "error" ? falloDeTurno(estado.causa, "mover") : null;
   useEffect(() => {
@@ -66,7 +66,7 @@ export function MoverTurno({ slug, turno, zona, elegido, onElegir, ocupado, mens
         </>
       ) : (
         <>
-          <SelectorDeHorarios estado={estado} zonaHoraria={zona} elegido={elegido?.inicio ?? null} onElegir={onElegir} onReintentar={reintentar} nivelDeTitulo={5} />
+          <SelectorDeHorarios estado={estado} zonaHoraria={zona} elegido={elegido?.inicio ?? null} onElegir={onElegir} onReintentar={reintentar} onVerMas={verMas} nivelDeTitulo={5} />
           {mensaje !== null && (
             <p role="alert" className="mensaje-error">
               {mensaje}

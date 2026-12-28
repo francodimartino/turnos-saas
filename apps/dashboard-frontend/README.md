@@ -125,7 +125,7 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 ## Dónde vive el token de sesión (decisión)
 
 **En ningún lugar al que llegue el JavaScript.** El backend entrega la sesión en cookies `HttpOnly`, `Secure`,
-`SameSite=Strict` (`dash_acceso` y `dash_refresco`) y nunca en el cuerpo de una respuesta. El frontend solo hace
+`SameSite=Strict` (`__Host-dash_acceso` y `__Host-dash_refresco`) y nunca en el cuerpo de una respuesta. El frontend solo hace
 `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`). Consecuencias:
 
 - No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token.

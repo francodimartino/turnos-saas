@@ -3,6 +3,7 @@
 Nada de claves reales: el secreto del JWT y la anon key se generan en cada corrida.
 """
 
+import base64
 import json
 import secrets
 import time
@@ -13,12 +14,16 @@ import httpx
 import jwt
 from platform_auth import VerificadorJWT
 from platform_tenancy.testing import TransaccionPorExecute
+from turnos_sesion import MarcaSesion
+from turnos_sesion.cookies import sesion_de_acceso
 from turnos_supabase_proxy import ClienteSupabaseAuth
 
 from dashboard_backend.app import crear_app
 from dashboard_backend.config import Config
 
 AUD = "authenticated"
+# El `session_id` de los tokens de prueba (Supabase lo pone en todos): el mismo salvo que un test pida otro.
+SESION_DE_PRUEBA = "sesion-de-prueba"
 SECRETO = secrets.token_urlsafe(48)
 ANON_KEY = "anon-" + secrets.token_urlsafe(24)
 ORIGEN = "https://panel.ejemplo.test"
@@ -37,6 +42,7 @@ def token(
     exp=600,
     totp_hace=None,
     amr=None,
+    session_id=SESION_DE_PRUEBA,
 ):
     """JWT firmado. `totp_hace` son los segundos desde el último código TOTP verificado (`None`: sin marca) y `amr`
     reemplaza el claim entero (para probar formas raras)."""
@@ -53,6 +59,8 @@ def token(
         "is_owner": is_owner,
         "is_platform_admin": is_platform_admin,
     }
+    if session_id is not None:
+        claims["session_id"] = session_id
     if has_mfa is not None:
         claims["has_mfa"] = has_mfa
     if amr is not None:
@@ -126,9 +134,18 @@ class PoolFalso:
         yield self.conn
 
 
+def _acceso_sin_firma_valida() -> str:
+    """Un access token con la forma de un JWT y el `session_id` de prueba, pero que no verifica (firma inválida)."""
+
+    def parte(datos: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(datos).encode()).decode().rstrip("=")
+
+    return f"{parte({'alg': 'none'})}.{parte({'session_id': SESION_DE_PRUEBA})}.{secrets.token_urlsafe(8)}"
+
+
 def sesion_json(access=None, refresh=None, expires_in=3600, factores=()):
     return {
-        "access_token": access or "acceso-" + secrets.token_urlsafe(12),
+        "access_token": access or _acceso_sin_firma_valida(),
         "refresh_token": refresh or "refresco-" + secrets.token_urlsafe(12),
         "token_type": "bearer",
         "expires_in": expires_in,
@@ -200,5 +217,37 @@ def app_de_prueba(
     return app, supabase, pool
 
 
-def http(app) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE)
+class _TransporteConActividad(httpx.ASGITransport):
+    """La cookie de actividad es obligatoria: el pedido que lleva la sesión (cookie de acceso o de refresco, o
+    `Bearer`) y no la de actividad recibe una marca recién firmada para esa sesión, y así los tests que no hablan de la
+    duración de la sesión se leen como un navegador con sesión abierta. Los de la cookie ausente piden
+    `http(app, completar_actividad=False)`."""
+
+    def __init__(self, app, **opciones):
+        super().__init__(app=app, **opciones)
+        self._app = app
+
+    async def handle_async_request(self, request):
+        cookies = getattr(getattr(self._app.state, "auth", None), "cookies", None)
+        galletas = request.headers.get("cookie", "")
+        if cookies is None:
+            return await super().handle_async_request(request)
+        bearer = request.headers.get("authorization", "")
+        con_sesion = (
+            f"{cookies.acceso}=" in galletas or f"{cookies.refresco}=" in galletas or bearer.startswith("Bearer ")
+        )
+        if con_sesion and f"{cookies.actividad}=" not in galletas:
+            marca = MarcaSesion.nueva(cookies.reloj())
+            acceso = next(
+                (c.split("=", 1)[1] for c in galletas.split("; ") if c.startswith(f"{cookies.acceso}=")), None
+            ) or bearer.removeprefix("Bearer ")
+            sesion = sesion_de_acceso(acceso) or SESION_DE_PRUEBA
+            nueva = f"{cookies.actividad}={cookies._firmada(marca, sesion)}"
+            request.headers["cookie"] = f"{galletas}; {nueva}" if galletas else nueva
+        return await super().handle_async_request(request)
+
+
+def http(app, *, completar_actividad: bool = True, **opciones) -> httpx.AsyncClient:
+    clase = _TransporteConActividad if completar_actividad else httpx.ASGITransport
+    transporte = clase(app=app, **opciones)
+    return httpx.AsyncClient(transport=transporte, base_url=BASE)

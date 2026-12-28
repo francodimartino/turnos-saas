@@ -161,7 +161,8 @@ function sumarVentana(acumulado: readonly Acumulado[], nuevos: readonly Acumulad
 
 /** Qué falta saber de las respuestas de una ventana: si hay más fechas, hasta qué día se puede y cuántos días cubre. */
 function resumirVentana(respuestas: readonly HuecosDeFuente[], hoy: string, diasPedidos: number, diasPrevios: number) {
-  // Una fuente que no informa el límite (los horarios para mover un turno) no ofrece más fechas.
+  // Una fuente que no informa el límite (`limite_alcanzado` ausente) no ofrece más fechas; la de la página del negocio y la
+  // de mover un turno sí lo informan.
   const hayMas = respuestas.some((r) => r.limite_alcanzado === false);
   const ultimas = respuestas.flatMap((r) => (r.limite_alcanzado === true && r.ultima_fecha !== undefined ? [r.ultima_fecha] : []));
   const ultimaFecha = hayMas || ultimas.length === 0 ? null : ultimas.reduce((a, b) => (a > b ? a : b));
