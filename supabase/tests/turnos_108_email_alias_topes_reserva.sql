@@ -65,11 +65,11 @@ select has_index('public', 'end_customers', 'end_customers_tenant_email_alias_id
 -- Cada rol que escribe en end_customers inserta y actualiza sin permisos extra, y la columna se mantiene.
 select is(
   pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000108a1',
-    $$ with n as (insert into public.end_customers (id, tenant_id, email) values ('00000000-0000-0000-0000-000000010821', '00000000-0000-0000-0000-0000000108a1', 'Beto.Gomez+3@gmail.com') returning email_alias) select email_alias from n $$),
+    $$ with n as (insert into public.end_customers (tenant_id, email) values ('00000000-0000-0000-0000-0000000108a1', 'Beto.Gomez+3@gmail.com') returning email_alias) select email_alias from n $$),
   'betogomez@gmail.com', 'web_reservas inserta y la columna se calcula');
 select is(
   pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000108a1',
-    $$ with n as (update public.end_customers set email = 'beto.otro@gmail.com' where id = '00000000-0000-0000-0000-000000010821' returning email_alias) select email_alias from n $$),
+    $$ with n as (update public.end_customers set email = 'beto.otro@gmail.com' where email = 'Beto.Gomez+3@gmail.com' returning email_alias) select email_alias from n $$),
   'betootro@gmail.com', 'web_reservas actualiza el email y la columna sigue');
 select is(
   pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000108a1',
@@ -82,26 +82,26 @@ select is(
 select is(
   pg_temp.como('web_reservas', '00000000-0000-0000-0000-0000000108a1',
     $$ update public.end_customers set email_alias = 'x' where id = '00000000-0000-0000-0000-000000010801' returning 'ok' $$),
-  'err 42501', 'nadie escribe la columna a mano (es generada)');
+  'err 428C9', 'nadie escribe la columna a mano (es generada)');
 select is(
   pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000108a1',
-    $$ with n as (insert into public.end_customers (id, tenant_id, email) values ('00000000-0000-0000-0000-000000010822', '00000000-0000-0000-0000-0000000108a1', 'Carla+9@Gmail.com') returning email_alias) select email_alias from n $$),
+    $$ with n as (insert into public.end_customers (tenant_id, email) values ('00000000-0000-0000-0000-0000000108a1', 'Carla+9@Gmail.com') returning email_alias) select email_alias from n $$),
   'carla@gmail.com', 'dashboard_service inserta y la columna se calcula');
 select is(
   pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000108a1',
-    $$ with n as (update public.end_customers set email = 'c.arla@gmail.com' where id = '00000000-0000-0000-0000-000000010822' returning email_alias) select email_alias from n $$),
+    $$ with n as (update public.end_customers set email = 'c.arla@gmail.com' where email = 'Carla+9@Gmail.com' returning email_alias) select email_alias from n $$),
   'carla@gmail.com', 'dashboard_service actualiza el email y la columna sigue');
 select is(
   pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000108a1',
-    $$ select email_alias from public.end_customers where id = '00000000-0000-0000-0000-000000010822' $$),
+    $$ select email_alias from public.end_customers where email = 'c.arla@gmail.com' $$),
   'carla@gmail.com', 'dashboard_service lee la columna');
 select is(
   pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000108a1',
-    $$ with n as (insert into public.end_customers (id, tenant_id, phone) values ('00000000-0000-0000-0000-000000010823', '00000000-0000-0000-0000-0000000108a1', '+5491155550000') returning id) select id::text from n $$),
-  '00000000-0000-0000-0000-000000010823', 'bot_service inserta una ficha sin email (la columna queda nula)');
+    $$ with n as (insert into public.end_customers (tenant_id, phone) values ('00000000-0000-0000-0000-0000000108a1', '+5491155550000') returning email_alias) select coalesce(email_alias, 'sin buzón') from n $$),
+  'sin buzón', 'bot_service inserta una ficha sin email (la columna queda nula)');
 select is(
   pg_temp.como('bot_service', '00000000-0000-0000-0000-0000000108a1',
-    $$ with n as (update public.end_customers set name = 'Dora' where id = '00000000-0000-0000-0000-000000010823' returning name) select name from n $$),
+    $$ with n as (update public.end_customers set name = 'Dora' where phone = '+5491155550000' returning name) select name from n $$),
   'Dora', 'bot_service actualiza la ficha');
 
 select * from finish();

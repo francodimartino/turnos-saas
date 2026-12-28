@@ -337,13 +337,13 @@ async def test_los_alias_de_un_mismo_buzon_comparten_el_cupo_de_turnos_activos(s
     )
     primero = await _sesion(servicio, escenario, "ana.perez@gmail.com")
     assert (await _reservar(servicio, escenario, primero)).status_code == 201
-    for hhmm, variante in (("11:00", "anaperez@gmail.com"), ("12:00", "ana.perez+1@gmail.com")):
+    for hhmm, variante in (("09:00", "anaperez@gmail.com"), ("11:00", "ana.perez+1@gmail.com")):
         token = await _sesion(servicio, escenario, variante)
         r = await _reservar(servicio, escenario, token, inicio=_inicio(hhmm))
         assert r.status_code == 409 and r.json()["detail"]["codigo"] == "tope_de_turnos_activos"
     # otro buzón no comparte el cupo y la ficha conserva el email tal como lo cargó la persona
     otro = await _sesion(servicio, escenario, "beto@gmail.com")
-    assert (await _reservar(servicio, escenario, otro, inicio=_inicio("13:00"))).status_code == 201
+    assert (await _reservar(servicio, escenario, otro, inicio=_inicio("11:00"))).status_code == 201
     assert (await _ficha(db_superuser, escenario["a"], "ana.perez+1@gmail.com"))["email"] == "ana.perez+1@gmail.com"
 
 

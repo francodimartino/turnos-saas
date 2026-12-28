@@ -487,6 +487,8 @@ async def test_si_el_servicio_ahora_dura_mas_se_ofrece_y_se_acepta_lo_que_dura_e
     assert "10:00" in horarios and "10:30" not in horarios and "11:30" in horarios  # 11:30 termina en el cierre
     assert (await _mover(servicio, escenario, token, turno, "10:30")).status_code == 409
     for ofrecido in ofrecidos:
+        # El tope de movimientos no es lo que se prueba acá: cada movimiento parte de cero.
+        await db_superuser.execute("update public.bookings set movimientos_cliente = 0 where id = $1::uuid", turno)
         r = await http(servicio).post(
             _url(escenario, turno, "mover"),
             json={"inicio": ofrecido["inicio"]},
@@ -521,6 +523,8 @@ async def test_si_el_servicio_ahora_dura_menos_el_turno_largo_no_se_mueve_sobre_
     assert (fila["inicio"], fila["duracion"]) == (_hora(_proximo_lunes(), "09:00"), timedelta(hours=1))
     assert len(await _avisos(db_superuser, escenario["a"], turno)) == avisos
     for ofrecido in ofrecidos:
+        # El tope de movimientos no es lo que se prueba acá: cada movimiento parte de cero.
+        await db_superuser.execute("update public.bookings set movimientos_cliente = 0 where id = $1::uuid", turno)
         r = await http(servicio).post(
             _url(escenario, turno, "mover"),
             json={"inicio": ofrecido["inicio"]},
