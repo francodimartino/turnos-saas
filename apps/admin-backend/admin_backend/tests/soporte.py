@@ -3,6 +3,7 @@
 Nada de claves reales: el secreto del JWT y las claves se generan en cada corrida.
 """
 
+import base64
 import datetime
 import json
 import secrets
@@ -16,7 +17,7 @@ import jwt
 from platform_auth import VerificadorJWT
 from platform_tenancy.testing import TransaccionPorExecute
 from turnos_sesion import MarcaSesion
-from turnos_sesion.cookies import sesion_de_token
+from turnos_sesion.cookies import sesion_de_acceso
 from turnos_supabase_proxy import ClienteSupabaseAuth
 
 from admin_backend.app import crear_app
@@ -109,9 +110,18 @@ class PoolFalso:
         yield self.conn
 
 
+def _acceso_sin_firma_valida() -> str:
+    """Un access token con la forma de un JWT y el `session_id` de prueba, pero que no verifica (firma inválida)."""
+
+    def parte(datos: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(datos).encode()).decode().rstrip("=")
+
+    return f"{parte({'alg': 'none'})}.{parte({'session_id': SESION_DE_PRUEBA})}.{secrets.token_urlsafe(8)}"
+
+
 def sesion_json(access=None, refresh=None, expires_in=3600, factores=()):
     return {
-        "access_token": access or "acceso-" + secrets.token_urlsafe(12),
+        "access_token": access or _acceso_sin_firma_valida(),
         "refresh_token": refresh or "refresco-" + secrets.token_urlsafe(12),
         "token_type": "bearer",
         "expires_in": expires_in,
@@ -227,7 +237,7 @@ class _TransporteConActividad(httpx.ASGITransport):
             acceso = next(
                 (c.split("=", 1)[1] for c in galletas.split("; ") if c.startswith(f"{cookies.acceso}=")), None
             ) or bearer.removeprefix("Bearer ")
-            sesion = sesion_de_token(acceso) or SESION_DE_PRUEBA
+            sesion = sesion_de_acceso(acceso) or SESION_DE_PRUEBA
             nueva = f"{cookies.actividad}={cookies._firmada(marca, sesion)}"
             request.headers["cookie"] = f"{galletas}; {nueva}" if galletas else nueva
         return await super().handle_async_request(request)

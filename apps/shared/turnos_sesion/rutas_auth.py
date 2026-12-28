@@ -59,7 +59,7 @@ from turnos_supabase_proxy import (
 )
 
 from . import eventos
-from .cookies import CookiesSesion, respuesta_sesion_vencida, sesion_de_token
+from .cookies import CookiesSesion, respuesta_sesion_vencida, sesion_de_acceso
 from .dependencias import dependencias_de
 from .respuestas_auth import EnrolarMFAOut, MFAVerificadaOut, RefrescoOut, SesionOut, SiguientePasoOut
 
@@ -340,7 +340,7 @@ async def verificar_mfa(
     acceso = _token_de(request)
     # La cookie de actividad también rige con `Authorization` explícito: sin ella (o vencida, o de otra sesión) no se
     # reabre la sesión ni se reinician sus límites. Se mira antes de gastar un intento de código.
-    marca, motivo = s.cookies.evaluar(request.cookies.get(s.cookies.actividad), sesion_de_token(acceso))
+    marca, motivo = s.cookies.evaluar(request.cookies.get(s.cookies.actividad), sesion_de_acceso(acceso))
     if motivo is not None:
         _log.info("sesion_vencida", extra={"motivo": motivo})
         raise http_desde_error_auth(NoAutenticado())
@@ -392,7 +392,7 @@ async def refrescar(request: Request, respuesta: Response) -> Any:
         s.cookies.borrar(vencida)
         return vencida
     # La marca tiene que ser de la sesión que se renueva (la que emitió Supabase ahora), no de otro login.
-    marca, motivo = s.cookies.evaluar(galleta, sesion_de_token(tokens.access_token))
+    marca, motivo = s.cookies.evaluar(galleta, sesion_de_acceso(tokens.access_token))
     if motivo is not None:
         # Venció por inactividad o por el máximo, o la marca es ilegible o de otra sesión: se cierra la sesión recién
         # renovada y se vuelve al login.

@@ -33,7 +33,7 @@ _METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 _LARGO_MAX_SESION = 128
 
 
-def sesion_de_token(token: str | None) -> str | None:
+def sesion_de_acceso(token: str | None) -> str | None:
     """El `session_id` que Supabase pone en el access token (el mismo durante toda la vida de la sesión, aunque el token
     se renueve), o `None` si el token no lo trae o no es legible.
 
@@ -147,7 +147,7 @@ class CookiesSesion:
     def poner(self, respuesta: Response, tokens: TokensSesion, *, marca: MarcaSesion | None = None) -> None:
         """Pone las cookies de una sesión. `marca` es la de la sesión que se renueva; sin ella empieza una."""
         ahora = self.reloj()
-        sesion = sesion_de_token(tokens.access_token) if self.politica is not None else None
+        sesion = sesion_de_acceso(tokens.access_token) if self.politica is not None else None
         if self.politica is not None and sesion is None:
             # Supabase siempre lo emite: sin él no se puede ligar la marca y la sesión no se abre.
             _log.error("token_emitido_sin_sesion")
@@ -280,7 +280,7 @@ class MiddlewareSesionCookie:
                     scope = {**scope, "headers": [*headers, (b"authorization", valor)]}
                     cookies = self._cookies
                     if cookies is not None and scope["path"] not in _RUTAS_EXENTAS_DE_POLITICA:
-                        sesion = sesion_de_token(acceso)
+                        sesion = sesion_de_acceso(acceso)
                         marca, motivo = cookies.evaluar(jar.get(cookies.actividad), sesion)
                         if motivo is not None or marca is None or sesion is None:
                             await self._rechazar_vencida(send, cookies, acceso, motivo or "invalida")
