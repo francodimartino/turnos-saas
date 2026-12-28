@@ -78,7 +78,8 @@ async def test_clave_inexistente_y_secreto_incorrecto_responden_igual(datos_bot)
 async def test_una_clave_con_forma_invalida_da_401_sin_llegar_al_pool(pool, clave):
     cliente = montar(pool)
     r = await cliente.post(f"/api/bot/telegram/{clave}", json=update(), headers={CABECERA: _secreto()})
-    assert r.status_code in (401, 404), clave
+    # 404 solo cuando la ruta ni siquiera matchea (una barra codificada parte el segmento).
+    assert r.status_code == (404 if "%2F" in clave.upper() else 401), clave
     assert pool.eventos == []
 
 
@@ -133,10 +134,9 @@ async def test_claves_distintas_inexistentes_no_pasan_del_tope_de_resoluciones()
     transcurrido = time.monotonic() - inicio
     # La ráfaga más lo que se recargó mientras corría el test.
     assert _resoluciones(pool) <= RAFAGA_RESOLUCIONES + RESOLUCIONES_POR_SEG * transcurrido + 2
-    ocupadas = [r for r in respuestas if r.status_code == 503]
-    assert ocupadas and all(r.headers["retry-after"] == "5" for r in ocupadas)
-    assert all(r.json()["detail"]["codigo"] == "servicio_ocupado" for r in ocupadas)
-    assert {r.status_code for r in respuestas} <= {401, 503}
+    # Agotado el presupuesto la respuesta es la misma que la de una clave inexistente: nunca un 503 distinguible.
+    assert {r.status_code for r in respuestas} == {401}
+    assert len({r.content for r in respuestas}) == 1 and all("retry-after" not in r.headers for r in respuestas)
 
 
 # --- Clave conocida con secreto distinto: tope por clave ----------------------------------------
@@ -167,7 +167,7 @@ async def test_tras_rotar_el_secreto_el_nuevo_se_acepta(pool, datos_bot):
     cliente = montar(pool)
     assert (await cliente.post(RUTA, json=update(1), headers={CABECERA: datos_bot[1]})).status_code == 200
     nuevo = _secreto()
-    pool.secret = json.dumps({"bot_token": datos_bot[0], "webhook_secret": nuevo})
+    pool.webhook_secret = nuevo  # el secreto del webhook se guarda aparte del token
     r = await cliente.post(RUTA, json=update(2), headers={CABECERA: nuevo})
     assert r.status_code == 200
     assert (await cliente.post(RUTA, json=update(3), headers={CABECERA: nuevo})).status_code == 200
@@ -314,7 +314,7 @@ async def test_atacar_una_clave_conocida_no_corta_al_secreto_legitimo_aunque_ven
     pre = Preautenticacion(reloj=reloj)
     ids = (uuid.uuid4(), uuid.uuid4())
     await _resolver(pre, "negocio", ids)
-    pre.registrar_autenticado("negocio", legitimo)
+    pre.registrar_secreto_vigente("negocio", legitimo)
     reloj.ahora += VIGENCIA_CLAVE_SEG + 1  # vence la resolución cacheada
     acciones = [pre.evaluar("negocio", _secreto()).accion for _ in range(INTENTOS_SECRETO_POR_CLAVE * 3)]
     assert acciones.count(Accion.RECHAZAR) == INTENTOS_SECRETO_POR_CLAVE * 2  # los inventados se agotan
@@ -350,7 +350,7 @@ def test_el_secreto_correcto_cacheado_se_acepta_sin_gastar_intentos():
     ids = (uuid.uuid4(), uuid.uuid4())
     secreto = _secreto()
     pre.registrar_resolucion("k", ids)
-    pre.registrar_autenticado("k", secreto)
+    pre.registrar_secreto_vigente("k", secreto)
     for _ in range(INTENTOS_SECRETO_POR_CLAVE * 4):
         veredicto = pre.evaluar("k", secreto)
         assert veredicto.accion is Accion.CONTINUAR and veredicto.resuelto == ids
@@ -416,3 +416,44 @@ async def test_cien_sondeos_concurrentes_de_health_hacen_una_sola_consulta(pool,
     assert {r.status_code for r in respuestas} == {200}
     assert pool.eventos.count("rol") == 1
     assert en_uso["maximo"] == 1
+
+
+# --- Respuestas iguales con el presupuesto agotado y ataque sostenido ---------------------------------
+
+
+async def test_con_el_presupuesto_de_resoluciones_agotado_la_respuesta_es_igual_a_la_de_una_clave_inexistente(
+    pool, datos_bot
+):
+    desconocida = PoolFalso(None, None)
+    cliente = montar(desconocida)
+    secreto = _secreto()
+    respuestas = []
+    for i in range(RAFAGA_RESOLUCIONES + 10):
+        respuestas.append(await cliente.post(f"/api/bot/telegram/azar{i}", json=update(), headers={CABECERA: secreto}))
+    assert _resoluciones(desconocida) < RAFAGA_RESOLUCIONES + 10  # el presupuesto se agotó de verdad
+    primera, ultima = respuestas[0], respuestas[-1]
+    assert primera.status_code == ultima.status_code == 401
+    assert (primera.content, primera.headers.get("content-type")) == (ultima.content, ultima.headers.get("content-type"))
+    assert "retry-after" not in ultima.headers
+    # Y es la misma que da una clave conocida con un secreto incorrecto.
+    incorrecto = await montar(pool).post(RUTA, json=update(), headers={CABECERA: _secreto()})
+    assert (incorrecto.status_code, incorrecto.content) == (ultima.status_code, ultima.content)
+
+
+async def test_un_ataque_sostenido_sin_huella_previa_no_deja_sin_servicio_al_secreto_correcto(pool, datos_bot):
+    cliente = montar(pool)  # app recién armada (deploy): todavía no hay huella del secreto vigente
+    for _ in range(INTENTOS_SECRETO_POR_CLAVE * 8):
+        assert (await cliente.post(RUTA, json=update(), headers={CABECERA: _secreto()})).status_code == 401
+    for numero in (1, 2, 3):
+        r = await cliente.post(RUTA, json=update(numero), headers={CABECERA: datos_bot[1]})
+        assert r.status_code == 200
+
+
+async def test_un_ataque_sostenido_tras_rotar_el_secreto_no_deja_sin_servicio_al_nuevo(pool, datos_bot):
+    cliente = montar(pool)
+    assert (await cliente.post(RUTA, json=update(1), headers={CABECERA: datos_bot[1]})).status_code == 200
+    nuevo = _secreto()
+    pool.webhook_secret = nuevo  # el secreto del webhook se guarda aparte del token
+    for _ in range(INTENTOS_SECRETO_POR_CLAVE * 8):
+        await cliente.post(RUTA, json=update(), headers={CABECERA: _secreto()})
+    assert (await cliente.post(RUTA, json=update(2), headers={CABECERA: nuevo})).status_code == 200

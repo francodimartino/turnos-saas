@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 import sentry_sdk
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -28,6 +28,7 @@ from turnos_email import ClienteEmail
 from turnos_http import (
     SaludOut,
     SondeoCacheado,
+    crear_guardia,
     cuerpo_salud,
     es_cuerpo_ilegible,
     instalar_validacion,
@@ -57,7 +58,7 @@ from dashboard_backend import cambio_email, eventos
 from dashboard_backend.avisos_turnos import OpcionesAvisos
 from dashboard_backend.calendario import FabricaCalendario, ProveedorCalendario
 from dashboard_backend.config import Config
-from dashboard_backend.dependencias import DependenciasDashboard
+from dashboard_backend.dependencias import DependenciasDashboard, identidad_actual
 from dashboard_backend.errores_db import (
     CODIGO_CONFLICTO_CONCURRENTE,
     CODIGO_RESULTADO_INCIERTO,
@@ -84,6 +85,23 @@ from dashboard_backend.rutas_staff import router as router_staff
 from dashboard_backend.rutas_turnos import router as router_turnos
 
 SERVICIO = "dashboard-backend"
+
+# Denegar por defecto (ARCHITECTURE.md §5.4.3.2): toda ruta exige sesión salvo estas (lista explícita y cerrada).
+RUTAS_PUBLICAS = frozenset(
+    {
+        ("GET", "/health"),
+        ("POST", "/auth/login"),
+        ("POST", "/auth/logout"),
+        ("POST", "/auth/invitacion/aceptar"),
+        # El destino al que Google redirige el navegador: solo lo reenvía al panel, sin tocar datos.
+        ("GET", "/calendar/callback"),
+    }
+)
+# Se autentican por su cuenta con otra credencial (el refresh token; el access token de quien todavía no tiene el
+# segundo factor): la prueba de rutas exige que un anónimo igual reciba 401.
+RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
+    {("POST", "/auth/refrescar"), ("POST", "/auth/mfa/enrolar"), ("POST", "/auth/mfa/verificar")}
+)
 TIMEOUT_AVISOS_SEG = 15.0
 TIMEOUT_HEALTH_SEG = 3.0
 _log = logging.getLogger("dashboard_backend")
@@ -207,8 +225,18 @@ def crear_app(
                 await contenedor.pool.close()
                 contenedor.pool = None
 
+    guardia = crear_guardia(
+        publicas=RUTAS_PUBLICAS,
+        con_autenticacion_propia=RUTAS_CON_AUTENTICACION_PROPIA,
+        autenticar=identidad_actual,
+    )
     app = FastAPI(
-        title="turnos-saas dashboard-backend", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+        title="turnos-saas dashboard-backend",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        dependencies=[Depends(guardia)],
     )
     cliente = cliente_auth or ClienteSupabaseAuth.desde_config(config)
     deps = DependenciasDashboard(verificador, contenedor.obtener)

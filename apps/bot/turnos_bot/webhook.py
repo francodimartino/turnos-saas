@@ -4,14 +4,16 @@ Orden de cada request (no se altera: cada paso depende del anterior):
 
 0. Filtro en memoria (`preautenticacion`), sin tocar la base: el secreto de la cabecera tiene que existir y tener la
    forma válida, y la clave se recuerda un minuto (una inexistente, 30 segundos). Lo que no pasa el filtro recibe 401, y
-   pasado el presupuesto de resoluciones nuevas, 503 con `Retry-After`.
+   pasado el presupuesto de resoluciones nuevas, el mismo 401 (para que no se distinga de una clave inexistente).
 1. `resolve_inbound_tenant('telegram', webhook_key)`: solo devuelve tenants `active`. Si no devuelve nada, 401 (igual
    que un secreto incorrecto: no se distingue una clave válida de una inexistente). Es previo al contexto de tenant,
    por eso va por el pool sin transacción: la función es `SECURITY DEFINER` y no toca datos de tenant.
 2. `tenant_tx`: abre la transacción y fija `app.current_tenant_id` con `set local`.
-3. `get_integration_secret(integration_id)` y comparación en tiempo constante del header
+3. `get_integration_webhook_secret(integration_id)` y comparación en tiempo constante del header
    `X-Telegram-Bot-Api-Secret-Token`: si no coincide, 401 y rollback (no queda ninguna marca). Con el secreto
    correcto se revalida que el negocio siga `active` (la resolución cacheada puede tener hasta un minuto): si no, 401.
+   Solo después se lee el token del bot con `get_integration_secret(integration_id)`: el secreto del webhook se
+   guarda aparte del token y solo el bot puede leerlo.
 4. El update se valida contra un esquema (`platform_notifications.esquema_telegram`): vacío, ilegible, con tipos
    erróneos o sin campos requeridos se descarta con 200, sin marca y registrado (`motivo=payload_invalido`), nunca con
    500; los campos de más se ignoran.
@@ -35,7 +37,8 @@ aparece uno más corto guardado, el paso 3 lo trata como credencial inválida y 
 
 Base caída o saturada: el pool agotado o una consulta colgada dan 503 `servicio_ocupado`; una base caída o una
 conexión rota, 503 `base_no_disponible`. Los dos llevan `Retry-After: 5`, no dejan marca de deduplicación (la
-transacción se revirtió) y el canal reentrega el update; nunca un 500 por eso.
+transacción se revirtió) y el canal reentrega el update; nunca un 500 por eso. Si falla la lectura de la anticipación
+máxima del negocio la respuesta es igual un 503 con el código `anticipacion_maxima_no_disponible`.
 """
 
 import dataclasses
@@ -70,7 +73,7 @@ from turnos_observabilidad import contexto_log
 from turnos_bot import eventos
 from turnos_bot.compartido import falla_de_la_base
 from turnos_bot.despachador import ContextoMensaje, Despachador, Recursos, Respuesta
-from turnos_bot.limite_chat import Decision, LimitePorChat
+from turnos_bot.limite_chat import Decision
 from turnos_bot.modelo_sesion import SesionBot
 from turnos_bot.preautenticacion import Accion, Preautenticacion, PresupuestoAgotado
 from turnos_bot.sesiones import borrar_sesion, guardar_sesion, leer_sesion
@@ -124,8 +127,8 @@ class _RegistradorNulo(RegistradorIntentos):
         return uuid.uuid4()
 
 
-def _credencial(valor: str | None) -> tuple[Secreto, Secreto] | None:
-    """`(bot_token, webhook_secret)` del JSON de la integración, o `None` si no tiene la forma esperada."""
+def _token_del_bot(valor: str | None) -> Secreto | None:
+    """El `bot_token` del JSON de la integración, o `None` si no tiene la forma esperada."""
     if valor is None:
         return None
     try:
@@ -134,12 +137,17 @@ def _credencial(valor: str | None) -> tuple[Secreto, Secreto] | None:
         return None
     if not isinstance(datos, dict):
         return None
-    token, secreto = datos.get("bot_token"), datos.get("webhook_secret")
-    if not (isinstance(token, str) and token and isinstance(secreto, str)):
+    token = datos.get("bot_token")
+    if not (isinstance(token, str) and token):
         return None
-    if len(secreto) < LARGO_MINIMO_SECRETO_WEBHOOK:
+    return Secreto(token)
+
+
+def _secreto_del_webhook(valor: Secreto | None) -> Secreto | None:
+    """El secreto del webhook guardado aparte, o `None` si falta o es más corto que el mínimo."""
+    if valor is None or len(valor.revelar()) < LARGO_MINIMO_SECRETO_WEBHOOK:
         return None
-    return Secreto(token), Secreto(secreto)
+    return valor
 
 
 def _coincide(recibido: str | None, esperado: Secreto) -> bool:
@@ -205,14 +213,6 @@ async def _avisar_limite(adapter: TelegramAdapter, chat_id: str) -> None:
         logger.warning("aviso_de_limite_sin_enviar")
 
 
-def _limite_chat(estado) -> LimitePorChat:
-    """El limitador por chat de la app; una app armada a mano (sin `crear_app`) lo recibe la primera vez."""
-    limite = getattr(estado, "limite_chat", None)
-    if limite is None:
-        limite = estado.limite_chat = LimitePorChat()
-    return limite
-
-
 async def _correr_posteriores(recursos: Recursos, acciones: list) -> None:
     """Acciones pedidas por los handlers para después del commit. Una falla no afecta a las demás ni al 200."""
     for accion in acciones:
@@ -259,14 +259,6 @@ def _no_autorizado() -> JSONResponse:
     return JSONResponse(cuerpo_error(CODIGO_NO_AUTORIZADO, MENSAJE_NO_AUTORIZADO), status_code=401)
 
 
-def _preautenticacion(estado) -> Preautenticacion:
-    """El filtro previo a la base de la app; una app armada a mano (sin `crear_app`) lo recibe la primera vez."""
-    filtro = getattr(estado, "preautenticacion", None)
-    if filtro is None:
-        filtro = estado.preautenticacion = Preautenticacion()
-    return filtro
-
-
 def _base_url_telegram(estado) -> str:
     """Base de la Bot API decidida al arrancar (`app.state.base_url_telegram`); sin ella, la oficial."""
     return getattr(estado, "base_url_telegram", None) or BASE_URL_OFICIAL
@@ -284,7 +276,7 @@ async def _resolver_clave(pool: Any, webhook_key: str) -> tuple[uuid.UUID, uuid.
 async def webhook_telegram(webhook_key: str, request: Request, tareas: BackgroundTasks) -> Response:
     estado = request.app.state
     pool, despachador = estado.pool, estado.despachador
-    preautenticacion = _preautenticacion(estado)
+    preautenticacion: Preautenticacion = estado.preautenticacion
     try:
         secreto_cabecera = request.headers.get(CABECERA_SECRET)
         veredicto = preautenticacion.evaluar(webhook_key, secreto_cabecera)
@@ -297,8 +289,11 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
             try:
                 resuelto = await preautenticacion.resolver(webhook_key, lambda: _resolver_clave(pool, webhook_key))
             except PresupuestoAgotado:
-                logger.warning("servicio_ocupado: resoluciones_agotadas")
-                return JSONResponse(cuerpo_servicio_ocupado(), status_code=503, headers={"Retry-After": "5"})
+                # Misma respuesta que una clave inexistente o un secreto incorrecto: un 503 distinto le diría a quien
+                # inunda con claves al azar cuáles claves existen. Telegram reintenta también un 401.
+                logger.warning("update_rechazado", extra={"motivo": "resoluciones_agotadas"})
+                eventos.acceso_denegado(None, eventos.MOTIVO_CLAVE_DESCONOCIDA)
+                return _no_autorizado()
             if resuelto is not None and not (
                 veredicto.cobrado or preautenticacion.admitir_tras_resolver(webhook_key, secreto_cabecera or "")
             ):
@@ -319,22 +314,32 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
             adapter = None
             try:
                 async with tenant_tx(pool, tenant_id) as conn:
+                    almacen = crear_almacen(conn)
                     try:
-                        valor = await crear_almacen(conn).obtener(integration_id)
+                        esperado = _secreto_del_webhook(await almacen.obtener_secreto_webhook(integration_id))
                     except AccesoSecretoDenegado:
                         raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA) from None
-                    credencial = _credencial(None if valor is None else valor.revelar())
-                    if credencial is None:
+                    if esperado is None:
                         logger.error("credencial_de_integracion_invalida")
                         raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA)
-                    token, esperado = credencial
+                    # La huella del secreto vigente se guarda aunque el pedido traiga otro: así un ataque no puede
+                    # dejar al legítimo sin pasar por el presupuesto de intentos.
+                    preautenticacion.registrar_secreto_vigente(webhook_key, esperado.revelar())
                     if not _coincide(request.headers.get(CABECERA_SECRET), esperado):
                         raise _NoAutorizado(eventos.MOTIVO_SECRET_INVALIDO)
                     if await conn.fetchval(_ESTADO_TENANT, tenant_id) != "active":
                         # La resolución cacheada es anterior a la suspensión o la baja: la clave deja de valer ya.
                         preautenticacion.invalidar(webhook_key)
                         raise _NoAutorizado(eventos.MOTIVO_CLAVE_DESCONOCIDA)
-                    preautenticacion.registrar_autenticado(webhook_key, request.headers[CABECERA_SECRET])
+                    # El token solo se lee con el secreto del webhook ya verificado.
+                    try:
+                        valor = await almacen.obtener(integration_id)
+                    except AccesoSecretoDenegado:
+                        raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA) from None
+                    token = _token_del_bot(None if valor is None else valor.revelar())
+                    if token is None:
+                        logger.error("credencial_de_integracion_invalida")
+                        raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA)
                     try:
                         mensaje = TelegramAdapter.parsear_update(await _leer_json(request))
                     except UpdateInvalido as invalido:
@@ -348,7 +353,7 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
                     if mensaje is None or not mensaje.update_id:
                         logger.info("update_descartado", extra={"motivo": "no_soportado"})
                         return Response(status_code=200)
-                    decision = _limite_chat(estado).registrar(tenant_id, mensaje.chat_id)
+                    decision = estado.limite_chat.registrar(tenant_id, mensaje.chat_id)
                     if decision is not Decision.PERMITIR:
                         # Un chat que manda de más se ignora (sin marca ni procesamiento); se le avisa una vez.
                         logger.warning("update_limitado", extra={"motivo": "limite_por_chat"})

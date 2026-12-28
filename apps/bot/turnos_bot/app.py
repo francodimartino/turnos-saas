@@ -7,10 +7,10 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool
-from turnos_http import SondeoCacheado, cuerpo_salud
+from turnos_http import SondeoCacheado, crear_guardia, cuerpo_salud
 from turnos_observabilidad import (
     configurar_clave_eventos,
     configurar_logging,
@@ -44,6 +44,13 @@ from turnos_bot.preautenticacion import Preautenticacion
 from turnos_bot.webhook import CABECERA_SECRET, router
 
 TIMEOUT_HEALTH_SEG = 3.0
+
+# Denegar por defecto (ARCHITECTURE.md §5.4.3.2): el bot no tiene sesiones; toda ruta que no esté en estas listas
+# responde 401. El webhook se autentica con el secreto de la integración (cabecera de Telegram), que verifica el
+# propio endpoint.
+RUTAS_PUBLICAS = frozenset({("GET", "/health")})
+RUTAS_CON_AUTENTICACION_PROPIA = frozenset({("POST", "/api/bot/telegram/{webhook_key}")})
+_guardia = crear_guardia(publicas=RUTAS_PUBLICAS, con_autenticacion_propia=RUTAS_CON_AUTENTICACION_PROPIA)
 _log = logging.getLogger("turnos_bot")
 
 
@@ -109,7 +116,14 @@ def crear_app(
                 await app.state.cliente_http.aclose()
 
     configurar_clave_eventos(clave_eventos_desde_entorno())
-    app = FastAPI(title="turnos-bot", lifespan=ciclo_de_vida, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="turnos-bot",
+        lifespan=ciclo_de_vida,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        dependencies=[Depends(_guardia)],
+    )
     app.state.pool = pool
     app.state.preautenticacion = Preautenticacion()
     app.state.limite_chat = LimitePorChat()

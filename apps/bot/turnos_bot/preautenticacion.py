@@ -9,19 +9,23 @@ es de todos los negocios. Este filtro deja pasar a la base solo lo que no se pue
 2. La resolución `webhook_key` -> (negocio, integración) se recuerda un minuto, y un `webhook_key` que no existe, 30
    segundos. Para resolver hay dos presupuestos separados (ráfaga y recarga por segundo): uno para las claves que
    nunca se vieron (donde pega una inundación de claves al azar) y otro para las que ya se resolvieron alguna vez
-   (los negocios reales). Pasado el presupuesto, el pedido recibe 503 con `Retry-After` y Telegram reintenta más tarde.
+   (los negocios reales). Pasado el presupuesto, el pedido recibe el mismo 401 que una clave inexistente (un 503 lo
+   distinguiría); Telegram reintenta cualquier respuesta que no sea 2xx.
    Por clave hay una sola resolución en vuelo: los pedidos concurrentes esperan la misma respuesta.
-3. De cada clave conocida se guarda, sin vencimiento propio, una huella (HMAC con una clave del proceso) del último
-   secreto que se autenticó de verdad. Un secreto distinto va a la base, pero a lo sumo `INTENTOS_SECRETO_POR_CLAVE`
-   veces por minuto y por clave (alcanza para una rotación del secreto); el que coincide con la huella no gasta
-   intentos ni se frena aunque la resolución haya vencido, así que atacar una clave (que no es secreta) con secretos
-   inventados no deja sin servicio a los updates legítimos de ese negocio. Límite conocido: en un proceso recién
-   arrancado (deploy) o tras rotar el secreto no hay huella del secreto vigente, y quien conozca la clave puede gastar
-   los intentos del minuto antes de que llegue el primer update legítimo, que recibe 401 y Telegram reintenta. Dura a
-   lo sumo `VENTANA_INTENTOS_SEG` y el primer update autenticado deja la huella.
+3. De cada clave conocida se guarda, sin vencimiento propio, una huella (HMAC con una clave del proceso) del secreto
+   vigente: el webhook la actualiza con el secreto que lee de la base en CADA lectura, coincida o no el que mandó el
+   pedido (`registrar_secreto_vigente`). Un secreto distinto de la huella va a la base, pero a lo sumo
+   `INTENTOS_SECRETO_POR_CLAVE` veces por minuto y por clave; el que coincide con la huella no gasta intentos ni se
+   frena aunque la resolución haya vencido. Así los intentos fallidos no pueden bloquear al secreto correcto: el primer
+   intento de un atacante que llega a la base ya deja la huella del secreto verdadero (también tras una rotación, que
+   la reemplaza), y desde ahí el legítimo se reconoce sin depender del presupuesto. Único hueco: si el atacante dejó
+   agotado el presupuesto justo antes de una rotación del secreto, el secreto nuevo espera hasta que se abra la
+   ventana siguiente (a lo sumo `VENTANA_INTENTOS_SEG`) y Telegram reintenta; el primer intento de esa ventana
+   actualiza la huella.
 
-La clave inexistente y el secreto incorrecto responden lo mismo (401, sin cuerpo): desde afuera no se distingue una
-clave válida de una inválida. Todo vive en el proceso; nada se guarda en la base ni se registra.
+La clave inexistente, el secreto incorrecto y el presupuesto de resoluciones agotado responden lo mismo (401, mismo
+cuerpo): desde afuera no se distingue una clave válida de una inválida, ni siquiera bajo una inundación de claves al
+azar. Todo vive en el proceso; nada se guarda en la base ni se registra.
 """
 
 import asyncio
@@ -205,14 +209,15 @@ class Preautenticacion:
         """El negocio dejó de estar activo: la clave se trata como inexistente hasta que venza la marca negativa."""
         self.registrar_resolucion(webhook_key, None)
 
-    def registrar_autenticado(self, webhook_key: str, secreto: str) -> None:
-        """El secreto coincidió con el de la base: queda su huella para reconocerlo sin gastar intentos."""
+    def registrar_secreto_vigente(self, webhook_key: str, secreto: str) -> None:
+        """Guarda la huella del secreto que la base tiene hoy para la clave (coincida o no con el del pedido), para
+        reconocer al legítimo sin gastar intentos aunque haya un ataque en curso."""
         conocida = self._conocidas.get(webhook_key)
         if conocida is not None:
             conocida.huella = self._huella(secreto)
 
     def _huella(self, secreto: str) -> bytes:
-        return hmac.new(self._clave_huella, secreto.encode("ascii"), hashlib.sha256).digest()
+        return hmac.new(self._clave_huella, secreto.encode("utf-8"), hashlib.sha256).digest()
 
     def _buscar(self, webhook_key: str) -> _Entrada | None:
         entrada = self._entradas.get(webhook_key)

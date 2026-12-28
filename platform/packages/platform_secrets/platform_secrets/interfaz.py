@@ -48,6 +48,14 @@ class AlmacenSecretos(ABC):
         """
 
     @abstractmethod
+    async def obtener_secreto_webhook(self, integration_id: uuid.UUID) -> Secreto | None:
+        """Secreto del webhook de una integración del tenant del contexto; `None` si no tiene.
+
+        Se guarda aparte del secret de la integración y solo el bot puede leerlo: otro rol recibe
+        `AccesoSecretoDenegado`.
+        """
+
+    @abstractmethod
     async def buscar(self, integration_type: str, professional_id: uuid.UUID | None = None) -> uuid.UUID | None:
         """Id de la integración del tenant del contexto (por tipo y, si aplica, profesional)."""
 
