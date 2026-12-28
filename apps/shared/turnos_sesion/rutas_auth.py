@@ -24,14 +24,15 @@ par) y, pasado el umbral, los intentos de ese email hacen fila, uno cada pocos s
 con 429 si la fila ya pide más de unos 15 s. Esa fila la puede llenar un atacante con un flujo chico y sostenido desde
 varias IPs: por eso quien ya entró con la contraseña correcta tiene un carril que no hace fila ni la llena, ya sea por
 su (email, IP) (`claves_conocidas`, en memoria) o por la cookie de dispositivo firmada (`<prefijo>_dispositivo`, un
-HMAC del email y de una huella de la contraseña con la clave del servidor, 90 días: sobrevive a reinicios y a cambios de
-IP). Los carriles se reconocen aunque la contraseña enviada no coincida (si no, quien tiene la cookie probaría contraseñas
-sin freno) y cada uno gasta un tope propio de fallos, por cookie y por clave (`por_carril`: el mismo valor que el tope
-por (email, IP), con la contraseña con la que se ganó el carril; `por_carril_dudoso`: un solo fallo, con otra contraseña,
-sea equivocada o cambiada desde entonces). Agotado, se pierde el carril y el pedido hace fila. El rechazo de la fila
-también gasta el tope por (email, IP). Siguen sujetos al tope por (email, IP). Límite que queda: quien entra desde un navegador y una IP que nunca entraron, mientras dura un ataque
-sostenido que mantiene llena la fila, puede recibir 429 `demasiados_intentos` (antes de validar la contraseña no se
-lo distingue de otra IP del atacante; con Turnstile activo el atacante además paga un desafío por pedido).
+HMAC del email y de una huella de la contraseña con la clave del servidor, 90 días: sobrevive a reinicios y a cambios
+de IP). Los carriles se reconocen aunque la contraseña enviada no coincida (si no, quien tiene la cookie probaría
+contraseñas sin freno) y cada uno gasta un tope propio de fallos, por cookie y por clave: `por_carril` (el mismo valor
+que el tope por (email, IP)) con la contraseña con la que se ganó el carril y `por_carril_dudoso` (un solo fallo) con
+otra, sea equivocada o cambiada desde entonces. Agotado, se pierde el carril y el pedido hace fila. El rechazo de la
+fila también gasta el tope por (email, IP). Límite que queda: quien entra desde un navegador y una IP que nunca
+entraron, mientras dura un ataque sostenido que mantiene llena la fila, puede recibir 429 `demasiados_intentos` (antes
+de validar la contraseña no se lo distingue de otra IP del atacante; con Turnstile activo el atacante además paga un
+desafío por pedido).
 Los limitadores por IP (login, MFA, refresco) y por (email, IP) no rechazan a toda clave nueva cuando se llenan de
 bloqueos (`lleno`): se degradan y siguen valiendo los topes por cuenta. El segundo factor tiene además un tope
 por usuario (`por_cuenta_mfa`): al agotarlo se cierra la sesión y hay que volver a iniciar sesión.
