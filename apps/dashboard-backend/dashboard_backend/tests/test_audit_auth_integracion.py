@@ -112,7 +112,7 @@ async def test_totp_invalido_e_invitacion_aceptada_quedan_en_audit_log(conectar_
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=aal1))
     sb.responder("PUT", "/auth/v1/user", 200, {"id": str(owner)})
     r = await cliente.post(
-        "/auth/invitacion/aceptar", json={"token_hash": "hash-secreto", "password": "clave-larga-123"}, headers=ORIGEN_H
+        "/auth/invitacion/aceptar", json={"token_hash": "hash-secreto", "password": "Clave-larga-123"}, headers=ORIGEN_H
     )
     assert r.status_code == 200
 

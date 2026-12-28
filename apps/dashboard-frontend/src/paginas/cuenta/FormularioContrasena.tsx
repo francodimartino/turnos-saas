@@ -3,7 +3,7 @@ import { cambiarContrasena } from "../../api/cuenta";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { Campo } from "../../compartido/Campo";
 import { mensajeDeCuenta } from "../../compartido/mensajesCuenta";
-import { incumplimientoDePolitica, TEXTO_POLITICA } from "./politicaContrasena";
+import { incumplimientoDePolitica, TEXTO_POLITICA } from "../../compartido/politicaContrasena";
 
 type Resultado =
   | { tipo: "exito"; otrasSesionesCerradas: boolean }
