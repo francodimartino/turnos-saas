@@ -91,7 +91,11 @@ confirma la identidad:
 - **Owner** (y cualquier sesión `aal2`): un código TOTP verificado hace poco (`REAUTENTICACION_TOTP_SEG`, 300 por
   defecto; el borde es inclusivo). Sin él, 403 `reautenticacion_requerida` sin tocar nada: se vuelve a verificar un
   código en `POST /auth/mfa/verificar` y se repite. Lo exige la dependencia `reautenticar`.
-- **Staff sin segundo factor**: no tiene TOTP, así que confirma con su contraseña actual (`confirmar_contrasena_actual`).
+  La misma ventana la piden las acciones de escalada: invitar, cambiar permisos, dar o quitar owner, desactivar a un
+  owner y anonimizar a un cliente (invitar, permisos y owners con la dependencia `totp_reciente`, que decide con el token; desactivar a un owner dentro de
+  su transacción). Anonimizar a un cliente, si quien lo pide no tiene segundo factor, exige su contraseña actual en el
+  cuerpo (`reautenticar_accion_irreversible`).
+- **Staff `aal1` sin ningún factor verificado**: no tiene TOTP, así que confirma con su contraseña actual (`confirmar_contrasena_actual`). Si tiene un factor verificado (aal1 no prueba lo contrario) o no se puede consultar, se le exige el código TOTP reciente (403 `reautenticacion_requerida`).
   Se comprueba contra Supabase Auth con un login de prueba que se cierra enseguida. Los fallos cuentan contra el mismo
   tope que el login por email (`LOGIN_LIMITE_EMAIL` en `LOGIN_VENTANA_SEG`, por persona): agotado, 429
   `demasiados_intentos`; una contraseña incorrecta es 400 `contrasena_actual_incorrecta` (no 401: el panel lo tomaría
@@ -293,6 +297,35 @@ No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); bo
 - Un turno de un cliente anonimizado se devuelve con `sin_cliente_identificable: true` y no se le avisa.
 - El alta y el movimiento del negocio no validan reglas de disponibilidad ni bloqueos (el negocio puede pisarlos); el
   único límite duro es el choque con otro turno del mismo profesional.
+
+## Altas idempotentes (`idempotencia.py`)
+
+`POST /packs`, `/turnos`, `/servicios`, `/profesionales`, `/clientes` y `/staff/invitaciones` aceptan la cabecera
+`Idempotency-Key` (un UUID por intento; el CORS la permite). Un doble clic o un reintento con la misma clave y el mismo
+pedido devuelve la misma respuesta (con `Idempotent-Replayed: true`) y no repite el alta; la misma clave con otro pedido
+u otra operación es 409 `clave_reutilizada`, con una clave que no es un UUID 422 `clave_idempotencia_invalida`, y mientras
+el primer pedido sigue en curso 409 `pedido_en_curso` (reintentable). Sin la cabecera todo funciona como antes. La clave es de
+cada persona del negocio (`tenant_id`, `auth_user_id`, `clave`) y vive 24 horas en `claves_idempotencia_panel`.
+
+- Packs, turnos, servicios, profesionales y clientes toman la clave y guardan la respuesta en la MISMA transacción del
+  alta: nacen juntos o no nace nada, y dos pedidos simultáneos con la misma clave dan un solo alta (el segundo espera en
+  la base). Un alta que falla deshace también la clave. El turno manual tiene una etapa posterior al COMMIT (Calendar y
+  aviso): con el turno ya creado guarda una respuesta PROVISIONAL (estado 202, sin Calendar ni aviso) y al terminar la
+  reemplaza por la completa (201). La provisional nunca se devuelve como repetición: mientras es reciente el segundo pedido
+  recibe 409 `pedido_en_curso` (reintentable) y nunca se crea un segundo turno; ya terminado, la repetición devuelve la
+  respuesta completa de la primera vez. Si el proceso murió después del COMMIT, pasados 120 s la repetición reconstruye la
+  respuesta real desde el turno ya creado (el evento de Calendar que conste en la base, `calendario` `creado`, o
+  `sin_conexion` si el profesional no tiene Calendar conectado; el alta manual nunca avisa), la guarda como completa y la
+  devuelve; si en la base no consta qué pasó con Calendar sigue siendo 409 `pedido_en_curso`.
+- La respuesta guardada lleva datos de la persona atendida (nombre, teléfono, email). Anonimizar una ficha (por el
+  panel, la web, el bot o la reaplicación de borrados) borra las claves que la mencionan, con un disparador de la base.
+  La poda global del job de vencimiento (`podar_datos_web_vencidos`) borra las vencidas de todos los negocios. La huella
+  del pedido es un HMAC-SHA256 con `DASHBOARD_CLAVE_HMAC`.
+- La lógica (reglas, SQL, errores propios `ClaveReutilizada` y `PedidoEnCurso`) vive en `idempotencia.py`, sin FastAPI;
+  `idempotencia_http.py` es el adaptador (cabecera, respuesta repetida y traducción de los errores).
+- La invitación espera a la Auth Admin API, así que no cabe en una transacción: toma la clave en una transacción corta
+  (después de verificar al owner), la libera si la invitación falla y guarda la respuesta al terminar. Un pedido que quedó en
+  curso y no terminó se retoma pasados 120 segundos.
 
 ## Google Calendar por profesional (`rutas_calendar.py`)
 

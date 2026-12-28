@@ -71,6 +71,8 @@ from dashboard_backend.errores_db import (
     es_conflicto_de_concurrencia,
     es_falla_del_servicio,
 )
+from dashboard_backend.idempotencia import configurar_secreto as configurar_secreto_idempotencia
+from dashboard_backend.idempotencia_http import instalar as instalar_idempotencia
 from dashboard_backend.rutas_auth import router as router_auth
 from dashboard_backend.rutas_auth import servicios_auth
 from dashboard_backend.rutas_avisos import router as router_avisos
@@ -177,6 +179,7 @@ def crear_app(
     configurar_observabilidad: bool = True,
 ) -> FastAPI:
     configurar_clave_eventos(config.clave_hmac)
+    configurar_secreto_idempotencia(config.clave_hmac)
     if configurar_observabilidad:
         configurar_logging()
         iniciar_sentry(config.sentry_dsn, SERVICIO, cabecera_secreta=config.origen.para_sentry)
@@ -282,6 +285,7 @@ def crear_app(
         return await http_exception_handler(request, error)
 
     instalar_validacion(app)
+    instalar_idempotencia(app)
 
     async def _servicio_ocupado(_request, error: BaseException):
         # Pool agotado o query colgada: 503 con código estable en vez de 500 (y sin traceback por cada request).
@@ -373,7 +377,7 @@ def crear_app(
         allow_origins=[config.dashboard_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Idempotency-Key"],
     )
     # Más externo que CORS y que todo lo demás, salvo headers de seguridad y logs: el 403 también lleva los headers.
     app.add_middleware(MiddlewareOrigenVerificado, config=config.origen, config_ip=config.config_ip)

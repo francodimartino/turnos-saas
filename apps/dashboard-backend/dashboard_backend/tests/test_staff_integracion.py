@@ -89,6 +89,9 @@ async def escenario(db_superuser):
             await db_superuser.execute(
                 "delete from public.tenant_user_permissions where tenant_id = any($1::uuid[])", tenants
             )
+            await db_superuser.execute(
+                "delete from public.claves_idempotencia_panel where tenant_id = any($1::uuid[])", tenants
+            )
         await _borrar(db_superuser, "delete from public.tenant_users where tenant_id = any($1::uuid[])", tenants)
         await _borrar(db_superuser, "delete from public.tenants where id = any($1::uuid[])", tenants)
         await _borrar(db_superuser, "delete from auth.users where id = any($1::uuid[])", list(auth.values()))
@@ -109,6 +112,7 @@ def _h(escenario, quien, escribe=True):
             tenant_id=tenant,
             is_owner=owner,
             aal="aal2" if owner else "aal1",
+            totp_hace=0,
         )
     }
     if escribe:
@@ -292,7 +296,7 @@ async def test_con_dos_owners_uno_puede_dejar_de_serlo_y_el_otro_queda_protegido
     # el que queda es el último: no se puede tocar
     nuevo_owner = {
         "Cookie": "dash_acceso="
-        + token(user_id=escenario["auth"]["gestor"], tenant_id=escenario["a"], is_owner=True, aal="aal2"),
+        + token(user_id=escenario["auth"]["gestor"], tenant_id=escenario["a"], is_owner=True, aal="aal2", totp_hace=0),
         "Origin": ORIGEN,
     }
     r = await http(app).post(f"/staff/{gestor}/desactivar", headers=nuevo_owner)
@@ -454,3 +458,100 @@ async def test_invitar_envia_el_nombre_a_la_api_y_exige_nombre_sin_dejar_filas(d
     assert r.status_code == 201, r.text
     assert peticiones == [{"email": "nuevo@ejemplo.invalid", "data": {"full_name": "Nuevo Nombre"}}]
     assert "Nuevo" not in json.dumps(await _auditoria(db_superuser, escenario["a"]), default=str)
+
+
+# --- invitaciones con Idempotency-Key ------------------------------------------------------------------------
+
+
+def _invitacion(escenario, **cambios):
+    cuerpo = {"email": "nuevo@ejemplo.invalid", "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+    cuerpo.update(cambios)
+    return cuerpo
+
+
+async def test_invitar_con_la_misma_clave_manda_un_solo_mail_y_repite_la_respuesta(dashboard, escenario, db_superuser):
+    peticiones: list = []
+    app = _app(dashboard, cliente_admin=auth_admin_http(escenario["auth"]["invitado"], peticiones=peticiones))
+    clave = str(uuid.uuid4())
+    h = {**_h(escenario, "owner"), "Idempotency-Key": clave}
+    primera = await http(app).post("/staff/invitaciones", json=_invitacion(escenario), headers=h)
+    segunda = await http(app).post("/staff/invitaciones", json=_invitacion(escenario), headers=h)
+    assert (primera.status_code, segunda.status_code) == (201, 201), (primera.text, segunda.text)
+    assert segunda.json() == primera.json()
+    assert segunda.headers["Idempotent-Replayed"] == "true"
+    assert len(peticiones) == 1
+    fila = await db_superuser.fetchrow(
+        "select auth_user_id, operacion, estado_http, respuesta is not null as con_respuesta "
+        "from public.claves_idempotencia_panel where tenant_id = $1 and clave = $2",
+        escenario["a"],
+        clave,
+    )
+    assert dict(fila) == {
+        "auth_user_id": escenario["auth"]["owner"],
+        "operacion": "invitacion",
+        "estado_http": 201,
+        "con_respuesta": True,
+    }
+    assert [a[0] for a in await _auditoria(db_superuser, escenario["a"])] == ["staff_invited"]
+    otra = await http(app).post("/staff/invitaciones", json=_invitacion(escenario, nombre="Otra"), headers=h)
+    assert otra.status_code == 409 and otra.json()["detail"]["codigo"] == "clave_reutilizada"
+    assert len(peticiones) == 1
+
+
+async def test_una_invitacion_que_falla_suelta_la_clave_y_el_reintento_funciona(dashboard, escenario, db_superuser):
+    clave = str(uuid.uuid4())
+    h = {**_h(escenario, "owner"), "Idempotency-Key": clave}
+    caida = _app(dashboard, cliente_admin=auth_admin_http(escenario["auth"]["invitado"], estado=500))
+    r = await http(caida).post("/staff/invitaciones", json=_invitacion(escenario), headers=h)
+    assert r.status_code == 503
+    assert (
+        await db_superuser.fetchval("select count(*) from public.claves_idempotencia_panel where clave = $1", clave)
+        == 0
+    )
+    peticiones: list = []
+    sana = _app(dashboard, cliente_admin=auth_admin_http(escenario["auth"]["invitado"], peticiones=peticiones))
+    r = await http(sana).post("/staff/invitaciones", json=_invitacion(escenario), headers=h)
+    assert r.status_code == 201 and len(peticiones) == 1
+
+
+async def test_una_invitacion_en_curso_es_409_y_pasada_la_espera_se_retoma(dashboard, escenario, db_superuser):
+    clave = str(uuid.uuid4())
+    h = {**_h(escenario, "owner"), "Idempotency-Key": clave}
+    peticiones: list = []
+    app = _app(dashboard, cliente_admin=auth_admin_http(escenario["auth"]["invitado"], peticiones=peticiones))
+    # El pedido original queda en curso: se toma la clave a mano con la huella real, sin respuesta.
+    from dashboard_backend import idempotencia as idem  # noqa: PLC0415
+
+    huella = idem.huella_del_pedido(clave, "invitacion", _invitacion(escenario))
+    await db_superuser.execute(
+        "insert into public.claves_idempotencia_panel (tenant_id, auth_user_id, clave, operacion, huella) "
+        "values ($1, $2, $3, 'invitacion', $4)",
+        escenario["a"],
+        escenario["auth"]["owner"],
+        clave,
+        huella,
+    )
+    r = await http(app).post("/staff/invitaciones", json=_invitacion(escenario), headers=h)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "pedido_en_curso"
+    assert peticiones == []
+    await db_superuser.execute(
+        "update public.claves_idempotencia_panel set created_at = now() - interval '3 minutes' where clave = $1", clave
+    )
+    r = await http(app).post("/staff/invitaciones", json=_invitacion(escenario), headers=h)
+    assert r.status_code == 201 and len(peticiones) == 1
+    assert (
+        await db_superuser.fetchval("select estado_http from public.claves_idempotencia_panel where clave = $1", clave)
+        == 201
+    )
+
+
+async def test_un_gestor_sin_owner_no_deja_ninguna_clave(dashboard, escenario, db_superuser):
+    clave = str(uuid.uuid4())
+    app = _app(dashboard, cliente_admin=auth_admin_http(escenario["auth"]["invitado"]))
+    h = {**_h(escenario, "gestor"), "Idempotency-Key": clave}
+    r = await http(app).post("/staff/invitaciones", json=_invitacion(escenario), headers=h)
+    assert r.status_code == 403
+    assert (
+        await db_superuser.fetchval("select count(*) from public.claves_idempotencia_panel where clave = $1", clave)
+        == 0
+    )

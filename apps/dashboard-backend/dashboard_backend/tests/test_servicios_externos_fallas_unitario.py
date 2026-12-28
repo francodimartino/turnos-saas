@@ -124,7 +124,7 @@ def _supabase_con(falla):
 def _owner_aal1_y_aal2():
     return (
         token(tenant_id=TENANT, is_owner=True, aal="aal1"),
-        token(tenant_id=TENANT, is_owner=True, aal="aal2"),
+        token(tenant_id=TENANT, is_owner=True, aal="aal2", totp_hace=0),
     )
 
 
@@ -243,7 +243,7 @@ CUERPO_INVITACION = {"email": "nuevo@ejemplo.invalid", "nombre": "Ana Pérez", "
 
 
 def _cookie_owner():
-    return {"Cookie": f"dash_acceso={token(tenant_id=TENANT, is_owner=True, aal='aal2')}", **H}
+    return {"Cookie": f"dash_acceso={token(tenant_id=TENANT, is_owner=True, aal='aal2', totp_hace=0)}", **H}
 
 
 @pytest.mark.parametrize("falla", IDS)

@@ -9,7 +9,8 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
                                            de lectura masiva)
   POST  /clientes, PATCH /clientes/{id}    `manage_customers`  (alta y corrección de datos)
   POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona)
-  POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar)
+  POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar; pide TOTP reciente a
+                                           quien tiene segundo factor y la contraseña actual, en el cuerpo, a quien no)
 
 No hay ruta DELETE: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
 
@@ -34,7 +35,7 @@ from turnos_observabilidad import contexto_log, log_evento_obligatorio
 from turnos_telefonos import TelefonoInvalido
 
 from dashboard_backend import clientes as c
-from dashboard_backend import eventos
+from dashboard_backend import eventos, idempotencia
 from dashboard_backend import gestion_clientes as g
 from dashboard_backend.dependencias import (
     ACTOR_TYPE,
@@ -47,6 +48,9 @@ from dashboard_backend.dependencias import (
 )
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_clientes import AltaCliente, EdicionCliente, UnionClientes
+from dashboard_backend.idempotencia_http import ClaveIdempotencia
+from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
+from dashboard_backend.reautenticacion import reautenticar_accion_irreversible
 from dashboard_backend.respuestas_clientes import (
     AnonimizacionOut,
     ClienteOut,
@@ -134,17 +138,25 @@ async def detalle(cliente_id: uuid.UUID, tx: Ver) -> Any:
 
 
 @router.post("", status_code=201, response_model=ClienteOut)
-async def alta(datos: AltaCliente, tx: Gestionar) -> Any:
+async def alta(datos: AltaCliente, tx: Gestionar, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            return await g.crear(
-                tx.conn,
-                tx.sesion.tenant_id,
-                datos.phone,
-                datos.name,
-                datos.extra_data,
-                set(datos.model_fields_set),
-                datos.email,
+            return await ejecutar_idempotente(
+                tx,
+                clave,
+                idempotencia.OPERACION_CLIENTE,
+                datos.model_dump(mode="json", exclude_unset=True),
+                lambda: g.crear(
+                    tx.conn,
+                    tx.sesion.tenant_id,
+                    datos.phone,
+                    datos.name,
+                    datos.extra_data,
+                    set(datos.model_fields_set),
+                    datos.email,
+                ),
+                modelo=ClienteOut,
+                estado_http=201,
             )
     except _ERRORES as e:
         raise _traducir(e) from None
@@ -176,7 +188,11 @@ async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> An
         raise _traducir(e) from None
 
 
-@router.post("/{cliente_id}/anonimizar", response_model=AnonimizacionOut)
+@router.post(
+    "/{cliente_id}/anonimizar",
+    response_model=AnonimizacionOut,
+    dependencies=[Depends(reautenticar_accion_irreversible(PERMISO_ANONIMIZAR))],
+)
 async def anonimizar(
     cliente_id: uuid.UUID,
     request: Request,

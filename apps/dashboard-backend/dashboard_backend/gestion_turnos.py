@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 
 from platform_audit import registrar
 from platform_auth import Permiso, PermisoDenegado, SesionDashboard, verificar_permiso
+from platform_calendar import AccionSync
 from turnos_dominio import (
     CambioNoPendiente,
     CambioResuelto,
@@ -44,11 +45,17 @@ from turnos_negocio import (
 from turnos_queries import detalle_booking, listar_bookings, listar_packs
 from turnos_queries.bloqueo import bloquear_profesional
 
+from dashboard_backend import idempotencia
 from dashboard_backend import turnos as t
 from dashboard_backend.avisos_turnos import encolar_aviso_de_cancelaciones, encolar_aviso_del_turno
-from dashboard_backend.cierre_turnos import CambioConfirmado
+from dashboard_backend.cierre_turnos import CambioConfirmado, presentar_cambio
 from dashboard_backend.clientes import ErrorEmailInvalido, normalizar_email
 from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, CancelacionEnBloque, MoverTurno
+from dashboard_backend.respuestas_turnos import TurnoCambiadoOut
+
+# La integración de Calendar de un profesional (nula si no la conectó): la misma consulta de la sincronización.
+TIPO_INTEGRACION_CALENDAR = "google_calendar"
+SQL_INTEGRACION_CALENDAR = "select public.find_integration($1, $2)"
 
 PERMISO_VER = Permiso.VER_TURNOS
 PERMISO_GESTIONAR = Permiso.APROBAR_TURNOS
@@ -546,3 +553,67 @@ async def asignar_pack(conn: Any, tenant_id: uuid.UUID, datos: AltaPack) -> dict
     )
     await registrar(conn, "booking_pack_granted", "booking_packs", fila["id"], {"total_sessions": datos.total_sessions})
     return t.presentar_pack(fila)
+
+
+async def crear_con_clave(
+    conn: Any, sesion: SesionDashboard, datos: AltaTurno, clave: str
+) -> tuple[CambioConfirmado | idempotencia.RespuestaGuardada, uuid.UUID | None]:
+    """El alta manual de un turno con clave de idempotencia, en la transacción de `conn`.
+
+    Con la clave ya usada devuelve la respuesta definitiva de esa vez (sin crear nada). Con la clave nueva toma
+    la clave, crea el turno y guarda en la misma transacción una respuesta PROVISIONAL (con el turno ya creado,
+    sin Calendar ni aviso): si el proceso muere antes de la etapa posterior al COMMIT, la repetición no crea un
+    segundo turno. Mientras la provisional es reciente, un segundo pedido con la misma clave recibe
+    `PedidoEnCurso`, nunca la provisional.
+    Devuelve el cambio y la `toma` con que `completar_alta_con_clave` guarda la respuesta definitiva."""
+    pedido = datos.model_dump(mode="json", exclude_unset=True)
+    huella = idempotencia.huella_del_pedido(clave, idempotencia.OPERACION_TURNO, pedido)
+    toma = await idempotencia.reclamar(
+        conn,
+        sesion,
+        clave,
+        idempotencia.OPERACION_TURNO,
+        huella,
+        reconstruir=lambda provisional: reconstruir_alta(conn, sesion.tenant_id, provisional),
+    )
+    if isinstance(toma, idempotencia.RespuestaGuardada):
+        return toma, None
+    cambio = await crear(conn, sesion.tenant_id, datos)
+    provisional = presentar_cambio(
+        cambio, cambio.fila["google_calendar_event_id"], {"estado": "no_aplica"}, "no_aplica"
+    )
+    await idempotencia.guardar_provisional(
+        conn, sesion, clave, toma, idempotencia.serializar(TurnoCambiadoOut, provisional)
+    )
+    return cambio, toma
+
+
+async def reconstruir_alta(conn: Any, tenant_id: uuid.UUID, provisional: Any) -> Any | None:
+    """La respuesta real de un alta cuya etapa posterior al COMMIT no se completó (el proceso murió), a partir del turno
+    ya creado y de lo que consta en la base sobre Calendar: con el id del evento, `creado`; sin él y con el profesional
+    sin Calendar conectado, `sin_conexion` (lo que habría respondido la sincronización). El aviso de un alta manual
+    nunca existe (`no_aplica`). Si el profesional tiene Calendar conectado y no hay id de evento, no consta qué pasó
+    (con error o sin llegar a correr): `None`, y quien repite sigue recibiendo `PedidoEnCurso`."""
+    try:
+        turno_id = uuid.UUID(str(provisional["id"]))
+        actual = await detalle(conn, tenant_id, turno_id)
+    except (KeyError, TypeError, ValueError, TurnoNoEncontrado):
+        return None
+    if actual.get("google_calendar_event_id"):
+        estado = AccionSync.CREADO
+    elif await conn.fetchval(SQL_INTEGRACION_CALENDAR, TIPO_INTEGRACION_CALENDAR, actual["professional_id"]) is None:
+        estado = AccionSync.SIN_CONEXION
+    else:
+        return None
+    completa = {**actual, "calendario": {"estado": estado.value}, "aviso": "no_aplica"}
+    return idempotencia.serializar(TurnoCambiadoOut, completa)
+
+
+async def completar_alta_con_clave(
+    abrir_tx: Any, sesion: SesionDashboard, clave: str, toma: uuid.UUID, respuesta: Any
+) -> None:
+    """Reemplaza la respuesta provisional por la completa (Calendar y aviso incluidos), en una transacción corta propia:
+    desde ahí la repetición devuelve lo mismo que vio el primer pedido."""
+    await idempotencia.guardar_aparte(
+        abrir_tx, sesion, clave, toma, idempotencia.ESTADO_ALTA, idempotencia.serializar(TurnoCambiadoOut, respuesta)
+    )
