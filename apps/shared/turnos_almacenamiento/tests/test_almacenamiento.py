@@ -671,3 +671,16 @@ async def test_un_logo_que_no_entra_tras_reducirlo_no_dice_que_el_archivo_es_dem
         await _cliente(_ok(reqs)).subir(TENANT, PNG)
     assert not isinstance(e.value, ArchivoDemasiadoGrande) and "1 MB" not in str(e.value)
     assert reqs == []
+
+
+async def test_un_png_gris_de_16_bits_se_escala_a_8_bits_y_no_queda_casi_blanco():
+    gris = Image.new("I;16", (8, 8), 30000)  # ~46 % de gris: a 8 bits, 117
+    gris.putpixel((7, 7), 0)
+    salida = io.BytesIO()
+    gris.save(salida, format="PNG")
+    reqs: list[httpx.Request] = []
+    await _cliente(_ok(reqs)).subir(TENANT, salida.getvalue())
+    with Image.open(io.BytesIO(reqs[0].content)) as p:
+        rgb = p.convert("RGB")
+        assert rgb.getpixel((0, 0)) == (117, 117, 117)
+        assert rgb.getpixel((7, 7)) == (0, 0, 0)

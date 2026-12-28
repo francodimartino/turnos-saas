@@ -226,7 +226,7 @@ async def test_cada_vista_deja_audit_de_platform_admin_que_el_tenant_no_ve(app, 
 async def test_tenant_inexistente_404_sin_audit(app, escenario, db_superuser):
     inexistente = uuid.uuid4()
     async with http(app) as c:
-        r = await c.get(
+        r = await c.post(
             f"/tenants/{inexistente}/impersonar/servicios?motivo=x", headers=bearer(user_id=escenario["admin"])
         )
     assert r.status_code == 404

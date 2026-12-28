@@ -164,6 +164,13 @@ def reencodificar_logo(contenido: bytes, formato: str, max_bytes: int | None = N
                 imagen = ImageOps.exif_transpose(origen)
                 imagen.load()
         _verificar_lado(*imagen.size)
+        if imagen.mode.startswith("I"):
+            # Gris de 16 bits (`I;16`, `I`): convert("RGB") recortaría cada valor a 255 y la imagen quedaría casi
+            # blanca; se escala a 8 bits (valor / 256) antes de seguir.
+            transparencia = imagen.info.get("transparency")
+            imagen = imagen.point(lambda v: v * (1 / 256)).convert("L")
+            if isinstance(transparencia, int):
+                imagen.info["transparency"] = min(255, transparencia // 256)
         if "transparency" in imagen.info:
             # La transparencia de un PNG (tRNS) vive en `info` y no en los píxeles: se pasa a un canal alfa antes de
             # vaciar `info`, en cualquier modo (P, L, RGB o 1).
