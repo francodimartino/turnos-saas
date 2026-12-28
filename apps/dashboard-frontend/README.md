@@ -110,7 +110,7 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`). Consecuencias:
 
 - No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token.
-- El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`) se pide a `GET /auth/sesion` al cargar la app y
+- El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos`) se pide a `GET /auth/sesion` al cargar la app y
   se mantiene en memoria. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.
 - El paso de MFA pendiente tras el login (enrolar o verificar y el `factor_id`) también vive solo en memoria: si se
   recarga la página en medio del flujo, se vuelve a iniciar sesión.
@@ -139,9 +139,9 @@ El mail de invitación debe apuntar a `/invitacion?token_hash=...` de esta app.
 habilita. El owner ve todo; el resto, solo lo que tiene asignado. Ocultar una sección no protege nada: cada endpoint
 del backend vuelve a chequear el permiso.
 
-Pendiente de backend: `GET /auth/sesion` hoy devuelve `user_id`, `tenant_id`, `is_owner` y `aal`, pero no la lista de
-permisos. El cliente la lee de un campo opcional `permisos` (lista de `permission_key`); mientras el backend no lo
-exponga, el personal no owner no ve ninguna sección con permiso requerido.
+`GET /auth/sesion` devuelve además `permisos` (lista de `permission_key`, leída de la base en cada pedido): el cliente
+la usa para filtrar la navegación. Si el campo faltara, el personal no owner no vería ninguna sección con permiso
+requerido.
 
 ## Sentry sin datos personales
 

@@ -60,7 +60,7 @@ ONLY`, con `app.current_tenant_id` fijado al tenant de la ruta): cualquier escri
 
 Acciones críticas (`dar-de-baja`, `reactivar`, `reenviar-invitacion`, `owner/reset-totp`, `limpiezas-calendar/descartar`, `POST /tenants/{id}/slug`, `PUT /tenants/{id}/integraciones/telegram_bot` y `PUT /settings/{clave}`): además de `aal2` exigen un código TOTP verificado dentro de `REAUTENTICACION_TOTP_SEG` (`turnos_sesion/reautenticacion.py`); si no, 403 `reautenticacion_requerida` y no se ejecuta nada. El cliente verifica otro código en `POST /auth/mfa/verificar` y repite la acción.
 
-Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`. El email del owner nunca se devuelve ni se loguea.
+Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`. Un cuerpo o parámetro que no cumple el modelo responde 422 `parametros_invalidos` con un mensaje fijo, sin `loc`, `type`, `msg` ni lo recibido; el contrato OpenAPI no declara `HTTPValidationError` (el 422 usa `ErrorOut`). Los `settings` inválidos del alta no pasan por ahí: son 422 con el código del setting (`settings_invalidos` si no tiene uno propio) y un mensaje que nombra la clave, nunca el valor. El email del owner nunca se devuelve ni se loguea.
 
 ## Protección del login
 
@@ -89,7 +89,7 @@ loguea email, IP ni token. Variables (validadas al arrancar; ver `admin_backend/
 Cada hecho de seguridad deja un log JSON con el formato fijo de `turnos_observabilidad`, sin email, teléfono, IP ni
 nombres. El `actor_id` es el seudónimo del id de usuario de Supabase Auth del administrador (HMAC con
 `ADMIN_CLAVE_HMAC`; en Render es obligatoria). Emite: `login_ok`, `login_fallido` y `mfa_fallido` (las rutas `/auth/*`),
-`acceso_denegado` (401 y 403), `acceso_admin_negocio` (la impersonación de solo lectura y la lectura del `audit_log` de
+`acceso_denegado` (401 y 403; también el 403 de `MiddlewareOrigenVerificado` y el de `MiddlewareSesionCookie` por un `Origin` ausente o ajeno, con recurso `origen` y un motivo estable, y sin una sesión vencida: eso es el vencimiento normal), `acceso_admin_negocio` (la impersonación de solo lectura y la lectura del `audit_log` de
 un negocio) y `fallo_integracion` (Supabase Auth, Auth Admin API y base). Las respuestas HTTP no cambian. Ver
 `admin_backend/eventos.py`.
 

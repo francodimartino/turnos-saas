@@ -1,0 +1,128 @@
+"""Los códigos de error y los eventos que citan los documentos existen en el código.
+
+Un documento que nombra `409 `cambio_concurrente`` o un evento que ya no se emite engaña a quien integra el servicio.
+El chequeo es de existencia, no de significado: cada código HTTP y cada evento de seguridad citado tiene que aparecer
+como texto literal en el código de producción (Python, SQL o TypeScript fuera de los tests).
+"""
+
+import re
+from functools import lru_cache
+from pathlib import Path
+
+from git_aislado import run_git
+from turnos_observabilidad import TipoEvento
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+# Un código de error se cita como estado HTTP seguido del código entre comillas invertidas: 502 `sesiones_no_cerradas`.
+CODIGO_CITADO = re.compile(r"\b[45]\d\d\s+`([a-z][a-z0-9_]*)`")
+# Una enumeración de eventos de seguridad: lo que va entre paréntesis después de `TipoEvento`:.
+EVENTOS_DEL_CATALOGO = re.compile(r"`TipoEvento`:\s*([^)]*)\)")
+TOKEN = re.compile(r"`([a-z][a-z0-9_]*)`")
+
+# Citas que no son un literal del código: el estado y el motivo los ponen el proxy o la plataforma, no el servicio.
+SIN_LITERAL_EN_EL_CODIGO: frozenset[str] = frozenset()
+
+
+def _versionados() -> list[str]:
+    salida = run_git("-C", str(RAIZ), "ls-files", "-z", text=False).stdout.decode("utf-8")
+    return sorted(ruta for ruta in salida.split("\x00") if ruta)
+
+
+def _es_documento(ruta: str) -> bool:
+    if not ruta.endswith(".md") or "node_modules" in ruta:
+        return False
+    return ruta in ("README.md", "AGENTS.md", "ARCHITECTURE.md") or ruta.startswith(("docs/", "apps/", "platform/"))
+
+
+def _es_codigo_de_produccion(ruta: str) -> bool:
+    partes = ruta.split("/")
+    nombre = partes[-1]
+    if "node_modules" in partes or "tests" in partes or "test" in partes:
+        return False
+    if nombre.startswith(("test_", "conftest")) or ".test." in nombre or nombre.endswith(".d.ts"):
+        return False
+    return nombre.endswith((".py", ".sql", ".ts", ".tsx"))
+
+
+@lru_cache(maxsize=1)
+def _texto_del_codigo() -> str:
+    trozos = []
+    for ruta in _versionados():
+        if _es_codigo_de_produccion(ruta) and (RAIZ / ruta).is_file():
+            trozos.append((RAIZ / ruta).read_text(encoding="utf-8", errors="ignore"))
+    return "\n".join(trozos)
+
+
+def _existe_como_literal(nombre: str) -> bool:
+    patron = rf"""["'`]{re.escape(nombre)}["'`]"""
+    return re.search(patron, _texto_del_codigo()) is not None
+
+
+def _documentos() -> list[str]:
+    return [ruta for ruta in _versionados() if _es_documento(ruta)]
+
+
+def _codigos_citados() -> dict[str, list[str]]:
+    citados: dict[str, list[str]] = {}
+    for ruta in _documentos():
+        texto = (RAIZ / ruta).read_text(encoding="utf-8")
+        for codigo in CODIGO_CITADO.findall(texto):
+            citados.setdefault(codigo, []).append(ruta)
+    return citados
+
+
+def _eventos_citados() -> dict[str, list[str]]:
+    citados: dict[str, list[str]] = {}
+    for ruta in _documentos():
+        texto = (RAIZ / ruta).read_text(encoding="utf-8")
+        for enumeracion in EVENTOS_DEL_CATALOGO.findall(texto):
+            for evento in TOKEN.findall(enumeracion):
+                citados.setdefault(evento, []).append(ruta)
+    return citados
+
+
+def test_el_chequeo_encuentra_codigos_y_documentos():
+    citados = _codigos_citados()
+    assert "sesiones_no_cerradas_tras_borrar" in citados
+    assert "parametros_invalidos" in citados
+    assert "ARCHITECTURE.md" in {ruta for rutas in citados.values() for ruta in rutas}
+
+
+def test_cada_codigo_de_error_citado_existe_en_el_codigo():
+    inexistentes = {
+        codigo: sorted(set(rutas))
+        for codigo, rutas in _codigos_citados().items()
+        if codigo not in SIN_LITERAL_EN_EL_CODIGO and not _existe_como_literal(codigo)
+    }
+    assert not inexistentes, inexistentes
+
+
+def test_cada_evento_del_catalogo_citado_existe():
+    catalogo = {tipo.value for tipo in TipoEvento}
+    citados = _eventos_citados()
+    assert citados, "ARCHITECTURE.md enumera el catálogo con `TipoEvento`:"
+    inexistentes = {evento: sorted(set(rutas)) for evento, rutas in citados.items() if evento not in catalogo}
+    assert not inexistentes, inexistentes
+
+
+def test_cada_evento_del_catalogo_esta_documentado():
+    texto = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    faltan = sorted(tipo.value for tipo in TipoEvento if f"`{tipo.value}`" not in texto)
+    assert not faltan, faltan
+
+
+def test_el_detector_de_codigos_no_acepta_uno_inventado():
+    assert not _existe_como_literal("codigo_que_nadie_define_jamas")
+    assert _existe_como_literal("sesiones_no_cerradas")
+
+
+def test_los_patrones_reconocen_las_citas_de_los_documentos():
+    assert CODIGO_CITADO.findall("falla con 502 `sesiones_no_cerradas` o 409 `x_y`; 12 `no`") == [
+        "sesiones_no_cerradas",
+        "x_y",
+    ]
+    assert TOKEN.findall(EVENTOS_DEL_CATALOGO.findall("(`TipoEvento`: `login_ok`, `baja_staff`). Más")[0]) == [
+        "login_ok",
+        "baja_staff",
+    ]
