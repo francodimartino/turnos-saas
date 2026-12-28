@@ -130,5 +130,3 @@ Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de
 - **El backup externo lleva los datos de `auth`.** Se acepta porque sin ellos restaurar dejaría a todos sin acceso; el cifrado con age y el bucket privado son el control. El token de R2 y la clave privada de age pasan a ser de máxima criticidad.
 - **Las casillas `seguridad@` y `hola@` dependen de un proveedor todavía sin definir** (ver [`inventario-activos.md`](inventario-activos.md)): hasta entonces es un riesgo abierto, a completar.
 - **Un backup restaurado trae de vuelta lo borrado.** Se mitiga con el procedimiento de reaplicación.
-- **Servicios Free dormidos.** El panel del negocio y el de administración tardan en el primer pedido y no tienen
-  monitor externo.
