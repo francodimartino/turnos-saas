@@ -3,20 +3,24 @@
 Si una falta, el navegador hace el preflight, recibe un 400 y nunca manda el pedido real. Los tests de cada backend no
 lo ven: mandan la cabecera sin pasar por un preflight.
 
-El extractor lee el código de `src/` (sin tests, dobles de prueba ni el contrato generado) y entiende estas formas:
-- `headers: <expresión>` y `cabeceras: <expresión>`, con ternarios y objetos anidados; la expresión tiene que ser
-  `undefined` o llevar un objeto literal con claves fijas (con o sin comillas);
-- `headers.set("X", ...)`, `headers.append("X", ...)` y `headers["X"] = ...`;
-- lecturas (`headers.get(...)`, `headers.has(...)`) y el tipo `cabeceras?: ...`, que no arman nada.
+El extractor lee el código de `src/` (sin tests, dobles de prueba ni el contrato generado). Cada aparición de la
+palabra `headers` o `cabeceras` tiene que ser una de estas formas, y cualquier otra hace fallar el test:
+- `headers: E` o `cabeceras: E`, donde `E` es `undefined`, un objeto literal, `(E)` o `prueba ? E : E` (con cualquier
+  nivel de anidado). Cada miembro del objeto es `clave: valor` (clave con o sin comillas) o `...(E)`; el valor de una
+  clave no se lee, solo su nombre. Un spread de un identificador, una clave abreviada o calculada, y una rama que no
+  sea `undefined` ni un objeto literal (`extra ?? {}`, `Object.assign(...)`, una llamada) hacen fallar;
+- `headers.set("X", ...)`, `headers.append("X", ...)` y `headers["X"] = ...` con el nombre literal;
+- lecturas `headers.get(...)` y `headers.has(...)`, y el tipo `cabeceras?: ...`, que no arman nada.
+También falla `new Headers(...)`.
 
-Falla (en vez de pasar sin mirar) ante `new Headers(...)`, claves calculadas o abreviadas dentro del objeto, un
-spread de un identificador (`{ ...extra }`) y cualquier otro uso de las palabras `headers` o `cabeceras`
-(propiedad abreviada `{ headers }`, argumento, comparación...). La única excepción declarada son los usos de
-`cabeceras` en
-`apps/web-frontend/src/api/cliente.ts` (`TOLERADOS`): ahí es el parámetro que reciben todos los llamadores, y cada
-llamador se lee en su propio archivo con `cabeceras: { ... }`.
+Excepción declarada (`TOLERADOS`): en `apps/web-frontend/src/api/cliente.ts`, `cabeceras` es el parámetro que reciben
+todos los llamadores, y cada llamador se lee en su propio archivo con `cabeceras: { ... }`. Ahí se admiten solo las
+formas que existen hoy: la desestructuración del parámetro (`{ ..., cabeceras, ... }: Tipo`), la comparación
+`cabeceras === undefined` y el spread `...cabeceras`.
 
-Lo que no ve: cabeceras armadas con un nombre distinto de `headers` y `cabeceras`, o fuera de `src/`.
+Lo que no ve: cabeceras armadas con un nombre que no sea `headers` ni `cabeceras`, o fuera de `src/` (por ejemplo, el
+valor de una clave que sea a su vez un objeto de cabeceras con otro nombre), y el contenido de los valores
+(`"X": valor` cuenta como la cabecera `X` sin mirar `valor`).
 """
 
 import ast
@@ -38,10 +42,7 @@ USO = re.compile(r"\b(headers|cabeceras)\b")
 LECTURA = re.compile(r"\s*\??\.\s*(?:get|has)\s*\(")
 LLAMADA = re.compile(r"\s*\.\s*(?:set|append)\s*\(\s*([\"'])([^\"']+)\1")
 ASIGNACION_CORCHETES = re.compile(r"\s*\[\s*([\"'])([^\"']+)\1\s*\]\s*=(?!=)")
-CLAVE_DE_OBJETO = re.compile(r"[{,]\s*(?:([\"'])([^\"']+)\1|([A-Za-z_$][\w$]*))\s*:")
-CLAVE_SIN_VALOR = re.compile(r"[{,]\s*[A-Za-z_$][\w$]*\s*[,}]")
-CLAVE_CALCULADA = re.compile(r"[{,]\s*\[")
-SPREAD_DE_IDENTIFICADOR = re.compile(r"\.\.\.\s*([A-Za-z_$][\w$]*)")
+CLAVE = re.compile(r"(?:([\"'])([^\"']+)\1|([A-Za-z_$][\w$]*))\s*:")
 # Usos de `cabeceras` que el extractor deja pasar sin leer, por archivo (ver el docstring del módulo).
 TOLERADOS = {"apps/web-frontend/src/api/cliente.ts": frozenset({"cabeceras"})}
 CIERRES = {"(": ")", "[": "]", "{": "}"}
@@ -56,11 +57,11 @@ def sin_comentarios(codigo: str) -> str:
     return re.sub(r"(^|\s)//[^\n]*", r"\1", codigo)
 
 
-def expresion_desde(codigo: str, inicio: int) -> str:
-    """Texto de la expresión que empieza en `inicio`, hasta la coma o el cierre del nivel en que está."""
-    profundidad, i, comilla = 0, inicio, ""
-    while i < len(codigo):
-        c = codigo[i]
+def recorrer(texto: str):
+    """(posición, carácter, profundidad) de cada carácter fuera de comillas; la profundidad es la de antes de él."""
+    profundidad, comilla, i = 0, "", 0
+    while i < len(texto):
+        c = texto[i]
         if comilla:
             if c == "\\":
                 i += 1
@@ -68,16 +69,101 @@ def expresion_desde(codigo: str, inicio: int) -> str:
                 comilla = ""
         elif c in "\"'`":
             comilla = c
-        elif c in CIERRES:
-            profundidad += 1
-        elif c in ")]}":
-            if profundidad == 0:
-                break
-            profundidad -= 1
-        elif c == "," and profundidad == 0:
-            break
+        else:
+            if c in ")]}":
+                profundidad -= 1
+            yield i, c, profundidad
+            if c in "([{":
+                profundidad += 1
         i += 1
-    return codigo[inicio:i].strip()
+
+
+def expresion_desde(codigo: str, inicio: int) -> str:
+    """Texto de la expresión que empieza en `inicio`, hasta la coma o el cierre del nivel en que está."""
+    for i, c, profundidad in recorrer(codigo[inicio:]):
+        if profundidad < 0 or (c == "," and profundidad == 0):
+            return codigo[inicio : inicio + i].strip()
+    return codigo[inicio:].strip()
+
+
+def separar_en_nivel_cero(texto: str, separador: str) -> list[str]:
+    partes, desde = [], 0
+    for i, c, profundidad in recorrer(texto):
+        if c == separador and profundidad == 0:
+            partes.append(texto[desde:i])
+            desde = i + 1
+    return [*partes, texto[desde:]]
+
+
+def envuelto_en(texto: str, abre: str, cierra: str) -> bool:
+    """`texto` es un solo bloque `abre ... cierra` (el que abre en el primer carácter cierra en el último)."""
+    if not (texto.startswith(abre) and texto.endswith(cierra)):
+        return False
+    return all(profundidad > 0 for i, _, profundidad in recorrer(texto[:-1]) if i > 0) or len(texto) == 2
+
+
+def ramas_de_condicional(texto: str) -> tuple[str, str] | None:
+    """`(rama_si, rama_no)` si `texto` es `prueba ? a : b` en el nivel cero; `None` si no es un condicional."""
+    pendientes, inicio = 0, None
+    for i, c, profundidad in recorrer(texto):
+        if profundidad != 0:
+            continue
+        if c == "?" and texto[i + 1 : i + 2] not in {"?", "."} and texto[i - 1 : i] != "?":
+            if pendientes == 0:
+                inicio = i
+            pendientes += 1
+        elif c == ":" and pendientes:
+            pendientes -= 1
+            if pendientes == 0 and inicio is not None:
+                return texto[inicio + 1 : i], texto[i + 1 :]
+    return None
+
+
+def nombres_de_expresion(valor: str, origen: str, tolerados: frozenset[str]) -> set[str]:
+    """Nombres de cabecera de `E` (ver el docstring del módulo); falla si alguna rama no es `undefined` ni un objeto."""
+    valor = re.sub(r"`[^`]*`", '""', valor.strip())  # el `${x}` de una plantilla no es una clave
+    if (ramas := ramas_de_condicional(valor)) is not None:
+        return nombres_de_expresion(ramas[0], origen, tolerados) | nombres_de_expresion(ramas[1], origen, tolerados)
+    if valor == "undefined":
+        return set()
+    if envuelto_en(valor, "(", ")"):
+        return nombres_de_expresion(valor[1:-1], origen, tolerados)
+    if not envuelto_en(valor, "{", "}"):
+        raise FormaDesconocida(f"{origen}: `{valor}` no es `undefined`, un objeto literal ni un condicional de esos")
+    nombres: set[str] = set()
+    for miembro in (m.strip() for m in separar_en_nivel_cero(valor[1:-1], ",")):
+        if not miembro:
+            continue
+        if miembro.startswith("..."):
+            operando = miembro[3:].strip()
+            if operando in tolerados:
+                continue
+            if not (envuelto_en(operando, "(", ")") or envuelto_en(operando, "{", "}")):
+                raise FormaDesconocida(f"{origen}: `{miembro}` expande algo que no es un objeto literal")
+            nombres |= nombres_de_expresion(operando, origen, tolerados)
+        elif clave := CLAVE.match(miembro):
+            nombres.add((clave.group(2) or clave.group(3)).lower())
+        else:
+            raise FormaDesconocida(f"{origen}: el miembro `{miembro}` no es `clave: valor` ni `...(objeto)`")
+    return nombres
+
+
+def uso_tolerado(codigo: str, uso: re.Match[str], tolerados: frozenset[str]) -> bool:
+    """Las únicas apariciones que hoy existen del nombre tolerado (ver `TOLERADOS`)."""
+    nombre = uso.group(1)
+    if nombre not in tolerados:
+        return False
+    antes, despues = codigo[: uso.start()], codigo[uso.end() :]
+    if re.search(r"\.\.\.\s*$", antes):  # `...cabeceras`
+        return True
+    if re.match(r"\s*(?:===|!==)\s*undefined\b", despues):  # `cabeceras === undefined`
+        return True
+    if re.search(r"[{,]\s*$", antes) and re.match(r"\s*[,}]", despues):  # `{ ..., cabeceras, ... }: Tipo`
+        apertura = antes.rindex("{")
+        for i, c, profundidad in recorrer(codigo[apertura:]):
+            if c == "}" and profundidad == 0:
+                return re.match(r"\s*:\s*[A-Z]", codigo[apertura + i + 1 :]) is not None
+    return False
 
 
 def cabeceras_de(codigo: str, origen: str = "<código>", tolerados: frozenset[str] = frozenset()) -> set[str]:
@@ -94,16 +180,8 @@ def cabeceras_de(codigo: str, origen: str = "<código>", tolerados: frozenset[st
             nombres.add(llamada.group(2).lower())
         elif re.match(r"\s*:", resto):
             valor = expresion_desde(codigo, uso.end() + resto.index(":") + 1)
-            valor = re.sub(r"`[^`]*`", '""', valor)  # el `${x}` de una plantilla no es una clave
-            if valor == "undefined":
-                continue
-            if any(n not in tolerados for n in SPREAD_DE_IDENTIFICADOR.findall(valor)):
-                raise FormaDesconocida(f"{origen}: `{uso.group(1)}: {valor}` expande un identificador sin leerlo")
-            if "{" not in valor or CLAVE_CALCULADA.search(valor) or CLAVE_SIN_VALOR.search(valor):
-                raise FormaDesconocida(f"{origen}: `{uso.group(1)}: {valor}` no es un objeto literal con claves fijas")
-            for _, comillada, sin_comillas in CLAVE_DE_OBJETO.findall(valor):
-                nombres.add((comillada or sin_comillas).lower())
-        elif uso.group(1) not in tolerados:
+            nombres |= nombres_de_expresion(valor, f"{origen}: {uso.group(1)}", tolerados)
+        elif not uso_tolerado(codigo, uso, tolerados):
             raise FormaDesconocida(f"{origen}: uso de `{uso.group(1)}` que el extractor no lee: `{resto[:30].strip()}`")
     return nombres
 
@@ -192,6 +270,15 @@ def test_el_extractor_lee_cada_forma_de_armar_cabeceras(codigo, esperadas):
         "cabeceras: { ...extra, ...otras }",
         'headers: cond ? undefined : { "X-Ok": "1", ...extra }',
         "const h = cabeceras === undefined",
+        "headers: { ...(token ? extra : {}) }",
+        "headers: { ...(extra) }",
+        "headers: { ...(token ? { ...extra } : {}) }",
+        "headers: extra ?? {}",
+        'headers: cond ? extra : { "X-Ok": "1" }',
+        "headers: Object.assign({}, extra)",
+        'headers: cond && { "X-Ok": "1" }',
+        'headers: { "X-Ok": "1" } || extra',
+        "headers: [extra]",
     ],
 )
 def test_el_extractor_falla_ante_una_forma_que_no_sabe_leer(codigo):
@@ -213,3 +300,27 @@ def test_la_excepcion_declarada_solo_cubre_el_nombre_tolerado():
         cabeceras_de("headers: { ...extra }", tolerados=frozenset({"cabeceras"}))
     with pytest.raises(FormaDesconocida):
         cabeceras_de("headers: { ...extra, ...cabeceras }", tolerados=frozenset({"cabeceras"}))
+
+
+CLIENTE_DE_LA_WEB = (
+    "async function solicitar(ruta: string, { metodo = 'GET', cuerpo, cabeceras, consulta }: Opciones) {\n"
+    "  const r = await fetch(url, {\n"
+    "    headers: cuerpo === undefined && cabeceras === undefined ? undefined"
+    ' : { ...(cuerpo === undefined ? {} : { "Content-Type": "application/json" }), ...cabeceras },\n'
+    "  });\n"
+    "}\n"
+    "interface Opciones { cabeceras?: Readonly<Record<string, string>>; }\n"
+)
+
+
+def test_la_excepcion_de_cliente_ts_cubre_solo_las_formas_que_existen_hoy():
+    tolerados = frozenset({"cabeceras"})
+    assert cabeceras_de(CLIENTE_DE_LA_WEB, tolerados=tolerados) == {"content-type"}
+    for agregado in (
+        'cabeceras = { ...cabeceras, "X-Nueva": "1" };',
+        'const otras = { ...cabeceras, "X-Nueva": "1" }; fetch(u, { cabeceras });',
+        "solicitar(ruta, { metodo, cabeceras });",
+        "usar(cabeceras);",
+    ):
+        with pytest.raises(FormaDesconocida):
+            cabeceras_de(CLIENTE_DE_LA_WEB + agregado, tolerados=tolerados)
