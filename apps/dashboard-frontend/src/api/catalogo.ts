@@ -1,4 +1,5 @@
 import { solicitar, solicitarSinContenido } from "./cliente";
+import { crearConClave } from "./idempotencia";
 import type { Esquemas } from "./tipos";
 
 /** Montos de entrada: el backend acepta número o texto ("1500.00"); en las respuestas salen como número. */
@@ -21,14 +22,13 @@ export type SettingsLocal = Esquemas["SettingsLocalOut"];
 const LIMITE = "limite=200";
 
 export const listarServicios = () => solicitar<Servicio[]>(`/servicios?incluir_inactivos=true&${LIMITE}`);
-export const crearServicio = (d: DatosServicio) => solicitar<Servicio>("/servicios", { metodo: "POST", cuerpo: d });
+export const crearServicio = (d: DatosServicio) => crearConClave<Servicio>("/servicios", d);
 export const modificarServicio = (id: string, d: Esquemas["ServicioParche"]) =>
   solicitar<Servicio>(`/servicios/${id}`, { metodo: "PATCH", cuerpo: d });
 export const borrarServicio = (id: string) => solicitarSinContenido(`/servicios/${id}`, { metodo: "DELETE" });
 
 export const listarProfesionales = () => solicitar<Profesional[]>(`/profesionales?incluir_inactivos=true&${LIMITE}`);
-export const crearProfesional = (d: DatosProfesional) =>
-  solicitar<Profesional>("/profesionales", { metodo: "POST", cuerpo: d });
+export const crearProfesional = (d: DatosProfesional) => crearConClave<Profesional>("/profesionales", d);
 export const modificarProfesional = (id: string, d: Esquemas["ProfesionalParche"]) =>
   solicitar<Profesional>(`/profesionales/${id}`, { metodo: "PATCH", cuerpo: d });
 export const borrarProfesional = (id: string) => solicitarSinContenido(`/profesionales/${id}`, { metodo: "DELETE" });

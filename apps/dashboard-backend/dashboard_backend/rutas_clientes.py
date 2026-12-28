@@ -35,7 +35,7 @@ from turnos_observabilidad import contexto_log, log_evento_obligatorio
 from turnos_telefonos import TelefonoInvalido
 
 from dashboard_backend import clientes as c
-from dashboard_backend import eventos
+from dashboard_backend import eventos, idempotencia
 from dashboard_backend import gestion_clientes as g
 from dashboard_backend.dependencias import (
     ACTOR_TYPE,
@@ -48,6 +48,8 @@ from dashboard_backend.dependencias import (
 )
 from dashboard_backend.errores_db import traducir_errores_db
 from dashboard_backend.esquemas_clientes import AltaCliente, EdicionCliente, UnionClientes
+from dashboard_backend.idempotencia_http import ClaveIdempotencia
+from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.reautenticacion import reautenticar_accion_irreversible
 from dashboard_backend.respuestas_clientes import (
     AnonimizacionOut,
@@ -136,17 +138,25 @@ async def detalle(cliente_id: uuid.UUID, tx: Ver) -> Any:
 
 
 @router.post("", status_code=201, response_model=ClienteOut)
-async def alta(datos: AltaCliente, tx: Gestionar) -> Any:
+async def alta(datos: AltaCliente, tx: Gestionar, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            return await g.crear(
-                tx.conn,
-                tx.sesion.tenant_id,
-                datos.phone,
-                datos.name,
-                datos.extra_data,
-                set(datos.model_fields_set),
-                datos.email,
+            return await ejecutar_idempotente(
+                tx,
+                clave,
+                idempotencia.OPERACION_CLIENTE,
+                datos.model_dump(mode="json", exclude_unset=True),
+                lambda: g.crear(
+                    tx.conn,
+                    tx.sesion.tenant_id,
+                    datos.phone,
+                    datos.name,
+                    datos.extra_data,
+                    set(datos.model_fields_set),
+                    datos.email,
+                ),
+                modelo=ClienteOut,
+                estado_http=201,
             )
     except _ERRORES as e:
         raise _traducir(e) from None
