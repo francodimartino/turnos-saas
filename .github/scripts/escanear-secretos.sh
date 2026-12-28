@@ -36,6 +36,9 @@ PATRONES=(
     "DSN de Sentry|https?://[0-9a-f]{32}(:[0-9a-f]{32})?@[A-Za-z0-9.-]*sentry[A-Za-z0-9.-]*"
     "secret key de Supabase (sb_secret)|sb_secret_[A-Za-z0-9_-]{10,}"
     "access token de Supabase (sbp)|sbp_[0-9a-f]{20,}"
+    "API key de Resend|re_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}"
+    "clave privada de age|AGE-SECRET-KEY-1[0-9A-Z]{50,}"
+    "secret key de Turnstile|0x4AAAAAAA[A-Za-z0-9_-]{20,}"
 )
 
 # Valores locales o de ejemplo conocidos que NO son secretos: si TODA coincidencia de un
