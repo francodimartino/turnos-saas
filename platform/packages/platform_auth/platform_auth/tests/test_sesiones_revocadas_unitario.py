@@ -36,7 +36,13 @@ def verificador(clave):
 
 
 def _token(clave, **extra):
-    claims = {"sub": str(uuid.uuid4()), "aud": AUD, "exp": int(time.time()) + 300, "session_id": str(uuid.uuid4())}
+    claims = {
+        "sub": str(uuid.uuid4()),
+        "aud": AUD,
+        "role": "authenticated",
+        "exp": int(time.time()) + 300,
+        "session_id": str(uuid.uuid4()),
+    }
     claims.update(extra)
     return jwt.encode({k: v for k, v in claims.items() if v is not ...}, clave, algorithm="ES256")
 

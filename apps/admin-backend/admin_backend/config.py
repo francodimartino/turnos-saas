@@ -36,6 +36,9 @@ Variables:
   REAUTENTICACION_TOTP_SEG antigüedad máxima, en segundos, del último código TOTP verificado para las acciones
                            críticas del panel (defecto 300; de 30 a 1800). Pasada la ventana responden 403
                            `reautenticacion_requerida` hasta volver a verificar un código en `/auth/mfa/verificar`.
+  RESEND_API_KEY / EMAIL_REMITENTE
+                           clave de Resend y remitente de los avisos por email de alta y baja de un factor (defensa de
+                           seguridad). Obligatorias en producción; fuera de ella, las dos juntas o ninguna.
   TURNSTILE_SECRET_KEY     secret de Cloudflare Turnstile. Obligatoria en producción (sin ella no arranca); fuera de
                            producción, vacía = captcha apagado. Con valor, el login exige `turnstile_token` válido
                            y en producción también que el hostname sea el de `ADMIN_ORIGIN`.
@@ -59,6 +62,7 @@ from turnos_config import (
     encabezado_ip,
     entero,
     entero_o_none,
+    es_produccion,
     exigir_tls_en_dsn,
     obligatoria,
     remitente_email,
@@ -170,8 +174,12 @@ class Config:
 
 
 def _config_email(entorno: Mapping[str, str]) -> ConfigEmail | None:
-    """El cliente de email de los avisos: opcional, pero a medias no arranca (la clave sola o el remitente solo)."""
-    if not texto_opcional(entorno, "RESEND_API_KEY") and not texto_opcional(entorno, "EMAIL_REMITENTE"):
+    """El cliente de email de los avisos de seguridad (alta y baja de un factor). En producción las dos variables son
+    obligatorias: es una defensa, y sin ella un factor agregado o quitado no se entera nadie. En desarrollo pueden
+    faltar las dos juntas, pero no una sola."""
+    if not es_produccion(entorno) and not texto_opcional(entorno, "RESEND_API_KEY"):
+        if texto_opcional(entorno, "EMAIL_REMITENTE"):
+            raise ConfigInvalida("EMAIL_REMITENTE necesita también RESEND_API_KEY")
         return None
     return ConfigEmail(
         api_key=obligatoria(entorno, "RESEND_API_KEY"),

@@ -483,6 +483,24 @@ async def test_si_supabase_rechaza_la_contrasena_tras_el_canje_tambien_se_puede_
     assert [c.url.path for c in sb.llamadas].count("/auth/v1/verify") == 1
 
 
+@pytest.mark.parametrize("falla", ["500", "429", "red"])
+async def test_si_el_pedido_de_la_contrasena_falla_tras_el_canje_el_enlace_no_se_gasta(falla):
+    app, sb, _ = app_de_prueba()
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(tenant_id=TENANT)))
+    if falla == "red":
+        sb.fallar_red("PUT", "/auth/v1/user")
+    else:
+        sb.responder("PUT", "/auth/v1/user", int(falla), {"msg": "x"})
+    cliente = http(app)
+    cuerpo = {"token_hash": f"enlace-{falla}", "password": "un mate amargo al atardecer"}
+    primero = await cliente.post("/auth/invitacion/aceptar", json=cuerpo, headers=ORIGEN_H)
+    assert primero.status_code in (429, 502, 503)
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": "u"})
+    segundo = await cliente.post("/auth/invitacion/aceptar", json=cuerpo, headers=ORIGEN_H)
+    assert segundo.status_code == 200, segundo.text
+    assert [c.url.path for c in sb.llamadas].count("/auth/v1/verify") == 1
+
+
 async def test_un_enlace_distinto_o_ya_aceptado_no_reutiliza_el_canje_anterior():
     app, sb, _ = app_de_prueba()
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(tenant_id=TENANT)))

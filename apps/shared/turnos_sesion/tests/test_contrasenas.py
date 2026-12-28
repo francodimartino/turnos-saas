@@ -62,6 +62,17 @@ def test_el_borde_del_largo_maximo_cuenta_caracteres():
         "Contraseña2019!",
         "Password9999",
         "Qwerty-8472615",
+        "passwordpassword",
+        "contraseñacontraseña",
+        "qwertyqwerty",
+        "iloveyouiloveyou",
+        "Password-Password-Password",
+        "1234567890123456",
+        "123456789123",
+        "9876543210987654",
+        "qwertyuiopasdfghjkl",
+        "qweasdzxc123",
+        "abcdefghijklmnop",
         "aaaaaaaaaaaaaaaa",
         "abababababababab",
     ],
@@ -84,3 +95,14 @@ def test_una_cola_numerica_o_de_simbolos_no_salva_a_una_comun_pero_una_frase_con
     assert not cumple_la_politica("password" + "7" * 6)
     assert cumple_la_politica("un mate amargo 2026")
     assert cumple_la_politica("1357246800129")  # solo números: no queda nada contra qué comparar
+
+
+def test_repetir_una_palabra_comun_no_la_vuelve_buena_pero_dos_palabras_distintas_si_valen():
+    assert not cumple_la_politica("password" * 3)
+    assert cumple_la_politica("mate amargo con sol")
+    assert cumple_la_politica("sol luna mar estrella")
+
+
+def test_una_frase_con_algun_tramo_de_teclado_o_numeros_pero_con_mas_cosas_vale():
+    assert cumple_la_politica("abc mi perro come pan 123")
+    assert cumple_la_politica("el qwerty de mi abuela 2026")

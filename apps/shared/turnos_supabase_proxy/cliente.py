@@ -360,20 +360,22 @@ class ClienteSupabaseAuth:
                 raise AuthNoDisponible()
             canje = (_sesion(r), _email_del_usuario(r))
         tokens, email = canje
+        # Desde acá el enlace ya se gastó: la sesión del canje queda guardada hasta que la contraseña se defina bien,
+        # así que ni un rechazo ni una caída de red, un 5xx o un 429 obligan a pedir otra invitación.
+        self._guardar_canje(clave, canje)
         if validar_contrasena is not None and not validar_contrasena(email):
-            self._guardar_canje(clave, canje)
             raise ContrasenaDebil()
         r = await self._llamar(
             "PUT", "/user", json={"password": para_gotrue(password)}, access_token=tokens.access_token
         )
         if r.status_code == 422 or (r.status_code == 400 and re.search("password", _codigo_error(r))):
-            self._guardar_canje(clave, canje)
             raise ContrasenaDebil()
-        self._canjes.pop(clave, None)
         if r.status_code in (400, 401, 403):
+            self._canjes.pop(clave, None)  # la sesión del canje ya no sirve
             raise InvitacionInvalida()
         if r.status_code != 200:
             raise AuthNoDisponible()
+        self._canjes.pop(clave, None)
         return tokens
 
     def _canje_pendiente(self, clave: str) -> tuple[TokensSesion, str | None] | None:

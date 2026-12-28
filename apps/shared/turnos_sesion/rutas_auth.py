@@ -4,8 +4,8 @@ Ningún endpoint toma `tenant_id`, `is_owner` ni `aal` del body: los modelos sol
 resto se ignora) y la identidad sale del token que emitió Supabase, verificado con `platform_auth`.
 
   POST /auth/login           email + password -> cookies de sesión; indica el siguiente paso (MFA)
-  POST /auth/mfa/enrolar     alta de un factor TOTP (sesión aal1; si ya hay un factor verificado exige aal2,
-                             403 `mfa_ya_configurada`)
+  POST /auth/mfa/enrolar     alta de un factor TOTP (sesión aal1; si ya hay un factor verificado exige aal2
+                             con un TOTP reciente, 403 `reautenticacion_requerida`; avisa por email)
   POST /auth/mfa/verificar   código TOTP -> sesión aal2 (reemplaza las cookies)
   POST /auth/refrescar       renueva las cookies con el refresh token
   POST /auth/logout          cierra la sesión y borra las cookies

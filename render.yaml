@@ -138,9 +138,9 @@ services:
         sync: false
       - key: SESION_ACTIVIDAD_CLAVE # al azar, mínimo 32 caracteres; distinta en cada servicio (docs/deploy.md)
         sync: false
-      - key: RESEND_API_KEY # aviso al owner cuando se le quita su factor (opcional: sin ella el reset se hace igual)
+      - key: RESEND_API_KEY # avisos de alta y baja de un factor (obligatoria en producción)
         sync: false
-      - key: EMAIL_REMITENTE # dirección @agendemos.ar verificada en Resend; va junto con RESEND_API_KEY
+      - key: EMAIL_REMITENTE # dirección @agendemos.ar verificada en Resend (obligatoria en producción)
         sync: false
       - key: COOKIE_SECURE
         value: "true"

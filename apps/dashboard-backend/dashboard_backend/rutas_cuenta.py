@@ -1,9 +1,11 @@
 """Endpoints de la propia cuenta del panel (ARCHITECTURE.md §3.1.5, §3.6).
 
   POST /cuenta/contrasena   cambia la contraseña de quien tiene la sesión. Exige la contraseña actual y una nueva que
-                            cumpla la política (12 caracteres o más, con minúsculas, mayúsculas, dígitos y símbolos) y
-                            sea distinta de la actual. El owner además necesita un código TOTP reciente (403
-                            `reautenticacion_requerida`); el staff sin segundo factor confirma solo con la contraseña
+                            cumpla la política (12 caracteres o más, sin reglas de composición; se rechazan las
+                            comunes, las repetidas, las secuencias triviales y las que contienen el email o el nombre
+                            del negocio) y sea distinta de la actual. Avisa por email a la persona. El owner además
+                            necesita un código TOTP reciente (403 `reautenticacion_requerida`);
+                            el staff sin segundo factor confirma solo con la contraseña
                             actual, con el mismo tope de intentos fallidos que el login. Al terminar se cierran las
                             demás sesiones de la persona: la de este navegador sigue abierta.
 
