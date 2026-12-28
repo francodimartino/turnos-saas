@@ -13,10 +13,14 @@ palabra `headers` o `cabeceras` tiene que ser una de estas formas, y cualquier o
 - lecturas `headers.get(...)` y `headers.has(...)`, y el tipo `cabeceras?: ...`, que no arman nada.
 También falla `new Headers(...)`.
 
-Excepción declarada (`TOLERADOS`): en `apps/web-frontend/src/api/cliente.ts`, `cabeceras` es el parámetro que reciben
-todos los llamadores, y cada llamador se lee en su propio archivo con `cabeceras: { ... }`. Ahí se admiten solo las
-formas que existen hoy: la desestructuración del parámetro (`{ ..., cabeceras, ... }: Tipo`), la comparación
-`cabeceras === undefined` y el spread `...cabeceras`.
+Excepción declarada (`TOLERADOS`): en `apps/web-frontend/src/api/cliente.ts` y en
+`apps/dashboard-frontend/src/api/cliente.ts`, `cabeceras` es el parámetro que reciben todos los llamadores, y cada
+llamador se lee en su propio archivo con `cabeceras: { ... }`. Cada archivo admite solo las formas que se le declaran,
+que son las que existen hoy:
+- web: la desestructuración del parámetro (`{ ..., cabeceras, ... }: Tipo`), la comparación `cabeceras === undefined`
+  y el spread `...cabeceras`;
+- dashboard: lo mismo, más el parámetro tipado (`cabeceras: Readonly<Record<string, string>> = {}`), `cabeceras` como
+  último argumento de una llamada y `cond ? cabeceras : {...}`.
 
 Lo que no ve: cabeceras armadas con un nombre que no sea `headers` ni `cabeceras`, o fuera de `src/` (por ejemplo, el
 valor de una clave que sea a su vez un objeto de cabeceras con otro nombre), y el contenido de los valores
@@ -44,7 +48,14 @@ LLAMADA = re.compile(r"\s*\.\s*(?:set|append)\s*\(\s*([\"'])([^\"']+)\1")
 ASIGNACION_CORCHETES = re.compile(r"\s*\[\s*([\"'])([^\"']+)\1\s*\]\s*=(?!=)")
 CLAVE = re.compile(r"(?:([\"'])([^\"']+)\1|([A-Za-z_$][\w$]*))\s*:")
 # Usos de `cabeceras` que el extractor deja pasar sin leer, por archivo (ver el docstring del módulo).
-TOLERADOS = {"apps/web-frontend/src/api/cliente.ts": frozenset({"cabeceras"})}
+# Cada excepción es `nombre:forma`; las formas están descritas en el docstring del módulo.
+FORMAS_DE_LA_WEB = frozenset({"cabeceras:desestructuracion", "cabeceras:comparacion", "cabeceras:spread"})
+FORMAS_DEL_DASHBOARD = FORMAS_DE_LA_WEB | {"cabeceras:tipo", "cabeceras:argumento", "cabeceras:rama"}
+TOLERADOS = {
+    "apps/web-frontend/src/api/cliente.ts": FORMAS_DE_LA_WEB,
+    "apps/dashboard-frontend/src/api/cliente.ts": FORMAS_DEL_DASHBOARD,
+}
+TIPO_DEL_PARAMETRO = re.compile(r"\s*\??:\s*Readonly<Record<string,\s*string>>(?:\s*=\s*\{\})?")
 CIERRES = {"(": ")", "[": "]", "{": "}"}
 
 
@@ -124,7 +135,7 @@ def nombres_de_expresion(valor: str, origen: str, tolerados: frozenset[str]) -> 
     valor = re.sub(r"`[^`]*`", '""', valor.strip())  # el `${x}` de una plantilla no es una clave
     if (ramas := ramas_de_condicional(valor)) is not None:
         return nombres_de_expresion(ramas[0], origen, tolerados) | nombres_de_expresion(ramas[1], origen, tolerados)
-    if valor == "undefined":
+    if valor == "undefined" or f"{valor}:rama" in tolerados:
         return set()
     if envuelto_en(valor, "(", ")"):
         return nombres_de_expresion(valor[1:-1], origen, tolerados)
@@ -136,7 +147,7 @@ def nombres_de_expresion(valor: str, origen: str, tolerados: frozenset[str]) -> 
             continue
         if miembro.startswith("..."):
             operando = miembro[3:].strip()
-            if operando in tolerados:
+            if f"{operando}:spread" in tolerados:
                 continue
             if not (envuelto_en(operando, "(", ")") or envuelto_en(operando, "{", "}")):
                 raise FormaDesconocida(f"{origen}: `{miembro}` expande algo que no es un objeto literal")
@@ -151,15 +162,21 @@ def nombres_de_expresion(valor: str, origen: str, tolerados: frozenset[str]) -> 
 def uso_tolerado(codigo: str, uso: re.Match[str], tolerados: frozenset[str]) -> bool:
     """Las únicas apariciones que hoy existen del nombre tolerado (ver `TOLERADOS`)."""
     nombre = uso.group(1)
-    if nombre not in tolerados:
-        return False
     antes, despues = codigo[: uso.start()], codigo[uso.end() :]
-    if re.search(r"\.\.\.\s*$", antes):  # `...cabeceras`
+
+    def permitido(forma: str) -> bool:
+        return f"{nombre}:{forma}" in tolerados
+
+    if permitido("spread") and re.search(r"\.\.\.\s*$", antes):  # `...cabeceras`
         return True
-    if re.match(r"\s*(?:===|!==)\s*undefined\b", despues):  # `cabeceras === undefined`
+    if permitido("comparacion") and re.match(r"\s*(?:===|!==)\s*undefined\b", despues):
         return True
-    if re.search(r"[{,]\s*$", antes) and re.match(r"\s*[,}]", despues):  # `{ ..., cabeceras, ... }: Tipo`
-        apertura = antes.rindex("{")
+    if permitido("argumento") and re.search(r"[(,]\s*$", antes) and re.match(r"\s*\)", despues):
+        return True  # `enviar(..., cabeceras)`
+    if permitido("rama") and re.search(r"\?\s*$", antes) and re.match(r"\s*:", despues):
+        return True  # `cond ? cabeceras : {...}`
+    if permitido("desestructuracion") and re.search(r"[{,]\s*$", antes) and re.match(r"\s*[,}]", despues):
+        apertura = antes.rindex("{")  # `{ ..., cabeceras, ... }: Tipo`
         for i, c, profundidad in recorrer(codigo[apertura:]):
             if c == "}" and profundidad == 0:
                 return re.match(r"\s*:\s*[A-Z]", codigo[apertura + i + 1 :]) is not None
@@ -175,6 +192,8 @@ def cabeceras_de(codigo: str, origen: str = "<código>", tolerados: frozenset[st
     for uso in USO.finditer(codigo):
         resto = codigo[uso.end() :]
         if LECTURA.match(resto) or re.match(r"\s*\?\s*:", resto):  # `.get(...)` lee; `cabeceras?:` es un tipo
+            continue
+        if f"{uso.group(1)}:tipo" in tolerados and TIPO_DEL_PARAMETRO.match(resto):  # `cabeceras: Readonly<...> = {}`
             continue
         if (llamada := LLAMADA.match(resto)) or (llamada := ASIGNACION_CORCHETES.match(resto)):
             nombres.add(llamada.group(2).lower())
@@ -291,15 +310,15 @@ def test_la_excepcion_declarada_solo_cubre_el_nombre_tolerado():
         "headers: a === undefined && cabeceras === undefined ? undefined"
         ' : { ...(a ? {} : { "X-A": "1" }), ...cabeceras }'
     )
-    assert cabeceras_de(cliente, tolerados=frozenset({"cabeceras"})) == {"x-a"}
+    assert cabeceras_de(cliente, tolerados=FORMAS_DE_LA_WEB) == {"x-a"}
     with pytest.raises(FormaDesconocida):
         cabeceras_de(cliente)
     with pytest.raises(FormaDesconocida):
-        cabeceras_de("fetch(u, { headers })", tolerados=frozenset({"cabeceras"}))
+        cabeceras_de("fetch(u, { headers })", tolerados=FORMAS_DE_LA_WEB)
     with pytest.raises(FormaDesconocida):
-        cabeceras_de("headers: { ...extra }", tolerados=frozenset({"cabeceras"}))
+        cabeceras_de("headers: { ...extra }", tolerados=FORMAS_DE_LA_WEB)
     with pytest.raises(FormaDesconocida):
-        cabeceras_de("headers: { ...extra, ...cabeceras }", tolerados=frozenset({"cabeceras"}))
+        cabeceras_de("headers: { ...extra, ...cabeceras }", tolerados=FORMAS_DE_LA_WEB)
 
 
 CLIENTE_DE_LA_WEB = (
@@ -314,13 +333,47 @@ CLIENTE_DE_LA_WEB = (
 
 
 def test_la_excepcion_de_cliente_ts_cubre_solo_las_formas_que_existen_hoy():
-    tolerados = frozenset({"cabeceras"})
+    tolerados = FORMAS_DE_LA_WEB
     assert cabeceras_de(CLIENTE_DE_LA_WEB, tolerados=tolerados) == {"content-type"}
     for agregado in (
         'cabeceras = { ...cabeceras, "X-Nueva": "1" };',
         'const otras = { ...cabeceras, "X-Nueva": "1" }; fetch(u, { cabeceras });',
         "solicitar(ruta, { metodo, cabeceras });",
         "usar(cabeceras);",
+        "const h = cond ? cabeceras : otra;",
     ):
         with pytest.raises(FormaDesconocida):
             cabeceras_de(CLIENTE_DE_LA_WEB + agregado, tolerados=tolerados)
+
+
+CLIENTE_DEL_DASHBOARD = (
+    "async function enviar(ruta: string, cuerpo: unknown, cabeceras: Readonly<Record<string, string>> = {}) {\n"
+    "  return fetch(url, {\n"
+    '    headers: cuerpo === undefined ? cabeceras : { ...cabeceras, "Content-Type": "application/json" },\n'
+    "  });\n"
+    "}\n"
+    "async function ejecutar(ruta: string, cuerpo: unknown, cabeceras?: Readonly<Record<string, string>>) {\n"
+    "  return await enviar(ruta, cuerpo, cabeceras);\n"
+    "}\n"
+    "export async function solicitar(ruta: string, { cuerpo, cabeceras }: Opciones = {}) {\n"
+    "  return await ejecutar(ruta, cuerpo, cabeceras);\n"
+    "}\n"
+)
+
+
+def test_la_excepcion_del_cliente_del_dashboard_cubre_solo_las_formas_que_existen_hoy():
+    tolerados = FORMAS_DEL_DASHBOARD
+    assert cabeceras_de(CLIENTE_DEL_DASHBOARD, tolerados=tolerados) == {"content-type"}
+    for agregado in (
+        'cabeceras = { ...cabeceras, "X-Nueva": "1" };',
+        "fetch(u, { cabeceras });",
+        'fetch(u, { headers: cond ? extra : { "X-Ok": "1" } });',
+        "const h = cabeceras;",
+    ):
+        with pytest.raises(FormaDesconocida):
+            cabeceras_de(CLIENTE_DEL_DASHBOARD + agregado, tolerados=tolerados)
+
+
+def test_cada_archivo_solo_tiene_las_formas_que_se_le_declararon():
+    with pytest.raises(FormaDesconocida):
+        cabeceras_de(CLIENTE_DEL_DASHBOARD, tolerados=FORMAS_DE_LA_WEB)
