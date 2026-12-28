@@ -39,14 +39,20 @@ select throws_ok(  -- 8
   $$select public.cuenta_tiene_otro_negocio(null, '00000000-0000-0000-0000-0000000080a2')$$, '22004', null,
   'la cuenta es obligatoria');
 
--- con el rol real y el contexto de B, la RLS no deja ver la fila de A, pero la función sí
+-- con el rol real y el contexto de B, la RLS no deja ver la fila de A, pero la función sí. Las consultas corren con el
+-- rol real (que no puede usar las funciones de pgTAP): se guardan los resultados y se comprueban después de volver.
 set local role dashboard_service;
 select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000080a2', true);
-select is((select count(*) from public.tenant_users where auth_user_id = '00000000-0000-0000-0000-0000000080c1'),
-  0::bigint, 'dashboard_service con el contexto de B no ve las filas de A');  -- 9
-select is(public.cuenta_tiene_otro_negocio('00000000-0000-0000-0000-0000000080c1', '00000000-0000-0000-0000-0000000080a2'),
-  true, 'dashboard_service igual obtiene la respuesta (definer con capacidad)');  -- 10
+select set_config('test.filas_visibles',
+         (select count(*) from public.tenant_users where auth_user_id = '00000000-0000-0000-0000-0000000080c1')::text, true),
+       set_config('test.respuesta',
+         public.cuenta_tiene_otro_negocio('00000000-0000-0000-0000-0000000080c1',
+                                          '00000000-0000-0000-0000-0000000080a2')::text, true);
 reset role;
+select is(current_setting('test.filas_visibles'), '0',
+  'dashboard_service con el contexto de B no ve las filas de A');  -- 9
+select is(current_setting('test.respuesta'), 'true',
+  'dashboard_service igual obtiene la respuesta (definer con capacidad)');  -- 10
 select is(
   (select count(*) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()),
   2::bigint, 'toma un lock de transacción por cada cuenta consultada (dos cuentas distintas)');  -- 11
