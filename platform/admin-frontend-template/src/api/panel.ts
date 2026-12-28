@@ -137,7 +137,7 @@ export function cargarTelegram(id: string, secret: string): Promise<ResultadoInt
   return solicitar(`/tenants/${id}/integraciones/telegram_bot`, { metodo: "PUT", cuerpo: { secret } });
 }
 
-// --- Impersonación: solo GET (ARCHITECTURE.md §2.11.4). No hay ninguna función de escritura acá a propósito. ---
+// --- Impersonación (ARCHITECTURE.md §2.11.4): solo lectura de los datos, pero cada vista deja audit_log, así que se pide por POST (nunca GET). ---
 
 export type Turno = Esquemas["BookingResumenOut"];
 export type Cliente = Esquemas["ClienteOut"];
@@ -154,23 +154,23 @@ function consultaConMotivo(motivo: string, extra: Record<string, string> = {}): 
 }
 
 export function impersonarBookings(id: string, desde: string, hasta: string, motivo: string): Promise<Turno[]> {
-  return solicitar(`/tenants/${id}/impersonar/bookings?${consultaConMotivo(motivo, { desde, hasta })}`);
+  return solicitar(`/tenants/${id}/impersonar/bookings?${consultaConMotivo(motivo, { desde, hasta })}`, { metodo: "POST" });
 }
 
 export function impersonarClientes(id: string, motivo: string): Promise<Cliente[]> {
-  return solicitar(`/tenants/${id}/impersonar/clientes?${consultaConMotivo(motivo)}`);
+  return solicitar(`/tenants/${id}/impersonar/clientes?${consultaConMotivo(motivo)}`, { metodo: "POST" });
 }
 
 export function impersonarServicios(id: string, motivo: string): Promise<Servicio[]> {
-  return solicitar(`/tenants/${id}/impersonar/servicios?${consultaConMotivo(motivo)}`);
+  return solicitar(`/tenants/${id}/impersonar/servicios?${consultaConMotivo(motivo)}`, { metodo: "POST" });
 }
 
 export function impersonarProfesionales(id: string, motivo: string): Promise<Profesional[]> {
-  return solicitar(`/tenants/${id}/impersonar/profesionales?${consultaConMotivo(motivo)}`);
+  return solicitar(`/tenants/${id}/impersonar/profesionales?${consultaConMotivo(motivo)}`, { metodo: "POST" });
 }
 
 export function impersonarPacks(id: string, motivo: string): Promise<Pack[]> {
-  return solicitar(`/tenants/${id}/impersonar/packs?${consultaConMotivo(motivo)}`);
+  return solicitar(`/tenants/${id}/impersonar/packs?${consultaConMotivo(motivo)}`, { metodo: "POST" });
 }
 
 export type VerificacionCadena = Esquemas["CadenaAuditOut"];

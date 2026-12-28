@@ -91,7 +91,11 @@ confirma la identidad:
 - **Owner** (y cualquier sesión `aal2`): un código TOTP verificado hace poco (`REAUTENTICACION_TOTP_SEG`, 300 por
   defecto; el borde es inclusivo). Sin él, 403 `reautenticacion_requerida` sin tocar nada: se vuelve a verificar un
   código en `POST /auth/mfa/verificar` y se repite. Lo exige la dependencia `reautenticar`.
-- **Staff sin segundo factor**: no tiene TOTP, así que confirma con su contraseña actual (`confirmar_contrasena_actual`).
+  La misma ventana la piden las acciones de escalada: invitar, cambiar permisos, dar o quitar owner, desactivar a un
+  owner y anonimizar a un cliente (invitar, permisos y owners con la dependencia `totp_reciente`, que decide con el token; desactivar a un owner dentro de
+  su transacción). Anonimizar a un cliente, si quien lo pide no tiene segundo factor, exige su contraseña actual en el
+  cuerpo (`reautenticar_accion_irreversible`).
+- **Staff `aal1` sin ningún factor verificado**: no tiene TOTP, así que confirma con su contraseña actual (`confirmar_contrasena_actual`). Si tiene un factor verificado (aal1 no prueba lo contrario) o no se puede consultar, se le exige el código TOTP reciente (403 `reautenticacion_requerida`).
   Se comprueba contra Supabase Auth con un login de prueba que se cierra enseguida. Los fallos cuentan contra el mismo
   tope que el login por email (`LOGIN_LIMITE_EMAIL` en `LOGIN_VENTANA_SEG`, por persona): agotado, 429
   `demasiados_intentos`; una contraseña incorrecta es 400 `contrasena_actual_incorrecta` (no 401: el panel lo tomaría
@@ -161,7 +165,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
   (`<tenant_id>/logo-<id>.<ext>`), así que ninguna operación borra lo que otra guardó; tras el COMMIT se borra el
   objeto reemplazado y lo viejo que no sea el `logo_ruta` vigente (con una gracia de 5 minutos). `DELETE` quita primero
   la clave y después borra el objeto: la ruta nunca apunta a algo inexistente y un fallo deja a lo sumo un huérfano en
-  el log. Tipo inválido: 422 `logo_tipo_invalido`; más de 1 MB: 413; Storage caído, sin respuesta o sin configurar: 503
+  el log. Tipo inválido: 422 `logo_tipo_invalido`; imagen corrupta, con datos después de su fin o de más de 4096 x 4096 px: 422 `logo_invalido` (lo que se guarda es una copia re-codificada, sin EXIF ni ubicación); más de 1 MB: 413; Storage caído, sin respuesta o sin configurar: 503
   `almacenamiento_no_disponible` (la base no cambia).
   `PATCH /local/apariencia` guarda `color_principal`, `color_secundario` (`#RRGGBB`) y `cancelacion_plazo_horas`
   (0-720); un valor inválido es 422 `apariencia_invalida` sin repetir lo recibido. El cliente de Storage se crea al

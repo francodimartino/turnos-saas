@@ -19,6 +19,8 @@ RAIZ = Path(__file__).resolve().parent.parent
 CODIGO_CITADO = re.compile(
     r"(?:\b[45]\d\d\s+`|`[45]\d\d\s+)([a-z][a-z0-9_]*)`((?:\s*(?:/|,|o|y)\s*`[a-z][a-z0-9_]*`)*)"
 )
+# Las tablas de errores: "| 422 | `parametros_invalidos`, `otro` | cuándo |".
+CODIGO_EN_TABLA = re.compile(r"^\|\s*[45]\d\d\s*\|\s*((?:`[a-z][a-z0-9_]*`(?:\s*[,/]\s*)?)+)\s*\|", re.M)
 # Una enumeración de eventos de seguridad: lo que va entre paréntesis después de `TipoEvento`:.
 EVENTOS_DEL_CATALOGO = re.compile(r"`TipoEvento`:\s*([^)]*)\)")
 TOKEN = re.compile(r"`([a-z][a-z0-9_]*)`")
@@ -76,6 +78,9 @@ def _codigos_citados() -> dict[str, list[str]]:
         texto = (RAIZ / ruta).read_text(encoding="utf-8")
         for codigo, resto in CODIGO_CITADO.findall(texto):
             for nombre in [codigo, *TOKEN.findall(resto)]:
+                citados.setdefault(nombre, []).append(ruta)
+        for celda in CODIGO_EN_TABLA.findall(texto):
+            for nombre in TOKEN.findall(celda):
                 citados.setdefault(nombre, []).append(ruta)
     return citados
 
@@ -205,3 +210,16 @@ def test_el_aviso_del_bot_no_se_dice_repetido_por_telegram_con_email_verificado(
     assert "Solo puede llegar dos veces por Telegram un aviso de origen `bot` a una ficha sin email verificado" in texto
     migracion = (RAIZ / "supabase/migrations/20260103004930_origen_del_aviso.sql").read_text(encoding="utf-8")
     assert "o.origen = 'bot' and cc.canal = 'telegram'" in migracion
+
+
+def test_las_tablas_de_errores_se_leen_y_un_codigo_inventado_se_detecta():
+    tabla = (
+        "| 422 | `parametros_invalidos` | x |\n"
+        "| 409 | `horario_ocupado`, `codigo_de_tabla_inventado` | y |\n"
+        "| 200 | `ok_no_error` | z |\n"
+    )
+    nombres = [n for celda in CODIGO_EN_TABLA.findall(tabla) for n in TOKEN.findall(celda)]
+    assert nombres == ["parametros_invalidos", "horario_ocupado", "codigo_de_tabla_inventado"]
+    assert [n for n in nombres if not _existe_como_literal(n)] == ["codigo_de_tabla_inventado"]
+    assert "parametros_invalidos" in _codigos_citados()
+    assert "apps/web-backend/README.md" in _codigos_citados()["parametros_invalidos"]
