@@ -66,6 +66,12 @@ class InvitacionInvalida(ErrorSupabaseAuth):
     mensaje = "La invitación es inválida o venció"
 
 
+class EnlaceDeRecuperacionInvalido(ErrorSupabaseAuth):
+    status_http = 400
+    codigo = "enlace_invalido"
+    mensaje = "El enlace para recuperar la contraseña venció o ya se usó. Pedí uno nuevo."
+
+
 class ContrasenaDebil(ErrorSupabaseAuth):
     status_http = 422
     codigo = "contrasena_debil"
@@ -253,6 +259,23 @@ class ClienteSupabaseAuth:
         if "factors" in cuerpo and not isinstance(cuerpo["factors"], list):
             raise AuthNoDisponible()
         return _factores_totp_verificados(cuerpo)
+
+    async def pedir_recuperacion(self, email: str) -> None:
+        """Pide el email de recuperación de contraseña (`POST /recover`). Supabase responde igual exista o no la
+        cuenta."""
+        r = await self._llamar("POST", "/recover", json={"email": email})
+        if r.status_code != 200:
+            raise SolicitudRechazada()
+
+    async def canjear_recuperacion(self, token_hash: str) -> TokensSesion:
+        """Canjea el `token_hash` del email de recuperación por una sesión. Supabase lo consume acá: es de un solo uso
+        y vence."""
+        r = await self._llamar("POST", "/verify", json={"type": "recovery", "token_hash": token_hash})
+        if 400 <= r.status_code < 500:
+            raise EnlaceDeRecuperacionInvalido()
+        if r.status_code != 200:
+            raise AuthNoDisponible()
+        return _sesion(r)
 
     async def enrolar_totp(self, access_token: str, nombre_visible: str) -> EnrolamientoTOTP:
         # GoTrue exige un friendly_name único por usuario: se agrega un sufijo al azar.
