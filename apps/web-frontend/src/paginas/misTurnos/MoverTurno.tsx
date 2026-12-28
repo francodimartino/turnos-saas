@@ -15,6 +15,8 @@ interface Props {
   ocupado: boolean;
   /** Error del último intento de mover (se muestra arriba del botón). */
   mensaje: string | null;
+  /** El último intento de mover falló de una forma que no se arregla con otro horario: solo queda el mensaje y cerrar. */
+  sinSalida: boolean;
   onConfirmar: () => void;
   onCerrar: () => void;
   /** La sesión venció al pedir los horarios. */
@@ -27,7 +29,7 @@ interface Props {
  * Elegir el nuevo día y hora de un turno: los horarios salen del endpoint del turno (servicio y profesional son los del
  * turno y el propio turno no cuenta como ocupado); el selector es el mismo de la página del negocio.
  */
-export function MoverTurno({ slug, turno, zona, elegido, onElegir, ocupado, mensaje, onConfirmar, onCerrar, onSesionVencida, onActualizar }: Props) {
+export function MoverTurno({ slug, turno, zona, elegido, onElegir, ocupado, mensaje, sinSalida, onConfirmar, onCerrar, onSesionVencida, onActualizar }: Props) {
   const fuentes = useMemo(
     () => [{ id: turno.id, nombre: "los horarios del turno", consultar: (rango: { desde: string; hasta: string }, senal: AbortSignal) => verHuecosDeTurno(slug, turno.id, rango, senal) }],
     [slug, turno.id],
@@ -46,13 +48,13 @@ export function MoverTurno({ slug, turno, zona, elegido, onElegir, ocupado, mens
       <h4>Elegí el nuevo día y hora</h4>
       {fallo?.tipo === "sesion" ? (
         <p className="panel-nota">Tu sesión venció…</p>
-      ) : fallo?.tipo === "fuera_de_plazo" || fallo?.tipo === "actualizar" ? (
+      ) : sinSalida || fallo?.tipo === "fuera_de_plazo" || fallo?.tipo === "actualizar" ? (
         <>
           <p role="alert" className="mensaje-error">
-            {fallo.mensaje}
+            {fallo !== null ? fallo.mensaje : mensaje}
           </p>
           <p className="acciones">
-            {fallo.tipo === "actualizar" && (
+            {fallo?.tipo === "actualizar" && (
               <button type="button" className="boton" onClick={() => onActualizar(fallo.mensaje)}>
                 Actualizar mis turnos
               </button>

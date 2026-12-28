@@ -195,3 +195,13 @@ def test_un_evento_inventado_en_una_lista_emite_se_detecta():
     lista = EMITE.findall("obligatoria). Emite: `login_ok`, `evento_inventado` y `fallo_integracion`. Las respuestas")
     assert TOKEN.findall(lista[0]) == ["login_ok", "evento_inventado", "fallo_integracion"]
     assert not _existe_como_literal("evento_inventado")
+
+
+def test_el_aviso_del_bot_no_se_dice_repetido_por_telegram_con_email_verificado():
+    """Con origen `bot` y un email verificado, `outbox_destinatarios` excluye el Telegram: la arquitectura no puede
+    decir que ese aviso llega dos veces; la repetición queda para la ficha sin email verificado."""
+    texto = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    assert "ese mensaje puede llegar dos veces" not in texto
+    assert "Solo puede llegar dos veces por Telegram un aviso de origen `bot` a una ficha sin email verificado" in texto
+    migracion = (RAIZ / "supabase/migrations/20260103004930_origen_del_aviso.sql").read_text(encoding="utf-8")
+    assert "o.origen = 'bot' and cc.canal = 'telegram'" in migracion
