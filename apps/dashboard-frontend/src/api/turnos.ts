@@ -1,4 +1,5 @@
 import { solicitar } from "./cliente";
+import { crearConClave } from "./idempotencia";
 
 import type { Esquemas } from "./tipos";
 
@@ -37,7 +38,7 @@ export async function listarCambiosPendientes(): Promise<Turno[]> {
 
 export type DatosTurno = Esquemas["AltaTurno"];
 
-export const crearTurno = (d: DatosTurno) => solicitar<ResultadoTurno>("/turnos", { metodo: "POST", cuerpo: d });
+export const crearTurno = (d: DatosTurno) => crearConClave<ResultadoTurno>("/turnos", d);
 export const aprobarTurno = (id: string) => solicitar<ResultadoTurno>(`/turnos/${id}/aprobar`, { metodo: "POST" });
 export const rechazarTurno = (id: string) => solicitar<ResultadoTurno>(`/turnos/${id}/rechazar`, { metodo: "POST" });
 export const cancelarTurno = (id: string) => solicitar<ResultadoTurno>(`/turnos/${id}/cancelar`, { metodo: "POST" });
@@ -57,7 +58,7 @@ export const listarPacks = async () => (await solicitar<Esquemas["ListaPacksOut"
 
 export type DatosPack = Esquemas["AltaPack"];
 
-export const asignarPack = (d: DatosPack) => solicitar<Pack>("/packs", { metodo: "POST", cuerpo: d });
+export const asignarPack = (d: DatosPack) => crearConClave<Pack>("/packs", d);
 
 export type PedidoCancelacionEnBloque = Esquemas["CancelacionEnBloque"];
 export type ResultadoCancelacionEnBloque = Esquemas["CancelacionEnBloqueOut"];
