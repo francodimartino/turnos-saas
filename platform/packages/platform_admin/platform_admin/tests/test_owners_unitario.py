@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from platform_admin import OwnerAdmin, TenantNoEncontrado, listar_owners
+from platform_admin import OwnerDelNegocio, TenantNoEncontrado, listar_owners
 from platform_admin.tests.falsos import ConexionFalsa, PoolFalso
 
 TENANT = uuid.uuid4()
@@ -24,8 +24,8 @@ async def test_devuelve_cada_owner_con_su_id_y_si_tiene_cuenta():
     ]
     res = await listar_owners(_pool(filas), TENANT, actor_id=ACTOR)
     assert res == [
-        OwnerAdmin(usuario_id=UNO, nombre="Ana Gomez", email="ana@correo.invalid", tiene_cuenta=True),
-        OwnerAdmin(usuario_id=OTRO, nombre=None, email="luis@correo.invalid", tiene_cuenta=False),
+        OwnerDelNegocio(usuario_id=UNO, nombre="Ana Gomez", email="ana@correo.invalid", tiene_cuenta=True),
+        OwnerDelNegocio(usuario_id=OTRO, nombre=None, email="luis@correo.invalid", tiene_cuenta=False),
     ]
 
 

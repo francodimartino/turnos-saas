@@ -92,7 +92,7 @@ class TenantAdmin:
 
 
 @dataclass(frozen=True)
-class OwnerAdmin:
+class OwnerDelNegocio:
     usuario_id: uuid.UUID  # `tenant_users.id`: es el `usuario_id` que acepta el reset del TOTP
     nombre: str | None
     email: str | None
@@ -404,7 +404,7 @@ async def obtener_tenant(pool: Any, tenant_id: Any, *, actor_id: Any = None) -> 
     return _tenant(fila)
 
 
-async def listar_owners(pool: Any, tenant_id: Any, *, actor_id: Any = None) -> list[OwnerAdmin]:
+async def listar_owners(pool: Any, tenant_id: Any, *, actor_id: Any = None) -> list[OwnerDelNegocio]:
     """Los owners del negocio (puede haber varios), del más antiguo al más nuevo. `TenantNoEncontrado` si no existe."""
     async with admin_tx(pool, actor_id) as conn:
         if await conn.fetchval("select 1 from public.tenants where id = $1", tenant_id) is None:
@@ -419,4 +419,4 @@ async def listar_owners(pool: Any, tenant_id: Any, *, actor_id: Any = None) -> l
             """,
             tenant_id,
         )
-    return [OwnerAdmin(**{campo: f[campo] for campo in OwnerAdmin.__dataclass_fields__}) for f in filas]
+    return [OwnerDelNegocio(**{campo: f[campo] for campo in OwnerDelNegocio.__dataclass_fields__}) for f in filas]

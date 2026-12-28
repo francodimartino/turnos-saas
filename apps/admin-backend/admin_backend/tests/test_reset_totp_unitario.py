@@ -57,8 +57,8 @@ async def test_lista_los_owners_del_negocio_con_su_id(monkeypatch):
     async def listar(pool, tenant_id, *, actor_id):
         assert tenant_id == TENANT
         return [
-            pa.OwnerAdmin(usuario_id=OWNER, nombre="Ana", email="ana@correo.invalid", tiene_cuenta=True),
-            pa.OwnerAdmin(usuario_id=TENANT, nombre=None, email=None, tiene_cuenta=False),
+            pa.OwnerDelNegocio(usuario_id=OWNER, nombre="Ana", email="ana@correo.invalid", tiene_cuenta=True),
+            pa.OwnerDelNegocio(usuario_id=TENANT, nombre=None, email=None, tiene_cuenta=False),
         ]
 
     monkeypatch.setattr(pa, "listar_owners", listar)

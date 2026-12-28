@@ -64,7 +64,7 @@ from platform_admin.settings import editar_setting, listar_settings
 from platform_admin.tenants import (
     INVITE_OK,
     INVITE_PENDIENTE,
-    OwnerAdmin,
+    OwnerDelNegocio,
     ResultadoAlta,
     ResultadoInvitacion,
     TenantAdmin,
@@ -155,7 +155,7 @@ __all__ = [
     "listar_tenants",
     "obtener_tenant",
     "listar_owners",
-    "OwnerAdmin",
+    "OwnerDelNegocio",
     "reactivar",
     "reenviar_invitacion",
     "suspender",
