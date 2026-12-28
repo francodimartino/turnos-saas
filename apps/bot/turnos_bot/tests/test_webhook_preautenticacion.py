@@ -11,6 +11,7 @@ import uuid
 import httpx
 import pytest
 from turnos_http import salud
+from turnos_observabilidad.testing import capturar_eventos
 from turnos_seguridad_http import ConfigOrigen
 
 from turnos_bot import Despachador, crear_app
@@ -322,8 +323,10 @@ async def test_atacar_una_clave_conocida_no_corta_al_secreto_legitimo_aunque_ven
     reloj.ahora += VIGENCIA_CLAVE_SEG + 1  # vence la resolución cacheada
     acciones = []
     for _ in range(INTENTOS_SECRETO_POR_CLAVE * 3):
-        acciones.append(pre.evaluar("negocio", _secreto()).accion)
-        pre.liberar_lectura("negocio")  # la lectura de cada intento que pasa a la base termina antes de la siguiente
+        veredicto = pre.evaluar("negocio", _secreto())
+        acciones.append(veredicto.accion)
+        if veredicto.lector is not None:  # la lectura de cada intento que pasa a la base termina antes de la siguiente
+            pre.liberar_lectura("negocio", veredicto.lector)
     assert acciones.count(Accion.RECHAZAR) == INTENTOS_SECRETO_POR_CLAVE * 2  # los inventados se agotan
     assert pre.evaluar("negocio", legitimo).accion is Accion.RESOLVER  # el legítimo sigue pasando
     assert await _resolver(pre, "negocio", ids) == ids
@@ -491,7 +494,7 @@ def _con_latencia(pool, monkeypatch, segundos: float = 0.02):
 
 
 async def test_cuarenta_updates_legitimos_concurrentes_sobre_una_app_recien_armada_pasan_todos(
-    pool, datos_bot, monkeypatch
+    pool, datos_bot, monkeypatch, capturados
 ):
     _con_latencia(pool, monkeypatch)
     cliente = montar(pool)  # recién armada (deploy): sin huella del secreto vigente
@@ -500,7 +503,10 @@ async def test_cuarenta_updates_legitimos_concurrentes_sobre_una_app_recien_arma
     )
     assert [r.status_code for r in respuestas] == [200] * 60
     assert _resoluciones(pool) == 1
-    assert pool.eventos.count("leer_secret_webhook") <= 60  # cada update verifica contra la base, no se rechaza ninguno
+    # Cada update legítimo verifica el secreto contra la base (nunca se acepta solo por la huella): 60 lecturas, ni una
+    # más, y ninguna lectura de más por el cobro de intentos.
+    assert pool.eventos.count("leer_secret_webhook") == 60
+    assert capturados.de("acceso_denegado") == []
 
 
 async def test_updates_legitimos_concurrentes_tras_rotar_el_secreto_pasan_todos(pool, datos_bot, monkeypatch):
@@ -531,3 +537,72 @@ async def test_correctos_e_incorrectos_concurrentes_pasan_los_correctos_y_las_le
     assert all(codigos[n] == 401 for n in codigos if n % 2 == 0)
     incorrectos_leidos = pool.eventos.count("leer_secret_webhook") - 40  # 40 correctos leen una vez cada uno
     assert 0 <= incorrectos_leidos <= INTENTOS_SECRETO_POR_CLAVE
+
+
+@pytest.fixture
+def capturados():
+    with capturar_eventos() as eventos_capturados:
+        yield eventos_capturados
+
+
+# --- Una lectura que falla por la base no gasta el presupuesto del secreto correcto ------------------------------
+
+
+def _lectura_del_secreto_falla(monkeypatch, fallas: dict):
+    leer = ConnFalsa.fetchval
+
+    async def fetchval(self, sql, *args):
+        if "get_integration_webhook_secret" in sql and fallas["activa"]:
+            raise ConnectionError("base caída")
+        return await leer(self, sql, *args)
+
+    monkeypatch.setattr(ConnFalsa, "fetchval", fetchval)
+
+
+async def test_si_la_lectura_del_secreto_falla_tras_resolver_da_503_y_al_recuperarse_pasa_el_correcto(
+    pool, datos_bot, monkeypatch, capturados
+):
+    fallas = {"activa": True}
+    _lectura_del_secreto_falla(monkeypatch, fallas)
+    cliente = montar(pool)
+    for numero in range(1, INTENTOS_SECRETO_POR_CLAVE * 2):
+        r = await cliente.post(RUTA, json=update(numero), headers={CABECERA: datos_bot[1]})
+        assert r.status_code == 503, numero  # nunca 401: el secreto no se pudo comparar
+    assert _resoluciones(pool) == 1  # la resolución sí salió bien y quedó en la caché
+    fallas["activa"] = False
+    r = await cliente.post(RUTA, json=update(100), headers={CABECERA: datos_bot[1]})
+    assert r.status_code == 200
+    assert capturados.de("acceso_denegado") == []
+
+
+async def test_una_lectura_cancelada_devuelve_el_intento():
+    reloj = Reloj()
+    pre = Preautenticacion(reloj=reloj)
+    await _resolver(pre, "k", (uuid.uuid4(), uuid.uuid4()))
+    for _ in range(INTENTOS_SECRETO_POR_CLAVE * 3):
+        veredicto = pre.evaluar("k", _secreto())
+        assert veredicto.accion is Accion.CONTINUAR and veredicto.lector is not None
+        pre.liberar_lectura("k", veredicto.lector, devolver_intento=True)  # la lectura no llegó a la base
+    # Con lecturas que sí obtienen respuesta el tope sigue en pie.
+    aceptadas = 0
+    for _ in range(INTENTOS_SECRETO_POR_CLAVE * 3):
+        veredicto = pre.evaluar("k", _secreto())
+        if veredicto.accion is Accion.CONTINUAR:
+            aceptadas += 1
+            pre.liberar_lectura("k", veredicto.lector)
+    assert aceptadas == INTENTOS_SECRETO_POR_CLAVE
+
+
+async def test_dos_lectores_solapados_cada_uno_cierra_solo_su_lectura():
+    pre = Preautenticacion(reloj=Reloj())
+    await _resolver(pre, "k", (uuid.uuid4(), uuid.uuid4()))
+    a = pre.evaluar("k", _secreto()).lector
+    assert a is not None
+    pre.registrar_secreto_vigente("k", _secreto(), a)  # A terminó de leer: cierra la suya y despierta a los demás
+    b = pre.evaluar("k", _secreto()).lector  # otro secreto distinto de la huella: B abre una lectura nueva
+    assert b is not None and b is not a and not b.espera.done()
+    pre.liberar_lectura("k", a, devolver_intento=True)  # el cierre tardío de A (el `finally`) no toca nada
+    assert not b.espera.done()
+    assert pre.evaluar("k", _secreto()).accion is Accion.ESPERAR  # la lectura de B sigue en vuelo
+    pre.liberar_lectura("k", b)
+    assert b.espera.done()

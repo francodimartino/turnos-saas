@@ -76,7 +76,7 @@ from turnos_bot.compartido import falla_de_la_base
 from turnos_bot.despachador import ContextoMensaje, Despachador, Recursos, Respuesta
 from turnos_bot.limite_chat import Decision
 from turnos_bot.modelo_sesion import SesionBot
-from turnos_bot.preautenticacion import Accion, Preautenticacion, PresupuestoAgotado, Veredicto
+from turnos_bot.preautenticacion import Accion, Lectura, Preautenticacion, PresupuestoAgotado, Veredicto
 from turnos_bot.sesiones import borrar_sesion, guardar_sesion, leer_sesion
 
 logger = logging.getLogger("bot.webhook")
@@ -284,7 +284,8 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
     estado = request.app.state
     pool, despachador = estado.pool, estado.despachador
     preautenticacion: Preautenticacion = estado.preautenticacion
-    lector = False  # este pedido es el que lee el secreto vigente de la clave: tiene que cerrar la lectura al salir
+    lectura: Lectura | None = None  # la lectura propia del secreto vigente de la clave: se cierra al salir
+    leido = False  # la lectura llegó a obtener respuesta de la base (si no, se devuelve el intento cobrado)
     try:
         secreto_cabecera = request.headers.get(CABECERA_SECRET)
         veredicto = preautenticacion.evaluar(webhook_key, secreto_cabecera)
@@ -292,7 +293,7 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
             # Otro pedido lee el secreto vigente de esta clave: su huella puede hacer legítimo a este.
             await _esperar(veredicto)
             veredicto = preautenticacion.evaluar(webhook_key, secreto_cabecera)
-        lector = veredicto.lector
+        lectura = veredicto.lector
         if veredicto.accion is Accion.RECHAZAR:
             # Sin tocar la base: no hay secreto con forma válida, la clave no existe o ya se agotaron los intentos.
             logger.warning("update_rechazado", extra={"motivo": veredicto.motivo})
@@ -312,7 +313,7 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
                 while admision.accion is Accion.ESPERAR:
                     await _esperar(admision)
                     admision = preautenticacion.admitir_tras_resolver(webhook_key, secreto_cabecera or "")
-                lector = lector or admision.lector
+                lectura = lectura or admision.lector
                 if admision.accion is Accion.RECHAZAR:
                     logger.warning("update_rechazado", extra={"motivo": eventos.MOTIVO_SECRET_INVALIDO})
                     eventos.acceso_denegado(None, eventos.MOTIVO_SECRET_INVALIDO)
@@ -335,13 +336,15 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
                     try:
                         esperado = _secreto_del_webhook(await almacen.obtener_secreto_webhook(integration_id))
                     except AccesoSecretoDenegado:
+                        leido = True
                         raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA) from None
+                    leido = True
                     if esperado is None:
                         logger.error("credencial_de_integracion_invalida")
                         raise _NoAutorizado(eventos.MOTIVO_CREDENCIAL_INVALIDA)
                     # La huella del secreto vigente se guarda aunque el pedido traiga otro: así un ataque no puede
                     # dejar al legítimo sin pasar por el presupuesto de intentos.
-                    preautenticacion.registrar_secreto_vigente(webhook_key, esperado.revelar())
+                    preautenticacion.registrar_secreto_vigente(webhook_key, esperado.revelar(), lectura)
                     if not _coincide(request.headers.get(CABECERA_SECRET), esperado):
                         raise _NoAutorizado(eventos.MOTIVO_SECRET_INVALIDO)
                     if await conn.fetchval(_ESTADO_TENANT, tenant_id) != "active":
@@ -439,5 +442,7 @@ async def webhook_telegram(webhook_key: str, request: Request, tareas: Backgroun
         sentry_sdk.capture_exception(error)
         return JSONResponse({"detail": "error interno"}, status_code=500)
     finally:
-        if lector:
-            preautenticacion.liberar_lectura(webhook_key)  # idempotente: ya se cerró si se leyó el secreto
+        if lectura is not None:
+            # Solo la lectura propia; si ya se cerró al registrar el secreto vigente, no hace nada. Sin respuesta de
+            # la base (503, cancelación) se devuelve el intento: la falla no es del secreto.
+            preautenticacion.liberar_lectura(webhook_key, lectura, devolver_intento=not leido)
