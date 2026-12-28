@@ -10,7 +10,7 @@ import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool
-from turnos_http import crear_guardia, cuerpo_salud
+from turnos_http import SondeoCacheado, crear_guardia, cuerpo_salud
 from turnos_observabilidad import (
     configurar_clave_eventos,
     configurar_logging,
@@ -18,7 +18,12 @@ from turnos_observabilidad import (
     iniciar_sentry,
     nuevo_id_de_pedido,
 )
-from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody
+from turnos_seguridad_http import (
+    ConfigOrigen,
+    MiddlewareHeadersSeguridad,
+    MiddlewareLimiteBody,
+    MiddlewareOrigenVerificado,
+)
 
 from turnos_bot.compartido import crear_cliente_http
 from turnos_bot.config import (
@@ -27,12 +32,15 @@ from turnos_bot.config import (
     clave_eventos_desde_entorno,
     dsn_desde_entorno,
     dsn_sentry_desde_entorno,
+    origen_desde_entorno,
     verificar_rol,
 )
 from turnos_bot.consultas import mostrar_menu_principal
 from turnos_bot.despachador import Despachador
 from turnos_bot.flujos import handlers_por_defecto
 from turnos_bot.identidad.calendario import fabrica_calendario_desde_entorno
+from turnos_bot.limite_chat import LimitePorChat
+from turnos_bot.preautenticacion import Preautenticacion
 from turnos_bot.webhook import CABECERA_SECRET, router
 
 TIMEOUT_HEALTH_SEG = 3.0
@@ -60,11 +68,15 @@ class _IdDePedido:
             await self.app(scope, receive, send)
 
 
-def iniciar_sentry_del_bot() -> bool:
-    """Sentry del bot: sin el cuerpo del update (es el mensaje del cliente) y sin la cabecera del secreto del webhook,
-    cuyo valor es distinto en cada tenant y por eso se quita por nombre."""
+def iniciar_sentry_del_bot(origen: ConfigOrigen | None = None) -> bool:
+    """Sentry del bot: sin el cuerpo del update (es el mensaje del cliente), sin la cabecera del secreto del webhook,
+    cuyo valor es distinto en cada tenant y por eso se quita por nombre, y sin la cabecera de origen de Cloudflare."""
     return iniciar_sentry(
-        dsn_sentry_desde_entorno(), SERVICIO, cuerpos_de_pedidos=False, cabeceras_ocultas=(CABECERA_SECRET,)
+        dsn_sentry_desde_entorno(),
+        SERVICIO,
+        cuerpos_de_pedidos=False,
+        cabecera_secreta=None if origen is None else origen.para_sentry,
+        cabeceras_ocultas=(CABECERA_SECRET,),
     )
 
 
@@ -75,13 +87,18 @@ def crear_app(
     cliente_http: httpx.AsyncClient | None = None,
     fabrica_calendario: Callable[[Any, Any], Any] | None = None,
     base_url_telegram: str | None = None,
+    config_origen: ConfigOrigen | None = None,
 ) -> FastAPI:
-    """Sin `pool`, lo crea al arrancar desde `BOT_DATABASE_URL` (que tiene que ser del rol `bot_service`)."""
+    """Sin `pool`, lo crea al arrancar desde `BOT_DATABASE_URL` (que tiene que ser del rol `bot_service`).
+
+    Sin `config_origen`, la cabecera de origen de Cloudflare se lee del entorno (`ORIGEN_CABECERA_NOMBRE` y
+    `ORIGEN_CABECERA_SECRETO`); sin ellas el servicio no arranca."""
+    origen = origen_desde_entorno() if config_origen is None else config_origen
 
     @asynccontextmanager
     async def ciclo_de_vida(app: FastAPI):
         configurar_logging()
-        iniciar_sentry_del_bot()
+        iniciar_sentry_del_bot(origen)
         if http_propio and app.state.cliente_http.is_closed:  # la app arranca de nuevo tras un apagado
             app.state.cliente_http = crear_cliente_http(app.state.base_url_telegram)
         propio = app.state.pool is None
@@ -108,6 +125,8 @@ def crear_app(
         dependencies=[Depends(_guardia)],
     )
     app.state.pool = pool
+    app.state.preautenticacion = Preautenticacion()
+    app.state.limite_chat = LimitePorChat()
     app.state.despachador = despachador or Despachador(handlers_por_defecto(), por_defecto=mostrar_menu_principal)
     # La configuración de Google se lee y valida acá, una sola vez; las operaciones de Calendar la reutilizan.
     # Sin las variables queda la fábrica deshabilitada (Calendar apagado). En tests se inyecta una simulada.
@@ -121,14 +140,20 @@ def crear_app(
     app.include_router(router)
     # Más externo = último agregado: headers de seguridad > límite de body (un update de Telegram pesa pocos KB).
     app.add_middleware(MiddlewareLimiteBody)
+    # Sin la cabecera secreta que agrega Cloudflare, 403 antes de leer el cuerpo y de tocar la base (`/health` exento).
+    app.add_middleware(MiddlewareOrigenVerificado, config=origen)
     app.add_middleware(MiddlewareHeadersSeguridad)
     app.add_middleware(_IdDePedido)
+
+    sondeo_salud = SondeoCacheado()
 
     @app.get("/health")
     async def health(request: Request) -> JSONResponse:
         """200 solo si hay conexión a la base y es del rol `bot_service`; si no, 503 (UptimeRobot, §6.2)."""
         try:
-            await asyncio.wait_for(verificar_rol(request.app.state.pool), timeout=TIMEOUT_HEALTH_SEG)
+            await sondeo_salud.ejecutar(
+                lambda: asyncio.wait_for(verificar_rol(request.app.state.pool), timeout=TIMEOUT_HEALTH_SEG)
+            )
         except Exception as error:  # noqa: BLE001 - cualquier falla (base caída o congelada, rol equivocado) es "no sano"
             _log.warning("health_fallido: %s", type(error).__name__)
             return JSONResponse(cuerpo_salud("no_disponible"), status_code=503)

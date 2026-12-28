@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse
 from platform_tenancy import crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from turnos_email import ClienteEmail
-from turnos_http import SaludOut, crear_guardia, cuerpo_error, cuerpo_salud
+from turnos_http import SaludOut, SondeoCacheado, crear_guardia, cuerpo_error, cuerpo_salud
 from turnos_observabilidad import (
     apagar_registro_de_accesos,
     configurar_clave_eventos,
@@ -318,13 +318,15 @@ def crear_app(
     for clase_error in ERRORES_SERVICIO_OCUPADO:
         app.add_exception_handler(clase_error, _servicio_ocupado)
 
+    sondeo_salud = SondeoCacheado()
+
     @app.get("/health", response_model=SaludOut, responses={503: {"model": SaludOut}})
     async def health():
         """200 solo si el servicio responde y Postgres contesta; 503 sin detalles internos en cualquier otro caso."""
         try:
             if contenedor.pool is None:
                 raise RuntimeError("pool sin inicializar")
-            await asyncio.wait_for(_ping(contenedor.pool), timeout=TIMEOUT_HEALTH_SEG)
+            await sondeo_salud.ejecutar(lambda: asyncio.wait_for(_ping(contenedor.pool), timeout=TIMEOUT_HEALTH_SEG))
         except Exception as error:
             # WARNING conciso y sin traceback: con la base caída sería un error por cada sondeo del balanceador.
             _log.warning("health_fallido", extra={"error_tipo": type(error).__name__})

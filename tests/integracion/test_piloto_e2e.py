@@ -581,8 +581,8 @@ async def etapa_3_reserva_por_bot(m: Mundo, a: Negocio, b: Negocio) -> uuid.UUID
         cab = {} if secreto is None else {CABECERA_SECRET: secreto}
         r = await m.bot.http.post(a.ruta, json=cuerpo, headers=cab)
         assert r.status_code == 401, f"[3] el webhook de A aceptó un secret ajeno: {r.status_code}"
-    r = await m.bot.http.post(f"/api/bot/telegram/{uuid.uuid4()}", json=cuerpo, headers={CABECERA_SECRET: "x"})
-    assert r.status_code == 200  # clave desconocida: se descarta sin que Telegram reintente
+    r = await m.bot.http.post(f"/api/bot/telegram/{uuid.uuid4()}", json=cuerpo, headers={CABECERA_SECRET: "x" * 64})
+    assert r.status_code == 401  # clave desconocida: igual que un secreto incorrecto, sin distinguir cuál falló
     assert (
         await m.db.fetchval("select count(*) from public.inbound_messages where tenant_id = $1", a.tenant_id) == marcas
     )
@@ -865,10 +865,11 @@ async def etapa_7_baja_y_purga(m: Mundo, a: Negocio, b: Negocio, c1: uuid.UUID, 
     assert r.status_code == 204, f"[7] baja: {r.text}"
     estado = await m.db.fetchrow("select status, deactivated_at from public.tenants where id = $1", a.tenant_id)
     assert estado["status"] == "inactive" and estado["deactivated_at"] is not None
-    # con el negocio dado de baja: el bot descarta el webhook (200 sin procesar) y el dashboard lo rechaza
+    # con el negocio dado de baja: el bot rechaza el webhook (401, sin procesar) y el dashboard lo rechaza
     marcas = await m.db.fetchval("select count(*) from public.inbound_messages where tenant_id = $1", a.tenant_id)
     antes = len(m.bot.telegram.llamadas)
     assert await m.bot.texto(a, USUARIO_C2, "hola") == [] and len(m.bot.telegram.llamadas) == antes
+    assert m.bot.ultimo_estado == 401  # el bot ya no atiende al negocio dado de baja
     assert (
         await m.db.fetchval("select count(*) from public.inbound_messages where tenant_id = $1", a.tenant_id) == marcas
     )
@@ -991,8 +992,9 @@ async def etapa_7_baja_y_purga(m: Mundo, a: Negocio, b: Negocio, c1: uuid.UUID, 
     datos_b = reserva.textos(await m.bot.texto(b, USUARIO_B1, "mis datos"))
     assert TEL_B1 in datos_b and NOMBRE_B1 in datos_b and TEL_C1 not in datos_b
     await verificar_aislamiento(m, "7 (tras la purga)", a, b, con_datos=True, a_activo=False)
-    # el webhook del A purgado ya no resuelve a ningún tenant: 200 sin procesar ni responder
+    # el webhook del A purgado ya no resuelve a ningún tenant: 401 sin procesar ni responder
     assert await m.bot.texto(a, USUARIO_C1, "hola") == []
+    assert m.bot.ultimo_estado == 401
 
     # Franco sigue viendo cada tenant por separado en la impersonación de solo lectura (rol readonly).
     r = await m.admin.post(f"/tenants/{b.tenant_id}/impersonar/servicios?motivo=revision", headers=m.cab_franco)
