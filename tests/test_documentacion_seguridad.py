@@ -186,3 +186,81 @@ def test_las_plantillas_tienen_aviso_a_afectados_y_a_la_aaip():
     texto = _leer("plantillas-aviso.md")
     assert "## Plantilla 1: aviso a las personas afectadas" in texto
     assert "## Plantilla 3: notificación a la AAIP" in texto
+
+
+def test_el_mapa_cubre_las_tablas_y_flujos_con_datos_personales():
+    mapa = _leer("mapa-datos.md")
+    for tabla in ("bot_sessions", "inbound_messages", "solicitudes_cambio_email"):
+        assert tabla in mapa, tabla
+    assert "/negocios/{slug}/reportes" in mapa  # la denuncia pública
+    assert "Nombres de los profesionales" in mapa
+
+
+def test_el_plazo_de_poda_de_codigos_coincide_con_la_migracion():
+    migracion = (RAIZ / "supabase" / "migrations" / "20260103005180_solicitudes_cambio_email.sql").read_text(
+        encoding="utf-8"
+    )
+    poda = migracion[migracion.index("delete from public.codigos_web") :]
+    assert re.search(r"codigos_web.*?created_at < now\(\) - interval '1 hour'", poda, re.S)
+    fila = next(
+        f
+        for f in _tabla_de(_leer("mapa-datos.md"), "## Datos de clientes finales")
+        if f[0] == "Código de acceso de la web"
+    )
+    assert "a la hora" in fila[4] and "24 horas" not in fila[4]
+
+
+def test_el_backup_declara_que_incluye_el_esquema_auth():
+    script = (RAIZ / ".github" / "scripts" / "backup-base.sh").read_text(encoding="utf-8")
+    assert "--exclude-schema=vault" in script and "--exclude-schema=auth" not in script
+    for nombre in (
+        "mapa-datos.md",
+        "inventario-activos.md",
+        "modelo-amenazas.md",
+        "runbook-incidentes.md",
+        "plantillas-aviso.md",
+    ):
+        assert "`auth`" in _leer(nombre), nombre
+
+
+def test_el_diagrama_incluye_los_flujos_hacia_terceros_que_el_codigo_usa():
+    diagrama = _leer("diagrama.md")
+    bloque = re.findall(r"```mermaid\n(.*?)```", diagrama, re.S)[0]
+    assert re.search(r"dash -->.*?\| tg\b", bloque)  # el panel avisa por Telegram directo
+    assert re.search(r"feWeb -\.->.*?\| sentry", bloque) and re.search(r"feDash -\.->.*?\| sentry", bloque)
+    assert re.search(r"auth -->.*?\| resend", bloque)  # SMTP de Supabase Auth
+    assert "denuncia" in bloque and "/negocios/{slug}/reportes" in diagrama
+    assert "OAuth de Calendar" not in bloque
+
+
+def test_la_denuncia_publica_esta_en_las_amenazas_y_las_casillas_en_el_inventario():
+    assert "## 8. Denuncia pública" in _leer("modelo-amenazas.md")
+    inventario = _leer("inventario-activos.md")
+    assert "sin elegir" in inventario and "seguridad@" in inventario
+
+
+def test_claves_no_promete_rotar_la_clave_hmac_con_el_setup_ni_inventa_un_rol_de_lectura():
+    claves = _leer("claves.md")
+    fila = next(x for x in claves.splitlines() if x.startswith("| Clave HMAC de la base"))
+    assert "no hay un procedimiento de rotación" in fila.lower()
+    assert "Se regenera con `scripts/setup_proyecto.py`" not in claves
+    setup = (RAIZ / "scripts" / "setup_proyecto.py").read_text(encoding="utf-8")
+    assert "no se rota" in setup  # el script sigue sin rotar: si cambia, hay que reescribir esa fila
+    backup = next(x for x in claves.splitlines() if x.startswith("| `BACKUP_DATABASE_URL`"))
+    assert "postgres" in backup and "rol de lectura" not in backup
+
+
+def test_el_runbook_ubica_la_credencial_del_backup_en_el_orden_de_revocacion():
+    runbook = _leer("runbook-incidentes.md")
+    assert "BACKUP_DATABASE_URL" in runbook[runbook.index("**Revocar o rotar primero") :]
+
+
+def test_derechos_dice_como_anonimizar_sin_el_administrador_de_plataforma():
+    derechos = _leer("derechos-titulares.md")
+    assert "no la puede ejecutar el" in derechos and "desde su panel" in derechos
+    texto = next((RAIZ / "supabase" / "migrations").glob("20260103001200*.sql")).read_text(encoding="utf-8")
+    assert "revoke execute on function public.anonymize_end_customer(uuid) from platform_admin" in texto
+
+
+def test_la_politica_de_seguridad_no_depende_de_que_el_repositorio_sea_publico():
+    assert "sea público" not in (RAIZ / "SECURITY.md").read_text(encoding="utf-8")

@@ -51,7 +51,8 @@ flowchart LR
     subgraph ops["Operacion"]
         uptime["UptimeRobot: monitor externo de salud"]
         gha["GitHub Actions: backup nocturno"]
-        r2[("Cloudflare R2: backup cifrado con age")]
+        r2[("Cloudflare R2: backup cifrado con age, incluye auth")]
+        casillas["Casillas seguridad@ y hola@: proveedor a definir"]
     end
 
     atacante -.->|"intenta llegar a cualquier entrada"| cf
@@ -89,8 +90,12 @@ flowchart LR
     env -->|"avisos de turnos"| tg
     bot -->|"respuestas del chat"| tg
     env -->|"sincroniza eventos"| gcal
-    dash -->|"OAuth de Calendar"| gcal
-    bot -->|"OAuth de Calendar"| gcal
+    dash -->|"vuelta de OAuth y limpieza de eventos al anonimizar"| gcal
+    bot -->|"sincroniza eventos con datos del cliente"| gcal
+    dash -->|"avisos directos"| tg
+    webb -->|"denuncia pública, por email"| resend
+    resend -->|"entrega en seguridad@"| casillas
+    auth -->|"SMTP de Supabase Auth"| resend
     purga -->|"limpia eventos"| gcal
 
     webb -.->|"errores sin datos personales"| sentry
@@ -108,6 +113,9 @@ flowchart LR
     gha -->|"solo el archivo cifrado"| r2
 
     feWeb -.->|"imagen del logo"| stor
+    feWeb -.->|"errores del navegador"| sentry
+    feDash -.->|"errores del navegador"| sentry
+    feAdmin -.->|"errores del navegador"| sentry
 ```
 
 ## Límites de confianza
@@ -117,10 +125,10 @@ flowchart LR
 | Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF, rate limiting en las rutas públicas y de webhook, Turnstile en login y al pedir el código de la web |
 | Cloudflare a Render | Pedidos que llegan a un backend | Código de la aplicación | En los tres backends públicos (web, panel del negocio y administración), cabecera secreta de origen (`ORIGEN_CABECERA_NOMBRE` y `ORIGEN_CABECERA_SECRETO`): quien le pega directo a `onrender.com` recibe 403 y no esquiva los topes por IP. `/health` queda exento. El bot no usa esa cabecera: acepta solo webhooks con el secreto del negocio |
 | Frontend a backend | Navegador de la persona | Backend de su producto | Cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CORS acotado a un solo origen; CSP estricta en los tres frontends |
-| Backend a base | Código de cada servicio | Postgres | Un rol de login por servicio con el mínimo privilegio, TLS obligatorio (`sslmode=require`), RLS y FORCE RLS en todas las tablas |
+| Backend a base | Código de cada servicio | Postgres | Un rol de login por servicio con el mínimo privilegio, TLS obligatorio con verificación del certificado (`sslmode=verify-full`), RLS y FORCE RLS en todas las tablas |
 | Tenant a tenant | Un negocio | Otro negocio | RLS por `tenant_id` más filtro en la aplicación; el aislamiento lo prueba pgTAP en cada cambio |
-| Backend a terceros | Servicios propios | Resend, Telegram, Google, Supabase Auth, Sentry | Cliente HTTP con transporte seguro y destinos fijos; filtro de datos personales y credenciales antes de enviar a Sentry y a los logs |
-| Operación a producción | Máquina de Franco y GitHub Actions | Base y backups | Contraseñas y claves en el gestor de contraseñas y en los secretos de cada panel; backup cifrado con una clave pública (la privada no está en el repo ni en GitHub) |
+| Backend a terceros | Servicios propios | Resend, Telegram (el bot, el enviador y el panel del negocio), Google, Supabase Auth, Sentry | Cliente HTTP con transporte seguro y destinos fijos; filtro de datos personales y credenciales antes de enviar a Sentry y a los logs |
+| Operación a producción | Máquina de Franco y GitHub Actions | Base y backups | Contraseñas y claves en el gestor de contraseñas y en los secretos de cada panel; backup cifrado con una clave pública (la privada no está en el repo ni en GitHub); el backup lleva también el esquema `auth` |
 
 ## Puntos de entrada
 
@@ -135,6 +143,7 @@ Todo lo que acepta tráfico de Internet. Los Cron Jobs y el enviador no reciben 
 | Panel de administración (estático) | `admin.agendemos.ar` | Vercel, solo DNS | Administrador de plataforma | Ninguna (página pública) |
 | API del panel de administración | `admin-api.agendemos.ar` | `turnos-admin-backend` | Administrador de plataforma | Supabase Auth con MFA obligatorio y reautenticación TOTP en las acciones críticas |
 | Webhook de Telegram | `bot.agendemos.ar` | `turnos-bot` | Telegram | Cabecera `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio |
+| Denuncia pública de un negocio | `reservas-api.agendemos.ar`, `POST /negocios/{slug}/reportes` | `turnos-web-backend` | Cualquier visitante, sin cuenta | Turnstile y topes por IP y por IP y negocio; el texto llega por email a `seguridad@agendemos.ar` y no se guarda en la base |
 | Verificación de salud | `/health` de cada servicio web | Todos los servicios web | Render y UptimeRobot | Ninguna; devuelve solo estado y commit desplegado |
 | Vuelta de OAuth de Google | `app.agendemos.ar/calendar/callback` | `turnos-dashboard-backend` | Owner o staff | Estado firmado con `CALENDAR_OAUTH_STATE_SECRET` |
 

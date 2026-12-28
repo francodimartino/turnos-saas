@@ -96,24 +96,39 @@ Se protege: los avisos y el borrado de datos.
 
 ## 7. Backup y restauración
 
-Se protege: una copia completa de todos los datos.
+Se protege: una copia de toda la base salvo el Vault. Incluye el esquema `public` (clientes, turnos, auditoría) y el esquema `auth` (emails de acceso, hashes de contraseña y factores TOTP de owners, staff y administradores): si el archivo se abre, no solo se exponen datos de clientes sino también material para atacar cuentas.
 
 | STRIDE | Amenaza | Control |
 |---|---|---|
 | S | Subir un archivo falso al bucket | El token de R2 solo escribe en su bucket; una restauración se hace con un archivo cuyo origen se conoce |
 | T | Alterar un backup | El archivo está cifrado; la restauración se prueba contra una base descartable antes de darla por buena |
 | R | No saber qué se borró después del backup | Los borrados quedan en `audit_log` y en los logs; `reaplicar_borrados.py` los vuelve a aplicar tras restaurar |
-| I | Leer el backup | Cifrado con age dentro del runner; el volcado nunca toca el disco sin cifrar ni se guarda como artefacto; sin el esquema `vault`; bucket privado; la clave privada no está en el repositorio |
+| I | Leer el backup (incluido `auth`) | Cifrado con age dentro del runner; el volcado nunca toca el disco sin cifrar ni se guarda como artefacto; sin el esquema `vault` (las credenciales de integraciones no salen); bucket privado; la clave privada no está en el repositorio |
 | D | Perder la clave privada o el bucket | La clave privada tiene copia en el gestor y sin conexión; además existe el backup de Supabase por 7 días |
 | E | Un token del workflow con permiso de borrar | El token no tiene permiso de borrado; la retención la aplica el bucket |
+| E | Robar `BACKUP_DATABASE_URL` en GitHub | Es una credencial de base que lee todo lo que se vuelca, incluido `auth`; si es `postgres` es la de mayor poder del proyecto. Se cuida como tal y entra en el orden de revocación del runbook (ver [`claves.md`](claves.md)) |
+
+## 8. Denuncia pública de un negocio
+
+Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de terceros que alguien escriba.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Denunciar a un negocio a nombre de otro o inventar una denuncia | La denuncia es anónima y no prueba identidad: Franco la trata como un dato a verificar, no como un hecho |
+| T | Texto con HTML o enlaces maliciosos en el email | El motivo es de una lista cerrada, el texto es corto y acotado y el email se arma como texto, sin HTML con datos de la persona |
+| R | Negar haber denunciado | No se guarda quien denuncia: solo el conteo de topes, como HMAC. Se acepta |
+| I | Datos de terceros en el texto libre, que viajan por Resend y quedan en la casilla | El sistema no puede filtrarlos. Se borran de la casilla al resolver la denuncia y no se copian a otros lugares; el plazo de retención en la casilla es una decisión a completar |
+| D | Spam o inundación de denuncias para saturar la casilla o gastar el cupo de Resend | Turnstile, topes por IP y por IP y negocio, `Origin` propio obligatorio; un negocio inexistente responde igual que uno existente |
+| E | Usar la ruta para enumerar negocios | La respuesta es idéntica exista o no el negocio, y el tope se cuenta antes de buscarlo |
 
 ## Riesgos aceptados
 
 - **La clave de la Auth Admin API en el panel del negocio.** Habilita toda esa API de Supabase (incluso generar enlaces
   de acceso). Se acepta para el piloto porque invitar staff es una función central; cada servicio tiene su clave propia,
   revocable por separado (ver [`claves.md`](claves.md)).
-- **Conexión a la base con `sslmode=require`.** Cifra pero no verifica el certificado del pooler.
 - **Reintentos en memoria.** Un reinicio a mitad de un reintento puede perder ese reintento; la fila queda visible.
+- **El backup externo lleva los datos de `auth`.** Se acepta porque sin ellos restaurar dejaría a todos sin acceso; el cifrado con age y el bucket privado son el control. El token de R2 y la clave privada de age pasan a ser de máxima criticidad.
+- **Las casillas `seguridad@` y `hola@` dependen de un proveedor todavía sin definir** (ver [`inventario-activos.md`](inventario-activos.md)): hasta entonces es un riesgo abierto, a completar.
 - **Un backup restaurado trae de vuelta lo borrado.** Se mitiga con el procedimiento de reaplicación.
 - **Servicios Free dormidos.** El panel del negocio y el de administración tardan en el primer pedido y no tienen
   monitor externo.

@@ -46,7 +46,14 @@ la persona puede reclamar ante la AAIP, por lo que **el plazo interno es la mita
      por el canal verificado. No se incluyen datos de otras personas ni notas internas del negocio sobre terceros.
    - **Rectificación o actualización:** corregir el dato en la ficha. Si el dato lo cargó el negocio, se le avisa del
      cambio.
-   - **Supresión:** anonimizar la ficha con `anonymize_end_customer`. Borra el email, los canales, las sesiones y los
+   - **Supresión:** anonimizar la ficha con `anonymize_end_customer`. Esa función **no la puede ejecutar el
+     administrador de plataforma** (se le revocó el permiso) y exige un actor autorizado en el contexto del negocio.
+     Cómo se hace: (a) lo más simple, pedirle a la persona que use "Mis datos" en la página del negocio (o "borrar mis
+     datos" en el bot), que es inmediato; (b) si no puede, **pedirle al negocio que anonimice la ficha desde su panel**
+     (Clientes, la ficha, "Anonimizar", que exige escribir `ANONIMIZAR` y el permiso de eliminar clientes del owner o
+     de quien lo tenga); (c) si el negocio no responde y el plazo de 5 días hábiles corre, Franco consulta al
+     asesor legal antes de tocar la base a mano: no hay otro camino previsto en el producto. Cuando son varios
+     negocios, se repite el pedido en cada uno. La anonimización borra el email, los canales, las sesiones y los
      códigos de la web y desvincula los turnos de la persona. Luego hay que borrar a mano lo de afuera:
        - Resend: buscar y borrar los emails enviados a esa dirección desde su panel o su API.
        - Sentry: buscar por la persona y borrar si algún evento la incluyera.

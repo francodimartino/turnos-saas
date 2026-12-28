@@ -24,7 +24,7 @@ proveedor avisa de un acceso no esperado. La lista completa de claves y cómo se
 | Paso | Qué se hace | Quién |
 |---|---|---|
 | 1 | **Identificar** qué clave es, desde cuándo estuvo expuesta y quién pudo verla. Mirar el panel del proveedor: usos, accesos, IP | Franco |
-| 2 | **Revocar o rotar primero lo que da más poder**, en este orden: (a) cuenta de administración de un panel, (b) claves de la Auth Admin API (`SUPABASE_SERVICE_ROLE_KEY`), (c) contraseñas de los roles de la base, (d) token de R2 y clave privada de age, (e) claves de Resend, (f) secretos de firma y de origen, (g) el resto | Franco |
+| 2 | **Revocar o rotar primero lo que da más poder**, en este orden: (a) cuenta de administración de un panel, (b) claves de la Auth Admin API (`SUPABASE_SERVICE_ROLE_KEY`), (c) contraseñas de los roles de la base, **incluida la de `BACKUP_DATABASE_URL`, que si es `postgres` es la de más poder**, (d) token de R2 y clave privada de age, (e) claves de Resend, (f) secretos de firma y de origen, (g) el resto | Franco |
 | 3 | **Cerrar las sesiones.** Si hay duda de que se pudieron emitir sesiones: cambiar `SESION_ACTIVIDAD_CLAVE` del servicio (todas las sesiones de ese panel piden volver a entrar) y, para la web de reservas, `WEB_CLAVE_HMAC` (todas las sesiones y códigos dejan de valer). En Supabase Auth se pueden cerrar las sesiones de un usuario puntual | Franco |
 | 4 | **Revisar el uso indebido** durante la ventana de exposición: `audit_log`, eventos de seguridad (`login_ok` inesperados, `cambio_credenciales`, `cambio_permisos`, `acceso_admin_negocio`), usuarios y factores MFA recientes en Supabase Auth, envíos en Resend, objetos nuevos en R2 | Franco |
 | 5 | **Si se usó:** tratarlo como fuga de datos (sección 3) y suspender los negocios afectados | Franco |
@@ -81,7 +81,10 @@ un negocio ve datos de otro, una exportación sale a quien no debía, un backup 
 | 9 | **Cerrar** con el registro: fecha, causa, alcance, avisos enviados con su hora, cambios hechos | Franco |
 
 Los datos de un backup y de los proveedores externos (Resend, Sentry, logs de Render) también cuentan en el alcance:
-revisarlos en [`mapa-datos.md`](mapa-datos.md).
+revisarlos en [`mapa-datos.md`](mapa-datos.md). **El backup externo incluye el esquema `auth`**: si se sospecha que el
+archivo cifrado y la clave privada de age salieron, el alcance del aviso suma los emails de acceso, los hashes de
+contraseña y los factores TOTP de owners, staff y administradores (además de los datos de clientes), y hay que forzar
+el cambio de contraseña y el reenrolamiento del segundo factor de esas cuentas.
 
 > **Plazos de aviso: a revisar por un abogado.** La Ley 25.326 no fija un plazo expreso de aviso de incidentes y la
 > AAIP puede haber emitido criterios posteriores: el asesor legal confirma qué rige a la fecha. Hasta entonces, esta
