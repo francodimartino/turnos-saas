@@ -50,7 +50,7 @@ def _token_con(**claims_extra):
 
 async def _pedir(app, jwt_firmado):
     async with http(app) as c:
-        return await c.get("/prueba/autenticado", headers={"Origin": ORIGEN, "Cookie": f"dash_acceso={jwt_firmado}"})
+        return await c.get("/prueba/autenticado", headers={"Origin": ORIGEN, "Cookie": f"__Host-dash_acceso={jwt_firmado}"})
 
 
 @pytest.mark.parametrize("iss", ["https://atacante.example/auth/v1", ...])
