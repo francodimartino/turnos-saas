@@ -17,6 +17,8 @@ import { CalendarCallback } from "./paginas/CalendarCallback";
 import { AceptarInvitacion } from "./paginas/AceptarInvitacion";
 import { Inicio } from "./paginas/Inicio";
 import { Login } from "./paginas/Login";
+import { NuevaContrasena } from "./paginas/recuperar/NuevaContrasena";
+import { Recuperar } from "./paginas/recuperar/Recuperar";
 import { MfaEnrolar } from "./paginas/MfaEnrolar";
 import { MfaVerificar } from "./paginas/MfaVerificar";
 
@@ -24,6 +26,8 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/recuperar" element={<Recuperar />} />
+      <Route path="/recuperar/nueva" element={<NuevaContrasena />} />
       <Route path="/cuenta/confirmar-email" element={<ConfirmarEmail />} />
       <Route path="/invitacion" element={<AceptarInvitacion />} />
       <Route path="/mfa/enrolar" element={<MfaEnrolar />} />

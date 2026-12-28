@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { login } from "../api/auth";
 import { useContinuarTrasLogin } from "../auth/useContinuarTrasLogin";
 import { mensajeDeError, useTurnstile } from "../compartido/WidgetTurnstile";
@@ -48,6 +49,9 @@ export function Login() {
           Ingresar
         </button>
       </form>
+      <p>
+        <Link to="/recuperar">Olvidé mi contraseña</Link>
+      </p>
     </main>
   );
 }

@@ -503,7 +503,14 @@ def _actions_de_turnstile_en_frontends() -> set[str]:
 
 def test_las_actions_de_turnstile_de_los_backends_son_las_de_los_frontends():
     backends = _actions_de_turnstile_en_backends()
-    assert backends == {"login", "aceptar_invitacion", "pedir_codigo", "denunciar"}
+    assert backends == {
+        "login",
+        "aceptar_invitacion",
+        "recuperar_contrasena",
+        "nueva_contrasena",
+        "pedir_codigo",
+        "denunciar",
+    }
     assert _actions_de_turnstile_en_frontends() == backends
 
 
