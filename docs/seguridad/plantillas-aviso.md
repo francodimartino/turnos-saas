@@ -87,7 +87,7 @@ titulares: [número]. Datos sensibles (art. 2 de la Ley 25.326): [sí / no / en 
 
 **7. Comunicación a los titulares.** [Enviada el (fecha) por (canal) / pendiente, prevista para (fecha)].
 
-**8. Transferencias.** Los datos se alojan en Supabase (São Paulo) y los servicios corren en Render (EE.UU.); los avisos
+**8. Transferencias.** Los datos se alojan en Supabase (EE.UU. este, `us-east-1`) y los servicios corren en Render (EE.UU. este); los avisos
 pasan por Resend y Telegram; el backup nocturno cifrado, que incluye los datos de acceso (esquema `auth`), se guarda en
 Cloudflare R2. [Indicar si el incidente involucra a alguno.]
 

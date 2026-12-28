@@ -35,7 +35,7 @@ flowchart LR
         venc["turnos-job-vencimiento"]
     end
 
-    subgraph supabase["Supabase, region Sao Paulo: datos y cuentas"]
+    subgraph supabase["Supabase, region us-east-1 (EE.UU.): datos y cuentas"]
         pg[("Postgres: RLS, FORCE RLS, roles de minimo privilegio")]
         auth["Auth: login, MFA TOTP, claims"]
         stor["Storage: bucket publico de logos"]
@@ -112,6 +112,8 @@ flowchart LR
     uptime -->|"GET /health"| bot
     uptime -->|"GET /health"| webb
     uptime -->|"GET /health"| env
+    uptime -->|"GET /health"| dash
+    uptime -->|"GET /health"| adm
     gha -->|"pg_dump, cifrado en el runner"| pg
     gha -->|"solo el archivo cifrado"| r2
 

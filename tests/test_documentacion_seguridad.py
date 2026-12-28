@@ -247,7 +247,9 @@ def test_claves_no_promete_rotar_la_clave_hmac_con_el_setup_ni_inventa_un_rol_de
     setup = (RAIZ / "scripts" / "setup_proyecto.py").read_text(encoding="utf-8")
     assert "no se rota" in setup  # el script sigue sin rotar: si cambia, hay que reescribir esa fila
     backup = next(x for x in claves.splitlines() if x.startswith("| `BACKUP_DATABASE_URL`"))
-    assert "postgres" in backup and "rol de lectura" not in backup
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "create role backup_dump login bypassrls" in deploy and "**Nunca `postgres`**" in deploy
+    assert "`backup_dump`" in backup and "Nunca `postgres`" in backup and "rol de lectura" not in backup
 
 
 def test_el_runbook_ubica_la_credencial_del_backup_en_el_orden_de_revocacion():
@@ -304,3 +306,42 @@ def test_el_diagrama_muestra_calendar_desde_el_panel_y_turnstile_desde_los_backe
 def test_claves_lista_los_secretos_opcionales_del_ci():
     ci = (RAIZ / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "secrets.DOCKERHUB_TOKEN" in ci and "DOCKERHUB_TOKEN" in _leer("claves.md")
+
+
+def test_la_region_de_supabase_coincide_con_render_yaml_y_deploy():
+    render = (RAIZ / "render.yaml").read_text(encoding="utf-8")
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "`us-east-1`" in render and "us-east-1" in deploy
+    for nombre in ("diagrama.md", "inventario-activos.md", "plantillas-aviso.md", "mapa-datos.md"):
+        texto = _leer(nombre)
+        assert "us-east-1" in texto or "EE.UU." in texto, nombre
+        assert "São Paulo" not in texto and "Sao Paulo" not in texto, nombre
+    assert "Supabase (la base, Auth y Storage" in _leer("mapa-datos.md")
+
+
+def test_los_secretos_de_backup_se_cargan_en_el_environment_backup():
+    workflow = (RAIZ / ".github" / "workflows" / "backup.yml").read_text(encoding="utf-8")
+    assert "environment: backup" in workflow
+    claves = _leer("claves.md")
+    for linea in claves.splitlines():
+        if linea.startswith("| `BACKUP_"):
+            assert "environment `backup`" in linea, linea[:50]
+    assert "gh secret set BACKUP_DATABASE_URL --env backup" in claves
+
+
+def test_el_diagrama_tiene_un_monitor_por_cada_servicio_web():
+    bloque = re.findall(r"```mermaid\n(.*?)```", _leer("diagrama.md"), re.S)[0]
+    monitoreados = set(re.findall(r"uptime -->\|\"GET /health\"\| (\w+)", bloque))
+    web = {n for n, s in SERVICIOS.items() if s["type"] == "web"}
+    nodos = {"turnos-bot": "bot", "turnos-dashboard-backend": "dash", "turnos-admin-backend": "adm",
+             "turnos-web-backend": "webb", "turnos-enviador": "env"}  # fmt: skip
+    assert {nodos[n] for n in web} == monitoreados
+
+
+def test_el_token_de_r2_se_declara_con_permiso_de_borrado():
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "**Object Read & Write**" in deploy
+    for nombre in ("inventario-activos.md", "modelo-amenazas.md"):
+        texto = _leer(nombre)
+        assert "Object Read & Write" in texto and "bucket lock" in texto, nombre
+        assert "sin permiso de borrado" not in texto and "no tiene permiso de borrado" not in texto, nombre

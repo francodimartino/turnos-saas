@@ -63,7 +63,7 @@ los trata Agendemos directamente.
 - **Un backup conserva lo que después se borró.** Restaurar trae de vuelta a quien pidió el borrado. Por eso, después de
   restaurar, se reaplican las anonimizaciones y purgas posteriores (ver [`runbook-incidentes.md`](runbook-incidentes.md) y
   [`docs/restaurar-backup.md`](../restaurar-backup.md)).
-- **Transferencia al exterior.** Render (EE.UU.), Sentry (EE.UU.), Resend y Google tratan datos fuera de Argentina, y
+- **Transferencia al exterior.** Supabase (la base, Auth y Storage, en `us-east-1`, EE.UU.), Render (EE.UU.), Sentry (EE.UU.), Resend y Google tratan datos fuera de Argentina, y
   Argentina no reconoce a EE.UU. como país con protección adecuada. Los datos que van a Sentry se filtran antes de
   salir. Falta documentar el acuerdo de tratamiento con cada proveedor. A revisar por un abogado.
 - **Lo que no se hace:** no hay analítica de terceros en los frontends, no hay publicidad ni venta de datos. Si se

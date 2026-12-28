@@ -100,13 +100,13 @@ Se protege: una copia de toda la base salvo el Vault. Incluye el esquema `public
 
 | STRIDE | Amenaza | Control |
 |---|---|---|
-| S | Subir un archivo falso al bucket | El token de R2 solo escribe en su bucket; una restauración se hace con un archivo cuyo origen se conoce |
+| S | Subir un archivo falso al bucket | El token de R2 está limitado a su bucket (pero puede escribir y borrar en él); una restauración se hace con un archivo cuyo origen se conoce |
 | T | Alterar un backup | El archivo está cifrado; la restauración se prueba contra una base descartable antes de darla por buena |
 | R | No saber qué se borró después del backup | Los borrados quedan en `audit_log` y en los logs; `reaplicar_borrados.py` los vuelve a aplicar tras restaurar |
 | I | Leer el backup (incluido `auth`) | Cifrado con age dentro del runner; el volcado nunca toca el disco sin cifrar ni se guarda como artefacto; sin el esquema `vault` (las credenciales de integraciones no salen); bucket privado; la clave privada no está en el repositorio |
 | D | Perder la clave privada o el bucket | La clave privada tiene copia en el gestor y sin conexión; además existe el backup de Supabase por 7 días |
-| E | Un token del workflow con permiso de borrar | El token no tiene permiso de borrado; la retención la aplica el bucket |
-| E | Robar `BACKUP_DATABASE_URL` en GitHub | Es una credencial de base que lee todo lo que se vuelca, incluido `auth`; si es `postgres` es la de mayor poder del proyecto. Se cuida como tal y entra en el orden de revocación del runbook (ver [`claves.md`](claves.md)) |
+| E | Un token del workflow con permiso de borrar | **Riesgo abierto:** el token se crea como Object Read & Write y en R2 eso permite borrar objetos, así que un token filtrado puede borrar los backups (el aviso de que no hay backup llegaría tarde). Control pendiente: bucket lock o retención en R2; mientras tanto, la clave se guarda solo en el environment `backup` de GitHub, restringido a `main` |
+| E | Robar `BACKUP_DATABASE_URL` en GitHub | Es una credencial de base que lee todo lo que se vuelca, incluido `auth`; usa el rol propio `backup_dump` (login, `BYPASSRLS` y solo lectura sobre todos los esquemas menos `vault`), nunca `postgres`; aun así lee todo, incluido `auth`. Vive en el environment `backup` de GitHub, restringido a `main`. Se cuida como tal y entra en el orden de revocación del runbook (ver [`claves.md`](claves.md)) |
 
 ## 8. Denuncia pública de un negocio
 
