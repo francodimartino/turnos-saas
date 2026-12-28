@@ -50,3 +50,17 @@ def png_que_declara(ancho: int, alto: int) -> bytes:
 
     ihdr = struct.pack(">IIBBBBB", ancho, alto, 8, 2, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(b"\x00")) + chunk(b"IEND", b"")
+
+
+def imagen_png_de_tamano(bytes_exactos: int) -> bytes:
+    """PNG válido que mide exactamente `bytes_exactos`: un chunk auxiliar privado de relleno antes de IEND."""
+    base = imagen_png()
+    iend = base[-12:]
+    cuerpo = base[:-12]
+    relleno = bytes_exactos - len(base) - 12  # 12 = largo + tipo + CRC del chunk de relleno
+    if relleno < 0:
+        raise ValueError("el tamaño pedido es menor que la imagen base")
+    tipo = b"prVt"
+    datos = b"\x00" * relleno
+    chunk = struct.pack(">I", relleno) + tipo + datos + struct.pack(">I", zlib.crc32(tipo + datos))
+    return cuerpo + chunk + iend

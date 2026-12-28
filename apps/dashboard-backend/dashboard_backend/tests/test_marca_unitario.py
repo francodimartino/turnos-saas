@@ -9,7 +9,6 @@ import asyncio
 import io
 import json
 import logging
-import os
 import re
 import time
 import uuid
@@ -22,6 +21,7 @@ from turnos_almacenamiento.testing import (
     exif_con_gps,
     imagen_jpg,
     imagen_png,
+    imagen_png_de_tamano,
     imagen_webp,
     png_que_declara,
 )
@@ -301,13 +301,11 @@ async def test_un_png_aunque_declare_otro_tipo_se_acepta_por_sus_bytes():
     assert r.json()["settings"]["logo_ruta"].endswith(".png")
 
 
-async def test_un_logo_de_casi_1_mb_se_acepta():
+async def test_un_logo_de_exactamente_1_mb_se_acepta():
     e = _app_con()
-    ruido = Image.frombytes("RGB", (500, 500), os.urandom(500 * 500 * 3))  # no comprime: ~750 KB
-    salida = io.BytesIO()
-    ruido.save(salida, format="PNG")
-    assert 700_000 < len(salida.getvalue()) < MEGA
-    r = await e.pedir("POST", "/local/logo", contenido=salida.getvalue())
+    exacto = imagen_png_de_tamano(MEGA)
+    assert len(exacto) == MEGA
+    r = await e.pedir("POST", "/local/logo", contenido=exacto)
     assert r.status_code == 200, r.text
 
 
