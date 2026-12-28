@@ -1191,6 +1191,11 @@ export interface components {
             /** Otras Sesiones Cerradas */
             otras_sesiones_cerradas: boolean;
         };
+        /** ContrasenaActualIn */
+        ContrasenaActualIn: {
+            /** Contrasena Actual */
+            contrasena_actual: string;
+        };
         /** CuerpoCallback */
         CuerpoCallback: {
             /**
@@ -2501,7 +2506,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ContrasenaActualIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
