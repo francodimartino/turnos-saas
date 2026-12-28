@@ -168,7 +168,7 @@ npm run api:verificar # falla si los tipos no coinciden con el contrato
 npm test          # vitest (componentes con Testing Library)
 ```
 
-Requiere Node 20.19 o superior.
+Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`).
 
 ## Reglas
 

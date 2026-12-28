@@ -45,6 +45,15 @@ class ResetTotpOut(BaseModel):
     sesiones_cerradas: int
 
 
+class OwnerOut(BaseModel):
+    """Un owner del negocio: su `tenant_users.id` (el `usuario_id` del reset de TOTP), nombre y email si los hay."""
+
+    usuario_id: str
+    nombre: str | None
+    email: str | None
+    tiene_cuenta: bool
+
+
 class SettingsPlataformaOut(RootModel[dict[str, ValorJson]]):
     """Todos los `platform_settings` como `{clave: valor}`."""
 

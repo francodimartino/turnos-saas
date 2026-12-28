@@ -4,16 +4,16 @@
 begin;
 select plan(82);
 
-select lives_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000000', 'M', 'm0', '{"cancelacion_plazo_horas": 0}') $$, 'cancelacion_plazo_horas = 0: válido');
-select lives_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000001', 'M', 'm1', '{"cancelacion_plazo_horas": 24}') $$, 'cancelacion_plazo_horas = 24: válido');
-select lives_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000002', 'M', 'm2', '{"cancelacion_plazo_horas": 720}') $$, 'cancelacion_plazo_horas = 720: válido');
-select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000003', 'M', 'm3', '{"cancelacion_plazo_horas": -1}') $$, '23514', null, 'cancelacion_plazo_horas = -1: rechazado');
-select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000004', 'M', 'm4', '{"cancelacion_plazo_horas": 721}') $$, '23514', null, 'cancelacion_plazo_horas = 721: rechazado');
-select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000005', 'M', 'm5', '{"cancelacion_plazo_horas": 24.5}') $$, '23514', null, 'cancelacion_plazo_horas = 24.5: rechazado');
-select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000006', 'M', 'm6', '{"cancelacion_plazo_horas": "24"}') $$, '23514', null, 'cancelacion_plazo_horas = "24": rechazado');
-select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000007', 'M', 'm7', '{"cancelacion_plazo_horas": null}') $$, '23514', null, 'cancelacion_plazo_horas = null: rechazado');
-select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000008', 'M', 'm8', '{"cancelacion_plazo_horas": true}') $$, '23514', null, 'cancelacion_plazo_horas = true: rechazado');
-select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000009', 'M', 'm9', '{"cancelacion_plazo_horas": -5}') $$, '23514', null, 'cancelacion_plazo_horas = -5: rechazado');
+select lives_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000000', 'M', 'marca-0', '{"cancelacion_plazo_horas": 0}') $$, 'cancelacion_plazo_horas = 0: válido');
+select lives_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000001', 'M', 'marca-1', '{"cancelacion_plazo_horas": 24}') $$, 'cancelacion_plazo_horas = 24: válido');
+select lives_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000002', 'M', 'marca-2', '{"cancelacion_plazo_horas": 720}') $$, 'cancelacion_plazo_horas = 720: válido');
+select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000003', 'M', 'marca-3', '{"cancelacion_plazo_horas": -1}') $$, '23514', null, 'cancelacion_plazo_horas = -1: rechazado');
+select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000004', 'M', 'marca-4', '{"cancelacion_plazo_horas": 721}') $$, '23514', null, 'cancelacion_plazo_horas = 721: rechazado');
+select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000005', 'M', 'marca-5', '{"cancelacion_plazo_horas": 24.5}') $$, '23514', null, 'cancelacion_plazo_horas = 24.5: rechazado');
+select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000006', 'M', 'marca-6', '{"cancelacion_plazo_horas": "24"}') $$, '23514', null, 'cancelacion_plazo_horas = "24": rechazado');
+select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000007', 'M', 'marca-7', '{"cancelacion_plazo_horas": null}') $$, '23514', null, 'cancelacion_plazo_horas = null: rechazado');
+select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000008', 'M', 'marca-8', '{"cancelacion_plazo_horas": true}') $$, '23514', null, 'cancelacion_plazo_horas = true: rechazado');
+select throws_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000009', 'M', 'marca-9', '{"cancelacion_plazo_horas": -5}') $$, '23514', null, 'cancelacion_plazo_horas = -5: rechazado');
 select lives_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000010', 'M', 'm10', '{"color_principal": "#000000"}') $$, 'color_principal = "#000000": válido');
 select lives_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000011', 'M', 'm11', '{"color_principal": "#FFFFFF"}') $$, 'color_principal = "#FFFFFF": válido');
 select lives_ok($$ insert into public.tenants (id, name, slug, settings) values ('b0000000-0000-0000-0000-000000000012', 'M', 'm12', '{"color_principal": "#a1B2c3"}') $$, 'color_principal = "#a1B2c3": válido');
