@@ -11,6 +11,7 @@ from platform_admin import (
     MotivoInvalido,
     OwnerSinCuenta,
     SesionesNoCerradas,
+    SesionesNoCerradasTrasBorrar,
     TenantNoEncontrado,
     UsuarioNoEsOwner,
     resetear_totp_owner,
@@ -218,6 +219,7 @@ async def test_si_falla_el_cierre_de_sesiones_no_se_borra_ningun_factor_y_queda_
     pool = _pool(_conn(), rota, _conn())
     with pytest.raises(SesionesNoCerradas) as info:
         await _reset(pool, auth)
+    assert not isinstance(info.value, SesionesNoCerradasTrasBorrar)
     assert auth.borrados == []
     assert [a[0] for c in pool.usadas for a in c.auditorias()] == [
         "owner_totp_reset_requested",
@@ -330,7 +332,7 @@ async def test_si_falla_el_segundo_cierre_es_error_de_dominio_con_rastro_y_el_re
     rota = ConexionFalsa(falla_en=("revoke_user_sessions", RuntimeError("detalle interno")))
     pool = _pool(_conn(), _conn(sesiones=1), rota, _conn())
     auth = AuthFalso([f])
-    with pytest.raises(SesionesNoCerradas):
+    with pytest.raises(SesionesNoCerradasTrasBorrar):
         await _reset(pool, auth)
     assert auth.borrados == [(CUENTA, f)]
     meta = _auditoria(pool, "owner_totp_reset_failed")[0][3]
@@ -343,6 +345,6 @@ async def test_si_falla_el_segundo_cierre_es_error_de_dominio_con_rastro_y_el_re
 
 async def test_una_respuesta_inesperada_del_segundo_cierre_no_se_toma_por_exito():
     pool = _pool(_conn(), _conn(sesiones=1), _conn(sesiones=None), _conn())
-    with pytest.raises(SesionesNoCerradas):
+    with pytest.raises(SesionesNoCerradasTrasBorrar):
         await _reset(pool, AuthFalso([str(uuid.uuid4())]))
     assert _auditoria(pool, "owner_totp_reset") == []

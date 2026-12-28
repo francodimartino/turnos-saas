@@ -484,6 +484,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owners */
+        get: operations["owners_tenants__tenant_id__owners_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/reactivar": {
         parameters: {
             query?: never;
@@ -922,6 +939,17 @@ export interface components {
              * Format: uuid
              */
             tenant_id: string;
+        };
+        /** OwnerOut */
+        OwnerOut: {
+            /** Email */
+            email: string | null;
+            /** Nombre */
+            nombre: string | null;
+            /** Tiene Cuenta */
+            tiene_cuenta: boolean;
+            /** Usuario Id */
+            usuario_id: string;
         };
         /** PackOut */
         PackOut: {
@@ -2083,6 +2111,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResetTotpOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    owners_tenants__tenant_id__owners_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerOut"][];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
