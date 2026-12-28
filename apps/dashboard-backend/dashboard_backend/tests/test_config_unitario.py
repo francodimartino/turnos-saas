@@ -10,7 +10,7 @@ from dashboard_backend.config import Config, ConfigInvalida
 BASE = {
     "ORIGEN_CABECERA_NOMBRE": "X-Origen-Verificado",
     "ORIGEN_CABECERA_SECRETO": secrets.token_urlsafe(32),
-    "DASHBOARD_DATABASE_URL": "postgresql://dashboard_service:x@localhost/postgres?sslmode=require",
+    "DASHBOARD_DATABASE_URL": f"postgresql://dashboard_service:x@localhost/postgres?sslmode=verify-full&sslrootcert={__file__}",
     "SUPABASE_URL": "https://proyecto.supabase.co",
     "SUPABASE_ANON_KEY": "anon-de-prueba",
     "DASHBOARD_ORIGIN": "https://panel.ejemplo.test",

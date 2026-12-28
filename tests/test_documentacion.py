@@ -236,7 +236,7 @@ def test_la_arquitectura_documenta_origen_tls_y_eventos_de_origen():
         "origen_ajeno",
         "una sesión vencida",
         "PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO",
-        "sslmode=require",
+        "sslmode=verify-full&sslrootcert=config/supabase-ca.crt",
         "base_no_disponible",
         "Retry-After",
         "calendar.events",
