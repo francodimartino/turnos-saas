@@ -25,7 +25,7 @@ def _par(kid):
 
 
 def _token(privada, kid):
-    claims = {"sub": str(uuid.uuid4()), "aud": AUD, "exp": int(time.time()) + 300}
+    claims = {"sub": str(uuid.uuid4()), "aud": AUD, "role": "authenticated", "exp": int(time.time()) + 300}
     return jwt.encode(claims, privada, algorithm="ES256", headers={"kid": kid})
 
 
@@ -111,7 +111,11 @@ async def test_token_sin_kid_es_401():
     verificador = VerificadorJWT(algoritmos=["ES256"], audiencia=AUD, proveedor_clave=proveedor)
     await verificador.abrir()
     try:
-        sin_kid = jwt.encode({"sub": str(uuid.uuid4()), "aud": AUD, "exp": int(time.time()) + 60}, privada, "ES256")
+        sin_kid = jwt.encode(
+            {"sub": str(uuid.uuid4()), "aud": AUD, "role": "authenticated", "exp": int(time.time()) + 60},
+            privada,
+            "ES256",
+        )
         with pytest.raises(NoAutenticado):
             verificador.verificar(sin_kid)
     finally:

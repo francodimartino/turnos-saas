@@ -81,6 +81,7 @@ def _valor_de_prueba(clave: str, supabase_url: str, dsns: dict[str, str]) -> str
     fijos = {
         "SUPABASE_URL": supabase_url,
         "SUPABASE_JWKS_URL": supabase_url + "/auth/v1/.well-known/jwks.json",
+        "SUPABASE_JWT_ISSUER": supabase_url + "/auth/v1",
         "DASHBOARD_ORIGIN": "http://localhost:5173",
         "ADMIN_ORIGIN": "http://localhost:5174",
         "WEB_ORIGIN": "http://localhost:5175",

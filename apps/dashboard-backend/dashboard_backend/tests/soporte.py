@@ -46,6 +46,7 @@ def token(
     claims = {
         "sub": str(user_id or uuid.uuid4()),
         "aud": AUD,
+        "role": "authenticated",
         "exp": ahora + exp,
         "aal": aal,
         "tenant_id": None if tenant_id is None else str(tenant_id),
