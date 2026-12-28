@@ -37,8 +37,9 @@ from turnos_bot.webhook import CABECERA_SECRET, router
 
 TIMEOUT_HEALTH_SEG = 3.0
 
-# Denegar por defecto (ARCHITECTURE.md §3.1.5): el bot no tiene sesiones; toda ruta que no esté en estas listas responde
-# 401. El webhook se autentica con el secreto de la integración (cabecera de Telegram), que verifica el propio endpoint.
+# Denegar por defecto (ARCHITECTURE.md §5.4.3.2): el bot no tiene sesiones; toda ruta que no esté en estas listas
+# responde 401. El webhook se autentica con el secreto de la integración (cabecera de Telegram), que verifica el
+# propio endpoint.
 RUTAS_PUBLICAS = frozenset({("GET", "/health")})
 RUTAS_CON_AUTENTICACION_PROPIA = frozenset({("POST", "/api/bot/telegram/{webhook_key}")})
 _guardia = crear_guardia(publicas=RUTAS_PUBLICAS, con_autenticacion_propia=RUTAS_CON_AUTENTICACION_PROPIA)

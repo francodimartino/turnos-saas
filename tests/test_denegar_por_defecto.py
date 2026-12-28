@@ -1,7 +1,7 @@
 """Denegar por defecto: una ruta que alguien agrega sin declarar su autenticación nunca queda abierta a un anónimo.
 
-Para cada backend con rutas protegidas (panel, web de reservas, admin y bot):
-  - una ruta nueva sin dependencia de sesión responde 401 a un anónimo;
+Para cada backend (panel, web de reservas, admin, bot y enviador):
+  - una ruta nueva sin dependencia de sesión responde 401 a un anónimo, también con credenciales inventadas;
   - se recorren todas las rutas reales: o están en la lista explícita de públicas (o de autenticación propia), o un
     anónimo recibe 401;
   - las listas no tienen entradas que ya no son rutas (una lista vieja no puede tapar una ruta que reaparezca).
@@ -24,12 +24,16 @@ from dashboard_backend.app import RUTAS_PUBLICAS as PUBLICAS_PANEL
 from dashboard_backend.tests.soporte import ORIGEN as ORIGEN_PANEL
 from dashboard_backend.tests.soporte import app_de_prueba as app_panel
 from dashboard_backend.tests.soporte import http as http_panel
+from enviador_app.app import RUTAS_PUBLICAS as PUBLICAS_ENVIADOR
+from enviador_app.app import crear_app as crear_app_enviador
+from enviador_app.config import Config as ConfigEnviador
+from enviador_app.tests.soporte import CorreoSimulado, Mundo, Reportes, Telegram
 from fastapi import FastAPI
 from turnos_bot import crear_app as crear_app_bot
 from turnos_bot.app import RUTAS_CON_AUTENTICACION_PROPIA as PROPIAS_BOT
 from turnos_bot.app import RUTAS_PUBLICAS as PUBLICAS_BOT
 from turnos_bot.tests.conftest import PoolFalso as PoolBot
-from turnos_http import claves_de_rutas
+from turnos_http import claves_de_rutas, rutas_sin_guardia
 from web_backend.app import RUTAS_CON_AUTENTICACION_PROPIA as PROPIAS_WEB
 from web_backend.app import RUTAS_PUBLICAS as PUBLICAS_WEB
 from web_backend.tests.soporte import ORIGEN as ORIGEN_WEB
@@ -41,6 +45,23 @@ def _app_bot() -> FastAPI:
     pool = PoolBot(uuid.uuid4(), json.dumps({"bot_token": "1:x", "webhook_secret": secrets.token_urlsafe(24)}))
     cliente = httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ok": True})))
     return crear_app_bot(pool=pool, cliente_http=cliente)
+
+
+def _app_enviador() -> FastAPI:
+    config = ConfigEnviador.desde_entorno(
+        {
+            "ENVIADOR_DATABASE_URL": "postgresql://enviador:clave-de-prueba@h:5432/postgres?sslmode=require",
+            "RESEND_API_KEY": "re_clave_de_prueba",
+            "EMAIL_REMITENTE": "avisos@agendemos.ar",
+        }
+    )
+    return crear_app_enviador(
+        config, pool=Mundo(), cliente_http=Telegram().cliente, cliente_email=CorreoSimulado(), reportar=Reportes()
+    )
+
+
+def _cliente_asgi(app: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://servicio.test")
 
 
 # nombre -> (fábrica de la app, fábrica del cliente, cabeceras de un navegador del propio sitio, públicas, con
@@ -56,11 +77,25 @@ SERVICIOS = {
         PUBLICAS_BOT,
         PROPIAS_BOT,
     ),
+    "enviador": (_app_enviador, _cliente_asgi, {}, PUBLICAS_ENVIADOR, frozenset()),
+}
+
+# Credenciales inventadas que cada servicio podría confundir con una sesión: un anónimo con esto sigue siendo anónimo.
+CREDENCIALES_INVENTADAS = {
+    "web-backend": [{"Cookie": "web_sesion_x=1"}, {"Cookie": f"web_sesion_{uuid.uuid4()}=basura"}],
+    "dashboard-backend": [
+        {"Authorization": "Bearer basura"},
+        {"Cookie": "sb-access-token=basura; panel_acceso=basura"},
+    ],
+    "admin-backend": [{"Authorization": "Bearer basura"}, {"Cookie": "sb-access-token=basura; admin_acceso=basura"}],
+    "bot": [{"Authorization": "Bearer basura"}],
+    "enviador": [{"Authorization": "Bearer basura"}],
 }
 
 
 def _ruta_concreta(plantilla: str) -> str:
-    return re.sub(r"\{[^}]+\}", "x", plantilla)
+    """Rellena los parámetros: `slug` con un negocio que existe en el pool de prueba y los demás con un UUID válido."""
+    return re.sub(r"\{([^}]+)\}", lambda m: "sol" if m.group(1) == "slug" else str(uuid.uuid4()), plantilla)
 
 
 @pytest.mark.parametrize("nombre", SERVICIOS)
@@ -85,6 +120,36 @@ async def test_una_ruta_nueva_sin_dependencia_de_sesion_responde_401_a_un_anonim
 
 
 @pytest.mark.parametrize("nombre", SERVICIOS)
+async def test_una_ruta_nueva_sin_dependencia_de_sesion_responde_401_con_credenciales_inventadas(nombre):
+    crear, cliente, cabeceras, _, _ = SERVICIOS[nombre]
+    app = crear()
+
+    @app.get("/ruta-nueva-olvidada")
+    async def nueva():
+        return {"dato": "sensible"}
+
+    async with cliente(app) as c:
+        for inventadas in CREDENCIALES_INVENTADAS[nombre]:
+            r = await c.get("/ruta-nueva-olvidada", headers={**cabeceras, **inventadas})
+            assert r.status_code == 401, f"{inventadas}: {r.status_code} {r.text}"
+            assert "sensible" not in r.text
+
+
+@pytest.mark.parametrize("nombre", SERVICIOS)
+def test_todas_las_rutas_de_la_app_son_apiroute(nombre):
+    """Un `add_route` o un `mount` no reciben el guardia ni aparecen en el recorrido: no se admiten."""
+    app = SERVICIOS[nombre][0]()
+    assert rutas_sin_guardia(app) == []
+
+
+def test_el_detector_ve_un_add_route_y_un_mount():
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_route("/cruda", lambda request: None)
+    app.mount("/montada", FastAPI())
+    assert sorted(rutas_sin_guardia(app)) == ["Mount /montada", "Route /cruda"]
+
+
+@pytest.mark.parametrize("nombre", SERVICIOS)
 async def test_todas_las_rutas_son_publicas_por_lista_o_exigen_sesion(nombre):
     crear, cliente, cabeceras, publicas, propias = SERVICIOS[nombre]
     app = crear()
@@ -100,7 +165,7 @@ async def test_todas_las_rutas_son_publicas_por_lista_o_exigen_sesion(nombre):
             if (metodo, plantilla) in publicas:
                 continue
             if (metodo, plantilla) in propias:
-                assert r.status_code in (401, 403, 404), f"{metodo} {plantilla} dio {r.status_code} a un anónimo"
+                assert r.status_code in (401, 403), f"{metodo} {plantilla} dio {r.status_code} a un anónimo"
             else:
                 assert r.status_code == 401, f"{metodo} {plantilla} dio {r.status_code} a un anónimo"
 
@@ -115,6 +180,7 @@ def test_las_listas_de_publicas_son_las_esperadas():
     } == PUBLICAS_PANEL
     assert {("GET", "/health"), ("POST", "/auth/login"), ("POST", "/auth/logout")} == PUBLICAS_ADMIN
     assert {("GET", "/health")} == PUBLICAS_BOT
+    assert {("GET", "/health")} == PUBLICAS_ENVIADOR
     assert {("POST", "/api/bot/telegram/{webhook_key}")} == PROPIAS_BOT
     # Reservas: el catálogo, los huecos, pedir el código, iniciar la sesión y denunciar son anónimos por diseño.
     assert {

@@ -23,7 +23,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from platform_admin import ClienteAuthAdmin, ErrorDominioAdmin, FactoresNoDisponibles, SesionesNoCerradas
-from platform_auth import ErrorAuth, NoEsPlatformAdmin, VerificadorJWT, extraer_bearer
+from platform_auth import ErrorAuth, NoEsPlatformAdmin, VerificadorJWT, exigir_mfa, extraer_bearer
 from platform_secrets import ErrorSecretosTransitorio
 from platform_tenancy import ERRORES_SERVICIO_OCUPADO, crear_pool, cuerpo_servicio_ocupado
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -64,7 +64,7 @@ from admin_backend.rutas_visores import router as router_visores
 
 SERVICIO = "admin-backend"
 
-# Denegar por defecto (ARCHITECTURE.md §3.1.5): toda ruta exige un JWT de administrador de la plataforma salvo estas,
+# Denegar por defecto (ARCHITECTURE.md §5.4.3.2): toda ruta exige un JWT de administrador de la plataforma salvo estas,
 # que son una lista explícita y cerrada. El estado vivo (aal2, `platform_admins`) lo comprueba cada router.
 RUTAS_PUBLICAS = frozenset({("GET", "/health"), ("POST", "/auth/login"), ("POST", "/auth/logout")})
 # Se autentican por su cuenta: el refresh token y el access token `aal1` de quien está enrolando el segundo factor.
@@ -195,11 +195,14 @@ def crear_app(
                 contenedor.pool = None
 
     def _exigir_jwt_de_admin(request: Request) -> None:
-        # Sin tocar la base: el token tiene que ser válido y de un administrador. El resto, en vivo, es de cada router.
+        # Sin tocar la base: el token tiene que ser válido, de un administrador y con `aal2` (segundo factor). Quien
+        # solo puso la contraseña (`aal1`) no pasa por una ruta nueva; las de enrolamiento están en la lista propia.
+        # Lo que exige la base (que el administrador siga vigente en `platform_admins`) es de cada router.
         try:
             identidad = verificador.verificar(extraer_bearer(request.headers.get("authorization")))
             if not identidad.is_platform_admin:
                 raise NoEsPlatformAdmin()
+            exigir_mfa(identidad)
         except ErrorAuth as error:
             raise http_desde_error_auth(error) from None
 

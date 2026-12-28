@@ -31,7 +31,7 @@ from enviador_app.procesador import ProcesadorOutbox
 
 TIMEOUT_HEALTH_SEG = 3.0
 
-# Denegar por defecto (ARCHITECTURE.md §3.1.5): el enviador solo expone `/health`; cualquier otra ruta responde 401.
+# Denegar por defecto (ARCHITECTURE.md §5.4.3.2): el enviador solo expone `/health`; cualquier otra ruta responde 401.
 RUTAS_PUBLICAS = frozenset({("GET", "/health")})
 _guardia = crear_guardia(publicas=RUTAS_PUBLICAS)
 # Cuánto puede llevar fallando el reclamo del outbox antes de que `/health` responda 503 (un corte breve de la base no

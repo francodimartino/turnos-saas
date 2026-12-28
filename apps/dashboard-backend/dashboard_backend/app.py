@@ -85,7 +85,7 @@ from dashboard_backend.rutas_turnos import router as router_turnos
 
 SERVICIO = "dashboard-backend"
 
-# Denegar por defecto (ARCHITECTURE.md §3.1.5): toda ruta exige sesión salvo estas (lista explícita y cerrada).
+# Denegar por defecto (ARCHITECTURE.md §5.4.3.2): toda ruta exige sesión salvo estas (lista explícita y cerrada).
 RUTAS_PUBLICAS = frozenset(
     {
         ("GET", "/health"),

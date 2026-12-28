@@ -53,6 +53,28 @@ def claves_de_rutas(app: FastAPI) -> set[ClaveDeRuta]:
     return claves
 
 
+def rutas_sin_guardia(app: FastAPI) -> list[str]:
+    """Las rutas de la app que no son `APIRoute` (un `add_route`, un `mount`, un sub-app): no reciben el guardia.
+
+    Los routers incluidos con `include_router` se recorren por dentro (FastAPI los guarda como un envoltorio con
+    `original_router`); lo que no es una ruta de FastAPI se devuelve descrito para que una prueba lo rechace.
+    """
+    ajenas: list[str] = []
+
+    def recorrer(rutas: Iterable[Any]) -> None:
+        for ruta in rutas:
+            if isinstance(ruta, APIRoute):
+                continue
+            interno = getattr(ruta, "original_router", None)
+            if interno is not None:
+                recorrer(interno.routes)
+            else:
+                ajenas.append(f"{type(ruta).__name__} {getattr(ruta, 'path', '')}".strip())
+
+    recorrer(app.routes)
+    return ajenas
+
+
 def sin_sesion(codigo: str = CODIGO_NO_AUTENTICADO, mensaje: str = MENSAJE_NO_AUTENTICADO):
     """El 401 del guardia, con el esquema `Bearer` anunciado."""
     error = error_http(401, codigo, mensaje)
