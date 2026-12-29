@@ -208,7 +208,7 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
             <p role="alert">
               {vencida
                 ? "La sesión venció. Cerrá sesión y volvé a ingresar para poder hacer esta acción."
-                : "No tenemos el factor de verificación de esta sesión (se pierde al recargar la página). Cerrá sesión y volvé a ingresar para poder hacer esta acción."}
+                : "Tu cuenta no tiene un código de verificación disponible. Si ya lo activaste, recargá la página. Cerrá sesión y volvé a ingresar si el problema sigue."}
             </p>
             <div className="acciones">
               <button type="button" onClick={() => void salir()}>

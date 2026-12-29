@@ -348,3 +348,54 @@ async def test_una_respuesta_inesperada_del_segundo_cierre_no_se_toma_por_exito(
     with pytest.raises(SesionesNoCerradasTrasBorrar):
         await _reset(pool, AuthFalso([str(uuid.uuid4())]))
     assert _auditoria(pool, "owner_totp_reset") == []
+
+
+# --- Fallos después de borrar: la excepción dice a quién avisar ------------------------------------------------------
+
+
+class AuthParcial(AuthFalso):
+    """Borra el primer factor y falla con el segundo."""
+
+    async def eliminar_factor(self, auth_user_id, factor_id):
+        if self.borrados:
+            raise ErrorFactoresMfa("simulado")
+        return await super().eliminar_factor(auth_user_id, factor_id)
+
+
+async def test_si_el_borrado_falla_a_medias_la_excepcion_trae_la_cuenta_y_cuantos_se_borraron():
+    f1, f2 = str(uuid.uuid4()), str(uuid.uuid4())
+    auth = AuthParcial([f1, f2])
+    with pytest.raises(FactoresNoDisponibles) as e:
+        await _reset(_pool(_conn(), _conn(sesiones=1), _conn()), auth)
+    assert auth.borrados == [(CUENTA, f1)]
+    assert e.value.auth_user_id == CUENTA and e.value.factores_borrados == 1
+
+
+async def test_si_falla_el_borrado_sin_haber_borrado_nada_no_hay_nadie_a_quien_avisar():
+    with pytest.raises(FactoresNoDisponibles) as e:
+        await _reset(_pool(_conn(), _conn(sesiones=1), _conn()), AuthFalso([str(uuid.uuid4())], falla_borrar=True))
+    assert e.value.factores_borrados == 0
+
+
+async def test_si_falla_el_segundo_cierre_la_excepcion_trae_la_cuenta_y_los_factores_borrados():
+    rota = ConexionFalsa(falla_en=("revoke_user_sessions", RuntimeError("detalle interno")))
+    with pytest.raises(SesionesNoCerradasTrasBorrar) as e:
+        await _reset(_pool(_conn(), _conn(sesiones=1), rota, _conn()), AuthFalso([str(uuid.uuid4())]))
+    assert e.value.auth_user_id == CUENTA and e.value.factores_borrados == 1
+
+
+async def test_si_falla_el_registro_final_la_excepcion_trae_la_cuenta_y_los_factores_borrados():
+    f = str(uuid.uuid4())
+    sin_registro = ConexionFalsa(falla_en=("write_audit_log", RuntimeError("detalle interno")))
+    auth = AuthFalso([f])
+    with pytest.raises(RuntimeError) as e:
+        await _reset(_pool(_conn(), _conn(sesiones=1), _conn(sesiones=0), sin_registro), auth)
+    assert auth.borrados == [(CUENTA, f)]
+    assert e.value.auth_user_id == CUENTA and e.value.factores_borrados == 1  # type: ignore[attr-defined]
+
+
+async def test_si_falla_el_registro_final_sin_factores_borrados_no_hay_a_quien_avisar():
+    sin_registro = ConexionFalsa(falla_en=("write_audit_log", RuntimeError("detalle interno")))
+    with pytest.raises(RuntimeError) as e:
+        await _reset(_pool(_conn(), _conn(sesiones=1), _conn(sesiones=0), sin_registro), AuthFalso())
+    assert not hasattr(e.value, "factores_borrados")

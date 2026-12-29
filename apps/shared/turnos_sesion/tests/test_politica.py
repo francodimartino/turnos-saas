@@ -6,6 +6,7 @@ import json
 import re
 import secrets
 import uuid
+from http.cookies import SimpleCookie
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from turnos_proteccion_login import ConfigIp, LimitadorIntentos, VerificadorTurn
 from turnos_supabase_proxy import AuthNoDisponible, SesionExpirada, TokensSesion
 
 from turnos_sesion import CookiesSesion, DependenciasSesion, MiddlewareSesionCookie, ServiciosAuth, rutas_auth
+from turnos_sesion.cookies import VIDA_INVITACION_PENDIENTE_SEG
 from turnos_sesion.politica import GRANULARIDAD_USO_SEG, TOLERANCIA_RELOJ_SEG, MarcaSesion, PoliticaSesion
 
 ORIGEN = "https://panel.ejemplo.com"
@@ -403,6 +405,7 @@ class _Cliente:
 
     async def cerrar_sesion(self, acceso):
         self.cerradas.append(acceso)
+        return True
 
     async def verificar_totp(self, acceso, factor_id, codigo):
         self.verificados.append(acceso)
@@ -412,6 +415,9 @@ class _Cliente:
 class _Verificador:
     def verificar(self, token):
         return IdentidadJWT(user_id=uuid.uuid4(), tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2")
+
+    def revocar(self, identidad):
+        pass
 
 
 async def _sin_sesion(request: Request):
@@ -638,6 +644,33 @@ async def test_refrescar_con_la_cookie_de_otro_backend_da_401():
             },
         )
     assert r.status_code == 401
+
+
+# --- La sesión guardada de una invitación pendiente ------------------------------------------------------------------
+
+
+def _valor_invitacion(respuesta: Response) -> str:
+    jarra: SimpleCookie = SimpleCookie()
+    jarra.load(_por_nombre(respuesta)["__Host-adm_invitacion"])
+    return jarra["__Host-adm_invitacion"].value
+
+
+@pytest.mark.parametrize(("pasan_seg", "vale"), [(0, True), (VIDA_INVITACION_PENDIENTE_SEG - 1, True),
+                                                  (VIDA_INVITACION_PENDIENTE_SEG, True),
+                                                  (VIDA_INVITACION_PENDIENTE_SEG + 1, False)])  # fmt: skip
+def test_la_sesion_de_una_invitacion_pendiente_vale_hasta_los_900_segundos_y_despues_no(pasan_seg, vale):
+    reloj = Reloj()
+    cookies = _cookies(reloj)
+    tokens = _tokens()
+    respuesta = Response()
+    assert cookies.poner_invitacion_pendiente(respuesta, tokens, "enlace-1") is True
+    assert f"Max-Age={VIDA_INVITACION_PENDIENTE_SEG}" in _por_nombre(respuesta)["__Host-adm_invitacion"]
+    reloj.avanzar(pasan_seg)
+    guardada = cookies.invitacion_pendiente(_valor_invitacion(respuesta), "enlace-1")
+    if vale:
+        assert guardada is not None and guardada.access_token == tokens.access_token
+    else:
+        assert guardada is None  # vencida: no se usa, el enlace ya está gastado
 
 
 # --- La marca va ligada a la sesión ---------------------------------------------------------------------------------

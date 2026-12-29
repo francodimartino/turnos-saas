@@ -59,12 +59,55 @@ def test_url_de_solo_lectura_va_aparte_y_no_se_muestra_en_el_repr():
     assert "clave-ro" not in repr(c)
 
 
+def test_el_email_de_los_avisos_es_opcional_y_se_arma_con_la_clave_y_el_remitente():
+    assert Config.desde_entorno(BASE).email is None
+    c = Config.desde_entorno(
+        {**BASE, "RESEND_API_KEY": "re_clave", "EMAIL_REMITENTE": "Agendemos <avisos@agendemos.ar>"}
+    )
+    assert c.email is not None and c.email.remitente == "Agendemos <avisos@agendemos.ar>"
+    assert "re_clave" not in repr(c)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"RESEND_API_KEY": "re_clave"},
+        {"EMAIL_REMITENTE": "avisos@agendemos.ar"},
+        {"RESEND_API_KEY": "re_clave", "EMAIL_REMITENTE": "x@otro.com"},
+    ],
+)
+def test_el_email_a_medias_o_con_un_remitente_ajeno_no_arranca(extra):
+    with pytest.raises(ConfigInvalida, match="RESEND_API_KEY|EMAIL_REMITENTE"):
+        Config.desde_entorno({**BASE, **extra})
+
+
 ENTORNO_PRODUCCION = {
     **BASE,
     "RENDER": "true",
     "SESION_ACTIVIDAD_CLAVE": secrets.token_urlsafe(32),
     "ADMIN_CLAVE_HMAC": secrets.token_urlsafe(32),
+    "RESEND_API_KEY": "re_clave",
+    "EMAIL_REMITENTE": "avisos@agendemos.ar",
 }
+
+
+@pytest.mark.parametrize("falta", ["RESEND_API_KEY", "EMAIL_REMITENTE"])
+def test_en_produccion_el_email_de_los_avisos_es_obligatorio(falta):
+    entorno = {k: v for k, v in ENTORNO_PRODUCCION.items() if k != falta} | {"TURNSTILE_SECRET_KEY": "0x-secreta"}
+    with pytest.raises(ConfigInvalida, match=falta):
+        Config.desde_entorno(entorno)
+    with pytest.raises(ConfigInvalida, match=falta):
+        Config.desde_entorno({**entorno, falta: "   "})
+
+
+def test_en_produccion_sin_ninguna_de_las_dos_variables_del_email_no_arranca():
+    entorno = {k: v for k, v in ENTORNO_PRODUCCION.items() if k not in ("RESEND_API_KEY", "EMAIL_REMITENTE")}
+    with pytest.raises(ConfigInvalida, match="RESEND_API_KEY"):
+        Config.desde_entorno({**entorno, "TURNSTILE_SECRET_KEY": "0x-secreta"})
+
+
+def test_en_produccion_con_el_email_completo_arranca():
+    assert Config.desde_entorno({**ENTORNO_PRODUCCION, "TURNSTILE_SECRET_KEY": "0x-s"}).email is not None
 
 
 @pytest.mark.parametrize("valor", [None, "", "   "])
