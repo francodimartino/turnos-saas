@@ -26,11 +26,14 @@ varias IPs: por eso quien ya entró con la contraseña correcta tiene un carril 
 su (email, IP) (`claves_conocidas`, en memoria) o por la cookie de dispositivo firmada (`<prefijo>_dispositivo`, un
 HMAC del email y de una huella de la contraseña con la clave del servidor, 90 días: sobrevive a reinicios y a cambios
 de IP). Cada carril (por cookie y por clave) tiene
-un contador de fallos (`por_carril`, el mismo valor que el tope por (email, IP)) que gasta cualquier pedido que lo use y
+un contador de fallos (`por_carril`, el mismo valor que el tope por (email, IP)) que gasta todo pedido que lo use y
 no termine en un login exitoso, coincida o no la contraseña con la huella con la que se ganó (si no, la respuesta
-distinguiría la correcta de la incorrecta sin pasar por Supabase); agotado, el carril desaparece para toda contraseña y
-el pedido hace fila. Una contraseña que no coincide (equivocada, o cambiada desde entonces) no da carril. El carril se
-reserva después del tope por (email, IP), y el rechazo de la fila también gasta ese tope.
+distinguiría la correcta de la incorrecta sin pasar por Supabase): una contraseña rechazada y un pedido rechazado por
+la fila (429 `ritmo_email`) lo gastan. Solo se devuelve en un login exitoso y en una falla del proveedor (Supabase
+caído o con límite), que no es un intento del atacante. Agotado, el carril desaparece para toda contraseña, incluida la
+correcta, y el pedido hace fila. Una contraseña que no coincide (equivocada, o cambiada desde entonces) no da carril.
+El carril se reserva después del tope por (email, IP) (un 429 `limite_email` no lo gasta), y el rechazo de la fila
+también gasta ese tope.
 Límite que queda: quien entra desde un navegador y una IP que nunca
 entraron, mientras dura un ataque sostenido que mantiene llena la fila, puede recibir 429 `demasiados_intentos` (antes
 de validar la contraseña no se lo distingue de otra IP del atacante; con Turnstile activo el atacante además paga un
@@ -398,8 +401,12 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
             raise
     finally:
         if not fallo_de_credenciales:  # lo que no fue un fallo de credenciales no gasta el tope
-            for llave in carriles:
-                s.por_carril.liberar(llave)
+            # Lo que rechazó la fila no se devuelve (ni el tope por (email, IP) ni el de los carriles): un pedido con
+            # la cookie o la clave que no llega a login exitoso gasta el carril. Solo se devuelve lo que no fue un
+            # intento contra la contraseña: un login exitoso o una falla del proveedor (caída de Supabase, límite).
+            if not rechazado_por_ritmo:
+                for llave in carriles:
+                    s.por_carril.liberar(llave)
             if por_email_reservado and not rechazado_por_ritmo:
                 s.por_email.liberar(clave)
             if distribuido_reservado:

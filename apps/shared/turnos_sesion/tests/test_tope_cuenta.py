@@ -390,6 +390,51 @@ async def test_agotado_el_tope_del_carril_la_correcta_con_la_misma_cookie_recibe
     assert despues.status_code == 429 and cliente.intentos_login == 0  # sin carril, y la fila está llena
 
 
+async def test_con_la_fila_llena_desde_antes_las_incorrectas_con_cookie_agotan_el_carril_y_la_correcta_da_429():
+    ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
+    app, cliente = _app(por_email=50, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    cookie = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj(), DUENO)
+    async with _http(app) as c:
+        for i in range(2):
+            await _login(c, f"198.51.100.{i + 1}")
+        for i in range(10):  # primero se llena la fila, sin cookie
+            await _login(c, f"198.51.101.{i + 1}")
+        # Ahora, con la fila llena, incorrectas con la cookie desde IPs distintas: todas 429, y gastan el carril.
+        incorrectas = [(await _login(c, f"192.0.2.{i + 1}", cookie=cookie)).status_code for i in range(10)]
+        cliente.intentos_login = 0
+        correcta = await _login(c, "192.0.2.250", clave=DUENO, cookie=cookie)
+    assert incorrectas == [429] * 10
+    assert correcta.status_code == 429 and cliente.intentos_login == 0
+
+
+async def test_lo_mismo_para_la_clave_conocida_con_el_tope_por_email_e_ip_mayor_que_el_del_carril():
+    ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
+    app, cliente = _app(por_email=50, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    huella = app.state.auth.cookies.huella_credencial(CRED["email"], DUENO)
+    app.state.auth.claves_conocidas.agregar(f"{CRED['email']}|203.0.113.7", huella)
+    async with _http(app) as c:
+        for i in range(2):
+            await _login(c, f"198.51.100.{i + 1}")
+        for i in range(10):
+            await _login(c, f"198.51.101.{i + 1}")
+        incorrectas = [(await _login(c, "203.0.113.7")).status_code for _ in range(10)]
+        cliente.intentos_login = 0
+        correcta = await _login(c, "203.0.113.7", clave=DUENO)
+    assert incorrectas == [429] * 10
+    assert correcta.status_code == 429 and cliente.intentos_login == 0
+
+
+async def test_una_falla_del_proveedor_no_gasta_el_carril_del_dueno():
+    app, cliente = _app(por_email=50, distribuido=2, header="cf-connecting-ip")
+    cookie = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj(), DUENO)
+    cliente.proveedor_caido = True
+    async with _http(app) as c:
+        caidos = [(await _login(c, f"192.0.2.{i + 1}", clave=DUENO, cookie=cookie)).status_code for i in range(10)]
+        cliente.proveedor_caido = False
+        ok = await _login(c, "192.0.2.250", clave=DUENO, cookie=cookie)
+    assert caidos == [502] * 10 and ok.status_code == 200
+
+
 async def test_agotado_el_tope_de_la_clave_conocida_la_correcta_desde_esa_ip_recibe_429_con_la_fila_llena():
     ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
     app, cliente = _app(por_email=50, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
