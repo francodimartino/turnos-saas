@@ -146,6 +146,14 @@
   margin: 0 0 0.75rem;
 }
 
+/* Dos clases: le gana al aviso común del sitio. */
+.aviso.aviso-horarios {
+  border-color: var(--ui-alerta);
+  border-radius: var(--ui-radio);
+  background: var(--ui-alerta-fondo);
+  color: var(--ui-alerta);
+}
+
 .aviso-horarios p {
   margin: 0 0 0.75rem;
 }
@@ -192,7 +200,7 @@
   margin: 0;
 }
 
-.mas-fechas .boton.boton-secundario {
+.mas-fechas .ui-boton {
   padding-inline: var(--ui-e2);
   border-color: transparent;
   background: transparent;

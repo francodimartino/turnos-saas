@@ -235,6 +235,16 @@ main:has(.pasos-de-reserva) {
   margin: 0;
 }
 
+/* En "Tu turno" los rótulos quedan en segundo plano; lo elegido es lo que se lee. */
+.resumen .resumen-datos dt {
+  color: var(--ui-tinta-2);
+  font-weight: 400;
+}
+
+.resumen .resumen-aviso {
+  margin-bottom: var(--ui-e2);
+}
+
 .ui-boton.resumen-reservar {
   width: 100%;
   min-height: 3.25rem;
@@ -263,10 +273,10 @@ main:has(.pasos-de-reserva) {
 .resumen-aviso {
   margin: 0 0 0.5rem;
   padding: 0.5rem 0.75rem;
-  border: 2px solid #8a5a00;
+  border: 2px solid var(--ui-alerta);
   border-radius: var(--ui-radio);
-  background: #fff4d6;
-  color: #4a3000;
+  background: var(--ui-alerta-fondo);
+  color: var(--ui-alerta);
 }
 
 
@@ -295,7 +305,7 @@ main:has(.pasos-de-reserva) {
     padding: var(--ui-e3) var(--ui-e4) calc(var(--ui-e3) + env(safe-area-inset-bottom));
     border: 0;
     border-radius: 1.375rem 1.375rem 0 0;
-    box-shadow: 0 -10px 30px -16px rgb(60 40 20 / 45%);
+    box-shadow: var(--ui-sombra-menu);
   }
 
   .resumen-listo .resumen-linea {

@@ -499,6 +499,44 @@ describe("página del negocio: pasos colapsados", () => {
     expect(resumen()).toHaveTextContent("viernes 18 de diciembre, 15:30 hs");
   });
 
+  const barra = () => resumen().querySelector(".resumen-linea");
+
+  it.each(["America/Argentina/Buenos_Aires", "Asia/Tokyo"])(
+    "la barra del celular dice el turno en la hora del negocio y aparece solo con el turno completo (navegador en %s)",
+    async (zonaDelNavegador) => {
+      const original = process.env["TZ"];
+      process.env["TZ"] = zonaDelNavegador;
+      try {
+        // Las 23:30 del viernes en el negocio ya son sábado en Tokio.
+        instalarBackend({
+          [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
+          [RUTA_HUECOS]: huecosPorProfesional({ [IDS.lucia]: ["2026-12-18T23:30:00-03:00"] }),
+        });
+        abrir();
+        await screen.findByRole("radio", { name: /Color/ });
+        expect(resumen()).not.toHaveClass("resumen-listo");
+        expect(barra()).toBeNull();
+
+        await elegir(/Color/);
+        await screen.findByRole("radio", { name: "23:30" });
+        expect(resumen()).not.toHaveClass("resumen-listo");
+        expect(barra()).toBeNull();
+
+        await elegir("23:30");
+        expect(resumen()).toHaveClass("resumen-listo");
+        expect(barra()?.textContent).toBe("vie 18/12 · 23:30 · Color · $ 24.000,50");
+
+        await cambiar("servicio");
+        await elegir(/Corte de pelo/);
+        expect(resumen()).not.toHaveClass("resumen-listo");
+        expect(barra()).toBeNull();
+      } finally {
+        if (original === undefined) delete process.env["TZ"];
+        else process.env["TZ"] = original;
+      }
+    },
+  );
+
   it("al elegir con el teclado el paso no se colapsa y el foco no se mueve", async () => {
     conHorarios();
     abrir();
