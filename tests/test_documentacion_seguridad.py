@@ -365,3 +365,20 @@ def test_el_token_de_r2_se_declara_con_permiso_de_borrado():
         texto = _leer(nombre)
         assert "Object Read & Write" in texto and "bucket lock" in texto, nombre
         assert "sin permiso de borrado" not in texto and "no tiene permiso de borrado" not in texto, nombre
+
+
+def test_el_mapa_declara_lo_que_el_bot_manda_por_telegram_en_mis_datos():
+    flujo = (RAIZ / "apps/bot/turnos_bot/identidad/flujo.py").read_text(encoding="utf-8")
+    cuerpo = flujo[flujo.index("def _formatear_mis_datos") :].split("\n\n\n")[0]
+    mapa = _leer("mapa-datos.md")
+    filas = {x.split("|")[1].strip(): x for x in mapa.splitlines() if x.startswith("| ")}
+    ficha = next(v for k, v in filas.items() if k.startswith("Nombre, teléfono (E.164), email"))
+    libres = next(v for k, v in filas.items() if k.startswith("Campos libres de la ficha"))
+    if "cliente.phone" in cuerpo and "cliente.name" in cuerpo:
+        assert "Telegram" in ficha and "teléfono y el nombre" in ficha and "_formatear_mis_datos" in ficha
+    if "cliente.extra_data" in cuerpo:
+        assert "Telegram" in libres and "extra_data" in libres and "Ninguno" not in libres
+    exterior = mapa[mapa.index("- **Transferencia al exterior.**") :].split("- **Lo que no se hace")[0]
+    for tercero in ("Telegram", "Cloudflare", "Supabase", "Resend", "Google", "Sentry", "Render"):
+        assert tercero in exterior, tercero
+    assert "abogado" in exterior
