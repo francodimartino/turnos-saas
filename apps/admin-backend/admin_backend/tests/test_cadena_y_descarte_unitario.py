@@ -137,7 +137,7 @@ async def test_descartar_limpieza_exige_origin_con_cookie_y_sesion_de_admin():
     cuerpo = {"event_id": "evt-1", "motivo": "m"}
     app, _, _ = app_de_prueba()
     async with http(app) as c:
-        sin_origen = await c.post(ruta, json=cuerpo, headers={"Cookie": "adm_acceso=x"})
+        sin_origen = await c.post(ruta, json=cuerpo, headers={"Cookie": "__Host-adm_acceso=x"})
         assert sin_origen.status_code == 403 and sin_origen.json()["detail"]["codigo"] == "origen_no_permitido"
         assert (await c.post(ruta, json=cuerpo)).status_code == 403
         assert (await c.post(ruta, json=cuerpo, headers=bearer(is_platform_admin=False))).status_code == 403

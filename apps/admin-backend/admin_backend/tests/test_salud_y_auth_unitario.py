@@ -39,8 +39,8 @@ async def test_login_admin_aal1_con_factor_pide_mfa_y_pone_cookies_httponly():
     assert r.json()["siguiente_paso"] == "verificar_mfa" and r.json()["factor_id"] == FACTOR
     assert acceso not in r.text  # los tokens nunca van en el body
     cookies = r.headers.get_list("set-cookie")
-    assert any(ck.startswith("adm_acceso=") and "HttpOnly" in ck and "Secure" in ck for ck in cookies)
-    assert any(ck.startswith("adm_refresco=") and "Path=/auth" in ck for ck in cookies)
+    assert any(ck.startswith("__Host-adm_acceso=") and "HttpOnly" in ck and "Secure" in ck for ck in cookies)
+    assert any(ck.startswith("__Host-adm_refresco=") and "Path=/;" in ck and "Secure" in ck for ck in cookies)
     assert sb.cuerpo()["email"] == "admin@ejemplo.test"
 
 
@@ -151,13 +151,13 @@ async def test_verificar_mfa_reemplaza_cookies_con_sesion_aal2():
             "/auth/mfa/verificar", json={"factor_id": FACTOR, "codigo": "123456"}, headers=bearer(aal="aal1")
         )
     assert r.status_code == 200 and r.json()["siguiente_paso"] == "listo"
-    assert any(ck.startswith("adm_acceso=") for ck in r.headers.get_list("set-cookie"))
+    assert any(ck.startswith("__Host-adm_acceso=") for ck in r.headers.get_list("set-cookie"))
 
 
 async def test_cookie_de_acceso_se_convierte_en_bearer_y_los_metodos_que_escriben_exigen_origen():
     app, sb, _ = app_de_prueba()
     sb.responder("GET", "/auth/v1/user", 200, {"factors": [VERIFICADO]})
-    cookie = {"Cookie": f"adm_acceso={token()}"}
+    cookie = {"Cookie": f"__Host-adm_acceso={token()}"}
     ruta = "/tenants/00000000-0000-0000-0000-000000000001/suspender"
     async with http(app) as c:
         ok = await c.get("/auth/sesion", headers=cookie)
@@ -192,9 +192,9 @@ async def test_refrescar_sin_cookie_401_y_logout_borra_cookies():
     sb.responder("POST", "/auth/v1/logout", 204)
     async with http(app) as c:
         assert (await c.post("/auth/refrescar", headers={"Origin": ORIGEN})).status_code == 401
-        r = await c.post("/auth/logout", headers={"Origin": ORIGEN, "Cookie": f"adm_acceso={token()}"})
+        r = await c.post("/auth/logout", headers={"Origin": ORIGEN, "Cookie": f"__Host-adm_acceso={token()}"})
     assert r.status_code == 204
-    assert any("adm_acceso=" in ck and "Max-Age=0" in ck for ck in r.headers.get_list("set-cookie"))
+    assert any("__Host-adm_acceso=" in ck and "Max-Age=0" in ck for ck in r.headers.get_list("set-cookie"))
 
 
 @pytest.mark.parametrize("ruta", ["/docs", "/openapi.json"])

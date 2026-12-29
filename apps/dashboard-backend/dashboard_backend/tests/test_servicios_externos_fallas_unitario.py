@@ -138,7 +138,7 @@ PEDIDOS_DE_AUTH = {
         {"json": {"email": "ana@ejemplo.invalid", "password": "clave-de-prueba-1"}},
         False,
     ),
-    "refrescar": ("POST", "/auth/refrescar", {"headers": {"Cookie": "dash_refresco=refresco-de-prueba"}}, False),
+    "refrescar": ("POST", "/auth/refrescar", {"headers": {"Cookie": "__Host-dash_refresco=refresco-de-prueba"}}, False),
     "mfa_enrolar": ("POST", "/auth/mfa/enrolar", {"con_acceso": True}, True),
     "mfa_verificar": (
         "POST",
@@ -165,7 +165,7 @@ async def test_supabase_auth_roto_en_sesion_y_mfa_es_502_de_dominio_sin_cookies_
     kw = dict(kw)
     cabeceras = {**H, **kw.pop("headers", {})}
     if kw.pop("con_acceso", False):
-        cabeceras["Cookie"] = f"dash_acceso={_owner_aal1_y_aal2()[0]}"
+        cabeceras["Cookie"] = f"__Host-dash_acceso={_owner_aal1_y_aal2()[0]}"
     with caplog.at_level(logging.DEBUG):
         r = await http(app).request(metodo, ruta, headers=cabeceras, **kw)
     estado_5xx = falla.startswith("http_")
@@ -243,7 +243,7 @@ CUERPO_INVITACION = {"email": "nuevo@ejemplo.invalid", "nombre": "Ana Pérez", "
 
 
 def _cookie_owner():
-    return {"Cookie": f"dash_acceso={token(tenant_id=TENANT, is_owner=True, aal='aal2', totp_hace=0)}", **H}
+    return {"Cookie": f"__Host-dash_acceso={token(tenant_id=TENANT, is_owner=True, aal='aal2', totp_hace=0)}", **H}
 
 
 @pytest.mark.parametrize("falla", IDS)
@@ -292,7 +292,7 @@ def _app_con_storage(falla, *, solo=None):
 
 
 def _con_sesion():
-    return {"Cookie": f"dash_acceso={token(user_id=YO, tenant_id=TENANT)}", **H}
+    return {"Cookie": f"__Host-dash_acceso={token(user_id=YO, tenant_id=TENANT)}", **H}
 
 
 FALLAS_DE_STORAGE = [
@@ -397,7 +397,7 @@ async def test_un_logo_vacio_o_en_el_borde_nunca_es_500():
 
 
 def _h_calendar():
-    return {"Cookie": "dash_acceso=" + token(user_id=YO, tenant_id=TENANT), **H}
+    return {"Cookie": "__Host-dash_acceso=" + token(user_id=YO, tenant_id=TENANT), **H}
 
 
 class _GoogleRoto(GoogleSimulado):
@@ -502,7 +502,7 @@ async def test_calendar_roto_al_sincronizar_un_turno_no_revierte_el_cambio_ni_fi
         fila = fila_turno(TENANT, status="confirmed", pending_expires_at=None, google_calendar_event_id="evt-1")
         esperado = "cancelled"
     conn.turnos[fila["id"]] = fila
-    cabeceras = {"Cookie": "dash_acceso=" + token(user_id=YO, tenant_id=TENANT), **H}
+    cabeceras = {"Cookie": "__Host-dash_acceso=" + token(user_id=YO, tenant_id=TENANT), **H}
     with caplog.at_level(logging.DEBUG):
         r = await http(app).post(f"/turnos/{fila['id']}/{accion}", headers=cabeceras)
     assert r.status_code == 200, r.text

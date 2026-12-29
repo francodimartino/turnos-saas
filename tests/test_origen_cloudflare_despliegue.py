@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 
 RAIZ = Path(__file__).resolve().parent.parent
-BACKENDS_PUBLICOS = {"turnos-web-backend", "turnos-dashboard-backend", "turnos-admin-backend"}
+BACKENDS_PUBLICOS = {"turnos-web-backend", "turnos-dashboard-backend", "turnos-admin-backend", "turnos-bot"}
 VARIABLES = ("ORIGEN_CABECERA_NOMBRE", "ORIGEN_CABECERA_SECRETO")
 EXCEPCION = "ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO"
 
@@ -37,7 +37,7 @@ def test_health_sigue_siendo_el_chequeo_de_cada_backend_publico():
 
 def test_el_compose_reenvia_las_variables_de_origen_a_los_backends_con_origen():
     compose = yaml.safe_load((RAIZ / "local" / "docker-compose.yml").read_text(encoding="utf-8"))
-    for nombre in ("dashboard-backend", "admin-backend"):
+    for nombre in ("bot", "dashboard-backend", "admin-backend"):
         entorno = compose["services"][nombre]["environment"]
         assert entorno.get(EXCEPCION) == "${" + EXCEPCION + "}", nombre
 
@@ -48,3 +48,15 @@ def test_la_documentacion_de_despliegue_menciona_las_variables():
         assert clave in texto
     for nombre in ("web-backend", "dashboard-backend", "admin-backend"):
         assert "ORIGEN_CABECERA_SECRETO" in (RAIZ / "apps" / nombre / "README.md").read_text(encoding="utf-8")
+
+
+def test_el_bot_no_registra_el_webhook_key_en_el_access_log():
+    assert "--no-access-log" in _servicios_render()["turnos-bot"]["startCommand"]
+
+
+def test_el_bot_exige_el_origen_de_cloudflare_y_la_documentacion_lo_dice():
+    app = (RAIZ / "apps" / "bot" / "turnos_bot" / "app.py").read_text(encoding="utf-8")
+    assert "MiddlewareOrigenVerificado" in app
+    texto = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "149.154.160.0/20" in texto and "91.108.4.0/22" in texto  # las redes de Telegram del WAF
+    assert "`bot.`" in texto.split("### Origen exclusivo de Cloudflare", 1)[1].split("###", 1)[0]

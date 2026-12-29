@@ -60,7 +60,7 @@ class GoogleLento(GoogleSimulado):
 
 
 def _h():
-    return {"Cookie": "dash_acceso=" + token(user_id=YO, tenant_id=TENANT), "Origin": ORIGEN}
+    return {"Cookie": "__Host-dash_acceso=" + token(user_id=YO, tenant_id=TENANT), "Origin": ORIGEN}
 
 
 def _armar(**kw):

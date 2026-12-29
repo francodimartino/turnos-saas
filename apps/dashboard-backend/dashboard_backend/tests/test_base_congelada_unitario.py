@@ -55,6 +55,6 @@ class _PoolQueryVencida(PoolFalso):
 @pytest.mark.parametrize("pool_cls", [_PoolAcquireVencido, _PoolQueryVencida])
 async def test_acquire_o_query_vencidos_responden_503_servicio_ocupado(pool_cls):
     app = _app_con_ruta(pool_cls())
-    r = await http(app).get("/prueba/datos", headers={"Cookie": f"dash_acceso={token(tenant_id=TENANT)}"})
+    r = await http(app).get("/prueba/datos", headers={"Cookie": f"__Host-dash_acceso={token(tenant_id=TENANT)}"})
     assert r.status_code == 503
     assert r.json()["detail"]["codigo"] == "servicio_ocupado"

@@ -21,7 +21,7 @@ def test_el_nombre_no_contiene_el_id_ni_el_slug_del_negocio():
         nombre = cookie_sesion.nombre(tenant)
         assert tenant.hex not in nombre and str(tenant) not in nombre
         assert nombre.startswith(cookie_sesion.PREFIJO)
-        assert nombre.isascii() and nombre.replace("_", "").isalnum()
+        assert nombre.isascii() and nombre.replace("_", "").replace("-", "").isalnum()
 
 
 def test_el_nombre_es_estable_y_distinto_por_negocio():
@@ -37,6 +37,16 @@ def test_se_mantienen_httponly_secure_y_samesite_strict():
     for atributo in ("HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=3600"):
         assert atributo.lower() in encabezado.lower()
     assert "domain" not in encabezado.lower()
+
+
+def test_la_cookie_usa_el_prefijo_host_y_cumple_sus_reglas_al_fijarse_y_al_borrarse():
+    """`__Host-`: el navegador solo la acepta con `Secure`, `Path=/` y sin `Domain`."""
+    fijada, borrada = Response(), Response()
+    cookie_sesion.poner(fijada, TENANT_A, secrets.token_urlsafe(32), 3600)
+    cookie_sesion.borrar(borrada, TENANT_A)
+    for encabezado in (fijada.headers["set-cookie"], borrada.headers["set-cookie"]):
+        assert encabezado.startswith("__Host-web_sesion_")
+        assert "Secure" in encabezado and "Path=/;" in encabezado and "domain" not in encabezado.lower()
 
 
 def test_el_borrado_usa_el_mismo_nombre_y_vence_la_cookie():
