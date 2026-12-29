@@ -23,7 +23,7 @@ Región `virginia` para todos (EE.UU. este), la misma zona que la base de Supaba
 | `turnos-admin-backend` | web | starter | virginia | `platform_admin` y `platform_admin_readonly` | Datos de plataforma: negocios, owners, auditoría; acceso de lectura a los datos de los negocios para soporte | Franco | Igual que el bot |
 | `turnos-web-backend` | web | starter | virginia | `web_reservas` | Email, nombre y teléfono del cliente que reserva, códigos de acceso (solo su hash), sesiones (solo su hash) | Franco | Igual que el bot |
 | `turnos-enviador` | web | starter | virginia | `enviador` | Contenido y destinatario de los avisos (email, Telegram), eventos de Calendar | Franco | Igual que el bot; sin él los avisos quedan pendientes y se retoman al volver |
-| `turnos-job-purga` | cron | starter | virginia | `purge_job` | Ids de negocios y de personas a borrar; cuentas de Auth; logos | Franco | Cualquier planificador de tareas que ejecute `python -m jobs_purga` a diario |
+| `turnos-job-purga` | cron | starter | virginia | `purge_job` | Ids de negocios y de personas a borrar; cuentas de Auth que no son de otro negocio; logos | Franco | Cualquier planificador de tareas que ejecute `python -m jobs_purga` a diario |
 | `turnos-job-vencimiento` | cron | starter | virginia | `scheduler_job` | Solo ids; vence turnos pendientes cada 15 minutos | Franco | Cualquier planificador que ejecute `python -m jobs_vencimiento` |
 
 Todos los servicios están en el plan `starter`, siempre encendidos: no se duermen por falta de tráfico.

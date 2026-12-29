@@ -42,8 +42,8 @@ Casos particulares:
 - **`SESION_ACTIVIDAD_CLAVE` de un panel:** además de cerrar las sesiones, de ella se deriva la clave de la cookie de
   dispositivo conocido (90 días), que lleva un HMAC del email y la contraseña. Quien tenga la clave y una cookie puede
   probar contraseñas sin conexión. Rotar la clave en ese servicio de inmediato (invalida las cookies de dispositivo, las
-  de actividad y las de invitación) y, si pudo haber cookies expuestas junto con la clave, **cambiar las contraseñas**
-  de las cuentas de ese panel y revisar los accesos.
+  de actividad, las de invitación y las de recuperación de contraseña pendiente) y, si pudo haber cookies expuestas junto con la clave, **cambiar las contraseñas**
+  de las cuentas de ese panel y revisar los accesos. La cookie `__Host-dash_recuperacion` lleva tokens de sesión sin cifrar durante 15 minutos: si la clave se filtró, por sí sola no da acceso (hacen falta esos tokens y el mismo enlace), pero ante un robo de esa cookie hay que cerrar las sesiones de la cuenta en Supabase Auth y cambiar su contraseña.
 - **Clave privada de age:** el backup que cifra con ella sigue siendo ilegible para quien no la tenga, pero quien tenga
   la privada y el archivo lo abre. Generar un par nuevo, cambiar `BACKUP_AGE_PUBLIC_KEY`, y borrar del bucket los
   backups cuya clave se expuso si también se pudo acceder al bucket.

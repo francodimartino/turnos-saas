@@ -82,7 +82,7 @@ flowchart LR
 
     dash -->|"proxy de login y MFA, invitaciones"| auth
     adm -->|"proxy de login y MFA, alta del owner"| auth
-    purga -->|"eliminar cuentas"| auth
+    purga -->|"eliminar cuentas no compartidas"| auth
     dash -->|"subir y borrar logo"| stor
     purga -->|"borrar logo"| stor
     adm -->|"JWT firmado, clave publica JWKS"| auth
@@ -131,7 +131,7 @@ flowchart LR
 
 | Límite | De un lado | Del otro | Qué lo guarda |
 |---|---|---|---|
-| Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF y rate limiting (**solo la regla de `reservas-api` está comprometida; las del login, `/auth/*` y el webhook del bot, a confirmar según el plan de Cloudflare**), Turnstile en login, al aceptar una invitación, al pedir el código de la web y al denunciar un negocio |
+| Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF y rate limiting (**solo la regla de `reservas-api` está comprometida; las del login, `/auth/*` y el webhook del bot, a confirmar según el plan de Cloudflare**), Turnstile en login, al aceptar una invitación, al pedir y al fijar la recuperación de contraseña, al pedir el código de la web y al denunciar un negocio |
 | Cloudflare a Render | Pedidos que llegan a un backend | Código de la aplicación | En los cuatro servicios públicos (bot, web, panel del negocio y administración), cabecera secreta de origen (`ORIGEN_CABECERA_NOMBRE` y `ORIGEN_CABECERA_SECRETO`): quien le pega directo a `onrender.com` recibe 403 y no esquiva los topes por IP. `/health` queda exento. El bot, además de esa cabecera, acepta solo webhooks con el secreto del negocio |
 | Frontend a backend | Navegador de la persona | Backend de su producto | Cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CORS acotado a un solo origen; CSP estricta en los tres frontends |
 | Internet a Supabase | Cualquier visitante o atacante con el host público del proyecto | Auth, Storage y el pooler de Postgres de Supabase, sin pasar por Cloudflare | Auth: signup desactivado, MFA, límites de Supabase y HaveIBeenPwned (según el plan); Storage: solo lectura anónima; Postgres: Network Restrictions por IP, SSL obligatorio y roles de mínimo privilegio. Los roles `anon` y `authenticated` no tienen permisos sobre las tablas (la app no usa PostgREST) |
@@ -150,6 +150,7 @@ Todo lo que acepta tráfico de Internet, incluidos los tres puntos públicos de 
 | API de la web de reservas | `reservas-api.agendemos.ar` | `turnos-web-backend` | Cliente final | Sesión por email con código de 6 dígitos y Turnstile al pedirlo |
 | Panel del negocio (estático) | `app.agendemos.ar` | Vercel, solo DNS | Owner y staff | Ninguna (página pública) |
 | API del panel del negocio | `api.agendemos.ar` | `turnos-dashboard-backend` | Owner y staff | Supabase Auth con cookie propia; MFA obligatorio para el owner |
+| Recuperar la contraseña del panel | `api.agendemos.ar`, `POST /auth/recuperar` y `POST /auth/recuperar/confirmar` | `turnos-dashboard-backend` | Cualquiera, sin sesión | Pedir el enlace: Turnstile (`recuperar_contrasena`), tope por IP y por email (3 por hora) y respuesta uniforme `202`, exista o no la cuenta. Confirmar: Turnstile (`nueva_contrasena`), tope por IP, enlace de Supabase de un solo uso y con vencimiento, código TOTP si la cuenta tiene factor (con el tope por cuenta de códigos), política de contraseñas, cierre de todas las sesiones y aviso por email. No abre sesión |
 | Panel de administración (estático) | `admin.agendemos.ar` | Vercel, solo DNS | Administrador de plataforma | Ninguna (página pública) |
 | API del panel de administración | `admin-api.agendemos.ar` | `turnos-admin-backend` | Administrador de plataforma | Supabase Auth con MFA obligatorio y reautenticación TOTP en las acciones críticas |
 | Webhook de Telegram | `bot.agendemos.ar` | `turnos-bot` | Telegram | Cabecera `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio |

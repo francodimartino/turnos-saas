@@ -409,17 +409,33 @@ def test_el_tope_por_chat_del_bot_esta_en_las_amenazas():
 
 
 def test_el_mapa_nombra_todos_los_puntos_donde_se_llama_a_turnstile():
-    acciones = {"login"}  # ACCION_TURNSTILE_LOGIN en turnos_sesion
-    assert 'ACCION_TURNSTILE_LOGIN = "login"' in (RAIZ / "apps/shared/turnos_sesion/rutas_auth.py").read_text(
-        encoding="utf-8"
-    )
-    for ruta in (RAIZ / "apps").rglob("*.py"):
-        if "tests" in ruta.parts or ruta.name.startswith("test_"):
-            continue
-        texto = ruta.read_text(encoding="utf-8")
-        for m in re.finditer(r"(?:exigir_turnstile|verificar_captcha)\([^)]*?,\s*\"([a-z_]+)\"\s*\)", texto):
-            acciones.add(m.group(1))
-    assert acciones >= {"aceptar_invitacion", "pedir_codigo", "denunciar"}, acciones
+    acciones: set[str] = set()
+    constantes: dict[str, str] = {}
+    archivos = [r for r in (RAIZ / "apps").rglob("*.py") if "tests" not in r.parts and not r.name.startswith("test_")]
+    for ruta in archivos:
+        for m in re.finditer(r"^(ACCION_TURNSTILE_\w+)\s*=\s*\"([a-z_]+)\"", ruta.read_text(encoding="utf-8"), re.M):
+            constantes[m.group(1)] = m.group(2)
+    assert {"ACCION_TURNSTILE_LOGIN", "ACCION_TURNSTILE_PEDIR", "ACCION_TURNSTILE_FIJAR"} <= set(constantes)
+    sin_resolver: list[str] = []
+    for ruta in archivos:
+        for m in re.finditer(r"(?:exigir_turnstile|verificar_captcha)\(([^)]*)\)", ruta.read_text(encoding="utf-8")):
+            argumento = m.group(1).split(",")[-1].strip()
+            literal = re.fullmatch(r"\"([a-z_]+)\"", argumento)
+            if literal:
+                acciones.add(literal.group(1))
+            elif argumento in constantes:
+                acciones.add(constantes[argumento])
+            elif "def " not in m.string[max(0, m.start() - 10) : m.start()]:
+                sin_resolver.append(f"{ruta.name}: {argumento}")
+    assert not sin_resolver, {"argumento de acción que el test no puede resolver": sin_resolver}
+    assert acciones >= {
+        "login",
+        "aceptar_invitacion",
+        "pedir_codigo",
+        "denunciar",
+        "recuperar_contrasena",
+        "nueva_contrasena",
+    }, acciones
     fila = next(
         x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| IP del visitante enviada a Turnstile")
     )
@@ -454,7 +470,13 @@ def test_el_mapa_cubre_todas_las_tablas_que_crean_las_migraciones():
 
 def test_el_limite_internet_a_cloudflare_nombra_todos_los_usos_de_turnstile():
     fila = next(x for x in _leer("diagrama.md").splitlines() if x.startswith("| Internet a Cloudflare"))
-    for uso in ("login", "aceptar una invitación", "pedir el código", "denunciar"):
+    for uso in (
+        "login",
+        "aceptar una invitación",
+        "pedir y al fijar la recuperación de contraseña",
+        "pedir el código",
+        "denunciar",
+    ):
         assert uso in fila, uso
 
 
@@ -492,7 +514,8 @@ def test_el_mapa_y_el_inventario_declaran_lo_que_ve_vercel():
 
 def test_los_usos_de_la_clave_de_actividad_se_ven_en_claves_runbook_y_mapa():
     cookies = (RAIZ / "apps/shared/turnos_sesion/cookies.py").read_text(encoding="utf-8")
-    assert "dispositivo_conocido" in cookies and "sesion_invitacion" in cookies  # los otros dos usos de la clave
+    # los otros tres usos de la clave
+    assert "dispositivo_conocido" in cookies and "sesion_invitacion" in cookies and "sesion_recuperacion" in cookies
     assert "VIDA_DISPOSITIVO_SEG = 90 * 24 * 3600" in cookies and "def huella_credencial" in cookies
     fila = next(x for x in _leer("claves.md").splitlines() if x.startswith("| `SESION_ACTIVIDAD_CLAVE`"))
     for dato in (
@@ -501,12 +524,18 @@ def test_los_usos_de_la_clave_de_actividad_se_ven_en_claves_runbook_y_mapa():
         "adm_dispositivo",
         "invitación canjeada",
         "huella_credencial",
+        "Cuatro usos",
+        "sesion_recuperacion",
+        "__Host-dash_recuperacion",
+        "sin cifrar",
     ):
         assert dato in fila, dato
     assert "cambiar también las contraseñas" in fila
     runbook = _leer("runbook-incidentes.md")
     assert "SESION_ACTIVIDAD_CLAVE" in runbook and "cambiar las contraseñas" in runbook
+    assert "__Host-dash_recuperacion" in runbook and "sin cifrar" in runbook
     mapa = _leer("mapa-datos.md")
+    assert "__Host-dash_recuperacion" in mapa and "no cifrados" in mapa
     assert "`dash_dispositivo`" in mapa and "90 días en el navegador" in mapa
 
 
@@ -591,3 +620,36 @@ def test_la_retencion_de_sesiones_web_y_avisos_coincide_con_las_migraciones():
     assert "o.status <> 'pending'" in prune and "o.processed_at < now()" in prune and "default 30" in prune
     fila = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Avisos pendientes y enviados"))
     assert "no pendientes" in fila and "processed_at" in fila and "Las pendientes no tienen plazo" in fila
+
+
+def test_la_recuperacion_de_contrasena_esta_en_diagrama_amenazas_y_mapa():
+    rutas = (RAIZ / "apps/dashboard-backend/dashboard_backend/rutas_recuperacion.py").read_text(encoding="utf-8")
+    assert 'prefix="/auth/recuperar"' in rutas.replace(" ", "") or "/auth/recuperar" in rutas
+    assert 'AUDIT_CONTRASENA_RECUPERADA = "auth_password_recovered"' in rutas
+    entradas = _leer("diagrama.md")
+    fila = next(x for x in entradas.splitlines() if x.startswith("| Recuperar la contraseña del panel"))
+    for dato in (
+        "POST /auth/recuperar",
+        "/auth/recuperar/confirmar",
+        "Turnstile",
+        "IP y por email",
+        "un solo uso",
+        "TOTP",
+    ):
+        assert dato in fila, dato
+    amenazas = _leer("modelo-amenazas.md")
+    seccion = amenazas[amenazas.index("## 1.") : amenazas.index("## 2.")]
+    for dato in ("un solo uso", "TOTP", "cierran todas las sesiones", "aviso por email", "auth_password_recovered"):
+        assert dato in seccion, dato
+    mapa = _leer("mapa-datos.md")
+    resend = next(x for x in mapa.splitlines() if x.startswith("| Email, contraseña (hash), factores TOTP"))
+    assert "enlace de recuperación" in resend and "contraseña cambiada" in resend
+
+
+def test_la_purga_solo_elimina_las_cuentas_que_no_comparte_con_otro_negocio():
+    migracion = (RAIZ / "supabase/migrations/20260103005430_purga_cuentas_compartidas.sql").read_text(encoding="utf-8")
+    assert "otra fila de tenant_users" in migracion
+    mapa = _leer("mapa-datos.md")
+    fila = next(x for x in mapa.splitlines() if x.startswith("| Email, contraseña (hash), factores TOTP"))
+    assert "solo las cuentas que no pertenecen a otro negocio" in fila
+    assert "cuentas no compartidas" in _leer("diagrama.md")
