@@ -1,4 +1,7 @@
-/* Estilos propios de las pantallas. La base (papel, tipografía, foco, controles) está en `compartido/ui/`. */
+/*
+ * Estilos propios de las pantallas. La base (papel, tipografía, foco, controles) está en `compartido/ui/`; el marco, en
+ * `layout/marco.css`, y la lista de negocios, en `paginas/tenants/lista.css`.
+ */
 
 .tarjeta {
   max-width: 24rem;
@@ -25,24 +28,6 @@ textarea {
 [role="alert"] {
   color: var(--ui-error);
   margin: 0;
-}
-
-.marco header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.75rem 1.5rem;
-  background: var(--ui-superficie);
-  border-bottom: 1px solid var(--ui-linea);
-}
-
-.marco nav ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .marco section {
