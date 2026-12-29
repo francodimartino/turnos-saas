@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-NOMBRES_TS = RAIZ / "apps/admin-frontend/src/paginas/nombresAuditoria.ts"
+NOMBRES_TS = RAIZ / "apps/admin-frontend/src/compartido/nombresAuditoria.ts"
 
 # envoltorio -> posición del argumento con la acción (None: no la recibe o usa una constante propia)
 ENVOLTORIOS = {"_auditar": 1, "auditar": 0, "auditar_aparte": 2, "auditar_con_tokens": 1, "_auditar_aparte": 4}
@@ -158,6 +158,31 @@ def _nombres_del_panel(mapa: str) -> set[str]:
     bloque = re.search(rf"export const {mapa}\b.*?= \{{(.*?)\n\}};", texto, re.S)
     assert bloque, mapa
     return set(re.findall(r"^\s+(\w+):", bloque.group(1), re.M))
+
+
+def _sql_sin_comentarios() -> str:
+    rutas = sorted((RAIZ / "supabase/migrations").glob("*.sql"))
+    return "\n".join(re.sub(r"--[^\n]*", "", ruta.read_text(encoding="utf-8")) for ruta in rutas)
+
+
+def test_todo_paso_de_purga_tiene_nombre_visible():
+    texto = (RAIZ / "platform/packages/platform_admin/platform_admin/purga.py").read_text(encoding="utf-8")
+    declarados = dict(re.findall(r'^(PASO_\w+) = "(\w+)"', texto, re.M))
+    escritos = {declarados[n] for n in re.findall(r'"step": (PASO_\w+)', texto)}
+    escritos |= set(re.findall(r"'step',\s*'(\w+)'", _sql_sin_comentarios()))
+    assert {"calendar_scrub", "delete_logo", "collect_auth_users"} <= escritos
+    assert not escritos - _nombres_del_panel("PASOS_PURGA"), sorted(escritos - _nombres_del_panel("PASOS_PURGA"))
+
+
+def test_toda_clave_del_detalle_que_escribe_el_sql_tiene_nombre_visible():
+    texto = _sql_sin_comentarios()
+    claves: set[str] = set()
+    for m in re.finditer(r"(?:perform|select|return|:=)\s+(?:public\.)?(audit_log_append|write_audit_log)\s*\(", texto):
+        metadata = _argumentos(texto, m.end())[6 if m.group(1) == "audit_log_append" else 3]
+        for objeto in re.finditer(r"jsonb_build_object\s*\(", metadata):
+            claves |= {c.strip("'") for c in _argumentos(metadata, objeto.end())[::2]}
+    assert {"step", "count", "fields_anonymized", "integration_type"} <= claves
+    assert not claves - _nombres_del_panel("CLAVES"), sorted(claves - _nombres_del_panel("CLAVES"))
 
 
 def test_toda_accion_de_auditoria_tiene_nombre_visible():

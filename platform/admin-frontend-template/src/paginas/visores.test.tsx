@@ -87,7 +87,7 @@ describe("auditoría del tenant", () => {
   it("lista las entradas en hora de Buenos Aires", async () => {
     instalarBackend({ ...SESION, [`GET /tenants/${ID}/audit-log`]: [{ cuerpo: [entrada()] }] });
     montarEn(`/tenants/${ID}/auditoria`);
-    const fila = (await screen.findByText("Suspensión de negocio")).closest("tr")!;
+    const fila = (await screen.findByRole("cell", { name: "Suspensión de negocio" })).closest("tr")!;
     expect(within(fila).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
     expect(within(fila).getByText("Administrador de la plataforma")).toBeInTheDocument();
     expect(within(fila).getByText(/motivo/)).toBeInTheDocument();
@@ -100,9 +100,9 @@ describe("auditoría del tenant", () => {
     });
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}/auditoria`);
-    await screen.findByText("Suspensión de negocio");
+    await screen.findByRole("cell", { name: "Suspensión de negocio" });
 
-    await usuario.type(screen.getByLabelText("Acción"), "impersonate_view");
+    await usuario.selectOptions(screen.getByLabelText("Acción"), "impersonate_view");
     await usuario.selectOptions(screen.getByLabelText("Actor"), "platform_admin");
     await usuario.type(screen.getByLabelText(/Desde/), "2026-10-01T09:00");
     await usuario.type(screen.getByLabelText(/Hasta/), "2026-10-05T18:30");

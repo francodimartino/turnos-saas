@@ -2,9 +2,9 @@ import { useCallback, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { listarAudit, type FiltrosAudit } from "../api/panel";
 import { ConCarga } from "../compartido/ConCarga";
+import { ACCIONES, ENTIDADES, textoDetalle } from "../compartido/nombresAuditoria";
 import { useCarga } from "../compartido/useCarga";
 import { fechaHora, localABuenosAires } from "../formato";
-import { ACCIONES, ENTIDADES, textoDetalle } from "./nombresAuditoria";
 import { VerificarIntegridad } from "./VerificarIntegridad";
 
 /** Nombres visibles de `actor_type`; un valor que el panel no conoce se muestra tal cual. */
@@ -15,6 +15,8 @@ const ACTORES: Readonly<Record<string, string>> = {
   web: "Web de reservas",
   system: "Sistema",
 };
+
+const ACCIONES_ORDENADAS = Object.entries(ACCIONES).sort(([, a], [, b]) => a.localeCompare(b, "es"));
 
 /** Visor de `audit_log` de un tenant. Las fechas de los filtros son hora de Buenos Aires. */
 export function Auditoria() {
@@ -30,7 +32,7 @@ export function Auditoria() {
   function filtrar(e: FormEvent) {
     e.preventDefault();
     setFiltros({
-      action: accion.trim() || undefined,
+      action: accion || undefined,
       actor_type: actor || undefined,
       desde: localABuenosAires(desde),
       hasta: localABuenosAires(hasta),
@@ -48,7 +50,14 @@ export function Auditoria() {
       <form className="fila filtros" onSubmit={filtrar}>
         <label>
           Acción
-          <input value={accion} onChange={(e) => setAccion(e.target.value)} />
+          <select value={accion} onChange={(e) => setAccion(e.target.value)}>
+            <option value="">Todas</option>
+            {ACCIONES_ORDENADAS.map(([codigo, nombre]) => (
+              <option key={codigo} value={codigo}>
+                {nombre}
+              </option>
+            ))}
+          </select>
         </label>
         <label>
           Actor
@@ -95,7 +104,7 @@ export function Auditoria() {
                     <td>{ACTORES[en.actor_type] ?? en.actor_type}</td>
                     <td>{en.entity === null ? "—" : (ENTIDADES[en.entity] ?? en.entity)}</td>
                     <td>
-                      <code>{en.metadata ? textoDetalle(en.metadata) : "—"}</code>
+                      {en.metadata ? textoDetalle(en.metadata) : "—"}
                     </td>
                   </tr>
                 ))}

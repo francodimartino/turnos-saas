@@ -7,6 +7,7 @@ import { ErrorApi } from "../api/cliente";
 const MENSAJES: Readonly<Record<string, string>> = {
   sin_conexion: "No se pudo conectar con el servidor",
   no_autenticado: "La sesión venció o no es válida. Volvé a ingresar.",
+  sesion_vencida: "La sesión venció. Volvé a ingresar.",
   sin_acceso_admin: "Esta cuenta no es administradora de la plataforma.",
   credenciales_invalidas: "El email o la contraseña no son correctos.",
   codigo_mfa_invalido: "El código no es correcto. Probá con el que muestra ahora tu app.",

@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { problemasNotificaciones, type CanalNotificacion } from "../api/panel";
 import { ConCarga } from "../compartido/ConCarga";
+import { textoDetalle } from "../compartido/nombresAuditoria";
 import { useCarga } from "../compartido/useCarga";
 import { fechaHora } from "../formato";
 import { DescartarLimpieza } from "./DescartarLimpieza";
@@ -115,7 +116,7 @@ export function Notificaciones() {
                       </td>
                       <td>{l.tenant_id ? <Link to={`/tenants/${l.tenant_id}`}>Ver negocio</Link> : "—"}</td>
                       <td>
-                        <code>{l.metadata ? JSON.stringify(l.metadata) : "—"}</code>
+                        {l.metadata ? textoDetalle(l.metadata) : "—"}
                       </td>
                       <td>
                         {esPendiente(l.action) && l.tenant_id && typeof l.metadata?.event_id === "string" ? (

@@ -12,6 +12,9 @@ import { SeccionSlug } from "./SeccionSlug";
 import { SeccionInvitacion } from "./SeccionInvitacion";
 import { SeccionTelegram } from "./SeccionTelegram";
 
+/** La base solo admite `pilot` (`check plan in (...)`); un plan que el panel no conoce se muestra tal cual. */
+const PLANES: Readonly<Record<string, string>> = { pilot: "Piloto" };
+
 export function FichaTenant() {
   const { id = "" } = useParams();
   const cargar = useCallback(() => obtenerTenant(id), [id]);
@@ -45,7 +48,7 @@ export function FichaTenant() {
                 )}
               </dd>
               <dt>Plan</dt>
-              <dd>{t.plan}</dd>
+              <dd>{PLANES[t.plan] ?? t.plan}</dd>
               <dt>Pagado hasta</dt>
               <dd>{fechaCalendario(t.paid_until)}</dd>
               <dt>Alta</dt>

@@ -9,7 +9,10 @@ import { montarEn } from "./test/montar";
 
 // El panel se muestra en español: recorre las pantallas principales y falla si algún texto visible (o accesible) usa uno
 // de estos términos. Los datos simulados no los contienen, así que todo hallazgo es un texto de la interfaz.
-const EN_INGLES = /\b(tenants?|owners?|slugs?|totp|dashboard|links?|jobs?|reset|resete\w*|mfa)\b/i;
+const EN_INGLES =
+  /\b(tenants?|owners?|slugs?|totp|dashboard|links?|jobs?|reset|resete\w*|mfa|pilot|bookings?|active|inactive|suspended|purged|pending|confirmed|cancelled|completed|failed|count|step)\b/i;
+// Un código interno sin traducir (`collect_auth_users`, `booking_id`) casi siempre es `snake_case`.
+const CODIGO_INTERNO = /\b[a-z]+_[a-z_]+\b/;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -26,7 +29,7 @@ function textosVisibles(): string[] {
 }
 
 function sinIngles() {
-  expect(textosVisibles().filter((t) => EN_INGLES.test(t))).toEqual([]);
+  expect(textosVisibles().filter((t) => EN_INGLES.test(t) || CODIGO_INTERNO.test(t))).toEqual([]);
 }
 
 const ID = "aaaaaaaa-0000-0000-0000-000000000001";
@@ -62,12 +65,59 @@ function backend(extra: Parameters<typeof instalarBackend>[0] = {}) {
       (
         [
           ["platform_admin", "tenant_create", "tenants", { slug: "peluqueria-ana" }],
+          ["platform_admin", "tenant_suspend", "tenants", { desde: "active", hasta: "suspended" }],
+          ["platform_admin", "tenant_reactivate", "tenants", { desde: "inactive", hasta: "active" }],
+          ["platform_admin", "impersonate_view", "tenants", { vista: "bookings", motivo: "Consulta de soporte" }],
+          ["platform_admin", "impersonate_view", "tenants", { vista: "booking", booking_id: "b-1", motivo: "Soporte" }],
           ["staff", "staff_owner_granted", "tenant_user", null],
+          ["staff", "staff_permissions_changed", "tenant_user", { agregados: ["edit_prices"], quitados: [] }],
           ["bot", "create_end_customer", "end_customers", { canal: "telegram" }],
-          ["web", "booking_created", "bookings", null],
+          ["web", "booking_cancelled_by_customer", "bookings", { canal: "web", inicio: "2026-10-05T14:30:00Z" }],
+          ["staff", "booking_approved", "bookings", { de: "pending", a: "confirmed" }],
+          ["system", "tenant_purge_step", "tenants", { step: "begin_tenant_purge" }],
+          ["system", "tenant_purge_step", "tenants", { step: "calendar_scrub", count: 3, failed: 1 }],
+          [
+            "system",
+            "tenant_purge_step",
+            "tenants",
+            { step: "anonymize_end_customers", count: 12, professionals_anonymized: 2, logo_pendiente_de_borrar: true },
+          ],
+          ["system", "tenant_purge_step", "tenants", { step: "delete_bot_sessions", count: 4 }],
+          ["system", "tenant_purge_step", "tenants", { step: "delete_vault_secrets", count: 1 }],
+          ["system", "tenant_purge_step", "tenants", { step: "collect_auth_users", count: 2, pending_invite_emails_cleared: 1 }],
+          ["system", "tenant_purge_step", "tenants", { step: "delete_auth_accounts", count: 2, omitidos: 0 }],
+          ["system", "tenant_purge_step", "tenants", { step: "delete_logo", count: 1 }],
           ["system", "tenant_purge_step", "tenants", { step: "mark_tenant_purged" }],
-          ["platform_admin", "owner_totp_reset", "tenant_users", { tenant_id: ID }],
+          [
+            "staff",
+            "anonymize_end_customer",
+            "end_customers",
+            { fields_anonymized: ["phone", "name", "channel_user_id", "payments.payer"], bookings_cancelled: 1 },
+          ],
+          ["platform_admin", "store_tenant_integration", "tenant_integrations", { integration_type: "telegram_bot" }],
+          ["staff", "connect_google_calendar", "tenant_integrations", { professional_id: "p-1" }],
+          [
+            "platform_admin",
+            "owner_totp_reset_failed",
+            "tenant_users",
+            { usuario_id: "u-9", motivo: "Perdió el celular", paso: "sesiones_final", factores_eliminados: 1 },
+          ],
+          ["platform_admin", "tenant_invite_failed", "tenant_users", { motivo: "ErrorInvitacion" }],
+          ["staff", "google_calendar_revocation_failed", "professionals", { motivo: "http_403" }],
           ["platform_admin", "tenant_slug_change", "tenants", { slug_anterior: "a-1", slug_nuevo: "a-2" }],
+          ["staff", "service_updated", "services", { campos: ["duration_minutes"], precio: { anterior: 100, nuevo: null } }],
+          [
+            "staff",
+            "professional_service_assigned",
+            "professional_services",
+            { service_id: "s-1", confirmation_mode: { anterior: null, nuevo: "approval" } },
+          ],
+          [
+            "system",
+            "calendar_scrub_retry_failed",
+            "tenants",
+            { event_id: "ev-1", integration_id: "i-1", motivo: "sin_permiso", attempt: 2 },
+          ],
         ] as const
       ).map(([actor_type, action, entity, metadata], i) => ({
         id: `a-${i}`,
@@ -87,7 +137,7 @@ function backend(extra: Parameters<typeof instalarBackend>[0] = {}) {
           id: "l-1",
           tenant_id: ID,
           action: "calendar_scrub_failed",
-          metadata: { event_id: "ev-1", intentos: 2 },
+          metadata: { event_id: "ev-1", intentos: 2, integration_id: "i-1", motivo: "token_vencido" },
           created_at: "2026-10-05T14:30:00Z",
         },
       ],
@@ -146,9 +196,34 @@ describe("textos en español", () => {
     backend();
     montarEn(`${T}/auditoria`);
     await screen.findByRole("cell", { name: "Alta de negocio" });
-    expect(screen.getByRole("cell", { name: "Paso de purga" })).toBeInTheDocument();
-    expect(screen.getAllByRole("cell", { name: "Negocio" })).toHaveLength(3);
+    for (const detalle of [
+      "antes: Activo; ahora: Suspendido",
+      "motivo: falló el envío de la invitación",
+      "motivo: error del servicio de Google (HTTP 403)",
+      "vista: un turno; turno: b-1; motivo: Soporte",
+      "de: pendiente; a: confirmado",
+      "paso: relevamiento de cuentas de acceso; cantidad: 2; emails de invitación borrados: 1",
+      "datos anonimizados: teléfono, nombre, identificador del canal, datos del pagador; turnos cancelados: 1",
+      "servicio: s-1; confirmación: (antes: sin valor; ahora: con aprobación)",
+    ]) {
+      expect(screen.getByRole("cell", { name: detalle })).toBeInTheDocument();
+    }
     sinIngles();
+  });
+
+  it("ficha: el plan se muestra en español", async () => {
+    backend();
+    montarEn(T);
+    expect(await screen.findByText("Piloto")).toBeInTheDocument();
+    sinIngles();
+  });
+
+  it("el filtro de acción muestra los nombres y manda el código", async () => {
+    backend();
+    const usuario = userEvent.setup();
+    montarEn(`${T}/auditoria`);
+    await usuario.selectOptions(await screen.findByLabelText("Acción"), "Alta de negocio");
+    expect(screen.getByLabelText("Acción")).toHaveValue("tenant_create");
   });
 
   it("notificaciones", async () => {

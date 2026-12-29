@@ -81,7 +81,7 @@ muestra "Sin acceso" en lugar del panel. La barrera real es el backend; esto es 
 ## Textos en español y errores
 
 El texto que manda el backend nunca se muestra: `src/compartido/mensajesDeError.ts` da un mensaje propio por código de error
-(y los formularios agregan los suyos). La auditoría traduce acción y entidad con `src/paginas/nombresAuditoria.ts`; un código
+(y los formularios agregan los suyos). La auditoría traduce acción y entidad con `src/compartido/nombresAuditoria.ts` (el detalle se muestra como «etiqueta: valor»); un código
 sin nombre se muestra tal cual y `tests/test_auditoria_nombres_visibles.py` falla. Un código de error o una acción nueva del
 backend se agrega en esos archivos.
 
