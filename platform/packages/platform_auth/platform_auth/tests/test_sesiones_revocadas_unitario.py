@@ -105,3 +105,16 @@ def test_revocar_con_un_vencimiento_ya_pasado_o_invalido_no_acumula():
     registro.revocar(uuid.uuid4(), expira_en=400.0)
     registro.revocar(uuid.uuid4(), expira_en=float("nan"))
     assert len(registro) == 0
+
+
+def test_la_sesion_cerrada_se_recuerda_al_menos_lo_que_dura_un_access_aunque_el_token_presentado_venza_antes(
+    verificador, clave
+):
+    sesion = uuid.uuid4()
+    corto = verificador.verificar(_token(clave, session_id=str(sesion), exp=int(time.time()) + 60))
+    verificador.revocar(corto)
+    # Un access más nuevo de la misma sesión (renovado antes del cierre) vence mucho después que el presentado.
+    nuevo = _token(clave, session_id=str(sesion), exp=int(time.time()) + 3000)
+    with pytest.raises(NoAutenticado):
+        verificador.verificar(nuevo)
+    assert verificador.sesiones_revocadas.esta_revocada(sesion)

@@ -6,6 +6,7 @@ ninguna borra lo que otra guardó) y que la clave de Storage no salga a logs ni 
 """
 
 import asyncio
+import io
 import json
 import logging
 import re
@@ -14,7 +15,16 @@ import uuid
 
 import httpx
 import pytest
+from PIL import Image
 from turnos_almacenamiento import ClienteAlmacenamiento
+from turnos_almacenamiento.testing import (
+    exif_con_gps,
+    imagen_jpg,
+    imagen_png,
+    imagen_png_de_tamano,
+    imagen_webp,
+    png_que_declara,
+)
 
 from dashboard_backend.tests.soporte import (
     ORIGEN,
@@ -31,9 +41,9 @@ TENANT = uuid.uuid4()
 OTRO_TENANT = uuid.uuid4()
 USUARIO = uuid.uuid4()
 CLAVE = "clave-de-servicio-ultra-secreta"
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
-WEBP = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 64
+PNG = imagen_png()
+JPG = imagen_jpg()
+WEBP = imagen_webp()
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 MEGA = 1024 * 1024
 UNA_HORA = 3600
@@ -173,7 +183,7 @@ class Entorno:
         return await self.storage.atender(req)
 
     async def pedir(self, metodo, ruta, *, contenido=None, cuerpo=None, tenant=TENANT, headers=None, **kw):
-        h = {"Origin": ORIGEN, "Cookie": f"dash_acceso={token(user_id=USUARIO, tenant_id=tenant, **kw)}"}
+        h = {"Origin": ORIGEN, "Cookie": f"__Host-dash_acceso={token(user_id=USUARIO, tenant_id=tenant, **kw)}"}
         h.update(headers or {})
         return await http(self.app).request(metodo, ruta, content=contenido, json=cuerpo, headers=h)
 
@@ -212,7 +222,8 @@ async def test_subir_logo_guarda_en_storage_con_nombre_unico_y_la_ruta_en_settin
     assert list(e.storage.objetos) == [ruta]
     subida = e.peticiones[0]
     assert subida.method == "POST" and subida.url.path.endswith(f"/object/logos/{ruta}")
-    assert subida.content == bytes_
+    with Image.open(io.BytesIO(subida.content)) as publicada:  # lo que se publica es la copia re-codificada
+        assert publicada.format == {"png": "PNG", "jpg": "JPEG", "webp": "WEBP"}[ext]
     assert subida.headers["authorization"] == f"Bearer {CLAVE}"
 
 
@@ -292,8 +303,30 @@ async def test_un_png_aunque_declare_otro_tipo_se_acepta_por_sus_bytes():
 
 async def test_un_logo_de_exactamente_1_mb_se_acepta():
     e = _app_con()
-    r = await e.pedir("POST", "/local/logo", contenido=PNG + b"\x00" * (MEGA - len(PNG)))
+    exacto = imagen_png_de_tamano(MEGA)
+    assert len(exacto) == MEGA
+    r = await e.pedir("POST", "/local/logo", contenido=exacto)
     assert r.status_code == 200, r.text
+
+
+async def test_un_logo_de_mas_de_4096_px_o_con_datos_de_mas_da_422_logo_invalido_sin_tocar_storage():
+    e = _app_con()
+    for contenido in (png_que_declara(100_000, 100_000), imagen_png(4097, 1), PNG + b"<script>", JPG + b"\x00"):
+        r = await e.pedir("POST", "/local/logo", contenido=contenido)
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"]["codigo"] == "logo_invalido"
+        assert "script" not in r.text
+    assert e.peticiones == []
+    assert e.conn.actualizaciones() == []
+
+
+async def test_el_logo_de_una_foto_se_publica_sin_la_ubicacion():
+    e = _app_con()
+    foto = imagen_jpg(exif=exif_con_gps())
+    assert b"Celular de prueba" in foto
+    r = await e.pedir("POST", "/local/logo", contenido=foto)
+    assert r.status_code == 200, r.text
+    assert b"Celular de prueba" not in e.peticiones[0].content and b"Exif" not in e.peticiones[0].content
 
 
 async def test_un_logo_de_1_mb_mas_un_byte_da_413_sin_tocar_storage_ni_la_base():

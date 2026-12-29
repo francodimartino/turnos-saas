@@ -122,3 +122,22 @@ async def test_un_reset_que_falla_despues_de_borrar_un_factor_igual_avisa_al_own
     assert auth_admin.consultados == [CUENTA]
     [mensaje] = correo.enviados
     assert mensaje["destino"] == EMAIL_OWNER
+
+
+async def test_un_reset_que_falla_al_registrar_el_resultado_tras_borrar_igual_avisa_al_owner(monkeypatch):
+    async def resetear(*args, **kwargs):
+        falla = RuntimeError("no se pudo registrar")
+        falla.auth_user_id, falla.factores_borrados = CUENTA, 1  # type: ignore[attr-defined]
+        raise falla
+
+    monkeypatch.setattr(pa, "resetear_totp_owner", resetear)
+    auth_admin, correo = AuthAdminConEmail(), CorreoFalso()
+    app, _, _ = app_de_prueba(auth_admin=auth_admin)
+    app.state.cliente_email = correo
+    async with http(app) as c:
+        try:
+            r = await c.post(RUTA, json={"motivo": "llamada al telefono del alta"}, headers=bearer())
+            assert r.status_code >= 500
+        except RuntimeError:
+            pass  # el servidor de prueba propaga la excepción sin manejar
+    assert [m["destino"] for m in correo.enviados] == [EMAIL_OWNER]

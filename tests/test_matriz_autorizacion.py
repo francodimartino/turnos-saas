@@ -60,6 +60,7 @@ from turnos_bot.tests.conftest import PoolFalso as PoolBot
 from turnos_bot.tests.conftest import update as update_telegram
 from turnos_email import ErrorEmail
 from turnos_proteccion_login import ConfigIp, TurnstileNoDisponible
+from turnos_seguridad_http import ConfigOrigen
 from web_backend import cookie_sesion
 from web_backend.tests.soporte import ORIGEN as ORIGEN_WEB
 from web_backend.tests.soporte import TENANT_A, TENANT_B
@@ -186,6 +187,8 @@ class ServicioPanel:
             config=config_prueba(config_ip=ConfigIp(header=ENCABEZADO_IP)),
         )
         self.supabase.responder("POST", "/auth/v1/token", 200, sesion_json())
+        # El staff sin segundo factor (aal1): su cuenta no tiene factores verificados.
+        self.supabase.responder("GET", "/auth/v1/user", 200, {"id": str(uuid.uuid4()), "email": "ana@ejemplo.test"})
         self.app.state.cliente_admin = self.admin
         self.correo = _CorreoPanel()
         self.app.state.cliente_email = self.correo
@@ -270,7 +273,7 @@ class ServicioPanel:
                 aal="aal2" if es_owner else "aal1",
                 totp_hace=0 if es_owner else None,
             )
-            cabeceras["Cookie"] = f"dash_acceso={jwt}; dash_refresco=refresco-{secrets.token_hex(4)}"
+            cabeceras["Cookie"] = f"__Host-dash_acceso={jwt}; __Host-dash_refresco=refresco-{secrets.token_hex(4)}"
         elif llamada.rol == "cliente_web":
             tenant_cliente = TENANT_A if llamada.quien.endswith("_a") else TENANT_B
             cabeceras["Cookie"] = f"{cookie_sesion.nombre(tenant_cliente)}={secrets.token_hex(16)}"
@@ -371,7 +374,7 @@ class ServicioWeb:
         cabeceras = {"Origin": ORIGEN_WEB, "CF-Connecting-IP": "198.51.100.9"}
         if llamada.rol in ("staff", "owner"):
             # Credenciales del panel: el servicio público no las conoce.
-            cabeceras["Cookie"] = "dash_acceso=" + token_panel(user_id=uuid.uuid4(), tenant_id=uuid.uuid4())
+            cabeceras["Cookie"] = "__Host-dash_acceso=" + token_panel(user_id=uuid.uuid4(), tenant_id=uuid.uuid4())
             cabeceras["Authorization"] = "Bearer " + token_panel(user_id=uuid.uuid4(), tenant_id=uuid.uuid4())
         elif llamada.rol == "cliente_web":
             propio = self.negocio if llamada.quien == "cliente_del_negocio" else ("B" if self.negocio == "A" else "A")
@@ -582,7 +585,7 @@ class ServicioBot:
         self.secreto = secrets.token_urlsafe(48)
         self.pool = _PoolBot(uuid.uuid4(), json.dumps({"bot_token": self.token, "webhook_secret": self.secreto}))
         cliente = httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ok": True})))
-        self.app = crear_app_bot(pool=self.pool, cliente_http=cliente)
+        self.app = crear_app_bot(pool=self.pool, cliente_http=cliente, config_origen=ConfigOrigen.desactivada())
         self.negocio = "A"
 
     def llamadas(self, entrada: dict) -> list[Llamada]:

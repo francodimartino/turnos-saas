@@ -328,7 +328,7 @@ def _supabase_con(falla) -> SupabaseSimulado:
 FACTOR = str(uuid.uuid4())
 PEDIDOS_DE_AUTH = {
     "login": ("POST", "/auth/login", {"json": {"email": "ana@ejemplo.invalid", "password": "clave-de-prueba-1"}}),
-    "refrescar": ("POST", "/auth/refrescar", {"headers": {"Cookie": "adm_refresco=refresco-de-prueba"}}),
+    "refrescar": ("POST", "/auth/refrescar", {"headers": {"Cookie": "__Host-adm_refresco=refresco-de-prueba"}}),
     "mfa_enrolar": ("POST", "/auth/mfa/enrolar", {"con_acceso": True}),
     "mfa_verificar": (
         "POST",
@@ -346,7 +346,7 @@ async def test_supabase_auth_roto_en_login_y_mfa_es_502_de_dominio_sin_cookies_n
     kw = dict(kw)
     cabeceras = {**H, **kw.pop("headers", {})}
     if kw.pop("con_acceso", False):
-        cabeceras["Cookie"] = f"adm_acceso={token(aal='aal1')}"
+        cabeceras["Cookie"] = f"__Host-adm_acceso={token(aal='aal1')}"
     with caplog.at_level(logging.DEBUG):
         r = await http(app).request(metodo, ruta, headers=cabeceras, **kw)
     # Una caída o una respuesta ilegible del proveedor nunca es un 500 ni un éxito: 502 con el código documentado.
@@ -371,7 +371,7 @@ async def test_supabase_auth_que_rechaza_el_login_es_error_de_dominio_sin_cookie
 async def test_el_logout_con_supabase_roto_cierra_la_sesion_local_igual(falla, caplog):
     app, _, _ = app_de_prueba(supabase=_supabase_con(FALLAS[falla]))
     with caplog.at_level(logging.DEBUG):
-        r = await http(app).post("/auth/logout", headers={**H, "Cookie": f"adm_acceso={token(aal='aal1')}"})
+        r = await http(app).post("/auth/logout", headers={**H, "Cookie": f"__Host-adm_acceso={token(aal='aal1')}"})
     assert r.status_code == 204, r.text
     borradas = r.headers.get_list("set-cookie")
     assert borradas and all("Max-Age=0" in c for c in borradas)
@@ -409,7 +409,7 @@ async def test_un_login_sano_despues_de_la_caida_funciona_y_no_quedo_nada_a_medi
     segundo = await http(app).post("/auth/login", json=cuerpo, headers=H)
     assert _error_de_dominio(primero, (502,)) == "auth_no_disponible"
     assert segundo.status_code == 200, segundo.text
-    assert any("adm_acceso" in c for c in segundo.headers.get_list("set-cookie"))
+    assert any("__Host-adm_acceso" in c for c in segundo.headers.get_list("set-cookie"))
 
 
 # --- Auth Admin API: la invitación del owner (el email lo envía Supabase Auth) en el alta ---------------------------

@@ -81,7 +81,7 @@ async def test_cada_endpoint_abre_una_sola_transaccion(metodo, ruta, cuerpo):
     app, _, _ = app_de_prueba(pool=pool)
     headers = {
         "Origin": ORIGEN,
-        "Cookie": f"dash_acceso={token(user_id=USUARIO, tenant_id=TENANT, is_owner=True, aal='aal2')}",
+        "Cookie": f"__Host-dash_acceso={token(user_id=USUARIO, tenant_id=TENANT, is_owner=True, aal='aal2')}",
     }
     r = await http(app).request(metodo, ruta, json=cuerpo, headers=headers)
     assert r.status_code < 300, r.text

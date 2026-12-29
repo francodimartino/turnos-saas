@@ -10,8 +10,9 @@ se suma un endpoint:
                                   `contrasena_debil`, el enlace sigue sirviendo). Supabase consume el enlace al
                                   canjearlo: si después rechaza la contraseña, no responde o responde 429, la sesión
                                   canjeada queda
-                                  en la cookie `dash_invitacion` (HttpOnly, firmada, 15 minutos, solo para
-                                  `/auth/invitacion` y atada al `token_hash`) y la persona reintenta sin otro enlace.
+                                  en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, firmada, 15
+                                  minutos, solo se lee en esta ruta y atada al `token_hash`) y la persona
+                                  reintenta sin otro enlace.
 
 Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
   - Solo entra quien tiene un negocio (`tenant_id`): sin él, 403 `sin_acceso_dashboard` y sin cookies.
@@ -21,23 +22,24 @@ Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
   - El login FALLIDO no va a `audit_log`: un intento con un email cualquiera no pertenece a ningún local, y abrir la
     escritura sin local permitiría llenar la tabla desde afuera. Queda solo como log estructurado
     (`auth_login_failed`, sin email, IP ni token) y en los logs de Supabase Auth.
-  - `GET /auth/sesion` devuelve user_id, tenant_id, is_owner, aal y los permisos vivos.
+  - `GET /auth/sesion` devuelve user_id, tenant_id, is_owner, aal, los permisos vivos y `factor_mfa_id` (el factor
+    TOTP verificado, consultado a Supabase con el token de la propia sesión): sirve para pedir un TOTP reciente tras
+    recargar. Si Supabase no contesta o limita, va en null y el panel sigue andando; si da la sesión por inválida, 401.
 """
 
 import logging
-import re
 import uuid
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
 from platform_audit import registrar
-from platform_auth import ErrorAuth, VerificadorJWT, listar_permisos_vivos
+from platform_auth import ErrorAuth, VerificadorJWT, extraer_bearer, listar_permisos_vivos
 from platform_tenancy import tenant_tx
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import http_desde_error_auth, respuesta_error
 from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
 from turnos_sesion import ServiciosAuth
-from turnos_sesion.contrasenas import cumple_la_politica
+from turnos_sesion.contrasenas import contexto_de_email, cumple_la_politica
 from turnos_sesion.eventos import RECURSO_INVITACION
 from turnos_sesion.respuestas_auth import SiguientePasoOut
 from turnos_sesion.rutas_auth import (
@@ -76,14 +78,6 @@ class AceptarInvitacionIn(BaseModel):
     turnstile_token: str | None = Field(default=None, max_length=4096)
 
 
-def _contexto_de_email(email: str | None) -> tuple[str, ...]:
-    """Las palabras de un email que no pueden ser la contraseña: la parte local entera y sus partes."""
-    if not email:
-        return ()
-    local = email.partition("@")[0]
-    return (local, *[p for p in re.split(r"[._\-+]+", local) if len(p) >= 4])
-
-
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -104,7 +98,7 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
     try:
         # Con el email de la cuenta (que recién se conoce con el canje) se rechaza una contraseña armada con él.
         email = tokens.email or await s.cliente.email_de_la_cuenta(tokens.access_token)
-        if not cumple_la_politica(datos.password, contexto=_contexto_de_email(email)):
+        if not cumple_la_politica(datos.password, contexto=contexto_de_email(email)):
             raise ContrasenaDebil()
         await s.cliente.definir_contrasena_inicial(tokens.access_token, datos.password)
     except (ContrasenaDebil, AuthNoDisponible, LimiteExcedido) as e:
@@ -129,6 +123,18 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
     return cuerpo
 
 
+async def _factor_mfa(request: Request) -> str | None:
+    """Id del factor TOTP verificado, o null si no hay o no se pudo averiguar."""
+    cliente = servicios_de(request).cliente
+    try:
+        factores = await cliente.factores_verificados(extraer_bearer(request.headers.get("authorization")))
+    except (AuthNoDisponible, LimiteExcedido) as e:
+        # El resto de la sesión no depende de Supabase Auth: una caída o un límite no puede dejar a los locales afuera.
+        _log.warning("sesion_factor_mfa_no_disponible", extra={"codigo_error": e.codigo})
+        return None
+    return factores[0] if factores else None
+
+
 async def _cuerpo_sesion(request: Request) -> dict[str, Any]:
     deps = dependencias_de(request)
     identidad = await deps.identidad(request)
@@ -139,13 +145,15 @@ async def _cuerpo_sesion(request: Request) -> dict[str, Any]:
             permisos = await listar_permisos_vivos(tx.conn, s)
         except ErrorAuth as e:
             raise http_desde_error_auth(e) from None
-        return {
+        cuerpo = {
             "user_id": str(s.user_id),
             "tenant_id": str(s.tenant_id),
             "is_owner": s.is_owner,
             "aal": s.aal,
             "permisos": permisos,
         }
+    # Fuera de la transacción: no se retiene una conexión de la base mientras contesta Supabase.
+    return {**cuerpo, "factor_mfa_id": await _factor_mfa(request)}
 
 
 def servicios_auth(
@@ -190,6 +198,7 @@ def servicios_auth(
         por_email_distribuido=LimitadorIntentos(limites.por_email * MULTIPLO_DISTRIBUIDO, limites.ventana_seg),
         ritmo_email=RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG),
         por_cuenta_mfa=LimitadorIntentos(limites.por_email, limites.ventana_seg),
+        por_carril=LimitadorIntentos(limites.por_email, limites.ventana_seg),
         nombre_totp=NOMBRE_TOTP,
         codigo_sin_acceso="sin_acceso_dashboard",
         mensaje_sin_acceso=(

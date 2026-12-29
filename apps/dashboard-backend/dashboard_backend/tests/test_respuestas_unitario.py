@@ -39,7 +39,9 @@ def forma(valor):
 
 
 def _h(escribe=True):
-    h = {"Cookie": "dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, is_owner=True, aal="aal2")}
+    h = {
+        "Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT, is_owner=True, aal="aal2", totp_hace=0)
+    }
     if escribe:
         h["Origin"] = ORIGEN
     return h

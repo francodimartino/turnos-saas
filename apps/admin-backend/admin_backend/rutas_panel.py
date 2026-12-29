@@ -238,10 +238,11 @@ async def reset_totp_owner(
             usuario_id=datos.usuario_id,
             actor_id=admin.user_id,
         )
-    except (pa.FactoresNoDisponibles, pa.SesionesNoCerradasTrasBorrar) as e:
-        # El reset falló a medias pero ya se borró algún factor: el owner tiene que enterarse igual.
-        if e.factores_borrados > 0:
-            await _avisar_baja_de_factor(request, cliente_auth_admin, e.auth_user_id)
+    except Exception as e:
+        # El reset falló a medias (también al registrar el resultado) pero ya se borró algún factor: el owner tiene que
+        # enterarse igual.
+        if getattr(e, "factores_borrados", 0) > 0:
+            await _avisar_baja_de_factor(request, cliente_auth_admin, getattr(e, "auth_user_id", None))
         raise
     await _avisar_baja_de_factor(request, cliente_auth_admin, res.auth_user_id)
     return ResetTotpOut(

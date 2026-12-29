@@ -499,6 +499,7 @@
           "permiso": "manage_customers"
         },
         "POST /clientes/{cliente_id}/anonimizar": {
+          "nota": "Acto irreversible: a quien tiene aal2 (o es owner) además le exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG; al staff aal1 sin ningún factor TOTP verificado, su contraseña actual en el cuerpo (`contrasena_actual`); si tiene un factor verificado (aal1 no prueba que no lo tenga) o no se puede consultar, también exige el código reciente. Sin eso, 403 `reautenticacion_requerida`; contraseña incorrecta, 400 `contrasena_actual_incorrecta`.",
           "acceso": [
             "staff",
             "owner"
@@ -594,7 +595,7 @@
           "acceso": [
             "owner"
           ],
-          "nota": "Solo el owner vivo: manage_staff no alcanza.",
+          "nota": "Solo el owner vivo: manage_staff no alcanza. Además exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG (si no, 403 `reautenticacion_requerida`).",
           "cuerpo": {
             "email": "ana@ejemplo.test",
             "nombre": "Ana"
@@ -604,6 +605,7 @@
           ]
         },
         "POST /staff/{staff_id}/desactivar": {
+          "nota": "Si el objetivo es un owner, además de ser owner vivo exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG (si no, 403 `reautenticacion_requerida`).",
           "acceso": [
             "staff",
             "owner"
@@ -702,13 +704,13 @@
           "acceso": [
             "owner"
           ],
-          "nota": "Escalación de privilegios: solo el owner vivo."
+          "nota": "Escalación de privilegios: solo el owner vivo. Además exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG (si no, 403 `reautenticacion_requerida`)."
         },
         "PUT /staff/{staff_id}/permisos": {
           "acceso": [
             "owner"
           ],
-          "nota": "Escalación de privilegios: solo el owner vivo."
+          "nota": "Escalación de privilegios: solo el owner vivo. Además exige un código TOTP verificado dentro de la ventana de REAUTENTICACION_TOTP_SEG (si no, 403 `reautenticacion_requerida`)."
         }
       }
     },
@@ -783,37 +785,37 @@
             "admin_aal2"
           ]
         },
-        "GET /tenants/{tenant_id}/impersonar/bookings": {
+        "POST /tenants/{tenant_id}/impersonar/bookings": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/bookings/{booking_id}": {
+        "POST /tenants/{tenant_id}/impersonar/bookings/{booking_id}": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/clientes": {
+        "POST /tenants/{tenant_id}/impersonar/clientes": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/packs": {
+        "POST /tenants/{tenant_id}/impersonar/packs": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/profesionales": {
+        "POST /tenants/{tenant_id}/impersonar/profesionales": {
           "acceso": [
             "admin_aal2"
           ],
           "nota": "Datos personales del negocio: exige `motivo` (422 `motivo_invalido` sin él) y deja `impersonate_view` con el motivo en audit_log."
         },
-        "GET /tenants/{tenant_id}/impersonar/servicios": {
+        "POST /tenants/{tenant_id}/impersonar/servicios": {
           "acceso": [
             "admin_aal2"
           ],

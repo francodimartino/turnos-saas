@@ -53,14 +53,15 @@ async def test_login_ok_pone_cookies_httponly_y_no_devuelve_tokens_en_el_body():
     assert r.json()["siguiente_paso"] == "listo"
     assert acceso not in r.text and "access_token" not in r.text and "refresh_token" not in r.text
 
-    c_acceso = _cookie(r, "dash_acceso")
-    c_refresco = _cookie(r, "dash_refresco")
+    c_acceso = _cookie(r, "__Host-dash_acceso")
+    c_refresco = _cookie(r, "__Host-dash_refresco")
     for c in (c_acceso, c_refresco):
         assert c is not None
         bajo = c.lower()
         assert "httponly" in bajo and "secure" in bajo and "samesite=strict" in bajo
     assert _valor(c_acceso) == acceso
-    assert "path=/auth" in c_refresco.lower()  # el refresh solo viaja a /auth/*
+    assert "path=/;" in c_refresco.lower()  # `__Host-` exige `Path=/`
+    assert all("domain" not in c.lower() for c in (c_acceso, c_refresco))
     assert "path=/;" in c_acceso.lower() or c_acceso.lower().endswith("path=/")
     assert "no-store" in r.headers["cache-control"]
 
@@ -156,7 +157,9 @@ async def test_metodos_que_escriben_exigen_el_origen_del_dashboard(headers):
 
 async def test_un_post_con_cookie_de_sesion_desde_otro_origen_se_rechaza():
     app, sb, _ = app_de_prueba()
-    r = await http(app).post("/auth/logout", headers={"Origin": "https://atacante.test", "Cookie": "dash_acceso=x"})
+    r = await http(app).post(
+        "/auth/logout", headers={"Origin": "https://atacante.test", "Cookie": "__Host-dash_acceso=x"}
+    )
     assert r.status_code == 403
     assert sb.llamadas == []
 
@@ -185,7 +188,7 @@ async def test_la_cookie_de_acceso_autentica_los_endpoints_protegidos():
     app, _, _ = app_de_prueba()
     user = uuid.uuid4()
     acceso = token(user_id=user, tenant_id=TENANT)
-    r = await http(app).get("/auth/sesion", headers={"Cookie": f"dash_acceso={acceso}"})
+    r = await http(app).get("/auth/sesion", headers={"Cookie": f"__Host-dash_acceso={acceso}"})
     assert r.status_code == 200
     assert r.json() == {
         "user_id": str(user),
@@ -193,6 +196,7 @@ async def test_la_cookie_de_acceso_autentica_los_endpoints_protegidos():
         "is_owner": False,
         "aal": "aal1",
         "permisos": [],
+        "factor_mfa_id": None,
     }
 
 
@@ -200,7 +204,7 @@ async def test_sesion_devuelve_los_permisos_vivos_del_staff():
     app, _, pool = app_de_prueba()
     pool.conn.permisos_staff = ["view_bookings", "edit_prices"]
     acceso = token(tenant_id=TENANT)
-    r = await http(app).get("/auth/sesion", headers={"Cookie": f"dash_acceso={acceso}"})
+    r = await http(app).get("/auth/sesion", headers={"Cookie": f"__Host-dash_acceso={acceso}"})
     assert r.status_code == 200
     assert r.json()["permisos"] == ["view_bookings", "edit_prices"]
 
@@ -210,13 +214,13 @@ async def test_sesion_de_un_owner_vivo_devuelve_todo_el_catalogo_aunque_el_jwt_d
     pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
     pool.conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": False}
     acceso = token(tenant_id=TENANT, is_owner=True, aal="aal2")
-    r = await http(app).get("/auth/sesion", headers={"Cookie": f"dash_acceso={acceso}"})
+    r = await http(app).get("/auth/sesion", headers={"Cookie": f"__Host-dash_acceso={acceso}"})
     assert r.json()["permisos"] == pool.conn.catalogo_permisos
 
 
 async def test_sesion_no_cachea_permisos_en_el_jwt_los_lee_en_cada_request():
     app, _, pool = app_de_prueba()
-    h = {"Cookie": f"dash_acceso={token(tenant_id=TENANT)}"}
+    h = {"Cookie": f"__Host-dash_acceso={token(tenant_id=TENANT)}"}
     pool.conn.permisos_staff = ["view_bookings"]
     assert (await http(app).get("/auth/sesion", headers=h)).json()["permisos"] == ["view_bookings"]
     pool.conn.permisos_staff = []  # revocado: mismo token, siguiente request
@@ -233,7 +237,7 @@ async def test_el_header_authorization_explicito_gana_sobre_la_cookie():
     app, _, _ = app_de_prueba()
     cookie = token(tenant_id=TENANT)
     r = await http(app).get(
-        "/auth/sesion", headers={"Cookie": f"dash_acceso={cookie}", "Authorization": "Bearer basura"}
+        "/auth/sesion", headers={"Cookie": f"__Host-dash_acceso={cookie}", "Authorization": "Bearer basura"}
     )
     assert r.status_code == 401
 
@@ -255,7 +259,7 @@ async def test_enrolar_mfa_acepta_owner_aal1_y_usa_su_token_hacia_supabase():
         {"id": FACTOR, "type": "totp", "totp": {"qr_code": "<svg/>", "secret": "SECRETO", "uri": "otpauth://x"}},
     )
     acceso = token(tenant_id=TENANT, is_owner=True, aal="aal1")
-    r = await http(app).post("/auth/mfa/enrolar", headers={**ORIGEN_H, "Cookie": f"dash_acceso={acceso}"})
+    r = await http(app).post("/auth/mfa/enrolar", headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={acceso}"})
     assert r.status_code == 200
     assert r.json() == {"factor_id": FACTOR, "qr_code": QR_DATA_URI, "secret": "SECRETO", "uri": "otpauth://x"}
     assert [(c.method, c.url.path) for c in sb.llamadas] == [("GET", "/auth/v1/user"), ("POST", "/auth/v1/factors")]
@@ -274,7 +278,7 @@ def _owner(aal):
 
 
 async def _enrolar(app, acceso):
-    return await http(app).post("/auth/mfa/enrolar", headers={**ORIGEN_H, "Cookie": f"dash_acceso={acceso}"})
+    return await http(app).post("/auth/mfa/enrolar", headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={acceso}"})
 
 
 async def test_enrolar_mfa_en_aal1_con_factor_verificado_es_403_sin_audit_ni_alta(caplog):
@@ -322,7 +326,7 @@ async def test_enrolar_mfa_de_un_owner_ya_en_aal2_tambien_pasa_pero_otro_endpoin
     pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
     acceso = token(tenant_id=TENANT, is_owner=True, aal="aal1")
     # El endpoint normal (sin excepción de enrollment) rechaza al owner aal1.
-    r = await http(app).get("/auth/sesion", headers={"Cookie": f"dash_acceso={acceso}"})
+    r = await http(app).get("/auth/sesion", headers={"Cookie": f"__Host-dash_acceso={acceso}"})
     assert r.status_code == 403
     assert r.json()["detail"]["codigo"] == "mfa_requerida"
 
@@ -337,11 +341,11 @@ async def test_verificar_mfa_cambia_las_cookies_por_la_sesion_aal2():
     r = await http(app).post(
         "/auth/mfa/verificar",
         json={"factor_id": FACTOR, "codigo": "123456"},
-        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"},
     )
     assert r.status_code == 200
     assert r.json() == {"siguiente_paso": "listo", "expira_en": 3600}
-    assert _valor(_cookie(r, "dash_acceso")) == aal2
+    assert _valor(_cookie(r, "__Host-dash_acceso")) == aal2
     assert aal2 not in r.text
     assert sb.llamadas[0].headers["authorization"] == f"Bearer {aal1}"
 
@@ -355,7 +359,7 @@ async def test_verificar_mfa_con_codigo_incorrecto_es_401_y_no_cambia_cookies():
     r = await http(app).post(
         "/auth/mfa/verificar",
         json={"factor_id": FACTOR, "codigo": "000000"},
-        headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"},
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"},
     )
     assert r.status_code == 401
     assert r.json()["detail"]["codigo"] == "codigo_mfa_invalido"
@@ -375,7 +379,9 @@ async def test_verificar_mfa_valida_la_forma_del_body(cuerpo):
     app, sb, pool = app_de_prueba()
     pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
     aal1 = token(tenant_id=TENANT, is_owner=True, aal="aal1")
-    r = await http(app).post("/auth/mfa/verificar", json=cuerpo, headers={**ORIGEN_H, "Cookie": f"dash_acceso={aal1}"})
+    r = await http(app).post(
+        "/auth/mfa/verificar", json=cuerpo, headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"}
+    )
     assert r.status_code == 422
     assert sb.llamadas == []
 
@@ -396,7 +402,7 @@ async def test_aceptar_invitacion_define_la_contrasena_y_abre_sesion():
     )
     assert r.status_code == 200
     assert r.json() == {"siguiente_paso": "listo", "expira_en": 3600}
-    assert _valor(_cookie(r, "dash_acceso")) == acceso
+    assert _valor(_cookie(r, "__Host-dash_acceso")) == acceso
     assert acceso not in r.text
     assert [c.url.path for c in sb.llamadas] == ["/auth/v1/verify", "/auth/v1/user"]
     assert ajeno not in str(sb.llamadas[0].content) + str(sb.llamadas[1].content)
@@ -448,13 +454,14 @@ async def test_invitacion_con_contrasena_armada_con_el_email_de_la_invitacion_se
     assert [c.url.path for c in sb.llamadas] == ["/auth/v1/verify"]  # nunca se llegó a definir la contraseña
     # El enlace ya se gastó: la sesión del canje queda en una cookie firmada para reintentar sin otro enlace.
     [galleta] = r.headers.get_list("set-cookie")
-    assert galleta.startswith("dash_invitacion=")
+    assert galleta.startswith("__Host-dash_invitacion=")
 
 
 async def test_tras_el_rechazo_por_el_email_la_persona_puede_reintentar_con_la_misma_invitacion():
     app, sb, _ = app_de_prueba()
     sesion = sesion_json(access=token(tenant_id=TENANT))
     sesion["user"]["email"] = "ana.perez@ejemplo.test"
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion)
     sb.responder("PUT", "/auth/v1/user", 200, {"id": "u"})
     cliente = http(app)
@@ -467,7 +474,7 @@ async def test_tras_el_rechazo_por_el_email_la_persona_puede_reintentar_con_la_m
         "/auth/invitacion/aceptar", json={**cuerpo, "password": "un mate amargo al atardecer"}, headers=ORIGEN_H
     )
     assert segundo.status_code == 200, segundo.text
-    assert _cookie(segundo, "dash_acceso") is not None
+    assert _cookie(segundo, "__Host-dash_acceso") is not None
     # El enlace se canjeó una sola vez y la contraseña se definió una sola vez, con la válida.
     # El reintento (con la sesión de la cookie) consulta el email de la cuenta y define la contraseña.
     assert [(c.method, c.url.path) for c in sb.llamadas] == [
@@ -480,6 +487,7 @@ async def test_tras_el_rechazo_por_el_email_la_persona_puede_reintentar_con_la_m
 
 async def test_si_supabase_rechaza_la_contrasena_tras_el_canje_tambien_se_puede_reintentar():
     app, sb, _ = app_de_prueba()
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
     cliente = http(app)
@@ -493,6 +501,7 @@ async def test_si_supabase_rechaza_la_contrasena_tras_el_canje_tambien_se_puede_
 @pytest.mark.parametrize("falla", ["500", "429", "red"])
 async def test_si_el_pedido_de_la_contrasena_falla_tras_el_canje_el_enlace_no_se_gasta(falla):
     app, sb, _ = app_de_prueba()
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(tenant_id=TENANT)))
     if falla == "red":
         sb.fallar_red("PUT", "/auth/v1/user")
@@ -532,11 +541,11 @@ async def test_refrescar_rota_las_cookies_con_el_refresh_token_de_la_cookie():
     app, sb, _ = app_de_prueba()
     nuevo = token(tenant_id=TENANT)
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=nuevo, refresh="refresco-nuevo"))
-    r = await http(app).post("/auth/refrescar", headers={**ORIGEN_H, "Cookie": "dash_refresco=refresco-viejo"})
+    r = await http(app).post("/auth/refrescar", headers={**ORIGEN_H, "Cookie": "__Host-dash_refresco=refresco-viejo"})
     assert r.status_code == 200
     assert sb.cuerpo() == {"refresh_token": "refresco-viejo"}
-    assert _valor(_cookie(r, "dash_acceso")) == nuevo
-    assert _valor(_cookie(r, "dash_refresco")) == "refresco-nuevo"
+    assert _valor(_cookie(r, "__Host-dash_acceso")) == nuevo
+    assert _valor(_cookie(r, "__Host-dash_refresco")) == "refresco-nuevo"
 
 
 async def test_refrescar_sin_cookie_es_401():
@@ -549,20 +558,20 @@ async def test_refrescar_sin_cookie_es_401():
 async def test_refresh_vencido_es_401_y_borra_las_cookies():
     app, sb, _ = app_de_prueba()
     sb.responder("POST", "/auth/v1/token", 400, {"error": "invalid_grant"})
-    r = await http(app).post("/auth/refrescar", headers={**ORIGEN_H, "Cookie": "dash_refresco=viejo"})
+    r = await http(app).post("/auth/refrescar", headers={**ORIGEN_H, "Cookie": "__Host-dash_refresco=viejo"})
     assert r.status_code == 401
-    assert "max-age=0" in _cookie(r, "dash_acceso").lower()
-    assert "max-age=0" in _cookie(r, "dash_refresco").lower()
+    assert "max-age=0" in _cookie(r, "__Host-dash_acceso").lower()
+    assert "max-age=0" in _cookie(r, "__Host-dash_refresco").lower()
 
 
 async def test_logout_cierra_en_supabase_y_borra_ambas_cookies():
     app, sb, _ = app_de_prueba()
     sb.responder("POST", "/auth/v1/logout", 204)
     acceso = token(tenant_id=TENANT)
-    r = await http(app).post("/auth/logout", headers={**ORIGEN_H, "Cookie": f"dash_acceso={acceso}"})
+    r = await http(app).post("/auth/logout", headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={acceso}"})
     assert r.status_code == 204
     assert sb.llamadas[0].headers["authorization"] == f"Bearer {acceso}"
-    for nombre in ("dash_acceso", "dash_refresco"):
+    for nombre in ("__Host-dash_acceso", "__Host-dash_refresco"):
         c = _cookie(r, nombre).lower()
         assert "max-age=0" in c and "httponly" in c
 
@@ -574,14 +583,15 @@ async def test_logout_con_el_access_vencido_revoca_igual_el_refresh_en_supabase(
     sb.responder("POST", "/auth/v1/logout", 204)
     vencido = token(tenant_id=TENANT, exp=-60)
     r = await http(app).post(
-        "/auth/logout", headers={**ORIGEN_H, "Cookie": f"dash_acceso={vencido}; dash_refresco=refresco-viejo"}
+        "/auth/logout",
+        headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={vencido}; __Host-dash_refresco=refresco-viejo"},
     )
     assert r.status_code == 204
     assert [(c.method, c.url.path) for c in sb.llamadas] == [("POST", "/auth/v1/token"), ("POST", "/auth/v1/logout")]
     assert sb.llamadas[0].url.params["grant_type"] == "refresh_token"
     assert sb.llamadas[1].headers["authorization"] == f"Bearer {nuevo}"
     assert sb.llamadas[1].url.params["scope"] == "local"
-    for nombre in ("dash_acceso", "dash_refresco"):
+    for nombre in ("__Host-dash_acceso", "__Host-dash_refresco"):
         assert "max-age=0" in _cookie(r, nombre).lower()
 
 
@@ -589,7 +599,7 @@ async def test_logout_sin_la_cookie_de_acceso_pero_con_el_refresh_tambien_lo_rev
     app, sb, _ = app_de_prueba()
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=token(tenant_id=TENANT)))
     sb.responder("POST", "/auth/v1/logout", 204)
-    r = await http(app).post("/auth/logout", headers={**ORIGEN_H, "Cookie": "dash_refresco=refresco-viejo"})
+    r = await http(app).post("/auth/logout", headers={**ORIGEN_H, "Cookie": "__Host-dash_refresco=refresco-viejo"})
     assert r.status_code == 204
     assert sb.cuerpo(0) == {"refresh_token": "refresco-viejo"}
     assert sb.llamadas[1].url.path == "/auth/v1/logout"
@@ -607,10 +617,10 @@ async def test_logout_con_supabase_caido_o_el_refresh_ya_invalido_igual_responde
         sb.responder("POST", "/auth/v1/logout", 500, {"msg": "x"})
     vencido = token(tenant_id=TENANT, exp=-60)
     r = await http(app).post(
-        "/auth/logout", headers={**ORIGEN_H, "Cookie": f"dash_acceso={vencido}; dash_refresco=viejo"}
+        "/auth/logout", headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={vencido}; __Host-dash_refresco=viejo"}
     )
     assert r.status_code == 204
-    assert "max-age=0" in _cookie(r, "dash_refresco").lower()
+    assert "max-age=0" in _cookie(r, "__Host-dash_refresco").lower()
 
 
 async def test_despues_del_logout_el_mismo_access_token_da_401():
@@ -618,7 +628,7 @@ async def test_despues_del_logout_el_mismo_access_token_da_401():
     pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
     sb.responder("POST", "/auth/v1/logout", 204)
     acceso = token(tenant_id=TENANT, is_owner=True, aal="aal2", session_id=uuid.uuid4())
-    cookie = {"Cookie": f"dash_acceso={acceso}"}
+    cookie = {"Cookie": f"__Host-dash_acceso={acceso}"}
     cliente = http(app)
     assert (await cliente.get("/auth/sesion", headers=cookie)).status_code == 200
     assert (await cliente.post("/auth/logout", headers={**ORIGEN_H, **cookie})).status_code == 204
@@ -626,7 +636,7 @@ async def test_despues_del_logout_el_mismo_access_token_da_401():
     assert r.status_code == 401
     # Otra sesión de la misma persona sigue valiendo.
     otra = token(tenant_id=TENANT, is_owner=True, aal="aal2", session_id=uuid.uuid4())
-    assert (await cliente.get("/auth/sesion", headers={"Cookie": f"dash_acceso={otra}"})).status_code == 200
+    assert (await cliente.get("/auth/sesion", headers={"Cookie": f"__Host-dash_acceso={otra}"})).status_code == 200
 
 
 async def test_logout_sin_sesion_igual_limpia_y_no_llama_a_supabase():
@@ -634,7 +644,7 @@ async def test_logout_sin_sesion_igual_limpia_y_no_llama_a_supabase():
     r = await http(app).post("/auth/logout", headers=ORIGEN_H)
     assert r.status_code == 204
     assert sb.llamadas == []
-    assert _cookie(r, "dash_acceso") is not None
+    assert _cookie(r, "__Host-dash_acceso") is not None
 
 
 async def test_el_navegador_nunca_recibe_la_url_de_supabase():
@@ -701,7 +711,7 @@ async def test_recorrido_real_login_con_factor_cookies_rechazadas_verificar_y_ac
 
     r = await cliente.post("/auth/login", json={"email": "ana@ejemplo.test", "password": "x"}, headers=ORIGEN_H)
     assert r.status_code == 200 and r.json()["siguiente_paso"] == "verificar_mfa"
-    assert _cookie(r, "dash_acceso") is not None  # el login las deja: sirven solo para el segundo paso
+    assert _cookie(r, "__Host-dash_acceso") is not None  # el login las deja: sirven solo para el segundo paso
 
     rutas = [
         ("GET", "/clientes", None),

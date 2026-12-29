@@ -14,6 +14,8 @@ export interface Sesion {
   aal: Aal;
   /** `permission_key`s del usuario. El owner no los necesita: los tiene todos (§2.4). */
   permisos: string[];
+  /** Factor TOTP verificado de la cuenta; `null` si no tiene o el backend no pudo averiguarlo. */
+  factorMfaId: string | null;
 }
 
 
@@ -80,6 +82,7 @@ function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
     isOwner: r.is_owner ?? false,
     aal: r.aal === "aal2" ? "aal2" : "aal1",
     permisos: r.permisos ?? [],
+    factorMfaId: r.factor_mfa_id ? r.factor_mfa_id : null,
   };
 }
 

@@ -100,7 +100,8 @@ class _Cliente:
         extra = {"is_owner": True, "aal": "aal2"} if es_owner else {}
         self._headers = {
             "Origin": ORIGEN,
-            "Cookie": "dash_acceso=" + token(user_id=escenario["usuario"][usuario], tenant_id=self.tenant, **extra),
+            "Cookie": "__Host-dash_acceso="
+            + token(user_id=escenario["usuario"][usuario], tenant_id=self.tenant, **extra),
         }
 
     async def __call__(self, metodo, ruta, cuerpo=None):

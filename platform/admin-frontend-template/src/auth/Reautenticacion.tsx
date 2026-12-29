@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -10,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { mensajeDeErrorLogin, verificarMfa } from "../api/auth";
-import { ErrorApi } from "../api/cliente";
+import { contarPerdidasDeSesion, ErrorApi } from "../api/cliente";
 import { useSesion } from "./SesionContext";
 
 /** Código con el que el backend exige un TOTP reciente antes de una acción crítica (403). */
@@ -82,19 +83,24 @@ export function ProveedorReautenticacion({ children }: { children: ReactNode }) 
 
   // Si la sesión deja de estar activa (cerrar sesión, refresh fallido) el pedido abierto se cancela: el fondo del
   // diálogo taparía el ingreso. La ref permite saber el estado actual aunque la acción haya empezado antes.
-  useEffect(() => {
+  // Tiene que ser un efecto de layout (corre dentro del mismo commit): con uno diferido, una verificación que
+  // respondía justo en ese hueco repetía la acción ya sin sesión, y el rechazo llegaba con el diálogo aún en pantalla.
+  useLayoutEffect(() => {
     sesionPerdidaRef.current = sesionPerdida;
     if (sesionPerdida && pedido.current) cerrar(false);
   }, [sesionPerdida, cerrar]);
 
   const conReautenticacion = useCallback<ConReautenticacion>(
     async (accion) => {
+      const perdidasAlEmpezar = contarPerdidasDeSesion();
       try {
         return await accion();
       } catch (e) {
         if (!pideReautenticacion(e)) throw e;
       }
       await pedirCodigo();
+      // El refresh pudo fallar mientras se verificaba el código, antes de que la pantalla llegue a reflejarlo.
+      if (contarPerdidasDeSesion() !== perdidasAlEmpezar) throw new AccionCancelada();
       return await accion();
     },
     [pedirCodigo],

@@ -131,6 +131,14 @@ async def cerrar(
     if cambio.plantilla is not None:
         aviso = await avisar(pool, sesion, tareas, opciones, fila, cambio.plantilla, cambio.inicio, cambio.aviso)
     await avisar_liberados(pool, sesion, tareas, opciones, cambio.liberados)
+    return presentar_cambio(cambio, evento, calendario, aviso)
+
+
+def presentar_cambio(
+    cambio: CambioConfirmado, evento: str | None, calendario: dict[str, Any], aviso: str
+) -> dict[str, Any]:
+    """La respuesta de un cambio ya confirmado, con lo que pasó después del COMMIT (`calendario`, `aviso`)."""
+    fila = cambio.fila
     actual = {
         **dict(fila),
         "status": cambio.estado,

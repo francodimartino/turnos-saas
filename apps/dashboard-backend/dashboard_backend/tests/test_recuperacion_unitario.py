@@ -1,18 +1,18 @@
 """Recuperar la contraseña olvidada del panel: pedir el enlace y fijar la contraseña nueva, con Supabase simulado."""
 
+import json
 import uuid
 from urllib.parse import parse_qs
 
 import httpx
-import jwt
 import pytest
 from turnos_email import ErrorEmail
 from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
 from turnos_proteccion_login import VerificadorTurnstile
+from turnos_supabase_proxy.cliente import para_gotrue
 
 from dashboard_backend.tests.soporte import (
     ORIGEN,
-    SECRETO,
     SupabaseSimulado,
     app_de_prueba,
     config_prueba,
@@ -46,18 +46,15 @@ class CorreoFalso:
         return None
 
 
-def _con_sesion(acceso):
-    """El mismo token con el `session_id` que Supabase pone en todos (sin él no hay sesión que revocar)."""
-    claims = jwt.decode(acceso, SECRETO, algorithms=["HS256"], audience="authenticated")
-    return jwt.encode({**claims, "session_id": str(uuid.uuid4())}, SECRETO, algorithm="HS256")
-
-
 class Escenario:
     def __init__(self, *, factores=(), tenant=True, config=None, turnstile=None, user_id=None, supabase=None):
         self.supabase = supabase or SupabaseSimulado()
         self.user_id = user_id or uuid.uuid4()
         self.tenant_id = uuid.uuid4() if tenant else None
-        self.acceso = _con_sesion(token(user_id=self.user_id, tenant_id=self.tenant_id, is_owner=bool(factores)))
+        # Con un `session_id` UUID, como los de Supabase: es lo que permite anotar la sesión como cerrada.
+        self.acceso = token(
+            user_id=self.user_id, tenant_id=self.tenant_id, is_owner=bool(factores), session_id=str(uuid.uuid4())
+        )
         sesion = sesion_json(access=self.acceso, factores=factores)
         self.supabase.responder("POST", "/auth/v1/recover", 200, {})
         self.supabase.responder("POST", "/auth/v1/verify", 200, sesion)
@@ -150,6 +147,7 @@ async def test_responde_antes_de_hablar_con_supabase():
 
         await e.app(scope, receive, anotar)
 
+    envuelta.state = e.app.state  # el cliente de pruebas lee de ahí las cookies para completar la de actividad
     async with http(envuelta) as c:
         await _post(c, SOLICITAR, {"email": EMAIL})
 
@@ -261,7 +259,15 @@ async def test_fijar_la_contrasena_cierra_las_sesiones_audita_y_avisa():
 
 
 @pytest.mark.parametrize(
-    "password", ["corta", "password1234!", "aaaaaaaaaaaaaaaa", "1234567890123456", "qwertyuiopasdfghjkl"]
+    "password",
+    [
+        "corta",
+        "password1234!",
+        "aaaaaaaaaaaaaaaa",
+        "1234567890123456",
+        "qwertyuiopasdfghjkl",
+        "una frase demasiado larga " * 5,
+    ],
 )
 async def test_una_contrasena_debil_no_gasta_el_enlace(password):
     e = Escenario()
@@ -271,6 +277,47 @@ async def test_una_contrasena_debil_no_gasta_el_enlace(password):
     assert r.status_code == 422 and r.json()["detail"]["codigo"] == "contrasena_debil"
     assert "12 caracteres" in r.json()["detail"]["mensaje"]
     assert not e.supabase.llamadas
+
+
+async def test_una_frase_larga_con_enie_vale_y_viaja_reducida_a_supabase():
+    """Más de 72 bytes (el límite de bcrypt) no se rechaza: se reduce igual que en el ingreso y el cambio."""
+    frase = "el ñandú corrió por el cañadón añejo y después durmió bajo un jacarandá"
+    assert len(frase) <= 128 and len(frase.encode()) > 72
+    e = Escenario()
+    async with http(e.app) as c:
+        r = await _post(c, CONFIRMAR, _confirmacion(password=frase))
+
+    assert r.status_code == 200, r.text
+    (cambio,) = e.llamadas("PUT", "/user")
+    assert json.loads(cambio.content) == {"password": para_gotrue(frase)}
+
+
+def _llenar_la_fila(app, email):
+    """La fila contra la fuerza bruta repartida, sin turnos libres: solo entra quien tiene carril."""
+    auth = app.state.auth
+    while auth.por_email_distribuido.intentar(email).permitido:
+        pass
+    auth.ritmo_email.reservar = lambda _clave: None
+
+
+async def test_tras_recuperar_ni_el_navegador_ni_la_ip_conocidos_dan_carril_a_la_credencial_nueva():
+    """El carril del ingreso (cookie de dispositivo y clave conocida) va atado a la contraseña con la que se ganó."""
+    e = Escenario()
+    e.supabase.responder("POST", "/auth/v1/token", 200, sesion_json(access=e.acceso))
+    anterior = {"email": EMAIL, "password": "la clave anterior de marina"}
+    async with http(e.app) as c:
+        assert (await _post(c, "/auth/login", anterior)).status_code == 200
+        assert e.app.state.auth.cookies.dispositivo in c.cookies
+        _llenar_la_fila(e.app, EMAIL)
+        antes = await _post(c, "/auth/login", anterior)
+        cambio = await _post(c, CONFIRMAR, _confirmacion())
+        assert e.app.state.auth.cookies.dispositivo in c.cookies  # la cookie sigue ahí, pero ya no sirve
+        despues = await _post(c, "/auth/login", {"email": EMAIL, "password": FUERTE})
+
+    assert antes.status_code == 200
+    assert cambio.status_code == 200, cambio.text
+    assert despues.status_code == 429 and despues.json()["detail"]["codigo"] == "demasiados_intentos"
+    assert len(e.llamadas("POST", "/token")) == 2
 
 
 async def test_una_contrasena_con_el_email_se_rechaza_y_se_puede_reintentar():

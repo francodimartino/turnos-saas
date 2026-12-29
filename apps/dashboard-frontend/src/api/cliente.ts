@@ -37,6 +37,8 @@ interface Opciones {
   cuerpo?: unknown;
   /** Cuerpo binario (por ejemplo una imagen): viaja tal cual y su tipo es el `Content-Type`. Excluye a `cuerpo`. */
   binario?: Blob;
+  /** Cabeceras extra (por ejemplo `Idempotency-Key`). No se usan para credenciales: la sesión es una cookie. */
+  cabeceras?: Readonly<Record<string, string>>;
 }
 
 function esObjeto(v: unknown): v is Record<string, unknown> {
@@ -76,6 +78,15 @@ let refreshEnCurso: Promise<boolean> | null = null;
 /** Tras un refresh fallido no se vuelve a intentar hasta que alguna petición salga bien (evita ráfagas contra el rate limit). */
 let sesionPerdida = false;
 let alPerderSesion: (() => void) | null = null;
+let perdidasDeSesion = 0;
+
+/**
+ * Cuántas veces falló un refresh. Cambia en el momento, antes de que React se entere: quien tiene una acción
+ * pendiente compara el valor de antes y después para no repetirla sin sesión.
+ */
+export function contarPerdidasDeSesion(): number {
+  return perdidasDeSesion;
+}
 
 /** La app registra acá qué hacer cuando el refresh falla (llevar al login). Devuelve cómo desregistrarse. */
 export function registrarAlPerderSesion(callback: () => void): () => void {
@@ -96,6 +107,7 @@ function renovarSesion(): Promise<boolean> {
       // Sin conexión: se trata como refresh fallido, sin reintentar.
     }
     sesionPerdida = true;
+    perdidasDeSesion += 1;
     alPerderSesion?.();
     return false;
   })().finally(() => {
@@ -104,20 +116,26 @@ function renovarSesion(): Promise<boolean> {
   return refreshEnCurso;
 }
 
-async function enviar(ruta: string, metodo: string, cuerpo: unknown, binario?: Blob): Promise<Response> {
+async function enviar(
+  ruta: string,
+  metodo: string,
+  cuerpo: unknown,
+  binario?: Blob,
+  cabeceras: Readonly<Record<string, string>> = {},
+): Promise<Response> {
   try {
     if (binario !== undefined) {
       return await fetch(`${URL_API}${ruta}`, {
         method: metodo,
         credentials: "include",
-        headers: { "Content-Type": binario.type },
+        headers: { ...cabeceras, "Content-Type": binario.type },
         body: binario,
       });
     }
     return await fetch(`${URL_API}${ruta}`, {
       method: metodo,
       credentials: "include",
-      headers: cuerpo === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: cuerpo === undefined ? cabeceras : { ...cabeceras, "Content-Type": "application/json" },
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
     });
   } catch {
@@ -126,11 +144,17 @@ async function enviar(ruta: string, metodo: string, cuerpo: unknown, binario?: B
 }
 
 /** Hace la petición (con el refresh ante un 401) y devuelve la respuesta ya validada como `ok`. */
-async function ejecutar(ruta: string, metodo: string, cuerpo: unknown, binario?: Blob): Promise<Response> {
-  let respuesta = await enviar(ruta, metodo, cuerpo, binario);
+async function ejecutar(
+  ruta: string,
+  metodo: string,
+  cuerpo: unknown,
+  binario?: Blob,
+  cabeceras?: Readonly<Record<string, string>>,
+): Promise<Response> {
+  let respuesta = await enviar(ruta, metodo, cuerpo, binario, cabeceras);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
   if (respuesta.status === 401 && dispararRefresh(ruta) && !sesionPerdida) {
-    if (await renovarSesion()) respuesta = await enviar(ruta, metodo, cuerpo, binario);
+    if (await renovarSesion()) respuesta = await enviar(ruta, metodo, cuerpo, binario, cabeceras);
   }
   if (respuesta.ok) sesionPerdida = false;
   else throw await errorDeRespuesta(respuesta);
@@ -141,8 +165,11 @@ async function ejecutar(ruta: string, metodo: string, cuerpo: unknown, binario?:
  * Pide una ruta que responde con cuerpo JSON. `T` es el modelo de respuesta del contrato generado
  * (`./tipos`): el cuerpo no se valida en ejecución, así que `T` lo fija el contrato y no un tipo escrito a mano.
  */
-export async function solicitar<T>(ruta: string, { metodo = "GET", cuerpo, binario }: Opciones = {}): Promise<T> {
-  const respuesta = await ejecutar(ruta, metodo, cuerpo, binario);
+export async function solicitar<T>(
+  ruta: string,
+  { metodo = "GET", cuerpo, binario, cabeceras }: Opciones = {},
+): Promise<T> {
+  const respuesta = await ejecutar(ruta, metodo, cuerpo, binario, cabeceras);
   return await respuesta.json();
 }
 

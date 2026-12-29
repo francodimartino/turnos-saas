@@ -1,3 +1,9 @@
 {
-  "excepciones": []
+  "excepciones": [
+    {
+      "id": "CVE-2026-137940",
+      "motivo": "Pillow 13.0.0, GHSA-rr9w-vmjp-9cg9: afecta solo al módulo ImageMath y no tiene arreglo publicado. El repo usa únicamente Image e ImageOps para validar y re-codificar el logo; tests/test_pillow_sin_imagemath.py falla si algún código importa PIL.ImageMath. Revisar si ya hay versión con arreglo y subirla.",
+      "vence": "2027-03-15"
+    }
+  ]
 }

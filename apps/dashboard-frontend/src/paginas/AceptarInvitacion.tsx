@@ -1,19 +1,35 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { aceptarInvitacion } from "../api/auth";
 import { useContinuarTrasLogin } from "../auth/useContinuarTrasLogin";
-import { incumplimientoDePolitica, TEXTO_POLITICA } from "../compartido/politicaContrasena";
 import { ErrorApi } from "../api/cliente";
+import { incumplimientoDePolitica, TEXTO_POLITICA } from "../compartido/politicaContrasena";
 import { mensajeDeError, useTurnstile } from "../compartido/WidgetTurnstile";
 
 const TEXTO_CONTRASENA_DEBIL =
   "Esa contraseña no sirve: no puede ser común ni repetida, ni una secuencia como 123456789012, ni contener tu email. " +
   "Elegí otra, mejor una frase larga, y volvé a enviar: tenés 15 minutos para reintentar con este mismo enlace.";
 
-/** Destino del mail de invitación (`?token_hash=...`): el invitado elige su contraseña y queda con sesión abierta. */
+/**
+ * Destino del mail de invitación (`?token_hash=...`): el invitado elige su contraseña y queda con sesión abierta.
+ * El token se guarda solo en memoria y se saca de la URL apenas se lee, para que no quede en el historial del navegador.
+ */
 export function AceptarInvitacion() {
   const [params] = useSearchParams();
-  const tokenHash = params.get("token_hash");
+  // La lectura es pura (sirve para el doble render de desarrollo); la URL se limpia en el efecto.
+  const [tokenHash] = useState<string | null>(() => params.get("token_hash"));
+  useEffect(() => {
+    const actual = new URLSearchParams(window.location.search);
+    if (actual.has("token_hash")) {
+      actual.delete("token_hash");
+      const resto = actual.toString();
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + (resto === "" ? "" : `?${resto}`) + window.location.hash,
+      );
+    }
+  }, []);
   const continuar = useContinuarTrasLogin();
   const [password, setPassword] = useState("");
   const [repetida, setRepetida] = useState("");

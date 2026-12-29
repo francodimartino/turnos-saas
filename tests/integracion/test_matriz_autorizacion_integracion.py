@@ -154,7 +154,7 @@ def _cabeceras_panel(escenario, quien: str, tenant: str) -> dict:
         is_owner=owner,
         aal="aal2" if owner else "aal1",
     )
-    return {"Origin": ORIGEN_PANEL, "Cookie": f"dash_acceso={jwt}"}
+    return {"Origin": ORIGEN_PANEL, "Cookie": f"__Host-dash_acceso={jwt}"}
 
 
 async def test_el_panel_rechaza_lo_no_permitido_sin_datos_y_un_negocio_no_ve_lo_del_otro(
@@ -243,7 +243,7 @@ async def test_cada_cliente_web_ve_solo_lo_suyo_y_el_rechazo_no_trae_datos(servi
     turno = r.json()["id"]
     marcas = (turno, f"ana-{sufijo}@ejemplo.test", _res.NOMBRE)
     panel = {
-        "Cookie": "dash_acceso=" + token(user_id=uuid.uuid4(), tenant_id=esc["a"], is_owner=True, aal="aal2"),
+        "Cookie": "__Host-dash_acceso=" + token(user_id=uuid.uuid4(), tenant_id=esc["a"], is_owner=True, aal="aal2"),
         "Authorization": "Bearer " + token(user_id=uuid.uuid4(), tenant_id=esc["a"], is_owner=True, aal="aal2"),
     }
 
@@ -550,7 +550,7 @@ async def test_el_admin_rechaza_lo_no_permitido_sin_datos_y_cada_negocio_ve_solo
     for propio, ajeno in (("a", "b"), ("b", "a")):
         raiz = f"/tenants/{esc[propio]['tenant']}/impersonar"
         for vista, nombre in (("servicios", "nombre_servicio"), ("clientes", "nombre_cliente")):
-            r = await cliente.get(f"{raiz}/{vista}?motivo=revision", headers=admin)
+            r = await cliente.post(f"{raiz}/{vista}?motivo=revision", headers=admin)
             assert r.status_code == 200, r.text
             assert esc[propio][nombre] in r.text, (propio, vista)
             assert not any(
@@ -558,7 +558,7 @@ async def test_el_admin_rechaza_lo_no_permitido_sin_datos_y_cada_negocio_ve_solo
                 for campo in ("nombre_servicio", "nombre_cliente", "servicio", "cliente")
             ), (propio, vista)
         # El detalle de un turno o de un cliente del otro negocio por la ruta de este no existe.
-        r = await cliente.get(f"{raiz}/bookings/{uuid.uuid4()}?motivo=revision", headers=admin)
+        r = await cliente.post(f"{raiz}/bookings/{uuid.uuid4()}?motivo=revision", headers=admin)
         assert r.status_code == 404 and sin_datos(r)
 
 

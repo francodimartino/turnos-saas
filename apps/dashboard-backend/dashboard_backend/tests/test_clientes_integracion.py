@@ -129,12 +129,13 @@ async def dashboard(conectar_como):
 def _h(escenario, quien, tenant="a", escribe=True):
     owner = quien in ("owner", "b_owner")
     h = {
-        "Cookie": "dash_acceso="
+        "Cookie": "__Host-dash_acceso="
         + token(
             user_id=escenario[quien],
             tenant_id=escenario[tenant],
             is_owner=owner,
-            aal="aal2" if owner else "aal1",
+            aal="aal2" if owner or quien == "completo" else "aal1",  # el staff con segundo factor anonimiza con TOTP
+            totp_hace=0,
         )
     }
     if escribe:

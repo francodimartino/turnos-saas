@@ -13,14 +13,13 @@ Pedir el enlace no dice nunca si la cuenta existe: `pedir_enlace` corre después
 """
 
 import logging
-import re
 from dataclasses import dataclass
 from typing import Any
 
 from platform_auth import ErrorAuth, IdentidadJWT, VerificadorJWT
 from platform_tenancy import tenant_tx
 from turnos_proteccion_login import LimitadorIntentos
-from turnos_sesion.contrasenas import cumple_la_politica
+from turnos_sesion.contrasenas import contexto_de_email, cumple_la_politica
 from turnos_supabase_proxy import (
     AuthNoDisponible,
     ClienteSupabaseAuth,
@@ -91,11 +90,6 @@ def _identidad(verificador: VerificadorJWT, tokens: TokensSesion) -> IdentidadJW
         raise AuthNoDisponible() from None
 
 
-def _contexto_de_email(email: str) -> tuple[str, ...]:
-    local = email.partition("@")[0]
-    return (local, *[p for p in re.split(r"[._\-+]+", local) if len(p) >= 4])
-
-
 async def _nombre_del_negocio(pool: Any, identidad: IdentidadJWT) -> tuple[str, ...]:
     """El nombre del negocio de la cuenta, como contexto de la política. De mejor esfuerzo."""
     if identidad.tenant_id is None:
@@ -149,7 +143,7 @@ async def fijar_contrasena(
     await _pasar_segundo_factor(cliente, canje, identidad, codigo, intentos_mfa)
     identidad = _identidad(verificador, canje.tokens)
     email = await cliente.email_de_la_cuenta(canje.tokens.access_token)
-    contexto = (*_contexto_de_email(email), *await _nombre_del_negocio(pool, identidad))
+    contexto = (*contexto_de_email(email), *await _nombre_del_negocio(pool, identidad))
     if not cumple_la_politica(nueva, contexto=contexto):
         raise ContrasenaDebil(MENSAJE_CONTRASENA_DEBIL)
     try:

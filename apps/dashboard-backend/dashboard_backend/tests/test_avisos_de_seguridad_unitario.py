@@ -53,7 +53,7 @@ def _cambiar_contrasena(app, jwt):
 
 
 def _enrolar(app, jwt):
-    return http(app).post("/auth/mfa/enrolar", headers={"Origin": ORIGEN, "Cookie": f"dash_acceso={jwt}"})
+    return http(app).post("/auth/mfa/enrolar", headers={"Origin": ORIGEN, "Cookie": f"__Host-dash_acceso={jwt}"})
 
 
 def _sin_datos_sensibles(mensaje):

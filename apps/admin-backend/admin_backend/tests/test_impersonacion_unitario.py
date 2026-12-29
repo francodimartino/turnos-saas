@@ -56,7 +56,7 @@ async def test_servicios_audita_antes_de_leer_y_pasa_el_tenant_explicito(escenar
     app, eventos, _, _ = escenario
     admin_id = uuid.uuid4()
     async with http(app) as c:
-        r = await c.get(
+        r = await c.post(
             f"/tenants/{TENANT}/impersonar/servicios", params={"motivo": MOTIVO}, headers=bearer(user_id=admin_id)
         )
     assert r.status_code == 200 and r.json()[0]["name"] == "Corte"
@@ -77,7 +77,7 @@ async def test_cada_vista_registra_su_audit_y_usa_el_tenant_de_la_ruta(escenario
     }
     async with http(app) as c:
         for vista, ruta in rutas.items():
-            r = await c.get(f"/tenants/{TENANT}/impersonar/{ruta}", headers=bearer())
+            r = await c.post(f"/tenants/{TENANT}/impersonar/{ruta}", headers=bearer())
             assert r.status_code == 200, (vista, r.text)
     audits = [e for e in eventos if e[0] == "audit"]
     assert [a[4]["vista"] for a in audits] == list(rutas)
@@ -92,13 +92,13 @@ async def test_detalle_de_booking_y_404_si_no_es_del_tenant(escenario, monkeypat
     app, eventos, _, _ = escenario
     booking = uuid.uuid4()
     async with http(app) as c:
-        ok = await c.get(f"/tenants/{TENANT}/impersonar/bookings/{booking}?motivo={MOTIVO}", headers=bearer())
+        ok = await c.post(f"/tenants/{TENANT}/impersonar/bookings/{booking}?motivo={MOTIVO}", headers=bearer())
 
         async def nada(conn, **kw):
             return None
 
         monkeypatch.setattr(tq, "detalle_booking", nada)
-        no = await c.get(f"/tenants/{TENANT}/impersonar/bookings/{booking}?motivo={MOTIVO}", headers=bearer())
+        no = await c.post(f"/tenants/{TENANT}/impersonar/bookings/{booking}?motivo={MOTIVO}", headers=bearer())
     assert ok.status_code == 200 and no.status_code == 404
     assert no.json()["detail"]["codigo"] == "booking_no_encontrado"
     assert eventos[0][4] == {"vista": "booking", "booking_id": str(booking), "motivo": MOTIVO}
@@ -112,7 +112,7 @@ async def test_tenant_inexistente_404_sin_audit_ni_lectura(escenario):
 
     pool_admin.conn.fetchval = fetchval
     async with http(app) as c:
-        r = await c.get(f"/tenants/{TENANT}/impersonar/servicios?motivo={MOTIVO}", headers=bearer())
+        r = await c.post(f"/tenants/{TENANT}/impersonar/servicios?motivo={MOTIVO}", headers=bearer())
     assert r.status_code == 404 and r.json()["detail"]["codigo"] == "tenant_no_encontrado"
     assert eventos == []
 
@@ -120,26 +120,43 @@ async def test_tenant_inexistente_404_sin_audit_ni_lectura(escenario):
 async def test_la_lectura_corre_en_una_transaccion_de_solo_lectura(escenario):
     app, _, _, pool_ro = escenario
     async with http(app) as c:
-        await c.get(f"/tenants/{TENANT}/impersonar/servicios?motivo={MOTIVO}", headers=bearer())
+        await c.post(f"/tenants/{TENANT}/impersonar/servicios?motivo={MOTIVO}", headers=bearer())
     sentencias = [sql for sql, _ in pool_ro.conn.ejecutado]
     assert sentencias[0] == "BEGIN READ ONLY" and sentencias[-1] == "COMMIT"
 
 
-async def test_solo_get_hay_rutas_de_escritura_en_impersonacion(escenario):
-    app, _, _, _ = escenario
+async def test_un_get_a_la_impersonacion_no_escribe_nada_y_solo_el_post_abre_la_vista(escenario):
+    """Cada vista deja `audit_log` y emite una alerta: por eso es POST y un GET (un `<img>`, un enlace) no hace nada."""
+    app, eventos, pool_admin, pool_ro = escenario
     async with http(app) as c:
-        for metodo in ("POST", "PUT", "PATCH", "DELETE"):
-            r = await c.request(metodo, f"/tenants/{TENANT}/impersonar/servicios", headers=bearer())
-            assert r.status_code in (404, 405), metodo
+        for metodo in ("GET", "PUT", "PATCH", "DELETE"):
+            for vista in ("servicios", "profesionales", "clientes", "packs", "bookings", f"bookings/{uuid.uuid4()}"):
+                r = await c.request(metodo, f"/tenants/{TENANT}/impersonar/{vista}?motivo={MOTIVO}", headers=bearer())
+                assert r.status_code == 405, (metodo, vista)
+    assert eventos == []
+    assert pool_admin.conn.ejecutado == [] and pool_ro.conn.ejecutado == []
+
+
+async def test_el_post_de_impersonacion_con_cookie_exige_el_origin_del_admin_y_no_escribe_sin_el(escenario):
+    app, eventos, _, _ = escenario
+    ruta = f"/tenants/{TENANT}/impersonar/servicios?motivo={MOTIVO}"
+    async with http(app) as c:
+        for cabeceras in (
+            {"Cookie": "__Host-adm_acceso=x"},
+            {"Cookie": "__Host-adm_acceso=x", "Origin": "https://atacante.example"},
+        ):
+            r = await c.post(ruta, headers=cabeceras)
+            assert r.status_code == 403 and r.json()["detail"]["codigo"] == "origen_no_permitido"
+    assert eventos == []
 
 
 async def test_parametros_invalidos_422_y_limite_acotado(escenario):
     app, _, _, _ = escenario
     async with http(app) as c:
         assert (
-            await c.get(f"/tenants/{TENANT}/impersonar/bookings?motivo={MOTIVO}", headers=bearer())
+            await c.post(f"/tenants/{TENANT}/impersonar/bookings?motivo={MOTIVO}", headers=bearer())
         ).status_code == 422
-        r = await c.get(f"/tenants/{TENANT}/impersonar/servicios?limite=100000&motivo={MOTIVO}", headers=bearer())
+        r = await c.post(f"/tenants/{TENANT}/impersonar/servicios?limite=100000&motivo={MOTIVO}", headers=bearer())
         assert r.status_code == 422
 
 
@@ -147,8 +164,8 @@ async def test_parametros_invalidos_422_y_limite_acotado(escenario):
 async def test_exige_platform_admin(escenario, ruta):
     app, eventos, _, _ = escenario
     async with http(app) as c:
-        assert (await c.get(f"/tenants/{TENANT}/impersonar/{ruta}")).status_code in (401, 403)
-        r = await c.get(f"/tenants/{TENANT}/impersonar/{ruta}", headers=bearer(is_platform_admin=False))
+        assert (await c.post(f"/tenants/{TENANT}/impersonar/{ruta}")).status_code in (401, 403)
+        r = await c.post(f"/tenants/{TENANT}/impersonar/{ruta}", headers=bearer(is_platform_admin=False))
         assert r.status_code == 403
     assert eventos == []
 
@@ -156,10 +173,10 @@ async def test_exige_platform_admin(escenario, ruta):
 async def test_busqueda_de_clientes_acepta_100_caracteres_y_rechaza_101(escenario):
     app, _, _, _ = escenario
     async with http(app) as c:
-        ok = await c.get(
+        ok = await c.post(
             f"/tenants/{TENANT}/impersonar/clientes", params={"busqueda": "a" * 100, "motivo": MOTIVO}, headers=bearer()
         )
-        largo = await c.get(
+        largo = await c.post(
             f"/tenants/{TENANT}/impersonar/clientes", params={"busqueda": "a" * 101, "motivo": MOTIVO}, headers=bearer()
         )
     assert ok.status_code == 200

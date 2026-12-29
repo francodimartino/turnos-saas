@@ -88,6 +88,7 @@ def servicios_auth(
         ),
         ritmo_email=RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG),
         por_cuenta_mfa=LimitadorIntentos(config.login_limite_email, config.login_ventana_seg),
+        por_carril=LimitadorIntentos(config.login_limite_email, config.login_ventana_seg),
         nombre_totp=NOMBRE_TOTP,
         codigo_sin_acceso="sin_acceso_admin",
         mensaje_sin_acceso="Esta cuenta no es administradora de la plataforma",

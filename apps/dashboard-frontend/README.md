@@ -125,12 +125,13 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 ## Dónde vive el token de sesión (decisión)
 
 **En ningún lugar al que llegue el JavaScript.** El backend entrega la sesión en cookies `HttpOnly`, `Secure`,
-`SameSite=Strict` (`dash_acceso` y `dash_refresco`) y nunca en el cuerpo de una respuesta. El frontend solo hace
+`SameSite=Strict` (`__Host-dash_acceso` y `__Host-dash_refresco`) y nunca en el cuerpo de una respuesta. El frontend solo hace
 `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`). Consecuencias:
 
 - No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token.
-- El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`) se pide a `GET /auth/sesion` al cargar la app y
-  se mantiene en memoria. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.
+- El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos` y `factor_mfa_id`) se pide a
+  `GET /auth/sesion` al cargar la app y se mantiene en memoria. Con `factor_mfa_id` se puede confirmar una acción
+  crítica con el código TOTP también después de recargar. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.
 - El paso de MFA pendiente tras el login (enrolar o verificar y el `factor_id`) también vive solo en memoria: si se
   recarga la página en medio del flujo, se vuelve a iniciar sesión.
 - Frontend y backend tienen que ser del mismo sitio (por ejemplo `panel.ejemplo.com` y `api.ejemplo.com`), si no el
@@ -162,9 +163,7 @@ El mail de invitación debe apuntar a `/invitacion?token_hash=...` de esta app.
 habilita. El owner ve todo; el resto, solo lo que tiene asignado. Ocultar una sección no protege nada: cada endpoint
 del backend vuelve a chequear el permiso.
 
-Pendiente de backend: `GET /auth/sesion` hoy devuelve `user_id`, `tenant_id`, `is_owner` y `aal`, pero no la lista de
-permisos. El cliente la lee de un campo opcional `permisos` (lista de `permission_key`); mientras el backend no lo
-exponga, el personal no owner no ve ninguna sección con permiso requerido.
+Los permisos salen del campo `permisos` de `GET /auth/sesion` (lista de `permission_key`).
 
 ## Sentry sin datos personales
 

@@ -20,7 +20,7 @@ TEL = "+54 9 11 5550-0101"
 
 
 def _h(escribe=False):
-    h = {"Cookie": "dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT)}
+    h = {"Cookie": "__Host-dash_acceso=" + token(user_id=STAFF, tenant_id=TENANT)}
     if escribe:
         h["Origin"] = ORIGEN
     return h

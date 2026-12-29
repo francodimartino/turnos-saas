@@ -152,8 +152,14 @@ def _cab(escenario, quien, *, escribe=False):
     owner = quien in ("owner", "b_owner")
     tenant = escenario["b"] if quien.startswith("b_") else escenario["a"]
     h = {
-        "Cookie": "dash_acceso="
-        + token(user_id=escenario["auth"][quien], tenant_id=tenant, is_owner=owner, aal="aal2" if owner else "aal1")
+        "Cookie": "__Host-dash_acceso="
+        + token(
+            user_id=escenario["auth"][quien],
+            tenant_id=tenant,
+            is_owner=owner,
+            aal="aal2" if owner else "aal1",
+            totp_hace=0,
+        )
     }
     if escribe:
         h["Origin"] = ORIGEN
@@ -439,8 +445,8 @@ async def test_dos_owners_que_se_dan_de_baja_a_la_vez_nunca_dejan_al_negocio_sin
 
     def _owner(quien):
         return {
-            "Cookie": "dash_acceso="
-            + token(user_id=escenario["auth"][quien], tenant_id=escenario["a"], is_owner=True, aal="aal2"),
+            "Cookie": "__Host-dash_acceso="
+            + token(user_id=escenario["auth"][quien], tenant_id=escenario["a"], is_owner=True, aal="aal2", totp_hace=0),
             "Origin": ORIGEN,
         }
 
@@ -562,7 +568,7 @@ async def test_agregar_un_segundo_totp_solo_se_acepta_con_aal2_y_no_se_mezcla_co
 
     def _cab_owner(quien, tenant, aal, totp_hace=None):
         return {
-            "Cookie": "dash_acceso="
+            "Cookie": "__Host-dash_acceso="
             + token(user_id=escenario["auth"][quien], tenant_id=tenant, is_owner=True, aal=aal, totp_hace=totp_hace),
             "Origin": ORIGEN,
         }

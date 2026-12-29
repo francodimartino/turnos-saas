@@ -20,7 +20,7 @@ el marco con cierre de sesión. Las pantallas de administración se registran en
 | `/tenants`, `/tenants/nuevo` | Lista con filtro por estado (badges) y alta con el email del owner (`ok` / `invite_pendiente`). |
 | `/tenants/:id` | Ficha: acciones permitidas según el estado (§2.2: `active`, `suspended`, `inactive`; `purged` es terminal y no ofrece ninguna), baja con confirmación fuerte (explica el período de gracia y la purga y pide escribir el slug), reenvío de la invitación pendiente (el email queda en el backend, no se vuelve a pedir), facturación manual (`paid_until`, `billing_notes`; vaciar un campo lo borra) y carga de la credencial de Telegram (solo escritura: el campo se vacía y el valor nunca se muestra) y cambio del slug del negocio (`POST /tenants/{id}/slug`, no disponible en `purging` ni `purged`): pide confirmación que avisa que el link viejo sigue redirigiendo al nuevo durante 180 días (ARCHITECTURE.md §2.12) y muestra un mensaje propio por cada error del backend (`slug_invalido`, `slug_reservado`, `slug_en_uso`, `slug_sin_cambio`, `cambio_slug_concurrente`, `purga_en_curso`, `transicion_invalida`, `tenant_no_encontrado`), sin repetir lo que se escribió; tras el éxito la ficha se recarga con el slug nuevo. |
 | `/tenants/:id/auditoria` | Visor de `audit_log` con filtros de acción, actor y rango de fechas. |
-| `/tenants/:id/impersonar` | Impersonación de **solo lectura**: banner permanente "Modo solo lectura", sin controles de escritura ni llamadas que no sean GET. |
+| `/tenants/:id/impersonar` | Impersonación de **solo lectura**: banner permanente "Modo solo lectura", sin controles de escritura; las vistas se piden por POST porque cada una deja `audit_log`. |
 | `/notificaciones` | Notificaciones fallidas o atascadas, con filtro y columna de canal (`telegram`, `whatsapp`, `email`; un canal desconocido se muestra tal cual) y limpiezas de Google Calendar fallidas (estas no dependen del canal). |
 | `/configuracion` | `platform_settings` (período de gracia de la baja). |
 
@@ -66,7 +66,7 @@ Acá no hay SDK ni claves de Supabase. Lo hacen cumplir una regla de ESLint (`no
 
 ## Sesión
 
-El backend entrega la sesión en cookies `HttpOnly`, `SameSite=Strict` (`adm_acceso`, `adm_refresco`); el JavaScript solo
+El backend entrega la sesión en cookies `HttpOnly`, `SameSite=Strict` (`__Host-adm_acceso`, `__Host-adm_refresco`); el JavaScript solo
 hace `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`) y nunca ve un token. Frontend y backend deben ser
 del mismo sitio, y el backend valida el `Origin` (CSRF). "Quién soy" sale de `GET /auth/sesion` (en memoria); si el
 access token venció se renueva con `POST /auth/refrescar` y se reintenta una vez.

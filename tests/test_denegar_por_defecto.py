@@ -34,6 +34,7 @@ from turnos_bot.app import RUTAS_CON_AUTENTICACION_PROPIA as PROPIAS_BOT
 from turnos_bot.app import RUTAS_PUBLICAS as PUBLICAS_BOT
 from turnos_bot.tests.conftest import PoolFalso as PoolBot
 from turnos_http import claves_de_rutas, rutas_sin_guardia
+from turnos_seguridad_http import ConfigOrigen
 from web_backend.app import RUTAS_CON_AUTENTICACION_PROPIA as PROPIAS_WEB
 from web_backend.app import RUTAS_PUBLICAS as PUBLICAS_WEB
 from web_backend.tests.soporte import ORIGEN as ORIGEN_WEB
@@ -44,7 +45,8 @@ from web_backend.tests.soporte import http as http_web
 def _app_bot() -> FastAPI:
     pool = PoolBot(uuid.uuid4(), json.dumps({"bot_token": "1:x", "webhook_secret": secrets.token_urlsafe(24)}))
     cliente = httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ok": True})))
-    return crear_app_bot(pool=pool, cliente_http=cliente)
+    # Sin Cloudflare por delante: la verificación de origen apagada, como la excepción de desarrollo.
+    return crear_app_bot(pool=pool, cliente_http=cliente, config_origen=ConfigOrigen())
 
 
 def _app_enviador() -> FastAPI:

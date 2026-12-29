@@ -37,12 +37,12 @@ alguna o es insegura, el proceso no arranca).
 | `POST /auth/login` | `email`, `password` | Cookies de sesión + `{"siguiente_paso": "listo" \| "verificar_mfa" (con `factor_id`) \| "enrolar_mfa", "expira_en"}`. 403 `sin_acceso_dashboard` si la cuenta no tiene tenant (no se entregan cookies). |
 | `POST /auth/mfa/enrolar` | — | `{factor_id, qr_code, secret, uri}`. Acepta sesión `aal1` de owner (excepción de §3.6); con una sesión `aal2` exige un código TOTP reciente (403 `reautenticacion_requerida`) y avisa por email. |
 | `POST /auth/mfa/verificar` | `factor_id`, `codigo` (6 dígitos) | Reemplaza las cookies por la sesión `aal2`. |
-| `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, con minúsculas, mayúsculas, números y símbolos ASCII, los mismos conjuntos que Supabase): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `dash_invitacion` (HttpOnly, firmada, 15 minutos, solo para `/auth/invitacion`, atada a ese `token_hash`) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Pasados los 15 minutos, el owner reenvía la invitación. |
+| `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, sin reglas de composición, rechazando las contraseñas comunes; la comprobación contra el email se hace después del canje): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, sin Domain, firmada, 15 minutos, atada a ese `token_hash`; el backend solo la lee en esta ruta) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Si vencen los 15 minutos, o la persona cambia de navegador después de un rechazo posterior al canje, el enlace ya está gastado y la cuenta queda sin contraseña. La salida es «Olvidé mi contraseña» desde el login, que fija la contraseña con un enlace por email; reinvitar no sirve (409 `ya_es_parte_del_equipo`). |
 | `POST /auth/recuperar` | `email` | Siempre 202 `{"enviado": true}`, exista o no la cuenta: Supabase Auth manda el enlace después de responder. Tope por IP (el del login) y 3 pedidos por email y hora (429 `demasiadas_solicitudes`). |
 | `POST /auth/recuperar/confirmar` | `token_hash`, `password`, `codigo?` | Fija la contraseña con el enlace del email (un solo uso, vence en una hora; si no, 400 `enlace_invalido`). Con segundo factor pide `codigo` (422 `codigo_mfa_requerido`). Misma política que el resto. Cierra todas las sesiones, deja `auth_password_recovered`, avisa por email y no abre sesión. Si algo falla con el enlace ya canjeado, la sesión queda en la cookie `__Host-dash_recuperacion` (15 minutos, atada al `token_hash`) y se reintenta. |
 | `POST /auth/refrescar` | — | Renueva las cookies con el refresh token de la cookie; si venció, 401 y borra las cookies. |
 | `POST /auth/logout` | — | 204; cierra la sesión en Supabase (mejor esfuerzo) y borra las cookies. |
-| `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal}`. |
+| `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal, permisos, factor_mfa_id}`. `factor_mfa_id` es el factor TOTP verificado, consultado a Supabase Auth con el token de la sesión; es `null` si no tiene, o si Supabase no responde o limita. Si da la sesión por inválida, 401 `no_autenticado`. |
 
 Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`, el mismo formato que usa `platform_auth`.
 
@@ -96,7 +96,11 @@ confirma la identidad:
 - **Owner** (y cualquier sesión `aal2`): un código TOTP verificado hace poco (`REAUTENTICACION_TOTP_SEG`, 300 por
   defecto; el borde es inclusivo). Sin él, 403 `reautenticacion_requerida` sin tocar nada: se vuelve a verificar un
   código en `POST /auth/mfa/verificar` y se repite. Lo exige la dependencia `reautenticar`.
-- **Staff sin segundo factor**: no tiene TOTP, así que confirma con su contraseña actual (`confirmar_contrasena_actual`).
+  La misma ventana la piden las acciones de escalada: invitar, cambiar permisos, dar o quitar owner, desactivar a un
+  owner y anonimizar a un cliente (invitar, permisos y owners con la dependencia `totp_reciente`, que decide con el token; desactivar a un owner dentro de
+  su transacción). Anonimizar a un cliente, si quien lo pide no tiene segundo factor, exige su contraseña actual en el
+  cuerpo (`reautenticar_accion_irreversible`).
+- **Staff `aal1` sin ningún factor verificado**: no tiene TOTP, así que confirma con su contraseña actual (`confirmar_contrasena_actual`). Si tiene un factor verificado (aal1 no prueba lo contrario) o no se puede consultar, se le exige el código TOTP reciente (403 `reautenticacion_requerida`).
   Se comprueba contra Supabase Auth con un login de prueba que se cierra enseguida. Los fallos cuentan contra el mismo
   tope que el login por email (`LOGIN_LIMITE_EMAIL` en `LOGIN_VENTANA_SEG`, por persona): agotado, 429
   `demasiados_intentos`; una contraseña incorrecta es 400 `contrasena_actual_incorrecta` (no 401: el panel lo tomaría
@@ -166,7 +170,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
   (`<tenant_id>/logo-<id>.<ext>`), así que ninguna operación borra lo que otra guardó; tras el COMMIT se borra el
   objeto reemplazado y lo viejo que no sea el `logo_ruta` vigente (con una gracia de 5 minutos). `DELETE` quita primero
   la clave y después borra el objeto: la ruta nunca apunta a algo inexistente y un fallo deja a lo sumo un huérfano en
-  el log. Tipo inválido: 422 `logo_tipo_invalido`; más de 1 MB: 413; Storage caído, sin respuesta o sin configurar: 503
+  el log. Tipo inválido: 422 `logo_tipo_invalido`; imagen corrupta, con datos después de su fin o de más de 4096 x 4096 px: 422 `logo_invalido` (lo que se guarda es una copia re-codificada, sin EXIF ni ubicación); más de 1 MB: 413; Storage caído, sin respuesta o sin configurar: 503
   `almacenamiento_no_disponible` (la base no cambia).
   `PATCH /local/apariencia` guarda `color_principal`, `color_secundario` (`#RRGGBB`) y `cancelacion_plazo_horas`
   (0-720); un valor inválido es 422 `apariencia_invalida` sin repetir lo recibido. El cliente de Storage se crea al
@@ -299,6 +303,35 @@ No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); bo
 - El alta y el movimiento del negocio no validan reglas de disponibilidad ni bloqueos (el negocio puede pisarlos); el
   único límite duro es el choque con otro turno del mismo profesional.
 
+## Altas idempotentes (`idempotencia.py`)
+
+`POST /packs`, `/turnos`, `/servicios`, `/profesionales`, `/clientes` y `/staff/invitaciones` aceptan la cabecera
+`Idempotency-Key` (un UUID por intento; el CORS la permite). Un doble clic o un reintento con la misma clave y el mismo
+pedido devuelve la misma respuesta (con `Idempotent-Replayed: true`) y no repite el alta; la misma clave con otro pedido
+u otra operación es 409 `clave_reutilizada`, con una clave que no es un UUID 422 `clave_idempotencia_invalida`, y mientras
+el primer pedido sigue en curso 409 `pedido_en_curso` (reintentable). Sin la cabecera todo funciona como antes. La clave es de
+cada persona del negocio (`tenant_id`, `auth_user_id`, `clave`) y vive 24 horas en `claves_idempotencia_panel`.
+
+- Packs, turnos, servicios, profesionales y clientes toman la clave y guardan la respuesta en la MISMA transacción del
+  alta: nacen juntos o no nace nada, y dos pedidos simultáneos con la misma clave dan un solo alta (el segundo espera en
+  la base). Un alta que falla deshace también la clave. El turno manual tiene una etapa posterior al COMMIT (Calendar y
+  aviso): con el turno ya creado guarda una respuesta PROVISIONAL (estado 202, sin Calendar ni aviso) y al terminar la
+  reemplaza por la completa (201). La provisional nunca se devuelve como repetición: mientras es reciente el segundo pedido
+  recibe 409 `pedido_en_curso` (reintentable) y nunca se crea un segundo turno; ya terminado, la repetición devuelve la
+  respuesta completa de la primera vez. Si el proceso murió después del COMMIT, pasados 120 s la repetición reconstruye la
+  respuesta real desde el turno ya creado (el evento de Calendar que conste en la base, `calendario` `creado`, o
+  `sin_conexion` si el profesional no tiene Calendar conectado; el alta manual nunca avisa), la guarda como completa y la
+  devuelve; si en la base no consta qué pasó con Calendar sigue siendo 409 `pedido_en_curso`.
+- La respuesta guardada lleva datos de la persona atendida (nombre, teléfono, email). Anonimizar una ficha (por el
+  panel, la web, el bot o la reaplicación de borrados) borra las claves que la mencionan, con un disparador de la base.
+  La poda global del job de vencimiento (`podar_datos_web_vencidos`) borra las vencidas de todos los negocios. La huella
+  del pedido es un HMAC-SHA256 con `DASHBOARD_CLAVE_HMAC`.
+- La lógica (reglas, SQL, errores propios `ClaveReutilizada` y `PedidoEnCurso`) vive en `idempotencia.py`, sin FastAPI;
+  `idempotencia_http.py` es el adaptador (cabecera, respuesta repetida y traducción de los errores).
+- La invitación espera a la Auth Admin API, así que no cabe en una transacción: toma la clave en una transacción corta
+  (después de verificar al owner), la libera si la invitación falla y guarda la respuesta al terminar. Un pedido que quedó en
+  curso y no terminó se retoma pasados 120 segundos.
+
 ## Google Calendar por profesional (`rutas_calendar.py`)
 
 Cada profesional conecta su propio calendario (OAuth2, sync unidireccional, ARCHITECTURE.md §7.1); lo hace el negocio
@@ -379,14 +412,16 @@ falla queda en `audit_log` y el permiso puede seguir vivo del lado de Google has
 
 - Solo en cookies `HttpOnly`, `Secure`, `SameSite=Strict` (configurable a `Lax`; `None` no se admite). Nunca en el
   body de una respuesta ni en `localStorage`: un XSS en el frontend no puede leerlos.
-- `dash_acceso` (access token, `Path=/`, vida = `expires_in`) y `dash_refresco` (refresh token, `Path=/auth`, vida
-  `COOKIE_REFRESH_MAX_AGE`, 7 días por defecto) y `dash_actividad` (cuándo empezó la sesión y cuándo se usó por última
+- Los nombres llevan el prefijo `__Host-` (el navegador exige `Secure`, `Path=/` y ningún `Domain`: ningún subdominio
+  hermano puede plantarlas); solo con `COOKIE_SECURE=false` (desarrollo sobre http) van sin prefijo.
+- `__Host-dash_acceso` (access token, `Path=/`, vida = `expires_in`) y `__Host-dash_refresco` (refresh token, `Path=/`, vida
+  `COOKIE_REFRESH_MAX_AGE`, 7 días por defecto) y `__Host-dash_actividad` (cuándo empezó la sesión y cuándo se usó por última
   vez). La sesión vence a las 12 horas sin uso o a los 7 días desde el ingreso (`POLITICA_SESION` en `config.py`); una
-  sesión vencida recibe 401 `no_autenticado`. Las sesiones abiertas antes de ese cambio siguen y su reloj arranca con su primer pedido.
+  sesión vencida recibe 401 `no_autenticado`.  Sin la cookie de actividad la sesión no vale.
 - Para que la cookie funcione, frontend y backend deben ser el mismo sitio (mismo dominio registrable, por ejemplo
   `panel.ejemplo.com` y `api.ejemplo.com`, algo que Cloudflare permite). Con dominios distintos `SameSite=Strict`
   haría que el navegador no la mande.
-- El middleware convierte `dash_acceso` en `Authorization: Bearer ...` antes de llegar a `platform_auth`, que sigue
+- El middleware convierte `__Host-dash_acceso` en `Authorization: Bearer ...` antes de llegar a `platform_auth`, que sigue
   siendo la única puerta de verificación. Un `Authorization` explícito gana sobre la cookie.
 - CSRF: además de `SameSite`, todo método que escribe (POST/PUT/PATCH/DELETE) sin `Authorization` explícito debe
   traer `Origin` igual a `DASHBOARD_ORIGIN`; si no, 403 `origen_no_permitido`.

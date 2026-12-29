@@ -24,10 +24,20 @@ par) y, pasado el umbral, los intentos de ese email hacen fila, uno cada pocos s
 con 429 si la fila ya pide más de unos 15 s. Esa fila la puede llenar un atacante con un flujo chico y sostenido desde
 varias IPs: por eso quien ya entró con la contraseña correcta tiene un carril que no hace fila ni la llena, ya sea por
 su (email, IP) (`claves_conocidas`, en memoria) o por la cookie de dispositivo firmada (`<prefijo>_dispositivo`, un
-HMAC del email con la clave del servidor, 90 días: sobrevive a reinicios y a cambios de IP); sigue sujeto al tope por
-(email, IP). Límite que queda: quien entra desde un navegador y una IP que nunca entraron, mientras dura un ataque
-sostenido que mantiene llena la fila, puede recibir 429 `demasiados_intentos` (antes de validar la contraseña no se
-lo distingue de otra IP del atacante; con Turnstile activo el atacante además paga un desafío por pedido).
+HMAC del email y de una huella de la contraseña con la clave del servidor, 90 días: sobrevive a reinicios y a cambios
+de IP). Cada carril (por cookie y por clave) tiene
+un contador de fallos (`por_carril`, el mismo valor que el tope por (email, IP)) que gasta todo pedido que lo use y
+no termine en un login exitoso, coincida o no la contraseña con la huella con la que se ganó (si no, la respuesta
+distinguiría la correcta de la incorrecta sin pasar por Supabase): una contraseña rechazada y un pedido rechazado por
+la fila (429 `ritmo_email`) lo gastan. Solo se devuelve en un login exitoso y en una falla del proveedor (Supabase
+caído o con límite), que no es un intento del atacante. Agotado, el carril desaparece para toda contraseña, incluida la
+correcta, y el pedido hace fila. Una contraseña que no coincide (equivocada, o cambiada desde entonces) no da carril.
+El carril se reserva después del tope por (email, IP) (un 429 `limite_email` no lo gasta), y el rechazo de la fila
+también gasta ese tope.
+Límite que queda: quien entra desde un navegador y una IP que nunca
+entraron, mientras dura un ataque sostenido que mantiene llena la fila, puede recibir 429 `demasiados_intentos` (antes
+de validar la contraseña no se lo distingue de otra IP del atacante; con Turnstile activo el atacante además paga un
+desafío por pedido).
 Los limitadores por IP (login, MFA, refresco) y por (email, IP) no rechazan a toda clave nueva cuando se llenan de
 bloqueos (`lleno`): se degradan y siguen valiendo los topes por cuenta. El segundo factor tiene además un tope
 por usuario (`por_cuenta_mfa`): al agotarlo se cierra la sesión y hay que volver a iniciar sesión.
@@ -83,7 +93,7 @@ from turnos_supabase_proxy import (
 )
 
 from . import avisos, eventos
-from .cookies import CookiesSesion, respuesta_sesion_vencida
+from .cookies import CookiesSesion, respuesta_sesion_vencida, sesion_de_acceso
 from .dependencias import dependencias_de
 from .reautenticacion import (
     CODIGO_REAUTENTICACION_REQUERIDA,
@@ -150,6 +160,9 @@ class ServiciosAuth:
     ritmo_email: RitmoPorClave = field(default_factory=lambda: RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG))
     por_cuenta_mfa: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(5, 900))
     claves_conocidas: ClavesConocidas = field(default_factory=ClavesConocidas)
+    # Tope de fallos de los carriles del dueño (por cookie y por clave): lo gasta cualquier pedido que use el carril
+    # y no termine en un login exitoso.
+    por_carril: LimitadorIntentos = field(default_factory=lambda: LimitadorIntentos(5, 900))
 
 
 def servicios_de(request: Request) -> ServiciosAuth:
@@ -337,11 +350,6 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
     # contado si fue un fallo por credenciales. El tope principal es por (email, IP): los fallos de un tercero desde
     # otra IP no dejan afuera al dueño.
     clave = f"{datos.email}|{ip_real(request, s.config_ip)}"
-    # Carril del dueño: ya entró desde esta (email, IP) o desde este navegador (cookie firmada, que sobrevive a
-    # reinicios y a cambios de IP).
-    conocida = s.claves_conocidas.contiene(clave) or s.cookies.es_dispositivo_de(
-        request.cookies.get(s.cookies.dispositivo), datos.email
-    )
     bloqueo = s.por_email.intentar(clave)
     # Sin lugar para una clave nueva (el limitador está lleno de bloqueos) no se rechaza a todos: se degrada al freno
     # distribuido por email, que sigue acotando la fuerza bruta contra cada cuenta.
@@ -350,8 +358,30 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
         # Todavía no hay usuario: el actor es el email que se intentó (seudonimizado).
         eventos.login_fallido("limite_email", _ip_del_evento(request), email=datos.email)
         raise _demasiados_intentos(bloqueo.espera_seg, "email")
+    # Carril del dueño: ya entró desde esta (email, IP) o desde este navegador (cookie firmada, que sobrevive a
+    # reinicios y a cambios de IP). Se reserva DESPUÉS del tope por (email, IP): un rechazo de ese tope no lo gasta.
+    # Cada carril (por cookie y por clave) tiene UN contador de fallos que gasta cualquier pedido que lo use y no
+    # termine en un login exitoso, coincida o no la contraseña con la huella con la que se ganó (si no, la respuesta
+    # distinguiría la contraseña correcta de la incorrecta sin pasar por Supabase). Agotado, el carril desaparece para
+    # toda contraseña y el pedido hace fila. Una contraseña que no coincide con la huella (equivocada, o cambiada desde
+    # entonces) no da carril.
+    huella = s.cookies.huella_credencial(datos.email, datos.password)
+    candidatos: list[tuple[str, bool]] = []
+    dispositivo = s.cookies.leer_dispositivo(request.cookies.get(s.cookies.dispositivo), datos.email)
+    if dispositivo is not None:
+        candidatos.append((f"d|{dispositivo[1]}", dispositivo[0] == huella))
+    huella_clave = s.claves_conocidas.huella_de(clave)
+    if huella_clave is not None:
+        candidatos.append((f"c|{clave}", huella_clave == huella))
+    carriles: list[str] = []
+    conocida = False
+    for llave, coincide in candidatos:
+        if s.por_carril.intentar(llave).permitido:
+            carriles.append(llave)
+            conocida = conocida or coincide
     fallo_de_credenciales = False
     distribuido_reservado = False
+    rechazado_por_ritmo = False
     try:
         if s.por_email_distribuido.intentar(datos.email).permitido:
             distribuido_reservado = True
@@ -361,6 +391,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
             espera = s.ritmo_email.reservar(datos.email)
             if espera is None:
                 eventos.login_fallido("ritmo_email", _ip_del_evento(request), email=datos.email)
+                rechazado_por_ritmo = True  # el rechazo gasta el tope por (email, IP): no se devuelve
                 raise _demasiados_intentos(s.ritmo_email.espera_max_seg, "ritmo_email")
             if espera > 0:
                 await asyncio.sleep(espera)
@@ -375,11 +406,17 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
             raise
     finally:
         if not fallo_de_credenciales:  # lo que no fue un fallo de credenciales no gasta el tope
-            if por_email_reservado:
+            # Lo que rechazó la fila no se devuelve (ni el tope por (email, IP) ni el de los carriles): un pedido con
+            # la cookie o la clave que no llega a login exitoso gasta el carril. Solo se devuelve lo que no fue un
+            # intento contra la contraseña: un login exitoso o una falla del proveedor (caída de Supabase, límite).
+            if not rechazado_por_ritmo:
+                for llave in carriles:
+                    s.por_carril.liberar(llave)
+            if por_email_reservado and not rechazado_por_ritmo:
                 s.por_email.liberar(clave)
             if distribuido_reservado:
                 s.por_email_distribuido.liberar(datos.email)
-    s.claves_conocidas.agregar(clave)  # contraseña verificada: esta IP queda en el carril del dueño
+    s.claves_conocidas.agregar(clave, huella)  # contraseña verificada: esta IP queda en el carril del dueño
     try:
         paso = siguiente_paso(request, tokens)
     except HTTPException:
@@ -392,7 +429,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
         raise
     cuerpo = {**paso, "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
-    s.cookies.poner_dispositivo(respuesta, datos.email)
+    s.cookies.poner_dispositivo(respuesta, datos.email, datos.password)
     evento_de_ingreso(request, tokens, eventos.RECURSO_SESION, paso["siguiente_paso"])
     await auditar_con_tokens(request, AUDIT_LOGIN_OK, tokens, {"siguiente_paso": paso["siguiente_paso"]})
     return cuerpo
@@ -451,6 +488,12 @@ async def verificar_mfa(
 ) -> Any:
     s = servicios_de(request)
     acceso = _token_de(request)
+    # La cookie de actividad también rige con `Authorization` explícito: sin ella (o vencida, o de otra sesión) no se
+    # reabre la sesión ni se reinician sus límites. Se mira antes de gastar un intento de código.
+    marca, motivo = s.cookies.evaluar(request.cookies.get(s.cookies.actividad), sesion_de_acceso(acceso))
+    if motivo is not None:
+        _log.info("sesion_vencida", extra={"motivo": motivo})
+        raise http_desde_error_auth(NoAutenticado())
     # Tope por usuario, vengan de la IP que vengan: el intento se reserva ANTES de verificar (varios pedidos a la vez
     # no pasan el tope) y se devuelve si el código era correcto.
     cuenta = str(getattr(sesion_mfa, "user_id", "") or "sin_usuario")
@@ -472,8 +515,7 @@ async def verificar_mfa(
         s.por_cuenta_mfa.liberar(cuenta)
         raise
     s.por_cuenta_mfa.liberar(cuenta)
-    # La sesión sigue siendo la del login: conserva cuándo empezó (si no hay marca, empieza ahora).
-    marca = s.cookies.marca_de(request.cookies.get(s.cookies.actividad))
+    # La sesión sigue siendo la del login: conserva cuándo empezó.
     s.cookies.poner(respuesta, tokens, marca=marca)
     await s.auditar(AUDIT_MFA_VERIFICADO, sesion_mfa, None)
     evento_de_ingreso(request, tokens, eventos.RECURSO_MFA)
@@ -500,10 +542,10 @@ async def refrescar(request: Request, respuesta: Response) -> Any:
     refresco = request.cookies.get(s.cookies.refresco)
     if not refresco:
         raise http_desde_error_auth(NoAutenticado())
-    marca, motivo = s.cookies.evaluar(request.cookies.get(s.cookies.actividad))
-    if motivo is not None:
-        # Venció por inactividad o por el máximo (o la marca es ilegible): se invalida y se vuelve al login.
-        _log.info("sesion_vencida", extra={"motivo": motivo})
+    galleta = request.cookies.get(s.cookies.actividad)
+    if galleta is None and s.cookies.politica is not None:
+        # Sin cookie de actividad no hay sesión que renovar: se invalida y se vuelve al login.
+        _log.info("sesion_vencida", extra={"motivo": "invalida"})
         await _invalidar_sesion(request, s, refresco)
         return respuesta_sesion_vencida(s.cookies)
     try:
@@ -516,6 +558,14 @@ async def refrescar(request: Request, respuesta: Response) -> Any:
         )
         s.cookies.borrar(vencida)
         return vencida
+    # La marca tiene que ser de la sesión que se renueva (la que emitió Supabase ahora), no de otro login.
+    marca, motivo = s.cookies.evaluar(galleta, sesion_de_acceso(tokens.access_token))
+    if motivo is not None:
+        # Venció por inactividad o por el máximo, o la marca es ilegible o de otra sesión: se cierra la sesión recién
+        # renovada y se vuelve al login.
+        _log.info("sesion_vencida", extra={"motivo": motivo})
+        await s.cliente.cerrar_sesion(tokens.access_token)
+        return respuesta_sesion_vencida(s.cookies)
     s.cookies.poner(respuesta, tokens, marca=marca)
     await auditar_con_tokens(request, AUDIT_REFRESCO, tokens)
     return {"expira_en": tokens.expires_in}
