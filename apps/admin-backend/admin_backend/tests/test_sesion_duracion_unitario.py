@@ -296,6 +296,8 @@ def test_la_clave_configurada_se_usa_y_en_desarrollo_se_genera_una_por_proceso()
             {
                 **_ENTORNO,
                 "RENDER": "true",
+                "RESEND_API_KEY": "re_clave",
+                "EMAIL_REMITENTE": "avisos@agendemos.ar",
                 "TURNSTILE_SECRET_KEY": "0x-prueba",
                 "SESION_ACTIVIDAD_CLAVE": clave,
                 "ADMIN_CLAVE_HMAC": clave,

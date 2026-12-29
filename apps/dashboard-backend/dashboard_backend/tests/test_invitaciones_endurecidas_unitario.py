@@ -35,10 +35,10 @@ BUENA = "Aa1!" + secrets.token_urlsafe(12)
     "password",
     [
         "corta1A!",
-        "todo-en-minusculas-123!",
-        "SIN-MINUSCULAS-123!",
-        "SinNumeros-ni-nada!",
-        "SinSimbolos1234Abc",
+        "123456789012",
+        "passwordpassword",
+        "qwertyuiopasdfghjkl",
+        "Password-Password-1",
         "á" * 40,
     ],
 )
@@ -63,6 +63,7 @@ async def test_si_supabase_rechaza_la_contrasena_la_sesion_canjeada_queda_para_r
     """El enlace se gasta al canjearlo: si definir la contraseña falla, la persona reintenta sin otro enlace."""
     app, sb, _ = app_de_prueba()
     cliente = http(app)
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
     r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
@@ -86,6 +87,7 @@ async def test_si_supabase_rechaza_la_contrasena_la_sesion_canjeada_queda_para_r
 async def test_si_supabase_cae_al_definir_la_contrasena_tambien_se_puede_reintentar(estado):
     app, sb, _ = app_de_prueba()
     cliente = http(app)
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", estado, {})
     r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
@@ -100,6 +102,7 @@ async def test_un_429_de_supabase_al_definir_la_contrasena_conserva_la_sesion_ca
     """Un tope transitorio de Supabase no puede gastar la invitación: ni en el primer intento ni en el reintento."""
     app, sb, _ = app_de_prueba()
     cliente = http(app)
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 429, {})
     r = await cliente.post("/auth/invitacion/aceptar", json=_datos("enlace", BUENA), headers=ORIGEN_H)
@@ -138,6 +141,7 @@ async def test_una_cookie_de_invitacion_falsificada_no_sirve_y_sigue_el_canje_no
 async def test_si_la_sesion_guardada_ya_no_vale_se_borra_la_cookie():
     app, sb, _ = app_de_prueba()
     cliente = http(app)
+    sb.responder("GET", "/auth/v1/user", 200, {"email": "persona@ejemplo.test"})  # el reintento consulta el email
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=YO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 422, {"error_code": "weak_password"})
     await cliente.post("/auth/invitacion/aceptar", json=_datos("e", BUENA), headers=ORIGEN_H)

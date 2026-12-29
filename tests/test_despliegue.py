@@ -33,6 +33,8 @@ OBLIGATORIAS = {
         "EMAIL_REMITENTE",
     },
     "turnos-admin-backend": {
+        "RESEND_API_KEY",
+        "EMAIL_REMITENTE",
         "ADMIN_DATABASE_URL",
         "ADMIN_READONLY_DATABASE_URL",
         "SUPABASE_URL",

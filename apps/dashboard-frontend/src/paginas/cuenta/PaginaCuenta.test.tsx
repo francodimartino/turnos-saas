@@ -203,8 +203,7 @@ describe("PaginaCuenta: validación en el cliente (no llama al servidor)", () =>
     ["todo vacío", "", "", "", ["Escribí tu contraseña actual.", "Escribí la contraseña nueva."]],
     ["actual vacía", "", NUEVA, NUEVA, ["Escribí tu contraseña actual."]],
     ["nueva corta (borde 11)", ACTUAL, "Abcdefgh12!", "Abcdefgh12!", ["al menos 12 caracteres"]],
-    ["sin símbolo", ACTUAL, "Abcdefgh12345", "Abcdefgh12345", ["al menos un símbolo"]],
-    ["más de 72 bytes", ACTUAL, "Aa1!".concat("x".repeat(69)), "Aa1!".concat("x".repeat(69)), ["72 bytes"]],
+    ["más de 128 caracteres", ACTUAL, "x".repeat(129), "x".repeat(129), ["más de 128 caracteres"]],
     ["no coinciden", ACTUAL, NUEVA, NUEVA.concat("x"), ["no coinciden"]],
     ["igual a la actual", ACTUAL, ACTUAL, ACTUAL, ["distinta de la actual"]],
     ["repetida vacía", ACTUAL, NUEVA, "", ["no coinciden"]],
@@ -229,8 +228,8 @@ describe("PaginaCuenta: validación en el cliente (no llama al servidor)", () =>
     expect(campo).toHaveAccessibleDescription("Escribí tu contraseña actual.");
   });
 
-  it("justo 12 caracteres y 72 bytes se aceptan", async () => {
-    const borde = "Aa1!".concat("x".repeat(68));
+  it("justo 12 caracteres, sin mayúsculas ni símbolos, se acepta", async () => {
+    const borde = "x".repeat(12);
     const backend = instalarBackend({ [RUTA]: [OK, OK] });
     const u = userEvent.setup();
     montarPantalla(<PaginaCuenta />);
@@ -243,7 +242,7 @@ describe("PaginaCuenta: validación en el cliente (no llama al servidor)", () =>
 
 describe("PaginaCuenta: errores del servidor", () => {
   it.each([
-    [error(422, "contrasena_debil", "x"), /no cumple la política/],
+    [error(422, "contrasena_debil", "x"), /no sirve/],
     [error(422, "contrasena_igual_a_la_actual", "x"), /distinta de la actual/],
     [error(429, "demasiados_intentos", "x", { "Retry-After": "90" }), /2 minutos/],
     [error(429, "demasiados_intentos", "x"), /Esperá un rato/],

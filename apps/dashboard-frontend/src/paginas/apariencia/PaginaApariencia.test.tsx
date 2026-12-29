@@ -689,7 +689,7 @@ describe("permisos", () => {
   });
 
   it("el enlace de la sección solo aparece con manage_schedule", () => {
-    const sesion = (permisos: string[], isOwner = false) => ({ userId: "u", tenantId: "t", isOwner, aal: "aal1" as const, permisos });
+    const sesion = (permisos: string[], isOwner = false) => ({ userId: "u", tenantId: "t", isOwner, aal: "aal1" as const, factorMfaId: null, permisos });
     const etiquetas = (s: ReturnType<typeof sesion>) => seccionesVisibles(SECCIONES, s).map((x) => x.etiqueta);
     expect(etiquetas(sesion(["manage_schedule"]))).toContain("Apariencia");
     expect(etiquetas(sesion([], true))).toContain("Apariencia");
