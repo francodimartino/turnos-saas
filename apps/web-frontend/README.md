@@ -31,11 +31,17 @@ Rutas:
 - **Logo**: solo una URL `https`; la CSP (`vercel.json`) permite en `img-src` únicamente el host exacto del proyecto de
   Supabase Storage (`https://<proyecto>.supabase.co`); si cambia el proyecto hay que actualizarlo ahí y en
   `src/seguridad.test.ts`.
-- **Horarios**: se piden de hoy a 30 días adelante (el máximo de un pedido del backend) y se muestran en la zona horaria del
+- **Horarios**: se piden 31 días contando hoy (`DIAS_CONSULTADOS`, el máximo de un pedido del backend) y se muestran en la zona horaria del
   negocio, nunca la del navegador. "Cualquiera" pide los horarios de cada profesional del servicio (hasta 3 pedidos a la vez)
   y junta los que coinciden, guardando quién tiene cada uno; si algún pedido falla se muestran los demás con un aviso. Al
   pasar la medianoche del negocio se vuelve a consultar con el día nuevo. Al cambiar servicio o profesional se descarta lo
   elegido después y los pedidos en vuelo.
+- **Ver más fechas**: la respuesta de horarios trae `limite_alcanzado` (la ventana llega al último día reservable del
+  negocio, hoy más su anticipación máxima) y `ultima_fecha`. Mientras alguna fuente diga `limite_alcanzado: false` el
+  selector ofrece "Ver más fechas", que pide la ventana siguiente (31 días más) y suma lo que trae a lo ya cargado; si esa
+  ventana falla, se conserva lo cargado y se avisa. Al llegar al límite, el botón se reemplaza por un aviso con los días de
+  anticipación del negocio y su último día para reservar (sale de `ultima_fecha`, no de una constante del frontend). Vale
+  igual al reservar y al mover un turno.
 - **`src/compartido/horarios/`**: el selector de día y hora (`SelectorDeHorarios`), el formato de fechas en la zona del
   negocio, los mensajes de error de horarios y `useHorarios`, que recibe una o más fuentes de horarios (cada profesional del
   servicio al reservar; el turno al moverlo) y las consulta de a 3. El selector no conoce el endpoint: recibe el estado de la
@@ -116,7 +122,8 @@ Debajo de los pasos de reserva de `/<slug>` hay un formulario "Reportar este neg
   (`src/compartido/acceso/`: `useAccesoPorCodigo`, `PasoCodigo`, `CampoEmail`, `WidgetTurnstile`).
 - **Cancelar.** Pide confirmación con el turno a la vista ("Sí, cancelar el turno" / "No, mantener el turno").
 - **Mover.** Los horarios salen de `GET .../reservas/{id}/huecos` (servicio y profesional son los del turno y el propio turno
-  no cuenta como ocupado); el selector es el mismo de la página del negocio. Si el negocio aprueba el cambio
+  no cuenta como ocupado); el selector es el mismo de la página del negocio, con el mismo "Ver más fechas" hasta el límite
+  de anticipación del negocio (esta ruta también responde `limite_alcanzado` y `ultima_fecha`). Si el negocio aprueba el cambio
   (`pendiente_de_aprobacion`), el aviso dice que el horario original se mantiene hasta que responda.
 - **Errores.** `fuera_de_plazo` dice "Fuera de plazo: contactá al negocio" con las horas del plazo; `turno_no_modificable`,
   `cambio_ya_pendiente` y `no_encontrado` actualizan la lista; `horario_ocupado`, `horario_pasado`, `horario_sin_cambios` y

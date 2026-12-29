@@ -205,8 +205,9 @@ def transporte_seguro_para(
     """Transporte por defecto de los clientes HTTP de producción: `TransporteSeguro` con los hosts de sus URL.
 
     La lista de hosts permitidos sale de las URL base configuradas (más los fijos de `HOSTS_EXTERNOS_FIJOS`), así que
-    una URL de otro host, una IP privada o de metadatos o una redirección a otro host falla antes de enviar el pedido
-    con `httpx.UnsupportedProtocol`, que los clientes ya traducen a su error de dominio.
+    una URL de otro host, una IP privada o de metadatos falla antes de enviar el pedido con
+    `httpx.UnsupportedProtocol`, que los clientes ya traducen a su error de dominio. Una redirección no se sigue: el
+    pedido sale al host permitido y el 3xx llega al llamador como una respuesta más.
 
     Única excepción: si alguna URL base es `http` hacia una máquina local (loopback, `host.docker.internal` o el
     simulador `telegram-sim` del entorno local), fuera de producción se devuelve el transporte real sin validar.

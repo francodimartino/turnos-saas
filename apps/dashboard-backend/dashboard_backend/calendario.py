@@ -4,7 +4,8 @@ Piezas de larga vida, creadas una vez por proceso:
 
 - `ConfigGoogle` se lee y valida al arrancar (`config_google_desde_entorno`): ninguna request vuelve a tocar el entorno.
 - Un único `httpx.AsyncClient` por app, abierto y cerrado en el lifespan (`ProveedorCalendario.abrir/cerrar`), que sale
-  por `TransporteSeguro` con los hosts de Google: otro host, una IP privada o una redirección fallan sin enviar.
+  por `TransporteSeguro` con los hosts de Google: otro host o una IP privada fallan sin enviar el pedido; una
+  redirección no se sigue (el pedido sale y el 3xx vuelve como una respuesta más).
 - Una caché de tokens de acceso a nivel de proceso, compartida por todas las operaciones.
 
 Lo único que se arma por operación es el `ServicioCalendario` liviano, porque lee las credenciales de cada profesional

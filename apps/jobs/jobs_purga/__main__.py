@@ -51,8 +51,9 @@ log = logging.getLogger("jobs_purga")
 def crear_cliente_http(url_supabase: str, **opciones_transporte: Any) -> httpx.AsyncClient:
     """Único cliente HTTP del job (Auth Admin de Supabase y Google Calendar): sale por `TransporteSeguro`.
 
-    Los hosts permitidos son el de `SUPABASE_URL` y los de Google; cualquier otro, una IP privada o una redirección
-    falla antes de enviar el pedido. Una URL de Supabase de loopback en producción lanza `ConfigInvalida` al armarlo.
+    Los hosts permitidos son el de `SUPABASE_URL` y los de Google; cualquier otro host o una IP privada
+    falla antes de enviar el pedido; una redirección no se sigue (el 3xx llega como una respuesta más).
+    Una URL de Supabase de loopback en producción lanza `ConfigInvalida` al armarlo.
     """
     return httpx.AsyncClient(timeout=15.0, transport=transporte_seguro_para(url_supabase, **opciones_transporte))
 
