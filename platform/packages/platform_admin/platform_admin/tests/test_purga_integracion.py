@@ -427,3 +427,96 @@ async def test_la_purga_de_un_tenant_cuyo_owner_es_platform_admin_no_borra_su_cu
             await db_superuser.execute("delete from public.platform_admins where auth_user_id = $1", admin)
         finally:
             await db_superuser.execute("set session_replication_role = origin")
+
+
+async def _sumar_staff(db_superuser, tenant, cuenta, nombre):
+    await db_superuser.execute(
+        "insert into public.tenant_users (tenant_id, is_owner, auth_user_id, display_name) values ($1, false, $2, $3)",
+        tenant,
+        cuenta,
+        nombre,
+    )
+
+
+async def _nueva_cuenta(db_superuser, escenario, clave):
+    # Queda en `escenario["cuentas"]`, que la limpieza del escenario borra.
+    cuenta = escenario["cuentas"][clave] = uuid.uuid4()
+    await db_superuser.execute(
+        "insert into auth.users (id, email) values ($1, $2)", cuenta, f"{clave}.{escenario['sufijo']}@example.test"
+    )
+    return cuenta
+
+
+async def _cuenta_existe(db_superuser, cuenta):
+    return await db_superuser.fetchval("select count(*) from auth.users where id = $1", cuenta) == 1
+
+
+async def _pasos_de_cuentas(db_superuser, tenant):
+    return await db_superuser.fetchrow(
+        "select (metadata ->> 'count')::int as count, (metadata ->> 'omitidos')::int as omitidos, "
+        "(metadata ->> 'omitidos_al_borrar')::int as al_borrar from public.audit_log "
+        "where tenant_id = $1 and action = 'tenant_purge_step' and metadata ->> 'step' = 'delete_auth_accounts'",
+        tenant,
+    )
+
+
+async def test_purgar_un_negocio_borra_la_cuenta_exclusiva_y_conserva_la_compartida_con_el_otro_intacto(
+    entorno, db_superuser, escenario
+):
+    _, auth, _, reportador, _ = entorno
+    v, a, exclusiva = escenario["v"], escenario["a"], escenario["cuentas"]["v"]
+    compartida = await _nueva_cuenta(db_superuser, escenario, "compartida")
+    await _sumar_staff(db_superuser, v, compartida, "Nombre en V")
+    await _sumar_staff(db_superuser, a, compartida, "Nombre en A")
+    consulta_b = "select * from public.tenant_users where tenant_id = $1 order by id"
+    filas_b = await db_superuser.fetch(consulta_b, a)
+
+    resultado = await _correr(entorno)
+
+    assert {t.tenant_id: t for t in resultado.tenants}[v].estado == "purged", reportador.excepciones
+    assert auth.pedidos == [exclusiva]
+    assert not await _cuenta_existe(db_superuser, exclusiva)
+    assert await _cuenta_existe(db_superuser, compartida)
+    # el otro negocio queda como estaba y su auditoría no recibe nada de la purga ajena
+    assert await db_superuser.fetch(consulta_b, a) == filas_b
+    assert await db_superuser.fetchval("select status from public.tenants where id = $1", a) == "active"
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.audit_log where tenant_id = $1 and action = 'tenant_purge_step'", a
+        )
+        == 0
+    )
+    assert tuple(await _pasos_de_cuentas(db_superuser, v)) == (1, 1, 0)
+
+
+async def test_una_invitacion_que_llega_mientras_se_borran_cuentas_salva_la_cuenta(entorno, db_superuser, escenario):
+    _, auth, _, reportador, _ = entorno
+    v, a = escenario["v"], escenario["a"]
+    otra = await _nueva_cuenta(db_superuser, escenario, "tardia")
+    await _sumar_staff(db_superuser, v, otra, "Nombre en V")
+    del_negocio = {escenario["cuentas"]["v"], otra}
+    borrar = auth.eliminar_usuario
+    invitadas: list[uuid.UUID] = []
+
+    async def invitar_a_la_pendiente_y_borrar(cuenta):
+        if not invitadas:  # la otra cuenta del negocio todavía no se borró: la suman a A en este momento
+            (pendiente,) = del_negocio - {cuenta}
+            await _sumar_staff(db_superuser, a, pendiente, "Nombre en A")
+            invitadas.append(pendiente)
+        return await borrar(cuenta)
+
+    auth.eliminar_usuario = invitar_a_la_pendiente_y_borrar
+
+    resultado = await _correr(entorno)
+
+    assert {t.tenant_id: t for t in resultado.tenants}[v].estado == "purged", reportador.excepciones
+    (salvada,) = invitadas
+    assert auth.pedidos == list(del_negocio - {salvada})
+    assert await _cuenta_existe(db_superuser, salvada)
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.tenant_users where tenant_id = $1 and auth_user_id = $2", a, salvada
+        )
+        == 1
+    )
+    assert tuple(await _pasos_de_cuentas(db_superuser, v)) == (1, 1, 1)

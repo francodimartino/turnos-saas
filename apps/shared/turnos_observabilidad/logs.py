@@ -27,7 +27,7 @@ CAMPOS_EXTRA_PERMITIDOS = frozenset(
         "update_id", "respuestas", "sqlstate", "intento", "resultado", "profesional_id", "accion",
         "reintentable", "descripcion", "tenant_id", "actor_type", "variable", "purgados", "fallidos",
         "vencidos", "avisos_encolados", "sin_aviso", "cambios_vencidos", "cambios_avisos_encolados",
-        "cambios_sin_aviso", "omitidos", "fallos", "sesiones_borradas",
+        "cambios_sin_aviso", "omitidos", "omitidos_al_borrar", "fallos", "sesiones_borradas",
         "outbox_podadas", "web_codigos_borrados", "web_reservas_ip_borradas", "web_fallos_borrados",
         "web_claves_borradas", "web_cambios_email_borrados", "paso", "step", "count",
         "failed", "end_customer_id", "calendar_events", "calendar_not_scrubbed", "pendientes", "resueltas",
