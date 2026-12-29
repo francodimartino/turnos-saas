@@ -12,11 +12,11 @@ import httpx
 import pytest
 from platform_auth import ErrorInvitacion
 from turnos_observabilidad import ActorEvento, TipoIdentidad, actor_id_de
-from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
+from turnos_observabilidad.testing import apariciones, capturar_eventos, sin_datos_personales
 from turnos_proteccion_login import LimitesLogin, VerificadorTurnstile
 from turnos_sesion import eventos as eventos_sesion
 
-from dashboard_backend.tests.soporte import ORIGEN, apariciones, app_de_prueba, config_prueba, http, sesion_json, token
+from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, config_prueba, http, sesion_json, token
 from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, app_staff
 from dashboard_backend.tests.test_staff_unitario import _como, _h
 

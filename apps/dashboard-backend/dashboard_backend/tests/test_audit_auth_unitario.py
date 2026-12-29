@@ -4,7 +4,9 @@ import json
 import secrets
 import uuid
 
-from dashboard_backend.tests.soporte import ORIGEN, apariciones, app_de_prueba, http, sesion_json, token
+from turnos_observabilidad.testing import apariciones
+
+from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, http, sesion_json, token
 
 FACTOR = str(uuid.uuid4())
 TENANT = uuid.uuid4()

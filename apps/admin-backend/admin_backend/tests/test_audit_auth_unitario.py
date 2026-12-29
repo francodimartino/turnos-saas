@@ -4,7 +4,9 @@ import json
 import secrets
 import uuid
 
-from admin_backend.tests.soporte import ORIGEN, apariciones, app_de_prueba, bearer, http, sesion_json, token
+from turnos_observabilidad.testing import apariciones
+
+from admin_backend.tests.soporte import ORIGEN, app_de_prueba, bearer, http, sesion_json, token
 
 FACTOR = "11111111-1111-1111-1111-111111111111"
 VERIFICADO = {"id": FACTOR, "factor_type": "totp", "status": "verified"}

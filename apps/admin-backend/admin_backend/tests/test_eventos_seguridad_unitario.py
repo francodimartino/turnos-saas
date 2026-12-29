@@ -12,11 +12,10 @@ import asyncpg
 import platform_admin as pa
 import pytest
 from turnos_observabilidad import ActorEvento, TipoIdentidad, actor_id_de
-from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
+from turnos_observabilidad.testing import apariciones, capturar_eventos, sin_datos_personales
 
 from admin_backend.tests.soporte import (
     ORIGEN,
-    apariciones,
     app_de_prueba,
     bearer,
     config_prueba,
