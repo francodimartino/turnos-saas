@@ -12,6 +12,8 @@ El proyecto ya tiene código de producto:
 - Lo que entra de afuera (updates de Telegram, respuestas de Google y `params` del outbox) se valida con esquemas Pydantic; una entrada inválida se descarta con registro y nunca termina en un 500 (`ARCHITECTURE.md` §6.4).
 - `tests/`: pytest (unitarios y de integración contra Supabase local); el CI además corre pgTAP, lint, tipos y el escaneo de secretos.
 
+El panel de cada negocio permite recuperar la contraseña olvidada por email; la plantilla y las URL que hay que configurar en Supabase Auth están en [`docs/deploy.md`](docs/deploy.md).
+
 ## Cómo seguir
 
 - Probar la app completa en tu máquina (Docker Desktop): `python scripts/local.py up`; guía en [`docs/local.md`](docs/local.md).

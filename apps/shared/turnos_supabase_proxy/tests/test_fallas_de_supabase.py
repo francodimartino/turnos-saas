@@ -48,6 +48,8 @@ OPERACIONES = {
     "confirmar_contrasena": lambda c: c.confirmar_contrasena("a@ejemplo.test", "clave-de-prueba"),
     "cambiar_contrasena": lambda c: c.cambiar_contrasena("a-" + secrets.token_hex(4), "clave-de-prueba"),
     "cerrar_otras_sesiones": lambda c: c.cerrar_otras_sesiones("a-" + secrets.token_hex(4)),
+    "pedir_recuperacion": lambda c: c.pedir_recuperacion("a@ejemplo.test"),
+    "canjear_recuperacion": lambda c: c.canjear_recuperacion("h-" + secrets.token_hex(4)),
 }
 
 FALLAS = {
@@ -77,6 +79,8 @@ LEGITIMAS = {("factores", "200_sin_tokens"), ("factores", "200_tokens_numericos"
 # Cerrar las otras sesiones termina bien con cualquier 200 (no devuelve nada que haya que leer); cambiar la contraseña,
 # con un 200 que sea un objeto (el usuario actualizado).
 LEGITIMAS |= {("cerrar_otras_sesiones", f) for f in FALLAS if f.startswith("200_")}
+# Pedir el email de recuperación tampoco devuelve nada que leer.
+LEGITIMAS |= {("pedir_recuperacion", f) for f in FALLAS if f.startswith("200_")}
 LEGITIMAS |= {
     ("cambiar_contrasena", f)
     for f in ("200_sin_tokens", "200_tokens_numericos", "200_expira_negativo", "200_expira_texto")
@@ -96,7 +100,9 @@ async def test_toda_falla_es_un_error_propio_sin_el_contenido_de_supabase(operac
     assert 400 <= e.value.status_http < 600 and e.value.codigo
 
 
-@pytest.mark.parametrize("operacion", ["login", "refrescar", "enrolar", "verificar", "invitacion"])
+@pytest.mark.parametrize(
+    "operacion", ["login", "refrescar", "enrolar", "verificar", "invitacion", "canjear_recuperacion"]
+)
 async def test_una_redireccion_no_se_sigue_ni_se_toma_por_exito(operacion):
     destinos: list[str] = []
 

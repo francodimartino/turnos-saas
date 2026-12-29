@@ -109,9 +109,12 @@ class CookiesSesion:
         self.refresco = f"{base}_refresco"
         self.actividad = f"{base}_actividad"
         self.invitacion = f"{base}_invitacion"
+        self.recuperacion = f"{base}_recuperacion"
         self.dispositivo = f"{base}_dispositivo"
         # Clave propia de la cookie de la invitación canjeada: otro contexto, para que una cookie no valga por la otra.
         self._clave_invitacion = hmac.new((clave or "").encode(), b"sesion_invitacion", hashlib.sha256).digest()
+        # Y otro más para la sesión de una recuperación de contraseña a medias.
+        self._clave_recuperacion = hmac.new((clave or "").encode(), b"sesion_recuperacion", hashlib.sha256).digest()
         self._con_clave = bool(clave)
         self.politica = politica
         self.reloj = reloj
@@ -245,8 +248,8 @@ class CookiesSesion:
             return None
         return huella, firma
 
-    def _huella_enlace(self, enlace: str) -> str:
-        return hmac.new(self._clave_invitacion, b"enlace:" + enlace.encode(), hashlib.sha256).hexdigest()[:32]
+    def _huella_enlace(self, enlace: str, clave: bytes) -> str:
+        return hmac.new(clave, b"enlace:" + enlace.encode(), hashlib.sha256).hexdigest()[:32]
 
     def poner_invitacion_pendiente(self, respuesta: Response, tokens: TokensSesion, enlace: str) -> bool:
         """Guarda la sesión de una invitación ya canjeada cuya contraseña inicial no se pudo definir, para reintentar
@@ -254,6 +257,16 @@ class CookiesSesion:
         (el backend solo la lee al aceptar la invitación). Sin clave de firma no guarda nada y devuelve `False`.
         Queda atada al `enlace` (el `token_hash` del pedido): solo vale para reintentar con ese mismo enlace, nunca
         para el de otra persona en el mismo navegador."""
+        return self._poner_pendiente(respuesta, self.invitacion, self._clave_invitacion, tokens, enlace)
+
+    def poner_recuperacion_pendiente(self, respuesta: Response, tokens: TokensSesion, enlace: str) -> bool:
+        """Lo mismo para una recuperación de contraseña cuyo enlace ya se canjeó y que no se pudo terminar (falta el
+        segundo factor, la contraseña se rechazó o el proveedor no respondió)."""
+        return self._poner_pendiente(respuesta, self.recuperacion, self._clave_recuperacion, tokens, enlace)
+
+    def _poner_pendiente(
+        self, respuesta: Response, nombre: str, clave: bytes, tokens: TokensSesion, enlace: str
+    ) -> bool:
         if not self._con_clave:
             return False
         vence = int(self.reloj()) + VIDA_INVITACION_PENDIENTE_SEG
@@ -263,14 +276,14 @@ class CookiesSesion:
                 "r": tokens.refresh_token,
                 "e": tokens.expires_in,
                 "v": vence,
-                "h": self._huella_enlace(enlace),
+                "h": self._huella_enlace(enlace, clave),
             },
             separators=(",", ":"),
         ).encode()
         texto = base64.urlsafe_b64encode(cuerpo).decode()
-        firma = hmac.new(self._clave_invitacion, texto.encode(), hashlib.sha256).hexdigest()
+        firma = hmac.new(clave, texto.encode(), hashlib.sha256).hexdigest()
         respuesta.set_cookie(
-            self.invitacion,
+            nombre,
             f"{texto}.{firma}",
             max_age=VIDA_INVITACION_PENDIENTE_SEG,
             path="/",
@@ -282,12 +295,19 @@ class CookiesSesion:
     def invitacion_pendiente(self, galleta: str | None, enlace: str) -> TokensSesion | None:
         """La sesión guardada por `poner_invitacion_pendiente`, o `None` si falta, está vencida, no es auténtica o es
         de otro enlace."""
+        return self._leer_pendiente(self._clave_invitacion, galleta, enlace)
+
+    def recuperacion_pendiente(self, galleta: str | None, enlace: str) -> TokensSesion | None:
+        """La sesión guardada por `poner_recuperacion_pendiente`, con las mismas condiciones."""
+        return self._leer_pendiente(self._clave_recuperacion, galleta, enlace)
+
+    def _leer_pendiente(self, clave: bytes, galleta: str | None, enlace: str) -> TokensSesion | None:
         if not galleta or not self._con_clave:
             return None
         texto, separador, firma = galleta.rpartition(".")
         if not separador:
             return None
-        esperada = hmac.new(self._clave_invitacion, texto.encode("latin-1", "replace"), hashlib.sha256).hexdigest()
+        esperada = hmac.new(clave, texto.encode("latin-1", "replace"), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(firma.encode("latin-1", "replace"), esperada.encode()):
             return None
         try:
@@ -300,10 +320,13 @@ class CookiesSesion:
         if not isinstance(vence, int) or isinstance(vence, bool) or vence < self.reloj():
             return None
         if not isinstance(huella, str) or not hmac.compare_digest(
-            huella.encode(), self._huella_enlace(enlace).encode()
+            huella.encode(), self._huella_enlace(enlace, clave).encode()
         ):
             return None
         return TokensSesion(acceso, refresco, expira)
+
+    def borrar_recuperacion_pendiente(self, respuesta: Response) -> None:
+        respuesta.delete_cookie(self.recuperacion, path="/", **self._opciones)
 
     def borrar_invitacion_pendiente(self, respuesta: Response) -> None:
         respuesta.delete_cookie(self.invitacion, path="/", **self._opciones)
@@ -349,8 +372,11 @@ class MiddlewareOrigen:
         await self.app(scope, receive, send)
 
 
-# Rutas que se resuelven solas aunque la sesión esté vencida: entrar, renovar (decide con su propia cookie) y salir.
-_RUTAS_EXENTAS_DE_POLITICA = frozenset({"/auth/login", "/auth/refrescar", "/auth/logout"})
+# Rutas que se resuelven solas aunque la sesión esté vencida: entrar, renovar (decide con su propia cookie), salir y
+# recuperar la contraseña (no usan la sesión: con la pestaña abierta mientras vence tienen que seguir andando).
+_RUTAS_EXENTAS_DE_POLITICA = frozenset(
+    {"/auth/login", "/auth/refrescar", "/auth/logout", "/auth/recuperar", "/auth/recuperar/confirmar"}
+)
 AlVencer = Callable[[str], Awaitable[None]]
 
 

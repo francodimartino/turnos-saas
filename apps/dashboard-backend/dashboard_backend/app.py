@@ -54,7 +54,7 @@ from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.rutas_auth import router as router_auth_compartido
 from turnos_supabase_proxy import AuthNoDisponible, ClienteSupabaseAuth, ErrorSupabaseAuth
 
-from dashboard_backend import cambio_email, eventos, staff
+from dashboard_backend import cambio_email, eventos, recuperacion, staff
 from dashboard_backend.avisos_turnos import OpcionesAvisos
 from dashboard_backend.calendario import FabricaCalendario, ProveedorCalendario
 from dashboard_backend.config import Config
@@ -82,6 +82,7 @@ from dashboard_backend.rutas_clientes import router as router_clientes
 from dashboard_backend.rutas_cuenta import router as router_cuenta
 from dashboard_backend.rutas_disponibilidad import router as router_disponibilidad
 from dashboard_backend.rutas_marca import router as router_marca
+from dashboard_backend.rutas_recuperacion import router as router_recuperacion
 from dashboard_backend.rutas_settings import router as router_settings
 from dashboard_backend.rutas_staff import router as router_staff
 from dashboard_backend.rutas_turnos import router as router_turnos
@@ -95,6 +96,9 @@ RUTAS_PUBLICAS = frozenset(
         ("POST", "/auth/login"),
         ("POST", "/auth/logout"),
         ("POST", "/auth/invitacion/aceptar"),
+        # Recuperar la contraseña olvidada: la credencial es el enlace del email.
+        ("POST", "/auth/recuperar"),
+        ("POST", "/auth/recuperar/confirmar"),
         # El destino al que Google redirige el navegador: solo lo reenvía al panel, sin tocar datos.
         ("GET", "/calendar/callback"),
     }
@@ -257,6 +261,10 @@ def crear_app(
     app.state.limite_confirmacion_email = LimitadorIntentos(
         cambio_email.LIMITE_CONFIRMACIONES_FALLIDAS, cambio_email.VENTANA_CONFIRMACIONES_SEG
     )
+    # Pedidos del enlace para recuperar la contraseña, por email y hora (exista o no la cuenta).
+    app.state.limite_recuperacion = LimitadorIntentos(
+        recuperacion.LIMITE_PEDIDOS_POR_EMAIL, recuperacion.VENTANA_PEDIDOS_SEG
+    )
     # Cliente de email (Resend): lo crea `main` con la config validada al arrancar. Sin cliente (app armada a mano), el
     # pedido de cambio de email responde 503.
     app.state.cliente_email = cliente_email
@@ -349,6 +357,7 @@ def crear_app(
 
     app.include_router(router_auth_compartido)
     app.include_router(router_auth)
+    app.include_router(router_recuperacion)
     app.include_router(router_catalogo)
     app.include_router(router_disponibilidad)
     app.include_router(router_settings)

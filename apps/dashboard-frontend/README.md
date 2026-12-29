@@ -120,7 +120,7 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 |---|---|
 | `VITE_API_URL` | URL del `dashboard-backend`. |
 | `VITE_SENTRY_DSN` | DSN de Sentry (público por diseño). Vacío = Sentry apagado. |
-| `VITE_TURNSTILE_SITE_KEY` | Site key pública de Cloudflare Turnstile. Vacía = sin widget (login e invitación no mandan `turnstile_token`). |
+| `VITE_TURNSTILE_SITE_KEY` | Site key pública de Cloudflare Turnstile. Vacía = sin widget (login, invitación y recuperación de contraseña no mandan `turnstile_token`). |
 
 ## Dónde vive el token de sesión (decisión)
 
@@ -150,6 +150,10 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 
 `RutaProtegida` manda a `/login` sin sesión y manda a MFA a un owner con `aal` distinto de `aal2`. Es experiencia de
 usuario: la barrera real es el backend, que rechaza esas sesiones.
+
+«Olvidé mi contraseña» (`/recuperar`, desde el login) pide el enlace; el email de recuperación debe apuntar a
+`/recuperar/nueva#token_hash=...` (`supabase/templates/recovery.html`). Esa pantalla saca el token de la URL, fija la
+contraseña (con el código de verificación si la cuenta tiene segundo factor) y manda a ingresar.
 
 El mail de invitación debe apuntar a `/invitacion?token_hash=...` de esta app.
 
