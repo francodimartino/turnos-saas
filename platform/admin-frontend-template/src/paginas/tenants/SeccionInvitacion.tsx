@@ -1,7 +1,19 @@
 import { useRef, useState, type FormEvent } from "react";
+import { ErrorApi } from "../../api/cliente";
 import { reenviarInvitacion } from "../../api/panel";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { mensajeDeError } from "../../compartido/useCarga";
+
+/** El mismo código cubre dos casos del backend: falta el email guardado o el dueño ya tiene cuenta. */
+function mensajeDeReenvio(e: unknown): string {
+  if (e instanceof ErrorApi && e.codigo === "invitacion_no_pendiente") {
+    return e.message.includes("email")
+      ? "No hay un email de invitación guardado: completá el email del dueño."
+      : "El dueño ya tiene cuenta: no hay ninguna invitación pendiente.";
+  }
+  if (e instanceof ErrorApi && e.codigo === "tenant_no_encontrado") return "El negocio no existe o no tiene un dueño.";
+  return mensajeDeError(e, "No se pudo reenviar la invitación");
+}
 
 /** Invitación pendiente del owner. Nombre y email del owner se pueden corregir (opcional); si no, se reenvía con lo guardado. */
 export function SeccionInvitacion({
@@ -40,7 +52,7 @@ export function SeccionInvitacion({
       if (r.estado_invitacion === "ok") setAviso("Invitación enviada.");
       else setError("La invitación volvió a fallar. Probá de nuevo más tarde o corregí el email.");
     } catch (err) {
-      setError(esAccionCancelada(err) ? "Cancelaste la verificación: la invitación no se reenvió." : mensajeDeError(err));
+      setError(esAccionCancelada(err) ? "Cancelaste la verificación: la invitación no se reenvió." : mensajeDeReenvio(err));
     } finally {
       enCurso.current = false;
       setOcupado(false);

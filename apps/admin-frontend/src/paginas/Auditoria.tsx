@@ -4,6 +4,7 @@ import { listarAudit, type FiltrosAudit } from "../api/panel";
 import { ConCarga } from "../compartido/ConCarga";
 import { useCarga } from "../compartido/useCarga";
 import { fechaHora, localABuenosAires } from "../formato";
+import { ACCIONES, ENTIDADES, textoDetalle } from "./nombresAuditoria";
 import { VerificarIntegridad } from "./VerificarIntegridad";
 
 /** Nombres visibles de `actor_type`; un valor que el panel no conoce se muestra tal cual. */
@@ -90,11 +91,11 @@ export function Auditoria() {
                 {entradas.map((en) => (
                   <tr key={en.id}>
                     <td>{fechaHora(en.created_at)}</td>
-                    <td>{en.action}</td>
+                    <td>{ACCIONES[en.action] ?? en.action}</td>
                     <td>{ACTORES[en.actor_type] ?? en.actor_type}</td>
-                    <td>{en.entity ?? "—"}</td>
+                    <td>{en.entity === null ? "—" : (ENTIDADES[en.entity] ?? en.entity)}</td>
                     <td>
-                      <code>{en.metadata ? JSON.stringify(en.metadata) : "—"}</code>
+                      <code>{en.metadata ? textoDetalle(en.metadata) : "—"}</code>
                     </td>
                   </tr>
                 ))}

@@ -45,7 +45,12 @@ const NEGOCIO = {
   owner_email: "ana@example.com",
 };
 
-function backend() {
+// Mensajes tal como los manda el backend (`platform_admin`): el panel no los puede mostrar.
+function errorDelBackend(status: number, codigo: string, mensaje: string) {
+  return { status, cuerpo: { detail: { codigo, mensaje } } };
+}
+
+function backend(extra: Parameters<typeof instalarBackend>[0] = {}) {
   const ok = (cuerpo: unknown) => [{ cuerpo }];
   instalarBackend({
     "GET /auth/sesion": [sesionDe({ aal: "aal2" })],
@@ -54,12 +59,22 @@ function backend() {
     [`GET ${T}/facturacion`]: ok({ tenant_id: ID, paid_until: null, billing_notes: "Transferencia" }),
     [`GET ${T}/owners`]: ok([{ usuario_id: "u-9", nombre: "Ana Gómez", email: "ana@example.com", tiene_cuenta: true }]),
     [`GET ${T}/audit-log`]: ok(
-      ["platform_admin", "staff", "bot", "web", "system"].map((actor_type, i) => ({
+      (
+        [
+          ["platform_admin", "tenant_create", "tenants", { slug: "peluqueria-ana" }],
+          ["staff", "staff_owner_granted", "tenant_user", null],
+          ["bot", "create_end_customer", "end_customers", { canal: "telegram" }],
+          ["web", "booking_created", "bookings", null],
+          ["system", "tenant_purge_step", "tenants", { step: "mark_tenant_purged" }],
+          ["platform_admin", "owner_totp_reset", "tenant_users", { tenant_id: ID }],
+          ["platform_admin", "tenant_slug_change", "tenants", { slug_anterior: "a-1", slug_nuevo: "a-2" }],
+        ] as const
+      ).map(([actor_type, action, entity, metadata], i) => ({
         id: `a-${i}`,
-        action: "alta",
+        action,
         actor_type,
-        entity: null,
-        metadata: null,
+        entity,
+        metadata,
         created_at: "2026-10-05T14:30:00Z",
       })),
     ),
@@ -87,6 +102,7 @@ function backend() {
     [`POST ${T}/impersonar/packs`]: ok([
       { id: "k-1", total_sessions: 5, used_sessions: 2, payment_status: "not_required", expires_at: null },
     ]),
+    ...extra,
   });
 }
 
@@ -129,7 +145,9 @@ describe("textos en español", () => {
   it("auditoría", async () => {
     backend();
     montarEn(`${T}/auditoria`);
-    await screen.findByRole("table");
+    await screen.findByRole("cell", { name: "Alta de negocio" });
+    expect(screen.getByRole("cell", { name: "Paso de purga" })).toBeInTheDocument();
+    expect(screen.getAllByRole("cell", { name: "Negocio" })).toHaveLength(3);
     sinIngles();
   });
 
@@ -164,6 +182,76 @@ describe("textos en español", () => {
     montarEn("/login");
     await screen.findByRole("button", { name: "Ingresar" });
     sinIngles();
+  });
+
+  async function alerta(texto: string) {
+    expect(await screen.findByText(texto)).toHaveAttribute("role", "alert");
+    sinIngles();
+  }
+
+  it.each([
+    [409, "slug_en_uso", "Ya existe un tenant con ese slug", "Ya hay un negocio con esa dirección web."],
+    [409, "owner_no_disponible", "No se pudo dar de alta al owner con ese email", "No se pudo dar de alta al dueño con ese email."],
+    [422, "datos_invalidos", "owner_email no es un email válido", "Revisá el email del dueño: no es un email válido."],
+    [422, "datos_invalidos", "owner_nombre tiene caracteres no permitidos",
+      "Revisá el nombre del dueño: es obligatorio, de hasta 120 caracteres y sin caracteres especiales."],
+    [422, "datos_invalidos", "name tiene caracteres no permitidos",
+      "Revisá el nombre del negocio: es obligatorio y sin caracteres especiales."],
+    [422, "datos_invalidos", "tenant_data debe ser un objeto", "Revisá los datos ingresados."],
+    [422, "datos_invalidos", "settings debe ser un objeto", "Revisá los datos ingresados."],
+  ])("alta rechazada (%i %s: %s)", async (status, codigo, delServidor, propio) => {
+    backend({ "POST /tenants": [errorDelBackend(status, codigo, delServidor)] });
+    const usuario = userEvent.setup();
+    montarEn("/tenants/nuevo");
+    await usuario.type(await screen.findByLabelText("Nombre del negocio"), "Peluquería Ana");
+    await usuario.type(screen.getByLabelText(/^Dirección web/), "peluqueria-ana");
+    await usuario.type(screen.getByLabelText("Nombre del dueño"), "Ana Gómez");
+    await usuario.type(screen.getByLabelText(/^Email del dueño/), "ana@example.com");
+    await usuario.click(screen.getByRole("button", { name: "Crear negocio" }));
+    await alerta(propio);
+  });
+
+  it.each([
+    [409, "invitacion_no_pendiente", "El owner ya tiene cuenta: no hay invitación pendiente",
+      "El dueño ya tiene cuenta: no hay ninguna invitación pendiente."],
+    [409, "invitacion_no_pendiente", "No hay un email de invitación guardado: pasá el email del owner",
+      "No hay un email de invitación guardado: completá el email del dueño."],
+    [404, "tenant_no_encontrado", "El tenant no existe o no tiene owner", "El negocio no existe o no tiene un dueño."],
+  ])("reenvío rechazado (%i %s: %s)", async (status, codigo, delServidor, propio) => {
+    backend({ [`POST ${T}/reenviar-invitacion`]: [errorDelBackend(status, codigo, delServidor)] });
+    const usuario = userEvent.setup();
+    montarEn(T);
+    await usuario.click(await screen.findByRole("button", { name: "Reenviar invitación" }));
+    await alerta(propio);
+  });
+
+  it("transición inválida: dice el estado en español", async () => {
+    const mensaje = "No se puede suspender un tenant en estado 'suspended'";
+    backend({ [`POST ${T}/suspender`]: [errorDelBackend(409, "transicion_invalida", mensaje)] });
+    const usuario = userEvent.setup();
+    montarEn(T);
+    await usuario.click(await screen.findByRole("button", { name: "Suspender" }));
+    await alerta("No se puede suspender un negocio en estado «suspendido».");
+  });
+
+  it.each([`${T}`, `${T}/auditoria`])("negocio inexistente en %s", async (ruta) => {
+    const noExiste = [errorDelBackend(404, "tenant_no_encontrado", "El tenant no existe")];
+    backend({ [`GET ${T}`]: noExiste, [`GET ${T}/facturacion`]: noExiste, [`GET ${T}/audit-log`]: noExiste });
+    montarEn(ruta);
+    await alerta("El negocio no existe.");
+  });
+
+  it("negocio inexistente en facturación y en la vista de solo lectura", async () => {
+    const noExiste = [errorDelBackend(404, "tenant_no_encontrado", "El tenant no existe")];
+    backend({ [`GET ${T}/facturacion`]: noExiste, [`POST ${T}/impersonar/bookings`]: noExiste });
+    const usuario = userEvent.setup();
+    const ficha = montarEn(T);
+    await alerta("El negocio no existe.");
+    ficha.unmount();
+    montarEn(`${T}/impersonar`);
+    await usuario.type(await screen.findByLabelText("Motivo"), "Consulta de soporte");
+    await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
+    await alerta("El negocio no existe.");
   });
 
   it("mensajes de error de dirección web y código de verificación", () => {

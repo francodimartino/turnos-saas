@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { ErrorApi } from "../api/cliente";
+import { mensajeDeError } from "./mensajesDeError";
+
+export { mensajeDeError };
 
 export type Carga<T> = { tipo: "cargando" } | { tipo: "error"; mensaje: string; codigo?: string } | { tipo: "lista"; datos: T };
-
-export function mensajeDeError(e: unknown, porDefecto = "No se pudo completar la operación"): string {
-  return e instanceof ErrorApi ? e.message : porDefecto;
-}
 
 /**
  * Carga datos del backend. `cargar` tiene que ser estable (useCallback): cuando cambia, vuelve a pedir.

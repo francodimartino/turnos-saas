@@ -127,7 +127,7 @@ describe("motivo antes de impersonar", () => {
     montarEn(BASE);
     await usuario.type(await screen.findByLabelText("Motivo"), "Soporte");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("es obligatorio");
+    expect(await screen.findByRole("alert")).toHaveTextContent("El motivo no es válido");
     expect(screen.getByLabelText("Motivo")).toHaveValue("Soporte");
     expect(screen.queryByRole("navigation", { name: "Datos del negocio" })).not.toBeInTheDocument();
 

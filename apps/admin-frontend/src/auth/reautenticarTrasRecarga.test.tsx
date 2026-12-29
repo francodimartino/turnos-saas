@@ -129,7 +129,7 @@ describe("reautenticar tras recargar la página", () => {
     await usuario.click(await montarTrasRecarga(accion));
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "000000");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("El código es incorrecto");
+    expect(await screen.findByRole("alert")).toHaveTextContent("El código no es correcto");
     expect(screen.queryByText(/La sesión venció/)).not.toBeInTheDocument();
     expect(accion).toHaveBeenCalledTimes(1);
     await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "654321");

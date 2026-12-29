@@ -129,14 +129,14 @@ describe("alta de tenant", () => {
       "POST /tenants": [
         {
           status: 422,
-          cuerpo: { detail: { codigo: "datos_invalidos", mensaje: "owner_nombre inválido: máximo 120 caracteres" } },
+          cuerpo: { detail: { codigo: "datos_invalidos", mensaje: "owner_nombre no puede superar 120 caracteres" } },
         },
       ],
     });
     const usuario = userEvent.setup();
     montarEn("/tenants/nuevo");
     await completar(usuario);
-    expect(await screen.findByRole("alert")).toHaveTextContent("owner_nombre inválido");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Revisá el nombre del dueño");
   });
 
   it("un 422 con formato viejo (lista) muestra un mensaje genérico y no rompe el formulario", async () => {
@@ -170,7 +170,7 @@ describe("alta de tenant", () => {
     const usuario = userEvent.setup();
     montarEn("/tenants/nuevo");
     await completar(usuario);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ya existe un tenant con ese slug");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ya hay un negocio con esa dirección web.");
     expect(screen.getByRole("button", { name: "Crear negocio" })).toBeEnabled();
   });
 });
@@ -248,13 +248,13 @@ describe("ficha: ciclo de vida", () => {
   it("una transición inválida (409) muestra el error y refresca el estado real", async () => {
     ficha(tenant(), {
       [`GET /tenants/${ID}`]: [{ cuerpo: tenant() }, { cuerpo: tenant({ status: "inactive" }) }],
-      [`POST /tenants/${ID}/suspender`]: [error(409, "transicion_invalida", "No se puede pasar de inactive a suspended")],
+      [`POST /tenants/${ID}/suspender`]: [error(409, "transicion_invalida", "No se puede suspender un tenant en estado 'inactive'")],
     });
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}`);
     await usuario.click(await screen.findByRole("button", { name: "Suspender" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se puede pasar de inactive a suspended");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se puede suspender un negocio en estado «de baja».");
     expect(await screen.findByRole("button", { name: "Reactivar" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Suspender" })).not.toBeInTheDocument();
   });
@@ -334,7 +334,7 @@ describe("ficha: invitación pendiente", () => {
     await usuario.type(screen.getByLabelText(/Corregir el email/), "nuevo@example.com");
     await usuario.click(screen.getByRole("button", { name: "Reenviar invitación" }));
 
-    expect(await screen.findByText("El tenant no tiene una invitación pendiente")).toBeInTheDocument();
+    expect(await screen.findByText("El dueño ya tiene cuenta: no hay ninguna invitación pendiente.")).toBeInTheDocument();
     expect(backend.llamadas.find((l) => l.clave === `POST /tenants/${ID}/reenviar-invitacion`)?.cuerpo).toEqual({
       owner_email: "nuevo@example.com",
       owner_nombre: "Ana Nueva",
@@ -476,13 +476,13 @@ describe("ficha: credencial de Telegram", () => {
     expect(backend.llamadas.some((l) => l.clave === CLAVE_PUT)).toBe(false);
   });
 
-  it("si el backend rechaza, muestra su mensaje y no deja nada en pantalla", async () => {
+  it("si el backend rechaza, muestra un mensaje propio y no deja nada en pantalla", async () => {
     const { container } = montarFicha([error(422, "datos_invalidos", "El secret no es válido")]);
     const usuario = userEvent.setup();
     await usuario.type(await screen.findByLabelText(/Token del bot/), "123456:valor-secreto-x");
     await usuario.click(screen.getByRole("button", { name: "Guardar credencial" }));
 
-    expect(await screen.findByText("El secret no es válido")).toBeInTheDocument();
+    expect(await screen.findByText("Revisá el token del bot y el secreto del webhook: no tienen el formato esperado.")).toBeInTheDocument();
     expect(screen.getByLabelText(/Token del bot/)).toHaveValue("");
     expect(container.innerHTML).not.toContain("valor-secreto-x");
   });

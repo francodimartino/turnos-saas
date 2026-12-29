@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { enrolarMfa, verificarMfa, type EnrolamientoMfa } from "../api/auth";
-import { ErrorApi } from "../api/cliente";
 import { useSesion } from "../auth/SesionContext";
+import { mensajeDeError } from "../compartido/mensajesDeError";
 
 /** Alta del factor TOTP de un administrador sin MFA: muestra el QR, pide el primer código y abre la sesión aal2. */
 export function MfaEnrolar() {
@@ -23,7 +23,7 @@ export function MfaEnrolar() {
     enrolarMfa()
       .then(setFactor)
       .catch((err: unknown) =>
-        setError(err instanceof ErrorApi ? err.message : "No se pudo iniciar la configuración de la verificación en dos pasos"),
+        setError(mensajeDeError(err, "No se pudo iniciar la configuración de la verificación en dos pasos")),
       );
   }, [habilitado]);
 
@@ -46,7 +46,7 @@ export function MfaEnrolar() {
       navegar("/", { replace: true });
     } catch (err) {
       setTerminado(false);
-      setError(err instanceof ErrorApi ? err.message : "No se pudo verificar el código");
+      setError(mensajeDeError(err, "No se pudo verificar el código"));
       setEnviando(false);
     }
   }

@@ -64,7 +64,7 @@ function EditorEntero({ clave, etiqueta, inicial }: { clave: string; etiqueta: s
         setPendiente(valor);
       } else if (err instanceof ErrorApi && esGracia && (err.codigo === "parametros_invalidos" || err.codigo === "datos_invalidos")) {
         setPendiente(null);
-        setError(`El período de gracia mínimo es de ${MINIMO_PERIODO_GRACIA} días. ${err.message}`);
+        setError(`El período de gracia mínimo es de ${MINIMO_PERIODO_GRACIA} días.`);
       } else {
         setPendiente(null);
         setError(mensajeDeError(err));

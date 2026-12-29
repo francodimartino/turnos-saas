@@ -10,6 +10,7 @@ import {
 } from "../../api/panel";
 import { ErrorApi } from "../../api/cliente";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
+import { ETIQUETAS_ESTADO } from "../../compartido/EstadoTenant";
 import { mensajeDeError } from "../../compartido/useCarga";
 
 interface Accion {
@@ -32,6 +33,20 @@ const ACCIONES: Record<EstadoTenant, readonly Accion[]> = {
   purging: [],
   purged: [],
 };
+
+/** El estado real puede no ser el de la pantalla (otro admin lo cambió): sale del texto del servidor. */
+function mensajeDeTransicion(e: unknown, a: Accion): string {
+  if (e instanceof ErrorApi && e.codigo === "purga_en_curso") {
+    return "La purga de este negocio está en curso: no admite cambios de estado.";
+  }
+  if (e instanceof ErrorApi && e.codigo === "transicion_invalida") {
+    const estado = /estado '(\w+)'/.exec(e.message)?.[1];
+    if (estado !== undefined && esEstadoTenant(estado)) {
+      return `No se puede ${a.etiqueta.toLowerCase()} un negocio en estado «${ETIQUETAS_ESTADO[estado].toLowerCase()}».`;
+    }
+  }
+  return mensajeDeError(e);
+}
 
 export function accionesPermitidas(estado: string): readonly Accion[] {
   return esEstadoTenant(estado) ? ACCIONES[estado] : [];
@@ -66,11 +81,7 @@ export function AccionesTenant({ tenant, alCambiar }: { tenant: Tenant; alCambia
         return;
       }
       // 409: otro admin (o el job de purga) ya cambió el estado; se recarga para mostrar el real.
-      setError(
-        e instanceof ErrorApi && e.codigo === "purga_en_curso"
-          ? "La purga de este negocio está en curso: no admite cambios de estado."
-          : mensajeDeError(e),
-      );
+      setError(mensajeDeTransicion(e, a));
     } finally {
       enCurso.current = false;
       setOcupado(false);

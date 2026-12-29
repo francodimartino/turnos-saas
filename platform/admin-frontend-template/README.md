@@ -78,6 +78,13 @@ obligatoria para todo administrador: `RutaProtegida` solo deja ver el panel con 
 plataforma recibe 403 `sin_acceso_admin`: en el login se muestra el mensaje y, si la sesión ya existía, la guardia
 muestra "Sin acceso" en lugar del panel. La barrera real es el backend; esto es la experiencia de usuario.
 
+## Textos en español y errores
+
+El texto que manda el backend nunca se muestra: `src/compartido/mensajesDeError.ts` da un mensaje propio por código de error
+(y los formularios agregan los suyos). La auditoría traduce acción y entidad con `src/paginas/nombresAuditoria.ts`; un código
+sin nombre se muestra tal cual y `tests/test_auditoria_nombres_visibles.py` falla. Un código de error o una acción nueva del
+backend se agrega en esos archivos.
+
 ## Reautenticación con código TOTP
 
 Las acciones críticas piden un código TOTP reciente además de la sesión `aal2`. Desde las pantallas se piden así: dar de

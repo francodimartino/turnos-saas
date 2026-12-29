@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { crearTenant } from "../../api/panel";
-import { ErrorApi } from "../../api/cliente";
+import { mensajeDeError } from "../../compartido/mensajesDeError";
 
 interface Creado {
   tenantId: string;
@@ -34,11 +34,7 @@ export function NuevoTenant() {
       setEmail("");
       setOwnerNombre("");
     } catch (err) {
-      if (err instanceof ErrorApi) {
-        setError(err.message);
-      } else {
-        setError("No se pudo crear el negocio");
-      }
+      setError(mensajeDeError(err, "No se pudo crear el negocio"));
     } finally {
       setEnviando(false);
     }
