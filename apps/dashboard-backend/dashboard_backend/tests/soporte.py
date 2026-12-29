@@ -111,7 +111,7 @@ class ConnFalsa(TransaccionPorExecute):
     async def fetch(self, sql, *args):
         self.ejecutado.append((sql, args))
         if "listar_negocios_de_cuenta" in sql:
-            return [{"tenant_id": n} for n in self.negocios]
+            return [{"tenant_id": n, "nombre": self.nombre_negocio} for n in self.negocios]
         if "public.permissions" in sql:
             return [{"permission_key": k} for k in self.catalogo_permisos]
         if "tenant_user_permissions" in sql:

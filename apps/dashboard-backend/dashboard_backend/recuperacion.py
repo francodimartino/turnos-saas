@@ -6,7 +6,8 @@ recuperación que solo sirve para fijar la contraseña nueva:
   - El email solo no alcanza si la cuenta tiene un segundo factor verificado: antes hay que dar un código TOTP (Supabase
     tampoco deja cambiar la contraseña desde una sesión `aal1` de una cuenta con factor). Los intentos de código cuentan
     en el mismo tope por cuenta que el ingreso.
-  - La contraseña pasa la misma política que el resto del panel, con el email y el nombre del negocio como contexto.
+  - La contraseña pasa la misma política que el resto del panel, con el email y los nombres de los negocios de la cuenta
+    como contexto (el token no dice cuál: la cuenta puede tener varios).
   - Al fijarla se cierran todas las sesiones de la cuenta, también la de recuperación: hay que volver a ingresar.
 
 Pedir el enlace no dice nunca si la cuenta existe: `pedir_enlace` corre después de responder y no lanza.
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from platform_auth import ErrorAuth, IdentidadJWT, VerificadorJWT
-from platform_tenancy import tenant_tx
+from platform_tenancy import actor_tx
 from turnos_proteccion_login import LimitadorIntentos
 from turnos_sesion.contrasenas import contexto_de_email, cumple_la_politica
 from turnos_supabase_proxy import (
@@ -41,7 +42,7 @@ MENSAJE_CONTRASENA_DEBIL = (
     "Elegí otra contraseña: al menos 12 caracteres y como mucho 128, que no sea común, repetitiva ni una secuencia, "
     "y que no contenga tu email ni el nombre de tu negocio."
 )
-SQL_NOMBRE_DEL_NEGOCIO = "select name from public.tenants where id = $1"
+SQL_NOMBRES_DE_SUS_NEGOCIOS = "select nombre from public.listar_negocios_de_cuenta()"
 
 
 class CodigoMFARequerido(Exception):
@@ -92,17 +93,17 @@ def _identidad(verificador: VerificadorJWT, tokens: TokensSesion) -> IdentidadJW
         raise AuthNoDisponible() from None
 
 
-async def _nombre_del_negocio(pool: Any, identidad: IdentidadJWT) -> tuple[str, ...]:
-    """El nombre del negocio de la cuenta, como contexto de la política. De mejor esfuerzo."""
-    if identidad.tenant_id is None:
+async def _nombres_de_sus_negocios(pool: Any, identidad: IdentidadJWT) -> tuple[str, ...]:
+    """Los nombres de los negocios de la cuenta, como contexto de la política. De mejor esfuerzo."""
+    if not identidad.tiene_negocio:
         return ()
     try:
-        async with tenant_tx(pool, identidad.tenant_id, identidad.user_id) as conn:
-            nombre = await conn.fetchval(SQL_NOMBRE_DEL_NEGOCIO, identidad.tenant_id)
-    except Exception as e:  # noqa: BLE001 - sin él se aplica el resto de la política
+        async with actor_tx(pool, identidad.user_id) as conn:
+            filas = await conn.fetch(SQL_NOMBRES_DE_SUS_NEGOCIOS)
+    except Exception as e:  # noqa: BLE001 - sin ellos se aplica el resto de la política
         _log.warning("recuperacion_contexto_sin_negocio", extra={"error_tipo": type(e).__name__})
         return ()
-    return (nombre,) if isinstance(nombre, str) else ()
+    return tuple(fila["nombre"] for fila in filas if isinstance(fila["nombre"], str))
 
 
 async def _pasar_segundo_factor(
@@ -145,7 +146,7 @@ async def fijar_contrasena(
     await _pasar_segundo_factor(cliente, canje, identidad, codigo, intentos_mfa)
     identidad = _identidad(verificador, canje.tokens)
     email = await cliente.email_de_la_cuenta(canje.tokens.access_token)
-    contexto = (*contexto_de_email(email), *await _nombre_del_negocio(pool, identidad))
+    contexto = (*contexto_de_email(email), *await _nombres_de_sus_negocios(pool, identidad))
     if not cumple_la_politica(nueva, contexto=contexto):
         raise ContrasenaDebil(MENSAJE_CONTRASENA_DEBIL)
     try:
