@@ -193,15 +193,22 @@ async def resetear_totp_owner(
         )
         falla_final.auth_user_id, falla_final.factores_borrados = owner["auth_user_id"], borrados
         raise falla_final from None
-    async with admin_tx(pool, actor_id) as conn:
-        await registrar(
-            conn,
-            ACCION_HECHO,
-            "tenant_users",
-            owner["id"],
-            {**base, "factores_eliminados": borrados, "sesiones_cerradas": cerradas},
-            tenant_id=tenant_id,
-        )
+    try:
+        async with admin_tx(pool, actor_id) as conn:
+            await registrar(
+                conn,
+                ACCION_HECHO,
+                "tenant_users",
+                owner["id"],
+                {**base, "factores_eliminados": borrados, "sesiones_cerradas": cerradas},
+                tenant_id=tenant_id,
+            )
+    except Exception as exc:
+        # Los factores ya se borraron: quien atiende el error tiene que poder avisarle al owner igual.
+        if borrados > 0:
+            exc.auth_user_id = owner["auth_user_id"]  # type: ignore[attr-defined]
+            exc.factores_borrados = borrados  # type: ignore[attr-defined]
+        raise
     return ResultadoResetTotp(
         tenant_id=tenant_id,
         usuario_id=owner["id"],

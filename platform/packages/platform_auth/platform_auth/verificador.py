@@ -16,6 +16,7 @@ La lista de algoritmos es fija por modo y nunca incluye `none`: un token firmado
 """
 
 import math
+import time
 import uuid
 from collections.abc import Mapping
 from typing import Any
@@ -34,6 +35,7 @@ _ASIMETRICOS = frozenset({"ES256", "ES384", "RS256", "RS384", "RS512", "PS256", 
 _ASIMETRICOS_POR_DEFECTO = ("ES256", "RS256", "EdDSA")
 _HOSTS_LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 _ROL_USUARIO = "authenticated"
+VIDA_MAXIMA_ACCESS_SEG = 3600  # lo que dura como mucho un access token de Supabase
 
 
 def _es_produccion(entorno: Mapping[str, str]) -> bool:
@@ -165,9 +167,13 @@ class VerificadorJWT:
         return self._proveedor.get_signing_key_from_jwt(token).key
 
     def revocar(self, identidad: IdentidadJWT) -> None:
-        """Anota la sesión de esta identidad como cerrada: sus tokens dejan de valer, aunque no hayan vencido."""
+        """Anota la sesión de esta identidad como cerrada: sus tokens dejan de valer, aunque no hayan vencido.
+
+        Se recuerda al menos `VIDA_MAXIMA_ACCESS_SEG` desde el cierre, no solo hasta el `exp` del token presentado: un
+        access más nuevo de la misma sesión (renovado antes del cierre) no tiene que volver a aceptarse."""
         if identidad.session_id is not None and identidad.expira_en is not None:
-            self.sesiones_revocadas.revocar(identidad.session_id, identidad.expira_en)
+            hasta = max(identidad.expira_en, time.time() + VIDA_MAXIMA_ACCESS_SEG)
+            self.sesiones_revocadas.revocar(identidad.session_id, hasta)
 
     def verificar(self, token: str) -> IdentidadJWT:
         """Devuelve la identidad del token o lanza `NoAutenticado` (401). Nunca otra excepción por un token malo."""
