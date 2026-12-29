@@ -2,10 +2,12 @@
 estable, valor efectivo en las lecturas y auditoría solo con el nombre de la clave. Sin base real."""
 
 import json
+import uuid
 
 import pytest
 
-from dashboard_backend.tests.soporte import ORIGEN, http, token
+from dashboard_backend.tests import test_catalogo_unitario
+from dashboard_backend.tests.soporte import ORIGEN, apariciones, http, token
 from dashboard_backend.tests.test_catalogo_unitario import TENANT, USUARIO, _pedir, entorno  # noqa: F401
 
 CLAVE = "booking_max_advance_days"
@@ -115,7 +117,7 @@ async def test_la_auditoria_lleva_solo_el_nombre_de_la_clave(entorno):  # noqa: 
     args = conn.auditoria[0]
     assert "settings_updated" in args
     assert {"claves": [CLAVE]} in [json.loads(a) for a in args if isinstance(a, str) and a.startswith("{")]
-    assert "217" not in json.dumps([str(a) for a in args])
+    assert apariciones("217", args) == []
 
 
 @pytest.mark.parametrize(
@@ -139,3 +141,30 @@ async def test_la_lectura_trae_el_valor_del_negocio_o_90(entorno, guardado, espe
     )
     assert r.status_code == 200, r.text
     assert r.json()["settings"][CLAVE] == esperado
+
+
+async def test_la_auditoria_no_depende_de_que_un_uuid_contenga_el_valor(entorno, monkeypatch):  # noqa: F811
+    """El negocio es un argumento de la auditoría: con un id aleatorio podía contener "217" por casualidad."""
+    monkeypatch.setattr(test_catalogo_unitario, "TENANT", uuid.UUID("a1b2c3d4-0217-4217-a217-f4bf6c7f217d"))
+    await test_la_auditoria_lleva_solo_el_nombre_de_la_clave(entorno)
+
+
+@pytest.mark.parametrize(
+    "argumento",
+    [
+        '{"claves": ["x"], "valor": 217}',
+        '{"a": {"b": ["de 90 a 217 dias"]}}',
+        '{"217": 1}',
+        "quedó en 217",
+        "[filtrado] 217",
+        "20261217",
+        217,
+    ],
+)
+def test_una_fuga_del_valor_en_la_auditoria_se_detecta(argumento):
+    assert apariciones("217", ("settings_updated", uuid.uuid4(), argumento))
+
+
+def test_los_identificadores_y_las_marcas_de_tiempo_no_cuentan_como_fuga():
+    con_217 = uuid.UUID("a1b2c3d4-0217-4217-a217-f4bf6c7f217d")
+    assert apariciones("217", (con_217, str(con_217), "217" + "a" * 61, "2026-12-29T10:21:07.000217+00:00")) == []

@@ -16,7 +16,7 @@ from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
 from turnos_proteccion_login import LimitesLogin, VerificadorTurnstile
 from turnos_sesion import eventos as eventos_sesion
 
-from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, config_prueba, http, sesion_json, token
+from dashboard_backend.tests.soporte import ORIGEN, apariciones, app_de_prueba, config_prueba, http, sesion_json, token
 from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, app_staff
 from dashboard_backend.tests.test_staff_unitario import _como, _h
 
@@ -200,7 +200,7 @@ async def test_el_codigo_totp_incorrecto_emite_mfa_fallido_con_el_actor(eventos)
     assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO)) and evento[
         "tenant_id"
     ] == str(TENANT)
-    assert "654321" not in str(evento)
+    assert apariciones("654321", evento) == []
     _sin_datos(evento)
 
 

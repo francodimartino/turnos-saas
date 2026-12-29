@@ -4,7 +4,7 @@ import json
 import secrets
 import uuid
 
-from admin_backend.tests.soporte import ORIGEN, app_de_prueba, bearer, http, sesion_json, token
+from admin_backend.tests.soporte import ORIGEN, apariciones, app_de_prueba, bearer, http, sesion_json, token
 
 FACTOR = "11111111-1111-1111-1111-111111111111"
 VERIFICADO = {"id": FACTOR, "factor_type": "totp", "status": "verified"}
@@ -126,7 +126,8 @@ async def test_codigo_totp_invalido_deja_auth_mfa_failed_con_el_actor_y_sin_codi
     assert entidad == "auth" and entidad_id == admin and tenant is None
     assert json.loads(metadata) == {"codigo": "codigo_mfa_invalido"}
     crudo = _todo_el_audit(pool)
-    assert "654321" not in crudo and FACTOR not in crudo
+    assert apariciones("654321", pool.conn.auditados) == []
+    assert FACTOR not in crudo
 
 
 async def test_si_falla_el_audit_del_totp_invalido_sigue_el_mismo_401(caplog):

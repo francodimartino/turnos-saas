@@ -6,6 +6,7 @@ Nada de claves reales: el secreto del JWT y las claves se generan en cada corrid
 import base64
 import datetime
 import json
+import re
 import secrets
 import time
 import uuid
@@ -340,3 +341,49 @@ def fila_pack():
         "expires_at": None,
         "created_at": CREADO_FILAS,
     }
+
+
+_ID_HEXADECIMAL = re.compile(r"[0-9a-f]{32,}")
+_MARCA_DE_TIEMPO = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}[0-9:.+Z-]*")
+
+
+def apariciones(valor: str, *datos) -> list[str]:
+    """Textos y claves de `datos` que contienen `valor`, para comprobar que un número no se filtró.
+
+    No mira identificadores (UUID y hashes hexadecimales) ni marcas de tiempo: son aleatorios y pueden traer
+    cualquier racha de dígitos. Los textos con JSON se recorren campo por campo."""
+    encontrados: list[str] = []
+
+    def recorrer(dato):
+        if isinstance(dato, dict):
+            for par in dato.items():
+                recorrer(par)
+        elif isinstance(dato, (list, tuple, set)):
+            for item in dato:
+                recorrer(item)
+        elif (anidado := _como_json(dato)) is not None:
+            recorrer(anidado)
+        elif not isinstance(dato, (uuid.UUID, datetime.date)) and valor in str(dato) and not _es_aleatorio(str(dato)):
+            encontrados.append(str(dato))
+
+    recorrer(datos)
+    return encontrados
+
+
+def _como_json(dato):
+    if not isinstance(dato, str) or dato[:1] not in ("{", "["):
+        return None
+    try:
+        return json.loads(dato)
+    except json.JSONDecodeError:
+        return None
+
+
+def _es_aleatorio(texto: str) -> bool:
+    if _ID_HEXADECIMAL.fullmatch(texto) or _MARCA_DE_TIEMPO.fullmatch(texto):
+        return True
+    try:
+        uuid.UUID(texto)
+    except ValueError:
+        return False
+    return True
