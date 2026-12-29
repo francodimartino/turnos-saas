@@ -42,6 +42,17 @@ uri = "pg-functions://postgres/public/custom_access_token_hook"
 enroll_enabled = true
 verify_enabled = true
 
+# Vida de los enlaces de invitación y de recuperación de contraseña, en segundos (en el hosteado, "Email OTP
+# Expiration").
+[auth.email]
+otp_expiry = 3600
+
+# Mail para recuperar la contraseña: lleva a /recuperar/nueva#token_hash=... del dashboard (el token va en el fragmento,
+# que no viaja al servidor).
+[auth.email.template.recovery]
+subject = "Recuperá tu contraseña de Turnos"
+content_path = "./supabase/templates/recovery.html"
+
 # Mail de invitación: lleva a /invitacion?token_hash=... del dashboard (ruta relativa a la raíz del workdir de la CLI).
 [auth.email.template.invite]
 subject = "Te invitaron a Turnos"

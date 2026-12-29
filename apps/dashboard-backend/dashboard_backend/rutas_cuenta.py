@@ -25,7 +25,6 @@ fila de auditoría (`auth_password_changed`, `auth_email_changed`).
 
 import logging
 import math
-import re
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -36,7 +35,7 @@ from turnos_email import ErrorEmail
 from turnos_http import error_http
 from turnos_sesion import avisos
 from turnos_sesion import eventos as eventos_sesion
-from turnos_sesion.contrasenas import cumple_la_politica
+from turnos_sesion.contrasenas import contexto_de_email, cumple_la_politica
 from turnos_supabase_proxy import ContrasenaDebil, ErrorSupabaseAuth, MismaContrasena, SesionesNoCerradas
 
 from dashboard_backend import cambio_email, correos_cuenta, eventos
@@ -114,8 +113,7 @@ async def _contexto_de_la_cuenta(request: Request, sesion: SesionDashboard, acce
     palabras: list[str] = []
     try:
         email = await request.app.state.auth.cliente.email_de_la_cuenta(acceso)
-        local = email.partition("@")[0]
-        palabras += [local, *[p for p in re.split(r"[._\-+]+", local) if len(p) >= 4]]
+        palabras += contexto_de_email(email)
     except ErrorSupabaseAuth:
         _log.warning("cuenta_contexto_sin_email")
     try:

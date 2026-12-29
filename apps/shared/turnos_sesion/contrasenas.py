@@ -117,6 +117,14 @@ def _es_del_contexto(variantes: set[str], palabras: Iterable[str]) -> bool:
     return False
 
 
+def contexto_de_email(email: str | None) -> tuple[str, ...]:
+    """Las palabras de un email que no pueden ser la contraseña: la parte local entera y sus partes."""
+    if not email:
+        return ()
+    local = email.partition("@")[0]
+    return (local, *[p for p in re.split(r"[._\-+]+", local) if len(p) >= 4])
+
+
 def cumple_la_politica(contrasena: str, contexto: Iterable[str] = ()) -> bool:
     """`True` si la contraseña cumple el largo, no es común ni repetitiva y no sale del contexto de la persona.
 

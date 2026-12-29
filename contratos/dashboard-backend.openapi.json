@@ -1251,6 +1251,70 @@
         "title": "EstadoStaffOut",
         "type": "object"
       },
+      "FijarContrasenaIn": {
+        "properties": {
+          "codigo": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "token_hash": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Token Hash",
+            "type": "string"
+          },
+          "turnstile_token": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnstile Token"
+          }
+        },
+        "required": [
+          "token_hash",
+          "password"
+        ],
+        "title": "FijarContrasenaIn",
+        "type": "object"
+      },
+      "FijarContrasenaOut": {
+        "properties": {
+          "contrasena_cambiada": {
+            "title": "Contrasena Cambiada",
+            "type": "boolean"
+          },
+          "otras_sesiones_cerradas": {
+            "title": "Otras Sesiones Cerradas",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "contrasena_cambiada",
+          "otras_sesiones_cerradas"
+        ],
+        "title": "FijarContrasenaOut",
+        "type": "object"
+      },
       "Invitacion": {
         "properties": {
           "email": {
@@ -1533,6 +1597,46 @@
           "created_at"
         ],
         "title": "PackOut",
+        "type": "object"
+      },
+      "PedirRecuperacionIn": {
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "turnstile_token": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnstile Token"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "PedirRecuperacionIn",
+        "type": "object"
+      },
+      "PedirRecuperacionOut": {
+        "properties": {
+          "enviado": {
+            "title": "Enviado",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enviado"
+        ],
+        "title": "PedirRecuperacionOut",
         "type": "object"
       },
       "PermisosCuerpo": {
@@ -3274,6 +3378,88 @@
           }
         },
         "summary": "Verificar Mfa",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/recuperar": {
+      "post": {
+        "operationId": "pedir_recuperacion_auth_recuperar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedirRecuperacionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedirRecuperacionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Pedir Recuperacion",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/recuperar/confirmar": {
+      "post": {
+        "operationId": "fijar_contrasena_auth_recuperar_confirmar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FijarContrasenaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FijarContrasenaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Fijar Contrasena",
         "tags": [
           "auth"
         ]

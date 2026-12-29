@@ -53,6 +53,7 @@ MOTIVO_DESACTIVADO = "staff_desactivado"
 
 RECURSO_CUENTA = "cuenta"
 MOTIVO_CONTRASENA_CAMBIADA = "contrasena_cambiada"
+MOTIVO_CONTRASENA_RECUPERADA = "contrasena_recuperada"
 MOTIVO_CONTRASENA_INCORRECTA = "contrasena_actual_incorrecta"
 MOTIVO_LIMITE_INTENTOS = "limite_intentos"
 MOTIVO_CONTRASENA_DEBIL = "contrasena_debil"

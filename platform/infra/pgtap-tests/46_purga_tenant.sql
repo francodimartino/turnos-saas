@@ -7,7 +7,7 @@
 -- tests/integracion/test_anonimizacion_purga.py. La rama de dominio (nombre de professionals,
 -- eventos de Google Calendar) no vive en estas funciones de plataforma.
 begin;
-select plan(62);
+select plan(75);
 
 do $$
 declare
@@ -321,6 +321,72 @@ select is_empty(  -- 60
 select is((select count(*) from public.audit_log where action = 'tenant_purge_step'  -- 61
             and metadata::text ~ '(5491100|Vencido|ven-1|secret-ven|purga-test)'), 0::bigint,
   'ningún paso de la cascada retiene PII ni secretos');
+
+-- ---------------------------------------------------------------------------
+-- Una cuenta en dos negocios: purgar A no toca nada de B
+-- ---------------------------------------------------------------------------
+-- x está en A y en B; y solo en A. Los owners de A (oa) y B (ob) son cuentas exclusivas.
+insert into public.tenants (id, name, slug, status, deactivated_at) values
+  ('00000000-0000-0000-0000-0000000046a0', 'Negocio A', 'comp-a', 'inactive', now() - interval '100 days'),
+  ('00000000-0000-0000-0000-0000000046b0', 'Negocio B', 'comp-b', 'active', null);
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000046c1'), ('00000000-0000-0000-0000-0000000046c2'), ('00000000-0000-0000-0000-0000000046c3'), ('00000000-0000-0000-0000-0000000046c4');
+insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner, display_name) values
+  ('00000000-0000-0000-0000-0000000046a3', '00000000-0000-0000-0000-0000000046a0', '00000000-0000-0000-0000-0000000046c3', true, 'Dueña de A'),
+  ('00000000-0000-0000-0000-0000000046a1', '00000000-0000-0000-0000-0000000046a0', '00000000-0000-0000-0000-0000000046c1', false, 'Nombre en A'),
+  ('00000000-0000-0000-0000-0000000046a2', '00000000-0000-0000-0000-0000000046a0', '00000000-0000-0000-0000-0000000046c2', false, 'Solo en A'),
+  ('00000000-0000-0000-0000-0000000046b3', '00000000-0000-0000-0000-0000000046b0', '00000000-0000-0000-0000-0000000046c4', true, 'Dueña de B'),
+  ('00000000-0000-0000-0000-0000000046b1', '00000000-0000-0000-0000-0000000046b0', '00000000-0000-0000-0000-0000000046c1', false, 'Nombre en B');
+insert into public.tenant_user_permissions (tenant_user_id, permission_key)
+  select '00000000-0000-0000-0000-0000000046b1', key from public.permissions order by key limit 1;
+insert into public.end_customers (id, tenant_id, phone, name) values
+  ('00000000-0000-0000-0000-0000000046f1', '00000000-0000-0000-0000-0000000046b0', '+5491100004601', 'Cliente de B');
+select public.audit_log_append('00000000-0000-0000-0000-0000000046b0', 'system', null, 'staff_invited', 'tenant_users', '00000000-0000-0000-0000-0000000046b1', '{}'::jsonb);
+create temp table audit_b as select id from public.audit_log where tenant_id = '00000000-0000-0000-0000-0000000046b0';
+
+select is(pg_temp.como('purge_job',  -- 62
+  $$select count(*)::text from public.purge_tenant_data('00000000-0000-0000-0000-0000000046a0')$$),
+  '3', 'purge_tenant_data devuelve las tres cuentas de A');
+select is((select count(*) from public.tenant_users where tenant_id = '00000000-0000-0000-0000-0000000046a0' and display_name is not null), 0::bigint,  -- 63
+  'los display_name de A quedan anulados');
+select is(pg_temp.como('purge_job',  -- 64
+  $$select string_agg(u::text, ',') from public.unlink_platform_admin_accounts('00000000-0000-0000-0000-0000000046a0') u$$),
+  '00000000-0000-0000-0000-0000000046c1', 'la cuenta compartida vuelve como omitida; las exclusivas no, para borrarse');
+-- el job borra las no omitidas y cierra la purga
+delete from auth.users where id in ('00000000-0000-0000-0000-0000000046c2', '00000000-0000-0000-0000-0000000046c3');
+select ok(pg_temp.como('purge_job', $$select public.mark_tenant_purged('00000000-0000-0000-0000-0000000046a0')$$)  -- 65
+  like 'comp-a-purged-%', 'A queda purged sin cuentas vinculadas');
+select results_eq(  -- 66
+  $$select auth_user_id, is_owner, is_active, display_name from public.tenant_users where id = '00000000-0000-0000-0000-0000000046b1'$$,
+  $$values ('00000000-0000-0000-0000-0000000046c1'::uuid, false, true, 'Nombre en B'::text)$$,
+  'la fila de la cuenta compartida en B queda intacta');
+select is((select count(*) from public.tenant_user_permissions where tenant_user_id = '00000000-0000-0000-0000-0000000046b1'), 1::bigint,  -- 67
+  'sus permisos en B quedan intactos');
+select results_eq(  -- 68
+  $$select id from public.audit_log where tenant_id = '00000000-0000-0000-0000-0000000046b0' order by id$$,
+  $$select id from audit_b order by id$$,
+  'el audit_log de B no cambia');
+select results_eq(  -- 69
+  $$select name, phone from public.end_customers where tenant_id = '00000000-0000-0000-0000-0000000046b0'$$,
+  $$values ('Cliente de B'::text, '+5491100004601'::text)$$,
+  'los datos de B quedan intactos');
+
+-- ahora se da de baja y se purga B: x ya no está compartida
+update public.tenants set status = 'inactive', deactivated_at = now() - interval '100 days' where id = '00000000-0000-0000-0000-0000000046b0';
+select is(pg_temp.como('purge_job',  -- 70
+  $$select string_agg(p.auth_user_id::text, ',' order by p.auth_user_id::text) from public.purge_tenant_data('00000000-0000-0000-0000-0000000046b0') p$$),
+  '00000000-0000-0000-0000-0000000046c1' || ',' || '00000000-0000-0000-0000-0000000046c4', 'purge_tenant_data devuelve las cuentas de B');
+select is(pg_temp.como('purge_job',  -- 71
+  $$select count(*)::text from public.unlink_platform_admin_accounts('00000000-0000-0000-0000-0000000046b0')$$),
+  '0', 'con A purged no se omite ninguna: la cuenta se borra');
+select throws_ok($$select public.mark_tenant_purged('00000000-0000-0000-0000-0000000046b0')$$,  -- 72
+  '23514', 'no se puede marcar purged: quedan cuentas vinculadas',
+  'mark_tenant_purged sigue exigiendo que no queden cuentas vinculadas');
+delete from auth.users where id in ('00000000-0000-0000-0000-0000000046c1', '00000000-0000-0000-0000-0000000046c4');
+select ok(pg_temp.como('purge_job', $$select public.mark_tenant_purged('00000000-0000-0000-0000-0000000046b0')$$)  -- 73
+  like 'comp-b-purged-%', 'B queda purged');
+select is((select count(*) from public.tenant_users  -- 74
+            where tenant_id in ('00000000-0000-0000-0000-0000000046a0', '00000000-0000-0000-0000-0000000046b0') and (auth_user_id is not null or display_name is not null)), 0::bigint,
+  'no queda ninguna cuenta ni nombre en A ni en B');
 
 select * from finish();
 rollback;
