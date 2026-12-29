@@ -1,0 +1,153 @@
+/* Lista de negocios. Con lugar es una tabla; cuando no entra, cada negocio pasa a ser una tarjeta. */
+
+.lista-negocios {
+  container-type: inline-size;
+  max-width: 74rem;
+}
+
+.lista-negocios-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--ui-e4);
+  margin-bottom: var(--ui-e5);
+}
+
+.lista-negocios h1 {
+  margin: 0 0 var(--ui-e3);
+  font-size: 1.875rem;
+}
+
+.lista-negocios-filtro {
+  min-width: 14rem;
+}
+
+.lista-negocios-alta {
+  text-decoration: none;
+}
+
+.lista-negocios table.tabla-negocios {
+  width: 100%;
+  border: 1.5px solid var(--ui-linea);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--ui-radio-grande);
+  box-shadow: var(--ui-sombra);
+  overflow: hidden;
+  background: var(--ui-superficie);
+}
+
+.lista-negocios .tabla-negocios th,
+.lista-negocios .tabla-negocios td {
+  padding: var(--ui-e3) var(--ui-e4);
+  border-bottom: 1px solid var(--ui-linea);
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: break-word;
+}
+
+/* Fechas y estado no se cortan; el email es lo que cede cuando falta ancho. */
+.lista-negocios .tabla-negocios :is([data-columna="Estado"], [data-columna="Pagado hasta"]) {
+  white-space: nowrap;
+}
+
+.lista-negocios .tabla-negocios th {
+  background: var(--ui-fondo);
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.lista-negocios .tabla-negocios tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.lista-negocios .tabla-negocios tbody tr:hover {
+  background: var(--ui-fondo);
+}
+
+/* El nombre es la acción de la fila: área táctil de 44 px. */
+.negocio-nombre {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+  margin-right: var(--ui-e2);
+  font-weight: 800;
+}
+
+.negocio-dueno small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--ui-tinta-2);
+}
+
+/* Con ancho de sobra, los emails habituales entran en una línea. */
+@container (min-width: 60rem) {
+  .negocio-dueno {
+    display: block;
+    min-width: 15rem;
+  }
+}
+
+@container (max-width: 50rem) {
+  .lista-negocios table.tabla-negocios,
+  .tabla-negocios tbody,
+  .tabla-negocios tr {
+    display: block;
+  }
+
+  .lista-negocios table.tabla-negocios {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+    background: transparent;
+  }
+
+  /* Los encabezados siguen existiendo para los lectores de pantalla. */
+  .tabla-negocios thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .lista-negocios .tabla-negocios tbody tr {
+    margin-bottom: var(--ui-e3);
+    padding: var(--ui-e3) var(--ui-e4);
+    border: 1.5px solid var(--ui-linea);
+    border-radius: var(--ui-radio-grande);
+    background: var(--ui-superficie);
+    box-shadow: var(--ui-sombra);
+  }
+
+  .lista-negocios .tabla-negocios td {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: var(--ui-e2);
+    align-items: baseline;
+    padding: var(--ui-e1) 0;
+    border: 0;
+  }
+
+  .lista-negocios .tabla-negocios td::before {
+    content: attr(data-columna);
+    content: attr(data-columna) / "";
+    color: var(--ui-tinta-2);
+    font-size: 0.875rem;
+  }
+
+  .lista-negocios .tabla-negocios td:first-child {
+    display: block;
+  }
+
+  .lista-negocios .tabla-negocios td:first-child::before {
+    content: none;
+  }
+
+  .negocio-estado > span {
+    justify-self: start;
+  }
+}
