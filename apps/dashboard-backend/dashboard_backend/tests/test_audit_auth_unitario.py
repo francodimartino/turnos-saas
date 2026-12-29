@@ -1,11 +1,14 @@
 """Audit de eventos de autenticación (/auth/*): una fila por evento, sin PII, y sin romper el flujo si falla."""
 
+import inspect
 import json
 import secrets
 import uuid
 
+from platform_auth import SQL_NEGOCIOS_DE_LA_CUENTA
 from turnos_observabilidad.testing import apariciones
 
+from dashboard_backend import rutas_auth
 from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, http, sesion_json, token
 
 FACTOR = str(uuid.uuid4())
@@ -233,3 +236,12 @@ async def test_con_varios_negocios_el_login_no_escribe_en_el_audit_log_de_ningun
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=token(user_id=USUARIO, tenant_id=TENANT)))
     assert (await _login(http(app))).status_code == 200
     assert pool.conn.auditoria == []
+
+
+async def test_el_negocio_unico_se_busca_con_la_consulta_de_la_sesion_y_las_rutas_no_llevan_sql():
+    app, sb, pool = app_de_prueba()
+    pool.conn.negocios = [TENANT]
+    sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=token(user_id=USUARIO, tenant_id=TENANT)))
+    assert (await _login(http(app))).status_code == 200
+    assert SQL_NEGOCIOS_DE_LA_CUENTA in [sql for sql, _ in pool.conn.ejecutado]
+    assert "select " not in inspect.getsource(rutas_auth).lower()

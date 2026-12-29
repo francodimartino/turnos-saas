@@ -270,9 +270,10 @@ async def test_owner_invita_staff_con_permisos_y_queda_auditado(escenario, pool,
     )
     assert r.creado is True
     fila = await db_superuser.fetchrow(
-        "select tenant_id, auth_user_id, is_owner, is_active from public.tenant_users where id = $1",
+        "select tenant_id, auth_user_id, is_owner, is_active, aceptada_at from public.tenant_users where id = $1",
         r.tenant_user_id,
     )
+    assert fila["aceptada_at"] is not None
     assert fila["tenant_id"] == escenario["tenant"]
     assert fila["auth_user_id"] == cliente.cuentas[email]
     assert fila["is_owner"] is False and fila["is_active"] is True

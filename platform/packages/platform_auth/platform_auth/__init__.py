@@ -58,6 +58,7 @@ from platform_auth.permisos import (
 )
 from platform_auth.sesion import (
     CABECERA_NEGOCIO,
+    SQL_NEGOCIOS_DE_LA_CUENTA,
     SesionAdmin,
     SesionDashboard,
     autenticar_admin,
@@ -98,6 +99,7 @@ __all__ = [
     "StaffYaExiste",
     "SupabaseAuthAdmin",
     "CABECERA_NEGOCIO",
+    "SQL_NEGOCIOS_DE_LA_CUENTA",
     "IdentidadDashboard",
     "NegocioInvalido",
     "NegocioNoDisponible",

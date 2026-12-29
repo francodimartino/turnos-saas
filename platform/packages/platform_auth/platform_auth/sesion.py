@@ -36,7 +36,7 @@ from platform_auth.verificador import VerificadorJWT
 CABECERA_NEGOCIO = "X-Negocio-Id"
 
 # Los negocios vigentes de la cuenta del actor (función definer: la RLS no deja ver los de otros negocios).
-_SQL_NEGOCIOS_DE_LA_CUENTA = "select tenant_id from public.listar_negocios_de_cuenta()"
+SQL_NEGOCIOS_DE_LA_CUENTA = "select tenant_id from public.listar_negocios_de_cuenta()"
 # Una sola consulta: el tenant (RLS: solo su fila) y la fila de staff de ESTE usuario en ESE tenant.
 _SQL_ESTADO_DASHBOARD = """
 select t.status, u.is_owner, u.is_active, u.aceptada_at is not null as aceptada
@@ -115,7 +115,7 @@ def transaccion_de_sesion(pool: Any, identidad: IdentidadDashboard) -> Any:
 
 async def _negocio_unico(conn: Any, identidad: IdentidadDashboard) -> uuid.UUID:
     """Sin header: la única pertenencia vigente de la cuenta, y deja fijado su contexto en la transacción."""
-    filas = await conn.fetch(_SQL_NEGOCIOS_DE_LA_CUENTA)
+    filas = await conn.fetch(SQL_NEGOCIOS_DE_LA_CUENTA)
     if not filas:
         raise NegocioNoDisponible()
     if len(filas) > 1:

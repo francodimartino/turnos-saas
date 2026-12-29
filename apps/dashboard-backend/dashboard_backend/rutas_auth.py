@@ -29,13 +29,10 @@ Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
 """
 
 import logging
-import uuid
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
-from platform_audit import registrar
 from platform_auth import ErrorAuth, VerificadorJWT, extraer_bearer, listar_permisos_vivos
-from platform_tenancy import actor_tx, fijar_tenant, tenant_tx
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import http_desde_error_auth, respuesta_error
 from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
@@ -64,6 +61,7 @@ from turnos_supabase_proxy import (
 )
 
 from dashboard_backend import eventos as eventos_dashboard
+from dashboard_backend.auditoria_auth import auditar_autenticacion
 from dashboard_backend.config import Config
 from dashboard_backend.dependencias import DependenciasDashboard, dependencias_de
 
@@ -168,25 +166,7 @@ def servicios_auth(
     limites = config.login_limites
 
     async def auditar(accion: str, quien: Any, metadata: dict[str, Any] | None = None) -> None:
-        """Escribe una fila de audit de autenticación en el negocio de `quien`. Nunca rompe el flujo.
-
-        `quien` es una sesión (tiene `tenant_id`) o solo la identidad de la cuenta: en ese caso se escribe en su único
-        negocio, y si pertenece a varios no se elige ninguno."""
-        tenant_id: uuid.UUID | None = getattr(quien, "tenant_id", None)
-        if tenant_id is None and not getattr(quien, "tiene_negocio", False):
-            return
-        try:
-            pool = deps.obtener_pool()
-            abrir = actor_tx(pool, quien.user_id) if tenant_id is None else tenant_tx(pool, tenant_id, quien.user_id)
-            async with abrir as conn:
-                if tenant_id is None:
-                    filas = await conn.fetch("select tenant_id from public.listar_negocios_de_cuenta()")
-                    if len(filas) != 1:
-                        return
-                    await fijar_tenant(conn, filas[0]["tenant_id"], quien.user_id)
-                await registrar(conn, accion, "auth", quien.user_id, metadata)
-        except Exception as e:  # noqa: BLE001 - el audit es de mejor esfuerzo; el detalle puede nombrar datos
-            _log.error("audit_auth_fallo", extra={"codigo_error": accion, "error_tipo": type(e).__name__})
+        await auditar_autenticacion(deps.obtener_pool, quien, accion, metadata)
 
     async def login_fallido(codigo: str, error: ErrorSupabaseAuth | None) -> None:
         if isinstance(error, CredencialesInvalidas):
