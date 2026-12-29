@@ -54,7 +54,8 @@ export function NuevaContrasena() {
     } catch (err) {
       const codigoDeError = err instanceof ErrorApi ? err.codigo : "";
       const mensaje = mensajeDeError(err, "No pudimos cambiar la contraseña. Probá de nuevo en un rato.");
-      if (codigoDeError === "enlace_invalido") setEnlaceGastado(mensaje);
+      // Con `demasiados_codigos` el enlace ya se gastó; el tope por IP (`demasiados_intentos`) deja reintentar.
+      if (codigoDeError === "enlace_invalido" || codigoDeError === "demasiados_codigos") setEnlaceGastado(mensaje);
       else if (codigoDeError === "codigo_mfa_requerido") setPideCodigo(true);
       else setError(mensaje);
       turnstile.reiniciar();

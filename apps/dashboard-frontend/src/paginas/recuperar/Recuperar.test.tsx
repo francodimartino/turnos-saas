@@ -183,6 +183,34 @@ describe("Contraseña nueva desde el enlace", () => {
     expect(screen.queryByLabelText("Contraseña nueva")).not.toBeInTheDocument();
   });
 
+  it("al agotarse los códigos el enlace ya no sirve: ofrece pedir otro", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({
+      "GET /auth/sesion": [SIN_SESION],
+      [FIJAR]: [falla(429, "demasiados_codigos", "Probaste demasiados códigos. Pedí otro enlace más tarde.")],
+    });
+    montarEnlace();
+    await escribirContrasena(usuario, FRASE);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Probaste demasiados códigos");
+    expect(screen.getByRole("link", { name: "Pedir otro enlace" })).toHaveAttribute("href", "/recuperar");
+    expect(screen.queryByLabelText("Contraseña nueva")).not.toBeInTheDocument();
+  });
+
+  it("el tope por IP no gasta el enlace: deja reintentar en el mismo formulario", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({
+      "GET /auth/sesion": [SIN_SESION],
+      [FIJAR]: [{ ...falla(429, "demasiados_intentos", "x"), headers: { "Retry-After": "600" } }],
+    });
+    montarEnlace();
+    await escribirContrasena(usuario, FRASE);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("10 minutos");
+    expect(screen.getByRole("button", { name: "Guardar contraseña" })).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Pedir otro enlace" })).not.toBeInTheDocument();
+  });
+
   it.each(["", "#token_hash=", "#otra=1"])("sin token (%s) no muestra el formulario", async (fragmento) => {
     instalarBackend({ "GET /auth/sesion": [SIN_SESION] });
     montarEnlace(fragmento);

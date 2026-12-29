@@ -372,8 +372,11 @@ class MiddlewareOrigen:
         await self.app(scope, receive, send)
 
 
-# Rutas que se resuelven solas aunque la sesión esté vencida: entrar, renovar (decide con su propia cookie) y salir.
-_RUTAS_EXENTAS_DE_POLITICA = frozenset({"/auth/login", "/auth/refrescar", "/auth/logout"})
+# Rutas que se resuelven solas aunque la sesión esté vencida: entrar, renovar (decide con su propia cookie), salir y
+# recuperar la contraseña (no usan la sesión: con la pestaña abierta mientras vence tienen que seguir andando).
+_RUTAS_EXENTAS_DE_POLITICA = frozenset(
+    {"/auth/login", "/auth/refrescar", "/auth/logout", "/auth/recuperar", "/auth/recuperar/confirmar"}
+)
 AlVencer = Callable[[str], Awaitable[None]]
 
 

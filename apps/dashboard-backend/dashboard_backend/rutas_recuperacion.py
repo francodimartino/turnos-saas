@@ -8,7 +8,8 @@
   POST /auth/recuperar/confirmar  token_hash del email + contraseña nueva (+ código TOTP si la cuenta tiene segundo
                                   factor: 422 `codigo_mfa_requerido`) -> cambia la contraseña, cierra todas las
                                   sesiones, deja `auth_password_recovered` y avisa por email. No abre sesión. Cuenta
-                                  intentos por IP y exige Turnstile (`nueva_contrasena`). Un enlace vencido, usado o
+                                  intentos por IP y exige Turnstile (`nueva_contrasena`). Agotar los códigos es 429
+                                  `demasiados_codigos` y gasta el enlace. Un enlace vencido, usado o
                                   ajeno es 400 `enlace_invalido`. Una contraseña que no cumple la política se rechaza
                                   antes de canjear el enlace; si algo falla después, la sesión canjeada queda en la
                                   cookie `__Host-dash_recuperacion` (HttpOnly, firmada, 15 minutos, atada al
@@ -142,7 +143,12 @@ async def fijar_contrasena(
     except recuperacion.DemasiadosCodigos as e:
         eventos_sesion.mfa_fallido("limite_cuenta", eventos_sesion.ip_de(request, s.config_ip), sesion=canje.identidad)
         await s.cliente.cerrar_sesion(canje.tokens.access_token)
-        error = respuesta_error(429, "demasiados_intentos", "Demasiados intentos. Pedí un enlace nuevo más tarde.")
+        # Código propio, distinto del tope por IP: acá el enlace ya no sirve.
+        error = respuesta_error(
+            429,
+            "demasiados_codigos",
+            "Probaste demasiados códigos y este enlace ya no sirve. Esperá un rato y pedí otro.",
+        )
         error.headers["Retry-After"] = str(max(1, math.ceil(e.espera_seg)))
         s.cookies.borrar_recuperacion_pendiente(error)
         return error

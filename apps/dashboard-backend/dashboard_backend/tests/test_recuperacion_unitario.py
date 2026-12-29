@@ -464,7 +464,8 @@ async def test_un_codigo_incorrecto_no_cambia_la_contrasena_y_tiene_tope():
         agotado = await _post(c, CONFIRMAR, _confirmacion(codigo="000000"))
 
     assert {(r.status_code, r.json()["detail"]["codigo"]) for r in respuestas} == {(401, "codigo_mfa_invalido")}
-    assert agotado.status_code == 429
+    # Código propio: la pantalla lo distingue del tope por IP, porque este enlace ya no sirve.
+    assert (agotado.status_code, agotado.json()["detail"]["codigo"]) == (429, "demasiados_codigos")
     assert not e.llamadas("PUT", "/user")
 
 
@@ -543,8 +544,61 @@ async def test_el_contador_de_codigos_es_el_mismo_en_el_ingreso_y_en_la_recupera
         despues = await probar(c)
 
     assert gastados == [401] * tope
-    assert despues.status_code == 429 and despues.json()["detail"]["codigo"] == "demasiados_intentos"
+    esperado = "demasiados_codigos" if probar is recuperacion else "demasiados_intentos"
+    assert despues.status_code == 429 and despues.json()["detail"]["codigo"] == esperado
     assert len(e.llamadas("POST", f"/factors/{FACTOR}/verify")) == tope
+
+
+def _romper_el_factor(e, paso, falla):
+    ruta = f"/auth/v1/factors/{FACTOR}/{paso}"
+    if falla == "red":
+        e.supabase.fallar_red("POST", ruta)
+    else:
+        e.supabase.responder("POST", ruta, falla, {"msg": "detalle interno"})
+
+
+@pytest.mark.parametrize("falla", ["red", 500, 429])
+@pytest.mark.parametrize("paso", ["challenge", "verify"])
+async def test_con_el_factor_caido_no_responde_500_ni_cambia_la_contrasena_y_se_puede_reintentar(paso, falla):
+    e = _con_factor()
+    _romper_el_factor(e, paso, falla)
+    async with http(e.app) as c:
+        r = await _post(c, CONFIRMAR, _confirmacion(codigo="123456"))
+        assert e.app.state.auth.cookies.recuperacion in c.cookies
+
+    assert r.status_code == (429 if falla == 429 else 502), r.text
+    assert "detalle interno" not in r.text
+    assert not e.llamadas("PUT", "/user")
+
+
+@pytest.mark.parametrize("falla", ["red", 500, 429])
+@pytest.mark.parametrize("paso", ["challenge", "verify"])
+async def test_una_caida_del_factor_no_gasta_el_tope_de_codigos(paso, falla):
+    e = _con_factor()
+    bien = dict(e.supabase.rutas)
+    _romper_el_factor(e, paso, falla)
+    tope = e.app.state.auth.por_cuenta_mfa._limite
+    async with http(e.app) as c:
+        caidos = [(await _post(c, CONFIRMAR, _confirmacion(codigo="123456"))).status_code for _ in range(tope + 2)]
+        e.supabase.rutas.update(bien)
+        r = await _post(c, CONFIRMAR, _confirmacion(codigo="123456"))
+
+    assert caidos == [429 if falla == 429 else 502] * (tope + 2)
+    assert r.status_code == 200, r.text
+    assert len(e.llamadas("POST", "/verify")) == 1  # siempre la misma sesión de recuperación: un solo enlace
+
+
+async def test_con_una_sesion_vencida_en_el_navegador_la_recuperacion_funciona_igual():
+    """La pestaña del formulario abierta mientras vence la sesión: estas rutas no dependen de ella."""
+    e = Escenario()
+    # Cookie de acceso sin la de actividad: una sesión que ya no vale.
+    cabeceras = {**CABECERAS, "Cookie": f"{e.app.state.auth.cookies.acceso}={e.acceso}"}
+    async with http(e.app, completar_actividad=False) as c:
+        pedido = await c.post(SOLICITAR, json={"email": EMAIL}, headers=cabeceras)
+        cambio = await c.post(CONFIRMAR, json=_confirmacion(), headers=cabeceras)
+
+    assert pedido.status_code == 202, pedido.text
+    assert cambio.status_code == 200, cambio.text
 
 
 async def test_una_sesion_guardada_que_ya_no_sirve_se_descarta():
