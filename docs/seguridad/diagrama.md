@@ -16,7 +16,7 @@ flowchart LR
     end
 
     subgraph borde["Borde: DNS y proxy"]
-        cf["Cloudflare: DNS, WAF, rate limiting (reglas a confirmar), Turnstile"]
+        cf["Cloudflare: DNS, WAF, una regla de rate limiting combinada, prevista para el deploy, Turnstile"]
     end
 
     subgraph vercel["Vercel: frontends estaticos, sin secretos"]
@@ -131,7 +131,7 @@ flowchart LR
 
 | Límite | De un lado | Del otro | Qué lo guarda |
 |---|---|---|---|
-| Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF y rate limiting (**solo la regla de `reservas-api` está comprometida; las del login, `/auth/*` y el webhook del bot, a confirmar según el plan de Cloudflare**), Turnstile en login, al aceptar una invitación, al pedir y al fijar la recuperación de contraseña, al pedir el código de la web y al denunciar un negocio |
+| Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF y **una regla de rate limiting combinada, prevista: se crea en el deploy y todavía no existe** (plan Free, por IP, 100 pedidos en 10 segundos: toda la API de reservas, `/auth/*` del panel y del administrador y el webhook del bot; no cubre el resto de la API del panel), Turnstile en login, al aceptar una invitación, al pedir y al fijar la recuperación de contraseña, al pedir el código de la web y al denunciar un negocio |
 | Cloudflare a Render | Pedidos que llegan a un backend | Código de la aplicación | En los cuatro servicios públicos (bot, web, panel del negocio y administración), cabecera secreta de origen (`ORIGEN_CABECERA_NOMBRE` y `ORIGEN_CABECERA_SECRETO`): quien le pega directo a `onrender.com` recibe 403 y no esquiva los topes por IP. `/health` queda exento. El bot, además de esa cabecera, acepta solo webhooks con el secreto del negocio |
 | Frontend a backend | Navegador de la persona | Backend de su producto | Cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CORS acotado a un solo origen; CSP estricta en los tres frontends |
 | Internet a Supabase | Cualquier visitante o atacante con el host público del proyecto | Auth, Storage y el pooler de Postgres de Supabase, sin pasar por Cloudflare | Auth: signup desactivado, MFA, límites de Supabase y HaveIBeenPwned (según el plan); Storage: solo lectura anónima; Postgres: Network Restrictions por IP, SSL obligatorio y roles de mínimo privilegio. Los roles `anon` y `authenticated` no tienen permisos sobre las tablas (la app no usa PostgREST) |

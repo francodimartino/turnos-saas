@@ -552,20 +552,36 @@ def test_las_amenazas_del_login_reflejan_los_controles_de_rutas_auth():
     assert "puede recibir 429" in rutas  # el propio módulo declara el límite
 
 
-def test_la_documentacion_no_da_por_creada_una_regla_de_borde_que_deploy_no_confirma():
+def test_la_regla_de_borde_combinada_esta_en_deploy_y_prevista_en_la_documentacion():
     deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
-    # deploy.md sigue sin verificar cuántas reglas admite el plan: si se confirma, hay que actualizar docs/seguridad.
-    assert "no está verificado cuántas reglas de rate limiting admite" in deploy
+    seccion = deploy[deploy.index("### Rate limiting sobre los endpoints públicos") :].split("\n### ")[0]
+    for dato in (
+        "una sola regla",
+        "una regla combinada",
+        "100 pedidos en 10 segundos",
+        'http.host eq "reservas-api.agendemos.ar"',
+        'http.host in {"api.agendemos.ar" "admin-api.agendemos.ar"}',
+        'starts_with(http.request.uri.path, "/auth/")',
+        'http.host eq "bot.agendemos.ar"',
+        'starts_with(http.request.uri.path, "/api/bot/telegram/")',
+        "No cubre",
+    ):
+        assert dato in seccion, dato
+    # Las rutas de la expresión existen en el código.
+    assert "/api/bot/telegram/{webhook_key}" in (RAIZ / "apps/bot/turnos_bot/webhook.py").read_text(encoding="utf-8")
+    assert 'APIRouter(prefix="/auth"' in (RAIZ / "apps/shared/turnos_sesion/rutas_auth.py").read_text(encoding="utf-8")
+    previsto = "todavía no"
     amenazas = _leer("modelo-amenazas.md")
     fila = next(x for x in amenazas.splitlines() if x.startswith("| D | Inundar el webhook"))
-    assert "pendiente de confirmar" in fila and "Rate limiting en Cloudflare;" not in fila
+    assert "combinada" in fila and "prevista en el deploy" in fila and "Rate limiting en Cloudflare;" not in fila
     limite = next(x for x in _leer("diagrama.md").splitlines() if x.startswith("| Internet a Cloudflare"))
-    assert "a confirmar" in limite and "reservas-api" in limite
-    assert "a confirmar" in next(
-        x for x in _leer("inventario-activos.md").splitlines() if x.startswith("| Cloudflare |")
-    )
-    assert "a confirmar" in _leer("runbook-incidentes.md").split("reforzar o crear la regla")[1][:300]
-    assert "Reglas de rate limiting del borde sin confirmar" in amenazas
+    assert "combinada" in limite and "todavía no existe" in limite and "a confirmar según" not in limite
+    cloudflare = next(x for x in _leer("inventario-activos.md").splitlines() if x.startswith("| Cloudflare |"))
+    assert "combinada" in cloudflare and previsto in cloudflare
+    ataque = _leer("runbook-incidentes.md").split("regla combinada de rate limiting")[1][:300]
+    assert "no está cubierta" in ataque
+    assert "Regla de rate limiting del borde todavía no creada" in amenazas
+    assert "sin confirmar" not in amenazas and "a confirmar según el plan" not in deploy
 
 
 def test_los_topes_del_panel_que_declara_la_documentacion_son_los_que_tiene_el_codigo():

@@ -57,7 +57,7 @@ Se protege: los turnos y los datos de quien conversa con el bot.
 | T | Update con campos o tamaños inesperados | Validación contra un esquema; tipos incorrectos se rechazan |
 | R | Negar un pedido | Registro del mensaje entrante y de la acción |
 | I | Fuga del token del bot por logs o Sentry | Filtro de secretos antes de serializar; los clientes `httpx` se fijan en `WARNING`; el token vive en el Vault |
-| D | Inundar el webhook | **Regla de rate limiting de Cloudflare para el webhook: pendiente de confirmar** (`docs/deploy.md` solo compromete la de `reservas-api`; cuántas reglas admite el plan Free no está verificado). Hoy el control confirmado es el del bot: tope de 30 mensajes por minuto por chat, con filtro en memoria antes de llegar a la base (`limite_chat`, `apps/bot/turnos_bot/webhook.py`, punto 4b); límite de turnos por persona; tamaño máximo del cuerpo |
+| D | Inundar el webhook | **La regla de rate limiting combinada de Cloudflare cubre el webhook: prevista en el deploy, todavía no creada** (`docs/deploy.md`: una regla en el plan Free, por IP, 100 pedidos en 10 segundos). Hoy el control confirmado es el del bot: tope de 30 mensajes por minuto por chat, con filtro en memoria antes de llegar a la base (`limite_chat`, `apps/bot/turnos_bot/webhook.py`, punto 4b); límite de turnos por persona; tamaño máximo del cuerpo |
 | E | Un negocio opera sobre otro | El rol `bot_service` trabaja con el negocio en contexto y RLS lo limita; el bot no arranca con otro rol |
 
 ## 4. Panel del negocio (owner y staff)
@@ -132,10 +132,11 @@ Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de
 - **La clave de la Auth Admin API en el panel del negocio.** Habilita toda esa API de Supabase (incluso generar enlaces
   de acceso). Se acepta para el piloto porque invitar staff es una función central; cada servicio tiene su clave propia,
   revocable por separado (ver [`claves.md`](claves.md)).
-- **Reglas de rate limiting del borde sin confirmar.** Solo la regla de `reservas-api` está comprometida en
-  `docs/deploy.md`; las del login, `/auth/*` y el webhook del bot dependen de cuántas reglas admita el plan Free de
-  Cloudflare, que no está verificado. Si no se pueden crear, quedan los topes de la aplicación (por IP, por email, por
-  chat) y este es un riesgo abierto.
+- **Regla de rate limiting del borde todavía no creada.** `docs/deploy.md` prevé una sola regla combinada (plan Free) que
+  cubre `reservas-api`, `/auth/*` de los paneles y el webhook del bot; se crea el día del deploy. Hasta entonces, y para
+  lo que la regla no cubre (por ejemplo, el resto de la API del panel), quedan los topes de la aplicación (por IP, por
+  email, por chat) y es un riesgo abierto. Es de un solo umbral por IP y 10 segundos de bloqueo: no frena un ataque
+  distribuido.
 - **API autenticada del panel sin tope por IP ni por negocio.** Ver la fila de "Un negocio consume los recursos de todos".
 - **Reintentos en memoria.** Un reinicio a mitad de un reintento puede perder ese reintento; la fila queda visible.
 - **El backup externo lleva los datos de `auth`.** Se acepta porque sin ellos restaurar dejaría a todos sin acceso; el cifrado con age y el bucket privado son el control. El token de R2 y la clave privada de age pasan a ser de máxima criticidad.
