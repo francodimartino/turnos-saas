@@ -43,11 +43,13 @@ $$;
 create function pg_temp.valor(p_negocio text, p_consulta text) returns text language plpgsql as $$
 declare
   v text;
+  -- se sustituye antes de cambiar de rol: dashboard_service no tiene EXECUTE sobre las funciones temporales
+  v_sql text := pg_temp.sustituir(p_consulta);
 begin
   perform pg_temp.contexto(p_negocio);
   set role dashboard_service;
   begin
-    execute pg_temp.sustituir(p_consulta) into v;
+    execute v_sql into v;
   exception when others then
     reset role;
     return 'err ' || sqlstate || ' ' || sqlerrm;
@@ -63,11 +65,12 @@ create function pg_temp.ejecutar(p_negocio text, p_sql text, p_persistir boolean
 language plpgsql as $$
 declare
   v_n bigint;
+  v_sql text := pg_temp.sustituir(p_sql);
 begin
   perform pg_temp.contexto(p_negocio);
   set role dashboard_service;
   begin
-    execute pg_temp.sustituir(p_sql);
+    execute v_sql;
     get diagnostics v_n = row_count;
     if not p_persistir then
       raise exception 'revertir' using errcode = 'ZZ001';
@@ -355,16 +358,17 @@ declare
   v_negocio text;
   v_vista text;
   v_salida text := '';
-begin
-  foreach v_negocio in array array['A', 'B', 'C', 'A'] loop
-    perform pg_temp.contexto(v_negocio);
-    set role dashboard_service;
-    execute pg_temp.sustituir($q$
+  v_sql text := pg_temp.sustituir($q$
       select coalesce((select string_agg(display_name, '+') from public.tenant_users
                         where auth_user_id = '{CTA}'), 'nada')
           || '/' || coalesce((select string_agg(name, '+') from public.professionals), 'nada')
           || '/' || coalesce((select string_agg(name, '+') from public.end_customers), 'nada')
-          || '/' || (select count(*) from public.bookings)$q$) into v_vista;
+          || '/' || (select count(*) from public.bookings)$q$);
+begin
+  foreach v_negocio in array array['A', 'B', 'C', 'A'] loop
+    perform pg_temp.contexto(v_negocio);
+    set role dashboard_service;
+    execute v_sql into v_vista;
     reset role;
     v_salida := v_salida || v_negocio || '=' || v_vista || ';';
   end loop;
