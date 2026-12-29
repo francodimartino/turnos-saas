@@ -38,12 +38,15 @@ from platform_auth import ErrorAuth, VerificadorJWT, extraer_bearer, listar_perm
 from platform_tenancy import tenant_tx
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import http_desde_error_auth, respuesta_error
-from turnos_proteccion_login import LimitadorIntentos, VerificadorTurnstile
+from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
 from turnos_sesion import ServiciosAuth
 from turnos_sesion.contrasenas import cumple_la_politica
 from turnos_sesion.eventos import RECURSO_INVITACION
 from turnos_sesion.respuestas_auth import SiguientePasoOut
 from turnos_sesion.rutas_auth import (
+    ESPERA_MAX_EMAIL_SEG,
+    MULTIPLO_DISTRIBUIDO,
+    RITMO_EMAIL_SEG,
     auditar_con_tokens,
     evento_de_ingreso,
     exigir_turnstile,
@@ -201,6 +204,10 @@ def servicios_auth(
         por_ip=LimitadorIntentos(limites.por_ip, limites.ventana_seg),
         por_email=LimitadorIntentos(limites.por_email, limites.ventana_seg),
         por_ip_refresco=LimitadorIntentos(config.refresco_limite_ip, limites.ventana_seg),
+        por_email_distribuido=LimitadorIntentos(limites.por_email * MULTIPLO_DISTRIBUIDO, limites.ventana_seg),
+        ritmo_email=RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG),
+        por_cuenta_mfa=LimitadorIntentos(limites.por_email, limites.ventana_seg),
+        por_carril=LimitadorIntentos(limites.por_email, limites.ventana_seg),
         nombre_totp=NOMBRE_TOTP,
         codigo_sin_acceso="sin_acceso_dashboard",
         mensaje_sin_acceso=(

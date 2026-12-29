@@ -10,6 +10,8 @@ para no alterar los logs de un pedido. Las reglas:
   pico_pedidos_codigo          `UMBRAL_PEDIDOS_CODIGO` pedidos de código en un negocio
   pico_rechazos_turnstile      `UMBRAL_RECHAZOS_TURNSTILE` captchas rechazados en un negocio (o en la plataforma)
   cambio_permisos_owner        cada vez que se otorga o se revoca el rol de owner
+  rafaga_fallos_login          `UMBRAL_FALLOS_LOGIN` `login_fallido` de una misma cuenta (seudónimo del email o usuario)
+  rafaga_fallos_mfa            `UMBRAL_FALLOS_MFA` `mfa_fallido` de un mismo usuario
   login_admin                  cada ingreso de quien administra la plataforma (un `login_ok` sin negocio)
 
 Los umbrales son generosos a propósito (un negocio chico no los toca) y viven acá, en un solo lugar.
@@ -50,6 +52,8 @@ UMBRAL_PEDIDOS_CODIGO = 60
 UMBRAL_RECHAZOS_TURNSTILE = 30
 UMBRAL_CAMBIOS_DUENO = 1
 UMBRAL_INGRESOS_PLATAFORMA = 1
+UMBRAL_FALLOS_LOGIN = 10
+UMBRAL_FALLOS_MFA = 5
 MAX_CLAVES = 10_000
 
 ACCESOS_DENEGADOS = "accesos_denegados"
@@ -58,6 +62,8 @@ PICO_PEDIDOS_CODIGO = "pico_pedidos_codigo"
 PICO_RECHAZOS_TURNSTILE = "pico_rechazos_turnstile"
 CAMBIO_PERMISOS_DUENO = "cambio_permisos_owner"
 INGRESO_PLATAFORMA = "login_admin"
+RAFAGA_FALLOS_LOGIN = "rafaga_fallos_login"
+RAFAGA_FALLOS_MFA = "rafaga_fallos_mfa"
 
 MOTIVOS_DUENO = frozenset({"owner_otorgado", "owner_revocado"})
 MOTIVO_TURNSTILE_RECHAZADO = "turnstile_invalido"
@@ -128,6 +134,8 @@ class Umbrales:
     rechazos_turnstile: int = UMBRAL_RECHAZOS_TURNSTILE
     cambios_dueno: int = UMBRAL_CAMBIOS_DUENO
     ingresos_plataforma: int = UMBRAL_INGRESOS_PLATAFORMA
+    fallos_login: int = UMBRAL_FALLOS_LOGIN
+    fallos_mfa: int = UMBRAL_FALLOS_MFA
 
     def __post_init__(self) -> None:
         for nombre, valor in vars(self).items():
@@ -225,6 +233,10 @@ class DetectorDeAlertas:
                 contar(PICO_PEDIDOS_CODIGO, u.pedidos_codigo, (tenant,))
             elif tipo == "login_fallido" and motivo == MOTIVO_TURNSTILE_RECHAZADO:
                 contar(PICO_RECHAZOS_TURNSTILE, u.rechazos_turnstile, (tenant,))
+            elif tipo == "login_fallido" and actor:
+                contar(RAFAGA_FALLOS_LOGIN, u.fallos_login, ("login", tenant, actor), quien=actor)
+            elif tipo == "mfa_fallido" and actor:
+                contar(RAFAGA_FALLOS_MFA, u.fallos_mfa, ("mfa", tenant, actor), quien=actor)
             elif tipo == "cambio_permisos" and motivo in MOTIVOS_DUENO:
                 contar(CAMBIO_PERMISOS_DUENO, u.cambios_dueno, (tenant, actor), quien=actor)
             elif tipo == "login_ok" and tenant is None and self.alertar_ingresos_plataforma:
