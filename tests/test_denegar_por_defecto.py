@@ -179,6 +179,8 @@ def test_las_listas_de_publicas_son_las_esperadas():
         ("POST", "/auth/login"),
         ("POST", "/auth/logout"),
         ("POST", "/auth/invitacion/aceptar"),
+        ("POST", "/auth/recuperar"),
+        ("POST", "/auth/recuperar/confirmar"),
     } == PUBLICAS_PANEL
     assert {("GET", "/health"), ("POST", "/auth/login"), ("POST", "/auth/logout")} == PUBLICAS_ADMIN
     assert {("GET", "/health")} == PUBLICAS_BOT

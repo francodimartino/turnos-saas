@@ -3,7 +3,7 @@
 .denunciar {
   margin-top: 2rem;
   padding-top: 1rem;
-  border-top: 1px solid #d9e2ec;
+  border-top: 1px solid var(--ui-linea);
 }
 
 .denunciar-enlace {
@@ -11,14 +11,14 @@
   padding: 0.5rem 0;
   border: 0;
   background: none;
-  color: #0b4f8a;
+  color: var(--ui-acento);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
 }
 
 .denunciar-enlace:focus-visible {
-  outline: 3px solid var(--acento, #0b4f8a);
+  outline: 3px solid var(--acento, var(--ui-acento));
   outline-offset: 2px;
 }
 
@@ -43,10 +43,10 @@
   box-sizing: border-box;
   width: 100%;
   padding: 0.5rem 0.75rem;
-  border: 2px solid #52606d;
-  border-radius: 0.5rem;
-  background: #fff;
-  color: #1f2933;
+  border: 1.5px solid var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+  background: var(--ui-superficie);
+  color: var(--ui-tinta);
   font: inherit;
   font-size: 1rem;
   resize: vertical;
@@ -57,6 +57,6 @@
 }
 
 .campo textarea:focus-visible {
-  outline: 3px solid var(--acento, #0b4f8a);
+  outline: 3px solid var(--acento, var(--ui-acento));
   outline-offset: 2px;
 }

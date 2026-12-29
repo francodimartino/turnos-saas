@@ -45,6 +45,32 @@ export function aceptarInvitacion(tokenHash: string, password: string, turnstile
   });
 }
 
+/** Pide el email de recuperación. El backend responde igual exista o no la cuenta. */
+export function pedirRecuperacion(email: string, turnstileToken?: string): Promise<Esquemas["PedirRecuperacionOut"]> {
+  return solicitar("/auth/recuperar", {
+    metodo: "POST",
+    cuerpo: { email, ...(turnstileToken ? { turnstile_token: turnstileToken } : {}) },
+  });
+}
+
+/** Fija la contraseña con el enlace del email; `codigo` es el TOTP si la cuenta tiene segundo factor. */
+export function fijarContrasena(
+  tokenHash: string,
+  password: string,
+  codigo?: string,
+  turnstileToken?: string,
+): Promise<Esquemas["FijarContrasenaOut"]> {
+  return solicitar("/auth/recuperar/confirmar", {
+    metodo: "POST",
+    cuerpo: {
+      token_hash: tokenHash,
+      password,
+      ...(codigo ? { codigo } : {}),
+      ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+    },
+  });
+}
+
 export function cerrarSesion(): Promise<void> {
   return solicitarSinContenido("/auth/logout", { metodo: "POST" });
 }

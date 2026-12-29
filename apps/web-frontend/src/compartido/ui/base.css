@@ -1,0 +1,88 @@
+/*
+ * Base de todo el sitio: papel, tipografía, foco y movimiento reducido. Los controles sin clase toman la forma del
+ * sistema con `:where()` (especificidad cero): cualquier regla de una pantalla los pisa.
+ */
+
+:root {
+  font-family: var(--ui-fuente);
+  line-height: 1.5;
+  color: var(--ui-tinta);
+  background: var(--ui-fondo);
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+:where(a) {
+  color: var(--ui-acento);
+}
+
+:where(table, input, select, time) {
+  font-variant-numeric: tabular-nums;
+}
+
+:where(button, input, select, textarea) {
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+:where(input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="range"]), select, textarea) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: var(--ui-alto);
+  padding: var(--ui-e2) var(--ui-e3);
+  border: 1.5px solid var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+  background: var(--ui-superficie);
+  color: var(--ui-tinta);
+}
+
+:where([aria-invalid="true"]) {
+  border-color: var(--ui-error);
+}
+
+:where(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--ui-acento);
+}
+
+:where(button) {
+  min-height: var(--ui-alto);
+  padding: var(--ui-e2) var(--ui-e4);
+  border: 1.5px solid var(--ui-linea-fuerte);
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--ui-superficie);
+  color: var(--ui-tinta);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:where(button:disabled) {
+  border-color: var(--ui-relleno);
+  background: var(--ui-relleno);
+  color: #6b6157;
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ui-acento);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
