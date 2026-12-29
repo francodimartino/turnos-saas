@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { diaCorto, diasEntre, fechaEnZona, fechaLarga, horaEnZona, instanteDe, mesCorto, numeroDeDia, sumarDias } from "./fechas";
 import type { EstadoDeHorarios, Horario, MasFechas } from "./tipos";
+import { Boton } from "../ui/Boton";
 import "./horarios.css";
 
 interface Props {
@@ -38,9 +39,7 @@ export function SelectorDeHorarios({ estado, zonaHoraria, elegido, onElegir, onR
     return (
       <div className="horarios-error">
         <p role="alert">{estado.mensaje}</p>
-        <button type="button" className="boton" onClick={onReintentar}>
-          Reintentar
-        </button>
+        <Boton onClick={onReintentar}>Reintentar</Boton>
       </div>
     );
   }
@@ -152,9 +151,9 @@ function Calendario({
             <div className="horarios-vacio">
               <p>No hay horarios libres ese día.</p>
               {siguienteConHorarios !== null && (
-                <button type="button" className="boton boton-secundario" onClick={() => setFechaElegida(siguienteConHorarios)}>
+                <Boton variante="secundario" onClick={() => setFechaElegida(siguienteConHorarios)}>
                   Ver el {fechaLarga(siguienteConHorarios)}
-                </button>
+                </Boton>
               )}
             </div>
           ) : (
@@ -194,9 +193,8 @@ function VerMasFechas({ masFechas, hoy, onVerMas }: { masFechas: MasFechas | und
   }
   return (
     <div className="mas-fechas">
-      <button
-        type="button"
-        className="boton boton-secundario"
+      <Boton
+        variante="secundario"
         aria-disabled={masFechas.cargando}
         onClick={() => {
           if (masFechas.cargando) return;
@@ -205,7 +203,7 @@ function VerMasFechas({ masFechas, hoy, onVerMas }: { masFechas: MasFechas | und
         }}
       >
         Ver más fechas
-      </button>
+      </Boton>
       {masFechas.cargando && <p role="status">Buscando más fechas…</p>}
       {masFechas.error !== null && <p role="alert">{masFechas.error}</p>}
     </div>
@@ -257,9 +255,9 @@ function Aviso({ texto, onReintentar }: { texto: string; onReintentar: () => voi
   return (
     <div className="aviso aviso-horarios" role="alert">
       <p>{texto}</p>
-      <button type="button" className="boton boton-secundario" onClick={onReintentar}>
+      <Boton variante="secundario" onClick={onReintentar}>
         Reintentar
-      </button>
+      </Boton>
     </div>
   );
 }

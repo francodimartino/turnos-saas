@@ -1,7 +1,7 @@
 /*
- * Selector de día y hora. Los colores del negocio llegan como variables (--principal, --texto-principal, --acento);
- * si no hay, se usan los de la marca. El borde de lo no elegido es gris oscuro (más de 3:1 contra el fondo) y lo elegido
- * se distingue por relleno, borde de acento y tilde, no solo por el color.
+ * Selector de día y hora. Los colores del negocio llegan como variables del sistema de diseño (--ui-*). El borde de lo
+ * no elegido es gris oscuro (más de 3:1 contra el fondo); lo elegido se distingue por relleno y borde más grueso, no
+ * solo por el color.
  */
 
 .horarios,
@@ -25,15 +25,17 @@
 .subtitulo {
   margin: 0 0 0.5rem;
   padding: 0;
-  font-size: 1.05rem;
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
   font-weight: 700;
 }
 
 .franja {
   padding: 0;
   margin-bottom: 0.4rem;
-  font-weight: 600;
-  color: var(--ui-tinta);
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--ui-tinta-2);
 }
 
 .tira-de-dias {
@@ -75,22 +77,22 @@
   align-items: center;
   justify-content: center;
   border: 1.5px solid var(--ui-borde-control);
-  border-radius: var(--ui-radio);
   background: var(--ui-superficie);
   color: var(--ui-tinta);
+  font-variant-numeric: tabular-nums;
 }
 
 .dia-caja {
   flex-direction: column;
   width: 4rem;
-  min-height: 5rem;
+  min-height: 4.75rem;
+  border-radius: 1rem;
   line-height: 1.2;
 }
 
 .dia-semana,
 .dia-mes {
   font-size: 0.85rem;
-  text-transform: capitalize;
 }
 
 .dia-numero {
@@ -115,29 +117,41 @@
 }
 
 .hora-caja {
-  min-height: 2.75rem;
-  font-size: 1.05rem;
-  font-variant-numeric: tabular-nums;
+  min-height: 3rem;
+  border-radius: var(--ui-radio-pastilla);
+  font-size: 1.0625rem;
+  font-weight: 700;
 }
 
-.dia input:checked + .dia-caja,
+.dia input:checked + .dia-caja {
+  background: var(--ui-boton);
+  border-color: var(--ui-borde-boton);
+  color: var(--ui-sobre-boton);
+}
+
 .hora input:checked + .hora-caja {
-  background: var(--principal, var(--ui-boton));
-  border-color: var(--acento, var(--ui-acento));
-  color: var(--texto-principal, var(--ui-sobre-boton));
-  font-weight: 700;
-  box-shadow: inset 0 0 0 1px var(--acento, var(--ui-acento));
+  background: var(--ui-tinte-fuerte);
+  border-color: var(--ui-acento);
+  box-shadow: inset 0 0 0 1px var(--ui-acento);
 }
 
 .dia input:focus-visible + .dia-caja,
 .hora input:focus-visible + .hora-caja {
-  outline: 3px solid var(--acento, var(--ui-acento));
+  outline: 3px solid var(--ui-acento);
   outline-offset: 3px;
 }
 
 .horarios-vacio p,
 .horarios-error p {
   margin: 0 0 0.75rem;
+}
+
+/* Dos clases: le gana al aviso común del sitio. */
+.aviso.aviso-horarios {
+  border-color: var(--ui-alerta);
+  border-radius: var(--ui-radio);
+  background: var(--ui-alerta-fondo);
+  color: var(--ui-alerta);
 }
 
 .aviso-horarios p {
@@ -160,7 +174,8 @@
 .esqueleto-dias .esqueleto {
   flex: none;
   width: 4rem;
-  height: 5rem;
+  height: 4.75rem;
+  border-radius: 1rem;
 }
 
 .esqueleto-horas {
@@ -170,7 +185,8 @@
 }
 
 .esqueleto-horas .esqueleto {
-  height: 2.75rem;
+  height: 3rem;
+  border-radius: var(--ui-radio-pastilla);
 }
 
 .mas-fechas {
@@ -184,7 +200,16 @@
   margin: 0;
 }
 
+.mas-fechas .ui-boton {
+  padding-inline: var(--ui-e2);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-acento);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .mas-fechas button[aria-disabled="true"] {
-  opacity: 0.6;
+  text-decoration: none;
   cursor: progress;
 }
