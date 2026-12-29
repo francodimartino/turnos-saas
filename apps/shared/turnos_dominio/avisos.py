@@ -32,7 +32,8 @@ Funciones (todas reciben la conexión de la transacción, con contexto de tenant
   (`bot`, `web` o `panel`; por defecto `web`) registra de dónde vino la acción: con `bot` el aviso no se repite por
   Telegram si la ficha tiene un email verificado, y sin otro canal se envía igual. `turnos` encola el aviso agrupado
   de cancelación. Es lo que llaman hoy el bot (confirmación, reserva pendiente, cancelación y movimiento del
-  cliente) y el dashboard (aprobar, rechazar, cancelar, mover y resolver un cambio de horario).
+  cliente), el dashboard (aprobar, rechazar, cancelar, mover y resolver un cambio de horario) y la web de reservas
+  (reservar, cancelar y mover un turno propio, con `origen="web"`).
 - `encolar_aviso_negocio(conn, *, plantilla, booking_id, inicio)`: un aviso al negocio (reserva, cancelación,
   movimiento o pedido de aprobación; `turnos_negocio.plantillas_negocio()`), sin canal, destinatario ni ficha. El
   tenant sale del contexto de la conexión. Primer intento inmediato. La llama el bot al cancelar o mover un turno; el
@@ -42,7 +43,7 @@ Funciones (todas reciben la conexión de la transacción, con contexto de tenant
   cambio; el servicio enviador la procesa leyendo el estado del turno en ese momento. El bot y el dashboard
   sincronizan el calendario ellos mismos, después del COMMIT, y no la usan.
 - `encolar_avisos_liberados(conn, liberados, origen=)`: el aviso de vencimiento de cada pending
-  vencido liberado al reservar (bot y dashboard), por `encolar_aviso_segun_canales`, con el
+  vencido liberado al reservar (bot, dashboard y web de reservas), por `encolar_aviso_segun_canales`, con el
   `origen` de la acción; con `pedido_de_envio` se arma el envío inmediato posterior al COMMIT de los que cumplen la
   regla.
 

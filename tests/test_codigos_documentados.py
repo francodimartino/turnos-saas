@@ -223,3 +223,38 @@ def test_las_tablas_de_errores_se_leen_y_un_codigo_inventado_se_detecta():
     assert [n for n in nombres if not _existe_como_literal(n)] == ["codigo_de_tabla_inventado"]
     assert "parametros_invalidos" in _codigos_citados()
     assert "apps/web-backend/README.md" in _codigos_citados()["parametros_invalidos"]
+
+
+# Qué servicio es cada carpeta, con las palabras con que lo nombran ARCHITECTURE.md y el docstring de `avisos.py`.
+SERVICIOS_QUE_ENCOLAN = {
+    "apps/bot/": "bot",
+    "apps/dashboard-backend/": "dashboard",
+    "apps/web-backend/": "web de reservas",
+}
+
+
+def _servicios_que_llaman(funcion: str) -> set[str]:
+    """Los servicios cuyo código de producción hace `await funcion(...)` (se deriva del código, no de una lista)."""
+    patron = re.compile(rf"await\s+{funcion}\(")
+    servicios = set()
+    for ruta in _versionados():
+        if not (_es_codigo_de_produccion(ruta) and ruta.endswith(".py")):
+            continue
+        for carpeta, nombre in SERVICIOS_QUE_ENCOLAN.items():
+            if ruta.startswith(carpeta) and patron.search((RAIZ / ruta).read_text(encoding="utf-8")):
+                servicios.add(nombre)
+    return servicios
+
+
+def test_la_documentacion_nombra_a_todos_los_que_encolan_avisos():
+    """Quien llama a `encolar_aviso_segun_canales` o `encolar_avisos_liberados` está nombrado en los documentos."""
+    arquitectura = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    inicio = arquitectura.index("Quién llama hoy a las funciones de `turnos_dominio.avisos`")
+    parrafo = arquitectura[inicio : inicio + 3000].lower()
+    docstring = (RAIZ / "apps/shared/turnos_dominio/avisos.py").read_text(encoding="utf-8").lower()
+    for funcion in ("encolar_aviso_segun_canales", "encolar_avisos_liberados"):
+        llamadores = _servicios_que_llaman(funcion)
+        assert {"bot", "dashboard", "web de reservas"} <= llamadores, (funcion, llamadores)
+        for servicio in llamadores:
+            assert servicio in parrafo, (funcion, servicio, "ARCHITECTURE.md")
+            assert servicio in docstring, (funcion, servicio, "avisos.py")
