@@ -125,8 +125,8 @@ describe("Turnstile en el login", () => {
 
 describe("Turnstile en aceptar invitación", () => {
   async function completar(usuario: ReturnType<typeof userEvent.setup>) {
-    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "Clave-larga-12");
-    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "Clave-larga-12");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una clave larga de prueba");
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "una clave larga de prueba");
   }
 
   it("sin site key no hay widget ni se manda turnstile_token", async () => {
@@ -139,7 +139,7 @@ describe("Turnstile en aceptar invitación", () => {
     await waitFor(() => expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(1));
     expect(backend.llamadas.find((l) => l.clave === "POST /auth/invitacion/aceptar")?.cuerpo).toEqual({
       token_hash: "abc",
-      password: "Clave-larga-12",
+      password: "una clave larga de prueba",
     });
   });
 
@@ -166,7 +166,7 @@ describe("Turnstile en aceptar invitación", () => {
     await waitFor(() => expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(1));
     expect(backend.llamadas.find((l) => l.clave === "POST /auth/invitacion/aceptar")?.cuerpo).toEqual({
       token_hash: "abc",
-      password: "Clave-larga-12",
+      password: "una clave larga de prueba",
       turnstile_token: "tok-9",
     });
   });
@@ -224,8 +224,8 @@ describe("Espera indicada por Retry-After ante un 429", () => {
       ],
     });
     montar("/invitacion?token_hash=abc");
-    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "Clave-larga-12");
-    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "Clave-larga-12");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una clave larga de prueba");
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "una clave larga de prueba");
     await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Probá de nuevo en 1 segundo.");
   });

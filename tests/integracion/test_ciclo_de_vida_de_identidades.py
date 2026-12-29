@@ -566,10 +566,10 @@ async def test_agregar_un_segundo_totp_solo_se_acepta_con_aal2_y_no_se_mezcla_co
     sb_b.responder("GET", "/auth/v1/user", 200, {"id": FACTOR, "factors": []})
     sb_b.responder("POST", "/auth/v1/factors", 200, RESPUESTA_FACTOR)
 
-    def _cab_owner(quien, tenant, aal):
+    def _cab_owner(quien, tenant, aal, totp_hace=None):
         return {
             "Cookie": "__Host-dash_acceso="
-            + token(user_id=escenario["auth"][quien], tenant_id=tenant, is_owner=True, aal=aal),
+            + token(user_id=escenario["auth"][quien], tenant_id=tenant, is_owner=True, aal=aal, totp_hace=totp_hace),
             "Origin": ORIGEN,
         }
 
@@ -591,8 +591,13 @@ async def test_agregar_un_segundo_totp_solo_se_acepta_con_aal2_y_no_se_mezcla_co
         r = await ca.post("/auth/mfa/enrolar", headers=_cab_owner("owner", escenario["a"], "aal1"))
         assert r.status_code == 403
 
-        # aal2 (pasó por el primer factor): se acepta el segundo
-        r = await ca.post("/auth/mfa/enrolar", headers=_cab_owner("owner", escenario["a"], "aal2"))
+        # aal2 con un código TOTP viejo: pide reautenticar y no da de alta nada
+        r = await ca.post("/auth/mfa/enrolar", headers=_cab_owner("owner", escenario["a"], "aal2", totp_hace=3600))
+        assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "reautenticacion_requerida")
+        assert ("POST", "/auth/v1/factors") not in _metodos(sb_a)
+
+        # aal2 con un código TOTP reciente (pasó por el primer factor): se acepta el segundo
+        r = await ca.post("/auth/mfa/enrolar", headers=_cab_owner("owner", escenario["a"], "aal2", totp_hace=10))
         assert r.status_code == 200, r.text
         assert r.json()["factor_id"] == FACTOR
         assert ("POST", "/auth/v1/factors") in _metodos(sb_a)

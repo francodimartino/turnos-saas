@@ -37,17 +37,19 @@ con nombre null). Las respuestas de alta y reenvío no los repiten, y ninguno va
 """
 
 import datetime
+import logging
 import uuid
 from collections.abc import Callable
 from typing import Annotated, Any
 
 import platform_admin as pa
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from platform_admin import ClienteAuthAdmin
 from platform_auth import SesionAdmin
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_dominio.settings_tenant import SettingInvalido, validar_ajustes_del_alta
 from turnos_http import error_http
+from turnos_sesion import avisos
 
 from admin_backend.dependencias import cliente_auth_admin_de, pool_admin, sesion_admin, totp_reciente
 from admin_backend.esquemas_salida import (
@@ -115,6 +117,8 @@ class FacturacionIn(BaseModel):
     paid_until: datetime.date | None = None
     billing_notes: str | None = None
 
+
+_log = logging.getLogger("admin_backend.panel")
 
 router = APIRouter(tags=["panel"], dependencies=[Depends(sesion_admin)])
 
@@ -216,6 +220,7 @@ async def cambiar_slug(tenant_id: uuid.UUID, datos: CambioSlugIn, admin: Admin, 
     "/tenants/{tenant_id}/owner/reset-totp", response_model=ResetTotpOut, dependencies=[Depends(totp_reciente)]
 )
 async def reset_totp_owner(
+    request: Request,
     tenant_id: uuid.UUID,
     admin: Admin,
     obtener_pool: Pool,
@@ -224,20 +229,48 @@ async def reset_totp_owner(
 ) -> ResetTotpOut:
     # Sin cuerpo es lo mismo que sin motivo: `motivo_invalido` (422), no un error genérico de validación.
     datos = datos or ResetTotpIn()
-    res = await pa.resetear_totp_owner(
-        obtener_pool(),
-        cliente_auth_admin,
-        tenant_id,
-        datos.motivo,
-        usuario_id=datos.usuario_id,
-        actor_id=admin.user_id,
-    )
+    try:
+        res = await pa.resetear_totp_owner(
+            obtener_pool(),
+            cliente_auth_admin,
+            tenant_id,
+            datos.motivo,
+            usuario_id=datos.usuario_id,
+            actor_id=admin.user_id,
+        )
+    except Exception as e:
+        # El reset falló a medias (también al registrar el resultado) pero ya se borró algún factor: el owner tiene que
+        # enterarse igual.
+        if getattr(e, "factores_borrados", 0) > 0:
+            await _avisar_baja_de_factor(request, cliente_auth_admin, getattr(e, "auth_user_id", None))
+        raise
+    await _avisar_baja_de_factor(request, cliente_auth_admin, res.auth_user_id)
     return ResetTotpOut(
         tenant_id=str(res.tenant_id),
         usuario_id=str(res.usuario_id),
         factores_eliminados=res.factores_eliminados,
         sesiones_cerradas=res.sesiones_cerradas,
     )
+
+
+async def _avisar_baja_de_factor(request: Request, cliente_auth_admin: Any, auth_user_id: uuid.UUID | None) -> None:
+    """Avisa por email al owner de que se le quitó su factor. De mejor esfuerzo: el reset ya está hecho y auditado."""
+    correo = getattr(request.app.state, "cliente_email", None)
+    buscar = getattr(cliente_auth_admin, "email_de_usuario", None)
+    if correo is None:
+        _log.warning("aviso_baja_factor_omitido_sin_cliente_de_email")
+        return
+    if auth_user_id is None or buscar is None:
+        return
+    try:
+        destino = await buscar(auth_user_id)
+    except Exception as e:  # noqa: BLE001 - el aviso nunca debe romper un reset ya hecho
+        _log.warning("aviso_baja_factor_sin_direccion", extra={"error_tipo": type(e).__name__})
+        return
+    if destino is None:
+        _log.warning("aviso_baja_factor_omitido_sin_direccion")
+        return
+    await avisos.enviar_aviso(correo, destino, avisos.FACTOR_ELIMINADO)
 
 
 @router.get("/tenants/{tenant_id}/facturacion")

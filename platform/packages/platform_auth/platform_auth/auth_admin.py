@@ -186,6 +186,21 @@ class SupabaseAuthAdmin:
             raise EmailEnUso()
         raise ErrorCambioEmail(f"La Auth Admin API rechazó el cambio de email ({r.status_code})")
 
+    async def email_de_usuario(self, auth_user_id: uuid.UUID) -> str | None:
+        """El email de acceso de la cuenta, o `None` si no se puede saber (no existe, la API falla o la respuesta no
+        sirve). Es para avisarle a la persona de un cambio: nunca lanza."""
+        if not isinstance(auth_user_id, uuid.UUID):
+            raise ValueError("auth_user_id debe ser un UUID")
+        try:
+            r = await self._enviar("GET", f"/auth/v1/admin/users/{auth_user_id}")
+            if r.status_code != 200:
+                return None
+            cuerpo = r.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        email = cuerpo.get("email") if isinstance(cuerpo, dict) else None
+        return email if isinstance(email, str) and "@" in email else None
+
     async def listar_factores_totp(self, auth_user_id: uuid.UUID) -> list[str]:
         """Ids de los factores TOTP del usuario (verificados o no). Lista vacía si no tiene o la cuenta no existe.
 

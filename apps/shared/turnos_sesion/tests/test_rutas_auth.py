@@ -5,7 +5,7 @@ import uuid
 import pytest
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
-from platform_auth import ClavesNoDisponibles, IdentidadJWT
+from platform_auth import ClavesNoDisponibles, IdentidadJWT, NoAutenticado
 from turnos_http import respuesta_error
 from turnos_proteccion_login import ConfigIp, LimitadorIntentos, VerificadorTurnstile
 from turnos_supabase_proxy import CredencialesInvalidas, ErrorSupabaseAuth, TokensSesion
@@ -19,7 +19,9 @@ TOKENS = TokensSesion(access_token="acc-123", refresh_token="ref-456", expires_i
 class _Cliente:
     def __init__(self):
         self.cerradas: list[str] = []
+        self.refrescados: list[str] = []
         self.falla = False
+        self.logout_falla = False
 
     async def login_password(self, email, password):
         if self.falla:
@@ -28,6 +30,11 @@ class _Cliente:
 
     async def cerrar_sesion(self, acceso):
         self.cerradas.append(acceso)
+        return not self.logout_falla
+
+    async def refrescar(self, refresco):
+        self.refrescados.append(refresco)
+        return TokensSesion(access_token="acc-nuevo", refresh_token="ref-nuevo", expires_in=3600)
 
 
 class _Verificador:
@@ -37,6 +44,9 @@ class _Verificador:
         if self.jwks_caido:
             raise ClavesNoDisponibles()
         return IdentidadJWT(user_id=USUARIO, tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2")
+
+    def revocar(self, identidad):
+        pass
 
 
 def _app(limite_ip=100, limite_email=100, exige_mfa=True):
@@ -86,7 +96,7 @@ async def test_login_pone_cookies_fuera_del_body_y_audita():
         r = await c.post("/auth/login", json={"email": "a@b.com", "password": "x"})
     assert r.status_code == 200
     assert r.json() == {"siguiente_paso": "enrolar_mfa", "expira_en": 3600}
-    assert "acc-123" not in r.text and "t_acceso" in r.headers["set-cookie"]
+    assert "acc-123" not in r.text and "__Host-t_acceso" in r.headers["set-cookie"]
     assert auditoria == [("auth_login_succeeded", USUARIO, {"siguiente_paso": "enrolar_mfa"})]
 
 
@@ -132,6 +142,33 @@ async def test_logout_cierra_la_sesion_aunque_el_jwks_no_este_disponible_y_omite
     assert r.status_code == 204 and cliente.cerradas == ["abc"] and auditoria == []
 
 
+async def test_logout_con_el_jwks_caido_tambien_revoca_el_refresh():
+    app, cliente, verificador, _ = _app()
+    verificador.jwks_caido = True
+    async with _http(app) as c:
+        r = await c.post("/auth/logout", headers={"cookie": "__Host-t_acceso=abc; __Host-t_refresco=ref-viejo"})
+    assert r.status_code == 204
+    # No se pudo verificar el access: no se sabe si servía, así que el refresh se canjea y se cierra igual.
+    assert cliente.cerradas == ["abc", "acc-nuevo"] and cliente.refrescados == ["ref-viejo"]
+
+
+async def test_logout_con_un_access_valido_no_canjea_el_refresh():
+    app, cliente, _, _ = _app()
+    async with _http(app) as c:
+        await c.post("/auth/logout", headers={"cookie": "__Host-t_acceso=abc; __Host-t_refresco=ref-viejo"})
+    assert cliente.cerradas == ["abc"] and cliente.refrescados == []
+
+
+async def test_si_supabase_no_pudo_cerrar_con_el_access_el_logout_prueba_con_el_refresh():
+    app, cliente, _, _ = _app()
+    cliente.logout_falla = True
+    async with _http(app) as c:
+        r = await c.post("/auth/logout", headers={"cookie": "__Host-t_acceso=abc; __Host-t_refresco=ref-viejo"})
+    # El POST /logout falló (500, 429 o red): el refresh puede seguir vivo, así que se canjea y se cierra con él.
+    assert r.status_code == 204
+    assert cliente.cerradas == ["abc", "acc-nuevo"] and cliente.refrescados == ["ref-viejo"]
+
+
 async def test_sesion_delega_en_el_cuerpo_del_backend():
     app, *_ = _app()
     async with _http(app) as c:
@@ -148,3 +185,24 @@ def test_no_importa_codigo_de_las_apps():
         n.module.split(".")[0] for n in ast.walk(ast.parse(fuente)) if isinstance(n, ast.ImportFrom) and n.module
     }
     assert not nombres & {"turnos_bot", "dashboard_backend", "admin_backend"}
+
+
+async def test_al_vencer_anota_la_sesion_como_revocada_y_la_cierra():
+    from turnos_sesion import cerrar_al_vencer
+
+    revocadas: list[object] = []
+
+    class _V:
+        def verificar(self, token):
+            if token == "vencido":
+                raise NoAutenticado("vencido")
+            return f"identidad-de-{token}"
+
+        def revocar(self, identidad):
+            revocadas.append(identidad)
+
+    cliente = _Cliente()
+    al_vencer = cerrar_al_vencer(cliente, _V())
+    await al_vencer("vigente")
+    await al_vencer("vencido")  # no se puede verificar: se cierra igual, sin anotar nada
+    assert revocadas == ["identidad-de-vigente"] and cliente.cerradas == ["vigente", "vencido"]
