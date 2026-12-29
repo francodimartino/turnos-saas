@@ -31,19 +31,19 @@
   display: grid;
   gap: 0.15rem;
   padding: 0.75rem 1rem;
-  border: 1px solid #d9e2ec;
+  border: 1px solid var(--ui-linea);
   border-radius: 0.75rem;
-  background: #fff;
+  background: var(--ui-superficie);
   overflow-wrap: anywhere;
 }
 
 .datos-propios strong {
-  color: #3e4c59;
+  color: var(--ui-tinta-2);
   font-size: 0.95rem;
 }
 
 .datos-canal-estado {
-  color: #3e4c59;
+  color: var(--ui-tinta-2);
   font-size: 0.95rem;
 }
 
@@ -56,8 +56,8 @@
   gap: 0.75rem;
   padding: 1rem;
   border: 2px solid #9b1c1c;
-  border-radius: 1rem;
-  background: #fff;
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
 }
 
 .borrar-datos h3:focus {

@@ -4,6 +4,9 @@ import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import { urlApi } from "./api/entorno";
 import { iniciarSentry } from "./observabilidad/sentry";
+import "./compartido/ui/tokens.css";
+import "./compartido/ui/base.css";
+import "./compartido/ui/componentes.css";
 import "./estilos.css";
 
 iniciarSentry(import.meta.env.VITE_SENTRY_DSN);
