@@ -14,13 +14,12 @@
 --
 -- 1) guardar_evento_calendar(p_outbox_id, p_reclamo, p_evento_id, p_evento_previo)
 -- 2) registrar_fallo_calendar(p_outbox_id, p_reclamo, p_motivo, p_evento_id, p_inferir_evento)
--- 3) calendar_reclamo_vigente(p_outbox_id, p_reclamo): `vigente` es `true` si la fila sigue `pending` con ese `attempts`
---    (y trae el turno como `leer_turno_calendar`, aunque la fila ya esté cerrada).
+-- 3) calendar_reclamo_vigente(p_outbox_id, p_reclamo): `vigente` es `true` si la fila sigue `pending` con ese `attempts`,
+--    y trae el turno como `leer_turno_calendar` aunque la fila ya esté cerrada. Es la señal explícita con la que el
+--    enviador distingue "perdí el reclamo" de "el turno cambió de id" cuando `guardar_evento_calendar` devuelve `false`
+--    (no lo infiere del estado del turno) y le da el turno vigente para dejar el evento como corresponde.
 -- 4) registrar_sobrante_calendar(p_outbox_id, p_evento_id, p_motivo): deja el `calendar_scrub_failed` de un evento que
 --    quien perdió el reclamo no pudo retirar.
---    Es la señal
---    explícita con la que el enviador distingue "perdí el reclamo" de "el turno cambió de id" cuando `guardar_evento_calendar`
---    devuelve `false`: no lo infiere del estado del turno.
 --
 -- Orden de despliegue: las firmas viejas de las dos funciones se borran en esta misma migración y no se conservan. El
 -- enviador anterior falla al guardar o registrar entre la migración y su redeploy; se acepta porque es un único

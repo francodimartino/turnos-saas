@@ -134,7 +134,8 @@ class Mundo:
         self.fallos_calendario = []  # (tenant del contexto, id de la fila, motivo, id del evento) de cada fallo
         self.falla_guardar_evento = None
         self.falla_reclamo_vigente = None
-        self.sobrantes = []  # (tenant, id de la fila, id del evento, motivo) de cada `registrar_sobrante_calendar`
+        self.cambios_al_estado = []  # cambian el turno tras la próxima lectura del reclamo
+        self.sobrantes = []  # (tenant, fila, evento, motivo) de cada `registrar_sobrante_calendar`
         self.antes_de_guardar = []  # corutinas (una por guardado) que corren justo antes de que la base responda
         self.falla_registrar_fallo = None  # `registrar_fallo_calendar` falla: la fila no se cierra
         self.demora_registrar_fallo = 0.0
@@ -201,6 +202,10 @@ class Conexion(TransaccionPorExecute):
             id_, reclamo = args
             vigente = id_ not in self.m.filas_cerradas and self.m.reclamo_de_fila.get(id_, reclamo) == reclamo
             turno = self.m.turnos.get(self.m.turno_de_fila.get(id_))  # el turno se lee aunque la fila esté cerrada
+            leida = dict(turno) if turno is not None else None
+            if self.m.cambios_al_estado:
+                self.m.cambios_al_estado.pop(0)(self.m)  # cambian el turno después de esta lectura
+            turno = leida
             if turno is None:
                 vacio = {k: None for k in ("booking_id", "estado", "profesional_id", "evento_id", "inicio", "fin")}
                 return [

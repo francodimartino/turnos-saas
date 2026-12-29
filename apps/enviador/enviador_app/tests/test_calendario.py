@@ -1134,6 +1134,78 @@ async def test_si_no_se_puede_reconciliar_el_evento_queda_registrado_para_la_lim
     assert m.sobrantes == [(str(TENANT), f["id"], id_evento_de_turno(t["booking_id"]), "reclamo_perdido")]
 
 
+async def test_si_se_desconecta_calendar_durante_la_reconciliacion_el_evento_queda_registrado():
+    f, m, t, g, proc = _escenario(intentos=1)
+
+    async def cancelan_otra_instancia_reclama_y_desconectan():
+        t["estado"] = "cancelled"
+        m.reclamo_de_fila[f["id"]] = 2
+        m.calendario_conectado.clear()  # la reconciliación ya no encuentra la conexión
+
+    m.antes_de_guardar.append(cancelan_otra_instancia_reclama_y_desconectan)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and m.cierres == []
+    assert m.sobrantes == [(str(TENANT), f["id"], id_evento_de_turno(t["booking_id"]), "reclamo_perdido")]
+
+
+async def test_si_no_se_puede_comprobar_el_reclamo_con_la_fila_cerrada_el_evento_creado_queda_registrado():
+    f, m, t, g, proc = _escenario(intentos=1)
+
+    async def cancelan_la_nueva_duena_cierra_y_la_base_deja_de_responder():
+        t["estado"] = "cancelled"
+        m.reclamo_de_fila[f["id"]] = 2
+        m.filas_cerradas.add(f["id"])
+        m.falla_reclamo_vigente = RuntimeError("base caída")
+
+    m.antes_de_guardar.append(cancelan_la_nueva_duena_cierra_y_la_base_deja_de_responder)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and "DELETE" not in g.metodos()
+    assert m.sobrantes == [(str(TENANT), f["id"], id_evento_de_turno(t["booking_id"]), "reclamo_perdido")]
+
+
+async def test_con_el_turno_confirmado_y_otro_id_ya_guardado_se_retira_el_evento_duplicado_que_creo_la_vencida():
+    f, m, t, g, proc = _escenario(intentos=1)
+    g.eventos["id-de-la-nueva-duena"] = {"summary": "Corte de pelo"}
+
+    async def la_nueva_duena_guardo_otro_id():
+        t["evento_id"] = "id-de-la-nueva-duena"
+        m.reclamo_de_fila[f["id"]] = 2
+
+    m.antes_de_guardar.append(la_nueva_duena_guardo_otro_id)
+    await _procesar(proc, f)
+    assert id_evento_de_turno(t["booking_id"]) not in g.eventos and "id-de-la-nueva-duena" in g.eventos
+
+
+async def test_si_el_turno_se_cancela_mientras_se_reconcilia_se_vuelve_a_reconciliar():
+    f, m, t, g, proc = _escenario(intentos=1)
+
+    async def otra_instancia_reclama():
+        m.reclamo_de_fila[f["id"]] = 2
+
+    def cancelan(mundo):
+        t["estado"] = "cancelled"  # el bot cancela mientras la vencida reescribe el evento: no encola nada
+
+    m.antes_de_guardar.append(otra_instancia_reclama)
+    m.cambios_al_estado = [cancelan]
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and g.eventos == {} and m.sobrantes == []
+
+
+async def test_si_el_turno_no_deja_de_cambiar_durante_la_reconciliacion_el_evento_queda_registrado():
+    f, m, t, g, proc = _escenario(intentos=1)
+
+    async def otra_instancia_reclama():
+        m.reclamo_de_fila[f["id"]] = 2
+
+    def mueve(mundo):
+        t["inicio"] = t["inicio"] + timedelta(minutes=1)
+
+    m.antes_de_guardar.append(otra_instancia_reclama)
+    m.cambios_al_estado = [mueve] * 10
+    await _procesar(proc, f)
+    assert len(m.sobrantes) == 1
+
+
 async def test_una_instancia_vencida_con_un_fallo_transitorio_no_reprograma_la_fila_de_otra():
     f, m, t, g, proc = _escenario(intentos=1)
     g.errores = [503]
