@@ -1,0 +1,255 @@
+/* Estilos del Inicio, todos bajo `.inicio`. Colores, radios y sombras salen de `compartido/ui/tokens.css`. */
+
+.inicio {
+  max-width: 62rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.inicio-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--ui-e4);
+}
+
+.inicio h1 {
+  margin: 0;
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+  letter-spacing: 0;
+}
+
+.inicio p {
+  margin: 0;
+}
+
+.inicio .inicio-titulo {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.inicio-fecha {
+  color: var(--ui-tinta-2);
+}
+
+.inicio-fecha::first-letter {
+  text-transform: uppercase;
+}
+
+.inicio a.ui-boton {
+  text-decoration: none;
+}
+
+.inicio .inicio-aviso {
+  margin-top: var(--ui-e4);
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--ui-exito-fondo);
+  color: var(--ui-exito);
+}
+
+.inicio .inicio-aviso[role="alert"] {
+  background: var(--ui-error-fondo);
+  color: var(--ui-error);
+}
+
+.inicio > .ui-estado {
+  margin-top: var(--ui-e6);
+}
+
+.inicio-conteos {
+  display: grid;
+  gap: var(--ui-e2);
+  margin: var(--ui-e3) 0 var(--ui-e6);
+}
+
+.inicio-conteos ul,
+.inicio-pendientes,
+.inicio-linea {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inicio-conteos ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+}
+
+.inicio-grilla {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  align-items: start;
+  gap: var(--ui-e5);
+}
+
+/* En el celular lo pendiente va primero (orden del documento); en la computadora, al medio de la hoja. */
+.marco .inicio .inicio-bloque {
+  position: relative;
+  min-width: 0;
+  padding: var(--ui-e5);
+}
+
+.inicio-resolver {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.marco .inicio .inicio-proximos {
+  grid-column: 1;
+  grid-row: 1;
+  border-color: transparent;
+  background: var(--ui-fondo);
+  box-shadow: none;
+}
+
+.inicio-contador,
+.inicio-ver {
+  position: absolute;
+  top: var(--ui-e5);
+  right: var(--ui-e5);
+}
+
+.inicio-ver,
+.inicio-pie a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+  font-weight: 700;
+}
+
+.inicio-ver {
+  top: var(--ui-e2);
+}
+
+.inicio-pendientes {
+  display: grid;
+  gap: var(--ui-e3);
+}
+
+.inicio-pendiente {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--ui-e1) var(--ui-e2);
+  padding: var(--ui-e3);
+  border: 1.5px solid var(--ui-linea);
+  border-radius: var(--ui-radio);
+}
+
+.inicio-pendiente[data-urgente="true"] {
+  border-color: var(--ui-alerta);
+}
+
+.inicio .inicio-tipo {
+  color: var(--ui-tinta-2);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.inicio .inicio-pendiente > .inicio-datos,
+.inicio-pendiente > .acciones {
+  grid-column: 1 / -1;
+}
+
+.inicio-datos {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.inicio-datos > span:not(.ui-pastilla) {
+  color: var(--ui-tinta-2);
+  font-size: 0.9375rem;
+}
+
+/* Las acciones son las de la pantalla Turnos: acá la primera es la principal. */
+.inicio .acciones {
+  margin: var(--ui-e2) 0 0;
+}
+
+.inicio .acciones .acciones-cambio {
+  margin: 0;
+}
+
+.inicio .inicio-pendiente:not([data-vencido="true"]) .acciones button:first-of-type {
+  border-color: var(--ui-borde-boton);
+  background: var(--ui-boton);
+  color: var(--ui-sobre-boton);
+}
+
+.inicio .inicio-pendiente .acciones button:disabled {
+  border-color: var(--ui-relleno);
+  background: var(--ui-relleno);
+  color: var(--ui-tinta-2);
+}
+
+.inicio .inicio-pie {
+  margin-top: var(--ui-e2);
+  color: var(--ui-tinta-2);
+}
+
+.inicio-linea li {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--ui-e3);
+  padding: var(--ui-e2) 0 var(--ui-e2) var(--ui-e5);
+}
+
+/* Línea de tiempo: el trazo y un punto por turno; el turno en curso va relleno con el color del negocio. */
+.inicio-linea li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0.3125rem;
+  border-left: 2px solid var(--ui-linea-fuerte);
+}
+
+.inicio-linea li::after {
+  content: "";
+  position: absolute;
+  top: 0.875rem;
+  left: 0;
+  box-sizing: border-box;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--ui-linea-fuerte);
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--ui-superficie);
+}
+
+.inicio-linea li[data-en-curso="true"]::after {
+  border-color: var(--ui-marca);
+  background: var(--ui-marca);
+}
+
+.inicio-linea time {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+@media (max-width: 1100px) {
+  .inicio-grilla {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inicio-resolver,
+  .marco .inicio .inicio-proximos {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .inicio-cabecera > a {
+    width: 100%;
+  }
+}

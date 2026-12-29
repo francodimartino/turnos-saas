@@ -23,6 +23,8 @@ const CODIGOS_CAMBIO_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido"];
 interface Props {
   turno: Turno;
   alCambiar: AlCambiar;
+  /** Ofrece solo lo que espera una decisión del negocio (solicitud o cambio de horario), no la gestión del turno. */
+  soloResolver?: boolean;
 }
 
 type Modo = "mover" | "cancelar" | "rechazar" | "aprobar_cambio" | "rechazar_cambio" | null;
@@ -36,7 +38,7 @@ function modoVigente(modo: Modo, turno: Turno, hayCambio: boolean): Modo {
 }
 
 /** Acciones sobre un turno según su estado. Las que mueven o cancelan piden confirmación. */
-export function AccionesTurno({ turno, alCambiar }: Props) {
+export function AccionesTurno({ turno, alCambiar, soloResolver = false }: Props) {
   const [modoElegido, setModo] = useState<Modo>(null);
   const [inicio, setInicio] = useState(isoALocal(turno.start_at));
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +107,7 @@ export function AccionesTurno({ turno, alCambiar }: Props) {
           </button>
         </>
       )}
-      {modo === null && turno.status === "confirmed" && (
+      {modo === null && !soloResolver && turno.status === "confirmed" && (
         <>
           <button type="button" disabled={trabajando} onClick={() => void ejecutar(() => completarTurno(turno.id))}>
             Marcar completado
