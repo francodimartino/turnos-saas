@@ -68,15 +68,19 @@ Acá no hay SDK ni claves de Supabase. Lo hacen cumplir una regla de ESLint (`no
 
 El backend entrega la sesión en cookies `HttpOnly`, `SameSite=Strict` (`__Host-adm_acceso`, `__Host-adm_refresco`); el JavaScript solo
 hace `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`) y nunca ve un token. Frontend y backend deben ser
-del mismo sitio, y el backend valida el `Origin` (CSRF). "Quién soy" sale de `GET /auth/sesion` (en memoria); si el
-access token venció se renueva con `POST /auth/refrescar` y se reintenta una vez.
+del mismo sitio, y el backend valida el `Origin` (CSRF). "Quién soy" sale de `GET /auth/sesion` (en memoria): `user_id`, `aal` y
+`factor_mfa_id`, el factor TOTP verificado de la cuenta (o `null`). Si el access token venció se renueva con
+`POST /auth/refrescar` y se reintenta una vez.
 
 ## Flujo de autenticación (ARCHITECTURE.md §3.6)
 
 `POST /auth/login` devuelve `siguiente_paso`: `listo`, `verificar_mfa` (con `factor_id`) o `enrolar_mfa`. La MFA TOTP es
 obligatoria para todo administrador: `RutaProtegida` solo deja ver el panel con `aal2`. Una cuenta que no es de la
 plataforma recibe 403 `sin_acceso_admin`: en el login se muestra el mensaje y, si la sesión ya existía, la guardia
-muestra "Sin acceso" en lugar del panel. La barrera real es el backend; esto es la experiencia de usuario.
+muestra "Sin acceso" en lugar del panel. La barrera real es el backend; esto es la experiencia de usuario. El `factor_id` del paso `verificar_mfa` solo vive en
+memoria, así que tras recargar la página el panel toma el factor de `factor_mfa_id` de `/auth/sesion` (`SesionContext`):
+por eso la reautenticación funciona sin volver a iniciar sesión. Una cuenta sin factor verificado no puede reautenticar
+y el diálogo le pide cerrar sesión y volver a ingresar.
 
 ## Textos en español y errores
 
@@ -93,7 +97,7 @@ credencial del bot de Telegram, editar los settings y restablecer el código de 
 
 Cuando el código reciente no está, el servidor responde 403 `reautenticacion_requerida` y no ejecuta nada. El panel
 (`src/auth/Reautenticacion.tsx`, hook `useReautenticar`) abre un diálogo que pide el código, lo verifica con
-`POST /auth/mfa/verificar` y repite la acción una sola vez. Si la persona cierra el diálogo, la acción no se repite y la
+`POST /auth/mfa/verificar` y repite la acción una sola vez. El factor sale de `factor_mfa_id` de `/auth/sesion`, también después de recargar la página. Si la persona cierra el diálogo, la acción no se repite y la
 pantalla avisa que quedó cancelada. Varias acciones que fallan a la vez comparten un único diálogo, y sin sesión activa no se
 abre. El código solo vive en el diálogo mientras se escribe: no se guarda.
 

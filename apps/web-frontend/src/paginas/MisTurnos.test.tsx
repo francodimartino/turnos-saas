@@ -603,6 +603,24 @@ describe("mover un turno", () => {
     expect(screen.queryByRole("button", { name: "Ver más fechas" })).not.toBeInTheDocument();
   });
 
+  it("'Ver más fechas' al mover pide la ventana siguiente del turno y desaparece al llegar al último día reservable", async () => {
+    const b = await abrirMover({
+      [HUECOS(ID_COLOR)]: (url) => {
+        const desde = new URL(url).searchParams.get("desde");
+        if (desde === "2026-12-17") return { cuerpo: huecosNegocioDePrueba(HORARIOS, { limiteAlcanzado: false, ultimaFecha: "2027-03-17" }) };
+        return { cuerpo: huecosNegocioDePrueba(["2027-03-17T11:00:00-03:00"], { limiteAlcanzado: true, ultimaFecha: "2027-03-17" }) };
+      },
+    });
+    await screen.findByRole("radio", { name: "10:00" });
+    await userEvent.click(screen.getByRole("button", { name: "Ver más fechas" }));
+    expect(await screen.findByText(/el último día para reservar es el miércoles 17 de marzo/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver más fechas" })).not.toBeInTheDocument();
+    const pedidos = b.llamadas.filter((l) => l.clave === HUECOS(ID_COLOR));
+    expect(pedidos).toHaveLength(2);
+    expect(Object.fromEntries(new URL(pedidos[1]!.url).searchParams)).toEqual({ desde: "2027-01-17", hasta: "2027-02-16" });
+    expect(b.cuantas(`GET /negocios/${SLUG}/huecos`)).toBe(0);
+  });
+
   it("un pedido posterior al límite (200 con lista vacía y límite alcanzado) muestra el aviso, no un error", async () => {
     await abrirMover({
       [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosNegocioDePrueba([], { limiteAlcanzado: true, ultimaFecha: "2027-01-16" }) }),

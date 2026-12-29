@@ -41,7 +41,7 @@ alguna o es insegura, el proceso no arranca).
 | `POST /auth/logout` | — | 204; cierra la sesión en Supabase (mejor esfuerzo) y borra las cookies. |
 | `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal, permisos, factor_mfa_id}`. `factor_mfa_id` es el factor TOTP verificado, consultado a Supabase Auth con el token de la sesión; es `null` si no tiene, o si Supabase no responde o limita. Si da la sesión por inválida, 401 `no_autenticado`. |
 
-Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`, el mismo formato que usa `platform_auth`.
+Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`, el mismo formato que usa `platform_auth`. Un cuerpo o parámetro que no cumple el modelo (en cualquier ruta, no solo en `/auth/*`) responde 422 `parametros_invalidos` con un mensaje fijo, sin `loc`, `type`, `msg` ni lo recibido (una contraseña, por ejemplo); un cuerpo ilegible (bytes que no son UTF-8) responde ese mismo 422. El contrato OpenAPI no declara `HTTPValidationError`: el 422 usa `ErrorOut`.
 
 ### Protección contra fuerza bruta
 
@@ -246,8 +246,8 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 
 | Método y ruta | Permiso (§2.4) | Resultado |
 |---|---|---|
-| `GET /clientes?busqueda=&limite=&offset=` | `view_bookings` | Lista del tenant; `busqueda` filtra por nombre o teléfono. |
-| `GET /clientes/{id}` | `view_bookings` | Detalle con `extra_data`. 404 si no existe o es de otro tenant. |
+| `GET /clientes?busqueda=&limite=&offset=` | `view_bookings` | Lista del tenant; `busqueda` filtra por nombre o teléfono. Cada ficha entregada en la página cuenta para la alerta de lectura masiva (§6.3 de `ARCHITECTURE.md`), igual que abrir el detalle: paginar no esquiva el conteo; una página vacía no suma y una ficha repetida en la misma página cuenta una vez. |
+| `GET /clientes/{id}` | `view_bookings` | Detalle con `extra_data`. 404 si no existe o es de otro tenant. Abrirlo cuenta para la alerta de lectura masiva. |
 | `POST /clientes` | `manage_customers` | Alta manual: `phone` (obligatorio; se guarda en E.164), `name`, `extra_data`. 409 `cliente_duplicado` (con el `cliente_id` existente) si el teléfono ya está cargado en el tenant (§2.8). |
 | `PATCH /clientes/{id}` | `manage_customers` | Corrige `phone`/`name`/`extra_data`. 409 `cliente_anonimizado` si ya fue anonimizado. |
 | `POST /clientes/{id}/anonimizar` | `delete_customers` | Llama a `anonymize_end_customer`, hace COMMIT y recién entonces limpia Google Calendar. |
@@ -369,8 +369,8 @@ desde el dashboard, no Franco (§2.11.5).
   caché de tokens de acceso por proceso, ambos dentro de `ProveedorCalendario` (`app.state.calendario`, la fábrica que
   reciben los routers). Solo el servicio liviano se arma por operación, con la conexión de la transacción. El cliente
   HTTP sale por `TransporteSeguro` con los hosts de Google: otro host, una IP privada (también si el DNS de un host
-  permitido resuelve a una) o una redirección fallan sin enviar el pedido y Calendar lo trata como una falla de red
-  (`ErrorRedCalendar`), nunca como un 500.
+  permitido resuelve a una) fallan sin enviar el pedido y Calendar lo trata como una falla de red
+  (`ErrorRedCalendar`), nunca como un 500; una redirección nunca se sigue (el 3xx llega como una respuesta más).
 - **Cookie en el callback:** el `GET /calendar/callback` no exige sesión ni lee la cookie: solo redirige al dashboard,
   así que la navegación desde google.com no depende de `SameSite`. La conexión la completa el `POST /calendar/callback`,
   que sí exige la cookie de sesión (y el `Origin` del dashboard): lo hace la página del dashboard a la que apunta
@@ -429,8 +429,9 @@ falla queda en `audit_log` y el permiso puede seguir vivo del lado de Google has
 Cada hecho de seguridad deja un log JSON con el formato fijo de `turnos_observabilidad` (`evento`, `actor_id`,
 `tenant_id`, `recurso`, `resultado`, `request_id`, `huella_ip`, `motivo`), sin email, teléfono, IP ni nombres. El
 `actor_id` es el seudónimo del id de usuario de Supabase Auth (HMAC con `DASHBOARD_CLAVE_HMAC`; en Render es
-obligatoria). Emite: `login_ok`, `login_fallido` y `mfa_fallido` (las rutas `/auth/*`), `acceso_denegado` (401, 403 y el
-404 de un recurso de otro negocio, que responde igual que uno inexistente), `cambio_permisos` y `baja_staff`
+obligatoria). Emite: `login_ok`, `login_fallido` y `mfa_fallido` (las rutas `/auth/*`), `acceso_denegado` (401, 403, el
+403 de `MiddlewareOrigenVerificado` y el de `MiddlewareSesionCookie` por un `Origin` ausente o ajeno, con recurso `origen` y un motivo estable, y el
+404 de un recurso de otro negocio, que responde igual que uno inexistente; una sesión vencida no lo emite: es el vencimiento normal), `cambio_permisos` y `baja_staff`
 (permisos, owner, invitación, desactivación y reactivación del equipo, recién cuando la transacción se confirmó),
 `cambio_credenciales` (el cambio de la propia contraseña y cada rechazo),
 `borrado_datos` (anonimizar un cliente) y `fallo_integracion` (Supabase Auth, Auth Admin API, Turnstile, Google
