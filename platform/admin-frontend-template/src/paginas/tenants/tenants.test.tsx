@@ -70,6 +70,32 @@ describe("lista de tenants", () => {
   });
 });
 
+describe("estados de la lista y marco", () => {
+  it("sin negocios lo dice", async () => {
+    instalarBackend({ ...SESION, "GET /tenants": [{ cuerpo: [] }] });
+    montarEn("/tenants");
+    expect(await screen.findByText("No hay negocios para mostrar.")).toBeInTheDocument();
+  });
+
+  it("si la carga falla muestra el error y permite reintentar", async () => {
+    instalarBackend({ ...SESION, "GET /tenants": [error(500, "error_interno", "x"), { cuerpo: [tenant()] }] });
+    const usuario = userEvent.setup();
+    montarEn("/tenants");
+    await usuario.click(await screen.findByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("link", { name: "Peluquería Ana" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("la navegación marca la sección actual y la tabla conserva sus roles", async () => {
+    instalarBackend({ ...SESION, "GET /tenants": [{ cuerpo: [tenant()] }] });
+    montarEn("/tenants");
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Secciones" });
+    expect(within(nav).getByRole("link", { name: "Negocios" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+  });
+});
+
 describe("identidad del owner", () => {
   it("la lista muestra nombre y email del owner, o Sin nombre si no se conoce", async () => {
     instalarBackend({
