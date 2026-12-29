@@ -16,6 +16,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   auth_mfa_failed: "Código de verificación incorrecto",
   auth_mfa_verified: "Verificación en dos pasos",
   auth_password_changed: "Cambio de contraseña",
+  auth_password_recovered: "Contraseña recuperada por email",
   auth_session_refreshed: "Renovación de la sesión",
   availability_block_created: "Alta de bloqueo de agenda",
   availability_block_deleted: "Baja de bloqueo de agenda",

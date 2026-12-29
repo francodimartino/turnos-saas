@@ -169,6 +169,14 @@ def servicios_de(request: Request) -> ServiciosAuth:
     return request.app.state.auth
 
 
+def normalizar_email_de_ingreso(valor: str) -> str:
+    """El email en minúsculas y sin espacios en los bordes; `ValueError` si no tiene la forma de un email."""
+    valor = valor.strip().lower()
+    if "@" not in valor or valor.startswith("@") or valor.endswith("@") or " " in valor:
+        raise ValueError("el email no tiene formato válido")
+    return valor
+
+
 class LoginIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -179,10 +187,7 @@ class LoginIn(BaseModel):
     @field_validator("email")
     @classmethod
     def _email(cls, v: str) -> str:
-        v = v.strip().lower()
-        if "@" not in v or v.startswith("@") or v.endswith("@") or " " in v:
-            raise ValueError("el email no tiene formato válido")
-        return v
+        return normalizar_email_de_ingreso(v)
 
 
 class VerificarMFAIn(BaseModel):

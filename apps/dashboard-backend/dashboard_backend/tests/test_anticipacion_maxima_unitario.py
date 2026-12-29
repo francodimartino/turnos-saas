@@ -2,9 +2,12 @@
 estable, valor efectivo en las lecturas y auditoría solo con el nombre de la clave. Sin base real."""
 
 import json
+import uuid
 
 import pytest
+from turnos_observabilidad.testing import apariciones
 
+from dashboard_backend.tests import test_catalogo_unitario
 from dashboard_backend.tests.soporte import ORIGEN, http, token
 from dashboard_backend.tests.test_catalogo_unitario import TENANT, USUARIO, _pedir, entorno  # noqa: F401
 
@@ -115,7 +118,7 @@ async def test_la_auditoria_lleva_solo_el_nombre_de_la_clave(entorno):  # noqa: 
     args = conn.auditoria[0]
     assert "settings_updated" in args
     assert {"claves": [CLAVE]} in [json.loads(a) for a in args if isinstance(a, str) and a.startswith("{")]
-    assert "217" not in json.dumps([str(a) for a in args])
+    assert apariciones("217", args) == []
 
 
 @pytest.mark.parametrize(
@@ -139,3 +142,12 @@ async def test_la_lectura_trae_el_valor_del_negocio_o_90(entorno, guardado, espe
     )
     assert r.status_code == 200, r.text
     assert r.json()["settings"][CLAVE] == esperado
+
+
+async def test_la_auditoria_no_depende_de_que_un_uuid_contenga_el_valor(entorno, monkeypatch):  # noqa: F811
+    """El negocio es un argumento de la auditoría: con un id aleatorio podía contener "217" por casualidad."""
+    con_217 = uuid.UUID("a1b2c3d4-0217-4217-a217-f4bf6c7f217d")
+    monkeypatch.setattr(test_catalogo_unitario, "TENANT", con_217)
+    await test_la_auditoria_lleva_solo_el_nombre_de_la_clave(entorno)
+    _, conn = entorno
+    assert str(con_217) in [str(a) for a in conn.auditoria[0]]

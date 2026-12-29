@@ -21,10 +21,10 @@
   width: 100%;
   min-height: 3rem;
   padding: 0.5rem 0.75rem;
-  border: 2px solid #52606d;
-  border-radius: 0.5rem;
-  background: #fff;
-  color: #1f2933;
+  border: 1.5px solid var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+  background: var(--ui-superficie);
+  color: var(--ui-tinta);
   font: inherit;
   font-size: 1rem;
 }
@@ -35,14 +35,14 @@
 
 .campo input:focus-visible,
 .casilla input:focus-visible {
-  outline: 3px solid var(--acento, #0b4f8a);
+  outline: 3px solid var(--acento, var(--ui-acento));
   outline-offset: 2px;
 }
 
 .campo-ayuda {
   margin: 0;
   font-size: 0.95rem;
-  color: #52606d;
+  color: var(--ui-tinta-2);
 }
 
 .campo-error {
@@ -56,7 +56,7 @@
   margin: 0;
   padding: 0.75rem 1rem;
   border: 2px solid #9b1c1c;
-  border-radius: 0.5rem;
+  border-radius: var(--ui-radio);
   background: #fdecea;
   color: #6b1010;
 }
@@ -74,7 +74,7 @@
   width: 1.5rem;
   height: 1.5rem;
   margin: 0;
-  accent-color: var(--acento, #0b4f8a);
+  accent-color: var(--acento, var(--ui-acento));
 }
 
 .campo-codigo {

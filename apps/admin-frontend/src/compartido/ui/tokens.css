@@ -1,0 +1,77 @@
+/*
+ * Tokens del sistema de diseño: papel crema, formas redondeadas y el color del negocio tiñendo las superficies. Los
+ * valores de marca son los de `temaDeMarca(null)` (`tema.ts`): la pantalla de un negocio los pisa con sus colores.
+ * Las fuentes se sirven desde el propio sitio (Figtree, licencia en `fuentes/LICENCIA-OFL.txt`).
+ */
+
+@font-face {
+  font-family: "Figtree";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url("./fuentes/figtree-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Figtree";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url("./fuentes/figtree-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122,
+    U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* Color: neutros */
+  --ui-fondo: #faf7f2;
+  --ui-superficie: #ffffff;
+  --ui-tinta: #211c17;
+  --ui-tinta-2: #5c5247;
+  --ui-linea: #e9e2d7;
+  --ui-linea-fuerte: #cfc5b6;
+  --ui-borde-control: #8c8073;
+  --ui-relleno: #f1ebe1;
+
+  /* Color: estados (texto sobre su fondo) */
+  --ui-alerta: #9a3412;
+  --ui-alerta-fondo: #fdebdd;
+  --ui-exito: #166534;
+  --ui-exito-fondo: #e6f4ea;
+  --ui-error: #b42318;
+  --ui-error-fondo: #fdecea;
+
+  /* Color: marca */
+  --ui-marca: #5b4636;
+  --ui-sobre-marca: #ffffff;
+  --ui-boton: #5b4636;
+  --ui-sobre-boton: #ffffff;
+  --ui-borde-boton: #5b4636;
+  --ui-acento: #5b4636;
+  --ui-tinte: #ede9e3;
+  --ui-tinte-fuerte: #ddd7d0;
+
+  /* Tipografía */
+  --ui-fuente: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Espaciado (base de 4 px) */
+  --ui-e1: 0.25rem;
+  --ui-e2: 0.5rem;
+  --ui-e3: 0.75rem;
+  --ui-e4: 1rem;
+  --ui-e5: 1.25rem;
+  --ui-e6: 1.5rem;
+  --ui-e7: 2rem;
+
+  /* Radios y sombras */
+  --ui-radio: 0.75rem;
+  --ui-radio-grande: 1.125rem;
+  --ui-radio-pastilla: 999px;
+  --ui-sombra: 0 1px 0 rgb(60 40 20 / 5%), 0 10px 24px -14px rgb(60 40 20 / 28%);
+  --ui-sombra-menu: 0 12px 28px -8px rgb(60 40 20 / 30%), 0 0 0 1px rgb(60 40 20 / 8%);
+
+  /* Alto táctil mínimo: 44 px */
+  --ui-alto: 2.75rem;
+}

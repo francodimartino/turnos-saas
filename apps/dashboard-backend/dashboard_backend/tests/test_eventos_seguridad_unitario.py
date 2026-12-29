@@ -12,7 +12,7 @@ import httpx
 import pytest
 from platform_auth import ErrorInvitacion
 from turnos_observabilidad import ActorEvento, TipoIdentidad, actor_id_de
-from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
+from turnos_observabilidad.testing import apariciones, capturar_eventos, sin_datos_personales
 from turnos_proteccion_login import LimitesLogin, VerificadorTurnstile
 from turnos_sesion import eventos as eventos_sesion
 
@@ -200,7 +200,7 @@ async def test_el_codigo_totp_incorrecto_emite_mfa_fallido_con_el_actor(eventos)
     assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO)) and evento[
         "tenant_id"
     ] == str(TENANT)
-    assert "654321" not in str(evento)
+    assert apariciones("654321", evento) == []
     _sin_datos(evento)
 
 

@@ -28,7 +28,6 @@ Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
 """
 
 import logging
-import re
 import uuid
 from typing import Any
 
@@ -40,7 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import http_desde_error_auth, respuesta_error
 from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
 from turnos_sesion import ServiciosAuth
-from turnos_sesion.contrasenas import cumple_la_politica
+from turnos_sesion.contrasenas import contexto_de_email, cumple_la_politica
 from turnos_sesion.eventos import RECURSO_INVITACION
 from turnos_sesion.respuestas_auth import SiguientePasoOut
 from turnos_sesion.rutas_auth import (
@@ -79,14 +78,6 @@ class AceptarInvitacionIn(BaseModel):
     turnstile_token: str | None = Field(default=None, max_length=4096)
 
 
-def _contexto_de_email(email: str | None) -> tuple[str, ...]:
-    """Las palabras de un email que no pueden ser la contraseña: la parte local entera y sus partes."""
-    if not email:
-        return ()
-    local = email.partition("@")[0]
-    return (local, *[p for p in re.split(r"[._\-+]+", local) if len(p) >= 4])
-
-
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -107,7 +98,7 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
     try:
         # Con el email de la cuenta (que recién se conoce con el canje) se rechaza una contraseña armada con él.
         email = tokens.email or await s.cliente.email_de_la_cuenta(tokens.access_token)
-        if not cumple_la_politica(datos.password, contexto=_contexto_de_email(email)):
+        if not cumple_la_politica(datos.password, contexto=contexto_de_email(email)):
             raise ContrasenaDebil()
         await s.cliente.definir_contrasena_inicial(tokens.access_token, datos.password)
     except (ContrasenaDebil, AuthNoDisponible, LimiteExcedido) as e:

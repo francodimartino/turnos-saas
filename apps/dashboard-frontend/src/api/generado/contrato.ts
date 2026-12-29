@@ -88,6 +88,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/recuperar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pedir Recuperacion */
+        post: operations["pedir_recuperacion_auth_recuperar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/recuperar/confirmar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fijar Contrasena */
+        post: operations["fijar_contrasena_auth_recuperar_confirmar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refrescar": {
         parameters: {
             query?: never;
@@ -1303,6 +1337,24 @@ export interface components {
             /** Is Owner */
             is_owner: boolean;
         };
+        /** FijarContrasenaIn */
+        FijarContrasenaIn: {
+            /** Codigo */
+            codigo?: string | null;
+            /** Password */
+            password: string;
+            /** Token Hash */
+            token_hash: string;
+            /** Turnstile Token */
+            turnstile_token?: string | null;
+        };
+        /** FijarContrasenaOut */
+        FijarContrasenaOut: {
+            /** Contrasena Cambiada */
+            contrasena_cambiada: boolean;
+            /** Otras Sesiones Cerradas */
+            otras_sesiones_cerradas: boolean;
+        };
         /** Invitacion */
         Invitacion: {
             /** Email */
@@ -1415,6 +1467,18 @@ export interface components {
             total_sessions: number;
             /** Used Sessions */
             used_sessions: number;
+        };
+        /** PedirRecuperacionIn */
+        PedirRecuperacionIn: {
+            /** Email */
+            email: string;
+            /** Turnstile Token */
+            turnstile_token?: string | null;
+        };
+        /** PedirRecuperacionOut */
+        PedirRecuperacionOut: {
+            /** Enviado */
+            enviado: boolean;
         };
         /** PermisosCuerpo */
         PermisosCuerpo: {
@@ -2098,6 +2162,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MFAVerificadaOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    pedir_recuperacion_auth_recuperar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PedirRecuperacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedirRecuperacionOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    fijar_contrasena_auth_recuperar_confirmar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FijarContrasenaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FijarContrasenaOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */

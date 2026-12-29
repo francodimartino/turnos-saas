@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contraste, esColorHex, PRINCIPAL_POR_DEFECTO, SECUNDARIO_POR_DEFECTO, temaDelNegocio, textoSobre, variablesDelTema } from "./colores";
 
-const FONDO_DE_PAGINA = "#F5F7FA";
+const FONDO_DE_PAGINA = "#FAF7F2";
 
 /** Una grilla de colores que incluye los difíciles: amarillos, grises medios, blancos, negros y saturados. */
 function muestra(): string[] {
@@ -41,7 +41,7 @@ describe("temaDelNegocio", () => {
     ["nulos", null, null],
     ["inválidos", "azul", "#12"],
     ["con estilo inyectado", "#000000;position:fixed", "url(https://x)"],
-  ])("con colores %s cae a los de la marca", (_nombre, principal, secundario) => {
+  ])("con colores %s cae a los colores por defecto", (_nombre, principal, secundario) => {
     const tema = temaDelNegocio(principal, secundario);
     expect(tema.principal).toBe(PRINCIPAL_POR_DEFECTO);
     expect(tema.secundario).toBe(SECUNDARIO_POR_DEFECTO);
@@ -54,8 +54,9 @@ describe("temaDelNegocio", () => {
     expect(tema.secundario).toBe(SECUNDARIO_POR_DEFECTO);
   });
 
-  it("los colores de marca por defecto cumplen AA con su texto", () => {
+  it("los colores por defecto son el principal neutro y cumplen AA con su texto", () => {
     const tema = temaDelNegocio(null, null);
+    expect(tema.principal).toBe("#5B4636");
     expect(contraste(tema.principal, tema.textoPrincipal)).toBeGreaterThanOrEqual(4.5);
     expect(contraste(tema.secundario, tema.textoSecundario)).toBeGreaterThanOrEqual(4.5);
   });

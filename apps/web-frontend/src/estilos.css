@@ -1,13 +1,8 @@
+/* Estilos comunes de las páginas públicas. La base (papel, tipografía, foco, controles) está en `compartido/ui/`. */
+
 :root {
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 1.0625rem;
   line-height: 1.55;
-  color: #1f2933;
-  background: #f5f7fa;
-}
-
-body {
-  margin: 0;
 }
 
 .saltar {
@@ -19,29 +14,29 @@ body {
   left: 0.5rem;
   top: 0.5rem;
   padding: 0.75rem 1rem;
-  background: #fff;
+  background: var(--ui-superficie);
   z-index: 1;
 }
 
 .cabecera,
 .pie {
   padding: 1rem;
-  background: #fff;
+  background: var(--ui-superficie);
 }
 
 .cabecera {
-  border-bottom: 1px solid #d9e2ec;
+  border-bottom: 1px solid var(--ui-linea);
 }
 
 .pie {
-  border-top: 1px solid #d9e2ec;
+  border-top: 1px solid var(--ui-linea);
   margin-top: 2rem;
 }
 
 .marca {
   font-size: 1.25rem;
   font-weight: 700;
-  color: #0b4f8a;
+  color: var(--ui-tinta);
   text-decoration: none;
 }
 
@@ -63,15 +58,6 @@ h1 {
 h2 {
   font-size: 1.3rem;
   margin-top: 2rem;
-}
-
-a {
-  color: #0b4f8a;
-}
-
-a:focus-visible {
-  outline: 3px solid #0b4f8a;
-  outline-offset: 2px;
 }
 
 .destacado {
@@ -108,28 +94,39 @@ a:focus-visible {
   min-height: 2.75rem;
   box-sizing: border-box;
   padding: 0.65rem 1.25rem;
-  background: #0b4f8a;
-  color: #fff;
-  border-radius: 0.5rem;
+  background: var(--ui-boton);
+  color: var(--ui-sobre-boton);
+  border: 1.5px solid var(--ui-borde-boton);
+  border-radius: var(--ui-radio-pastilla);
+  font-weight: 700;
+  text-align: center;
   text-decoration: none;
 }
 
 button.boton {
-  border: 0;
   font: inherit;
+  font-weight: 700;
   cursor: pointer;
 }
 
 .boton-secundario,
 button.boton.boton-secundario {
-  background: #fff;
-  color: #0b4f8a;
-  border: 2px solid #0b4f8a;
+  background: var(--ui-superficie);
+  color: var(--ui-tinta);
+  border: 1.5px solid var(--ui-linea-fuerte);
 }
 
 button.boton.boton-peligro {
-  background: #9b1c1c;
+  background: var(--ui-error);
+  border-color: var(--ui-error);
   color: #fff;
+}
+
+button.boton:disabled {
+  background: var(--ui-relleno);
+  border-color: var(--ui-relleno);
+  color: #6b6157;
+  cursor: not-allowed;
 }
 
 .acciones {
@@ -139,7 +136,7 @@ button.boton.boton-peligro {
 }
 
 .cargando {
-  color: #52606d;
+  color: var(--ui-tinta-2);
 }
 
 .solo-lectores {
@@ -156,7 +153,7 @@ button.boton.boton-peligro {
 
 .esqueleto {
   display: block;
-  background: #e4e9f0;
+  background: var(--ui-relleno);
   border-radius: 0.75rem;
 }
 
@@ -176,6 +173,6 @@ button.boton.boton-peligro {
   margin: 0;
   padding: 0.75rem 1rem;
   border-left: 0.5rem solid var(--secundario, #b45309);
-  background: #fff;
+  background: var(--ui-superficie);
   font-weight: 600;
 }

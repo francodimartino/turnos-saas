@@ -197,17 +197,17 @@ describe("página del negocio: colores", () => {
       instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioDePrueba({ color_principal: invalido, color_secundario: invalido }) }] });
       abrir();
       await screen.findByRole("heading", { level: 1 });
-      expect(pagina().style.getPropertyValue("--principal")).toBe("#0B4F8A");
+      expect(pagina().style.getPropertyValue("--principal")).toBe("#5B4636");
       expect(pagina().style.getPropertyValue("--secundario")).toBe("#B45309");
       expect(pagina().getAttribute("style") ?? "").not.toContain(invalido);
     },
   );
 
-  it("un negocio sin colores usa los de la marca", async () => {
+  it("un negocio sin colores usa los colores por defecto", async () => {
     instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioDePrueba({ color_principal: null, color_secundario: null }) }] });
     abrir();
     await screen.findByRole("heading", { level: 1 });
-    expect(pagina().style.getPropertyValue("--principal")).toBe("#0B4F8A");
+    expect(pagina().style.getPropertyValue("--principal")).toBe("#5B4636");
   });
 });
 
