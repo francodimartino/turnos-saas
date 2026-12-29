@@ -10,6 +10,7 @@ import { MenuDeAcciones } from "./MenuDeAcciones";
 import { Chip, Pastilla } from "./Pastilla";
 import { Select } from "./Select";
 import { Tarjeta } from "./Tarjeta";
+import { contraste, temaDeMarca, variablesDeMarca } from "./tema";
 
 // jsdom no calcula el diseño, pero sí la cascada: con la hoja cargada se comprueba el alto táctil de cada control.
 const hoja = document.createElement("style");
@@ -118,6 +119,47 @@ describe("Tarjeta, Pastilla y Chip", () => {
       </Chip>,
     );
     expect(screen.getByRole("button", { name: "Lucía", pressed: false })).toBeDisabled();
+  });
+});
+
+// Se mide lo que cada componente pinta de verdad: los valores que le da la cascada de `componentes.css`, con las
+// variables resueltas como en la pantalla de un negocio (la marca pisa a `tokens.css`).
+const tokens = readFileSync(join(import.meta.dirname, "tokens.css"), "utf8");
+const NEUTROS = Object.fromEntries([...tokens.matchAll(/(--ui-[\w-]+):\s*(#[0-9a-fA-F]{6});/g)].map((m) => [m[1]!, m[2]!]));
+
+function resolver(valor: string, variables: Record<string, string>): string {
+  const nombre = /^var\((--[\w-]+)\)$/.exec(valor)?.[1];
+  const color = nombre ? variables[nombre] : valor;
+  if (!color || !/^#[0-9a-fA-F]{6}$/.test(color)) throw new Error(`No es un color que se pueda medir: "${valor}"`);
+  return color;
+}
+
+describe("contraste AA con el color del negocio", () => {
+  const componentes = [
+    ["Botón primario", <Boton key="b">Texto</Boton>],
+    [
+      "Chip elegido",
+      <Chip key="c" seleccionado>
+        Texto
+      </Chip>,
+    ],
+    [
+      "Pastilla de marca",
+      <Pastilla key="p" tono="marca">
+        Texto
+      </Pastilla>,
+    ],
+  ] as const;
+
+  describe.each(["#FFEB3B", "#7c3aed"])("%s", (color) => {
+    it.each(componentes)("%s: el texto se lee sobre su fondo", (_nombre, componente) => {
+      render(componente);
+      const estilo = getComputedStyle(screen.getByText("Texto"));
+      const variables = { ...NEUTROS, ...variablesDeMarca(temaDeMarca(color)) };
+      const texto = resolver(estilo.color, variables);
+      const fondo = resolver(estilo.getPropertyValue("background"), variables);
+      expect(contraste(texto, fondo), `${texto} sobre ${fondo}`).toBeGreaterThanOrEqual(4.5);
+    });
   });
 });
 
