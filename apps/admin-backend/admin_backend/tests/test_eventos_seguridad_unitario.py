@@ -324,6 +324,8 @@ def test_la_config_exige_la_clave_de_los_eventos_en_produccion_y_su_largo_minimo
     produccion = {
         **_ENTORNO,
         "RENDER": "true",
+        "RESEND_API_KEY": "re_clave",
+        "EMAIL_REMITENTE": "avisos@agendemos.ar",
         "TURNSTILE_SECRET_KEY": "0x-prueba",
         "SESION_ACTIVIDAD_CLAVE": secrets.token_urlsafe(32),
     }

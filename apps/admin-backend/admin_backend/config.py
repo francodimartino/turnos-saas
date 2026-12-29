@@ -36,6 +36,9 @@ Variables:
   REAUTENTICACION_TOTP_SEG antigüedad máxima, en segundos, del último código TOTP verificado para las acciones
                            críticas del panel (defecto 300; de 30 a 1800). Pasada la ventana responden 403
                            `reautenticacion_requerida` hasta volver a verificar un código en `/auth/mfa/verificar`.
+  RESEND_API_KEY / EMAIL_REMITENTE
+                           clave de Resend y remitente de los avisos por email de alta y baja de un factor (defensa de
+                           seguridad). Obligatorias en producción; fuera de ella, las dos juntas o ninguna.
   TURNSTILE_SECRET_KEY     secret de Cloudflare Turnstile. Obligatoria en producción (sin ella no arranca); fuera de
                            producción, vacía = captcha apagado. Con valor, el login exige `turnstile_token` válido
                            y en producción también que el hostname sea el de `ADMIN_ORIGIN`.
@@ -59,13 +62,16 @@ from turnos_config import (
     encabezado_ip,
     entero,
     entero_o_none,
+    es_produccion,
     exigir_tls_en_dsn,
     obligatoria,
+    remitente_email,
     samesite,
     texto_opcional,
     validar_origen,
     validar_url_supabase,
 )
+from turnos_email import ConfigEmail
 from turnos_proteccion_login import ConfigIp
 from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion, PoliticaSesion
@@ -108,6 +114,8 @@ class Config:
     turnstile_hostname: str = ""
     config_ip: ConfigIp = ConfigIp()
     origen: ConfigOrigen = ConfigOrigen()
+    # Emails de aviso (se quitó el factor de un owner). Sin configuración no se avisa: el reset se hace igual.
+    email: ConfigEmail | None = None
 
     @property
     def cookies_sesion(self) -> CookiesSesion:
@@ -161,7 +169,26 @@ class Config:
             turnstile_hostname=turnstile_hostname,
             config_ip=config_ip,
             origen=origen_cf,
+            email=_config_email(entorno),
         )
+
+
+def _config_email(entorno: Mapping[str, str]) -> ConfigEmail | None:
+    """El cliente de email de los avisos de seguridad (alta y baja de un factor). En producción las dos variables son
+    obligatorias: es una defensa, y sin ella un factor agregado o quitado no se entera nadie. En desarrollo pueden
+    faltar las dos juntas, pero no una sola."""
+    if not es_produccion(entorno) and not texto_opcional(entorno, "RESEND_API_KEY"):
+        if texto_opcional(entorno, "EMAIL_REMITENTE"):
+            raise ConfigInvalida("EMAIL_REMITENTE necesita también RESEND_API_KEY")
+        return None
+    return ConfigEmail(
+        api_key=obligatoria(entorno, "RESEND_API_KEY"),
+        remitente=remitente_email(entorno, "EMAIL_REMITENTE"),
+        timeout_conexion=3.0,
+        timeout_total=10.0,
+        max_reintentos=1,
+        tope_espera=3.0,
+    )
 
 
 def _ventana_reautenticacion(valor: str | None) -> int:

@@ -22,13 +22,14 @@ function pideTotp() {
   return new ErrorApi(403, "reautenticacion_requerida", "Hace falta verificar un código TOTP");
 }
 
-function Probador({ accion }: { accion: () => Promise<string> }) {
+/** `factorDelLogin`: el que deja el ingreso en memoria; `null` simula la página recién recargada. */
+function Probador({ accion, factorDelLogin }: { accion: () => Promise<string>; factorDelLogin: string | null }) {
   const reautenticar = useReautenticar();
   const { estado, recordarFactorMfa } = useSesion();
   const activa = estado.estado === "activa";
   useEffect(() => {
-    if (activa) recordarFactorMfa("factor-1");
-  }, [activa, recordarFactorMfa]);
+    if (activa && factorDelLogin !== null) recordarFactorMfa(factorDelLogin);
+  }, [activa, factorDelLogin, recordarFactorMfa]);
   return (
     <>
       <span data-testid="estado-sesion">{estado.estado}</span>
@@ -53,13 +54,13 @@ function backend(rutas: Record<string, ManejadorFalso | RespuestaFalsa[]> = {}) 
   return instalarBackend({ "GET /auth/sesion": [SESION], ...rutas });
 }
 
-async function ejecutar(accion: () => Promise<string>) {
+async function ejecutar(accion: () => Promise<string>, factorDelLogin: string | null = "factor-1") {
   document.body.removeAttribute("data-resultado");
   const usuario = userEvent.setup();
   render(
     <ProveedorSesion>
       <ProveedorReautenticacion>
-        <Probador accion={accion} />
+        <Probador accion={accion} factorDelLogin={factorDelLogin} />
       </ProveedorReautenticacion>
     </ProveedorSesion>,
   );
@@ -196,5 +197,41 @@ describe("reautenticar cuando se pierde la sesión", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("El código es incorrecto");
     expect(screen.queryByText(/La sesión venció/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Código de 6 dígitos")).toBeInTheDocument();
+  });
+});
+
+describe("reautenticar tras recargar la página", () => {
+  const sesionCon = (factor: string | null) => ({
+    "GET /auth/sesion": [sesionDe({ is_owner: true, aal: "aal2", factor_mfa_id: factor })],
+  });
+
+  it("verifica el código con el factor que trae /auth/sesion, sin cerrar sesión", async () => {
+    const falso = backend({ ...sesionCon("factor-sesion"), "POST /auth/mfa/verificar": [{ cuerpo: MFA_OK }] });
+    const accion = vi.fn().mockRejectedValueOnce(pideTotp()).mockResolvedValueOnce("hecho");
+    await enviarCodigo(await ejecutar(accion, null));
+    await resultado("hecho");
+    expect(falso.llamadas.find((l) => l.clave === "POST /auth/mfa/verificar")?.cuerpo).toEqual({
+      factor_id: "factor-sesion",
+      codigo: "123456",
+    });
+    expect(accion).toHaveBeenCalledTimes(2);
+  });
+
+  it("sin factor: lo explica y no pide ningún código", async () => {
+    const falso = backend(sesionCon(null));
+    await ejecutar(vi.fn().mockRejectedValue(pideTotp()), null);
+    expect(await screen.findByRole("alert")).toHaveTextContent("no tiene un código de verificación disponible");
+    expect(screen.queryByLabelText("Código de 6 dígitos")).not.toBeInTheDocument();
+    expect(falso.cuantas("POST /auth/mfa/verificar")).toBe(0);
+  });
+
+  it("el factor del ingreso no se pisa si /auth/sesion no lo trae", async () => {
+    const falso = backend({ ...sesionCon(null), "POST /auth/mfa/verificar": [{ cuerpo: MFA_OK }] });
+    const accion = vi.fn().mockRejectedValueOnce(pideTotp()).mockResolvedValueOnce("hecho");
+    await enviarCodigo(await ejecutar(accion));
+    await resultado("hecho");
+    expect(falso.llamadas.find((l) => l.clave === "POST /auth/mfa/verificar")?.cuerpo).toMatchObject({
+      factor_id: "factor-1",
+    });
   });
 });

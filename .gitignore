@@ -41,3 +41,6 @@ supabase/tests/platform_*.sql
 # Notas y logs de trabajo local
 PLAN-HARDENING.md
 debug.log
+
+# Carpeta de trabajo del plugin de pytest de SeleniumBase (si está instalado en la máquina)
+downloaded_files/

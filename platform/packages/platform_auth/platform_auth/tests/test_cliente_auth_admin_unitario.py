@@ -209,3 +209,39 @@ async def test_el_cambio_exige_un_uuid_real_y_no_llama_a_la_api():
     with pytest.raises(ValueError):
         await cliente.cambiar_email("../otra-cuenta", EMAIL)  # type: ignore[arg-type]
     assert llamadas == []
+
+
+async def test_email_de_usuario_lee_el_email_de_la_cuenta_con_la_service_role():
+    cuenta = uuid.uuid4()
+    vistos = []
+
+    def handler(request):
+        vistos.append(request)
+        return httpx.Response(200, json={"id": str(cuenta), "email": EMAIL})
+
+    assert await _cliente(handler).email_de_usuario(cuenta) == EMAIL
+    assert vistos[0].method == "GET" and vistos[0].url.path == f"/auth/v1/admin/users/{cuenta}"
+    assert vistos[0].headers["authorization"] == f"Bearer {CLAVE}"
+
+
+@pytest.mark.parametrize(
+    "respuesta",
+    [
+        httpx.Response(404),
+        httpx.Response(500),
+        httpx.Response(200, json={"id": "x"}),
+        httpx.Response(200, json={"email": 7}),
+        httpx.Response(200, json={"email": "sin-arroba"}),
+        httpx.Response(200, content=b"no es json"),
+        httpx.Response(200, json=["lista"]),
+    ],
+)
+async def test_email_de_usuario_devuelve_none_ante_cualquier_respuesta_inutilizable(respuesta):
+    assert await _cliente(lambda r: respuesta).email_de_usuario(uuid.uuid4()) is None
+
+
+async def test_email_de_usuario_devuelve_none_si_no_hay_red():
+    def handler(request):
+        raise httpx.ConnectError("sin red", request=request)
+
+    assert await _cliente(handler).email_de_usuario(uuid.uuid4()) is None

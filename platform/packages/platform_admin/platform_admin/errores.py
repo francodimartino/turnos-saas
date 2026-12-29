@@ -126,7 +126,12 @@ class OwnerSinCuenta(ErrorDominioAdmin):
 
 
 class FactoresNoDisponibles(ErrorDominioAdmin):
-    """La Auth Admin API falló al leer o borrar los factores. Se puede reintentar: el reset es idempotente."""
+    """La Auth Admin API falló al leer o borrar los factores. Se puede reintentar: el reset es idempotente.
+
+    Si ya había borrado alguno, `factores_borrados` lo dice y `auth_user_id` es la cuenta afectada (para avisarle)."""
+
+    auth_user_id: Any = None
+    factores_borrados: int = 0
 
 
 class SesionesNoCerradas(ErrorDominioAdmin):
@@ -134,4 +139,9 @@ class SesionesNoCerradas(ErrorDominioAdmin):
 
 
 class SesionesNoCerradasTrasBorrar(SesionesNoCerradas):
-    """El factor ya se borró pero falló el cierre final de sesiones: el reset quedó a medias; reintentar lo completa."""
+    """El factor ya se borró pero falló el cierre final de sesiones: el reset quedó a medias; reintentar lo completa.
+
+    `auth_user_id` es la cuenta afectada y `factores_borrados` cuántos se borraron (para avisarle)."""
+
+    auth_user_id: Any = None
+    factores_borrados: int = 0

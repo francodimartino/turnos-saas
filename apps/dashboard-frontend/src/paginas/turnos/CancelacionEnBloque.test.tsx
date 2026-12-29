@@ -234,7 +234,7 @@ describe("permiso", () => {
   });
 
   it("el enlace de la sección solo aparece con approve_bookings", () => {
-    const sesion = (permisos: string[], isOwner = false) => ({ userId: "u", tenantId: "t", isOwner, aal: "aal1" as const, permisos });
+    const sesion = (permisos: string[], isOwner = false) => ({ userId: "u", tenantId: "t", isOwner, aal: "aal1" as const, factorMfaId: null, permisos });
     const etiquetas = (s: ReturnType<typeof sesion>) => seccionesVisibles(SECCIONES, s).map((x) => x.etiqueta);
     expect(etiquetas(sesion(["approve_bookings"]))).toContain("Cancelar por email");
     expect(etiquetas(sesion([], true))).toContain("Cancelar por email");
