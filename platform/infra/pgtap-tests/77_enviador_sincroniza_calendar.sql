@@ -261,52 +261,52 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
 
 -- guardar_evento_calendar -----------------------------------------------------------------------------------------
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770002', 'evento-nuevo', null)$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770002', 0, 'evento-nuevo', null)$$),
   'true', 'guarda el id del evento del turno que nombra la fila');  -- 14
 select is((select google_calendar_event_id from public.bookings where id = '00000000-0000-0000-0000-0000000077f2'),
   'evento-nuevo', 'el turno quedó con el id');  -- 15
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770002', 'evento-nuevo', 'evento-nuevo')$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770002', 0, 'evento-nuevo', 'evento-nuevo')$$),
   'false', 'guardar el mismo id otra vez no cambia nada');  -- 16
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770002', 'otro', 'evento-viejo')$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770002', 0, 'otro', 'evento-viejo')$$),
   'false', 'si el turno ya no tiene el id que el enviador leyó (otro lo guardó), no lo pisa');
 select is((select google_calendar_event_id from public.bookings where id = '00000000-0000-0000-0000-0000000077f2'),
   'evento-nuevo', 'y el id guardado por el otro sigue como estaba');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770003', null, 'evento-f3')$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770003', 0, null, 'evento-f3')$$),
   'true', 'con NULL borra el id del evento retirado');  -- 17
 select is((select google_calendar_event_id from public.bookings where id = '00000000-0000-0000-0000-0000000077f3'),
   null, 'el turno cancelado quedó sin id');  -- 18
 select is((select google_calendar_event_id from public.bookings where id = '00000000-0000-0000-0000-0000000077f7'),
   'evento-f7', 'otro turno del mismo negocio que ninguna fila nombra no se toca');  -- 19
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770005', 'robado', 'evento-f5')$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770005', 0, 'robado', 'evento-f5')$$),
   'false', 'con el contexto de A no guarda el id de un turno de B');  -- 20
 select is((select google_calendar_event_id from public.bookings where id = '00000000-0000-0000-0000-0000000077f5'),
   'evento-f5', 'el turno de B sigue con su id');  -- 21
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-0000000770a1', 'otro', null)$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-0000000770a1', 0, 'otro', null)$$),
   'false', 'una fila que no es de sincronización no guarda nada');  -- 22
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-0000000770c1', 'otro', null)$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-0000000770c1', 0, 'otro', null)$$),
   'false', 'una fila que ya no está pending no guarda nada');  -- 23
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770001', '', null)$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770001', 0, '', null)$$),
   'err 22023', 'un id vacío es un parámetro inválido');  -- 24
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770001', repeat('a', 1025), null)$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770001', 0, repeat('a', 1025), null)$$),
   'err 22023', 'un id de más de 1024 caracteres es un parámetro inválido');  -- 25
 select is(pg_temp.como('enviador', '',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770001', 'x', null)$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770001', 0, 'x', null)$$),
   'err 42501', 'sin contexto de tenant falla');  -- 26
 select is(pg_temp.como('bot_service', '00000000-0000-0000-0000-000000007701',
-  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770001', 'x', null)$$),
+  $$select public.guardar_evento_calendar('00000000-0000-0000-0000-000000770001', 0, 'x', null)$$),
   'err 42501', 'bot_service no la ejecuta');  -- 27
 
 -- registrar_fallo_calendar ----------------------------------------------------------------------------------------
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 'token_vencido')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 0, 'token_vencido')$$),
   'true', 'registra la sincronización fallida');  -- 28
 select is((select concat_ws('|', actor_type, entity, entity_id, metadata ->> 'estado', metadata ->> 'motivo')
              from public.audit_log
@@ -317,7 +317,7 @@ select is((select count(*) from public.audit_log where action = 'calendar_scrub_
                                                    and tenant_id = '00000000-0000-0000-0000-000000007701'), 0::bigint,
   'sin evento a limpiar no registra una limpieza fallida');  -- 30
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770003', 'error_red', 'evento-f3')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770003', 0, 'error_red', 'evento-f3')$$),
   'true', 'con el evento que no se pudo borrar registra también la limpieza fallida');  -- 31
 select is((select concat_ws('|', actor_type, metadata ->> 'event_id', metadata ->> 'motivo', entity is null,
                              metadata ->> 'integration_id')
@@ -326,30 +326,30 @@ select is((select concat_ws('|', actor_type, metadata ->> 'event_id', metadata -
   'system|evento-f3|error_red|t|00000000-0000-0000-0000-0000000077a9',
   'la limpieza fallida lleva el id del evento, el motivo y la integración para que el reintento pueda limpiarlo');  -- 32
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 'Con Espacios y Datos')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 0, 'Con Espacios y Datos')$$),
   'err 22023', 'un motivo con texto libre es un parámetro inválido');  -- 33
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770005', 'error_red')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770005', 0, 'error_red')$$),
   'false', 'con el contexto de A no registra el fallo de una fila de B');  -- 34
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-0000000770a1', 'error_red')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-0000000770a1', 0, 'error_red')$$),
   'false', 'una fila que no es de sincronización no registra nada');  -- 35
 select is((select count(*) from public.audit_log where action in ('calendar_sync_failed', 'calendar_scrub_failed')
                                                    and tenant_id <> '00000000-0000-0000-0000-000000007701'),
   0::bigint, 'nada quedó registrado en el audit_log de otro negocio');  -- 36
 select is(pg_temp.como('enviador', '',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 'error_red')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 0, 'error_red')$$),
   'err 42501', 'sin contexto de tenant falla');  -- 37
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 'error_red')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 0, 'error_red')$$),
   'err 42501', 'dashboard_service no la ejecuta');  -- 38
 
 -- inferencia con la ficha anonimizada: el evento guardado de un turno confirmado o terminado se registra
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770004', 'plazo_agotado', null, true)$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770004', 0, 'plazo_agotado', null, true)$$),
   'true', 'infiere el evento de un turno confirmado de una ficha anonimizada');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770015', 'plazo_agotado', null, true)$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770015', 0, 'plazo_agotado', null, true)$$),
   'true', 'infiere el evento de un turno terminado de una ficha anonimizada');
 select is((select string_agg(metadata ->> 'event_id' || '/' || (metadata ->> 'integration_id'), ',' order by metadata ->> 'event_id')
              from public.audit_log
@@ -363,18 +363,18 @@ select is((select status || ':' || last_error || ':' || (processed_at is not nul
              from public.notification_outbox where id = '00000000-0000-0000-0000-000000770001'),
   'failed:token_vencido:true', 'cierra la fila failed con el motivo, junto con el registro');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 'error_red')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770001', 0, 'error_red')$$),
   'false', 'una fila que ya no está pending no se vuelve a registrar');
 -- B no tiene Calendar conectado: un id que el turno no guardó no pudo crearse y no deja una limpieza imposible
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007702',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770005', 'error_red', 'evento-que-nunca-existio')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770005', 0, 'error_red', 'evento-que-nunca-existio')$$),
   'true', 'sin Calendar conectado registra el fallo');
 select is((select count(*) filter (where action = 'calendar_sync_failed') || ':'
                   || count(*) filter (where action = 'calendar_scrub_failed')
              from public.audit_log where tenant_id = '00000000-0000-0000-0000-000000007702'),
   '1:0', 'pero no deja una limpieza para un id que no pudo crearse');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007702',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770009', 'sin_integracion', 'evento-f5')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-000000770009', 0, 'sin_integracion', 'evento-f5')$$),
   'true', 'el id que el turno sí guardó se registra aunque el negocio ya no tenga Calendar');
 select is((select count(*) || ':' || count(*) filter (where metadata ? 'integration_id')
              from public.audit_log
@@ -382,21 +382,21 @@ select is((select count(*) || ':' || count(*) filter (where metadata ? 'integrat
   '1:0', 'sin integración en la metadata: es un evento real de un calendario desconectado');
 -- inferencia del evento (cuando el enviador no sabe en qué estado quedó el turno)
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077000a', 'plazo_agotado', null, true)$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077000a', 0, 'plazo_agotado', null, true)$$),
   'true', 'infiere el evento de un turno confirmado sin evento guardado');
 select is((select metadata ->> 'event_id' from public.audit_log
             where tenant_id = '00000000-0000-0000-0000-000000007701' and action = 'calendar_scrub_failed'
               and metadata ->> 'motivo' = 'plazo_agotado' and metadata ->> 'event_id' like '%f9'),
   '000000000000000000000000000077f9', 'es el id determinístico del turno (su id sin guiones)');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077000b', 'plazo_agotado', null, true)$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077000b', 0, 'plazo_agotado', null, true)$$),
   'true', 'infiere el evento de un turno cancelado');
 select is((select count(*) from public.audit_log
             where tenant_id = '00000000-0000-0000-0000-000000007701' and action = 'calendar_scrub_failed'
               and metadata ->> 'event_id' = 'evento-f10'),
   1::bigint, 'y es el que el turno tenía guardado');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077000c', 'plazo_agotado', null, true)$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077000c', 0, 'plazo_agotado', null, true)$$),
   'true', 'registra el fallo de un turno confirmado que ya tiene su evento');
 select is((select count(*) from public.audit_log
             where tenant_id = '00000000-0000-0000-0000-000000007701' and action = 'calendar_scrub_failed'
@@ -456,8 +456,10 @@ select is((select status from public.notification_outbox where id = '00000000-00
   'failed', 'y la cierra con su registro');
 
 -- calendar_scrub_debe_limpiarse: el job de purga vuelve a evaluar la regla antes de tocar un evento
+-- los reclamos de arriba también tomaron esta fila: se fija su reclamo vigente para registrar con él
+update public.notification_outbox set attempts = 7 where id = '00000000-0000-0000-0000-00000077001b';
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000000007701',
-  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077001b', 'error_red', 'evento-sano')$$),
+  $$select public.registrar_fallo_calendar('00000000-0000-0000-0000-00000077001b', 7, 'error_red', 'evento-sano')$$),
   'true', 'un fallo final en un turno confirmado de una ficha vigente registra el evento posible');
 select is((select metadata ->> 'booking_id' from public.audit_log
             where action = 'calendar_scrub_failed' and metadata ->> 'event_id' = 'evento-sano'),
