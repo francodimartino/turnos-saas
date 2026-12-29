@@ -7,7 +7,7 @@ import { mensajeDeError, useCarga } from "../compartido/useCarga";
 
 /** Claves editables (las mismas que valida el backend); el resto se muestra pero no se edita. */
 const EDITABLES: Record<string, string> = {
-  [CLAVE_PERIODO_GRACIA]: "Período de gracia de la baja de un tenant (días)",
+  [CLAVE_PERIODO_GRACIA]: "Período de gracia de la baja de un negocio (días)",
 };
 
 export function Settings() {
@@ -64,7 +64,7 @@ function EditorEntero({ clave, etiqueta, inicial }: { clave: string; etiqueta: s
         setPendiente(valor);
       } else if (err instanceof ErrorApi && esGracia && (err.codigo === "parametros_invalidos" || err.codigo === "datos_invalidos")) {
         setPendiente(null);
-        setError(`El período de gracia mínimo es de ${MINIMO_PERIODO_GRACIA} días. ${err.message}`);
+        setError(`El período de gracia mínimo es de ${MINIMO_PERIODO_GRACIA} días.`);
       } else {
         setPendiente(null);
         setError(mensajeDeError(err));

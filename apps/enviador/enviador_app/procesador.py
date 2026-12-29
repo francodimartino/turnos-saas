@@ -15,7 +15,7 @@ se loguea (`entrega_no_registrada`). Límite: la instancia vencida no puede cort
 que, si la vigente alcanza a enviar el mismo canal antes de que aquella registre, el aviso puede salir dos veces
 (Telegram no tiene idempotencia). Los cierres `sent` y `pending` de una fila de Calendar pasan por el mismo cierre y
 sí lo usan; el cierre `failed` (`registrar_fallo_calendar`, también desde `cerrar_agotada`) y el guardado del evento
-(`guardar_evento_calendar`) todavía escriben sin token.
+(`guardar_evento_calendar`) llevan el mismo token.
 
 Cierre de la fila (varios canales por fila):
 - todos los canales salieron: `sent`;
@@ -579,6 +579,9 @@ class ProcesadorOutbox:
             return await self._fallo_de_calendario(fila, FalloCalendario(MOTIVO_INESPERADO))
         if resultado.tipo == "sin_turno":
             return await self._descartar(fila, "turno_inexistente")
+        if resultado.tipo == "reclamo_perdido":
+            # otra instancia reclamó la fila: no se registra entrega ni se cierra nada, es de la otra
+            return SalidaFila("cerrada", "reclamo_perdido")
         log.info(
             "calendario_sincronizado",
             extra={"tenant_id": str(fila["tenant_id"]), "outbox_id": str(fila["id"]), "resultado": resultado.tipo},
@@ -621,8 +624,9 @@ class ProcesadorOutbox:
             async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
                 return bool(
                     await conn.fetchval(
-                        "select public.registrar_fallo_calendar($1, $2, $3, $4)",
+                        "select public.registrar_fallo_calendar($1, $2, $3, $4, $5)",
                         fila["id"],
+                        fila["attempts"],  # el token del reclamo: si otra instancia reclamó la fila, la base no escribe
                         motivo,
                         evento,
                         inferir_evento,

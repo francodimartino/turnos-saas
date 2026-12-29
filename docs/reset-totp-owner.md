@@ -9,7 +9,7 @@ Resetear el TOTP **reabre una cuenta**: quien lo pida y lo logre se queda con el
 1. Llegó un pedido de reset (por el medio que sea). **No se hace nada todavía.**
 2. Franco **llama por teléfono al número registrado en el alta del negocio**, el que figura en sus registros desde antes del pedido. **Nunca** a un número que da quien pide, ni uno nuevo que aparece en el mensaje, ni un mensaje de vuelta al mismo chat o email del pedido.
 3. En la llamada confirma que habla con el owner (nombre del negocio, datos del alta que solo el dueño sabe). Si no puede confirmarlo, no hay reset.
-4. Recién ahí, con su sesión de admin en `aal2`, ejecuta `POST /tenants/{id}/owner/reset-totp` con un `motivo` que deje constancia (por ejemplo, "perdió el celular; verificado por llamada al teléfono del alta el 12/03") y, si hace falta fijar a qué usuario se refiere, el `usuario_id` del owner.
+4. Recién ahí, con su sesión de admin en `aal2`, lo ejecuta desde la ficha del negocio: la sección "TOTP de los owners" lista los owners (`GET /tenants/{id}/owners`) y cada uno con cuenta tiene su botón `Resetear TOTP`, que pide el motivo, muestra a quién se resetea y, si hace falta, un código TOTP reciente del admin (403 `reautenticacion_requerida`). Detrás está `POST /tenants/{id}/owner/reset-totp` con un `motivo` que deje constancia (por ejemplo, "perdió el celular; verificado por llamada al teléfono del alta el 12/03") y, si hace falta fijar a qué usuario se refiere, el `usuario_id` del owner.
 5. Avisa al owner que en su próximo ingreso el dashboard le va a pedir configurar un autenticador nuevo, y que las sesiones que tenía abiertas (celular, otras computadoras) se cerraron: tiene que volver a iniciar sesión.
 
 ## Qué se cierra
@@ -20,7 +20,7 @@ Resetear el TOTP **reabre una cuenta**: quien lo pida y lo logre se queda con el
 
 ## Qué queda registrado
 
-Cada reset deja en `audit_log` (visible solo para el admin, nunca para el negocio) tres posibles filas según cómo termine: `owner_totp_reset_requested` (antes de borrar), y después `owner_totp_reset` con la cantidad de factores borrados y de sesiones cerradas (`sesiones_cerradas`, solo el número, sin tokens), o `owner_totp_reset_failed` si falló el cierre de sesiones o la Auth Admin API (con `paso`: `sesiones` o `factores`). Cada una lleva el actor (el admin que lo hizo), el negocio, el usuario y el motivo. Nunca guarda ids de factor, claves ni códigos.
+Cada reset deja en `audit_log` (visible solo para el admin, nunca para el negocio) tres posibles filas según cómo termine: `owner_totp_reset_requested` (antes de borrar), y después `owner_totp_reset` con la cantidad de factores borrados y de sesiones cerradas (`sesiones_cerradas`, solo el número, sin tokens), o `owner_totp_reset_failed` si falló el cierre de sesiones o la Auth Admin API (con `paso`: `sesiones` el primer cierre, `factores` el borrado o `sesiones_final` el cierre final). Cada una lleva el actor (el admin que lo hizo), el negocio, el usuario y el motivo. Nunca guarda ids de factor, claves ni códigos.
 
 ## Respuestas
 
@@ -32,4 +32,5 @@ Cada reset deja en `audit_log` (visible solo para el admin, nunca para el negoci
 - `502 auth_no_disponible`: falló la Auth Admin API; el resultado puede ser parcial (sesiones ya cerradas, parte de los factores borrados); reintentar hasta que responda 200.
 - `502 sesiones_no_cerradas`: falló el primer cierre de sesiones en la base; el factor no se tocó; se puede reintentar.
 - `502 sesiones_no_cerradas_tras_borrar`: el factor ya se borró pero falló el cierre final de sesiones; el reseteo quedó a medias y reintentarlo lo completa.
+- `403 reautenticacion_requerida`: hace falta un código TOTP reciente del admin; el panel abre el diálogo y repite el pedido una vez.
 - `403`: la sesión del admin no es `aal2`.

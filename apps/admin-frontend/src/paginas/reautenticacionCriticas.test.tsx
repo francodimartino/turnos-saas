@@ -45,8 +45,8 @@ describe("cambio de slug con reautenticación", () => {
 
   async function confirmar() {
     const usuario = userEvent.setup();
-    await usuario.type(screen.getByLabelText(/Slug nuevo/), "ana-nueva");
-    await usuario.click(screen.getByRole("button", { name: "Cambiar slug" }));
+    await usuario.type(screen.getByLabelText(/Dirección web nueva/), "ana-nueva");
+    await usuario.click(screen.getByRole("button", { name: "Cambiar dirección web" }));
     await usuario.click(await screen.findByRole("button", { name: "Confirmar cambio" }));
     return usuario;
   }
@@ -55,7 +55,7 @@ describe("cambio de slug con reautenticación", () => {
     const b = instalarBackend({ [RUTA]: [CAMBIO] });
     conProveedor(<SeccionSlug tenantId="t-1" slugActual="ana" alCambiar={vi.fn()} />);
     await confirmar();
-    expect(await screen.findByRole("status")).toHaveTextContent("Slug cambiado a ana-nueva");
+    expect(await screen.findByRole("status")).toHaveTextContent("Dirección web cambiada a ana-nueva");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(b.cuantas(RUTA)).toBe(1);
   });
@@ -66,7 +66,7 @@ describe("cambio de slug con reautenticación", () => {
     conProveedor(<SeccionSlug tenantId="t-1" slugActual="ana" alCambiar={alCambiar} />);
     const usuario = await confirmar();
     await escribirCodigo(usuario, "123456");
-    expect(await screen.findByRole("status")).toHaveTextContent("Slug cambiado a ana-nueva");
+    expect(await screen.findByRole("status")).toHaveTextContent("Dirección web cambiada a ana-nueva");
     expect(b.cuantas(RUTA)).toBe(2);
     expect(alCambiar).toHaveBeenCalledTimes(1);
   });
@@ -80,7 +80,7 @@ describe("cambio de slug con reautenticación", () => {
     await screen.findByText(/código/i, { selector: "#error-reautenticacion" });
     expect(b.cuantas(RUTA)).toBe(1);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Slug nuevo/)).toHaveValue("ana-nueva");
+    expect(screen.getByLabelText(/Dirección web nueva/)).toHaveValue("ana-nueva");
   });
 
   it("cancelar el diálogo no cambia nada y deja lo escrito", async () => {
@@ -88,9 +88,9 @@ describe("cambio de slug con reautenticación", () => {
     conProveedor(<SeccionSlug tenantId="t-1" slugActual="ana" alCambiar={vi.fn()} />);
     const usuario = await confirmar();
     await usuario.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancelar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("el slug no se cambió");
+    expect(await screen.findByRole("alert")).toHaveTextContent("la dirección web no se cambió");
     expect(b.cuantas(RUTA)).toBe(1);
-    expect(screen.getByLabelText(/Slug nuevo/)).toHaveValue("ana-nueva");
+    expect(screen.getByLabelText(/Dirección web nueva/)).toHaveValue("ana-nueva");
     expect(screen.getByRole("button", { name: "Confirmar cambio" })).toBeEnabled();
   });
 });

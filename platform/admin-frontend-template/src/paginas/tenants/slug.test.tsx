@@ -44,18 +44,18 @@ function montar(rutas: Record<string, unknown[]> = {}, fichas: Tenant[] = [tenan
 
 async function escribirYPedirConfirmacion(slug: string) {
   const usuario = userEvent.setup();
-  await screen.findByRole("heading", { name: "Slug del negocio" });
-  await usuario.type(screen.getByLabelText(/Slug nuevo/), slug);
-  await usuario.click(screen.getByRole("button", { name: "Cambiar slug" }));
+  await screen.findByRole("heading", { name: "Dirección web del negocio" });
+  await usuario.type(screen.getByLabelText(/Dirección web nueva/), slug);
+  await usuario.click(screen.getByRole("button", { name: "Cambiar dirección web" }));
   const dialogo = await screen.findByRole("alertdialog");
   return { usuario, dialogo };
 }
 
 const ERRORES: [string, number, RegExp][] = [
-  ["slug_invalido", 422, /El slug no es válido/],
-  ["slug_reservado", 422, /está reservado por la plataforma/],
-  ["slug_en_uso", 409, /ya lo usa otro negocio/],
-  ["slug_sin_cambio", 409, /ya tiene ese slug/],
+  ["slug_invalido", 422, /La dirección web no es válida/],
+  ["slug_reservado", 422, /está reservada por la plataforma/],
+  ["slug_en_uso", 409, /ya la usa otro negocio/],
+  ["slug_sin_cambio", 409, /ya tiene esa dirección web/],
   ["cambio_slug_concurrente", 409, /se cruzó con este/],
   ["purga_en_curso", 409, /en proceso de purga/],
   ["transicion_invalida", 409, /estado actual del negocio/],
@@ -72,7 +72,7 @@ describe("ficha: cambio de slug", () => {
     await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar cambio" }));
 
     const estado = await screen.findByRole("status");
-    expect(estado).toHaveTextContent(/Slug cambiado a ana-peluqueria/);
+    expect(estado).toHaveTextContent(/Dirección web cambiada a ana-peluqueria/);
     expect(estado).toHaveTextContent(/peluqueria-ana.*sigue redirigiendo.*180 días/);
     expect(backend.llamadas.find((l) => l.clave === RUTA)?.cuerpo).toEqual({ slug: "ana-peluqueria" });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -81,7 +81,7 @@ describe("ficha: cambio de slug", () => {
   it("tras el éxito la ficha se recarga y muestra el slug nuevo", async () => {
     const backend = montar({ [RUTA]: [CAMBIO] }, [tenant(), tenant({ slug: "ana-peluqueria" })]);
     const { usuario, dialogo } = await escribirYPedirConfirmacion("ana-peluqueria");
-    const dato = screen.getByText("Slug", { selector: "dt" }).nextElementSibling as HTMLElement;
+    const dato = screen.getByText("Dirección web", { selector: "dt" }).nextElementSibling as HTMLElement;
     expect(dato).toHaveTextContent("peluqueria-ana");
     await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar cambio" }));
     await waitFor(() => expect(dato).toHaveTextContent("ana-peluqueria"));
@@ -117,7 +117,7 @@ describe("ficha: cambio de slug", () => {
     const { usuario, dialogo } = await escribirYPedirConfirmacion("nuevo-slug");
     await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar cambio" }));
     const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("No se pudo cambiar el slug. Probá de nuevo en unos minutos.");
+    expect(alerta).toHaveTextContent("No se pudo cambiar la dirección web. Probá de nuevo en unos minutos.");
     expect(alerta.textContent).not.toContain("boom interno");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
@@ -130,7 +130,7 @@ describe("ficha: cambio de slug", () => {
       init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : real(entrada, init),
     );
     await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar cambio" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo cambiar el slug/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo cambiar la dirección web/);
   });
 
   it("deshabilita Confirmar y Cancelar mientras el POST está en vuelo y no envía dos veces", async () => {
@@ -160,7 +160,7 @@ describe("ficha: cambio de slug", () => {
     await act(async () => {
       liberar(new Response(JSON.stringify(CAMBIO.cuerpo), { status: 200, headers: { "Content-Type": "application/json" } }));
     });
-    expect(await screen.findByRole("status")).toHaveTextContent(/Slug cambiado/);
+    expect(await screen.findByRole("status")).toHaveTextContent(/Dirección web cambiada/);
     expect(enviados).toHaveLength(1);
   });
 
@@ -175,6 +175,6 @@ describe("ficha: cambio de slug", () => {
   it.each(["purging", "purged"])("en estado %s no ofrece cambiar el slug", async (status) => {
     montar({}, [tenant({ status })]);
     await screen.findByRole("heading", { name: "Peluquería Ana" });
-    expect(screen.queryByRole("heading", { name: "Slug del negocio" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Dirección web del negocio" })).not.toBeInTheDocument();
   });
 });
