@@ -246,15 +246,60 @@ def _servicios_que_llaman(funcion: str) -> set[str]:
     return servicios
 
 
+# Dónde empieza lo que ARCHITECTURE.md dice de cada función (el final es el siguiente punto o el comienzo de otra).
+INICIO_EN_ARQUITECTURA = {
+    "encolar_aviso_segun_canales": "el bot, el dashboard y la web de reservas (`reservas.py`",
+    "encolar_avisos_liberados": "el aviso de vencimiento de los pendientes liberados",
+    "encolar_aviso_negocio": "`encolar_aviso_negocio(conn, *, plantilla",
+}
+
+
+def _vineta_del_docstring(docstring: str, funcion: str) -> str:
+    """La viñeta de `funcion` en el docstring de `avisos.py`: de "- `funcion(" hasta la viñeta siguiente."""
+    inicio = docstring.index(f"- `{funcion}(")
+    fin = docstring.find("\n- `", inicio + 1)
+    return docstring[inicio : fin if fin != -1 else len(docstring)]
+
+
+def _frase_de_arquitectura(texto: str, funcion: str) -> str:
+    """Lo que ARCHITECTURE.md dice de `funcion`: desde su anclaje hasta el punto o hasta donde empieza otra función."""
+    inicio = texto.index(INICIO_EN_ARQUITECTURA[funcion])
+    fin = texto.index(". ", inicio)
+    for otra, ancla in INICIO_EN_ARQUITECTURA.items():
+        posicion = texto.find(ancla, inicio + 1)
+        if otra != funcion and posicion != -1:
+            fin = min(fin, posicion)
+    return texto[inicio:fin]
+
+
+def _servicios_sin_nombrar(texto: str, servicios: set[str]) -> set[str]:
+    return {servicio for servicio in servicios if servicio not in texto.lower()}
+
+
 def test_la_documentacion_nombra_a_todos_los_que_encolan_avisos():
-    """Quien llama a `encolar_aviso_segun_canales` o `encolar_avisos_liberados` está nombrado en los documentos."""
+    """Cada función de `avisos.py` tiene, en su viñeta del docstring y en su frase de ARCHITECTURE.md, a todos los
+    servicios que la llaman (se deriva del código)."""
     arquitectura = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
     inicio = arquitectura.index("Quién llama hoy a las funciones de `turnos_dominio.avisos`")
-    parrafo = arquitectura[inicio : inicio + 3000].lower()
-    docstring = (RAIZ / "apps/shared/turnos_dominio/avisos.py").read_text(encoding="utf-8").lower()
-    for funcion in ("encolar_aviso_segun_canales", "encolar_avisos_liberados", "encolar_aviso_negocio"):
+    parrafo = arquitectura[inicio : inicio + 4000]
+    docstring = (RAIZ / "apps/shared/turnos_dominio/avisos.py").read_text(encoding="utf-8")
+    docstring = docstring[: docstring.index('"""', 3)]
+    for funcion in INICIO_EN_ARQUITECTURA:
         llamadores = _servicios_que_llaman(funcion)
         assert {"bot", "web de reservas"} <= llamadores, (funcion, llamadores)
-        for servicio in llamadores:
-            assert servicio in parrafo, (funcion, servicio, "ARCHITECTURE.md")
-            assert servicio in docstring, (funcion, servicio, "avisos.py")
+        assert not _servicios_sin_nombrar(_vineta_del_docstring(docstring, funcion), llamadores), (funcion, "avisos.py")
+        assert not _servicios_sin_nombrar(_frase_de_arquitectura(parrafo, funcion), llamadores), (
+            funcion,
+            "ARCHITECTURE.md",
+        )
+
+
+def test_una_viñeta_vieja_que_omite_a_la_web_se_detecta():
+    vieja = (
+        "- `encolar_aviso_negocio(conn, *, plantilla, booking_id, inicio)`: un aviso al negocio. La llama el bot al\n"
+        "  cancelar o mover un turno; el servicio enviador envía esas filas.\n"
+        "- `encolar_sincronizacion_calendario(conn, *, booking_id)`: la sincronización de la web de reservas."
+    )
+    vineta = _vineta_del_docstring(vieja, "encolar_aviso_negocio")
+    assert "sincronizacion" not in vineta
+    assert _servicios_sin_nombrar(vineta, {"bot", "web de reservas"}) == {"web de reservas"}
