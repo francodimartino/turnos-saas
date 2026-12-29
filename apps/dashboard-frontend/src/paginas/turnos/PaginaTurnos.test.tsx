@@ -98,9 +98,11 @@ function backend(extra: Rutas = {}, sesion = OWNER) {
 const agenda = () => screen.findByRole("region", { name: "Agenda" });
 const pendientes = () => screen.findByRole("region", { name: "Pendientes de aprobación" });
 
+/** Elige en la grilla el turno de las 10:00 y devuelve el detalle, que es donde están sus acciones. */
 async function filaConfirmada() {
   const a = await agenda();
-  return (await within(a).findByText("10:00 a 10:30")).closest("tr") as HTMLElement;
+  fireEvent.click((await within(a).findByText("10:00 a 10:30")).closest("button") as HTMLElement);
+  return within(a).getByRole("complementary", { name: "Detalle del turno" });
 }
 
 describe("PaginaTurnos", () => {
@@ -114,8 +116,8 @@ describe("PaginaTurnos", () => {
     // Hora de Buenos Aires, no UTC.
     expect(within(a).getByText("10:00 a 10:30")).toBeInTheDocument();
     expect(within(a).getAllByText("sin cliente identificable")).toHaveLength(1);
-    expect(within(a).getByText("Pendiente de aprobación", { selector: "span" }).closest("tr")).toHaveClass("turno-pendiente");
-    expect(within(a).getAllByText("Confirmado", { selector: "span" })[0]?.closest("tr")).not.toHaveClass("turno-pendiente");
+    expect(within(a).getByText("Pendiente de aprobación", { selector: "span" }).closest("button")).toHaveClass("es-pending");
+    expect(within(a).getAllByText("Confirmado", { selector: "span" })[0]?.closest("button")).not.toHaveClass("es-pending");
   });
 
   it("aprobar una solicitud pendiente la saca de la lista", async () => {
@@ -262,6 +264,40 @@ describe("PaginaTurnos", () => {
       expect(ultima?.url).toContain("professional_id=p-2");
       expect(ultima?.url).toContain("estado=confirmed");
     });
+  });
+
+  it("en el celular muestra una línea de tiempo y las acciones bajo el turno elegido", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    const b = backend({
+      "POST /turnos/t-3/completar": () => ({ cuerpo: { ...ANONIMIZADO, status: "completed" } }),
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    const a = await agenda();
+    const linea = await within(a).findByRole("list", { name: /Turnos del jueves, 8 de octubre/ });
+    expect(within(linea).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(a).queryByRole("complementary")).toBeNull();
+    const tarjeta = within(linea).getByRole("button", { name: /sin cliente identificable/ });
+    await u.click(tarjeta);
+    expect(tarjeta).toHaveAttribute("aria-pressed", "true");
+    const item = tarjeta.closest("li") as HTMLElement;
+    await u.click(within(item).getByRole("button", { name: "Marcar completado" }));
+    expect(b.cuantas("POST /turnos/t-3/completar")).toBe(1);
+  });
+
+  it("si se elige otro turno mientras uno espera al servidor, su error no se pierde", async () => {
+    let soltar: (r: { status: number; cuerpo: unknown }) => void = () => undefined;
+    const retenida = new Promise<{ status: number; cuerpo: unknown }>((resolver) => (soltar = resolver));
+    backend({ "POST /turnos/t-1/completar": () => retenida });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    const detalle = await filaConfirmada();
+    await u.click(within(detalle).getByRole("button", { name: "Marcar completado" }));
+    const a = await agenda();
+    await u.click(within(a).getByRole("button", { name: /11:00 a 11:30/ }));
+    soltar({ status: 500, cuerpo: { detail: { codigo: "error_interno", mensaje: "No se pudo completar." } } });
+    await filaConfirmada();
+    expect(await within(detalle).findByRole("alert")).toBeInTheDocument();
   });
 
   it("la vista semanal pide siete días de Buenos Aires", async () => {

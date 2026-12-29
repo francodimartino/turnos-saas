@@ -21,7 +21,7 @@ interface Props {
 }
 
 /** Qué se pidió cambiar de un turno: horario actual, horario propuesto y hasta cuándo se puede resolver. */
-function CambioPendiente({ turno }: { turno: Turno }) {
+export function CambioPendiente({ turno }: { turno: Turno }) {
   const vencido = cambioVencido(turno);
   return (
     <div className={vencido ? "cambio-horario cambio-vencido" : "cambio-horario"}>

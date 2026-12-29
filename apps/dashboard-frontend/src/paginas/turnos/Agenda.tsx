@@ -3,9 +3,15 @@ import { ESTADOS_TURNO, listarTurnos, LIMITE_TURNOS, type EstadoTurno, type Turn
 import type { Profesional } from "../../api/catalogo";
 import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
+import { AccionesTurno } from "./AccionesTurno";
 import type { AlCambiar } from "./cambios";
+import { DatosTurno, Vencimiento } from "./DetalleTurno";
+import { turnoPorDefecto } from "./disposicion";
 import { diaDe, etiquetaDia, hoy, rango, sumarDias, type Vista } from "./fechas";
-import { ETIQUETA_ESTADO, TablaTurnos } from "./TablaTurnos";
+import { CambioPendiente, ETIQUETA_ESTADO } from "./TablaTurnos";
+import { useEsCelular } from "./useEsCelular";
+import { Grilla, LineaDeTiempo } from "./VistaAgenda";
+import "./agenda.css";
 
 interface Props {
   profesionales: readonly Profesional[];
@@ -14,22 +20,80 @@ interface Props {
   alCambiar: AlCambiar;
 }
 
-/** Turnos agrupados por día y, dentro de cada día, por profesional. */
-function agrupar(turnos: readonly Turno[], diasDelRango: readonly string[]) {
+/** Turnos agrupados por día. */
+function porDia(turnos: readonly Turno[], diasDelRango: readonly string[]) {
   // Un turno que arranca antes del rango pero lo pisa se muestra bajo su día de inicio.
   const dias = [...new Set([...diasDelRango, ...turnos.map((t) => diaDe(t.start_at))])].sort();
-  return dias.map((dia) => {
-    const porProfesional = new Map<string, { nombre: string; turnos: Turno[] }>();
-    for (const t of turnos.filter((x) => diaDe(x.start_at) === dia)) {
-      const grupo = porProfesional.get(t.professional_id) ?? { nombre: t.professional_name, turnos: [] };
-      grupo.turnos.push(t);
-      porProfesional.set(t.professional_id, grupo);
-    }
-    const grupos = [...porProfesional.entries()]
-      .map(([id, g]) => ({ id, ...g }))
-      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-    return { dia, grupos };
-  });
+  return dias.map((dia) => ({ dia, delDia: turnos.filter((t) => diaDe(t.start_at) === dia) }));
+}
+
+interface PropsDeTurnos {
+  turnos: readonly Turno[];
+  dias: readonly string[];
+  profesionales: readonly { id: string; name: string }[];
+  puedeGestionar: boolean;
+  alCambiar: AlCambiar;
+}
+
+function TurnosDelRango({ turnos, dias, profesionales, puedeGestionar, alCambiar }: PropsDeTurnos) {
+  const celular = useEsCelular();
+  const [elegido, setElegido] = useState<string | null>(null);
+  // Las acciones de un turno ya abierto quedan montadas (ocultas): si se elige otro mientras esperan al servidor,
+  // el error o la confirmación a medias no se pierden.
+  const [abiertos, setAbiertos] = useState<readonly string[]>([]);
+
+  // Se fija el turno elegido: una acción que le cambia el estado no hace saltar la selección a otro.
+  const vigente = turnos.some((t) => t.id === elegido) ? elegido : turnoPorDefecto(turnos);
+  if (vigente !== elegido) setElegido(vigente);
+  if (vigente !== null && !abiertos.includes(vigente)) setAbiertos([...abiertos, vigente]);
+
+  const acciones = (t: Turno) =>
+    puedeGestionar &&
+    abiertos.includes(t.id) && (
+      <div key={t.id} hidden={t.id !== vigente}>
+        <AccionesTurno turno={t} alCambiar={alCambiar} />
+      </div>
+    );
+  const turnoElegido = turnos.find((t) => t.id === vigente);
+  const seleccion = { seleccionado: vigente, alSeleccionar: setElegido };
+
+  return (
+    <div className="agenda-cuerpo">
+      <div className="agenda-dias">
+        {porDia(turnos, dias).map(({ dia, delDia }) => (
+          <div key={dia} className="dia-agenda">
+            <h3>{etiquetaDia(dia)}</h3>
+            {delDia.length === 0 ? (
+              <p className="agenda-vacia">Sin turnos.</p>
+            ) : celular ? (
+              <LineaDeTiempo
+                dia={dia}
+                turnos={delDia}
+                {...seleccion}
+                extra={(t) => (
+                  <>
+                    {t.id === vigente && <Vencimiento turno={t} />}
+                    {t.id === vigente && t.starts_at_propuesto !== null && t.ends_at_propuesto !== null && (
+                      <CambioPendiente turno={t} />
+                    )}
+                    {acciones(t)}
+                  </>
+                )}
+              />
+            ) : (
+              <Grilla dia={dia} turnos={delDia} profesionales={profesionales} {...seleccion} />
+            )}
+          </div>
+        ))}
+      </div>
+      {!celular && turnoElegido && (
+        <aside className="agenda-detalle" aria-label="Detalle del turno">
+          <DatosTurno turno={turnoElegido} />
+          {turnos.map(acciones)}
+        </aside>
+      )}
+    </div>
+  );
 }
 
 export function Agenda({ profesionales, puedeGestionar, version, alCambiar }: Props) {
@@ -55,7 +119,7 @@ export function Agenda({ profesionales, puedeGestionar, version, alCambiar }: Pr
   const paso = vista === "dia" ? 1 : 7;
 
   return (
-    <section aria-label="Agenda">
+    <section aria-label="Agenda" className="agenda">
       <h2>Agenda</h2>
       <div className="filtros">
         <button type="button" onClick={() => setDia(sumarDias(dia, -paso))}>
@@ -107,18 +171,13 @@ export function Agenda({ profesionales, puedeGestionar, version, alCambiar }: Pr
             {turnos.length >= LIMITE_TURNOS && (
               <p>Se muestran los primeros {LIMITE_TURNOS} turnos: acotá el filtro para ver el resto.</p>
             )}
-            {agrupar(turnos, dias).map(({ dia: d, grupos }) => (
-              <div key={d} className="dia-agenda">
-                <h3>{etiquetaDia(d)}</h3>
-                {grupos.length === 0 && <p>Sin turnos.</p>}
-                {grupos.map((g) => (
-                  <div key={g.id}>
-                    <h4>{g.nombre}</h4>
-                    <TablaTurnos turnos={g.turnos} puedeGestionar={puedeGestionar} alCambiar={alCambiar} />
-                  </div>
-                ))}
-              </div>
-            ))}
+            <TurnosDelRango
+              turnos={turnos}
+              dias={dias}
+              profesionales={profesionales.filter((p) => p.is_active && (!profesionalId || p.id === profesionalId))}
+              puedeGestionar={puedeGestionar}
+              alCambiar={alCambiar}
+            />
           </>
         )}
       </Estado>

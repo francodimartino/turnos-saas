@@ -371,7 +371,9 @@ describe("cambios de horario pendientes", () => {
     const agendaYSeccion = async () => {
       const s = await seccion();
       const a = await screen.findByRole("region", { name: "Agenda" });
-      return { s, a, filaSeccion: await filaDe(s, "Lucía Pérez"), filaAgenda: await filaDe(a, "Lucía Pérez") };
+      // En la agenda las acciones del turno elegido (acá, el único) están en su detalle.
+      const filaAgenda = await within(a).findByRole("complementary", { name: "Detalle del turno" });
+      return { s, a, filaSeccion: await filaDe(s, "Lucía Pérez"), filaAgenda };
     };
 
     it("con la aprobación en vuelo en una lista, la otra no deja hacer nada con ese turno", async () => {

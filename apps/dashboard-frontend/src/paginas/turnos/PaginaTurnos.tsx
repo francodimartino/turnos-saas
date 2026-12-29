@@ -35,14 +35,14 @@ export function PaginaTurnos() {
           {(base) => (
             <>
               {puedeGestionar && <FormularioTurno base={base} alCambiar={alCambiar} />}
-              {puedeGestionar && <CambiosPendientes version={version} alCambiar={alCambiar} />}
-              <Pendientes puedeGestionar={puedeGestionar} version={version} alCambiar={alCambiar} />
               <Agenda
                 profesionales={base.profesionales}
                 puedeGestionar={puedeGestionar}
                 version={version}
                 alCambiar={alCambiar}
               />
+              {puedeGestionar && <CambiosPendientes version={version} alCambiar={alCambiar} />}
+              <Pendientes puedeGestionar={puedeGestionar} version={version} alCambiar={alCambiar} />
               <Packs base={base} puedeGestionar={puedeGestionar} />
             </>
           )}
