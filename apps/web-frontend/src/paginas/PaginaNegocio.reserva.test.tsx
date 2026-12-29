@@ -50,6 +50,11 @@ async function elegir(nombre: string | RegExp) {
 
 const resumen = () => screen.getByRole("region", { name: "Tu turno" });
 
+/** Vuelve a abrir un paso ya elegido (queda colapsado). */
+async function cambiar(paso: "servicio" | "profesional") {
+  await userEvent.click(screen.getByRole("button", { name: `Cambiar ${paso}` }));
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: AHORA });
 });
@@ -244,7 +249,9 @@ describe("página del negocio: elegir servicio, profesional, día y hora", () =>
     abrir();
     await elegir(/Color/);
     expect(await screen.findByRole("radio", { name: "10:00" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Lucía Fernández" })).toBeChecked();
+    // El paso queda hecho, sin nada para cambiar.
+    expect(screen.getByRole("region", { name: "Profesional" })).toHaveTextContent("Lucía Fernández");
+    expect(screen.queryByRole("button", { name: "Cambiar profesional" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: /Cualquiera/ })).not.toBeInTheDocument();
     expect(consultas(backend.llamadas)).toHaveLength(1);
   });
@@ -459,6 +466,48 @@ describe("página del negocio: elegir servicio, profesional, día y hora", () =>
     await userEvent.keyboard("{ArrowDown}");
     expect(screen.getByRole("radio", { name: /Color/ })).toBeChecked();
     expect(await screen.findByRole("radio", { name: "10:00" })).toBeInTheDocument();
+  });
+});
+
+describe("página del negocio: pasos colapsados", () => {
+  const conHorarios = () =>
+    instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioConEquipo() }], [RUTA_HUECOS]: huecosPorProfesional({ [IDS.lucia]: ["2026-12-18T15:30:00-03:00"], [IDS.mateo]: ["2026-12-18T10:00:00-03:00"] }) });
+
+  it("al elegir con el puntero el paso se colapsa en lo elegido y el foco pasa al siguiente", async () => {
+    conHorarios();
+    abrir();
+    await elegir(/Corte de pelo/);
+    expect(screen.queryByRole("group", { name: "Servicio" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Servicio" })).toHaveTextContent("Corte de pelo · 30 min · $ 8.500");
+    expect(screen.getByRole("heading", { name: "Elegí con quién" })).toHaveFocus();
+    await elegir("Mateo Ruiz");
+    expect(screen.getByRole("region", { name: "Profesional" })).toHaveTextContent("Mateo Ruiz");
+    expect(screen.getByRole("heading", { name: "Elegí el día y la hora" })).toHaveFocus();
+  });
+
+  it("'Cambiar' reabre el paso con la elección marcada y con foco; 'Listo' lo cierra sin perder el horario", async () => {
+    conHorarios();
+    abrir();
+    await elegir(/Color/);
+    await elegir("15:30");
+    await cambiar("servicio");
+    expect(screen.getByRole("radio", { name: /Color/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Color/ })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Listo" }));
+    expect(screen.queryByRole("group", { name: "Servicio" })).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "15:30" })).toBeChecked();
+    expect(resumen()).toHaveTextContent("viernes 18 de diciembre, 15:30 hs");
+  });
+
+  it("al elegir con el teclado el paso no se colapsa y el foco no se mueve", async () => {
+    conHorarios();
+    abrir();
+    const corte = await screen.findByRole("radio", { name: /Corte de pelo/ });
+    corte.focus();
+    await userEvent.keyboard(" ");
+    expect(corte).toHaveFocus();
+    expect(screen.getByRole("group", { name: "Servicio" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Listo" })).toBeInTheDocument();
   });
 });
 
@@ -690,6 +739,7 @@ describe("página del negocio: cambiar una elección", () => {
     await elegir("Lucía Fernández");
     await elegir("10:00");
     expect(resumen()).toHaveTextContent("10:00 hs");
+    await cambiar("profesional");
     await elegir("Mateo Ruiz");
     expect(await screen.findByRole("radio", { name: "11:00" })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "10:00" })).not.toBeInTheDocument();
@@ -703,6 +753,7 @@ describe("página del negocio: cambiar una elección", () => {
     await elegir(/Corte de pelo/);
     await elegir("Mateo Ruiz");
     await elegir("11:00");
+    await cambiar("servicio");
     await elegir(/Peinado/);
     expect(screen.getByRole("radio", { name: "Mateo Ruiz" })).not.toBeChecked();
     expect(screen.getByRole("radio", { name: "Sofía Paz" })).toBeInTheDocument();
@@ -717,7 +768,9 @@ describe("página del negocio: cambiar una elección", () => {
     abrir();
     await elegir(/Color/);
     await elegir("10:00");
+    await cambiar("servicio");
     await elegir(/Corte de pelo/);
+    await cambiar("servicio");
     await elegir(/Color/);
     expect(await screen.findByRole("radio", { name: "10:00" })).not.toBeChecked();
     expect(resumen()).toHaveTextContent("Falta elegir el día y el horario.");
@@ -733,6 +786,7 @@ describe("página del negocio: cambiar una elección", () => {
     await elegir(/Corte de pelo/);
     await elegir("Lucía Fernández");
     expect(await screen.findByRole("status")).toBeInTheDocument();
+    await cambiar("profesional");
     await elegir("Mateo Ruiz");
     expect(await screen.findByRole("radio", { name: "11:00" })).toBeInTheDocument();
     await lucia.soltar({ cuerpo: huecosDePrueba(["2026-12-18T10:00:00-03:00"]) });
@@ -751,6 +805,7 @@ describe("página del negocio: cambiar una elección", () => {
     await elegir(/Corte de pelo/);
     await elegir("Lucía Fernández");
     await screen.findByRole("status");
+    await cambiar("servicio");
     await elegir(/Color/); // un solo profesional: queda elegido y consulta enseguida
     expect(await screen.findByRole("radio", { name: "10:00" })).toBeInTheDocument();
     await corte.soltar({ cuerpo: huecosDePrueba(["2026-12-18T13:00:00-03:00"]) });
@@ -768,6 +823,7 @@ describe("página del negocio: cambiar una elección", () => {
     await elegir(/Corte de pelo/);
     await elegir("Lucía Fernández");
     await screen.findByRole("status");
+    await cambiar("profesional");
     await elegir("Mateo Ruiz");
     await screen.findByRole("radio", { name: "11:00" });
     await lucia.soltar(errorDePrueba(500, "error_interno"));
