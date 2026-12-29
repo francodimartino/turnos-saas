@@ -488,3 +488,36 @@ def test_el_mapa_y_el_inventario_declaran_lo_que_ve_vercel():
     assert "Vercel" in exterior
     fila = next(x for x in _leer("inventario-activos.md").splitlines() if x.startswith("| Vercel |"))
     assert "ningún secreto ni dato personal" not in fila and "IP" in fila
+
+
+def test_los_usos_de_la_clave_de_actividad_se_ven_en_claves_runbook_y_mapa():
+    cookies = (RAIZ / "apps/shared/turnos_sesion/cookies.py").read_text(encoding="utf-8")
+    assert "dispositivo_conocido" in cookies and "sesion_invitacion" in cookies  # los otros dos usos de la clave
+    assert "VIDA_DISPOSITIVO_SEG = 90 * 24 * 3600" in cookies and "def huella_credencial" in cookies
+    fila = next(x for x in _leer("claves.md").splitlines() if x.startswith("| `SESION_ACTIVIDAD_CLAVE`"))
+    for dato in (
+        "cookie de actividad",
+        "dash_dispositivo",
+        "adm_dispositivo",
+        "invitación canjeada",
+        "huella_credencial",
+    ):
+        assert dato in fila, dato
+    assert "cambiar también las contraseñas" in fila
+    runbook = _leer("runbook-incidentes.md")
+    assert "SESION_ACTIVIDAD_CLAVE" in runbook and "cambiar las contraseñas" in runbook
+    mapa = _leer("mapa-datos.md")
+    assert "`dash_dispositivo`" in mapa and "90 días en el navegador" in mapa
+
+
+def test_las_amenazas_del_login_reflejan_los_controles_de_rutas_auth():
+    rutas = (RAIZ / "apps/shared/turnos_sesion/rutas_auth.py").read_text(encoding="utf-8")
+    seccion = _leer("modelo-amenazas.md").split("## 2.")[0]
+    for control in ("por_cuenta_mfa", "por_email_distribuido", "ritmo_email", "por_carril"):
+        assert f"{control}:" in rutas, control  # el control sigue existiendo en el código
+        assert f"`{control}`" in seccion, control
+    assert "/64" in rutas and "/64" in seccion
+    assert "LimitadorIntentos(5, 900)" in rutas and "5 en 15 minutos" in seccion
+    assert "LimitadorIntentos(20, 900)" in rutas and "20 fallos en 15 minutos" in seccion
+    assert "Riesgo residual aceptado" in seccion and "429" in seccion
+    assert "puede recibir 429" in rutas  # el propio módulo declara el límite

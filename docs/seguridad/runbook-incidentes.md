@@ -39,6 +39,11 @@ Casos particulares:
   cualquier cuenta, incluida la del administrador de plataforma.
 - **Cadena de conexión de un rol:** cambiar la contraseña del rol con `scripts/setup_proyecto.py` invalida la anterior
   en el acto; hay una ventana corta de error hasta cargar la nueva en Render.
+- **`SESION_ACTIVIDAD_CLAVE` de un panel:** además de cerrar las sesiones, de ella se deriva la clave de la cookie de
+  dispositivo conocido (90 días), que lleva un HMAC del email y la contraseña. Quien tenga la clave y una cookie puede
+  probar contraseñas sin conexión. Rotar la clave en ese servicio de inmediato (invalida las cookies de dispositivo, las
+  de actividad y las de invitación) y, si pudo haber cookies expuestas junto con la clave, **cambiar las contraseñas**
+  de las cuentas de ese panel y revisar los accesos.
 - **Clave privada de age:** el backup que cifra con ella sigue siendo ilegible para quien no la tenga, pero quien tenga
   la privada y el archivo lo abre. Generar un par nuevo, cambiar `BACKUP_AGE_PUBLIC_KEY`, y borrar del bucket los
   backups cuya clave se expuso si también se pudo acceder al bucket.
