@@ -27,10 +27,17 @@ from turnos_http import error_http, respuesta_error
 from turnos_sesion import avisos
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.contrasenas import cumple_la_politica
-from turnos_sesion.rutas_auth import exigir_turnstile, limitar_ip, normalizar_email_de_ingreso, servicios_de
+from turnos_sesion.rutas_auth import (
+    AUDIT_MFA_FALLIDO,
+    exigir_turnstile,
+    limitar_ip,
+    normalizar_email_de_ingreso,
+    servicios_de,
+)
 from turnos_supabase_proxy import (
     AuthNoDisponible,
     ClienteSupabaseAuth,
+    CodigoMFAInvalido,
     ContrasenaDebil,
     EnlaceDeRecuperacionInvalido,
     ErrorSupabaseAuth,
@@ -133,13 +140,18 @@ async def fijar_contrasena(
         s.cookies.borrar_recuperacion_pendiente(error)
         return error
     except recuperacion.DemasiadosCodigos as e:
-        eventos_sesion.mfa_fallido("limite_cuenta", eventos_sesion.ip_de(request, s.config_ip))
+        eventos_sesion.mfa_fallido("limite_cuenta", eventos_sesion.ip_de(request, s.config_ip), sesion=canje.identidad)
         await s.cliente.cerrar_sesion(canje.tokens.access_token)
         error = respuesta_error(429, "demasiados_intentos", "Demasiados intentos. Pedí un enlace nuevo más tarde.")
         error.headers["Retry-After"] = str(max(1, math.ceil(e.espera_seg)))
         s.cookies.borrar_recuperacion_pendiente(error)
         return error
     except (recuperacion.CodigoMFARequerido, ErrorSupabaseAuth) as e:
+        if isinstance(e, CodigoMFAInvalido):
+            # Igual que en el ingreso: quien llegó hasta acá controla el email, así que cada código rechazado va al
+            # audit y deja su evento, sin el código ni el factor.
+            await s.auditar(AUDIT_MFA_FALLIDO, canje.identidad, {"codigo": e.codigo})
+            eventos_sesion.mfa_fallido(e.codigo, eventos_sesion.ip_de(request, s.config_ip), sesion=canje.identidad)
         # El enlace ya se gastó: se guarda la sesión canjeada para que la persona pueda volver a mandar el formulario.
         _log.warning("recuperacion_sin_terminar", extra={"codigo_error": e.codigo})
         if isinstance(e, AuthNoDisponible):
@@ -156,6 +168,12 @@ async def fijar_contrasena(
     )
     await s.auditar(AUDIT_CONTRASENA_RECUPERADA, fijada.identidad, None)
     cerradas = await recuperacion.cerrar_todas_las_sesiones(s.cliente, s.verificador, canje.tokens)
+    if not cerradas:
+        eventos.cambio_credenciales(
+            fijada.identidad,
+            eventos.MOTIVO_SESIONES_NO_CERRADAS,
+            ip=eventos_sesion.ip_de(request, s.config_ip),
+        )
     correo = request.app.state.cliente_email
     if correo is None:
         _log.error("recuperacion_aviso_sin_cliente_de_email")

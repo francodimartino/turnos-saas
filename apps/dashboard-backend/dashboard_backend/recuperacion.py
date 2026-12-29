@@ -58,9 +58,11 @@ class DemasiadosCodigos(Exception):
 
 @dataclass
 class Canje:
-    """La sesión de recuperación; el segundo factor la reemplaza por una `aal2` y hay que conservar la última."""
+    """La sesión de recuperación; el segundo factor la reemplaza por una `aal2` y hay que conservar la última.
+    `identidad` es la de la cuenta, para los eventos y la auditoría de un código rechazado."""
 
     tokens: TokensSesion
+    identidad: IdentidadJWT | None = None
 
 
 @dataclass(frozen=True)
@@ -139,7 +141,7 @@ async def fijar_contrasena(
     intentos_mfa: LimitadorIntentos,
 ) -> ContrasenaFijada:
     """Define la contraseña nueva con la sesión de recuperación (pasando antes por el segundo factor si hay uno)."""
-    identidad = _identidad(verificador, canje.tokens)
+    identidad = canje.identidad = _identidad(verificador, canje.tokens)
     await _pasar_segundo_factor(cliente, canje, identidad, codigo, intentos_mfa)
     identidad = _identidad(verificador, canje.tokens)
     email = await cliente.email_de_la_cuenta(canje.tokens.access_token)

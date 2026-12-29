@@ -7,6 +7,7 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 from turnos_email import ErrorEmail
+from turnos_observabilidad.eventos_seguridad import ActorEvento, TipoIdentidad, actor_id_de
 from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
 from turnos_proteccion_login import VerificadorTurnstile
 from turnos_supabase_proxy.cliente import para_gotrue
@@ -384,12 +385,18 @@ async def test_con_el_proveedor_caido_nunca_responde_500(metodo, ruta, falla):
 async def test_si_no_se_pueden_cerrar_las_otras_sesiones_lo_dice():
     e = Escenario()
     e.supabase.responder("POST", "/auth/v1/logout", 500, {})
-    async with http(e.app) as c:
-        r = await _post(c, CONFIRMAR, _confirmacion())
+    with capturar_eventos() as eventos:
+        async with http(e.app) as c:
+            r = await _post(c, CONFIRMAR, _confirmacion())
 
     assert r.status_code == 200
     assert r.json() == {"contrasena_cambiada": True, "otras_sesiones_cerradas": False}
     assert e.correo.enviados
+    cambio, sin_cerrar = eventos.de("cambio_credenciales")
+    assert (cambio["resultado"], cambio["motivo"]) == ("ok", "contrasena_recuperada")
+    assert (sin_cerrar["resultado"], sin_cerrar["motivo"]) == ("fallido", "sesiones_no_cerradas")
+    assert sin_cerrar["tenant_id"] == str(e.tenant_id)
+    sin_datos_personales(sin_cerrar, EMAIL, FUERTE)
 
 
 async def test_si_el_aviso_no_sale_el_cambio_queda_hecho():
@@ -459,6 +466,85 @@ async def test_un_codigo_incorrecto_no_cambia_la_contrasena_y_tiene_tope():
     assert {(r.status_code, r.json()["detail"]["codigo"]) for r in respuestas} == {(401, "codigo_mfa_invalido")}
     assert agotado.status_code == 429
     assert not e.llamadas("PUT", "/user")
+
+
+def _codigo_incorrecto(e):
+    e.supabase.responder("POST", f"/auth/v1/factors/{FACTOR}/verify", 422, {})
+
+
+async def test_un_codigo_incorrecto_deja_el_evento_y_la_auditoria_como_en_el_ingreso():
+    e = _con_factor()
+    _codigo_incorrecto(e)
+    with capturar_eventos() as eventos:
+        async with http(e.app) as c:
+            r = await _post(c, CONFIRMAR, _confirmacion(codigo="987654"))
+
+    assert r.status_code == 401
+    (fallo,) = eventos.de("mfa_fallido")
+    assert (fallo["motivo"], fallo["tenant_id"]) == ("codigo_mfa_invalido", str(e.tenant_id))
+    assert fallo["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, e.user_id))
+    sin_datos_personales(fallo, EMAIL, FUERTE, "987654", FACTOR)
+    (fila,) = e.pool.conn.auditoria
+    assert "auth_mfa_failed" in fila and "codigo_mfa_invalido" in str(fila)
+    assert str(e.tenant_id) in str(fila) or str(e.user_id) in str(fila)
+    assert "987654" not in str(fila) and FACTOR not in str(fila) and EMAIL not in str(fila)
+
+
+async def test_al_agotar_el_tope_cierra_la_sesion_canjeada_borra_la_cookie_y_dice_que_cuenta_es():
+    e = _con_factor()
+    _codigo_incorrecto(e)
+    tope = e.app.state.auth.por_cuenta_mfa._limite
+    with capturar_eventos() as eventos:
+        async with http(e.app) as c:
+            for _ in range(tope):
+                await _post(c, CONFIRMAR, _confirmacion(codigo="000000"))
+            assert e.app.state.auth.cookies.recuperacion in c.cookies
+            assert not e.llamadas("POST", "/logout")
+            agotado = await _post(c, CONFIRMAR, _confirmacion(codigo="000000"))
+            assert e.app.state.auth.cookies.recuperacion not in c.cookies
+
+    assert agotado.status_code == 429 and int(agotado.headers["Retry-After"]) > 0
+    (cierre,) = e.llamadas("POST", "/logout")
+    assert cierre.headers["Authorization"] == f"Bearer {e.acceso}"
+    *incorrectos, limite = eventos.de("mfa_fallido")
+    assert len(incorrectos) == tope
+    assert (limite["motivo"], limite["tenant_id"]) == ("limite_cuenta", str(e.tenant_id))
+    assert limite["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, e.user_id))
+    sin_datos_personales(limite, EMAIL, FUERTE)
+    # Como en el ingreso: se audita cada código rechazado; el pedido que ya no llega a probarse solo deja el evento.
+    assert len(e.pool.conn.auditoria) == tope
+
+
+async def _verificar_en_el_ingreso(c, e):
+    return await c.post(
+        "/auth/mfa/verificar",
+        json={"factor_id": FACTOR, "codigo": "000000"},
+        headers={**CABECERAS, "Authorization": f"Bearer {e.acceso}"},
+    )
+
+
+@pytest.mark.parametrize("primero", ["ingreso", "recuperacion"])
+async def test_el_contador_de_codigos_es_el_mismo_en_el_ingreso_y_en_la_recuperacion(primero):
+    """Los intentos gastados por un camino no dejan intentos nuevos por el otro."""
+    e = _con_factor()
+    _codigo_incorrecto(e)
+    tope = e.app.state.auth.por_cuenta_mfa._limite
+
+    async def ingreso(c):
+        return await _verificar_en_el_ingreso(c, e)
+
+    async def recuperacion(c):
+        return await _post(c, CONFIRMAR, _confirmacion(codigo="000000"))
+
+    gastar, probar = (ingreso, recuperacion) if primero == "ingreso" else (recuperacion, ingreso)
+    async with http(e.app) as c:
+        gastados = [(await gastar(c)).status_code for _ in range(tope)]
+    async with http(e.app) as c:
+        despues = await probar(c)
+
+    assert gastados == [401] * tope
+    assert despues.status_code == 429 and despues.json()["detail"]["codigo"] == "demasiados_intentos"
+    assert len(e.llamadas("POST", f"/factors/{FACTOR}/verify")) == tope
 
 
 async def test_una_sesion_guardada_que_ya_no_sirve_se_descarta():
