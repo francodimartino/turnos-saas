@@ -16,7 +16,8 @@ alguna o es insegura, el proceso no arranca).
   `Transaccion` con `Depends(deps.tx)`, `deps.tx_con_permiso("<permission_key>")` o `deps.tx_solo_owner` y recibe una
   conexión dentro de una transacción de `dashboard_service` con `app.current_tenant_id` y `app.current_actor_id`
   ya seteados desde el JWT verificado y el estado vivo de la base. COMMIT al terminar, ROLLBACK ante cualquier
-  excepción. `tenant_id` no se toma nunca de body, query ni headers. Los logs del endpoint llevan `tenant_id` y
+  excepción. `tenant_id` no se toma nunca de body ni query; el header `X-Negocio-Id` solo lo propone (ver "Negocio
+  activo"). Los logs del endpoint llevan `tenant_id` y
   `actor_type` (`observabilidad`); Sentry arranca sin PII.
 - `url_logo.py`: arma la URL pública del logo guardado (`logo_url`) para las respuestas de settings y de logo.
 - `rutas_catalogo.py`, `rutas_disponibilidad.py`, `rutas_settings.py`: catálogo, disponibilidad y settings del local
@@ -29,11 +30,24 @@ alguna o es insegura, el proceso no arranca).
 - `rutas_auth.py`: `POST /auth/invitacion/aceptar` y los parámetros de `/auth/*` (`servicios_auth`); login, MFA, refrescar, logout y sesión los define `turnos_sesion.rutas_auth`. `GET /health` devuelve 200 solo si responde `select 1` en Postgres (con `commit`, el SHA que corre de `RENDER_GIT_COMMIT`, o `desconocido`; 503 sin
   detalles en otro caso, con timeout de 3 s).
 
+## Negocio activo
+
+El token es de la cuenta, que puede pertenecer a varios negocios. Cada pedido con sesión dice con cuál opera en el
+header `X-Negocio-Id` (CORS lo admite) y `platform_auth` lo valida en vivo dentro de la transacción: la cuenta pertenece
+a ese negocio, la pertenencia está activa y aceptada y el negocio está activo. Sin el header vale la única pertenencia
+vigente.
+
+| Estado | `codigo` | Cuándo |
+|---|---|---|
+| 403 | `negocio_no_disponible` | El negocio no existe, es ajeno o está suspendido, o la pertenencia está desactivada o sin aceptar: la misma respuesta en todos los casos. |
+| 409 | `negocio_no_elegido` | Sin header y la cuenta tiene varios negocios. |
+| 422 | `negocio_invalido` | El header no es un UUID. |
+
 ## Endpoints de auth
 
 | Método y ruta | Body | Resultado |
 |---|---|---|
-| `POST /auth/login` | `email`, `password` | Cookies de sesión + `{"siguiente_paso": "listo" \| "verificar_mfa" (con `factor_id`) \| "enrolar_mfa", "expira_en"}`. 403 `sin_acceso_dashboard` si la cuenta no tiene tenant (no se entregan cookies). |
+| `POST /auth/login` | `email`, `password` | Cookies de sesión + `{"siguiente_paso": "listo" \| "verificar_mfa" (con `factor_id`) \| "enrolar_mfa", "expira_en"}`. 403 `sin_acceso_dashboard` si la cuenta no tiene ningún negocio (no se entregan cookies). |
 | `POST /auth/mfa/enrolar` | — | `{factor_id, qr_code, secret, uri}`. Acepta sesión `aal1` de owner (excepción de §3.6); con una sesión `aal2` exige un código TOTP reciente (403 `reautenticacion_requerida`) y avisa por email. |
 | `POST /auth/mfa/verificar` | `factor_id`, `codigo` (6 dígitos) | Reemplaza las cookies por la sesión `aal2`. |
 | `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, sin reglas de composición, rechazando las contraseñas comunes; la comprobación contra el email se hace después del canje): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, sin Domain, firmada, 15 minutos, atada a ese `token_hash`; el backend solo la lee en esta ruta) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Límite conocido: Si vencen los 15 minutos, o la persona cambia de navegador después de un rechazo posterior al canje, el enlace ya está gastado y la cuenta queda sin contraseña. Hoy el producto no tiene un camino de recuperación de contraseña: la salida es que un administrador de la plataforma lo resuelva; reinvitar no sirve (409 `ya_es_parte_del_equipo`). |

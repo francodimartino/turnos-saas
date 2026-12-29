@@ -65,7 +65,7 @@ def _token(user_id, tenant_id, *, is_owner=False, aal="aal2"):
             "role": "authenticated",
             "exp": int(time.time()) + 600,
             "aal": aal,
-            "tenant_id": str(tenant_id),
+            "tiene_negocio": True,
             "is_owner": is_owner,
             "is_platform_admin": False,
         },
@@ -103,7 +103,8 @@ async def escenario(db_superuser):
     ids = {}
     for nombre, u, es_owner in (("owner", owner, True), ("gerente", gerente, False), ("mozo", mozo, False)):
         ids[nombre] = await db_superuser.fetchval(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, $3, now()) returning id",
             tenant,
             u,
             es_owner,

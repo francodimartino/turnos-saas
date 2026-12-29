@@ -15,10 +15,11 @@ se suma un endpoint:
                                   reintenta sin otro enlace.
 
 Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
-  - Solo entra quien tiene un negocio (`tenant_id`): sin él, 403 `sin_acceso_dashboard` y sin cookies.
+  - Solo entra quien tiene un negocio (claim `tiene_negocio`): sin él, 403 `sin_acceso_dashboard` y sin cookies.
   - Exige MFA el owner y el admin de plataforma; el resto sigue con `siguiente_paso: listo` si no tiene factor.
-  - La auditoría escribe en el tenant de la sesión, con el usuario como actor. Es de mejor esfuerzo: si falla, se
-    loguea sin PII y el flujo sigue. Sin tenant (Franco o staff desactivado) no hay a qué local atribuirla.
+  - La auditoría escribe en el negocio de la sesión, con el usuario como actor; antes de que haya sesión (login,
+    refresh, logout) en el único negocio de la cuenta, y con varios en ninguno. Es de mejor esfuerzo: si falla, se
+    loguea sin PII y el flujo sigue.
   - El login FALLIDO no va a `audit_log`: un intento con un email cualquiera no pertenece a ningún local, y abrir la
     escritura sin local permitiría llenar la tabla desde afuera. Queda solo como log estructurado
     (`auth_login_failed`, sin email, IP ni token) y en los logs de Supabase Auth.
@@ -35,7 +36,7 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from platform_audit import registrar
 from platform_auth import ErrorAuth, VerificadorJWT, extraer_bearer, listar_permisos_vivos
-from platform_tenancy import tenant_tx
+from platform_tenancy import actor_tx, fijar_tenant, tenant_tx
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import http_desde_error_auth, respuesta_error
 from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
@@ -176,12 +177,22 @@ def servicios_auth(
     limites = config.login_limites
 
     async def auditar(accion: str, quien: Any, metadata: dict[str, Any] | None = None) -> None:
-        """Escribe una fila de audit de autenticación en el tenant de `quien`. Nunca rompe el flujo."""
+        """Escribe una fila de audit de autenticación en el negocio de `quien`. Nunca rompe el flujo.
+
+        `quien` es una sesión (tiene `tenant_id`) o solo la identidad de la cuenta: en ese caso se escribe en su único
+        negocio, y si pertenece a varios no se elige ninguno."""
         tenant_id: uuid.UUID | None = getattr(quien, "tenant_id", None)
-        if tenant_id is None:
+        if tenant_id is None and not getattr(quien, "tiene_negocio", False):
             return
         try:
-            async with tenant_tx(deps.obtener_pool(), tenant_id, quien.user_id) as conn:
+            pool = deps.obtener_pool()
+            abrir = actor_tx(pool, quien.user_id) if tenant_id is None else tenant_tx(pool, tenant_id, quien.user_id)
+            async with abrir as conn:
+                if tenant_id is None:
+                    filas = await conn.fetch("select tenant_id from public.listar_negocios_de_cuenta()")
+                    if len(filas) != 1:
+                        return
+                    await fijar_tenant(conn, filas[0]["tenant_id"], quien.user_id)
                 await registrar(conn, accion, "auth", quien.user_id, metadata)
         except Exception as e:  # noqa: BLE001 - el audit es de mejor esfuerzo; el detalle puede nombrar datos
             _log.error("audit_auth_fallo", extra={"codigo_error": accion, "error_tipo": type(e).__name__})
@@ -214,8 +225,8 @@ def servicios_auth(
             "Esta cuenta no tiene acceso a ningún negocio. "
             "Si administrás la plataforma, entrá por el panel de administración."
         ),
-        # Franco o staff desactivado (sin tenant): no es una sesión de dashboard y no se le entregan cookies.
-        tiene_acceso=lambda identidad: identidad.tenant_id is not None,
+        # Franco o staff desactivado (sin negocio): no es una sesión de dashboard y no se le entregan cookies.
+        tiene_acceso=lambda identidad: identidad.tiene_negocio,
         exige_mfa=lambda identidad: identidad.is_owner or identidad.is_platform_admin,
         auditar=auditar,
         cuerpo_sesion=_cuerpo_sesion,

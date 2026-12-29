@@ -11,10 +11,9 @@ from platform_tenancy.testing import TransaccionPorExecute
 
 from platform_auth import (
     MFARequerida,
+    NegocioNoDisponible,
     NoAutenticado,
     NoEsPlatformAdmin,
-    StaffInactivo,
-    TenantNoActivo,
     VerificadorJWT,
     autenticar_admin,
     autenticar_dashboard,
@@ -22,6 +21,7 @@ from platform_auth import (
 
 AUD = "authenticated"
 SECRETO = secrets.token_urlsafe(48)  # efímero: se genera en cada corrida
+NEGOCIO = uuid.uuid4()
 
 
 class _ConexionFalsa(TransaccionPorExecute):
@@ -35,6 +35,10 @@ class _ConexionFalsa(TransaccionPorExecute):
     async def fetchrow(self, sql, *args):
         self.sql.append(sql)
         return self._fila
+
+    async def fetch(self, sql, *args):
+        self.sql.append(sql)
+        return [{"tenant_id": NEGOCIO}]
 
 
 class _PoolFalso:
@@ -60,7 +64,7 @@ def _token(**extra):
         "role": "authenticated",
         "exp": int(time.time()) + 300,
         "aal": "aal1",
-        "tenant_id": str(uuid.uuid4()),
+        "tiene_negocio": True,
         "is_owner": False,
         "is_platform_admin": False,
     }
@@ -69,7 +73,7 @@ def _token(**extra):
 
 
 def _fila(status="active", is_owner=False, is_active=True):
-    return {"status": status, "is_owner": is_owner, "is_active": is_active}
+    return {"status": status, "is_owner": is_owner, "is_active": is_active, "aceptada": True}
 
 
 async def test_token_invalido_es_401_sin_tocar_la_base(verificador):
@@ -79,10 +83,10 @@ async def test_token_invalido_es_401_sin_tocar_la_base(verificador):
     assert pool.adquisiciones == 0
 
 
-async def test_dashboard_sin_tenant_id_es_401_sin_tocar_la_base(verificador):
+async def test_dashboard_sin_tiene_negocio_es_401_sin_tocar_la_base(verificador):
     pool = _PoolFalso(_fila())
     with pytest.raises(NoAutenticado) as e:
-        await autenticar_dashboard(_token(tenant_id=None), verificador=verificador, pool=pool)
+        await autenticar_dashboard(_token(tiene_negocio=False), verificador=verificador, pool=pool)
     assert e.value.status_code == 401
     assert pool.adquisiciones == 0
 
@@ -132,31 +136,31 @@ async def test_dashboard_owner_degradado_en_vivo_ya_no_es_owner(verificador):
 
 @pytest.mark.parametrize("status", ["suspended", "inactive", "purging", "purged", "otro"])
 async def test_dashboard_tenant_no_activo_es_403(verificador, status):
-    with pytest.raises(TenantNoActivo) as e:
+    with pytest.raises(NegocioNoDisponible) as e:
         await autenticar_dashboard(_token(), verificador=verificador, pool=_PoolFalso(_fila(status=status)))
     assert e.value.status_code == 403
 
 
 async def test_dashboard_tenant_inexistente_es_403(verificador):
-    with pytest.raises(TenantNoActivo):
+    with pytest.raises(NegocioNoDisponible):
         await autenticar_dashboard(_token(), verificador=verificador, pool=_PoolFalso(None))
 
 
 async def test_dashboard_staff_desactivado_es_403(verificador):
-    with pytest.raises(StaffInactivo):
+    with pytest.raises(NegocioNoDisponible):
         await autenticar_dashboard(_token(), verificador=verificador, pool=_PoolFalso(_fila(is_active=False)))
 
 
 async def test_dashboard_sin_fila_de_staff_es_403(verificador):
-    fila = {"status": "active", "is_owner": None, "is_active": None}
-    with pytest.raises(StaffInactivo):
+    fila = {"status": "active", "is_owner": None, "is_active": None, "aceptada": False}
+    with pytest.raises(NegocioNoDisponible):
         await autenticar_dashboard(_token(), verificador=verificador, pool=_PoolFalso(fila))
 
 
-async def test_dashboard_tenant_suspendido_con_staff_desactivado_informa_tenant(verificador):
-    # Nada que distinga para el cliente por qué: ambos son 403; el orden es determinista (tenant primero).
+async def test_dashboard_tenant_suspendido_con_staff_desactivado_es_el_mismo_403(verificador):
+    # Nada distingue para el cliente por qué: es el mismo 403.
     fila = _fila(status="suspended", is_active=False)
-    with pytest.raises(TenantNoActivo):
+    with pytest.raises(NegocioNoDisponible):
         await autenticar_dashboard(_token(), verificador=verificador, pool=_PoolFalso(fila))
 
 
@@ -171,7 +175,7 @@ async def test_admin_sin_claim_es_403_sin_tocar_la_base(verificador):
 async def test_admin_aal1_es_403_mfa(verificador):
     with pytest.raises(MFARequerida):
         await autenticar_admin(
-            _token(is_platform_admin=True, aal="aal1", tenant_id=None),
+            _token(is_platform_admin=True, aal="aal1", tiene_negocio=False),
             verificador=verificador,
             pool=_PoolFalso({"existe": True}),
         )
@@ -179,7 +183,7 @@ async def test_admin_aal1_es_403_mfa(verificador):
 
 async def test_admin_aal1_pasa_en_enrollment(verificador):
     sesion = await autenticar_admin(
-        _token(is_platform_admin=True, aal="aal1", tenant_id=None),
+        _token(is_platform_admin=True, aal="aal1", tiene_negocio=False),
         verificador=verificador,
         pool=_PoolFalso({"existe": True}),
         enrollment=True,
@@ -187,10 +191,10 @@ async def test_admin_aal1_pasa_en_enrollment(verificador):
     assert sesion.user_id is not None
 
 
-async def test_admin_con_aal2_y_sin_tenant_id_pasa(verificador):
-    # Franco no está en tenant_users: tenant_id null es lo normal para admin-backend.
+async def test_admin_con_aal2_y_sin_negocio_pasa(verificador):
+    # Franco no está en tenant_users: no tener negocio es lo normal para admin-backend.
     sesion = await autenticar_admin(
-        _token(is_platform_admin=True, aal="aal2", tenant_id=None),
+        _token(is_platform_admin=True, aal="aal2", tiene_negocio=False),
         verificador=verificador,
         pool=_PoolFalso({"existe": True}),
     )
@@ -200,7 +204,7 @@ async def test_admin_con_aal2_y_sin_tenant_id_pasa(verificador):
 async def test_admin_removido_de_platform_admins_en_vivo_es_403(verificador):
     with pytest.raises(NoEsPlatformAdmin):
         await autenticar_admin(
-            _token(is_platform_admin=True, aal="aal2", tenant_id=None),
+            _token(is_platform_admin=True, aal="aal2", tiene_negocio=False),
             verificador=verificador,
             pool=_PoolFalso(None),
         )
@@ -212,7 +216,7 @@ async def test_identificar_dashboard_rechaza_sin_tocar_la_base(verificador):
     with pytest.raises(NoAutenticado):
         identificar_dashboard("basura", verificador=verificador)
     with pytest.raises(NoAutenticado):
-        identificar_dashboard(_token(tenant_id=None), verificador=verificador)
+        identificar_dashboard(_token(tiene_negocio=False), verificador=verificador)
     with pytest.raises(NoAutenticado):
         identificar_dashboard(_token(exp=int(time.time()) - 60), verificador=verificador)
 
@@ -223,7 +227,7 @@ async def test_sesion_en_vivo_usa_la_conexion_dada_sin_abrir_otra_transaccion(ve
     pool = _PoolFalso(_fila(is_owner=True))
     identidad = identificar_dashboard(_token(is_owner=True, aal="aal2"), verificador=verificador)
     sesion = await sesion_dashboard_en_vivo(pool.conn, identidad)
-    assert sesion.is_owner is True and sesion.tenant_id == identidad.tenant_id
+    assert sesion.is_owner is True and sesion.tenant_id == NEGOCIO
     assert pool.adquisiciones == 0
     assert not any("BEGIN" in s or "COMMIT" in s for s in pool.conn.sql)
 
@@ -232,9 +236,9 @@ async def test_sesion_en_vivo_aplica_los_mismos_rechazos(verificador):
     from platform_auth import identificar_dashboard, sesion_dashboard_en_vivo
 
     identidad = identificar_dashboard(_token(), verificador=verificador)
-    with pytest.raises(TenantNoActivo):
+    with pytest.raises(NegocioNoDisponible):
         await sesion_dashboard_en_vivo(_PoolFalso(_fila(status="suspended")).conn, identidad)
-    with pytest.raises(StaffInactivo):
+    with pytest.raises(NegocioNoDisponible):
         await sesion_dashboard_en_vivo(_PoolFalso(_fila(is_active=False)).conn, identidad)
     with pytest.raises(MFARequerida):
         await sesion_dashboard_en_vivo(_PoolFalso(_fila(is_owner=True)).conn, identidad)

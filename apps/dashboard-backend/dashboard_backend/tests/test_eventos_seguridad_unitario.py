@@ -78,7 +78,7 @@ async def test_el_login_correcto_emite_un_solo_login_ok_con_el_id_del_usuario_co
     assert r.status_code == 200
     [evento] = eventos.todos()
     assert evento["evento"] == "login_ok" and evento["resultado"] == "ok" and evento["recurso"] == _RECURSO_SESION
-    assert evento["motivo"] == "listo" and evento["tenant_id"] == str(TENANT)
+    assert evento["motivo"] == "listo" and evento.get("tenant_id") is None  # todavía no eligió negocio
     # El actor es el id del usuario de Auth (no el email) y la IP va seudonimizada.
     assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, USUARIO)) and evento[
         "actor_id"
@@ -185,7 +185,7 @@ async def test_supabase_caido_emite_un_solo_fallo_de_integracion(eventos):
 
 async def test_el_codigo_totp_incorrecto_emite_mfa_fallido_con_el_actor(eventos):
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/challenge", 200, {"id": "desafio"})
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/verify", 400, {"error_code": "mfa_verification_failed"})
     aal1 = token(user_id=USUARIO, tenant_id=TENANT, is_owner=True, aal="aal1")
@@ -206,7 +206,7 @@ async def test_el_codigo_totp_incorrecto_emite_mfa_fallido_con_el_actor(eventos)
 
 async def test_el_segundo_factor_correcto_emite_login_ok_de_la_mfa(eventos):
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     aal1 = token(user_id=USUARIO, tenant_id=TENANT, is_owner=True, aal="aal1")
     aal2 = token(user_id=USUARIO, tenant_id=TENANT, is_owner=True, aal="aal2")
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/challenge", 200, {"id": "desafio"})
@@ -768,7 +768,7 @@ def test_la_config_exige_la_clave_de_los_eventos_en_produccion_y_su_largo_minimo
 
 async def test_el_login_y_el_fallo_del_segundo_factor_del_mismo_usuario_comparten_actor_id(eventos):
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     _ok(sb)
     cliente = http(app)
     assert (await _login(cliente)).status_code == 200

@@ -62,7 +62,7 @@ class _Cliente:
 
 class _Verificador:
     def verificar(self, token):
-        return IdentidadJWT(user_id=USUARIO, tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2")
+        return IdentidadJWT(user_id=USUARIO, is_owner=False, is_platform_admin=True, aal="aal2")
 
 
 class _Sesion:

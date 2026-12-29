@@ -46,6 +46,7 @@ def _sin_pii(pool):
 
 async def test_login_ok_deja_auth_login_succeeded_con_tenant_y_actor():
     app, sb, pool = app_de_prueba()
+    pool.conn.negocios = [TENANT]
     acceso = token(user_id=USUARIO, tenant_id=TENANT)
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=acceso))
     r = await _login(http(app))
@@ -58,6 +59,7 @@ async def test_login_ok_deja_auth_login_succeeded_con_tenant_y_actor():
 
 async def test_login_fallido_no_escribe_audit_log_y_deja_un_log_sin_pii(caplog):
     app, sb, pool = app_de_prueba()
+    pool.conn.negocios = [TENANT]
     sb.responder("POST", "/auth/v1/token", 400, {"error": "invalid_grant"})
     with caplog.at_level("WARNING"):
         r = await _login(http(app))
@@ -70,7 +72,8 @@ async def test_login_fallido_no_escribe_audit_log_y_deja_un_log_sin_pii(caplog):
 
 async def test_mfa_enrolar_y_verificar_dejan_su_fila():
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.negocios = [TENANT]
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     sb.responder("GET", "/auth/v1/user", 200, {"id": FACTOR, "factors": []})
     sb.responder(
         "POST",
@@ -100,6 +103,7 @@ async def test_mfa_enrolar_y_verificar_dejan_su_fila():
 
 async def test_refrescar_y_logout_dejan_su_fila():
     app, sb, pool = app_de_prueba()
+    pool.conn.negocios = [TENANT]
     nuevo = token(user_id=USUARIO, tenant_id=TENANT)
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=nuevo, refresh="refresco-nuevo"))
     cliente = http(app)
@@ -115,6 +119,7 @@ async def test_refrescar_y_logout_dejan_su_fila():
 
 async def test_si_el_audit_falla_el_login_sigue_y_el_log_no_lleva_pii(caplog):
     app, sb, pool = app_de_prueba()
+    pool.conn.negocios = [TENANT]
     acceso = token(user_id=USUARIO, tenant_id=TENANT)
     sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=acceso))
 
@@ -136,6 +141,7 @@ async def test_si_el_audit_falla_el_login_sigue_y_el_log_no_lleva_pii(caplog):
 
 async def test_si_el_audit_falla_el_login_fallido_sigue_siendo_401():
     app, sb, pool = app_de_prueba()
+    pool.conn.negocios = [TENANT]
     sb.responder("POST", "/auth/v1/token", 400, {"error": "invalid_grant"})
 
     async def _explota(sql, *args):
@@ -151,6 +157,7 @@ async def test_el_audit_no_altera_el_rate_limit_del_login():
     from dashboard_backend.tests.soporte import config_prueba
 
     app, sb, pool = app_de_prueba(config=config_prueba())
+    pool.conn.negocios = [TENANT]
     sb.responder("POST", "/auth/v1/token", 400, {"error": "invalid_grant"})
     cliente = http(app)
     codigos = [(await _login(cliente)).status_code for _ in range(40)]
@@ -164,7 +171,8 @@ async def test_el_audit_no_altera_el_rate_limit_del_login():
 
 async def test_codigo_totp_invalido_deja_auth_mfa_failed_con_tenant_actor_y_sin_codigo_ni_factor():
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.negocios = [TENANT]
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/challenge", 200, {"id": "desafio"})
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/verify", 400, {"error_code": "mfa_verification_failed"})
     aal1 = token(user_id=USUARIO, tenant_id=TENANT, is_owner=True, aal="aal1")
@@ -183,6 +191,7 @@ async def test_codigo_totp_invalido_deja_auth_mfa_failed_con_tenant_actor_y_sin_
 
 async def test_aceptar_invitacion_deja_auth_invitation_accepted_con_tenant_y_actor():
     app, sb, pool = app_de_prueba()
+    pool.conn.negocios = [TENANT]
     acceso = token(user_id=USUARIO, tenant_id=TENANT, aal="aal1")
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=acceso))
     sb.responder("PUT", "/auth/v1/user", 200, {"id": str(USUARIO)})
@@ -198,6 +207,7 @@ async def test_aceptar_invitacion_deja_auth_invitation_accepted_con_tenant_y_act
 
 async def test_si_el_audit_de_la_invitacion_falla_la_sesion_se_entrega(caplog):
     app, sb, pool = app_de_prueba()
+    pool.conn.negocios = [TENANT]
     sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=token(user_id=USUARIO, tenant_id=TENANT)))
     sb.responder("PUT", "/auth/v1/user", 200, {"id": str(USUARIO)})
 
@@ -212,3 +222,11 @@ async def test_si_el_audit_de_la_invitacion_falla_la_sesion_se_entrega(caplog):
     assert r.status_code == 200
     assert "__Host-dash_acceso" in "".join(r.headers.get_list("set-cookie"))
     assert any(x.getMessage() == "audit_auth_fallo" for x in caplog.records)
+
+
+async def test_con_varios_negocios_el_login_no_escribe_en_el_audit_log_de_ninguno():
+    app, sb, pool = app_de_prueba()
+    pool.conn.negocios = [TENANT, uuid.uuid4()]
+    sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=token(user_id=USUARIO, tenant_id=TENANT)))
+    assert (await _login(http(app))).status_code == 200
+    assert pool.conn.auditoria == []

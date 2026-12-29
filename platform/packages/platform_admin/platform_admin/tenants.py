@@ -168,7 +168,7 @@ async def _vincular_owner(conn: Any, tenant_id: uuid.UUID, owner_id: uuid.UUID, 
     if await conn.fetchval("select public.cuenta_tiene_otro_negocio($1, $2)", auth_user_id, tenant_id):
         raise OwnerNoDisponible()
     await conn.execute(
-        "update public.tenant_users set auth_user_id = $2 where id = $1 and auth_user_id is null",
+        "update public.tenant_users set auth_user_id = $2, aceptada_at = now() where id = $1 and auth_user_id is null",
         owner_id,
         auth_user_id,
     )

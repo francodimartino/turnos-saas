@@ -111,7 +111,8 @@ async def escenario(db_superuser):
             "insert into auth.users (id, email) values ($1, $2)", usuarios[n], f"{usuarios[n].hex[:12]}@prueba.invalid"
         )
         await db_superuser.execute(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, true)",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, true, now())",
             t,
             usuarios[n],
         )

@@ -43,9 +43,12 @@ def token(
     totp_hace=None,
     amr=None,
     session_id=SESION_DE_PRUEBA,
+    tiene_negocio=None,
 ):
     """JWT firmado. `totp_hace` son los segundos desde el último código TOTP verificado (`None`: sin marca) y `amr`
-    reemplaza el claim entero (para probar formas raras)."""
+    reemplaza el claim entero (para probar formas raras). `tiene_negocio` sale de `tenant_id` si no se indica.
+
+    El claim `tenant_id` no lo lee la aplicación: lo usa `http` para mandar `X-Negocio-Id`, como hace el panel."""
     ahora = int(time.time())
     if amr is None and totp_hace is not None:
         amr = [{"method": "totp", "timestamp": ahora - totp_hace}, {"method": "password", "timestamp": ahora - 600}]
@@ -58,6 +61,7 @@ def token(
         "tenant_id": None if tenant_id is None else str(tenant_id),
         "is_owner": is_owner,
         "is_platform_admin": is_platform_admin,
+        "tiene_negocio": tenant_id is not None if tiene_negocio is None else tiene_negocio,
     }
     if session_id is not None:
         claims["session_id"] = session_id
@@ -75,7 +79,9 @@ class ConnFalsa(TransaccionPorExecute):
 
     def __init__(self):
         self.ejecutado: list[tuple[str, tuple]] = []
-        self.estado_tenant = {"status": "active", "is_owner": False, "is_active": True}
+        self.estado_tenant = {"status": "active", "is_owner": False, "is_active": True, "aceptada": True}
+        # Las pertenencias vigentes de la cuenta, para los pedidos sin `X-Negocio-Id`.
+        self.negocios: list[uuid.UUID] = []
         self.estado_staff = {"is_owner": False, "is_active": True, "tiene": True}
         self.ping_falla = False
         self.nombre_negocio = "Negocio de prueba"
@@ -104,6 +110,8 @@ class ConnFalsa(TransaccionPorExecute):
 
     async def fetch(self, sql, *args):
         self.ejecutado.append((sql, args))
+        if "listar_negocios_de_cuenta" in sql:
+            return [{"tenant_id": n} for n in self.negocios]
         if "public.permissions" in sql:
             return [{"permission_key": k} for k in self.catalogo_permisos]
         if "tenant_user_permissions" in sql:
@@ -222,14 +230,40 @@ def app_de_prueba(
     return app, supabase, pool
 
 
-class _TransporteConActividad(httpx.ASGITransport):
+def _negocio_del_token(acceso: str) -> str | None:
+    try:
+        return jwt.decode(acceso, options={"verify_signature": False}).get("tenant_id")
+    except jwt.PyJWTError:
+        return None
+
+
+class _ConNegocio(httpx.ASGITransport):
+    """El panel manda `X-Negocio-Id` en cada pedido: acá sale del `tenant_id` del token de prueba."""
+
+    def __init__(self, app, *, completar_negocio: bool = True, **opciones):
+        super().__init__(app=app, **opciones)
+        self._completar_negocio = completar_negocio
+
+    async def handle_async_request(self, request):
+        if self._completar_negocio and "x-negocio-id" not in request.headers:
+            acceso = request.headers.get("authorization", "").removeprefix("Bearer ")
+            if not acceso:
+                galletas = request.headers.get("cookie", "").split("; ")
+                acceso = next((c.split("=", 1)[1] for c in galletas if "dash_acceso=" in c), "")
+            negocio = _negocio_del_token(acceso) if acceso else None
+            if negocio:
+                request.headers["X-Negocio-Id"] = negocio
+        return await super().handle_async_request(request)
+
+
+class _TransporteConActividad(_ConNegocio):
     """La cookie de actividad es obligatoria: el pedido que lleva la sesión (cookie de acceso o de refresco, o
     `Bearer`) y no la de actividad recibe una marca recién firmada para esa sesión, y así los tests que no hablan de la
     duración de la sesión se leen como un navegador con sesión abierta. Los de la cookie ausente piden
     `http(app, completar_actividad=False)`."""
 
     def __init__(self, app, **opciones):
-        super().__init__(app=app, **opciones)
+        super().__init__(app, **opciones)
         self._app = app
 
     async def handle_async_request(self, request):
@@ -253,6 +287,6 @@ class _TransporteConActividad(httpx.ASGITransport):
 
 
 def http(app, *, completar_actividad: bool = True, **opciones) -> httpx.AsyncClient:
-    clase = _TransporteConActividad if completar_actividad else httpx.ASGITransport
-    transporte = clase(app=app, **opciones)
+    clase = _TransporteConActividad if completar_actividad else _ConNegocio
+    transporte = clase(app, **opciones)
     return httpx.AsyncClient(transport=transporte, base_url=BASE)

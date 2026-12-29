@@ -1,8 +1,9 @@
 """Dependencias de FastAPI que combinan platform_auth + platform_tenancy (ARCHITECTURE.md §3.1.3, §3.1.5).
 
 Cada endpoint pide una `Transaccion`: una transacción de `dashboard_service` ya con `app.current_tenant_id` y
-`app.current_actor_id` seteados **desde el JWT verificado y el estado vivo de la base**, nunca desde el body, el
-query ni los headers. Variantes:
+`app.current_actor_id` seteados **desde el JWT verificado y el estado vivo de la base**, nunca desde el body ni el
+query. El negocio activo lo declara el header `X-Negocio-Id` y solo vale si la base confirma en vivo que la cuenta
+pertenece a él (`platform_auth.sesion_dashboard_en_vivo`). Variantes:
 
   - `deps.sesion`                    autentica (JWT + MFA + tenant activo + staff activo, todo en vivo).
   - `deps.sesion_enrollment`         igual, pero acepta `aal1` de owner/admin (solo para el enrollment de MFA).
@@ -25,17 +26,17 @@ from typing import Annotated, Any
 from fastapi import Depends, Request
 from platform_auth import (
     ErrorAuth,
-    IdentidadJWT,
+    IdentidadDashboard,
     Permiso,
     SesionDashboard,
     VerificadorJWT,
     dependencia_dashboard,
     dependencia_identidad_dashboard,
     sesion_dashboard_en_vivo,
+    transaccion_de_sesion,
     verificar_owner_vivo,
     verificar_permiso,
 )
-from platform_tenancy import tenant_tx
 from turnos_http import http_desde_error_auth
 from turnos_sesion import DependenciasSesion, sesion_de_app
 from turnos_sesion import dependencias_de as _dependencias_de
@@ -88,13 +89,13 @@ class DependenciasDashboard(DependenciasSesion):
         identidad_dep = dependencia_identidad_dashboard(verificador)
 
         @asynccontextmanager
-        async def _abrir(identidad: IdentidadJWT, verificaciones) -> AsyncIterator[Transaccion]:
+        async def _abrir(identidad: IdentidadDashboard, verificaciones) -> AsyncIterator[Transaccion]:
             # El COMMIT lo hace `tenant_tx` al salir del `async with`: si el cuerpo ya terminó bien y falla ahí, no se
             # sabe si el cambio quedó guardado (salvo un deadlock o conflicto de serialización, que lo deshacen).
             cuerpo_terminado = False
             pendientes: list[Callable[[], None]] = []
             try:
-                async with tenant_tx(obtener_pool(), identidad.tenant_id, identidad.user_id) as conn:
+                async with transaccion_de_sesion(obtener_pool(), identidad) as conn:
                     try:
                         s = await sesion_dashboard_en_vivo(conn, identidad)
                         await verificaciones(conn, s)
@@ -113,12 +114,12 @@ class DependenciasDashboard(DependenciasSesion):
         async def _sin_extra(conn: Any, s: SesionDashboard) -> None:
             return None
 
-        async def tx(identidad: Annotated[IdentidadJWT, Depends(identidad_dep)]) -> AsyncIterator[Transaccion]:
+        async def tx(identidad: Annotated[IdentidadDashboard, Depends(identidad_dep)]) -> AsyncIterator[Transaccion]:
             async with _abrir(identidad, _sin_extra) as t:
                 yield t
 
         async def tx_solo_owner(
-            identidad: Annotated[IdentidadJWT, Depends(identidad_dep)],
+            identidad: Annotated[IdentidadDashboard, Depends(identidad_dep)],
         ) -> AsyncIterator[Transaccion]:
             async with _abrir(identidad, verificar_owner_vivo) as t:
                 yield t
@@ -129,14 +130,14 @@ class DependenciasDashboard(DependenciasSesion):
         # una API externa): la dependencia que solo valida el token y la apertura de una transacción con sesión viva.
         self.identidad = identidad_dep
 
-        def abrir_sesion(identidad: IdentidadJWT) -> Any:
+        def abrir_sesion(identidad: IdentidadDashboard) -> Any:
             return _abrir(identidad, _sin_extra)
 
         self.abrir_sesion = abrir_sesion
         self.tx = tx
         self.tx_solo_owner = tx_solo_owner
 
-    def abrir_con_permiso(self, identidad: IdentidadJWT, clave: Permiso) -> Any:
+    def abrir_con_permiso(self, identidad: IdentidadDashboard, clave: Permiso) -> Any:
         """Transacción con sesión viva que además exige el permiso `clave` (el owner vivo siempre lo tiene)."""
 
         async def permiso(conn: Any, s: SesionDashboard) -> None:
@@ -144,14 +145,16 @@ class DependenciasDashboard(DependenciasSesion):
 
         return self._abrir(identidad, permiso)
 
-    def abrir_solo_owner(self, identidad: IdentidadJWT) -> Any:
+    def abrir_solo_owner(self, identidad: IdentidadDashboard) -> Any:
         """Transacción con sesión viva que además exige owner vivo (escalación de privilegios, §2.9)."""
         return self._abrir(identidad, verificar_owner_vivo)
 
     def tx_con_permiso(self, clave: Permiso) -> Callable[..., AsyncIterator[Transaccion]]:
         clave = Permiso(clave)
 
-        async def _tx(identidad: Annotated[IdentidadJWT, Depends(self._identidad_dep)]) -> AsyncIterator[Transaccion]:
+        async def _tx(
+            identidad: Annotated[IdentidadDashboard, Depends(self._identidad_dep)],
+        ) -> AsyncIterator[Transaccion]:
             async with self.abrir_con_permiso(identidad, clave) as t:
                 yield t
 
@@ -168,13 +171,13 @@ def dependencias_de(request: Request) -> DependenciasDashboard:
     return _dependencias_de(request)
 
 
-async def identidad_actual(request: Request) -> IdentidadJWT:
+async def identidad_actual(request: Request) -> IdentidadDashboard:
     """Valida el token (cookie o Bearer) sin tocar la base; el 401 sale antes de tomar una conexión."""
     return await dependencias_de(request).identidad(request)
 
 
 async def transaccion(
-    request: Request, identidad: Annotated[IdentidadJWT, Depends(identidad_actual)]
+    request: Request, identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)]
 ) -> AsyncIterator[Transaccion]:
     """Equivalente de `deps.tx`: una transacción con tenant y actor, para cualquier staff activo."""
     async with dependencias_de(request).abrir_sesion(identidad) as t:
@@ -193,7 +196,7 @@ def pool_actual(request: Request) -> Any:
 
 
 async def transaccion_solo_owner(
-    request: Request, identidad: Annotated[IdentidadJWT, Depends(identidad_actual)]
+    request: Request, identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)]
 ) -> AsyncIterator[Transaccion]:
     """Equivalente de `deps.tx_solo_owner`: una transacción que exige owner vivo."""
     async with dependencias_de(request).abrir_solo_owner(identidad) as t:
@@ -216,7 +219,7 @@ def transaccion_con_permiso(clave: Permiso) -> Callable[..., AsyncIterator[Trans
         raise ValueError("la clave de permiso debe ser un texto no vacío")
 
     async def _tx(
-        request: Request, identidad: Annotated[IdentidadJWT, Depends(identidad_actual)]
+        request: Request, identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)]
     ) -> AsyncIterator[Transaccion]:
         async with dependencias_de(request).abrir_con_permiso(identidad, clave) as t:
             yield t

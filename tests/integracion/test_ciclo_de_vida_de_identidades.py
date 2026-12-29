@@ -59,7 +59,8 @@ async def _crear_persona(db, tenant, nombre, *, es_owner=False, permisos=()):
         json.dumps({"full_name": f"Persona {nombre}"}),
     )
     fila = await db.fetchval(
-        "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+        "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+        "values ($1, $2, $3, now()) returning id",
         tenant,
         auth_id,
         es_owner,
@@ -205,7 +206,7 @@ async def test_la_baja_de_un_staff_corta_su_sesion_emitida_antes_en_todo_lo_que_
         # el siguiente pedido con la misma sesión da 403 en cada endpoint, sin esperar a que venza el token
         for ruta in ("/auth/sesion", *RUTAS_DE_LECTURA):
             r = await c.get(ruta, headers=sesion_previa)
-            assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "staff_inactivo"), ruta
+            assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "negocio_no_disponible"), ruta
 
         # controles negativos: quien no fue dado de baja y la misma persona-rol del otro negocio siguen entrando
         for quien in ("lectura", "owner", "b_gestor", "b_lectura", "b_owner"):
@@ -227,7 +228,7 @@ async def test_quien_se_da_de_baja_a_si_mismo_pierde_el_acceso_en_el_pedido_sigu
         r = await c.post(f"/staff/{yo}/desactivar", headers=_cab(escenario, "gestor", escribe=True))
         assert r.status_code == 200 and r.json()["is_active"] is False
         r = await c.get("/staff", headers=_cab(escenario, "gestor"))
-        assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "staff_inactivo")
+        assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "negocio_no_disponible")
         # el negocio B no se enteró
         assert (await c.get("/staff", headers=_cab(escenario, "b_gestor"))).status_code == 200
 
@@ -328,13 +329,13 @@ async def test_suspender_o_dar_de_baja_un_negocio_deja_inservibles_las_sesiones_
     async with http_admin(admin) as a:
         for accion, deshacer in (("suspender", "levantar-suspension"), ("dar-de-baja", "reactivar")):
             assert (await a.post(f"{t}/{accion}", headers=cab_admin)).status_code == 204, accion
-            await _todo(403, "tenant_no_activo")
+            await _todo(403, "negocio_no_disponible")
             # la sesión sigue inservible para escribir también
             async with http_dashboard(dashboard) as c:
                 r = await c.post(
                     f"/staff/{escenario['fila']['lectura']}/desactivar", headers=_cab(escenario, "owner", escribe=True)
                 )
-                assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "tenant_no_activo")
+                assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "negocio_no_disponible")
             assert (await a.post(f"{t}/{deshacer}", headers=cab_admin)).status_code == 204, deshacer
             await _todo(200, None)
 

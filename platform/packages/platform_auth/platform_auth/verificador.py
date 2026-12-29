@@ -202,7 +202,6 @@ class VerificadorJWT:
             raise NoAutenticado()
         return IdentidadJWT(
             user_id=user_id,
-            tenant_id=_uuid_o_none(claims.get("tenant_id")),
             # Solo un `true` JSON otorga privilegio: "false" o 1 no.
             is_owner=claims.get("is_owner") is True,
             is_platform_admin=claims.get("is_platform_admin") is True,
@@ -211,4 +210,5 @@ class VerificadorJWT:
             session_id=session_id,
             expira_en=_numero_finito(claims.get("exp")),
             has_mfa=claims.get("has_mfa") is True,
+            tiene_negocio=claims.get("tiene_negocio") is True,
         )

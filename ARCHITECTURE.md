@@ -638,32 +638,9 @@ Se repite para cada tabla con `tenant_id`, y para el rol `platform_admin_readonl
 
 ### 3.4 Claims custom en el JWT (Auth Hook)
 
-El JWT lleva solo identidad, nunca permisos cacheados (para no arrastrar un permiso revocado en una sesión vieja): `tenant_id`, `is_owner`, `is_platform_admin`, `has_mfa`. Los `permission_key` de §2.4 se consultan en vivo contra `tenant_user_permissions` en cada request desde `platform_auth`. **Este JWT lo verifica y decodifica `platform_auth` en `dashboard-backend`** (no se lee vía `auth.jwt()` a nivel de RLS, §3.1.3) — a partir de su `tenant_id` es que `dashboard-backend` setea `app.current_tenant_id` antes de tocar la base. **Qué se acepta**: `platform_auth` verifica firma, expiración, audiencia y emisor. En producción `SUPABASE_JWT_ISSUER` (`<SUPABASE_URL>/auth/v1`, https) es obligatoria —sin ella el servicio no arranca— y un token con otro `iss` o sin `iss` es 401. Solo se acepta un access token de usuario: `role=authenticated`; una `service_role`, una `anon` o una sesión anónima de Supabase (`is_anonymous`) se rechazan con 401. El `web-backend` no verifica JWT (su credencial es la cookie de sesión del cliente final), así que un `Bearer` no autentica nada ahí.
+El JWT lleva solo identidad de la **cuenta**, nunca permisos cacheados (para no arrastrar un permiso revocado en una sesión vieja) ni un negocio: `tiene_negocio` (hay al menos una pertenencia activa y aceptada en un negocio `active`), `is_owner` (es owner en algún negocio), `is_platform_admin` y `has_mfa`. Los `permission_key` de §2.4 se consultan en vivo contra `tenant_user_permissions` en cada request desde `platform_auth`. **Este JWT lo verifica y decodifica `platform_auth` en `dashboard-backend`** (no se lee vía `auth.jwt()` a nivel de RLS, §3.1.3). **Negocio activo**: lo declara cada request con el header `X-Negocio-Id` y `platform_auth` (`sesion_dashboard_en_vivo`) lo valida en vivo, dentro de la transacción del request, contra `tenant_users` y `tenants` (la cuenta pertenece, la pertenencia está activa y aceptada, el negocio está `active`); recién con eso `dashboard-backend` opera con `app.current_tenant_id`. Sin el header vale la única pertenencia vigente de la cuenta; con varias es 409 `negocio_no_elegido`; un header que no es un UUID es 422 `negocio_invalido`; y un negocio ajeno, inexistente, suspendido o una pertenencia desactivada o sin aceptar responden el mismo 403 `negocio_no_disponible`. Un claim `tenant_id` de un token anterior se ignora. **Qué se acepta**: `platform_auth` verifica firma, expiración, audiencia y emisor. En producción `SUPABASE_JWT_ISSUER` (`<SUPABASE_URL>/auth/v1`, https) es obligatoria —sin ella el servicio no arranca— y un token con otro `iss` o sin `iss` es 401. Solo se acepta un access token de usuario: `role=authenticated`; una `service_role`, una `anon` o una sesión anónima de Supabase (`is_anonymous`) se rechazan con 401. El `web-backend` no verifica JWT (su credencial es la cookie de sesión del cliente final), así que un `Bearer` no autentica nada ahí.
 
-```sql
-create or replace function custom_access_token_hook(event jsonb)
-returns jsonb as $$
-declare
-  v_user uuid := (event->>'user_id')::uuid;
-  v_tenant_id uuid; v_is_owner boolean;
-begin
-  select tenant_id, is_owner into v_tenant_id, v_is_owner
-  from tenant_users where auth_user_id = v_user and is_active;
-  -- Franco (no está en tenant_users) o staff desactivado (§2.9) → sin fila. Se arma
-  -- con jsonb_build_object, que convierte el NULL de SQL en un null de JSON: con
-  -- jsonb_set(..., to_jsonb(NULL)) el resultado entero sería NULL y el token saldría roto.
-  -- platform_auth trata un tenant_id null como sesión no autorizada para dashboard-backend
-  -- (staff desactivado queda bloqueado); admin-backend exige is_platform_admin
-  return jsonb_set(event, '{claims}', (event->'claims') || jsonb_build_object(
-    'tenant_id', v_tenant_id,
-    'is_owner', coalesce(v_is_owner, false),
-    'is_platform_admin', exists (select 1 from platform_admins where auth_user_id = v_user),
-    -- la cuenta tiene un factor MFA verificado: exige aal2 aunque no sea owner (§3.6)
-    'has_mfa', exists (select 1 from auth.mfa_factors where user_id = v_user and status = 'verified')));
-end;
-$$ language plpgsql stable security definer set search_path = public, pg_temp;
--- EXECUTE solo para supabase_auth_admin; revocado de public/anon/authenticated
-```
+La función es `public.custom_access_token_hook` (migración `20260103005410_hook_multi_negocio.sql`): corre como `supabase_auth_admin`, es `SECURITY DEFINER`, ningún claim sale `null` y descarta un `tenant_id` que venga en el evento.
 
 **Verificación del JWT sin red en el request** (`platform_auth.jwks`): las claves públicas de Supabase Auth (JWKS) se descargan al arrancar el servicio, en su lifespan, con un cliente HTTP asíncrono que sale por el transporte seguro (§3.7), y se refrescan en una tarea de fondo (cada 10 minutos). Verificar un token solo mira las claves en memoria: nunca hace una descarga dentro del request. Un `kid` desconocido se rechaza con 401 sin tocar la red; a lo sumo una vez por minuto despierta a la tarea de fondo para que lo busque (rotación de claves), así que mandar tokens con `kid` inventados no puede forzar descargas ni congelar el proceso. Si una descarga falla se conserva el último JWKS válido y se registra un warning sin datos sensibles; si el JWKS estaba inalcanzable al arrancar, la app arranca igual, reintenta cada 15 segundos y los requests con token responden 503 `auth_no_disponible` hasta que haya claves.
 `is_owner` en el JWT se usa **solo** para la regla de MFA de §3.6. El chequeo de escalación de privilegios (§2.9) y el estado del tenant (§2.2) se leen en vivo. Test pgTAP del hook para tres casos — staff activo, staff desactivado, Franco sin fila en `tenant_users` — verificando que los claims nunca salen NULL.

@@ -18,7 +18,6 @@ VENTANA = 120
 def _identidad(totp_en):
     return IdentidadJWT(
         user_id=uuid.uuid4(),
-        tenant_id=uuid.uuid4(),
         is_owner=True,
         is_platform_admin=False,
         aal="aal2",

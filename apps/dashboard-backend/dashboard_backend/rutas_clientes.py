@@ -29,7 +29,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from platform_auth import IdentidadJWT, Permiso
+from platform_auth import IdentidadDashboard, Permiso
 from turnos_http import error_http
 from turnos_observabilidad import contexto_log, log_evento_obligatorio
 from turnos_telefonos import TelefonoInvalido
@@ -196,7 +196,7 @@ async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> An
 async def anonimizar(
     cliente_id: uuid.UUID,
     request: Request,
-    identidad: Annotated[IdentidadJWT, Depends(identidad_actual)],
+    identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)],
     pool: Annotated[Any, Depends(pool_actual)],
     fabrica: Annotated[Any, Depends(fabrica_calendario)],
 ) -> Any:

@@ -161,7 +161,7 @@ async def test_supabase_auth_roto_en_sesion_y_mfa_es_502_de_dominio_sin_cookies_
     metodo, ruta, kw, owner = PEDIDOS_DE_AUTH[pedido]
     sb = _supabase_con(FALLAS[falla])
     app, _, pool = app_de_prueba(supabase=sb)
-    pool.conn.estado_tenant = {"status": "active", "is_owner": owner, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": owner, "is_active": True, "aceptada": True}
     kw = dict(kw)
     cabeceras = {**H, **kw.pop("headers", {})}
     if kw.pop("con_acceso", False):
@@ -207,7 +207,7 @@ CLAVE_NUEVA = "Bb2!" + secrets.token_urlsafe(14)
 async def test_supabase_auth_roto_al_cambiar_la_contrasena_es_502_de_dominio_y_no_cambia_nada(paso, falla, caplog):
     sb = _preparar_cambio_de_contrasena(paso, FALLAS[falla])
     app, _, pool = app_de_prueba(supabase=sb)
-    pool.conn.estado_tenant = {"status": "active", "is_owner": False, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": False, "is_active": True, "aceptada": True}
     jwt = token(user_id=uuid.uuid4(), tenant_id=TENANT)
     with caplog.at_level(logging.DEBUG):
         r = await http(app).post(

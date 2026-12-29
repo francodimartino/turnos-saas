@@ -8,7 +8,7 @@ from platform_auth import IdentidadJWT, MFARequerida, exigir_mfa
 
 
 def _ident(*, owner=False, admin=False, aal="aal1"):
-    return IdentidadJWT(user_id=uuid.uuid4(), tenant_id=uuid.uuid4(), is_owner=owner, is_platform_admin=admin, aal=aal)
+    return IdentidadJWT(user_id=uuid.uuid4(), is_owner=owner, is_platform_admin=admin, aal=aal)
 
 
 PRIVILEGIOS = [(True, False), (False, True), (True, True)]
@@ -69,9 +69,7 @@ def test_enrollment_true_explicito_acepta_aal1(owner, admin):
 
 
 def _staff_con_factor(*, aal):
-    return IdentidadJWT(
-        user_id=uuid.uuid4(), tenant_id=uuid.uuid4(), is_owner=False, is_platform_admin=False, aal=aal, has_mfa=True
-    )
+    return IdentidadJWT(user_id=uuid.uuid4(), is_owner=False, is_platform_admin=False, aal=aal, has_mfa=True)
 
 
 @pytest.mark.parametrize("aal", ["aal1", None, "", "aal3"])

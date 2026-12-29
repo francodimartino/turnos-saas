@@ -27,15 +27,17 @@ from platform_auth.errores import (
     ConfigJWTInvalida,
     ErrorAuth,
     MFARequerida,
+    NegocioInvalido,
+    NegocioNoDisponible,
+    NegocioNoElegido,
     NoAutenticado,
     NoEsOwner,
     NoEsPlatformAdmin,
     PermisoDenegado,
     Prohibido,
     StaffInactivo,
-    TenantNoActivo,
 )
-from platform_auth.identidad import IdentidadJWT
+from platform_auth.identidad import IdentidadDashboard, IdentidadJWT
 from platform_auth.invitaciones import (
     ClienteAuthAdmin,
     EmailInvalido,
@@ -55,12 +57,14 @@ from platform_auth.permisos import (
     verificar_permiso,
 )
 from platform_auth.sesion import (
+    CABECERA_NEGOCIO,
     SesionAdmin,
     SesionDashboard,
     autenticar_admin,
     autenticar_dashboard,
     identificar_dashboard,
     sesion_dashboard_en_vivo,
+    transaccion_de_sesion,
 )
 from platform_auth.sesiones_revocadas import SesionesRevocadas
 from platform_auth.verificador import VerificadorJWT
@@ -93,7 +97,12 @@ __all__ = [
     "StaffInactivo",
     "StaffYaExiste",
     "SupabaseAuthAdmin",
-    "TenantNoActivo",
+    "CABECERA_NEGOCIO",
+    "IdentidadDashboard",
+    "NegocioInvalido",
+    "NegocioNoDisponible",
+    "NegocioNoElegido",
+    "transaccion_de_sesion",
     "VerificadorJWT",
     "Permiso",
     "claves_de_permisos",
