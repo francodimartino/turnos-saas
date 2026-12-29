@@ -1,5 +1,7 @@
 import { Marco } from "../compartido/Marco";
+import { Tarjeta } from "../compartido/ui/Tarjeta";
 import { EMAIL_CONTACTO } from "../contacto";
+import "./landing.css";
 
 const PASOS = [
   {
@@ -23,8 +25,8 @@ const PASOS = [
 /** Landing comercial para negocios: propuesta, cómo funciona y contacto. */
 export function Landing() {
   return (
-    <Marco>
-      <section aria-labelledby="propuesta">
+    <Marco sitio>
+      <section className="portada" aria-labelledby="propuesta">
         <h1 id="propuesta">Turnos online para tu negocio</h1>
         <p className="destacado">
           Tus clientes van a poder reservar, cancelar y mover su turno solos, a cualquier hora y desde el celular. Vos
@@ -32,25 +34,26 @@ export function Landing() {
         </p>
       </section>
 
-      <section aria-labelledby="como-funciona">
-        <h2 id="como-funciona">Cómo funciona</h2>
-        <ol className="pasos">
-          {PASOS.map((paso) => (
-            <li key={paso.titulo}>
-              <h3>{paso.titulo}</h3>
-              <p>{paso.texto}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <div className="landing-cuerpo">
+        <section aria-labelledby="como-funciona">
+          <h2 id="como-funciona">Cómo funciona</h2>
+          <ol className="pasos">
+            {PASOS.map((paso) => (
+              <li key={paso.titulo}>
+                <h3>{paso.titulo}</h3>
+                <p>{paso.texto}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
 
-      <section aria-labelledby="contacto">
-        <h2 id="contacto">Contacto</h2>
-        <p>
-          Si querés sumar tu negocio, escribinos a <a href={`mailto:${EMAIL_CONTACTO}`}>{EMAIL_CONTACTO}</a> y te
-          contamos cómo empezar.
-        </p>
-      </section>
+        <Tarjeta className="contacto" titulo="Contacto">
+          <p>
+            Si querés sumar tu negocio, escribinos a <a href={`mailto:${EMAIL_CONTACTO}`}>{EMAIL_CONTACTO}</a> y te
+            contamos cómo empezar.
+          </p>
+        </Tarjeta>
+      </div>
     </Marco>
   );
 }
