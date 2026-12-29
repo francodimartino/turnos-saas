@@ -1206,6 +1206,50 @@ async def test_si_el_turno_no_deja_de_cambiar_durante_la_reconciliacion_el_event
     assert len(m.sobrantes) == 1
 
 
+async def test_si_falla_el_guardado_y_tampoco_se_puede_comprobar_el_reclamo_con_la_fila_cerrada_se_registra_el_evento():
+    f, m, t, g, proc = _escenario(intentos=1)
+
+    async def la_nueva_duena_cierra_y_la_base_deja_de_responder():
+        m.reclamo_de_fila[f["id"]] = 2
+        m.filas_cerradas.add(f["id"])
+        m.falla_guardar_evento = RuntimeError("base caída")
+        m.falla_reclamo_vigente = RuntimeError("base caída")
+
+    m.antes_de_guardar.append(la_nueva_duena_cierra_y_la_base_deja_de_responder)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada" and m.cierres == [] and m.fallos_calendario == []
+    assert m.sobrantes == [(str(TENANT), f["id"], id_evento_de_turno(t["booking_id"]), "reclamo_perdido")]
+
+
+async def test_si_la_base_rechaza_el_registro_del_sobrante_queda_un_error_en_el_log(caplog):
+    f, m, t, g, proc = _escenario(intentos=1)
+    m.sobrante_rechazado = True
+
+    async def cancelan_otra_instancia_reclama_y_desconectan():
+        t["estado"] = "cancelled"
+        m.reclamo_de_fila[f["id"]] = 2
+        m.calendario_conectado.clear()
+
+    m.antes_de_guardar.append(cancelan_otra_instancia_reclama_y_desconectan)
+    with caplog.at_level(logging.ERROR, logger="enviador_app.calendario"):
+        await _procesar(proc, f)
+    assert m.sobrantes == []
+    assert [r.getMessage() for r in caplog.records] == ["sobrante_sin_registrar"]
+
+
+async def test_si_el_evento_guardado_ya_no_existe_en_google_el_evento_nuevo_sin_guardar_queda_registrado():
+    f, m, t, g, proc = _escenario(intentos=1, evento_id="evento-borrado-a-mano")
+
+    async def otra_instancia_reclama():
+        m.reclamo_de_fila[f["id"]] = 2
+
+    m.antes_de_guardar.append(otra_instancia_reclama)
+    await _procesar(proc, f)
+    creados = [i for i in g.eventos if i != "evento-borrado-a-mano"]
+    registrados = [s[2] for s in m.sobrantes]
+    assert creados and set(creados) <= set(registrados)  # los eventos nuevos que nadie guarda quedan para la limpieza
+
+
 async def test_una_instancia_vencida_con_un_fallo_transitorio_no_reprograma_la_fila_de_otra():
     f, m, t, g, proc = _escenario(intentos=1)
     g.errores = [503]

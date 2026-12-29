@@ -8,7 +8,7 @@
 --   3. con un reclamo del futuro, nulo o negativo no escriben (los dos últimos son parámetros inválidos);
 --   4. las versiones viejas (sin el token) ya no existen y EXECUTE es solo del enviador.
 begin;
-select plan(32);
+select plan(34);
 
 do $$
 declare
@@ -175,15 +175,20 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
   $$select (public.calendar_reclamo_vigente('00000000-0000-0000-0000-000001120012', 2)).a_limpiar$$),
   'true', 'y marca para limpiar el turno cancelado');  -- 30
 
--- registrar_sobrante_calendar: deja el evento para la limpieza diaria sin exigir el reclamo vigente (el turno guarda el
--- evento: sin integración conectada, la base solo registra el que el turno tiene)
-update public.bookings set google_calendar_event_id = 'evento-sobrante' where id = '00000000-0000-0000-0000-0000011200f2';
+-- registrar_sobrante_calendar: deja el evento para la limpieza diaria sin exigir el reclamo vigente y sin que el turno
+-- guarde el id ni haya integración conectada (el evento recién creado cuando Calendar se desconectó)
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120001',
-  $$select public.registrar_sobrante_calendar('00000000-0000-0000-0000-000001120012', 'evento-sobrante', 'reclamo_perdido')$$),
+  $$select public.registrar_sobrante_calendar('00000000-0000-0000-0000-000001120012', 'evento-sin-guardar', 'reclamo_perdido')$$),
   'true', 'registra el sobrante de una fila que ya no es de esta instancia');  -- 31
 select is((select count(*) from public.audit_log where action = 'calendar_scrub_failed'
-                                                    and metadata ->> 'event_id' = 'evento-sobrante'),
-  1::bigint, 'y queda el calendar_scrub_failed para la limpieza diaria');  -- 32
+                                                    and metadata ->> 'event_id' = 'evento-sin-guardar'
+                                                    and metadata ->> 'booking_id' = '00000000-0000-0000-0000-0000011200f2'),
+  1::bigint, 'y queda el calendar_scrub_failed con ese id aunque el turno no lo guarde ni haya integración');  -- 32
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-000001120002',
+  $$select public.registrar_sobrante_calendar('00000000-0000-0000-0000-000001120012', 'evento-ajeno', 'reclamo_perdido')$$),
+  'false', 'con el contexto de otro negocio no registra nada');  -- 33
+select is((select count(*) from public.audit_log where metadata ->> 'event_id' = 'evento-ajeno'),
+  0::bigint, 'y no deja nada en audit_log');  -- 34
 
 select * from finish();
 rollback;

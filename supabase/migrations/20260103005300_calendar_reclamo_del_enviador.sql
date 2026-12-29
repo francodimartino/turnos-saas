@@ -19,7 +19,7 @@
 --    enviador distingue "perdí el reclamo" de "el turno cambió de id" cuando `guardar_evento_calendar` devuelve `false`
 --    (no lo infiere del estado del turno) y le da el turno vigente para dejar el evento como corresponde.
 -- 4) registrar_sobrante_calendar(p_outbox_id, p_evento_id, p_motivo): deja el `calendar_scrub_failed` de un evento que
---    quien perdió el reclamo no pudo retirar.
+--    quien perdió el reclamo no pudo retirar, con el id tal cual aunque no haya integración ni el turno lo guarde.
 --
 -- Orden de despliegue: las firmas viejas de las dos funciones se borran en esta misma migración y no se conservan. El
 -- enviador anterior falla al guardar o registrar entre la migración y su redeploy; se acepta porque es un único
@@ -197,6 +197,8 @@ set search_path = ''
 as $$
 declare
   v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+  v_booking_id uuid;
+  v_integracion uuid;
 begin
   if v_ctx is null then
     raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
@@ -214,7 +216,25 @@ begin
   ) then
     return false;
   end if;
-  return public.calendar_registrar_fallo(p_outbox_id, p_motivo, p_evento_id, false);
+  -- Registra el id tal cual, sin pasar por `calendar_registrar_fallo`: esa función anula el id cuando el profesional no
+  -- tiene integración y el turno no guarda ese id, justo el caso de un evento recién creado cuando Calendar se
+  -- desconectó. La limpieza diaria decide con la regla vigente si hay algo que tocar; sin integración queda a la vista.
+  select b.id, ti.id
+    into v_booking_id, v_integracion
+    from public.notification_outbox o
+    left join public.bookings b
+      on b.tenant_id = o.tenant_id
+     and b.id = case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                     then (o.params ->> 'booking_id')::uuid end
+    left join public.tenant_integrations ti
+      on ti.tenant_id = o.tenant_id and ti.integration_type = 'google_calendar' and ti.professional_id = b.professional_id
+   where o.id = p_outbox_id;
+  perform public.audit_log_append(
+    v_ctx, 'system', null, 'calendar_scrub_failed', null, null,
+    jsonb_build_object('event_id', p_evento_id, 'motivo', p_motivo)
+      || case when v_booking_id is null then '{}'::jsonb else jsonb_build_object('booking_id', v_booking_id) end
+      || case when v_integracion is null then '{}'::jsonb else jsonb_build_object('integration_id', v_integracion) end);
+  return true;
 end
 $$;
 

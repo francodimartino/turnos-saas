@@ -135,6 +135,7 @@ class Mundo:
         self.falla_guardar_evento = None
         self.falla_reclamo_vigente = None
         self.cambios_al_estado = []  # cambian el turno tras la próxima lectura del reclamo
+        self.sobrante_rechazado = False  # `registrar_sobrante_calendar` devuelve false
         self.sobrantes = []  # (tenant, fila, evento, motivo) de cada `registrar_sobrante_calendar`
         self.antes_de_guardar = []  # corutinas (una por guardado) que corren justo antes de que la base responda
         self.falla_registrar_fallo = None  # `registrar_fallo_calendar` falla: la fila no se cierra
@@ -300,6 +301,8 @@ class Conexion(TransaccionPorExecute):
                 )  # el id de la integración es el del profesional
             return uuid.uuid4() if self.m.integraciones.get(self.contexto) is not None else None
         if "registrar_sobrante_calendar" in sql:
+            if self.m.sobrante_rechazado or args[0] not in self.m.turno_de_fila:
+                return False  # la base solo registra sobre filas de Calendar del negocio del contexto
             self.m.sobrantes.append((self.contexto, *args))
             return True
         if "guardar_evento_calendar" in sql:
