@@ -21,14 +21,14 @@ interface Accion {
 /** Acciones permitidas por estado (ARCHITECTURE.md §2.2). `purging` (purga en curso) y `purged` (terminal): sin acciones. */
 const ACCIONES: Record<EstadoTenant, readonly Accion[]> = {
   active: [
-    { transicion: "suspender", etiqueta: "Suspender", ok: "Tenant suspendido." },
-    { transicion: "dar-de-baja", etiqueta: "Dar de baja", ok: "Tenant dado de baja." },
+    { transicion: "suspender", etiqueta: "Suspender", ok: "Negocio suspendido." },
+    { transicion: "dar-de-baja", etiqueta: "Dar de baja", ok: "Negocio dado de baja." },
   ],
   suspended: [
     { transicion: "levantar-suspension", etiqueta: "Levantar suspensión", ok: "Suspensión levantada." },
-    { transicion: "dar-de-baja", etiqueta: "Dar de baja", ok: "Tenant dado de baja." },
+    { transicion: "dar-de-baja", etiqueta: "Dar de baja", ok: "Negocio dado de baja." },
   ],
-  inactive: [{ transicion: "reactivar", etiqueta: "Reactivar", ok: "Tenant reactivado." }],
+  inactive: [{ transicion: "reactivar", etiqueta: "Reactivar", ok: "Negocio reactivado." }],
   purging: [],
   purged: [],
 };
@@ -99,13 +99,13 @@ export function AccionesTenant({ tenant, alCambiar }: { tenant: Tenant; alCambia
     <div className="panel">
       <h2>Ciclo de vida</h2>
       {tenant.status === "purged" && (
-        <p>Este tenant fue purgado: sus datos personales se anonimizaron y no admite ninguna acción.</p>
+        <p>Este negocio fue purgado: sus datos personales se anonimizaron y no admite ninguna acción.</p>
       )}
       {tenant.status === "purging" && (
         <p>La purga de este negocio está en curso: no admite ninguna acción hasta que termine.</p>
       )}
       {tenant.status === "inactive" && (
-        <p>Está de baja y dentro del período de gracia: se puede reactivar hasta que el job de purga lo anonimice.</p>
+        <p>Está de baja y dentro del período de gracia: se puede reactivar hasta que el proceso de purga lo anonimice.</p>
       )}
       {acciones.length > 0 && (
         <div className="acciones">
@@ -126,7 +126,7 @@ export function AccionesTenant({ tenant, alCambiar }: { tenant: Tenant; alCambia
         <div role="alertdialog" aria-labelledby="titulo-baja" className="confirmacion">
           <h3 id="titulo-baja">Confirmar la baja de {tenant.name}</h3>
           <p>
-            El bot deja de responder y el dashboard queda bloqueado de inmediato. Los datos se conservan durante el
+            El bot deja de responder y el panel del negocio queda bloqueado de inmediato. Los datos se conservan durante el
             período de gracia
             {dias === null ? " (configurable en Configuración)" : ` de ${dias} días`}, contado desde hoy; en ese plazo se
             puede reactivar.
@@ -136,7 +136,7 @@ export function AccionesTenant({ tenant, alCambiar }: { tenant: Tenant; alCambia
             personal, se eliminan las credenciales de las integraciones y se borran las cuentas de acceso.
           </p>
           <label className="campo">
-            Para confirmar, escribí el slug: <code>{tenant.slug}</code>
+            Para confirmar, escribí la dirección web: <code>{tenant.slug}</code>
             <input value={escrito} onChange={(e) => setEscrito(e.target.value)} autoComplete="off" />
           </label>
           <div className="acciones">

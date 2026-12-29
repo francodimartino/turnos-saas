@@ -53,16 +53,16 @@ export function SeccionInvitacion({
 
   return (
     <form className="panel" onSubmit={(e) => void enviar(e)}>
-      <h2>Invitación al owner</h2>
+      <h2>Invitación al dueño</h2>
       {pendiente && (
         <>
-          <p>La invitación al owner no se pudo enviar. El nombre y el email ya están guardados: alcanza con reenviarla.</p>
+          <p>La invitación al dueño no se pudo enviar. El nombre y el email ya están guardados: alcanza con reenviarla.</p>
           <label className="campo">
-            Corregir el nombre del owner (opcional)
+            Corregir el nombre del dueño (opcional)
             <input maxLength={120} autoComplete="off" value={nombre} onChange={(e) => setNombre(e.target.value)} />
           </label>
           <label className="campo">
-            Corregir el email del owner (opcional)
+            Corregir el email del dueño (opcional)
             <input
               type="email"
               maxLength={254}

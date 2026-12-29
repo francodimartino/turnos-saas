@@ -7,7 +7,7 @@ export function VerificarIntegridad({ tenantId }: { tenantId?: string }) {
   const [trabajando, setTrabajando] = useState(false);
   const [resultado, setResultado] = useState<VerificacionCadena | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const alcance = tenantId ? "del tenant" : "de la plataforma";
+  const alcance = tenantId ? "del negocio" : "de la plataforma";
 
   async function verificar() {
     setTrabajando(true);

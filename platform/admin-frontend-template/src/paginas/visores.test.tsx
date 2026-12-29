@@ -89,7 +89,7 @@ describe("auditoría del tenant", () => {
     montarEn(`/tenants/${ID}/auditoria`);
     const fila = (await screen.findByText("tenant_suspend")).closest("tr")!;
     expect(within(fila).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
-    expect(within(fila).getByText("platform_admin")).toBeInTheDocument();
+    expect(within(fila).getByText("Administrador de la plataforma")).toBeInTheDocument();
     expect(within(fila).getByText(/motivo/)).toBeInTheDocument();
   });
 
@@ -174,7 +174,7 @@ describe("notificaciones con problemas", () => {
     expect(within(fallida).getByText("Fallida")).toBeInTheDocument();
     expect(within(fallida).getByText("3")).toBeInTheDocument();
     expect(within(fallida).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
-    expect(within(fallida).getByRole("link", { name: "Ver tenant" })).toHaveAttribute("href", `/tenants/${ID}`);
+    expect(within(fallida).getByRole("link", { name: "Ver negocio" })).toHaveAttribute("href", `/tenants/${ID}`);
     expect(screen.getByText("Pendiente")).toBeInTheDocument();
     expect(screen.getByText(/evt-123/)).toBeInTheDocument();
     expect(screen.getByText("Sin resolver")).toBeInTheDocument();
@@ -233,7 +233,7 @@ describe("verificar integridad de la auditoría", () => {
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}/auditoria`);
     await usuario.click(await screen.findByRole("button", { name: "Verificar integridad" }));
-    expect(await screen.findByText(/del tenant está íntegra/)).toBeInTheDocument();
+    expect(await screen.findByText(/del negocio está íntegra/)).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Verificar integridad de la plataforma" }));
     expect(await screen.findByText(/de la plataforma está íntegra/)).toBeInTheDocument();
   });

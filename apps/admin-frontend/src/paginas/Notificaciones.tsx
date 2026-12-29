@@ -62,7 +62,7 @@ export function Notificaciones() {
                 <thead>
                   <tr>
                     <th>Fecha (Buenos Aires)</th>
-                    <th>Tenant</th>
+                    <th>Negocio</th>
                     <th>Canal</th>
                     <th>Estado</th>
                     <th>Reintentos</th>
@@ -74,7 +74,7 @@ export function Notificaciones() {
                     <tr key={n.id}>
                       <td>{fechaHora(n.created_at)}</td>
                       <td>
-                        <Link to={`/tenants/${n.tenant_id}`}>Ver tenant</Link>
+                        <Link to={`/tenants/${n.tenant_id}`}>Ver negocio</Link>
                       </td>
                       <td>{etiquetaCanal(n.channel)}</td>
                       <td>{n.status === "failed" ? "Fallida" : "Pendiente"}</td>
@@ -87,7 +87,7 @@ export function Notificaciones() {
             )}
             <h2>Limpiezas de Google Calendar fallidas</h2>
             <p>
-              Eventos que no se pudieron anonimizar. El job diario los reintenta; cada evento queda sin resolver hasta
+              Eventos que no se pudieron anonimizar. El proceso diario los reintenta; cada evento queda sin resolver hasta
               que una fila lo marca como resuelto.
             </p>
             {limpiezas_calendar.length === 0 ? (
@@ -98,7 +98,7 @@ export function Notificaciones() {
                   <tr>
                     <th>Fecha (Buenos Aires)</th>
                     <th>Estado</th>
-                    <th>Tenant</th>
+                    <th>Negocio</th>
                     <th>Detalle</th>
                     <th>Acciones</th>
                   </tr>
@@ -113,7 +113,7 @@ export function Notificaciones() {
                           ? ` (${l.metadata.intentos} intentos)`
                           : ""}
                       </td>
-                      <td>{l.tenant_id ? <Link to={`/tenants/${l.tenant_id}`}>Ver tenant</Link> : "—"}</td>
+                      <td>{l.tenant_id ? <Link to={`/tenants/${l.tenant_id}`}>Ver negocio</Link> : "—"}</td>
                       <td>
                         <code>{l.metadata ? JSON.stringify(l.metadata) : "—"}</code>
                       </td>

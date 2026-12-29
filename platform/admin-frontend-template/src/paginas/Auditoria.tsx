@@ -6,6 +6,15 @@ import { useCarga } from "../compartido/useCarga";
 import { fechaHora, localABuenosAires } from "../formato";
 import { VerificarIntegridad } from "./VerificarIntegridad";
 
+/** Nombres visibles de `actor_type`; un valor que el panel no conoce se muestra tal cual. */
+const ACTORES: Readonly<Record<string, string>> = {
+  platform_admin: "Administrador de la plataforma",
+  staff: "Personal del negocio",
+  bot: "Bot",
+  web: "Web de reservas",
+  system: "Sistema",
+};
+
 /** Visor de `audit_log` de un tenant. Las fechas de los filtros son hora de Buenos Aires. */
 export function Auditoria() {
   const { id = "" } = useParams();
@@ -30,7 +39,7 @@ export function Auditoria() {
   return (
     <section>
       <p>
-        <Link to={`/tenants/${id}`}>← Ficha del tenant</Link>
+        <Link to={`/tenants/${id}`}>← Ficha del negocio</Link>
       </p>
       <h1>Auditoría</h1>
       <VerificarIntegridad tenantId={id} />
@@ -44,11 +53,11 @@ export function Auditoria() {
           Actor
           <select value={actor} onChange={(e) => setActor(e.target.value)}>
             <option value="">Todos</option>
-            <option value="platform_admin">Administrador de la plataforma</option>
-            <option value="staff">Personal del tenant</option>
-            <option value="bot">Bot</option>
-            <option value="web">Web de reservas</option>
-            <option value="system">Sistema</option>
+            <option value="platform_admin">{ACTORES["platform_admin"]}</option>
+            <option value="staff">{ACTORES["staff"]}</option>
+            <option value="bot">{ACTORES["bot"]}</option>
+            <option value="web">{ACTORES["web"]}</option>
+            <option value="system">{ACTORES["system"]}</option>
           </select>
         </label>
         <label>
@@ -82,7 +91,7 @@ export function Auditoria() {
                   <tr key={en.id}>
                     <td>{fechaHora(en.created_at)}</td>
                     <td>{en.action}</td>
-                    <td>{en.actor_type}</td>
+                    <td>{ACTORES[en.actor_type] ?? en.actor_type}</td>
                     <td>{en.entity ?? "—"}</td>
                     <td>
                       <code>{en.metadata ? JSON.stringify(en.metadata) : "—"}</code>

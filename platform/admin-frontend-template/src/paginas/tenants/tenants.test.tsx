@@ -88,7 +88,7 @@ describe("identidad del owner", () => {
   it("la ficha muestra nombre y email del owner", async () => {
     instalarBackend({ ...SESION, ...FACTURACION, [`GET /tenants/${ID}`]: [{ cuerpo: tenant() }] });
     montarEn(`/tenants/${ID}`);
-    const dd = (await screen.findByText("Owner")).nextElementSibling as HTMLElement;
+    const dd = (await screen.findByText("Dueño")).nextElementSibling as HTMLElement;
     expect(dd).toHaveTextContent("Ana Gómez");
     expect(dd).toHaveTextContent("ana.owner@example.com");
   });
@@ -97,10 +97,10 @@ describe("identidad del owner", () => {
 describe("alta de tenant", () => {
   async function completar(usuario: ReturnType<typeof userEvent.setup>) {
     await usuario.type(await screen.findByLabelText("Nombre del negocio"), "Peluquería Ana");
-    await usuario.type(screen.getByLabelText(/^Slug/), "peluqueria-ana");
-    await usuario.type(screen.getByLabelText(/^Nombre del owner/), "Ana Gómez");
-    await usuario.type(screen.getByLabelText(/^Email del owner/), "ana@example.com");
-    await usuario.click(screen.getByRole("button", { name: "Crear tenant" }));
+    await usuario.type(screen.getByLabelText(/^Dirección web/), "peluqueria-ana");
+    await usuario.type(screen.getByLabelText(/^Nombre del dueño/), "Ana Gómez");
+    await usuario.type(screen.getByLabelText(/^Email del dueño/), "ana@example.com");
+    await usuario.click(screen.getByRole("button", { name: "Crear negocio" }));
   }
 
   it("crea el tenant y confirma que la invitación salió", async () => {
@@ -112,14 +112,14 @@ describe("alta de tenant", () => {
     montarEn("/tenants/nuevo");
     await completar(usuario);
 
-    expect(await screen.findByRole("status")).toHaveTextContent("la invitación al owner fue enviada");
+    expect(await screen.findByRole("status")).toHaveTextContent("la invitación al dueño fue enviada");
     expect(backend.llamadas.find((l) => l.clave === "POST /tenants")?.cuerpo).toEqual({
       name: "Peluquería Ana",
       slug: "peluqueria-ana",
       owner_email: "ana@example.com",
       owner_nombre: "Ana Gómez",
     });
-    expect(screen.getByRole("link", { name: /ficha del tenant/ })).toHaveAttribute("href", `/tenants/${ID}`);
+    expect(screen.getByRole("link", { name: /ficha del negocio/ })).toHaveAttribute("href", `/tenants/${ID}`);
     expect(screen.queryByText("ana@example.com")).not.toBeInTheDocument();
   });
 
@@ -148,7 +148,7 @@ describe("alta de tenant", () => {
     montarEn("/tenants/nuevo");
     await completar(usuario);
     expect(await screen.findByRole("alert")).toHaveTextContent("Revisá los datos ingresados");
-    expect(screen.getByRole("button", { name: "Crear tenant" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Crear negocio" })).toBeEnabled();
   });
 
   it("avisa si la invitación quedó pendiente", async () => {
@@ -171,7 +171,7 @@ describe("alta de tenant", () => {
     montarEn("/tenants/nuevo");
     await completar(usuario);
     expect(await screen.findByRole("alert")).toHaveTextContent("Ya existe un tenant con ese slug");
-    expect(screen.getByRole("button", { name: "Crear tenant" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Crear negocio" })).toBeEnabled();
   });
 });
 
@@ -241,7 +241,7 @@ describe("ficha: ciclo de vida", () => {
     await usuario.click(await screen.findByRole("button", { name: "Suspender" }));
 
     expect(await screen.findByRole("button", { name: "Levantar suspensión" })).toBeInTheDocument();
-    expect(screen.getByText("Tenant suspendido.")).toBeInTheDocument();
+    expect(screen.getByText("Negocio suspendido.")).toBeInTheDocument();
     expect(backend.cuantas(`POST /tenants/${ID}/suspender`)).toBe(1);
   });
 
@@ -276,13 +276,13 @@ describe("ficha: ciclo de vida", () => {
     expect(confirmar).toBeDisabled();
     expect(backend.cuantas(`POST /tenants/${ID}/dar-de-baja`)).toBe(0);
 
-    await usuario.type(within(dialogo).getByLabelText(/escribí el slug/), "otro-slug");
+    await usuario.type(within(dialogo).getByLabelText(/escribí la dirección web/), "otro-slug");
     expect(confirmar).toBeDisabled();
-    await usuario.clear(within(dialogo).getByLabelText(/escribí el slug/));
-    await usuario.type(within(dialogo).getByLabelText(/escribí el slug/), "peluqueria-ana");
+    await usuario.clear(within(dialogo).getByLabelText(/escribí la dirección web/));
+    await usuario.type(within(dialogo).getByLabelText(/escribí la dirección web/), "peluqueria-ana");
     await usuario.click(confirmar);
 
-    expect(await screen.findByText("Tenant dado de baja.")).toBeInTheDocument();
+    expect(await screen.findByText("Negocio dado de baja.")).toBeInTheDocument();
     expect(backend.cuantas(`POST /tenants/${ID}/dar-de-baja`)).toBe(1);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(await screen.findByRole("button", { name: "Reactivar" })).toBeInTheDocument();

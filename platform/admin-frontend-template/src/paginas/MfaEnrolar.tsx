@@ -23,7 +23,7 @@ export function MfaEnrolar() {
     enrolarMfa()
       .then(setFactor)
       .catch((err: unknown) =>
-        setError(err instanceof ErrorApi ? err.message : "No se pudo iniciar la configuración de MFA"),
+        setError(err instanceof ErrorApi ? err.message : "No se pudo iniciar la configuración de la verificación en dos pasos"),
       );
   }, [habilitado]);
 

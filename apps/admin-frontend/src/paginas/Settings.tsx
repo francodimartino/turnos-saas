@@ -7,7 +7,7 @@ import { mensajeDeError, useCarga } from "../compartido/useCarga";
 
 /** Claves editables (las mismas que valida el backend); el resto se muestra pero no se edita. */
 const EDITABLES: Record<string, string> = {
-  [CLAVE_PERIODO_GRACIA]: "Período de gracia de la baja de un tenant (días)",
+  [CLAVE_PERIODO_GRACIA]: "Período de gracia de la baja de un negocio (días)",
 };
 
 export function Settings() {
