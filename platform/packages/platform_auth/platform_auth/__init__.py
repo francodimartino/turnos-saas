@@ -62,6 +62,7 @@ from platform_auth.sesion import (
     identificar_dashboard,
     sesion_dashboard_en_vivo,
 )
+from platform_auth.sesiones_revocadas import SesionesRevocadas
 from platform_auth.verificador import VerificadorJWT
 
 __all__ = [
@@ -88,6 +89,7 @@ __all__ = [
     "ResultadoInvitacion",
     "SesionAdmin",
     "SesionDashboard",
+    "SesionesRevocadas",
     "StaffInactivo",
     "StaffYaExiste",
     "SupabaseAuthAdmin",
