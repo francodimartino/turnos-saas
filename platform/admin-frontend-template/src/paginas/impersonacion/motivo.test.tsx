@@ -127,12 +127,12 @@ describe("motivo antes de impersonar", () => {
     montarEn(BASE);
     await usuario.type(await screen.findByLabelText("Motivo"), "Soporte");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("es obligatorio");
+    expect(await screen.findByRole("alert")).toHaveTextContent("El motivo no es válido");
     expect(screen.getByLabelText("Motivo")).toHaveValue("Soporte");
-    expect(screen.queryByRole("navigation", { name: "Datos del tenant" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Datos del negocio" })).not.toBeInTheDocument();
 
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    await screen.findByRole("navigation", { name: "Datos del tenant" });
+    await screen.findByRole("navigation", { name: "Datos del negocio" });
     expect(b.cuantas(`POST ${BASE}/bookings`)).toBe(2);
   });
 
@@ -148,7 +148,7 @@ describe("motivo antes de impersonar", () => {
     await usuario.type(await screen.findByLabelText("Motivo"), "Soporte");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
     expect(await screen.findByText("No se pudo conectar con el servidor")).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Datos del tenant" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Datos del negocio" })).toBeInTheDocument();
   });
 
   it("el motivo no se guarda en storage", async () => {
@@ -157,7 +157,7 @@ describe("motivo antes de impersonar", () => {
     montarEn(BASE);
     await usuario.type(await screen.findByLabelText("Motivo"), "Motivo secreto 123");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    await screen.findByRole("navigation", { name: "Datos del tenant" });
+    await screen.findByRole("navigation", { name: "Datos del negocio" });
     expect(JSON.stringify({ ...localStorage })).not.toContain("Motivo secreto");
     expect(JSON.stringify({ ...sessionStorage })).not.toContain("Motivo secreto");
   });
@@ -168,7 +168,7 @@ describe("motivo antes de impersonar", () => {
     montarEn(BASE);
     await usuario.type(await screen.findByLabelText("Motivo"), "Primero");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    await screen.findByRole("navigation", { name: "Datos del tenant" });
+    await screen.findByRole("navigation", { name: "Datos del negocio" });
     await usuario.click(screen.getByRole("button", { name: "Cambiar el motivo" }));
     const campo = screen.getByLabelText("Motivo");
     await usuario.clear(campo);

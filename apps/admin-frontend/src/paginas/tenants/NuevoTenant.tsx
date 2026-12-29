@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { crearTenant } from "../../api/panel";
-import { ErrorApi } from "../../api/cliente";
+import { mensajeDeError } from "../../compartido/mensajesDeError";
 
 interface Creado {
   tenantId: string;
@@ -34,11 +34,7 @@ export function NuevoTenant() {
       setEmail("");
       setOwnerNombre("");
     } catch (err) {
-      if (err instanceof ErrorApi) {
-        setError(err.message);
-      } else {
-        setError("No se pudo crear el tenant");
-      }
+      setError(mensajeDeError(err, "No se pudo crear el negocio"));
     } finally {
       setEnviando(false);
     }
@@ -47,30 +43,30 @@ export function NuevoTenant() {
   if (creado) {
     return (
       <section>
-        <h1>Tenant creado</h1>
+        <h1>Negocio creado</h1>
         {creado.estado === "ok" ? (
-          <p role="status">El tenant se creó y la invitación al owner fue enviada.</p>
+          <p role="status">El negocio se creó y la invitación al dueño fue enviada.</p>
         ) : (
           <p role="alert">
-            El tenant se creó, pero la invitación al owner no se pudo enviar. El email quedó guardado: reenviá la
-            invitación desde la ficha del tenant.
+            El negocio se creó, pero la invitación al dueño no se pudo enviar. El email quedó guardado: reenviá la
+            invitación desde la ficha del negocio.
           </p>
         )}
-        <Link to={`/tenants/${creado.tenantId}`}>Ir a la ficha del tenant</Link>
+        <Link to={`/tenants/${creado.tenantId}`}>Ir a la ficha del negocio</Link>
       </section>
     );
   }
 
   return (
     <section>
-      <h1>Nuevo tenant</h1>
+      <h1>Nuevo negocio</h1>
       <form className="formulario" onSubmit={(e) => void enviar(e)}>
         <label className="campo">
           Nombre del negocio
           <input required maxLength={200} value={nombre} onChange={(e) => setNombre(e.target.value)} />
         </label>
         <label className="campo">
-          Slug
+          Dirección web
           <input
             required
             minLength={3}
@@ -82,7 +78,7 @@ export function NuevoTenant() {
           <span className="ayuda">Minúsculas, números y guiones, de 3 a 40 caracteres. No se puede repetir.</span>
         </label>
         <label className="campo">
-          Nombre del owner
+          Nombre del dueño
           <input
             required
             maxLength={120}
@@ -92,7 +88,7 @@ export function NuevoTenant() {
           />
         </label>
         <label className="campo">
-          Email del owner
+          Email del dueño
           <input
             type="email"
             required
@@ -101,12 +97,12 @@ export function NuevoTenant() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-          <span className="ayuda">Recibe la invitación para entrar al dashboard.</span>
+          <span className="ayuda">Recibe la invitación para entrar al panel del negocio.</span>
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="acciones">
           <button type="submit" disabled={enviando}>
-            Crear tenant
+            Crear negocio
           </button>
           <Link to="/tenants">Cancelar</Link>
         </div>

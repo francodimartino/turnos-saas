@@ -29,6 +29,11 @@ input {
   font-size: 1rem;
 }
 
+/* El navegador pone los textarea en monoespaciada: usan la misma letra que el resto. */
+textarea {
+  font: inherit;
+}
+
 button {
   padding: 0.5rem 1rem;
   font-size: 1rem;
@@ -95,6 +100,12 @@ button {
   flex-direction: column;
   gap: 0.25rem;
   margin-bottom: 0.75rem;
+}
+
+/* En la columna del campo el select se estiraría a todo el ancho de la pantalla. */
+.campo select {
+  align-self: flex-start;
+  min-width: 12rem;
 }
 
 .campo .ayuda {

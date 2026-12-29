@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { verificarMfa } from "../api/auth";
-import { ErrorApi } from "../api/cliente";
 import { useSesion } from "../auth/SesionContext";
+import { mensajeDeError } from "../compartido/mensajesDeError";
 
 /** Segundo paso del login de un usuario que ya tiene un factor TOTP verificado. */
 export function MfaVerificar() {
@@ -31,7 +31,7 @@ export function MfaVerificar() {
       navegar("/", { replace: true });
     } catch (err) {
       setTerminado(false);
-      setError(err instanceof ErrorApi ? err.message : "No se pudo verificar el código");
+      setError(mensajeDeError(err, "No se pudo verificar el código"));
       setEnviando(false);
     }
   }
