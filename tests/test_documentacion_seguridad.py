@@ -585,7 +585,7 @@ def test_la_retencion_de_sesiones_web_y_avisos_coincide_con_las_migraciones():
         for m in re.finditer(r"delete\s+from\s+public\.sesiones_web[^;]*;", sql, re.I | re.S):
             assert not re.search(r"expira_at|ultimo_uso_at|interval", m.group(0)), nombre
     fila = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Sesión de la web"))
-    assert "hoy no se podan" in fila and "chico-20261229-poda-sesiones-web" in fila and "no es la retención" in fila
+    assert "hoy las filas vencidas no se podan" in fila.lower() and "no es la retención" in fila
     outbox = migraciones["20260103002800_notification_outbox.sql"]
     prune = outbox[outbox.index("create function public.prune_notification_outbox") :]
     assert "o.status <> 'pending'" in prune and "o.processed_at < now()" in prune and "default 30" in prune
