@@ -138,9 +138,9 @@ export function Impersonacion() {
         registrada en la auditoría.
       </div>
       <p>
-        <Link to={`/tenants/${id}`}>← Salir de la vista (ficha del tenant)</Link>
+        <Link to={`/tenants/${id}`}>← Salir de la vista (ficha del negocio)</Link>
       </p>
-      <h1>Vista del tenant</h1>
+      <h1>Vista del negocio</h1>
       {motivo === null || cambiando ? (
         <FormularioMotivo
           inicial={borrador}
@@ -161,7 +161,7 @@ export function Impersonacion() {
               Cambiar el motivo
             </button>
           </p>
-          <nav aria-label="Datos del tenant" className="acciones">
+          <nav aria-label="Datos del negocio" className="acciones">
             {VISTAS.map((v) => (
               <button key={v.id} type="button" aria-pressed={vista === v.id} onClick={() => setVista(v.id)}>
                 {v.etiqueta}
@@ -208,6 +208,21 @@ const ESTADOS_TURNO: Record<string, string> = {
   confirmed: "Confirmado",
   cancelled: "Cancelado",
   completed: "Completado",
+};
+
+/** Nombres visibles del canal del cliente y del pago del pack; un valor desconocido se muestra tal cual. */
+const CANALES_CLIENTE: Readonly<Record<string, string>> = {
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  web: "Web",
+  email: "Email",
+  dashboard: "Panel del negocio",
+};
+
+const ESTADOS_PAGO: Readonly<Record<string, string>> = {
+  not_required: "No corresponde",
+  pending: "Pendiente",
+  paid: "Pagado",
 };
 
 function Turnos({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
@@ -278,7 +293,7 @@ function Clientes({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
               <tr key={c.id}>
                 <td>{c.deleted_at ? "(anonimizado)" : (c.name ?? "—")}</td>
                 <td>{c.phone ?? "—"}</td>
-                <td>{c.channel}</td>
+                <td>{c.channel === null ? "—" : (CANALES_CLIENTE[c.channel] ?? c.channel)}</td>
               </tr>
             ))}
           />
@@ -356,7 +371,7 @@ function Packs({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
                 <td>
                   {p.used_sessions} de {p.total_sessions}
                 </td>
-                <td>{p.payment_status}</td>
+                <td>{ESTADOS_PAGO[p.payment_status] ?? p.payment_status}</td>
                 <td>{fechaHora(p.expires_at)}</td>
               </tr>
             ))}

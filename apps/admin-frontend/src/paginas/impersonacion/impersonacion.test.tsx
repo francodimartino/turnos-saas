@@ -162,7 +162,7 @@ describe("impersonación de solo lectura", () => {
     });
     montarEn(BASE);
     await ingresarMotivo(userEvent.setup());
-    expect(await screen.findByText("El tenant no existe")).toBeInTheDocument();
+    expect(await screen.findByText("El negocio no existe.")).toBeInTheDocument();
     expect(screen.getByText(/Modo solo lectura/)).toBeInTheDocument();
   });
 });

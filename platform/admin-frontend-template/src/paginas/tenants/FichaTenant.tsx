@@ -12,6 +12,9 @@ import { SeccionSlug } from "./SeccionSlug";
 import { SeccionInvitacion } from "./SeccionInvitacion";
 import { SeccionTelegram } from "./SeccionTelegram";
 
+/** La base solo admite `pilot` (`check plan in (...)`); un plan que el panel no conoce se muestra tal cual. */
+const PLANES: Readonly<Record<string, string>> = { pilot: "Piloto" };
+
 export function FichaTenant() {
   const { id = "" } = useParams();
   const cargar = useCallback(() => obtenerTenant(id), [id]);
@@ -20,7 +23,7 @@ export function FichaTenant() {
   return (
     <section>
       <p>
-        <Link to="/tenants">← Tenants</Link>
+        <Link to="/tenants">← Negocios</Link>
       </p>
       <ConCarga
         carga={carga}
@@ -32,9 +35,9 @@ export function FichaTenant() {
               <dd>
                 <EstadoTenantBadge estado={t.status} />
               </dd>
-              <dt>Slug</dt>
+              <dt>Dirección web</dt>
               <dd>{t.slug}</dd>
-              <dt>Owner</dt>
+              <dt>Dueño</dt>
               <dd>
                 {t.owner_nombre ?? "Sin nombre"}
                 {t.owner_email && (
@@ -45,7 +48,7 @@ export function FichaTenant() {
                 )}
               </dd>
               <dt>Plan</dt>
-              <dd>{t.plan}</dd>
+              <dd>{PLANES[t.plan] ?? t.plan}</dd>
               <dt>Pagado hasta</dt>
               <dd>{fechaCalendario(t.paid_until)}</dd>
               <dt>Alta</dt>
@@ -57,9 +60,9 @@ export function FichaTenant() {
                 </>
               )}
             </dl>
-            <nav aria-label="Vistas del tenant" className="acciones">
+            <nav aria-label="Vistas del negocio" className="acciones">
               <Link to={`/tenants/${t.id}/auditoria`}>Auditoría</Link>
-              {t.status !== "purged" && t.status !== "purging" && <Link to={`/tenants/${t.id}/impersonar`}>Ver como el tenant (solo lectura)</Link>}
+              {t.status !== "purged" && t.status !== "purging" && <Link to={`/tenants/${t.id}/impersonar`}>Ver como el negocio (solo lectura)</Link>}
             </nav>
             <AccionesTenant tenant={t} alCambiar={recargar} />
             <SeccionInvitacion tenantId={t.id} pendiente={t.invitacion_pendiente} alCambiar={recargar} />

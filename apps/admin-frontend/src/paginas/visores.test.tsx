@@ -79,7 +79,7 @@ describe("configuración de la plataforma", () => {
     montarEn("/configuracion");
     await screen.findByLabelText(/Período de gracia/);
     await usuario.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("debe ser un entero positivo");
+    expect(await screen.findByRole("alert")).toHaveTextContent("El período de gracia mínimo es de 30 días.");
   });
 });
 
@@ -87,9 +87,9 @@ describe("auditoría del tenant", () => {
   it("lista las entradas en hora de Buenos Aires", async () => {
     instalarBackend({ ...SESION, [`GET /tenants/${ID}/audit-log`]: [{ cuerpo: [entrada()] }] });
     montarEn(`/tenants/${ID}/auditoria`);
-    const fila = (await screen.findByText("tenant_suspend")).closest("tr")!;
+    const fila = (await screen.findByRole("cell", { name: "Suspensión de negocio" })).closest("tr")!;
     expect(within(fila).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
-    expect(within(fila).getByText("platform_admin")).toBeInTheDocument();
+    expect(within(fila).getByText("Administrador de la plataforma")).toBeInTheDocument();
     expect(within(fila).getByText(/motivo/)).toBeInTheDocument();
   });
 
@@ -100,9 +100,9 @@ describe("auditoría del tenant", () => {
     });
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}/auditoria`);
-    await screen.findByText("tenant_suspend");
+    await screen.findByRole("cell", { name: "Suspensión de negocio" });
 
-    await usuario.type(screen.getByLabelText("Acción"), "impersonate_view");
+    await usuario.selectOptions(screen.getByLabelText("Acción"), "impersonate_view");
     await usuario.selectOptions(screen.getByLabelText("Actor"), "platform_admin");
     await usuario.type(screen.getByLabelText(/Desde/), "2026-10-01T09:00");
     await usuario.type(screen.getByLabelText(/Hasta/), "2026-10-05T18:30");
@@ -125,7 +125,7 @@ describe("auditoría del tenant", () => {
       ],
     });
     montarEn(`/tenants/${ID}/auditoria`);
-    expect(await screen.findByRole("alert")).toHaveTextContent("El tenant no existe");
+    expect(await screen.findByRole("alert")).toHaveTextContent("El negocio no existe.");
   });
 });
 
@@ -174,7 +174,7 @@ describe("notificaciones con problemas", () => {
     expect(within(fallida).getByText("Fallida")).toBeInTheDocument();
     expect(within(fallida).getByText("3")).toBeInTheDocument();
     expect(within(fallida).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
-    expect(within(fallida).getByRole("link", { name: "Ver tenant" })).toHaveAttribute("href", `/tenants/${ID}`);
+    expect(within(fallida).getByRole("link", { name: "Ver negocio" })).toHaveAttribute("href", `/tenants/${ID}`);
     expect(screen.getByText("Pendiente")).toBeInTheDocument();
     expect(screen.getByText(/evt-123/)).toBeInTheDocument();
     expect(screen.getByText("Sin resolver")).toBeInTheDocument();
@@ -233,7 +233,7 @@ describe("verificar integridad de la auditoría", () => {
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}/auditoria`);
     await usuario.click(await screen.findByRole("button", { name: "Verificar integridad" }));
-    expect(await screen.findByText(/del tenant está íntegra/)).toBeInTheDocument();
+    expect(await screen.findByText(/del negocio está íntegra/)).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Verificar integridad de la plataforma" }));
     expect(await screen.findByText(/de la plataforma está íntegra/)).toBeInTheDocument();
   });
@@ -266,7 +266,7 @@ describe("verificar integridad de la auditoría", () => {
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}/auditoria`);
     await usuario.click(await screen.findByRole("button", { name: "Verificar integridad" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("El tenant no existe");
+    expect(await screen.findByRole("alert")).toHaveTextContent("El negocio no existe.");
   });
 });
 
@@ -327,7 +327,7 @@ describe("descartar una limpieza de Calendar", () => {
     await usuario.click(await screen.findByRole("button", { name: "Descartar" }));
     await usuario.type(screen.getByLabelText("Motivo"), "x");
     await usuario.click(screen.getByRole("button", { name: "Confirmar descarte" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("La limpieza ya no está pendiente");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Esa limpieza no existe o ya no está pendiente.");
     expect(screen.getAllByText(/evt-pend/).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Confirmar descarte" })).toBeEnabled();
   });
