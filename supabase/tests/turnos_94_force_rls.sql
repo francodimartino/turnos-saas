@@ -16,7 +16,7 @@
 --   4. los flujos reales de vencimiento, outbox, poda y resolución de slug siguen funcionando con ese dueño;
 --   5. aislamiento entre dos negocios con los roles reales de la app, con las tablas ya en manos de ese dueño.
 begin;
-select plan(64);
+select plan(67);
 
 select diag('dueño de las tablas: ' || r.rolname || ' (superuser=' || r.rolsuper || ', bypassrls=' || r.rolbypassrls || ')')
   from pg_roles r where r.oid = (select relowner from pg_class where oid = 'public.tenants'::regclass);
@@ -61,6 +61,9 @@ insert into excepciones values
   ('resolve_inbound_tenant', 'resolucion', 'Resuelve el negocio de un mensaje entrante por un identificador no secreto.'),
   ('resolver_slug_tenant', 'resolucion', 'Resuelve el negocio de la web pública por su slug, sin contexto.'),
   ('cuenta_tiene_otro_negocio', 'resolucion', 'Dice si una cuenta de Auth ya tiene una fila en otro negocio (rechazo transitorio del alta), sin contexto.'),
+  ('listar_negocios_de_cuenta', 'resolucion', 'Lista los negocios de la cuenta del actor: una cuenta puede estar en varios y no hay contexto elegido.'),
+  ('buscar_cuenta_por_email', 'resolucion', 'Resuelve la cuenta de Auth de un email, sin contexto de negocio.'),
+  ('aceptar_pertenencia', 'resolucion', 'Resuelve el negocio de una pertenencia pendiente de la cuenta del actor; la escritura va con el contexto de ese negocio.'),
   ('registrar_pedido_codigo_global', 'resolucion', 'Tope global por email: tabla sin negocio.'),
   ('store_tenant_integration', 'plataforma', 'Plataforma carga la integración de un negocio puntual sin contexto.'),
   ('cambiar_slug_tenant', 'plataforma', 'Plataforma cambia el slug de un negocio puntual sin contexto.'),
@@ -294,6 +297,12 @@ insert into public.bot_sessions (tenant_id, channel, channel_user_id, updated_at
   ('00000000-0000-0000-0000-000000009411', 'telegram', 'fuerza-vieja-a', now() - interval '3 days'),
   ('00000000-0000-0000-0000-000000009412', 'telegram', 'fuerza-vieja-b', now() - interval '3 days');
 
+-- Una cuenta con una pertenencia aceptada en A y otra pendiente en B (funciones de cuenta)
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000094c1', 'fuerza-cuenta@ejemplo.invalid');
+insert into public.tenant_users (id, tenant_id, auth_user_id, aceptada_at) values
+  ('00000000-0000-0000-0000-0000000094b1', '00000000-0000-0000-0000-000000009411', '00000000-0000-0000-0000-0000000094c1', now()),
+  ('00000000-0000-0000-0000-0000000094b2', '00000000-0000-0000-0000-000000009412', '00000000-0000-0000-0000-0000000094c1', null);
+
 create temp table dueno_original as
   select relowner::regrole::text as rol from pg_class where oid = 'public.tenants'::regclass;
 
@@ -463,6 +472,19 @@ $q$), '2', 'outbox: el enviador reclama los avisos de los dos negocios');  -- 32
 select is(pg_temp.como_valor('scheduler_job',
   $q$select count(*)::text from public.revert_expired_booking_changes('00000000-0000-0000-0000-000000009411')$q$), '1',
   'vencimiento: revert_expired_booking_changes revierte el cambio pendiente vencido del negocio');  -- +6
+-- Funciones de cuenta: cruzan negocios para leer; aceptar escribe con el contexto del negocio de la fila
+select set_config('app.current_actor_id', '00000000-0000-0000-0000-0000000094c1', true);
+select is(pg_temp.como_valor('dashboard_service',
+  $q$select string_agg(nombre, ',' order by nombre) from public.listar_negocios_de_cuenta()$q$), 'A',
+  'cuenta: lista solo el negocio donde la pertenencia está aceptada');
+select is(pg_temp.como_valor('dashboard_service',
+  $q$select aceptada_ahora::text from public.aceptar_pertenencia('00000000-0000-0000-0000-0000000094b2')$q$), 'true',
+  'cuenta: aceptar_pertenencia escribe con el dueño sujeto a RLS');
+select is(pg_temp.como_valor('dashboard_service',
+  $q$select string_agg(nombre, ',' order by nombre) from public.listar_negocios_de_cuenta()$q$), 'A,B',
+  'cuenta: la pertenencia aceptada queda guardada y se lista');
+select set_config('app.current_actor_id', '', true);
+
 -- El núcleo de la anonimización (la función pública deriva el actor de session_user, que en el test es el rol de la
 -- sesión): lo ejecuta el dueño sujeto a RLS con el contexto del negocio, como lo hacen las funciones definer.
 select is(pg_temp.como('zz_dueno', '00000000-0000-0000-0000-000000009411', '',
