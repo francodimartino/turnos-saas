@@ -37,6 +37,60 @@ def _constantes(arbol: ast.Module) -> dict[str, str]:
     }
 
 
+def _codigos_del_archivo(
+    ruta: Path, arbol: ast.Module, globales: dict[str, str]
+) -> tuple[set[str], set[str], list[str]]:
+    constantes = {**globales, **_constantes(arbol)}
+    usa_auditoria = "from platform_audit import" in ruta.read_text(encoding="utf-8")
+    acciones: set[str] = set()
+    entidades: set[str] = set()
+    sin_resolver: list[str] = []
+
+    def valores(nodo: ast.expr | None) -> set[str] | None:
+        if isinstance(nodo, ast.Constant):
+            return set() if nodo.value is None else {nodo.value}
+        if isinstance(nodo, ast.IfExp):
+            a, b = valores(nodo.body), valores(nodo.orelse)
+            return None if a is None or b is None else a | b
+        if isinstance(nodo, ast.Name) and nodo.id in constantes:
+            return {constantes[nodo.id]}
+        if isinstance(nodo, ast.Name) and nodo.id in PARAMETROS:
+            return set()
+        return None
+
+    def sumar(destino: set[str], nodo: ast.expr) -> None:
+        encontrados = valores(nodo)
+        if encontrados is None:
+            sin_resolver.append(f"{ruta.relative_to(RAIZ)}:{nodo.lineno}: {ast.unparse(nodo)}")
+        else:
+            destino.update(encontrados)
+
+    for nodo in ast.walk(arbol):
+        # _TRANSICIONES: acción del panel -> (código de auditoría, ...)
+        if isinstance(nodo, ast.Assign) and any(getattr(t, "id", "") == "_TRANSICIONES" for t in nodo.targets):
+            for tupla in nodo.value.values:
+                sumar(acciones, tupla.elts[0])
+        if not isinstance(nodo, ast.Call):
+            continue
+        nombre = getattr(nodo.func, "id", getattr(nodo.func, "attr", ""))
+        claves = {k.arg: k.value for k in nodo.keywords}
+        if "accion_audit" in claves:
+            sumar(acciones, claves["accion_audit"])
+        if nombre == "registrar" and usa_auditoria and len(nodo.args) >= 2:
+            sumar(acciones, nodo.args[1])
+            entidad = nodo.args[2] if len(nodo.args) > 2 else claves.get("entity")
+            if entidad is not None:
+                sumar(entidades, entidad)
+        posicion = ENVOLTORIOS.get(nombre)
+        if posicion is not None and len(nodo.args) > posicion:
+            argumento = nodo.args[posicion]
+            # el `_auditar` del bot para Calendar recibe el negocio, no la acción
+            if not (isinstance(argumento, ast.Name) and argumento.id == "tenant_id"):
+                sumar(acciones, argumento)
+
+    return acciones, entidades, sin_resolver
+
+
 def codigos_de_python() -> tuple[set[str], set[str]]:
     arboles = {ruta: ast.parse(ruta.read_text(encoding="utf-8")) for ruta in _fuentes()}
     globales: dict[str, str] = {}
@@ -45,52 +99,11 @@ def codigos_de_python() -> tuple[set[str], set[str]]:
     acciones: set[str] = set()
     entidades: set[str] = set()
     sin_resolver: list[str] = []
-
     for ruta, arbol in arboles.items():
-        constantes = {**globales, **_constantes(arbol)}
-        usa_auditoria = "from platform_audit import" in ruta.read_text(encoding="utf-8")
-
-        def valores(nodo: ast.expr | None) -> set[str] | None:
-            if isinstance(nodo, ast.Constant):
-                return set() if nodo.value is None else {nodo.value}
-            if isinstance(nodo, ast.IfExp):
-                a, b = valores(nodo.body), valores(nodo.orelse)
-                return None if a is None or b is None else a | b
-            if isinstance(nodo, ast.Name) and nodo.id in constantes:
-                return {constantes[nodo.id]}
-            if isinstance(nodo, ast.Name) and nodo.id in PARAMETROS:
-                return set()
-            return None
-
-        def sumar(destino: set[str], nodo: ast.expr | None) -> None:
-            encontrados = valores(nodo)
-            if encontrados is None:
-                sin_resolver.append(f"{ruta.relative_to(RAIZ)}:{nodo.lineno}: {ast.unparse(nodo)}")
-            else:
-                destino.update(encontrados)
-
-        for nodo in ast.walk(arbol):
-            # _TRANSICIONES: acción del panel -> (código de auditoría, ...)
-            if isinstance(nodo, ast.Assign) and any(getattr(t, "id", "") == "_TRANSICIONES" for t in nodo.targets):
-                for tupla in nodo.value.values:
-                    sumar(acciones, tupla.elts[0])
-            if not isinstance(nodo, ast.Call):
-                continue
-            nombre = getattr(nodo.func, "id", getattr(nodo.func, "attr", ""))
-            claves = {k.arg: k.value for k in nodo.keywords}
-            if "accion_audit" in claves:
-                sumar(acciones, claves["accion_audit"])
-            if nombre == "registrar" and usa_auditoria and len(nodo.args) >= 2:
-                sumar(acciones, nodo.args[1])
-                entidad = nodo.args[2] if len(nodo.args) > 2 else claves.get("entity")
-                if entidad is not None:
-                    sumar(entidades, entidad)
-            posicion = ENVOLTORIOS.get(nombre)
-            if posicion is not None and len(nodo.args) > posicion:
-                argumento = nodo.args[posicion]
-                # el `_auditar` del bot para Calendar recibe el negocio, no la acción
-                if not (isinstance(argumento, ast.Name) and argumento.id == "tenant_id"):
-                    sumar(acciones, argumento)
+        propias, de_entidad, dudosas = _codigos_del_archivo(ruta, arbol, globales)
+        acciones |= propias
+        entidades |= de_entidad
+        sin_resolver += dudosas
 
     assert not sin_resolver, "acciones o entidades de auditoría que este test no sabe leer:\n" + "\n".join(sin_resolver)
     return acciones, entidades
