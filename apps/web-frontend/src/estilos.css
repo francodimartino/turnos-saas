@@ -60,27 +60,6 @@ h2 {
   margin-top: 2rem;
 }
 
-.destacado {
-  font-size: 1.15rem;
-}
-
-.pasos {
-  padding-left: 1.25rem;
-}
-
-.pasos li {
-  margin-bottom: 1rem;
-}
-
-.pasos h3 {
-  margin: 0;
-  font-size: 1.1rem;
-}
-
-.pasos p {
-  margin: 0.25rem 0 0;
-}
-
 .aviso {
   padding: 0.75rem 1rem;
   background: #fff4d6;

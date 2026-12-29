@@ -14,10 +14,12 @@ Por tenant, en orden:
      Google Calendar, quitando nombre y teléfono, ANTES de que el paso 1 borre las credenciales. Lo que no se
      pueda limpiar queda en `audit_log` como `calendar_scrub_failed` (solo ids y motivo) y no frena la purga.
   1. `purge_tenant_data`: la base re-valida inactive + período vencido y devuelve filas `(auth_user_id, logo_ruta)`:
-     una por cuenta de Auth a borrar, todas con la ruta del logo en Storage; si no hay cuentas pero sí logo, una
+     una por cuenta de Auth vinculada al tenant, todas con la ruta del logo; si no hay cuentas pero sí logo, una
      única fila con la cuenta nula (que solo transporta la ruta). La base no quita la ruta de `settings`: cada
      corrida que retoma la purga la vuelve a recibir.
-  2. Eliminación de esas cuentas por la Auth Admin API (un 404 cuenta como éxito); las de platform admins se omiten.
+  2. Eliminación de esas cuentas por la Auth Admin API (un 404 cuenta como éxito). Se omiten las de platform admins y
+     las que tienen otra pertenencia en un negocio no `purged`: `unlink_platform_admin_accounts` las desvincula del
+     tenant y las devuelve.
   3. Borrado del logo con el `borrar_logo` que se inyecta, fuera de toda transacción (si la ruta es nula no se
      llama). Este paquete no conoce Storage: `borrar_logo(tenant_id, ruta)` tiene que tratar un objeto que ya no
      existe como éxito y lanzar ante cualquier otra falla. Si lanza, el tenant no pasa a `purged`.
@@ -202,7 +204,8 @@ async def _purgar_datos(pool: Any, tenant_id: uuid.UUID) -> tuple[list[uuid.UUID
 async def _eliminar_cuentas(
     pool: Any, tenant_id: uuid.UUID, cuentas: list[uuid.UUID], cliente_auth: ClienteAuthEliminacion
 ) -> dict[str, int]:
-    # La cuenta de un platform admin nunca se elimina: la base la desvincula del tenant y la devuelve para excluirla.
+    # No se elimina la cuenta de un platform admin ni la que está también en otro negocio no purged: la base las
+    # desvincula del tenant y las devuelve para excluirlas.
     async with admin_tx(pool) as conn:
         filas = await conn.fetch(_SQL_OMITIR_ADMINS, tenant_id)
     omitidas = {f["auth_user_id"] for f in filas}

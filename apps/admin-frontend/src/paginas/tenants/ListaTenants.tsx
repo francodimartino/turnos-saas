@@ -1,79 +1,98 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
-import { listarTenants } from "../../api/panel";
-import { ConCarga } from "../../compartido/ConCarga";
-import { EstadoTenantBadge, ETIQUETAS_ESTADO } from "../../compartido/EstadoTenant";
+import { esEstadoTenant, listarTenants, type EstadoTenant } from "../../api/panel";
+import { ETIQUETAS_ESTADO } from "../../compartido/EstadoTenant";
+import { EstadoCargando, EstadoError, EstadoVacio } from "../../compartido/ui/Estados";
+import { Pastilla } from "../../compartido/ui/Pastilla";
+import { Select } from "../../compartido/ui/Select";
 import { useCarga } from "../../compartido/useCarga";
 import { fechaCalendario, fechaHora } from "../../formato";
+import "./lista.css";
 
+const TONOS: Record<EstadoTenant, "exito" | "alerta" | "error" | "neutro"> = {
+  active: "exito",
+  suspended: "alerta",
+  inactive: "error",
+  purging: "alerta",
+  purged: "neutro",
+};
+
+/* Los `role` explícitos mantienen la tabla como tabla cuando `lista.css` la muestra en tarjetas. */
 export function ListaTenants() {
   const [estado, setEstado] = useState("");
   const cargar = useCallback(() => listarTenants(estado || undefined), [estado]);
-  const { carga } = useCarga(cargar);
+  const { carga, recargar } = useCarga(cargar);
 
   return (
-    <section>
+    <section className="lista-negocios">
       <h1>Negocios</h1>
-      <div className="fila">
-        <label>
-          Estado
-          <select value={estado} onChange={(e) => setEstado(e.target.value)}>
+      <div className="lista-negocios-cabecera">
+        <div className="lista-negocios-filtro">
+          <Select etiqueta="Estado" value={estado} onChange={(e) => setEstado(e.target.value)}>
             <option value="">Todos</option>
             {Object.entries(ETIQUETAS_ESTADO).map(([valor, etiqueta]) => (
               <option key={valor} value={valor}>
                 {etiqueta}
               </option>
             ))}
-          </select>
-        </label>
-        <Link to="/tenants/nuevo">Nuevo negocio</Link>
+          </Select>
+        </div>
+        <Link to="/tenants/nuevo" className="ui-boton ui-boton-primario lista-negocios-alta">
+          Nuevo negocio
+        </Link>
       </div>
-      <ConCarga
-        carga={carga}
-        hijos={(tenants) =>
-          tenants.length === 0 ? (
-            <p>No hay negocios para mostrar.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Nombre</th>
-                  <th>Dirección web</th>
-                  <th>Dueño</th>
-                  <th>Estado</th>
-                  <th>Pagado hasta</th>
-                  <th>Alta</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tenants.map((t) => (
-                  <tr key={t.id}>
-                    <td>
-                      <Link to={`/tenants/${t.id}`}>{t.name}</Link>
-                      {t.invitacion_pendiente && <span className="badge badge-aviso"> Invitación pendiente</span>}
-                    </td>
-                    <td>{t.slug}</td>
-                    <td>
-                      {t.owner_nombre ?? "Sin nombre"}
-                      {t.owner_email && (
-                        <>
-                          <br />
-                          <small>{t.owner_email}</small>
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      <EstadoTenantBadge estado={t.status} />
-                    </td>
-                    <td>{fechaCalendario(t.paid_until)}</td>
-                    <td>{fechaHora(t.created_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )
-        }
-      />
+      {carga.tipo === "cargando" ? (
+        <EstadoCargando />
+      ) : carga.tipo === "error" ? (
+        <EstadoError mensaje={carga.mensaje} alReintentar={recargar} />
+      ) : carga.datos.length === 0 ? (
+        <EstadoVacio titulo="No hay negocios para mostrar." />
+      ) : (
+        <table className="tabla-negocios" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader">Nombre</th>
+              <th role="columnheader">Dirección web</th>
+              <th role="columnheader">Dueño</th>
+              <th role="columnheader">Estado</th>
+              <th role="columnheader">Pagado hasta</th>
+              <th role="columnheader">Alta</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {carga.datos.map((t) => (
+              <tr key={t.id} role="row">
+                <td role="cell">
+                  <Link to={`/tenants/${t.id}`} className="negocio-nombre">
+                    {t.name}
+                  </Link>
+                  {t.invitacion_pendiente && <Pastilla tono="alerta">Invitación pendiente</Pastilla>}
+                </td>
+                <td role="cell" data-columna="Dirección web">
+                  <span>{t.slug}</span>
+                </td>
+                <td role="cell" data-columna="Dueño">
+                  <span className="negocio-dueno">
+                    {t.owner_nombre ?? "Sin nombre"}
+                    {t.owner_email && <small>{t.owner_email}</small>}
+                  </span>
+                </td>
+                <td role="cell" data-columna="Estado" className="negocio-estado">
+                  <Pastilla tono={esEstadoTenant(t.status) ? TONOS[t.status] : "neutro"}>
+                    {esEstadoTenant(t.status) ? ETIQUETAS_ESTADO[t.status] : t.status}
+                  </Pastilla>
+                </td>
+                <td role="cell" data-columna="Pagado hasta">
+                  <span>{fechaCalendario(t.paid_until)}</span>
+                </td>
+                <td role="cell" data-columna="Alta">
+                  <span>{fechaHora(t.created_at)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }

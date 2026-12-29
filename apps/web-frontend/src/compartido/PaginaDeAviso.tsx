@@ -12,15 +12,17 @@ interface Props {
 /** Página con un título, un texto y la salida al inicio: lo común a "no disponible", "no encontrada" y los errores. */
 export function PaginaDeAviso({ titulo, children, accion }: Props) {
   return (
-    <Marco>
-      <h1>{titulo}</h1>
-      {children}
-      <p className="acciones">
-        {accion}
-        <Link to="/" className="boton boton-secundario">
-          Ir al inicio
-        </Link>
-      </p>
+    <Marco sitio>
+      <div className="sitio-aviso">
+        <h1>{titulo}</h1>
+        {children}
+        <p className="acciones">
+          {accion}
+          <Link to="/" className={`ui-boton ui-boton-${accion ? "secundario" : "primario"}`}>
+            Ir al inicio
+          </Link>
+        </p>
+      </div>
     </Marco>
   );
 }
