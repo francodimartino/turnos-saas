@@ -23,6 +23,8 @@ Por tenant, en orden:
      tenant y las devuelve. Se llama al empezar el paso y otra vez antes de cada borrado, porque una invitación puede
      volver compartida una cuenta mientras se borran las anteriores; lo omitido en esas reconsultas se informa además
      como `omitidos_al_borrar` y deja un aviso en el log. Si la reconsulta falla, esa cuenta no se borra.
+     Ventana residual: la reconsulta se confirma antes de llamar a Auth y su lock no cubre esa llamada. Una cuenta
+     que se vincule a otro negocio en ese intervalo se borra igual y esa pertenencia queda sin cuenta.
   3. Borrado del logo con el `borrar_logo` que se inyecta, fuera de toda transacción (si la ruta es nula no se
      llama). Este paquete no conoce Storage: `borrar_logo(tenant_id, ruta)` tiene que tratar un objeto que ya no
      existe como éxito y lanzar ante cualquier otra falla. Si lanza, el tenant no pasa a `purged`.
