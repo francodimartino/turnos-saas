@@ -32,8 +32,9 @@ Las operaciones viven en `platform_admin` y corren con el rol Postgres
   PUT  /settings/{clave}                        edita una clave conocida (body: valor, confirmar_reduccion?)
 
 Nombre y email del owner se ven siempre en la lista y la ficha de tenants (`owner_nombre`, `owner_email`; los lee
-`platform_admin` con `public.get_tenant_staff_identity`: de la cuenta vinculada, o el email de la invitación pendiente
-con nombre null). Las respuestas de alta y reenvío no los repiten, y ninguno va a logs ni a `audit_log`.
+`platform_admin` con `public.get_tenant_staff_identity`: con cuenta vinculada, el email de la cuenta y el
+`display_name` de la persona en ese negocio o, si falta, el nombre de la cuenta; con invitación pendiente, los guardados
+con la invitación). Las respuestas de alta y reenvío no los repiten, y ninguno va a logs ni a `audit_log`.
 """
 
 import datetime

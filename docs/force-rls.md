@@ -55,6 +55,9 @@ Capacidades:
 | `resolve_inbound_tenant` | resolucion | Resuelve el negocio de un mensaje entrante por un identificador no secreto. |
 | `resolver_slug_tenant` | resolucion | Resuelve el negocio de la web pública por su slug, sin contexto. |
 | `cuenta_tiene_otro_negocio` | resolucion | Dice si una cuenta de Auth ya tiene una fila en otro negocio (rechazo transitorio del alta), sin contexto. |
+| `listar_negocios_de_cuenta` | resolucion | Lista los negocios de la cuenta del actor: una cuenta puede estar en varios y no hay contexto elegido. |
+| `buscar_cuenta_por_email` | resolucion | Resuelve la cuenta de Auth de un email, sin contexto de negocio. |
+| `aceptar_pertenencia` | resolucion | Resuelve el negocio de una pertenencia pendiente de la cuenta del actor; la escritura va con el contexto de ese negocio. |
 | `registrar_pedido_codigo_global` | resolucion | Tope global por email: tabla sin negocio. |
 | `store_tenant_integration` | plataforma | Plataforma carga la integración de un negocio puntual sin contexto. |
 | `cambiar_slug_tenant` | plataforma | Plataforma cambia el slug de un negocio puntual sin contexto. |

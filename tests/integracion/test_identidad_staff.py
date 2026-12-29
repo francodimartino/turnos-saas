@@ -110,3 +110,25 @@ async def test_rol_no_autorizado_es_rechazado(conectar_como, escenario, rol):
     conn = await conectar_como(rol)
     with pytest.raises(asyncpg.InsufficientPrivilegeError):
         await _llamar(conn, escenario["a"], escenario["a"])
+
+
+async def test_la_misma_cuenta_en_dos_negocios_muestra_en_cada_uno_solo_su_nombre(
+    conectar_como, db_superuser, escenario
+):
+    cuenta = await db_superuser.fetchval(
+        "select auth_user_id from public.tenant_users where id = $1", escenario["tu_a"]
+    )
+    await db_superuser.execute(
+        "update public.tenant_users set display_name = 'Ana en A' where id = $1", escenario["tu_a"]
+    )
+    await db_superuser.execute(
+        "insert into public.tenant_users (tenant_id, auth_user_id, display_name, aceptada_at) "
+        "values ($1, $2, 'Ana en B', now())",
+        escenario["b"],
+        cuenta,
+    )
+    conn = await conectar_como("dashboard_service")
+    en_a = [f["nombre"] for f in await _llamar(conn, escenario["a"], escenario["a"])]
+    en_b = [f["nombre"] for f in await _llamar(conn, escenario["b"], escenario["b"])]
+    assert "Ana en A" in en_a and "Ana en B" not in en_a and "Ana Prueba" not in en_a
+    assert "Ana en B" in en_b and "Ana en A" not in en_b and "Ana Prueba" not in en_b
