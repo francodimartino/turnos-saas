@@ -1,0 +1,100 @@
+/* Tabla de datos del panel. Con lugar es una tabla; cuando no entra, cada fila pasa a ser una tarjeta. */
+
+.tabla-marco {
+  container-type: inline-size;
+  margin-bottom: var(--ui-e5);
+}
+
+table.tabla-datos {
+  width: 100%;
+  border: 1.5px solid var(--ui-linea);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--ui-radio-grande);
+  box-shadow: var(--ui-sombra);
+  overflow: hidden;
+  background: var(--ui-superficie);
+}
+
+.tabla-datos th,
+.tabla-datos td {
+  padding: var(--ui-e3) var(--ui-e4);
+  border-bottom: 1px solid var(--ui-linea);
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.tabla-datos th {
+  background: var(--ui-fondo);
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+  overflow-wrap: normal;
+}
+
+.tabla-datos tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.tabla-datos tbody tr:hover {
+  background: var(--ui-fondo);
+}
+
+/* Los enlaces de una celda tienen área táctil de 44 px. */
+.tabla-datos td a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+  font-weight: 700;
+}
+
+@container (max-width: 46rem) {
+  table.tabla-datos,
+  .tabla-datos tbody,
+  .tabla-datos tr {
+    display: block;
+  }
+
+  table.tabla-datos {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+    background: transparent;
+  }
+
+  /* Los encabezados siguen existiendo para los lectores de pantalla. */
+  .tabla-datos thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tabla-datos tbody tr {
+    margin-bottom: var(--ui-e3);
+    padding: var(--ui-e3) var(--ui-e4);
+    border: 1.5px solid var(--ui-linea);
+    border-radius: var(--ui-radio-grande);
+    background: var(--ui-superficie);
+    box-shadow: var(--ui-sombra);
+  }
+
+  .tabla-datos td {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: var(--ui-e2);
+    align-items: baseline;
+    padding: var(--ui-e1) 0;
+    border: 0;
+  }
+
+  .tabla-datos td::before {
+    content: attr(data-columna);
+    content: attr(data-columna) / "";
+    color: var(--ui-tinta-2);
+    font-size: 0.875rem;
+  }
+}

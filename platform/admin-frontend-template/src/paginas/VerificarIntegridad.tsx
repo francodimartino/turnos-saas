@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { verificarCadenaPlataforma, verificarCadenaTenant, type VerificacionCadena } from "../api/panel";
 import { mensajeDeError } from "../compartido/useCarga";
+import { Boton } from "../compartido/ui/Boton";
 
 /** Acción "Verificar integridad" de la cadena de auditoría: de un tenant o de la plataforma (`tenantId` ausente). */
 export function VerificarIntegridad({ tenantId }: { tenantId?: string }) {
@@ -24,9 +25,9 @@ export function VerificarIntegridad({ tenantId }: { tenantId?: string }) {
 
   return (
     <div className="fila">
-      <button type="button" onClick={verificar} disabled={trabajando}>
+      <Boton variante="secundario" onClick={verificar} disabled={trabajando}>
         {tenantId ? "Verificar integridad" : "Verificar integridad de la plataforma"}
-      </button>
+      </Boton>
       {resultado &&
         (resultado.integra ? (
           <p role="status">La cadena de auditoría {alcance} está íntegra.</p>

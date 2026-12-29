@@ -1,0 +1,41 @@
+/* Ficha del negocio: los datos arriba y una tarjeta por cada tema, en una o dos columnas según el lugar. */
+
+.ficha-negocio {
+  max-width: 74rem;
+}
+
+.ficha {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--ui-e2) var(--ui-e5);
+  margin: 0 0 var(--ui-e4);
+  overflow-wrap: anywhere;
+}
+
+.ficha dt {
+  color: var(--ui-tinta-2);
+}
+
+.ficha dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.ficha-secciones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  align-items: start;
+  gap: var(--ui-e4);
+  margin-top: var(--ui-e5);
+}
+
+.ficha-secciones ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ficha-secciones li + li {
+  margin-top: var(--ui-e4);
+  border-top: 1px solid var(--ui-linea);
+}

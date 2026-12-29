@@ -2,6 +2,8 @@ import { useRef, useState, type FormEvent } from "react";
 import { descartarLimpiezaCalendar } from "../api/panel";
 import { esAccionCancelada, useReautenticar } from "../auth/Reautenticacion";
 import { mensajeDeError } from "../compartido/useCarga";
+import { Boton } from "../compartido/ui/Boton";
+import { Campo } from "../compartido/ui/Campo";
 
 interface Props {
   tenantId: string;
@@ -41,9 +43,9 @@ export function DescartarLimpieza({ tenantId, eventId, alDescartar }: Props) {
 
   if (!abierto) {
     return (
-      <button type="button" onClick={() => setAbierto(true)}>
+      <Boton variante="secundario" onClick={() => setAbierto(true)}>
         Descartar
-      </button>
+      </Boton>
     );
   }
   return (
@@ -52,16 +54,15 @@ export function DescartarLimpieza({ tenantId, eventId, alDescartar }: Props) {
         Vas a descartar la limpieza del evento {eventId}: el proceso diario dejará de reintentarla y el evento queda sin
         anonimizar en Google Calendar.
       </p>
-      <label>
-        Motivo
-        <input value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-      </label>
-      <button type="submit" disabled={trabajando}>
-        Confirmar descarte
-      </button>
-      <button type="button" onClick={() => setAbierto(false)} disabled={trabajando}>
-        Cancelar
-      </button>
+      <Campo etiqueta="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+      <div className="acciones">
+        <Boton type="submit" variante="peligro" disabled={trabajando}>
+          Confirmar descarte
+        </Boton>
+        <Boton variante="secundario" onClick={() => setAbierto(false)} disabled={trabajando}>
+          Cancelar
+        </Boton>
+      </div>
       {error && <p role="alert">{error}</p>}
     </form>
   );

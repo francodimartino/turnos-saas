@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { crearTenant } from "../../api/panel";
 import { mensajeDeError } from "../../compartido/mensajesDeError";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
 
 interface Creado {
   tenantId: string;
@@ -52,7 +54,7 @@ export function NuevoTenant() {
             invitación desde la ficha del negocio.
           </p>
         )}
-        <Link to={`/tenants/${creado.tenantId}`}>Ir a la ficha del negocio</Link>
+        <Link className="ui-boton ui-boton-primario" to={`/tenants/${creado.tenantId}`}>Ir a la ficha del negocio</Link>
       </section>
     );
   }
@@ -60,51 +62,44 @@ export function NuevoTenant() {
   return (
     <section>
       <h1>Nuevo negocio</h1>
-      <form className="formulario" onSubmit={(e) => void enviar(e)}>
-        <label className="campo">
-          Nombre del negocio
-          <input required maxLength={200} value={nombre} onChange={(e) => setNombre(e.target.value)} />
-        </label>
-        <label className="campo">
-          Dirección web
-          <input
-            required
-            minLength={3}
-            maxLength={40}
-            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-          />
-          <span className="ayuda">Minúsculas, números y guiones, de 3 a 40 caracteres. No se puede repetir.</span>
-        </label>
-        <label className="campo">
-          Nombre del dueño
-          <input
-            required
-            maxLength={120}
-            autoComplete="off"
-            value={ownerNombre}
-            onChange={(e) => setOwnerNombre(e.target.value)}
-          />
-        </label>
-        <label className="campo">
-          Email del dueño
-          <input
-            type="email"
-            required
-            maxLength={254}
-            autoComplete="off"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <span className="ayuda">Recibe la invitación para entrar al panel del negocio.</span>
-        </label>
+      <form className="ui-tarjeta formulario panel" onSubmit={(e) => void enviar(e)}>
+        <Campo etiqueta="Nombre del negocio" required maxLength={200} value={nombre} onChange={(e) => setNombre(e.target.value)} />
+        <Campo
+          etiqueta="Dirección web"
+          ayuda="Minúsculas, números y guiones, de 3 a 40 caracteres. No se puede repetir."
+          required
+          minLength={3}
+          maxLength={40}
+          pattern="[a-z0-9]+(-[a-z0-9]+)*"
+          value={slug}
+          onChange={(e) => setSlug(e.target.value)}
+        />
+        <Campo
+          etiqueta="Nombre del dueño"
+          required
+          maxLength={120}
+          autoComplete="off"
+          value={ownerNombre}
+          onChange={(e) => setOwnerNombre(e.target.value)}
+        />
+        <Campo
+          etiqueta="Email del dueño"
+          ayuda="Recibe la invitación para entrar al panel del negocio."
+          type="email"
+          required
+          maxLength={254}
+          autoComplete="off"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
         {error && <p role="alert">{error}</p>}
         <div className="acciones">
-          <button type="submit" disabled={enviando}>
+          <Boton type="submit" disabled={enviando}>
             Crear negocio
-          </button>
-          <Link to="/tenants">Cancelar</Link>
+          </Boton>
+          <Link className="ui-boton ui-boton-secundario" to="/tenants">
+            Cancelar
+          </Link>
         </div>
       </form>
     </section>

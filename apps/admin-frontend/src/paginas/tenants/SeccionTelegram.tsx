@@ -2,6 +2,9 @@ import { useState, type FormEvent } from "react";
 import { cargarTelegram } from "../../api/panel";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { mensajeDeError } from "../../compartido/useCarga";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { Tarjeta } from "../../compartido/ui/Tarjeta";
 
 const FORMATO_TOKEN = /^\d+:[A-Za-z0-9_-]+$/;
 const FORMATO_SECRETO = /^[A-Za-z0-9_-]{64,256}$/;
@@ -79,29 +82,31 @@ export function SeccionTelegram({ tenantId }: { tenantId: string }) {
   }
 
   return (
-    <form className="panel" onSubmit={(e) => void guardar(e)}>
-      <h2>Bot de Telegram</h2>
+    <Tarjeta titulo="Bot de Telegram">
+    <form className="formulario" onSubmit={(e) => void guardar(e)}>
       <p>
         La credencial se guarda cifrada y no se puede volver a ver. Cargar una nueva reemplaza la anterior.
       </p>
-      <label className="campo">
-        Token del bot
-        <input type="password" autoComplete="off" required value={token} onChange={(e) => setToken(e.target.value)} />
-        <small>Lo da @BotFather al crear el bot. Tiene el formato 123456:ABC…</small>
-      </label>
-      <label className="campo">
-        Secreto del webhook (opcional)
-        <input
-          type="password"
-          autoComplete="off"
-          value={secretoWebhook}
-          onChange={(e) => setSecretoWebhook(e.target.value)}
-        />
-        <small>De 64 a 256 caracteres: letras, números, _ y -. Si lo dejás vacío se genera uno aleatorio.</small>
-      </label>
-      <button type="submit" disabled={ocupado || token === ""}>
+      <Campo
+        etiqueta="Token del bot"
+        ayuda="Lo da @BotFather al crear el bot. Tiene el formato 123456:ABC…"
+        type="password"
+        autoComplete="off"
+        required
+        value={token}
+        onChange={(e) => setToken(e.target.value)}
+      />
+      <Campo
+        etiqueta="Secreto del webhook (opcional)"
+        ayuda="De 64 a 256 caracteres: letras, números, _ y -. Si lo dejás vacío se genera uno aleatorio."
+        type="password"
+        autoComplete="off"
+        value={secretoWebhook}
+        onChange={(e) => setSecretoWebhook(e.target.value)}
+      />
+      <Boton type="submit" disabled={ocupado || token === ""}>
         Guardar credencial
-      </button>
+      </Boton>
       {resultado && (
         <div role="status">
           <p>
@@ -115,5 +120,6 @@ export function SeccionTelegram({ tenantId }: { tenantId: string }) {
       )}
       {error && <p role="alert">{error}</p>}
     </form>
+    </Tarjeta>
   );
 }

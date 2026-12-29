@@ -3,6 +3,9 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { enrolarMfa, verificarMfa, type EnrolamientoMfa } from "../api/auth";
 import { useSesion } from "../auth/SesionContext";
 import { mensajeDeError } from "../compartido/mensajesDeError";
+import { Boton } from "../compartido/ui/Boton";
+import { Campo } from "../compartido/ui/Campo";
+import "./acceso.css";
 
 /** Alta del factor TOTP de un administrador sin MFA: muestra el QR, pide el primer código y abre la sesión aal2. */
 export function MfaEnrolar() {
@@ -52,7 +55,7 @@ export function MfaEnrolar() {
   }
 
   return (
-    <main className="tarjeta">
+    <main className="ui-tarjeta acceso">
       <h1>Configurá la verificación en dos pasos</h1>
       <p>Escaneá el código QR con tu app autenticadora y escribí el código de 6 dígitos que muestra.</p>
       {factor && (
@@ -64,22 +67,20 @@ export function MfaEnrolar() {
         </>
       )}
       <form onSubmit={(e) => void enviar(e)}>
-        <label>
-          Código de 6 dígitos
-          <input
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="\d{6}"
-            maxLength={6}
-            required
-            value={codigo}
-            onChange={(e) => setCodigo(e.target.value.trim())}
-          />
-        </label>
+        <Campo
+          etiqueta="Código de 6 dígitos"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="\d{6}"
+          maxLength={6}
+          required
+          value={codigo}
+          onChange={(e) => setCodigo(e.target.value.trim())}
+        />
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={!factor || enviando}>
+        <Boton type="submit" disabled={!factor || enviando}>
           Activar
-        </button>
+        </Boton>
       </form>
     </main>
   );

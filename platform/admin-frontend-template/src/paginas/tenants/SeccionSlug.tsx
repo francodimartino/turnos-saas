@@ -2,6 +2,9 @@ import { useState, type FormEvent } from "react";
 import { cambiarSlugTenant } from "../../api/panel";
 import { ErrorApi } from "../../api/cliente";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { Tarjeta } from "../../compartido/ui/Tarjeta";
 
 /** Días que el slug anterior sigue redirigiendo al nuevo (lo hace cumplir el backend). */
 const DIAS_DE_REDIRECCION = 180;
@@ -81,25 +84,22 @@ export function SeccionSlug({ tenantId, slugActual, alCambiar }: Props) {
   }
 
   return (
-    <div className="panel">
-      <h2>Dirección web del negocio</h2>
+    <Tarjeta titulo="Dirección web del negocio">
       <p>
         Es la dirección pública del negocio. Dirección vigente: <code>{slugActual}</code>
       </p>
-      <form onSubmit={pedirConfirmacion}>
-        <label className="campo">
-          Dirección web nueva
-          <input
-            value={nuevo}
-            onChange={(e) => setNuevo(e.target.value)}
-            autoComplete="off"
-            disabled={confirmando}
-          />
-          <small>Minúsculas, números y guiones, de 3 a 40 caracteres.</small>
-        </label>
-        <button type="submit" disabled={confirmando || candidato === ""}>
+      <form className="formulario" onSubmit={pedirConfirmacion}>
+        <Campo
+          etiqueta="Dirección web nueva"
+          ayuda="Minúsculas, números y guiones, de 3 a 40 caracteres."
+          value={nuevo}
+          onChange={(e) => setNuevo(e.target.value)}
+          autoComplete="off"
+          disabled={confirmando}
+        />
+        <Boton type="submit" disabled={confirmando || candidato === ""}>
           Cambiar dirección web
-        </button>
+        </Boton>
       </form>
       {confirmando && (
         <div role="alertdialog" aria-labelledby="titulo-slug" className="confirmacion">
@@ -112,12 +112,12 @@ export function SeccionSlug({ tenantId, slugActual, alCambiar }: Props) {
             queda libre y deja de redirigir, así que conviene actualizar los enlaces y los códigos QR que ya se repartieron.
           </p>
           <div className="acciones">
-            <button type="button" disabled={enviando} onClick={() => void confirmar()}>
+            <Boton disabled={enviando} onClick={() => void confirmar()}>
               Confirmar cambio
-            </button>
-            <button type="button" disabled={enviando} onClick={cancelar}>
+            </Boton>
+            <Boton variante="secundario" disabled={enviando} onClick={cancelar}>
               Cancelar
-            </button>
+            </Boton>
           </div>
           {error && <p role="alert">{error}</p>}
         </div>
@@ -128,6 +128,6 @@ export function SeccionSlug({ tenantId, slugActual, alCambiar }: Props) {
           redirigiendo al nuevo durante {DIAS_DE_REDIRECCION} días.
         </p>
       )}
-    </div>
+    </Tarjeta>
   );
 }

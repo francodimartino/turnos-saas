@@ -12,6 +12,8 @@ import { ErrorApi } from "../../api/cliente";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { ETIQUETAS_ESTADO } from "../../compartido/EstadoTenant";
 import { mensajeDeError } from "../../compartido/useCarga";
+import { Boton } from "../../compartido/ui/Boton";
+import { Tarjeta } from "../../compartido/ui/Tarjeta";
 
 interface Accion {
   transicion: Transicion;
@@ -107,8 +109,7 @@ export function AccionesTenant({ tenant, alCambiar }: { tenant: Tenant; alCambia
   const baja = acciones.find((a) => a.transicion === "dar-de-baja");
 
   return (
-    <div className="panel">
-      <h2>Ciclo de vida</h2>
+    <Tarjeta titulo="Ciclo de vida">
       {tenant.status === "purged" && (
         <p>Este negocio fue purgado: sus datos personales se anonimizaron y no admite ninguna acción.</p>
       )}
@@ -122,13 +123,13 @@ export function AccionesTenant({ tenant, alCambiar }: { tenant: Tenant; alCambia
         <div className="acciones">
           {acciones.map((a) =>
             a.transicion === "dar-de-baja" ? (
-              <button key={a.transicion} type="button" className="peligro" disabled={ocupado} onClick={() => void pedirBaja()}>
+              <Boton key={a.transicion} variante="peligro" disabled={ocupado} onClick={() => void pedirBaja()}>
                 {a.etiqueta}
-              </button>
+              </Boton>
             ) : (
-              <button key={a.transicion} type="button" disabled={ocupado} onClick={() => void ejecutar(a)}>
+              <Boton key={a.transicion} variante="secundario" disabled={ocupado} onClick={() => void ejecutar(a)}>
                 {a.etiqueta}
-              </button>
+              </Boton>
             ),
           )}
         </div>
@@ -146,27 +147,26 @@ export function AccionesTenant({ tenant, alCambiar }: { tenant: Tenant; alCambia
             <strong>Pasado el período de gracia, la purga es irreversible:</strong> se anonimizan los clientes y el
             personal, se eliminan las credenciales de las integraciones y se borran las cuentas de acceso.
           </p>
-          <label className="campo">
+          <label className="campo ui-etiqueta">
             Para confirmar, escribí la dirección web: <code>{tenant.slug}</code>
-            <input value={escrito} onChange={(e) => setEscrito(e.target.value)} autoComplete="off" />
+            <input className="ui-control" value={escrito} onChange={(e) => setEscrito(e.target.value)} autoComplete="off" />
           </label>
           <div className="acciones">
-            <button
-              type="button"
-              className="peligro"
+            <Boton
+              variante="peligro"
               disabled={ocupado || escrito.trim() !== tenant.slug}
               onClick={() => void ejecutar(baja)}
             >
               Confirmar baja
-            </button>
-            <button type="button" disabled={ocupado} onClick={() => setConfirmando(false)}>
+            </Boton>
+            <Boton variante="secundario" disabled={ocupado} onClick={() => setConfirmando(false)}>
               Cancelar
-            </button>
+            </Boton>
           </div>
         </div>
       )}
       {aviso && <p role="status">{aviso}</p>}
       {error && <p role="alert">{error}</p>}
-    </div>
+    </Tarjeta>
   );
 }

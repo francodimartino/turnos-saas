@@ -3,6 +3,11 @@ import { Link, useParams } from "react-router-dom";
 import { listarAudit, type FiltrosAudit } from "../api/panel";
 import { ConCarga } from "../compartido/ConCarga";
 import { ACCIONES, ENTIDADES, textoDetalle } from "../compartido/nombresAuditoria";
+import { Tabla } from "../compartido/Tabla";
+import { Boton } from "../compartido/ui/Boton";
+import { Campo } from "../compartido/ui/Campo";
+import { EstadoVacio } from "../compartido/ui/Estados";
+import { Select } from "../compartido/ui/Select";
 import { useCarga } from "../compartido/useCarga";
 import { fechaHora, localABuenosAires } from "../formato";
 import { VerificarIntegridad } from "./VerificarIntegridad";
@@ -42,74 +47,51 @@ export function Auditoria() {
   return (
     <section>
       <p>
-        <Link to={`/tenants/${id}`}>← Ficha del negocio</Link>
+        <Link className="volver" to={`/tenants/${id}`}>← Ficha del negocio</Link>
       </p>
       <h1>Auditoría</h1>
       <VerificarIntegridad tenantId={id} />
       <VerificarIntegridad />
       <form className="fila filtros" onSubmit={filtrar}>
-        <label>
-          Acción
-          <select value={accion} onChange={(e) => setAccion(e.target.value)}>
-            <option value="">Todas</option>
-            {ACCIONES_ORDENADAS.map(([codigo, nombre]) => (
-              <option key={codigo} value={codigo}>
-                {nombre}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Actor
-          <select value={actor} onChange={(e) => setActor(e.target.value)}>
-            <option value="">Todos</option>
-            <option value="platform_admin">{ACTORES["platform_admin"]}</option>
-            <option value="staff">{ACTORES["staff"]}</option>
-            <option value="bot">{ACTORES["bot"]}</option>
-            <option value="web">{ACTORES["web"]}</option>
-            <option value="system">{ACTORES["system"]}</option>
-          </select>
-        </label>
-        <label>
-          Desde (hora de Buenos Aires)
-          <input type="datetime-local" value={desde} onChange={(e) => setDesde(e.target.value)} />
-        </label>
-        <label>
-          Hasta (hora de Buenos Aires)
-          <input type="datetime-local" value={hasta} onChange={(e) => setHasta(e.target.value)} />
-        </label>
-        <button type="submit">Filtrar</button>
+        <Select etiqueta="Acción" value={accion} onChange={(e) => setAccion(e.target.value)}>
+          <option value="">Todas</option>
+          {ACCIONES_ORDENADAS.map(([codigo, nombre]) => (
+            <option key={codigo} value={codigo}>
+              {nombre}
+            </option>
+          ))}
+        </Select>
+        <Select etiqueta="Actor" value={actor} onChange={(e) => setActor(e.target.value)}>
+          <option value="">Todos</option>
+          <option value="platform_admin">{ACTORES["platform_admin"]}</option>
+          <option value="staff">{ACTORES["staff"]}</option>
+          <option value="bot">{ACTORES["bot"]}</option>
+          <option value="web">{ACTORES["web"]}</option>
+          <option value="system">{ACTORES["system"]}</option>
+        </Select>
+        <Campo etiqueta="Desde (hora de Buenos Aires)" type="datetime-local" value={desde} onChange={(e) => setDesde(e.target.value)} />
+        <Campo etiqueta="Hasta (hora de Buenos Aires)" type="datetime-local" value={hasta} onChange={(e) => setHasta(e.target.value)} />
+        <Boton type="submit">Filtrar</Boton>
       </form>
       <ConCarga
         carga={carga}
         hijos={(entradas) =>
           entradas.length === 0 ? (
-            <p>No hay registros para esos filtros.</p>
+            <EstadoVacio titulo="No hay registros para esos filtros." />
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Fecha (Buenos Aires)</th>
-                  <th>Acción</th>
-                  <th>Actor</th>
-                  <th>Entidad</th>
-                  <th>Detalle</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entradas.map((en) => (
-                  <tr key={en.id}>
-                    <td>{fechaHora(en.created_at)}</td>
-                    <td>{ACCIONES[en.action] ?? en.action}</td>
-                    <td>{ACTORES[en.actor_type] ?? en.actor_type}</td>
-                    <td>{en.entity === null ? "—" : (ENTIDADES[en.entity] ?? en.entity)}</td>
-                    <td>
-                      {en.metadata ? textoDetalle(en.metadata) : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <Tabla
+              columnas={["Fecha (Buenos Aires)", "Acción", "Actor", "Entidad", "Detalle"]}
+              filas={entradas.map((en) => ({
+                id: String(en.id),
+                celdas: [
+                  fechaHora(en.created_at),
+                  ACCIONES[en.action] ?? en.action,
+                  ACTORES[en.actor_type] ?? en.actor_type,
+                  en.entity === null ? "—" : (ENTIDADES[en.entity] ?? en.entity),
+                  en.metadata ? textoDetalle(en.metadata) : "—",
+                ],
+              }))}
+            />
           )
         }
       />

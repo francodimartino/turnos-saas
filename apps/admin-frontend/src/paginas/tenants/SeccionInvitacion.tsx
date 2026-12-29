@@ -3,6 +3,9 @@ import { ErrorApi } from "../../api/cliente";
 import { reenviarInvitacion } from "../../api/panel";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { mensajeDeError } from "../../compartido/useCarga";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { Tarjeta } from "../../compartido/ui/Tarjeta";
 
 /** El mismo código cubre dos casos del backend: falta el email guardado o el dueño ya tiene cuenta. */
 function mensajeDeReenvio(e: unknown): string {
@@ -64,32 +67,34 @@ export function SeccionInvitacion({
   if (!pendiente && !aviso) return null;
 
   return (
-    <form className="panel" onSubmit={(e) => void enviar(e)}>
-      <h2>Invitación al dueño</h2>
+    <Tarjeta titulo="Invitación al dueño">
+    <form className="formulario" onSubmit={(e) => void enviar(e)}>
       {pendiente && (
         <>
           <p>La invitación al dueño no se pudo enviar. El nombre y el email ya están guardados: alcanza con reenviarla.</p>
-          <label className="campo">
-            Corregir el nombre del dueño (opcional)
-            <input maxLength={120} autoComplete="off" value={nombre} onChange={(e) => setNombre(e.target.value)} />
-          </label>
-          <label className="campo">
-            Corregir el email del dueño (opcional)
-            <input
-              type="email"
-              maxLength={254}
-              autoComplete="off"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <button type="submit" disabled={ocupado}>
+          <Campo
+            etiqueta="Corregir el nombre del dueño (opcional)"
+            maxLength={120}
+            autoComplete="off"
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+          />
+          <Campo
+            etiqueta="Corregir el email del dueño (opcional)"
+            type="email"
+            maxLength={254}
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <Boton type="submit" disabled={ocupado}>
             Reenviar invitación
-          </button>
+          </Boton>
         </>
       )}
       {aviso && <p role="status">{aviso}</p>}
       {error && <p role="alert">{error}</p>}
     </form>
+    </Tarjeta>
   );
 }

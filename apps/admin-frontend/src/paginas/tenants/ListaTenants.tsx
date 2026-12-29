@@ -1,21 +1,13 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
-import { esEstadoTenant, listarTenants, type EstadoTenant } from "../../api/panel";
-import { ETIQUETAS_ESTADO } from "../../compartido/EstadoTenant";
+import { listarTenants } from "../../api/panel";
+import { ETIQUETAS_ESTADO, PastillaEstadoTenant } from "../../compartido/EstadoTenant";
 import { EstadoCargando, EstadoError, EstadoVacio } from "../../compartido/ui/Estados";
 import { Pastilla } from "../../compartido/ui/Pastilla";
 import { Select } from "../../compartido/ui/Select";
 import { useCarga } from "../../compartido/useCarga";
 import { fechaCalendario, fechaHora } from "../../formato";
 import "./lista.css";
-
-const TONOS: Record<EstadoTenant, "exito" | "alerta" | "error" | "neutro"> = {
-  active: "exito",
-  suspended: "alerta",
-  inactive: "error",
-  purging: "alerta",
-  purged: "neutro",
-};
 
 /* Los `role` explícitos mantienen la tabla como tabla cuando `lista.css` la muestra en tarjetas. */
 export function ListaTenants() {
@@ -78,9 +70,7 @@ export function ListaTenants() {
                   </span>
                 </td>
                 <td role="cell" data-columna="Estado" className="negocio-estado">
-                  <Pastilla tono={esEstadoTenant(t.status) ? TONOS[t.status] : "neutro"}>
-                    {esEstadoTenant(t.status) ? ETIQUETAS_ESTADO[t.status] : t.status}
-                  </Pastilla>
+                  <PastillaEstadoTenant estado={t.status} />
                 </td>
                 <td role="cell" data-columna="Pagado hasta">
                   <span>{fechaCalendario(t.paid_until)}</span>

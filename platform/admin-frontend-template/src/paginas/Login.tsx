@@ -2,6 +2,9 @@ import { useState, type FormEvent } from "react";
 import { login, mensajeDeErrorLogin } from "../api/auth";
 import { useContinuarTrasLogin } from "../auth/useContinuarTrasLogin";
 import { WidgetTurnstile } from "../compartido/WidgetTurnstile";
+import { Boton } from "../compartido/ui/Boton";
+import { Campo } from "../compartido/ui/Campo";
+import "./acceso.css";
 
 /** Site key pública de Turnstile. Vacía = sin captcha: no se carga el script ni se envía `turnstile_token`. */
 function siteKeyTurnstile(): string {
@@ -37,29 +40,24 @@ export function Login() {
   }
 
   return (
-    <main className="tarjeta">
+    <main className="ui-tarjeta acceso">
       <h1>Iniciar sesión</h1>
       <p>Administración de la plataforma</p>
       <form onSubmit={(e) => void enviar(e)}>
-        <label>
-          Email
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label>
-          Contraseña
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
+        <Campo etiqueta="Email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Campo
+          etiqueta="Contraseña"
+          type="password"
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
         {siteKey !== "" && <WidgetTurnstile key={intento} siteKey={siteKey} alCambiarToken={setToken} />}
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={enviando || faltaCaptcha}>
+        <Boton type="submit" disabled={enviando || faltaCaptcha}>
           Ingresar
-        </button>
+        </Boton>
       </form>
     </main>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   MOTIVO_MAXIMO,
@@ -10,9 +10,17 @@ import {
   obtenerTenant,
 } from "../../api/panel";
 import { ConCarga } from "../../compartido/ConCarga";
+import type { Tono } from "../../compartido/EstadoTenant";
+import { Tabla as TablaDeDatos, type Fila } from "../../compartido/Tabla";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { Etiquetado } from "../../compartido/ui/Etiquetado";
+import { EstadoVacio } from "../../compartido/ui/Estados";
+import { Chip, Pastilla } from "../../compartido/ui/Pastilla";
 import { useCarga, type Carga } from "../../compartido/useCarga";
 import { fechaHora, hoyBuenosAires, sumarDias } from "../../formato";
 import { largoDelMotivo, validarMotivo } from "../../compartido/motivo";
+import "./impersonacion.css";
 
 type Vista = "turnos" | "clientes" | "servicios" | "profesionales" | "packs";
 
@@ -54,23 +62,26 @@ function FormularioMotivo({
   }
 
   return (
-    <form className="panel" onSubmit={confirmar} aria-labelledby="titulo-motivo">
+    <form className="ui-tarjeta panel formulario" onSubmit={confirmar} aria-labelledby="titulo-motivo">
       <h2 id="titulo-motivo">¿Por qué vas a ver los datos de este negocio?</h2>
       <p>
         Vas a ver datos personales. El motivo queda registrado en la auditoría con cada consulta: no incluyas datos
         personales (nombres, teléfonos, emails).
       </p>
-      <label className="campo">
-        Motivo
-        <textarea
-          rows={3}
-          required
-          value={texto}
-          aria-invalid={error !== null}
-          aria-describedby={error ? "error-motivo contador-motivo" : "contador-motivo"}
-          onChange={(e) => setTexto(e.target.value)}
-        />
-      </label>
+      <Etiquetado etiqueta="Motivo">
+        {(atributos) => (
+          <textarea
+            {...atributos}
+            className="ui-control"
+            rows={3}
+            required
+            value={texto}
+            aria-invalid={error !== null}
+            aria-describedby={error ? "error-motivo contador-motivo" : "contador-motivo"}
+            onChange={(e) => setTexto(e.target.value)}
+          />
+        )}
+      </Etiquetado>
       <p id="contador-motivo">
         {largo} de {MOTIVO_MAXIMO} caracteres
       </p>
@@ -80,11 +91,11 @@ function FormularioMotivo({
         </p>
       )}
       <div className="acciones">
-        <button type="submit">Ver datos</button>
+        <Boton type="submit">Ver datos</Boton>
         {alCancelar && (
-          <button type="button" onClick={alCancelar}>
+          <Boton variante="secundario" onClick={alCancelar}>
             Cancelar
-          </button>
+          </Boton>
         )}
       </div>
     </form>
@@ -138,7 +149,7 @@ export function Impersonacion() {
         registrada en la auditoría.
       </div>
       <p>
-        <Link to={`/tenants/${id}`}>← Salir de la vista (ficha del negocio)</Link>
+        <Link className="volver" to={`/tenants/${id}`}>← Salir de la vista (ficha del negocio)</Link>
       </p>
       <h1>Vista del negocio</h1>
       {motivo === null || cambiando ? (
@@ -157,15 +168,15 @@ export function Impersonacion() {
         <>
           <p>
             Motivo de la consulta: <q>{motivo}</q>{" "}
-            <button type="button" onClick={() => setCambiando(true)}>
+            <Boton variante="secundario" onClick={() => setCambiando(true)}>
               Cambiar el motivo
-            </button>
+            </Boton>
           </p>
           <nav aria-label="Datos del negocio" className="acciones">
             {VISTAS.map((v) => (
-              <button key={v.id} type="button" aria-pressed={vista === v.id} onClick={() => setVista(v.id)}>
+              <Chip key={v.id} seleccionado={vista === v.id} onClick={() => setVista(v.id)}>
                 {v.etiqueta}
-              </button>
+              </Chip>
             ))}
           </nav>
           {vista === "turnos" && <Turnos tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />}
@@ -187,20 +198,16 @@ interface PropsVista {
   alMotivoInvalido: (mensaje: string) => void;
 }
 
-function Tabla({ columnas, hijos, vacio }: { columnas: string[]; hijos: ReactNode; vacio: boolean }) {
-  if (vacio) return <p>No hay datos para mostrar.</p>;
-  return (
-    <table>
-      <thead>
-        <tr>
-          {columnas.map((c) => (
-            <th key={c}>{c}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>{hijos}</tbody>
-    </table>
-  );
+function Tabla({ columnas, filas }: { columnas: string[]; filas: Fila[] }) {
+  if (filas.length === 0) return <EstadoVacio titulo="No hay datos para mostrar." />;
+  return <TablaDeDatos columnas={columnas} filas={filas} />;
+}
+
+const TONOS_TURNO: Record<string, Tono> = { pending: "alerta", confirmed: "exito", cancelled: "error" };
+
+/** El color refuerza el texto del estado del turno; lo terminado o desconocido queda neutro. */
+export function tonoDeTurno(estado: string): Tono {
+  return TONOS_TURNO[estado] ?? "neutro";
 }
 
 const ESTADOS_TURNO: Record<string, string> = {
@@ -245,31 +252,25 @@ function Turnos({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
     <div>
       <h2>Turnos</h2>
       <form className="fila filtros" onSubmit={aplicar}>
-        <label>
-          Desde
-          <input type="date" required value={desde} onChange={(e) => setDesde(e.target.value)} />
-        </label>
-        <label>
-          Hasta
-          <input type="date" required value={hasta} onChange={(e) => setHasta(e.target.value)} />
-        </label>
-        <button type="submit">Ver turnos</button>
+        <Campo etiqueta="Desde" type="date" required value={desde} onChange={(e) => setDesde(e.target.value)} />
+        <Campo etiqueta="Hasta" type="date" required value={hasta} onChange={(e) => setHasta(e.target.value)} />
+        <Boton type="submit">Ver turnos</Boton>
       </form>
       <ConCarga
         carga={carga}
         hijos={(turnos) => (
           <Tabla
             columnas={["Inicio (Buenos Aires)", "Cliente", "Servicio", "Profesional", "Estado"]}
-            vacio={turnos.length === 0}
-            hijos={turnos.map((t) => (
-              <tr key={t.id}>
-                <td>{fechaHora(t.start_at)}</td>
-                <td>{t.customer_name}</td>
-                <td>{t.service_name}</td>
-                <td>{t.professional_name}</td>
-                <td>{ESTADOS_TURNO[t.status] ?? t.status}</td>
-              </tr>
-            ))}
+            filas={turnos.map((t) => ({
+              id: t.id,
+              celdas: [
+                fechaHora(t.start_at),
+                t.customer_name,
+                t.service_name,
+                t.professional_name,
+                <Pastilla tono={tonoDeTurno(t.status)}>{ESTADOS_TURNO[t.status] ?? t.status}</Pastilla>,
+              ],
+            }))}
           />
         )}
       />
@@ -288,14 +289,14 @@ function Clientes({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
         hijos={(clientes) => (
           <Tabla
             columnas={["Nombre", "Teléfono", "Canal"]}
-            vacio={clientes.length === 0}
-            hijos={clientes.map((c) => (
-              <tr key={c.id}>
-                <td>{c.deleted_at ? "(anonimizado)" : (c.name ?? "—")}</td>
-                <td>{c.phone ?? "—"}</td>
-                <td>{c.channel === null ? "—" : (CANALES_CLIENTE[c.channel] ?? c.channel)}</td>
-              </tr>
-            ))}
+            filas={clientes.map((c) => ({
+              id: c.id,
+              celdas: [
+                c.deleted_at ? "(anonimizado)" : (c.name ?? "—"),
+                c.phone ?? "—",
+                c.channel === null ? "—" : (CANALES_CLIENTE[c.channel] ?? c.channel),
+              ],
+            }))}
           />
         )}
       />
@@ -314,14 +315,7 @@ function Servicios({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
         hijos={(servicios) => (
           <Tabla
             columnas={["Nombre", "Duración (min)", "Precio"]}
-            vacio={servicios.length === 0}
-            hijos={servicios.map((s) => (
-              <tr key={s.id}>
-                <td>{s.name}</td>
-                <td>{s.duration_minutes}</td>
-                <td>{s.price ?? "—"}</td>
-              </tr>
-            ))}
+            filas={servicios.map((s) => ({ id: s.id, celdas: [s.name, s.duration_minutes, s.price ?? "—"] }))}
           />
         )}
       />
@@ -340,13 +334,7 @@ function Profesionales({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
         hijos={(profesionales) => (
           <Tabla
             columnas={["Nombre", "Activo"]}
-            vacio={profesionales.length === 0}
-            hijos={profesionales.map((p) => (
-              <tr key={p.id}>
-                <td>{p.name}</td>
-                <td>{p.is_active ? "Sí" : "No"}</td>
-              </tr>
-            ))}
+            filas={profesionales.map((p) => ({ id: p.id, celdas: [p.name, p.is_active ? "Sí" : "No"] }))}
           />
         )}
       />
@@ -365,16 +353,14 @@ function Packs({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
         hijos={(packs) => (
           <Tabla
             columnas={["Sesiones usadas", "Pago", "Vence (Buenos Aires)"]}
-            vacio={packs.length === 0}
-            hijos={packs.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  {p.used_sessions} de {p.total_sessions}
-                </td>
-                <td>{ESTADOS_PAGO[p.payment_status] ?? p.payment_status}</td>
-                <td>{fechaHora(p.expires_at)}</td>
-              </tr>
-            ))}
+            filas={packs.map((p) => ({
+              id: p.id,
+              celdas: [
+                `${p.used_sessions} de ${p.total_sessions}`,
+                ESTADOS_PAGO[p.payment_status] ?? p.payment_status,
+                fechaHora(p.expires_at),
+              ],
+            }))}
           />
         )}
       />

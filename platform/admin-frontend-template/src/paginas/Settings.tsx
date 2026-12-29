@@ -4,6 +4,8 @@ import { CLAVE_PERIODO_GRACIA, MINIMO_PERIODO_GRACIA, guardarSetting, listarSett
 import { esAccionCancelada, useReautenticar } from "../auth/Reautenticacion";
 import { ConCarga } from "../compartido/ConCarga";
 import { mensajeDeError, useCarga } from "../compartido/useCarga";
+import { Boton } from "../compartido/ui/Boton";
+import { Campo } from "../compartido/ui/Campo";
 
 /** Claves editables (las mismas que valida el backend); el resto se muestra pero no se edita. */
 const EDITABLES: Record<string, string> = {
@@ -19,7 +21,7 @@ export function Settings() {
       <ConCarga
         carga={carga}
         hijos={(settings) => (
-          <div className="panel">
+          <div className="ui-tarjeta panel">
             {Object.keys(settings).length === 0 && <p>No hay valores configurados.</p>}
             {Object.entries(settings).map(([clave, valor]) =>
               clave in EDITABLES ? (
@@ -113,14 +115,11 @@ function EditorEntero({ clave, etiqueta, inicial }: { clave: string; etiqueta: s
   }
 
   return (
-    <form onSubmit={(e) => void guardar(e)}>
-      <label className="campo">
-        {etiqueta}
-        <input inputMode="numeric" value={texto} onChange={(e) => setTexto(e.target.value)} />
-      </label>
-      <button type="submit" disabled={ocupado}>
+    <form className="formulario" onSubmit={(e) => void guardar(e)}>
+      <Campo etiqueta={etiqueta} inputMode="numeric" value={texto} onChange={(e) => setTexto(e.target.value)} />
+      <Boton type="submit" disabled={ocupado}>
         Guardar
-      </button>
+      </Boton>
       {pendiente !== null && (
         <div role="alertdialog" aria-labelledby={`titulo-reduccion-${clave}`} className="confirmacion">
           <h3 id={`titulo-reduccion-${clave}`}>Confirmar la reducción del período de gracia</h3>
@@ -129,12 +128,12 @@ function EditorEntero({ clave, etiqueta, inicial }: { clave: string; etiqueta: s
             hace que la purga diaria borre antes los negocios dados de baja; es irreversible.
           </p>
           <div className="acciones">
-            <button type="button" className="peligro" disabled={ocupado} onClick={() => void enviar(pendiente, true)}>
+            <Boton variante="peligro" disabled={ocupado} onClick={() => void enviar(pendiente, true)}>
               Confirmar reducción
-            </button>
-            <button type="button" disabled={ocupado} onClick={() => setPendiente(null)}>
+            </Boton>
+            <Boton variante="secundario" disabled={ocupado} onClick={() => setPendiente(null)}>
               Cancelar
-            </button>
+            </Boton>
           </div>
         </div>
       )}

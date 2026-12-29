@@ -4,6 +4,9 @@ import { ErrorApi } from "../../api/cliente";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { largoDelMotivo } from "../../compartido/motivo";
 import { useCarga } from "../../compartido/useCarga";
+import { Boton } from "../../compartido/ui/Boton";
+import { Etiquetado } from "../../compartido/ui/Etiquetado";
+import { Tarjeta } from "../../compartido/ui/Tarjeta";
 
 /** Mensaje propio de cada error del backend; no refleja el motivo escrito ni el texto que manda el servidor. */
 const MENSAJES_DE_ERROR: Readonly<Record<string, string>> = {
@@ -88,9 +91,9 @@ function ResetDeUnOwner({ tenantId, owner }: { tenantId: string; owner: Owner })
         <strong>{identidad}</strong>
       </p>
       {owner.tiene_cuenta ? (
-        <button type="button" disabled={confirmando || enviando} onClick={abrir}>
+        <Boton variante="secundario" disabled={confirmando || enviando} onClick={abrir}>
           Restablecer código de verificación
-        </button>
+        </Boton>
       ) : (
         <p>Todavía no tiene cuenta: no hay código de verificación para restablecer.</p>
       )}
@@ -101,24 +104,27 @@ function ResetDeUnOwner({ tenantId, owner }: { tenantId: string; owner: Owner })
             Vas a borrar el código de verificación de <strong>{identidad}</strong>. Se cierran todas sus sesiones y tiene que configurar un
             código nuevo la próxima vez que ingrese.
           </p>
-          <label className="campo">
-            Motivo (queda en la auditoría)
-            <textarea
-              rows={3}
-              value={motivo}
-              disabled={enviando}
-              onChange={(e) => setMotivo(e.target.value)}
-              aria-invalid={motivo !== "" && errorMotivo !== null}
-            />
-          </label>
+          <Etiquetado etiqueta="Motivo (queda en la auditoría)">
+            {(atributos) => (
+              <textarea
+                {...atributos}
+                className="ui-control"
+                rows={3}
+                value={motivo}
+                disabled={enviando}
+                onChange={(e) => setMotivo(e.target.value)}
+                aria-invalid={motivo !== "" && errorMotivo !== null}
+              />
+            )}
+          </Etiquetado>
           {motivo !== "" && errorMotivo && <p role="alert">{errorMotivo}</p>}
           <div className="acciones">
-            <button type="button" disabled={enviando || errorMotivo !== null} onClick={() => void confirmar()}>
+            <Boton variante="peligro" disabled={enviando || errorMotivo !== null} onClick={() => void confirmar()}>
               Confirmar restablecimiento
-            </button>
-            <button type="button" disabled={enviando} onClick={cancelar}>
+            </Boton>
+            <Boton variante="secundario" disabled={enviando} onClick={cancelar}>
               Cancelar
-            </button>
+            </Boton>
           </div>
           {error && <p role="alert">{error}</p>}
         </div>
@@ -139,8 +145,7 @@ export function SeccionResetTotp({ tenantId }: { tenantId: string }) {
 
   if (carga.tipo === "cargando") return null;
   return (
-    <div className="panel">
-      <h2>Código de verificación de los dueños</h2>
+    <Tarjeta titulo="Código de verificación de los dueños">
       {carga.tipo === "error" ? (
         <p>No se pudo leer la lista de dueños. Recargá la ficha para volver a intentar.</p>
       ) : carga.datos.length === 0 ? (
@@ -155,6 +160,6 @@ export function SeccionResetTotp({ tenantId }: { tenantId: string }) {
           </ul>
         </>
       )}
-    </div>
+    </Tarjeta>
   );
 }

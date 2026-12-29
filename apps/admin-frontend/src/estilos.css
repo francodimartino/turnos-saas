@@ -1,23 +1,29 @@
 /*
  * Estilos propios de las pantallas. La base (papel, tipografía, foco, controles) está en `compartido/ui/`; el marco, en
- * `layout/marco.css`, y la lista de negocios, en `paginas/tenants/lista.css`.
+ * `layout/marco.css`, y lo de cada área, junto a sus pantallas.
  */
 
-.tarjeta {
-  max-width: 24rem;
-  margin: 4rem auto;
-  padding: 2rem;
-  background: var(--ui-superficie);
-  border: 1.5px solid var(--ui-linea);
-  border-radius: var(--ui-radio-grande);
-  box-shadow: var(--ui-sombra);
+.marco-hoja > section {
+  max-width: 74rem;
+  padding: var(--ui-e6);
 }
 
-.tarjeta form,
-.tarjeta label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+.marco-hoja h1 {
+  margin: 0 0 var(--ui-e4);
+  font-size: 1.875rem;
+  overflow-wrap: anywhere;
+}
+
+.marco-hoja > section > h2 {
+  margin: var(--ui-e6) 0 var(--ui-e3);
+  font-size: 1.125rem;
+}
+
+.volver {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+  font-weight: 700;
 }
 
 /* El navegador pone los textarea en monoespaciada: usan la misma letra que el resto. */
@@ -25,67 +31,44 @@ textarea {
   font: inherit;
 }
 
+code {
+  overflow-wrap: anywhere;
+}
+
 [role="alert"] {
   color: var(--ui-error);
   margin: 0;
 }
 
-.marco section {
-  padding: 1.5rem;
+/* Resultado de una acción. */
+.marco-hoja p[role="status"],
+.marco-hoja div[role="status"]:not([class]) {
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--ui-relleno);
+  overflow-wrap: anywhere;
 }
 
-.marco table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 1rem;
-}
-
-.marco th,
-.marco td {
-  padding: 0.5rem;
-  text-align: left;
-  border-bottom: 1px solid var(--ui-linea);
-}
-
-.formulario,
 .panel {
-  max-width: 32rem;
-  margin-top: 1rem;
-  padding: 1rem;
-  background: var(--ui-superficie);
-  border: 1.5px solid var(--ui-linea);
-  border-radius: var(--ui-radio-grande);
-  box-shadow: var(--ui-sombra);
+  max-width: 36rem;
 }
 
-.formulario fieldset {
-  border: 0;
-  padding: 0;
-  margin: 0;
+.formulario {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-e4);
+}
+
+.formulario .ui-campo,
+.formulario > .campo {
+  justify-self: stretch;
 }
 
 .campo {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 0.75rem;
-}
-
-/* En la columna del campo el select se estiraría a todo el ancho de la pantalla. */
-.campo select {
-  align-self: flex-start;
-  min-width: 12rem;
-}
-
-.campo .ayuda {
-  color: var(--ui-tinta-2);
-}
-
-.casilla {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  gap: var(--ui-e1);
+  margin-bottom: var(--ui-e3);
 }
 
 .acciones,
@@ -93,99 +76,47 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
+  gap: var(--ui-e2);
+  margin-bottom: var(--ui-e2);
 }
 
-.badge {
-  display: inline-block;
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  font-size: 0.85rem;
-  background: #e4e7eb;
-}
-
-.badge-active {
-  background: #c6f7e2;
-  color: #014d40;
-}
-
-.badge-suspended,
-.badge-aviso {
-  background: #fff3c4;
-  color: #8d2b0b;
-}
-
-.badge-inactive {
-  background: #ffe3e3;
-  color: #8a041a;
-}
-
-.badge-purging {
-  background: #fde8c8;
-  color: #7a3e00;
-}
-
-.badge-purged {
-  background: #cbd2d9;
-  color: var(--ui-tinta-2);
-}
-
-button.peligro {
-  background: var(--ui-error);
-  color: #fff;
-  border-color: var(--ui-error);
-}
-
-button.peligro:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.confirmacion {
-  margin-top: 1rem;
-  padding: 1rem;
-  border: 2px solid #b42318;
-  border-radius: 0.5rem;
-  background: #fff5f5;
-}
-
-.ficha {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
-}
-
-.ficha dd {
-  margin: 0;
+/* Los enlaces con forma de botón no se subrayan. */
+a.ui-boton {
+  text-decoration: none;
 }
 
 .filtros {
+  display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  gap: var(--ui-e3);
+  margin: var(--ui-e4) 0;
 }
 
-.filtros label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+.filtros .ui-campo {
+  flex: 1 1 12rem;
+  max-width: 24rem;
 }
 
-.banner-solo-lectura {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  padding: 0.75rem 1rem;
-  background: #7b341e;
-  color: #fff;
-  border-radius: 0.25rem;
+.confirmacion {
+  justify-self: stretch;
+  display: grid;
+  gap: var(--ui-e3);
+  margin-top: var(--ui-e3);
+  padding: var(--ui-e4);
+  border: 1.5px solid var(--ui-error);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-error-fondo);
 }
 
-/* Lo elegido se marca con borde y sombra: el contorno es solo del foco. */
-button[aria-pressed="true"] {
-  border-color: var(--ui-tinta);
-  box-shadow: inset 0 0 0 1px var(--ui-tinta);
-  font-weight: bold;
+.confirmacion h3,
+.confirmacion p {
+  margin: 0;
+}
+
+.confirmacion .campo,
+.confirmacion .acciones {
+  margin: 0;
 }
 
 .dialogo-fondo {
@@ -195,20 +126,21 @@ button[aria-pressed="true"] {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: color-mix(in srgb, var(--ui-tinta) 55%, transparent);
 }
 
 .dialogo {
   width: min(28rem, 92vw);
-  padding: 1.5rem;
-  border-radius: var(--ui-radio-grande);
-  background: var(--ui-superficie);
-  color: var(--ui-tinta);
+  max-height: 92vh;
+  overflow-y: auto;
+  box-shadow: var(--ui-sombra-menu);
 }
 
-.dialogo label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 0.75rem;
+.dialogo h2 {
+  margin-top: 0;
+}
+
+.dialogo form {
+  display: grid;
+  gap: var(--ui-e3);
 }

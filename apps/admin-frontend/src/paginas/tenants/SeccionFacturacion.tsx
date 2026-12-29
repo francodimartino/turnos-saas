@@ -2,16 +2,19 @@ import { useCallback, useState, type FormEvent } from "react";
 import { guardarFacturacion, obtenerFacturacion, type Facturacion } from "../../api/panel";
 import { ConCarga } from "../../compartido/ConCarga";
 import { mensajeDeError, useCarga } from "../../compartido/useCarga";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { Etiquetado } from "../../compartido/ui/Etiquetado";
+import { Tarjeta } from "../../compartido/ui/Tarjeta";
 
 /** Estado de pago manual: `paid_until` y `billing_notes`. Vaciar un campo lo borra. */
 export function SeccionFacturacion({ tenantId }: { tenantId: string }) {
   const cargar = useCallback(() => obtenerFacturacion(tenantId), [tenantId]);
   const { carga } = useCarga(cargar);
   return (
-    <div className="panel">
-      <h2>Facturación</h2>
+    <Tarjeta titulo="Facturación">
       <ConCarga carga={carga} hijos={(f) => <FormularioFacturacion tenantId={tenantId} inicial={f} />} />
-    </div>
+    </Tarjeta>
   );
 }
 
@@ -43,18 +46,16 @@ function FormularioFacturacion({ tenantId, inicial }: { tenantId: string; inicia
   }
 
   return (
-    <form onSubmit={(e) => void guardar(e)}>
-      <label className="campo">
-        Pagado hasta
-        <input type="date" value={pagadoHasta} onChange={(e) => setPagadoHasta(e.target.value)} />
-      </label>
-      <label className="campo">
-        Notas de facturación
-        <textarea rows={3} value={notas} onChange={(e) => setNotas(e.target.value)} />
-      </label>
-      <button type="submit" disabled={ocupado}>
+    <form className="formulario" onSubmit={(e) => void guardar(e)}>
+      <Campo etiqueta="Pagado hasta" type="date" value={pagadoHasta} onChange={(e) => setPagadoHasta(e.target.value)} />
+      <Etiquetado etiqueta="Notas de facturación">
+        {(atributos) => (
+          <textarea {...atributos} className="ui-control" rows={3} value={notas} onChange={(e) => setNotas(e.target.value)} />
+        )}
+      </Etiquetado>
+      <Boton type="submit" disabled={ocupado}>
         Guardar facturación
-      </button>
+      </Boton>
       {aviso && <p role="status">{aviso}</p>}
       {error && <p role="alert">{error}</p>}
     </form>

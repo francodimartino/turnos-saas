@@ -12,6 +12,8 @@ import {
 } from "react";
 import { mensajeDeErrorLogin, verificarMfa } from "../api/auth";
 import { contarPerdidasDeSesion, ErrorApi } from "../api/cliente";
+import { Boton } from "../compartido/ui/Boton";
+import { Etiquetado } from "../compartido/ui/Etiquetado";
 import { useSesion } from "./SesionContext";
 
 /** Código con el que el backend exige un TOTP reciente antes de una acción crítica (403). */
@@ -194,7 +196,7 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
         aria-modal="true"
         aria-labelledby="titulo-reautenticacion"
         aria-describedby="detalle-reautenticacion"
-        className="dialogo"
+        className="ui-tarjeta dialogo"
         tabIndex={-1}
         onKeyDown={alTeclear}
       >
@@ -210,42 +212,43 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
                 : "Esta cuenta no tiene un factor de verificación disponible. Cerrá sesión y volvé a ingresar para poder hacer esta acción."}
             </p>
             <div className="acciones">
-              <button type="button" onClick={() => void salir()}>
-                Cerrar sesión
-              </button>
-              <button type="button" onClick={alCancelar}>
+              <Boton onClick={() => void salir()}>Cerrar sesión</Boton>
+              <Boton variante="secundario" onClick={alCancelar}>
                 Cancelar
-              </button>
+              </Boton>
             </div>
           </>
         ) : (
           <form onSubmit={(e) => void enviar(e)}>
-            <label>
-              Código de 6 dígitos
-              <input
-                ref={campo}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={codigo}
-                disabled={enviando}
-                aria-invalid={error !== null}
-                aria-describedby={error ? "error-reautenticacion" : undefined}
-                onChange={(e) => setCodigo(e.target.value.trim())}
-              />
-            </label>
+            <Etiquetado etiqueta="Código de 6 dígitos">
+              {(atributos) => (
+                <input
+                  {...atributos}
+                  ref={campo}
+                  className="ui-control"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={codigo}
+                  disabled={enviando}
+                  aria-invalid={error !== null}
+                  aria-describedby={error ? "error-reautenticacion" : undefined}
+                  onChange={(e) => setCodigo(e.target.value.trim())}
+                />
+              )}
+            </Etiquetado>
             {error && (
               <p id="error-reautenticacion" role="alert">
                 {error}
               </p>
             )}
             <div className="acciones">
-              <button type="submit" disabled={enviando}>
+              <Boton type="submit" disabled={enviando}>
                 {enviando ? "Verificando…" : "Verificar y continuar"}
-              </button>
-              <button type="button" disabled={enviando} onClick={alCancelar}>
+              </Boton>
+              <Boton variante="secundario" disabled={enviando} onClick={alCancelar}>
                 Cancelar
-              </button>
+              </Boton>
             </div>
           </form>
         )}

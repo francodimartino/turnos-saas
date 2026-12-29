@@ -1,0 +1,11 @@
+/* Vista del negocio: el aviso de solo lectura queda siempre a la vista. */
+
+.banner-solo-lectura {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--ui-alerta);
+  color: var(--ui-superficie);
+}
