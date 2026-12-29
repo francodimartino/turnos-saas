@@ -20,7 +20,7 @@
   margin: 0 0 1rem;
   padding: 0.75rem 1rem;
   border-left: 0.5rem solid var(--secundario, #b45309);
-  background: #f5f7fa;
+  background: var(--ui-fondo);
   font-weight: 700;
 }
 

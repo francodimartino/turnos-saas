@@ -9,9 +9,9 @@
 .resumen {
   box-sizing: border-box;
   padding: 1rem;
-  border: 1px solid #d9e2ec;
-  border-radius: 1rem;
-  background: #fff;
+  border: 1px solid var(--ui-linea);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
 }
 
 .paso-numero {
@@ -23,7 +23,7 @@
   height: 2rem;
   border-radius: 50%;
   box-sizing: border-box;
-  border: 2px solid #1f2933;
+  border: 2px solid var(--ui-tinta);
   background: var(--secundario);
   color: var(--texto-secundario);
   font-size: 1rem;
@@ -31,7 +31,7 @@
 
 .paso-ayuda {
   margin: 0;
-  color: #52606d;
+  color: var(--ui-tinta-2);
 }
 
 .grupo-opciones {
@@ -71,10 +71,10 @@
   height: 100%;
   min-height: 3.5rem;
   padding: 0.7rem 1rem;
-  border: 2px solid #52606d;
-  border-radius: 0.75rem;
-  background: #fff;
-  color: #1f2933;
+  border: 1.5px solid var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+  background: var(--ui-superficie);
+  color: var(--ui-tinta);
 }
 
 .opcion-contenido {
@@ -119,8 +119,8 @@
 
 .opcion-deshabilitada .opcion-caja {
   border-style: dashed;
-  background: #eef1f5;
-  color: #52606d;
+  background: var(--ui-relleno);
+  color: var(--ui-tinta-2);
 }
 
 .resumen {
@@ -152,7 +152,7 @@
 }
 
 .resumen-nota {
-  color: #52606d;
+  color: var(--ui-tinta-2);
 }
 
 @media (min-width: 40rem) {
@@ -166,7 +166,7 @@
   margin: 0 0 0.5rem;
   padding: 0.5rem 0.75rem;
   border: 2px solid #8a5a00;
-  border-radius: 0.5rem;
+  border-radius: var(--ui-radio);
   background: #fff4d6;
   color: #4a3000;
 }

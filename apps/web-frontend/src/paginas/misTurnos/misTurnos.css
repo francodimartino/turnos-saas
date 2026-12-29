@@ -32,9 +32,9 @@
 .turno article {
   box-sizing: border-box;
   padding: 1rem;
-  border: 1px solid #d9e2ec;
-  border-radius: 1rem;
-  background: #fff;
+  border: 1px solid var(--ui-linea);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
 }
 
 .turno-cabecera {
@@ -54,7 +54,7 @@
 
 .turno-estado {
   padding: 0.15rem 0.6rem;
-  border: 2px solid #1f2933;
+  border: 2px solid var(--ui-tinta);
   border-radius: 999px;
   font-size: 0.9rem;
   font-weight: 700;
@@ -96,7 +96,7 @@
   gap: 0.75rem;
   margin-top: 0.75rem;
   padding-top: 0.75rem;
-  border-top: 1px solid #d9e2ec;
+  border-top: 1px solid var(--ui-linea);
 }
 
 .panel-turno h4 {
@@ -109,7 +109,7 @@
 }
 
 .panel-nota {
-  color: #52606d;
+  color: var(--ui-tinta-2);
 }
 
 .mis-turnos-vacio p:first-child {
