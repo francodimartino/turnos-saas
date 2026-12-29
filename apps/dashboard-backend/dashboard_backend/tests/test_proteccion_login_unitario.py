@@ -229,6 +229,49 @@ async def test_los_rechazos_no_loguean_email_ip_ni_token(caplog):
         assert secreto not in texto
 
 
+# ------------------------------------------------------------ topes por cuenta
+
+
+def _ip_mixta(i: int) -> str:
+    """Redes distintas: IPv4, direcciones de un mismo /64 de IPv6 y /64 distintos."""
+    return (f"198.51.100.{i + 1}", f"2001:db8:1:2::{i + 1:x}", f"2001:db8:{i + 1:x}::1")[i % 3]
+
+
+async def test_fallos_de_otra_ip_no_dejan_afuera_al_dueno_y_el_tope_por_ip_y_email_sigue():
+    app, sb, _ = app_de_prueba(config=_config(por_email=3, config_ip=ConfigIp(header="CF-Connecting-IP")))
+    _mal(sb)
+    c = http(app)
+    atacante = {"CF-Connecting-IP": "198.51.100.9"}
+    for _ in range(3):
+        assert (await _login(c, headers=atacante)).status_code == 401
+    assert (await _login(c, headers=atacante)).status_code == 429
+    _ok(sb)
+    dueno = await _login(c, headers={"CF-Connecting-IP": "203.0.113.7"})
+    assert dueno.status_code == 200
+
+
+async def test_cien_codigos_contra_el_mismo_factor_desde_ips_v6_de_un_64_se_frenan_por_cuenta():
+    cfg = _config(por_ip=20, por_email=5, config_ip=ConfigIp(header="CF-Connecting-IP"))
+    app, sb, _ = app_de_prueba(config=cfg)
+    factor = str(uuid.uuid4())
+    sb.responder("POST", f"/auth/v1/factors/{factor}/challenge", 200, {"id": str(uuid.uuid4())})
+    sb.responder("POST", f"/auth/v1/factors/{factor}/verify", 400, {"error": "invalid code"})
+    sb.responder("POST", "/auth/v1/logout", 204)
+    acceso = token(tenant_id=TENANT, aal="aal1")
+    c = http(app)
+    estados = []
+    for i in range(100):
+        r = await c.post(
+            "/auth/mfa/verificar",
+            json={"factor_id": factor, "codigo": "123456"},
+            headers={**ORIGEN_H, "Authorization": f"Bearer {acceso}", "CF-Connecting-IP": _ip_mixta(i)},
+        )
+        estados.append(r.status_code)
+    assert len([x for x in sb.llamadas if x.url.path.endswith("/verify")]) == 5
+    assert estados[:5] == [401] * 5
+    assert estados[5:] == [429] * 95
+
+
 async def test_con_turnstile_un_token_de_otra_action_se_rechaza_en_login_e_invitacion():
     verificador, _ = _turnstile()  # la respuesta de Cloudflare trae action "login"
     app, sb, _ = app_de_prueba(config=_config(), verificador_turnstile=verificador)
