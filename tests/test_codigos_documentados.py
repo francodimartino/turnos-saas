@@ -252,9 +252,9 @@ def test_la_documentacion_nombra_a_todos_los_que_encolan_avisos():
     inicio = arquitectura.index("Quién llama hoy a las funciones de `turnos_dominio.avisos`")
     parrafo = arquitectura[inicio : inicio + 3000].lower()
     docstring = (RAIZ / "apps/shared/turnos_dominio/avisos.py").read_text(encoding="utf-8").lower()
-    for funcion in ("encolar_aviso_segun_canales", "encolar_avisos_liberados"):
+    for funcion in ("encolar_aviso_segun_canales", "encolar_avisos_liberados", "encolar_aviso_negocio"):
         llamadores = _servicios_que_llaman(funcion)
-        assert {"bot", "dashboard", "web de reservas"} <= llamadores, (funcion, llamadores)
+        assert {"bot", "web de reservas"} <= llamadores, (funcion, llamadores)
         for servicio in llamadores:
             assert servicio in parrafo, (funcion, servicio, "ARCHITECTURE.md")
             assert servicio in docstring, (funcion, servicio, "avisos.py")

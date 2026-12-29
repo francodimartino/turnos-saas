@@ -36,8 +36,9 @@ Funciones (todas reciben la conexión de la transacción, con contexto de tenant
   (reservar, cancelar y mover un turno propio, con `origen="web"`).
 - `encolar_aviso_negocio(conn, *, plantilla, booking_id, inicio)`: un aviso al negocio (reserva, cancelación,
   movimiento o pedido de aprobación; `turnos_negocio.plantillas_negocio()`), sin canal, destinatario ni ficha. El
-  tenant sale del contexto de la conexión. Primer intento inmediato. La llama el bot al cancelar o mover un turno; el
-  servicio enviador envía esas filas.
+  tenant sale del contexto de la conexión. Primer intento inmediato. La llaman el bot al cancelar o mover un turno y
+  la web de reservas al reservar, cancelar, mover y pedir la aprobación de un cambio; el servicio enviador envía
+  esas filas.
 - `encolar_sincronizacion_calendario(conn, *, booking_id)`: la sincronización del evento de Google Calendar del
   turno (no es un aviso: sin texto, ficha ni destinatarios). La encola la web de reservas en la transacción del
   cambio; el servicio enviador la procesa leyendo el estado del turno en ese momento. El bot y el dashboard
