@@ -471,7 +471,10 @@ class SincronizadorCalendario:
         if not resuelto:
             evento = escrito or (estado["evento_id"] if estado is not None else None)
             await self._dejar_para_la_limpieza(base, outbox, evento or id_evento_de_turno(turno.turno_id))
-        log.warning("reclamo_perdido_al_guardar", extra={"outbox_id": str(outbox), "resuelto": resuelto})
+        log.warning(
+            "reclamo_perdido_al_guardar" if resuelto else "reclamo_perdido_sin_resolver",
+            extra={"outbox_id": str(outbox)},
+        )
         return ResultadoCalendario("reclamo_perdido", turno.evento_id), turno.evento_id, False
 
     async def _reconciliar(self, base: ConexionBajoDemanda, estado: Any, sobrante: str | None) -> None:
