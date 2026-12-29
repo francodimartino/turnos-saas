@@ -456,3 +456,35 @@ def test_el_limite_internet_a_cloudflare_nombra_todos_los_usos_de_turnstile():
     fila = next(x for x in _leer("diagrama.md").splitlines() if x.startswith("| Internet a Cloudflare"))
     for uso in ("login", "aceptar una invitación", "pedir el código", "denunciar"):
         assert uso in fila, uso
+
+
+def test_el_diagrama_incluye_las_entradas_publicas_de_supabase():
+    diagrama = _leer("diagrama.md")
+    bloque = re.findall(r"```mermaid\n(.*?)```", diagrama, re.S)[0]
+    for destino in ("auth", "pg", "stor"):
+        assert re.search(rf"atacante -\.->\|[^|]*\| {destino}\b", bloque), destino
+    entradas = diagrama[diagrama.index("## Puntos de entrada") :]
+    for fila in ("| API de Supabase Auth |", "| Storage público de logos |", "| Postgres y pooler |"):
+        assert fila in entradas, fila
+    assert "Network Restrictions" in entradas and "Enforce SSL" in entradas and "enable_signup = false" in entradas
+    limites = diagrama[diagrama.index("## Límites de confianza") : diagrama.index("## Puntos de entrada")]
+    assert "| Internet a Supabase |" in limites
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "Network Restrictions" in deploy and "Enforce SSL" in deploy
+    assert "enable_signup = false" in (RAIZ / "supabase" / "config.toml").read_text(encoding="utf-8")
+
+
+def test_la_llamada_directa_a_auth_esta_en_las_amenazas_del_login():
+    seccion = _leer("modelo-amenazas.md").split("## 2.")[0]
+    assert "/auth/v1" in seccion and "clave anónima" in seccion and "a completar" in seccion
+
+
+def test_el_mapa_y_el_inventario_declaran_lo_que_ve_vercel():
+    mapa = _leer("mapa-datos.md")
+    fuera = mapa[mapa.index("## Datos fuera de la base") : mapa.index("## Cobertura por tabla")]
+    for registro in ("Registros de acceso de Vercel", "Registros de acceso de Cloudflare", "Registros de Supabase"):
+        assert registro in fuera, registro
+    exterior = mapa[mapa.index("- **Transferencia al exterior.**") :].split("- **Lo que no se hace")[0]
+    assert "Vercel" in exterior
+    fila = next(x for x in _leer("inventario-activos.md").splitlines() if x.startswith("| Vercel |"))
+    assert "ningún secreto ni dato personal" not in fila and "IP" in fila

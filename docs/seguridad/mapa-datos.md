@@ -51,6 +51,9 @@ los trata Agendemos directamente.
 | Dato | Dónde queda | Quién accede | Tercero | Retención |
 |---|---|---|---|---|
 | Logs estructurados de cada servicio (ids de negocio, tipo de actor, estado, ruta sin datos personales) | Visor de logs de Render | Franco | Render | Los define el plan de Render; no se borran a pedido, caducan solos. Confirmar el plazo exacto en el panel |
+| Registros de acceso de Vercel (sirve los tres frontends) | Vercel | Franco | Vercel | IP del visitante y rutas pedidas, incluida `/<slug>/mis-turnos`; no se envían desde el servidor. Retención: la define el plan de Vercel, **a completar** |
+| Registros de acceso de Cloudflare (proxy y WAF) | Cloudflare | Franco | Cloudflare | Tráfico de los backends en claro, IP, rutas y cabeceras. Retención: la define el plan de Cloudflare, **a completar** |
+| Registros de Supabase (Auth y base) | Supabase | Franco | Supabase | Auth registra IP y email en los intentos de login y en los eventos de cuenta. Retención: la define el plan de Supabase, **a completar** |
 | Eventos de seguridad (`login_fallido`, `acceso_denegado`, `borrado_datos`, etc.) | Los mismos logs | Franco | Render | Igual que los logs. Llevan seudónimos (HMAC con una clave propia de cada servicio), nunca email, teléfono, IP ni token |
 | Errores de aplicación | Sentry, región EE.UU. | Franco | Sentry | Los define el plan Developer de Sentry. Se envían sin datos personales ni credenciales: filtro previo al envío |
 | Casillas `seguridad@agendemos.ar` y `hola@agendemos.ar` | Proveedor del reenvío o de los buzones del dominio: **todavía sin elegir, a completar** (ver [`inventario-activos.md`](inventario-activos.md)). Reciben pedidos de derechos de las personas, denuncias y reportes de vulnerabilidades, con los datos que cada remitente escriba | Franco | El proveedor que se elija | A completar: hasta que se defina, no hay plazo de borrado de esos emails |
@@ -101,7 +104,7 @@ fila acá hace fallar el CI.
 - **Un backup conserva lo que después se borró.** Restaurar trae de vuelta a quien pidió el borrado. Por eso, después de
   restaurar, se reaplican las anonimizaciones y purgas posteriores (ver [`runbook-incidentes.md`](runbook-incidentes.md) y
   [`docs/restaurar-backup.md`](../restaurar-backup.md)).
-- **Transferencia al exterior.** Supabase (la base, Auth y Storage, en `us-east-1`, EE.UU.), Render (EE.UU.), Sentry (EE.UU.), Telegram (mensajes del bot, con los datos de la ficha que la persona pide ver), Cloudflare (proxy con el tráfico de los backends en claro, la IP del visitante a Turnstile y el backup cifrado en R2), Resend y Google tratan datos fuera de Argentina, y
+- **Transferencia al exterior.** Supabase (la base, Auth y Storage, en `us-east-1`, EE.UU.), Render (EE.UU.), Sentry (EE.UU.), Vercel (sirve los frontends y ve la IP y las rutas de cada visitante), Telegram (mensajes del bot, con los datos de la ficha que la persona pide ver), Cloudflare (proxy con el tráfico de los backends en claro, la IP del visitante a Turnstile y el backup cifrado en R2), Resend y Google tratan datos fuera de Argentina, y
   Argentina no reconoce a EE.UU. como país con protección adecuada. Los datos que van a Sentry se filtran antes de
   salir. Falta documentar el acuerdo de tratamiento con cada proveedor. A revisar por un abogado.
 - **Lo que no se hace:** no hay analítica de terceros en los frontends, no hay publicidad ni venta de datos. Si se

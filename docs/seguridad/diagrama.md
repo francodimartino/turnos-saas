@@ -56,6 +56,9 @@ flowchart LR
     end
 
     atacante -.->|"intenta llegar a cualquier entrada"| cf
+    atacante -.->|"/auth/v1 directo con la clave anonima, sin pasar por el proxy"| auth
+    atacante -.->|"pooler de Postgres: Network Restrictions y SSL obligatorio"| pg
+    atacante -.->|"lectura publica de logos"| stor
     cliente --> feWeb
     staff --> feDash
     franco --> feAdmin
@@ -131,6 +134,7 @@ flowchart LR
 | Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF, rate limiting en las rutas públicas y de webhook, Turnstile en login, al aceptar una invitación, al pedir el código de la web y al denunciar un negocio |
 | Cloudflare a Render | Pedidos que llegan a un backend | Código de la aplicación | En los cuatro servicios públicos (bot, web, panel del negocio y administración), cabecera secreta de origen (`ORIGEN_CABECERA_NOMBRE` y `ORIGEN_CABECERA_SECRETO`): quien le pega directo a `onrender.com` recibe 403 y no esquiva los topes por IP. `/health` queda exento. El bot, además de esa cabecera, acepta solo webhooks con el secreto del negocio |
 | Frontend a backend | Navegador de la persona | Backend de su producto | Cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CORS acotado a un solo origen; CSP estricta en los tres frontends |
+| Internet a Supabase | Cualquier visitante o atacante con el host público del proyecto | Auth, Storage y el pooler de Postgres de Supabase, sin pasar por Cloudflare | Auth: signup desactivado, MFA, límites de Supabase y HaveIBeenPwned (según el plan); Storage: solo lectura anónima; Postgres: Network Restrictions por IP, SSL obligatorio y roles de mínimo privilegio. Los roles `anon` y `authenticated` no tienen permisos sobre las tablas (la app no usa PostgREST) |
 | Backend a base | Código de cada servicio | Postgres | Un rol de login por servicio con el mínimo privilegio, TLS obligatorio con verificación del certificado (`sslmode=verify-full`), RLS y FORCE RLS en todas las tablas |
 | Tenant a tenant | Un negocio | Otro negocio | RLS por `tenant_id` más filtro en la aplicación; el aislamiento lo prueba pgTAP en cada cambio |
 | Backend a terceros | Servicios propios | Resend, Telegram (el bot, el enviador y el panel del negocio), Google, Supabase Auth, Sentry, Cloudflare Turnstile (verificación del captcha desde los tres backends públicos) | Cliente HTTP con transporte seguro y destinos fijos; filtro de datos personales y credenciales antes de enviar a Sentry y a los logs |
@@ -138,7 +142,7 @@ flowchart LR
 
 ## Puntos de entrada
 
-Todo lo que acepta tráfico de Internet. Los Cron Jobs y el enviador no reciben pedidos de personas.
+Todo lo que acepta tráfico de Internet, incluidos los tres puntos públicos de Supabase, cuyo host (el *project ref*) es público porque está en la CSP de los frontends. Los Cron Jobs y el enviador no reciben pedidos de personas.
 
 | Entrada | Dirección | Servicio | Quién la usa | Autenticación |
 |---|---|---|---|---|
@@ -151,6 +155,9 @@ Todo lo que acepta tráfico de Internet. Los Cron Jobs y el enviador no reciben 
 | Webhook de Telegram | `bot.agendemos.ar` | `turnos-bot` | Telegram | Cabecera `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio |
 | Denuncia pública de un negocio | `reservas-api.agendemos.ar`, `POST /negocios/{slug}/reportes` | `turnos-web-backend` | Cualquier visitante, sin cuenta | Turnstile y topes por IP y por IP y negocio; el texto llega por email a `seguridad@agendemos.ar` y no se guarda en la base |
 | Verificación de salud | `/health` de cada servicio web | Todos los servicios web | Render y UptimeRobot | Ninguna; devuelve solo estado y commit desplegado |
+| API de Supabase Auth | `<ref>.supabase.co/auth/v1` | Supabase Auth | Quien tenga la clave anónima (pública por diseño) | Signup desactivado (`enable_signup = false`: solo se entra por invitación), sin providers sociales ni login anónimo, MFA TOTP obligatorio para owners y administradores, límites propios de Supabase Auth. **No pasa por Cloudflare**: los topes por IP y email y Turnstile del proxy no se aplican a una llamada directa (ver [`modelo-amenazas.md`](modelo-amenazas.md), sección 1) |
+| Storage público de logos | `<ref>.supabase.co/storage/v1` | Supabase Storage | Cualquier visitante (lectura) | Bucket público de solo lectura anónima; la escritura solo la hacen los backends con su clave `sb_secret_`; solo PNG, JPG o WebP validados por sus bytes |
+| Postgres y pooler | `<host-del-pooler>:5432` y `6543` | Supabase Postgres | Los servicios y quien conozca el host | **Network Restrictions** con las IP de salida de Render y del backup, SSL obligatorio (`Enforce SSL`) y `sslmode=verify-full` del lado de los servicios; contraseña propia por rol; RLS y FORCE RLS. Son obligatorias y se verifican el día del deploy (`docs/deploy.md`) |
 | Vuelta de OAuth de Google | `app.agendemos.ar/calendar/callback` | `turnos-dashboard-backend` | Owner o staff | Estado firmado con `CALENDAR_OAUTH_STATE_SECRET` |
 
 `turnos-enviador` no tiene dominio: nadie lo llama, solo se consulta su `/health`.
