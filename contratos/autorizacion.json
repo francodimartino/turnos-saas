@@ -398,6 +398,29 @@
             "proveedor_de_auth"
           ]
         },
+        "POST /auth/recuperar": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "Anónimo a propósito: responde igual exista o no la cuenta."
+        },
+        "POST /auth/recuperar/confirmar": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "El token del email de recuperación es la credencial.",
+          "dependencias": [
+            "proveedor_de_auth"
+          ]
+        },
         "POST /auth/login": {
           "acceso": [
             "anonimo",

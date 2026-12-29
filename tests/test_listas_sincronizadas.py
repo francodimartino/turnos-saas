@@ -478,6 +478,7 @@ def _actions_de_turnstile_en_backends() -> set[str]:
     rutas = {
         "apps/shared/turnos_sesion/rutas_auth.py": r'ACCION_TURNSTILE_LOGIN = "(\w+)"',
         "apps/dashboard-backend/dashboard_backend/rutas_auth.py": r'exigir_turnstile\([^)]*"(\w+)"\)',
+        "apps/dashboard-backend/dashboard_backend/rutas_recuperacion.py": r'ACCION_TURNSTILE_\w+ = "(\w+)"',
         "apps/web-backend/web_backend/rutas_acceso.py": r'verificar_captcha\([^)]*"(\w+)"\)',
         "apps/web-backend/web_backend/rutas_reportes.py": r'verificar_captcha\([^)]*"(\w+)"\)',
     }
@@ -503,7 +504,14 @@ def _actions_de_turnstile_en_frontends() -> set[str]:
 
 def test_las_actions_de_turnstile_de_los_backends_son_las_de_los_frontends():
     backends = _actions_de_turnstile_en_backends()
-    assert backends == {"login", "aceptar_invitacion", "pedir_codigo", "denunciar"}
+    assert backends == {
+        "login",
+        "aceptar_invitacion",
+        "recuperar_contrasena",
+        "nueva_contrasena",
+        "pedir_codigo",
+        "denunciar",
+    }
     assert _actions_de_turnstile_en_frontends() == backends
 
 
