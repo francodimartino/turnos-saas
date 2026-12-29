@@ -121,7 +121,7 @@ describe("reautenticación con TOTP", () => {
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "000000");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("El código es incorrecto");
+    expect(await screen.findByRole("alert")).toHaveTextContent("El código no es correcto");
     expect(accion).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Código de 6 dígitos")).toHaveValue("");
 
@@ -338,7 +338,7 @@ describe("acciones críticas del tenant con reautenticación", () => {
     await usuario.dblClick(screen.getByRole("button", { name: "Reactivar" }));
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
-    expect(await screen.findByText("Tenant reactivado.")).toBeInTheDocument();
+    expect(await screen.findByText("Negocio reactivado.")).toBeInTheDocument();
     expect(backend.cuantas(RUTA)).toBe(2);
   });
 

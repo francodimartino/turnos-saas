@@ -59,7 +59,7 @@ function montar(rutas: Record<string, unknown[]> = {}, ficha: Tenant = tenant(),
 
 async function abrirConfirmacion(motivo = "Perdió el celular", indice = 0) {
   const usuario = userEvent.setup();
-  await usuario.click((await screen.findAllByRole("button", { name: "Resetear TOTP" }))[indice]!);
+  await usuario.click((await screen.findAllByRole("button", { name: "Restablecer código de verificación" }))[indice]!);
   const dialogo = await screen.findByRole("alertdialog");
   if (motivo) await usuario.type(within(dialogo).getByLabelText(/Motivo/), motivo);
   return { usuario, dialogo };
@@ -78,8 +78,8 @@ describe("ficha: reseteo del TOTP del owner", () => {
   it("confirmar manda el motivo limpio y muestra el éxito sin recargar", async () => {
     const backend = montar({ [RUTA]: [OK] });
     const { usuario, dialogo } = await abrirConfirmacion("  Perdió el celular ");
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(/reseteado.*1 factor.*3 sesión/);
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/restablecido.*1 factor.*3 sesión/);
     expect(backend.llamadas.find((l) => l.clave === RUTA)?.cuerpo).toEqual({ motivo: "Perdió el celular", usuario_id: USUARIO_ANA });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -87,11 +87,11 @@ describe("ficha: reseteo del TOTP del owner", () => {
   it("sin motivo (vacío o solo espacios) o con más de 500 caracteres no se puede confirmar", async () => {
     const backend = montar({ [RUTA]: [OK] });
     const { usuario, dialogo } = await abrirConfirmacion("");
-    const confirmar = within(dialogo).getByRole("button", { name: "Confirmar reseteo" });
+    const confirmar = within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" });
     expect(confirmar).toBeDisabled();
     await usuario.type(within(dialogo).getByLabelText(/Motivo/), "   ");
     expect(confirmar).toBeDisabled();
-    expect(within(dialogo).getByRole("alert")).toHaveTextContent("Escribí el motivo del reseteo.");
+    expect(within(dialogo).getByRole("alert")).toHaveTextContent("Escribí el motivo del restablecimiento.");
     await usuario.clear(within(dialogo).getByLabelText(/Motivo/));
     await usuario.click(within(dialogo).getByLabelText(/Motivo/));
     await usuario.paste("a".repeat(501));
@@ -105,7 +105,7 @@ describe("ficha: reseteo del TOTP del owner", () => {
     const { usuario, dialogo } = await abrirConfirmacion("");
     await usuario.click(within(dialogo).getByLabelText(/Motivo/));
     await usuario.paste("a".repeat(500));
-    expect(within(dialogo).getByRole("button", { name: "Confirmar reseteo" })).toBeEnabled();
+    expect(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" })).toBeEnabled();
   });
 
   it("cancelar la confirmación no resetea nada", async () => {
@@ -119,10 +119,10 @@ describe("ficha: reseteo del TOTP del owner", () => {
   it("ante reautenticacion_requerida pide el código y reintenta una sola vez", async () => {
     const backend = montar({ [RUTA]: [REAUTENTICACION, OK], [VERIFICAR]: [OK_MFA] });
     const { usuario, dialogo } = await abrirConfirmacion();
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(/TOTP de Ana Gómez.*reseteado/);
+    expect(await screen.findByRole("status")).toHaveTextContent(/Código de verificación de Ana Gómez.*restablecido/);
     expect(backend.cuantas(RUTA)).toBe(2);
     expect(backend.cuantas(VERIFICAR)).toBe(1);
   });
@@ -130,7 +130,7 @@ describe("ficha: reseteo del TOTP del owner", () => {
   it("código de reautenticación incorrecto: no resetea y el diálogo de verificación sigue abierto", async () => {
     const backend = montar({ [RUTA]: [REAUTENTICACION, OK], [VERIFICAR]: [CODIGO_MAL] });
     const { usuario, dialogo } = await abrirConfirmacion();
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "000000");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
     await screen.findByText(/código/i, { selector: "#error-reautenticacion" });
@@ -141,10 +141,10 @@ describe("ficha: reseteo del TOTP del owner", () => {
   it("cancelar la reautenticación no resetea nada y lo dice", async () => {
     const backend = montar({ [RUTA]: [REAUTENTICACION, OK] });
     const { usuario, dialogo } = await abrirConfirmacion();
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
     const reaut = await screen.findByRole("dialog");
     await usuario.click(within(reaut).getByRole("button", { name: "Cancelar" }));
-    expect(await screen.findByText(/Cancelaste la verificación: el TOTP no se reseteó/)).toBeInTheDocument();
+    expect(await screen.findByText(/Cancelaste la verificación: el código de verificación no se restableció/)).toBeInTheDocument();
     expect(backend.cuantas(RUTA)).toBe(1);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
@@ -152,23 +152,23 @@ describe("ficha: reseteo del TOTP del owner", () => {
   const ERRORES: [string, number, RegExp][] = [
     ["motivo_invalido", 422, /El motivo no es válido/],
     ["owner_sin_cuenta", 409, /todavía no tiene cuenta/],
-    ["owner_no_disponible", 409, /No se encontró al owner/],
-    ["usuario_no_es_owner", 409, /no es owner de este negocio/],
+    ["owner_no_disponible", 409, /No se encontró al dueño/],
+    ["usuario_no_es_owner", 409, /no es dueño de este negocio/],
     ["tenant_no_encontrado", 404, /ya no existe/],
     ["auth_no_disponible", 502, /puede haber quedado parcial.*volvé a intentarlo/],
-    ["sesiones_no_cerradas", 502, /todavía no se tocó su TOTP/],
-    ["sesiones_no_cerradas_tras_borrar", 502, /TOTP del owner ya se borró/],
+    ["sesiones_no_cerradas", 502, /todavía no se tocó su código de verificación/],
+    ["sesiones_no_cerradas_tras_borrar", 502, /código de verificación del dueño ya se borró/],
   ];
 
   it.each(ERRORES)("muestra un mensaje propio para %s sin reflejar el motivo ni el texto del servidor", async (codigo, status, patron) => {
     montar({ [RUTA]: [{ status, cuerpo: { detail: { codigo, mensaje: "TEXTO-DEL-SERVIDOR" } } }] });
     const { usuario, dialogo } = await abrirConfirmacion("motivo-zz-secreto");
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
     const alerta = await screen.findByText(patron);
     expect(alerta.textContent).not.toContain("motivo-zz-secreto");
     expect(alerta.textContent).not.toContain("TEXTO-DEL-SERVIDOR");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirmar reseteo" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Confirmar restablecimiento" })).toBeEnabled();
   });
 
   it.each([
@@ -178,8 +178,8 @@ describe("ficha: reseteo del TOTP del owner", () => {
   ])("ante %s muestra el mensaje genérico", async (_n, respuesta) => {
     montar({ [RUTA]: [respuesta] });
     const { usuario, dialogo } = await abrirConfirmacion();
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
-    expect(await screen.findByText(/No se pudo resetear el TOTP.*parcial/)).toBeInTheDocument();
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
+    expect(await screen.findByText(/No se pudo restablecer el código de verificación.*parcial/)).toBeInTheDocument();
     expect(screen.queryByText(/boom/)).not.toBeInTheDocument();
   });
 
@@ -190,8 +190,8 @@ describe("ficha: reseteo del TOTP del owner", () => {
     vi.stubGlobal("fetch", (entrada: RequestInfo | URL, init?: RequestInit) =>
       init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : real(entrada, init),
     );
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
-    expect(await screen.findByText(/No se pudo resetear el TOTP/)).toBeInTheDocument();
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
+    expect(await screen.findByText(/No se pudo restablecer el código de verificación/)).toBeInTheDocument();
   });
 
   it("los mensajes de sesiones_no_cerradas, de tras borrar y de auth_no_disponible son distintos entre sí", () => {
@@ -216,27 +216,27 @@ describe("ficha: reseteo del TOTP del owner", () => {
       enviados.push(String(entrada));
       return retenida;
     });
-    const confirmar = within(dialogo).getByRole("button", { name: "Confirmar reseteo" });
+    const confirmar = within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" });
     const cancelar = within(dialogo).getByRole("button", { name: "Cancelar" });
     await usuario.click(confirmar);
     expect(confirmar).toBeDisabled();
     expect(cancelar).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Resetear TOTP" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Restablecer código de verificación" })).toBeDisabled();
     await usuario.click(confirmar);
     await usuario.click(cancelar);
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     await act(async () => {
       liberar(new Response(JSON.stringify(OK.cuerpo), { status: 200, headers: { "Content-Type": "application/json" } }));
     });
-    expect(await screen.findByRole("status")).toHaveTextContent(/TOTP de Ana Gómez.*reseteado/);
+    expect(await screen.findByRole("status")).toHaveTextContent(/Código de verificación de Ana Gómez.*restablecido/);
     expect(enviados).toHaveLength(1);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Resetear TOTP" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Restablecer código de verificación" })).toBeEnabled());
   });
 
   it("sin nombre ni email del owner la confirmación usa un texto genérico", async () => {
     montar({}, tenant(), [{ ...ANA, nombre: null, email: null }]);
     const { dialogo } = await abrirConfirmacion();
-    expect(dialogo).toHaveTextContent("este owner");
+    expect(dialogo).toHaveTextContent("este dueño");
   });
 
   it.each([
@@ -245,18 +245,18 @@ describe("ficha: reseteo del TOTP del owner", () => {
   ])("no ofrece el reseteo en estado %s ni pide los owners", async (_n, extra) => {
     const backend = montar({}, tenant(extra));
     await screen.findByRole("heading", { name: "Peluquería Ana" });
-    expect(screen.queryByRole("button", { name: "Resetear TOTP" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restablecer código de verificación" })).not.toBeInTheDocument();
     expect(backend.cuantas(OWNERS)).toBe(0);
   });
 
   it("con varios owners ofrece un botón por cada uno y resetea solo al elegido, con su usuario_id", async () => {
     const backend = montar({ [RUTA]: [OK] }, tenant(), [ANA, LUIS]);
     const { usuario, dialogo } = await abrirConfirmacion("Cambió de celular", 1);
-    expect(screen.getAllByRole("button", { name: "Resetear TOTP" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Restablecer código de verificación" })).toHaveLength(2);
     expect(dialogo).toHaveTextContent("Luis Paz");
     expect(dialogo).not.toHaveTextContent("Ana Gómez");
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar reseteo" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(/TOTP de Luis Paz · luis.owner@example.com reseteado/);
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/Código de verificación de Luis Paz · luis.owner@example.com restablecido/);
     expect(backend.cuantas(RUTA)).toBe(1);
     expect(backend.llamadas.find((l) => l.clave === RUTA)?.cuerpo).toEqual({
       motivo: "Cambió de celular",
@@ -267,19 +267,19 @@ describe("ficha: reseteo del TOTP del owner", () => {
   it("un owner sin cuenta se lista sin botón y con su aviso", async () => {
     montar({}, tenant(), [ANA, { ...LUIS, tiene_cuenta: false }]);
     await screen.findByText("Luis Paz · luis.owner@example.com");
-    expect(screen.getAllByRole("button", { name: "Resetear TOTP" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Restablecer código de verificación" })).toHaveLength(1);
     expect(screen.getByText(/Todavía no tiene cuenta/)).toBeInTheDocument();
   });
 
   it("sin owners lo dice y no ofrece botón", async () => {
     montar({}, tenant(), []);
-    expect(await screen.findByText("El negocio no tiene owners.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Resetear TOTP" })).not.toBeInTheDocument();
+    expect(await screen.findByText("El negocio no tiene dueños.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restablecer código de verificación" })).not.toBeInTheDocument();
   });
 
   it("si no se puede leer la lista de owners lo avisa sin romper la ficha", async () => {
     montar({ [OWNERS]: [{ status: 500, cuerpo: { detail: { codigo: "error_interno", mensaje: "x" } } }] });
-    expect(await screen.findByText(/No se pudo leer la lista de owners/)).toBeInTheDocument();
+    expect(await screen.findByText(/No se pudo leer la lista de dueños/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Peluquería Ana" })).toBeInTheDocument();
   });
 });

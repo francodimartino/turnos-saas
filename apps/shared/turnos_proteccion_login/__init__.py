@@ -5,13 +5,22 @@ Ver los docstrings de `limitador` (variables `LOGIN_LIMITE_*` y sus valores por 
 """
 
 from .ip import ConfigIp, ip_real, ip_visitante
-from .limitador import LimitadorIntentos, LimitesLogin, ResultadoIntento, limites_desde_entorno
+from .limitador import (
+    ClavesConocidas,
+    LimitadorIntentos,
+    LimitesLogin,
+    ResultadoIntento,
+    RitmoPorClave,
+    limites_desde_entorno,
+)
 from .turnstile import TurnstileNoDisponible, VerificadorTurnstile
 
 __all__ = [
+    "ClavesConocidas",
     "LimitadorIntentos",
     "LimitesLogin",
     "ResultadoIntento",
+    "RitmoPorClave",
     "TurnstileNoDisponible",
     "VerificadorTurnstile",
     "ConfigIp",

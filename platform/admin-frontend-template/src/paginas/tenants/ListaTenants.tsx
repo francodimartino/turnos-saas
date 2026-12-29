@@ -13,7 +13,7 @@ export function ListaTenants() {
 
   return (
     <section>
-      <h1>Tenants</h1>
+      <h1>Negocios</h1>
       <div className="fila">
         <label>
           Estado
@@ -26,20 +26,20 @@ export function ListaTenants() {
             ))}
           </select>
         </label>
-        <Link to="/tenants/nuevo">Nuevo tenant</Link>
+        <Link to="/tenants/nuevo">Nuevo negocio</Link>
       </div>
       <ConCarga
         carga={carga}
         hijos={(tenants) =>
           tenants.length === 0 ? (
-            <p>No hay tenants para mostrar.</p>
+            <p>No hay negocios para mostrar.</p>
           ) : (
             <table>
               <thead>
                 <tr>
                   <th>Nombre</th>
-                  <th>Slug</th>
-                  <th>Owner</th>
+                  <th>Dirección web</th>
+                  <th>Dueño</th>
                   <th>Estado</th>
                   <th>Pagado hasta</th>
                   <th>Alta</th>
