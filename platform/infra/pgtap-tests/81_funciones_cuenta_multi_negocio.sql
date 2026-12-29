@@ -1,7 +1,7 @@
 -- Funciones de cuenta que cruzan negocios: listar_negocios_de_cuenta, buscar_cuenta_por_email y aceptar_pertenencia.
 -- La cuenta sale siempre de app.current_actor_id; una pertenencia sin aceptar o desactivada no da acceso.
 begin;
-select plan(22);
+select plan(23);
 
 do $$
 begin
@@ -116,6 +116,15 @@ select is((select count(*)::int from public.aceptar_pertenencia('00000000-0000-0
   'acepta con un contexto de negocio ya fijado');  -- 21
 select is(current_setting('app.current_tenant_id', true), '00000000-0000-0000-0000-0000000081a2',
   'y lo deja como estaba');  -- 22
+
+-- Si la escritura no toca la fila (otra transacción la cambió entre la lectura y la escritura) y sigue pendiente, no
+-- se informa como aceptada. Se simula con un disparador que descarta la escritura.
+update public.tenant_users set aceptada_at = null where id = '00000000-0000-0000-0000-0000000081b6';
+create function pg_temp.descartar() returns trigger language plpgsql as $$ begin return null; end $$;
+create trigger zz_descartar before update of aceptada_at on public.tenant_users
+  for each row execute function pg_temp.descartar();
+select is(pg_temp.aceptar('00000000-0000-0000-0000-0000000081c2', '00000000-0000-0000-0000-0000000081b6'),
+  'nada', 'una pertenencia que queda pendiente no se devuelve');  -- 23
 
 select * from finish();
 rollback;

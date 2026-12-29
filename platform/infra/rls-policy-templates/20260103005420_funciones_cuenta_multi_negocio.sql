@@ -101,8 +101,23 @@ begin
      and tu.is_active
      and tu.aceptada_at is null;
   get diagnostics v_filas = row_count;
+  -- Sin filas escritas solo vale si ya estaba aceptada: otra transacción pudo cambiarla después de la lectura
+  if v_filas = 0 then
+    perform 1
+       from public.tenant_users tu
+      where tu.id = p_tenant_user_id
+        and tu.auth_user_id = v_actor
+        and tu.is_active
+        and tu.aceptada_at is not null;
+    if not found then
+      v_tenant := null;
+    end if;
+  end if;
   perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
 
+  if v_tenant is null then
+    return;
+  end if;
   return query select v_tenant, v_filas > 0;
 end
 $$;

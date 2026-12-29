@@ -14,9 +14,10 @@ El último owner activo lo protege un trigger de la base; acá su rechazo se tra
 impide dejar al local sin ningún destinatario de avisos por email (desactivar, quitar `approve_bookings` o `is_owner`
 a quien lo era): su rechazo se traduce a `ErrorSinDestinatarioDeAvisos`.
 
-Identidad: nombre y email viven en `auth.users`, que este rol no lee: el listado los pide a
-`public.get_tenant_staff_identity` (SECURITY DEFINER; solo responde por el tenant del contexto). El nombre y el email
-no van a `audit_log` ni a logs: cada cambio queda con ids y claves de permiso.
+Identidad: el nombre es el `display_name` de la persona en este negocio y, si falta, el de la cuenta; ese y el email
+de la cuenta viven en `auth.users`, que este rol no lee: el listado los pide a `public.get_tenant_staff_identity`
+(SECURITY DEFINER; solo responde por el tenant del contexto). El nombre y el email no van a `audit_log` ni a logs:
+cada cambio queda con ids y claves de permiso.
 
 Invitar (`invitar`) es la única operación que no cabe en una sola transacción, a propósito: llama a la Auth Admin
 API (red, sin límite corto de tiempo) y no debe retener una conexión del pool mientras espera. Por eso `invitar_staff`
