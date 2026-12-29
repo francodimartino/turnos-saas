@@ -19,6 +19,7 @@ from turnos_supabase_proxy.cliente import (
     SesionExpirada,
     SolicitudRechazada,
     TokensSesion,
+    para_gotrue,
 )
 
 __all__ = [
@@ -37,4 +38,5 @@ __all__ = [
     "SesionesNoCerradas",
     "SolicitudRechazada",
     "TokensSesion",
+    "para_gotrue",
 ]

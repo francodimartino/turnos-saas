@@ -34,9 +34,9 @@ alguna o es insegura, el proceso no arranca).
 | Método y ruta | Body | Resultado |
 |---|---|---|
 | `POST /auth/login` | `email`, `password` | Cookies de sesión + `{"siguiente_paso": "listo" \| "verificar_mfa" (con `factor_id`) \| "enrolar_mfa", "expira_en"}`. 403 `sin_acceso_dashboard` si la cuenta no tiene tenant (no se entregan cookies). |
-| `POST /auth/mfa/enrolar` | — | `{factor_id, qr_code, secret, uri}`. Acepta sesión `aal1` de owner (excepción de §3.6). |
+| `POST /auth/mfa/enrolar` | — | `{factor_id, qr_code, secret, uri}`. Acepta sesión `aal1` de owner (excepción de §3.6); con una sesión `aal2` exige un código TOTP reciente (403 `reautenticacion_requerida`) y avisa por email. |
 | `POST /auth/mfa/verificar` | `factor_id`, `codigo` (6 dígitos) | Reemplaza las cookies por la sesión `aal2`. |
-| `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, con minúsculas, mayúsculas, números y símbolos ASCII, los mismos conjuntos que Supabase): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, sin Domain, firmada, 15 minutos, atada a ese `token_hash`; el backend solo la lee en esta ruta) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Pasados los 15 minutos, el owner reenvía la invitación. |
+| `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, sin reglas de composición, rechazando las contraseñas comunes; la comprobación contra el email se hace después del canje): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, sin Domain, firmada, 15 minutos, atada a ese `token_hash`; el backend solo la lee en esta ruta) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Límite conocido: Si vencen los 15 minutos, o la persona cambia de navegador después de un rechazo posterior al canje, el enlace ya está gastado y la cuenta queda sin contraseña. Hoy el producto no tiene un camino de recuperación de contraseña: la salida es que un administrador de la plataforma lo resuelva; reinvitar no sirve (409 `ya_es_parte_del_equipo`). |
 | `POST /auth/refrescar` | — | Renueva las cookies con el refresh token de la cookie; si venció, 401 y borra las cookies. |
 | `POST /auth/logout` | — | 204; cierra la sesión en Supabase (mejor esfuerzo) y borra las cookies. |
 | `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal, permisos, factor_mfa_id}`. `factor_mfa_id` es el factor TOTP verificado, consultado a Supabase Auth con el token de la sesión; es `null` si no tiene, o si Supabase no responde o limita. Si da la sesión por inválida, 401 `no_autenticado`. |
@@ -84,8 +84,9 @@ El mail de invitación de Supabase tiene que apuntar a una página del dashboard
 ## La propia cuenta (`rutas_cuenta.py`, `reautenticacion.py`)
 
 `POST /cuenta/contrasena` (`contrasena_actual`, `contrasena_nueva`) cambia la contraseña de quien tiene la sesión; la
-cuenta sale siempre del token, nunca del cuerpo. La contraseña nueva cumple la política de Supabase (12 caracteres o
-más, con minúsculas, mayúsculas, dígitos y símbolos: `turnos_sesion.contrasenas`) y es distinta de la actual. Cómo se
+cuenta sale siempre del token, nunca del cuerpo. La contraseña nueva cumple la política de `turnos_sesion.contrasenas` (12
+caracteres o más, sin reglas de composición; se rechazan las contraseñas comunes, las repetidas, las secuencias
+triviales y las que contienen el email o el nombre del negocio) y es distinta de la actual. Cómo se
 confirma la identidad:
 
 - **Owner** (y cualquier sesión `aal2`): un código TOTP verificado hace poco (`REAUTENTICACION_TOTP_SEG`, 300 por

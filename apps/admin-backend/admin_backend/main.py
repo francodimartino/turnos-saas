@@ -5,6 +5,7 @@ import os
 import httpx
 from fastapi import FastAPI
 from platform_auth import SupabaseAuthAdmin, VerificadorJWT
+from turnos_email import ClienteEmail
 from turnos_seguridad_http import transporte_seguro_para
 
 from admin_backend.app import crear_app
@@ -28,6 +29,11 @@ def crear_app_desde_entorno() -> FastAPI:
         timeout=TIMEOUT_AUTH_ADMIN_SEG, transport=transporte_seguro_para(os.environ.get("SUPABASE_URL") or "")
     )
     cliente_auth_admin = SupabaseAuthAdmin.desde_entorno(os.environ, http=http_auth_admin)
+    cliente_email = ClienteEmail(config.email) if config.email is not None else None
     return crear_app(
-        config, verificador=verificador, cliente_auth_admin=cliente_auth_admin, clientes_http=(http_auth_admin,)
+        config,
+        verificador=verificador,
+        cliente_auth_admin=cliente_auth_admin,
+        clientes_http=(http_auth_admin,),
+        cliente_email=cliente_email,
     )

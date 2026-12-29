@@ -61,7 +61,8 @@ def test_config_del_repo_versiona_la_politica_de_auth():
     auth = cfg["auth"]
     assert auth["enable_signup"] is False
     assert auth["minimum_password_length"] >= 12
-    assert auth["password_requirements"] == "lower_upper_letters_digits_symbols"
+    # Sin reglas de composición: el largo y la lista de contraseñas comunes los aplican los backends.
+    assert auth["password_requirements"] == ""
     assert auth["enable_refresh_token_rotation"] is True and auth["refresh_token_reuse_interval"] >= 0
     assert auth["mfa"]["totp"] == {"enroll_enabled": True, "verify_enabled": True}
     assert auth["hook"]["custom_access_token"]["enabled"] is True
