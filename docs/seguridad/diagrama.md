@@ -128,7 +128,7 @@ flowchart LR
 
 | Límite | De un lado | Del otro | Qué lo guarda |
 |---|---|---|---|
-| Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF, rate limiting en las rutas públicas y de webhook, Turnstile en login y al pedir el código de la web |
+| Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF, rate limiting en las rutas públicas y de webhook, Turnstile en login, al aceptar una invitación, al pedir el código de la web y al denunciar un negocio |
 | Cloudflare a Render | Pedidos que llegan a un backend | Código de la aplicación | En los cuatro servicios públicos (bot, web, panel del negocio y administración), cabecera secreta de origen (`ORIGEN_CABECERA_NOMBRE` y `ORIGEN_CABECERA_SECRETO`): quien le pega directo a `onrender.com` recibe 403 y no esquiva los topes por IP. `/health` queda exento. El bot, además de esa cabecera, acepta solo webhooks con el secreto del negocio |
 | Frontend a backend | Navegador de la persona | Backend de su producto | Cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CORS acotado a un solo origen; CSP estricta en los tres frontends |
 | Backend a base | Código de cada servicio | Postgres | Un rol de login por servicio con el mínimo privilegio, TLS obligatorio con verificación del certificado (`sslmode=verify-full`), RLS y FORCE RLS en todas las tablas |

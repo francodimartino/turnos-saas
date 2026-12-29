@@ -425,3 +425,34 @@ def test_el_mapa_nombra_todos_los_puntos_donde_se_llama_a_turnstile():
     )
     for accion in acciones:
         assert f"`{accion}`" in fila, accion
+
+
+def _tablas_de_las_migraciones() -> set[str]:
+    tablas: set[str] = set()
+    for ruta in (RAIZ / "supabase" / "migrations").glob("*.sql"):
+        for m in re.finditer(
+            r"^\s*create\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?(\w+)",
+            ruta.read_text(encoding="utf-8"),
+            re.I | re.M,
+        ):
+            tablas.add(m.group(1).lower())
+    return tablas
+
+
+def test_el_mapa_cubre_todas_las_tablas_que_crean_las_migraciones():
+    filas = _tabla_de(_leer("mapa-datos.md"), "## Cobertura por tabla")
+    declaradas: dict[str, str] = {}
+    for fila in filas:
+        assert len(fila) == 2 and all(fila), fila  # tabla y justificación, ninguna vacía
+        for nombre in re.findall(r"`(\w+)`", fila[0]):
+            declaradas[nombre] = fila[1]
+    existentes = _tablas_de_las_migraciones()
+    assert existentes <= set(declaradas), {"faltan en el mapa": sorted(existentes - set(declaradas))}
+    assert set(declaradas) <= existentes, {"el mapa inventa": sorted(set(declaradas) - existentes)}
+    assert "claves_idempotencia_panel" in _leer("mapa-datos.md").split("## Cobertura por tabla")[0]
+
+
+def test_el_limite_internet_a_cloudflare_nombra_todos_los_usos_de_turnstile():
+    fila = next(x for x in _leer("diagrama.md").splitlines() if x.startswith("| Internet a Cloudflare"))
+    for uso in ("login", "aceptar una invitación", "pedir el código", "denunciar"):
+        assert uso in fila, uso

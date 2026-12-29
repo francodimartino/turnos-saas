@@ -37,6 +37,7 @@ los trata Agendemos directamente.
 | Dato | Dónde se guarda | Quién accede | A qué tercero sale | Retención |
 |---|---|---|---|---|
 | Email, contraseña (hash), factores TOTP | Supabase Auth (esquema `auth`). **También sale en el backup externo** a R2, cifrado con age | La persona; Supabase; quien tenga la clave privada de age | Supabase; Resend (invitaciones, avisos de cambio de email, aviso de cuenta existente y avisos de alta o baja de un factor MFA); Cloudflare (el backup cifrado) | Mientras la cuenta exista; la purga del negocio elimina las cuentas. En los backups, hasta que caducan (7 y 30 días) |
+| Claves de idempotencia de las altas del panel (`claves_idempotencia_panel`) | Postgres. La columna `respuesta` (jsonb) guarda la respuesta de cada alta hecha desde el panel: ficha de cliente, turno (con nombre y teléfono), pack, servicio, profesional e invitación de staff; además la huella HMAC del pedido y el usuario de Auth que la hizo | Solo `dashboard_service` | Ninguno; solo sale en el backup externo a R2 | 24 horas desde su creación (el servicio y el job de vencimiento borran las vencidas); se borra al anonimizar la ficha que la respuesta menciona (disparador `claves_idempotencia_panel_borrar_al_anonimizar`) y al purgar el negocio |
 | Solicitud de cambio de email (`solicitudes_cambio_email`) | Postgres: email nuevo del staff, hash del token, vencimiento | Panel del negocio, con su rol | Resend (el enlace viaja al email nuevo y se avisa al viejo) | Vence a las 48 horas y se poda 24 horas después: como mucho 72 horas desde que se creó; se borra con el usuario y con la purga del negocio |
 | Nombre del owner y del staff | Metadatos de Supabase Auth (`full_name`) y, en una invitación pendiente, `tenant_users.pending_invite_name` en Postgres | La persona; el owner del negocio; Supabase | Supabase; Resend (la invitación) | Mientras la cuenta exista; el dato de invitación pendiente se borra al aceptarse o con la purga del negocio |
 | Email y nombre de una invitación pendiente | Postgres, esquema `public` (`tenant_users.pending_invite_email` y `pending_invite_name`), **no solo en `auth`** | Owner del negocio y panel, con su rol; administrador de plataforma en lectura | Resend (el enlace de invitación) | Hasta que la invitación se acepta o se cancela, o hasta la purga del negocio |
@@ -58,6 +59,42 @@ los trata Agendemos directamente.
 | Backup externo nocturno | Bucket privado de R2, cifrado con age. Es un `pg_dump` de **toda la base excepto el esquema `vault`**: lleva `public` (clientes, turnos, auditoría) **y `auth`** (emails de acceso, hashes de contraseña y factores TOTP de owners, staff y administradores) | Solo quien tenga la clave privada de age | Cloudflare | 30 días (regla de ciclo de vida del bucket) |
 | Contenido de los emails enviados | Resend | Franco | Resend | Lo define Resend; el borrado es manual, por dirección, desde su panel. A completar con lo que figure en el contrato |
 | Volcado restaurado en una máquina de trabajo | Disco local de Franco | Franco | Ninguno | Se borra al terminar la restauración |
+
+## Cobertura por tabla
+
+Cada tabla que crean las migraciones figura acá: o con los datos personales que guarda (y la fila de arriba donde se
+describe), o con la razón por la que no los lleva. Un test compara esta lista con las migraciones: una tabla nueva sin
+fila acá hace fallar el CI.
+
+| Tabla | Datos personales |
+|---|---|
+| `end_customers` | Sí: ficha del cliente (nombre, teléfono, email, `extra_data`, seudónimo). Ver "Datos de clientes finales" |
+| `canales_cliente` | Sí: identificador de Telegram y email verificado de la ficha |
+| `bookings` | Sí: turnos asociados a la ficha (también tras anonimizarla) |
+| `booking_packs` | Sí: packs de sesiones asociados a la ficha |
+| `bot_sessions` | Sí: identificador de Telegram y lo cargado en el alta |
+| `inbound_messages` | Solo el id del mensaje del canal, sin texto; se poda a los 7 días |
+| `notification_outbox` | Sí: destino y parámetros del aviso; se borra al anonimizar y se poda a los 30 días |
+| `notifications_log` | Referencia a la ficha y la plantilla; el error se limpia al anonimizar |
+| `codigos_web` | Hash del código de acceso; no el dato en claro |
+| `sesiones_web` | Hash del token de sesión |
+| `reservas_web_ip`, `fallos_codigo_web`, `pedidos_codigo_web_global` | Hashes de IP y email para topes anti-abuso (el global, solo conteos); se podan a la hora o antes |
+| `claves_reserva_web` | Referencia a ficha y turno, sin datos propios; se poda a las 24 horas |
+| `claves_idempotencia_panel` | Sí: respuesta de las altas del panel. Fila propia arriba |
+| `solicitudes_cambio_email` | Sí: email nuevo del staff. Fila propia en "Datos de negocios y staff" |
+| `tenant_users` | Sí: staff, con la invitación pendiente (`pending_invite_email` y `pending_invite_name`) |
+| `tenant_user_permissions`, `permissions` | Solo ids y claves de permiso, sin datos personales |
+| `avisos_negocio_config` | Preferencias de avisos del staff (booleanos), sin datos personales |
+| `audit_log` | Ids y tipo de acción, sin datos personales en claro |
+| `tenants` | Datos del negocio (nombre, estado, `billing_notes` internas). Ver "Datos de negocios y staff" |
+| `slugs_anteriores` | Direcciones anteriores de la página del negocio; públicas |
+| `tenant_integrations` | Referencias a secretos del Vault, no los secretos |
+| `calendar_conexiones` | Fechas de conexión del calendario por profesional, sin el token (está en el Vault) |
+| `oauth_state_nonces` | Nonces de la vuelta de OAuth, sin datos personales; vencen solos |
+| `professionals`, `services`, `professional_services` | Nombres de profesionales y servicios, publicados en la web de reservas |
+| `availability_rules`, `availability_blocks` | Horarios del negocio y de los profesionales, sin datos de clientes |
+| `platform_admins`, `platform_settings` | Ids de cuentas de administración y configuración de plataforma |
+| `payments` | Ningún rol de aplicación escribe hoy en esta tabla; si se usara, `webhook_payload` traería datos del pagador y la anonimización los limpia |
 
 ## Reglas que cruzan toda la tabla
 
