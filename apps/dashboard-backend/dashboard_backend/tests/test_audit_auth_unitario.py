@@ -4,6 +4,8 @@ import json
 import secrets
 import uuid
 
+from turnos_observabilidad.testing import apariciones
+
 from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, http, sesion_json, token
 
 FACTOR = str(uuid.uuid4())
@@ -98,7 +100,7 @@ async def test_mfa_enrolar_y_verificar_dejan_su_fila():
     )
     assert r.status_code == 200
     assert _acciones(pool) == ["auth_mfa_enrolled", "auth_mfa_verified"]
-    assert "123456" not in json.dumps(pool.conn.auditoria, default=str)
+    assert apariciones("123456", pool.conn.auditoria) == []
 
 
 async def test_refrescar_y_logout_dejan_su_fila():
@@ -186,7 +188,8 @@ async def test_codigo_totp_invalido_deja_auth_mfa_failed_con_tenant_actor_y_sin_
     assert _tenant_y_actor(pool) == (str(TENANT), str(USUARIO))
     assert json.loads(pool.conn.auditoria[0][3]) == {"codigo": "codigo_mfa_invalido"}
     volcado = json.dumps(pool.conn.auditoria, default=str)
-    assert "654321" not in volcado and FACTOR not in volcado
+    assert apariciones("654321", pool.conn.auditoria) == []
+    assert FACTOR not in volcado
 
 
 async def test_aceptar_invitacion_deja_auth_invitation_accepted_con_tenant_y_actor():

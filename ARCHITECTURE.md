@@ -543,6 +543,8 @@ Franco es un actor de plataforma real (§2.1), no solo alguien con acceso a scri
   - Sentry (§6.1) y UptimeRobot (§6.2).
 - **Panel admin (§2.11):** el cambio de slug (`POST /tenants/{id}/slug`) y el canal email en el visor de notificaciones (filtro `canal` y `channel` en cada fila).
 
+**Sistema de diseño de los tres frontends.** Tokens, base y componentes (botón, campo, select, tarjeta, pastilla y chip, menú de acciones, estados vacío, carga y error) viven en `src/compartido/ui/` de cada frontend. No hay un paquete compartido porque cada uno se construye y despliega desde su carpeta: la fuente es `apps/dashboard-frontend` y `scripts/sincronizar_ui.py` genera las otras copias (`tests/test_ui_sincronizada.py`). Del color principal del negocio se derivan botones, enlaces, foco y tintes con contraste AA (`tema.ts`); un color principal inválido o ausente cae a un marrón neutro (`#5B4636`), también en las páginas de negocio de la web de reservas (el secundario, que solo usa esa web, cae a `#B45309`). La tipografía (Figtree, licencia OFL) se sirve desde el propio sitio, así que la CSP (`font-src 'self'`) no cambia.
+
 ---
 
 ## 3. Seguridad y aislamiento de datos
@@ -785,7 +787,7 @@ Funciones acompañantes (§2.3): `pseudonymize_channel_user(tenant_id, channel, 
 ### 4.1 Distribución — dentro del proyecto, sin dependencia externa
 `platform/` es un **paquete Python puro** (backend en FastAPI, §5) que vive **dentro** del repo de este proyecto. Cada producto construye su propio `platform/` desde cero, a partir de esta especificación (§2–§4), sin copiar código de otro producto; desde ahí evoluciona solo en este repo. No hay tags ni `pip install` desde git: una mejora descubierta en otro proyecto no llega a este hasta que se aplica a mano. Coherente con §1.7.3 (cero confianza implícita) aplicado también a los propios cambios de Franco, no solo a input externo.
 
-**Frontend, explícitamente sin paquete compartido**: `dashboard-frontend`, `admin-frontend` y `web-frontend` (Vite+React+TypeScript, §5) se construyen independientes, sin un paquete npm de componentes compartidos — son suficientemente distintos en UI (uno gestiona turnos/calendario, el otro es CRUD+auditoría) como para que compartir sea especular sin evidencia (§1.7.6). Si en algún momento aparece duplicación real, se extrae entonces.
+**Frontend, explícitamente sin paquete compartido**: `dashboard-frontend`, `admin-frontend` y `web-frontend` (Vite+React+TypeScript, §5) se construyen independientes, sin un paquete npm de componentes compartidos — son suficientemente distintos en UI (uno gestiona turnos/calendario, el otro es CRUD+auditoría) como para que compartir sea especular sin evidencia (§1.7.6). Si en algún momento aparece duplicación real, se extrae entonces. La excepción es el sistema de diseño, que es el mismo en los tres: se mantiene como copia exacta en cada uno (§2.12, final).
 
 **Plantilla del admin: fuente única.** `apps/admin-frontend` es la fuente. `platform/admin-frontend-template` es una copia exacta (salvo `node_modules`, `dist` y las exclusiones declaradas en el script, hoy ninguna) que se regenera con `python scripts/sincronizar_admin_frontend.py`; no se edita a mano. Un test de pytest (`tests/test_admin_frontend_sincronizado.py`, corre siempre en el CI) falla ante cualquier archivo distinto, faltante o sobrante e indica ese comando. Por eso el CI y `scripts/verificar.py` solo construyen la fuente. Al aprovisionar un producto nuevo la plantilla se copia una vez y desde ahí diverge.
 

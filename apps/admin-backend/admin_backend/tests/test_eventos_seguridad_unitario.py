@@ -12,9 +12,17 @@ import asyncpg
 import platform_admin as pa
 import pytest
 from turnos_observabilidad import ActorEvento, TipoIdentidad, actor_id_de
-from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
+from turnos_observabilidad.testing import apariciones, capturar_eventos, sin_datos_personales
 
-from admin_backend.tests.soporte import ORIGEN, app_de_prueba, bearer, config_prueba, http, sesion_json, token
+from admin_backend.tests.soporte import (
+    ORIGEN,
+    app_de_prueba,
+    bearer,
+    config_prueba,
+    http,
+    sesion_json,
+    token,
+)
 from admin_backend.tests.test_impersonacion_unitario import TENANT, escenario  # noqa: F401 - fixture compartida
 
 ADMIN = uuid.UUID("00000000-0000-0000-0000-0000000000ad")
@@ -133,7 +141,7 @@ async def test_el_codigo_totp_incorrecto_emite_mfa_fallido_y_el_correcto_login_o
         ActorEvento(TipoIdentidad.USUARIO_AUTH, ADMIN)
     )
     assert ok["evento"] == "login_ok" and ok["recurso"] == "mfa" and ok["actor_id"] == fallido["actor_id"]
-    assert "654321" not in str(eventos.todos())
+    assert apariciones("654321", eventos.todos()) == []
 
 
 # --- acceso_denegado ----------------------------------------

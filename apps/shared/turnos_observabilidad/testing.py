@@ -1,9 +1,11 @@
 """Ayudas para probar los eventos de seguridad de un servicio: capturarlos con el formato con que salen por los logs y
-comprobar que ninguno lleva un dato personal. Solo para tests."""
+comprobar que ninguno lleva un dato personal ni un valor que no debe filtrarse. Solo para tests."""
 
+import datetime
 import json
 import logging
 import re
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -17,6 +19,8 @@ _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.]*\d)")
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}(?![\w:])")
 _TELEFONO = re.compile(r"\+?\d[\d\s().-]{8,}\d")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_ID_HEXADECIMAL = re.compile(r"[0-9a-f]{32,}")
+_MARCA_DE_TIEMPO = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}[0-9:.+Z-]*")
 
 
 class _Captura(logging.Handler):
@@ -76,3 +80,45 @@ def sin_datos_personales_en(texto: str, *crudos: str) -> None:
     for crudo in crudos:
         if crudo.lower() in texto.lower():
             raise AssertionError(f"{crudo} en {texto}")
+
+
+def apariciones(valor: str, *datos) -> list[str]:
+    """Textos y claves de `datos` que contienen `valor`, para comprobar que un número no se filtró.
+
+    No mira identificadores (UUID y hashes hexadecimales) ni marcas de tiempo: son aleatorios y pueden traer
+    cualquier racha de dígitos. Los textos con JSON se recorren campo por campo."""
+    encontrados: list[str] = []
+
+    def recorrer(dato):
+        if isinstance(dato, dict):
+            for par in dato.items():
+                recorrer(par)
+        elif isinstance(dato, (list, tuple, set)):
+            for item in dato:
+                recorrer(item)
+        elif (anidado := _como_json(dato)) is not None:
+            recorrer(anidado)
+        elif not isinstance(dato, (uuid.UUID, datetime.date)) and valor in str(dato) and not _es_aleatorio(str(dato)):
+            encontrados.append(str(dato))
+
+    recorrer(datos)
+    return encontrados
+
+
+def _como_json(dato):
+    if not isinstance(dato, str) or dato[:1] not in ("{", "["):
+        return None
+    try:
+        return json.loads(dato)
+    except json.JSONDecodeError:
+        return None
+
+
+def _es_aleatorio(texto: str) -> bool:
+    if _ID_HEXADECIMAL.fullmatch(texto) or _MARCA_DE_TIEMPO.fullmatch(texto):
+        return True
+    try:
+        uuid.UUID(texto)
+    except ValueError:
+        return False
+    return True

@@ -33,7 +33,7 @@
   padding: 0;
   margin-bottom: 0.4rem;
   font-weight: 600;
-  color: #323f4b;
+  color: var(--ui-tinta);
 }
 
 .tira-de-dias {
@@ -74,10 +74,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid #52606d;
-  border-radius: 0.75rem;
-  background: #fff;
-  color: #1f2933;
+  border: 1.5px solid var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+  background: var(--ui-superficie);
+  color: var(--ui-tinta);
 }
 
 .dia-caja {
@@ -100,8 +100,8 @@
 
 .dia-sin-horarios .dia-caja {
   border-style: dashed;
-  background: #eef1f5;
-  color: #52606d;
+  background: var(--ui-relleno);
+  color: var(--ui-tinta-2);
 }
 
 .dia-sin-horarios .dia-numero {
@@ -122,16 +122,16 @@
 
 .dia input:checked + .dia-caja,
 .hora input:checked + .hora-caja {
-  background: var(--principal, #0b4f8a);
-  border-color: var(--acento, #0b4f8a);
-  color: var(--texto-principal, #fff);
+  background: var(--principal, var(--ui-boton));
+  border-color: var(--acento, var(--ui-acento));
+  color: var(--texto-principal, var(--ui-sobre-boton));
   font-weight: 700;
-  box-shadow: inset 0 0 0 1px var(--acento, #0b4f8a);
+  box-shadow: inset 0 0 0 1px var(--acento, var(--ui-acento));
 }
 
 .dia input:focus-visible + .dia-caja,
 .hora input:focus-visible + .hora-caja {
-  outline: 3px solid var(--acento, #0b4f8a);
+  outline: 3px solid var(--acento, var(--ui-acento));
   outline-offset: 3px;
 }
 
