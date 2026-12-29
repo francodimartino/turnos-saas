@@ -3,7 +3,7 @@
 -- cuenta y en la purga, solo platform_admin lo lee y escribe, y get_tenant_staff_identity lo devuelve como
 -- nombre mientras no hay cuenta. Los nombres y emails se generan por corrida (ninguno literal).
 begin;
-select plan(22);
+select plan(28);
 
 do $$
 declare
@@ -134,6 +134,38 @@ select is((select pending_invite_name = current_setting('test.nombre') from publ
 select is((select count(*) from public.audit_log where tenant_id = '00000000-0000-0000-0000-0000000000f3'  -- 22
             and action = 'tenant_purge_step' and metadata::text like '%' || current_setting('test.nombre') || '%'),
   0::bigint, 'el audit de la purga no retiene el nombre');
+
+-- La misma cuenta en dos negocios, con distinto display_name: cada uno ve solo el suyo. get_tenant_staff_identity
+-- depende de session_user (se prueba con conexiones reales en tests/integracion/test_identidad_staff.py); su consulta
+-- está en identidad_staff_de_tenant, que sí se puede ejercer acá.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000b3', 'multi-49@prueba.invalid', '{"full_name": "Nombre De Auth"}'::jsonb);
+insert into public.tenants (id, name, slug) values
+  ('00000000-0000-0000-0000-0000000000f4', 'Multi A', 'nombre-multi-a'),
+  ('00000000-0000-0000-0000-0000000000f5', 'Multi B', 'nombre-multi-b'),
+  ('00000000-0000-0000-0000-0000000000f6', 'Multi C', 'nombre-multi-c');
+insert into public.tenant_users (tenant_id, auth_user_id, display_name, aceptada_at) values
+  ('00000000-0000-0000-0000-0000000000f4', '00000000-0000-0000-0000-0000000000b3', 'Apodo en A', now()),
+  ('00000000-0000-0000-0000-0000000000f5', '00000000-0000-0000-0000-0000000000b3', 'Apodo en B', null),
+  ('00000000-0000-0000-0000-0000000000f6', '00000000-0000-0000-0000-0000000000b3', null, now());
+
+select is((select string_agg(nombre, ',') from public.identidad_staff_de_tenant(  -- 23
+            '00000000-0000-0000-0000-0000000000f4')), 'Apodo en A', 'A ve solo el nombre de la persona en A');
+select is((select string_agg(nombre, ',') from public.identidad_staff_de_tenant(  -- 24
+            '00000000-0000-0000-0000-0000000000f5')), 'Apodo en B', 'B ve solo el nombre de la persona en B');
+select is((select string_agg(nombre, ',') from public.identidad_staff_de_tenant(  -- 25
+            '00000000-0000-0000-0000-0000000000f6')), 'Nombre De Auth', 'sin display_name se usa el nombre de Auth');
+select is((select string_agg(email, ',') from public.identidad_staff_de_tenant(  -- 26
+            '00000000-0000-0000-0000-0000000000f4')), 'multi-49@prueba.invalid', 'el email sigue saliendo de Auth');
+select is_empty(  -- 27
+  $$select r from unnest(array['bot_service', 'dashboard_service', 'platform_admin', 'platform_admin_readonly',
+                               'purge_job', 'scheduler_job', 'web_reservas', 'enviador', 'anon', 'authenticated',
+                               'service_role']) r
+     where has_function_privilege(r, 'public.identidad_staff_de_tenant(uuid)', 'EXECUTE')$$,
+  'ningún rol de la aplicación ejecuta la consulta interna');
+select ok((select prosrc ~ 'identidad_staff_de_tenant' and prosrc ~ 'session_user' from pg_proc  -- 28
+            where oid = 'public.get_tenant_staff_identity(uuid)'::regprocedure),
+  'get_tenant_staff_identity valida al llamador y devuelve esa consulta');
 
 select * from finish();
 rollback;
