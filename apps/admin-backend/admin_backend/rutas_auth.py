@@ -22,8 +22,9 @@ from typing import Any
 from platform_audit import registrar
 from platform_auth import VerificadorJWT, extraer_bearer
 from platform_tenancy import admin_tx
-from turnos_proteccion_login import LimitadorIntentos, VerificadorTurnstile
+from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
 from turnos_sesion import ServiciosAuth, sesion_de_app
+from turnos_sesion.rutas_auth import ESPERA_MAX_EMAIL_SEG, MULTIPLO_DISTRIBUIDO, RITMO_EMAIL_SEG
 from turnos_supabase_proxy import ClienteSupabaseAuth, ErrorSupabaseAuth
 
 from admin_backend.config import Config
@@ -82,6 +83,12 @@ def servicios_auth(
         por_ip=LimitadorIntentos(config.login_limite_ip, config.login_ventana_seg),
         por_email=LimitadorIntentos(config.login_limite_email, config.login_ventana_seg),
         por_ip_refresco=LimitadorIntentos(config.refresco_limite_ip, config.login_ventana_seg),
+        por_email_distribuido=LimitadorIntentos(
+            config.login_limite_email * MULTIPLO_DISTRIBUIDO, config.login_ventana_seg
+        ),
+        ritmo_email=RitmoPorClave(RITMO_EMAIL_SEG, ESPERA_MAX_EMAIL_SEG),
+        por_cuenta_mfa=LimitadorIntentos(config.login_limite_email, config.login_ventana_seg),
+        por_carril=LimitadorIntentos(config.login_limite_email, config.login_ventana_seg),
         nombre_totp=NOMBRE_TOTP,
         codigo_sin_acceso="sin_acceso_admin",
         mensaje_sin_acceso="Esta cuenta no es administradora de la plataforma",
