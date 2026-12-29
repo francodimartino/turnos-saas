@@ -14,6 +14,9 @@ Dos formas de rotar:
 - **Sin corte:** se crea la nueva, se carga, se comprueba y recién entonces se revoca la anterior.
 - **Con corte:** no hay dos valores vigentes a la vez; hay una ventana corta de error entre el cambio y el redeploy.
 
+> Que las cuentas de los paneles tengan segundo factor y que las claves estén en el gestor de contraseñas es lo
+> **previsto**: se confirma el día del deploy (`docs/deploy.md`); hasta entonces no se da por hecho.
+
 ## Variables de los servicios de Render
 
 Las que no son secretas (`SUPABASE_URL`, los orígenes, `EMAIL_REMITENTE`, `LOGIN_IP_HEADER`, el nombre de la cabecera de

@@ -18,7 +18,7 @@ Se protege: acceso a los datos de los negocios y a la plataforma.
 | S | Enrolar un segundo factor propio con una sesión robada | El enrolamiento se rechaza si la cuenta ya tiene un factor y la sesión no es `aal2`; falla cerrado |
 | T | Alterar el token o los permisos | JWT verificado con la clave pública (JWKS) de Supabase; permisos leídos de la base en cada pedido, no de un dato que controle el cliente |
 | R | Negar una acción administrativa | `audit_log` con cadena de hashes y eventos de seguridad con seudónimo del actor |
-| I | Enumerar cuentas por la respuesta del login o del reseteo | Respuestas uniformes; el tope por email cuenta aunque el email no exista |
+| I | Enumerar cuentas por la respuesta del login | Respuestas uniformes; el tope por email cuenta aunque el email no exista |
 | D | Bloquear a un usuario real con intentos fallidos | Los topes son por ventana de 15 minutos y no bloquean la cuenta de forma permanente. **Riesgo residual aceptado:** durante un ataque sostenido contra un email que mantiene llena la fila, el dueño que entra desde un navegador y una IP que nunca usó puede recibir un 429 `demasiados_intentos` (desde un navegador conocido entra normal) |
 | S | Llamar directo a `/auth/v1` de Supabase con la clave anónima (pública), esquivando los topes por IP y por email y Turnstile, que son del proxy | **Riesgo parcial, abierto en lo que no está versionado.** Controles reales: signup desactivado, sin providers sociales ni login anónimo, contraseñas de 12 o más caracteres y HaveIBeenPwned (según el plan; la lista de contraseñas comunes la aplican los backends y una llamada directa la esquiva), y el MFA TOTP obligatorio para el owner y el administrador: la contraseña sola no da acceso a esas cuentas. Los límites propios de Supabase Auth por IP aplican, pero su configuración no está versionada: **a completar** (valores en el panel) y, si no alcanzan, activar CAPTCHA de Supabase Auth o limitar el acceso |
 | S | Fuerza bruta del segundo factor (códigos TOTP) | Tope de intentos de código por usuario (`por_cuenta_mfa`, 5 en 15 minutos, vengan de la IP que vengan): al agotarlo se cierra la sesión y hay que volver a iniciar sesión; además el tope por IP del endpoint |
@@ -55,7 +55,7 @@ Se protege: los turnos y los datos de quien conversa con el bot.
 | T | Update con campos o tamaños inesperados | Validación contra un esquema; tipos incorrectos se rechazan |
 | R | Negar un pedido | Registro del mensaje entrante y de la acción |
 | I | Fuga del token del bot por logs o Sentry | Filtro de secretos antes de serializar; los clientes `httpx` se fijan en `WARNING`; el token vive en el Vault |
-| D | Inundar el webhook | Rate limiting en Cloudflare; tope de 30 mensajes por minuto por chat, con filtro en memoria antes de llegar a la base (`limite_chat`, `apps/bot/turnos_bot/webhook.py`, punto 4b); límite de turnos por persona; tamaño máximo del cuerpo |
+| D | Inundar el webhook | **Regla de rate limiting de Cloudflare para el webhook: pendiente de confirmar** (`docs/deploy.md` solo compromete la de `reservas-api`; cuántas reglas admite el plan Free no está verificado). Hoy el control confirmado es el del bot: tope de 30 mensajes por minuto por chat, con filtro en memoria antes de llegar a la base (`limite_chat`, `apps/bot/turnos_bot/webhook.py`, punto 4b); límite de turnos por persona; tamaño máximo del cuerpo |
 | E | Un negocio opera sobre otro | El rol `bot_service` trabaja con el negocio en contexto y RLS lo limita; el bot no arranca con otro rol |
 
 ## 4. Panel del negocio (owner y staff)
@@ -68,9 +68,9 @@ Se protege: la información de los clientes de cada negocio.
 | T | Staff modifica datos fuera de su permiso | Permiso por endpoint comprobado en la capa de dependencias; matriz de autorización como oráculo de pruebas |
 | T | Cambio de email de acceso para tomar la cuenta | Solicitud con enlace de un solo uso a la dirección nueva y aviso al email viejo; contraseña actual y código reciente para cambiar credenciales |
 | R | Un staff niega haber borrado o exportado | `audit_log` y eventos de seguridad |
-| I | Un negocio lee los clientes de otro | RLS y FORCE RLS en todas las tablas, filtro por `tenant_id` también en la aplicación, pgTAP bloquea el merge |
+| I | Un negocio lee los clientes de otro | RLS y FORCE RLS en todas las tablas, filtro por `tenant_id` también en la aplicación, pgTAP corre en cada PR del CI (que bloquee el merge depende de la protección de la rama, a confirmar) |
 | I | Subir un logo con código | Solo PNG, JPG o WebP validados por sus bytes; el SVG se rechaza |
-| D | Un negocio consume los recursos de todos | Topes por IP y límite de tamaño; los límites de reserva son por negocio |
+| D | Un negocio consume los recursos de todos | Existen topes puntuales: las invitaciones de staff (por persona y por negocio, por hora y por día), el cambio de email, su confirmación y la reautenticación, además del límite de tamaño del cuerpo y los límites de reserva por negocio. **La API autenticada del panel (clientes, turnos, catálogo) no tiene tope por IP ni por negocio**: riesgo abierto, aceptado para el piloto por ser tráfico de personas autenticadas; un negocio o una sesión robada podría agotar los recursos de todos. Pendiente: definir un tope por negocio |
 | E | Una ruta nueva sin control de acceso | Una prueba exige que cada ruta esté en la matriz de autorización y que cada entrada de la matriz sea una ruta |
 
 ## 5. Panel de administración de plataforma
@@ -130,6 +130,11 @@ Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de
 - **La clave de la Auth Admin API en el panel del negocio.** Habilita toda esa API de Supabase (incluso generar enlaces
   de acceso). Se acepta para el piloto porque invitar staff es una función central; cada servicio tiene su clave propia,
   revocable por separado (ver [`claves.md`](claves.md)).
+- **Reglas de rate limiting del borde sin confirmar.** Solo la regla de `reservas-api` está comprometida en
+  `docs/deploy.md`; las del login, `/auth/*` y el webhook del bot dependen de cuántas reglas admita el plan Free de
+  Cloudflare, que no está verificado. Si no se pueden crear, quedan los topes de la aplicación (por IP, por email, por
+  chat) y este es un riesgo abierto.
+- **API autenticada del panel sin tope por IP ni por negocio.** Ver la fila de "Un negocio consume los recursos de todos".
 - **Reintentos en memoria.** Un reinicio a mitad de un reintento puede perder ese reintento; la fila queda visible.
 - **El backup externo lleva los datos de `auth`.** Se acepta porque sin ellos restaurar dejaría a todos sin acceso; el cifrado con age y el bucket privado son el control. El token de R2 y la clave privada de age pasan a ser de máxima criticidad.
 - **Las casillas `seguridad@` y `hola@` dependen de un proveedor todavía sin definir** (ver [`inventario-activos.md`](inventario-activos.md)): hasta entonces es un riesgo abierto, a completar.

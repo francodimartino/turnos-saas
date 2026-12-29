@@ -64,7 +64,7 @@ Se aplica cuando un servicio no responde, `/health` falla, un Cron Job no corre 
 | 5 | **Cron Job que no corrió:** lanzarlo a mano desde Render. El de purga retoma lo pendiente; el de vencimiento no pierde nada por atrasarse | Franco |
 | 6 | **Enviador caído:** los avisos quedan `pending` y se retoman solos al volver; confirmar después que la cola se vacía | Franco |
 | 7 | **Restaurar un backup** (último recurso): seguir [`docs/deploy.md`](../deploy.md) ("Restaurar desde el backup externo") y, **antes de restaurar, exportar la lista de borrados** que describe [`docs/restaurar-backup.md`](../restaurar-backup.md); **después, reaplicarla**. Sin ese paso se devuelve a personas que ya pidieron su borrado | Franco |
-| 8 | **Si la caída fue un ataque** (denegación de servicio, abuso): reforzar la regla de rate limiting de Cloudflare y revisar si hubo acceso indebido (sección 3) | Franco |
+| 8 | **Si la caída fue un ataque** (denegación de servicio, abuso): reforzar o crear la regla de rate limiting de Cloudflare (la de `reservas-api` está prevista; las demás pueden no existir en el plan Free: **a confirmar**; sin ellas, apagar la ruta afectada) y revisar si hubo acceso indebido (sección 3) | Franco |
 | 9 | **Cerrar:** comprobar `/health` y una reserva de punta a punta; registrar la duración, la causa y el cambio que evita que se repita | Franco |
 
 Una caída de más de una hora de la base o de la web de reservas se avisa a los negocios afectados por email.

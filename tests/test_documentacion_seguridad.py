@@ -521,3 +521,38 @@ def test_las_amenazas_del_login_reflejan_los_controles_de_rutas_auth():
     assert "LimitadorIntentos(20, 900)" in rutas and "20 fallos en 15 minutos" in seccion
     assert "Riesgo residual aceptado" in seccion and "429" in seccion
     assert "puede recibir 429" in rutas  # el propio módulo declara el límite
+
+
+def test_la_documentacion_no_da_por_creada_una_regla_de_borde_que_deploy_no_confirma():
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    # deploy.md sigue sin verificar cuántas reglas admite el plan: si se confirma, hay que actualizar docs/seguridad.
+    assert "no está verificado cuántas reglas de rate limiting admite" in deploy
+    amenazas = _leer("modelo-amenazas.md")
+    fila = next(x for x in amenazas.splitlines() if x.startswith("| D | Inundar el webhook"))
+    assert "pendiente de confirmar" in fila and "Rate limiting en Cloudflare;" not in fila
+    limite = next(x for x in _leer("diagrama.md").splitlines() if x.startswith("| Internet a Cloudflare"))
+    assert "a confirmar" in limite and "reservas-api" in limite
+    assert "a confirmar" in next(
+        x for x in _leer("inventario-activos.md").splitlines() if x.startswith("| Cloudflare |")
+    )
+    assert "a confirmar" in _leer("runbook-incidentes.md").split("reforzar o crear la regla")[1][:300]
+    assert "Reglas de rate limiting del borde sin confirmar" in amenazas
+
+
+def test_los_topes_del_panel_que_declara_la_documentacion_son_los_que_tiene_el_codigo():
+    app = (RAIZ / "apps/dashboard-backend/dashboard_backend/app.py").read_text(encoding="utf-8")
+    topes = set(re.findall(r"app\.state\.(limite_\w+|limites_\w+)\s*=", app))
+    assert topes == {"limite_cuenta", "limite_cambio_email", "limite_confirmacion_email", "limites_invitacion"}, topes
+    fila = next(x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| D | Un negocio consume"))
+    for texto in ("invitaciones de staff", "cambio de email", "reautenticación", "no tiene tope por IP ni por negocio"):
+        assert texto in fila, texto
+    # ninguna ruta de datos del panel usa un limitador: si alguna lo hace, la fila de arriba ya no es cierta
+    for modulo in ("rutas_clientes.py", "rutas_turnos.py", "rutas_servicios.py", "rutas_profesionales.py"):
+        ruta = RAIZ / "apps/dashboard-backend/dashboard_backend" / modulo
+        if ruta.exists():
+            assert "LimitadorIntentos" not in ruta.read_text(encoding="utf-8"), modulo
+
+
+def test_lo_que_depende_de_la_configuracion_de_cuentas_figura_como_previsto():
+    assert "se **confirma el\n> día del deploy**" in _leer("inventario-activos.md")
+    assert "**previsto**: se confirma el día del deploy" in _leer("claves.md").replace("\n> ", " ")
