@@ -11,17 +11,17 @@ const DIAS_DE_REDIRECCION = 180;
  * el mensaje depende solo del código. Un código desconocido (o un fallo de red o un 500) usa el mensaje genérico.
  */
 const MENSAJES_DE_ERROR: Readonly<Record<string, string>> = {
-  slug_invalido: "El slug no es válido: usá solo minúsculas, números y guiones, entre 3 y 40 caracteres.",
-  slug_reservado: "Ese slug está reservado por la plataforma: elegí otro.",
-  slug_en_uso: "Ese slug ya lo usa otro negocio, o es el enlace anterior de otro negocio y todavía está vigente: elegí otro.",
-  slug_sin_cambio: "El negocio ya tiene ese slug: escribí uno distinto.",
-  cambio_slug_concurrente: "Otro cambio de slug se cruzó con este. Revisá el slug vigente en la ficha y volvé a intentar.",
-  purga_en_curso: "No se puede cambiar el slug: el negocio está en proceso de purga.",
-  transicion_invalida: "No se puede cambiar el slug en el estado actual del negocio.",
+  slug_invalido: "La dirección web no es válida: usá solo minúsculas, números y guiones, entre 3 y 40 caracteres.",
+  slug_reservado: "Esa dirección web está reservada por la plataforma: elegí otra.",
+  slug_en_uso: "Esa dirección web ya la usa otro negocio, o es la anterior de otro negocio y todavía está vigente: elegí otra.",
+  slug_sin_cambio: "El negocio ya tiene esa dirección web: escribí una distinta.",
+  cambio_slug_concurrente: "Otro cambio de dirección web se cruzó con este. Revisá la dirección vigente en la ficha y volvé a intentar.",
+  purga_en_curso: "No se puede cambiar la dirección web: el negocio está en proceso de purga.",
+  transicion_invalida: "No se puede cambiar la dirección web en el estado actual del negocio.",
   tenant_no_encontrado: "El negocio ya no existe.",
 };
 
-const MENSAJE_GENERICO = "No se pudo cambiar el slug. Probá de nuevo en unos minutos.";
+const MENSAJE_GENERICO = "No se pudo cambiar la dirección web. Probá de nuevo en unos minutos.";
 
 export function mensajeDeCambioSlug(e: unknown): string {
   return (e instanceof ErrorApi && MENSAJES_DE_ERROR[e.codigo]) || MENSAJE_GENERICO;
@@ -67,7 +67,7 @@ export function SeccionSlug({ tenantId, slugActual, alCambiar }: Props) {
     } catch (e) {
       setError(
         esAccionCancelada(e)
-          ? "Cancelaste la verificación: el slug no se cambió."
+          ? "Cancelaste la verificación: la dirección web no se cambió."
           : mensajeDeCambioSlug(e),
       );
     } finally {
@@ -82,13 +82,13 @@ export function SeccionSlug({ tenantId, slugActual, alCambiar }: Props) {
 
   return (
     <div className="panel">
-      <h2>Slug del negocio</h2>
+      <h2>Dirección web del negocio</h2>
       <p>
-        Es la dirección pública del negocio. Slug vigente: <code>{slugActual}</code>
+        Es la dirección pública del negocio. Dirección vigente: <code>{slugActual}</code>
       </p>
       <form onSubmit={pedirConfirmacion}>
         <label className="campo">
-          Slug nuevo
+          Dirección web nueva
           <input
             value={nuevo}
             onChange={(e) => setNuevo(e.target.value)}
@@ -98,18 +98,18 @@ export function SeccionSlug({ tenantId, slugActual, alCambiar }: Props) {
           <small>Minúsculas, números y guiones, de 3 a 40 caracteres.</small>
         </label>
         <button type="submit" disabled={confirmando || candidato === ""}>
-          Cambiar slug
+          Cambiar dirección web
         </button>
       </form>
       {confirmando && (
         <div role="alertdialog" aria-labelledby="titulo-slug" className="confirmacion">
-          <h3 id="titulo-slug">Confirmar el cambio de slug</h3>
+          <h3 id="titulo-slug">Confirmar el cambio de dirección web</h3>
           <p>
             La dirección pasa de <code>{slugActual}</code> a <code>{candidato}</code>.
           </p>
           <p>
-            El link viejo sigue funcionando: redirige al nuevo durante {DIAS_DE_REDIRECCION} días. Pasado ese plazo
-            queda libre y deja de redirigir, así que conviene actualizar los links y los códigos QR que ya se repartieron.
+            El enlace viejo sigue funcionando: redirige al nuevo durante {DIAS_DE_REDIRECCION} días. Pasado ese plazo
+            queda libre y deja de redirigir, así que conviene actualizar los enlaces y los códigos QR que ya se repartieron.
           </p>
           <div className="acciones">
             <button type="button" disabled={enviando} onClick={() => void confirmar()}>
@@ -124,7 +124,7 @@ export function SeccionSlug({ tenantId, slugActual, alCambiar }: Props) {
       )}
       {exito && (
         <p role="status">
-          Slug cambiado a <code>{exito.nuevo}</code>. El link anterior (<code>{exito.anterior}</code>) sigue
+          Dirección web cambiada a <code>{exito.nuevo}</code>. El enlace anterior (<code>{exito.anterior}</code>) sigue
           redirigiendo al nuevo durante {DIAS_DE_REDIRECCION} días.
         </p>
       )}

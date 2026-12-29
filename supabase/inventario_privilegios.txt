@@ -81,18 +81,20 @@ dashboard_service | tabla | public.tenant_user_permissions | DELETE,INSERT,SELEC
 dashboard_service | tabla | public.tenants | SELECT
 enviador | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
 enviador | esquema | public | USAGE
+enviador | funcion | public.calendar_reclamo_vigente(p_outbox_id uuid, p_reclamo integer) | EXECUTE
 enviador | funcion | public.cerrar_outbox_reclamado(p_id uuid, p_reclamo integer, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
 enviador | funcion | public.claim_notification_outbox(p_limit integer, p_lease_seconds integer, p_max_attempts integer) | EXECUTE
 enviador | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
 enviador | funcion | public.consultar_entregas_outbox(p_id uuid) | EXECUTE
 enviador | funcion | public.find_integration(p_integration_type text, p_professional_id uuid) | EXECUTE
 enviador | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
-enviador | funcion | public.guardar_evento_calendar(p_outbox_id uuid, p_evento_id text, p_evento_previo text) | EXECUTE
+enviador | funcion | public.guardar_evento_calendar(p_outbox_id uuid, p_reclamo integer, p_evento_id text, p_evento_previo text) | EXECUTE
 enviador | funcion | public.leer_turno_calendar(p_outbox_id uuid) | EXECUTE
 enviador | funcion | public.record_notification_attempt(p_end_customer_id uuid, p_channel text, p_template text, p_status text, p_retry_count integer, p_last_error text, p_notification_id uuid) | EXECUTE
 enviador | funcion | public.registrar_entrega_outbox(p_id uuid, p_clave text, p_estado text, p_error text) | EXECUTE
 enviador | funcion | public.registrar_entrega_reclamada(p_id uuid, p_reclamo integer, p_clave text, p_estado text, p_error text) | EXECUTE
-enviador | funcion | public.registrar_fallo_calendar(p_outbox_id uuid, p_motivo text, p_evento_id text, p_inferir_evento boolean) | EXECUTE
+enviador | funcion | public.registrar_fallo_calendar(p_outbox_id uuid, p_reclamo integer, p_motivo text, p_evento_id text, p_inferir_evento boolean) | EXECUTE
+enviador | funcion | public.registrar_sobrante_calendar(p_outbox_id uuid, p_evento_id text, p_motivo text) | EXECUTE
 enviador | funcion | public.resolve_outbox_delivery(p_outbox_id uuid) | EXECUTE
 platform_admin | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT
 platform_admin | esquema | public | USAGE

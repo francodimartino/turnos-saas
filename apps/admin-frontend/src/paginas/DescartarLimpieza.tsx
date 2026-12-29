@@ -49,7 +49,7 @@ export function DescartarLimpieza({ tenantId, eventId, alDescartar }: Props) {
   return (
     <form onSubmit={confirmar} className="confirmacion" aria-label={`Descartar limpieza ${eventId}`}>
       <p>
-        Vas a descartar la limpieza del evento {eventId}: el job dejará de reintentarla y el evento queda sin
+        Vas a descartar la limpieza del evento {eventId}: el proceso diario dejará de reintentarla y el evento queda sin
         anonimizar en Google Calendar.
       </p>
       <label>

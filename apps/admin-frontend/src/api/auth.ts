@@ -1,3 +1,4 @@
+import { mensajeDeError } from "../compartido/mensajesDeError";
 import { ErrorApi, solicitar, solicitarSinContenido } from "./cliente";
 import type { Esquemas } from "./tipos";
 
@@ -42,8 +43,7 @@ export function mensajeDeErrorLogin(e: unknown): string {
         ? "Demasiados intentos. Esperá un rato antes de volver a probar."
         : `Demasiados intentos. Probá de nuevo en ${textoEspera(e.reintentarEnSeg)}.`;
     default:
-      // El mensaje del backend ya distingue credenciales incorrectas de una cuenta que no es administradora.
-      return e.message;
+      return mensajeDeError(e, "No se pudo iniciar sesión");
   }
 }
 
