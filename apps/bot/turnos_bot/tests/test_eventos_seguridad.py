@@ -33,7 +33,7 @@ def _sin_datos(evento: dict) -> None:
 
 async def test_un_secret_incorrecto_emite_acceso_denegado_con_el_negocio(pool, datos_bot, capturados):
     cliente, _ = montar(pool)
-    r = await cliente.post(RUTA, json=update(), headers={CABECERA: "incorrecto"})
+    r = await cliente.post(RUTA, json=update(), headers={CABECERA: "i" * 64})
     assert r.status_code == 401
     [evento] = capturados.todos()
     assert evento["evento"] == "acceso_denegado" and evento["resultado"] == "denegado"
@@ -41,6 +41,17 @@ async def test_un_secret_incorrecto_emite_acceso_denegado_con_el_negocio(pool, d
     assert evento["tenant_id"] == str(pool.tenant_id) and evento["actor_id"] is None
     assert uuid.UUID(evento["request_id"])
     _sin_datos(evento)
+
+
+async def test_un_secret_con_forma_invalida_emite_acceso_denegado_sin_negocio_y_sin_tocar_la_base(
+    pool, datos_bot, capturados
+):
+    cliente, _ = montar(pool)
+    r = await cliente.post(RUTA, json=update(), headers={CABECERA: "incorrecto"})
+    assert r.status_code == 401
+    [evento] = capturados.todos()
+    assert evento["motivo"] == "secret_invalido" and evento["tenant_id"] is None
+    assert pool.eventos == []
 
 
 async def test_sin_la_cabecera_del_secret_tambien_emite_un_solo_evento(pool, datos_bot, capturados):
@@ -53,17 +64,17 @@ async def test_sin_la_cabecera_del_secret_tambien_emite_un_solo_evento(pool, dat
 async def test_una_credencial_de_integracion_invalida_emite_acceso_denegado_con_su_motivo(datos_bot, capturados):
     pool = PoolFalso(uuid.uuid4(), json.dumps({"bot_token": "x", "webhook_secret": "corto"}))
     cliente, _ = montar(pool)
-    r = await cliente.post(RUTA, json=update(), headers={CABECERA: "corto"})
+    r = await cliente.post(RUTA, json=update(), headers={CABECERA: "c" * 64})
     assert r.status_code == 401
     [evento] = capturados.todos()
     assert evento["motivo"] == "credencial_invalida" and evento["tenant_id"] == str(pool.tenant_id)
 
 
-async def test_una_clave_de_negocio_desconocida_emite_acceso_denegado_y_responde_200(datos_bot, capturados):
+async def test_una_clave_de_negocio_desconocida_emite_acceso_denegado_y_responde_401(datos_bot, capturados):
     pool = PoolFalso(None, None)
     cliente, telegram = montar(pool)
     r = await cliente.post(RUTA, json=update(), headers={CABECERA: datos_bot[1]})
-    assert r.status_code == 200 and telegram.llamadas == []
+    assert r.status_code == 401 and telegram.llamadas == []
     [evento] = capturados.todos()
     assert evento["motivo"] == "clave_desconocida" and evento["tenant_id"] is None
     assert "clave-no-secreta" not in json.dumps(evento)  # la clave del webhook nunca va en el evento
@@ -89,7 +100,9 @@ async def test_pedidos_rechazados_a_la_vez_emiten_cada_uno_su_evento_con_su_requ
     import asyncio
 
     cliente, _ = montar(pool)
-    respuestas = await asyncio.gather(*(cliente.post(RUTA, json=update(), headers={CABECERA: "x"}) for _ in range(20)))
+    respuestas = await asyncio.gather(
+        *(cliente.post(RUTA, json=update(), headers={CABECERA: "x" * 64}) for _ in range(20))
+    )
     assert {r.status_code for r in respuestas} == {401}
     assert len({e["request_id"] for e in capturados.todos()}) == 20
 

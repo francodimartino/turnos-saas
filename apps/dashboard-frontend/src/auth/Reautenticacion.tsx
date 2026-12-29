@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -10,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { verificarMfa } from "../api/auth";
-import { ErrorApi } from "../api/cliente";
+import { contarPerdidasDeSesion, ErrorApi } from "../api/cliente";
 import { mensajeDeError } from "../compartido/WidgetTurnstile";
 import { useSesion } from "./SesionContext";
 
@@ -52,8 +53,13 @@ interface Pedido {
 export function ProveedorReautenticacion({ children }: { children: ReactNode }) {
   const [abierto, setAbierto] = useState(false);
   const pedido = useRef<Pedido | null>(null);
+  const { estado } = useSesion();
+  const sesionPerdida = estado.estado === "anonima";
+  const sesionPerdidaRef = useRef(sesionPerdida);
 
   const pedirCodigo = useCallback((): Promise<void> => {
+    // Sin sesión activa no se abre el diálogo: taparía el ingreso y la acción ya no tiene sentido.
+    if (sesionPerdidaRef.current) return Promise.reject(new AccionCancelada());
     // Varias acciones que fallan a la vez comparten un único diálogo.
     if (pedido.current) return pedido.current.promesa;
     let resolver: () => void = () => undefined;
@@ -76,14 +82,26 @@ export function ProveedorReautenticacion({ children }: { children: ReactNode }) 
     else actual.rechazar(new AccionCancelada());
   }, []);
 
+  // Si la sesión deja de estar activa (cerrar sesión, refresh fallido) el pedido abierto se cancela: el fondo del
+  // diálogo taparía el ingreso. La ref permite saber el estado actual aunque la acción haya empezado antes.
+  // Tiene que ser un efecto de layout (corre dentro del mismo commit): con uno diferido, una verificación que
+  // respondía justo en ese hueco repetía la acción ya sin sesión, y el rechazo llegaba con el diálogo aún en pantalla.
+  useLayoutEffect(() => {
+    sesionPerdidaRef.current = sesionPerdida;
+    if (sesionPerdida && pedido.current) cerrar(false);
+  }, [sesionPerdida, cerrar]);
+
   const conReautenticacion = useCallback<ConReautenticacion>(
     async (accion) => {
+      const perdidasAlEmpezar = contarPerdidasDeSesion();
       try {
         return await accion();
       } catch (e) {
         if (!pideReautenticacion(e)) throw e;
       }
       await pedirCodigo();
+      // El refresh pudo fallar mientras se verificaba el código, antes de que la pantalla llegue a reflejarlo.
+      if (contarPerdidasDeSesion() !== perdidasAlEmpezar) throw new AccionCancelada();
       return await accion();
     },
     [pedirCodigo],
@@ -110,6 +128,7 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
   const [codigo, setCodigo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [vencida, setVencida] = useState(false);
   const enCurso = useRef(false);
   const caja = useRef<HTMLDivElement>(null);
   const campo = useRef<HTMLInputElement>(null);
@@ -138,7 +157,9 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
       setCodigo("");
       alVerificar();
     } catch (err) {
-      setError(mensajeDeError(err, "No se pudo verificar el código"));
+      // Solo `no_autenticado` es la sesión vencida (hay que volver a ingresar); cualquier otro error queda en el formulario.
+      if (err instanceof ErrorApi && err.estado === 401 && err.codigo === "no_autenticado") setVencida(true);
+      else setError(mensajeDeError(err, "No se pudo verificar el código"));
       setCodigo("");
       enCurso.current = false;
       setEnviando(false);
@@ -182,11 +203,12 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
         <p id="detalle-reautenticacion">
           Por seguridad, necesitamos confirmar que sos vos. Escribí el código de 6 dígitos de tu app autenticadora para continuar.
         </p>
-        {factorMfaId === null ? (
+        {factorMfaId === null || vencida ? (
           <>
             <p role="alert">
-              No tenemos el factor de verificación de esta sesión (se pierde al recargar la página). Cerrá sesión y volvé
-              a ingresar para poder hacer esta acción.
+              {vencida
+                ? "La sesión venció. Cerrá sesión y volvé a ingresar para poder hacer esta acción."
+                : "No tenemos el factor de verificación de esta sesión (se pierde al recargar la página). Cerrá sesión y volvé a ingresar para poder hacer esta acción."}
             </p>
             <div className="acciones">
               <button type="button" onClick={() => void salir()}>

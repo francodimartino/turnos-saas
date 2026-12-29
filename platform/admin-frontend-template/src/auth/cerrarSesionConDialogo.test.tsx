@@ -70,4 +70,35 @@ describe("cerrar sesión desde el diálogo de reautenticación", () => {
     await usuario.type(screen.getByLabelText("Email"), "a@b.com");
     expect(screen.getByLabelText("Email")).toHaveValue("a@b.com");
   });
+
+  it("la respuesta de verificar llega con el refresh ya fallido y sin pintar todavía: no repite la acción", async () => {
+    const usuario = await abrirDialogo("factor-1", { "GET /settings": [{ cuerpo: { [CLAVE]: 90 } }, { status: 401 }] });
+    let liberar: () => void = () => undefined;
+    let guardados = 0;
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", async (e: RequestInfo | URL, init?: RequestInit) => {
+      if (String(e).includes("/auth/mfa/verificar")) {
+        await new Promise<void>((r) => (liberar = r));
+        // El cuerpo se lee sin E/S: todo lo que sigue a `liberar` corre antes de la próxima tarea de React.
+        return { ok: true, status: 200, json: async () => ({ expira_en: 3600, siguiente_paso: "listo" }) } as Response;
+      }
+      if (String(e).includes("/auth/refrescar")) {
+        // `ok` se lee justo antes de dar la sesión por perdida: liberar acá deja la respuesta antes del pintado.
+        return {
+          get ok() {
+            liberar();
+            return false;
+          },
+        } as Response;
+      }
+      if (init?.method === "PUT") guardados += 1;
+      return base(e, init);
+    });
+    await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "123456");
+    await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
+    await solicitar("/settings").catch(() => undefined);
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(guardados).toBe(0);
+  });
 });

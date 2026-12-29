@@ -5,11 +5,10 @@ El SQL de la unión vive en la función `unir_end_customers` (probada con pgTAP 
 
 import uuid
 
-import httpx
 import pytest
 
 from dashboard_backend import clientes as c
-from dashboard_backend.tests.soporte import BASE, PoolFalso, http
+from dashboard_backend.tests.soporte import PoolFalso, http
 from dashboard_backend.tests.soporte_clientes import ErrorDeBase, app_clientes
 from dashboard_backend.tests.test_clientes_unitario import TENANT, _h
 
@@ -141,7 +140,7 @@ async def test_los_mensajes_de_error_no_llevan_datos_de_las_fichas():
 async def test_un_error_inesperado_de_la_base_no_se_disfraza_de_un_error_de_negocio():
     app, conn = _app()
     conn.union_error = ErrorDeBase("XX000")
-    r = await httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url=BASE).post(
+    r = await http(app, raise_app_exceptions=False).post(
         f"/clientes/{PRINCIPAL}/unir", json={"absorber_id": str(ABSORBIDA)}, headers=_h(escribe=True)
     )
     assert r.status_code == 500

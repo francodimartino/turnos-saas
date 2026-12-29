@@ -66,7 +66,7 @@ Acá no hay SDK ni claves de Supabase. Lo hacen cumplir una regla de ESLint (`no
 
 ## Sesión
 
-El backend entrega la sesión en cookies `HttpOnly`, `SameSite=Strict` (`adm_acceso`, `adm_refresco`); el JavaScript solo
+El backend entrega la sesión en cookies `HttpOnly`, `SameSite=Strict` (`__Host-adm_acceso`, `__Host-adm_refresco`); el JavaScript solo
 hace `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`) y nunca ve un token. Frontend y backend deben ser
 del mismo sitio, y el backend valida el `Origin` (CSRF). "Quién soy" sale de `GET /auth/sesion` (en memoria); si el
 access token venció se renueva con `POST /auth/refrescar` y se reintenta una vez.

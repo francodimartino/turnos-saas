@@ -20,7 +20,7 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 
 | Servicio (Render) | Tipo / plan | Arranque | Rol de Postgres | Variable de conexión |
 |---|---|---|---|---|
-| `turnos-bot` | web, Starter (siempre encendido) | `uvicorn turnos_bot.main:app` | `bot_service` | `BOT_DATABASE_URL` |
+| `turnos-bot` | web, Starter (siempre encendido) | `uvicorn turnos_bot.main:app --no-access-log` | `bot_service` | `BOT_DATABASE_URL` |
 | `turnos-dashboard-backend` | web, Starter (siempre encendido) | `uvicorn dashboard_backend.main:crear_app_desde_entorno --factory` | `dashboard_service` | `DASHBOARD_DATABASE_URL` |
 | `turnos-admin-backend` | web, Starter (siempre encendido) | `uvicorn admin_backend.main:crear_app_desde_entorno --factory` | `platform_admin` y `platform_admin_readonly` | `ADMIN_DATABASE_URL`, `ADMIN_READONLY_DATABASE_URL` |
 | `turnos-web-backend` | web, Starter (siempre encendido; público en `reservas-api.agendemos.ar`) | `uvicorn web_backend.main:crear_app_desde_entorno --factory --no-access-log` | `web_reservas` | `WEB_DATABASE_URL` |
@@ -30,7 +30,7 @@ panel de cada proveedor (o con `gh secret set` / la CLI, que piden el valor sin 
 
 Build de todos: `pip install -r requirements-build.lock && pip install -r requirements.lock && pip install --no-deps --no-build-isolation .` (primero el backend de build, `setuptools`, fijado con hash en `requirements-build.lock`; después las dependencias exactas del lock; al final los paquetes locales sin resolver nada de nuevo: `--no-build-isolation` evita que pip baje de PyPI, sin hash, un `setuptools` suelto para un entorno de build aparte). Los web
 services exponen `GET /health` (200 solo si hay conexión a la base; el bot además comprueba que el rol sea
-`bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. La respuesta trae `estado` y `commit`: el SHA del deploy, que sale de
+`bot_service`, y el enviador que sea `enviador`) y Render lo usa como health check. El resultado del chequeo de la base se reutiliza 5 segundos y solo un sondeo real corre a la vez, así que un flood anónimo de `GET /health` cuesta una consulta cada 5 s y no agota el pool. La respuesta trae `estado` y `commit`: el SHA del deploy, que sale de
 `RENDER_GIT_COMMIT` (la inyecta Render; `desconocido` si falta o no es un SHA) y sirve para comprobar qué versión corre. Región `virginia` (EE.UU. este): Render no tiene São Paulo. El proyecto de Supabase de producción se crea en la
 región EE.UU. este (North Virginia, `us-east-1`), la misma zona que Render, para que la latencia hacia la base sea mínima.
 
@@ -123,13 +123,14 @@ Render.
 
 ### Origen exclusivo de Cloudflare
 
-Los tres backends públicos (`turnos-web-backend`, `turnos-dashboard-backend`, `turnos-admin-backend`) solo atienden
+Los cuatro servicios públicos con dominio propio (`turnos-web-backend`, `turnos-dashboard-backend`,
+`turnos-admin-backend` y `turnos-bot`) solo atienden
 pedidos que traen una cabecera secreta que agrega Cloudflare; el resto recibe 403 sin información. Así nadie puede
 llegar directo a `*.onrender.com` ni falsificar `CF-Connecting-IP` para esquivar los topes por IP: esa cabecera de IP
 solo se confía en pedidos que pasaron la verificación.
 
-Variables (las dos son `sync: false` en el Blueprint y van en los tres servicios, con el mismo valor en cada uno o uno
-distinto por servicio si se crean tres reglas):
+Variables (las dos son `sync: false` en el Blueprint y van en los cuatro servicios, con el mismo valor en cada uno o uno
+distinto por servicio si se crean varias reglas):
 
 | Variable | Valor |
 |---|---|
@@ -141,10 +142,25 @@ repetida se rechaza y el secreto no se registra en logs ni en Sentry (la cabecer
 `GET /health` y `HEAD /health` quedan exentos porque Render los consulta directo, sin pasar por Cloudflare.
 
 Regla en Cloudflare (Rules > Transform Rules > Modify Request Header, "Set static"): para los hostnames `api.`,
-`admin-api.` y `reservas-api.`, poner la cabecera `ORIGEN_CABECERA_NOMBRE` con el valor `ORIGEN_CABECERA_SECRETO`.
+`admin-api.`, `reservas-api.` y `bot.`, poner la cabecera `ORIGEN_CABECERA_NOMBRE` con el valor `ORIGEN_CABECERA_SECRETO`.
 Orden de despliegue: primero crear la regla en Cloudflare (inofensiva sin el backend nuevo), después cargar las variables
 en Render; con las variables cargadas y sin regla, todo pedido da 403. Para rotar el secreto, cambiar la regla y las
 variables juntas: hay una ventana corta con 403.
+
+Regla de WAF para el bot (Security > WAF > Custom rules): el webhook solo lo llama Telegram, así que en `bot.` se
+bloquea todo pedido que no sea `POST` a `/api/bot/telegram/*` desde las redes que Telegram publica para los webhooks,
+`149.154.160.0/20` y `91.108.4.0/22`. **`GET` y `HEAD` a `/health` quedan exceptuados** para que los chequeos de la
+puesta en marcha (paso 12) y el monitor de UptimeRobot (paso 15) lleguen a `https://bot.<dominio>/health`. En la
+expresión de la regla (acción Block):
+`(http.host eq "bot.<dominio>" and not (http.request.method in {"GET" "HEAD"} and http.request.uri.path eq "/health") and not (http.request.method eq "POST" and starts_with(http.request.uri.path, "/api/bot/telegram/") and (ip.src in {149.154.160.0/20 91.108.4.0/22})))`.
+Así un pedido de cualquier otra IP ni llega al servicio, y el filtro del bot (que descarta en memoria lo que no trae el
+secreto del webhook con forma válida y limita las consultas a la base de lo que sí pasa) queda como segunda barrera.
+Antes de activarla, confirmar las redes vigentes en la documentación de Telegram (Bot API, "Webhooks"). Lo que llega
+directo a `bot.onrender.com` recibe 403 por la cabecera de origen, igual que en los otros tres servicios.
+
+El bot responde 401 (con el mismo cuerpo) tanto a un `webhook_key` que no existe como a un secreto ausente o incorrecto, y
+también cuando una ráfaga de claves nuevas agota su presupuesto de consultas (siempre 401, sin `Retry-After`, para que
+no se distinga una clave válida de una inexistente); Telegram reintenta cualquier respuesta que no sea 2xx.
 
 Local: `scripts/local.py` escribe `ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO=1`, que desactiva la verificación; con `RENDER`
 definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arranque. Nunca se carga en Render.
@@ -155,6 +171,7 @@ definido o `CALENDAR_OAUTH_ENTORNO=produccion` esa variable hace fallar el arran
 |---|---|---|---|
 | `BOT_DATABASE_URL` | Conexión como `bot_service` (el bot se niega a arrancar con otro rol) | Pooler, rol `bot_service` | Sí |
 | `BOT_CLAVE_HMAC` | Clave (al menos 32 caracteres) con la que se seudonimizan el actor y la IP de los eventos de seguridad: nunca salen en claro. **Obligatoria**: sin ella el servicio no arranca en Render. Generada al azar: `python -c "import secrets; print(secrets.token_hex(32))"`, **distinta en cada servicio**. Cargarla **antes del deploy**. Si se cambia, los seudónimos de antes y de después dejan de poder compararse; nada más se rompe | Generada al azar, en el gestor de contraseñas | Sí |
+| `ORIGEN_CABECERA_NOMBRE`, `ORIGEN_CABECERA_SECRETO` | Cabecera secreta que agrega Cloudflare a cada pedido; sin ella el bot responde 403 (salvo `GET /health`) y sin las dos no arranca. Ver "Origen exclusivo de Cloudflare" | Generada al azar, en el gestor de contraseñas | Sí |
 | `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 
 El token del bot de Telegram y el `webhook_secret` de cada tenant **no son variables de entorno**: viven cifrados en
@@ -455,7 +472,7 @@ comparar con este cuadro.
 | Dashboard | 12 horas sin uso | 7 días desde el ingreso |
 | Admin | 30 minutos sin uso | 8 horas desde el ingreso |
 
-El dashboard y el admin guardan en la cookie `dash_actividad` / `adm_actividad` cuándo empezó la sesión y cuándo se usó por
+El dashboard y el admin guardan en la cookie `__Host-dash_actividad` / `__Host-adm_actividad` cuándo empezó la sesión y cuándo se usó por
 última vez, firmada con HMAC-SHA256 con la clave `SESION_ACTIVIDAD_CLAVE` de cada servicio (más el nombre de la cookie, así que
 la de un servicio no vale en el otro). **Paso previo al deploy:** generar una clave al azar de al menos 32 caracteres por
 servicio (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), distinta en dashboard y admin, y cargarla en
@@ -463,11 +480,27 @@ el panel de Render antes de desplegar: en producción el servicio no arranca sin
 ese servicio (vuelven a ingresar) e invalida las cookies `dash_dispositivo` / `adm_dispositivo` (dispositivo conocido, 90 días, firmadas con la misma clave): quien entra después pierde su carril en la fila del login hasta volver a entrar con la contraseña. Una sesión vencida recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase. El access
 token (hasta 1 hora, `jwt_expiry`) sigue siendo válido para quien lo mande como `Authorization` sin pasar por la cookie.
 
-**Al desplegar:** las sesiones del dashboard y del admin abiertas antes no tienen esa cookie. No se cortan: siguen
-valiendo y su reloj arranca con el primer pedido después del deploy (la inactividad y el máximo se cuentan desde ahí, así
-que una sesión vieja puede durar hasta el máximo completo después del deploy). Para forzar que todas vuelvan a ingresar
-hay que cerrarlas en Supabase Auth. Las sesiones de la web de reservas no se tocan: ya tenían estas duraciones desde la
-migración `20260103004890`. Una cookie de actividad ilegible, con la firma inválida o firmada con otra clave sí corta la sesión (401 `no_autenticado`).
+**Nombres de las cookies:** todas las de sesión (`__Host-dash_*`, `__Host-adm_*` y `__Host-web_sesion_*`) llevan el prefijo
+`__Host-`: el navegador solo las acepta con `Secure`, `Path=/` y sin `Domain`, así que cada backend las fija en su propio
+host (`api.<dominio>`, `admin-api.<dominio>`, `reservas-api.<dominio>`) y ningún otro subdominio de `<dominio>` puede
+plantarlas ni pisarlas. Por eso la cookie de refresco ya no está limitada a `/auth` (el prefijo exige `Path=/`). Con
+`COOKIE_SECURE=false` (solo desarrollo local sobre http) los nombres van sin prefijo.
+
+**La cookie de actividad es obligatoria y va ligada a la sesión:** además de la firma con `SESION_ACTIVIDAD_CLAVE`, lo
+firmado incluye el `session_id` que Supabase pone en el access token (el mismo durante toda la vida de la sesión, aunque
+el token se renueve). Una sesión del dashboard o del admin sin la cookie (ausente, ilegible, con la firma inválida,
+firmada con otra clave o **firmada para otra sesión**, aunque sea de la misma cuenta) no vale: recibe 401
+`no_autenticado`, se le borran las cookies y se cierra en Supabase. Lo mismo vale para `/auth/refrescar` (compara la
+cookie con la sesión que Supabase acaba de renovar, y si no coincide la cierra) y para `/auth/mfa/verificar`, también con
+`Authorization` explícito. Por eso quitar la cookie, reenviar una vencida o acompañar un refresh token robado con la
+cookie de otro login no reinicia los límites de arriba. Si Supabase emitiera un token sin `session_id`, la sesión no se
+abre (502). Las sesiones de la web de reservas ya tenían estas duraciones desde la migración `20260103004890`.
+
+**Límite de vida de la sesión en Supabase Auth (defensa en profundidad):** configurar en Authentication > Sessions
+(depende del plan, hoy Pro o superior) un máximo de vida de la sesión (*time-box*) de **7 días** y un tiempo de
+inactividad de **12 horas**, que son los topes del dashboard (el admin, más estricto, lo corta la propia app a los 30
+minutos y las 8 horas). Así un refresh token robado también vence del lado de Supabase aunque no pase por la app. Si el
+plan no lo ofrece, queda como riesgo aceptado hasta subir de plan; el control de la app sigue rigiendo.
 
 Después de configurarlo: invitar a una cuenta de prueba que no sea del equipo de Supabase y comprobar que llega el correo,
 que el enlace abre `/invitacion` en el dashboard y que se puede elegir contraseña y enrolar el MFA.
@@ -522,7 +555,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] La regla de rate limiting de `reservas-api.` está creada (ver "Rate limiting sobre los endpoints públicos") y
   superar el umbral devuelve 429.
 - [ ] El acceso directo a `*.onrender.com` está bloqueado: Cloudflare agrega un header con un valor secreto (Transform
-  Rules, ver "Origen exclusivo de Cloudflare") y el servicio rechaza con 403 lo que llega sin él. Verificar que
+  Rules, ver "Origen exclusivo de Cloudflare") y el servicio rechaza con 403 lo que llega sin él. Con el webhook ya
+  registrado, `curl -si -X POST https://bot.<dominio>/api/bot/telegram/x` desde una IP que no es de Telegram da 403 (regla de WAF). Verificar que
   `curl -si https://<servicio>.onrender.com/<cualquier ruta salvo /health>` devuelve 403 (`/health` queda exento: Render lo consulta
   directo) en los servicios que pasan por Cloudflare (`api.`, `admin-api.`, `reservas-api.` y `bot.`). **Excepción
   explícita: `turnos-enviador`.** No tiene dominio propio ni pasa por Cloudflare, no usa la IP del cliente para nada, y

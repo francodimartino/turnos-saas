@@ -116,7 +116,7 @@ def entorno():
 
 
 def _h(**kw):
-    return {"Origin": ORIGEN, "Cookie": f"dash_acceso={token(user_id=USUARIO, tenant_id=TENANT, **kw)}"}
+    return {"Origin": ORIGEN, "Cookie": f"__Host-dash_acceso={token(user_id=USUARIO, tenant_id=TENANT, **kw)}"}
 
 
 async def _pedir(app, metodo, ruta, cuerpo=None, headers=None):

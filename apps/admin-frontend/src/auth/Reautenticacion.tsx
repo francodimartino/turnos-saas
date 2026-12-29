@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { mensajeDeErrorLogin, verificarMfa } from "../api/auth";
-import { ErrorApi } from "../api/cliente";
+import { contarPerdidasDeSesion, ErrorApi } from "../api/cliente";
 import { useSesion } from "./SesionContext";
 
 /** Código con el que el backend exige un TOTP reciente antes de una acción crítica (403). */
@@ -92,12 +92,15 @@ export function ProveedorReautenticacion({ children }: { children: ReactNode }) 
 
   const conReautenticacion = useCallback<ConReautenticacion>(
     async (accion) => {
+      const perdidasAlEmpezar = contarPerdidasDeSesion();
       try {
         return await accion();
       } catch (e) {
         if (!pideReautenticacion(e)) throw e;
       }
       await pedirCodigo();
+      // El refresh pudo fallar mientras se verificaba el código, antes de que la pantalla llegue a reflejarlo.
+      if (contarPerdidasDeSesion() !== perdidasAlEmpezar) throw new AccionCancelada();
       return await accion();
     },
     [pedirCodigo],

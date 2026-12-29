@@ -167,8 +167,8 @@ class ClavesConocidas:
     """Claves que ya probaron algo difícil de falsificar (un login con la contraseña correcta), durante `vida_seg`.
 
     Sirve de carril aparte para el dueño de una cuenta: quien ya entró desde una clave (email e IP) no hace fila detrás
-    de una fuerza bruta distribuida. Cada clave guarda una `huella` de la credencial con la que entró y `contiene` solo
-    permite saber si el pedido trae esa misma huella (`contiene`). Solo `agregar`
+    de una fuerza bruta distribuida. Cada clave guarda la `huella` de la credencial con la que entró (`huella_de`): el
+    llamador la compara con la del pedido y, además, gasta un contador de fallos propio del carril. Solo se `agrega`
     tras una credencial verificada: un atacante no puede meter claves. Tiene tope de claves; al llenarse sale la más
     vieja. El estado vive en el proceso (se pierde al reiniciar).
     """
@@ -199,9 +199,6 @@ class ClavesConocidas:
             del self._vence[clave]
             return None
         return entrada[1]
-
-    def contiene(self, clave: str, huella: str = "") -> bool:
-        return self.huella_de(clave) == huella
 
 
 class RitmoPorClave:

@@ -6,6 +6,7 @@ from urllib.parse import unquote, urlsplit
 
 from platform_notifications import base_url_api
 from turnos_config import ConfigInvalida, clave_de_eventos, exigir_tls_en_dsn
+from turnos_seguridad_http import ConfigOrigen
 
 ROL_BOT = "bot_service"
 VARIABLE_DSN = "BOT_DATABASE_URL"
@@ -61,6 +62,11 @@ def clave_eventos_desde_entorno(entorno: Mapping[str, str] | None = None) -> str
         return clave_de_eventos(entorno, VARIABLE_CLAVE_EVENTOS)
     except ConfigInvalida as error:
         raise ConfiguracionInvalida(str(error)) from None
+
+
+def origen_desde_entorno(entorno: Mapping[str, str] | None = None) -> ConfigOrigen:
+    """Cabecera de origen exclusivo de Cloudflare (`ORIGEN_CABECERA_NOMBRE` y `ORIGEN_CABECERA_SECRETO`)."""
+    return ConfigOrigen.desde_entorno(os.environ if entorno is None else entorno)
 
 
 def base_url_telegram_desde_entorno(entorno: Mapping[str, str] | None = None) -> str:

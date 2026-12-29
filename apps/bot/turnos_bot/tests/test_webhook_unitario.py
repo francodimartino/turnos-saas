@@ -43,14 +43,14 @@ async def test_orden_exacto_de_cada_request(pool, datos_bot):
     r = await enviar(cliente, datos_bot, update())
     assert r.status_code == 200
     esperado = [
-        "resolver_tenant", "begin", "contexto_tenant", "leer_secret_webhook", "leer_secret", "dedup",
+        "resolver_tenant", "begin", "contexto_tenant", "leer_secret_webhook", "estado_tenant", "leer_secret", "dedup",
         "sesion_descartar_o_borrar", "sesion_leer", "commit", "http",
     ]  # fmt: skip
     assert pool.eventos == esperado
     assert pool.contexto == str(pool.tenant_id)
 
 
-async def test_tenant_desconocido_o_no_activo_responde_200_sin_procesar(datos_bot):
+async def test_tenant_desconocido_o_no_activo_responde_401_sin_procesar(datos_bot):
     pool = PoolFalso(None, None)
     llamados = []
 
@@ -60,12 +60,12 @@ async def test_tenant_desconocido_o_no_activo_responde_200_sin_procesar(datos_bo
 
     cliente, telegram = montar(pool, [handler])
     r = await enviar(cliente, datos_bot, update())
-    assert r.status_code == 200
+    assert r.status_code == 401
     assert pool.eventos == ["resolver_tenant"]  # ni transacción ni contexto ni escritura
     assert llamados == [] and telegram.llamadas == []
 
 
-@pytest.mark.parametrize("secret", ["incorrecto", ""])
+@pytest.mark.parametrize("secret", ["i" * 64, "A" * 200])
 async def test_secret_erroneo_da_401_con_rollback_y_sin_marca(pool, datos_bot, secret):
     llamados = []
 
@@ -262,7 +262,7 @@ async def test_documentacion_apagada(pool, datos_bot, ruta):
 # Datos fijos y sin colisiones posibles con los dígitos buscados (un uuid4 o un token aleatorio pueden contener
 # cualquier secuencia, y el filtro de teléfonos puede tapar un uuid con grupos de solo dígitos).
 TENANT_FIJO = uuid.UUID("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
-DATOS_BOT_FIJOS = ("111:token-de-prueba-abcdef", "secreto-de-webhook-abcdef")
+DATOS_BOT_FIJOS = ("111:token-de-prueba-abcdef", "secreto-de-webhook-abcdef-" + "abcdef" * 7)
 
 
 # Repetido 200 veces: antes fallaba de forma intermitente según el uuid aleatorio del tenant.

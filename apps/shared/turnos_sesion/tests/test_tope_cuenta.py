@@ -340,31 +340,24 @@ async def test_una_cookie_de_dispositivo_vigente_si_da_carril():
     assert [r.status_code for r in estados] == [200] * 5
 
 
-async def test_tras_cambiar_la_contrasena_la_cookie_y_el_carril_por_ip_anteriores_solo_aguantan_un_fallo():
+async def test_tras_cambiar_la_contrasena_la_cookie_anterior_no_da_carril_pero_el_dueno_entra_por_la_fila():
     ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
     app, cliente = _app(por_email=5, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
     nueva = "la-nueva-del-dueno-456"
     cookie_vieja = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj(), DUENO)  # emitida antes del cambio
-    app.state.auth.claves_conocidas.agregar(
-        f"{CRED['email']}|203.0.113.7", app.state.auth.cookies.huella_credencial(CRED["email"], DUENO)
-    )
     async with _http(app) as c:
         for i in range(2):
             await _login(c, f"198.51.100.{i + 1}")
-        # El dueño con la contraseña nueva entra aunque la cookie sea la vieja (la fila ya está llena).
         cliente.contrasena_correcta = True
-        entra = await _login(c, "203.0.113.200", clave=nueva, cookie=cookie_vieja)
+        entra = await _login(c, "203.0.113.200", clave=nueva, cookie=cookie_vieja)  # hace fila: la fila tiene lugar
         cliente.contrasena_correcta = False
         cliente.intentos_login = 0
-        # Con la contraseña vieja (ya cambiada) o con una equivocada: un fallo en el carril y después la fila (6).
         con_cookie = await asyncio.gather(
-            *(_login(c, f"192.0.2.{i + 1}", clave=DUENO + "x", cookie=cookie_vieja) for i in range(50))
+            *(_login(c, f"192.0.2.{i + 1}", clave=MALA, cookie=cookie_vieja) for i in range(50))
         )
-        cliente.intentos_login = 0
-        con_ip = await asyncio.gather(*(_login(c, "203.0.113.7", clave=DUENO + "x") for _ in range(50)))
-    assert [r.status_code for r in con_cookie].count(401) == 7  # 1 del carril + 6 de la fila
-    assert [r.status_code for r in con_ip].count(401) <= 5
     assert entra.status_code == 200
+    # Sin carril: solo caben los turnos que quedan en la fila (6 menos el del dueño).
+    assert [r.status_code for r in con_cookie].count(401) == 5
 
 
 async def test_una_cookie_valida_con_una_contrasena_equivocada_no_da_carril():
@@ -376,27 +369,57 @@ async def test_una_cookie_valida_con_una_contrasena_equivocada_no_da_carril():
             await _login(c, f"198.51.100.{i + 1}")
         cliente.intentos_login = 0
         estados = await asyncio.gather(*(_login(c, f"192.0.2.{i + 1}", cookie=cookie) for i in range(50)))
-    assert [r.status_code for r in estados].count(401) == 7  # el carril aguanta un fallo; no hay carril ilimitado
+    assert [r.status_code for r in estados].count(401) == 6  # solo los turnos de la fila
 
 
-async def test_con_la_cookie_y_la_fila_llena_el_carril_se_agota_aunque_se_mezcle_la_contrasena_correcta():
+async def test_agotado_el_tope_del_carril_la_correcta_con_la_misma_cookie_recibe_429_con_la_fila_llena():
     ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
-    app, cliente = _app(por_email=5, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    app, cliente = _app(por_email=50, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
     cookie = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj(), DUENO)
     async with _http(app) as c:
         for i in range(2):
             await _login(c, f"198.51.100.{i + 1}")
+        # Con el carril entero, la correcta entra aunque la fila esté llena de incorrectas.
+        antes = await _login(c, "192.0.2.250", clave=DUENO, cookie=cookie)
+        # Un atacante con la cookie prueba contraseñas desde muchas IPs: gastan el tope del carril (5) y la fila (6).
+        for i in range(30):
+            await _login(c, f"192.0.2.{i + 1}", cookie=cookie)
         cliente.intentos_login = 0
-        # 60 pedidos desde 60 IPs, con la contraseña correcta mezclada entre las incorrectas.
-        pedidos = [
-            _login(c, f"192.0.2.{i + 1}", clave=DUENO if i % 10 == 5 else MALA, cookie=cookie) for i in range(60)
-        ]
-        estados = await asyncio.gather(*pedidos)
-        incorrectas = [r.status_code for i, r in enumerate(estados) if i % 10 != 5]
-    # Las incorrectas gastan el tope del carril (1) y la fila (6): el resto recibe 429 sin llegar a validarse.
-    assert incorrectas.count(401) <= 7
-    assert incorrectas.count(429) >= len(incorrectas) - 7
-    assert cliente.intentos_login <= 7 + 6  # incorrectas admitidas más las correctas que cupieron
+        despues = await _login(c, "192.0.2.251", clave=DUENO, cookie=cookie)
+    assert antes.status_code == 200
+    assert despues.status_code == 429 and cliente.intentos_login == 0  # sin carril, y la fila está llena
+
+
+async def test_agotado_el_tope_de_la_clave_conocida_la_correcta_desde_esa_ip_recibe_429_con_la_fila_llena():
+    ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
+    app, cliente = _app(por_email=50, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    huella = app.state.auth.cookies.huella_credencial(CRED["email"], DUENO)
+    app.state.auth.claves_conocidas.agregar(f"{CRED['email']}|203.0.113.7", huella)
+    async with _http(app) as c:
+        for i in range(2):
+            await _login(c, f"198.51.100.{i + 1}")
+        for _ in range(30):  # alguien que comparte la IP del dueño prueba contraseñas
+            await _login(c, "203.0.113.7")
+        cliente.intentos_login = 0
+        despues = await _login(c, "203.0.113.7", clave=DUENO)
+    assert despues.status_code == 429 and cliente.intentos_login == 0
+
+
+async def test_un_rechazo_por_el_tope_de_email_e_ip_no_gasta_el_carril_del_dueno():
+    ritmo = RitmoPorClave(0.05, 0.25, reloj=lambda: 0.0)
+    app, cliente = _app(por_email=2, distribuido=2, ritmo=ritmo, header="cf-connecting-ip")
+    cookie = _cookie_de(app, CRED["email"], app.state.auth.cookies.reloj(), DUENO)
+    async with _http(app) as c:
+        for _ in range(2):  # llenan el umbral distribuido y, desde una IP, el tope por (email, IP)
+            await _login(c, "198.51.100.1")
+        for _ in range(10):  # el dueño reintenta la correcta desde esa IP bloqueada: 429 sin gastar el carril
+            r = await _login(c, "198.51.100.1", clave=DUENO, cookie=cookie)
+            assert r.status_code == 429
+        for i in range(10):
+            await _login(c, f"192.0.2.{i + 1}")  # llenan la fila
+        cliente.intentos_login = 0
+        desde_otra = await _login(c, "203.0.113.9", clave=DUENO, cookie=cookie)
+    assert desde_otra.status_code == 200
 
 
 async def test_el_rechazo_de_la_fila_gasta_el_tope_por_email_e_ip_del_dueno():
