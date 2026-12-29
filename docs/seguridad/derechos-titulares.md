@@ -26,7 +26,7 @@ la persona puede reclamar ante la AAIP, por lo que **el plazo interno es la mita
 
 | Quién pide | Dónde | Cómo se resuelve |
 |---|---|---|
-| Cliente final por la web | "Mis datos" en la página del negocio | **Autoservicio e inmediato.** Pide un código por email, lo ingresa, y ve o borra sus datos. Ver o borrar exige un código de los últimos 10 minutos |
+| Cliente final por la web | "Mis datos" en la página del negocio | **Autoservicio e inmediato.** Pide un código por email, lo ingresa, y ve o borra sus datos. Ver o borrar exige un código de los últimos 10 minutos. **No es un acceso completo por sí solo**: muestra nombre, teléfono, email y la aceptación de la política, pero no los datos adicionales (`extra_data`) ni el historial de turnos; para un pedido de acceso completo se sigue el procedimiento por email de abajo |
 | Cliente final por Telegram | Comandos "mis datos" y "borrar mis datos" del bot | **Autoservicio e inmediato** |
 | Cualquier persona, por email | `seguridad@agendemos.ar` | Se atiende manualmente según los pasos de abajo |
 | Cliente de un negocio, por el negocio | El negocio | El negocio puede rectificar la ficha desde su panel; si pide supresión, el negocio usa la anonimización de la ficha |
@@ -42,7 +42,7 @@ la persona puede reclamar ante la AAIP, por lo que **el plazo interno es la mita
 3. **Ubicar los datos.** Buscar la ficha por el email verificado, en todos los negocios donde haya una. Consultar
    [`mapa-datos.md`](mapa-datos.md) para no olvidar los sistemas externos.
 4. **Atender según el derecho:**
-   - **Acceso:** exportar lo que figura de la persona (fichas, canales, turnos, aceptación de la política) y enviarlo
+   - **Acceso:** exportar lo que figura de la persona (fichas, canales, turnos, aceptación de la política y los datos adicionales `extra_data`, que la web de "Mis datos" no muestra pero el bot sí) y enviarlo
      por el canal verificado. No se incluyen datos de otras personas ni notas internas del negocio sobre terceros.
    - **Rectificación o actualización:** corregir el dato en la ficha. Si el dato lo cargó el negocio, se le avisa del
      cambio.

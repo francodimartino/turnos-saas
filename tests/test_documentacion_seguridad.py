@@ -542,17 +542,52 @@ def test_la_documentacion_no_da_por_creada_una_regla_de_borde_que_deploy_no_conf
 def test_los_topes_del_panel_que_declara_la_documentacion_son_los_que_tiene_el_codigo():
     app = (RAIZ / "apps/dashboard-backend/dashboard_backend/app.py").read_text(encoding="utf-8")
     topes = set(re.findall(r"app\.state\.(limite_\w+|limites_\w+)\s*=", app))
-    assert topes == {"limite_cuenta", "limite_cambio_email", "limite_confirmacion_email", "limites_invitacion"}, topes
+    assert topes == {
+        "limite_cuenta",
+        "limite_cambio_email",
+        "limite_confirmacion_email",
+        "limite_recuperacion",
+        "limites_invitacion",
+    }, topes
     fila = next(x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| D | Un negocio consume"))
     for texto in ("invitaciones de staff", "cambio de email", "reautenticación", "no tiene tope por IP ni por negocio"):
         assert texto in fila, texto
-    # ninguna ruta de datos del panel usa un limitador: si alguna lo hace, la fila de arriba ya no es cierta
-    for modulo in ("rutas_clientes.py", "rutas_turnos.py", "rutas_servicios.py", "rutas_profesionales.py"):
-        ruta = RAIZ / "apps/dashboard-backend/dashboard_backend" / modulo
-        if ruta.exists():
-            assert "LimitadorIntentos" not in ruta.read_text(encoding="utf-8"), modulo
+    # ninguna ruta de datos del panel usa un limitador, salvo estas (declaradas en la fila de arriba)
+    con_tope = {"rutas_auth.py", "rutas_cuenta.py", "rutas_staff.py", "rutas_recuperacion.py"}
+    rutas = sorted((RAIZ / "apps/dashboard-backend/dashboard_backend").glob("rutas_*.py"))
+    assert len(rutas) >= 10, rutas
+    patron = re.compile(r"LimitadorIntentos|\.intentar\(|limites?_invitacion|limitar_ip|state\.limite_")
+    usan = {r.name for r in rutas if patron.search(r.read_text(encoding="utf-8"))}
+    assert usan == con_tope, {
+        "con tope no declarado": sorted(usan - con_tope),
+        "declarado sin tope": sorted(con_tope - usan),
+    }
 
 
 def test_lo_que_depende_de_la_configuracion_de_cuentas_figura_como_previsto():
     assert "se **confirma el\n> día del deploy**" in _leer("inventario-activos.md")
     assert "**previsto**: se confirma el día del deploy" in _leer("claves.md").replace("\n> ", " ")
+
+
+def test_el_mapa_no_dice_que_la_web_muestra_extra_data():
+    consultas = (RAIZ / "apps/web-backend/web_backend/consultas_datos.py").read_text(encoding="utf-8")
+    sql = consultas[consultas.index("SQL_DATOS_PROPIOS") :].split('"""')[1]
+    assert "extra_data" not in sql  # la web no lo lee
+    fila = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Campos libres de la ficha"))
+    assert "no lo muestra" in fila and "lo muestra a la persona" not in fila
+    assert "no es un acceso completo por sí solo" in _leer("derechos-titulares.md").lower()
+
+
+def test_la_retencion_de_sesiones_web_y_avisos_coincide_con_las_migraciones():
+    migraciones = {r.name: r.read_text(encoding="utf-8") for r in (RAIZ / "supabase/migrations").glob("*.sql")}
+    # hoy ninguna migración poda sesiones_web por vencimiento: si una lo hace, hay que actualizar la fila del mapa
+    for nombre, sql in migraciones.items():
+        for m in re.finditer(r"delete\s+from\s+public\.sesiones_web[^;]*;", sql, re.I | re.S):
+            assert not re.search(r"expira_at|ultimo_uso_at|interval", m.group(0)), nombre
+    fila = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Sesión de la web"))
+    assert "hoy no se podan" in fila and "chico-20261229-poda-sesiones-web" in fila and "no es la retención" in fila
+    outbox = migraciones["20260103002800_notification_outbox.sql"]
+    prune = outbox[outbox.index("create function public.prune_notification_outbox") :]
+    assert "o.status <> 'pending'" in prune and "o.processed_at < now()" in prune and "default 30" in prune
+    fila = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Avisos pendientes y enviados"))
+    assert "no pendientes" in fila and "processed_at" in fila and "Las pendientes no tienen plazo" in fila
