@@ -39,7 +39,7 @@ insert into excepciones values
   ('begin_tenant_purge', 'purga', 'Pasa un negocio a purging sin contexto de negocio: el job no entra a ninguno.'),
   ('purge_tenant_data', 'purga', 'Anonimiza y borra los datos de un negocio entero, con el negocio como parámetro y sin contexto.'),
   ('mark_tenant_purged', 'purga', 'Cierra la purga de un negocio (estado y cuentas) sin contexto.'),
-  ('unlink_platform_admin_accounts', 'purga', 'Desvincula cuentas de plataforma de los negocios purgados: cruza negocios.'),
+  ('unlink_platform_admin_accounts', 'purga', 'Desvincula del negocio en purga las cuentas de plataforma y las que están en otros negocios: los lee todos.'),
   ('borrar_claves_reserva_web_de_tenant_purgado', 'purga', 'Disparador al purgar: borra las claves de reserva web del negocio.'),
   ('borrar_datos_web_de_tenant_purgado', 'purga', 'Disparador al purgar: borra sesiones y códigos de la web del negocio.'),
   ('borrar_fallos_codigo_web_de_tenant_purgado', 'purga', 'Disparador al purgar: borra los fallos de código del negocio.'),
