@@ -218,6 +218,51 @@ def test_config_acepta_los_headers_de_ip_soportados():
     Config.desde_entorno({**ENTORNO, "LOGIN_IP_HEADER": "X-Forwarded-For", "LOGIN_PROXIES_CONFIABLES": "2"})
 
 
+# ------------------------------------------------------------ topes por cuenta
+
+
+def _ip_mixta(i: int) -> str:
+    """Redes distintas: IPv4, direcciones de un mismo /64 de IPv6 y /64 distintos."""
+    return (f"198.51.100.{i + 1}", f"2001:db8:1:2::{i + 1:x}", f"2001:db8:{i + 1:x}::1")[i % 3]
+
+
+async def test_fallos_de_otra_ip_no_dejan_afuera_al_admin_y_el_tope_por_ip_y_email_sigue():
+    cfg = config_prueba(login_limite_ip=10_000, login_limite_email=3, config_ip=ConfigIp(header="CF-Connecting-IP"))
+    app, sb = _app(cfg)
+    sb.responder("POST", "/auth/v1/token", 400, {"error": "invalid_grant"})
+    atacante = {**H, "CF-Connecting-IP": "198.51.100.9"}
+    async with http(app) as c:
+        for _ in range(3):
+            assert (await c.post("/auth/login", json=CRED, headers=atacante)).status_code == 401
+        assert (await c.post("/auth/login", json=CRED, headers=atacante)).status_code == 429
+        sb.responder("POST", "/auth/v1/token", 200, sesion_json(access=token(aal="aal1")))
+        admin = await c.post("/auth/login", json=CRED, headers={**H, "CF-Connecting-IP": "203.0.113.7"})
+    assert admin.status_code == 200
+
+
+async def test_cien_codigos_contra_el_mismo_factor_desde_ips_v6_de_un_64_se_frenan_por_cuenta():
+    cfg = config_prueba(login_limite_ip=20, login_limite_email=5, config_ip=ConfigIp(header="CF-Connecting-IP"))
+    app, sb = _app(cfg)
+    factor = "11111111-1111-1111-1111-111111111111"
+    sb.responder("POST", f"/auth/v1/factors/{factor}/challenge", 200, {"id": "22222222-2222-2222-2222-222222222222"})
+    sb.responder("POST", f"/auth/v1/factors/{factor}/verify", 400, {"error": "invalid code"})
+    sb.responder("POST", "/auth/v1/logout", 204)
+    acceso = token(aal="aal1", is_platform_admin=True)
+    estados = []
+    async with http(app) as c:
+        for i in range(100):
+            r = await c.post(
+                "/auth/mfa/verificar",
+                json={"factor_id": factor, "codigo": "123456"},
+                headers={**H, "Authorization": f"Bearer {acceso}", "CF-Connecting-IP": _ip_mixta(i)},
+            )
+            estados.append(r.status_code)
+    verificaciones = [x for x in sb.llamadas if x.url.path.endswith("/verify")]
+    assert len(verificaciones) == 5
+    assert estados[:5] == [401] * 5
+    assert estados[5:] == [429] * 95
+
+
 async def test_con_turnstile_un_token_de_otra_action_se_rechaza():
     otra = httpx.MockTransport(lambda _req: httpx.Response(200, json={"success": True, "action": "aceptar_invitacion"}))
     app, sb = _app(config_prueba(turnstile_secret_key="secreto-ts"), VerificadorTurnstile("secreto-ts", transport=otra))
