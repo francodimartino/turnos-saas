@@ -51,7 +51,7 @@ Se protege: los turnos y los datos de quien conversa con el bot.
 | T | Update con campos o tamaños inesperados | Validación contra un esquema; tipos incorrectos se rechazan |
 | R | Negar un pedido | Registro del mensaje entrante y de la acción |
 | I | Fuga del token del bot por logs o Sentry | Filtro de secretos antes de serializar; los clientes `httpx` se fijan en `WARNING`; el token vive en el Vault |
-| D | Inundar el webhook | Rate limiting en Cloudflare; límite de turnos por persona; tamaño máximo del cuerpo |
+| D | Inundar el webhook | Rate limiting en Cloudflare; tope de 30 mensajes por minuto por chat, con filtro en memoria antes de llegar a la base (`limite_chat`, `apps/bot/turnos_bot/webhook.py`, punto 4b); límite de turnos por persona; tamaño máximo del cuerpo |
 | E | Un negocio opera sobre otro | El rol `bot_service` trabaja con el negocio en contexto y RLS lo limita; el bot no arranca con otro rol |
 
 ## 4. Panel del negocio (owner y staff)

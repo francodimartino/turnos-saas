@@ -86,6 +86,7 @@ flowchart LR
 
     webb -->|"codigo de acceso"| resend
     dash -->|"emails de la cuenta"| resend
+    adm -->|"avisos de alta y baja de un factor MFA"| resend
     env -->|"avisos de turnos"| resend
     env -->|"avisos de turnos"| tg
     bot -->|"respuestas del chat"| tg

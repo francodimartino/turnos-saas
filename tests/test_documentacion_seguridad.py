@@ -382,3 +382,46 @@ def test_el_mapa_declara_lo_que_el_bot_manda_por_telegram_en_mis_datos():
     for tercero in ("Telegram", "Cloudflare", "Supabase", "Resend", "Google", "Sentry", "Render"):
         assert tercero in exterior, tercero
     assert "abogado" in exterior
+
+
+def test_la_anonimizacion_se_describe_como_hace_la_migracion_vigente():
+    migracion = (RAIZ / "supabase/migrations/20260103004600_borrar_canal_viejo_de_end_customers.sql").read_text(
+        encoding="utf-8"
+    )
+    nucleo = migracion[migracion.index("function public.anonymize_end_customer_core") :]
+    nucleo = nucleo[: nucleo.index("audit_log_append")]
+    mapa = _leer("mapa-datos.md")
+    derechos = _leer("derechos-titulares.md")
+    assert "update public.bookings b" in nucleo and "set status = 'cancelled'" in nucleo
+    assert "end_customer_id = null" not in nucleo  # los turnos no se desvinculan
+    assert "no desvincula" in derechos.lower() and "no desvincula" in mapa.lower()
+    assert "desvincula los turnos de la persona" not in derechos
+    assert "channel_user_hash = coalesce(v_hash" in nucleo  # el seudónimo se conserva
+    for texto in (mapa, derechos):
+        assert "channel_user_hash" in texto and "abogado" in texto
+
+
+def test_el_tope_por_chat_del_bot_esta_en_las_amenazas():
+    webhook = (RAIZ / "apps/bot/turnos_bot/webhook.py").read_text(encoding="utf-8")
+    assert "limite_chat" in webhook and "30 mensajes por minuto" in webhook
+    fila = next(x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| D | Inundar el webhook"))
+    assert "30 mensajes por minuto por chat" in fila and "limite_chat" in fila
+
+
+def test_el_mapa_nombra_todos_los_puntos_donde_se_llama_a_turnstile():
+    acciones = {"login"}  # ACCION_TURNSTILE_LOGIN en turnos_sesion
+    assert 'ACCION_TURNSTILE_LOGIN = "login"' in (RAIZ / "apps/shared/turnos_sesion/rutas_auth.py").read_text(
+        encoding="utf-8"
+    )
+    for ruta in (RAIZ / "apps").rglob("*.py"):
+        if "tests" in ruta.parts or ruta.name.startswith("test_"):
+            continue
+        texto = ruta.read_text(encoding="utf-8")
+        for m in re.finditer(r"(?:exigir_turnstile|verificar_captcha)\([^)]*?,\s*\"([a-z_]+)\"\s*\)", texto):
+            acciones.add(m.group(1))
+    assert acciones >= {"aceptar_invitacion", "pedir_codigo", "denunciar"}, acciones
+    fila = next(
+        x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| IP del visitante enviada a Turnstile")
+    )
+    for accion in acciones:
+        assert f"`{accion}`" in fila, accion
