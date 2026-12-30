@@ -7,16 +7,13 @@
 del acceso por código, y tiene que ser la de la ficha del pedido. Un token inexistente, mal formado, vencido, revocado,
 usado, de un pedido cerrado, de otro negocio o de un profesional que el pedido no eligió da lo mismo: `None`.
 
-Tope: `MAX_FALLOS_ENLACE_IP_HORA` intentos con un enlace que no sirve por hora, IP y negocio (se cuentan en
-`fallos_codigo_web` con un HMAC propio, así no se mezclan con los del código de ingreso). Un intento que sirve no
-escribe nada. Como el intento fallido se anota en la transacción, quien llama confirma la transacción y recién después
-responde el error. El token no se guarda ni se loguea: a la base solo llega su hash.
+Un intento con un enlace que no sirve cuenta para el tope por IP de `tope_enlaces`. Como se anota en la transacción,
+quien llama la confirma y recién después responde el error. El token no se guarda ni se loguea: a la base solo llega su
+hash.
 
 Orden de bloqueo al confirmar: ficha, aviso, pedido (el mismo de anonimizar y unir), y después los de reservar.
 """
 
-import hashlib
-import hmac
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -26,23 +23,12 @@ from platform_audit import registrar
 from turnos_dominio.lista_espera import PATRON_CLAVE_DE_ENLACE, huella_de_clave_de_enlace, profesional_compatible
 from turnos_negocio import ZONA_HORARIA
 
-from web_backend import consultas_acceso as sql_acceso
 from web_backend import consultas_espera as sql
 from web_backend import consultas_reservas, reservas
 from web_backend.negocio import MODOS_RESERVABLES
+from web_backend.tope_enlaces import anotar_fallo, exigir_cupo
 
-MAX_FALLOS_ENLACE_IP_HORA = 10
 AUDIT_HUECO_TOMADO = "web_hueco_tomado"
-
-
-class DemasiadosIntentos(reservas.ErrorReserva):
-    estado = 429
-    codigo = "demasiados_intentos"
-    mensaje = "Hubo demasiados intentos. Probá de nuevo más tarde."
-
-    def __init__(self, espera_seg: int) -> None:
-        super().__init__("tope de intentos con enlaces excedido")
-        self.espera_seg = espera_seg
 
 
 class HuecoNoDisponible(reservas.ErrorReserva):
@@ -75,25 +61,6 @@ class DatosParaTomar:
     version_politica: str | None
 
 
-def _hmac(clave: str, dominio: str, *partes: str) -> str:
-    mensaje = "\x00".join((dominio, *partes)).encode()
-    return hmac.new(clave.encode(), mensaje, hashlib.sha256).hexdigest()
-
-
-async def _exigir_cupo(conn: Any, tenant_id: uuid.UUID, ip_hash: str) -> None:
-    """Lock por (negocio, IP) antes de contar: los intentos simultáneos no pasan todos el tope."""
-    await conn.fetchval(sql_acceso.SQL_BLOQUEAR_PEDIDOS, f"enlace:{tenant_id}:{ip_hash}")
-    fila = await conn.fetchrow(sql_acceso.SQL_ESPERA_TOPE_FALLOS_HORA, tenant_id, ip_hash, MAX_FALLOS_ENLACE_IP_HORA)
-    if fila is not None:
-        raise DemasiadosIntentos(int(fila["espera_seg"]))
-
-
-async def _anotar_fallo(conn: Any, tenant_id: uuid.UUID, clave: str, ip_hash: str) -> None:
-    await conn.fetchval(
-        sql_acceso.SQL_REGISTRAR_FALLO, tenant_id, _hmac(clave, "enlace_hueco", str(tenant_id)), ip_hash
-    )
-
-
 async def _buscar(conn: Any, tenant_id: uuid.UUID, token: str) -> Any:
     if not PATRON_CLAVE_DE_ENLACE.fullmatch(token):
         return None
@@ -113,8 +80,7 @@ def _ofrecible(aviso: Any) -> bool:
 
 async def leer(conn: Any, *, tenant_id: uuid.UUID, token: str, ip: str, clave: str) -> HuecoOfrecido | None:
     """El hueco del enlace, o `None` (y el intento anotado) si no sirve. Si sirve no se escribe nada."""
-    ip_hash = _hmac(clave, "ip_enlace_hueco", str(tenant_id), ip)
-    await _exigir_cupo(conn, tenant_id, ip_hash)
+    ip_hash = await exigir_cupo(conn, tenant_id, clave, ip, "hueco")
     aviso = await _buscar(conn, tenant_id, token)
     datos = None
     if _ofrecible(aviso) and not aviso["usado"] and aviso["estado"] == "activo":
@@ -126,7 +92,7 @@ async def leer(conn: Any, *, tenant_id: uuid.UUID, token: str, ip: str, clave: s
             list(MODOS_RESERVABLES),
         )
     if datos is None:
-        await _anotar_fallo(conn, tenant_id, clave, ip_hash)
+        await anotar_fallo(conn, tenant_id, clave, ip_hash, "hueco")
         return None
     inicio = aviso["inicio"].astimezone(ZONA_HORARIA)
     return HuecoOfrecido(
@@ -164,11 +130,10 @@ async def confirmar(
     Si el horario ya se tomó (o este enlace ya se usó), `reservas.HorarioOcupado` con los horarios cercanos; todo error
     deshace la transacción entera: el aviso queda sin usar y el pedido activo.
     """
-    ip_hash = _hmac(clave, "ip_enlace_hueco", str(tenant_id), ip_del_enlace)
-    await _exigir_cupo(conn, tenant_id, ip_hash)
+    ip_hash = await exigir_cupo(conn, tenant_id, clave, ip_del_enlace, "hueco")
     aviso = await _buscar(conn, tenant_id, token)
     if not _ofrecible(aviso):
-        await _anotar_fallo(conn, tenant_id, clave, ip_hash)
+        await anotar_fallo(conn, tenant_id, clave, ip_hash, "hueco")
         return None
     if aviso["end_customer_id"] != ficha_id:
         raise HuecoDeOtroEmail

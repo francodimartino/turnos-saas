@@ -27,6 +27,7 @@ class AlternativaOut(BaseModel):
 
 class TurnoPropioOut(BaseModel):
     id: uuid.UUID
+    codigo: str  # el código corto del turno: no da acceso a nada
     servicio: str
     profesional: str
     inicio: datetime
@@ -43,6 +44,7 @@ class MisTurnosOut(BaseModel):
 
 class CancelacionOut(BaseModel):
     id: uuid.UUID
+    codigo: str
     estado: str  # siempre `cancelled`
     inicio: datetime
     fin: datetime
@@ -50,6 +52,7 @@ class CancelacionOut(BaseModel):
 
 class MovimientoOut(BaseModel):
     id: uuid.UUID
+    codigo: str
     resultado: str  # `movido`, o `pendiente_de_aprobacion` si el negocio tiene que aprobar el cambio
     inicio: datetime  # el horario vigente: el nuevo si se movió, el original si el cambio espera al negocio
     fin: datetime

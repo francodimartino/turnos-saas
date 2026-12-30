@@ -80,6 +80,56 @@
           ],
           "nota": "Solo los pedidos de la ficha de la sesión."
         },
+        "POST /negocios/{slug}/enlace-turno": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "Los datos de un turno; el token del cuerpo es la credencial, no escribe si sirve y tiene tope por IP."
+        },
+        "POST /negocios/{slug}/enlace-turno/confirmar": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "El token del cuerpo es la credencial: confirma la asistencia a ese turno."
+        },
+        "POST /negocios/{slug}/enlace-turno/cancelar": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "El token del cuerpo es la credencial: cancela solo ese turno, dentro del plazo del negocio."
+        },
+        "POST /negocios/{slug}/enlace-turno/horarios": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "El token del cuerpo es la credencial: horarios libres para mover ese turno."
+        },
+        "POST /negocios/{slug}/enlace-turno/mover": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "El token del cuerpo es la credencial: mueve solo ese turno, dentro del plazo del negocio."
+        },
         "POST /negocios/{slug}/aviso-hueco": {
           "acceso": [
             "anonimo",

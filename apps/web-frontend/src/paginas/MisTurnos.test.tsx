@@ -25,6 +25,7 @@ const AHORA = new Date("2026-12-17T15:00:00-03:00");
 function turno(cambios: Partial<Esquemas["TurnoPropioOut"]> = {}): Esquemas["TurnoPropioOut"] {
   return {
     id: ID_COLOR,
+    codigo: "K7M4",
     servicio: "Color",
     profesional: "Lucía Fernández",
     inicio: "2026-12-21T11:00:00-03:00",
@@ -636,6 +637,7 @@ describe("mover un turno", () => {
         {
           cuerpo: {
             id: ID_COLOR,
+            codigo: "K7M4",
             resultado: "movido",
             inicio: "2026-12-22T15:30:00-03:00",
             fin: "2026-12-22T17:00:00-03:00",
@@ -662,6 +664,7 @@ describe("mover un turno", () => {
         {
           cuerpo: {
             id: ID_COLOR,
+            codigo: "K7M4",
             resultado: "pendiente_de_aprobacion",
             inicio: "2026-12-21T11:00:00-03:00",
             fin: "2026-12-21T12:30:00-03:00",

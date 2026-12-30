@@ -21,7 +21,6 @@ Este módulo solo traduce HTTP: las reglas están en `cambios_turno` y en `turno
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from turnos_dominio import Ventana
 from turnos_http import error_http
 from turnos_negocio import ZONA_HORARIA
 
@@ -42,7 +41,7 @@ Reloj = Annotated[Any, Depends(reloj_actual)]
 LARGO_FECHA = 10  # `AAAA-MM-DD`
 
 
-def _http(error: cambios_turno.ErrorCambio | reservas.ErrorReserva | huecos.ErrorHuecos):
+def http_de_cambio(error: cambios_turno.ErrorCambio | reservas.ErrorReserva | huecos.ErrorHuecos):
     if isinstance(error, huecos.ErrorHuecos):
         http = error_http(error.estado, error.codigo, error.mensaje)
         if error.espera_seg is not None:
@@ -56,6 +55,34 @@ def _http(error: cambios_turno.ErrorCambio | reservas.ErrorReserva | huecos.Erro
     if espera is not None:
         http.headers = {"Retry-After": str(espera)}
     return http
+
+
+def cancelacion_out(cancelado: cambios_turno.TurnoCanceladoPropio) -> CancelacionOut:
+    return CancelacionOut(
+        id=cancelado.id, codigo=cancelado.codigo, estado="cancelled", inicio=cancelado.inicio, fin=cancelado.fin
+    )
+
+
+def movimiento_out(movido: cambios_turno.TurnoMovidoPropio) -> MovimientoOut:
+    return MovimientoOut(
+        id=movido.id,
+        codigo=movido.codigo,
+        resultado=movido.resultado,
+        inicio=movido.inicio,
+        fin=movido.fin,
+        inicio_propuesto=movido.inicio_propuesto,
+        fin_propuesto=movido.fin_propuesto,
+        cambio_vence_en=movido.vence_en,
+    )
+
+
+def huecos_mover_out(libres: list[Any], acotado: huecos.RangoAcotado) -> HuecosMoverOut:
+    return HuecosMoverOut(
+        zona_horaria=str(ZONA_HORARIA),
+        huecos=[HuecoOut(inicio=h.inicio, fin=h.fin) for h in libres],
+        limite_alcanzado=acotado.limite_alcanzado,
+        ultima_fecha=acotado.ultima_fecha.isoformat(),
+    )
 
 
 @router.post(
@@ -77,8 +104,8 @@ async def cancelar_turno(slug: Slug, reserva_id: str, request: Request, pool: Po
                     ahora=reloj(),
                 )
         except cambios_turno.ErrorCambio as error:
-            raise _http(error) from None
-    return CancelacionOut(id=cancelado.id, estado="cancelled", inicio=cancelado.inicio, fin=cancelado.fin)
+            raise http_de_cambio(error) from None
+    return cancelacion_out(cancelado)
 
 
 @router.post(
@@ -105,16 +132,8 @@ async def mover_turno(slug: Slug, reserva_id: str, request: Request, pool: Pool,
                     ahora=reloj(),
                 )
         except (cambios_turno.ErrorCambio, reservas.ErrorReserva) as error:
-            raise _http(error) from None
-    return MovimientoOut(
-        id=movido.id,
-        resultado=movido.resultado,
-        inicio=movido.inicio,
-        fin=movido.fin,
-        inicio_propuesto=movido.inicio_propuesto,
-        fin_propuesto=movido.fin_propuesto,
-        cambio_vence_en=movido.vence_en,
-    )
+            raise http_de_cambio(error) from None
+    return movimiento_out(movido)
 
 
 def _fecha(request: Request, nombre: str):
@@ -138,28 +157,15 @@ async def horarios_para_mover(slug: Slug, reserva_id: str, request: Request, poo
                 sesion = await sesion_de_la_cookie(conn, request, resuelto)
                 turno_id = cambios_turno.parsear_id(reserva_id)
                 desde, hasta = _fecha(request, "desde"), _fecha(request, "hasta")
-                hoy = huecos.validar_rango(desde, hasta, ahora)
-                dias = await huecos.anticipacion_del_negocio(conn, resuelto.tenant_id)
-                acotado = huecos.acotar_rango(desde, hasta, hoy, dias)
-                # Si el pedido empieza después del último día consultable no hay nada que calcular, pero el turno se
-                # valida igual (propio, vigente, dentro del plazo) mirando ese último día: la respuesta no cambia
-                # según el turno sea o no de la persona.
-                rango: Ventana = acotado.rango or huecos.ventana_del_dia(acotado.ultima_fecha)
-                libres = await cambios_turno.horarios_para_mover(
+                libres, acotado = await cambios_turno.ventana_para_mover(
                     conn,
                     tenant_id=resuelto.tenant_id,
                     ficha_id=sesion.end_customer_id,
                     turno_id=turno_id,
-                    rango=rango,
+                    desde=desde,
+                    hasta=hasta,
                     ahora=ahora,
                 )
-                if acotado.rango is None:
-                    libres = []
         except (cambios_turno.ErrorCambio, huecos.ErrorHuecos) as error:
-            raise _http(error) from None
-    return HuecosMoverOut(
-        zona_horaria=str(ZONA_HORARIA),
-        huecos=[HuecoOut(inicio=h.inicio, fin=h.fin) for h in libres],
-        limite_alcanzado=acotado.limite_alcanzado,
-        ultima_fecha=acotado.ultima_fecha.isoformat(),
-    )
+            raise http_de_cambio(error) from None
+    return huecos_mover_out(libres, acotado)

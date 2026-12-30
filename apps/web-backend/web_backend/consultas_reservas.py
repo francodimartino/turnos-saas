@@ -75,7 +75,7 @@ returning id
 # y `$4` el instante actual.
 TOPE_MIS_TURNOS = 50
 SQL_MIS_TURNOS = """
-select b.id, s.name as servicio, p.name as profesional,
+select b.id, b.codigo, s.name as servicio, p.name as profesional,
        lower(b.time_range) as inicio, upper(b.time_range) as fin, b.status as estado,
        case when vigente.si then b.starts_at_propuesto end as inicio_propuesto,
        case when vigente.si then b.ends_at_propuesto end as fin_propuesto,

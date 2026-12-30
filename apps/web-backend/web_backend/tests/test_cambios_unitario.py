@@ -98,7 +98,8 @@ async def test_cancelar_cancela_el_turno_avisa_al_cliente_y_al_negocio_y_audita_
     r = await _cancelar(app, cookie, turno)
     assert r.status_code == 200, r.text
     cuerpo = r.json()
-    assert set(cuerpo) == {"id", "estado", "inicio", "fin"}
+    assert set(cuerpo) == {"id", "codigo", "estado", "inicio", "fin"}
+    assert cuerpo["codigo"] == "K7M4"
     assert (cuerpo["id"], cuerpo["estado"]) == (str(turno), "cancelled")
     assert cuerpo["inicio"].startswith("2026-11-09T10:00:00") and cuerpo["fin"].startswith("2026-11-09T10:30:00")
     assert _booking(pool, turno)["status"] == "cancelled"
@@ -282,6 +283,7 @@ async def test_mover_sin_aprobacion_mueve_directo_avisa_y_audita():
     cuerpo = r.json()
     assert set(cuerpo) == {
         "id",
+        "codigo",
         "resultado",
         "inicio",
         "fin",
@@ -289,6 +291,7 @@ async def test_mover_sin_aprobacion_mueve_directo_avisa_y_audita():
         "fin_propuesto",
         "cambio_vence_en",
     }
+    assert cuerpo["codigo"] == "K7M4"
     assert (cuerpo["id"], cuerpo["resultado"]) == (str(turno), "movido")
     assert cuerpo["inicio"].startswith("2026-11-09T12:00:00") and cuerpo["fin"].startswith("2026-11-09T12:30:00")
     assert cuerpo["inicio_propuesto"] is None and cuerpo["cambio_vence_en"] is None
