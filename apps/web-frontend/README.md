@@ -85,8 +85,9 @@ El talón, el sello y la hoja son piezas compartidas (`src/compartido/talon/`: `
    pedir un código nuevo y lo escrito se conserva.
 5. **Reserva** (`POST /reservas`). Con "Cualquiera", si el primer profesional se ocupó recién se prueba con el siguiente. Si
    el horario ya pasó, se avisa sin pedirle nada al servidor. Un horario ocupado abre una hoja con los
-   tres libres más cercanos (`HojaDeOcupado`), solo del profesional elegido; con "cualquiera" cada uno dice con quién es y
-   tocarlo reserva con esa persona. Uno fuera de rango lleva de vuelta a elegir, con lo escrito intacto. El resultado distingue "confirmado" de "pendiente de aprobación".
+   tres libres más cercanos (`HojaDeOcupado`). Con un profesional elegido son las `alternativas` del 409; si
+   `de_otros_profesionales` es verdadero, la hoja avisa que no tiene horarios y nombra a la otra persona en cada uno. Con
+   "cualquiera" se buscan entre todo el equipo y cada uno dice con quién es. Nunca se reserva con otra persona sin tocarlo. Uno fuera de rango lleva de vuelta a elegir, con lo escrito intacto. El resultado distingue "confirmado" de "pendiente de aprobación".
 6. **Reintento seguro.** Cada intento lleva una clave UUID (`crypto.randomUUID`, con respaldo de `getRandomValues`) en la
    cabecera `Idempotency-Key` (`reserva/intento.ts`). Si la respuesta se pierde (corte de red, tiempo agotado o un error que no
    se entiende), "Reintentar" manda la misma clave y exactamente el mismo cuerpo: si el turno ya se había creado, el servidor

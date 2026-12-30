@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ErrorApi } from "../../../api/cliente";
+import { ErrorApi, type HorarioOcupado } from "../../../api/cliente";
 import { verMisDatos, type MisDatos } from "../../../api/datos";
 import type { Negocio } from "../../../api/negocios";
 import { ahoraDelServidor } from "../../../api/relojDelServidor";
@@ -83,7 +83,8 @@ export function FlujoDeReserva(props: Props) {
   const [enviando, setEnviando] = useState(false);
   const [enfocar, setEnfocar] = useState<{ campo: CampoDelFormulario } | null>(null);
   const [intentoDeSesion, setIntentoDeSesion] = useState(0);
-  const [ocupado, setOcupado] = useState<string | null>(null);
+  // El horario que se ocupó y, con un profesional elegido, lo que el servidor ofrece en su lugar.
+  const [ocupado, setOcupado] = useState<{ inicio: string; pedido: string; delServidor: HorarioOcupado | null } | null>(null);
   // El acceso por código (pedir el código y canjearlo) es el mismo de otras pantallas; al abrir la sesión sigue con la reserva.
   const reservarAlTenerSesion = useRef<(senal: AbortSignal) => Promise<void>>(async () => {});
   const acceso = useAccesoPorCodigo({ slug, onSesion: (senal) => reservarAlTenerSesion.current(senal) });
@@ -247,7 +248,11 @@ export function FlujoDeReserva(props: Props) {
         return;
       }
       setFalla(fallo);
-      if (fallo.tipo === "ocupado") setOcupado(elegido.inicio);
+      if (fallo.tipo === "ocupado") {
+        // Con "cualquiera" el servidor contesta por la última persona que se probó: los cercanos se buscan entre todo el equipo.
+        const delServidor = candidatos.length === 1 && e instanceof ErrorApi ? e.ocupado : null;
+        setOcupado({ inicio: elegido.inicio, pedido: posibles[0] ?? "", delServidor });
+      }
     }
   };
 
@@ -440,7 +445,9 @@ export function FlujoDeReserva(props: Props) {
           servicioId={servicio.id}
           profesionales={candidatos}
           equipo={negocio.profesionales}
-          ocupado={ocupado}
+          ocupado={ocupado.inicio}
+          pedido={ocupado.pedido}
+          delServidor={ocupado.delServidor}
           zona={zona}
           onCerrar={() => setOcupado(null)}
           onVerTodos={props.onVerTodos}

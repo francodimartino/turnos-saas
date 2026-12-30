@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { HorarioOcupado } from "../../../api/cliente";
 import { fechaEnZona, horaEnZona, instanteDe, diaCorto, numeroDeDia } from "../../../compartido/horarios/fechas";
 import type { Horario } from "../../../compartido/horarios/tipos";
 import { Hoja } from "../../../compartido/talon/Hoja";
@@ -12,6 +13,10 @@ interface Props {
   /** Cómo se llama cada uno: con "cualquiera", cada horario dice con quién es. */
   equipo: readonly { id: string; nombre: string }[];
   ocupado: string;
+  /** A quién se le pidió el horario que se ocupó. */
+  pedido: string;
+  /** Las alternativas que mandó el servidor; `null` para buscarlas entre los horarios libres. */
+  delServidor: HorarioOcupado | null;
   zona: string;
   onElegir: (horario: Horario) => void;
   onVerTodos: () => void;
@@ -28,9 +33,10 @@ function rotuloDe(horario: Horario, ocupado: string, zona: string): string {
 }
 
 /** "Uy, ese horario se acaba de ocupar": los tres libres más cercanos; elegir uno confirma sin pedir otro código. */
-export function HojaDeOcupado({ slug, servicioId, profesionales, equipo, ocupado, zona, onElegir, onVerTodos, onCerrar }: Props) {
+export function HojaDeOcupado({ slug, servicioId, profesionales, equipo, ocupado, pedido, delServidor, zona, onElegir, onVerTodos, onCerrar }: Props) {
   const [alternativas, setAlternativas] = useState<Horario[] | "error" | null>(null);
   useEffect(() => {
+    if (delServidor !== null) return;
     const control = new AbortController();
     buscarAlternativas({ slug, servicioId, profesionales, ocupado, zona }, control.signal).then(
       (libres) => {
@@ -42,29 +48,36 @@ export function HojaDeOcupado({ slug, servicioId, profesionales, equipo, ocupado
     );
     return () => control.abort();
     // Los profesionales no cambian mientras la hoja está abierta.
-  }, [slug, servicioId, profesionales, ocupado, zona]);
+  }, [slug, servicioId, profesionales, ocupado, zona, delServidor]);
 
-  /** Con "cualquiera", la hora va con un nombre y al tocarla se reserva con esa persona. */
-  const opcion = (h: Horario) => {
-    const id = profesionales.length > 1 ? h.profesionales[0] : undefined;
-    const nombre = equipo.find((p) => p.id === id)?.nombre;
-    const hora = rotuloDe(h, ocupado, zona);
-    return id === undefined || nombre === undefined
-      ? { rotulo: hora, horario: h }
-      : { rotulo: `${hora} con ${nombre}`, horario: { ...h, profesionales: [id] } };
+  const nombreDe = (id: string) => equipo.find((p) => p.id === id)?.nombre;
+  // El nombre va en cada hora con "cualquiera" y siempre que no sea de quien la persona eligió; tocarla reserva con él.
+  const opcion = (horario: Horario, id: string | undefined, nombre: string | undefined) => {
+    const hora = rotuloDe(horario, ocupado, zona);
+    const conNombre = id !== undefined && nombre !== undefined && (profesionales.length > 1 || id !== profesionales[0] || delServidor?.deOtros === true);
+    return { rotulo: conNombre ? `${hora} con ${nombre}` : hora, horario: id === undefined ? horario : { ...horario, profesionales: [id] } };
   };
+  const opciones =
+    delServidor !== null
+      ? delServidor.alternativas.map((a) => opcion({ inicio: a.inicio, fin: a.fin, profesionales: [a.profesionalId] }, a.profesionalId, a.profesional))
+      : Array.isArray(alternativas)
+        ? alternativas.map((h) => {
+            const id = profesionales.length > 1 ? h.profesionales[0] : undefined;
+            return opcion(h, id, id === undefined ? undefined : nombreDe(id));
+          })
+        : null;
 
   return (
-    <Hoja titulo="Uy, ese horario se acaba de ocupar." onCerrar={onCerrar}>
-      {alternativas === null && <p role="status">Buscando otros horarios…</p>}
-      {alternativas === "error" && <p role="alert">No pudimos buscar otros horarios.</p>}
-      {Array.isArray(alternativas) && alternativas.length === 0 && <p role="status">No encontramos otro horario libre cercano.</p>}
-      {Array.isArray(alternativas) && alternativas.length > 0 && (
+    <Hoja titulo="Uy, ese horario se acaba de ocupar." alCerrar={onCerrar}>
+      {opciones === null && alternativas !== "error" && <p role="status">Buscando otros horarios…</p>}
+      {opciones === null && alternativas === "error" && <p role="alert">No pudimos buscar otros horarios.</p>}
+      {opciones?.length === 0 && <p role="status">No encontramos otro horario libre cercano.</p>}
+      {opciones !== null && opciones.length > 0 && (
         <>
-          <p>Probá con estos:</p>
+          <p>{delServidor?.deOtros === true ? `${nombreDe(pedido) ?? "Esa persona"} no tiene horarios libres. ¿Querés con otra persona?` : "Probá con estos:"}</p>
           <div className="hoja-horas">
-            {alternativas.map(opcion).map(({ rotulo, horario }) => (
-              <button key={horario.inicio} type="button" className="hoja-hora" onClick={() => onElegir(horario)}>
+            {opciones.map(({ rotulo, horario }) => (
+              <button key={`${horario.inicio}-${horario.profesionales[0]}`} type="button" className="hoja-hora" onClick={() => onElegir(horario)}>
                 {rotulo}
               </button>
             ))}

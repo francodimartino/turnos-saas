@@ -3,7 +3,7 @@ import "./hoja.css";
 
 interface Props {
   titulo: string;
-  onCerrar: () => void;
+  alCerrar: () => void;
   children: ReactNode;
 }
 
@@ -13,7 +13,7 @@ const ENFOCABLES = 'button:not(:disabled), [href], input:not(:disabled), select:
  * Hoja desde abajo en el celular y ventana centrada desde 768 px. Atrapa el foco, se cierra con Escape, con "Cerrar" o
  * tocando el velo, y devuelve el foco a lo que la abrió.
  */
-export function Hoja({ titulo, onCerrar, children }: Props) {
+export function Hoja({ titulo, alCerrar, children }: Props) {
   const id = useId();
   const caja = useRef<HTMLDivElement>(null);
 
@@ -30,7 +30,7 @@ export function Hoja({ titulo, onCerrar, children }: Props) {
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      onCerrar();
+      alCerrar();
       return;
     }
     if (e.key !== "Tab") return;
@@ -50,17 +50,17 @@ export function Hoja({ titulo, onCerrar, children }: Props) {
 
   return (
     <div
-      className="ui-velo"
+      className="cliente-velo"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onCerrar();
+        if (e.target === e.currentTarget) alCerrar();
       }}
     >
-      <div ref={caja} className="ui-hoja" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onKeyDown={alPulsar}>
-        <h2 id={id} className="ui-hoja-titulo">
+      <div ref={caja} className="cliente-hoja" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onKeyDown={alPulsar}>
+        <h2 id={id} className="cliente-hoja-titulo">
           {titulo}
         </h2>
         {children}
-        <button type="button" className="ui-hoja-cerrar" onClick={onCerrar}>
+        <button type="button" className="cliente-hoja-cerrar" onClick={alCerrar}>
           Cerrar
         </button>
       </div>

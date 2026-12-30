@@ -43,7 +43,7 @@
   min-width: 0;
 }
 
-.pagina-reserva.con-contorno .ui-talon {
+.pagina-reserva.con-contorno .cliente-talon {
   filter: drop-shadow(1.5px 0 0 var(--tinta)) drop-shadow(-1.5px 0 0 var(--tinta)) drop-shadow(0 1.5px 0 var(--tinta)) drop-shadow(0 -1.5px 0 var(--tinta));
 }
 

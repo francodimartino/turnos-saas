@@ -1,16 +1,16 @@
 /* Hoja desde abajo (complemento 1, punto 0). */
 
-.ui-velo {
+.cliente-velo {
   position: fixed;
   inset: 0;
   z-index: 30;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: var(--ui-velo);
+  background: var(--cliente-velo);
 }
 
-.ui-hoja {
+.cliente-hoja {
   --ui-foco: var(--tinta);
   box-sizing: border-box;
   width: 100%;
@@ -24,12 +24,12 @@
 }
 
 /* La hoja recibe el foco por código (no es un control). */
-.ui-hoja .ui-hoja-titulo {
+.cliente-hoja .cliente-hoja-titulo {
   margin: 0 0 var(--ui-e4);
   font-size: 1.25rem;
 }
 
-.ui-hoja-cerrar {
+.cliente-hoja-cerrar {
   display: block;
   width: 100%;
   min-height: var(--ui-alto-boton);
@@ -44,11 +44,11 @@
 }
 
 @media (min-width: 768px) {
-  .ui-velo {
+  .cliente-velo {
     align-items: center;
   }
 
-  .ui-hoja {
+  .cliente-hoja {
     width: 480px;
     border: 2px solid var(--tinta);
     border-radius: 24px;

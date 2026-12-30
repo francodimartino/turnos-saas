@@ -17,5 +17,5 @@ export type TipoDeSello = keyof typeof TEXTOS;
  * que lo anuncia. `en-espera` lleva el borde punteado.
  */
 export function Sello({ tipo, className }: { tipo: TipoDeSello; className?: string }) {
-  return <span className={clases("ui-sello", `ui-sello-${tipo}`, className)}>{TEXTOS[tipo]}</span>;
+  return <span className={clases("cliente-sello", `cliente-sello-${tipo}`, className)}>{TEXTOS[tipo]}</span>;
 }

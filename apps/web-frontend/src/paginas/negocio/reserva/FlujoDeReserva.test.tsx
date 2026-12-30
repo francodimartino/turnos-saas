@@ -812,6 +812,59 @@ describe("horario tomado: con quién son las alternativas", () => {
     expect(b.cuantas(RESERVAS)).toBe(1);
   });
 
+  const ocupadoConAlternativas = (alternativas: [string, string, string][], deOtros: boolean): RespuestaFalsa => ({
+    status: 409,
+    cuerpo: {
+      detail: {
+        codigo: "horario_ocupado",
+        mensaje: "Mensaje del servidor.",
+        alternativas: alternativas.map(([inicio, profesional_id, profesional]) => ({ inicio, fin: inicio, profesional_id, profesional })),
+        de_otros_profesionales: deOtros,
+      },
+    },
+  });
+
+  async function reservarConMateo(rutas: Rutas) {
+    const b = backend({ [SESION]: [CON_SESION], [HUECOS]: POR_PROFESIONAL, ...rutas });
+    abrirPagina();
+    await elegirEnLaFrase(/^Profesional:/, "Mateo Ruiz");
+    await screen.findByRole("button", { name: "Hora: 10:00" });
+    await reservarLaFrase();
+    await confirmarTurno();
+    return { b, hoja: await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." }) };
+  }
+
+  it("muestra las alternativas que manda el servidor, sin volver a buscar", async () => {
+    const { b, hoja } = await reservarConMateo({
+      [RESERVAS]: [ocupadoConAlternativas([["2026-12-18T12:30:00-03:00", IDS.mateo, "Mateo Ruiz"]], false), reservaOut()],
+    });
+    const consultas = b.cuantas(HUECOS);
+    expect(within(hoja).getByText("Probá con estos:")).toBeInTheDocument();
+    expect(opciones(hoja)).toEqual(["12:30"]);
+    expect(b.cuantas(HUECOS)).toBe(consultas);
+    await userEvent.click(within(hoja).getByRole("button", { name: "12:30" }));
+    await reservaHecha();
+    expect(profesionalesPedidos(b)).toEqual([IDS.mateo, IDS.mateo]);
+  });
+
+  it("si el elegido no tiene nada libre lo dice, nombra a cada quien y solo reserva con otra persona al tocarla", async () => {
+    const { b, hoja } = await reservarConMateo({
+      [RESERVAS]: [ocupadoConAlternativas([["2026-12-18T10:00:00-03:00", IDS.lucia, "Lucía Fernández"]], true), reservaOut()],
+    });
+    expect(within(hoja).getByText("Mateo Ruiz no tiene horarios libres. ¿Querés con otra persona?")).toBeInTheDocument();
+    expect(opciones(hoja)).toEqual(["10:00 con Lucía Fernández"]);
+    expect(b.cuantas(RESERVAS)).toBe(1);
+    await userEvent.click(within(hoja).getByRole("button", { name: "10:00 con Lucía Fernández" }));
+    await reservaHecha();
+    expect(profesionalesPedidos(b)).toEqual([IDS.mateo, IDS.lucia]);
+  });
+
+  it("si el servidor no ofrece ninguno lo dice", async () => {
+    const { hoja } = await reservarConMateo({ [RESERVAS]: [ocupadoConAlternativas([], false)] });
+    expect(within(hoja).getByText("No encontramos otro horario libre cercano.")).toBeInTheDocument();
+    expect(opciones(hoja)).toEqual([]);
+  });
+
   it("con 'cualquiera' cada horario dice con quién es y tocarlo reserva con esa persona, sin probar con otra", async () => {
     const b = backend({
       [SESION]: [CON_SESION],

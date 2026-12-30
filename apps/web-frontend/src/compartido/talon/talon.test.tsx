@@ -37,7 +37,7 @@ describe("Hoja", () => {
           Abrir
         </button>
         {abierta && (
-          <Hoja titulo="¿A qué hora?" onCerrar={() => setAbierta(false)}>
+          <Hoja titulo="¿A qué hora?" alCerrar={() => setAbierta(false)}>
             <button type="button">10:00</button>
           </Hoja>
         )}
@@ -64,7 +64,7 @@ describe("Hoja", () => {
     await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
     await userEvent.click(screen.getByRole("button", { name: "10:00" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    await userEvent.click(document.querySelector(".ui-velo")!);
+    await userEvent.click(document.querySelector(".cliente-velo")!);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
     await userEvent.click(screen.getByRole("button", { name: "Cerrar" }));

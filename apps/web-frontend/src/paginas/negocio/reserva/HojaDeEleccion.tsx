@@ -164,7 +164,7 @@ export function HojaDeEleccion(props: Props) {
   };
 
   return (
-    <Hoja titulo={TITULOS[palabra]} onCerrar={onCerrar}>
+    <Hoja titulo={TITULOS[palabra]} alCerrar={onCerrar}>
       {contenido()}
     </Hoja>
   );

@@ -14,7 +14,7 @@ const BARRAS = Array.from({ length: 3 }, () => ANCHOS)
 function CodigoDeBarras() {
   const ultima = BARRAS.at(-1)!;
   return (
-    <svg className="ui-talon-barras" viewBox={`0 0 ${ultima.x + ultima.ancho} 34`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
+    <svg className="cliente-talon-barras" viewBox={`0 0 ${ultima.x + ultima.ancho} 34`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
       {BARRAS.map((b) => (
         <rect key={b.x} x={b.x} width={b.ancho} height="34" />
       ))}
@@ -51,24 +51,24 @@ interface Props {
 export function Talon({ etiqueta = "Tu turno", rotulo = "Tu turno", hora, fecha, detalle, children, tamano = "grande", ranura = false, sello, className }: Props) {
   const grande = tamano === "grande";
   return (
-    <div className={clases("ui-talon-marco", className)}>
+    <div className={clases("cliente-talon-marco", className)}>
       {ranura && grande && <div className="ui-ranura" aria-hidden="true" />}
-      <article className={clases("ui-talon", `ui-talon-${tamano}`)} aria-label={etiqueta}>
-        <div className="ui-talon-cuerpo">
-          <p className="ui-talon-rotulo">{rotulo}</p>
-          {hora && <p className="ui-talon-hora">{hora}</p>}
-          {fecha && <p className="ui-talon-fecha">{fecha}</p>}
+      <article className={clases("cliente-talon", `cliente-talon-${tamano}`)} aria-label={etiqueta}>
+        <div className="cliente-talon-cuerpo">
+          <p className="cliente-talon-rotulo">{rotulo}</p>
+          {hora && <p className="cliente-talon-hora">{hora}</p>}
+          {fecha && <p className="cliente-talon-fecha">{fecha}</p>}
           {children}
         </div>
         {(detalle !== undefined || grande) && (
-          <div className="ui-talon-pie">
+          <div className="cliente-talon-pie">
             {detalle}
             {grande && <CodigoDeBarras />}
           </div>
         )}
         {/* La zona del sello existe desde antes de sellar para que el lector de pantalla lo anuncie; `null` la deja lista. */}
         {sello !== undefined && (
-          <div className="ui-talon-sellos" role="status">
+          <div className="cliente-talon-sellos" role="status">
             {sello}
           </div>
         )}
