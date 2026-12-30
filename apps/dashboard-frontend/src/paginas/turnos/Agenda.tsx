@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listarBloqueosEntre, listarTodasLasReglas, type Profesional } from "../../api/catalogo";
 import { ESTADOS_TURNO, LIMITE_TURNOS, listarTurnos, type EstadoTurno, type Turno } from "../../api/turnos";
-import { guardarVistaAgenda, leerVistaAgenda, type VistaAgenda } from "../../compartido/preferenciasLocales";
 import { Boton } from "../../compartido/ui/Boton";
 import { EstadoVacio } from "../../compartido/ui/Estados";
 import { Hoja } from "../../compartido/ui/Hoja";
@@ -16,6 +15,7 @@ import { GrillaDia, type Columna } from "./GrillaDia";
 import { bloquesDelDia, limites, pxPorHora } from "./grilla";
 import { atencion, estaCerrado, ocupacion, type Horarios } from "./horarios";
 import { nombreCompleto, pideCambio } from "./personas";
+import { guardarVistaAgenda, leerVistaAgenda, type VistaAgenda } from "./preferenciasLocales";
 import { Semana } from "./Semana";
 import { useAhora } from "./useAhora";
 import { DESDE_ESCRITORIO, DESDE_TABLETA, useMedio } from "./useMedio";

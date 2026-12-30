@@ -37,7 +37,7 @@ describe("restricciones de seguridad del frontend", () => {
     const permitidos: Record<string, RegExp> = {
       [join("src", "api", "negocioActivo.ts")]: /localStorage/,
       [join("src", "auth", "invitacionPendiente.ts")]: /sessionStorage/,
-      [join("src", "compartido", "preferenciasLocales.ts")]: /sessionStorage/,
+      [join("src", "paginas", "turnos", "preferenciasLocales.ts")]: /sessionStorage/,
     };
     for (const f of fuentes) {
       const excepcion = Object.entries(permitidos).find(([ruta]) => f.endsWith(ruta));
@@ -47,7 +47,7 @@ describe("restricciones de seguridad del frontend", () => {
   });
 
   it("las preferencias locales solo guardan la vista de la agenda", () => {
-    const codigo = readFileSync(join(RAIZ, "src", "compartido", "preferenciasLocales.ts"), "utf8");
+    const codigo = readFileSync(join(RAIZ, "src", "paginas", "turnos", "preferenciasLocales.ts"), "utf8");
     expect(codigo.match(/localStorage\.setItem\([^)]*\)/g)).toEqual(["localStorage.setItem(CLAVE_VISTA, vista)"]);
   });
 
@@ -56,7 +56,7 @@ describe("restricciones de seguridad del frontend", () => {
     const usan = fuentes.filter((f) => /localStorage/.test(sinComentarios(f)));
     expect(usan.map((f) => relative(RAIZ, f).replaceAll("\\", "/")).sort()).toEqual([
       "src/auth/invitacionPendiente.ts",
-      "src/compartido/preferenciasLocales.ts",
+      "src/paginas/turnos/preferenciasLocales.ts",
     ]);
 
     vi.spyOn(Date, "now").mockReturnValue(1_000_000);

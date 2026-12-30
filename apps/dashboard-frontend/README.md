@@ -138,7 +138,7 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
   únicas cosas que se guardan no son credenciales: el negocio de la pestaña (`sessionStorage`,
   `src/api/negocioActivo.ts`), la invitación que falta aceptar (`localStorage` con caducidad,
   `src/auth/invitacionPendiente.ts`) y la vista de la agenda, Día o Semana (`localStorage`,
-  `src/compartido/preferenciasLocales.ts`). Cerrar sesión borra las dos primeras; la vista es una preferencia del
+  `src/paginas/turnos/preferenciasLocales.ts`). Cerrar sesión borra las dos primeras; la vista es una preferencia del
   dispositivo, sin datos de la cuenta ni del negocio.
 - El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos` y `factor_mfa_id`) se pide a
   `GET /auth/sesion` al cargar la app y se mantiene en memoria. Con `factor_mfa_id` se puede confirmar una acción

@@ -729,6 +729,33 @@ describe("alta de turnos y packs", () => {
     expect(within(f).getByLabelText("Día y hora (Buenos Aires)")).toHaveAttribute("aria-invalid", "true");
   });
 
+  async function completarAlta(respuesta: () => RespuestaFalsa | Promise<RespuestaFalsa>) {
+    backend({ "POST /turnos": respuesta });
+    const { u, f } = await abrirAlta();
+    await u.selectOptions(within(f).getByLabelText("Cliente"), "c-1");
+    await u.selectOptions(within(f).getByLabelText("Servicio"), "s-1");
+    await u.selectOptions(within(f).getByLabelText("Profesional"), "p-1");
+    fireEvent.change(within(f).getByLabelText("Día y hora (Buenos Aires)"), { target: { value: "2026-10-08T10:00" } });
+    await u.click(within(f).getByRole("button", { name: "Crear turno" }));
+    return f;
+  }
+
+  it.each([
+    ["un 500", () => ({ status: 500, cuerpo: {} })],
+    ["un corte de red", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("ante %s al crear dice que no se guardó y conserva lo escrito", async (_caso, falla) => {
+    const f = await completarAlta(falla);
+    expect(await within(f).findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
+    expect(within(f).getByLabelText("Cliente")).toHaveValue("c-1");
+    expect(within(f).getByLabelText("Día y hora (Buenos Aires)")).toHaveValue("2026-10-08T10:00");
+    expect(within(f).getByRole("button", { name: "Crear turno" })).toBeEnabled();
+  });
+
+  it("mientras se crea el turno el botón dice que espera", async () => {
+    const f = await completarAlta(() => new Promise<RespuestaFalsa>(() => undefined));
+    expect(within(f).getByRole("button", { name: "Guardando…" })).toBeDisabled();
+  });
+
   it("no envía el alta si faltan datos, dice cuáles y conserva lo escrito al cerrar", async () => {
     const b = backend();
     const { u, f } = await abrirAlta();

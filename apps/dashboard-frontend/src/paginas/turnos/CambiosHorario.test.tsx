@@ -260,7 +260,6 @@ describe("pedido de cambio de horario", () => {
     });
 
     const SIN_REFRESCAR: [string, number, string, RegExp][] = [
-      ["horario_ocupado", 409, "El horario nuevo se superpone.", /horario está ocupado/],
       ["operacion_concurrente", 409, "Hay otra operación en curso.", /Otro cambio sobre este turno está en curso/],
       ["sin_permiso", 403, "Falta el permiso.", /No tenés permiso para hacer este cambio/],
       ["turno_no_encontrado", 404, "No existe ese turno.", /No existe ese turno\./],
@@ -273,6 +272,51 @@ describe("pedido de cambio de horario", () => {
       expect(await within(hoja).findByRole("alert")).toHaveTextContent(texto);
       expect(within(hoja).getByRole("button", { name: "Aprobar cambio" })).toBeEnabled();
       expect(b.cuantas("POST /turnos/t-9/cambio/aprobar")).toBe(1);
+    });
+
+    const ocupado = () => error(409, "horario_ocupado", "El horario nuevo se superpone.");
+
+    it("si el horario pedido se ocupó lo dice y deja solo rechazar, también al reabrir", async () => {
+      backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": ocupado });
+      const { u, a, hoja } = await abrir();
+      await u.click(within(hoja).getByRole("button", { name: "Aprobar cambio" }));
+      expect(await within(hoja).findByRole("alert")).toHaveTextContent("Ese horario ya no está libre.");
+      expect(within(hoja).queryByRole("button", { name: "Aprobar cambio" })).toBeNull();
+      expect(within(hoja).getByRole("button", { name: "Rechazar cambio" })).toHaveFocus();
+      await u.keyboard("{Escape}");
+      await u.click(within(a).getByRole("button", { name: /Lucía P\./ }));
+      const otraVez = screen.getByRole("dialog");
+      expect(within(otraVez).getByRole("alert")).toHaveTextContent("Ese horario ya no está libre.");
+      expect(within(otraVez).queryByRole("button", { name: "Aprobar cambio" })).toBeNull();
+    });
+
+    it("en la hoja de pedidos, un horario ya ocupado deja solo rechazar", async () => {
+      backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": ocupado });
+      const { u, a } = await montar();
+      await u.click(await within(a).findByRole("button", { name: "Revisar" }));
+      const hoja = screen.getByRole("dialog", { name: "Esperan tu OK" });
+      await u.click(within(hoja).getByRole("button", { name: "Aprobar cambio" }));
+      expect(await within(hoja).findByRole("alert")).toHaveTextContent("Ese horario ya no está libre.");
+      expect(within(hoja).queryByRole("button", { name: "Aprobar cambio" })).toBeNull();
+      expect(within(hoja).getByRole("button", { name: "Rechazar cambio" })).toBeEnabled();
+    });
+
+    it.each([
+      ["un 500", () => error(500, "error_interno", "Falló la base.")],
+      ["un corte de red", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ])("ante %s dice que no se guardó y deja reintentar", async (_caso, falla) => {
+      backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": falla });
+      const { u, hoja } = await abrir();
+      await u.click(within(hoja).getByRole("button", { name: "Aprobar cambio" }));
+      expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
+      expect(within(hoja).getByRole("button", { name: "Aprobar cambio" })).toBeEnabled();
+    });
+
+    it("mientras se aprueba el cambio el botón dice que espera", async () => {
+      backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": () => new Promise<RespuestaFalsa>(() => undefined) });
+      const { u, hoja } = await abrir();
+      await u.click(within(hoja).getByRole("button", { name: "Aprobar cambio" }));
+      expect(within(hoja).getByRole("button", { name: "Confirmando…" })).toBeDisabled();
     });
 
     it("un error se limpia al reintentar", async () => {

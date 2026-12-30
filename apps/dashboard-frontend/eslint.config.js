@@ -136,7 +136,7 @@ export default tseslint.config(
   },
   {
     // Preferencias de presentación en el navegador, nunca la sesión ni datos del negocio.
-    files: ["src/compartido/preferenciasLocales.ts"],
+    files: ["src/paginas/turnos/preferenciasLocales.ts"],
     rules: { "no-restricted-globals": ["error", ...GLOBALES_DE_NAVEGACION], "no-restricted-properties": "off" },
   },
   {

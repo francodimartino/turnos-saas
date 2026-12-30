@@ -16,7 +16,7 @@ import { Boton } from "../../compartido/ui/Boton";
 import { Campo } from "../../compartido/ui/Campo";
 import type { AlCambiar } from "./cambios";
 import { useEnVuelo } from "./enVuelo";
-import { textoError } from "./errores";
+import { MENSAJE_HORARIO_PEDIDO_OCUPADO, textoError } from "./errores";
 import { cambioVencido, diaCorto, diaDe, horaDe } from "./fechas";
 import { nombreDePila, pedidoVencido, pideCambio } from "./personas";
 
@@ -110,8 +110,17 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
   }, []);
 
   // El estado en vuelo se comparte por turno con las demás partes de la pantalla donde aparece el mismo turno.
-  const { ocupados, tomar, soltar } = useEnVuelo();
+  const { ocupados, tomar, soltar, sinLugar, marcarSinLugar } = useEnVuelo();
   const trabajando = ocupados.has(turno.id);
+  // La clave lleva el horario pedido: un pedido nuevo del mismo turno se puede volver a aprobar.
+  const pedido = `${turno.id}|${turno.starts_at_propuesto}`;
+  const pedidoSinLugar = pideCambio(turno) && sinLugar.has(pedido);
+  // Si "Aprobar cambio" desaparece bajo el foco, pasa al botón que queda.
+  const perdioAprobar = useRef(false);
+  useEffect(() => {
+    if (pedidoSinLugar && perdioAprobar.current) caja.current?.querySelector<HTMLElement>("button")?.focus();
+    perdioAprobar.current = false;
+  }, [pedidoSinLugar]);
 
   const modo = modoVigente(modoElegido, turno, ahora);
   // Si el turno cambió por una recarga, se descarta el modo que quedó abierto.
@@ -137,7 +146,11 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
       alHacer?.(accion);
     } catch (e) {
       const codigo = e instanceof ErrorApi ? e.codigo : "";
-      if (CODIGOS_DESACTUALIZADO.includes(codigo)) {
+      if (accion === "aprobar_cambio" && codigo === "horario_ocupado") {
+        perdioAprobar.current = true;
+        marcarSinLugar(pedido);
+        if (!montado.current) alCambiar(undefined, { error: MENSAJE_HORARIO_PEDIDO_OCUPADO });
+      } else if (CODIGOS_DESACTUALIZADO.includes(codigo)) {
         // Ya se resolvió o venció: se refresca y el mensaje queda arriba, porque esto puede desaparecer.
         setModo(null);
         alCambiar(undefined, { error: textoError(e) });
@@ -174,7 +187,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
     <div ref={caja} className={enTalon ? "turno-acciones" : "turno-acciones turno-acciones-fila"}>
       {modo === null && cambio && (
         <>
-          {!cambioVencido(turno, ahora) && (
+          {!cambioVencido(turno, ahora) && !pedidoSinLugar && (
             <Boton
               variante={principal}
               disabled={trabajando}
@@ -185,7 +198,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
             </Boton>
           )}
           <Boton variante="contorno" disabled={trabajando} {...describe} onClick={() => elegir("rechazar_cambio")}>
-            {enTalon || cambioVencido(turno, ahora) ? "Rechazar cambio" : "Rechazar"}
+            {enTalon || cambioVencido(turno, ahora) || pedidoSinLugar ? "Rechazar cambio" : "Rechazar"}
           </Boton>
         </>
       )}
@@ -286,7 +299,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
           {volver}
         </form>
       )}
-      {error && <p role="alert">{error}</p>}
+      {(error || pedidoSinLugar) && <p role="alert">{error ?? MENSAJE_HORARIO_PEDIDO_OCUPADO}</p>}
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { Boton } from "../../compartido/ui/Boton";
 import { Hoja } from "../../compartido/ui/Hoja";
 import type { AlCambiar } from "./cambios";
 import { nombreCliente, type Base } from "./base";
-import { MENSAJE_HORARIO_OCUPADO } from "./errores";
+import { MENSAJE_HORARIO_OCUPADO, MENSAJE_NO_GUARDADO, noSeGuardo } from "./errores";
 
 interface Props {
   base: Base;
@@ -74,7 +74,9 @@ export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, a
       setErrores(
         e instanceof ErrorApi && e.codigo === "horario_ocupado"
           ? { campos: { start_at: MENSAJE_HORARIO_OCUPADO }, general: null }
-          : erroresDeApi(e),
+          : noSeGuardo(e)
+            ? { campos: {}, general: MENSAJE_NO_GUARDADO }
+            : erroresDeApi(e),
       );
     } finally {
       setTrabajando(false);
