@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { CargandoEntrada } from "../compartido/Entrada";
 import { DemasiadosPedidos } from "./DemasiadosPedidos";
+import { SinConexion } from "./SinConexion";
 import { useSesion } from "./SesionContext";
 import { SinAcceso } from "./SinAcceso";
 
@@ -18,6 +19,7 @@ export function RutaProtegida() {
 
   if (estado.estado === "cargando") return <CargandoEntrada />;
   if (estado.estado === "limitada") return <DemasiadosPedidos limite={estado} />;
+  if (estado.estado === "sin_conexion") return <SinConexion />;
 
   const destinoMfa = pasoMfa ? (pasoMfa.paso === "enrolar" ? "/mfa/enrolar" : "/mfa/verificar") : null;
 

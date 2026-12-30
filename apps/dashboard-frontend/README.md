@@ -179,6 +179,9 @@ un saludo, `proposito` agrega un segundo encabezado solo para lectores de pantal
 campo queda pegado a él y le da el foco; los demás van sobre el botón. Mientras se envía, el botón lo dice y queda
 deshabilitado; al cargar se ven bloques recién a los 300 ms.
 
+Sin red al cargar la sesión tampoco se va al ingreso: las mismas rutas muestran `src/auth/SinConexion.tsx`, con
+"Reintentar".
+
 ## Varios negocios en una cuenta
 
 Con más de uno se elige en cada ingreso (`/elegir-negocio`, que muestra el rol en cada uno) y el encabezado permite

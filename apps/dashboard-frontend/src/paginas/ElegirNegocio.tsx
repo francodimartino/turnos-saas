@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { DemasiadosPedidos } from "../auth/DemasiadosPedidos";
+import { SinConexion } from "../auth/SinConexion";
 import { useSesion } from "../auth/SesionContext";
 import { SinAcceso } from "../auth/SinAcceso";
 import { esRutaInterna } from "../auth/useContinuarTrasLogin";
@@ -19,6 +20,7 @@ export function ElegirNegocio() {
 
   if (estado.estado === "cargando") return <CargandoEntrada />;
   if (estado.estado === "limitada") return <DemasiadosPedidos limite={estado} />;
+  if (estado.estado === "sin_conexion") return <SinConexion />;
   if (estado.estado === "anonima") {
     const destinoMfa = pasoMfa ? `/mfa/${pasoMfa.paso}` : null;
     return <Navigate to={destinoMfa ?? "/login"} replace />;
@@ -45,8 +47,8 @@ export function ElegirNegocio() {
     <Entrada titulo="¿A cuál entrás?" proposito="Elegí un negocio">
       {negocios === null ? (
         <>
-          <p role="alert">No pudimos cargar tus negocios.</p>
-          <Boton onClick={() => void recargar()}>Probar de nuevo</Boton>
+          <p role="alert">Algo se trabó. No pudimos cargar tus negocios.</p>
+          <Boton onClick={() => void recargar()}>Reintentar</Boton>
         </>
       ) : (
         <ListaDeNegocios conRol negocios={negocios} deshabilitada={entrando} alElegir={(id) => void elegir(id)} />

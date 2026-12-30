@@ -191,7 +191,7 @@ describe("aceptar invitación", () => {
     montar("/invitacion?token_hash=abc123");
     await usuario.type(await screen.findByLabelText("Contraseña nueva"), "Una-clave-larga-1");
     await usuario.type(screen.getByLabelText("Repetí la contraseña"), "Una-clave-larga-1");
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
 
     await waitFor(() => expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(1));
     expect(backend.llamadas.find((l) => l.clave === "POST /auth/invitacion/aceptar")?.cuerpo).toEqual({
@@ -211,7 +211,7 @@ describe("aceptar invitación", () => {
     montar("/invitacion?token_hash=abc123");
     await usuario.type(await screen.findByLabelText("Contraseña nueva"), "Una-clave-larga-1");
     await usuario.type(screen.getByLabelText("Repetí la contraseña"), "Una-clave-larga-1");
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
     expect(await screen.findByRole("heading", { name: /Configurá la verificación/ })).toBeInTheDocument();
   });
 
@@ -221,7 +221,7 @@ describe("aceptar invitación", () => {
     montar("/invitacion?token_hash=abc123");
     await usuario.type(await screen.findByLabelText("Contraseña nueva"), "Una-clave-larga-1");
     await usuario.type(screen.getByLabelText("Repetí la contraseña"), "Otra-distinta-12");
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("no coinciden");
     expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(0);
   });

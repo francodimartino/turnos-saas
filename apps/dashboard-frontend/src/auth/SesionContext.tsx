@@ -15,6 +15,8 @@ export type EstadoSesion =
   | { estado: "sin_acceso" }
   /** El servidor respondió 429 al cargar: no se sabe quién es, y no es lo mismo que no haber ingresado. */
   | { estado: "limitada"; esperaSeg: number; hasta: number }
+  /** No se llegó al servidor al cargar: tampoco es lo mismo que no haber ingresado. */
+  | { estado: "sin_conexion" }
   | { estado: "activa"; sesion: Sesion };
 
 export type ResultadoDeEntrar = "ok" | "/mfa/enrolar" | "/mfa/verificar";
@@ -64,8 +66,13 @@ async function negociosOpcionales(alFallar?: (e: unknown) => void): Promise<Nego
   }
 }
 
-/** El resultado para un 429 (sin `Retry-After` se puede reintentar ya), o `null` si el error es otro. */
-function porLimite(e: unknown): Resultado | null {
+/**
+ * El resultado para un error que no dice nada de la sesión: un 429 (sin `Retry-After` se puede reintentar ya) o sin
+ * conexión. `null` si es otro.
+ */
+function sinRespuesta(e: unknown): Resultado | null {
+  if (e instanceof ErrorApi && e.codigo === "sin_conexion")
+    return { estado: { estado: "sin_conexion" }, negocios: null, factorMfaId: null };
   if (!(e instanceof ErrorApi && e.estado === 429)) return null;
   const esperaSeg = Math.ceil(e.reintentarEnSeg ?? 0);
   return {
@@ -92,13 +99,13 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
       }
       return { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
     }
-    // 401 (sin sesión o refresh vencido), 403 `mfa_requerida` (sesión aal1 de un owner) o red caída:
-    // en todos los casos no hay sesión de dashboard utilizable. Un 429 no dice nada de la sesión.
-    return porLimite(e) ?? { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    // 401 (sin sesión o refresh vencido) o 403 `mfa_requerida` (sesión aal1 de un owner):
+    // en todos los casos no hay sesión de dashboard utilizable. Un 429 o la red caída no dicen nada de la sesión.
+    return sinRespuesta(e) ?? { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
   }
 
   let limite: Resultado | null = null;
-  const negocios = await negociosOpcionales((e) => (limite = porLimite(e)));
+  const negocios = await negociosOpcionales((e) => (limite = sinRespuesta(e)));
   const resultado = (estado: EstadoSesion): Resultado => ({ estado, negocios, factorMfaId: sesion.factorMfaId });
   const unico = negocios?.length === 1 ? negocios[0] : undefined;
 
@@ -112,7 +119,7 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     try {
       sesion = await obtenerSesion();
     } catch (e) {
-      return porLimite(e) ?? resultado({ estado: "anonima" });
+      return sinRespuesta(e) ?? resultado({ estado: "anonima" });
     }
     if (sesion.tenantId === "") return resultado({ estado: "eligiendo" });
   }
@@ -178,9 +185,9 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         await entrarANegocio(tenantId);
       } catch (e) {
         if (esError(e, "mfa_requerida")) {
-          // Con un 429 no se sabe si ya tiene factor: se avisa, en lugar de mandarlo a dar de alta otro.
+          // Con un 429 o sin red no se sabe si ya tiene factor: se avisa, en lugar de mandarlo a dar de alta otro.
           const sinSesion = (error: unknown) => {
-            if (porLimite(error) !== null) throw error;
+            if (sinRespuesta(error) !== null) throw error;
             return null;
           };
           const factor = factorRef.current ?? (await obtenerSesion().catch(sinSesion))?.factorMfaId ?? null;

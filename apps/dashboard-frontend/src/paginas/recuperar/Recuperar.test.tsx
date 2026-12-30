@@ -152,7 +152,7 @@ describe("Contraseña nueva desde el enlace", () => {
     await usuario.clear(screen.getByLabelText("Contraseña nueva"));
     await usuario.clear(screen.getByLabelText("Repetí la contraseña"));
     await escribirContrasena(usuario, FRASE, `${FRASE}!`);
-    expect(await screen.findByRole("alert")).toHaveTextContent("no coinciden");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No coinciden.");
     expect(backend.cuantas(FIJAR)).toBe(0);
   });
 

@@ -150,7 +150,7 @@ describe("Recuperar y contraseña nueva", () => {
 
   it.each([
     ["corta", "corta", "Contraseña nueva", "al menos 12 caracteres"],
-    [FRASE, `${FRASE}!`, "Repetí la contraseña", "no coinciden"],
+    [FRASE, `${FRASE}!`, "Repetí la contraseña", "No coinciden."],
   ])("el error de %s queda en su campo, con el foco", async (nueva, repetida, etiqueta, texto) => {
     await guardar(nueva, repetida);
 
@@ -224,7 +224,7 @@ describe("Invitación", () => {
     montar("/invitacion?token_hash=abc");
     await usuario.type(await screen.findByLabelText("Contraseña nueva"), FRASE);
     await usuario.type(screen.getByLabelText("Repetí la contraseña"), FRASE);
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("venció. Pedí que te inviten de nuevo.");
   });
@@ -326,8 +326,8 @@ describe("Elegir negocio: vacío y error", () => {
       "GET /auth/negocios": [falla(500, "error_interno"), { cuerpo: { negocios: NEGOCIOS } }],
     });
     montar("/elegir-negocio");
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cargar tus negocios.");
-    await usuario.click(screen.getByRole("button", { name: "Probar de nuevo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Algo se trabó. No pudimos cargar tus negocios.");
+    await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
 
     expect(await screen.findByRole("button", { name: "Norte" })).toBeInTheDocument();
   });
@@ -400,7 +400,7 @@ describe("Invitación: cargando y error", () => {
     montar("/invitacion?token_hash=abc");
     await usuario.type(await screen.findByLabelText("Contraseña nueva"), FRASE);
     await usuario.type(screen.getByLabelText("Repetí la contraseña"), FRASE);
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
 
     expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
   });
@@ -429,12 +429,33 @@ describe("Invitación sin cuenta: foco en el campo con error", () => {
     montar("/invitacion?token_hash=abc");
     await usuario.type(await screen.findByLabelText("Contraseña nueva"), nueva);
     await usuario.type(screen.getByLabelText("Repetí la contraseña"), repetida);
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(texto);
     const campo = screen.getByLabelText(etiqueta);
     expect(campo).toHaveFocus();
     expect(campo).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
+describe("Sin red al abrir el panel", () => {
+  it("no va al ingreso: lo avisa y deja reintentar", async () => {
+    const usuario = userEvent.setup();
+    let pedidos = 0;
+    instalarBackend({
+      "GET /auth/sesion": () => {
+        if (pedidos++ === 0) throw new TypeError("sin red");
+        return sesionDe({ is_owner: false, aal: "aal1" });
+      },
+      "GET /auth/negocios": [{ cuerpo: { negocios: [NEGOCIOS[0]] } }],
+    });
+    montar("/");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión. Revisá internet y probá de nuevo.");
+    expect(screen.queryByRole("heading", { name: "Iniciar sesión" })).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
   });
 });
 

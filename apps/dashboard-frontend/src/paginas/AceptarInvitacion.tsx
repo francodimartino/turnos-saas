@@ -112,7 +112,7 @@ export function AceptarInvitacion() {
         {turnstile.widget}
         {error && <p role="alert">{error}</p>}
         <Boton type="submit" disabled={enviando || (turnstile.activo && !turnstile.token)}>
-          {enviando ? "Guardando…" : "Crear cuenta"}
+          {enviando ? "Guardando…" : "Crear mi cuenta"}
         </Boton>
       </form>
     </Entrada>

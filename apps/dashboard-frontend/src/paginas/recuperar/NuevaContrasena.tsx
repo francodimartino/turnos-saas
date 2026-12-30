@@ -59,7 +59,7 @@ export function NuevaContrasena() {
       return;
     }
     if (password !== repetida) {
-      marcar("repetida", "Las contraseñas no coinciden");
+      marcar("repetida", "No coinciden.");
       return;
     }
     setEnviando(true);
