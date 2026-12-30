@@ -86,7 +86,7 @@ describe("Ingresar", () => {
 });
 
 describe("Segundo factor", () => {
-  const paso = { siguiente_paso: "verificar_mfa", factor_id: "f-1", expira_en: 60 };
+  const paso = { siguiente_paso: "verificar_mfa", factor_id: "factor-totp", expira_en: 60 };
 
   async function llegar(verificar: ManejadorFalso | RespuestaFalsa[]) {
     const usuario = userEvent.setup();
