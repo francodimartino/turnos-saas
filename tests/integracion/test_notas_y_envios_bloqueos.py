@@ -84,15 +84,12 @@ async def escenario(db_superuser, clave_hmac):
             await db_superuser.execute("set local session_replication_role = replica")
             await db_superuser.execute("delete from public.audit_log where tenant_id = $1", ids["tenant"])
             await db_superuser.execute("set local session_replication_role = origin")
-            for tabla in (
-                "envios_manuales",
-                "bookings",
-                "end_customers",
-                "professionals",
-                "services",
-                "tenant_users",
-            ):
+            for tabla in ("envios_manuales", "bookings", "end_customers", "professionals", "services"):
                 await db_superuser.execute(f"delete from public.{tabla} where tenant_id = $1", ids["tenant"])  # noqa: S608
+            # la base no deja borrar a la última dueña: sin disparadores
+            await db_superuser.execute("set local session_replication_role = replica")
+            await db_superuser.execute("delete from public.tenant_users where tenant_id = $1", ids["tenant"])
+            await db_superuser.execute("set local session_replication_role = origin")
             await db_superuser.execute("delete from public.tenants where id = $1", ids["tenant"])
             await db_superuser.execute("delete from auth.users where id = $1", ids["cuenta"])
 
