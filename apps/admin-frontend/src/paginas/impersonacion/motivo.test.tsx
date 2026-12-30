@@ -126,8 +126,17 @@ describe("motivo antes de impersonar", () => {
     const usuario = userEvent.setup();
     montarEn(BASE);
     await usuario.type(await screen.findByLabelText("Motivo"), "Soporte");
+    // Todo lo que llega a anunciarse como error, aunque dure un solo render.
+    const anunciados: string[] = [];
+    const observador = new MutationObserver(() => {
+      for (const alerta of document.querySelectorAll('[role="alert"]')) anunciados.push(alerta.textContent ?? "");
+    });
+    observador.observe(document.body, { childList: true, subtree: true, characterData: true });
+
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("El motivo no es válido");
+    expect(await screen.findByText(/El motivo no es válido/)).toHaveAttribute("role", "alert");
+    observador.disconnect();
+    expect(anunciados.filter((t) => !t.startsWith("El motivo no es válido"))).toEqual([]);
     expect(screen.getByLabelText("Motivo")).toHaveValue("Soporte");
     expect(screen.queryByRole("navigation", { name: "Datos del negocio" })).not.toBeInTheDocument();
 
@@ -147,7 +156,7 @@ describe("motivo antes de impersonar", () => {
     montarEn(BASE);
     await usuario.type(await screen.findByLabelText("Motivo"), "Soporte");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    expect(await screen.findByText("No se pudo conectar con el servidor")).toBeInTheDocument();
+    expect(await screen.findByText("No pudimos cargar esta lista.")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Datos del negocio" })).toBeInTheDocument();
   });
 

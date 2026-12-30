@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -29,7 +31,10 @@ function tenant(extra: Partial<Tenant> = {}): Tenant {
   };
 }
 
-const FACTURACION = { [`GET /tenants/${ID}/facturacion`]: [{ cuerpo: { tenant_id: ID, paid_until: null, billing_notes: null } }] };
+const FACTURACION = {
+  [`GET /tenants/${ID}/facturacion`]: [{ cuerpo: { tenant_id: ID, paid_until: null, billing_notes: null } }],
+  [`GET /tenants/${ID}/owners`]: [{ cuerpo: [] }],
+};
 
 function error(status: number, codigo: string, mensaje: string) {
   return { status, cuerpo: { detail: { codigo, mensaje } } };
@@ -279,11 +284,11 @@ describe("ficha: ciclo de vida", () => {
   }
 
   it.each([
-    ["active", ["Suspender", "Dar de baja"], ["Levantar suspensión", "Reactivar"]],
-    ["suspended", ["Levantar suspensión", "Dar de baja"], ["Suspender", "Reactivar"]],
-    ["inactive", ["Reactivar"], ["Suspender", "Levantar suspensión", "Dar de baja"]],
-    ["purging", [], ["Suspender", "Levantar suspensión", "Dar de baja", "Reactivar"]],
-    ["purged", [], ["Suspender", "Levantar suspensión", "Dar de baja", "Reactivar"]],
+    ["active", ["Suspender negocio", "Dar de baja"], ["Reactivar negocio"]],
+    ["suspended", ["Reactivar negocio", "Dar de baja"], ["Suspender negocio"]],
+    ["inactive", ["Reactivar negocio"], ["Suspender negocio", "Dar de baja"]],
+    ["purging", [], ["Suspender negocio", "Dar de baja", "Reactivar negocio"]],
+    ["purged", [], ["Suspender negocio", "Dar de baja", "Reactivar negocio"]],
   ] as const)("en estado %s ofrece solo las acciones válidas", async (status, si, no) => {
     ficha(tenant({ status }));
     montarEn(`/tenants/${ID}`);
@@ -292,7 +297,7 @@ describe("ficha: ciclo de vida", () => {
     for (const nombre of no) expect(screen.queryByRole("button", { name: nombre })).not.toBeInTheDocument();
     if (status === "purged") {
       expect(screen.getByText(/fue purgado/)).toBeInTheDocument();
-      expect(screen.queryByRole("link", { name: /solo lectura/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /Consulta de soporte/ })).not.toBeInTheDocument();
     }
   });
 
@@ -320,7 +325,8 @@ describe("ficha: ciclo de vida", () => {
     });
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}`);
-    await usuario.click(await screen.findByRole("button", { name: "Suspender" }));
+    await usuario.click(await screen.findByRole("button", { name: "Suspender negocio" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, suspender" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/purga de este negocio está en curso/);
   });
 
@@ -331,9 +337,10 @@ describe("ficha: ciclo de vida", () => {
     });
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}`);
-    await usuario.click(await screen.findByRole("button", { name: "Suspender" }));
+    await usuario.click(await screen.findByRole("button", { name: "Suspender negocio" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, suspender" }));
 
-    expect(await screen.findByRole("button", { name: "Levantar suspensión" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Reactivar negocio" })).toBeInTheDocument();
     expect(screen.getByText("Negocio suspendido.")).toBeInTheDocument();
     expect(backend.cuantas(`POST /tenants/${ID}/suspender`)).toBe(1);
   });
@@ -345,11 +352,12 @@ describe("ficha: ciclo de vida", () => {
     });
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}`);
-    await usuario.click(await screen.findByRole("button", { name: "Suspender" }));
+    await usuario.click(await screen.findByRole("button", { name: "Suspender negocio" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, suspender" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No se puede suspender un negocio en estado «de baja».");
-    expect(await screen.findByRole("button", { name: "Reactivar" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Suspender" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Reactivar negocio" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Suspender negocio" })).not.toBeInTheDocument();
   });
 
   it("dar de baja exige explicar el período de gracia y escribir el slug", async () => {
@@ -364,21 +372,21 @@ describe("ficha: ciclo de vida", () => {
 
     const dialogo = await screen.findByRole("alertdialog");
     expect(await within(dialogo).findByText(/período de gracia de 90 días/)).toBeInTheDocument();
-    expect(within(dialogo).getByText(/purga es irreversible/)).toBeInTheDocument();
-    const confirmar = within(dialogo).getByRole("button", { name: "Confirmar baja" });
+    expect(within(dialogo).getByText(/el borrado es definitivo/)).toBeInTheDocument();
+    const confirmar = within(dialogo).getByRole("button", { name: "Dar de baja" });
     expect(confirmar).toBeDisabled();
     expect(backend.cuantas(`POST /tenants/${ID}/dar-de-baja`)).toBe(0);
 
-    await usuario.type(within(dialogo).getByLabelText(/escribí la dirección web/), "otro-slug");
+    await usuario.type(within(dialogo).getByLabelText(/Escribí peluqueria-ana para confirmar/), "otro-slug");
     expect(confirmar).toBeDisabled();
-    await usuario.clear(within(dialogo).getByLabelText(/escribí la dirección web/));
-    await usuario.type(within(dialogo).getByLabelText(/escribí la dirección web/), "peluqueria-ana");
+    await usuario.clear(within(dialogo).getByLabelText(/Escribí peluqueria-ana para confirmar/));
+    await usuario.type(within(dialogo).getByLabelText(/Escribí peluqueria-ana para confirmar/), "peluqueria-ana");
     await usuario.click(confirmar);
 
     expect(await screen.findByText("Negocio dado de baja.")).toBeInTheDocument();
     expect(backend.cuantas(`POST /tenants/${ID}/dar-de-baja`)).toBe(1);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(await screen.findByRole("button", { name: "Reactivar" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Reactivar negocio" })).toBeInTheDocument();
   });
 
   it("cancelar la confirmación no da de baja", async () => {
@@ -386,7 +394,7 @@ describe("ficha: ciclo de vida", () => {
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}`);
     await usuario.click(await screen.findByRole("button", { name: "Dar de baja" }));
-    await usuario.click(await screen.findByRole("button", { name: "Cancelar" }));
+    await usuario.click(await screen.findByRole("button", { name: "Volver" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(backend.cuantas(`POST /tenants/${ID}/dar-de-baja`)).toBe(0);
   });
@@ -595,5 +603,14 @@ describe("ficha: credencial de Telegram", () => {
     expect(await screen.findByText("Revisá el token del bot y el secreto del webhook: no tienen el formato esperado.")).toBeInTheDocument();
     expect(screen.getByLabelText(/Token del bot/)).toHaveValue("");
     expect(container.innerHTML).not.toContain("valor-secreto-x");
+  });
+});
+
+describe("foco de las filas de la lista", () => {
+  it("un solo contorno: lo dibuja la fila y el enlace no pone otro", () => {
+    const hoja = readFileSync(join(import.meta.dirname, "lista.css"), "utf8");
+    expect(hoja).toMatch(/tr:has\(\.negocio-nombre:focus-visible\)\s*\{\s*outline: 3px solid var\(--ui-foco\)/);
+    expect(hoja).toMatch(/\.negocio-nombre:focus-visible\s*\{\s*outline: none;/);
+    expect(hoja).not.toContain("box-shadow: inset");
   });
 });

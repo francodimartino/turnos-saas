@@ -335,7 +335,8 @@ describe("acciones críticas del tenant con reautenticación", () => {
         <AccionesTenant tenant={TENANT} alCambiar={alCambiar} />
       </ProveedorReautenticacion>,
     );
-    await usuario.dblClick(screen.getByRole("button", { name: "Reactivar" }));
+    await usuario.click(screen.getByRole("button", { name: "Reactivar negocio" }));
+    await usuario.dblClick(screen.getByRole("button", { name: "Sí, reactivar" }));
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
     expect(await screen.findByText("Negocio reactivado.")).toBeInTheDocument();
@@ -350,7 +351,8 @@ describe("acciones críticas del tenant con reautenticación", () => {
         <AccionesTenant tenant={TENANT} alCambiar={vi.fn()} />
       </ProveedorReautenticacion>,
     );
-    await usuario.click(screen.getByRole("button", { name: "Reactivar" }));
+    await usuario.click(screen.getByRole("button", { name: "Reactivar negocio" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, reactivar" }));
     await usuario.click(await screen.findByRole("button", { name: "Cancelar" }));
     expect(await screen.findByRole("status")).toHaveTextContent("no se hizo ningún cambio");
     expect(backend.cuantas(RUTA)).toBe(1);
