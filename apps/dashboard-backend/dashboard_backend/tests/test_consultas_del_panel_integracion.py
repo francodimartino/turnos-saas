@@ -7,7 +7,7 @@ claves foráneas no dejarían crear) se siembran con los disparadores apagados. 
 
 import json
 import uuid
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
 
@@ -19,6 +19,8 @@ from turnos_negocio import ZONA_HORARIA  # noqa: E402
 
 from dashboard_backend import agenda, clientes, lista_espera, turnos  # noqa: E402
 from dashboard_backend.tests.test_clientes_integracion import escenario  # noqa: E402, F401
+
+UTC = timezone.utc  # noqa: UP017 (también corre con Python 3.10)
 
 TABLAS = (
     "envios_manuales",
