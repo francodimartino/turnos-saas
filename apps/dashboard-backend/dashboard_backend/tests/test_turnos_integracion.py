@@ -1155,3 +1155,25 @@ async def test_la_clave_de_otro_usuario_del_negocio_no_devuelve_la_respuesta_aje
     # otro negocio con la misma clave: su propia alta, no la respuesta del primero
     r = await http(app).post("/servicios", json=cuerpo, headers=_con_clave(escenario, clave, quien="b_owner"))
     assert r.status_code == 201 and "Idempotent-Replayed" not in r.headers
+
+
+async def test_rechazar_con_motivo_marca_el_turno_guarda_el_motivo_y_no_lo_audita(dashboard, db_superuser, escenario):
+    a = escenario["a"]
+    app, _, bot = app_con_pool(_PoolDeUnaConexion(dashboard))
+    turno = await _turno(db_superuser, a)
+    r = await http(app).post(
+        f"/turnos/{turno}/rechazar", json={"motivo": "No atendemos"}, headers=_h(escenario, "owner")
+    )
+    assert r.status_code == 200, r.text
+    assert await db_superuser.fetchval("select cierre from public.bookings where id = $1", turno) == "rechazado"
+    motivos = await db_superuser.fetch("select motivo from public.rechazos_turno where booking_id = $1", turno)
+    assert [m["motivo"] for m in motivos] == ["No atendemos"]
+    metadata = await db_superuser.fetchval(
+        "select metadata::text from public.audit_log where entity_id = $1 and action = 'booking_rejected'", turno
+    )
+    assert "con_motivo" in metadata and "No atendemos" not in metadata
+    assert bot.mensajes[0]["text"].endswith("Motivo del negocio: No atendemos")
+    outbox = await db_superuser.fetch(
+        "select params::text as params from public.notification_outbox where end_customer_id = $1", a["cliente"]
+    )
+    assert all("No atendemos" not in o["params"] for o in outbox)

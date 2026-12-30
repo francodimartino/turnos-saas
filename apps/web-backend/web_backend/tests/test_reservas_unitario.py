@@ -840,9 +840,10 @@ async def test_mis_turnos_no_muestra_los_cancelados_ni_los_ya_terminados():
     assert (await _reservar(app, cookie)).status_code == 201
     reserva = pool.conn.reservas.bookings[0]
     reserva["status"] = "cancelled"
-    assert (await http(app).get("/negocios/sol/mis-turnos", headers=cookie)).json() == {"turnos": []}
+    cuerpo = (await http(app).get("/negocios/sol/mis-turnos", headers=cookie)).json()
+    assert cuerpo["turnos"] == [] and [t["desenlace"] for t in cuerpo["cancelados"]] == ["cancelado"]
     reserva.update(status="confirmed", inicio=AHORA - timedelta(hours=2), fin=AHORA - timedelta(hours=1))
-    assert (await http(app).get("/negocios/sol/mis-turnos", headers=cookie)).json() == {"turnos": []}
+    assert (await http(app).get("/negocios/sol/mis-turnos", headers=cookie)).json() == {"turnos": [], "cancelados": []}
 
 
 async def test_mis_turnos_no_escribe_nada_ni_encola_avisos():

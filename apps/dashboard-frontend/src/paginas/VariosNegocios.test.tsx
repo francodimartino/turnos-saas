@@ -9,6 +9,7 @@ import { invitacionPendiente, recordarInvitacion } from "../auth/invitacionPendi
 import { ProveedorReautenticacion } from "../auth/Reautenticacion";
 import { ProveedorSesion, useSesion } from "../auth/SesionContext";
 import { SIN_SESION, type RespuestaFalsa } from "../test/falsoBackend";
+import { conAncho } from "../test/medios";
 
 const NORTE = { id: "aaaaaaaa-0000-4000-8000-000000000001", nombre: "Peluquería Norte", is_owner: false };
 const SUR = { id: "bbbbbbbb-0000-4000-8000-000000000002", nombre: "Estética Sur", is_owner: false };
@@ -23,6 +24,7 @@ const NO_DISPONIBLE = {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -192,6 +194,62 @@ async function enNorte(opciones: Opciones = {}, ruta = "/", sonda = false) {
 }
 
 describe("cambiar de negocio desde el encabezado", () => {
+  it("la agenda no conserva el turno elegido del negocio anterior", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-10T12:00:00+00:00"));
+    conAncho(1366);
+    // Los dos negocios usan los mismos ids: si quedara el elegido, se vería el segundo turno del nuevo.
+    const turnos = (negocio: string | null) => {
+      const de = negocio === NORTE.id ? "Norte" : "Sur";
+      const uno = (id: string, nombre: string, hora: string) => ({
+        id,
+        end_customer_id: id,
+        professional_id: "p-1",
+        service_id: "s-1",
+        status: "confirmed",
+        start_at: `2026-06-10T${hora}:00:00+00:00`,
+        end_at: `2026-06-10T${hora}:30:00+00:00`,
+        customer_name: `${nombre} de ${de}`,
+        service_name: "Corte",
+        professional_name: "Ana",
+        starts_at_propuesto: null,
+      });
+      return { cuerpo: { turnos: [uno("t-1", "Primera", "13"), uno("t-2", "Segunda", "14")], limite: 200, offset: 0 } };
+    };
+    const acceso = { is_owner: false, permisos: ["view_bookings"] };
+    const { usuario } = await enNorte(
+      {
+        rutas: {
+          "GET /auth/sesion": (negocio) => ({
+            cuerpo: { user_id: "u-1", tenant_id: negocio, aal: "aal1", factor_mfa_id: null, ...acceso },
+          }),
+          [`POST /auth/negocios/${SUR.id}/entrar`]: () => ({ cuerpo: { tenant_id: SUR.id, ...acceso } }),
+          "GET /turnos": turnos,
+          "GET /profesionales": () => ({ cuerpo: [{ id: "p-1", name: "Ana", is_active: true, tenant_user_id: null }] }),
+          "GET /profesionales/p-1/servicios": () => ({ cuerpo: [] }),
+          "GET /servicios": () => ({ cuerpo: [] }),
+          "GET /clientes": () => ({ cuerpo: { clientes: [] } }),
+          "GET /reglas-disponibilidad": () => ({ cuerpo: [] }),
+          "GET /bloqueos-disponibilidad": () => ({ cuerpo: [] }),
+          "GET /packs": () => ({ cuerpo: { packs: [] } }),
+        },
+      },
+      "/turnos",
+    );
+    await usuario.click(await screen.findByRole("button", { name: /Segunda/ }));
+    const panel = () => screen.getByRole("complementary", { name: "El talón que tocaste" });
+    expect(within(panel()).getByRole("heading", { name: "Segunda de Norte" })).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
+    await elegir(usuario, SUR.nombre);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Cambiar de negocio/ })).toHaveTextContent(SUR.nombre));
+    await usuario.click(screen.getByRole("link", { name: "Agenda" }));
+
+    expect(await screen.findByRole("heading", { name: "Primera de Sur" })).toBeInTheDocument();
+    expect(within(panel()).getByRole("heading", { name: "Primera de Sur" })).toBeInTheDocument();
+    expect(screen.queryByText(/de Norte/)).not.toBeInTheDocument();
+  });
+
   it("entra al otro, vuelve al inicio y no queda ningún dato del anterior en pantalla", async () => {
     const clientes = (negocio: string | null) => ({
       cuerpo: {
