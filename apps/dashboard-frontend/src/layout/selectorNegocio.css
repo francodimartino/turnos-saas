@@ -1,0 +1,80 @@
+/* Selector de negocio del encabezado. Usa las variables de `compartido/ui/tokens.css`. */
+
+/* El rótulo del negocio recorta lo que no entra (`marco.css`): la lista del selector tiene que poder sobresalir. */
+.marco-nombre > .selector-negocio {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  overflow: visible;
+  white-space: normal;
+}
+
+.selector-negocio-boton {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e2);
+  max-width: 100%;
+  min-height: var(--ui-alto);
+  padding: 0 var(--ui-e3);
+  font-weight: 700;
+}
+
+/* Hasta dos renglones: el nombre tiene que distinguirse de los otros. */
+.selector-negocio-nombre {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: left;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Anclada a la derecha, donde está el negocio en el encabezado. */
+.selector-negocio-lista {
+  position: absolute;
+  top: calc(100% + var(--ui-e1));
+  right: 0;
+  z-index: 50;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(18rem, calc(100vw - 2rem));
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--ui-e2);
+  border: 2px solid var(--ui-tinta);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+  list-style: none;
+}
+
+.selector-negocio-lista[hidden] {
+  display: none;
+}
+
+.selector-negocio-lista button {
+  width: 100%;
+  min-height: var(--ui-alto);
+  padding-inline: var(--ui-e3);
+  border: 0;
+  border-radius: var(--ui-radio-pastilla);
+  background: transparent;
+  color: var(--ui-tinta);
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.selector-negocio-lista button:hover {
+  background: var(--ui-relleno);
+}
+
+/* El actual se marca igual que la sección actual del menú. */
+.selector-negocio-lista button[aria-current="true"] {
+  background: var(--ui-tinta);
+  color: var(--ui-superficie);
+  font-weight: 700;
+}
