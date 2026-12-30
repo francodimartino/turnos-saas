@@ -45,9 +45,28 @@ class MFARequerida(Prohibido):
     mensaje = "Se requiere verificación en dos pasos (MFA)"
 
 
-class TenantNoActivo(Prohibido):
-    codigo = "tenant_no_activo"
-    mensaje = "El negocio no está activo"
+class NegocioNoDisponible(Prohibido):
+    """403: el negocio pedido no se puede usar. Es la misma respuesta si no existe, si la cuenta no pertenece a él,
+    si la pertenencia está desactivada o sin aceptar, o si el negocio no está activo: no revela cuál es el caso."""
+
+    codigo = "negocio_no_disponible"
+    mensaje = "No tenés acceso a ese negocio"
+
+
+class NegocioNoElegido(ErrorAuth):
+    """409: la cuenta pertenece a varios negocios y el pedido no dijo con cuál opera."""
+
+    status_code = 409
+    codigo = "negocio_no_elegido"
+    mensaje = "Elegí con qué negocio querés trabajar"
+
+
+class NegocioInvalido(ErrorAuth):
+    """422: el header `X-Negocio-Id` no es un UUID."""
+
+    status_code = 422
+    codigo = "negocio_invalido"
+    mensaje = "El negocio indicado no es válido"
 
 
 class StaffInactivo(Prohibido):

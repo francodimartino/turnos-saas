@@ -2,10 +2,13 @@
 
 Orden de chequeos (de barato a caro, sin tocar la base si ya se puede rechazar):
   1. JWT válido                                   -> 401
-  2. dashboard: tenant_id presente / admin: claim  -> 401 / 403
-  3. MFA según los claims                          -> 403
-  4. lectura en vivo (tenant, staff / platform_admins) -> 403
-  5. MFA otra vez con el `is_owner` en vivo        -> 403
+  2. dashboard: claim tiene_negocio / admin: claim -> 401 / 403; dashboard: `X-Negocio-Id` UUID o ausente -> 422
+  3. MFA según los claims (regla de la cuenta)     -> 403
+  4. dashboard: negocio activo y lectura en vivo (tenant, pertenencia); admin: platform_admins -> 403 / 409
+  5. MFA otra vez con el `is_owner` en vivo del negocio activo -> 403
+
+El negocio activo del panel no viaja en el JWT (que es de la cuenta): lo declara cada request con `X-Negocio-Id` y se
+valida en vivo. Sin el header vale la única pertenencia vigente de la cuenta; con varias es 409.
 
 Lo que se lee del JWT es identidad. `tenants.status` (§2.2), `tenant_users.is_active/is_owner` (§2.9) y la
 pertenencia a `platform_admins` se consultan en la base en cada request: una suspensión o una baja corta las
@@ -13,19 +16,30 @@ sesiones abiertas ya, no cuando expira el token. Los errores de base se propagan
 """
 
 import uuid
-from dataclasses import dataclass
-from typing import Any, cast
+from dataclasses import dataclass, fields
+from types import SimpleNamespace
+from typing import Any
 
-from platform_tenancy import admin_tx, tenant_tx
+from platform_tenancy import actor_tx, admin_tx, fijar_tenant, tenant_tx
 
-from platform_auth.errores import NoAutenticado, NoEsPlatformAdmin, StaffInactivo, TenantNoActivo
-from platform_auth.identidad import IdentidadJWT
+from platform_auth.errores import (
+    NegocioInvalido,
+    NegocioNoDisponible,
+    NegocioNoElegido,
+    NoAutenticado,
+    NoEsPlatformAdmin,
+)
+from platform_auth.identidad import IdentidadDashboard, IdentidadJWT
 from platform_auth.mfa import exigir_mfa
 from platform_auth.verificador import VerificadorJWT
 
+CABECERA_NEGOCIO = "X-Negocio-Id"
+
+# Los negocios vigentes de la cuenta del actor (función definer: la RLS no deja ver los de otros negocios).
+SQL_NEGOCIOS_DE_LA_CUENTA = "select tenant_id from public.listar_negocios_de_cuenta()"
 # Una sola consulta: el tenant (RLS: solo su fila) y la fila de staff de ESTE usuario en ESE tenant.
 _SQL_ESTADO_DASHBOARD = """
-select t.status, u.is_owner, u.is_active
+select t.status, u.is_owner, u.is_active, u.aceptada_at is not null as aceptada
 from public.tenants t
 left join public.tenant_users u on u.tenant_id = t.id and u.auth_user_id = $2
 where t.id = $1
@@ -41,7 +55,7 @@ class SesionDashboard:
     tenant_id: uuid.UUID
     is_owner: bool
     aal: str | None
-    identidad: IdentidadJWT
+    identidad: IdentidadDashboard
 
 
 @dataclass(frozen=True)
@@ -53,56 +67,113 @@ class SesionAdmin:
     identidad: IdentidadJWT
 
 
-def identificar_dashboard(token: str, *, verificador: VerificadorJWT, enrollment: bool = False) -> IdentidadJWT:
-    """Pasos 1 a 3 del orden de chequeos, sin tocar la base: JWT válido, `tenant_id` presente y MFA por claims.
+def _negocio_pedido(valor: str | None) -> uuid.UUID | None:
+    if valor is None:
+        return None
+    try:
+        return uuid.UUID(valor)
+    except ValueError:
+        raise NegocioInvalido() from None
 
-    Un token inválido, vencido o sin `tenant_id` se rechaza acá (401) antes de tomar una conexión del pool.
+
+def identificar_dashboard(
+    token: str,
+    *,
+    verificador: VerificadorJWT,
+    enrollment: bool = False,
+    negocio: str | None = None,
+    estado: Any = None,
+) -> IdentidadDashboard:
+    """Pasos 1 a 3 del orden de chequeos, sin tocar la base: JWT válido, `tiene_negocio`, `X-Negocio-Id` y MFA por
+    claims.
+
+    Un token inválido, vencido o de una cuenta sin negocio se rechaza acá (401) antes de tomar una conexión del pool.
+    `negocio` es el valor crudo del header y `estado`, donde queda anotado el negocio una vez validado
+    (`request.state`).
     """
-    identidad = verificador.verificar(token)
-    if identidad.tenant_id is None:
-        # Franco, o staff desactivado (el Auth Hook emite tenant_id null): no es una sesión de dashboard.
+    verificada = verificador.verificar(token)
+    if not verificada.tiene_negocio:
+        # Franco, o staff desactivado: no es una sesión de dashboard.
         raise NoAutenticado()
+    identidad = IdentidadDashboard(
+        **{c.name: getattr(verificada, c.name) for c in fields(verificada)},
+        negocio_pedido=_negocio_pedido(negocio),
+        estado_pedido=SimpleNamespace() if estado is None else estado,
+    )
     exigir_mfa(identidad, enrollment=enrollment)
     return identidad
 
 
-async def sesion_dashboard_en_vivo(conn: Any, identidad: IdentidadJWT, *, enrollment: bool = False) -> SesionDashboard:
-    """Pasos 4 y 5: lee el estado vivo (tenant, staff) con la conexión YA dentro de una transacción de tenant.
+def transaccion_de_sesion(pool: Any, identidad: IdentidadDashboard) -> Any:
+    """La transacción en la que se resuelve y valida el negocio activo con `sesion_dashboard_en_vivo`: ya con el
+    tenant si el pedido lo declara, y solo con la cuenta si no. `pool` es el de `dashboard_service`."""
+    negocio = identidad.negocio_activo or identidad.negocio_pedido
+    if negocio is None:
+        return actor_tx(pool, identidad.user_id)
+    return tenant_tx(pool, negocio, identidad.user_id)
 
-    `conn` trae `app.current_tenant_id` y `app.current_actor_id` de esta identidad (la abre quien llama, así el
-    chequeo de sesión, el de permiso y el endpoint comparten una sola conexión y una sola transacción).
+
+async def _negocio_unico(conn: Any, identidad: IdentidadDashboard) -> uuid.UUID:
+    """Sin header: la única pertenencia vigente de la cuenta, y deja fijado su contexto en la transacción."""
+    filas = await conn.fetch(SQL_NEGOCIOS_DE_LA_CUENTA)
+    if not filas:
+        raise NegocioNoDisponible()
+    if len(filas) > 1:
+        raise NegocioNoElegido()
+    negocio = filas[0]["tenant_id"]
+    await fijar_tenant(conn, negocio, identidad.user_id)
+    return negocio
+
+
+async def sesion_dashboard_en_vivo(
+    conn: Any, identidad: IdentidadDashboard, *, enrollment: bool = False
+) -> SesionDashboard:
+    """Pasos 4 y 5: resuelve el negocio activo del pedido y lee su estado vivo (tenant, pertenencia).
+
+    Es el único lugar donde se decide con qué negocio opera un pedido del panel. `conn` es la de
+    `transaccion_de_sesion` (la abre quien llama, así el chequeo de sesión, el de permiso y el endpoint comparten una
+    sola conexión y una sola transacción). El negocio validado queda en `identidad.negocio_activo`: el resto del
+    pedido vuelve a validar ese mismo.
     """
-    fila = await conn.fetchrow(_SQL_ESTADO_DASHBOARD, identidad.tenant_id, identidad.user_id)
+    negocio = identidad.negocio_activo or identidad.negocio_pedido or await _negocio_unico(conn, identidad)
+    fila = await conn.fetchrow(_SQL_ESTADO_DASHBOARD, negocio, identidad.user_id)
 
-    # No se distingue "no existe" de "no activo" hacia afuera: ambos son un negocio inaccesible.
-    if fila is None or fila["status"] != "active":
-        raise TenantNoActivo()
-    if fila["is_active"] is not True:
-        # Incluye "sin fila de staff" (is_active nulo por el left join) y staff desactivado.
-        raise StaffInactivo()
+    # Inexistente, ajeno, sin aceptar, desactivado o suspendido: hacia afuera es siempre lo mismo.
+    if (
+        fila is None
+        or fila["status"] != "active"
+        or fila["is_active"] is not True  # incluye "sin fila de staff" (nulo por el left join)
+        or fila["aceptada"] is not True
+    ):
+        raise NegocioNoDisponible()
 
     is_owner = fila["is_owner"] is True
     exigir_mfa(identidad, enrollment=enrollment, es_owner=is_owner)
+    identidad.estado_pedido.negocio_activo = negocio
     return SesionDashboard(
-        user_id=identidad.user_id,
-        # La fila se buscó por este tenant_id: si fuera None no habría fila y ya se habría levantado TenantNoActivo.
-        tenant_id=cast(uuid.UUID, identidad.tenant_id),
-        is_owner=is_owner,
-        aal=identidad.aal,
-        identidad=identidad,
+        user_id=identidad.user_id, tenant_id=negocio, is_owner=is_owner, aal=identidad.aal, identidad=identidad
     )
 
 
 async def autenticar_dashboard(
-    token: str, *, verificador: VerificadorJWT, pool: Any, enrollment: bool = False
+    token: str,
+    *,
+    verificador: VerificadorJWT,
+    pool: Any,
+    enrollment: bool = False,
+    negocio: str | None = None,
+    estado: Any = None,
 ) -> SesionDashboard:
     """Autentica un request del `dashboard-backend` en su propia transacción. `pool` es el de `dashboard_service`.
 
     `enrollment=True` solo para el endpoint de enrollment de MFA (acepta `aal1` de owner/admin). Los endpoints con
-    transacción propia del request usan `identificar_dashboard` + `sesion_dashboard_en_vivo` sobre esa transacción.
+    transacción propia del request usan `identificar_dashboard` + `transaccion_de_sesion` +
+    `sesion_dashboard_en_vivo`.
     """
-    identidad = identificar_dashboard(token, verificador=verificador, enrollment=enrollment)
-    async with tenant_tx(pool, identidad.tenant_id, identidad.user_id) as conn:
+    identidad = identificar_dashboard(
+        token, verificador=verificador, enrollment=enrollment, negocio=negocio, estado=estado
+    )
+    async with transaccion_de_sesion(pool, identidad) as conn:
         return await sesion_dashboard_en_vivo(conn, identidad, enrollment=enrollment)
 
 

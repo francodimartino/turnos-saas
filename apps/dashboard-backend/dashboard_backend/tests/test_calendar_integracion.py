@@ -60,7 +60,8 @@ async def escenario(db_superuser):
             "insert into auth.users (id, email) values ($1, $2)", auth_id, f"{auth_id.hex[:12]}@prueba.invalid"
         )
         tu = await db_superuser.fetchval(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, $3, now()) returning id",
             tenant,
             auth_id,
             claves is None,

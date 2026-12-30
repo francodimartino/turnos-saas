@@ -25,7 +25,7 @@ from platform_tenancy.saturacion import (
     MENSAJE_SERVICIO_OCUPADO,
     cuerpo_servicio_ocupado,
 )
-from platform_tenancy.transacciones import admin_tx, readonly_tx, tenant_tx
+from platform_tenancy.transacciones import actor_tx, admin_tx, fijar_tenant, readonly_tx, tenant_tx
 
 __all__ = [
     "CODIGO_SERVICIO_OCUPADO",
@@ -39,8 +39,10 @@ __all__ = [
     "PoolConTimeout",
     "ConexionBajoDemanda",
     "ContextoTenantInvalido",
+    "actor_tx",
     "admin_tx",
     "crear_pool",
+    "fijar_tenant",
     "opciones_pool",
     "readonly_tx",
     "tenant_tx",

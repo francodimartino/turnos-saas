@@ -79,8 +79,8 @@ class ResultadoInvitacion:
 
 _SQL_PERMISOS = "select key from public.permissions"
 _SQL_ALTA = """
-insert into public.tenant_users (tenant_id, auth_user_id, is_owner, is_active)
-values ($1, $2, false, true)
+insert into public.tenant_users (tenant_id, auth_user_id, is_owner, is_active, aceptada_at)
+values ($1, $2, false, true, now())
 on conflict (tenant_id, auth_user_id) do nothing
 returning id
 """

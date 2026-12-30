@@ -24,7 +24,7 @@ def _armar(*, correo="por_defecto", factores=()):
     app, sb, conn, _, correo = app_cuenta_email(
         config=config_prueba(reloj_sesion=lambda: AHORA), correo=correo, conn=None
     )
-    conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     sb.responder("GET", "/auth/v1/user", 200, {"id": str(uuid.uuid4()), "email": EMAIL, "factors": list(factores)})
     sb.responder("POST", "/auth/v1/token", 200, sesion_json())
     sb.responder("POST", "/auth/v1/logout", 204)

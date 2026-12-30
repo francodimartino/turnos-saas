@@ -51,12 +51,12 @@ def _jwt(*, owner=False, aal=None, totp_hace=0, tenant=None, usuario=None, amr=N
 def _app(**config):
     config.setdefault("reloj_sesion", lambda: AHORA)
     app, sb, pool = app_de_prueba(config=config_prueba(**config))
-    pool.conn.estado_tenant = {"status": "active", "is_owner": False, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": False, "is_active": True, "aceptada": True}
     return app, sb, pool
 
 
 def _como_owner(pool):
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
 
 
 def _pedir(app, jwt, actual=ACTUAL, nueva=NUEVA, **extra):

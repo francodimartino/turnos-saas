@@ -65,7 +65,8 @@ async def escenario(db_superuser):
     for nombre, u, es_owner in (("owner", owner, True), ("con", con_permiso, False), ("sin", sin_permiso, False)):
         await _crear_usuario_auth(db_superuser, u)
         ids[nombre] = await db_superuser.fetchval(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, $3, now()) returning id",
             tenant_a,
             u,
             es_owner,
@@ -144,7 +145,7 @@ async def test_endpoint_protegido_de_un_tenant_suspended_es_403(app, escenario, 
     await db_superuser.execute("update public.tenants set status = 'suspended' where id = $1", escenario["a"])
     r = await http(app).get("/prueba/reservas", headers=h)  # mismo token
     assert r.status_code == 403
-    assert r.json()["detail"]["codigo"] == "tenant_no_activo"
+    assert r.json()["detail"]["codigo"] == "negocio_no_disponible"
 
 
 async def test_los_403_de_sesion_y_permiso_usan_una_conexion_y_no_dejan_transacciones_abiertas(
@@ -162,12 +163,12 @@ async def test_los_403_de_sesion_y_permiso_usan_una_conexion_y_no_dejan_transacc
     )
     h = _cookie(user_id=escenario["con"], tenant_id=escenario["a"])
     r = await http(app).get("/prueba/reservas", headers=h)
-    assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "staff_inactivo")
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "negocio_no_disponible")
     assert pool.adquisiciones == 2 and not pool.transaccion_abierta()
     # tenant suspendido
     await db_superuser.execute("update public.tenants set status = 'suspended' where id = $1", escenario["a"])
     r = await http(app).get("/prueba/reservas", headers=h)
-    assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "tenant_no_activo")
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "negocio_no_disponible")
     assert pool.adquisiciones == 3 and not pool.transaccion_abierta()
 
 

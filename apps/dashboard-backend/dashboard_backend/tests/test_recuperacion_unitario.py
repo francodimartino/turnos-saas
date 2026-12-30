@@ -26,6 +26,7 @@ CABECERAS = {"Origin": ORIGEN}
 EMAIL = "marina.lopez@ejemplo.test"
 FUERTE = "una frase larga y unica 58"
 CON_EMAIL = "marina.lopez2026!"
+CON_NEGOCIO = "peluqueria marisol 2026"
 FACTOR = str(uuid.uuid4())
 FACTOR_VERIFICADO = {"id": FACTOR, "factor_type": "totp", "status": "verified"}
 
@@ -64,6 +65,7 @@ class Escenario:
         self.supabase.responder("PUT", "/auth/v1/user", 200, self.usuario)
         self.supabase.responder("POST", "/auth/v1/logout", 204)
         self.app, _, self.pool = app_de_prueba(supabase=self.supabase, config=config, verificador_turnstile=turnstile)
+        self.pool.conn.negocios = [self.tenant_id] if tenant else []
         self.correo = CorreoFalso()
         self.app.state.cliente_email = self.correo
 
@@ -395,7 +397,7 @@ async def test_si_no_se_pueden_cerrar_las_otras_sesiones_lo_dice():
     cambio, sin_cerrar = eventos.de("cambio_credenciales")
     assert (cambio["resultado"], cambio["motivo"]) == ("ok", "contrasena_recuperada")
     assert (sin_cerrar["resultado"], sin_cerrar["motivo"]) == ("fallido", "sesiones_no_cerradas")
-    assert sin_cerrar["tenant_id"] == str(e.tenant_id)
+    assert sin_cerrar.get("tenant_id") is None  # es un evento de la cuenta
     sin_datos_personales(sin_cerrar, EMAIL, FUERTE)
 
 
@@ -425,6 +427,27 @@ async def test_sin_negocio_cambia_igual_y_no_audita():
         r = await _post(c, CONFIRMAR, _confirmacion())
 
     assert r.status_code == 200
+    assert not e.pool.conn.auditoria
+
+
+async def test_el_nombre_del_negocio_no_puede_ser_la_contrasena_aunque_el_token_no_diga_cual_es():
+    e = Escenario()
+    e.pool.conn.nombre_negocio = "Peluquería Marisol"
+    async with http(e.app) as c:
+        r = await _post(c, CONFIRMAR, _confirmacion(password=CON_NEGOCIO))
+
+    assert r.status_code == 422 and r.json()["detail"]["codigo"] == "contrasena_debil"
+    assert not e.llamadas("PUT", "/user")
+
+
+async def test_con_varios_negocios_cambia_igual_y_no_audita_en_ninguno():
+    e = Escenario()
+    e.pool.conn.negocios = [e.tenant_id, uuid.uuid4()]
+    async with http(e.app) as c:
+        r = await _post(c, CONFIRMAR, _confirmacion())
+
+    assert r.status_code == 200, r.text
+    assert e.llamadas("PUT", "/user")
     assert not e.pool.conn.auditoria
 
 
@@ -482,7 +505,7 @@ async def test_un_codigo_incorrecto_deja_el_evento_y_la_auditoria_como_en_el_ing
 
     assert r.status_code == 401
     (fallo,) = eventos.de("mfa_fallido")
-    assert (fallo["motivo"], fallo["tenant_id"]) == ("codigo_mfa_invalido", str(e.tenant_id))
+    assert (fallo["motivo"], fallo.get("tenant_id")) == ("codigo_mfa_invalido", None)
     assert fallo["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, e.user_id))
     sin_datos_personales(fallo, EMAIL, FUERTE, "987654", FACTOR)
     (fila,) = e.pool.conn.auditoria
@@ -509,7 +532,7 @@ async def test_al_agotar_el_tope_cierra_la_sesion_canjeada_borra_la_cookie_y_dic
     assert cierre.headers["Authorization"] == f"Bearer {e.acceso}"
     *incorrectos, limite = eventos.de("mfa_fallido")
     assert len(incorrectos) == tope
-    assert (limite["motivo"], limite["tenant_id"]) == ("limite_cuenta", str(e.tenant_id))
+    assert (limite["motivo"], limite.get("tenant_id")) == ("limite_cuenta", None)
     assert limite["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, e.user_id))
     sin_datos_personales(limite, EMAIL, FUERTE)
     # Como en el ingreso: se audita cada código rechazado; el pedido que ya no llega a probarse solo deja el evento.

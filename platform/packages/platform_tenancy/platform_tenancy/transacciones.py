@@ -68,6 +68,21 @@ async def admin_tx(pool: Any, actor_id: Any = None) -> AsyncIterator[Any]:
 
 
 @asynccontextmanager
+async def actor_tx(pool: Any, actor_id: Any) -> AsyncIterator[Any]:
+    """Transacción de `dashboard_service` con la cuenta fijada y todavía sin tenant: la RLS no deja ver nada de ningún
+    negocio. Sirve para resolver, por funciones SECURITY DEFINER, a qué negocios pertenece la cuenta; el tenant se fija
+    después, en la misma transacción, con `fijar_tenant`."""
+    actor = _como_uuid(actor_id, "actor_id")
+    async with _transaccion(pool, False, (_SQL_SOLO_ACTOR, (actor,))) as conn:
+        yield conn
+
+
+async def fijar_tenant(conn: Any, tenant_id: Any, actor_id: Any = None) -> None:
+    """Fija `app.current_tenant_id` (y el actor) en la transacción ya abierta de `conn`."""
+    await conn.execute(_SQL_TENANT_Y_ACTOR, _como_uuid(tenant_id, "tenant_id"), _actor_o_vacio(actor_id))
+
+
+@asynccontextmanager
 async def readonly_tx(pool: Any, tenant_id: Any, actor_id: Any = None) -> AsyncIterator[Any]:
     """Transacción de solo lectura con el tenant fijado, para `platform_admin_readonly` (impersonación).
 

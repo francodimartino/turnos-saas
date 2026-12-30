@@ -64,7 +64,8 @@ async def escenario(db_superuser):
             json.dumps({"full_name": f"Persona {nombre}"}),
         )
         tu = await db_superuser.fetchval(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, $3, now()) returning id",
             tenant,
             auth_id,
             claves is None,

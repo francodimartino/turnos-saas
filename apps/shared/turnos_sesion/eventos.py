@@ -71,7 +71,6 @@ def login_ok(
         resultado=Resultado.OK,
         recurso=recurso,
         actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, identidad.user_id),
-        tenant_id=identidad.tenant_id,
         ip=ip,
         motivo=motivo,
     )
@@ -92,7 +91,6 @@ def login_fallido(
         resultado=Resultado.FALLIDO,
         recurso=RECURSO_SESION,
         actor=_actor_de_login(identidad, email),
-        tenant_id=identidad.tenant_id if identidad is not None else None,
         ip=ip,
         motivo=motivo,
     )
@@ -156,7 +154,8 @@ def _id_del_recurso(request: Request) -> uuid.UUID | None:
 
 def acceso_denegado_de_pedido(request: Request, estado: int, detalle: Any, *, incluir_404: bool) -> None:
     """Emite `acceso_denegado` si el rechazo lo es: 401 y 403 con código de error propio y, con `incluir_404`, un 404
-    con código (el recurso es de otro dueño o no existe: se responde igual). El actor y el negocio salen del token."""
+    con código (el recurso es de otro dueño o no existe: se responde igual). El actor sale del token; el negocio, del
+    que se haya validado en vivo para este pedido (`request.state.negocio_activo`), nunca del header."""
     if not isinstance(detalle, dict) or not isinstance(detalle.get("codigo"), str):
         return
     if estado not in (401, 403) and not (incluir_404 and estado == 404):
@@ -174,7 +173,7 @@ def acceso_denegado_de_pedido(request: Request, estado: int, detalle: Any, *, in
         recurso=recurso,
         recurso_id=_id_del_recurso(request) if estado != 401 else None,
         actor=None if identidad is None else ActorEvento(TipoIdentidad.USUARIO_AUTH, identidad.user_id),
-        tenant_id=None if identidad is None else identidad.tenant_id,
+        tenant_id=getattr(getattr(request, "state", None), "negocio_activo", None),
         ip=ip_de(request, getattr(servicios, "config_ip", None)),
         motivo=motivo,
     )

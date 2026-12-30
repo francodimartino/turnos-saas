@@ -123,6 +123,7 @@ async def test_create_tenant_ok_crea_tenant_owner_cuenta_vinculada_y_audita(ento
     owner = await db_superuser.fetchrow("select * from public.tenant_users where id = $1", res.owner_id)
     assert owner["tenant_id"] == res.tenant_id and owner["is_owner"] is True and owner["is_active"] is True
     assert owner["auth_user_id"] == entorno[2].creados[0]
+    assert owner["aceptada_at"] is not None
 
     auditoria = await _auditoria(db_superuser, res.tenant_id)
     assert [a["action"] for a in auditoria] == ["tenant_create", "tenant_invite_sent"]
@@ -166,9 +167,10 @@ async def test_reenviar_invitacion_usa_el_email_guardado_y_el_trigger_lo_anula(e
     out = await reenviar_invitacion(pool, auth, res.tenant_id, actor_id=ACTOR)
     assert out.estado == "ok"
     owner = await db_superuser.fetchrow(
-        "select auth_user_id, pending_invite_email from public.tenant_users where id = $1", res.owner_id
+        "select auth_user_id, pending_invite_email, aceptada_at from public.tenant_users where id = $1", res.owner_id
     )
     assert owner["auth_user_id"] == auth.creados[0] and owner["pending_invite_email"] is None
+    assert owner["aceptada_at"] is not None
     assert (await obtener_tenant(pool, res.tenant_id)).invitacion_pendiente is False
     acciones = [a["action"] for a in await _auditoria(db_superuser, res.tenant_id)]
     assert acciones == ["tenant_create", "tenant_invite_failed", "tenant_invite_sent"]

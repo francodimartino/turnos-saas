@@ -10,8 +10,9 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from platform_auth.errores import ErrorAuth, NoAutenticado
-from platform_auth.identidad import IdentidadJWT
+from platform_auth.identidad import IdentidadDashboard
 from platform_auth.sesion import (
+    CABECERA_NEGOCIO,
     SesionAdmin,
     SesionDashboard,
     autenticar_admin,
@@ -47,7 +48,12 @@ def dependencia_dashboard(
         try:
             token = extraer_bearer(request.headers.get("authorization"))
             return await autenticar_dashboard(
-                token, verificador=verificador, pool=obtener_pool(), enrollment=enrollment
+                token,
+                verificador=verificador,
+                pool=obtener_pool(),
+                enrollment=enrollment,
+                negocio=request.headers.get(CABECERA_NEGOCIO),
+                estado=request.state,
             )
         except ErrorAuth as e:
             raise _http(e) from None
@@ -58,15 +64,22 @@ def dependencia_dashboard(
 def dependencia_identidad_dashboard(
     verificador: VerificadorJWT, *, enrollment: bool = False
 ) -> Callable[[Request], Any]:
-    """Dependencia que solo valida el token (JWT, `tenant_id`, MFA por claims): no toca la base ni el pool.
+    """Dependencia que solo valida el token (JWT, `tiene_negocio`, MFA por claims) y la forma de `X-Negocio-Id`: no
+    toca la base ni el pool.
 
     Para rutas que verifican el estado vivo dentro de la transacción del request (`sesion_dashboard_en_vivo`).
     """
 
-    async def _dependencia(request: Request) -> IdentidadJWT:
+    async def _dependencia(request: Request) -> IdentidadDashboard:
         try:
             token = extraer_bearer(request.headers.get("authorization"))
-            return identificar_dashboard(token, verificador=verificador, enrollment=enrollment)
+            return identificar_dashboard(
+                token,
+                verificador=verificador,
+                enrollment=enrollment,
+                negocio=request.headers.get(CABECERA_NEGOCIO),
+                estado=request.state,
+            )
         except ErrorAuth as e:
             raise _http(e) from None
 
