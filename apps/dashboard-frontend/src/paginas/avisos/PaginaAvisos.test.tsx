@@ -460,8 +460,25 @@ describe("interruptores", () => {
     const fila = (await screen.findByRole("switch", { name: "Email: Ana Pérez" })).closest("label")!;
     expect(getComputedStyle(fila).minHeight).toBe("4rem");
   });
+});
 
-  it("muestra la carga y, si falla, el error con Reintentar", async () => {
+describe("estados de Avisos", () => {
+  it("cargando: lo anuncia y todavía no muestra interruptores", async () => {
+    base({ "GET /local/avisos": () => new Promise(() => undefined) });
+    montarPantalla(<PaginaAvisos />);
+    expect(await screen.findByText("Cargando…")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("vacío: sin nadie en el equipo lo dice y no deja guardar", async () => {
+    base({ "GET /local/avisos": () => avisos() });
+    montarPantalla(<PaginaAvisos />);
+    expect(await screen.findByText("Todavía no hay nadie en el equipo.")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+  });
+
+  it("error: lo anuncia y ofrece Reintentar", async () => {
     base({ "GET /local/avisos": [{ status: 500 }] });
     montarPantalla(<PaginaAvisos />);
     expect(await screen.findByRole("button", { name: "Reintentar" })).toBeInTheDocument();

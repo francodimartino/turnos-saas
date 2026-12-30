@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { guardarAvisos, leerAvisos, type AvisosNegocio, type CambioAvisos, type DestinatarioAvisos } from "../../api/avisos";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
+import { EstadoVacio } from "../../compartido/ui/Estados";
 import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
 import { conEmail, conRecibe, type Preferencia } from "./preferencias";
@@ -97,6 +98,7 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
         que los reciba por email.
       </p>
       <p>WhatsApp todavía no está disponible: por ahora los avisos llegan solo por email.</p>
+      {datos.staff.length === 0 && <EstadoVacio titulo="Todavía no hay nadie en el equipo." />}
       <ul className="ajustes-pila avisos-personas">
         {datos.staff.map((p, i) => {
           const etiqueta = etiquetaDe(p, i);

@@ -382,12 +382,35 @@ describe("modelo formulario", () => {
     await u.type(contacto, "abc");
     expect(contacto).toHaveFocus();
   });
+});
 
-  it("muestra la carga y, si falla, el error con Reintentar", async () => {
-    base({ "GET /local/settings": [{ status: 500 }] });
+describe("estados de Datos del local", () => {
+  it("cargando: lo anuncia y todavía no muestra el formulario", () => {
+    base({ "GET /local/settings": () => new Promise(() => undefined) });
     montarPantalla(<PaginaLocal />);
     expect(screen.getByRole("status")).toHaveTextContent("Cargando…");
-    expect(await screen.findByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  });
+
+  it("vacío: sin nada cargado los campos quedan en blanco y no hay datos adicionales", async () => {
+    base({ "GET /local/settings": [{ cuerpo: { settings: {} } }] });
+    montarPantalla(<PaginaLocal />);
+    expect(await screen.findByLabelText("Dirección")).toHaveValue("");
+    expect(screen.getByLabelText("Horarios de atención")).toHaveValue("");
+    expect(screen.getByLabelText("Contacto")).toHaveValue("");
+    expect(screen.getByLabelText("Horas para aprobar un turno")).toHaveValue("");
+    expect(screen.queryByLabelText(/Identificador del dato/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Agregar dato adicional" })).toBeInTheDocument();
+  });
+
+  it("error: lo anuncia y Reintentar vuelve a pedir los datos", async () => {
+    const backend = base({ "GET /local/settings": [{ status: 500 }, { cuerpo: { settings: SETTINGS } }] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaLocal />);
+    const reintentar = await screen.findByRole("button", { name: "Reintentar" });
     expect(screen.getByRole("alert")).toBeInTheDocument();
+    await u.click(reintentar);
+    expect(await screen.findByLabelText("Dirección")).toHaveValue("Calle 1");
+    expect(backend.cuantas("GET /local/settings")).toBe(2);
   });
 });

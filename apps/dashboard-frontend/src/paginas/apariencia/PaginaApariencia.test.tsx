@@ -779,3 +779,31 @@ describe("modelo formulario", () => {
     expect(campo).toHaveValue("");
   });
 });
+
+describe("estados de Apariencia", () => {
+  it("cargando: lo anuncia y todavía no muestra los formularios", async () => {
+    base({ "GET /local/settings": () => new Promise(() => undefined) });
+    montarPantalla(<PaginaApariencia />);
+    expect(await screen.findByText("Cargando…")).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cambiar logo" })).not.toBeInTheDocument();
+  });
+
+  it("vacío: sin logo, color ni plazo lo dice y muestra la vista previa con el violeta", async () => {
+    base({}, {});
+    montarPantalla(<PaginaApariencia />);
+    expect(await screen.findByText("Todavía no hay un logo.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Color del negocio")).toHaveValue("");
+    expect(screen.getByLabelText("Plazo de cancelación (horas)")).toHaveValue("");
+    expect(screen.getByTestId("previa-boton")).toHaveStyle({ backgroundColor: "#3a1fc4" });
+    expect(screen.queryByRole("button", { name: "Quitar logo" })).not.toBeInTheDocument();
+  });
+
+  it("error: lo anuncia y ofrece Reintentar, sin formularios", async () => {
+    base({ "GET /local/settings": [{ status: 500 }] });
+    montarPantalla(<PaginaApariencia />);
+    expect(await screen.findByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  });
+});
