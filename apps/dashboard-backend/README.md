@@ -38,6 +38,9 @@ header `X-Negocio-Id` (CORS lo admite) y `platform_auth` lo valida en vivo dentr
 a ese negocio, la pertenencia está activa y aceptada y el negocio está activo. Sin el header vale la única pertenencia
 vigente. `/auth/negocios`, `/auth/sesion` y `/auth/mfa/*` no exigen elegir negocio.
 
+El segundo factor es de la cuenta: owner en cualquiera de sus negocios, o con un factor verificado, necesita `aal2` en
+todos, y un código sirve para todos. Ninguna respuesta del panel dice en qué otros negocios está una persona.
+
 | Estado | `codigo` | Cuándo |
 |---|---|---|
 | 403 | `negocio_no_disponible` | El negocio no existe, es ajeno o está suspendido, o la pertenencia está desactivada o sin aceptar: la misma respuesta en todos los casos. |

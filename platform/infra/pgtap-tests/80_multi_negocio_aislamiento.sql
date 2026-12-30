@@ -351,7 +351,7 @@ insert into casos (descr, esperado, real) values
 insert into casos (descr, esperado, real) values
   ('funciones cruza_negocios ejecutables por dashboard_service',
    'aceptar\_pertenencia,buscar\_cuenta\_por\_email,calendar\_scrub\_targets,consume\_oauth\_state\_nonce,'
-     || 'cuenta\_tiene\_calendar\_conectado,cuenta\_tiene\_otro\_negocio,'
+     || 'cuenta\_tiene\_calendar\_conectado,'
      || 'descartar\_solicitudes\_cambio\_email,listar\_negocios\_de\_cuenta',
    (select string_agg(distinct p.proname::text, ',' order by p.proname::text)
       from pg_proc p
@@ -365,8 +365,6 @@ insert into casos (descr, esperado, real) values
       from public.aceptar_pertenencia('00000000-0000-0000-0000-0000000080b6')$q$)),
   ('buscar_cuenta_por_email devuelve solo el id del email pedido', '00000000-0000-0000-0000-0000000080c2',
     pg_temp.valor('A', $q$select public.buscar_cuenta_por_email('otra@ejemplo.invalid')::text$q$)),
-  ('cuenta_tiene_otro_negocio solo responde sí o no', 'true',
-    pg_temp.valor('A', $q$select public.cuenta_tiene_otro_negocio('{CTA}', '{A}')::text$q$)),
   ('cuenta_tiene_calendar_conectado solo responde sí o no', 'false',
     pg_temp.valor('A', $q$select public.cuenta_tiene_calendar_conectado()::text$q$));
 

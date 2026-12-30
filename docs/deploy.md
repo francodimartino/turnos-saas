@@ -395,10 +395,12 @@ el checklist).
 ### Email de contacto comercial: `hola@agendemos.ar`
 
 La landing publica `hola@agendemos.ar` como contacto para los negocios que quieran sumarse (constante única en
-`apps/web-frontend/src/contacto.ts`). **Esa casilla todavía no existe**: hay que crearla, o crear un reenvío a una casilla
+`apps/web-frontend/src/contacto.ts`). **Esa casilla todavía no existe**: hay que crear su reenvío a una casilla
 existente, en el primer deploy y antes de abrir la landing al público. Resend solo **envía**; para **recibir** correo en
-`agendemos.ar` hace falta un proveedor de casillas o de reenvío (por ejemplo, el enrutamiento de email de Cloudflare o
-el de un proveedor de casillas). Compatibilidad con los registros de Resend, a confirmar el día del deploy:
+`agendemos.ar` se usa **Cloudflare Email Routing** (decisión de Franco): reenvía `hola@` y `seguridad@` a una casilla
+existente, sin crear casillas nuevas. **Previsto para el día del deploy, todavía no configurado**: en la zona de
+Cloudflare, Email > Email Routing, activar el servicio (agrega los MX y el TXT de recepción), verificar la casilla de
+destino y crear las dos direcciones. Compatibilidad con los registros de Resend, a confirmar ese día:
 
 - Resend normalmente pide su SPF y MX en un subdominio de envío (no en la raíz), por lo que no pisarían los MX de
   recepción de la raíz. **A confirmar el día del deploy** con lo que muestre el panel de Resend.
@@ -409,7 +411,7 @@ el de un proveedor de casillas). Compatibilidad con los registros de Resend, a c
 
 La casilla de seguridad `seguridad@agendemos.ar` (donde se reportan vulnerabilidades; constante `EMAIL_SEGURIDAD` en
 `apps/web-frontend/src/contacto.ts`, repetida en `SECURITY.md` y en `apps/web-frontend/public/.well-known/security.txt`)
-se crea igual que `hola@`: casilla propia o reenvío a una casilla existente, en el mismo proveedor y antes de abrir la
+se crea igual que `hola@`: reenvío de Cloudflare Email Routing a una casilla existente, antes de abrir la
 web al público, porque `SECURITY.md` y `security.txt` la publican como canal de reporte. Se prueba igual: un mensaje
 enviado a `seguridad@agendemos.ar` desde una casilla ajena tiene que llegar.
 
@@ -730,7 +732,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 5. **Resend.** Crear la cuenta, agregar el dominio `agendemos.ar`, cargar en Cloudflare (solo DNS) los registros SPF y DKIM
    que muestra el panel y esperar a que figure verificado (ver "Email: SPF y DKIM de Resend"). Generar la clave de API
    (la carga Franco en el panel de Render, nunca por chat). Si se va a usar Resend para las invitaciones de Supabase Auth, generar **otra** clave para ese SMTP y cargarla solo en el panel de Supabase.
-   **Casilla de contacto.** Crear `hola@agendemos.ar` o su reenvío a una casilla existente (ver "Email de contacto
+   **Casilla de contacto.** Crear con Cloudflare Email Routing el reenvío de `hola@agendemos.ar` a una casilla existente (ver "Email de contacto
    comercial") y comprobar que recibe un mensaje de prueba, sin romper los registros de Resend. Hacer lo mismo con
    `seguridad@agendemos.ar` (casilla de reporte de vulnerabilidades): crearla o reenviarla y probarla con un mensaje
    desde una casilla ajena.
