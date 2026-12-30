@@ -3,8 +3,8 @@ datos efímeros de la web (ARCHITECTURE.md §5.4.1, §3.2, §6.1, §6.4).
 
 `scheduler_job` no tiene grants sobre ninguna tabla: todo pasa por funciones SECURITY DEFINER
 (`tenants_con_vencimientos`, `expire_pending_bookings`, `revert_expired_booking_changes`, `prune_bot_sessions`,
-`prune_notification_outbox`, `podar_datos_web_vencidos`, `podar_lista_espera_vencida`). Este módulo no ejecuta SQL
-propio sobre tablas.
+`prune_notification_outbox`, `podar_datos_web_vencidos`, `podar_lista_espera_vencida`, `podar_enlaces_turno_vencidos`).
+Este módulo no ejecuta SQL propio sobre tablas.
 
 El job vence y encola; no envía nada. Un negocio por vez: primero lista los negocios con algo para vencer
 (`tenants_con_vencimientos`) y, por cada uno y en su propia transacción, 1) vence sus turnos `pending` cuyo
@@ -18,7 +18,8 @@ Después, para toda la base, poda las sesiones del bot, las filas ya cerradas de
 web de todos los negocios, tengan tráfico o no
 (`podar_datos_web_vencidos`: códigos, registro de reservas por IP y fallos de código a la hora; claves de
 reserva a las 24 horas; solicitudes de cambio de email del panel vencidas hace más de 24 horas) y la lista de espera con
-sus avisos de hueco (`podar_lista_espera_vencida`: 30 días después de la fecha pedida u ofrecida), cada una en su propia
+sus avisos de hueco (`podar_lista_espera_vencida`: 30 días después de la fecha pedida u ofrecida) y los enlaces de turno
+con sus confirmaciones (`podar_enlaces_turno_vencidos`: 30 días después de la fecha del turno), cada una en su propia
 transacción. Quien reclama las filas y las envía por todos los
 canales verificados es el servicio enviador: el job no reclama el outbox, no habla con Telegram ni con email
 y no lee credenciales ni datos de clientes (las funciones solo le devuelven ids de turno y de fila).
@@ -63,6 +64,8 @@ _DURACION_MAXIMA_MINUTOS = 12
 SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves, cambios_email from public.podar_datos_web_vencidos()"
 # Poda de la lista de espera y de los avisos de hueco, 30 días después de la fecha pedida u ofrecida.
 SQL_PODA_ESPERA = "select pedidos, avisos from public.podar_lista_espera_vencida()"
+# Poda de los enlaces de turno y de las confirmaciones de asistencia, 30 días después de la fecha del turno.
+SQL_PODA_ENLACES = "select enlaces, confirmaciones from public.podar_enlaces_turno_vencidos()"
 
 Reportar = Callable[..., None]
 
@@ -84,6 +87,8 @@ class Resultado:
     web_cambios_email_borrados: int = 0  # solicitudes de cambio de email del panel vencidas hace más de 24 horas
     espera_pedidos_borrados: int = 0  # pedidos de lista de espera de más de 30 días
     espera_avisos_borrados: int = 0  # avisos de hueco de más de 30 días
+    enlaces_turno_borrados: int = 0  # enlaces de turnos de más de 30 días
+    confirmaciones_borradas: int = 0  # confirmaciones de asistencia de turnos de más de 30 días
     fallos: int = 0
     omitida: bool = False  # otra instancia ya corría: esta salió sin hacer nada
 
@@ -205,6 +210,14 @@ async def ejecutar(
             r.espera_avisos_borrados = int(borrados["avisos"] or 0)
     except Exception as error:  # noqa: BLE001
         _fallo(r, reportar, "no se pudo podar la lista de espera", error)
+    try:
+        async with pool.acquire() as conn:
+            borrados = await conn.fetchrow(SQL_PODA_ENLACES)
+        if borrados:
+            r.enlaces_turno_borrados = int(borrados["enlaces"] or 0)
+            r.confirmaciones_borradas = int(borrados["confirmaciones"] or 0)
+    except Exception as error:  # noqa: BLE001
+        _fallo(r, reportar, "no se pudo podar los enlaces de turno", error)
     log.info(
         "vencimiento_terminado",
         extra={
@@ -224,6 +237,8 @@ async def ejecutar(
             "web_cambios_email_borrados": r.web_cambios_email_borrados,
             "espera_pedidos_borrados": r.espera_pedidos_borrados,
             "espera_avisos_borrados": r.espera_avisos_borrados,
+            "enlaces_turno_borrados": r.enlaces_turno_borrados,
+            "confirmaciones_borradas": r.confirmaciones_borradas,
         },
     )
     return r
