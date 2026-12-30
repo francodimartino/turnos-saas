@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ErrorApi } from "../../api/cliente";
 import { crearTurno } from "../../api/turnos";
 import { Campo } from "../../compartido/Campo";
@@ -29,6 +29,10 @@ export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, a
   const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
   const [trabajando, setTrabajando] = useState(false);
   const [creado, setCreado] = useState(false);
+  const abiertoAhora = useRef(abierto);
+  useEffect(() => {
+    abiertoAhora.current = abierto;
+  }, [abierto]);
 
   const texto = busqueda.trim().toLowerCase();
   const clientes = base.clientes.filter(
@@ -68,7 +72,8 @@ export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, a
         start_at: localAIso(inicio),
       });
       setInicio("");
-      setCreado(true);
+      // Si se cerró mientras guardaba, al reabrir no se anuncia un turno anterior.
+      setCreado(abiertoAhora.current);
       alCambiar(r);
     } catch (e) {
       setErrores(

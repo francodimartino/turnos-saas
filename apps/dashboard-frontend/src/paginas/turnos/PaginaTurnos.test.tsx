@@ -387,6 +387,44 @@ describe("actuar sobre el talón que el panel muestra por defecto", () => {
   });
 });
 
+describe("el aviso de un turno no pasa a otro", () => {
+  it.each([
+    ["con éxito", { cuerpo: { ...PENDIENTE, status: "confirmed", aviso: "programado" } }, "status"],
+    ["con error", { status: 403, cuerpo: { detail: { codigo: "sin_permiso", mensaje: "Falta." } } }, "alert"],
+  ])("tras actuar %s, ni otro talón ni el alta lo muestran", async (_caso, respuesta, rol) => {
+    backend({ "POST /turnos/t-2/aprobar": () => respuesta });
+    const { u, a } = await montar();
+    await u.click(await within(a).findByRole("button", { name: "Beto" }));
+    const hoja = await abrir(u, a, /Diego R\./);
+    await u.click(within(hoja).getByRole("button", { name: "Aprobar" }));
+    await waitFor(() => expect(screen.getByRole(rol)).toBeInTheDocument());
+    await u.keyboard("{Escape}");
+    await u.click(within(a).getByRole("button", { name: "Ana" }));
+    const otra = await abrir(u, a, /Lucía P\./);
+    expect(within(otra).queryByRole(rol)).toBeNull();
+    await u.keyboard("{Escape}");
+    await u.click(within(a).getByRole("button", { name: "Nuevo turno" }));
+    expect(within(screen.getByRole("dialog")).queryByRole(rol)).toBeNull();
+  });
+
+  it("si la respuesta llega con otro talón abierto, queda en la agenda y ese talón sigue abierto", async () => {
+    let soltar: (r: RespuestaFalsa) => void = () => undefined;
+    const retenida = new Promise<RespuestaFalsa>((resolver) => (soltar = resolver));
+    backend({ "POST /turnos/t-2/aprobar": () => retenida });
+    const { u, a } = await montar();
+    await u.click(await within(a).findByRole("button", { name: "Beto" }));
+    const hoja = await abrir(u, a, /Diego R\./);
+    await u.click(within(hoja).getByRole("button", { name: "Aprobar" }));
+    await u.keyboard("{Escape}");
+    await u.click(within(a).getByRole("button", { name: "Ana" }));
+    const otra = await abrir(u, a, /Lucía P\./);
+    soltar({ cuerpo: { ...PENDIENTE, status: "confirmed", aviso: "programado" } });
+    expect(await within(a).findByText(/Aprobado/)).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Turno de Lucía Pérez" })).toBe(otra);
+    expect(within(otra).queryByText(/Aprobado/)).toBeNull();
+  });
+});
+
 describe("botones mientras se manda", () => {
   const retenida = () => new Promise<RespuestaFalsa>(() => undefined);
   const esperando = (hoja: HTMLElement, texto: string) =>

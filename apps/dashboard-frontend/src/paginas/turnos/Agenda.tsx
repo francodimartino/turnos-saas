@@ -43,10 +43,13 @@ interface Props {
   alRevisar: () => void;
   /** Lo que se hizo o falló; `null` si otra hoja abierta lo está mostrando. */
   aviso: ReactNode;
+  /** Turno del que habla el aviso, si habla de uno. */
+  avisoDe: string | null;
+  alOlvidarAviso: (soloDe?: string) => void;
 }
 
 export function Agenda(props: Props) {
-  const { profesionales, puedeGestionar, version, alCambiar, pedidos, aviso } = props;
+  const { profesionales, puedeGestionar, version, alCambiar, pedidos, aviso, avisoDe, alOlvidarAviso } = props;
   const ahora = useAhora();
   const enColumnas = useMedio(DESDE_TABLETA);
   const conPanel = useMedio(DESDE_ESCRITORIO);
@@ -144,6 +147,7 @@ export function Agenda(props: Props) {
   if (elegido !== null && turnos !== null && pedidos.carga === "lista" && !tocado) setElegido(null);
 
   function elegir(turno: Turno) {
+    alOlvidarAviso();
     porElegir.current = true;
     setElegido(turno.id);
     if (turno.id === elegido) panel.current?.focus();
@@ -165,12 +169,14 @@ export function Agenda(props: Props) {
   }
 
   function cambiarVista(nueva: VistaAgenda) {
+    alOlvidarAviso();
     setVista(nueva);
     guardarVistaAgenda(nueva);
     setElegido(null);
   }
 
   function irA(nuevo: string) {
+    alOlvidarAviso();
     setDia(nuevo);
     setElegido(null);
   }
@@ -191,7 +197,9 @@ export function Agenda(props: Props) {
       alHacer={alHacer}
     />
   );
-  const avisoEnPagina = !enHoja && aviso;
+  // Dentro de la hoja solo va lo que habla de su turno; lo demás queda en la página.
+  const avisoEnHoja = enHoja && avisoDe === detalle?.id;
+  const avisoEnPagina = !avisoEnHoja && aviso;
 
   const semana = () =>
     dias.map((d) => {
@@ -333,7 +341,10 @@ export function Agenda(props: Props) {
             </label>
             <label>
               Profesional
-              <select value={profesionalId} onChange={(e) => setProfesionalId(e.target.value)}>
+              <select value={profesionalId} onChange={(e) => {
+                alOlvidarAviso();
+                setProfesionalId(e.target.value);
+              }}>
                 <option value="">Todos</option>
                 {profesionales.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -344,7 +355,10 @@ export function Agenda(props: Props) {
             </label>
             <label>
               Estado
-              <select value={estado} onChange={(e) => setEstado(e.target.value as EstadoTurno | "")}>
+              <select value={estado} onChange={(e) => {
+                alOlvidarAviso();
+                setEstado(e.target.value as EstadoTurno | "");
+              }}>
                 <option value="">Todos menos cancelados</option>
                 {ESTADOS_TURNO.map((e) => (
                   <option key={e} value={e}>
@@ -358,13 +372,26 @@ export function Agenda(props: Props) {
       </div>
       {vista === "semana" && (
         <div className="agenda-opciones" role="group" aria-label="Equipo">
-          <Chip seleccionado={profesionalId === ""} onClick={() => setProfesionalId("")}>
+          <Chip
+            seleccionado={profesionalId === ""}
+            onClick={() => {
+              alOlvidarAviso();
+              setProfesionalId("");
+            }}
+          >
             Todo el equipo
           </Chip>
           {profesionales
             .filter((p) => p.is_active)
             .map((p) => (
-              <Chip key={p.id} seleccionado={profesionalId === p.id} onClick={() => setProfesionalId(p.id)}>
+              <Chip
+                key={p.id}
+                seleccionado={profesionalId === p.id}
+                onClick={() => {
+                  alOlvidarAviso();
+                  setProfesionalId(p.id);
+                }}
+              >
                 {p.name}
               </Chip>
             ))}
@@ -390,9 +417,12 @@ export function Agenda(props: Props) {
         <Hoja
           etiqueta={`Turno de ${nombreCompleto(detalle)}${pideCambio(detalle) ? ": pide cambio de horario" : ""}`}
           lateral
-          alCerrar={() => setElegido(null)}
+          alCerrar={() => {
+            alOlvidarAviso(detalle.id);
+            setElegido(null);
+          }}
         >
-          {aviso}
+          {avisoEnHoja && aviso}
           {talon}
         </Hoja>
       )}

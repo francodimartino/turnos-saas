@@ -136,7 +136,7 @@
   align-content: start;
   display: grid;
   gap: var(--ui-e4);
-  padding: var(--ui-e6);
+  padding: 2rem 1.75rem;
   border-radius: var(--r-talon-detalle);
   background: var(--violeta);
   color: var(--sobre-violeta);
@@ -408,7 +408,7 @@
 .turno-talon .turno-nombre {
   margin: 0;
   overflow-wrap: anywhere;
-  font-size: 2.5rem;
+  font-size: 2.875rem;
   letter-spacing: -1px;
   line-height: 1.05;
 }

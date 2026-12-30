@@ -142,21 +142,22 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
     try {
       const r = await pedir();
       setModo(null);
-      alCambiar(r, { hecho: textoHecho(accion, turno, r) });
-      alHacer?.(accion);
+      alCambiar(r, { hecho: textoHecho(accion, turno, r), turnoId: turno.id });
+      // Si el detalle ya se cerró, no hay nada que cerrar ni enfocar (podría haber otro abierto).
+      if (montado.current) alHacer?.(accion);
     } catch (e) {
       const codigo = e instanceof ErrorApi ? e.codigo : "";
       if (accion === "aprobar_cambio" && codigo === "horario_ocupado") {
         perdioAprobar.current = true;
         marcarSinLugar(pedido);
-        if (!montado.current) alCambiar(undefined, { error: MENSAJE_HORARIO_PEDIDO_OCUPADO });
+        if (!montado.current) alCambiar(undefined, { error: MENSAJE_HORARIO_PEDIDO_OCUPADO, turnoId: turno.id });
       } else if (CODIGOS_DESACTUALIZADO.includes(codigo)) {
         // Ya se resolvió o venció: se refresca y el mensaje queda arriba, porque esto puede desaparecer.
         setModo(null);
-        alCambiar(undefined, { error: textoError(e) });
+        alCambiar(undefined, { error: textoError(e), turnoId: turno.id });
       } else if (!montado.current) {
         // Se cerró mientras esperaba: el error no se puede perder.
-        alCambiar(undefined, { error: textoError(e) });
+        alCambiar(undefined, { error: textoError(e), turnoId: turno.id });
       } else {
         setError(textoError(e));
       }

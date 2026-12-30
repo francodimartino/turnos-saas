@@ -20,16 +20,29 @@ export function PaginaTurnos() {
   const { carga, recargar } = useCarga(cargarBase);
   // Cada cambio confirmado sube la versión: la agenda y los pedidos se vuelven a pedir al servidor.
   const [version, setVersion] = useState(0);
-  const [aviso, setAviso] = useState<{ texto: string; esError: boolean } | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; esError: boolean; turnoId: string | null } | null>(null);
   const [hoja, setHoja] = useState<"alta" | "pedidos" | null>(null);
   const pedidos = usePedidos(version, puedeGestionar);
   const ahora = useAhora();
 
   const alCambiar = useCallback<AlCambiar>((r, novedad) => {
     const texto = novedad?.error ?? ([novedad?.hecho, avisoDeResultado(r)].filter(Boolean).join(" ") || null);
-    setAviso(texto === null ? null : { texto, esError: novedad?.error !== undefined });
+    setAviso(texto === null ? null : { texto, esError: novedad?.error !== undefined, turnoId: novedad?.turnoId ?? null });
     setVersion((v) => v + 1);
   }, []);
+  /** El aviso se olvida al pasar a otra cosa; con `soloDe`, solo si habla de ese turno. */
+  const olvidarAviso = useCallback((soloDe?: string) => {
+    setAviso((a) => (soloDe === undefined || a?.turnoId === soloDe ? null : a));
+  }, []);
+  const abrirAlta = () => {
+    setAviso(null);
+    setHoja("alta");
+  };
+  // Lo que se avisa de un turno no se muestra en el alta: queda para la agenda.
+  const cerrarAlta = () => {
+    setHoja(null);
+    setAviso((a) => (a?.turnoId ? a : null));
+  };
   const cerrarHoja = () => {
     setHoja(null);
     setAviso(null);
@@ -56,20 +69,22 @@ export function PaginaTurnos() {
               alCambiar={alCambiar}
               pedidos={pedidos}
               aviso={hoja === null ? nodoAviso : null}
+              avisoDe={aviso?.turnoId ?? null}
+              alOlvidarAviso={olvidarAviso}
               alRevisar={() => {
                 setAviso(null);
                 setHoja("pedidos");
               }}
-              alAbrirAlta={() => setHoja("alta")}
+              alAbrirAlta={abrirAlta}
               nuevoTurno={
                 puedeGestionar && (
                   <FormularioTurno
                     base={carga.datos}
                     alCambiar={alCambiar}
                     abierto={hoja === "alta"}
-                    alAbrir={() => setHoja("alta")}
-                    alCerrar={cerrarHoja}
-                    aviso={nodoAviso}
+                    alAbrir={abrirAlta}
+                    alCerrar={cerrarAlta}
+                    aviso={aviso?.turnoId ? null : nodoAviso}
                   />
                 )
               }

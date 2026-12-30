@@ -42,6 +42,8 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   turnos nuevos y los cambios de horario (`GET /turnos?cambio_pendiente=true`, sin rango de fechas), cada grupo por
   vencimiento. La grilla marca el turno que pide cambio y, mientras el pedido está vigente, el horario pedido, aunque
   caiga otro día (esto se ve también sin el permiso de aprobar).
+- Si al aprobar el horario pedido ya está ocupado, se dice "Ese horario ya no está libre." y queda solo rechazar. Ante un
+  corte de red o un 5xx al guardar un turno o una acción se dice "No se guardó. Probá de nuevo.", sin borrar lo escrito.
 - Aprobar un cambio se aplica al tocar y rechazarlo pide confirmación (`POST /turnos/{id}/cambio/aprobar` y `/rechazar`).
   Un cambio vencido (venció, el horario propuesto ya pasó o el turno original ya empezó: la misma regla del servidor,
   `cambioVencido` en `fechas.ts`) solo admite rechazar.
