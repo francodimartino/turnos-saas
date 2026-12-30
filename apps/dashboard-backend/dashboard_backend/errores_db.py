@@ -53,6 +53,7 @@ _MENSAJES_CHECK = {
     "services_duration_minutes_check": "La duración del servicio debe ser mayor a 0 minutos.",
     "services_price_check": "El precio no puede ser negativo.",
     "services_deposit_amount_check": "La seña no puede ser negativa.",
+    "services_article_check": "El artículo del servicio tiene que ser un, una, unos o unas.",
     "availability_rules_check": "La hora de fin debe ser posterior a la hora de inicio.",
     "availability_rules_day_of_week_check": "El día de la semana debe estar entre 0 (domingo) y 6 (sábado).",
     "availability_blocks_time_range_check": "El bloqueo debe durar más de cero: el inicio debe ser anterior al fin.",

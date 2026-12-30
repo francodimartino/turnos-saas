@@ -1080,6 +1080,7 @@ services (
   duration_minutes int,   -- configurable por servicio, define el tamaño del hueco a buscar
   price numeric,
   deposit_amount numeric,  -- seña del servicio; obligatoria si algún professional_services lo usa en modo 'deposit' (trigger). Sin cobro real en el piloto, ver más abajo
+  article text not null default 'un',   -- 'un' | 'una' | 'unos' | 'unas' (check): artículo del nombre del servicio, para escribirlo en una frase con su género y número. Lo leen y editan los endpoints de servicios del panel (edit_prices) y lo devuelve el catálogo público como `articulo`. Solo se muestra: nada une, filtra ni decide por él
   is_active boolean default true, created_at,
   check (duration_minutes > 0),   -- un 0/negativo generaría un time_range vacío y el exclusion constraint de bookings dejaría de prevenir el doble-booking
   check (price >= 0), check (deposit_amount is null or deposit_amount >= 0)

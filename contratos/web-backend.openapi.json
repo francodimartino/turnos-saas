@@ -892,6 +892,16 @@
       },
       "ServicioOut": {
         "properties": {
+          "articulo": {
+            "enum": [
+              "un",
+              "una",
+              "unos",
+              "unas"
+            ],
+            "title": "Articulo",
+            "type": "string"
+          },
           "duracion_minutos": {
             "title": "Duracion Minutos",
             "type": "integer"
@@ -921,6 +931,7 @@
         "required": [
           "id",
           "nombre",
+          "articulo",
           "duracion_minutos",
           "precio",
           "profesionales"

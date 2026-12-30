@@ -134,6 +134,7 @@ async def crear_servicio(datos: ServicioIn, tx: EditaPrecios, clave: ClaveIdempo
                 price=datos.price,
                 deposit_amount=datos.deposit_amount,
                 is_active=datos.is_active,
+                article=datos.article,
                 campos=set(datos.model_fields_set),
             ),
             modelo=ServicioOut,

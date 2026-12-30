@@ -69,6 +69,7 @@ FILA_DE_LECTURA = {
     "name": "Corte",
     "duration_minutes": 30,
     "deposit_amount": None,
+    "article": "un",
     "is_active": True,
     "tenant_user_id": None,
 }
@@ -212,6 +213,7 @@ async def test_el_tenant_del_body_se_ignora_y_se_usa_el_de_la_sesion(entorno):
         "tenant_id": TENANT,
         **SERVICIO,
         "deposit_amount": None,
+        "article": "un",
         "is_active": True,
         "created_at": FILA_DE_LECTURA["created_at"],
     }
@@ -219,6 +221,38 @@ async def test_el_tenant_del_body_se_ignora_y_se_usa_el_de_la_sesion(entorno):
     assert r.status_code == 201, r.text
     insert = [a for s, a in conn.ejecutado if s.lstrip().lower().startswith("insert")]
     assert insert and TENANT in insert[0] and otro not in insert[0]
+
+
+@pytest.mark.parametrize("enviado,guardado", [({}, "un"), ({"article": "unas"}, "unas")])
+async def test_el_alta_de_un_servicio_guarda_el_articulo_y_sin_enviarlo_es_un(entorno, enviado, guardado):
+    app, conn = entorno
+    conn.fila = {**FILA_DE_LECTURA, "article": guardado}
+    r = await _pedir(app, "POST", "/servicios", {**SERVICIO, **enviado})
+    assert r.status_code == 201, r.text
+    assert r.json()["article"] == guardado
+    sql, args = next((s, a) for s, a in conn.ejecutado if s.lstrip().lower().startswith("insert into public.services"))
+    assert "article" in sql and guardado in args
+
+
+async def test_el_articulo_se_edita_solo_con_el_campo_enviado(entorno):
+    app, conn = entorno
+    conn.fila = {**FILA_DE_LECTURA, "article": "unos"}
+    r = await _pedir(app, "PATCH", f"/servicios/{ID}", {"article": "unos"})
+    assert r.status_code == 200, r.text
+    assert r.json()["article"] == "unos"
+    sql, args = next((s, a) for s, a in conn.ejecutado if s.lstrip().lower().startswith("update public.services"))
+    asignaciones = sql.split(" where ", 1)[0]
+    assert "article" in asignaciones and "name" not in asignaciones
+    assert args == (TENANT, ID, "unos") or list(args)[-1] == "unos"
+
+
+@pytest.mark.parametrize("articulo", ["la", "Un", "", "un ", None, 1])
+async def test_un_articulo_fuera_de_la_lista_es_422_y_no_toca_la_base(entorno, articulo):
+    app, conn = entorno
+    alta = await _pedir(app, "POST", "/servicios", {**SERVICIO, "article": articulo})
+    edicion = await _pedir(app, "PATCH", f"/servicios/{ID}", {"article": articulo})
+    assert (alta.status_code, edicion.status_code) == (422, 422)
+    assert conn.escrituras() == []
 
 
 async def test_un_check_de_la_base_se_traduce_a_422_con_mensaje(entorno):

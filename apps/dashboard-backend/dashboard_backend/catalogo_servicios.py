@@ -14,12 +14,12 @@ from turnos_queries import listar_servicios as _listar_servicios
 
 from dashboard_backend.sql_parcial import armar_set
 
-COLUMNAS_SERVICIO = "id, tenant_id, name, duration_minutes, price, deposit_amount, is_active, created_at"
+COLUMNAS_SERVICIO = "id, tenant_id, name, duration_minutes, price, deposit_amount, article, is_active, created_at"
 
 SQL_VER_SERVICIO = f"select {COLUMNAS_SERVICIO} from public.services where tenant_id = $1 and id = $2"
 SQL_ALTA_SERVICIO = f"""
-insert into public.services (tenant_id, name, duration_minutes, price, deposit_amount, is_active)
-values ($1, $2, $3, $4, $5, $6)
+insert into public.services (tenant_id, name, duration_minutes, price, deposit_amount, is_active, article)
+values ($1, $2, $3, $4, $5, $6, $7)
 returning {COLUMNAS_SERVICIO}
 """
 SQL_PRECIO_PREVIO = "select price from public.services where tenant_id = $1 and id = $2 for update"
@@ -81,10 +81,13 @@ async def crear_servicio(
     price: Any,
     deposit_amount: Any,
     is_active: bool,
+    article: str,
     campos: set[str],
 ) -> dict[str, Any]:
     """`campos` son los que el cliente envió; `is_active` se audita siempre porque tiene valor por defecto."""
-    fila = await conn.fetchrow(SQL_ALTA_SERVICIO, tenant_id, name, duration_minutes, price, deposit_amount, is_active)
+    fila = await conn.fetchrow(
+        SQL_ALTA_SERVICIO, tenant_id, name, duration_minutes, price, deposit_amount, is_active, article
+    )
     await registrar(
         conn,
         "service_created",

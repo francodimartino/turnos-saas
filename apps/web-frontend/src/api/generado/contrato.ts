@@ -586,6 +586,11 @@ export interface components {
         };
         /** ServicioOut */
         ServicioOut: {
+            /**
+             * Articulo
+             * @enum {string}
+             */
+            articulo: "un" | "una" | "unos" | "unas";
             /** Duracion Minutos */
             duracion_minutos: number;
             /**

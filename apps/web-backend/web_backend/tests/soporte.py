@@ -74,10 +74,13 @@ def negocio_vacio() -> dict:
     }
 
 
-def fila_catalogo(servicio, profesional, *, nombre_s="Corte", duracion=30, precio="1500", nombre_p="Ana") -> dict:
+def fila_catalogo(
+    servicio, profesional, *, nombre_s="Corte", duracion=30, precio="1500", nombre_p="Ana", articulo="un"
+) -> dict:
     return {
         "servicio_id": servicio,
         "servicio": nombre_s,
+        "article": articulo,
         "duration_minutes": duracion,
         "price": Decimal(precio),
         "profesional_id": profesional,

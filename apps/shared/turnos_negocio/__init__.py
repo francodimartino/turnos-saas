@@ -3,6 +3,7 @@
 `platform_notifications` es de plataforma y no sabe de turnos: por eso estos textos y la zona viven acá.
 """
 
+from turnos_negocio.articulos import Articulo
 from turnos_negocio.avisos import (
     MAX_NOMBRE_NEGOCIO_ASUNTO,
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
@@ -61,6 +62,7 @@ from turnos_negocio.zona import ZONA_HORARIA
 
 __all__ = [
     "ASUNTO_TURNOS_CANCELADOS",
+    "Articulo",
     "LIMITE_MENSAJE",
     "MAX_TURNOS_AGRUPADOS",
     "DemasiadosTurnosCancelados",
