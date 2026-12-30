@@ -13,7 +13,8 @@ Las operaciones viven en `platform_admin` y corren con el rol Postgres
 
   GET  /tenants?status=                         lista
   POST /tenants                                 alta (name, slug, settings?, owner_email, owner_nombre) + invitación,
-                                                o, si el email ya tiene cuenta, el aviso de que se le sumó un negocio
+                                                o, si la cuenta del email ya está confirmada, el aviso de que se le
+                                                sumó un negocio
   GET  /tenants/{id}                            ficha (con owner_nombre y owner_email)
   GET  /tenants/{id}/owners                     los owners del negocio (usuario_id, nombre, email, tiene_cuenta)
   POST /tenants/{id}/suspender                  active -> suspended
@@ -216,7 +217,7 @@ async def reenviar(
 
 
 async def _responder_invitacion(request: Request, res: pa.ResultadoAlta | pa.ResultadoInvitacion) -> InvitacionOut:
-    """Si la cuenta ya existía, le avisa que se le sumó un negocio (de mejor esfuerzo: el alta ya está hecha)."""
+    """Con la cuenta ya confirmada, avisa que se le sumó un negocio (de mejor esfuerzo: el alta ya está hecha)."""
     if res.avisar_a is not None:
         correo = getattr(request.app.state, "cliente_email", None)
         if correo is None:

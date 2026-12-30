@@ -1,4 +1,4 @@
-"""Alta y reenvío con un email que ya tiene cuenta: en vez de la invitación sale el aviso 'te sumaron a un negocio'."""
+"""Alta y reenvío con una cuenta ya confirmada: en vez de la invitación sale el aviso 'te sumaron a un negocio'."""
 
 import uuid
 
