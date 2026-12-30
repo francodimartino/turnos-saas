@@ -1,9 +1,11 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useSesion } from "./SesionContext";
+import { SinAcceso } from "./SinAcceso";
 
 /**
  * Guarda de rutas privadas.
  *  - Sin sesión: a /login (o al paso de MFA pendiente, si el login ya dijo cuál es).
+ *  - Varios negocios y ninguno elegido: a /elegir-negocio. Ninguno: sin acceso.
  *  - Owner con `aal1`: nunca ve el panel; se lo manda al enrollment/verificación de MFA (§3.6).
  * El backend es el que decide de verdad (rechaza `aal1` de owners); esto es la experiencia de usuario.
  */
@@ -15,6 +17,10 @@ export function RutaProtegida() {
 
   const destinoMfa = pasoMfa ? (pasoMfa.paso === "enrolar" ? "/mfa/enrolar" : "/mfa/verificar") : null;
 
+  if (estado.estado === "sin_acceso") return <SinAcceso />;
+  if (estado.estado === "eligiendo") {
+    return <Navigate to="/elegir-negocio" replace state={{ desde: ubicacion.pathname }} />;
+  }
   if (estado.estado === "anonima") {
     if (destinoMfa) return <Navigate to={destinoMfa} replace />;
     return <Navigate to="/login" replace state={{ desde: ubicacion.pathname }} />;

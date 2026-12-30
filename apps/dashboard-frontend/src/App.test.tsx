@@ -78,7 +78,8 @@ describe("login", () => {
     expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
     const login = backend.llamadas.find((l) => l.clave === "POST /auth/login");
     expect(login?.cuerpo).toEqual({ email: "ana@negocio.com", password: "secreta123" });
-    expect(guardar).not.toHaveBeenCalled();
+    // Lo único que se guarda es el negocio de la pestaña: nada de la sesión ni del usuario.
+    expect(guardar.mock.calls).toEqual([["negocio-activo", "t-1"]]);
   });
 
   it("muestra el error de credenciales y se queda en login", async () => {

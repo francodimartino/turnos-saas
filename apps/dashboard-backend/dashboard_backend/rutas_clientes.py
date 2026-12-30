@@ -53,6 +53,7 @@ from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.reautenticacion import reautenticar_accion_irreversible
 from dashboard_backend.respuestas_clientes import (
     AnonimizacionOut,
+    ClienteFichaOut,
     ClienteOut,
     ListaClientesOut,
     UnionClientesOut,
@@ -127,10 +128,10 @@ async def listar(
     return pagina
 
 
-@router.get("/{cliente_id}", response_model=ClienteOut)
+@router.get("/{cliente_id}", response_model=ClienteFichaOut)
 async def detalle(cliente_id: uuid.UUID, tx: Ver) -> Any:
     try:
-        ficha = await g.detalle(tx.conn, tx.sesion.tenant_id, cliente_id)
+        ficha = await g.ficha_con_visitas(tx.conn, tx.sesion.tenant_id, cliente_id)
     except _ERRORES as e:
         raise _traducir(e) from None
     eventos.lectura_cliente(tx.sesion, cliente_id)

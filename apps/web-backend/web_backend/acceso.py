@@ -7,6 +7,8 @@
   cerrar_sesion    revoca la sesión al instante
   reautenticar     canjea un código nuevo en una sesión abierta y renueva su verificación reciente
 
+El código para cambiar el email de una ficha sale de `pedir_codigo` con `ficha_de_cambio` y lo canjea `cambio_email`.
+
 Cada función recibe la conexión de la transacción del negocio ya abierta (`app.current_tenant_id` fijado) y nunca llama
 a un servicio externo: el envío del email y la verificación del captcha los hace quien llama, fuera de la transacción.
 
@@ -238,6 +240,16 @@ def hash_codigo(clave: str, tenant_id: uuid.UUID, email: str, codigo: str) -> st
     return _hmac(clave, "codigo", str(tenant_id), email, codigo)
 
 
+def hash_email_cambio(clave: str, tenant_id: uuid.UUID, ficha_id: uuid.UUID, email: str) -> str:
+    """El email nuevo de un cambio pedido por una ficha. Dominio propio: un código de cambio nunca se encuentra al
+    canjear uno de ingreso (ni al revés), y solo lo puede usar la ficha que lo pidió."""
+    return _hmac(clave, "email_cambio", str(tenant_id), str(ficha_id), email)
+
+
+def hash_codigo_cambio(clave: str, tenant_id: uuid.UUID, ficha_id: uuid.UUID, email: str, codigo: str) -> str:
+    return _hmac(clave, "codigo_cambio", str(tenant_id), str(ficha_id), email, codigo)
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -265,6 +277,7 @@ async def pedir_codigo(
     ip: str,
     clave: str,
     limites: LimitesDeCodigos,
+    ficha_de_cambio: uuid.UUID | None = None,
 ) -> CodigoPedido:
     """Registra un pedido de código y devuelve su id y el código en claro, para que quien llama lo envíe.
 
@@ -277,6 +290,9 @@ async def pedir_codigo(
     pidió el máximo en la última hora; `TopeDelServicioExcedido` si el servicio entero llegó a su máximo por hora. En
     ese caso no se escribe nada y el pedido no cuenta en ningún tope (los generales se consultan y se anotan al final,
     solo si pasaron los otros).
+
+    Con `ficha_de_cambio` el código es para cambiar el email de esa ficha a `email`: cuenta en los mismos topes, queda
+    ligado a ella y no se busca de quién es `email` (la respuesta y el trabajo son iguales sea de quien sea).
     """
     email_h = hash_email(clave, tenant_id, email)
     alias_h = hash_alias(clave, tenant_id, email)
@@ -314,16 +330,22 @@ async def pedir_codigo(
     if not servicio["admitido"]:
         raise TopeDelServicioExcedido(int(servicio["espera_seg"]))
 
-    ficha = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
-    ficha_id = None if ficha is None else ficha["id"]
+    codigo = generar_codigo()
+    if ficha_de_cambio is None:
+        ficha = await conn.fetchrow(sql.SQL_FICHA_POR_EMAIL, tenant_id, email)
+        ficha_id = None if ficha is None else ficha["id"]
+        codigo_h = hash_codigo(clave, tenant_id, email, codigo)
+    else:
+        ficha_id = ficha_de_cambio
+        email_h = hash_email_cambio(clave, tenant_id, ficha_id, email)
+        codigo_h = hash_codigo_cambio(clave, tenant_id, ficha_id, email, codigo)
     await _fijar_actor(conn, ficha_id)
 
-    codigo = generar_codigo()
     codigo_id = await conn.fetchval(
         sql.SQL_INSERTAR_CODIGO,
         tenant_id,
         email_h,
-        hash_codigo(clave, tenant_id, email, codigo),
+        codigo_h,
         ip_h,
         ficha_id,
         alias_h,
@@ -385,6 +407,7 @@ async def _canjear_codigo(
     ip: str,
     limites: LimitesDeFallos,
     ajeno: bool = False,
+    ficha_de_cambio: uuid.UUID | None = None,
 ) -> bool:
     """Gasta el código más reciente pedido para el email: `True` solo si es el correcto y queda usado.
 
@@ -401,7 +424,12 @@ async def _canjear_codigo(
     código equivocado sobre un email sin código pedido, pero nunca acepta ni gasta nada (siempre `False`), exista o no
     ese email y tenga o no un código pedido.
     """
-    email_h = hash_email(clave, tenant_id, email)
+    if ficha_de_cambio is None:
+        email_h = hash_email(clave, tenant_id, email)
+        calculado = hash_codigo(clave, tenant_id, email, codigo)
+    else:
+        email_h = hash_email_cambio(clave, tenant_id, ficha_de_cambio, email)
+        calculado = hash_codigo_cambio(clave, tenant_id, ficha_de_cambio, email, codigo)
     ip_h = None if ip == IP_DESCONOCIDA else hash_ip(clave, tenant_id, ip)
     if ip_h is not None:
         # Un solo lock, tomado antes de contar y de tocar el código, con su propio espacio de claves (`fallos:`): no
@@ -412,9 +440,7 @@ async def _canjear_codigo(
         if excedidas:
             raise TopeDeFallosExcedido(max(excedidas))
 
-    if await _comparar_y_gastar(
-        conn, tenant_id=tenant_id, email=email, email_h=email_h, codigo=codigo, clave=clave, ajeno=ajeno
-    ):
+    if await _comparar_y_gastar(conn, tenant_id=tenant_id, email_h=email_h, calculado=calculado, ajeno=ajeno):
         return True
     if ip_h is not None:
         await conn.fetchval(sql.SQL_REGISTRAR_FALLO, tenant_id, email_h, ip_h)
@@ -422,10 +448,9 @@ async def _canjear_codigo(
 
 
 async def _comparar_y_gastar(
-    conn: Any, *, tenant_id: uuid.UUID, email: str, email_h: str, codigo: str, clave: str, ajeno: bool = False
+    conn: Any, *, tenant_id: uuid.UUID, email_h: str, calculado: str, ajeno: bool = False
 ) -> bool:
     fila = await conn.fetchrow(sql.SQL_ULTIMO_CODIGO, tenant_id, email_h)
-    calculado = hash_codigo(clave, tenant_id, email, codigo)
 
     if fila is None or ajeno:  # un email ajeno se trata siempre como uno sin código: no se toca el de otra persona
         hmac.compare_digest(calculado, _HASH_DE_RELLENO)  # mismo trabajo que con un código real
@@ -481,7 +506,11 @@ async def verificar_codigo(
     canal = await conn.fetchrow(sql.SQL_VERIFICAR_CANAL_EMAIL, tenant_id, ficha_id, email)
     if canal is not None:
         await registrar(conn, AUDIT_CANAL_EMAIL_VERIFICADO, "canales_cliente", canal["id"])
+    return await crear_sesion(conn, tenant_id, ficha_id)
 
+
+async def crear_sesion(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> SesionNueva:
+    """Abre una sesión de la ficha, con una verificación de código recién hecha."""
     token = generar_token()
     sesion = await conn.fetchrow(sql.SQL_CREAR_SESION, tenant_id, ficha_id, hash_token(token))
     await registrar(conn, AUDIT_SESION_CREADA, "sesiones_web", sesion["id"])

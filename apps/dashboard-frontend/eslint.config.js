@@ -140,6 +140,12 @@ export default tseslint.config(
     rules: { "no-restricted-syntax": ["error", ...SINTAXIS_DE_HTML, ...SINTAXIS_DE_ENLACES] },
   },
   {
+    // Única excepción: la invitación que falta aceptar (un id que solo sirve a la cuenta invitada, nunca la sesión)
+    // tiene que sobrevivir a la pestaña nueva que abre el email de recuperación de contraseña.
+    files: ["src/auth/invitacionPendiente.ts"],
+    rules: { "no-restricted-properties": "off" },
+  },
+  {
     files: ["**/*.test.{ts,tsx}", "vite.config.ts", "scripts/**/*.mjs"],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: {

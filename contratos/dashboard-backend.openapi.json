@@ -689,6 +689,167 @@
         "title": "CancelacionEnBloqueOut",
         "type": "object"
       },
+      "ClienteFichaOut": {
+        "properties": {
+          "canales": {
+            "items": {
+              "$ref": "#/components/schemas/CanalClienteOut"
+            },
+            "title": "Canales",
+            "type": "array"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "extra_data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Data"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "intervalo_dias": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intervalo Dias"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "para_recuperar": {
+            "title": "Para Recuperar",
+            "type": "boolean"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "proximo_turno": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proximo Turno"
+          },
+          "sin_cliente_identificable": {
+            "title": "Sin Cliente Identificable",
+            "type": "boolean"
+          },
+          "ultima_visita": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Visita"
+          },
+          "visitas": {
+            "title": "Visitas",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "channel",
+          "phone",
+          "name",
+          "email",
+          "canales",
+          "deleted_at",
+          "created_at",
+          "sin_cliente_identificable",
+          "extra_data",
+          "ultima_visita",
+          "proximo_turno",
+          "para_recuperar",
+          "visitas",
+          "intervalo_dias"
+        ],
+        "title": "ClienteFichaOut",
+        "type": "object"
+      },
       "ClienteListadoOut": {
         "properties": {
           "canales": {
@@ -759,6 +920,10 @@
             ],
             "title": "Name"
           },
+          "para_recuperar": {
+            "title": "Para Recuperar",
+            "type": "boolean"
+          },
           "phone": {
             "anyOf": [
               {
@@ -770,9 +935,33 @@
             ],
             "title": "Phone"
           },
+          "proximo_turno": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proximo Turno"
+          },
           "sin_cliente_identificable": {
             "title": "Sin Cliente Identificable",
             "type": "boolean"
+          },
+          "ultima_visita": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Visita"
           }
         },
         "required": [
@@ -784,7 +973,10 @@
           "canales",
           "deleted_at",
           "created_at",
-          "sin_cliente_identificable"
+          "sin_cliente_identificable",
+          "ultima_visita",
+          "proximo_turno",
+          "para_recuperar"
         ],
         "title": "ClienteListadoOut",
         "type": "object"
@@ -4248,7 +4440,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ClienteOut"
+                  "$ref": "#/components/schemas/ClienteFichaOut"
                 }
               }
             },

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { Link, Outlet } from "react-router-dom";
 import { useSesion } from "../auth/SesionContext";
 import { leerSettings } from "../api/catalogo";
@@ -8,6 +8,7 @@ import { useCarga } from "../compartido/useCarga";
 import { CabeceraNegocio } from "./CabeceraNegocio";
 import { Navegacion } from "./Navegacion";
 import { seccionesVisibles, type Seccion } from "./permisos";
+import { SelectorNegocio } from "./SelectorNegocio";
 import { SECCIONES } from "./secciones";
 import "./marco.css";
 
@@ -17,12 +18,33 @@ interface Props {
 
 /** Marco de las pantallas privadas: logo, pestañas filtradas por permisos, "Más" y el negocio. */
 export function Layout({ secciones = SECCIONES }: Props) {
-  const { estado, salir } = useSesion();
+  const { estado, negocios, salir } = useSesion();
   if (estado.estado !== "activa") return null;
-  return <Marco sesion={estado.sesion} secciones={secciones} alSalir={() => void salir()} />;
+  // Sin más de un negocio no hay nada que elegir y la interfaz no muestra ningún selector.
+  const selector =
+    negocios !== null && negocios.length > 1 ? (
+      <SelectorNegocio negocios={negocios} actual={estado.sesion.tenantId} />
+    ) : undefined;
+  // La `key` rehace todo el panel al cambiar de negocio: ningún dato ni formulario del anterior sobrevive.
+  return (
+    <Marco
+      key={estado.sesion.tenantId}
+      sesion={estado.sesion}
+      secciones={secciones}
+      selector={selector}
+      alSalir={() => void salir()}
+    />
+  );
 }
 
-function Marco({ sesion, secciones, alSalir }: { sesion: Sesion; secciones: readonly Seccion[]; alSalir: () => void }) {
+interface PropsMarco {
+  sesion: Sesion;
+  secciones: readonly Seccion[];
+  selector: ReactNode;
+  alSalir: () => void;
+}
+
+function Marco({ sesion, secciones, selector, alSalir }: PropsMarco) {
   const { carga } = useCarga(leerSettings);
   const datos = carga.estado === "lista" ? carga.datos : null;
   const contenido = useRef<HTMLElement>(null);
@@ -39,7 +61,7 @@ function Marco({ sesion, secciones, alSalir }: { sesion: Sesion; secciones: read
           <Logo />
         </Link>
         <Navegacion secciones={seccionesVisibles(secciones, sesion)} alSalir={alSalir} />
-        <CabeceraNegocio datos={datos} />
+        <CabeceraNegocio datos={datos} selector={selector} />
       </header>
       <main className="marco-contenido" ref={contenido} tabIndex={-1}>
         <Outlet />
