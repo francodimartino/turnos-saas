@@ -1,3 +1,75 @@
+/* Clientes: lista, ficha, talones y hojas. Los colores y las medidas salen de `compartido/ui/tokens.css`. */
+
+.clientes-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  flex-wrap: wrap;
+}
+
+.clientes-titulo :is(h1, h3) {
+  margin: var(--ui-e2) 0;
+}
+
+.clientes-primario,
+.clientes-contorno {
+  box-sizing: border-box;
+  min-height: var(--ui-alto-boton);
+  padding: var(--ui-e2) var(--ui-e5);
+  border-radius: var(--ui-radio-pastilla);
+  font-weight: 700;
+}
+
+.clientes-primario {
+  border: 2px solid var(--ui-boton);
+  background: var(--ui-boton);
+  color: var(--ui-sobre-boton);
+}
+
+.clientes-contorno {
+  border: 2px solid var(--ui-tinta);
+  background: transparent;
+  color: var(--ui-tinta);
+}
+
+.clientes-primario:disabled,
+.clientes-contorno:disabled {
+  border-color: var(--ui-relleno);
+  background: var(--ui-relleno);
+  color: var(--ui-tinta-2);
+}
+
+.clientes-enlace,
+.clientes-volver {
+  min-height: var(--ui-alto);
+  padding: var(--ui-e2) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-decoration: underline;
+  font-weight: 500;
+}
+
+.clientes-volver {
+  color: var(--ui-acento);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.clientes-buscador {
+  width: 100%;
+  min-height: 3rem;
+  margin-bottom: var(--ui-e3);
+}
+
+.clientes-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+  margin-bottom: var(--ui-e3);
+}
+
 /* Lista de clientes: toda la fila es el botón. */
 .clientes-lista {
   margin: 0 0 var(--ui-e4);
@@ -48,4 +120,337 @@
   font-size: 0.875rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+/* Ficha: en el celular es una pantalla aparte; en la computadora va al costado de la lista. */
+.clientes-pagina[data-ficha="true"] > .clientes-columna-lista {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .clientes-pagina[data-ficha="true"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 25.625rem;
+    align-items: start;
+    gap: var(--ui-e5);
+  }
+
+  .clientes-pagina[data-ficha="true"] > .clientes-columna-lista {
+    display: block;
+  }
+}
+
+.clientes-ficha {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* El nombre recibe el foco al abrir la ficha: el contorno ciñe el texto y no parece un campo. */
+.clientes-confirmacion {
+  width: fit-content;
+}
+
+.clientes-ficha h2 {
+  width: fit-content;
+  margin: var(--ui-e2) 0 0;
+  font-size: 1.75rem;
+}
+
+/* Las secciones de la ficha no son tarjetas: el estilo general de `section` no va acá. */
+.clientes-pagina .clientes-ficha section {
+  margin: 0 0 var(--ui-e4);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.clientes-contacto {
+  margin: var(--ui-e1) 0 var(--ui-e3);
+}
+
+.clientes-canales,
+.clientes-talones,
+.clientes-cifras {
+  margin: 0 0 var(--ui-e3);
+  padding: 0;
+  list-style: none;
+}
+
+.clientes-canales {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.clientes-extras dd {
+  margin: 0;
+}
+
+.clientes-cifras {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.clientes-cifras li {
+  display: grid;
+  align-content: start;
+  padding: var(--ui-e3);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+  color: var(--ui-tinta-2);
+  font-size: 0.8125rem;
+}
+
+.clientes-cifra {
+  color: var(--ui-tinta);
+  font-family: var(--f-titulo);
+  font-size: 1.625rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+/* Talón: dos zonas, línea punteada y una muesca en cada extremo, del color del fondo. */
+.clientes-talones {
+  display: grid;
+  gap: var(--ui-e3);
+}
+
+.clientes-talon {
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+}
+
+.clientes-talon-terminado {
+  border: 1.5px solid var(--ui-linea-fuerte);
+  background: transparent;
+}
+
+.clientes-talon-cuerpo {
+  display: grid;
+  gap: var(--ui-e2);
+  padding: var(--ui-e4) var(--ui-e5);
+}
+
+.clientes-talon-pie {
+  position: relative;
+  padding: var(--ui-e3) var(--ui-e5);
+  border-top: 2px dashed var(--ui-tinta);
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.clientes-talon-pie::before,
+.clientes-talon-pie::after {
+  content: "";
+  position: absolute;
+  top: -0.75rem;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 50%;
+  background: var(--ui-fondo);
+}
+
+.clientes-talon-pie::before {
+  left: -0.6875rem;
+}
+
+.clientes-talon-pie::after {
+  right: -0.6875rem;
+}
+
+.clientes-puntos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3125rem;
+}
+
+.clientes-puntos > span {
+  box-sizing: border-box;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid var(--ui-tinta);
+  border-radius: 50%;
+}
+
+.clientes-puntos > span[data-usada="true"] {
+  background: var(--ui-tinta);
+}
+
+.clientes-barra {
+  width: 100%;
+  accent-color: var(--ui-tinta);
+}
+
+/* Acciones que no se deshacen: separadas, lejos de las de todos los días. */
+.clientes-pie {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-e2);
+  margin-top: var(--ui-e6);
+  padding-top: var(--ui-e3);
+  border-top: 1px solid var(--ui-linea);
+}
+
+.clientes-vacio,
+.clientes-fallo,
+.clientes-aviso {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-e2);
+  margin-bottom: var(--ui-e3);
+  padding: var(--ui-e5);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+}
+
+.clientes-vacio p,
+.clientes-fallo p,
+.clientes-aviso p,
+.clientes-advertencia p {
+  margin: 0;
+}
+
+.clientes-fallo-titulo {
+  font-weight: 700;
+}
+
+.clientes-esqueleto {
+  display: grid;
+  gap: var(--ui-e2);
+  min-height: 1px;
+  margin-bottom: var(--ui-e3);
+}
+
+.clientes-bloque {
+  display: block;
+  height: 4rem;
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-linea);
+}
+
+/* Hojas: desde abajo en el celular, ventana centrada desde 768 px. */
+.clientes-velo {
+  position: fixed;
+  inset: 0;
+  z-index: 90; /* debajo del diálogo que pide confirmar la identidad */
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--ui-velo);
+}
+
+.clientes-hoja {
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: var(--ui-e3);
+  width: 100%;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: var(--ui-e4) var(--ui-e4) calc(var(--ui-e4) + env(safe-area-inset-bottom));
+  border-top: 2px solid var(--ui-tinta);
+  border-radius: 1.5rem 1.5rem 0 0;
+  background: var(--ui-superficie);
+}
+
+.clientes-hoja h2 {
+  margin: 0;
+  font-size: 1.375rem;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+  .clientes-velo {
+    align-items: center;
+  }
+
+  .clientes-hoja {
+    width: 30rem;
+    padding: var(--ui-e5);
+    border: 2px solid var(--ui-tinta);
+    border-radius: 1.5rem;
+  }
+}
+
+.clientes-formulario {
+  display: grid;
+  gap: var(--ui-e3);
+}
+
+.clientes-formulario .campo {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+}
+
+.clientes-formulario .campo label {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.clientes-formulario .campo :is(input, select) {
+  width: 100%;
+  min-height: 3rem;
+}
+
+.clientes-formulario [aria-invalid="true"] {
+  border: 3px solid var(--ui-tinta);
+}
+
+/* Errores: sobre durazno. */
+.clientes-hoja [role="alert"],
+.clientes-advertencia {
+  margin: 0;
+  padding: var(--ui-e3);
+  border-radius: var(--ui-radio);
+  background: var(--ui-alerta-fondo);
+  color: var(--ui-tinta);
+  font-weight: 700;
+}
+
+.clientes-advertencia {
+  display: grid;
+  gap: var(--ui-e2);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.clientes-consecuencias {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.clientes-opciones {
+  display: grid;
+  gap: var(--ui-e2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.clientes-opcion {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e3);
+  min-height: 4rem;
+  padding: var(--ui-e2) var(--ui-e3);
+  border: 3px solid var(--ui-linea);
+  border-radius: var(--ui-radio);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.clientes-opcion[data-elegida="true"] {
+  border-color: var(--ui-tinta);
+}
+
+.clientes-opcion > span {
+  display: grid;
+  min-width: 0;
+}
+
+.clientes-opcion > span > span {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
 }

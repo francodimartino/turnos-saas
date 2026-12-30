@@ -1,152 +1,22 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import {
-  detalleCliente,
-  LIMITE_CLIENTES,
-  listarClientes,
-  type Cliente,
-  type ResultadoAnonimizar,
-} from "../../api/clientes";
-import { cargarCamposExtra, type CampoExtra } from "../../compartido/camposExtra";
-import { Estado } from "../../compartido/Estado";
-import { formatearFechaHora } from "../../compartido/formato";
+import { LIMITE_CLIENTES, listarClientes, type ResultadoAnonimizar } from "../../api/clientes";
+import { cargarCamposExtra } from "../../compartido/camposExtra";
 import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
-import { AnonimizarCliente, AvisoAnonimizado } from "./AnonimizarCliente";
+import { AvisoAnonimizado } from "./AnonimizarCliente";
+import { errorDeCarga, Esqueleto, FalloDeCarga } from "./estadosClientes";
+import { datoDeFila } from "./fechas";
+import { FichaCliente, nombreVisible } from "./FichaCliente";
 import { FormularioCliente } from "./FormularioCliente";
 import { formatearTelefono, textoDeBusqueda } from "./telefono";
-import { UnirCliente } from "./UnirCliente";
 import "./clientes.css";
 
-function etiquetaCanal(canal: string): string {
-  if (canal === "telegram") return "Telegram";
-  if (canal === "email") return "Email";
-  if (canal === "whatsapp") return "WhatsApp";
-  return "Otro canal";
-}
+/** Cuánto se espera desde la última tecla antes de buscar. */
+export const ESPERA_BUSQUEDA_MS = 250;
 
-function nombreVisible(c: Pick<Cliente, "sin_cliente_identificable" | "name">): string {
-  return c.sin_cliente_identificable ? "Cliente anonimizado" : (c.name ?? "Sin nombre");
-}
-
-interface PropsDetalle {
-  id: string;
-  camposExtra: readonly CampoExtra[];
-  puedeEditar: boolean;
-  puedeAnonimizar: boolean;
-  puedeUnir: boolean;
-  alCambiar: () => void;
-  alCerrar: () => void;
-}
-
-function DetalleCliente({
-  id,
-  camposExtra,
-  puedeEditar,
-  puedeAnonimizar,
-  puedeUnir,
-  alCambiar,
-  alCerrar,
-}: PropsDetalle) {
-  const cargar = useCallback(() => detalleCliente(id), [id]);
-  const { carga, recargar } = useCarga(cargar);
-  const [editando, setEditando] = useState(false);
-  const [anonimizado, setAnonimizado] = useState<ResultadoAnonimizar | null>(null);
-  const [unido, setUnido] = useState(false);
-
-  return (
-    <div className="panel" role="region" aria-label="Detalle del cliente">
-      <Estado carga={carga} reintentar={recargar}>
-        {(c) => (
-          <>
-            <h2>{nombreVisible(c)}</h2>
-            {c.sin_cliente_identificable ? (
-              <p>
-                Este cliente fue anonimizado
-                {c.deleted_at ? ` el ${formatearFechaHora(c.deleted_at)}` : ""}: no quedan datos que lo identifiquen.
-              </p>
-            ) : (
-              <>
-                <dl>
-                  <dt>Teléfono</dt>
-                  <dd>{c.phone ? formatearTelefono(c.phone) : "-"}</dd>
-                  <dt>Email</dt>
-                  <dd>{c.email ?? "-"}</dd>
-                  <dt>Canales</dt>
-                  <dd>
-                    {c.canales.length === 0 ? (
-                      "-"
-                    ) : (
-                      <ul aria-label="Canales del cliente">
-                        {c.canales.map((k, i) => (
-                          <li key={`${k.canal}-${i}`}>
-                            {etiquetaCanal(k.canal)} ({k.verificado ? "verificado" : "sin verificar"})
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </dd>
-                  {camposExtra.map((x) => (
-                    <div key={x.key}>
-                      <dt>{x.label}</dt>
-                      <dd>{String(c.extra_data?.[x.key] ?? "-")}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {editando ? (
-                  <FormularioCliente
-                    inicial={c}
-                    camposExtra={camposExtra}
-                    alGuardar={() => {
-                      setEditando(false);
-                      recargar();
-                      alCambiar();
-                    }}
-                    alCancelar={() => setEditando(false)}
-                    alVerExistente={() => setEditando(false)}
-                  />
-                ) : (
-                  <div className="acciones">
-                    {puedeEditar && (
-                      <button type="button" onClick={() => setEditando(true)}>
-                        Editar cliente
-                      </button>
-                    )}
-                    {puedeUnir && (
-                      <UnirCliente
-                        cliente={c}
-                        alUnir={() => {
-                          setUnido(true);
-                          recargar();
-                          alCambiar();
-                        }}
-                      />
-                    )}
-                    {puedeAnonimizar && (
-                      <AnonimizarCliente
-                        cliente={c}
-                        alAnonimizar={(r) => {
-                          setAnonimizado(r);
-                          recargar();
-                          alCambiar();
-                        }}
-                      />
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-          </>
-        )}
-      </Estado>
-      {unido && <p role="status">Las fichas se unieron. La otra ficha quedó anonimizada.</p>}
-      {anonimizado && <AvisoAnonimizado resultado={anonimizado} />}
-      <button type="button" onClick={alCerrar}>
-        Cerrar detalle
-      </button>
-    </div>
-  );
-}
+/** Lo que quedó para contar de la última acción sobre una ficha. */
+type Aviso = { tipo: "unida"; ficha: string } | { tipo: "anonimizada"; resultado: ResultadoAnonimizar };
 
 export function PaginaClientes() {
   const puedeEditar = usePermiso("manage_customers");
@@ -156,62 +26,154 @@ export function PaginaClientes() {
   const seleccionado = consulta.get("cliente");
 
   const [escrito, setEscrito] = useState("");
-  const [busqueda, setBusqueda] = useState("");
+  const [buscado, setBuscado] = useState("");
   const [offset, setOffset] = useState(0);
   const [version, setVersion] = useState(0);
   const [creando, setCreando] = useState(false);
+  const [aviso, setAviso] = useState<Aviso | null>(null);
   // Los campos accesorios los define cada local en sus ajustes; si no se pueden leer, no se ofrecen.
   const { carga: cargaExtras } = useCarga(cargarCamposExtra);
   const camposExtra = cargaExtras.estado === "lista" ? cargaExtras.datos : [];
 
   // `version` no se usa dentro: hace que `cargar` cambie y la lista se vuelva a pedir tras cada alta o edición.
-  const cargar = useCallback(() => {
+  const cargar = useCallback(async () => {
     void version;
-    return listarClientes(busqueda, offset);
-  }, [busqueda, offset, version]);
+    try {
+      const { clientes } = await listarClientes(textoDeBusqueda(buscado), offset);
+      // Con la respuesta viaja lo que se buscó: el texto de "no encontramos" no se adelanta a los resultados.
+      return { clientes, buscado };
+    } catch (e) {
+      throw errorDeCarga(e, "los clientes");
+    }
+  }, [buscado, offset, version]);
   const { carga, recargar } = useCarga(cargar);
 
-  function buscar(e: FormEvent) {
-    e.preventDefault();
+  const buscar = useCallback((texto: string) => {
+    setAviso(null);
     setOffset(0);
-    setBusqueda(textoDeBusqueda(escrito));
+    setBuscado(texto);
+  }, []);
+
+  useEffect(() => {
+    if (escrito.trim() === buscado) return;
+    const espera = setTimeout(() => buscar(escrito.trim()), ESPERA_BUSQUEDA_MS);
+    return () => clearTimeout(espera);
+  }, [escrito, buscado, buscar]);
+
+  // Un aviso es de una ficha: al abrir otra se olvida (se ajusta durante el render, sin mostrarlo ni un instante).
+  const [fichaPrevia, setFichaPrevia] = useState(seleccionado);
+  if (fichaPrevia !== seleccionado) {
+    setFichaPrevia(seleccionado);
+    if (seleccionado !== null && !(aviso?.tipo === "unida" && aviso.ficha === seleccionado)) setAviso(null);
   }
+
+  // Al cerrar la ficha el foco vuelve a su fila (o al buscador si la fila ya no está).
+  const filaACerrar = useRef<string | null>(null);
+  const buscador = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const id = filaACerrar.current;
+    if (seleccionado !== null || id === null) return;
+    filaACerrar.current = null;
+    const fila = [...document.querySelectorAll<HTMLElement>("[data-fila]")].find((f) => f.dataset["fila"] === id);
+    (fila ?? buscador.current)?.focus();
+  }, [seleccionado]);
+
+  // Tras un alta el foco va al buscador: el botón que abrió la hoja puede desaparecer al volver a pedir la lista.
+  const [altas, setAltas] = useState(0);
+  useEffect(() => {
+    if (altas > 0) buscador.current?.focus();
+  }, [altas]);
 
   function seleccionar(id: string | null) {
     setConsulta(id === null ? {} : { cliente: id }, { replace: true });
   }
 
+  function abrirAlta() {
+    setAviso(null);
+    setCreando(true);
+  }
+
+  const botonNuevo = (
+    <button type="button" className="clientes-primario" onClick={abrirAlta}>
+      Nuevo cliente
+    </button>
+  );
+  const vacio =
+    carga.estado === "lista" && carga.datos.clientes.length === 0 && carga.datos.buscado === "" && offset === 0;
+
   return (
-    <section>
-      <h1>Clientes</h1>
-      {!puedeEditar && <p>Solo podés ver los clientes: modificarlos requiere un permiso que tu usuario no tiene.</p>}
-      <form className="filtros" role="search" onSubmit={buscar}>
-        <label>
-          Buscar por nombre o teléfono
-          <input value={escrito} maxLength={100} onChange={(e) => setEscrito(e.target.value)} />
-        </label>
-        <button type="submit">Buscar</button>
-      </form>
-      <Estado carga={carga} reintentar={recargar}>
-        {({ clientes }) => (
+    <section className="clientes-pagina" data-ficha={seleccionado !== null}>
+      <div className="clientes-columna-lista">
+        <div className="clientes-titulo">
+          <h1>Clientes</h1>
+          {puedeEditar && !vacio && botonNuevo}
+        </div>
+        {!puedeEditar && <p>Solo podés ver los clientes: modificarlos requiere un permiso que tu usuario no tiene.</p>}
+        {/* Recién con la ficha cerrada: en el celular la lista no se ve antes y el aviso no podría tomar el foco. */}
+        {aviso?.tipo === "anonimizada" && seleccionado === null && <AvisoAnonimizado resultado={aviso.resultado} />}
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            buscar(escrito.trim());
+          }}
+        >
+          <input
+            ref={buscador}
+            type="search"
+            className="clientes-buscador"
+            aria-label="Buscar por nombre o teléfono"
+            placeholder="Buscar por nombre o teléfono"
+            data-foco-de-respaldo
+            value={escrito}
+            maxLength={100}
+            onChange={(e) => setEscrito(e.target.value)}
+          />
+        </form>
+        {carga.estado === "cargando" && <Esqueleto que="los clientes" />}
+        {carga.estado === "error" && <FalloDeCarga mensaje={carga.mensaje} reintentar={recargar} />}
+        {carga.estado === "lista" && (
           <>
-            {clientes.length === 0 ? (
-              <p>{busqueda === "" ? "Todavía no hay clientes." : "No se encontraron clientes con esa búsqueda."}</p>
+            {carga.datos.clientes.length === 0 ? (
+              <div className="clientes-vacio">
+                {offset > 0 ? (
+                  // Una página después de la última (la API no informa el total): hay clientes, pero no acá.
+                  <p role="status">No hay más clientes.</p>
+                ) : carga.datos.buscado === "" ? (
+                  <>
+                    <p>Todavía no hay clientes.</p>
+                    {puedeEditar && vacio && botonNuevo}
+                  </>
+                ) : (
+                  <>
+                    <p role="status">No encontramos a «{carga.datos.buscado}».</p>
+                    {puedeEditar && (
+                      <button type="button" className="clientes-contorno" onClick={abrirAlta}>
+                        Crear cliente
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
             ) : (
               <ul className="clientes-lista" aria-label="Clientes">
-                {clientes.map((c) => (
+                {carga.datos.clientes.map((c) => (
                   <li key={c.id}>
                     <button
                       type="button"
                       className="clientes-fila"
+                      data-fila={c.id}
                       aria-label={`Ver ${nombreVisible(c)}`}
-                      aria-describedby={`cliente-telefono-${c.id}`}
+                      aria-describedby={`cliente-datos-${c.id}`}
                       aria-current={c.id === seleccionado}
                       onClick={() => seleccionar(c.id)}
                     >
                       <span className="clientes-datos">
                         <strong>{nombreVisible(c)}</strong>
-                        <span id={`cliente-telefono-${c.id}`}>{c.phone ? formatearTelefono(c.phone) : "-"}</span>
+                        <span id={`cliente-datos-${c.id}`}>
+                          {c.phone ? formatearTelefono(c.phone) : "-"}
+                          {!c.sin_cliente_identificable && ` · ${datoDeFila(c)}`}
+                        </span>
                       </span>
                       <span aria-hidden="true">›</span>
                     </button>
@@ -220,8 +182,8 @@ export function PaginaClientes() {
               </ul>
             )}
             {/* Con una sola página no hay a dónde moverse. */}
-            {(offset > 0 || clientes.length >= LIMITE_CLIENTES) && (
-              <div className="acciones">
+            {(offset > 0 || carga.datos.clientes.length >= LIMITE_CLIENTES) && (
+              <div className="clientes-acciones">
                 <button
                   type="button"
                   disabled={offset === 0}
@@ -231,7 +193,7 @@ export function PaginaClientes() {
                 </button>
                 <button
                   type="button"
-                  disabled={clientes.length < LIMITE_CLIENTES}
+                  disabled={carga.datos.clientes.length < LIMITE_CLIENTES}
                   onClick={() => setOffset(offset + LIMITE_CLIENTES)}
                 >
                   Siguientes
@@ -240,11 +202,34 @@ export function PaginaClientes() {
             )}
           </>
         )}
-      </Estado>
-      {puedeEditar && !creando && (
-        <button type="button" onClick={() => setCreando(true)}>
-          Nuevo cliente
-        </button>
+      </div>
+      {seleccionado && (
+        <FichaCliente
+          key={seleccionado}
+          id={seleccionado}
+          camposExtra={camposExtra}
+          puedeEditar={puedeEditar}
+          puedeAnonimizar={puedeAnonimizar}
+          puedeUnir={puedeUnir}
+          unida={aviso?.tipo === "unida" && aviso.ficha === seleccionado}
+          alCambiar={() => setVersion((v) => v + 1)}
+          alAbrirHoja={() => setAviso(null)}
+          alUnir={(r) => {
+            setAviso({ tipo: "unida", ficha: r.cliente.id });
+            setVersion((v) => v + 1);
+            if (r.cliente.id !== seleccionado) seleccionar(r.cliente.id);
+          }}
+          alAnonimizar={(resultado) => {
+            setAviso({ tipo: "anonimizada", resultado });
+            setVersion((v) => v + 1);
+            seleccionar(null);
+          }}
+          alCerrar={() => {
+            setAviso(null);
+            filaACerrar.current = seleccionado;
+            seleccionar(null);
+          }}
+        />
       )}
       {puedeEditar && creando && (
         <FormularioCliente
@@ -252,22 +237,11 @@ export function PaginaClientes() {
           camposExtra={camposExtra}
           alGuardar={() => {
             setCreando(false);
+            setAltas((n) => n + 1);
             setVersion((v) => v + 1);
           }}
           alCancelar={() => setCreando(false)}
           alVerExistente={() => setCreando(false)}
-        />
-      )}
-      {seleccionado && (
-        <DetalleCliente
-          key={seleccionado}
-          id={seleccionado}
-          camposExtra={camposExtra}
-          puedeEditar={puedeEditar}
-          puedeAnonimizar={puedeAnonimizar}
-          puedeUnir={puedeUnir}
-          alCambiar={() => setVersion((v) => v + 1)}
-          alCerrar={() => seleccionar(null)}
         />
       )}
     </section>
