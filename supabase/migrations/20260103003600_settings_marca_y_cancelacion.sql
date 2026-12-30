@@ -2,7 +2,7 @@
 -- colores de la marca y logo).
 --
 -- El trigger tenants_validar_settings sigue validando las claves enteras de reserva y suma:
---   settings.cancelacion_plazo_horas  entero 0..720  default 24  horas antes del turno hasta las que el cliente puede
+--   settings.cancelacion_plazo_horas  entero 0..720  default 2   horas antes del turno hasta las que el cliente puede
 --                                                                 cancelar o mover (0 = hasta el último momento)
 --   settings.color_principal          texto '#RRGGBB' (6 dígitos hexadecimales, con '#', sin alfa ni abreviado)
 --   settings.color_secundario         texto '#RRGGBB'

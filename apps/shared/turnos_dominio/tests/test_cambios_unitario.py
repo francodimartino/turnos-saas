@@ -237,12 +237,12 @@ async def test_cancelar_con_plazo_cero_hasta_el_inicio_y_no_despues():
 
 
 async def test_cancelar_con_el_plazo_del_negocio_y_con_el_default_si_no_lo_configuro():
-    inicio = AHORA + timedelta(hours=40)
+    inicio = AHORA + timedelta(hours=5)
     turno = _turno(inicio=inicio, fin=inicio + MEDIA_HORA)
-    await _cancelar(ConnFalsa(turno, plazo="36"))
+    await _cancelar(ConnFalsa(turno, plazo="4"))
     with pytest.raises(PlazoVencido):
-        await _cancelar(ConnFalsa(turno, plazo="48"))
-    await _cancelar(ConnFalsa(turno, plazo=None))  # 24 por defecto
+        await _cancelar(ConnFalsa(turno, plazo="6"))
+    await _cancelar(ConnFalsa(turno, plazo=None))  # 2 por defecto: con 5 horas de margen alcanza
 
 
 async def test_un_pending_vencido_no_se_cancela_como_turno_vivo():
