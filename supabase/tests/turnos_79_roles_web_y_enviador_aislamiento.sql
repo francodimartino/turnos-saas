@@ -109,6 +109,12 @@ insert into public.avisos_hueco (lista_espera_id, professional_id, time_range, t
 insert into public.rechazos_turno (booking_id, tenant_id, motivo) values
   ('00000000-0000-0000-0000-0000000079f1', '00000000-0000-0000-0000-0000000079a1', 'Motivo de A'),
   ('00000000-0000-0000-0000-0000000079f2', '00000000-0000-0000-0000-0000000079b1', 'Motivo de B');
+insert into public.enlaces_turno (booking_id, token_hash, vence_at)
+  select id, repeat(case when id = '00000000-0000-0000-0000-0000000079f1' then 'd' else 'e' end, 64), lower(time_range)
+    from public.bookings
+   where id in ('00000000-0000-0000-0000-0000000079f1', '00000000-0000-0000-0000-0000000079f2');
+insert into public.confirmaciones_turno (booking_id) values
+  ('00000000-0000-0000-0000-0000000079f1'), ('00000000-0000-0000-0000-0000000079f2');
 insert into public.tenant_integrations (id, tenant_id, integration_type, config) values
   ('00000000-0000-0000-0000-0000000079a9', '00000000-0000-0000-0000-0000000079a1', 'telegram_bot', '{}'),
   ('00000000-0000-0000-0000-0000000079b9', '00000000-0000-0000-0000-0000000079b1', 'telegram_bot', '{}');
@@ -140,7 +146,8 @@ insert into tablas_web values
   ('booking_packs', 'tenant_id'), ('sesiones_web', 'tenant_id'), ('codigos_web', 'tenant_id'),
   ('reservas_web_ip', 'tenant_id'),
   ('fallos_codigo_web', 'tenant_id'), ('lista_espera', 'tenant_id'), ('avisos_hueco', 'tenant_id'),
-  ('rechazos_turno', 'tenant_id');
+  ('rechazos_turno', 'tenant_id'),
+  ('enlaces_turno', 'tenant_id'), ('confirmaciones_turno', 'tenant_id');
 
 insert into casos (rol, ctx, sentencia, esperado, descripcion)
 select 'web_reservas', '00000000-0000-0000-0000-0000000079a1', format('select count(*) from public.%I', t.tabla),
@@ -182,7 +189,14 @@ insert into casos (rol, ctx, sentencia, esperado, descripcion) values
    array['ok 0'], 'web_reservas no cancela pedidos de la lista de espera de B'),
   ('web_reservas', '00000000-0000-0000-0000-0000000079a1',
    $q$update public.avisos_hueco set usado_at = now() where tenant_id = '00000000-0000-0000-0000-0000000079b1'$q$,
-   array['ok 0'], 'web_reservas no usa avisos de hueco de B');
+   array['ok 0'], 'web_reservas no usa avisos de hueco de B'),
+  ('web_reservas', '00000000-0000-0000-0000-0000000079a1',
+   $q$insert into public.confirmaciones_turno (tenant_id, booking_id)
+      values ('00000000-0000-0000-0000-0000000079b1', '00000000-0000-0000-0000-0000000079f2')$q$,
+   array['err 23503', 'err 42501'], 'web_reservas no confirma turnos de B'),
+  ('web_reservas', '',
+   $q$insert into public.confirmaciones_turno (booking_id) values ('00000000-0000-0000-0000-0000000079f1')$q$,
+   array['err 23503', 'err 42501'], 'web_reservas sin contexto no confirma turnos');
 
 -- web_reservas: inserciones de filas de B con el contexto de A, o sin contexto (la policy o el trigger las rechazan)
 insert into casos (rol, ctx, sentencia, esperado, descripcion) values
@@ -362,11 +376,11 @@ select is(pg_temp.como('enviador', '',
   '2', 'enviador reclama avisos pendientes de todos los negocios, sin contexto (por diseño)');  -- 14
 
 -- Con los roles de la web y del enviador no hay forma de leer los datos de B sin cambiar el contexto: las tablas
--- que tiene la web son exactamente las 17 de la lista y el enviador no tiene ninguna
+-- que tiene la web son exactamente las 19 de la lista y el enviador no tiene ninguna
 select is((select count(distinct c.relname) from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
               and has_any_column_privilege('web_reservas', c.oid, 'SELECT,INSERT,UPDATE')),
-  (select count(*) from tablas_web), 'las tablas que tiene web_reservas son exactamente las 17 que se probaron');  -- 15
+  (select count(*) from tablas_web), 'las tablas que tiene web_reservas son exactamente las 19 que se probaron');  -- 15
 select is((select count(*) from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
               and has_any_column_privilege('enviador', c.oid, 'SELECT,INSERT,UPDATE')),

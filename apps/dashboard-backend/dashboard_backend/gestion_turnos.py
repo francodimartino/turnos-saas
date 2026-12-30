@@ -12,6 +12,9 @@ El alta y el movimiento pasan por `turnos_dominio.crear_turno` y `mover_turno`, 
 del profesional tomado primero. Liberan los pendientes vencidos que ocupan el horario y encolan sus avisos en la misma
 transacción. Un deadlock o un fallo de serialización se propaga tal cual: el router repite la transacción entera
 (`reintentar_transaccion`).
+
+Rechazar marca el turno (`bookings.cierre`) y guarda el motivo opcional en `rechazos_turno`; el `audit_log` solo dice
+si hubo motivo.
 """
 
 import uuid

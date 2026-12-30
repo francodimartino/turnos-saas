@@ -594,10 +594,26 @@ def test_los_topes_del_panel_que_declara_la_documentacion_son_los_que_tiene_el_c
         "limite_recuperacion",
         "limites_invitacion",
     }, topes
+    # el tope de pedidos de toda la API autenticada: por sesión en el guardia y por negocio al validar la pertenencia
+    assert "app.state.tope_pedidos = TopePedidos(" in app and "contar_sesion(await identidad_actual(request))" in app
+    panel = RAIZ / "apps/dashboard-backend/dashboard_backend"
+    assert "contar_negocio(" in (panel / "dependencias.py").read_text(encoding="utf-8")
+    modulo = (panel / "tope_pedidos.py").read_text(encoding="utf-8")
+    assert "LIMITE_SESION_DEFECTO = 300" in modulo and "LIMITE_NEGOCIO_DEFECTO = 300" in modulo
+    assert "VENTANA_SEG = 60" in modulo and "LimitadorIntentos(" in modulo
     fila = next(x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| D | Un negocio consume"))
-    for texto in ("invitaciones de staff", "cambio de email", "reautenticación", "no tiene tope por IP ni por negocio"):
+    for texto in (
+        "tope de pedidos por sesión y por negocio",
+        "300 por minuto",
+        "demasiados_pedidos",
+        "invitaciones de staff",
+        "cambio de email",
+        "reautenticación",
+        "no es por IP",
+        "memoria del proceso",
+    ):
         assert texto in fila, texto
-    # ninguna ruta de datos del panel usa un limitador, salvo estas (declaradas en la fila de arriba)
+    # además del tope general, ninguna ruta de datos usa un limitador propio, salvo estas (declaradas en la fila)
     con_tope = {"rutas_auth.py", "rutas_cuenta.py", "rutas_staff.py", "rutas_recuperacion.py"}
     rutas = sorted((RAIZ / "apps/dashboard-backend/dashboard_backend").glob("rutas_*.py"))
     assert len(rutas) >= 10, rutas
@@ -625,12 +641,23 @@ def test_el_mapa_no_dice_que_la_web_muestra_extra_data():
 
 def test_la_retencion_de_sesiones_web_y_avisos_coincide_con_las_migraciones():
     migraciones = {r.name: r.read_text(encoding="utf-8") for r in (RAIZ / "supabase/migrations").glob("*.sql")}
-    # hoy ninguna migración poda sesiones_web por vencimiento: si una lo hace, hay que actualizar la fila del mapa
-    for nombre, sql in migraciones.items():
-        for m in re.finditer(r"delete\s+from\s+public\.sesiones_web[^;]*;", sql, re.I | re.S):
-            assert not re.search(r"expira_at|ultimo_uso_at|interval", m.group(0)), nombre
+    poda = migraciones["20260103005440_poda_sesiones_web.sql"]
+    borrado = re.search(r"delete\s+from\s+public\.sesiones_web[^;]*;", poda, re.I | re.S)
+    assert borrado is not None
+    for condicion in (
+        "x.revocada_at < now() - interval '24 hours'",
+        "x.expira_at < now() - interval '24 hours'",
+        "x.ultimo_uso_at < now() - interval '14 days' - interval '24 hours'",
+        "x.created_at < now() - interval '30 days' - interval '24 hours'",
+    ):
+        assert condicion in borrado.group(0), condicion
+    # la última definición de la poda es la que vale: tiene que seguir borrando las sesiones
+    ultima = [
+        n for n in sorted(migraciones) if "function public.podar_datos_web_vencidos()\nreturns" in migraciones[n]
+    ][-1]
+    assert "delete from public.sesiones_web" in migraciones[ultima], ultima
     fila = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Sesión de la web"))
-    assert "hoy las filas vencidas no se podan" in fila.lower() and "no es la retención" in fila
+    assert "se borra 24 horas después de dejar de valer" in fila and "no es la retención" in fila
     outbox = migraciones["20260103002800_notification_outbox.sql"]
     prune = outbox[outbox.index("create function public.prune_notification_outbox") :]
     assert "o.status <> 'pending'" in prune and "o.processed_at < now()" in prune and "default 30" in prune

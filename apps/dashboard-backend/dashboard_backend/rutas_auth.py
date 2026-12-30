@@ -116,6 +116,13 @@ class AceptarInvitacionIn(BaseModel):
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+async def _contar_pedido_de_cuenta(
+    request: Request, identidad: Annotated[IdentidadDashboard, Depends(cuenta_actual)]
+) -> None:
+    """Para las rutas que el guardia no cubre porque admiten una cuenta sin negocio: el mismo tope por sesión."""
+    request.app.state.tope_pedidos.contar_sesion(identidad)
+
+
 @router.post("/invitacion/aceptar", response_model=SiguientePasoOut, response_model_exclude_unset=True)
 async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respuesta: Response) -> Any:
     s = servicios_de(request)
@@ -218,7 +225,11 @@ async def entrar_al_negocio(
         return await _contexto_de(tx)
 
 
-@router.post("/invitaciones/{tenant_user_id}/aceptar", response_model=InvitacionAceptadaOut)
+@router.post(
+    "/invitaciones/{tenant_user_id}/aceptar",
+    response_model=InvitacionAceptadaOut,
+    dependencies=[Depends(_contar_pedido_de_cuenta)],
+)
 async def aceptar_invitacion_pendiente(
     tenant_user_id: uuid.UUID,
     identidad: Annotated[IdentidadDashboard, Depends(cuenta_actual)],

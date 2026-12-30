@@ -2,7 +2,8 @@
 
   POST /negocios/{slug}/reservas   crea el turno de la persona de la sesión (y, la primera vez, su consentimiento);
                                    sin `profesional_id`, con quien corresponda entre los libres
-  GET  /negocios/{slug}/mis-turnos  los turnos vigentes de esa persona
+  GET  /negocios/{slug}/mis-turnos  los turnos vigentes de esa persona y los cancelados recientes, con
+                                    su desenlace (rechazado, vencido o cancelado)
 
 Los dos exigen la sesión del acceso por código (la cookie de este negocio): sin ella, revocada, vencida o de otro
 negocio es 401 `sesion_invalida` y borra la cookie, antes de mirar el cuerpo (un cuerpo inválido sin sesión es 401).

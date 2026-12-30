@@ -114,7 +114,7 @@ Debajo de los pasos de reserva de `/<slug>` hay un formulario "Reportar este neg
 
 `src/paginas/misTurnos/` (`PanelDeMisTurnos.tsx`) trabaja con la sesión del negocio (cookie `HttpOnly`):
 
-- **Lista.** `GET /negocios/{slug}/mis-turnos`: un 401 es "hay que ingresar", no un error. Cada turno se ve en la hora del
+- **Lista.** `GET /negocios/{slug}/mis-turnos` (la respuesta trae además `cancelados`, que esta pantalla todavía no muestra): un 401 es "hay que ingresar", no un error. Cada turno se ve en la hora del
   negocio con su estado ("Confirmado" o "Pendiente de aprobación"). Si tiene un cambio de horario esperando al negocio, se
   ven el horario **vigente** y el **propuesto** (con hasta cuándo vence) y no se ofrece mover hasta que el negocio responda.
   Sin turnos próximos, ofrece reservar uno. "Cerrar sesión" llama a `POST /sesion/cerrar`.

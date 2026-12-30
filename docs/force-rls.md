@@ -43,6 +43,7 @@ Capacidades:
 | `prune_notification_outbox` | purga | Poda por antigüedad el outbox de todos los negocios. |
 | `podar_datos_web_vencidos` | purga | Poda por antigüedad los datos temporales de la web de todos los negocios. |
 | `podar_lista_espera_vencida` | purga | Poda por antigüedad los pedidos de lista de espera y los avisos de hueco de todos los negocios. |
+| `podar_enlaces_turno_vencidos` | purga | Poda por antigüedad los enlaces de turno y las confirmaciones de asistencia de todos los negocios. |
 | `list_calendar_scrubs_pending` | purga | Lista las limpiezas de Calendar pendientes de todos los negocios. |
 | `record_calendar_scrub_result` | purga | Registra el resultado de una limpieza de Calendar de un negocio sin contexto. |
 | `calendar_scrub_targets` | purga | Eventos de Calendar a limpiar de un negocio en purga, sin contexto. |
@@ -90,7 +91,9 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | `claves_idempotencia_panel` | purga |  |
 | `claves_reserva_web` | purga |  |
 | `codigos_web` | purga |  |
+| `confirmaciones_turno` | purga |  |
 | `end_customers` | purga, vencimiento, outbox |  |
+| `enlaces_turno` | purga |  |
 | `fallos_codigo_web` | purga |  |
 | `inbound_messages` | purga |  |
 | `lista_espera` | purga |  |

@@ -17,6 +17,9 @@ que, si la vigente alcanza a enviar el mismo canal antes de que aquella registre
 sí lo usan; el cierre `failed` (`registrar_fallo_calendar`, también desde `cerrar_agotada`) y el guardado del evento
 (`guardar_evento_calendar`) llevan el mismo token.
 
+Motivo del rechazo: solo el aviso `turno_rechazado` lo lleva. No viaja en `params`: se lee al enviar con
+`motivo_rechazo_outbox`.
+
 Cierre de la fila (varios canales por fila):
 - todos los canales salieron: `sent`;
 - algún canal falló por una causa transitoria (red, timeout, 429, 5xx, plazo agotado) y quedan reclamos

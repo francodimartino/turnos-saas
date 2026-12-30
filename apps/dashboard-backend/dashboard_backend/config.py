@@ -36,6 +36,10 @@ Variables:
                            del login (defecto 60; entero >= 1): un login agotado no impide renovar la sesión.
   LOGIN_LIMITE_EMAIL       intentos FALLIDOS por email en la ventana en /auth/login (defecto 5; entero >= 1).
   LOGIN_VENTANA_SEG        ventana de ambos límites en segundos (defecto 900; entero >= 1).
+  PANEL_LIMITE_PEDIDOS_SESION
+                           pedidos por minuto de una misma sesión a la API autenticada (defecto 300; entero >= 1).
+  PANEL_LIMITE_PEDIDOS_NEGOCIO
+                           pedidos por minuto de un negocio, sumando todas sus sesiones (defecto 300; entero >= 1).
   RESEND_API_KEY           clave de Resend con la que se envían los emails de la cuenta (el enlace para confirmar el
                            email nuevo y el aviso al viejo). Obligatoria en producción; en desarrollo, sin ella ni el
                            remitente, el cambio de email responde 503 `email_no_disponible`.
@@ -79,6 +83,8 @@ from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion, PoliticaSesion
 from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
 
+from dashboard_backend.tope_pedidos import LIMITE_NEGOCIO_DEFECTO, LIMITE_SESION_DEFECTO
+
 # Duración de la sesión del panel (12 horas sin uso y 7 días desde el ingreso): la única definición; la cookie de
 # refresco nunca vive más que el máximo. Cambiarla cambia lo que se avisa en `docs/deploy.md`.
 POLITICA_SESION = PoliticaSesion(inactividad_seg=12 * 3600, maximo_seg=7 * 24 * 3600)
@@ -114,6 +120,9 @@ class Config:
     turnstile_secret: str = field(default="", repr=False)
     turnstile_hostname: str = ""
     refresco_limite_ip: int = 60
+    # Pedidos por minuto a la API autenticada, por sesión y por negocio.
+    pedidos_limite_sesion: int = LIMITE_SESION_DEFECTO
+    pedidos_limite_negocio: int = LIMITE_NEGOCIO_DEFECTO
     reautenticacion_totp_seg: int = REAUTENTICACION_TOTP_DEFECTO_SEG
     # Emails de la cuenta (cambio de email). Sin configuración (app armada a mano) responden 503 `email_no_disponible`.
     email: ConfigEmail | None = None
@@ -180,6 +189,12 @@ class Config:
             ),
             origen=origen_cf,
             refresco_limite_ip=entero(entorno.get("LOGIN_LIMITE_REFRESCO"), "LOGIN_LIMITE_REFRESCO", 60),
+            pedidos_limite_sesion=entero(
+                entorno.get("PANEL_LIMITE_PEDIDOS_SESION"), "PANEL_LIMITE_PEDIDOS_SESION", LIMITE_SESION_DEFECTO
+            ),
+            pedidos_limite_negocio=entero(
+                entorno.get("PANEL_LIMITE_PEDIDOS_NEGOCIO"), "PANEL_LIMITE_PEDIDOS_NEGOCIO", LIMITE_NEGOCIO_DEFECTO
+            ),
             reautenticacion_totp_seg=_ventana_reautenticacion(entorno.get("REAUTENTICACION_TOTP_SEG")),
             email=_config_email(entorno),
         )

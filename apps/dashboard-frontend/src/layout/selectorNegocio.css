@@ -1,34 +1,44 @@
 /* Selector de negocio del encabezado. Usa las variables de `compartido/ui/tokens.css`. */
 
-/* El rótulo del negocio recorta lo que no entra (`marco.css`): la lista del selector tiene que poder sobresalir. */
-.marco-nombre > .selector-negocio {
+.selector-negocio {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   min-width: 0;
-  overflow: visible;
-  white-space: normal;
+  max-width: 18rem;
 }
 
+/* Píldora blanca de una línea. */
 .selector-negocio-boton {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--ui-e2);
   max-width: 100%;
-  min-height: var(--ui-alto);
-  padding: 0 var(--ui-e3);
+  height: var(--ui-alto);
+  padding: 0 var(--ui-e4);
+  border: 1px solid var(--ui-linea);
+  font-size: 0.875rem;
   font-weight: 700;
 }
 
-/* Hasta dos renglones: el nombre tiene que distinguirse de los otros. */
 .selector-negocio-nombre {
-  display: -webkit-box;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  text-align: left;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .selector-negocio {
+    max-width: 200px;
+  }
+
+  /* Poco relleno: en el renglón del logo hasta un nombre mediano entra entero. */
+  .selector-negocio-boton {
+    gap: var(--ui-e1);
+    padding: 0 var(--ui-e3);
+  }
 }
 
 /* Anclada a la derecha, donde está el negocio en el encabezado. */

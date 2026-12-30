@@ -2,6 +2,7 @@
 
   reservar     valida todo lo que no escribe y recién después escribe, en la transacción que abre quien llama
   mis_turnos   los turnos vigentes de la ficha de la sesión, con los datos mínimos
+  mis_cancelados  los que no salieron, con su desenlace (rechazado, con el motivo del negocio; vencido; o cancelado)
 
 `conn` es la conexión de la transacción del negocio ya abierta (`app.current_tenant_id` fijado). La persona es la ficha
 de la sesión (la que el acceso por código vinculó al email verificado): este módulo nunca busca ni une fichas, y el

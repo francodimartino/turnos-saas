@@ -11,7 +11,8 @@ servicio enviador (la respuesta dice `pendiente_de_envio`). Si el proceso muere 
 Telegram queda `pending`: la envía el servicio enviador en su siguiente reclamo (envía todas las plantillas). Lo
 mismo si el envío inmediato no se ejecuta (el proceso muere, o falla el bot del tenant y la respuesta dice `error`):
 la fila queda `pending` y la envía el enviador. La regla es `turnos_dominio.encolar_aviso_segun_canales`. Los textos
-del envío inmediato son los de `turnos.texto_aviso`. Desde acá se encolan los avisos `cambio_horario_aprobado` y
+del envío inmediato son los de `turnos.texto_aviso`; el de rechazo suma el motivo del negocio, si lo hay.
+Desde acá se encolan los avisos `cambio_horario_aprobado` y
 `cambio_horario_rechazado`; los avisos al negocio no.
 
 Las funciones posteriores al COMMIT nunca lanzan: el cambio ya está confirmado y un fallo del aviso solo se informa.

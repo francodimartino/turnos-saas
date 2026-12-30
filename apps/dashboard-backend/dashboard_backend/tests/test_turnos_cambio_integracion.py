@@ -340,8 +340,10 @@ async def test_un_horario_nuevo_ocupado_al_aprobar_es_409_horario_ocupado_y_nada
     # Otro turno que ocupa el horario propuesto: sin triggers para dejarlo ahí aunque haya una propuesta encima.
     await _borrar(
         db_superuser,
-        "insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status) "
-        "values ($1, $2, $3, $4, tstzrange($5, $6), 'confirmed')",
+        # sin triggers nadie pone el código del turno: va explícito
+        "insert into public.bookings "
+        "(tenant_id, end_customer_id, service_id, professional_id, time_range, status, codigo) "
+        "values ($1, $2, $3, $4, tstzrange($5, $6), 'confirmed', 'AAAA')",
         a["tenant"],
         a["cliente"],
         a["servicio"],

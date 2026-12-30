@@ -1,4 +1,6 @@
-"""Rechazar un turno con el motivo del negocio, sin base real (la base: `turnos_117` y los tests de integración)."""
+"""Rechazar un turno con el motivo del negocio, sin base real.
+
+La base: `supabase/tests/turnos_120_rechazo_de_turno.sql` y los tests de integración."""
 
 import json
 import uuid
