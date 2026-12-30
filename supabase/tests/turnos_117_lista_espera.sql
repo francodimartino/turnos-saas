@@ -107,7 +107,7 @@ create temp view concedidos as
    group by r.rol, c.relname, p.priv;
 
 select results_eq(
-  $$select rol || ' ' || tabla || ' ' || priv || ' ' || columnas from concedidos order by 1$$,
+  $$select (rol || ' ' || tabla || ' ' || priv || ' ' || columnas) collate "default" from concedidos order by 1$$,
   array[
     'dashboard_service avisos_hueco INSERT lista_espera_id,professional_id,tenant_id,time_range,token_hash,vence_at',
     'dashboard_service avisos_hueco SELECT created_at,id,lista_espera_id,professional_id,revocado_at,tenant_id,time_range,usado_at,vence_at',
