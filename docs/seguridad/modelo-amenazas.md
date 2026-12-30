@@ -43,7 +43,7 @@ Se protege: la agenda del negocio y los datos de las personas.
 | I | Averiguar si un email tiene turnos | Respuestas uniformes al pedir el código; "reservás como" muestra el email enmascarado |
 | D | Inundar de pedidos de código para gastar el cupo de email o llenar la agenda | Turnstile obligatorio al pedir el código, topes por IP, por email y globales, tamaño máximo del cuerpo, límite de turnos activos por persona y por hora, vencimiento de pendientes |
 | D | Esquivar los topes con IP falsa | La IP real solo se toma de `CF-Connecting-IP` si el pedido pasó por Cloudflare (cabecera secreta de origen) |
-| E | Escalar de cliente final a staff | El rol `web_reservas` no tiene privilegios sobre tablas de staff ni de otros negocios; solo ejecuta funciones acotadas |
+| E | Escalar de cliente final a staff | `web_reservas` es un rol de login propio, sin `BYPASSRLS`, con privilegios directos acotados por tabla y por columna (por ejemplo, `INSERT`, `SELECT` y `UPDATE` en `bookings`; `INSERT` y `UPDATE` solo de ciertas columnas en `end_customers`, `codigos_web` y `sesiones_web`; solo `SELECT` en el catálogo y la disponibilidad) más funciones puntuales, todo bajo RLS y FORCE RLS por negocio. No tiene privilegios sobre `tenant_users`, `audit_log` (solo escribe con `write_audit_log`) ni las tablas de staff, y de `tenants` solo lee `id`, `name` y `settings`. El inventario de privilegios versionado lo comprueba |
 
 ## 3. Bot de Telegram
 
@@ -55,7 +55,7 @@ Se protege: los turnos y los datos de quien conversa con el bot.
 | S | Que una persona se haga pasar por otra | El negocio y el cliente se resuelven por el bot y el identificador de Telegram, no por texto que escribe la persona |
 | T | Repetir un update (reentrega) | Deduplicación en `inbound_messages` por negocio, canal e id del mensaje |
 | T | Update con campos o tamaños inesperados | Validación contra un esquema; tipos incorrectos se rechazan |
-| R | Negar un pedido | Registro del mensaje entrante y de la acción |
+| R | Negar un pedido | Se registra el id del mensaje (no su texto) en `inbound_messages`, y el turno queda con su fecha de creación y su evento en `audit_log` |
 | I | Fuga del token del bot por logs o Sentry | Filtro de secretos antes de serializar; los clientes `httpx` se fijan en `WARNING`; el token vive en el Vault |
 | D | Inundar el webhook | **La regla de rate limiting combinada de Cloudflare cubre el webhook: prevista en el deploy, todavía no creada** (`docs/deploy.md`: una regla en el plan Free, por IP, 100 pedidos en 10 segundos). Hoy el control confirmado es el del bot: tope de 30 mensajes por minuto por chat, con filtro en memoria antes de llegar a la base (`limite_chat`, `apps/bot/turnos_bot/webhook.py`, punto 4b); límite de turnos por persona; tamaño máximo del cuerpo |
 | E | Un negocio opera sobre otro | El rol `bot_service` trabaja con el negocio en contexto y RLS lo limita; el bot no arranca con otro rol |

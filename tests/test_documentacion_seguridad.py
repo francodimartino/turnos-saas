@@ -704,3 +704,69 @@ def test_los_avisos_de_turnos_al_negocio_salen_solo_por_email_a_la_invitacion_pe
     assert "avisos de turnos del negocio" in pendiente and "pending_invite_email" in pendiente
     cuenta = next(x for x in mapa.splitlines() if x.startswith("| Email, contraseña (hash), factores TOTP"))
     assert "avisos de turnos del negocio" in cuenta and "servicio, profesional y horario" in cuenta
+
+
+def test_el_aviso_al_cliente_de_una_accion_del_bot_no_va_por_telegram_si_hay_email_verificado():
+    migracion = (RAIZ / "supabase/migrations/20260103004930_origen_del_aviso.sql").read_text(encoding="utf-8")
+    assert "o.origen = 'bot' and cc.canal = 'telegram'" in migracion and "e.canal = 'email'" in migracion
+    turnos = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Turnos (servicio"))
+    assert "salvo" in turnos and "desde el bot" in turnos and "llega solo por email" in turnos
+    assert "si no tiene email verificado, le llega por Telegram" in turnos
+
+
+def test_web_reservas_se_describe_con_los_privilegios_que_tiene_el_inventario():
+    inventario = (RAIZ / "supabase/inventario_privilegios.txt").read_text(encoding="utf-8").splitlines()
+    web = [x for x in inventario if x.startswith("web_reservas |")]
+    assert any("NOBYPASSRLS" in x for x in web)
+    assert "web_reservas | tabla | public.bookings | INSERT,SELECT,UPDATE" in inventario
+    tablas = {x.split("|")[2].strip() for x in web if x.split("|")[1].strip() in ("tabla", "columnas")}
+    assert not tablas & {"public.tenant_users", "public.audit_log"}
+    assert "web_reservas | columnas | public.tenants | SELECT(id,name,settings)" in inventario
+    assert any("write_audit_log" in x for x in web if "| funcion |" in x)
+    fila = next(x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| E | Escalar de cliente final"))
+    assert "solo ejecuta funciones acotadas" not in fila
+    for dato in ("privilegios directos acotados por tabla y por columna", "`bookings`", "FORCE RLS", "write_audit_log"):
+        assert dato in fila, dato
+    assert "`id`, `name` y `settings`" in fila
+
+
+def test_el_tope_global_de_pedidos_de_codigo_es_un_seudonimo_sin_plazo_garantizado():
+    migracion = (RAIZ / "supabase/migrations/20260103004570_pedidos_codigo_web_global.sql").read_text(encoding="utf-8")
+    assert (
+        "email_hash text not null" in migracion and "tenant_id" not in migracion.split("create table")[1].split(");")[0]
+    )
+    # la única poda está dentro de la función; el job de vencimiento no la incluye
+    assert "delete from public.pedidos_codigo_web_global" in migracion
+    poda = (RAIZ / "supabase/migrations/20260103004630_poda_global_web.sql").read_text(encoding="utf-8")
+    assert "pedidos_codigo_web_global" not in poda
+    mapa = _leer("mapa-datos.md")
+    fila = next(x for x in mapa.splitlines() if x.startswith("| Hash de email e IP en topes anti-abuso"))
+    for dato in ("`email_hash`", "seudónimo", "no la poda ese job", "sin pedidos nuevos quedan sin plazo"):
+        assert dato in fila, dato
+    cobertura = next(x for x in mapa.splitlines() if x.startswith("| `pedidos_codigo_web_global`"))
+    assert "seudónimo" in cobertura and "sin plazo" in cobertura and "solo conteos" not in mapa
+
+
+def test_deploy_no_repite_la_verificacion_de_la_regla_de_borde_y_architecture_no_promete_proteger_main():
+    deploy = (RAIZ / "docs/deploy.md").read_text(encoding="utf-8")
+    assert "Cada regla creada se verifica" not in deploy
+    arquitectura = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    assert "Protección de `main` cuando existan los checks de CI" not in arquitectura
+
+
+def test_la_poda_de_mensajes_entrantes_se_declara_sin_job_que_la_ejecute():
+    migracion = (RAIZ / "supabase/migrations/20260101000500_platform_funcs_b.sql").read_text(encoding="utf-8")
+    assert "create function public.prune_inbound_messages()" in migracion and "interval '7 days'" in migracion
+    llamadas = [
+        r
+        for r in (RAIZ / "apps").rglob("*.py")
+        if "tests" not in r.parts
+        and "node_modules" not in r.parts
+        and "prune_inbound_messages" in r.read_text(encoding="utf-8")
+    ]
+    assert llamadas == [], "si un job la ejecuta, el mapa tiene que decir el plazo real"
+    mapa = _leer("mapa-datos.md")
+    fila = next(x for x in mapa.splitlines() if x.startswith("| Mensajes ya procesados (`inbound_messages`)"))
+    assert "ningún job la ejecuta" in fila and "sin plazo" in fila and "Se podan a los 7 días" not in mapa
+    cobertura = next(x for x in mapa.splitlines() if x.startswith("| `inbound_messages` |"))
+    assert "ningún job la ejecuta" in cobertura

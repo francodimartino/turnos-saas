@@ -393,8 +393,6 @@ característica de conteo: por eso va **una regla combinada** que cubre los tres
 - Los umbrales son un punto de partida: se ajustan con datos del piloto, de los que hoy no hay ninguno medido.
 - Se verifica con un bucle de `curl` que supere el umbral sobre cada uno de los tres frentes y devuelva 429, y comprobando
   que el tráfico legítimo sigue pasando. Las reglas más estrictas por ruta requieren subir de plan y quedan como mejora.
-- Cada regla creada se verifica con un bucle de `curl` que supere el umbral y devuelva 429, y comprobando que el tráfico
-  legítimo sigue pasando. Los umbrales concretos se fijan con datos del piloto: ahora no hay ninguno medido.
 
 El backend no confía en la IP de `CF-Connecting-IP` hasta que el acceso directo a `*.onrender.com` esté bloqueado (ver
 el checklist).

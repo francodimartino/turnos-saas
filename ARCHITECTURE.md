@@ -899,7 +899,7 @@ Datos no secretos de lo ya creado (las credenciales viven en el gestor de contra
 
 | Servicio | Estado | Datos |
 |---|---|---|
-| GitHub | creado | Repo privado `francodimartino/turnos-saas`. Protección de `main` cuando existan los checks de CI. |
+| GitHub | creado | Repo privado `francodimartino/turnos-saas`. Sin protección de `main` (cuenta GitHub Free con repo privado, ver §5.5): el CI en verde antes de mergear se cumple por proceso. |
 | Supabase (prod) | a recrear en EE.UU. este | Región decidida: EE.UU. este (North Virginia, `us-east-1`), alineada con la región `virginia` de Render (decisión de Franco: Render no tiene São Paulo y la base lejos de los backends suma latencia a cada consulta). El proyecto se crea ahí antes del deploy (`docs/deploy.md`, "Migrar el proyecto Supabase"). Plan Free hasta antes del piloto, luego Pro (§3.7). **Data API (PostgREST) desactivada**: nada consulta tablas por HTTP (§3.1.5); Supabase Auth no se ve afectado. |
 | Sentry | creado | Organización `nesso-jx`, región de datos EE.UU. (elegida por Franco, sin motivo específico — mitigación en §6.1). Proyectos: `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend`, `turnos-bot`, `turnos-jobs`, `turnos-enviador` (a crear, `docs/deploy.md`), `turnos-dashboard-frontend`, `turnos-admin-frontend`. Plan Developer (gratis, sin tarjeta). |
 | Render | cuenta lista | Workspace Hobby, GitHub conectado solo a este repo. Servicios y Cron Jobs se crean cuando cada app tenga código (§5.3). |
