@@ -187,7 +187,7 @@ contraseña (con el código de verificación si la cuenta tiene segundo factor) 
 
 El mail de invitación debe apuntar a `/invitacion?token_hash=...` de esta app.
 
-Quien ya tiene cuenta recibe en cambio `/invitaciones/{tenant_user_id}`: la pantalla manda `tenant_user_id` en el login
+Quien ya confirmó su cuenta recibe en cambio `/invitaciones/{tenant_user_id}`: la pantalla manda `tenant_user_id` en el login
 si todavía no hay sesión, llama a `POST /auth/invitaciones/{id}/aceptar`, renueva el token y entra al negocio.
 
 ## Varios negocios en una cuenta
