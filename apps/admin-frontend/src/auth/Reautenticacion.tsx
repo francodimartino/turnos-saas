@@ -12,6 +12,7 @@ import {
 } from "react";
 import { mensajeDeErrorLogin, verificarMfa } from "../api/auth";
 import { contarPerdidasDeSesion, ErrorApi } from "../api/cliente";
+import { Boton } from "../compartido/ui/Boton";
 import { useSesion } from "./SesionContext";
 
 /** Código con el que el backend exige un TOTP reciente antes de una acción crítica (403). */
@@ -210,12 +211,10 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
                 : "Esta cuenta no tiene un factor de verificación disponible. Cerrá sesión y volvé a ingresar para poder hacer esta acción."}
             </p>
             <div className="acciones">
-              <button type="button" onClick={() => void salir()}>
-                Cerrar sesión
-              </button>
-              <button type="button" onClick={alCancelar}>
+              <Boton onClick={() => void salir()}>Cerrar sesión</Boton>
+              <Boton variante="secundario" onClick={alCancelar}>
                 Cancelar
-              </button>
+              </Boton>
             </div>
           </>
         ) : (
@@ -240,12 +239,12 @@ function DialogoCodigo({ alVerificar, alCancelar }: { alVerificar: () => void; a
               </p>
             )}
             <div className="acciones">
-              <button type="submit" disabled={enviando}>
+              <Boton type="submit" disabled={enviando}>
                 {enviando ? "Verificando…" : "Verificar y continuar"}
-              </button>
-              <button type="button" disabled={enviando} onClick={alCancelar}>
+              </Boton>
+              <Boton variante="secundario" disabled={enviando} onClick={alCancelar}>
                 Cancelar
-              </button>
+              </Boton>
             </div>
           </form>
         )}

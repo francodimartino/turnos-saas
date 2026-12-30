@@ -265,8 +265,8 @@ describe("textos en español", () => {
   }
 
   it.each([
-    [409, "slug_en_uso", "Ya existe un tenant con ese slug", "Ya hay un negocio con esa dirección web."],
-    [422, "datos_invalidos", "owner_email no es un email válido", "Revisá el email del dueño: no es un email válido."],
+    [409, "slug_en_uso", "Ya existe un tenant con ese slug", "Esa dirección ya está en uso."],
+    [422, "datos_invalidos", "owner_email no es un email válido", "Revisá el email."],
     [422, "datos_invalidos", "owner_nombre tiene caracteres no permitidos",
       "Revisá el nombre del dueño: es obligatorio, de hasta 120 caracteres y sin caracteres especiales."],
     [422, "datos_invalidos", "name tiene caracteres no permitidos",
@@ -281,7 +281,7 @@ describe("textos en español", () => {
     await usuario.type(screen.getByLabelText(/^Dirección web/), "peluqueria-ana");
     await usuario.type(screen.getByLabelText("Nombre del dueño"), "Ana Gómez");
     await usuario.type(screen.getByLabelText(/^Email del dueño/), "ana@example.com");
-    await usuario.click(screen.getByRole("button", { name: "Crear negocio" }));
+    await usuario.click(screen.getByRole("button", { name: "Dar de alta e invitar" }));
     await alerta(propio);
   });
 

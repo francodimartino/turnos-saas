@@ -11,6 +11,9 @@ base (también en los negocios que hoy la persona no puede usar, que pueden volv
 los negocios activos de la cuenta, fijando uno por vez. Cada función abre su propia transacción corta: la llamada a
 Supabase Auth y el envío del email van siempre fuera de toda transacción.
 
+El pedido queda en el `audit_log` del negocio que guarda la solicitud (`auth_email_change_requested`), en la misma
+transacción: sin fila de auditoría no hay solicitud.
+
 El email nuevo nunca va a logs, eventos ni auditoría: solo existe en la solicitud y en el mensaje que se le envía.
 """
 
@@ -22,8 +25,11 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from asyncpg.exceptions import CheckViolationError
+from platform_audit import registrar
 from platform_auth import SQL_NEGOCIOS_DE_LA_CUENTA, SesionDashboard
 from platform_tenancy import actor_tx, fijar_tenant, tenant_tx
+
+from dashboard_backend.auditoria_auth import AUDIT_EMAIL_CAMBIO_PEDIDO
 
 VIGENCIA_HORAS = 24  # la base admite hasta 48
 LIMITE_SOLICITUDES_POR_HORA = 3
@@ -160,6 +166,7 @@ async def crear_solicitud(pool: Any, sesion: SesionDashboard, email_nuevo: str) 
             solicitud_id = await conn.fetchval(
                 SQL_CREAR, sesion.tenant_id, persona["id"], email_nuevo, hash_del_token(token), VIGENCIA_HORAS
             )
+            await registrar(conn, AUDIT_EMAIL_CAMBIO_PEDIDO, "auth", sesion.user_id)
     except CheckViolationError:
         # Un email que la base no admite aunque pasó el formato de acá: es dato inválido, no una falla.
         raise EmailInvalido("el email no tiene un formato válido") from None

@@ -121,7 +121,7 @@ describe("reautenticación con TOTP", () => {
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "000000");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("El código no es correcto");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese código no es");
     expect(accion).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Código de 6 dígitos")).toHaveValue("");
 

@@ -14,7 +14,7 @@ export function EstadoVacio({ titulo, children, accion }: { titulo: string; chil
 
 export function EstadoCargando({ mensaje = "Cargando…" }: { mensaje?: string }) {
   return (
-    <div className="ui-estado ui-estado-cargando" role="status">
+    <div className="ui-estado ui-estado-cargando" role="status" aria-busy="true">
       <p>{mensaje}</p>
       <span className="ui-barra" aria-hidden="true" />
       <span className="ui-barra" aria-hidden="true" />
