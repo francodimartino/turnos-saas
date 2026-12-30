@@ -625,12 +625,23 @@ def test_el_mapa_no_dice_que_la_web_muestra_extra_data():
 
 def test_la_retencion_de_sesiones_web_y_avisos_coincide_con_las_migraciones():
     migraciones = {r.name: r.read_text(encoding="utf-8") for r in (RAIZ / "supabase/migrations").glob("*.sql")}
-    # hoy ninguna migración poda sesiones_web por vencimiento: si una lo hace, hay que actualizar la fila del mapa
-    for nombre, sql in migraciones.items():
-        for m in re.finditer(r"delete\s+from\s+public\.sesiones_web[^;]*;", sql, re.I | re.S):
-            assert not re.search(r"expira_at|ultimo_uso_at|interval", m.group(0)), nombre
+    poda = migraciones["20260103005440_poda_sesiones_web.sql"]
+    borrado = re.search(r"delete\s+from\s+public\.sesiones_web[^;]*;", poda, re.I | re.S)
+    assert borrado is not None
+    for condicion in (
+        "x.revocada_at < now() - interval '24 hours'",
+        "x.expira_at < now() - interval '24 hours'",
+        "x.ultimo_uso_at < now() - interval '14 days' - interval '24 hours'",
+        "x.created_at < now() - interval '30 days' - interval '24 hours'",
+    ):
+        assert condicion in borrado.group(0), condicion
+    # la última definición de la poda es la que vale: tiene que seguir borrando las sesiones
+    ultima = [
+        n for n in sorted(migraciones) if "function public.podar_datos_web_vencidos()\nreturns" in migraciones[n]
+    ][-1]
+    assert "delete from public.sesiones_web" in migraciones[ultima], ultima
     fila = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Sesión de la web"))
-    assert "hoy las filas vencidas no se podan" in fila.lower() and "no es la retención" in fila
+    assert "se borra 24 horas después de dejar de valer" in fila and "no es la retención" in fila
     outbox = migraciones["20260103002800_notification_outbox.sql"]
     prune = outbox[outbox.index("create function public.prune_notification_outbox") :]
     assert "o.status <> 'pending'" in prune and "o.processed_at < now()" in prune and "default 30" in prune
