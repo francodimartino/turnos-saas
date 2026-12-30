@@ -232,8 +232,10 @@
   border-top: 1px solid var(--ui-linea);
 }
 
+/* Pasa por detrás de los bloques, para no tachar su texto; asoma a los costados para verse igual. */
 .grilla-ahora {
-  z-index: 2;
+  right: -0.25rem;
+  left: -0.25rem;
   border-top: 2px solid var(--violeta);
   pointer-events: none;
 }

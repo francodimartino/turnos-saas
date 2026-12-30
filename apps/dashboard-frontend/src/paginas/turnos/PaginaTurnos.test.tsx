@@ -7,7 +7,10 @@ import { montarPantalla } from "../../test/montar";
 import { PaginaTurnos } from "./PaginaTurnos";
 
 beforeEach(() => window.localStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const OWNER = sesionDe({ is_owner: true, aal: "aal2" });
 const SOLO_VER = sesionDe({ is_owner: false, aal: "aal1", permisos: ["view_bookings"] });
@@ -334,6 +337,95 @@ describe("agenda por día", () => {
   });
 });
 
+describe("actuar sobre el talón que el panel muestra por defecto", () => {
+  const EN_CURSO = turno({ id: "t-1" }, DIA_PASADO);
+  const SIGUIENTE = turno({ id: "t-4", customer_name: "Sol Díaz" }, DIA_PASADO, "15");
+
+  /** En computadora, con el primer turno en curso, sin tocar ningún bloque. */
+  async function panelPorDefecto(rutas: Rutas) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${DIA_PASADO}T13:10:00+00:00`));
+    conAncho(1366);
+    backend(rutas);
+    const { u, a } = await montar(DIA_PASADO);
+    const panel = await within(a).findByRole("complementary", { name: "El talón que tocaste" });
+    expect(await within(panel).findByRole("heading", { name: "Lucía Pérez" })).toBeInTheDocument();
+    return { u, a, panel };
+  }
+
+  it("al completarlo queda en el panel con el sello HECHO y el foco no se pierde", async () => {
+    let hecho = false;
+    const { u, a, panel } = await panelPorDefecto({
+      "GET /turnos": (c, url) =>
+        turnosDe({ agenda: [hecho ? { ...EN_CURSO, status: "completed" } : EN_CURSO, SIGUIENTE] })(c, url),
+      "POST /turnos/t-1/completar": () => {
+        hecho = true;
+        return { cuerpo: { ...EN_CURSO, status: "completed", aviso: "no_aplica" } };
+      },
+    });
+    await u.click(within(panel).getByRole("button", { name: "Marcar completado" }));
+    await u.click(within(panel).getByRole("button", { name: "Sí" }));
+    expect(await within(panel).findByText("HECHO")).toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "Lucía Pérez" })).toBeInTheDocument();
+    expect(panel).toHaveFocus();
+    expect(within(a).getByRole("status")).toHaveTextContent("Marcado como completado.");
+  });
+
+  it("si otro usuario ya lo había cambiado, el motivo queda a la vista aunque el panel pase a otro", async () => {
+    let cancelado = false;
+    const { u, a, panel } = await panelPorDefecto({
+      "GET /turnos": (c, url) => turnosDe({ agenda: cancelado ? [SIGUIENTE] : [EN_CURSO, SIGUIENTE] })(c, url),
+      "POST /turnos/t-1/completar": () => {
+        cancelado = true;
+        return { status: 409, cuerpo: { detail: { codigo: "estado_invalido", mensaje: "El turno ya está cancelado." } } };
+      },
+    });
+    await u.click(within(panel).getByRole("button", { name: "Marcar completado" }));
+    await u.click(within(panel).getByRole("button", { name: "Sí" }));
+    expect(await within(panel).findByRole("heading", { name: "Sol Díaz" })).toBeInTheDocument();
+    expect(within(a).getByRole("alert")).toHaveTextContent("El turno ya está cancelado.");
+  });
+});
+
+describe("botones mientras se manda", () => {
+  const retenida = () => new Promise<RespuestaFalsa>(() => undefined);
+  const esperando = (hoja: HTMLElement, texto: string) =>
+    expect(within(hoja).getByRole("button", { name: texto })).toBeDisabled();
+
+  it.each([
+    ["mover", "Mover", "Guardar cambio", "Guardando…"],
+    ["cancelar", "Cancelar turno", "Sí, cancelar", "Confirmando…"],
+    ["completar", "Marcar completado", "Sí", "Confirmando…"],
+  ])("al %s el botón dice que espera", async (ruta, abre, confirma, texto) => {
+    const dia = ruta === "completar" ? DIA_PASADO : DIA;
+    backend({ "GET /turnos": turnosDe({ agenda: [turno({ id: "t-1" }, dia)] }), [`POST /turnos/t-1/${ruta}`]: retenida });
+    const { u, a } = await montar(dia);
+    const hoja = await abrir(u, a, /Lucía P\./);
+    await u.click(within(hoja).getByRole("button", { name: abre }));
+    await u.click(within(hoja).getByRole("button", { name: confirma }));
+    esperando(hoja, texto);
+  });
+
+  it("al aprobar el botón dice que espera", async () => {
+    backend({ "POST /turnos/t-2/aprobar": retenida });
+    const { u, a } = await montar();
+    await u.click(await within(a).findByRole("button", { name: "Beto" }));
+    const hoja = await abrir(u, a, /Diego R\./);
+    await u.click(within(hoja).getByRole("button", { name: "Aprobar" }));
+    esperando(hoja, "Confirmando…");
+  });
+
+  it("al rechazar el botón dice que espera", async () => {
+    backend({ "POST /turnos/t-2/rechazar": retenida });
+    const { u, a } = await montar();
+    await u.click(await within(a).findByRole("button", { name: "Beto" }));
+    const hoja = await abrir(u, a, /Diego R\./);
+    await u.click(within(hoja).getByRole("button", { name: "Rechazar" }));
+    await u.click(within(hoja).getByRole("button", { name: "Sí, rechazar" }));
+    esperando(hoja, "Confirmando…");
+  });
+});
+
 describe("estados de la agenda", () => {
   const REGLA = { id: "r-1", professional_id: "p-1", day_of_week: 4, start_time: "09:00:00", end_time: "18:00:00" };
   const sinTurnos = { "GET /turnos": turnosDe({ agenda: [] }) };
@@ -445,7 +537,7 @@ describe("vista semanal", () => {
     backend();
     const { u, a } = await montar();
     await u.click(within(a).getByRole("button", { name: "Semana" }));
-    const turnoDeLaSemana = await within(a).findByRole("button", { name: /10:00\s*Lucía/ });
+    const turnoDeLaSemana = await within(a).findByRole("button", { name: /10:00\s*Lucía\s*con Ana/ });
     await u.click(turnoDeLaSemana);
     const hoja = screen.getByRole("dialog", { name: "Turno de Lucía Pérez" });
     await u.click(within(hoja).getByRole("button", { name: "Cerrar" }));
@@ -517,6 +609,29 @@ describe("pedidos que esperan el OK", () => {
     await u.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(revisar).toHaveFocus();
+  });
+
+  it("los cambios de horario van por vencimiento y los vencidos al final", async () => {
+    const cambio = (id: string, nombre: string, vence: string) => ({ ...CON_CAMBIO, id, customer_name: nombre, cambio_pendiente_expira_at: vence });
+    backend({
+      "GET /turnos": turnosDe({
+        agenda: [],
+        cambios: [
+          cambio("t-20", "Vera Vencida", "2020-10-01T12:00:00+00:00"),
+          cambio("t-21", "Tomás Tarde", "2099-10-07T20:00:00+00:00"),
+          cambio("t-22", "Paula Pronto", "2099-10-05T20:00:00+00:00"),
+        ],
+      }),
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    await u.click(await screen.findByRole("button", { name: "Revisar" }));
+    const cambios = within(screen.getByRole("dialog")).getByRole("group", { name: "Cambios de horario" });
+    expect(within(cambios).getAllByRole("listitem").map((f) => f.querySelector("p")?.textContent)).toEqual([
+      "Paula Pronto",
+      "Tomás Tarde",
+      "Vera Vencida",
+    ]);
   });
 
   it("rechazar un turno nuevo pide confirmación y no ofrece motivo", async () => {

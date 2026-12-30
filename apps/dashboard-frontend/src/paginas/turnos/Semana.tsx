@@ -63,6 +63,7 @@ export function Semana({ dias, hoy, color, enColumnas, alElegirTurno, alElegirDi
                     >
                       <strong>{horaDe(t.start_at)}</strong>
                       <span>{nombreDePila(t) ?? nombreCompleto(t)}</span>
+                      <span className="ui-solo-lectores"> con {t.professional_name}</span>
                       {estado(t) && <span className="ui-solo-lectores">, {estado(t)}</span>}
                     </button>
                   </li>

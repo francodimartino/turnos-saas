@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import { useCarga } from "../../compartido/useCarga";
-import { useAhora } from "../../compartido/useAhora";
 import { usePermiso } from "../../compartido/usePermiso";
 import "./agenda.css";
 import { Agenda } from "./Agenda";
@@ -13,6 +12,7 @@ import { ErrorDeAgenda, EsqueletoAgenda } from "./estadosAgenda";
 import { FormularioTurno } from "./FormularioTurno";
 import { Packs } from "./Packs";
 import { usePedidos } from "./usePedidos";
+import { useAhora } from "./useAhora";
 
 /** La sección Agenda: el día y la semana, los pedidos que esperan el OK, el alta de turnos y los packs. */
 export function PaginaTurnos() {

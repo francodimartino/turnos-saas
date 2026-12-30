@@ -21,7 +21,7 @@ import { cambioVencido, diaCorto, diaDe, horaDe } from "./fechas";
 import { nombreDePila, pedidoVencido, pideCambio } from "./personas";
 
 /** Conflictos tras los cuales la pantalla ya no refleja la realidad: se vuelve a pedir y el mensaje queda arriba. */
-const CODIGOS_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido", "turno_vencido"];
+const CODIGOS_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido", "turno_vencido", "estado_invalido"];
 
 export type Accion = "aprobar" | "rechazar" | "completar" | "mover" | "cancelar" | "aprobar_cambio" | "rechazar_cambio";
 
@@ -33,6 +33,8 @@ interface Props {
   variante: "talon" | "fila";
   /** Id del texto que dice de qué turno son los botones. */
   descritoPor?: string;
+  /** Se llama al empezar a actuar (abrir una confirmación o mandar algo). */
+  alActuar?: () => void;
   /** Se llama cuando una acción salió bien. */
   alHacer?: (accion: Accion) => void;
 }
@@ -82,7 +84,7 @@ function Confirmacion({ pregunta, detalle, si, trabajando, alConfirmar, volver }
       </p>
       {detalle && <p className="turno-detalle">{detalle}</p>}
       <Boton disabled={trabajando} onClick={alConfirmar}>
-        {si}
+        {trabajando ? "Confirmando…" : si}
       </Boton>
       {volver}
     </div>
@@ -90,11 +92,13 @@ function Confirmacion({ pregunta, detalle, si, trabajando, alConfirmar, volver }
 }
 
 /** Acciones sobre un turno según su estado. Mover, cancelar, rechazar y completar se confirman antes. */
-export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, alHacer }: Props) {
+export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, alActuar, alHacer }: Props) {
   const [modoElegido, setModo] = useState<Modo>(null);
   const [dia, setDia] = useState(() => diaDe(turno.start_at));
   const [hora, setHora] = useState(() => horaDe(turno.start_at));
   const [error, setError] = useState<string | null>(null);
+  // Qué acción se está mandando: su botón dice que está esperando.
+  const [enCurso, setEnCurso] = useState<Accion | null>(null);
   const caja = useRef<HTMLDivElement>(null);
   const modoAnterior = useRef<Modo>(null);
   const montado = useRef(true);
@@ -123,6 +127,8 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
 
   async function ejecutar(accion: Accion, pedir: () => Promise<ResultadoTurno>) {
     if (!tomar(turno.id)) return;
+    alActuar?.();
+    setEnCurso(accion);
     setError(null);
     try {
       const r = await pedir();
@@ -140,10 +146,9 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
         alCambiar(undefined, { error: textoError(e) });
       } else {
         setError(textoError(e));
-        // Otro usuario ya cambió el turno: se refresca para mostrar su estado real.
-        if (codigo === "estado_invalido") alCambiar();
       }
     } finally {
+      setEnCurso(null);
       soltar(turno.id);
     }
   }
@@ -156,6 +161,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
   const nombre = nombreDePila(turno);
   const cambio = pideCambio(turno);
   const elegir = (nuevo: Modo) => {
+    if (nuevo) alActuar?.();
     setError(null);
     setModo(nuevo);
   };
@@ -175,7 +181,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
               {...describe}
               onClick={() => void ejecutar("aprobar_cambio", () => aprobarCambioTurno(turno.id))}
             >
-              Aprobar cambio
+              {enCurso === "aprobar_cambio" ? "Confirmando…" : "Aprobar cambio"}
             </Boton>
           )}
           <Boton variante="contorno" disabled={trabajando} {...describe} onClick={() => elegir("rechazar_cambio")}>
@@ -192,7 +198,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
               {...describe}
               onClick={() => void ejecutar("aprobar", () => aprobarTurno(turno.id))}
             >
-              Aprobar
+              {enCurso === "aprobar" ? "Confirmando…" : "Aprobar"}
             </Boton>
           )}
           <Boton variante="contorno" disabled={trabajando} {...describe} onClick={() => elegir("rechazar")}>
@@ -275,7 +281,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
           <Campo etiqueta="Hora" type="time" required value={hora} onChange={(e) => setHora(e.target.value)} />
           <p className="turno-detalle">{isoALocal(turno.start_at) === `${dia}T${hora}` ? "Elegí el horario nuevo." : "Se le avisa al cliente."}</p>
           <Boton type="submit" disabled={trabajando}>
-            Guardar cambio
+            {enCurso === "mover" ? "Guardando…" : "Guardar cambio"}
           </Boton>
           {volver}
         </form>

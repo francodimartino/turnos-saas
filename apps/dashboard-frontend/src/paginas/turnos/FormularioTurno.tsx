@@ -146,7 +146,7 @@ export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, a
             {creado && <p role="status">Turno creado.</p>}
             <div>
               <Boton type="submit" disabled={trabajando}>
-                Crear turno
+                {trabajando ? "Guardando…" : "Crear turno"}
               </Boton>
             </div>
           </form>

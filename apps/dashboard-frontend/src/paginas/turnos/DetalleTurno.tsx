@@ -13,11 +13,12 @@ interface Props {
   diaVisible: string;
   puedeGestionar: boolean;
   alCambiar: AlCambiar;
+  alActuar?: () => void;
   alHacer?: (accion: Accion) => void;
 }
 
 /** El talón de un turno: quién, qué, cuándo y lo que se puede hacer con él. */
-export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alHacer }: Props) {
+export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alActuar, alHacer }: Props) {
   const cambio = pideCambio(turno);
   const dia = diaDe(turno.start_at);
   const conAcciones = puedeGestionar && (turno.status === "pending" || turno.status === "confirmed");
@@ -30,6 +31,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
       ahora={ahora}
       variante="talon"
       alCambiar={alCambiar}
+      {...(alActuar ? { alActuar } : {})}
       {...(alHacer ? { alHacer } : {})}
     />
   );

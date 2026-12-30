@@ -6,9 +6,7 @@ import { Boton } from "../../compartido/ui/Boton";
 import { EstadoVacio } from "../../compartido/ui/Estados";
 import { Hoja } from "../../compartido/ui/Hoja";
 import { Chip } from "../../compartido/ui/Pastilla";
-import { useAhora } from "../../compartido/useAhora";
 import { useCarga } from "../../compartido/useCarga";
-import { DESDE_ESCRITORIO, DESDE_TABLETA, useMedio } from "../../compartido/useMedio";
 import type { Accion } from "./AccionesTurno";
 import type { AlCambiar } from "./cambios";
 import { DetalleTurno } from "./DetalleTurno";
@@ -19,6 +17,8 @@ import { bloquesDelDia, limites, pxPorHora } from "./grilla";
 import { atencion, estaCerrado, ocupacion, type Horarios } from "./horarios";
 import { nombreCompleto, pideCambio } from "./personas";
 import { Semana } from "./Semana";
+import { useAhora } from "./useAhora";
+import { DESDE_ESCRITORIO, DESDE_TABLETA, useMedio } from "./useMedio";
 import type { Pedidos } from "./usePedidos";
 
 /** Los cancelados no ocupan lugar en la agenda: se ven eligiéndolos en el filtro. */
@@ -57,6 +57,7 @@ export function Agenda(props: Props) {
   const [columnaElegida, setColumnaElegida] = useState("");
   const [elegido, setElegido] = useState<string | null>(null);
   const [enfocarAviso, setEnfocarAviso] = useState(0);
+  const [enfocarPanel, setEnfocarPanel] = useState(0);
   const panel = useRef<HTMLElement>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
   const cajaAviso = useRef<HTMLDivElement>(null);
@@ -98,6 +99,9 @@ export function Agenda(props: Props) {
   useEffect(() => {
     if (enfocarAviso > 0) (cajaAviso.current ?? titulo.current)?.focus();
   }, [enfocarAviso]);
+  useEffect(() => {
+    if (enfocarPanel > 0) panel.current?.focus();
+  }, [enfocarPanel]);
   useEffect(() => {
     if (porElegir.current && panel.current) panel.current.focus();
     porElegir.current = false;
@@ -146,9 +150,18 @@ export function Agenda(props: Props) {
   }
 
   function alHacer(accion: Accion) {
-    if (accion === "completar") return; // el talón queda abierto con su sello
+    if (accion === "completar") {
+      // El talón queda abierto con su sello y sin botones: en el panel, el foco se queda en él (la hoja lo maneja sola).
+      if (enPanel) setEnfocarPanel((n) => n + 1);
+      return;
+    }
     if (!enPanel) setElegido(null);
     setEnfocarAviso((n) => n + 1);
+  }
+
+  /** Al actuar sobre el turno que el panel muestra por defecto, queda elegido: no salta a otro mientras tanto. */
+  function alActuar() {
+    if (enPanel && detalle) setElegido(detalle.id);
   }
 
   function cambiarVista(nueva: VistaAgenda) {
@@ -174,6 +187,7 @@ export function Agenda(props: Props) {
       diaVisible={vista === "dia" ? dia : diaDe(detalle.start_at)}
       puedeGestionar={puedeGestionar}
       alCambiar={alCambiar}
+      alActuar={alActuar}
       alHacer={alHacer}
     />
   );
