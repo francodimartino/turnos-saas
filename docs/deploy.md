@@ -686,6 +686,10 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   `VENCIMIENTO_CRON` en el job de vencimiento es igual al `schedule` de `render.yaml` (`*/15 * * * *`); si se cambia uno,
   se cambia el otro.
 
+**Cuentas de los proveedores**
+
+- [ ] Segundo factor activado y comprobado en la cuenta de Franco de cada proveedor: Render, Vercel, Cloudflare, Supabase, GitHub, Resend, Sentry, UptimeRobot y Google Cloud (Security o Account settings de cada uno; entrar en una ventana privada y confirmar que pide el segundo código). Los códigos de recuperación quedan en el gestor de contraseñas. Hasta hacerlo, esto es lo previsto, no un hecho.
+
 **Backup externo**
 
 - [ ] El workflow "Backup externo" está hoy **deshabilitado**. Environment `backup` creado (solo `main`), rol `backup_dump` creado, secrets `BACKUP_*` cargados en el environment, workflow habilitado

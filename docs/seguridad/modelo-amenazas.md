@@ -97,7 +97,7 @@ Se protege: los avisos y el borrado de datos.
 | STRIDE | Amenaza | Control |
 |---|---|---|
 | T | Alterar el contenido de un aviso | La cola solo la escriben funciones con rol propio; los parámetros se validan contra un esquema antes de usarse |
-| R | Un aviso que no sale sin que nadie lo vea | Fila `failed` visible en el panel; reintentos con espera creciente; monitor de cron en Sentry y email de Render |
+| R | Un aviso que no sale sin que nadie lo vea | **Solo para los avisos al cliente:** la fila `failed` queda en `notifications_log` y la ve el administrador de plataforma en el visor de notificaciones con problemas (`GET /notificaciones/problemas`); los reintentos tienen espera creciente; monitor de cron en Sentry y email de Render. **Riesgo abierto: un aviso fallido al negocio no se registra en `notifications_log`** (no tiene ficha y el enviador usa `SinRegistro`), así que ese visor no lo muestra; queda solo la fila del outbox y los logs |
 | I | Enviar a la persona equivocada | Los destinatarios se resuelven al enviar, desde los canales verificados de la ficha; las fichas anonimizadas no reciben |
 | D | Un aviso defectuoso frena la cola | Reclamo por lotes con reintento acotado; el apagado espera a las filas en curso |
 | E | Un job con permisos de más | `purge_job` y `scheduler_job` no tienen grants sobre tablas, solo `EXECUTE` en funciones puntuales; `enviador` también |
@@ -144,6 +144,7 @@ Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de
   distribuido.
 - **API autenticada del panel sin tope por IP ni por negocio.** Ver la fila de "Un negocio consume los recursos de todos".
 - **Reintentos en memoria.** Un reinicio a mitad de un reintento puede perder ese reintento; la fila queda visible.
+- **Los avisos fallidos al negocio no se registran.** `notifications_log` es por ficha de cliente: el enviador no escribe nada ahí para un aviso al negocio y el visor de notificaciones con problemas no lo ve. Hasta que se registre, un aviso al negocio que no sale solo se nota por los logs.
 - **Hoy no existe ningún backup.** El workflow del backup externo está deshabilitado y el de Supabase es previsto (plan Free): es un riesgo abierto hasta completar el alta del backup externo (`docs/deploy.md`, paso 16 de la puesta en marcha), que se hace antes de abrir a clientes.
 - **El backup externo (previsto) lleva los datos de `auth`.** Se acepta porque sin ellos restaurar dejaría a todos sin acceso; el cifrado con age y el bucket privado son el control. El token de R2 y la clave privada de age pasan a ser de máxima criticidad.
 - **Las casillas `seguridad@` y `hola@` dependen de un proveedor todavía sin definir** (ver [`inventario-activos.md`](inventario-activos.md)): hasta entonces es un riesgo abierto, a completar.

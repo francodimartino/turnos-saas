@@ -980,3 +980,63 @@ def test_la_rectificacion_la_hace_el_negocio_y_no_el_administrador_de_plataforma
         "asesor legal",
     ):
         assert dato in paso, dato
+
+
+def test_el_segundo_factor_de_las_cuentas_de_proveedores_es_previsto_y_deploy_tiene_su_paso():
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "**Cuentas de los proveedores**" in deploy
+    paso = deploy[deploy.index("**Cuentas de los proveedores**") :].split("**Backup externo**")[0]
+    for proveedor in (
+        "Render",
+        "Vercel",
+        "Cloudflare",
+        "Supabase",
+        "GitHub",
+        "Resend",
+        "Sentry",
+        "UptimeRobot",
+        "Google Cloud",
+    ):
+        assert proveedor in paso, proveedor
+    assert "Segundo factor activado y comprobado" in paso
+    diagrama = _leer("diagrama.md").replace("\n", " ")
+    assert "el segundo factor en cada una es **previsto**" in diagrama and "Cuentas de los proveedores" in diagrama
+    assert "accesibles solo con la cuenta de Franco con segundo factor." not in diagrama
+    claves = _leer("claves.md")
+    assert "segundo factor previsto en todas (a confirmar en el deploy)" in claves
+    for nombre in ("claves.md", "inventario-activos.md"):
+        assert "previsto" in _leer(nombre).replace("\n> ", " ")
+
+
+def test_los_avisos_fallidos_al_negocio_no_se_registran_y_el_negocio_no_ve_el_registro():
+    procesador = (RAIZ / "apps/enviador/enviador_app/procesador.py").read_text(encoding="utf-8")
+    assert "SinRegistro() if cliente is None else" in procesador
+    assert "un aviso al negocio no tiene ficha y no\n        registra" in procesador
+    asegura = [
+        p
+        for p in (RAIZ / "apps/dashboard-backend/dashboard_backend").glob("*.py")
+        if "from public.notifications_log" in p.read_text(encoding="utf-8")
+    ]
+    assert asegura == []  # el panel del negocio no lee el registro
+    notificaciones = (RAIZ / "platform/packages/platform_admin/platform_admin/notificaciones.py").read_text(
+        encoding="utf-8"
+    )
+    assert "from public.notifications_log" in notificaciones  # lo lee el administrador de plataforma
+    amenazas = _leer("modelo-amenazas.md")
+    fila = next(x for x in amenazas.splitlines() if x.startswith("| R | Un aviso que no sale"))
+    for dato in ("Solo para los avisos al cliente", "administrador de plataforma", "SinRegistro", "Riesgo abierto"):
+        assert dato in fila, dato
+    assert "Fila `failed` visible en el panel;" not in amenazas
+    assert "**Los avisos fallidos al negocio no se registran.**" in amenazas.split("## Riesgos aceptados")[1]
+    mapa = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Registro de notificaciones"))
+    assert "hoy el negocio no lo ve desde su panel" in mapa and "solo avisos al cliente" in mapa
+
+
+def test_la_cabecera_de_origen_es_codigo_pero_su_regla_de_cloudflare_es_del_deploy():
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "Regla en Cloudflare (Rules > Transform Rules > Modify Request Header" in deploy
+    assert "MiddlewareOrigenVerificado" in "".join(
+        p.read_text(encoding="utf-8") for p in (RAIZ / "apps/shared").rglob("*.py") if "tests" not in p.parts
+    )
+    fila = next(x for x in _leer("diagrama.md").splitlines() if x.startswith("| Cloudflare a Render"))
+    assert "se hacen en el deploy" in fila and "checklist" in fila
