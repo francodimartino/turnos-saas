@@ -17,7 +17,7 @@ errores no reflejan lo recibido. Las reglas y la orquestación están en `marca_
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from platform_auth import IdentidadJWT, Permiso
+from platform_auth import IdentidadDashboard, Permiso
 from turnos_almacenamiento import (
     AlmacenamientoNoDisponible,
     ArchivoDemasiadoGrande,
@@ -37,7 +37,7 @@ from dashboard_backend.url_logo import salida_con_logo
 
 router = APIRouter(tags=["local"])
 
-Identidad = Annotated[IdentidadJWT, Depends(identidad_actual)]
+Identidad = Annotated[IdentidadDashboard, Depends(identidad_actual)]
 
 _BINARIO = {"schema": {"type": "string", "format": "binary"}}
 _CUERPO_LOGO = {
@@ -48,7 +48,7 @@ _CUERPO_LOGO = {
 }
 
 
-def _abrir_tx(request: Request, identidad: IdentidadJWT):
+def _abrir_tx(request: Request, identidad: IdentidadDashboard):
     def abrir():
         return dependencias_de(request).abrir_con_permiso(identidad, Permiso.GESTIONAR_AGENDA)
 
@@ -71,7 +71,7 @@ def _http_desde_dominio(error: Exception) -> HTTPException:
     return error_http(404, "no_encontrado", "El local no existe.")
 
 
-def _http_desde_almacenamiento(error: ErrorAlmacenamiento, identidad: IdentidadJWT) -> HTTPException:
+def _http_desde_almacenamiento(error: ErrorAlmacenamiento, identidad: IdentidadDashboard) -> HTTPException:
     if isinstance(error, TipoNoPermitido):
         return error_http(422, "logo_tipo_invalido", "El logo debe ser una imagen PNG, JPG o WebP.")
     if isinstance(error, LogoInvalido):  # mensaje fijo del paquete: no refleja nada de lo recibido
@@ -79,7 +79,7 @@ def _http_desde_almacenamiento(error: ErrorAlmacenamiento, identidad: IdentidadJ
     if isinstance(error, ArchivoDemasiadoGrande):
         return error_http(413, "logo_demasiado_grande", "El logo supera el máximo de 1 MB.")
     if isinstance(error, (AlmacenamientoNoDisponible, marca_local.ErrorAlmacenamientoNoConfigurado)):
-        eventos.fallo_integracion(identidad.tenant_id, "almacenamiento", "no_disponible")
+        eventos.fallo_integracion(identidad.negocio_activo, "almacenamiento", "no_disponible")
         exc = error_http(
             503, "almacenamiento_no_disponible", "No se pudo guardar el logo ahora. Probá de nuevo en unos minutos."
         )
@@ -100,7 +100,7 @@ async def subir_logo(request: Request, identidad: Identidad) -> Any:
         raise _http_desde_almacenamiento(e, identidad) from None
     except ERRORES_DOMINIO as e:
         raise _http_desde_dominio(e) from None
-    return salida_con_logo(request, identidad.tenant_id, settings)
+    return salida_con_logo(request, identidad.negocio_activo, settings)
 
 
 @router.delete("/local/logo", response_model=SettingsOut, response_model_exclude_unset=True)
@@ -112,7 +112,7 @@ async def borrar_logo(request: Request, identidad: Identidad) -> Any:
         raise _http_desde_almacenamiento(e, identidad) from None
     except ERRORES_DOMINIO as e:
         raise _http_desde_dominio(e) from None
-    return salida_con_logo(request, identidad.tenant_id, settings)
+    return salida_con_logo(request, identidad.negocio_activo, settings)
 
 
 @router.patch("/local/apariencia", response_model=SettingsOut, response_model_exclude_unset=True)

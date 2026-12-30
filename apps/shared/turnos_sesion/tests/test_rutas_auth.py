@@ -43,7 +43,7 @@ class _Verificador:
     def verificar(self, token):
         if self.jwks_caido:
             raise ClavesNoDisponibles()
-        return IdentidadJWT(user_id=USUARIO, tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2")
+        return IdentidadJWT(user_id=USUARIO, is_owner=False, is_platform_admin=True, aal="aal2")
 
     def revocar(self, identidad):
         pass

@@ -42,7 +42,7 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
-from platform_auth import ErrorAuth, IdentidadJWT
+from platform_auth import ErrorAuth, IdentidadDashboard
 from turnos_http import error_http, http_desde_error_auth
 from turnos_observabilidad import contexto_log
 
@@ -88,7 +88,7 @@ def opciones_avisos(request: Request) -> OpcionesAvisos:
     return request.app.state.opciones_avisos
 
 
-Identidad = Annotated[IdentidadJWT, Depends(identidad_actual)]
+Identidad = Annotated[IdentidadDashboard, Depends(identidad_actual)]
 Ver = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(PERMISO_VER))]
 Gestionar = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(PERMISO_GESTIONAR))]
 Pool = Annotated[Any, Depends(pool_actual)]
@@ -128,7 +128,7 @@ async def _cerrar(
 
 async def _cambiar(
     request: Request,
-    identidad: IdentidadJWT,
+    identidad: IdentidadDashboard,
     tareas: BackgroundTasks,
     pool: Any,
     opciones: OpcionesAvisos,
@@ -243,7 +243,7 @@ async def rechazar(
 
 async def _resolver_cambio(
     request: Request,
-    identidad: IdentidadJWT,
+    identidad: IdentidadDashboard,
     tareas: BackgroundTasks,
     pool: Any,
     opciones: OpcionesAvisos,

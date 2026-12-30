@@ -1,0 +1,258 @@
+/*
+ * Marco del panel (`docs/diseno/`): encabezado con logo, pestañas y negocio sobre el papel, y el contenido a todo el
+ * ancho, centrado, con un máximo de 1100 px. Colores y medidas salen de `compartido/ui/tokens.css`.
+ */
+
+.marco {
+  --marco-margen: var(--e-margen-x);
+  min-height: 100vh;
+  background: var(--ui-fondo);
+}
+
+.marco-saltar {
+  position: absolute;
+  top: var(--ui-e2);
+  left: -999rem;
+  z-index: 60;
+}
+
+.marco-saltar:focus {
+  left: var(--ui-e2);
+}
+
+.marco-cabecera,
+.marco-contenido {
+  box-sizing: border-box;
+  max-width: calc(1100px + 2 * var(--marco-margen));
+  margin: 0 auto;
+  padding-right: var(--marco-margen);
+  padding-left: var(--marco-margen);
+}
+
+.marco-cabecera {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e7);
+  padding-top: var(--e-margen-y);
+}
+
+.marco-marca {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--ui-alto);
+  text-decoration: none;
+}
+
+.marco-nav,
+.marco-pestanas {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e2);
+}
+
+.marco-pestanas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.marco-negocio {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-e3);
+  min-width: 0;
+  margin-left: auto;
+}
+
+.marco-logo {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--ui-radio);
+  background: var(--ui-superficie);
+  object-fit: contain;
+}
+
+.marco-nombre {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+  line-height: 1.3;
+  text-align: right;
+}
+
+.marco-nombre strong {
+  font-weight: 500;
+}
+
+.marco-nombre > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.marco-mas {
+  position: relative;
+}
+
+/* En la computadora el velo no oscurece: solo recibe el clic que cierra el menú. */
+.marco-velo {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.marco-hoja {
+  position: absolute;
+  top: calc(100% + var(--ui-e2));
+  left: 0;
+  z-index: 41;
+  box-sizing: border-box;
+  width: 16rem;
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  padding: var(--ui-e3);
+  border: 2px solid var(--ui-tinta);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+}
+
+.marco-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.marco-enlace,
+.marco-salir {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--ui-alto);
+  padding: 0 var(--ui-e3);
+  border-radius: var(--ui-radio-pastilla);
+  color: var(--ui-tinta);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.marco-enlace:hover {
+  background: var(--ui-relleno);
+}
+
+.marco-enlace[aria-current="page"] {
+  background: var(--tinta);
+  color: var(--blanco);
+  font-weight: 700;
+}
+
+.marco-salir {
+  justify-content: flex-start;
+  margin-top: var(--ui-e2);
+  border: 0;
+  border-top: 1px solid var(--ui-linea);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-acento);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.marco-contenido {
+  min-width: 0;
+  padding-top: var(--ui-e7);
+  padding-bottom: 3rem;
+}
+
+/* El foco que manda "Saltar al contenido" no necesita contorno alrededor de todo el contenido. */
+.marco-contenido:focus {
+  outline: none;
+}
+
+.marco .marco-contenido > section {
+  padding: 0;
+}
+
+@media (max-width: 1199px) {
+  .marco {
+    --marco-margen: 32px;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Lo que recibe el foco no queda tapado por el encabezado fijo. */
+  :root:has(.marco) {
+    scroll-padding-top: 8rem;
+  }
+
+  .marco {
+    --marco-margen: var(--ui-e4);
+  }
+
+  .marco-cabecera {
+    position: sticky;
+    top: 0;
+    flex-wrap: wrap;
+    gap: var(--ui-e1) var(--ui-e3);
+    padding-top: var(--ui-e2);
+    padding-bottom: var(--ui-e2);
+    background: var(--ui-fondo);
+    border-bottom: 1px solid var(--ui-linea);
+  }
+
+  .marco-negocio {
+    flex: 1;
+  }
+
+  /* Las pestañas ocupan su propio renglón, debajo del logo. */
+  .marco-nav {
+    order: 1;
+    width: 100%;
+    gap: 0;
+  }
+
+  .marco-pestanas {
+    gap: 0;
+  }
+
+  .marco-nav .ui-pestana {
+    padding-right: 0.875rem;
+    padding-left: 0.875rem;
+  }
+
+  .marco-mas {
+    position: static;
+  }
+
+  .marco-velo {
+    background: var(--ui-velo);
+  }
+
+  .marco-hoja {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 80vh;
+    max-height: 80dvh;
+    padding: var(--ui-e4) var(--ui-e4) calc(var(--ui-e4) + env(safe-area-inset-bottom));
+    border-width: 2px 0 0;
+    border-radius: var(--ui-radio-grande) var(--ui-radio-grande) 0 0;
+  }
+
+  .marco-contenido {
+    /* Una tabla ancha se desplaza dentro del contenido. */
+    overflow-x: auto;
+    padding-top: var(--ui-e4);
+  }
+}

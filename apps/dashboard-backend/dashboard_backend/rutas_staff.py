@@ -26,17 +26,16 @@ Identidad: nombre y email se ven siempre (decisión de producto). La respuesta n
 
 Invitaciones: quien pide tiene que ser owner vivo (403 `no_es_owner`, que no gasta cupo) y recién después se cuenta el
 pedido contra tres topes en memoria: 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día (`staff`);
-agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la Auth Admin API. Cada negocio ignora a
-los demás: un email con una cuenta confirmada en otro negocio, o con una invitación pendiente en otro, recibe la misma
-respuesta que uno nuevo (201 `creado: true`, con un id que no corresponde a nadie); a quien tiene la cuenta confirmada
-se le avisa por email después de responder, y toda respuesta exitosa tarda al menos
-`staff.DURACION_MINIMA_INVITACION_SEG` para que el tiempo tampoco delate si el email ya tiene cuenta. Esta respuesta
-neutra es transitoria, hasta que una misma persona pueda ser staff de varios negocios. Un email del propio equipo con
-la cuenta confirmada (activo o desactivado) es 409 `ya_es_parte_del_equipo`. Reinvitar a quien ya estaba invitado en
-este negocio es 200 `creado: false`. Un rechazo definitivo de la API que no es "cuenta existente" es 502
-`invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`.
+agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la Auth Admin API. Toda persona invitada
+queda como invitación pendiente, tenga o no cuenta el email, y nada de lo que ve quien invita distingue los dos casos:
+un email sin cuenta (o con una que nunca confirmó) recibe la invitación de Supabase y queda aceptado al confirmar;
+uno con cuenta confirmada recibe, después de la respuesta, un email con el nombre de este negocio y el enlace para
+aceptar. La respuesta es la misma en los dos casos (201 `creado: true`) y tarda al menos
+`staff.DURACION_MINIMA_INVITACION_SEG`; nada de ella habla de otros negocios. Reinvitar a quien está pendiente es 200
+`creado: false`; quien ya está en este negocio (aceptado, o desactivado) es 409 `staff_ya_en_este_negocio`. Un rechazo
+definitivo de la API es 502 `invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`.
 
-Este módulo solo traduce HTTP: las reglas (incluidos el chequeo de owner, los topes y la respuesta neutra de la
+Este módulo solo traduce HTTP: las reglas (incluidos el chequeo de owner y los topes de la
 invitación), el SQL y la auditoría están en `staff`, que no conoce FastAPI. Cada
 endpoint usa una única transacción (la dependencia `transaccion*`) para la sesión viva, el permiso y la escritura.
 La excepción es la invitación, que no retiene una conexión mientras espera a la Auth Admin API (ver `staff`).
@@ -85,6 +84,7 @@ from dashboard_backend.respuestas_staff import (
     PermisosStaffOut,
 )
 from dashboard_backend.staff import (
+    ErrorInvitacionPendiente,
     ErrorPermisoDesconocido,
     ErrorSinDestinatarioDeAvisos,
     ErrorStaffInactivo,
@@ -166,7 +166,7 @@ async def invitar(
         return respuesta_repetida(resultado.repetida)
     estado, cuerpo = resultado.valor
     respuesta = JSONResponse(status_code=estado, content=cuerpo)
-    respuesta.background = tareas  # el aviso a quien ya tiene cuenta sale después de responder, solo si hubo alta
+    respuesta.background = tareas  # el aviso de invitación pendiente sale después de responder
     return respuesta
 
 
@@ -204,12 +204,6 @@ async def _invitar(
         raise error_http(422, "nombre_invalido", f"Nombre inválido: {e}.") from None
     except PermisoDesconocido:
         raise error_http(422, "permiso_desconocido", "Alguno de los permisos indicados no existe.") from None
-    except staff.ErrorYaEsParteDelEquipo:
-        raise error_http(
-            409,
-            "ya_es_parte_del_equipo",
-            "Esa persona ya es parte de tu equipo. Si está desactivada, reactivala desde la lista.",
-        ) from None
     except ErrorInvitacion as e:
         _log.warning("invitacion_fallida", extra={"reintentable": e.reintentable})
         eventos.fallo_integracion(
@@ -225,13 +219,20 @@ async def _invitar(
         raise error_http(
             502, "invitacion_rechazada", "No pudimos enviar la invitación a ese email.", reintentable=False
         ) from None
-    if r.real:
-        eventos.cambio_permisos(
-            sesion, r.tenant_user_id, eventos.MOTIVO_INVITACION if r.creado else eventos.MOTIVO_REINVITACION
+    eventos.cambio_permisos(
+        sesion, r.tenant_user_id, eventos.MOTIVO_INVITACION if r.creado else eventos.MOTIVO_REINVITACION
+    )
+    if r.avisar_por_email:
+        # Después de responder: el envío no puede afectar la respuesta ni su tiempo.
+        tareas.add_task(
+            staff.avisar_invitacion_pendiente,
+            request.app.state.cliente_email,
+            pool,
+            sesion,
+            datos.email,
+            r.tenant_user_id,
+            request.app.state.config.dashboard_origin,
         )
-    if r.avisar_a is not None:
-        # Después de responder: a la persona con cuenta se le avisa sin que eso afecte la respuesta.
-        tareas.add_task(staff.avisar_cuenta_existente, request.app.state.cliente_email, r.avisar_a, sesion.tenant_id)
     respuesta = JSONResponse(
         status_code=201 if r.creado else 200,
         content={"tenant_user_id": str(r.tenant_user_id), "creado": r.creado},
@@ -275,6 +276,10 @@ async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, tx: SoloOwner) 
         raise no_encontrado("La persona del equipo") from None
     except ErrorStaffInactivo:
         raise error_http(409, "staff_inactivo", "Primero reactivá a esa persona para hacerla owner.") from None
+    except ErrorInvitacionPendiente:
+        raise error_http(
+            409, "invitacion_pendiente", "Esa persona todavía no aceptó la invitación: no se la puede hacer owner."
+        ) from None
     except ErrorUltimoOwner:
         raise error_http(409, "ultimo_owner", _MENSAJE_ULTIMO_OWNER) from None
     except ErrorSinDestinatarioDeAvisos:

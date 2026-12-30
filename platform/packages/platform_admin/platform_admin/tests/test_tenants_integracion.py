@@ -10,7 +10,6 @@ from platform_admin import (
     DatosTenantInvalidos,
     ErrorInvitacion,
     InvitacionNoPendiente,
-    OwnerNoDisponible,
     PurgaEnCurso,
     SlugEnUso,
     TenantNoEncontrado,
@@ -22,6 +21,7 @@ from platform_admin import (
     obtener_tenant,
     reactivar,
     reenviar_invitacion,
+    resetear_totp_owner,
     suspender,
 )
 
@@ -123,6 +123,7 @@ async def test_create_tenant_ok_crea_tenant_owner_cuenta_vinculada_y_audita(ento
     owner = await db_superuser.fetchrow("select * from public.tenant_users where id = $1", res.owner_id)
     assert owner["tenant_id"] == res.tenant_id and owner["is_owner"] is True and owner["is_active"] is True
     assert owner["auth_user_id"] == entorno[2].creados[0]
+    assert owner["aceptada_at"] is not None
 
     auditoria = await _auditoria(db_superuser, res.tenant_id)
     assert [a["action"] for a in auditoria] == ["tenant_create", "tenant_invite_sent"]
@@ -166,9 +167,10 @@ async def test_reenviar_invitacion_usa_el_email_guardado_y_el_trigger_lo_anula(e
     out = await reenviar_invitacion(pool, auth, res.tenant_id, actor_id=ACTOR)
     assert out.estado == "ok"
     owner = await db_superuser.fetchrow(
-        "select auth_user_id, pending_invite_email from public.tenant_users where id = $1", res.owner_id
+        "select auth_user_id, pending_invite_email, aceptada_at from public.tenant_users where id = $1", res.owner_id
     )
     assert owner["auth_user_id"] == auth.creados[0] and owner["pending_invite_email"] is None
+    assert owner["aceptada_at"] is not None
     assert (await obtener_tenant(pool, res.tenant_id)).invitacion_pendiente is False
     acciones = [a["action"] for a in await _auditoria(db_superuser, res.tenant_id)]
     assert acciones == ["tenant_create", "tenant_invite_failed", "tenant_invite_sent"]
@@ -218,38 +220,98 @@ async def _tenants_con_slug(db, slug):
     return await db.fetchval("select count(*) from public.tenants where slug = $1", slug)
 
 
-async def test_create_tenant_con_invitacion_pendiente_en_otro_tenant_es_409_de_dominio_y_no_deja_nada(
-    entorno, db_superuser
-):
-    pool, tenants, auth = entorno
+async def _owner_de(db, owner_id):
+    return await db.fetchrow(
+        "select auth_user_id, aceptada_at, display_name, pending_invite_email from public.tenant_users where id = $1",
+        owner_id,
+    )
+
+
+async def test_create_tenant_con_cuenta_nueva_escribe_aceptada_at(entorno, db_superuser):
+    res = await _crear(entorno)
+    assert (await _owner_de(db_superuser, res.owner_id))["aceptada_at"] is not None
+
+
+async def test_owner_con_cuenta_existente_queda_como_owner_de_los_dos_negocios(entorno, db_superuser):
+    pool, _, auth = entorno
+    previo = await _crear(entorno)
+    cuenta = auth.creados[-1]
+    email = auth.emails[cuenta]
+    otro = AuthFalso(db_superuser)
+
+    res = await create_tenant(pool, otro, _datos(), email.upper(), owner_nombre="Lu G.", actor_id=ACTOR)
+    entorno[1].append(res.tenant_id)
+
+    assert res.estado == "ok" and res.avisar_a == email.upper() and otro.creados == []
+    owner = await _owner_de(db_superuser, res.owner_id)
+    assert owner["auth_user_id"] == cuenta and owner["aceptada_at"] is not None
+    # cada negocio muestra su propio nombre y el mismo email
+    a = await obtener_tenant(pool, previo.tenant_id, actor_id=ACTOR)
+    b = await obtener_tenant(pool, res.tenant_id, actor_id=ACTOR)
+    assert (a.owner_nombre, a.owner_email) == (NOMBRE, email)
+    assert (b.owner_nombre, b.owner_email) == ("Lu G.", email)
+    assert [x["action"] for x in await _auditoria(db_superuser, res.tenant_id)] == [
+        "tenant_create",
+        "tenant_invite_sent",
+    ]
+
+
+async def test_el_reenvio_vincula_una_cuenta_que_ya_existe(entorno, db_superuser):
+    pool, _, auth = entorno
+    await _crear(entorno)
+    cuenta = auth.creados[-1]
+    res = await _crear(entorno, AuthFalso(db_superuser, falla=True))
+
+    out = await reenviar_invitacion(pool, auth, res.tenant_id, auth.emails[cuenta], actor_id=ACTOR)
+
+    assert out.estado == "ok" and out.avisar_a == auth.emails[cuenta] and auth.creados == [cuenta]
+    owner = await _owner_de(db_superuser, res.owner_id)
+    assert owner["auth_user_id"] == cuenta and owner["aceptada_at"] is not None
+    assert owner["display_name"] == NOMBRE and owner["pending_invite_email"] is None
+
+
+async def test_una_invitacion_pendiente_en_otro_negocio_no_frena_el_alta(entorno, db_superuser):
     email = _email()
-    previo = await _crear(entorno, AuthFalso(db_superuser, falla=True), email)  # invite caído: queda pendiente
-    assert await _pendiente(db_superuser, previo.owner_id) == email
-
-    datos = _datos()
-    invitados_antes = len(auth.creados)
-    with pytest.raises(OwnerNoDisponible):
-        await create_tenant(pool, auth, datos, email.upper(), owner_nombre=NOMBRE, actor_id=ACTOR)
-    assert await _tenants_con_slug(db_superuser, datos["slug"]) == 0
-    assert len(auth.creados) == invitados_antes  # ni siquiera se invitó
+    await _crear(entorno, AuthFalso(db_superuser, falla=True), email)
+    res = await _crear(entorno, email=email)
+    assert res.estado == "ok"
 
 
-async def test_create_tenant_con_cuenta_ya_vinculada_a_otro_tenant_revierte_tenant_y_owner(entorno, db_superuser):
-    pool, tenants, auth = entorno
-    previo = await _crear(entorno)  # owner con cuenta vinculada en otro tenant
-    cuenta = await db_superuser.fetchval("select auth_user_id from public.tenant_users where id = $1", previo.owner_id)
+async def test_sin_nombre_de_negocio_se_muestra_el_de_auth(entorno, db_superuser):
+    res = await _crear(entorno)
+    await db_superuser.execute("update public.tenant_users set display_name = null where id = $1", res.owner_id)
+    assert (await obtener_tenant(entorno[0], res.tenant_id)).owner_nombre == NOMBRE
 
-    class AuthDevuelveCuentaExistente:
-        """Como Supabase con una cuenta invitada y aún no confirmada: devuelve el id que ya existe."""
 
-        async def invitar(self, email, nombre=None):
-            return cuenta
+async def test_reset_de_totp_de_una_cuenta_compartida_audita_en_cada_negocio(entorno, db_superuser):
+    pool, _, auth = entorno
+    a = await _crear(entorno)
+    email = auth.emails[auth.creados[-1]]
+    b = await _crear(entorno, email=email)
+    ajeno = await _crear(entorno)
 
-    datos = _datos()
-    with pytest.raises(OwnerNoDisponible):
-        await create_tenant(pool, AuthDevuelveCuentaExistente(), datos, _email(), owner_nombre=NOMBRE, actor_id=ACTOR)
-    assert await _tenants_con_slug(db_superuser, datos["slug"]) == 0
-    assert await db_superuser.fetchval("select count(*) from public.tenant_users where auth_user_id = $1", cuenta) == 1
+    class SinFactores:
+        async def listar_factores_totp(self, auth_user_id):
+            return ["factor"]
+
+        async def eliminar_factor(self, auth_user_id, factor_id):
+            return True
+
+    res = await resetear_totp_owner(pool, SinFactores(), a.tenant_id, "llamada a Estética A", actor_id=ACTOR)
+
+    assert res.otros_negocios == 1
+    filas = await db_superuser.fetch(
+        "select action, entity_id, metadata::text as metadata from public.audit_log "
+        "where tenant_id = $1 and action like '%totp%'",
+        b.tenant_id,
+    )
+    assert [(f["action"], f["entity_id"]) for f in filas] == [("account_totp_reset", b.owner_id)]
+    assert "Estética A" not in filas[0]["metadata"] and str(a.tenant_id) not in filas[0]["metadata"]
+    assert [x["action"] for x in await _auditoria(db_superuser, a.tenant_id)][-2:] == [
+        "owner_totp_reset_requested",
+        "owner_totp_reset",
+    ]
+    assert not [x for x in await _auditoria(db_superuser, ajeno.tenant_id) if "totp" in x["action"]]
 
 
 async def test_ciclo_de_vida_completo_con_deactivated_at_y_audit(entorno, db_superuser):

@@ -49,6 +49,9 @@ PROHIBIDAS_EN_RESPUESTAS = {
 CUERPOS_LEIDOS_A_MANO: dict[tuple[str, str], type[BaseModel]] = {
     ("post", "/negocios/{slug}/reservas"): esquemas_reservas.ReservaIn,
     ("post", "/negocios/{slug}/reservas/{reserva_id}/mover"): esquemas_reservas.MovimientoIn,
+    ("patch", "/negocios/{slug}/mis-datos"): esquemas_acceso.EditarDatosIn,
+    ("post", "/negocios/{slug}/mis-datos/email/codigos"): esquemas_acceso.PedirCambioEmailIn,
+    ("post", "/negocios/{slug}/mis-datos/email"): esquemas_acceso.ConfirmarCambioEmailIn,
 }
 CUERPOS_DECLARADOS: dict[tuple[str, str], type[BaseModel]] = {
     ("post", "/negocios/{slug}/codigos"): esquemas_acceso.PedirCodigoIn,
@@ -58,7 +61,13 @@ CUERPOS_DECLARADOS: dict[tuple[str, str], type[BaseModel]] = {
 }
 # Rutas que responden igual exista o no el negocio: nunca dan 404 por el slug.
 RUTAS_SIN_404 = {"/negocios/{slug}/reportes"}
-FORMAS_DE_ERROR = {"ErrorOut", "ErrorParametrosOut", "ErrorFueraDePlazoOut", "ErrorRedirigidoOut"}
+FORMAS_DE_ERROR = {
+    "ErrorOut",
+    "ErrorParametrosOut",
+    "ErrorFueraDePlazoOut",
+    "ErrorRedirigidoOut",
+    "ErrorHorarioOcupadoOut",
+}
 
 
 @pytest.fixture(scope="module")
@@ -120,7 +129,7 @@ def _modelos_de_respuesta(op: dict, esquemas: dict, *, errores: bool) -> set[str
 def test_las_rutas_recorridas_son_las_del_contrato(app, contrato):
     recorridas = {(m.lower(), r.path) for r in _rutas(app) for m in r.methods if m != "HEAD"}
     assert recorridas == {(m, ruta) for m, ruta, _ in _operaciones(contrato)}
-    assert len(recorridas) == 16
+    assert len(recorridas) == 19
 
 
 def test_toda_ruta_declara_su_modelo_de_respuesta(app):
@@ -208,6 +217,19 @@ def test_los_errores_declarados_tienen_la_forma_unica_con_extras_solo_donde_ocur
         assert {n for n in usados if n.startswith("Error")} <= FORMAS_DE_ERROR, f"{metodo} {ruta}"
 
 
+def test_el_horario_ocupado_declara_sus_alternativas_solo_al_reservar_y_al_mover(contrato):
+    esquemas = contrato["components"]["schemas"]
+    con_alternativas = {
+        (metodo, ruta)
+        for metodo, ruta, op in _operaciones(contrato)
+        if "ErrorHorarioOcupadoOut" in _modelos_de_respuesta(op, esquemas, errores=True)
+    }
+    assert con_alternativas == {
+        ("post", "/negocios/{slug}/reservas"),
+        ("post", "/negocios/{slug}/reservas/{reserva_id}/mover"),
+    }
+
+
 def test_toda_ruta_declara_sus_errores_comunes(contrato):
     for metodo, ruta, op in _operaciones(contrato):
         if ruta == "/health":
@@ -216,7 +238,7 @@ def test_toda_ruta_declara_sus_errores_comunes(contrato):
         comunes = {404, 413, 414, 422, 500, 503}
         if ruta in RUTAS_SIN_404:
             comunes.discard(404)
-        if metodo in {"post", "delete"}:
+        if metodo in {"post", "patch", "delete"}:
             comunes.add(403)
         assert comunes <= declarados, f"{metodo} {ruta}: faltan {sorted(comunes - declarados)}"
 
@@ -271,7 +293,7 @@ async def test_la_redireccion_y_el_fuera_de_plazo_reales_cumplen_el_modelo_decla
     assert ErrorRedirigidoOut.model_validate(redirigido.json()).detail.slug_vigente == "sol"
     assert redirigido.headers["location"] == "/negocios/sol"
 
-    app_cambios, _, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=23))
+    app_cambios, _, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=1))
     fuera = await _cancelar(app_cambios, cookie, turno)
     assert fuera.status_code == 409
-    assert ErrorFueraDePlazoOut.model_validate(fuera.json()).detail.horas_plazo == 24
+    assert ErrorFueraDePlazoOut.model_validate(fuera.json()).detail.horas_plazo == 2

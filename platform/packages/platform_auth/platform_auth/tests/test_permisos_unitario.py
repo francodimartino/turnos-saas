@@ -43,6 +43,9 @@ class _Conn(TransaccionPorExecute):
     async def execute(self, sql, *args):
         pass
 
+    async def fetch(self, sql, *args):
+        return [{"tenant_id": uuid.uuid4()}]
+
     async def fetchrow(self, sql, *args):
         self.consultas.append((sql, args))
         return self.estado if "from public.tenants" in sql else self.permisos
@@ -68,7 +71,7 @@ def _token(**extra):
         "role": "authenticated",
         "exp": int(time.time()) + 300,
         "aal": "aal2",
-        "tenant_id": str(uuid.uuid4()),
+        "tiene_negocio": True,
         "is_owner": False,
         "is_platform_admin": False,
     }
@@ -76,7 +79,7 @@ def _token(**extra):
     return jwt.encode(claims, SECRETO, algorithm="HS256")
 
 
-ACTIVO = {"status": "active", "is_owner": False, "is_active": True}
+ACTIVO = {"status": "active", "is_owner": False, "is_active": True, "aceptada": True}
 
 
 def _app(estado, permisos):

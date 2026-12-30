@@ -82,7 +82,11 @@ MOVER = ("post", "/negocios/{slug}/reservas/{reserva_id}/mover")
 HUECOS_DE_TURNO = ("get", "/negocios/{slug}/reservas/{reserva_id}/huecos")
 VER_DATOS = ("get", "/negocios/{slug}/mis-datos")
 BORRAR_DATOS = ("delete", "/negocios/{slug}/mis-datos")
+EDITAR_DATOS = ("patch", "/negocios/{slug}/mis-datos")
+PEDIR_CAMBIO = ("post", "/negocios/{slug}/mis-datos/email/codigos")
+CONFIRMAR_CAMBIO = ("post", "/negocios/{slug}/mis-datos/email")
 DENUNCIAR = ("post", "/negocios/{slug}/reportes")
+EMAIL_NUEVO = "nueva.casilla@ejemplo.test"
 SALUD = ("get", "/health")
 
 # Los estados no exitosos de cada ruta y los códigos de error que el recorrido tiene que provocar en cada uno.
@@ -140,6 +144,28 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
         **SESION_INVALIDA,
         403: {"origen_no_permitido", "requiere_codigo_reciente"},
     },
+    EDITAR_DATOS: {
+        **COMUNES,
+        **SESION_INVALIDA,
+        403: {"origen_no_permitido", "requiere_codigo_reciente"},
+        422: {"parametros_invalidos", "sin_cambios", "nombre_invalido", "telefono_invalido"},
+    },
+    PEDIR_CAMBIO: {
+        **COMUNES,
+        **SESION_INVALIDA,
+        400: {"turnstile_invalido"},
+        403: {"origen_no_permitido", "requiere_codigo_reciente"},
+        422: {"parametros_invalidos", "email_invalido", "email_sin_cambios"},
+        429: {"demasiados_pedidos"},
+    },
+    CONFIRMAR_CAMBIO: {
+        **COMUNES,
+        **ORIGEN_AJENO,
+        401: {"sesion_invalida", "codigo_invalido"},
+        409: {"email_no_disponible"},
+        422: {"parametros_invalidos", "email_invalido"},
+        429: {"demasiados_intentos"},
+    },
     DENUNCIAR: {
         **{estado: codigos for estado, codigos in COMUNES.items() if estado != 404},
         **ORIGEN_AJENO,
@@ -157,6 +183,9 @@ CUERPOS_VALIDOS: dict[tuple[str, str], Any] = {
     RESERVAR: _cuerpo(),
     MOVER: {"inicio": LUNES_11},
     DENUNCIAR: {"motivo": "fraude", "texto": "Cobra señas y no atiende.", "turnstile_token": "captcha"},
+    EDITAR_DATOS: {"nombre": "Ana"},
+    PEDIR_CAMBIO: {"email": EMAIL_NUEVO, "turnstile_token": "captcha"},
+    CONFIRMAR_CAMBIO: {"email": EMAIL_NUEVO, "codigo": "123456"},
 }
 PARAMS_VALIDOS: dict[tuple[str, str], dict[str, str]] = {
     HUECOS: {
@@ -168,7 +197,8 @@ PARAMS_VALIDOS: dict[tuple[str, str], dict[str, str]] = {
     HUECOS_DE_TURNO: {"desde": "2026-11-09", "hasta": "2026-11-09"},
 }
 RUTAS_CON_SESION = [CERRAR, VER_SESION, RESERVAR, MIS_TURNOS, CANCELAR, MOVER, HUECOS_DE_TURNO, VER_DATOS, BORRAR_DATOS]
-ESCRIBEN = [clave for clave in TABLA if clave[0] in {"post", "delete"} and clave != SALUD]
+RUTAS_CON_SESION += [EDITAR_DATOS, PEDIR_CAMBIO, CONFIRMAR_CAMBIO]
+ESCRIBEN = [clave for clave in TABLA if clave[0] in {"post", "patch", "delete"} and clave != SALUD]
 RUTAS_DE_NEGOCIO = [clave for clave in TABLA if clave != SALUD]
 
 
@@ -316,7 +346,7 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
         pool.conn.reservas.resultado_forzado_clave = forzado
         r.append((RESERVAR, await _reservar_con_clave(app, cookie, OTRA_CLAVE, inicio=LUNES_11)))
     # Cambios de turno: 409 fuera de plazo y 404 de un turno que no es de la persona.
-    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=23))
+    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=1))
     r.append((CANCELAR, await _cancelar(app, cookie, turno)))
     r.append((MOVER, await _mover(app, cookie, turno, OTRO_HORARIO)))
     r.append((HUECOS_DE_TURNO, await _huecos(app, cookie, turno)))
@@ -335,6 +365,41 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     app, pool = _escenario()
     token = await _sesion_abierta(app)
     r.append((BORRAR_DATOS, await _pedir_a(app, _base(BORRAR_DATOS, **_con_cookie(token)))))
+    # Editar nombre y teléfono: cada dato que no sirve. Pedir el cambio de email: email sin forma o sin cambios.
+    app, pool = _escenario()
+    token = await _sesion_abierta(app)
+    for cuerpo in ({}, {"nombre": " "}, {"telefono": "123"}):
+        r.append((EDITAR_DATOS, await _pedir_a(app, _con(_base(EDITAR_DATOS, **_con_cookie(token)), json=cuerpo))))
+    for email in ("sin-forma", EMAIL):
+        pedido = _con(_base(PEDIR_CAMBIO, **_con_cookie(token)), json={"email": email, "turnstile_token": "captcha"})
+        r.append((PEDIR_CAMBIO, await _pedir_a(app, pedido)))
+    pedido = _con(_base(CONFIRMAR_CAMBIO, **_con_cookie(token)), json={"email": "sin-forma", "codigo": "123456"})
+    r.append((CONFIRMAR_CAMBIO, await _pedir_a(app, pedido)))
+    app.state.turnstile.valido = False
+    r.append((PEDIR_CAMBIO, await _pedir_a(app, _base(PEDIR_CAMBIO, **_con_cookie(token)))))
+    pool.conn.acceso.avanzar(11 * 60)
+    for ruta in (EDITAR_DATOS, PEDIR_CAMBIO):
+        r.append((ruta, await _pedir_a(app, _base(ruta, **_con_cookie(token)))))
+    # Tope de pedidos de código del cambio.
+    app, _ = _escenario(limite_codigos_por_email=1)
+    token = await _sesion_abierta(app)
+    await _pedir_a(app, _base(PEDIR_CAMBIO, **_con_cookie(token)))
+    r.append((PEDIR_CAMBIO, await _pedir_a(app, _base(PEDIR_CAMBIO, **_con_cookie(token)))))
+    # Confirmar: email de otra ficha, código que no sirve, tope de intentos y el cambio hecho (con su cookie).
+    app, _ = _escenario()
+    await _sesion_abierta(app, email="otra.persona@ejemplo.test")
+    token = await _sesion_abierta(app)
+    for email in ("otra.persona@ejemplo.test", EMAIL_NUEVO):
+        pedido = _base(PEDIR_CAMBIO, **_con_cookie(token))
+        await _pedir_a(app, _con(pedido, json={"email": email, "turnstile_token": "captcha"}))
+        codigo = app.state.cliente_email.ultimo_codigo()
+        pedido = _base(CONFIRMAR_CAMBIO, **_con_cookie(token))
+        if email == EMAIL_NUEVO:
+            malo = _con(pedido, json={"email": email, "codigo": _equivocado(codigo)})
+            malo["headers"] = {**malo["headers"], "CF-Connecting-IP": ATACANTE}
+            for _ in range(4):
+                r.append((CONFIRMAR_CAMBIO, await _pedir_a(app, malo)))
+        r.append((CONFIRMAR_CAMBIO, await _pedir_a(app, _con(pedido, json={"email": email, "codigo": codigo}))))
     # /health sin base.
     app, pool = _escenario()
     pool.conn.error = OSError("base caída")
@@ -355,6 +420,7 @@ CUERPOS_HOSTILES: dict[str, bytes] = {
     "no_es_objeto": b"[1, 2]",
 }
 CON_CUERPO = [CODIGOS, SESION, REAUTENTICAR, RESERVAR, MOVER, DENUNCIAR]
+CON_CUERPO += [EDITAR_DATOS, PEDIR_CAMBIO, CONFIRMAR_CAMBIO]
 
 
 async def _hostiles() -> list[tuple[tuple[str, str], str, httpx.Response]]:
@@ -530,6 +596,9 @@ def test_quitar_un_estado_o_un_encabezado_declarado_de_cualquier_ruta_hace_falla
     assert mutaciones > 150
 
 
+CON_SESION_Y_CUERPO = (RESERVAR, MOVER, REAUTENTICAR, EDITAR_DATOS, PEDIR_CAMBIO, CONFIRMAR_CAMBIO)
+
+
 async def test_los_cuerpos_hostiles_dan_422_o_401_y_nunca_500():
     hostiles = await _hostiles()
     assert len(hostiles) == len(CON_CUERPO) * 2 * (len(CUERPOS_HOSTILES) + 3)
@@ -537,7 +606,7 @@ async def test_los_cuerpos_hostiles_dan_422_o_401_y_nunca_500():
         o = _observar(ruta, respuesta)
         assert o.estado != 500, (ruta, nombre)
         if o.estado == 401:
-            assert o.codigo == "sesion_invalida" and ruta in (RESERVAR, MOVER, REAUTENTICAR), (ruta, nombre)
+            assert o.codigo == "sesion_invalida" and ruta in CON_SESION_Y_CUERPO, (ruta, nombre)
         elif o.estado == 422:
             assert o.codigo == "parametros_invalidos", (ruta, nombre)
         else:
@@ -549,7 +618,7 @@ async def test_los_cuerpos_hostiles_dan_422_o_401_y_nunca_500():
         r = next(r for q, n, r in hostiles if q == ruta and n == "no_utf8")
         assert r.status_code == 422 and r.json()["detail"]["codigo"] == "parametros_invalidos"
     # Las rutas con sesión miran la sesión antes que el cuerpo: sin ella 401, con ella el mismo 422.
-    for ruta in (RESERVAR, MOVER, REAUTENTICAR):
+    for ruta in CON_SESION_Y_CUERPO:
         estados = sorted(
             (r.status_code, r.json()["detail"]["codigo"]) for q, n, r in hostiles if q == ruta and n == "no_utf8"
         )

@@ -58,6 +58,11 @@
           ],
           "nota": "Solo la sesión vigente de ese negocio."
         },
+        "PATCH /negocios/{slug}/mis-datos": {
+          "acceso": [
+            "cliente_web"
+          ]
+        },
         "POST /negocios/{slug}/codigos": {
           "acceso": [
             "anonimo",
@@ -66,6 +71,24 @@
             "owner"
           ],
           "nota": "Pide un código por email; Turnstile y topes por email, IP y general.",
+          "dependencias": [
+            "turnstile_caido",
+            "turnstile_rechaza",
+            "email"
+          ]
+        },
+        "POST /negocios/{slug}/mis-datos/email": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "Además de la sesión, el código enviado al email nuevo."
+        },
+        "POST /negocios/{slug}/mis-datos/email/codigos": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "nota": "Envía el código al email nuevo; Turnstile y los mismos topes que el ingreso.",
           "dependencias": [
             "turnstile_caido",
             "turnstile_rechaza",
@@ -384,6 +407,29 @@
           "cuerpo": {
             "name": "Otro nombre"
           }
+        },
+        "GET /auth/negocios": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "Solo los negocios de la propia cuenta.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "POST /auth/negocios/{tenant_id}/entrar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "Valida en vivo que la cuenta pertenezca a ese negocio; uno ajeno es 403 igual que uno inexistente."
+        },
+        "POST /auth/invitaciones/{tenant_user_id}/aceptar": {
+          "acceso": [
+            "staff",
+            "owner",
+            "admin_aal2"
+          ],
+          "nota": "Cualquier cuenta con sesión, tenga o no un negocio; solo acepta la fila propia."
         },
         "POST /auth/invitacion/aceptar": {
           "acceso": [

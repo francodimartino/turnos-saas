@@ -76,7 +76,8 @@ async def escenario(db_superuser):
             "insert into auth.users (id, email) values ($1, $2)", auth_id, f"{auth_id.hex[:12]}@prueba.invalid"
         )
         tu[nombre] = await db_superuser.fetchval(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, $3, now()) returning id",
             tenants[t],
             auth_id,
             es_owner,
@@ -184,6 +185,16 @@ async def test_crud_de_servicios_y_el_tenant_sale_de_la_sesion(a, escenario, db_
     assert [s["id"] for s in (await a("GET", "/servicios")).json()] == [sid]
     assert (await a("DELETE", f"/servicios/{sid}")).status_code == 204
     assert (await a("GET", f"/servicios/{sid}")).status_code == 404
+
+
+async def test_el_articulo_del_servicio_se_lee_se_edita_y_es_de_cada_negocio(a, b):
+    sid = await _servicio(a)
+    assert (await a("GET", f"/servicios/{sid}")).json()["article"] == "un"
+    r = await a("PATCH", f"/servicios/{sid}", {"article": "una"})
+    assert r.status_code == 200 and r.json()["article"] == "una"
+    assert [s["article"] for s in (await a("GET", "/servicios")).json()] == ["una"]
+    assert (await b("PATCH", f"/servicios/{sid}", {"article": "unos"})).status_code == 404
+    assert (await a("GET", f"/servicios/{sid}")).json()["article"] == "una"
 
 
 async def test_servicios_exigen_edit_prices_para_escribir(app, escenario):

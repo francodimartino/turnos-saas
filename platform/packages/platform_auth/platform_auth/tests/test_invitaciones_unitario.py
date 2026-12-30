@@ -3,6 +3,7 @@
 La base simulada aplica las escrituras solo al COMMIT y las descarta en el ROLLBACK, igual que Postgres.
 """
 
+import re
 import uuid
 from contextlib import asynccontextmanager
 
@@ -15,22 +16,52 @@ from platform_auth import (
     NoEsOwner,
     NombreInvalido,
     PermisoDesconocido,
-    StaffYaExiste,
+    StaffYaEnEsteNegocio,
     invitar_staff,
+    sesion_dashboard_en_vivo,
 )
+from platform_auth.identidad import IdentidadDashboard
 from platform_auth.sesion import SesionDashboard
 
 PERMISOS_BASE = ["view_bookings", "approve_bookings", "edit_prices", "manage_staff"]
+
+
+def _fila_del_insert(sql, args):
+    """Las columnas que escribe el alta, con el valor de cada una (el parámetro o el literal de la sentencia)."""
+    columnas, valores = re.search(r"\((.*?)\)\s*values\s*\((.*)\)\s*on conflict", sql, re.DOTALL).groups()
+    return {
+        c.strip(): args[int(v.strip()[1:]) - 1] if v.strip().startswith("$") else v.strip()
+        for c, v in zip(columnas.split(","), valores.split(","), strict=True)
+    }
+
+
+class _ConnViva:
+    """Responde la lectura en vivo de la sesión a partir de la fila que dejó escrita el alta."""
+
+    def __init__(self, fila):
+        self.fila = fila
+
+    async def fetchrow(self, sql, negocio, user_id):
+        assert (negocio, user_id) == (self.fila["tenant_id"], self.fila["auth_user_id"])
+        return {
+            "status": "active",
+            "is_owner": self.fila["is_owner"] == "true",
+            "is_active": self.fila["is_active"] == "true",
+            "aceptada": self.fila.get("aceptada_at") is not None,
+        }
 
 
 class _BaseFalsa:
     def __init__(self, *, es_owner=True):
         self.es_owner = es_owner
         self.tenant_users: dict[uuid.UUID, uuid.UUID] = {}  # auth_user_id -> tenant_user_id
+        self.filas: dict[uuid.UUID, dict] = {}  # auth_user_id -> columnas que escribió el alta
         self.permisos: set[tuple[uuid.UUID, str]] = set()
         self.auditoria: list[tuple] = []
         self.fallar_insert_una_vez = False
-        self.en_otro_tenant: set[uuid.UUID] = set()  # cuentas ya vinculadas a un tenant ajeno
+        self.cuentas: dict[str, uuid.UUID] = {}  # email -> cuenta de Auth ya existente
+        # estado de la fila de este negocio, por cuenta (lo que no está acá es: activa y aceptada)
+        self.estados: dict[uuid.UUID, dict] = {}
         self.sql: list[str] = []
 
 
@@ -66,20 +97,24 @@ class _Conn(TransaccionPorExecute):
             if auth_id in self.base.tenant_users:
                 return None  # on conflict (tenant_id, auth_user_id) do nothing: reintento en el mismo negocio
             nuevo = uuid.uuid4()
+            fila = _fila_del_insert(sql, args)
+            self._pendiente.append(lambda: self.base.filas.__setitem__(auth_id, fila))
             self._pendiente.append(lambda: self.base.tenant_users.__setitem__(auth_id, nuevo))
             return {"id": nuevo}
-        if "from public.tenant_users" in sql and "auth_user_id = $2" in sql and "is_owner" in sql:
-            return {"is_owner": self.base.es_owner, "is_active": True, "tiene": False}
-        if "from public.tenant_users" in sql:
+        if "from public.tenant_users" in sql and "aceptada_at is not null" in sql:
             auth_id = args[1]
             existente = self.base.tenant_users.get(auth_id)
-            return None if existente is None else {"id": existente}
+            if existente is None:
+                return None
+            return {"id": existente, "is_active": True, "aceptada": True, **self.base.estados.get(auth_id, {})}
+        if "from public.tenant_users" in sql and "auth_user_id = $2" in sql and "is_owner" in sql:
+            return {"is_owner": self.base.es_owner, "is_active": True, "tiene": False}
         raise AssertionError(f"fetchrow inesperado: {sql}")
 
     async def fetchval(self, sql, *args):
         self.base.sql.append(sql)
-        if "cuenta_tiene_otro_negocio" in sql:
-            return args[0] in self.base.en_otro_tenant
+        if "buscar_cuenta_por_email" in sql:
+            return self.base.cuentas.get(args[0])
         if "write_audit_log" in sql:
             self.base.auditoria.append(args)
             return uuid.uuid4()
@@ -102,6 +137,7 @@ class _ClienteFalso:
         self.llamadas: list[str] = []
         self.nombres: list[str | None] = []
         self.ids: dict[str, uuid.UUID] = {}
+        self.confirmadas: set[str] = set()  # emails con la cuenta ya confirmada: la API no vuelve a invitar
 
     async def invitar_por_email(self, email: str, nombre: str | None = None) -> uuid.UUID:
         self.llamadas.append(email)
@@ -109,6 +145,8 @@ class _ClienteFalso:
         if self.fallos:
             self.fallos -= 1
             raise ErrorInvitacion("la API falló", reintentable=self.reintentable)
+        if email in self.confirmadas:
+            raise ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
         return self.ids.setdefault(email, uuid.uuid4())
 
 
@@ -131,6 +169,23 @@ async def test_owner_invita_crea_el_tenant_user_con_sus_permisos_y_llama_a_la_ap
     assert base.tenant_users == {r.auth_user_id: r.tenant_user_id}
     assert base.permisos == {(r.tenant_user_id, "view_bookings"), (r.tenant_user_id, "approve_bookings")}
     assert cliente.llamadas == ["nueva@ejemplo.invalid"]  # normalizado
+
+
+async def test_la_invitacion_deja_la_pertenencia_aceptada_y_esa_cuenta_entra_al_panel():
+    base = _BaseFalsa()
+    r = await _invitar(base, _ClienteFalso())
+    fila = base.filas[r.auth_user_id]
+    assert fila.get("aceptada_at") is not None
+    identidad = IdentidadDashboard(
+        user_id=r.auth_user_id,
+        is_owner=False,
+        is_platform_admin=False,
+        aal="aal1",
+        tiene_negocio=True,
+        negocio_pedido=fila["tenant_id"],
+    )
+    sesion = await sesion_dashboard_en_vivo(_ConnViva(fila), identidad)
+    assert sesion.tenant_id == fila["tenant_id"] and sesion.is_owner is False
 
 
 async def test_si_la_api_falla_no_queda_ningun_tenant_user_y_el_error_es_reintentable():
@@ -246,37 +301,113 @@ async def test_el_audit_no_lleva_el_nombre():
     assert "Zulema" not in repr(base.auditoria)
 
 
-async def test_staff_ya_existe_usa_un_mensaje_neutro_que_no_revela_otro_negocio():
+def _con_cuenta_confirmada(email="ana@ejemplo.invalid"):
+    """Una cuenta que ya existe y ya confirmó (la API no le manda otra invitación)."""
     base, cliente = _BaseFalsa(), _ClienteFalso()
-    cuenta_vinculada, cuenta_con_invitacion = uuid.uuid4(), uuid.uuid4()
-    cliente.ids = {"vinculada@ejemplo.invalid": cuenta_vinculada, "pendiente@ejemplo.invalid": cuenta_con_invitacion}
-    base.en_otro_tenant = {cuenta_vinculada, cuenta_con_invitacion}
-
-    errores = []
-    for email in ("vinculada@ejemplo.invalid", "pendiente@ejemplo.invalid"):
-        with pytest.raises(StaffYaExiste) as e:
-            await _invitar(base, cliente, email=email)
-        errores.append(e.value)
-
-    # rechazo transitorio: consulta explícita antes del INSERT; nunca se escribe la fila
-    assert not any("insert into public.tenant_users" in s for s in base.sql)
-    assert any("cuenta_tiene_otro_negocio" in s for s in base.sql)
-    a, b = errores
-    assert (a.status_code, a.codigo, a.mensaje, str(a)) == (b.status_code, b.codigo, b.mensaje, str(b))
-    assert (a.status_code, a.codigo) == (409, "staff_ya_existe")
-    for palabra in ("negocio", "tenant", "otro", "pertenece", "pendiente", "invitaci"):
-        assert palabra not in a.mensaje.lower()
+    base.cuentas[email] = uuid.uuid4()
+    cliente.confirmadas.add(email)
+    return base, cliente
 
 
-async def test_si_el_alta_choca_y_la_fila_ya_no_esta_se_rechaza_neutro_y_no_revienta():
-    """Carrera: el alta no insertó (conflicto) y la fila existente desapareció; antes era un TypeError (500)."""
+async def test_una_cuenta_nueva_queda_pendiente_hasta_confirmar_con_su_nombre_en_el_negocio():
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    r = await _invitar(base, cliente, nombre="  Ana   Pérez ")
+    fila = base.filas[r.auth_user_id]
+    assert fila["display_name"] == "Ana Pérez" and fila["aceptada_at"] == "null"
+    # la invitación ya salió por Supabase: no hay que mandarle además el aviso propio
+    assert r.avisar_por_email is False and cliente.nombres == ["Ana Pérez"]
 
-    class _BaseCarrera(_BaseFalsa):
-        pass
+
+async def test_una_cuenta_existente_y_confirmada_queda_pendiente_de_aceptar():
+    base, cliente = _con_cuenta_confirmada()
+    r = await _invitar(base, cliente, email=" Ana@Ejemplo.invalid ", nombre="Ana en este local")
+    assert (r.creado, r.avisar_por_email) == (True, True)
+    assert r.auth_user_id == base.cuentas["ana@ejemplo.invalid"]
+    fila = base.filas[r.auth_user_id]
+    assert fila["aceptada_at"] == "null" and fila["display_name"] == "Ana en este local"
+    assert base.permisos == {(r.tenant_user_id, "view_bookings"), (r.tenant_user_id, "approve_bookings")}
+    assert [a[0] for a in base.auditoria] == ["staff_invited"]
+
+
+async def test_una_cuenta_existente_sin_confirmar_reusa_la_invitacion_y_queda_pendiente():
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    cuenta = base.cuentas["ana@ejemplo.invalid"] = cliente.ids["ana@ejemplo.invalid"] = uuid.uuid4()
+    r = await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    assert r.auth_user_id == cuenta and r.avisar_por_email is False
+    assert base.filas[cuenta]["aceptada_at"] == "null" and cliente.llamadas == ["ana@ejemplo.invalid"]
+
+
+async def test_reinvitar_una_pertenencia_pendiente_es_creado_false_y_no_cambia_permisos():
+    base, cliente = _con_cuenta_confirmada()
+    primera = await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    base.estados[primera.auth_user_id] = {"aceptada": False}
+    segunda = await _invitar(base, cliente, email="ana@ejemplo.invalid", permisos=("edit_prices",))
+    assert (segunda.creado, segunda.avisar_por_email) == (False, True)
+    assert segunda.tenant_user_id == primera.tenant_user_id
+    assert {k for (_, k) in base.permisos} == {"view_bookings", "approve_bookings"}
+
+
+@pytest.mark.parametrize(
+    "estado", [{"aceptada": True}, {"aceptada": True, "is_active": False}, {"aceptada": False, "is_active": False}]
+)
+async def test_quien_ya_esta_en_este_negocio_es_409(estado):
+    base, cliente = _con_cuenta_confirmada()
+    primera = await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    base.estados[primera.auth_user_id] = estado
+    with pytest.raises(StaffYaEnEsteNegocio) as e:
+        await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    assert (e.value.status_code, e.value.codigo) == (409, "staff_ya_en_este_negocio")
+    assert "otro" not in e.value.mensaje.lower()
+    assert len(base.auditoria) == 1
+
+
+async def test_reinvitar_a_quien_no_confirmo_es_creado_false_y_vuelve_a_mandar_la_invitacion_de_supabase():
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    primera = await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    base.cuentas["ana@ejemplo.invalid"] = primera.auth_user_id
+    base.estados[primera.auth_user_id] = {"aceptada": False}
+    segunda = await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    assert (segunda.creado, segunda.avisar_por_email) == (False, False)
+    assert len(cliente.llamadas) == 2
+
+
+@pytest.mark.parametrize("confirmada", [True, False])
+async def test_reinvitar_a_una_persona_desactivada_es_409_sin_llamar_a_la_api(confirmada):
+    """Igual haya confirmado o no su email: si no, la respuesta diría si la cuenta ya existía."""
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    primera = await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    base.cuentas["ana@ejemplo.invalid"] = primera.auth_user_id
+    base.estados[primera.auth_user_id] = {"aceptada": False, "is_active": False}
+    if confirmada:
+        cliente.confirmadas.add("ana@ejemplo.invalid")
+    with pytest.raises(StaffYaEnEsteNegocio):
+        await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    assert len(cliente.llamadas) == 1
+
+
+async def test_el_alta_toma_el_lock_de_la_cuenta_antes_de_escribir():
+    """El mismo lock que toma la purga de un negocio: sin él podría borrar la cuenta mientras se la vincula."""
+    base, cliente = _con_cuenta_confirmada()
+    await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    lock = next(i for i, s in enumerate(base.sql) if "cuenta_staff:" in s)
+    insert = next(i for i, s in enumerate(base.sql) if "insert into public.tenant_users" in s)
+    assert lock < insert
+
+
+async def test_si_la_api_dice_que_existe_pero_no_se_encuentra_la_cuenta_el_error_sube_sin_escribir():
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    cliente.confirmadas.add("ana@ejemplo.invalid")
+    with pytest.raises(ErrorInvitacion) as e:
+        await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    assert e.value.cuenta_existente is True and base.tenant_users == {}
+
+
+async def test_si_el_alta_choca_y_la_fila_ya_no_esta_el_error_es_reintentable():
+    """Carrera: el alta no insertó (conflicto) y la fila existente desapareció."""
 
     class _ConnCarrera(_Conn):
         async def fetchrow(self, sql, *args):
-            if "insert into public.tenant_users" in sql:
+            if "insert into public.tenant_users" in sql or "aceptada_at is not null" in sql:
                 self.base.sql.append(sql)
                 return None
             return await super().fetchrow(sql, *args)
@@ -286,13 +417,13 @@ async def test_si_el_alta_choca_y_la_fila_ya_no_esta_se_rechaza_neutro_y_no_revi
         async def acquire(self):
             yield _ConnCarrera(self.base)
 
-    base = _BaseCarrera()
-    with pytest.raises(StaffYaExiste):
+    with pytest.raises(ErrorInvitacion) as e:
         await invitar_staff(
             "x@ejemplo.invalid",
             [],
             nombre="Ana Pérez",
             sesion=_sesion(),
-            pool=_PoolCarrera(base),
+            pool=_PoolCarrera(_BaseFalsa()),
             cliente=_ClienteFalso(),
         )
+    assert e.value.reintentable is True

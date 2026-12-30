@@ -6,10 +6,12 @@ import { ETIQUETAS_ESTADO } from "./EstadoTenant";
  * `tests/test_auditoria_nombres_visibles.py` falla si el código del repo escribe uno sin nombre.
  */
 export const ACCIONES: Readonly<Record<string, string>> = {
+  account_totp_reset: "Código de verificación de una cuenta del equipo restablecido",
   anonymize_end_customer: "Anonimización de un cliente",
   auth_email_changed: "Cambio de email",
   auth_invitation_accepted: "Invitación aceptada",
   auth_logged_out: "Cierre de sesión",
+  auth_negocio_seleccionado: "Entrada al negocio",
   auth_login_failed: "Ingreso fallido",
   auth_login_succeeded: "Ingreso",
   auth_mfa_enrolled: "Alta de la verificación en dos pasos",
@@ -74,6 +76,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   service_updated: "Cambio de servicio",
   settings_updated: "Cambio de datos del local",
   staff_deactivated: "Persona del equipo desactivada",
+  staff_invitation_accepted: "Invitación al equipo aceptada",
   staff_invited: "Invitación al equipo",
   staff_owner_granted: "Alta como dueño",
   staff_owner_revoked: "Quita del rol de dueño",
@@ -102,6 +105,8 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   web_sesion_cerrada: "Sesión de cliente cerrada",
   web_sesion_creada: "Sesión de cliente iniciada",
   web_sesion_reautenticada: "Sesión de cliente confirmada de nuevo",
+  web_datos_editados: "Cliente cambió sus datos",
+  web_email_cambiado: "Cliente cambió su email",
 };
 
 export const ENTIDADES: Readonly<Record<string, string>> = {

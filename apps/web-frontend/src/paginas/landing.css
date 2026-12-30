@@ -1,0 +1,120 @@
+/* El selector con `.sitio` gana a `.ui-tarjeta`, que se carga después que este archivo. */
+
+/* Landing: portada teñida, los pasos como una agenda y el contacto como ficha aparte. */
+
+.portada {
+  padding: var(--ui-e7) var(--ui-e5);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-tinte);
+}
+
+.portada .destacado {
+  max-width: 38rem;
+  margin: var(--ui-e5) 0 0;
+  color: var(--ui-tinta);
+  font-size: clamp(1.125rem, 1.05rem + 0.4vw, 1.3rem);
+}
+
+.landing-cuerpo {
+  display: grid;
+  gap: var(--ui-e7);
+  margin-top: var(--ui-e7);
+}
+
+.pasos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: paso;
+}
+
+.pasos li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 var(--ui-e6) 3.5rem;
+  counter-increment: paso;
+}
+
+.pasos li::before {
+  content: counter(paso);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--ui-tinta);
+  color: var(--blanco);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* La línea que une un paso con el siguiente. */
+.pasos li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 2.5rem;
+  bottom: 0.25rem;
+  left: calc(1.125rem - 1px);
+  width: 2px;
+  background: var(--ui-linea-fuerte);
+}
+
+.pasos li:last-child {
+  padding-bottom: 0;
+}
+
+.pasos h3 {
+  margin: 0;
+  padding-top: 0.35rem;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.pasos p {
+  margin: var(--ui-e1) 0 0;
+  color: var(--ui-tinta-2);
+  overflow-wrap: anywhere;
+}
+
+.sitio .contacto {
+  border-top: 6px solid var(--ui-marca);
+}
+
+.sitio .contacto h2 {
+  margin-bottom: var(--ui-e2);
+}
+
+.sitio .contacto p {
+  margin: 0;
+}
+
+.sitio .contacto a {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: var(--ui-e3) 0;
+  padding: 0.625rem var(--ui-e4);
+  border: 1.5px solid var(--ui-borde-boton);
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--ui-boton);
+  color: var(--ui-sobre-boton);
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 52rem) {
+  .portada {
+    padding: 4rem 3rem 3.5rem;
+  }
+
+  .landing-cuerpo {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 3rem;
+  }
+}

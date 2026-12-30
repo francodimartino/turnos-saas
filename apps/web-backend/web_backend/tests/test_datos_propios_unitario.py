@@ -664,7 +664,7 @@ async def test_un_slug_mas_largo_que_el_tope_es_422_sin_repetirlo(metodo):
     assert slug not in r.text and pool.adquisiciones == 0
 
 
-@pytest.mark.parametrize("metodo", ["PUT", "PATCH", "POST"])
+@pytest.mark.parametrize("metodo", ["PUT", "POST"])
 async def test_mis_datos_no_admite_otros_metodos(metodo):
     app, _ = app_de_prueba()
     r = await http(app).request(metodo, RUTA, headers={"Origin": ORIGEN})

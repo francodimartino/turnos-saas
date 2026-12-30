@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { login } from "../api/auth";
+import { invitacionPendiente } from "../auth/invitacionPendiente";
 import { useContinuarTrasLogin } from "../auth/useContinuarTrasLogin";
 import { mensajeDeError, useTurnstile } from "../compartido/WidgetTurnstile";
 
@@ -17,7 +18,7 @@ export function Login() {
     setError(null);
     setEnviando(true);
     try {
-      await continuar(await login(email, password, turnstile.token ?? undefined));
+      await continuar(await login(email, password, turnstile.token ?? undefined, invitacionPendiente()));
     } catch (err) {
       setError(mensajeDeError(err, "No se pudo iniciar sesión"));
       turnstile.reiniciar();
@@ -28,6 +29,7 @@ export function Login() {
   return (
     <main className="tarjeta">
       <h1>Iniciar sesión</h1>
+      {invitacionPendiente() !== null && <p>Ingresá para aceptar la invitación.</p>}
       <form onSubmit={(e) => void enviar(e)}>
         <label>
           Email
@@ -50,7 +52,7 @@ export function Login() {
         </button>
       </form>
       <p>
-        <Link to="/recuperar">Olvidé mi contraseña</Link>
+        <Link to="/recuperar" className="ui-enlace-suelto">Olvidé mi contraseña</Link>
       </p>
     </main>
   );

@@ -7,7 +7,6 @@
   background: var(--ui-superficie);
   border: 1.5px solid var(--ui-linea);
   border-radius: var(--ui-radio-grande);
-  box-shadow: var(--ui-sombra);
 }
 
 .tarjeta form,
@@ -20,24 +19,6 @@
 [role="alert"] {
   color: var(--ui-error);
   margin: 0;
-}
-
-.marco header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.75rem 1.5rem;
-  background: var(--ui-superficie);
-  border-bottom: 1px solid var(--ui-linea);
-}
-
-.marco nav ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .marco section {
@@ -65,7 +46,6 @@
   background: var(--ui-superficie);
   border: 1.5px solid var(--ui-linea);
   border-radius: var(--ui-radio-grande);
-  box-shadow: var(--ui-sombra);
 }
 
 .formulario fieldset {
@@ -116,8 +96,8 @@
 }
 
 .turno-pendiente {
-  background: #fffbeb;
-  box-shadow: inset 4px 0 0 #f59e0b;
+  background: var(--ui-alerta-fondo);
+  box-shadow: inset 4px 0 0 var(--ui-alerta);
 }
 
 .estado-turno {
@@ -125,15 +105,15 @@
 }
 
 .estado-pending {
-  color: #92400e;
+  color: var(--ui-alerta);
 }
 
 .estado-cancelled {
-  color: #b42318;
+  color: var(--ui-error);
 }
 
 .estado-completed {
-  color: #475467;
+  color: var(--ui-tinta-2);
 }
 
 .acciones form {
@@ -150,7 +130,6 @@
   background: var(--ui-superficie);
   border: 1.5px solid var(--ui-linea);
   border-radius: var(--ui-radio-grande);
-  box-shadow: var(--ui-sombra);
 }
 
 .vista-previa-cabecera {
@@ -186,8 +165,8 @@
 }
 
 .cambio-vencido {
-  border-left-color: #b42318;
-  background: #fef3f2;
+  border-left-color: var(--ui-error);
+  background: var(--ui-error-fondo);
 }
 
 .acciones-cambio {
@@ -201,10 +180,8 @@
   overflow-x: auto;
 }
 
-@media (pointer: coarse) {
-  .acciones button {
-    min-height: 44px;
-  }
+.casilla {
+  min-height: var(--ui-alto);
 }
 
 .dialogo-fondo {
@@ -214,7 +191,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--ui-velo);
 }
 
 .dialogo {
@@ -230,4 +207,19 @@
   flex-direction: column;
   gap: 0.25rem;
   margin-bottom: 0.75rem;
+}
+
+/* Elegir negocio. */
+.lista-negocios {
+  display: grid;
+  gap: var(--ui-e2);
+  margin: 0 0 var(--ui-e4);
+  padding: 0;
+  list-style: none;
+}
+
+.lista-negocios button {
+  width: 100%;
+  min-height: var(--ui-alto);
+  overflow-wrap: anywhere;
 }

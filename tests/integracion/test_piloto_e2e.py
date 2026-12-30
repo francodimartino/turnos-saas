@@ -260,6 +260,7 @@ class Mundo:
             "session_id": "sesion-de-prueba",
         }
         base.update({k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in claims.items()})
+        base["tiene_negocio"] = base["tenant_id"] is not None
         return jwt.encode(base, self.secreto_jwt, algorithm="HS256")
 
     @property
@@ -877,7 +878,7 @@ async def etapa_7_baja_y_purga(m: Mundo, a: Negocio, b: Negocio, c1: uuid.UUID, 
         await m.db.fetchval("select count(*) from public.inbound_messages where tenant_id = $1", a.tenant_id) == marcas
     )
     r = await m.dash.get("/servicios", headers=m.cab_owner(a))
-    assert r.status_code == 403 and r.json()["detail"]["codigo"] == "tenant_no_activo"
+    assert r.status_code == 403 and r.json()["detail"]["codigo"] == "negocio_no_disponible"
     # B sigue operando
     assert (await m.dash.get("/servicios", headers=m.cab_owner(b))).status_code == 200
     await verificar_aislamiento(m, "7 (tras la baja)", a, b, con_datos=True, a_activo=False)

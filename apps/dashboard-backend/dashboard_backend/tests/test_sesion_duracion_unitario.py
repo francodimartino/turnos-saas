@@ -258,7 +258,7 @@ async def _verificar_mfa(app, sb, cookie: str | None):
 async def test_verificar_mfa_con_authorization_y_la_marca_ausente_vencida_o_ajena_da_401_sin_cookies(caso):
     segundos = {"inactividad": INACTIVIDAD, "maximo": MAXIMO}.get(caso, 5)
     app, sb, pool = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj(T0 + segundos)))
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     cookie = (
         None
         if caso == "ausente"
@@ -272,7 +272,7 @@ async def test_verificar_mfa_con_authorization_y_la_marca_ausente_vencida_o_ajen
 
 async def test_verificar_mfa_con_la_marca_de_su_sesion_conserva_cuando_empezo():
     app, sb, pool = app_de_prueba(config=config_prueba(sesion_actividad_clave=CLAVE, reloj_sesion=Reloj(T0 + 600)))
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     r = await _verificar_mfa(app, sb, _firmar(f"{T0}.{T0 + 100}"))
     assert r.status_code == 200
     actividad = next(x for x in r.headers.get_list("set-cookie") if x.startswith("__Host-dash_actividad="))

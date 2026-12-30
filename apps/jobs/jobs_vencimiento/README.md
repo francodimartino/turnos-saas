@@ -12,7 +12,9 @@ que no tiene grants sobre tablas: solo ejecuta funciones `SECURITY DEFINER`.
 2. Poda, para toda la base y cada una en su propia transacción:
    - las sesiones del bot sin actividad (`prune_bot_sessions`);
    - las filas ya cerradas del outbox (`prune_notification_outbox`, `OUTBOX_RETENCION_DIAS`, 30 por defecto);
-   - los datos efímeros de la web (`podar_datos_web_vencidos`).
+   - los datos efímeros de la web (`podar_datos_web_vencidos`);
+   - la lista de espera y los avisos de hueco, 30 días después de la fecha pedida u ofrecida
+     (`podar_lista_espera_vencida`).
 
 ## Retención de los datos efímeros de la web
 

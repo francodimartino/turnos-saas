@@ -689,6 +689,167 @@
         "title": "CancelacionEnBloqueOut",
         "type": "object"
       },
+      "ClienteFichaOut": {
+        "properties": {
+          "canales": {
+            "items": {
+              "$ref": "#/components/schemas/CanalClienteOut"
+            },
+            "title": "Canales",
+            "type": "array"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "extra_data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Data"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "intervalo_dias": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intervalo Dias"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "para_recuperar": {
+            "title": "Para Recuperar",
+            "type": "boolean"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "proximo_turno": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proximo Turno"
+          },
+          "sin_cliente_identificable": {
+            "title": "Sin Cliente Identificable",
+            "type": "boolean"
+          },
+          "ultima_visita": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Visita"
+          },
+          "visitas": {
+            "title": "Visitas",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "channel",
+          "phone",
+          "name",
+          "email",
+          "canales",
+          "deleted_at",
+          "created_at",
+          "sin_cliente_identificable",
+          "extra_data",
+          "ultima_visita",
+          "proximo_turno",
+          "para_recuperar",
+          "visitas",
+          "intervalo_dias"
+        ],
+        "title": "ClienteFichaOut",
+        "type": "object"
+      },
       "ClienteListadoOut": {
         "properties": {
           "canales": {
@@ -759,6 +920,10 @@
             ],
             "title": "Name"
           },
+          "para_recuperar": {
+            "title": "Para Recuperar",
+            "type": "boolean"
+          },
           "phone": {
             "anyOf": [
               {
@@ -770,9 +935,33 @@
             ],
             "title": "Phone"
           },
+          "proximo_turno": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proximo Turno"
+          },
           "sin_cliente_identificable": {
             "title": "Sin Cliente Identificable",
             "type": "boolean"
+          },
+          "ultima_visita": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Visita"
           }
         },
         "required": [
@@ -784,7 +973,10 @@
           "canales",
           "deleted_at",
           "created_at",
-          "sin_cliente_identificable"
+          "sin_cliente_identificable",
+          "ultima_visita",
+          "proximo_turno",
+          "para_recuperar"
         ],
         "title": "ClienteListadoOut",
         "type": "object"
@@ -933,6 +1125,32 @@
           "otras_sesiones_cerradas"
         ],
         "title": "ConfirmarCambioEmailOut",
+        "type": "object"
+      },
+      "ContextoNegocioOut": {
+        "properties": {
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "permisos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permisos",
+            "type": "array"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "is_owner",
+          "permisos"
+        ],
+        "title": "ContextoNegocioOut",
         "type": "object"
       },
       "ContrasenaActualIn": {
@@ -1342,6 +1560,19 @@
         "title": "Invitacion",
         "type": "object"
       },
+      "InvitacionAceptadaOut": {
+        "properties": {
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id"
+        ],
+        "title": "InvitacionAceptadaOut",
+        "type": "object"
+      },
       "InvitacionOut": {
         "properties": {
           "creado": {
@@ -1468,6 +1699,18 @@
             "title": "Password",
             "type": "string"
           },
+          "tenant_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant User Id"
+          },
           "turnstile_token": {
             "anyOf": [
               {
@@ -1519,6 +1762,45 @@
           "start_at"
         ],
         "title": "MoverTurno",
+        "type": "object"
+      },
+      "NegocioOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nombre",
+          "is_owner"
+        ],
+        "title": "NegocioOut",
+        "type": "object"
+      },
+      "NegociosOut": {
+        "properties": {
+          "negocios": {
+            "items": {
+              "$ref": "#/components/schemas/NegocioOut"
+            },
+            "title": "Negocios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "negocios"
+        ],
+        "title": "NegociosOut",
         "type": "object"
       },
       "OwnerCuerpo": {
@@ -1996,6 +2278,17 @@
       },
       "ServicioIn": {
         "properties": {
+          "article": {
+            "default": "un",
+            "enum": [
+              "un",
+              "una",
+              "unos",
+              "unas"
+            ],
+            "title": "Article",
+            "type": "string"
+          },
           "deposit_amount": {
             "anyOf": [
               {
@@ -2048,6 +2341,10 @@
       },
       "ServicioOut": {
         "properties": {
+          "article": {
+            "title": "Article",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2098,6 +2395,7 @@
           "duration_minutes",
           "price",
           "deposit_amount",
+          "article",
           "is_active",
           "created_at"
         ],
@@ -2106,6 +2404,23 @@
       },
       "ServicioParche": {
         "properties": {
+          "article": {
+            "anyOf": [
+              {
+                "enum": [
+                  "un",
+                  "una",
+                  "unos",
+                  "unas"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Article"
+          },
           "deposit_amount": {
             "anyOf": [
               {
@@ -2548,6 +2863,10 @@
             "title": "Id",
             "type": "string"
           },
+          "invitacion_pendiente": {
+            "title": "Invitacion Pendiente",
+            "type": "boolean"
+          },
           "is_active": {
             "title": "Is Active",
             "type": "boolean"
@@ -2582,6 +2901,7 @@
           "is_owner",
           "is_active",
           "es_yo",
+          "invitacion_pendiente",
           "created_at",
           "permission_keys"
         ],
@@ -3266,6 +3586,49 @@
         ]
       }
     },
+    "/auth/invitaciones/{tenant_user_id}/aceptar": {
+      "post": {
+        "operationId": "aceptar_invitacion_pendiente_auth_invitaciones__tenant_user_id__aceptar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitacionAceptadaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Aceptar Invitacion Pendiente",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/login": {
       "post": {
         "operationId": "login_auth_login_post",
@@ -3378,6 +3741,70 @@
           }
         },
         "summary": "Verificar Mfa",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/negocios": {
+      "get": {
+        "operationId": "negocios_de_la_cuenta_auth_negocios_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NegociosOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Negocios De La Cuenta",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/negocios/{tenant_id}/entrar": {
+      "post": {
+        "operationId": "entrar_al_negocio_auth_negocios__tenant_id__entrar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextoNegocioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Entrar Al Negocio",
         "tags": [
           "auth"
         ]
@@ -3995,7 +4422,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ClienteOut"
+                  "$ref": "#/components/schemas/ClienteFichaOut"
                 }
               }
             },

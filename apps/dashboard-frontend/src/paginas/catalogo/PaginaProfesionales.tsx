@@ -15,9 +15,13 @@ import {
 import { PanelCalendar } from "../calendar/PanelCalendar";
 import { avisoDeResultado } from "../calendar/resultados";
 import { BotonBorrar } from "../../compartido/BotonBorrar";
-import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
-import { Estado } from "../../compartido/Estado";
+import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
+import { TablaTarjetas } from "../../compartido/TablaTarjetas";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { EstadoVacio } from "../../compartido/ui/Estados";
+import { Pastilla } from "../../compartido/ui/Pastilla";
 import { useCarga } from "../../compartido/useCarga";
 import { useEsOwner, usePermiso } from "../../compartido/usePermiso";
 
@@ -66,31 +70,29 @@ function FormularioProfesional({ inicial, alGuardar, alCancelar }: PropsFormular
   }
 
   return (
-    <form className="formulario" aria-label={inicial ? "Editar profesional" : "Nuevo profesional"} onSubmit={(e) => void enviar(e)} noValidate>
-      <Campo etiqueta="Nombre" error={errores.campos["name"]}>
-        {(a) => <input {...a} value={nombre} maxLength={200} onChange={(e) => setNombre(e.target.value)} />}
-      </Campo>
+    <form className="ui-tarjeta gestion-tarjeta gestion-formulario" aria-label={inicial ? "Editar profesional" : "Nuevo profesional"} onSubmit={(e) => void enviar(e)} noValidate>
+      <Campo etiqueta="Nombre" error={errores.campos["name"]} value={nombre} maxLength={200} onChange={(e) => setNombre(e.target.value)} />
       {soyOwner && (
         <Campo
           etiqueta="Usuario vinculado (opcional)"
           ayuda="Identificador de la cuenta de staff que atiende con este perfil. Dejalo vacío si no tiene cuenta."
           error={errores.campos["tenant_user_id"]}
-        >
-          {(a) => <input {...a} value={usuario} onChange={(e) => setUsuario(e.target.value)} />}
-        </Campo>
+          value={usuario}
+          onChange={(e) => setUsuario(e.target.value)}
+        />
       )}
       <label className="casilla">
         <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} />
         Activo (recibe turnos)
       </label>
       {errores.general && <p role="alert">{errores.general}</p>}
-      <div className="acciones">
-        <button type="submit" disabled={enviando}>
+      <div className="gestion-botones">
+        <Boton type="submit" disabled={enviando}>
           Guardar
-        </button>
-        <button type="button" onClick={alCancelar}>
+        </Boton>
+        <Boton variante="secundario" onClick={alCancelar}>
           Cancelar
-        </button>
+        </Boton>
       </div>
     </form>
   );
@@ -119,51 +121,44 @@ function ServiciosDelProfesional({ profesional, puedeEditar }: { profesional: Pr
   }
 
   return (
-    <div className="panel" role="region" aria-label={`Servicios de ${profesional.name}`}>
+    <div className="ui-tarjeta gestion-tarjeta gestion-formulario" role="region" aria-label={`Servicios de ${profesional.name}`}>
       <h2>Servicios de {profesional.name}</h2>
-      <Estado carga={carga} reintentar={recargar}>
+      <EstadoDeCarga carga={carga} reintentar={recargar}>
         {([servicios, asignados]) =>
           servicios.length === 0 ? (
             <p>Primero cargá servicios en la sección Servicios.</p>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Servicio</th>
-                  <th>Modo de confirmación</th>
-                </tr>
-              </thead>
-              <tbody>
-                {servicios.map((s) => {
-                  const actual = asignados.find((a) => a.service_id === s.id)?.confirmation_mode ?? SIN_ASIGNAR;
-                  return (
-                    <tr key={s.id}>
-                      <td>{s.name}</td>
-                      <td>
-                        <select
-                          aria-label={`Modo de ${s.name}`}
-                          value={actual}
-                          disabled={!puedeEditar}
-                          onChange={(e) => void cambiar(s.id, e.target.value)}
-                        >
-                          <option value={SIN_ASIGNAR}>No lo hace</option>
-                          <option value="auto">Confirmación automática</option>
-                          <option value="approval">Requiere aprobación</option>
-                          {actual === "deposit" && (
-                            <option value="deposit" disabled>
-                              Con seña (no disponible)
-                            </option>
-                          )}
-                        </select>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <TablaTarjetas
+              columnas={["Servicio", "Modo de confirmación"]}
+              filas={servicios.map((s) => {
+                const actual = asignados.find((a) => a.service_id === s.id)?.confirmation_mode ?? SIN_ASIGNAR;
+                return {
+                  clave: s.id,
+                  celdas: [
+                    <span className="gestion-titulo-fila">{s.name}</span>,
+                    <select
+                      className="ui-control"
+                      aria-label={`Modo de ${s.name}`}
+                      value={actual}
+                      disabled={!puedeEditar}
+                      onChange={(e) => void cambiar(s.id, e.target.value)}
+                    >
+                      <option value={SIN_ASIGNAR}>No lo hace</option>
+                      <option value="auto">Confirmación automática</option>
+                      <option value="approval">Requiere aprobación</option>
+                      {actual === "deposit" && (
+                        <option value="deposit" disabled>
+                          Con seña (no disponible)
+                        </option>
+                      )}
+                    </select>,
+                  ],
+                };
+              })}
+            />
           )
         }
-      </Estado>
+      </EstadoDeCarga>
       {error && <p role="alert">{error}</p>}
     </div>
   );
@@ -191,72 +186,66 @@ export function PaginaProfesionales() {
   }
 
   return (
-    <section>
+    <section className="gestion">
       <h1>Profesionales</h1>
-      {!puedeEditar && <p>Solo podés ver los profesionales: modificarlos requiere un permiso que tu usuario no tiene.</p>}
+      {!puedeEditar && (
+        <p className="gestion-nota">Solo podés ver los profesionales: modificarlos requiere un permiso que tu usuario no tiene.</p>
+      )}
       {avisoCalendar && (
-        <div role={avisoCalendar.tipo === "exito" ? "status" : "alert"} className="aviso">
+        <div role={avisoCalendar.tipo === "exito" ? "status" : "alert"} className="gestion-aviso">
           {avisoCalendar.texto}{" "}
-          <button type="button" onClick={cerrarAviso}>
+          <Boton variante="secundario" onClick={cerrarAviso}>
             Cerrar aviso
-          </button>
+          </Boton>
         </div>
       )}
-      <Estado carga={carga} reintentar={recargar}>
+      <EstadoDeCarga carga={carga} reintentar={recargar}>
         {(profesionales) => (
-          <>
+          <div className="gestion-bloques">
             {profesionales.length === 0 ? (
-              <p>Todavía no cargaste profesionales.</p>
+              <EstadoVacio titulo="Todavía no cargaste profesionales." />
             ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Nombre</th>
-                    <th>Usuario</th>
-                    <th>Estado</th>
-                    <th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {profesionales.map((p) => (
-                    <tr key={p.id}>
-                      <td>{p.name}</td>
-                      <td>{p.tenant_user_id ? "Vinculado" : "Sin usuario"}</td>
-                      <td>{p.is_active ? "Activo" : "Inactivo"}</td>
-                      <td>
-                        <button type="button" onClick={() => setVerServicios(p)}>
-                          Servicios de {p.name}
-                        </button>{" "}
-                        <button type="button" onClick={() => setVerCalendar(p)}>
-                          Google Calendar de {p.name}
-                        </button>
-                        {puedeEditar && (
-                          <>
-                            {" "}
-                            <button type="button" onClick={() => setEditando(p)}>
-                              Editar {p.name}
-                            </button>{" "}
-                            <BotonBorrar
-                              nombre={p.name}
-                              borrar={() => borrarProfesional(p.id)}
-                              alBorrar={() => {
-                                setVerServicios((v) => (v?.id === p.id ? null : v));
-                                setVerCalendar((v) => (v?.id === p.id ? null : v));
-                                recargar();
-                              }}
-                            />
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <TablaTarjetas
+                columnas={["Nombre", "Usuario", "Estado", "Acciones"]}
+                conAcciones
+                filas={profesionales.map((p) => ({
+                  clave: p.id,
+                  celdas: [
+                    <span className="gestion-titulo-fila">{p.name}</span>,
+                    p.tenant_user_id ? "Vinculado" : "Sin usuario",
+                    <Pastilla tono={p.is_active ? "exito" : "neutro"}>{p.is_active ? "Activo" : "Inactivo"}</Pastilla>,
+                    <>
+                      <Boton variante="secundario" onClick={() => setVerServicios(p)}>
+                        Servicios de {p.name}
+                      </Boton>
+                      <Boton variante="secundario" onClick={() => setVerCalendar(p)}>
+                        Google Calendar de {p.name}
+                      </Boton>
+                      {puedeEditar && (
+                        <>
+                          <Boton variante="secundario" onClick={() => setEditando(p)}>
+                            Editar {p.name}
+                          </Boton>
+                          <BotonBorrar
+                            nombre={p.name}
+                            borrar={() => borrarProfesional(p.id)}
+                            alBorrar={() => {
+                              setVerServicios((v) => (v?.id === p.id ? null : v));
+                              setVerCalendar((v) => (v?.id === p.id ? null : v));
+                              recargar();
+                            }}
+                          />
+                        </>
+                      )}
+                    </>,
+                  ],
+                }))}
+              />
             )}
             {puedeEditar && editando === null && (
-              <button type="button" onClick={() => setEditando("nuevo")}>
+              <Boton className="gestion-principal" onClick={() => setEditando("nuevo")}>
                 Nuevo profesional
-              </button>
+              </Boton>
             )}
             {puedeEditar && editando !== null && (
               <FormularioProfesional
@@ -268,12 +257,12 @@ export function PaginaProfesionales() {
             )}
             {(() => {
               const calendar = verCalendar ?? profesionales.find((p) => p.id === profesionalDeVuelta) ?? null;
-              return calendar && <PanelCalendar key={calendar.id} profesional={calendar} />;
+              return calendar && <PanelCalendar key={`calendar-${calendar.id}`} profesional={calendar} />;
             })()}
-            {verServicios && <ServiciosDelProfesional key={verServicios.id} profesional={verServicios} puedeEditar={puedeEditar} />}
-          </>
+            {verServicios && <ServiciosDelProfesional key={`servicios-${verServicios.id}`} profesional={verServicios} puedeEditar={puedeEditar} />}
+          </div>
         )}
-      </Estado>
+      </EstadoDeCarga>
     </section>
   );
 }

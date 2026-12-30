@@ -2,9 +2,14 @@
 
 El cambio se pide con el email nuevo, que recibe un enlace con un token de un solo uso; hasta confirmarlo no cambia
 nada. En la base solo vive el hash del token (SHA-256 del token al azar, que no se puede deducir de él) y la solicitud
-dura `VIGENCIA_HORAS`. Como mucho hay una solicitud sin usar por persona: pedir otra reemplaza la anterior, que deja de
-valer. Cada función abre su propia transacción corta con el negocio de la sesión: la llamada a Supabase Auth y el envío
-del email van siempre fuera de toda transacción.
+dura `VIGENCIA_HORAS`.
+
+El cambio es de la CUENTA y no de un negocio: hay como mucho una solicitud sin usar por cuenta (pedir otra reemplaza
+la anterior, que deja de valer) y el enlace se confirma con cualquiera de sus negocios activo. La solicitud se guarda en
+el negocio desde el que se pidió. Como la base aísla por negocio, descartar las anteriores lo hace una función de la
+base (también en los negocios que hoy la persona no puede usar, que pueden volver) y para buscar un token se recorren
+los negocios activos de la cuenta, fijando uno por vez. Cada función abre su propia transacción corta: la llamada a
+Supabase Auth y el envío del email van siempre fuera de toda transacción.
 
 El email nuevo nunca va a logs, eventos ni auditoría: solo existe en la solicitud y en el mensaje que se le envía.
 """
@@ -17,8 +22,8 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from asyncpg.exceptions import CheckViolationError
-from platform_auth import SesionDashboard
-from platform_tenancy import tenant_tx
+from platform_auth import SQL_NEGOCIOS_DE_LA_CUENTA, SesionDashboard
+from platform_tenancy import actor_tx, fijar_tenant, tenant_tx
 
 VIGENCIA_HORAS = 24  # la base admite hasta 48
 LIMITE_SOLICITUDES_POR_HORA = 3
@@ -30,10 +35,9 @@ _CARACTERES_PROHIBIDOS = r"@\s\x00-\x1f\x7f-\x9f"
 _EMAIL = re.compile(rf"^[^{_CARACTERES_PROHIBIDOS}]+@[^{_CARACTERES_PROHIBIDOS}]+\.[^{_CARACTERES_PROHIBIDOS}]+$")
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
 
-SQL_PERSONA = "select id from public.tenant_users where tenant_id = $1 and auth_user_id = $2 for update"
-SQL_DESCARTAR_PENDIENTES = """
-delete from public.solicitudes_cambio_email where tenant_id = $1 and tenant_user_id = $2 and usada_at is null
-"""
+SQL_PERSONA = "select id from public.tenant_users where tenant_id = $1 and auth_user_id = $2"
+# Función definer: borra las pendientes de la cuenta del actor en todos sus negocios, con candado hasta el COMMIT.
+SQL_DESCARTAR_DE_LA_CUENTA = "select public.descartar_solicitudes_cambio_email()"
 SQL_CREAR = """
 insert into public.solicitudes_cambio_email (tenant_id, tenant_user_id, email_nuevo, token_hash, expira_at)
 values ($1, $2, $3, $4, now() + make_interval(hours => $5))
@@ -114,6 +118,7 @@ class SolicitudUsada(ErrorSolicitudEmail):
 class SolicitudEmail:
     id: uuid.UUID
     email_nuevo: str = field(repr=False)
+    tenant_id: uuid.UUID  # el negocio desde el que se pidió: ahí vive la fila
 
 
 def normalizar_email(valor: Any) -> str:
@@ -134,17 +139,24 @@ def hash_del_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-async def crear_solicitud(pool: Any, sesion: SesionDashboard, email_nuevo: str) -> tuple[uuid.UUID, str]:
-    """Guarda la solicitud (reemplazando la pendiente de esta persona) y devuelve su id y el token, que solo existe acá.
+async def _negocios_de_la_cuenta(conn: Any, sesion: SesionDashboard) -> list[uuid.UUID]:
+    """Los negocios activos de la cuenta (y el de la sesión), siempre en el mismo orden."""
+    filas = await conn.fetch(SQL_NEGOCIOS_DE_LA_CUENTA)
+    return sorted({sesion.tenant_id, *(fila["tenant_id"] for fila in filas)})
 
-    Dos pedidos simultáneos de la misma persona hacen fila: el candado de su ficha serializa el reemplazo."""
+
+async def crear_solicitud(pool: Any, sesion: SesionDashboard, email_nuevo: str) -> tuple[uuid.UUID, str]:
+    """Guarda la solicitud (reemplazando la pendiente de la cuenta) y devuelve su id y el token, que solo existe acá.
+
+    Dos pedidos simultáneos de la misma cuenta, desde el negocio que sea, hacen fila: el candado que toma la función de
+    descarte dura hasta el COMMIT."""
     token = generar_token()
     try:
         async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
+            await conn.execute(SQL_DESCARTAR_DE_LA_CUENTA)
             persona = await conn.fetchrow(SQL_PERSONA, sesion.tenant_id, sesion.user_id)
             if persona is None:
                 raise PersonaInexistente
-            await conn.execute(SQL_DESCARTAR_PENDIENTES, sesion.tenant_id, persona["id"])
             solicitud_id = await conn.fetchval(
                 SQL_CREAR, sesion.tenant_id, persona["id"], email_nuevo, hash_del_token(token), VIGENCIA_HORAS
             )
@@ -161,30 +173,35 @@ async def descartar_solicitud(pool: Any, sesion: SesionDashboard, solicitud_id: 
 
 
 async def leer_solicitud(pool: Any, sesion: SesionDashboard, token: str) -> SolicitudEmail:
-    """La solicitud de `token` si es de esta persona y sigue vigente; si no, el rechazo que corresponde.
+    """La solicitud de `token` si es de esta cuenta y sigue vigente; si no, el rechazo que corresponde.
 
-    El negocio de la sesión acota la búsqueda (la base lo exige): un token de otro negocio no existe para esta sesión.
+    Se busca solo en los negocios de la cuenta (la base lo exige): un token de otro negocio no existe para esta sesión.
     """
     if _TOKEN.fullmatch(token) is None:
         raise SolicitudInvalida
-    async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
-        fila = await conn.fetchrow(SQL_BUSCAR, sesion.tenant_id, hash_del_token(token))
+    fila, negocio = None, sesion.tenant_id
+    async with actor_tx(pool, sesion.user_id) as conn:
+        for negocio in await _negocios_de_la_cuenta(conn, sesion):
+            await fijar_tenant(conn, negocio, sesion.user_id)
+            fila = await conn.fetchrow(SQL_BUSCAR, negocio, hash_del_token(token))
+            if fila is not None:
+                break
     if fila is None or fila["auth_user_id"] != sesion.user_id:
         raise SolicitudInvalida
     if fila["usada"]:
         raise SolicitudUsada
     if fila["vencida"]:
         raise SolicitudVencida
-    return SolicitudEmail(fila["id"], fila["email_nuevo"])
+    return SolicitudEmail(fila["id"], fila["email_nuevo"], negocio)
 
 
-async def marcar_usada(pool: Any, sesion: SesionDashboard, solicitud_id: uuid.UUID) -> None:
+async def marcar_usada(pool: Any, sesion: SesionDashboard, solicitud: SolicitudEmail) -> None:
     """Marca la solicitud como usada, una sola vez: de dos confirmaciones simultáneas solo una lo consigue.
 
     `SolicitudUsada` si otra se adelantó, `SolicitudVencida` si venció en el medio."""
     try:
-        async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
-            marcada = await conn.fetchval(SQL_USAR, sesion.tenant_id, solicitud_id)
+        async with tenant_tx(pool, solicitud.tenant_id, sesion.user_id) as conn:
+            marcada = await conn.fetchval(SQL_USAR, solicitud.tenant_id, solicitud.id)
     except CheckViolationError as e:
         if "solicitud_cambio_email_vencida" in str(e):
             raise SolicitudVencida from None

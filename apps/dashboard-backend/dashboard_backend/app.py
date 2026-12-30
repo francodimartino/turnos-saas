@@ -104,9 +104,15 @@ RUTAS_PUBLICAS = frozenset(
     }
 )
 # Se autentican por su cuenta con otra credencial (el refresh token; el access token de quien todavía no tiene el
-# segundo factor): la prueba de rutas exige que un anónimo igual reciba 401.
+# segundo factor; el de una cuenta sin negocio): la prueba de rutas exige que un anónimo igual reciba 401.
 RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
-    {("POST", "/auth/refrescar"), ("POST", "/auth/mfa/enrolar"), ("POST", "/auth/mfa/verificar")}
+    {
+        ("POST", "/auth/refrescar"),
+        ("POST", "/auth/mfa/enrolar"),
+        ("POST", "/auth/mfa/verificar"),
+        # La cuenta que acepta su primera invitación todavía no tiene negocio.
+        ("POST", "/auth/invitaciones/{tenant_user_id}/aceptar"),
+    }
 )
 TIMEOUT_AVISOS_SEG = 15.0
 TIMEOUT_HEALTH_SEG = 3.0
@@ -386,7 +392,7 @@ def crear_app(
         allow_origins=[config.dashboard_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "Idempotency-Key"],
+        allow_headers=["Content-Type", "Idempotency-Key", "X-Negocio-Id"],
     )
     # Más externo que CORS y que todo lo demás, salvo headers de seguridad y logs: el 403 también lleva los headers.
     app.add_middleware(MiddlewareOrigenVerificado, config=config.origen, config_ip=config.config_ip)

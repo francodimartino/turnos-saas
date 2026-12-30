@@ -1,0 +1,78 @@
+/* Páginas propias de Agendemos, sobre el papel. La cabecera y el pie no llevan barra. */
+
+.sitio {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.sitio .cabecera,
+.sitio .pie {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: var(--ui-e3) var(--ui-e4);
+  background: transparent;
+  border: 0;
+}
+
+.sitio .pie {
+  border-top: 1.5px solid var(--ui-linea);
+  margin-top: auto;
+}
+
+.sitio .marca,
+.sitio .pie a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+}
+
+.sitio main {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 68rem;
+  padding: var(--ui-e3) var(--ui-e4) var(--ui-e7);
+}
+
+.sitio h1 {
+  margin: 0;
+  font-size: clamp(2rem, 1.35rem + 2.8vw, 3.5rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.sitio h2 {
+  margin: 0 0 var(--ui-e4);
+  font-size: 1.375rem;
+}
+
+/* Aviso (página inexistente o lo que no se puede mostrar). */
+.sitio-aviso {
+  max-width: 36rem;
+  margin: var(--ui-e7) auto 0;
+  padding: var(--ui-e7) var(--ui-e6);
+  border: 2px dashed var(--ui-linea-fuerte);
+  border-radius: 1.5rem;
+  background: var(--ui-superficie);
+}
+
+.sitio .sitio-aviso h1 {
+  font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.5rem);
+}
+
+.sitio-aviso p:not(.acciones) {
+  color: var(--ui-tinta-2);
+}
+
+.sitio-aviso .acciones {
+  margin-bottom: 0;
+}
+
+.sitio-aviso a.ui-boton {
+  text-decoration: none;
+}

@@ -40,7 +40,7 @@ def _claims(**extra):
         "role": "authenticated",
         "exp": int(time.time()) + 300,
         "aal": "aal1",
-        "tenant_id": str(uuid.uuid4()),
+        "tiene_negocio": True,
         "is_owner": False,
         "is_platform_admin": False,
     }
@@ -67,7 +67,7 @@ def test_token_valido_es256_extrae_claims(verificador_ec, clave_ec):
     claims = _claims(is_owner=True, aal="aal2")
     ident = verificador_ec.verificar(jwt.encode(claims, clave_ec, algorithm="ES256"))
     assert str(ident.user_id) == claims["sub"]
-    assert str(ident.tenant_id) == claims["tenant_id"]
+    assert ident.tiene_negocio is True
     assert ident.is_owner is True
     assert ident.is_platform_admin is False
     assert ident.aal == "aal2"
@@ -94,7 +94,7 @@ def test_is_owner_true_no_activa_is_platform_admin(verificador_ec, clave_ec):
 def test_token_valido_rs256(clave_rsa):
     v = VerificadorJWT(algoritmos=["RS256"], audiencia=AUD, proveedor_clave=_ClaveJWKS(clave_rsa.public_key()))
     ident = v.verificar(jwt.encode(_claims(), clave_rsa, algorithm="RS256"))
-    assert ident.tenant_id is not None
+    assert ident.tiene_negocio is True
 
 
 def test_token_valido_hs256_con_secreto():
@@ -103,19 +103,18 @@ def test_token_valido_hs256_con_secreto():
     assert ident.aal == "aal1"
 
 
-def test_tenant_id_null_se_extrae_como_none(verificador_ec, clave_ec):
-    # El Auth Hook emite tenant_id null para Franco o staff desactivado: la identidad existe y la
-    # decisión de 401 para dashboard-backend es de la capa de sesión.
-    token = jwt.encode(_claims(tenant_id=None), clave_ec, algorithm="ES256")
-    assert verificador_ec.verificar(token).tenant_id is None
+def test_sin_claim_de_negocio_la_identidad_no_tiene_negocio(verificador_ec, clave_ec):
+    # Franco o staff desactivado: la identidad existe y la sesión de dashboard la rechaza.
+    token = jwt.encode(_claims(tiene_negocio=False), clave_ec, algorithm="ES256")
+    assert verificador_ec.verificar(token).tiene_negocio is False
 
 
 def test_claims_ausentes_toman_valores_seguros(verificador_ec, clave_ec):
     token = jwt.encode(
-        _claims(tenant_id=..., is_owner=..., is_platform_admin=..., aal=...), clave_ec, algorithm="ES256"
+        _claims(tiene_negocio=..., is_owner=..., is_platform_admin=..., aal=...), clave_ec, algorithm="ES256"
     )
     ident = verificador_ec.verificar(token)
-    assert (ident.tenant_id, ident.is_owner, ident.is_platform_admin, ident.aal) == (None, False, False, None)
+    assert (ident.tiene_negocio, ident.is_owner, ident.is_platform_admin, ident.aal) == (False, False, False, None)
 
 
 def test_claims_booleanos_no_booleanos_no_otorgan_privilegio(verificador_ec, clave_ec):
@@ -183,9 +182,9 @@ def test_sub_que_no_es_uuid_es_401(verificador_ec, clave_ec):
         verificador_ec.verificar(jwt.encode(_claims(sub="no-es-uuid"), clave_ec, algorithm="ES256"))
 
 
-def test_tenant_id_que_no_es_uuid_es_401(verificador_ec, clave_ec):
-    with pytest.raises(NoAutenticado):
-        verificador_ec.verificar(jwt.encode(_claims(tenant_id="xyz"), clave_ec, algorithm="ES256"))
+def test_un_claim_tenant_id_viejo_se_ignora(verificador_ec, clave_ec):
+    token = jwt.encode(_claims(tenant_id="xyz"), clave_ec, algorithm="ES256")
+    assert verificador_ec.verificar(token).tiene_negocio is True
 
 
 def test_emisor_configurado_se_exige(clave_ec):

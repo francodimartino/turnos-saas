@@ -15,7 +15,7 @@ from platform_tenancy import crear_pool
 from platform_auth import (
     ErrorInvitacion,
     NoEsOwner,
-    StaffYaExiste,
+    StaffYaEnEsteNegocio,
     VerificadorJWT,
     dependencia_dashboard,
     invitar_staff,
@@ -65,7 +65,7 @@ def _token(user_id, tenant_id, *, is_owner=False, aal="aal2"):
             "role": "authenticated",
             "exp": int(time.time()) + 600,
             "aal": aal,
-            "tenant_id": str(tenant_id),
+            "tiene_negocio": True,
             "is_owner": is_owner,
             "is_platform_admin": False,
         },
@@ -103,7 +103,8 @@ async def escenario(db_superuser):
     ids = {}
     for nombre, u, es_owner in (("owner", owner, True), ("gerente", gerente, False), ("mozo", mozo, False)):
         ids[nombre] = await db_superuser.fetchval(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, $3, now()) returning id",
             tenant,
             u,
             es_owner,
@@ -227,12 +228,15 @@ class _ClienteAuth:
         self.fallos = 0
         self.cuentas: dict[str, uuid.UUID] = {}
         self.llamadas = 0
+        self.confirmadas: set[str] = set()
 
     async def invitar_por_email(self, email, nombre=None):
         self.llamadas += 1
         if self.fallos:
             self.fallos -= 1
             raise ErrorInvitacion("la API falló", reintentable=True)
+        if email in self.confirmadas:
+            raise ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
         if email not in self.cuentas:
             nuevo = uuid.uuid4()
             await self.conn.execute(
@@ -269,9 +273,13 @@ async def test_owner_invita_staff_con_permisos_y_queda_auditado(escenario, pool,
     )
     assert r.creado is True
     fila = await db_superuser.fetchrow(
-        "select tenant_id, auth_user_id, is_owner, is_active from public.tenant_users where id = $1",
+        "select tenant_id, auth_user_id, is_owner, is_active, aceptada_at from public.tenant_users where id = $1",
         r.tenant_user_id,
     )
+    assert fila["aceptada_at"] is None  # hasta que confirme el email
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", fila["auth_user_id"])
+    aceptada = "select aceptada_at is not null from public.tenant_users where id = $1"
+    assert await db_superuser.fetchval(aceptada, r.tenant_user_id) is True
     assert fila["tenant_id"] == escenario["tenant"]
     assert fila["auth_user_id"] == cliente.cuentas[email]
     assert fila["is_owner"] is False and fila["is_active"] is True
@@ -328,7 +336,9 @@ async def test_si_la_api_falla_no_queda_tenant_user_y_el_reintento_no_duplica(es
     assert permisos == 1
 
 
-async def test_invitar_a_alguien_que_ya_es_staff_de_otro_tenant_no_lo_roba(escenario, pool, db_superuser):
+async def test_invitar_a_alguien_que_ya_es_staff_de_otro_tenant_crea_una_pertenencia_pendiente(
+    escenario, pool, db_superuser
+):
     otro_tenant = uuid.uuid4()
     await db_superuser.execute(
         "insert into public.tenants (id, name, slug) values ($1, 'B', $2)",
@@ -341,22 +351,25 @@ async def test_invitar_a_alguien_que_ya_es_staff_de_otro_tenant_no_lo_roba(escen
     await db_superuser.execute("insert into auth.users (id, email) values ($1, $2)", cuenta, email)
     escenario["extra"].append(cuenta)
     cliente.cuentas[email] = cuenta
+    cliente.confirmadas.add(email)
     await db_superuser.execute(
         "insert into public.tenant_users (tenant_id, auth_user_id) values ($1, $2)", otro_tenant, cuenta
     )
     try:
-        with pytest.raises(StaffYaExiste):
-            await invitar_staff(
-                email,
-                [],
-                nombre=NOMBRE,
-                sesion=_sesion_de(escenario, "owner", is_owner=True),
-                pool=pool,
-                cliente=cliente,
-            )
-        assert (
-            await db_superuser.fetchval("select count(*) from public.tenant_users where auth_user_id = $1", cuenta) == 1
+        invitar = {"nombre": NOMBRE, "sesion": _sesion_de(escenario, "owner", is_owner=True)}
+        r = await invitar_staff(email, [], pool=pool, cliente=cliente, **invitar)
+        assert (r.creado, r.avisar_por_email, r.auth_user_id) == (True, True, cuenta)
+        fila = await db_superuser.fetchrow(
+            "select display_name, aceptada_at from public.tenant_users where id = $1", r.tenant_user_id
         )
+        assert (fila["display_name"], fila["aceptada_at"]) == (NOMBRE, None)
+        assert (
+            await db_superuser.fetchval("select count(*) from public.tenant_users where auth_user_id = $1", cuenta) == 2
+        )
+        # Aceptada, volver a sumarla a ESTE negocio es 409.
+        await db_superuser.execute("update public.tenant_users set aceptada_at = now() where id = $1", r.tenant_user_id)
+        with pytest.raises(StaffYaEnEsteNegocio):
+            await invitar_staff(email, [], pool=pool, cliente=cliente, **invitar)
     finally:
         await _borrar(db_superuser, "delete from public.tenant_users where tenant_id = $1", otro_tenant)
         await _borrar(db_superuser, "delete from public.tenants where id = $1", otro_tenant)

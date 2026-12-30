@@ -1,16 +1,18 @@
 """Tests unitarios de platform_admin: conexión y cliente de Auth Admin falsos, sin base ni red."""
 
+import re
 import uuid
 from contextlib import asynccontextmanager
 
 import pytest
+from platform_auth import sesion_dashboard_en_vivo
+from platform_auth.identidad import IdentidadDashboard
 from platform_tenancy.testing import TransaccionPorExecute
 
 from platform_admin import (
     DatosTenantInvalidos,
     ErrorInvitacion,
     InvitacionNoPendiente,
-    OwnerNoDisponible,
     PurgaEnCurso,
     SlugEnUso,
     TenantNoEncontrado,
@@ -149,6 +151,49 @@ async def test_create_tenant_invite_falla_deja_tenant_y_owner_y_devuelve_invite_
     assert [a[0] for a in conn.auditorias()] == ["tenant_create", "tenant_invite_failed"]
 
 
+async def _entra_al_panel_con_lo_que_dejo_la_vinculacion(conn):
+    """Lee las columnas que escribió la vinculación del owner y pasa con ellas la validación en vivo del panel."""
+    ((sql, args),) = [c for c in conn.comandos if c[0].startswith("update public.tenant_users set auth_user_id")]
+    # `columna = valor`; el valor puede ser una llamada con comas (`coalesce(...)`)
+    asignaciones = dict(
+        re.findall(r"(\w+) = ((?:\([^)]*\)|[^,(]|\w+\([^)]*\))+)", sql.split(" set ")[1].split(" where ")[0])
+    )
+    assert args[:2] == (OWNER, USUARIO_AUTH)
+    assert asignaciones.get("aceptada_at") == "now()"
+
+    class _ConnViva:
+        async def fetchrow(self, sql, negocio, user_id):
+            assert (negocio, user_id) == (TENANT, USUARIO_AUTH)
+            return {"status": "active", "is_owner": True, "is_active": True, "aceptada": "aceptada_at" in asignaciones}
+
+    identidad = IdentidadDashboard(
+        user_id=USUARIO_AUTH,
+        is_owner=True,
+        is_platform_admin=False,
+        aal="aal2",
+        has_mfa=True,
+        tiene_negocio=True,
+        negocio_pedido=TENANT,
+    )
+    sesion = await sesion_dashboard_en_vivo(_ConnViva(), identidad)
+    assert sesion.tenant_id == TENANT and sesion.is_owner is True
+
+
+async def test_create_tenant_deja_la_pertenencia_del_owner_aceptada():
+    conn = _conn_creacion()
+    await create_tenant(PoolFalso(conn), ClienteAuthFalso(), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+    await _entra_al_panel_con_lo_que_dejo_la_vinculacion(conn)
+
+
+async def test_reenviar_la_invitacion_deja_la_pertenencia_del_owner_aceptada():
+    pendiente = {"id": OWNER, "auth_user_id": None, "pending_invite_email": EMAIL, "pending_invite_name": NOMBRE}
+    lectura = ConexionFalsa(respuestas={"select id, auth_user_id": pendiente})
+    vinculacion = ConexionFalsa()
+    out = await reenviar_invitacion(PoolFalso(lectura, vinculacion), ClienteAuthFalso(), TENANT, actor_id=ACTOR)
+    assert out.estado == "ok"
+    await _entra_al_panel_con_lo_que_dejo_la_vinculacion(vinculacion)
+
+
 def _guardados(conn):
     return [c for c in conn.comandos if "pending_invite_email" in c[0] and "update" in c[0]]
 
@@ -156,7 +201,8 @@ def _guardados(conn):
 async def test_create_tenant_ok_no_guarda_el_email_ni_lo_manda_a_la_base():
     conn = _conn_creacion()
     await create_tenant(PoolFalso(conn), ClienteAuthFalso(), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
-    comandos_sin_consulta = [c for c in conn.comandos if "pending_invite_email" not in c[0]]
+    # solo la consulta de la cuenta lo lleva
+    comandos_sin_consulta = [c for c in conn.comandos if "buscar_cuenta_por_email" not in c[0]]
     assert EMAIL not in repr(comandos_sin_consulta)
 
 
@@ -170,37 +216,84 @@ async def test_create_tenant_invite_falla_guarda_el_email_pendiente_pero_no_lo_a
     assert conn.sqls()[-1] == "COMMIT"
 
 
-async def test_create_tenant_con_invitacion_pendiente_en_otro_tenant_es_owner_no_disponible_y_no_crea_nada():
-    conn = _conn_creacion(respuestas_extra={"pending_invite_email) = lower": True})
+# --- owner con una cuenta que ya existe ------------------------------------------------------------------
+
+CUENTA_PREVIA = uuid.UUID("66666666-6666-6666-6666-666666666666")
+
+
+def _vinculos(conn):
+    return [c for c in conn.comandos if "update public.tenant_users set auth_user_id" in c[0]]
+
+
+async def test_create_tenant_con_email_que_ya_tiene_cuenta_la_vincula_sin_invitar():
+    conn = _conn_creacion(respuestas_extra={"buscar_cuenta_por_email": CUENTA_PREVIA})
     cliente = ClienteAuthFalso()
-    with pytest.raises(OwnerNoDisponible) as e:
-        await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
-    assert conn.sqls()[-1] == "ROLLBACK"
-    assert not any("insert into" in s for s in conn.sqls())
+
+    res = await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+
+    assert res.estado == "ok" and res.avisar_a == EMAIL
+    assert EMAIL not in repr(res)
     assert cliente.invitados == []
-    assert EMAIL not in str(e.value)
+    ((sql, args),) = _vinculos(conn)
+    assert "aceptada_at = now()" in sql and "display_name" in sql
+    assert args == (OWNER, CUENTA_PREVIA, NOMBRE)
+    assert conn.sqls()[-1] == "COMMIT"
+    # la misma auditoría que una cuenta nueva: nada en el negocio delata que la cuenta ya existía
+    assert [a[0] for a in conn.auditorias()] == ["tenant_create", "tenant_invite_sent"]
+    assert EMAIL not in repr(conn.auditorias())
 
 
-async def test_create_tenant_con_cuenta_ya_vinculada_en_otro_tenant_revierte_todo_con_owner_no_disponible():
-    conn = _conn_creacion(respuestas_extra={"cuenta_tiene_otro_negocio": True})
+async def test_vincular_toma_el_lock_de_la_cuenta_antes_de_escribir():
+    conn = _conn_creacion(respuestas_extra={"buscar_cuenta_por_email": CUENTA_PREVIA})
+    await create_tenant(PoolFalso(conn), ClienteAuthFalso(), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+    s = conn.sqls()
+    lock = next(i for i, x in enumerate(s) if "pg_advisory_xact_lock" in x and "cuenta_staff:" in x)
+    assert lock < s.index(_vinculos(conn)[0][0])
+
+
+async def test_create_tenant_con_cuenta_nueva_invita_y_escribe_aceptada_at_sin_nada_que_avisar():
+    conn = _conn_creacion()
     cliente = ClienteAuthFalso()
-    with pytest.raises(OwnerNoDisponible):
-        await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
-    assert conn.sqls()[-1] == "ROLLBACK" and "COMMIT" not in conn.sqls()
-    # el rechazo (transitorio) es una consulta explícita ANTES de vincular: no se llega a escribir la cuenta
-    assert not any("update public.tenant_users set auth_user_id" in s for s in conn.sqls())
-    assert "tenant_invite_sent" not in [a[0] for a in conn.auditorias()]
+    res = await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+    assert cliente.invitados == [EMAIL] and res.avisar_a is None
+    ((sql, args),) = _vinculos(conn)
+    assert "aceptada_at = now()" in sql and args == (OWNER, USUARIO_AUTH, NOMBRE)
 
 
-async def test_ambos_casos_de_owner_no_disponible_dan_el_mismo_error():
-    pendiente = _conn_creacion(respuestas_extra={"pending_invite_email) = lower": True})
-    vinculada = _conn_creacion(respuestas_extra={"cuenta_tiene_otro_negocio": True})
-    errores = []
-    for conn in (pendiente, vinculada):
-        with pytest.raises(OwnerNoDisponible) as e:
-            await create_tenant(PoolFalso(conn), ClienteAuthFalso(), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
-        errores.append((type(e.value), str(e.value)))
-    assert errores[0] == errores[1]
+async def test_create_tenant_no_consulta_invitaciones_ni_cuentas_de_otros_negocios():
+    conn = _conn_creacion(respuestas_extra={"pending_invite_email) = lower": True, "cuenta_tiene_otro_negocio": True})
+    res = await create_tenant(PoolFalso(conn), ClienteAuthFalso(), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+    assert res.estado == "ok"
+
+
+def test_owner_no_disponible_ya_no_existe():
+    import platform_admin
+
+    assert not hasattr(platform_admin, "OwnerNoDisponible")
+    assert not hasattr(platform_admin.errores, "OwnerNoDisponible")
+
+
+async def test_reenviar_invitacion_con_email_que_ya_tiene_cuenta_la_vincula_sin_invitar():
+    conn = ConexionFalsa(respuestas={"buscar_cuenta_por_email": CUENTA_PREVIA, **_owner(nombre=NOMBRE)})
+    cliente = ClienteAuthFalso()
+    res = await reenviar_invitacion(PoolFalso(conn), cliente, TENANT, actor_id=ACTOR)
+    assert res.estado == "ok" and res.avisar_a == EMAIL and cliente.invitados == []
+    ((sql, args),) = _vinculos(conn)
+    assert "aceptada_at = now()" in sql and args == (OWNER, CUENTA_PREVIA, NOMBRE)
+    assert [a[0] for a in conn.auditorias()] == ["tenant_invite_sent"]
+
+
+async def test_reenviar_a_quien_ya_esta_en_el_equipo_de_este_negocio_es_error_de_dominio():
+    class Unica(Exception):
+        sqlstate = "23505"
+
+    conn = ConexionFalsa(
+        respuestas={"buscar_cuenta_por_email": CUENTA_PREVIA, **_owner()},
+        falla_en=("update public.tenant_users set auth_user_id", Unica("duplicate key")),
+    )
+    with pytest.raises(InvitacionNoPendiente):
+        await reenviar_invitacion(PoolFalso(conn), ClienteAuthFalso(), TENANT, actor_id=ACTOR)
+    assert conn.sqls()[-1] == "ROLLBACK"
 
 
 async def test_create_tenant_otro_error_de_base_al_vincular_no_se_disfraza():
@@ -471,7 +564,7 @@ async def test_create_tenant_envia_el_nombre_limpio_al_cliente_y_no_lo_guarda_ni
     cliente = ClienteAuthFalso()
     await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre="  Lucía   Gómez ", actor_id=ACTOR)
     assert cliente.nombres == [NOMBRE]
-    assert "Lucía" not in repr(conn.comandos)  # invite ok: el nombre no se guarda
+    assert _vinculos(conn)[0][1][2] == NOMBRE  # queda como nombre de la persona en ese negocio
     assert "Lucía" not in repr(conn.auditorias())
 
 

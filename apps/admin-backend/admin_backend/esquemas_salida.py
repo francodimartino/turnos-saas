@@ -26,6 +26,8 @@ class InvitacionOut(BaseModel):
 
     tenant_id: str
     estado_invitacion: str
+    # El email ya tenía cuenta: se le sumó el negocio y se le avisó por email, sin invitación nueva.
+    cuenta_existente: bool = False
 
 
 class CambioSlugOut(BaseModel):
@@ -37,12 +39,16 @@ class CambioSlugOut(BaseModel):
 
 
 class ResetTotpOut(BaseModel):
-    """Reset del TOTP del owner: negocio, usuario, factores borrados y sesiones cerradas (0 si ya no tenía)."""
+    """Reset del TOTP del owner: negocio, usuario, factores borrados y sesiones cerradas (0 si ya no tenía).
+
+    `otros_negocios`: cuántos negocios más tiene la cuenta, a los que el reset también alcanza (solo la cantidad).
+    """
 
     tenant_id: str
     usuario_id: str
     factores_eliminados: int
     sesiones_cerradas: int
+    otros_negocios: int
 
 
 class OwnerOut(BaseModel):

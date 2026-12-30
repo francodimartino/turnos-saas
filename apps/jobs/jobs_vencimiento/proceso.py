@@ -3,7 +3,8 @@ datos efímeros de la web (ARCHITECTURE.md §5.4.1, §3.2, §6.1, §6.4).
 
 `scheduler_job` no tiene grants sobre ninguna tabla: todo pasa por funciones SECURITY DEFINER
 (`tenants_con_vencimientos`, `expire_pending_bookings`, `revert_expired_booking_changes`, `prune_bot_sessions`,
-`prune_notification_outbox`, `podar_datos_web_vencidos`). Este módulo no ejecuta SQL propio sobre tablas.
+`prune_notification_outbox`, `podar_datos_web_vencidos`, `podar_lista_espera_vencida`). Este módulo no ejecuta SQL
+propio sobre tablas.
 
 El job vence y encola; no envía nada. Un negocio por vez: primero lista los negocios con algo para vencer
 (`tenants_con_vencimientos`) y, por cada uno y en su propia transacción, 1) vence sus turnos `pending` cuyo
@@ -17,9 +18,11 @@ Después, para toda la base, poda las sesiones del bot, las filas ya cerradas de
 web de todos los negocios, tengan tráfico o no
 (`podar_datos_web_vencidos`: códigos, registro de reservas por IP y fallos de código a la hora; claves de
 reserva a las 24 horas; solicitudes de cambio de email del panel vencidas hace más de 24 horas; sesiones de la web 24
-horas después de dejar de valer, sin informar cuántas), cada una en su propia transacción. Quien reclama las filas y las
-envía por todos los canales verificados es el servicio enviador: el job no reclama el outbox, no habla con Telegram ni
-con email y no lee credenciales ni datos de clientes (las funciones solo le devuelven ids de turno y de fila).
+horas después de dejar de valer, sin informar cuántas) y la lista de espera con sus avisos de hueco
+(`podar_lista_espera_vencida`: 30 días después de la fecha pedida u ofrecida), cada una en su propia transacción. Quien
+reclama las filas y las envía por todos los canales verificados es el servicio enviador: el job no reclama el outbox, no
+habla con Telegram ni con email y no lee credenciales ni datos de clientes (las funciones solo le devuelven ids de turno
+y de fila).
 
 Cada paso de cada negocio se aísla: si uno falla se reporta y se loguea con su `tenant_id` (solo el tipo del error, sin
 datos personales) y los demás negocios y pasos siguen, y el job termina con código 1 para que Render envíe el email de
@@ -59,6 +62,8 @@ _DURACION_MAXIMA_MINUTOS = 12
 
 # Poda global de los datos efímeros de la web: sin parámetros, devuelve cuántas filas borró de cada tabla.
 SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves, cambios_email from public.podar_datos_web_vencidos()"
+# Poda de la lista de espera y de los avisos de hueco, 30 días después de la fecha pedida u ofrecida.
+SQL_PODA_ESPERA = "select pedidos, avisos from public.podar_lista_espera_vencida()"
 
 Reportar = Callable[..., None]
 
@@ -78,6 +83,8 @@ class Resultado:
     web_fallos_borrados: int = 0  # intentos fallidos de código ya fuera de su ventana
     web_claves_borradas: int = 0  # claves de idempotencia de reservas de más de 24 horas
     web_cambios_email_borrados: int = 0  # solicitudes de cambio de email del panel vencidas hace más de 24 horas
+    espera_pedidos_borrados: int = 0  # pedidos de lista de espera de más de 30 días
+    espera_avisos_borrados: int = 0  # avisos de hueco de más de 30 días
     fallos: int = 0
     omitida: bool = False  # otra instancia ya corría: esta salió sin hacer nada
 
@@ -191,6 +198,14 @@ async def ejecutar(
             r.web_cambios_email_borrados = int(borrados["cambios_email"] or 0)
     except Exception as error:  # noqa: BLE001 - la poda de la web es independiente: lo anterior ya quedó hecho
         _fallo(r, reportar, "no se pudo podar los datos efímeros de la web", error)
+    try:
+        async with pool.acquire() as conn:
+            borrados = await conn.fetchrow(SQL_PODA_ESPERA)
+        if borrados:
+            r.espera_pedidos_borrados = int(borrados["pedidos"] or 0)
+            r.espera_avisos_borrados = int(borrados["avisos"] or 0)
+    except Exception as error:  # noqa: BLE001
+        _fallo(r, reportar, "no se pudo podar la lista de espera", error)
     log.info(
         "vencimiento_terminado",
         extra={
@@ -208,6 +223,8 @@ async def ejecutar(
             "web_fallos_borrados": r.web_fallos_borrados,
             "web_claves_borradas": r.web_claves_borradas,
             "web_cambios_email_borrados": r.web_cambios_email_borrados,
+            "espera_pedidos_borrados": r.espera_pedidos_borrados,
+            "espera_avisos_borrados": r.espera_avisos_borrados,
         },
     )
     return r

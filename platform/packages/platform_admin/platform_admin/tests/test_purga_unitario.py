@@ -53,6 +53,7 @@ class BaseSimulada(TransaccionPorExecute):
         self.podados = 7
         self.mark_no_avanza = False
         self.platform_admins: set = set()  # cuentas que figuran en platform_admins
+        self.en_otro_negocio: set = set()  # cuentas con una pertenencia en otro negocio no purged
 
     def _fallar(self, clave):
         pendientes = self.inyectar.get(clave)
@@ -98,9 +99,9 @@ class BaseSimulada(TransaccionPorExecute):
             self.llamadas.append("unlink_platform_admin_accounts")
             self._fallar("unlink_platform_admin_accounts")
             datos = self.tenants[args[0]]
-            admins = sorted(datos["cuentas"] & self.platform_admins)
-            datos["cuentas"] -= set(admins)  # desvincula (auth_user_id a null)
-            return [{"auth_user_id": c} for c in admins]
+            compartidas = sorted(datos["cuentas"] & (self.platform_admins | self.en_otro_negocio))
+            datos["cuentas"] -= set(compartidas)  # desvincula (auth_user_id a null)
+            return [{"auth_user_id": c} for c in compartidas]
         raise AssertionError(f"SQL inesperado: {sql}")
 
     async def fetchval(self, sql, *args):
@@ -156,6 +157,7 @@ class AuthFalso:
         self.ya_inexistentes: set[uuid.UUID] = set()
 
     async def eliminar_usuario(self, auth_user_id):
+        self.base.llamadas.append("eliminar_usuario")
         self.pedidos.append(auth_user_id)
         if self.inyectar:
             raise self.inyectar.pop(0)
@@ -707,3 +709,78 @@ async def test_si_todas_las_cuentas_son_de_platform_admins_no_se_llama_a_auth(e)
 async def test_sin_platform_admins_se_eliminan_todas_las_cuentas(e):
     await e.correr()
     assert sorted(e.auth.pedidos) == [_cuenta(1), _cuenta(2)]
+
+
+# ---------------------------------------------------------------------------
+# Cuentas compartidas con otro negocio
+# ---------------------------------------------------------------------------
+
+
+def _paso_cuentas(e):
+    return next(c for _, c in e.log.eventos if c.get("step") == "delete_auth_accounts")
+
+
+async def test_una_cuenta_que_esta_en_otro_negocio_no_se_elimina_y_se_cuenta_como_omitida(e):
+    e.base.en_otro_negocio = {_cuenta(1)}
+    resultado = await e.correr()
+    assert resultado.ok and e.base.tenants[T1]["status"] == "purged"
+    assert e.auth.pedidos == [_cuenta(2)]
+    paso = _paso_cuentas(e)
+    assert (paso["count"], paso["omitidos"], paso["omitidos_al_borrar"]) == (1, 1, 0)
+
+
+async def test_antes_de_cada_borrado_se_vuelven_a_desvincular_las_compartidas(e):
+    await e.correr()
+    ordenadas = [x for x in e.base.llamadas if x in {"unlink_platform_admin_accounts", "eliminar_usuario"}]
+    assert (
+        ordenadas
+        == ["unlink_platform_admin_accounts"]
+        + [
+            "unlink_platform_admin_accounts",
+            "eliminar_usuario",
+        ]
+        * 2
+    )
+
+
+async def test_una_pertenencia_creada_entre_la_lectura_y_el_borrado_salva_la_cuenta_y_queda_registrada(e, caplog):
+    borrar = e.auth.eliminar_usuario
+
+    async def borrar_y_sumar_pertenencia(cuenta):
+        e.base.en_otro_negocio.add(_cuenta(2))  # la invitación llega mientras se borra la primera cuenta
+        return await borrar(cuenta)
+
+    e.auth.eliminar_usuario = borrar_y_sumar_pertenencia
+
+    resultado = await e.correr()
+
+    assert resultado.ok and e.base.tenants[T1]["status"] == "purged"
+    assert e.auth.pedidos == [_cuenta(1)]
+    paso = _paso_cuentas(e)
+    assert (paso["count"], paso["omitidos"], paso["omitidos_al_borrar"]) == (1, 1, 1)
+    audit = next(m for _, m in _audit(e.base) if m["step"] == "delete_auth_accounts")
+    assert audit["omitidos_al_borrar"] == 1
+    avisos = [r for r in caplog.records if r.name == "platform_admin.purga" and r.levelno == logging.WARNING]
+    assert len(avisos) == 1 and avisos[0].tenant_id == str(T1)
+    assert str(_cuenta(2)) not in repr(e.log.eventos) + repr(e.base.auditorias) + caplog.text
+
+
+async def test_si_no_se_puede_reconsultar_antes_de_borrar_no_se_borra_y_la_corrida_siguiente_termina(e):
+    fetch = e.base.fetch
+    consultas = 0
+
+    async def fetch_que_falla_al_reconsultar(sql, *args):
+        nonlocal consultas
+        if "unlink_platform_admin_accounts" in sql:
+            consultas += 1
+            if consultas > 1:  # la primera lectura responde; las reconsultas previas a cada borrado no
+                raise RuntimeError("sin base")
+        return await fetch(sql, *args)
+
+    e.base.fetch = fetch_que_falla_al_reconsultar
+    primera = await e.correr()
+    assert primera.tenants[0].paso_fallido == "delete_auth_accounts" and e.auth.pedidos == []
+
+    e.base.fetch = fetch
+    segunda = await e.correr()
+    assert segunda.ok and sorted(e.auth.pedidos) == [_cuenta(1), _cuenta(2)]

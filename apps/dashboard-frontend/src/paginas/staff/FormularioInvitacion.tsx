@@ -3,8 +3,9 @@ import type { Permiso } from "../../api/generado/permisos";
 import { invitarStaff } from "../../api/staff";
 import { ErrorApi } from "../../api/cliente";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
-import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
 import { SelectorPermisos } from "./SelectorPermisos";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -50,22 +51,25 @@ export function FormularioInvitacion({ alInvitar, alCancelar }: Props) {
   }
 
   return (
-    <form className="formulario" aria-label="Invitar a una persona" onSubmit={(e) => void enviar(e)} noValidate>
-      <Campo etiqueta="Nombre completo" error={errores.campos["nombre"]}>
-        {(a) => <input {...a} value={nombre} maxLength={120} onChange={(e) => setNombre(e.target.value)} />}
-      </Campo>
-      <Campo etiqueta="Email de la persona" error={errores.campos["email"]}>
-        {(a) => <input {...a} type="email" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} />}
-      </Campo>
+    <form className="ui-tarjeta gestion-tarjeta gestion-formulario" aria-label="Invitar a una persona" onSubmit={(e) => void enviar(e)} noValidate>
+      <Campo etiqueta="Nombre completo" error={errores.campos["nombre"]} value={nombre} maxLength={120} onChange={(e) => setNombre(e.target.value)} />
+      <Campo
+        etiqueta="Email de la persona"
+        error={errores.campos["email"]}
+        type="email"
+        value={email}
+        maxLength={254}
+        onChange={(e) => setEmail(e.target.value)}
+      />
       <SelectorPermisos legend="Permisos" seleccion={permisos} alCambiar={setPermisos} />
       {errores.general && <p role="alert">{errores.general}</p>}
-      <div className="acciones">
-        <button type="submit" disabled={enviando}>
+      <div className="gestion-botones">
+        <Boton type="submit" disabled={enviando}>
           Enviar invitación
-        </button>
-        <button type="button" onClick={alCancelar}>
+        </Boton>
+        <Boton variante="secundario" onClick={alCancelar}>
           Cancelar
-        </button>
+        </Boton>
       </div>
     </form>
   );

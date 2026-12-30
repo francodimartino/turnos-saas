@@ -7,7 +7,7 @@
 
 .pagina-negocio h1 {
   margin: 0;
-  font-size: 1.6rem;
+  font-size: 1.25rem;
   overflow-wrap: anywhere;
 }
 
@@ -22,24 +22,22 @@
 
 .encabezado-negocio {
   box-sizing: border-box;
-  padding: 1.25rem;
-  border: 2px solid var(--acento);
-  border-bottom: 0.5rem solid var(--secundario);
+  padding: 1.125rem;
   border-radius: var(--ui-radio-grande);
-  background: var(--principal);
-  color: var(--texto-principal);
+  background: var(--ui-tinte-fuerte);
+  color: var(--ui-tinta);
 }
 
 .encabezado-contenido {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.75rem;
 }
 
 .encabezado-textos {
   min-width: 0;
   display: grid;
-  gap: 0.35rem;
+  gap: 0.15rem;
 }
 
 .logo {
@@ -48,10 +46,10 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 4.5rem;
-  height: 4.5rem;
-  padding: 0.3rem;
-  border-radius: var(--ui-radio-grande);
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.2rem;
+  border-radius: 0.875rem;
   background: var(--ui-superficie);
   overflow: hidden;
 }
@@ -63,14 +61,17 @@
 }
 
 .logo-inicial {
-  font-size: 2rem;
+  background: var(--ui-boton);
+  color: var(--ui-sobre-boton);
+  font-size: 1.25rem;
   font-weight: 700;
-  color: var(--ui-tinta);
 }
 
+/* Texto de tinta plena: la tinta suave no llega a 4,5:1 sobre el tinte fuerte de todos los colores. */
 .direccion,
 .atienden {
   margin: 0;
+  color: var(--ui-tinta);
   font-size: 0.95rem;
   overflow-wrap: anywhere;
 }
@@ -101,19 +102,4 @@
 
 .esqueleto-opcion {
   height: 4.5rem;
-}
-
-@media (min-width: 40rem) {
-  .pagina-negocio h1 {
-    font-size: 2rem;
-  }
-
-  .encabezado-negocio {
-    padding: 1.75rem;
-  }
-
-  .logo {
-    width: 6rem;
-    height: 6rem;
-  }
 }

@@ -8,13 +8,19 @@ import uuid
 from contextlib import asynccontextmanager
 
 import pytest
+from platform_auth import ErrorInvitacion
 
 pytestmark = pytest.mark.integracion
 
 asyncpg = pytest.importorskip("asyncpg")
 
 from dashboard_backend.tests.soporte import ORIGEN, http, token  # noqa: E402
-from dashboard_backend.tests.soporte_staff import app_staff, auth_admin_http  # noqa: E402
+from dashboard_backend.tests.soporte_staff import (  # noqa: E402
+    AuthAdminSimulado,
+    CorreoSimulado,
+    app_staff,
+    auth_admin_http,
+)
 
 
 class _PoolDeUnaConexion:
@@ -62,7 +68,8 @@ async def escenario(db_superuser):
         )
         correos[nombre] = correo
         tu = await db_superuser.fetchval(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, $3, now()) returning id",
             tenant,
             auth_id,
             claves is None,
@@ -555,3 +562,97 @@ async def test_un_gestor_sin_owner_no_deja_ninguna_clave(dashboard, escenario, d
         await db_superuser.fetchval("select count(*) from public.claves_idempotencia_panel where clave = $1", clave)
         == 0
     )
+
+
+# --- la misma cuenta en dos negocios --------------------------------------------------------------------------
+
+
+def _como_en(escenario, quien, negocio):
+    """La cuenta `quien` pidiendo operar en `negocio` (`"a"` o `"b"`)."""
+    cookie = token(user_id=escenario["auth"][quien], tenant_id=escenario[negocio], aal="aal1")
+    return {"Cookie": f"__Host-dash_acceso={cookie}", "Origin": ORIGEN}
+
+
+async def test_invitar_desde_a_una_cuenta_de_b_queda_pendiente_hasta_que_la_acepta(dashboard, escenario, db_superuser):
+    correo = CorreoSimulado()
+    confirmada = ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
+    app = _app(dashboard, cliente_admin=AuthAdminSimulado(error=confirmada), cliente_email=correo)
+    cuerpo = {"email": escenario["correo"]["b_staff"], "nombre": "Nombre en A", "permission_keys": ["view_bookings"]}
+    r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+    assert r.status_code == 201, r.text
+    en_a = uuid.UUID(r.json()["tenant_user_id"])
+    assert [m["destino"] for m in correo.enviados] == [escenario["correo"]["b_staff"]]
+
+    lista = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+    por_id = {f["id"]: f for f in lista.json()["staff"]}
+    assert por_id[str(en_a)]["invitacion_pendiente"] is True and por_id[str(en_a)]["nombre"] == "Nombre en A"
+    for texto in (r.text, lista.text):  # nada de su otro negocio
+        assert "Persona b_staff" not in texto and str(escenario["fila"]["b_staff"]) not in texto
+        assert str(escenario["b"]) not in texto
+
+    # Sin aceptar no hay acceso ni figura entre sus negocios.
+    antes = await http(app).get("/auth/negocios", headers=_como_en(escenario, "b_staff", "b"))
+    assert [n["id"] for n in antes.json()["negocios"]] == [str(escenario["b"])]
+    entrar = f"/auth/negocios/{escenario['a']}/entrar"
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "b_staff", "b"))).status_code == 403
+
+    # Otra cuenta no puede aceptarla.
+    aceptar = f"/auth/invitaciones/{en_a}/aceptar"
+    assert (await http(app).post(aceptar, headers=_h(escenario, "lectura"))).status_code == 404
+    r = await http(app).post(aceptar, headers=_como_en(escenario, "b_staff", "b"))
+    assert r.status_code == 200 and r.json() == {"tenant_id": str(escenario["a"])}, r.text
+    assert (await http(app).post(aceptar, headers=_como_en(escenario, "b_staff", "b"))).status_code == 200
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "b_staff", "a"))).status_code == 200
+    acciones = [a[0] for a in await _auditoria(db_superuser, escenario["a"])]
+    assert acciones == ["staff_invited", "staff_invitation_accepted", "auth_negocio_seleccionado"]
+    assert await _auditoria(db_superuser, escenario["b"]) == []
+
+    # La baja en A no toca su acceso en B.
+    assert (await http(app).post(f"/staff/{en_a}/desactivar", headers=_h(escenario, "owner"))).status_code == 200
+    assert await _estado(db_superuser, escenario["fila"]["b_staff"]) == (False, True)
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "b_staff", "a"))).status_code == 403
+    entrar_b = f"/auth/negocios/{escenario['b']}/entrar"
+    assert (await http(app).post(entrar_b, headers=_como_en(escenario, "b_staff", "b"))).status_code == 200
+    r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "staff_ya_en_este_negocio"
+
+
+async def test_cuenta_nueva_y_existente_se_ven_igual_y_la_nueva_queda_activa_al_confirmar(
+    dashboard, escenario, db_superuser
+):
+    nueva = escenario["auth"]["invitado"]
+    correo_nueva = await db_superuser.fetchval("select email from auth.users where id = $1", nueva)
+    confirmada = ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
+    casos = {
+        correo_nueva: _app(dashboard, cliente_admin=auth_admin_http(nueva)),
+        escenario["correo"]["b_staff"]: _app(dashboard, cliente_admin=AuthAdminSimulado(error=confirmada)),
+    }
+    filas = {}
+    for correo, app in casos.items():
+        cuerpo = {"email": correo, "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+        r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+        assert r.status_code == 201 and r.json()["creado"] is True, r.text
+        filas[correo] = r.json()["tenant_user_id"]
+
+    app = casos[correo_nueva]
+    lista = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+    por_id = {f["id"]: f for f in lista.json()["staff"]}
+    # Solo difiere lo que identifica a cada persona.
+    propio = ("id", "email", "created_at")
+    vistas = [{k: v for k, v in por_id[f].items() if k not in propio} for f in filas.values()]
+    assert vistas[0] == vistas[1] and vistas[0]["invitacion_pendiente"] is True
+
+    fila_nueva = filas[correo_nueva]
+    ruta_owner = f"/staff/{fila_nueva}/owner"
+    r = await http(app).put(ruta_owner, json={"is_owner": True}, headers=_h(escenario, "owner"))
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "invitacion_pendiente"
+    entrar = f"/auth/negocios/{escenario['a']}/entrar"
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "invitado", "a"))).status_code == 403
+
+    # Confirmar el email (lo hace Supabase Auth al canjear el enlace) la deja activa, sin ningún otro paso.
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", nueva)
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "invitado", "a"))).status_code == 200
+    lista = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+    por_id = {f["id"]: f for f in lista.json()["staff"]}
+    assert por_id[fila_nueva]["invitacion_pendiente"] is False
+    assert por_id[filas[escenario["correo"]["b_staff"]]]["invitacion_pendiente"] is True

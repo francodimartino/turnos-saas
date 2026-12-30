@@ -23,28 +23,25 @@ Invitar (`invitar`) es la única operación que no cabe en una sola transacción
 API (red, sin límite corto de tiempo) y no debe retener una conexión del pool mientras espera. Por eso `invitar_staff`
 valida en una transacción corta, llama a la API sin conexión tomada y escribe el alta, los permisos y la auditoría en
 otra; la sesión viva se lee en una tercera, antes de empezar. Cada una es corta y ninguna sobrevive a la llamada.
-La orquestación de la invitación (owner vivo, topes, respuesta neutra, duración mínima) también vive acá: el router
-solo traduce el resultado.
+La orquestación de la invitación (owner vivo, topes, duración mínima y el aviso a quien ya tiene cuenta) también vive
+acá: el router solo traduce el resultado.
 """
 
 import asyncio
-import hashlib
 import logging
 import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import Any
 
 from asyncpg.exceptions import PostgresError
 from platform_audit import registrar
 from platform_auth import (
     ClienteAuthAdmin,
-    ErrorInvitacion,
     NoEsOwner,
+    ResultadoInvitacion,
     SesionDashboard,
-    StaffYaExiste,
     invitar_staff,
     verificar_owner_vivo,
 )
@@ -65,6 +62,7 @@ VENTANA_DIA_SEG = 86400
 
 SQL_LISTAR = """
 select u.id, u.is_owner, u.is_active, u.created_at, (u.auth_user_id = $2) as es_yo,
+  (u.aceptada_at is null) as invitacion_pendiente,
   coalesce(array(
     select p.permission_key from public.tenant_user_permissions p
     where p.tenant_user_id = u.id order by p.permission_key
@@ -76,8 +74,10 @@ order by u.created_at, u.id
 SQL_IDENTIDAD = "select tenant_user_id, email, nombre from public.get_tenant_staff_identity($1)"
 # `for update` serializa dos cambios simultáneos sobre la misma persona.
 SQL_OBJETIVO = """
-select id, is_owner, is_active from public.tenant_users where tenant_id = $1 and id = $2 for update
+select id, is_owner, is_active, (aceptada_at is null) as invitacion_pendiente
+from public.tenant_users where tenant_id = $1 and id = $2 for update
 """
+SQL_NOMBRE_NEGOCIO = "select name from public.tenants where id = $1"
 SQL_CATALOGO = "select key from public.permissions order by key"
 SQL_PERMISOS_DE = "select permission_key from public.tenant_user_permissions where tenant_user_id = $1 order by 1"
 SQL_QUITAR_PERMISOS = """
@@ -96,6 +96,7 @@ update public.tenant_users set is_active = $3 where tenant_id = $1 and id = $2 r
 """
 
 __all__ = [
+    "ErrorInvitacionPendiente",
     "ErrorPermisoDesconocido",
     "ErrorSinDestinatarioDeAvisos",
     "ErrorStaffInactivo",
@@ -123,6 +124,10 @@ class ErrorPermisoDesconocido(Exception):
 
 class ErrorStaffInactivo(Exception):
     """No se le da `is_owner` a alguien desactivado."""
+
+
+class ErrorInvitacionPendiente(Exception):
+    """La persona todavía no aceptó la invitación: no puede ser owner ni recibir avisos."""
 
 
 class ErrorUltimoOwner(Exception):
@@ -161,6 +166,7 @@ def _item(fila: Any, identidad: Any = None) -> dict[str, Any]:
         "is_owner": fila["is_owner"],
         "is_active": fila["is_active"],
         "es_yo": fila["es_yo"],
+        "invitacion_pendiente": fila["invitacion_pendiente"],
         "created_at": fila["created_at"].isoformat(),
         "permission_keys": list(fila["permission_keys"]),
     }
@@ -209,83 +215,33 @@ class LimitesInvitacion:
                 raise ErrorTopeInvitaciones(resultado.espera_seg)
 
 
-async def es_miembro_del_equipo(pool: Any, sesion: SesionDashboard, email: Any) -> bool:
-    """`True` si `email` es el de alguien del equipo de este negocio (activo, desactivado o invitado y pendiente).
-
-    Solo mira el propio negocio (`get_tenant_staff_identity` responde por el tenant del contexto): lo que devuelve
-    ya lo ve el owner en `GET /staff`."""
-    if not isinstance(email, str):
-        return False
-    destino = email.strip().lower()
-    async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
-        filas = await conn.fetch(SQL_IDENTIDAD, sesion.tenant_id)
-    return any(isinstance(f["email"], str) and f["email"].strip().lower() == destino for f in filas)
-
-
-async def avisar_cuenta_existente(correo: Any, email: Any, tenant_id: uuid.UUID) -> None:
-    """Avisa por email a quien ya tiene cuenta que lo quisieron sumar a un negocio. Nunca lanza: la respuesta de la
-    invitación no puede depender de si el aviso salió. Sin cliente de email no hace nada."""
-    if correo is None or not isinstance(email, str):
+async def avisar_invitacion_pendiente(
+    correo: Any, pool: Any, sesion: SesionDashboard, email: str, tenant_user_id: uuid.UUID, origen_panel: str
+) -> None:
+    """Le avisa a quien ya tiene cuenta que este negocio lo invitó, con el enlace para aceptar. Nunca lanza: la
+    invitación ya está hecha y la respuesta no puede depender de si el aviso salió (reinvitar lo vuelve a mandar)."""
+    if correo is None:
+        _log.warning("aviso_invitacion_sin_cliente_de_email")
         return
-    destino = email.strip().lower()
-    huella = hashlib.sha256(f"{tenant_id}:{destino}".encode()).hexdigest()[:32]
     try:
-        await correos_cuenta.avisar_cuenta_existente(correo, destino, f"invitacion-cuenta-existente-{huella}")
+        async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
+            negocio = await conn.fetchval(SQL_NOMBRE_NEGOCIO, sesion.tenant_id)
+        await correos_cuenta.enviar_invitacion_al_equipo(
+            correo,
+            email.strip().lower(),
+            negocio,
+            f"{origen_panel}/invitaciones/{tenant_user_id}",
+            tenant_user_id,
+        )
     except Exception as e:  # noqa: BLE001 - el aviso es de mejor esfuerzo; el error puede nombrar el destino
-        _log.warning("aviso_cuenta_existente_fallo", extra={"error_tipo": type(e).__name__})
+        _log.warning("aviso_invitacion_fallo", extra={"error_tipo": type(e).__name__})
 
 
-# Lo mínimo que tarda en responder una invitación que sale bien (a un email nuevo, a uno con cuenta en otro negocio o a
-# uno con invitación pendiente en otro). Un email nuevo espera a la Auth Admin API; uno con cuenta ajena no envía nada:
-# sin un piso común, la diferencia de tiempo delataría si el email ya tiene cuenta. Los errores no se igualan. Es un
-# piso de la respuesta, no una medición de la API: si Supabase tarda más, ese caso responde más lento.
+# Lo mínimo que tarda en responder una invitación que sale bien. Con un email nuevo la Auth Admin API crea la cuenta y
+# manda el mail; con uno que ya la tiene contesta enseguida: sin un piso común, el tiempo delataría la diferencia. Los
+# errores no se igualan. Es un piso de la respuesta, no una medición de la API: si Supabase tarda más, ese caso responde
+# más lento.
 DURACION_MINIMA_INVITACION_SEG = 1.5
-
-
-class ErrorYaEsParteDelEquipo(Exception):
-    """El email es de alguien del propio equipo (activo, desactivado o pendiente): el owner ya lo conoce."""
-
-
-@dataclass(frozen=True)
-class RespuestaInvitacion:
-    """Lo que el router traduce a HTTP.
-
-    `real` es `False` en la respuesta neutra (el `tenant_user_id` no corresponde a nadie y no hay nada que auditar).
-    `avisar_a` es el email al que hay que avisar, después de responder, que lo quisieron sumar (cuenta confirmada)."""
-
-    tenant_user_id: uuid.UUID
-    creado: bool
-    real: bool = True
-    avisar_a: str | None = None
-
-
-def _neutra(avisar_a: str | None = None) -> RespuestaInvitacion:
-    """La respuesta de una invitación a un email nuevo, con un id que no corresponde a nadie."""
-    return RespuestaInvitacion(uuid.uuid4(), True, real=False, avisar_a=avisar_a)
-
-
-async def _invitar_sin_igualar(
-    email: str,
-    permission_keys: list[str],
-    nombre: Any,
-    *,
-    sesion: SesionDashboard,
-    pool: Any,
-    cliente: ClienteAuthAdmin,
-) -> RespuestaInvitacion:
-    try:
-        r = await invitar_staff(email, permission_keys, nombre=nombre, sesion=sesion, pool=pool, cliente=cliente)
-    except StaffYaExiste:
-        # Invitación pendiente en otro negocio: para este owner, una invitación más.
-        return _neutra()
-    except ErrorInvitacion as e:
-        if not e.cuenta_existente:
-            raise
-        if await es_miembro_del_equipo(pool, sesion, email):
-            raise ErrorYaEsParteDelEquipo from None
-        # Cuenta de otro negocio: misma respuesta que un email nuevo, y a la persona se le avisa.
-        return _neutra(avisar_a=email)
-    return RespuestaInvitacion(r.tenant_user_id, r.creado)
 
 
 async def invitar(
@@ -297,18 +253,17 @@ async def invitar(
     pool: Any,
     cliente: ClienteAuthAdmin,
     limites: LimitesInvitacion,
-) -> RespuestaInvitacion:
+) -> ResultadoInvitacion:
     """Invita por email: el orden es quién pide (`NoEsOwner`, que no gasta cupo), los topes (`ErrorTopeInvitaciones`) y
     `platform_auth.invitar_staff`, cuyos errores (`ErrorAuth`, `EmailInvalido`, `ErrorInvitacion`...) suben.
 
-    Un email con cuenta confirmada en otro negocio, o con invitación pendiente en otro, recibe la respuesta neutra (cada
-    negocio ignora a los demás); uno del propio equipo, `ErrorYaEsParteDelEquipo`. Las respuestas exitosas tardan al
-    menos `DURACION_MINIMA_INVITACION_SEG`."""
+    Si el resultado pide `avisar_por_email`, quien llama manda `avisar_invitacion_pendiente` después de responder. Las
+    respuestas exitosas tardan al menos `DURACION_MINIMA_INVITACION_SEG`."""
     if not sesion.is_owner:
         raise NoEsOwner()
     limites.consumir(sesion)
     inicio = time.monotonic()
-    r = await _invitar_sin_igualar(email, permission_keys, nombre, sesion=sesion, pool=pool, cliente=cliente)
+    r = await invitar_staff(email, permission_keys, nombre=nombre, sesion=sesion, pool=pool, cliente=cliente)
     falta = DURACION_MINIMA_INVITACION_SEG - (time.monotonic() - inicio)
     if falta > 0:
         await asyncio.sleep(falta)
@@ -364,6 +319,8 @@ async def cambiar_owner(
         return _estado(objetivo)
     if es_owner and objetivo["is_active"] is not True:
         raise ErrorStaffInactivo
+    if es_owner and objetivo["invitacion_pendiente"]:
+        raise ErrorInvitacionPendiente
     with _traducir_rechazos_de_la_base():
         fila = await conn.fetchrow(SQL_CAMBIAR_OWNER, sesion.tenant_id, staff_id, es_owner)
     await registrar(conn, "staff_owner_granted" if es_owner else "staff_owner_revoked", "tenant_user", staff_id)

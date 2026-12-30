@@ -25,7 +25,6 @@ const MENSAJES: Readonly<Record<string, string>> = {
   slug_en_uso: "Ya hay un negocio con esa dirección web.",
   slug_invalido: "La dirección web no es válida: usá solo minúsculas, números y guiones, entre 3 y 40 caracteres.",
   slug_reservado: "Esa dirección web está reservada por la plataforma: elegí otra.",
-  owner_no_disponible: "No se pudo dar de alta al dueño con ese email.",
   motivo_invalido: "El motivo no es válido: tiene que tener entre 1 y 500 caracteres.",
   bot_ya_conectado: "Ese bot ya está conectado a otro negocio.",
 };

@@ -20,6 +20,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/invitaciones/{tenant_user_id}/aceptar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Aceptar Invitacion Pendiente */
+        post: operations["aceptar_invitacion_pendiente_auth_invitaciones__tenant_user_id__aceptar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -82,6 +99,40 @@ export interface paths {
         put?: never;
         /** Verificar Mfa */
         post: operations["verificar_mfa_auth_mfa_verificar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/negocios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Negocios De La Cuenta */
+        get: operations["negocios_de_la_cuenta_auth_negocios_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/negocios/{tenant_id}/entrar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Entrar Al Negocio */
+        post: operations["entrar_al_negocio_auth_negocios__tenant_id__entrar_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1167,6 +1218,41 @@ export interface components {
             /** Turnos */
             turnos: components["schemas"]["TurnoCanceladoEnBloqueOut"][];
         };
+        /** ClienteFichaOut */
+        ClienteFichaOut: {
+            /** Canales */
+            canales: components["schemas"]["CanalClienteOut"][];
+            /** Channel */
+            channel: string | null;
+            /** Created At */
+            created_at: string | null;
+            /** Deleted At */
+            deleted_at: string | null;
+            /** Email */
+            email: string | null;
+            /** Extra Data */
+            extra_data: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id: string;
+            /** Intervalo Dias */
+            intervalo_dias: number | null;
+            /** Name */
+            name: string | null;
+            /** Para Recuperar */
+            para_recuperar: boolean;
+            /** Phone */
+            phone: string | null;
+            /** Proximo Turno */
+            proximo_turno: string | null;
+            /** Sin Cliente Identificable */
+            sin_cliente_identificable: boolean;
+            /** Ultima Visita */
+            ultima_visita: string | null;
+            /** Visitas */
+            visitas: number;
+        };
         /** ClienteListadoOut */
         ClienteListadoOut: {
             /** Canales */
@@ -1183,10 +1269,16 @@ export interface components {
             id: string;
             /** Name */
             name: string | null;
+            /** Para Recuperar */
+            para_recuperar: boolean;
             /** Phone */
             phone: string | null;
+            /** Proximo Turno */
+            proximo_turno: string | null;
             /** Sin Cliente Identificable */
             sin_cliente_identificable: boolean;
+            /** Ultima Visita */
+            ultima_visita: string | null;
         };
         /** ClienteOut */
         ClienteOut: {
@@ -1224,6 +1316,15 @@ export interface components {
             email_cambiado: boolean;
             /** Otras Sesiones Cerradas */
             otras_sesiones_cerradas: boolean;
+        };
+        /** ContextoNegocioOut */
+        ContextoNegocioOut: {
+            /** Is Owner */
+            is_owner: boolean;
+            /** Permisos */
+            permisos: string[];
+            /** Tenant Id */
+            tenant_id: string;
         };
         /** ContrasenaActualIn */
         ContrasenaActualIn: {
@@ -1364,6 +1465,11 @@ export interface components {
             /** Permission Keys */
             permission_keys?: string[];
         };
+        /** InvitacionAceptadaOut */
+        InvitacionAceptadaOut: {
+            /** Tenant Id */
+            tenant_id: string;
+        };
         /** InvitacionOut */
         InvitacionOut: {
             /** Creado */
@@ -1409,6 +1515,8 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+            /** Tenant User Id */
+            tenant_user_id?: string | null;
             /** Turnstile Token */
             turnstile_token?: string | null;
         };
@@ -1429,6 +1537,20 @@ export interface components {
              * Format: date-time
              */
             start_at: string;
+        };
+        /** NegocioOut */
+        NegocioOut: {
+            /** Id */
+            id: string;
+            /** Is Owner */
+            is_owner: boolean;
+            /** Nombre */
+            nombre: string;
+        };
+        /** NegociosOut */
+        NegociosOut: {
+            /** Negocios */
+            negocios: components["schemas"]["NegocioOut"][];
         };
         /** OwnerCuerpo */
         OwnerCuerpo: {
@@ -1630,6 +1752,12 @@ export interface components {
         };
         /** ServicioIn */
         ServicioIn: {
+            /**
+             * Article
+             * @default un
+             * @enum {string}
+             */
+            article: "un" | "una" | "unos" | "unas";
             /** Deposit Amount */
             deposit_amount?: number | string | null;
             /** Duration Minutes */
@@ -1646,6 +1774,8 @@ export interface components {
         };
         /** ServicioOut */
         ServicioOut: {
+            /** Article */
+            article: string;
             /**
              * Created At
              * Format: date-time
@@ -1674,6 +1804,8 @@ export interface components {
         };
         /** ServicioParche */
         ServicioParche: {
+            /** Article */
+            article?: ("un" | "una" | "unos" | "unas") | null;
             /** Deposit Amount */
             deposit_amount?: number | string | null;
             /** Duration Minutes */
@@ -1780,6 +1912,8 @@ export interface components {
             es_yo: boolean | null;
             /** Id */
             id: string;
+            /** Invitacion Pendiente */
+            invitacion_pendiente: boolean;
             /** Is Active */
             is_active: boolean;
             /** Is Owner */
@@ -2071,6 +2205,37 @@ export interface operations {
             };
         };
     };
+    aceptar_invitacion_pendiente_auth_invitaciones__tenant_user_id__aceptar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitacionAceptadaOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     login_auth_login_post: {
         parameters: {
             query?: never;
@@ -2162,6 +2327,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MFAVerificadaOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    negocios_de_la_cuenta_auth_negocios_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NegociosOut"];
+                };
+            };
+        };
+    };
+    entrar_al_negocio_auth_negocios__tenant_id__entrar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextoNegocioOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
@@ -2582,7 +2798,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ClienteOut"];
+                    "application/json": components["schemas"]["ClienteFichaOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */

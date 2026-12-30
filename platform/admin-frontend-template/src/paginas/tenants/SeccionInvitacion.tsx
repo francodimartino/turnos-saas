@@ -49,7 +49,11 @@ export function SeccionInvitacion({
       );
       setEmail("");
       setNombre("");
-      if (r.estado_invitacion === "ok") setAviso("Invitación enviada.");
+      if (r.cuenta_existente)
+        setAviso(
+          "El email del dueño ya tenía cuenta: se le sumó este negocio, sin invitación nueva. Entra con la cuenta que ya tiene y se le avisa por email.",
+        );
+      else if (r.estado_invitacion === "ok") setAviso("Invitación enviada.");
       else setError("La invitación volvió a fallar. Probá de nuevo más tarde o corregí el email.");
     } catch (err) {
       setError(esAccionCancelada(err) ? "Cancelaste la verificación: la invitación no se reenvió." : mensajeDeReenvio(err));
@@ -68,7 +72,7 @@ export function SeccionInvitacion({
       <h2>Invitación al dueño</h2>
       {pendiente && (
         <>
-          <p>La invitación al dueño no se pudo enviar. El nombre y el email ya están guardados: alcanza con reenviarla.</p>
+          <p>La invitación al dueño no se pudo enviar. El nombre y el email ya están guardados: alcanza con reenviarla. Si el email ya tiene cuenta, se le suma el negocio sin invitación nueva.</p>
           <label className="campo">
             Corregir el nombre del dueño (opcional)
             <input maxLength={120} autoComplete="off" value={nombre} onChange={(e) => setNombre(e.target.value)} />

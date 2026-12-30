@@ -1,0 +1,60 @@
+/* Política de privacidad: una hoja, con los apartados separados por líneas. El selector con `.sitio`
+ * gana a `.ui-tarjeta`, que se carga después que este archivo. */
+
+.politica {
+  max-width: 46rem;
+  margin: 0 auto;
+}
+
+.politica-encabezado {
+  padding: var(--ui-e2) var(--ui-e1) var(--ui-e5);
+}
+
+.politica-encabezado p {
+  display: inline-block;
+  margin: var(--ui-e4) 0 0;
+  padding: var(--ui-e1) var(--ui-e3);
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--ui-tinte-fuerte);
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sitio .politica-hoja {
+  border-radius: 1.5rem;
+  overflow-wrap: break-word;
+}
+
+.sitio .politica-hoja > p:first-child {
+  margin-top: 0;
+  font-size: 1.125rem;
+}
+
+.sitio .politica-hoja h2 {
+  margin: var(--ui-e7) 0 var(--ui-e3);
+  padding-top: var(--ui-e6);
+  border-top: 1.5px dashed var(--ui-linea-fuerte);
+}
+
+.sitio .politica-hoja ul {
+  padding-left: 1.25rem;
+}
+
+.sitio .politica-hoja li {
+  margin-bottom: var(--ui-e3);
+}
+
+.sitio .politica-hoja li::marker {
+  color: var(--ui-marca);
+}
+
+.sitio .politica-hoja > :last-child {
+  margin-bottom: 0;
+}
+
+@media (min-width: 52rem) {
+  .sitio .politica-hoja {
+    padding: 3rem;
+  }
+}

@@ -70,6 +70,32 @@ describe("lista de tenants", () => {
   });
 });
 
+describe("estados de la lista y marco", () => {
+  it("sin negocios lo dice", async () => {
+    instalarBackend({ ...SESION, "GET /tenants": [{ cuerpo: [] }] });
+    montarEn("/tenants");
+    expect(await screen.findByText("No hay negocios para mostrar.")).toBeInTheDocument();
+  });
+
+  it("si la carga falla muestra el error y permite reintentar", async () => {
+    instalarBackend({ ...SESION, "GET /tenants": [error(500, "error_interno", "x"), { cuerpo: [tenant()] }] });
+    const usuario = userEvent.setup();
+    montarEn("/tenants");
+    await usuario.click(await screen.findByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("link", { name: "Peluquería Ana" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("la navegación marca la sección actual y la tabla conserva sus roles", async () => {
+    instalarBackend({ ...SESION, "GET /tenants": [{ cuerpo: [tenant()] }] });
+    montarEn("/tenants");
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Secciones" });
+    expect(within(nav).getByRole("link", { name: "Negocios" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+  });
+});
+
 describe("identidad del owner", () => {
   it("la lista muestra nombre y email del owner, o Sin nombre si no se conoce", async () => {
     instalarBackend({
@@ -149,6 +175,23 @@ describe("alta de tenant", () => {
     await completar(usuario);
     expect(await screen.findByRole("alert")).toHaveTextContent("Revisá los datos ingresados");
     expect(screen.getByRole("button", { name: "Crear negocio" })).toBeEnabled();
+  });
+
+  it("si el email ya tiene cuenta, la confirmación explica que se le sumó el negocio sin invitación nueva", async () => {
+    instalarBackend({
+      ...SESION,
+      "POST /tenants": [{ status: 201, cuerpo: { tenant_id: ID, estado_invitacion: "ok", cuenta_existente: true } }],
+    });
+    montarEn("/tenants/nuevo");
+    const usuario = userEvent.setup();
+    await usuario.type(await screen.findByLabelText("Nombre del negocio"), "Peluquería Ana");
+    await usuario.type(screen.getByLabelText(/^Dirección web/), "peluqueria-ana");
+    await usuario.type(screen.getByLabelText("Nombre del dueño"), "Ana Gómez");
+    await usuario.type(screen.getByLabelText(/^Email del dueño/), "ana@example.com");
+    await usuario.click(screen.getByRole("button", { name: "Crear negocio" }));
+    const estado = await screen.findByRole("status");
+    expect(estado).toHaveTextContent("ya tenía cuenta: se le sumó este negocio, sin invitación nueva");
+    expect(estado).not.toHaveTextContent("la invitación al dueño fue enviada");
   });
 
   it("avisa si la invitación quedó pendiente", async () => {
@@ -317,6 +360,23 @@ describe("ficha: invitación pendiente", () => {
     expect(await screen.findByText("Invitación enviada.")).toBeInTheDocument();
     expect(backend.llamadas.find((l) => l.clave === `POST /tenants/${ID}/reenviar-invitacion`)?.cuerpo).toBeUndefined();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Reenviar invitación" })).not.toBeInTheDocument());
+  });
+
+  it("si el email ya tiene cuenta, el reenvío lo explica en vez de decir que envió la invitación", async () => {
+    instalarBackend({
+      ...SESION,
+      [`GET /tenants/${ID}`]: [
+        { cuerpo: tenant({ invitacion_pendiente: true }) },
+        { cuerpo: tenant({ invitacion_pendiente: false }) },
+      ],
+      [`GET /tenants/${ID}/facturacion`]: [{ cuerpo: { tenant_id: ID, paid_until: null, billing_notes: null } }],
+      [`POST /tenants/${ID}/reenviar-invitacion`]: [{ cuerpo: { tenant_id: ID, estado_invitacion: "ok", cuenta_existente: true } }],
+    });
+    montarEn(`/tenants/${ID}`);
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole("button", { name: "Reenviar invitación" }));
+    expect(await screen.findByText(/ya tenía cuenta: se le sumó este negocio, sin invitación nueva/)).toBeInTheDocument();
+    expect(screen.queryByText("Invitación enviada.")).not.toBeInTheDocument();
   });
 
   it("permite corregir el email y muestra el 409 si ya no hay invitación pendiente", async () => {

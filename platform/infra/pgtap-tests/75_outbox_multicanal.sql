@@ -4,6 +4,8 @@
 -- purga. El reclamo con dos conexiones concurrentes está en tests/integracion/test_notification_outbox.py (pgTAP
 -- corre en una sola sesión).
 begin;
+-- Las personas que inserta este archivo ya aceptaron su invitación (se revierte con la transacción).
+alter table public.tenant_users alter column aceptada_at set default now();
 select plan(113);
 
 do $$

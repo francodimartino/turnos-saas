@@ -86,7 +86,8 @@ async def escenario(db_superuser):
             "insert into auth.users (id, email) values ($1, $2)", auth_id, f"{auth_id.hex[:12]}@prueba.invalid"
         )
         tu = await db_superuser.fetchval(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, $3, now()) returning id",
             tenant,
             auth_id,
             claves is None,
@@ -905,3 +906,52 @@ async def test_unir_traspasa_la_politica_de_la_absorbida_solo_si_la_principal_no
     y = await _ficha(db_superuser, a, "+5491155500406", "Y")
     assert (await _unir(app, escenario, x, y)).status_code == 200
     assert await _politica_de(db_superuser, x) == (None, None)
+
+
+# --- visitas --------------------------------------------------------------------------------------------------
+
+
+async def _turno_hace(db, tenant, ficha, dias, estado="completed"):
+    """Un turno de la ficha que empezó hace `dias` días (negativo = en el futuro)."""
+    prof, serv = uuid.uuid4(), uuid.uuid4()
+    await db.execute("insert into public.professionals (id, tenant_id, name) values ($1, $2, 'P')", prof, tenant)
+    await db.execute(
+        "insert into public.services (id, tenant_id, name, duration_minutes, price) values ($1, $2, 'Corte', 30, 10)",
+        serv,
+        tenant,
+    )
+    inicio = datetime.now(timezone.utc) - timedelta(days=dias)  # noqa: UP017
+    await db.execute(
+        "insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status) "
+        "values ($1, $2, $3, $4, tstzrange($5, $6), $7)",
+        tenant,
+        ficha,
+        serv,
+        prof,
+        inicio,
+        inicio + timedelta(minutes=30),
+        estado,
+    )
+
+
+async def test_la_lista_y_la_ficha_traen_las_visitas_solo_del_negocio_de_la_sesion(dashboard, escenario, db_superuser):
+    app, _, _ = app_clientes(pool=_PoolDeUnaConexion(dashboard), fabrica=fabrica_de(CalendarioReal()))
+    de_a = uuid.UUID((await _alta(app, escenario, "owner", "a")).json()["id"])
+    de_b = uuid.UUID((await _alta(app, escenario, "b_owner", "b")).json()["id"])
+    for dias in (100, 80, 60):
+        await _turno_hace(db_superuser, escenario["a"], de_a, dias)
+    await _turno_hace(db_superuser, escenario["a"], de_a, 10, "cancelled")
+    await _turno_hace(db_superuser, escenario["b"], de_b, -5, "confirmed")
+
+    cabeceras = _h(escenario, "lectura", escribe=False)
+    (fila,) = (await http(app).get("/clientes", headers=cabeceras)).json()["clientes"]
+    assert (fila["para_recuperar"], fila["proximo_turno"]) == (True, None)
+    assert fila["ultima_visita"] is not None
+    ficha = (await http(app).get(f"/clientes/{de_a}", headers=cabeceras)).json()
+    assert (ficha["visitas"], ficha["intervalo_dias"]) == (3, 20)
+
+    ajena = await http(app).get(f"/clientes/{de_b}", headers=cabeceras)
+    assert ajena.status_code == 404
+    otra = (await http(app).get(f"/clientes/{de_b}", headers=_h(escenario, "b_owner", "b", escribe=False))).json()
+    assert (otra["visitas"], otra["ultima_visita"]) == (0, None)
+    assert otra["proximo_turno"] is not None

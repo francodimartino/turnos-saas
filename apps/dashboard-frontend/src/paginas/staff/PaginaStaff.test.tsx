@@ -76,6 +76,24 @@ describe("PaginaStaff", () => {
     expect(backend.cuantas("GET /staff")).toBe(1);
   });
 
+  it("marca la invitación pendiente por el dato del servidor, aunque ya tenga nombre, y no ofrece hacerla owner", async () => {
+    const pendiente = { ...BETO, invitacion_pendiente: true };
+    instalarBackend({ "GET /auth/sesion": [OWNER], "GET /staff": [STAFF(YO, pendiente)] });
+    montarPantalla(<PaginaStaff />);
+    expect(await screen.findByText("(invitación pendiente)")).toBeInTheDocument();
+    expect(screen.getAllByText("(invitación pendiente)")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Hacer owner a Beto Gómez" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Desactivar a Beto Gómez" })).toBeInTheDocument();
+  });
+
+  it("sin nombre pero sin invitación pendiente no muestra la etiqueta", async () => {
+    const sinNombre = { ...BETO, nombre: null, invitacion_pendiente: false };
+    instalarBackend({ "GET /auth/sesion": [OWNER], "GET /staff": [STAFF(YO, sinNombre)] });
+    montarPantalla(<PaginaStaff />);
+    await screen.findByText("beto@negocio.com");
+    expect(screen.queryByText("(invitación pendiente)")).not.toBeInTheDocument();
+  });
+
   it("desactiva y reactiva, y recarga la lista", async () => {
     const backend = instalarBackend({
       "GET /auth/sesion": [OWNER],
@@ -157,7 +175,7 @@ describe("PaginaStaff", () => {
   it("muestra nombre y email de cada persona; sin nombre, el email con la etiqueta invitación pendiente", async () => {
     instalarBackend({
       "GET /auth/sesion": [OWNER],
-      "GET /staff": [STAFF(YO, { ...BETO, nombre: null, email: "pendiente@negocio.com" })],
+      "GET /staff": [STAFF(YO, { ...BETO, nombre: null, email: "pendiente@negocio.com", invitacion_pendiente: true })],
     });
     montarPantalla(<PaginaStaff />);
     expect(await screen.findByText("Ana Pérez")).toBeInTheDocument();

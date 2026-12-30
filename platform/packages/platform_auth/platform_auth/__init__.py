@@ -16,6 +16,7 @@ from platform_auth.auth_admin import (
     SupabaseAuthAdmin,
 )
 from platform_auth.catalogo_permisos import Permiso, claves_de_permisos
+from platform_auth.cuenta import NegocioDeCuenta, aceptar_pertenencia, invitacion_pendiente, listar_negocios
 from platform_auth.dependencias import (
     dependencia_admin,
     dependencia_dashboard,
@@ -27,22 +28,24 @@ from platform_auth.errores import (
     ConfigJWTInvalida,
     ErrorAuth,
     MFARequerida,
+    NegocioInvalido,
+    NegocioNoDisponible,
+    NegocioNoElegido,
     NoAutenticado,
     NoEsOwner,
     NoEsPlatformAdmin,
     PermisoDenegado,
     Prohibido,
     StaffInactivo,
-    TenantNoActivo,
 )
-from platform_auth.identidad import IdentidadJWT
+from platform_auth.identidad import IdentidadDashboard, IdentidadJWT
 from platform_auth.invitaciones import (
     ClienteAuthAdmin,
     EmailInvalido,
     NombreInvalido,
     PermisoDesconocido,
     ResultadoInvitacion,
-    StaffYaExiste,
+    StaffYaEnEsteNegocio,
     invitar_staff,
     normalizar_nombre,
 )
@@ -55,12 +58,15 @@ from platform_auth.permisos import (
     verificar_permiso,
 )
 from platform_auth.sesion import (
+    CABECERA_NEGOCIO,
+    SQL_NEGOCIOS_DE_LA_CUENTA,
     SesionAdmin,
     SesionDashboard,
     autenticar_admin,
     autenticar_dashboard,
     identificar_dashboard,
     sesion_dashboard_en_vivo,
+    transaccion_de_sesion,
 )
 from platform_auth.sesiones_revocadas import SesionesRevocadas
 from platform_auth.verificador import VerificadorJWT
@@ -79,6 +85,10 @@ __all__ = [
     "ErrorFactoresMfa",
     "ErrorInvitacion",
     "IdentidadJWT",
+    "NegocioDeCuenta",
+    "invitacion_pendiente",
+    "aceptar_pertenencia",
+    "listar_negocios",
     "MFARequerida",
     "NoAutenticado",
     "NoEsOwner",
@@ -91,9 +101,15 @@ __all__ = [
     "SesionDashboard",
     "SesionesRevocadas",
     "StaffInactivo",
-    "StaffYaExiste",
+    "StaffYaEnEsteNegocio",
     "SupabaseAuthAdmin",
-    "TenantNoActivo",
+    "CABECERA_NEGOCIO",
+    "SQL_NEGOCIOS_DE_LA_CUENTA",
+    "IdentidadDashboard",
+    "NegocioInvalido",
+    "NegocioNoDisponible",
+    "NegocioNoElegido",
+    "transaccion_de_sesion",
     "VerificadorJWT",
     "Permiso",
     "claves_de_permisos",

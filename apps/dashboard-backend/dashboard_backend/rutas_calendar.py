@@ -8,7 +8,8 @@ Esta conexión la hace el negocio desde el dashboard, no Franco.
   POST   /calendar/callback  `{code, state}`     vuelta de Google: valida, guarda y devuelve JSON
   GET    /profesionales/{id}/calendar            `{conectado, conectado_desde, google_configurado, puede_conectar}`
   DELETE /profesionales/{id}/calendar            revoca el token en Google, desconecta y borra el secret de Vault
-                                                 (idempotente; si Google falla, desconecta igual y lo deja auditado)
+                                                 (idempotente; si Google falla, desconecta igual y lo deja auditado;
+                                                 no revoca si la persona usa Calendar en otro negocio)
 
 Este módulo solo traduce HTTP: la autorización, el flujo del callback y el SQL están en `conexion_calendar`, que no
 conoce FastAPI. La fábrica de Calendar y el origen del dashboard salen de `app.state` con `Depends`. Las rutas que
@@ -52,7 +53,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from platform_auth import ErrorAuth, IdentidadJWT
+from platform_auth import ErrorAuth, IdentidadDashboard
 from platform_calendar import ErrorConfiguracionCalendar
 from platform_tenancy import ConexionBajoDemanda, tenant_tx
 from pydantic import BaseModel, ConfigDict, Field
@@ -134,16 +135,18 @@ def origen_dashboard(request: Request) -> str:
     return request.app.state.config.dashboard_origin
 
 
-Identidad = Annotated[IdentidadJWT, Depends(identidad_actual)]
+Identidad = Annotated[IdentidadDashboard, Depends(identidad_actual)]
 Fabrica = Annotated[Any, Depends(fabrica_calendario)]
 Origen = Annotated[str, Depends(origen_dashboard)]
 Tx = Annotated[Transaccion, con_transaccion(transaccion)]
 
 
-def conexion_corta(request: Request, identidad: IdentidadJWT) -> Any:
-    """Función que entrega conexiones que toman el pool solo durante cada consulta."""
+def conexion_corta(request: Request, identidad: IdentidadDashboard) -> Any:
+    """Función que entrega conexiones que toman el pool solo durante cada consulta.
+
+    El negocio se lee recién al consultar: es el que la sesión ya validó en vivo en este pedido."""
     pool = dependencias_de(request).obtener_pool
-    return lambda: ConexionBajoDemanda(lambda: tenant_tx(pool(), identidad.tenant_id, identidad.user_id))
+    return lambda: ConexionBajoDemanda(lambda: tenant_tx(pool(), identidad.negocio_activo, identidad.user_id))
 
 
 async def _autorizar_o_http(tx: Transaccion, professional_id: uuid.UUID, *, para_conectar: bool = False) -> Any:
@@ -196,7 +199,7 @@ async def callback_json(datos: CuerpoCallback, request: Request, identidad: Iden
     except ErrorConfiguracionCalendar:
         raise _no_configurado() from None
     if resultado in _FALLAS_DE_INTEGRACION:
-        eventos.fallo_integracion(identidad.tenant_id, *_FALLAS_DE_INTEGRACION[resultado])
+        eventos.fallo_integracion(identidad.negocio_activo, *_FALLAS_DE_INTEGRACION[resultado])
     if resultado != "ok":
         raise error_http(_HTTP_POR_RESULTADO[resultado], resultado, _MENSAJES[resultado])
     return {"resultado": resultado, "profesional_id": str(profesional)}
@@ -227,6 +230,12 @@ async def desconectar(professional_id: uuid.UUID, request: Request, identidad: I
         await _autorizar_o_http(tx, professional_id)
         habia, retiro = await calendar.retirar(tx.conn, fabrica, professional_id)
     await calendar.revocar_retiro(
-        abrir_sesion, conexion_corta(request, identidad), fabrica, identidad, professional_id, retiro
+        abrir_sesion,
+        conexion_corta(request, identidad),
+        fabrica,
+        identidad,
+        professional_id,
+        retiro,
+        dependencias_de(request).obtener_pool,
     )
     return {"profesional_id": str(professional_id), "conectado": False, "habia_conexion": habia}

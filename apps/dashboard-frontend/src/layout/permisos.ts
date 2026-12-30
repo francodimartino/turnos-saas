@@ -6,6 +6,8 @@ export interface Seccion {
   etiqueta: string;
   /** `permission_key` (§2.4) que habilita la sección. Sin valor: visible para todo usuario con sesión. */
   permiso?: Permiso;
+  /** Es una pestaña del encabezado; el resto va en "Más". */
+  enBarra?: boolean;
 }
 
 /** El owner implica todos los permisos (§2.4); el resto, solo los que tiene asignados. */

@@ -27,6 +27,7 @@ class ConnCatalogo(ConnFalsa):
             "duration_minutes": 30,
             "price": 1000,
             "deposit_amount": None,
+            "article": "un",
             "is_active": True,
             "created_at": datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),  # noqa: UP017
             "tenant_user_id": None,

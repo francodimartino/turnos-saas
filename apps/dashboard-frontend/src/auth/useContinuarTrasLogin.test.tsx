@@ -5,7 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import { useContinuarTrasLogin } from "./useContinuarTrasLogin";
 
 vi.mock("./SesionContext", () => ({
-  useSesion: () => ({ definirPasoMfa: vi.fn(), recargar: vi.fn().mockResolvedValue(undefined) }),
+  useSesion: () => ({
+    definirPasoMfa: vi.fn(),
+    olvidarNegocioTrasMfa: vi.fn(),
+    recargar: vi.fn().mockResolvedValue(undefined),
+  }),
 }));
 
 async function destinoTras(desde: string | undefined): Promise<string> {

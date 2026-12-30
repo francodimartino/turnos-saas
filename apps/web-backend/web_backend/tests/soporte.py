@@ -74,10 +74,13 @@ def negocio_vacio() -> dict:
     }
 
 
-def fila_catalogo(servicio, profesional, *, nombre_s="Corte", duracion=30, precio="1500", nombre_p="Ana") -> dict:
+def fila_catalogo(
+    servicio, profesional, *, nombre_s="Corte", duracion=30, precio="1500", nombre_p="Ana", articulo="un"
+) -> dict:
     return {
         "servicio_id": servicio,
         "servicio": nombre_s,
+        "article": articulo,
         "duration_minutes": duracion,
         "price": Decimal(precio),
         "profesional_id": profesional,
@@ -118,6 +121,7 @@ class ConnFalsa(TransaccionPorExecute):
         elif sql == "ROLLBACK":
             self.reservas.deshacer()
         self.reservas.execute(sql, args)
+        self.acceso.execute(sql, args)
         if sql == sql_acceso.SQL_RENOVAR_USO_SESION:
             if self.falla_renovacion:
                 raise RuntimeError("la renovación del último uso falló")

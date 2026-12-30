@@ -17,7 +17,7 @@ import json
 import re
 import unicodedata
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
@@ -29,7 +29,6 @@ from platform_admin.cambio_slug import validar_slug
 from platform_admin.errores import (
     DatosTenantInvalidos,
     InvitacionNoPendiente,
-    OwnerNoDisponible,
     PurgaEnCurso,
     SlugEnUso,
     TenantNoEncontrado,
@@ -43,12 +42,6 @@ _ESTADOS = frozenset({"active", "suspended", "inactive", "purging", "purged"})
 
 _UNIQUE_VIOLATION = "23505"
 _CHECK_VIOLATION = "23514"
-
-# Hay algún tenant con una invitación pendiente para este email? (case-insensitive; el alta falla antes de crear nada)
-_SQL_INVITACION_PENDIENTE_AJENA = (
-    "select exists (select 1 from public.tenant_users where auth_user_id is null "
-    "and pending_invite_email is not null and lower(pending_invite_email) = lower($1))"
-)
 
 INVITE_OK = "ok"
 INVITE_PENDIENTE = "invite_pendiente"
@@ -67,12 +60,15 @@ class ResultadoAlta:
     tenant_id: uuid.UUID
     owner_id: uuid.UUID
     estado: str  # INVITE_OK | INVITE_PENDIENTE
+    # Email al que avisarle que se le sumó un negocio (su cuenta ya existía y no se le mandó invitación), o None.
+    avisar_a: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
 class ResultadoInvitacion:
     tenant_id: uuid.UUID
     estado: str  # INVITE_OK | INVITE_PENDIENTE
+    avisar_a: str | None = field(default=None, repr=False)  # como en `ResultadoAlta`
 
 
 @dataclass(frozen=True)
@@ -160,18 +156,38 @@ async def _guardar_invite_fallido(
     )
 
 
-async def _vincular_owner(conn: Any, tenant_id: uuid.UUID, owner_id: uuid.UUID, auth_user_id: uuid.UUID) -> None:
-    # TRANSITORIO: la base ya admite la misma cuenta en varios negocios (unique por negocio y cuenta), pero el hook y el
-    # resto del flujo todavía suponen un solo negocio por cuenta: una cuenta ya vinculada a otro negocio se rechaza acá.
-    # Va por una función definer (la RLS no deja ver otros negocios) que además toma un lock por cuenta. Se quita
-    # cuando existan la aceptación de la invitación y el hook multi-negocio.
-    if await conn.fetchval("select public.cuenta_tiene_otro_negocio($1, $2)", auth_user_id, tenant_id):
-        raise OwnerNoDisponible()
+async def _buscar_cuenta(conn: Any, owner_email: str) -> uuid.UUID | None:
+    """El id de la cuenta de Auth de ese email (sin distinguir mayúsculas), o None."""
+    return await conn.fetchval("select public.buscar_cuenta_por_email($1)", owner_email)
+
+
+async def _vincular_owner(
+    conn: Any, tenant_id: uuid.UUID, owner_id: uuid.UUID, auth_user_id: uuid.UUID, owner_nombre: str | None
+) -> None:
+    """Vincula la cuenta al owner, ya aceptada (el alta la hace el admin de la plataforma), con su nombre en el negocio.
+
+    La auditoría es la misma para una cuenta nueva y para una que ya existía: nada de lo que queda en el negocio dice
+    si la cuenta pertenece a otro.
+    """
+    # El mismo lock por cuenta que toma la purga: sin él, la purga de otro negocio podría tomar esta cuenta por
+    # exclusiva y eliminarla mientras se la vincula acá.
     await conn.execute(
-        "update public.tenant_users set auth_user_id = $2 where id = $1 and auth_user_id is null",
-        owner_id,
+        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cuenta_staff:' || $1::uuid::text, 0))",
         auth_user_id,
     )
+    try:
+        await conn.execute(
+            "update public.tenant_users set auth_user_id = $2, aceptada_at = now(), "
+            "display_name = coalesce($3, pending_invite_name, display_name) "
+            "where id = $1 and auth_user_id is null",
+            owner_id,
+            auth_user_id,
+            owner_nombre,
+        )
+    except Exception as exc:
+        if _sqlstate(exc) == _UNIQUE_VIOLATION:  # unique (tenant_id, auth_user_id): ya tiene otra fila en este negocio
+            raise InvitacionNoPendiente("Ese email ya es parte del equipo de este negocio") from None
+        raise
     await registrar(conn, "tenant_invite_sent", "tenant_users", owner_id, tenant_id=tenant_id)
 
 
@@ -196,7 +212,7 @@ async def _invitar_y_registrar(
             await _guardar_invite_fallido(conn, tenant_id, owner_id, owner_email, owner_nombre, exc)
         return INVITE_PENDIENTE
     async with admin_tx(pool, actor_id) as conn:
-        await _vincular_owner(conn, tenant_id, owner_id, auth_user_id)
+        await _vincular_owner(conn, tenant_id, owner_id, auth_user_id, owner_nombre)
     return INVITE_OK
 
 
@@ -208,19 +224,16 @@ async def _invitar_en_alta(
     owner_email: str,
     owner_nombre: str,
 ) -> str:
-    """Paso 2 del alta, dentro de la misma transacción que el paso 1.
+    """Paso 2 del alta de una cuenta nueva, en la misma transacción que el paso 1.
 
-    Si la Auth Admin API devuelve una cuenta que ya está vinculada a otro tenant (la invitación a una cuenta aún no
-    confirmada es idempotente), `_vincular_owner` lo detecta y lanza `OwnerNoDisponible` (rechazo transitorio: la base
-    ya admite una cuenta en varios negocios, pero el flujo todavía no): la transacción se revierte (no queda ni el
-    tenant ni el owner). Un fallo del invite en sí no revierte nada: queda pendiente.
+    Un fallo del invite no revierte nada: queda pendiente.
     """
     try:
         auth_user_id = await cliente.invitar(owner_email, owner_nombre)
     except Exception as exc:  # cualquier fallo del cliente (red, 4xx/5xx) deja la invitación pendiente
         await _guardar_invite_fallido(conn, tenant_id, owner_id, owner_email, owner_nombre, exc)
         return INVITE_PENDIENTE
-    await _vincular_owner(conn, tenant_id, owner_id, auth_user_id)
+    await _vincular_owner(conn, tenant_id, owner_id, auth_user_id, owner_nombre)
     return INVITE_OK
 
 
@@ -236,11 +249,10 @@ async def create_tenant(
     """Alta de un tenant en dos pasos dentro de UNA transacción (§2.2).
 
     1) Se crea el tenant y su primer `tenant_user` (`is_owner=true`, sin cuenta todavía).
-    2) Se invita a `owner_email` por la Auth Admin API y se vincula la cuenta al owner.
-    Si el email ya tiene cuenta vinculada o invitación pendiente en otro tenant, `OwnerNoDisponible` (409) y se
-    revierte todo: no queda ni el tenant ni el owner (el rol no puede borrarlos después, por eso se decide acá). Es un
-    rechazo transitorio: la base ya admite una cuenta en varios negocios, pero hasta la aceptación de la invitación y
-    el hook multi-negocio el alta de un owner sigue siendo de un solo negocio.
+    2) Si `owner_email` ya tiene cuenta, se la vincula sin invitarla y el resultado trae `avisar_a`: quien llama le
+       manda el email de que se le sumó un negocio. Si no, se la invita por la Auth Admin API y se la vincula.
+    En los dos casos el owner queda con `aceptada_at` (sin él no puede entrar) y `owner_nombre` como su nombre en este
+    negocio. Lo que la cuenta tenga en otros negocios, incluida una invitación pendiente, no cambia nada acá.
     Un slug reservado es `DatosTenantInvalidos`; uno ya usado, o anterior y aún vigente de otro negocio, es
     `SlugEnUso` (409); en ambos casos no se invita a nadie.
     Si el invite falla (red, 4xx/5xx), el tenant y el owner quedan creados y el estado devuelto es `invite_pendiente`
@@ -255,8 +267,6 @@ async def create_tenant(
     nombre, slug, settings = _validar_alta(tenant_data, owner_email)
     owner_nombre = _validar_nombre_persona(owner_nombre)
     async with admin_tx(pool, actor_id) as conn:
-        if await conn.fetchval(_SQL_INVITACION_PENDIENTE_AJENA, owner_email):
-            raise OwnerNoDisponible()
         try:
             tenant_id = await conn.fetchval(
                 "insert into public.tenants (name, slug, settings) values ($1, $2, $3::jsonb) returning id",
@@ -269,11 +279,19 @@ async def create_tenant(
                 raise SlugEnUso("Ya existe un tenant con ese slug") from None
             raise
         owner_id = await conn.fetchval(
-            "insert into public.tenant_users (tenant_id, is_owner) values ($1, true) returning id", tenant_id
+            "insert into public.tenant_users (tenant_id, is_owner, aceptada_at) values ($1, true, now()) returning id",
+            tenant_id,
         )
         await registrar(conn, "tenant_create", "tenants", tenant_id, {"slug": slug}, tenant_id=tenant_id)
-        estado = await _invitar_en_alta(conn, cliente_auth, tenant_id, owner_id, owner_email, owner_nombre)
-    return ResultadoAlta(tenant_id=tenant_id, owner_id=owner_id, estado=estado)
+        cuenta = await _buscar_cuenta(conn, owner_email)
+        if cuenta is None:
+            estado = await _invitar_en_alta(conn, cliente_auth, tenant_id, owner_id, owner_email, owner_nombre)
+        else:
+            await _vincular_owner(conn, tenant_id, owner_id, cuenta, owner_nombre)
+            estado = INVITE_OK
+    return ResultadoAlta(
+        tenant_id=tenant_id, owner_id=owner_id, estado=estado, avisar_a=None if cuenta is None else owner_email
+    )
 
 
 async def reenviar_invitacion(
@@ -286,6 +304,8 @@ async def reenviar_invitacion(
     actor_id: Any,
 ) -> ResultadoInvitacion:
     """Reintenta la invitación del owner de un tenant cuyo invite falló.
+
+    Si el email ya tiene cuenta, se la vincula sin invitarla y el resultado trae `avisar_a`, como en el alta.
 
     Usa el email guardado en `pending_invite_email`; si se pasa `owner_email` explícito (para corregirlo),
     reemplaza al guardado. Sin email guardado ni explícito, o con el owner ya vinculado, es `InvitacionNoPendiente`.
@@ -302,14 +322,19 @@ async def reenviar_invitacion(
             "where tenant_id = $1 and is_owner order by created_at, id limit 1",
             tenant_id,
         )
-    if owner is None:
-        raise TenantNoEncontrado("El tenant no existe o no tiene owner")
-    if owner["auth_user_id"] is not None:
-        raise InvitacionNoPendiente("El owner ya tiene cuenta: no hay invitación pendiente")
-    email = owner_email or owner["pending_invite_email"]
-    if not email:
-        raise InvitacionNoPendiente("No hay un email de invitación guardado: pasá el email del owner")
-    nombre = owner_nombre or owner["pending_invite_name"]
+        if owner is None:
+            raise TenantNoEncontrado("El tenant no existe o no tiene owner")
+        if owner["auth_user_id"] is not None:
+            raise InvitacionNoPendiente("El owner ya tiene cuenta: no hay invitación pendiente")
+        email = owner_email or owner["pending_invite_email"]
+        if not email:
+            raise InvitacionNoPendiente("No hay un email de invitación guardado: pasá el email del owner")
+        nombre = owner_nombre or owner["pending_invite_name"]
+        cuenta = await _buscar_cuenta(conn, email)
+        if cuenta is not None:
+            await _vincular_owner(conn, tenant_id, owner["id"], cuenta, nombre)
+    if cuenta is not None:
+        return ResultadoInvitacion(tenant_id=tenant_id, estado=INVITE_OK, avisar_a=email)
     estado = await _invitar_y_registrar(pool, cliente_auth, tenant_id, owner["id"], email, nombre, actor_id)
     return ResultadoInvitacion(tenant_id=tenant_id, estado=estado)
 

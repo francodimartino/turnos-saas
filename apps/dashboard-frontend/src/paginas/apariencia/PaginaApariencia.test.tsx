@@ -444,7 +444,7 @@ describe("colores y vista previa", () => {
     expect(screen.getByTestId("previa-boton")).toHaveStyle({ backgroundColor: "#445566" });
   });
 
-  it("la vista previa sigue lo que se escribe, y con un color inválido vuelve al neutro", async () => {
+  it("la vista previa sigue lo que se escribe, y con un color inválido vuelve al violeta", async () => {
     base();
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
@@ -454,7 +454,7 @@ describe("colores y vista previa", () => {
     expect(screen.getByTestId("previa-cabecera")).toHaveStyle({ backgroundColor: "#ff0000" });
     await u.clear(principal);
     await u.type(principal, "#FF00");
-    expect(screen.getByTestId("previa-cabecera")).toHaveStyle({ backgroundColor: "#e4e7eb" });
+    expect(screen.getByTestId("previa-cabecera")).toHaveStyle({ backgroundColor: "#3a1fc4" });
   });
 
   it("el selector de color y el campo de texto quedan sincronizados", async () => {
@@ -505,13 +505,13 @@ describe("colores y vista previa", () => {
 });
 
 describe("plazo de cancelación", () => {
-  it("muestra el plazo actual y, sin valor, indica que rige el de 24 horas", async () => {
+  it("muestra el plazo actual y, sin valor, indica que rige el de 2 horas", async () => {
     base({}, {});
     montarPantalla(<PaginaApariencia />);
     const plazo = await screen.findByLabelText("Plazo de cancelación (horas)");
     expect(plazo).toHaveValue("");
-    expect(plazo).toHaveAttribute("placeholder", "24");
-    expect(plazo).toHaveAccessibleDescription(/Entre 0 y 720.*Vacío: 24 horas/);
+    expect(plazo).toHaveAttribute("placeholder", "2");
+    expect(plazo).toHaveAccessibleDescription(/Entre 0 y 720.*Vacío: 2 horas/);
   });
 
   it("muestra el plazo guardado", async () => {

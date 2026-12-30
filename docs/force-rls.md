@@ -33,7 +33,7 @@ Capacidades:
 | `begin_tenant_purge` | purga | Pasa un negocio a purging sin contexto de negocio: el job no entra a ninguno. |
 | `purge_tenant_data` | purga | Anonimiza y borra los datos de un negocio entero, con el negocio como parámetro y sin contexto. |
 | `mark_tenant_purged` | purga | Cierra la purga de un negocio (estado y cuentas) sin contexto. |
-| `unlink_platform_admin_accounts` | purga | Desvincula cuentas de plataforma de los negocios purgados: cruza negocios. |
+| `unlink_platform_admin_accounts` | purga | Desvincula del negocio en purga las cuentas de plataforma y las que están en otros negocios: los lee todos. |
 | `borrar_claves_reserva_web_de_tenant_purgado` | purga | Disparador al purgar: borra las claves de reserva web del negocio. |
 | `borrar_datos_web_de_tenant_purgado` | purga | Disparador al purgar: borra sesiones y códigos de la web del negocio. |
 | `borrar_fallos_codigo_web_de_tenant_purgado` | purga | Disparador al purgar: borra los fallos de código del negocio. |
@@ -42,6 +42,7 @@ Capacidades:
 | `prune_bot_sessions` | purga | Poda por antigüedad las sesiones del bot de todos los negocios. |
 | `prune_notification_outbox` | purga | Poda por antigüedad el outbox de todos los negocios. |
 | `podar_datos_web_vencidos` | purga | Poda por antigüedad los datos temporales de la web de todos los negocios. |
+| `podar_lista_espera_vencida` | purga | Poda por antigüedad los pedidos de lista de espera y los avisos de hueco de todos los negocios. |
 | `list_calendar_scrubs_pending` | purga | Lista las limpiezas de Calendar pendientes de todos los negocios. |
 | `record_calendar_scrub_result` | purga | Registra el resultado de una limpieza de Calendar de un negocio sin contexto. |
 | `calendar_scrub_targets` | purga | Eventos de Calendar a limpiar de un negocio en purga, sin contexto. |
@@ -58,7 +59,10 @@ Capacidades:
 | `listar_negocios_de_cuenta` | resolucion | Lista los negocios de la cuenta del actor: una cuenta puede estar en varios y no hay contexto elegido. |
 | `buscar_cuenta_por_email` | resolucion | Resuelve la cuenta de Auth de un email, sin contexto de negocio. |
 | `aceptar_pertenencia` | resolucion | Resuelve el negocio de una pertenencia pendiente de la cuenta del actor; la escritura va con el contexto de ese negocio. |
+| `aceptar_pertenencias_al_confirmar_email` | resolucion | Disparador al confirmar el email: busca las invitaciones pendientes de la cuenta; cada una se escribe con el contexto de su negocio. |
 | `registrar_pedido_codigo_global` | resolucion | Tope global por email: tabla sin negocio. |
+| `cuenta_tiene_calendar_conectado` | resolucion | Dice si la cuenta del actor tiene un Calendar conectado en alguno de sus negocios, en cualquier estado; solo un booleano. |
+| `descartar_solicitudes_cambio_email` | resolucion | Borra las solicitudes de cambio de email pendientes de la cuenta del actor; cada borrado va con el contexto de su negocio. |
 | `store_tenant_integration` | plataforma | Plataforma carga la integración de un negocio puntual sin contexto. |
 | `cambiar_slug_tenant` | plataforma | Plataforma cambia el slug de un negocio puntual sin contexto. |
 | `discard_calendar_scrub` | plataforma | Plataforma descarta una limpieza de Calendar de un negocio puntual. |
@@ -76,6 +80,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | Tabla | Lectura y escritura | Solo lectura |
 |---|---|---|
 | `audit_log` | purga, vencimiento, outbox, plataforma |  |
+| `avisos_hueco` | purga |  |
 | `avisos_negocio_config` | purga |  |
 | `booking_packs` | purga, vencimiento |  |
 | `bookings` | purga, vencimiento, outbox, plataforma |  |
@@ -88,6 +93,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | `end_customers` | purga, vencimiento, outbox |  |
 | `fallos_codigo_web` | purga |  |
 | `inbound_messages` | purga |  |
+| `lista_espera` | purga |  |
 | `notification_outbox` | purga, vencimiento, outbox |  |
 | `notifications_log` | purga |  |
 | `oauth_state_nonces` | purga |  |

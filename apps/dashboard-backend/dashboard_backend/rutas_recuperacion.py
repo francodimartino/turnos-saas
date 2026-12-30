@@ -7,8 +7,9 @@
 
   POST /auth/recuperar/confirmar  token_hash del email + contraseña nueva (+ código TOTP si la cuenta tiene segundo
                                   factor: 422 `codigo_mfa_requerido`) -> cambia la contraseña, cierra todas las
-                                  sesiones, deja `auth_password_recovered` y avisa por email. No abre sesión. Cuenta
-                                  intentos por IP y exige Turnstile (`nueva_contrasena`). Agotar los códigos es 429
+                                  sesiones, deja `auth_password_recovered` en cada negocio de la cuenta y avisa por
+                                  email. No abre sesión. Cuenta intentos por IP y exige Turnstile
+                                  (`nueva_contrasena`). Agotar los códigos es 429
                                   `demasiados_codigos` y gasta el enlace. Un enlace vencido, usado o
                                   ajeno es 400 `enlace_invalido`. Una contraseña que no cumple la política se rechaza
                                   antes de canjear el enlace; si algo falla después, la sesión canjeada queda en la
@@ -46,13 +47,13 @@ from turnos_supabase_proxy import (
 )
 
 from dashboard_backend import eventos, recuperacion
+from dashboard_backend.auditoria_auth import AUDIT_CONTRASENA_RECUPERADA
 from dashboard_backend.dependencias import pool_actual
 
 _log = logging.getLogger("dashboard_backend.recuperacion")
 
 ACCION_TURNSTILE_PEDIR = "recuperar_contrasena"
 ACCION_TURNSTILE_FIJAR = "nueva_contrasena"
-AUDIT_CONTRASENA_RECUPERADA = "auth_password_recovered"
 
 router = APIRouter(prefix="/auth/recuperar", tags=["auth"])
 
@@ -184,7 +185,7 @@ async def fijar_contrasena(
     if correo is None:
         _log.error("recuperacion_aviso_sin_cliente_de_email")
     elif not await avisos.enviar_aviso(correo, fijada.email, avisos.CONTRASENA_CAMBIADA):
-        eventos.fallo_integracion(fijada.identidad.tenant_id, "email", "aviso_no_enviado")
+        eventos.fallo_integracion(None, "email", "aviso_no_enviado")
     s.cookies.borrar(respuesta)
     s.cookies.borrar_recuperacion_pendiente(respuesta)
     return {"contrasena_cambiada": True, "otras_sesiones_cerradas": cerradas}

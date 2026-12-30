@@ -881,6 +881,11 @@ export interface components {
         };
         /** InvitacionOut */
         InvitacionOut: {
+            /**
+             * Cuenta Existente
+             * @default false
+             */
+            cuenta_existente: boolean;
             /** Estado Invitacion */
             estado_invitacion: string;
             /** Tenant Id */
@@ -892,6 +897,8 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+            /** Tenant User Id */
+            tenant_user_id?: string | null;
             /** Turnstile Token */
             turnstile_token?: string | null;
         };
@@ -1043,6 +1050,8 @@ export interface components {
         ResetTotpOut: {
             /** Factores Eliminados */
             factores_eliminados: number;
+            /** Otros Negocios */
+            otros_negocios: number;
             /** Sesiones Cerradas */
             sesiones_cerradas: number;
             /** Tenant Id */

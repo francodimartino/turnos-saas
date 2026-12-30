@@ -43,7 +43,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from platform_auth import IdentidadJWT, Permiso
+from platform_auth import IdentidadDashboard, Permiso
 from turnos_http import http_desde_error_auth, no_encontrado
 
 from dashboard_backend import (
@@ -87,7 +87,7 @@ Lectura = Annotated[Transaccion, con_transaccion(transaccion)]
 EditaPrecios = Annotated[Transaccion, con_transaccion(tx_edita_precios)]
 GestionaPersonal = Annotated[Transaccion, con_transaccion(tx_gestiona_personal)]
 Fabrica = Annotated[Any, Depends(fabrica_calendario)]
-Identidad = Annotated[IdentidadJWT, Depends(identidad_actual)]
+Identidad = Annotated[IdentidadDashboard, Depends(identidad_actual)]
 Limite = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0, le=2_147_483_647)]
 
@@ -134,6 +134,7 @@ async def crear_servicio(datos: ServicioIn, tx: EditaPrecios, clave: ClaveIdempo
                 price=datos.price,
                 deposit_amount=datos.deposit_amount,
                 is_active=datos.is_active,
+                article=datos.article,
                 campos=set(datos.model_fields_set),
             ),
             modelo=ServicioOut,
@@ -234,7 +235,13 @@ async def borrar_profesional(profesional_id: uuid.UUID, request: Request, identi
     except ErrorProfesionalInexistente:
         raise no_encontrado(PROFESIONAL) from None
     await conexion_calendar.revocar_retiro(
-        dependencias.abrir_sesion, conexion_corta(request, identidad), fabrica, identidad, profesional_id, retiro
+        dependencias.abrir_sesion,
+        conexion_corta(request, identidad),
+        fabrica,
+        identidad,
+        profesional_id,
+        retiro,
+        dependencias.obtener_pool,
     )
 
 

@@ -13,6 +13,7 @@ criterio completo está en `turnos_observabilidad.eventos_seguridad`.
                    la aceptación de una invitación (recurso `invitacion`)
   login_fallido    credenciales incorrectas, cuenta sin acceso, límite de intentos, Turnstile inválido
   mfa_fallido      código de verificación incorrecto o límite de intentos del segundo factor
+  sesion_refrescada / sesion_cerrada   el refresco y el logout: no son de ningún negocio
   acceso_denegado  el 401, el 403 y (si el backend lo pide) el 404 de un pedido con código de error propio
   fallo_integracion  Supabase Auth o Turnstile sin responder
 
@@ -71,7 +72,6 @@ def login_ok(
         resultado=Resultado.OK,
         recurso=recurso,
         actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, identidad.user_id),
-        tenant_id=identidad.tenant_id,
         ip=ip,
         motivo=motivo,
     )
@@ -92,10 +92,27 @@ def login_fallido(
         resultado=Resultado.FALLIDO,
         recurso=RECURSO_SESION,
         actor=_actor_de_login(identidad, email),
-        tenant_id=identidad.tenant_id if identidad is not None else None,
         ip=ip,
         motivo=motivo,
     )
+
+
+def _de_la_sesion(tipo: TipoEvento, identidad: IdentidadJWT, ip: str | None) -> None:
+    emitir_evento_seguridad(
+        tipo,
+        resultado=Resultado.OK,
+        recurso=RECURSO_SESION,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, identidad.user_id),
+        ip=ip,
+    )
+
+
+def sesion_refrescada(identidad: IdentidadJWT, ip: str | None) -> None:
+    _de_la_sesion(TipoEvento.SESION_REFRESCADA, identidad, ip)
+
+
+def sesion_cerrada(identidad: IdentidadJWT, ip: str | None) -> None:
+    _de_la_sesion(TipoEvento.SESION_CERRADA, identidad, ip)
 
 
 def mfa_fallido(motivo: str, ip: str | None, *, sesion: Any = None) -> None:
@@ -156,7 +173,8 @@ def _id_del_recurso(request: Request) -> uuid.UUID | None:
 
 def acceso_denegado_de_pedido(request: Request, estado: int, detalle: Any, *, incluir_404: bool) -> None:
     """Emite `acceso_denegado` si el rechazo lo es: 401 y 403 con código de error propio y, con `incluir_404`, un 404
-    con código (el recurso es de otro dueño o no existe: se responde igual). El actor y el negocio salen del token."""
+    con código (el recurso es de otro dueño o no existe: se responde igual). El actor sale del token; el negocio, del
+    que se haya validado en vivo para este pedido (`request.state.negocio_activo`), nunca del header."""
     if not isinstance(detalle, dict) or not isinstance(detalle.get("codigo"), str):
         return
     if estado not in (401, 403) and not (incluir_404 and estado == 404):
@@ -174,7 +192,7 @@ def acceso_denegado_de_pedido(request: Request, estado: int, detalle: Any, *, in
         recurso=recurso,
         recurso_id=_id_del_recurso(request) if estado != 401 else None,
         actor=None if identidad is None else ActorEvento(TipoIdentidad.USUARIO_AUTH, identidad.user_id),
-        tenant_id=None if identidad is None else identidad.tenant_id,
+        tenant_id=getattr(getattr(request, "state", None), "negocio_activo", None),
         ip=ip_de(request, getattr(servicios, "config_ip", None)),
         motivo=motivo,
     )

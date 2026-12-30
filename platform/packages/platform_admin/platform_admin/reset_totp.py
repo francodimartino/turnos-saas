@@ -9,6 +9,10 @@ autenticador perdido puede estar en manos de otra persona, y una sesión abierta
 seguir. Solo se cierran las del usuario afectado, nunca las de otros usuarios del mismo negocio ni de otros negocios.
 El access token ya emitido vale hasta su vencimiento propio (minutos), pero ya no se puede refrescar.
 
+El factor y las sesiones son de la CUENTA: si la cuenta está en varios negocios, el reset vale en todos. Cada uno de
+los demás (pertenencias aceptadas) recibe su propia fila `account_totp_reset`, sin motivo, sin el rol ni nada que
+nombre a otro negocio; el resultado dice solo cuántos son (`otros_negocios`), para que el panel lo advierta.
+
 Garantías:
   - Exige un motivo de texto (1 a 500 caracteres) y deja `audit_log` con el actor (el del JWT), el negocio, el
     usuario, el motivo y la cantidad de factores borrados. Nunca ids de factor, claves ni códigos.
@@ -53,6 +57,8 @@ MOTIVO_MAXIMO = 500
 ACCION_SOLICITADO = "owner_totp_reset_requested"
 ACCION_HECHO = "owner_totp_reset"
 ACCION_FALLIDO = "owner_totp_reset_failed"
+# La fila de los demás negocios de la cuenta. Sin "owner": ahí la persona puede no serlo.
+ACCION_CUENTA = "account_totp_reset"
 
 
 class ClienteFactoresAuth(Protocol):
@@ -70,6 +76,7 @@ class ResultadoResetTotp:
     factores_eliminados: int
     sesiones_cerradas: int = 0
     auth_user_id: uuid.UUID | None = None  # la cuenta de Auth del owner: para avisarle por email
+    otros_negocios: int = 0  # cuántos negocios más tiene la cuenta (solo la cantidad)
 
 
 def _validar_motivo(motivo: Any) -> str:
@@ -101,6 +108,20 @@ async def _buscar_owner(conn: Any, tenant_id: Any, usuario_id: Any) -> Any:
     if fila["auth_user_id"] is None:
         raise OwnerSinCuenta("El owner no tiene cuenta vinculada: no hay factor que borrar")
     return fila
+
+
+async def _otras_pertenencias(conn: Any, auth_user_id: Any, tenant_id: Any) -> list[Any]:
+    """Las filas de la cuenta en los demás negocios, en orden de negocio (el `audit_log` toma un lock por negocio).
+
+    Una invitación sin aceptar no cuenta: ese negocio todavía no tiene que saber que la cuenta existe.
+    """
+    return await conn.fetch(
+        "select tu.id, tu.tenant_id from public.tenant_users tu join public.tenants t on t.id = tu.tenant_id "
+        "where tu.auth_user_id = $1 and tu.tenant_id <> $2 and tu.aceptada_at is not null and t.status <> 'purged' "
+        "order by tu.tenant_id",
+        auth_user_id,
+        tenant_id,
+    )
 
 
 async def _borrar_factores(cliente: ClienteFactoresAuth, auth_user_id: uuid.UUID) -> int:
@@ -151,6 +172,7 @@ async def resetear_totp_owner(
     texto = _validar_motivo(motivo)
     async with admin_tx(pool, actor_id) as conn:
         owner = await _buscar_owner(conn, tenant_id, usuario_id)
+        otras = await _otras_pertenencias(conn, owner["auth_user_id"], tenant_id)
         base = {"usuario_id": str(owner["id"]), "motivo": texto}
         await registrar(conn, ACCION_SOLICITADO, "tenant_users", owner["id"], base, tenant_id=tenant_id)
     try:
@@ -164,7 +186,9 @@ async def resetear_totp_owner(
         raise SesionesNoCerradas("No se pudieron cerrar las sesiones del owner: reintentá en unos segundos") from None
     try:
         borrados = await _borrar_factores(cliente_auth, owner["auth_user_id"])
-    except FactoresNoDisponibles:
+    except FactoresNoDisponibles as falla:
+        if cerradas or falla.factores_borrados:
+            await _auditar_otros_aparte(pool, actor_id, otras, falla.factores_borrados)
         await _auditar_aparte(
             pool,
             actor_id,
@@ -180,6 +204,8 @@ async def resetear_totp_owner(
     except Exception as exc:
         if not isinstance(exc, ErrorDominioAdmin):
             _log.warning("recierre_sesiones_owner_fallido: %s", type(exc).__name__)
+        if cerradas or borrados:
+            await _auditar_otros_aparte(pool, actor_id, otras, borrados)
         await _auditar_aparte(
             pool,
             actor_id,
@@ -203,6 +229,8 @@ async def resetear_totp_owner(
                 {**base, "factores_eliminados": borrados, "sesiones_cerradas": cerradas},
                 tenant_id=tenant_id,
             )
+            for fila in otras:
+                await _registrar_en_otro(conn, fila, borrados)
     except Exception as exc:
         # Los factores ya se borraron: quien atiende el error tiene que poder avisarle al owner igual.
         if borrados > 0:
@@ -215,7 +243,26 @@ async def resetear_totp_owner(
         factores_eliminados=borrados,
         sesiones_cerradas=cerradas,
         auth_user_id=owner["auth_user_id"],
+        otros_negocios=len(otras),
     )
+
+
+async def _registrar_en_otro(conn: Any, fila: Any, borrados: int) -> None:
+    # Sin motivo (es texto libre y puede nombrar al negocio desde el que se pidió) ni sesiones (son de toda la cuenta).
+    meta = {"usuario_id": str(fila["id"]), "factores_eliminados": borrados}
+    await registrar(conn, ACCION_CUENTA, "tenant_users", fila["id"], meta, tenant_id=fila["tenant_id"])
+
+
+async def _auditar_otros_aparte(pool: Any, actor_id: Any, otras: list[Any], borrados: int) -> None:
+    """Mejor esfuerzo, como `_auditar_aparte`: un reset a medias también queda en los demás negocios."""
+    if not otras:
+        return
+    try:
+        async with admin_tx(pool, actor_id) as conn:
+            for fila in otras:
+                await _registrar_en_otro(conn, fila, borrados)
+    except Exception as exc:
+        _log.warning("auditoria_reset_totp_fallida: %s", type(exc).__name__)
 
 
 async def _auditar_aparte(pool: Any, actor_id: Any, tenant_id: Any, usuario_id: Any, accion: str, meta: dict) -> None:

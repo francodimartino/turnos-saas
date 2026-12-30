@@ -88,7 +88,7 @@ async def test_alta_pasa_el_actor_verificado_y_el_cliente_de_auth_admin(monkeypa
             headers=bearer(user_id=admin_id),
         )
     assert r.status_code == 201
-    assert r.json() == {"tenant_id": str(TENANT), "estado_invitacion": "invite_pendiente"}
+    assert r.json() == {"tenant_id": str(TENANT), "estado_invitacion": "invite_pendiente", "cuenta_existente": False}
     assert capturado["cliente"] is auth_admin
     assert capturado["actor"] == admin_id
     assert capturado["email"] == "dueña@ejemplo.test"
@@ -176,7 +176,11 @@ async def test_reenviar_invitacion_usa_el_email_guardado_y_409_si_no_hay_pendien
             headers=bearer(),
         )
         otro = await c.post(f"/tenants/{uuid.uuid4()}/reenviar-invitacion", headers=bearer())
-    assert ok.status_code == 200 and ok.json() == {"tenant_id": str(TENANT), "estado_invitacion": "ok"}
+    assert ok.status_code == 200 and ok.json() == {
+        "tenant_id": str(TENANT),
+        "estado_invitacion": "ok",
+        "cuenta_existente": False,
+    }
     assert corregido.status_code == 200 and capturado["emails"][:2] == [None, "nuevo@ejemplo.test"]
     assert otro.status_code == 409
     assert capturado["nombres"][:2] == [None, "Nuevo Nombre"]

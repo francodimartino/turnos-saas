@@ -52,7 +52,7 @@ posterior. La lista tiene que salir de una base que todavía conserve la auditor
    ```
 5. Revisar el resumen (cantidades; por registro, estado y motivo). Si hay fallas, corregir la causa y repetir el paso 4.
 6. Dejar que corra el Cron Job de purga diaria: termina los negocios que quedaron en `purging` (borra las cuentas de
-   Auth y el logo de Storage y los marca `purged`). Si se quiere antes, lanzarlo a mano desde Render.
+   Auth que no están en otro negocio y el logo de Storage y los marca `purged`). Si se quiere antes, lanzarlo a mano desde Render.
 7. Borrar `borrados.json` (tiene ids de personas y de negocios) y el volcado sin cifrar.
 
 Si la base anterior sigue accesible después de restaurar (por ejemplo, la restauración fue a un proyecto nuevo), se
@@ -97,7 +97,7 @@ están verificados: se completan con lo que figure en el contrato o la configura
 | Sentry | Eventos de error y de monitor de cron; el filtro de datos personales (`ARCHITECTURE.md` §6.1) debería dejarlos sin datos de personas | Desde Sentry, por evento o por búsqueda, si se detecta alguno | a completar |
 | Logs de Render | Eventos estructurados con `tenant_id`, `end_customer_id` y `actor_type`, sin datos personales (`ARCHITECTURE.md` §6.3). Son además el respaldo para reconstruir la lista de borrados | No se borran a pedido: caducan solos | a completar |
 | Backups de Supabase | La base completa, con lo borrado después de cada copia | No se editan: caducan por retención. Por eso existe este procedimiento | 7 días (`ARCHITECTURE.md` §3.7); a confirmar con el plan contratado |
-| Backup externo (R2) | El volcado cifrado de `public`, sin el esquema `vault` | Regla de ciclo de vida del bucket; se puede borrar un objeto a mano | 30 días (regla del bucket, `docs/deploy.md`) |
+| Backup externo (R2) | El volcado cifrado de `public` y de `auth`, sin el esquema `vault` | Regla de ciclo de vida del bucket; se puede borrar un objeto a mano | 30 días (regla del bucket, `docs/deploy.md`) |
 | Logos de los negocios (Supabase Storage) | El logo de cada negocio; no es dato de personas finales | La purga de un negocio borra el archivo (Cron Job de purga); un backup restaurado trae la ruta de vuelta y el job lo vuelve a borrar | a completar (lo del propio Storage) |
 | Google Calendar | Eventos de turnos en el calendario del negocio, con texto neutro tras anonimizar | La anonimización y la purga limpian los eventos desde el Cron Job; los reintentos pendientes se retoman solos | a completar |
 

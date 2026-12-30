@@ -35,7 +35,27 @@ def test_los_rangos_enteros_son_los_de_la_base():
 
 def test_el_plazo_de_cancelacion_tiene_el_rango_y_el_default_decididos():
     assert dominio.RANGOS_ENTEROS_SETTINGS[dominio.CLAVE_PLAZO_CANCELACION] == (0, 720)
-    assert dominio.PLAZO_CANCELACION_DEFECTO_HORAS == 24
+    assert dominio.PLAZO_CANCELACION_DEFECTO_HORAS == 2
+
+
+def test_la_documentacion_no_dice_que_el_plazo_de_cancelacion_por_defecto_es_24():
+    # Cada "24 por defecto" se atribuye al último tema nombrado antes en el renglón: las horas de aprobación
+    # (`booking_approval_timeout_hours`) sí valen 24 y no cuentan.
+    afirma_24 = re.compile(r"24(?: horas)?\** por defecto|(?:por defecto|default|vac[ií]o ?[=:]) ?\**24\b", re.I)
+    temas = re.compile(r"cancelacion_plazo_horas|cancelaci|cancelar|booking_approval_timeout_hours|aprobaci", re.I)
+    raiz = Path(__file__).resolve().parents[1]
+    documentos = [raiz / "ARCHITECTURE.md"]
+    for carpeta in ("apps", "platform", "docs", "scripts", "supabase", "tests"):
+        documentos += [d for d in (raiz / carpeta).rglob("README.md") if "node_modules" not in d.parts]
+    documentos += [raiz / "README.md"] if (raiz / "README.md").exists() else []
+    errores = []
+    for documento in documentos:
+        for numero, renglon in enumerate(documento.read_text(encoding="utf-8").splitlines(), 1):
+            for afirmacion in afirma_24.finditer(renglon):
+                previos = temas.findall(renglon[: afirmacion.start()])
+                if previos and previos[-1].lower().startswith("cancel"):
+                    errores.append(f"{documento.relative_to(raiz)}:{numero}")
+    assert not errores, errores
 
 
 def test_la_anticipacion_maxima_tiene_el_rango_y_el_default_decididos():
