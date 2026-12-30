@@ -34,6 +34,7 @@ function tenant(extra: Partial<Tenant> = {}): Tenant {
 function montar(rutas: Record<string, unknown[]> = {}, fichas: Tenant[] = [tenant()]) {
   const backend = instalarBackend({
     ...SESION,
+    [`GET /tenants/${ID}/owners`]: [{ cuerpo: [] }],
     [`GET /tenants/${ID}/facturacion`]: [{ cuerpo: { tenant_id: ID, paid_until: null, billing_notes: null } }],
     [`GET /tenants/${ID}`]: fichas.map((cuerpo) => ({ cuerpo })),
     ...rutas,
@@ -44,7 +45,7 @@ function montar(rutas: Record<string, unknown[]> = {}, fichas: Tenant[] = [tenan
 
 async function escribirYPedirConfirmacion(slug: string) {
   const usuario = userEvent.setup();
-  await screen.findByRole("heading", { name: "Dirección web del negocio" });
+  await screen.findByRole("button", { name: "Cambiar dirección web" });
   await usuario.type(screen.getByLabelText(/Dirección web nueva/), slug);
   await usuario.click(screen.getByRole("button", { name: "Cambiar dirección web" }));
   const dialogo = await screen.findByRole("alertdialog");
@@ -69,7 +70,7 @@ describe("ficha: cambio de slug", () => {
     expect(within(dialogo).getByText(/redirige al nuevo durante 180 días/)).toBeInTheDocument();
     expect(backend.cuantas(RUTA)).toBe(0);
 
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar cambio" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, cambiar" }));
 
     const estado = await screen.findByRole("status");
     expect(estado).toHaveTextContent(/Dirección web cambiada a ana-peluqueria/);
@@ -83,15 +84,18 @@ describe("ficha: cambio de slug", () => {
     const { usuario, dialogo } = await escribirYPedirConfirmacion("ana-peluqueria");
     const dato = screen.getByText("Dirección web", { selector: "dt" }).nextElementSibling as HTMLElement;
     expect(dato).toHaveTextContent("peluqueria-ana");
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar cambio" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, cambiar" }));
     await waitFor(() => expect(dato).toHaveTextContent("ana-peluqueria"));
     expect(backend.cuantas(`GET /tenants/${ID}`)).toBe(2);
   });
 
+  /** Los errores de lo escrito se muestran en el campo (la hoja se cierra); el resto, en la hoja. */
+  const DEL_CAMPO = ["slug_invalido", "slug_reservado", "slug_en_uso", "slug_sin_cambio"];
+
   it.each(ERRORES)("muestra un mensaje propio para %s sin reflejar lo escrito ni el texto del servidor", async (codigo, status, patron) => {
     montar({ [RUTA]: [{ status, cuerpo: { detail: { codigo, mensaje: "TEXTO-DEL-SERVIDOR zz-secreto" } } }] });
     const { usuario, dialogo } = await escribirYPedirConfirmacion("zz-secreto");
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar cambio" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, cambiar" }));
 
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(patron);
@@ -99,8 +103,16 @@ describe("ficha: cambio de slug", () => {
     expect(alerta.textContent).not.toContain("TEXTO-DEL-SERVIDOR");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirmar cambio" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
+    if (DEL_CAMPO.includes(codigo)) {
+      const campo = screen.getByLabelText(/Dirección web nueva/);
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(campo).toHaveAttribute("aria-invalid", "true");
+      expect(campo).toHaveAccessibleDescription(patron);
+      await waitFor(() => expect(campo).toHaveFocus());
+    } else {
+      expect(screen.getByRole("button", { name: "Sí, cambiar" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Volver" })).toBeEnabled();
+    }
   });
 
   it("los ocho mensajes son distintos entre sí y de los de las acciones de ciclo de vida", () => {
@@ -115,7 +127,7 @@ describe("ficha: cambio de slug", () => {
   ])("ante %s muestra el mensaje genérico", async (_nombre, respuesta) => {
     montar({ [RUTA]: [respuesta] });
     const { usuario, dialogo } = await escribirYPedirConfirmacion("nuevo-slug");
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar cambio" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, cambiar" }));
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent("No se pudo cambiar la dirección web. Probá de nuevo en unos minutos.");
     expect(alerta.textContent).not.toContain("boom interno");
@@ -129,7 +141,7 @@ describe("ficha: cambio de slug", () => {
     vi.stubGlobal("fetch", (entrada: RequestInfo | URL, init?: RequestInit) =>
       init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : real(entrada, init),
     );
-    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar cambio" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, cambiar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo cambiar la dirección web/);
   });
 
@@ -147,8 +159,8 @@ describe("ficha: cambio de slug", () => {
       enviados.push(String(entrada));
       return retenida;
     });
-    const confirmar = within(dialogo).getByRole("button", { name: "Confirmar cambio" });
-    const cancelar = within(dialogo).getByRole("button", { name: "Cancelar" });
+    const confirmar = within(dialogo).getByRole("button", { name: "Sí, cambiar" });
+    const cancelar = within(dialogo).getByRole("button", { name: "Volver" });
 
     await usuario.click(confirmar);
     expect(confirmar).toBeDisabled();
@@ -167,7 +179,7 @@ describe("ficha: cambio de slug", () => {
   it("cancelar la confirmación no cambia nada", async () => {
     const backend = montar();
     const { usuario, dialogo } = await escribirYPedirConfirmacion("ana-peluqueria");
-    await usuario.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Volver" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(backend.cuantas(RUTA)).toBe(0);
   });
@@ -175,6 +187,6 @@ describe("ficha: cambio de slug", () => {
   it.each(["purging", "purged"])("en estado %s no ofrece cambiar el slug", async (status) => {
     montar({}, [tenant({ status })]);
     await screen.findByRole("heading", { name: "Peluquería Ana" });
-    expect(screen.queryByRole("heading", { name: "Dirección web del negocio" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cambiar dirección web" })).not.toBeInTheDocument();
   });
 });

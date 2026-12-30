@@ -2,6 +2,8 @@ import { useRef, useState, type FormEvent } from "react";
 import { ErrorApi } from "../../api/cliente";
 import { reenviarInvitacion } from "../../api/panel";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
 import { mensajeDeError } from "../../compartido/useCarga";
 
 /** El mismo código cubre dos casos del backend: falta el email guardado o el dueño ya tiene cuenta. */
@@ -27,10 +29,11 @@ export function SeccionInvitacion({
 }) {
   const [email, setEmail] = useState("");
   const [nombre, setNombre] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ enElEmail: boolean; texto: string } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const enCurso = useRef(false);
+  const campoEmail = useRef<HTMLInputElement>(null);
   const reautenticar = useReautenticar();
 
   async function enviar(e: FormEvent) {
@@ -54,9 +57,11 @@ export function SeccionInvitacion({
           "El email del dueño ya tenía cuenta: se le sumó este negocio, sin invitación nueva. Entra con la cuenta que ya tiene y se le avisa por email.",
         );
       else if (r.estado_invitacion === "ok") setAviso("Invitación enviada.");
-      else setError("La invitación volvió a fallar. Probá de nuevo más tarde o corregí el email.");
+      else setError({ enElEmail: false, texto: "La invitación volvió a fallar. Probá de nuevo más tarde o corregí el email." });
     } catch (err) {
-      setError(esAccionCancelada(err) ? "Cancelaste la verificación: la invitación no se reenvió." : mensajeDeReenvio(err));
+      const enElEmail = err instanceof ErrorApi && /email/.test(err.message);
+      setError({ enElEmail, texto: esAccionCancelada(err) ? "Cancelaste la verificación: la invitación no se reenvió." : mensajeDeReenvio(err) });
+      if (enElEmail) campoEmail.current?.focus();
     } finally {
       enCurso.current = false;
       setOcupado(false);
@@ -68,32 +73,35 @@ export function SeccionInvitacion({
   if (!pendiente && !aviso) return null;
 
   return (
-    <form className="panel" onSubmit={(e) => void enviar(e)}>
-      <h2>Invitación al dueño</h2>
+    <form onSubmit={(e) => void enviar(e)} noValidate>
+      <h3>Invitación</h3>
       {pendiente && (
         <>
           <p>La invitación al dueño no se pudo enviar. El nombre y el email ya están guardados: alcanza con reenviarla. Si el email ya tiene cuenta, se le suma el negocio sin invitación nueva.</p>
-          <label className="campo">
-            Corregir el nombre del dueño (opcional)
-            <input maxLength={120} autoComplete="off" value={nombre} onChange={(e) => setNombre(e.target.value)} />
-          </label>
-          <label className="campo">
-            Corregir el email del dueño (opcional)
-            <input
-              type="email"
-              maxLength={254}
-              autoComplete="off"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <button type="submit" disabled={ocupado}>
-            Reenviar invitación
-          </button>
+          <Campo
+            etiqueta="Corregir el nombre del dueño (opcional)"
+            maxLength={120}
+            autoComplete="off"
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+          />
+          <Campo
+            ref={campoEmail}
+            etiqueta="Corregir el email del dueño (opcional)"
+            type="email"
+            maxLength={254}
+            autoComplete="off"
+            value={email}
+            error={error?.enElEmail ? error.texto : undefined}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <Boton type="submit" variante="secundario" disabled={ocupado}>
+            {ocupado ? "Mandando…" : "Reenviar invitación"}
+          </Boton>
         </>
       )}
       {aviso && <p role="status">{aviso}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && !(error.enElEmail && pendiente) && <p role="alert">{error.texto}</p>}
     </form>
   );
 }
