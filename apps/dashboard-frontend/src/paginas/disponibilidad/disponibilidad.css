@@ -120,7 +120,9 @@
 }
 
 .disponibilidad .disp-error,
-.disp-hoja [role="alert"] {
+.disponibilidad .ui-error-campo,
+.disp-hoja .ui-error-campo {
+  margin: 0;
   padding: var(--ui-e2) var(--ui-e3);
   border-radius: var(--ui-radio);
   background: var(--durazno);
@@ -128,10 +130,14 @@
   font-weight: 700;
 }
 
+/* La hoja sale de la sección: el formulario lleva su propia separación. */
 .ajustes.disp-hoja {
+  display: grid;
+  gap: var(--ui-e4);
   margin: 0;
 }
 
+.disponibilidad .ui-control[aria-invalid="true"],
 .disp-hoja .ui-control[aria-invalid="true"] {
   border: 3px solid var(--tinta);
 }
@@ -142,18 +148,23 @@
 
 .disp-titulo-lista {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-e2);
   margin: 0 0 var(--ui-e3);
 }
 
+.disp-titulo-lista h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .disponibilidad .disp-nuevo {
+  flex: none;
   box-sizing: border-box;
   min-height: var(--ui-alto-boton);
   min-width: var(--ui-alto);
-  padding: 0 var(--ui-e5);
+  padding: 0 var(--ui-e4);
   border: 2px solid var(--tinta);
   border-radius: var(--ui-radio-pastilla);
   background: var(--tinta);
