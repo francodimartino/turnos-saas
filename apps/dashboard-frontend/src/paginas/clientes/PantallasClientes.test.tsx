@@ -842,6 +842,15 @@ describe("esperas, vacíos y avisos que faltaban", () => {
     expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se pudo unir las fichas. Probá de nuevo.");
   });
 
+  it("unir sin permiso en el servidor lo dice", async () => {
+    const { u } = montar({ "POST /clientes/c-1/unir": [rechazo(403, "sin_permiso")] });
+    const hoja = await abrirBusqueda(u);
+    await buscar(u, hoja);
+    await u.click(await within(hoja).findByRole("button", { name: "Elegir a Beto Gómez" }));
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No tenés permiso para unir fichas.");
+  });
+
   it("anonimizar sin permiso en el servidor lo dice", async () => {
     const { u } = montar({ "POST /clientes/c-1/anonimizar": [rechazo(403, "sin_permiso")] });
     await abrirFicha(u);
