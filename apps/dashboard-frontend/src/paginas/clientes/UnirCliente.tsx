@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorApi } from "../../api/cliente";
 import {
   detalleCliente,
@@ -10,19 +10,25 @@ import {
   type ClienteListado,
   type ResultadoUnion,
 } from "../../api/clientes";
-import { fallaAlGuardar, MENSAJE_NO_SE_GUARDO } from "./estadosClientes";
-import { HojaCliente } from "./HojaCliente";
+import { Hoja } from "../../compartido/ui/Hoja";
+import { fallaAlGuardar } from "./estadosClientes";
 import { formatearTelefono, textoDeBusqueda } from "./telefono";
 
 interface Props {
   /** La ficha abierta: queda ella salvo que se elija la otra. */
   cliente: Cliente;
   alUnir: (resultado: ResultadoUnion) => void;
+  /** Al cerrar tras un intento sin confirmar: hay que volver a pedir la ficha y la lista. */
+  alDudar: () => void;
 }
+
+/** Sin respuesta o con una falla del servidor no se sabe si se unieron: repetirlo no une dos veces. */
+export const MENSAJE_UNION_SIN_CONFIRMAR =
+  "No pudimos confirmar si las fichas se unieron. Revisá la ficha y la lista antes de probar de nuevo.";
 
 /** Mensaje según el código del backend: nunca se muestra el texto que mande el servidor. */
 export function mensajeDeUnion(e: unknown): string {
-  if (fallaAlGuardar(e) || !(e instanceof ErrorApi)) return MENSAJE_NO_SE_GUARDO;
+  if (!(e instanceof ErrorApi) || fallaAlGuardar(e)) return MENSAJE_UNION_SIN_CONFIRMAR;
   switch (e.codigo) {
     case "union_misma_ficha":
       return "No se puede unir una ficha consigo misma: elegí otra.";
@@ -152,8 +158,11 @@ function ElegirCualQueda({
 }
 
 /** Unir dos fichas de la misma persona: busca la otra, explica qué ficha queda y pide confirmación expresa. */
-export function UnirCliente({ cliente, alUnir }: Props) {
+export function UnirCliente({ cliente, alUnir, alDudar }: Props) {
   const [abierto, setAbierto] = useState(false);
+  const dudoso = useRef(false);
+  // Cerrar la hoja abandona la búsqueda en curso: su respuesta ya no se muestra.
+  const busqueda = useRef(0);
   const [escrito, setEscrito] = useState("");
   const [resultados, setResultados] = useState<ClienteListado[] | null>(null);
   const [truncado, setTruncado] = useState(false);
@@ -162,6 +171,10 @@ export function UnirCliente({ cliente, alUnir }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   function cerrar() {
+    busqueda.current += 1;
+    setTrabajando(false);
+    if (dudoso.current) alDudar();
+    dudoso.current = false;
     setAbierto(false);
     setEscrito("");
     setResultados(null);
@@ -174,11 +187,14 @@ export function UnirCliente({ cliente, alUnir }: Props) {
     e.preventDefault();
     setError(null);
     setTrabajando(true);
+    const pedido = ++busqueda.current;
     try {
       const { clientes } = await listarClientes(textoDeBusqueda(escrito), 0);
+      if (pedido !== busqueda.current) return;
       setTruncado(clientes.length >= LIMITE_CLIENTES);
       setResultados(clientes.filter((c) => c.id !== cliente.id && !c.sin_cliente_identificable));
     } catch (err) {
+      if (pedido !== busqueda.current) return;
       setResultados(null);
       setError(mensajeDeBusqueda(err));
     }
@@ -190,9 +206,11 @@ export function UnirCliente({ cliente, alUnir }: Props) {
     setError(null);
     try {
       const r = await unirClientes(queda.id, seVa.id);
+      dudoso.current = false;
       cerrar();
       alUnir(r);
     } catch (err) {
+      if (!(err instanceof ErrorApi) || fallaAlGuardar(err)) dudoso.current = true;
       setError(mensajeDeUnion(err));
     }
     setTrabajando(false);
@@ -204,73 +222,76 @@ export function UnirCliente({ cliente, alUnir }: Props) {
         Unir con otra ficha
       </button>
       {abierto && (
-        <HojaCliente
+        <Hoja
           titulo={elegido ? "¿Cuál ficha queda?" : "¿Con cuál la unís?"}
+          textoCerrar="Volver"
           alCerrar={cerrar}
           // Con la unión en curso no se puede salir; una búsqueda sí se puede abandonar.
           bloqueada={trabajando && elegido !== null}
         >
-          {elegido ? (
-            <ElegirCualQueda
-              actual={cliente}
-              otra={elegido}
-              trabajando={trabajando}
-              error={error}
-              alElegir={() => setError(null)}
-              alUnir={(queda, seVa) => void confirmar(queda, seVa)}
-            />
-          ) : (
-            <>
-              <form className="clientes-formulario" role="search" onSubmit={(e) => void buscar(e)}>
-                <div className="campo">
-                  <label htmlFor="buscar-otra-ficha">Buscar la otra ficha por nombre o teléfono</label>
-                  <input
-                    id="buscar-otra-ficha"
-                    value={escrito}
-                    maxLength={100}
-                    onChange={(e) => setEscrito(e.target.value)}
-                  />
-                </div>
-                <button type="submit" className="clientes-primario" disabled={trabajando}>
-                  {trabajando ? "Buscando…" : "Buscar ficha"}
-                </button>
-              </form>
-              {error && <p role="alert">{error}</p>}
-              {truncado && (
-                <p role="status">
-                  Hay muchos resultados y solo se muestran los primeros: afiná la búsqueda para encontrar la ficha.
-                </p>
-              )}
-              {resultados !== null &&
-                (resultados.length === 0 ? (
-                  <p>No se encontraron otras fichas con esa búsqueda.</p>
-                ) : (
-                  <ul className="clientes-lista" aria-label="Otras fichas">
-                    {resultados.map((c) => (
-                      <li key={c.id}>
-                        <button
-                          type="button"
-                          className="clientes-fila"
-                          aria-label={`Elegir a ${nombre(c)}`}
-                          aria-describedby={`otra-ficha-${c.id}`}
-                          onClick={() => {
-                            setError(null);
-                            setElegido(c);
-                          }}
-                        >
-                          <span className="clientes-datos">
-                            <strong>{nombre(c)}</strong>
-                            <span id={`otra-ficha-${c.id}`}>{datosDeContacto(c)}</span>
-                          </span>
-                          <span aria-hidden="true">›</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ))}
-            </>
-          )}
-        </HojaCliente>
+          <div className="clientes-en-hoja">
+            {elegido ? (
+              <ElegirCualQueda
+                actual={cliente}
+                otra={elegido}
+                trabajando={trabajando}
+                error={error}
+                alElegir={() => setError(null)}
+                alUnir={(queda, seVa) => void confirmar(queda, seVa)}
+              />
+            ) : (
+              <>
+                <form className="clientes-formulario" role="search" onSubmit={(e) => void buscar(e)}>
+                  <div className="campo">
+                    <label htmlFor="buscar-otra-ficha">Buscar la otra ficha por nombre o teléfono</label>
+                    <input
+                      id="buscar-otra-ficha"
+                      value={escrito}
+                      maxLength={100}
+                      onChange={(e) => setEscrito(e.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="clientes-primario" disabled={trabajando}>
+                    {trabajando ? "Buscando…" : "Buscar ficha"}
+                  </button>
+                </form>
+                {error && <p role="alert">{error}</p>}
+                {truncado && (
+                  <p role="status">
+                    Hay muchos resultados y solo se muestran los primeros: afiná la búsqueda para encontrar la ficha.
+                  </p>
+                )}
+                {resultados !== null &&
+                  (resultados.length === 0 ? (
+                    <p>No se encontraron otras fichas con esa búsqueda.</p>
+                  ) : (
+                    <ul className="clientes-lista" aria-label="Otras fichas">
+                      {resultados.map((c) => (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            className="clientes-fila"
+                            aria-label={`Elegir a ${nombre(c)}`}
+                            aria-describedby={`otra-ficha-${c.id}`}
+                            onClick={() => {
+                              setError(null);
+                              setElegido(c);
+                            }}
+                          >
+                            <span className="clientes-datos">
+                              <strong>{nombre(c)}</strong>
+                              <span id={`otra-ficha-${c.id}`}>{datosDeContacto(c)}</span>
+                            </span>
+                            <span aria-hidden="true">›</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ))}
+              </>
+            )}
+          </div>
+        </Hoja>
       )}
     </>
   );

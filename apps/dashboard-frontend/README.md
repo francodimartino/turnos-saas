@@ -83,14 +83,18 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   - Ficha: contacto, canales, datos adicionales (`end_customer_extra_fields` de los ajustes del local), visitas, "viene
     cada" (con menos de tres visitas, "—"), última vez, packs de sesiones y próximo turno. Asignar un pack requiere
     `approve_bookings`. La lista general de packs sigue en `/turnos`.
-  - Alta y edición (`manage_customers`), unión y anonimización se abren en hojas: se cierran con Escape, con su botón o
-    tocando el velo (no con un pedido en curso) y devuelven el foco a lo que las abrió.
+  - Alta y edición (`manage_customers`), asignar pack, unión y anonimización se abren en la hoja compartida
+    (`compartido/ui/Hoja.tsx`): se cierran con Escape, con su botón o tocando el velo (no con un pedido en curso) y
+    devuelven el foco a lo que las abrió. En alta, edición y asignar pack, salir con algo cambiado (también con Atrás,
+    cerrando la pestaña o siguiendo "Ver el cliente existente") pregunta antes.
   - Unir con otra ficha (`manage_customers`): se busca la otra, se elige cuál queda (la abierta viene marcada) y se
     confirma. La otra ficha queda anonimizada.
   - Anonimizar (`delete_customers`): irreversible; se confirma escribiendo ANONIMIZAR (y, según la cuenta, con la
     contraseña actual o un código TOTP). Después se vuelve a la lista.
-  - Cargas: bloques a los 300 ms. Errores de lectura: "Algo se trabó." con "Reintentar". Si no se sabe si algo se guardó
-    (sin conexión o falla del servidor): "No se guardó. Probá de nuevo.", sin borrar lo escrito.
+  - Cargas: bloques a los 300 ms. Errores de lectura: "Algo se trabó." con "Reintentar". Sin conexión o con una falla del
+    servidor, el alta, la edición y asignar pack dicen "No se guardó. Probá de nuevo.", sin borrar lo escrito. Unir y
+    anonimizar no se pueden deshacer: dicen que no se pudo confirmar y, al cerrar la hoja, vuelven a pedir la ficha y la
+    lista.
   - Un error de campo marca el campo y le da el foco. Después de guardar, asignar un pack, unir o anonimizar, el foco
     queda en algo que no desaparece (buscador, nombre de la ficha o la confirmación).
 - `/equipo` (`manage_staff`): la lista y, al tocar una persona, su ficha: desactivar (con confirmación) o reactivar;

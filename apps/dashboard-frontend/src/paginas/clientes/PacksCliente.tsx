@@ -2,14 +2,17 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { listarServicios, type Servicio } from "../../api/catalogo";
 import { listarPacksDe, type Pack } from "../../api/clientes";
 import { asignarPack } from "../../api/turnos";
+import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { localAIso } from "../../compartido/formato";
+import { pedirSalida } from "../../compartido/salidas";
+import { Hoja } from "../../compartido/ui/Hoja";
+import { Talon } from "../../compartido/ui/Talon";
 import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
 import { errorDeCarga, Esqueleto, fallaAlGuardar, FalloDeCarga, MENSAJE_NO_SE_GUARDO } from "./estadosClientes";
 import { fechaCorta } from "./fechas";
-import { HojaCliente } from "./HojaCliente";
 import { useFocoEnElError } from "./useFocoEnElError";
 
 const ORIGEN: Record<string, string> = { manual_grant: "Asignado por el local", purchase: "Compra" };
@@ -25,8 +28,16 @@ function TalonDePack({ pack, servicio }: { pack: Pack; servicio: string }) {
   if (agotado(pack)) pie = "Agotado";
   else if (vencido(pack) && pack.expires_at) pie = `Venció el ${fechaCorta(pack.expires_at)}`;
   return (
-    <li className={terminado(pack) ? "clientes-talon clientes-talon-terminado" : "clientes-talon"}>
-      <div className="clientes-talon-cuerpo">
+    <li>
+      <Talon
+        variante="tarea"
+        className={terminado(pack) ? "clientes-pack clientes-pack-terminado" : "clientes-pack"}
+        pie={
+          <span>
+            {ORIGEN[pack.origin] ?? pack.origin} · {pie}
+          </span>
+        }
+      >
         <strong>{servicio}</strong>
         <span className="clientes-cifra">
           {pack.used_sessions} de {pack.total_sessions} usadas
@@ -45,10 +56,7 @@ function TalonDePack({ pack, servicio }: { pack: Pack; servicio: string }) {
             value={pack.used_sessions}
           />
         )}
-      </div>
-      <div className="clientes-talon-pie">
-        {ORIGEN[pack.origin] ?? pack.origin} · {pie}
-      </div>
+      </Talon>
     </li>
   );
 }
@@ -68,6 +76,8 @@ function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar }: Prop
   const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
   const [guardando, setGuardando] = useState(false);
   const formulario = useFocoEnElError<HTMLFormElement>(errores);
+
+  const hayCambios = servicioId !== "" || sesiones !== "" || vence !== "";
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -96,33 +106,38 @@ function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar }: Prop
   }
 
   return (
-    <HojaCliente titulo="Asignar pack" alCerrar={alCerrar} bloqueada={guardando}>
-      <form ref={formulario} className="clientes-formulario" aria-label="Asignar pack" onSubmit={(e) => void enviar(e)} noValidate>
-        <Campo etiqueta="Cliente">{(a) => <input {...a} value={nombre} readOnly />}</Campo>
-        <Campo etiqueta="Servicio" error={errores.campos["service_id"]}>
-          {(a) => (
-            <select {...a} value={servicioId} onChange={(e) => setServicioId(e.target.value)}>
-              <option value="">Elegí un servicio</option>
-              {servicios.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Campo>
-        <Campo etiqueta="Cantidad de sesiones" error={errores.campos["total_sessions"]}>
-          {(a) => <input {...a} type="number" min={1} value={sesiones} onChange={(e) => setSesiones(e.target.value)} />}
-        </Campo>
-        <Campo etiqueta="Vence (opcional)" error={errores.campos["expires_at"]}>
-          {(a) => <input {...a} type="datetime-local" value={vence} onChange={(e) => setVence(e.target.value)} />}
-        </Campo>
-        {errores.general && <p role="alert">{errores.general}</p>}
-        <button type="submit" className="clientes-primario" disabled={guardando}>
-          {guardando ? "Guardando…" : "Asignar pack"}
-        </button>
-      </form>
-    </HojaCliente>
+    <>
+      <AvisoDeCambios hayCambios={hayCambios} />
+      <Hoja titulo="Asignar pack" textoCerrar="Volver" alCerrar={() => pedirSalida(alCerrar)} bloqueada={guardando}>
+        <div className="clientes-en-hoja">
+          <form ref={formulario} className="clientes-formulario" aria-label="Asignar pack" onSubmit={(e) => void enviar(e)} noValidate>
+            <Campo etiqueta="Cliente">{(a) => <input {...a} value={nombre} readOnly />}</Campo>
+            <Campo etiqueta="Servicio" error={errores.campos["service_id"]}>
+              {(a) => (
+                <select {...a} value={servicioId} onChange={(e) => setServicioId(e.target.value)}>
+                  <option value="">Elegí un servicio</option>
+                  {servicios.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Campo>
+            <Campo etiqueta="Cantidad de sesiones" error={errores.campos["total_sessions"]}>
+              {(a) => <input {...a} type="number" min={1} value={sesiones} onChange={(e) => setSesiones(e.target.value)} />}
+            </Campo>
+            <Campo etiqueta="Vence (opcional)" error={errores.campos["expires_at"]}>
+              {(a) => <input {...a} type="datetime-local" value={vence} onChange={(e) => setVence(e.target.value)} />}
+            </Campo>
+            {errores.general && <p role="alert">{errores.general}</p>}
+            <button type="submit" className="clientes-primario" disabled={guardando}>
+              {guardando ? "Guardando…" : "Asignar pack"}
+            </button>
+          </form>
+        </div>
+      </Hoja>
+    </>
   );
 }
 
