@@ -53,7 +53,7 @@ export function mensajeDeGuardarApariencia(e: unknown): string {
   if (!(e instanceof ErrorApi)) return NO_SE_GUARDO;
   switch (e.codigo) {
     case "sin_conexion":
-      return SIN_CONEXION;
+      return `${NO_SE_GUARDO} No hay conexión con el servidor.`;
     case "apariencia_invalida":
     case "parametros_invalidos":
     case "datos_invalidos":

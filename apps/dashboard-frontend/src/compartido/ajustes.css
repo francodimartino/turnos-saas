@@ -135,3 +135,12 @@ section.ajustes {
 .ajustes > h2 {
   margin: var(--ui-e4) 0 var(--ui-e2);
 }
+
+.ajustes .ajustes-volver {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.ajustes [data-resultado] {
+  scroll-margin: var(--ui-e7);
+}

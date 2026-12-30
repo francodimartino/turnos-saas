@@ -352,3 +352,18 @@ describe("estados de Mi cuenta", () => {
     expect(screen.getByLabelText("Contraseña actual (para cambiar el email)")).toHaveValue("");
   });
 });
+
+describe("foco después de enviar y vuelta", () => {
+  it("al cambiar la contraseña va al mensaje de éxito, y al fallar al del error", async () => {
+    instalarBackend({ [RUTA]: [{ status: 500 }, OK] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaCuenta />);
+    await llenar(u);
+    await enviar(u);
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    await u.type(screen.getByLabelText("Contraseña actual"), ACTUAL);
+    await enviar(u);
+    expect(await screen.findByRole("status")).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Volver a Hoy" })).toHaveAttribute("href", "/");
+  });
+});

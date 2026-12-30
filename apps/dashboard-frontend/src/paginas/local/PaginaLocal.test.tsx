@@ -414,3 +414,59 @@ describe("estados de Datos del local", () => {
     expect(backend.cuantas("GET /local/settings")).toBe(2);
   });
 });
+
+describe("números, datos adicionales y foco", () => {
+  it.each([
+    ["Horas para aprobar un turno", "024", { booking_approval_timeout_hours: 24 }],
+    ["Anticipación máxima de reserva (días)", "030", { booking_max_advance_days: 30 }],
+  ])("en %s, escribir %s y guardar no deja cambios falsos", async (etiqueta, valor, respuesta) => {
+    const settings = { ...SETTINGS, booking_approval_timeout_hours: 12, booking_max_advance_days: 60 };
+    const guardado = { ...settings, ...respuesta };
+    base({ "GET /local/settings": [{ cuerpo: { settings } }], "PATCH /local/settings": () => ({ cuerpo: { settings: guardado } }) });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaLocal />);
+    const campo = await screen.findByLabelText(etiqueta);
+    await u.clear(campo);
+    await u.type(campo, valor);
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Guardado")).toHaveFocus();
+    const evento = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(evento);
+    expect(evento.defaultPrevented).toBe(false);
+  });
+
+  it.each([
+    ["vacío", "", /necesita un identificador/],
+    ["repetido", "obra_social", /no pueden repetirse/],
+  ])("un identificador %s marca ese campo, lo asocia con el mensaje y le da el foco", async (_n, escrito, mensaje) => {
+    base();
+    const u = userEvent.setup();
+    montarPantalla(<PaginaLocal />);
+    await u.click(await screen.findByRole("button", { name: "Agregar dato adicional" }));
+    const campo = screen.getByLabelText("Identificador del dato 2");
+    if (escrito !== "") await u.type(campo, escrito);
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(campo).toHaveFocus();
+    expect(campo).toBeInvalid();
+    expect(campo).toHaveAccessibleDescription(mensaje);
+    expect(screen.getByLabelText("Identificador del dato 1")).toBeValid();
+  });
+
+  it("quitar un dato lleva el foco a Agregar, y un fallo del guardado lo lleva al mensaje", async () => {
+    base({ "PATCH /local/settings": () => ({ status: 500 }) });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaLocal />);
+    await u.click(await screen.findByRole("button", { name: "Quitar dato 1" }));
+    expect(screen.getByRole("button", { name: "Agregar dato adicional" })).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByRole("alert")).toHaveFocus();
+  });
+
+  it("arriba del título hay un enlace para volver a Hoy", async () => {
+    base();
+    montarPantalla(<PaginaLocal />);
+    const volver = screen.getByRole("link", { name: "Volver a Hoy" });
+    expect(volver).toHaveAttribute("href", "/");
+    expect(volver.compareDocumentPosition(screen.getByRole("heading", { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

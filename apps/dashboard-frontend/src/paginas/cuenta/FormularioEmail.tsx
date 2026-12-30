@@ -65,6 +65,7 @@ export function FormularioEmail() {
     } finally {
       enCurso.current = false;
       setEnviando(false);
+      enfocarError();
     }
   }
 
@@ -97,12 +98,12 @@ export function FormularioEmail() {
           />
         )}
       </Campo>
-      {resultado?.tipo === "error" && <p role="alert">{resultado.mensaje}</p>}
+      {resultado?.tipo === "error" && <p data-resultado tabIndex={-1} role="alert">{resultado.mensaje}</p>}
       {resultado?.tipo === "cancelado" && (
-        <p role="status">No se pidió el cambio de email: cancelaste la confirmación de identidad.</p>
+        <p data-resultado tabIndex={-1} role="status">No se pidió el cambio de email: cancelaste la confirmación de identidad.</p>
       )}
       {resultado?.tipo === "exito" && (
-        <p role="status">
+        <p data-resultado tabIndex={-1} role="status">
           Te enviamos un enlace de confirmación a {resultado.email}. Tu email no cambia hasta que abras ese enlace y
           confirmes (vale {textoVigencia(resultado.vigenciaHoras)}).
         </p>

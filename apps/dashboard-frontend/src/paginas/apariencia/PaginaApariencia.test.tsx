@@ -637,7 +637,7 @@ describe("plazo de cancelación", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
-  it("guardar: sin conexión muestra el aviso de red", async () => {
+  it("guardar: sin conexión dice que no se guardó, suma el motivo y conserva lo escrito", async () => {
     base({
       "PATCH /local/apariencia": () => {
         throw new TypeError("Failed to fetch");
@@ -649,7 +649,8 @@ describe("plazo de cancelación", () => {
     await u.clear(plazo);
     await u.type(plazo, "5");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo conectar con el servidor/);
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo. No hay conexión con el servidor.");
+    expect(plazo).toHaveValue("5");
   });
 
   it("con el guardado en vuelo se deshabilita el formulario y un segundo envío no repite la petición", async () => {
@@ -805,5 +806,21 @@ describe("estados de Apariencia", () => {
     expect(await screen.findByRole("button", { name: "Reintentar" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  });
+});
+
+describe("foco y vuelta", () => {
+  it("al guardar va a Guardado y al fallar, al mensaje", async () => {
+    base({ "PATCH /local/apariencia": [error(500, "otro_codigo"), ok({ ...SETTINGS, cancelacion_plazo_horas: 5 })] });
+    const u = usuario();
+    montarPantalla(<PaginaApariencia />);
+    const plazo = await screen.findByLabelText("Plazo de cancelación (horas)");
+    await u.clear(plazo);
+    await u.type(plazo, "5");
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Guardado")).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Volver a Hoy" })).toHaveAttribute("href", "/");
   });
 });

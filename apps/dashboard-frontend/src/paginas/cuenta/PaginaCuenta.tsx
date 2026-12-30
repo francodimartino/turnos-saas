@@ -1,4 +1,5 @@
 import { useSesion } from "../../auth/SesionContext";
+import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { FormularioContrasena } from "./FormularioContrasena";
 import { FormularioEmail } from "./FormularioEmail";
 import "../../compartido/ajustes.css";
@@ -9,6 +10,7 @@ export function PaginaCuenta() {
   if (estado.estado !== "activa") return null;
   return (
     <section className="ajustes">
+      <VolverAHoy />
       <h1>Mi cuenta</h1>
       <h2>Cambiar contraseña</h2>
       <p>

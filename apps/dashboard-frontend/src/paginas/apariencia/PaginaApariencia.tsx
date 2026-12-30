@@ -3,6 +3,7 @@ import { leerSettings } from "../../api/catalogo";
 import type { RespuestaLogo, SettingsMarca } from "../../api/marca";
 import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
 import { useCarga } from "../../compartido/useCarga";
+import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { usePermiso } from "../../compartido/usePermiso";
 import { FormularioColoresPlazo } from "./FormularioColoresPlazo";
 import { SeccionLogo } from "./SeccionLogo";
@@ -57,6 +58,7 @@ export function PaginaApariencia() {
   const puedeEditar = usePermiso("manage_schedule");
   return (
     <section className="ajustes">
+      <VolverAHoy />
       <h1>Apariencia</h1>
       {puedeEditar ? <ConPermiso /> : <p>No tenés permiso para cambiar la apariencia del negocio.</p>}
     </section>

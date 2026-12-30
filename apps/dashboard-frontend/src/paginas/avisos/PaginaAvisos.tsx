@@ -4,6 +4,8 @@ import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
 import { EstadoVacio } from "../../compartido/ui/Estados";
 import { useCarga } from "../../compartido/useCarga";
+import { useFocoEnError } from "../../compartido/useFocoEnError";
+import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { usePermiso } from "../../compartido/usePermiso";
 import { conEmail, conRecibe, type Preferencia } from "./preferencias";
 import { mensajeDeAvisos, type AccionAvisos } from "./mensajes";
@@ -56,6 +58,7 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const bloqueado = useRef(false);
+  const [contenido, enfocar] = useFocoEnError<HTMLDivElement>();
 
   const emailDisponible = datos.canales.find((c) => c.canal === "email")?.disponible ?? false;
   const cambios: CambioAvisos[] = datos.staff.flatMap((p) => {
@@ -77,8 +80,10 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
       setDatos(nuevos);
       setBorrador(borradorDe(nuevos));
       setAviso(exito);
+      enfocar();
     } catch (e) {
       setError(mensajeDeAvisos(e, accion));
+      enfocar();
     } finally {
       bloqueado.current = false;
       setEnCurso(null);
@@ -91,7 +96,7 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
   }
 
   return (
-    <>
+    <div ref={contenido}>
       <p>
         Elegí quién del equipo recibe los avisos del negocio (por ejemplo, un turno nuevo para aprobar). Por defecto los
         reciben, por email, el owner y quienes aprueban turnos. El negocio siempre tiene que tener al menos una persona
@@ -162,8 +167,8 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
         })}
       </ul>
       {hayCambios && <p>Tenés cambios sin guardar: guardalos o descartalos para poder volver a alguien al default.</p>}
-      {error && <p role="alert">{error}</p>}
-      {aviso && <p role="status">{aviso}</p>}
+      {error && <p data-resultado tabIndex={-1} role="alert">{error}</p>}
+      {aviso && <p data-resultado tabIndex={-1} role="status">{aviso}</p>}
       <div className="ajustes-pila">
         <button
           type="button"
@@ -173,12 +178,15 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
         >
           {enCurso === "guardar" ? "Guardando…" : "Guardar"}
         </button>
-        <button type="button" className="ajustes-secundario" disabled={!hayCambios || ocupado} onClick={() => setBorrador(borradorDe(datos))}>
+        <button type="button" className="ajustes-secundario" disabled={!hayCambios || ocupado} onClick={() => {
+            setBorrador(borradorDe(datos));
+            enfocar('[role="switch"]:not(:disabled)');
+          }}>
           Descartar cambios
         </button>
       </div>
       <AvisoDeCambios hayCambios={hayCambios} />
-    </>
+    </div>
   );
 }
 
@@ -196,6 +204,7 @@ export function PaginaAvisos() {
   const puede = usePermiso("manage_staff");
   return (
     <section className="ajustes">
+      <VolverAHoy />
       <h1>Avisos al negocio</h1>
       {puede ? <ConPermiso /> : <p>No tenés permiso para configurar los avisos del negocio.</p>}
     </section>

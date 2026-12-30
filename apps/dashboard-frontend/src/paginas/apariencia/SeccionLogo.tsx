@@ -26,7 +26,7 @@ export function SeccionLogo({ hayLogo, logoUrl, alCambiarLogo, alCambiarImagen }
   const bloqueado = useRef(false);
   const entrada = useRef<HTMLInputElement>(null);
   const cambiar = useRef<HTMLButtonElement>(null);
-  // Sube con cada acción que salió bien: el botón usado ya no está y el foco pasa a "Cambiar logo".
+  // Sube con cada acción terminada: el botón usado se deshabilitó o ya no está, y el foco pasa a "Cambiar logo".
   const [hechas, setHechas] = useState(0);
   const [fallida, setFallida] = useState<string | null>(null);
 
@@ -80,20 +80,19 @@ export function SeccionLogo({ hayLogo, logoUrl, alCambiarLogo, alCambiarImagen }
         setArchivo(null);
         setVuelta((v) => v + 1);
         setAviso("Logo guardado.");
-        setHechas((h) => h + 1);
       } else {
         alCambiarLogo(await quitarLogo());
         setArchivo(null);
         setVuelta((v) => v + 1);
         descartarElegida();
         setAviso("Logo quitado.");
-        setHechas((h) => h + 1);
       }
     } catch (e) {
       setError(accion === "subir" ? mensajeDeSubirLogo(e) : mensajeDeQuitarLogo(e));
     } finally {
       bloqueado.current = false;
       setEnCurso(null);
+      setHechas((h) => h + 1);
     }
   }
 

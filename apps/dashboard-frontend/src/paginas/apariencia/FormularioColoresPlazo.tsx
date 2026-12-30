@@ -79,8 +79,10 @@ export function FormularioColoresPlazo({ settings, principal, alCambiarColor, al
       setPlazo(plazoDe(settingsGuardados));
       alCambiarColor(textoDe(settingsGuardados.color_principal));
       setAviso("Guardado");
+      enfocarError();
     } catch (err) {
       setErrorGeneral(mensajeDeGuardarApariencia(err));
+      enfocarError();
     } finally {
       bloqueado.current = false;
       setEnviando(false);
@@ -126,8 +128,8 @@ export function FormularioColoresPlazo({ settings, principal, alCambiarColor, al
         </Campo>
       </fieldset>
       {children}
-      {errorGeneral && <p role="alert">{errorGeneral}</p>}
-      {aviso && <p role="status">{aviso}</p>}
+      {errorGeneral && <p data-resultado tabIndex={-1} role="alert">{errorGeneral}</p>}
+      {aviso && <p data-resultado tabIndex={-1} role="status">{aviso}</p>}
       <button type="submit" className="ajustes-guardar" disabled={enviando}>
         {enviando ? "Guardando…" : "Guardar"}
       </button>

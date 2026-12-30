@@ -65,6 +65,7 @@ export function FormularioContrasena() {
     } finally {
       enCurso.current = false;
       setEnviando(false);
+      enfocarError();
     }
   }
 
@@ -110,12 +111,12 @@ export function FormularioContrasena() {
           />
         )}
       </Campo>
-      {resultado?.tipo === "error" && <p role="alert">{resultado.mensaje}</p>}
+      {resultado?.tipo === "error" && <p data-resultado tabIndex={-1} role="alert">{resultado.mensaje}</p>}
       {resultado?.tipo === "cancelado" && (
-        <p role="status">No se cambió la contraseña: cancelaste la confirmación de identidad.</p>
+        <p data-resultado tabIndex={-1} role="status">No se cambió la contraseña: cancelaste la confirmación de identidad.</p>
       )}
       {resultado?.tipo === "exito" && (
-        <p role="status">
+        <p data-resultado tabIndex={-1} role="status">
           {resultado.otrasSesionesCerradas
             ? "Listo, cambiaste tu contraseña. Cerramos tus otras sesiones: en tus otros dispositivos vas a tener que ingresar de nuevo. Esta sesión sigue abierta."
             : "Listo, cambiaste tu contraseña."}

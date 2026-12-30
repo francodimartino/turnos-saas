@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { guardarSettings, leerSettings, type SettingsLocal } from "../../api/catalogo";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
@@ -8,6 +8,7 @@ import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compart
 import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
 import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
+import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { useEsOwner, usePermiso } from "../../compartido/usePermiso";
 import "../../compartido/ajustes.css";
 import "./local.css";
@@ -37,6 +38,9 @@ function FormularioLocal({ settings, puedeEditar, esOwner }: { settings: Setting
   const [enviando, setEnviando] = useState(false);
   const [guardado, setGuardado] = useState(false);
   const [formulario, enfocarError] = useFocoEnError<HTMLFormElement>();
+  // Datos adicionales cuyo identificador está vacío o repetido.
+  const [extrasMal, setExtrasMal] = useState<number[]>([]);
+  const idErrorExtras = useId();
 
   const extrasLimpios = extras.map((x) => ({ key: x.key.trim(), label: x.label.trim() }));
 
@@ -49,10 +53,10 @@ function FormularioLocal({ settings, puedeEditar, esOwner }: { settings: Setting
     textoCambio("local_direccion", direccion);
     textoCambio("local_horarios", horarios);
     textoCambio("local_contacto", contacto);
-    const horasLimpias = horas.trim();
-    const horasActuales = base[CLAVE_HORAS] == null ? "" : String(base[CLAVE_HORAS]);
-    if (horasLimpias !== horasActuales) cambios[CLAVE_HORAS] = horasLimpias === "" ? null : Number(horasLimpias);
-    if (esOwner && anticipacion.trim() !== anticipacionActual) cambios[CLAVE_ANTICIPACION] = Number(anticipacion.trim());
+    // Los números se comparan como números: "024" no es distinto de 24.
+    const numero = (escrito: string) => (escrito.trim() === "" ? null : Number(escrito.trim()));
+    if (numero(horas) !== (base[CLAVE_HORAS] == null ? null : Number(base[CLAVE_HORAS]))) cambios[CLAVE_HORAS] = numero(horas);
+    if (esOwner && numero(anticipacion) !== Number(anticipacionActual)) cambios[CLAVE_ANTICIPACION] = Number(anticipacion.trim());
     const extrasConLabel = extrasLimpios.map((x) => ({ key: x.key, label: x.label === "" ? x.key : x.label }));
     if (!mismos(extrasConLabel, camposExtraDe(base["end_customer_extra_fields"]))) {
       cambios["end_customer_extra_fields"] = extrasConLabel.length === 0 ? null : extrasConLabel;
@@ -78,6 +82,7 @@ function FormularioLocal({ settings, puedeEditar, esOwner }: { settings: Setting
     }
     if (extrasLimpios.some((x) => x.key === "")) campos["end_customer_extra_fields"] = "Cada dato adicional necesita un identificador";
     if (new Set(extrasLimpios.map((x) => x.key)).size !== extrasLimpios.length) campos["end_customer_extra_fields"] = "Los identificadores no pueden repetirse";
+    setExtrasMal(extrasLimpios.flatMap((x, i) => (x.key === "" || extrasLimpios.findIndex((y) => y.key === x.key) !== i ? [i] : [])));
     if (Object.keys(campos).length > 0) {
       setErrores({ campos, general: null });
       enfocarError();
@@ -96,6 +101,7 @@ function FormularioLocal({ settings, puedeEditar, esOwner }: { settings: Setting
       const respuesta = await guardarSettings(cambios);
       setBase(respuesta.settings);
       setGuardado(true);
+      enfocarError();
     } catch (err) {
       if (err instanceof ErrorApi && err.codigo === "anticipacion_maxima_invalida") {
         setErrores({ campos: { [CLAVE_ANTICIPACION]: err.message }, general: null });
@@ -153,21 +159,27 @@ function FormularioLocal({ settings, puedeEditar, esOwner }: { settings: Setting
           <p>Campos extra que se piden o cargan al registrar a un cliente (por ejemplo, obra social).</p>
           {extras.map((x, i) => (
             <div className="local-extra" key={i}>
-              <input aria-label={`Identificador del dato ${i + 1}`} value={x.key} onChange={(e) => cambiarExtra(i, { key: e.target.value })} />
+              <input
+                aria-label={`Identificador del dato ${i + 1}`}
+                aria-invalid={(errores.campos["end_customer_extra_fields"] !== undefined && extrasMal.includes(i)) || undefined}
+                aria-describedby={errores.campos["end_customer_extra_fields"] !== undefined && extrasMal.includes(i) ? idErrorExtras : undefined}
+                value={x.key} onChange={(e) => cambiarExtra(i, { key: e.target.value })} />
               <input aria-label={`Nombre del dato ${i + 1}`} value={x.label} onChange={(e) => cambiarExtra(i, { label: e.target.value })} />
-              <button type="button" className="ajustes-enlace" onClick={() => { setGuardado(false); setExtras((a) => a.filter((_, j) => j !== i)); }}>
+              <button type="button" className="ajustes-enlace" onClick={() => { setGuardado(false); setExtrasMal([]); setExtras((a) => a.filter((_, j) => j !== i)); enfocarError(".local-agregar"); }}>
                 Quitar dato {i + 1}
               </button>
             </div>
           ))}
-          {errores.campos["end_customer_extra_fields"] && <p role="alert">{errores.campos["end_customer_extra_fields"]}</p>}
-          <button type="button" className="ajustes-secundario" onClick={() => { setGuardado(false); setExtras((a) => [...a, { key: "", label: "" }]); }}>
+          {errores.campos["end_customer_extra_fields"] && <p id={idErrorExtras} role="alert">
+              {errores.campos["end_customer_extra_fields"]}
+            </p>}
+          <button type="button" className="ajustes-secundario local-agregar" onClick={() => { setGuardado(false); setExtras((a) => [...a, { key: "", label: "" }]); }}>
             Agregar dato adicional
           </button>
         </div>
       </fieldset>
-      {errores.general && <p role="alert">{errores.general}</p>}
-      {guardado && <p role="status">Guardado</p>}
+      {errores.general && <p data-resultado tabIndex={-1} role="alert">{errores.general}</p>}
+      {guardado && <p data-resultado tabIndex={-1} role="status">Guardado</p>}
       {puedeEditar && (
         <button type="submit" className="ajustes-guardar" disabled={enviando}>
           {enviando ? "Guardando…" : "Guardar"}
@@ -183,6 +195,7 @@ export function PaginaLocal() {
   const { carga, recargar } = useCarga(leerSettings);
   return (
     <section className="ajustes">
+      <VolverAHoy />
       <h1>Datos del local</h1>
       {!puedeEditar && <p>Solo podés ver los datos del local: modificarlos requiere un permiso que tu usuario no tiene.</p>}
       <EstadoDeCarga carga={carga} reintentar={recargar}>

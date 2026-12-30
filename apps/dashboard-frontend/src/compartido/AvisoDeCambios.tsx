@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
+import { anotarCambios } from "./salidas";
 import "./avisoDeCambios.css";
 
 /**
- * Avisa antes de perder lo escrito: al tocar un enlace a otra pantalla del panel pregunta si seguir editando o salir,
- * y al cerrar o recargar la pestaña deja que pregunte el navegador.
+ * Avisa antes de perder lo escrito: al tocar un enlace a otra pantalla del panel, al ir Atrás o Adelante, al cerrar
+ * sesión o cambiar de negocio pregunta si seguir editando o salir; al cerrar o recargar la pestaña deja que pregunte
+ * el navegador.
  */
 export function AvisoDeCambios({ hayCambios }: { hayCambios: boolean }) {
   const { pathname } = useLocation();
   const navegar = useNavigate();
-  const [destino, setDestino] = useState<string | null>(null);
+  // Lo que se hace si la persona elige salir; `null` mientras no se está preguntando.
+  const [salida, setSalida] = useState<(() => void) | null>(null);
 
   useEffect(() => {
     if (!hayCambios) return;
@@ -22,27 +25,29 @@ export function AvisoDeCambios({ hayCambios }: { hayCambios: boolean }) {
       const url = new URL(enlace.href, window.location.href);
       if (url.origin !== window.location.origin || url.pathname === pathname) return;
       e.preventDefault();
-      setDestino(url.pathname + url.search + url.hash);
+      setSalida(() => () => void navegar(url.pathname + url.search + url.hash));
     }
     function alCerrar(e: BeforeUnloadEvent) {
       e.preventDefault();
       e.returnValue = "";
     }
+    const olvidar = anotarCambios((salir) => setSalida(() => salir));
     document.addEventListener("click", alTocar, true);
     window.addEventListener("beforeunload", alCerrar);
     return () => {
+      olvidar();
       document.removeEventListener("click", alTocar, true);
       window.removeEventListener("beforeunload", alCerrar);
     };
-  }, [hayCambios, pathname]);
+  }, [hayCambios, pathname, navegar]);
 
-  if (destino === null) return null;
+  if (salida === null) return null;
   return (
     <Dialogo
-      seguir={() => setDestino(null)}
+      seguir={() => setSalida(null)}
       salir={() => {
-        setDestino(null);
-        void navegar(destino);
+        setSalida(null);
+        salida();
       }}
     />
   );

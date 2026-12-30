@@ -485,3 +485,27 @@ describe("estados de Avisos", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 });
+
+describe("foco después de cada acción", () => {
+  it("al guardar va a Guardado y al fallar, al mensaje", async () => {
+    base({ "PUT /local/avisos": [{ status: 500 }, avisos(ANA, BETO, PENDIENTE)] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaAvisos />);
+    await u.click(await screen.findByLabelText("Recibe avisos: Beto Gómez"));
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Guardado")).toHaveFocus();
+  });
+
+  it("al Volver al default va al mensaje, y al Descartar cambios al primer interruptor", async () => {
+    base({ "PUT /local/avisos": () => avisos(ANA, { ...BETO, es_default: true }, PENDIENTE) });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaAvisos />);
+    await u.click(await screen.findByLabelText("Recibe avisos: Beto Gómez"));
+    await u.click(screen.getByRole("button", { name: "Descartar cambios" }));
+    expect(screen.getByLabelText("Recibe avisos: Ana Pérez")).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Volver al default: Beto Gómez" }));
+    expect(await screen.findByText("Beto Gómez volvió a la configuración por defecto.")).toHaveFocus();
+  });
+});
