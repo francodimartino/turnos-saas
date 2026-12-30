@@ -257,7 +257,7 @@ async def invitar(
     """Invita por email: el orden es quién pide (`NoEsOwner`, que no gasta cupo), los topes (`ErrorTopeInvitaciones`) y
     `platform_auth.invitar_staff`, cuyos errores (`ErrorAuth`, `EmailInvalido`, `ErrorInvitacion`...) suben.
 
-    Si el resultado queda `pendiente`, quien llama manda `avisar_invitacion_pendiente` después de responder. Las
+    Si el resultado pide `avisar_por_email`, quien llama manda `avisar_invitacion_pendiente` después de responder. Las
     respuestas exitosas tardan al menos `DURACION_MINIMA_INVITACION_SEG`."""
     if not sesion.is_owner:
         raise NoEsOwner()
