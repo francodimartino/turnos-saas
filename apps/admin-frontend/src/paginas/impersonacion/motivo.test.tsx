@@ -147,7 +147,7 @@ describe("motivo antes de impersonar", () => {
     montarEn(BASE);
     await usuario.type(await screen.findByLabelText("Motivo"), "Soporte");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    expect(await screen.findByText("No se pudo conectar con el servidor")).toBeInTheDocument();
+    expect(await screen.findByText("No pudimos cargar esta lista.")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Datos del negocio" })).toBeInTheDocument();
   });
 

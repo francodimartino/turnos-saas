@@ -10,8 +10,8 @@ const leer = (ruta: string) => readFileSync(join(SRC, ruta), "utf8").replace(/\/
 const hojas = archivos.filter((a) => a.endsWith(".css"));
 const componentes = archivos.filter((a) => a.endsWith(".tsx") && !a.endsWith(".test.tsx") && !a.startsWith("test/") && !a.startsWith("compartido/ui/"));
 
-/** Contenedores que reciben el foco por código (no son controles): no dibujan contorno. */
-const SIN_CONTORNO = ["main:focus", ".marco-contenido:focus", ".flujo-reserva:focus-within h2:focus"];
+/** Contenedores que reciben el foco por código (no son controles) y el enlace cuyo anillo dibuja su fila. */
+const SIN_CONTORNO = ["main:focus", ".marco-contenido:focus", ".flujo-reserva:focus-within h2:focus", ".negocio-nombre:focus-visible"];
 
 describe("foco", () => {
   it("ningún contorno de foco pisa el de la base", () => {

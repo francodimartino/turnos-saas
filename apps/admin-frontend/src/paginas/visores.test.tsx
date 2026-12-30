@@ -87,9 +87,9 @@ describe("auditoría del tenant", () => {
   it("lista las entradas en hora de Buenos Aires", async () => {
     instalarBackend({ ...SESION, [`GET /tenants/${ID}/audit-log`]: [{ cuerpo: [entrada()] }] });
     montarEn(`/tenants/${ID}/auditoria`);
-    const fila = (await screen.findByRole("cell", { name: "Suspensión de negocio" })).closest("tr")!;
+    const fila = (await screen.findByText("Suspensión de negocio", { selector: ".fila-titulo" })).closest("li")!;
     expect(within(fila).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
-    expect(within(fila).getByText("Administrador de la plataforma")).toBeInTheDocument();
+    expect(within(fila).getByText(/^Administrador de la plataforma ·/)).toBeInTheDocument();
     expect(within(fila).getByText(/motivo/)).toBeInTheDocument();
   });
 
@@ -100,7 +100,7 @@ describe("auditoría del tenant", () => {
     });
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}/auditoria`);
-    await screen.findByRole("cell", { name: "Suspensión de negocio" });
+    await screen.findByText("Suspensión de negocio", { selector: ".fila-titulo" });
 
     await usuario.selectOptions(screen.getByLabelText("Acción"), "impersonate_view");
     await usuario.selectOptions(screen.getByLabelText("Actor"), "platform_admin");
@@ -125,7 +125,26 @@ describe("auditoría del tenant", () => {
       ],
     });
     montarEn(`/tenants/${ID}/auditoria`);
-    expect(await screen.findByRole("alert")).toHaveTextContent("El negocio no existe.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cargar la auditoría.");
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+
+  it("sin registros lo dice, y mientras carga también", async () => {
+    instalarBackend({ ...SESION, [`GET /tenants/${ID}/audit-log`]: [{ cuerpo: [] }] });
+    montarEn(`/tenants/${ID}/auditoria`);
+    expect(await screen.findByText("Todavía no hay nada registrado.")).toBeInTheDocument();
+  });
+
+  it("una consulta de soporte muestra el motivo junto a quién y cuándo, una sola vez", async () => {
+    instalarBackend({
+      ...SESION,
+      [`GET /tenants/${ID}/audit-log`]: [
+        { cuerpo: [entrada({ action: "impersonate_view", metadata: { vista: "bookings", motivo: "No le llegan los avisos" } })] },
+      ],
+    });
+    montarEn(`/tenants/${ID}/auditoria`);
+    expect(await screen.findByText(/· Motivo: No le llegan los avisos/)).toBeInTheDocument();
+    expect(screen.getAllByText(/No le llegan los avisos/)).toHaveLength(1);
   });
 });
 
@@ -170,14 +189,14 @@ describe("notificaciones con problemas", () => {
       ],
     });
     montarEn("/notificaciones");
-    const fallida = (await screen.findByText("chat no encontrado")).closest("tr")!;
-    expect(within(fallida).getByText("Fallida")).toBeInTheDocument();
-    expect(within(fallida).getByText("3")).toBeInTheDocument();
+    const fallida = (await screen.findByText("chat no encontrado")).closest("li")!;
+    expect(within(fallida).getByText(/Fallida/)).toBeInTheDocument();
+    expect(within(fallida).getByText(/3 reintentos/)).toBeInTheDocument();
     expect(within(fallida).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
     expect(within(fallida).getByRole("link", { name: "Ver negocio" })).toHaveAttribute("href", `/tenants/${ID}`);
-    expect(screen.getByText("Pendiente")).toBeInTheDocument();
+    expect(screen.getByText(/· Pendiente/)).toBeInTheDocument();
     expect(screen.getByText(/evt-123/)).toBeInTheDocument();
-    expect(screen.getByText("Sin resolver")).toBeInTheDocument();
+    expect(screen.getByText(/Sin resolver/)).toBeInTheDocument();
   });
 
   it("muestra un estado por evento: resuelta, o una sola entrada pendiente con sus intentos", async () => {
@@ -197,11 +216,11 @@ describe("notificaciones con problemas", () => {
       ],
     });
     montarEn("/notificaciones");
-    const pendiente = (await screen.findByText(/evt-pend/)).closest("tr")!;
+    const pendiente = (await screen.findByText(/evt-pend/)).closest("li")!;
     expect(within(pendiente).getByText(/Reintento fallido \(2 intentos\)/)).toBeInTheDocument();
-    const resuelta = screen.getByText(/evt-ok/).closest("tr")!;
+    const resuelta = screen.getByText(/evt-ok/).closest("li")!;
     expect(within(resuelta).getByText("Resuelta")).toBeInTheDocument();
-    const descartada = screen.getByText(/evt-desc/).closest("tr")!;
+    const descartada = screen.getByText(/evt-desc/).closest("li")!;
     expect(within(descartada).getByText("Descartada")).toBeInTheDocument();
     expect(screen.queryByText("Sin resolver")).not.toBeInTheDocument();
     expect(screen.getAllByText(/evt-/)).toHaveLength(3);
@@ -213,7 +232,7 @@ describe("notificaciones con problemas", () => {
       "GET /notificaciones/problemas": [{ cuerpo: { notificaciones: [], limpiezas_calendar: [] } }],
     });
     montarEn("/notificaciones");
-    expect(await screen.findByText("No hay notificaciones con problemas.")).toBeInTheDocument();
+    expect(await screen.findByText("Todo se está entregando.")).toBeInTheDocument();
     expect(screen.getByText("No hay limpiezas pendientes.")).toBeInTheDocument();
   });
 });
@@ -233,9 +252,9 @@ describe("verificar integridad de la auditoría", () => {
     const usuario = userEvent.setup();
     montarEn(`/tenants/${ID}/auditoria`);
     await usuario.click(await screen.findByRole("button", { name: "Verificar integridad" }));
-    expect(await screen.findByText(/del negocio está íntegra/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Registro íntegro\. Verificado hoy a las \d\d:\d\d\.$/)).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Verificar integridad de la plataforma" }));
-    expect(await screen.findByText(/de la plataforma está íntegra/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Registro de la plataforma íntegro\./)).toBeInTheDocument();
   });
 
   it("muestra la posición de la primera fila inválida", async () => {
@@ -250,7 +269,7 @@ describe("verificar integridad de la auditoría", () => {
     montarEn(`/tenants/${ID}/auditoria`);
     await usuario.click(await screen.findByRole("button", { name: "Verificar integridad" }));
     const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("NO está íntegra");
+    expect(alerta).toHaveTextContent("El registro no coincide. Revisalo antes de seguir.");
     expect(alerta).toHaveTextContent("42");
     expect(alerta).toHaveTextContent("fila-9");
   });
@@ -367,11 +386,11 @@ describe("notificaciones con problemas: canal", () => {
       ],
     });
     montarEn("/notificaciones");
-    const celda = async (error: string) => (await screen.findByText(error)).closest("tr")!;
-    expect(within(await celda("e-telegram")).getByText("Telegram")).toBeInTheDocument();
-    expect(within(await celda("e-whatsapp")).getByText("WhatsApp")).toBeInTheDocument();
-    expect(within(await celda("e-email")).getByText("Email")).toBeInTheDocument();
-    expect(within(await celda("e-sms")).getByText("sms")).toBeInTheDocument();
+    const celda = async (error: string) => (await screen.findByText(error)).closest("li")!;
+    expect(within(await celda("e-telegram")).getByText(/^Telegram ·/)).toBeInTheDocument();
+    expect(within(await celda("e-whatsapp")).getByText(/^WhatsApp ·/)).toBeInTheDocument();
+    expect(within(await celda("e-email")).getByText(/^Email ·/)).toBeInTheDocument();
+    expect(within(await celda("e-sms")).getByText(/^sms ·/)).toBeInTheDocument();
   });
 
   it("filtra por canal en el backend y sin filtro no manda el parámetro", async () => {
@@ -382,7 +401,7 @@ describe("notificaciones con problemas: canal", () => {
     const usuario = userEvent.setup();
     montarEn("/notificaciones");
     const selector = await screen.findByLabelText(/^Canal/);
-    await screen.findByText("No hay notificaciones con problemas.");
+    await screen.findByText("Todo se está entregando.");
     const pedidas = () => backend.llamadas.filter((l) => l.clave === "GET /notificaciones/problemas").map((l) => l.url);
     expect(pedidas()).toEqual(["/notificaciones/problemas"]);
 

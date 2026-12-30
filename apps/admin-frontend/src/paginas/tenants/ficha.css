@@ -1,0 +1,15 @@
+/* Ficha del negocio: una tarjeta por tema, con la zona de peligro al final. */
+
+.pantalla .ui-tarjeta {
+  margin-bottom: var(--ui-e3);
+  overflow-wrap: anywhere;
+}
+
+.pantalla .ui-tarjeta h3 {
+  margin: var(--ui-e3) 0 var(--ui-e1);
+  font-size: 1rem;
+}
+
+.zona-de-peligro {
+  border: 3px solid var(--ui-tinta);
+}

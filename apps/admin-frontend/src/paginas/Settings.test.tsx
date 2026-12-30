@@ -54,7 +54,7 @@ describe("configuración: período de gracia", () => {
     expect(dialogo).toHaveTextContent("de 90 a 45 días");
     expect(dialogo).toHaveTextContent("es irreversible");
     expect(b.cuantas(PUT)).toBe(0);
-    await usuario.click(screen.getByRole("button", { name: "Cancelar" }));
+    await usuario.click(screen.getByRole("button", { name: "Volver" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(b.cuantas(PUT)).toBe(0);
   });
