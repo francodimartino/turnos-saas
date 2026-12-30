@@ -10,6 +10,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   auth_email_changed: "Cambio de email",
   auth_invitation_accepted: "Invitación aceptada",
   auth_logged_out: "Cierre de sesión",
+  auth_negocio_seleccionado: "Entrada al negocio",
   auth_login_failed: "Ingreso fallido",
   auth_login_succeeded: "Ingreso",
   auth_mfa_enrolled: "Alta de la verificación en dos pasos",

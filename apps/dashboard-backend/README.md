@@ -36,7 +36,7 @@ alguna o es insegura, el proceso no arranca).
 El token es de la cuenta, que puede pertenecer a varios negocios. Cada pedido con sesión dice con cuál opera en el
 header `X-Negocio-Id` (CORS lo admite) y `platform_auth` lo valida en vivo dentro de la transacción: la cuenta pertenece
 a ese negocio, la pertenencia está activa y aceptada y el negocio está activo. Sin el header vale la única pertenencia
-vigente.
+vigente. `/auth/negocios`, `/auth/sesion` y `/auth/mfa/*` no exigen elegir negocio.
 
 | Estado | `codigo` | Cuándo |
 |---|---|---|
@@ -48,7 +48,7 @@ vigente.
 
 | Método y ruta | Body | Resultado |
 |---|---|---|
-| `POST /auth/login` | `email`, `password` | Cookies de sesión + `{"siguiente_paso": "listo" \| "verificar_mfa" (con `factor_id`) \| "enrolar_mfa", "expira_en"}`. 403 `sin_acceso_dashboard` si la cuenta no tiene ningún negocio (no se entregan cookies). |
+| `POST /auth/login` | `email`, `password` | Cookies de sesión + `{"siguiente_paso": "listo" \| "verificar_mfa" (con `factor_id`) \| "enrolar_mfa", "expira_en"}`. 403 `sin_acceso_dashboard` si la cuenta no tiene ningún negocio (no se entregan cookies), salvo que mande en `tenant_user_id` (opcional) una invitación propia sin aceptar. |
 | `POST /auth/mfa/enrolar` | — | `{factor_id, qr_code, secret, uri}`. Acepta sesión `aal1` de owner (excepción de §3.6); con una sesión `aal2` exige un código TOTP reciente (403 `reautenticacion_requerida`) y avisa por email. |
 | `POST /auth/mfa/verificar` | `factor_id`, `codigo` (6 dígitos) | Reemplaza las cookies por la sesión `aal2`. |
 | `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, sin reglas de composición, rechazando las contraseñas comunes; la comprobación contra el email se hace después del canje): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, sin Domain, firmada, 15 minutos, atada a ese `token_hash`; el backend solo la lee en esta ruta) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Si vencen los 15 minutos, o la persona cambia de navegador después de un rechazo posterior al canje, el enlace ya está gastado y la cuenta queda sin contraseña. La salida es «Olvidé mi contraseña» desde el login, que fija la contraseña con un enlace por email; reinvitar no sirve (409 `ya_es_parte_del_equipo`). |
@@ -56,7 +56,9 @@ vigente.
 | `POST /auth/recuperar/confirmar` | `token_hash`, `password`, `codigo?` | Fija la contraseña con el enlace del email (un solo uso, vence en una hora; si no, 400 `enlace_invalido`). Con segundo factor pide `codigo` (422 `codigo_mfa_requerido`). Misma política que el resto. Cierra todas las sesiones, deja `auth_password_recovered`, avisa por email y no abre sesión. Al agotar los códigos responde 429 `demasiados_codigos` y el enlace deja de servir (el tope por IP es 429 `demasiados_intentos` y no lo gasta). Si algo falla con el enlace ya canjeado, la sesión queda en la cookie `__Host-dash_recuperacion` (15 minutos, atada al `token_hash`) y se reintenta. |
 | `POST /auth/refrescar` | — | Renueva las cookies con el refresh token de la cookie; si venció, 401 y borra las cookies. |
 | `POST /auth/logout` | — | 204; cierra la sesión en Supabase (mejor esfuerzo) y borra las cookies. |
-| `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal, permisos, factor_mfa_id}`. `factor_mfa_id` es el factor TOTP verificado, consultado a Supabase Auth con el token de la sesión; es `null` si no tiene, o si Supabase no responde o limita. Si da la sesión por inválida, 401 `no_autenticado`. |
+| `GET /auth/negocios` | — | `{negocios: [{id, nombre, is_owner}]}`: solo los negocios de la propia cuenta. |
+| `POST /auth/negocios/{tenant_id}/entrar` | — | Valida en vivo la pertenencia y el segundo factor, deja `auth_negocio_seleccionado` en el audit de ese negocio y devuelve `{tenant_id, is_owner, permisos}`. Con `aal1` de quien debe tener `aal2`, 403 `mfa_requerida` (se sube con `/auth/mfa/verificar` sin cerrar sesión). |
+| `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal, permisos, factor_mfa_id}`. Con varios negocios y sin `X-Negocio-Id`, `tenant_id` e `is_owner` van en null y `permisos` vacío. `factor_mfa_id` es el factor TOTP verificado, consultado a Supabase Auth con el token de la sesión; es `null` si no tiene, o si Supabase no responde o limita. Si da la sesión por inválida, 401 `no_autenticado`. |
 
 Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`, el mismo formato que usa `platform_auth`. Un cuerpo o parámetro que no cumple el modelo (en cualquier ruta, no solo en `/auth/*`) responde 422 `parametros_invalidos` con un mensaje fijo, sin `loc`, `type`, `msg` ni lo recibido (una contraseña, por ejemplo); un cuerpo ilegible (bytes que no son UTF-8) responde ese mismo 422. El contrato OpenAPI no declara `HTTPValidationError`: el 422 usa `ErrorOut`.
 

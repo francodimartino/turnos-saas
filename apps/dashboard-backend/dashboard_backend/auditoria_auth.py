@@ -14,10 +14,11 @@ _log = logging.getLogger("dashboard_backend.auth")
 async def auditar_autenticacion(
     obtener_pool: Any, quien: Any, accion: str, metadata: dict[str, Any] | None = None
 ) -> None:
-    """Escribe una fila de audit de autenticación en el negocio de `quien`. Nunca rompe el flujo.
+    """Escribe una fila de audit de autenticación en el negocio elegido de `quien`. Nunca rompe el flujo.
 
-    `quien` es una sesión (tiene `tenant_id`) o solo la identidad de la cuenta: en ese caso se escribe en su único
-    negocio, y si pertenece a varios no se elige ninguno."""
+    `quien` es una sesión (tiene `tenant_id`) o solo la cuenta. En ese caso el negocio elegido es el que declara el
+    pedido (`negocio_pedido`) si la cuenta pertenece a él, o su único negocio; si no hay ninguno no se escribe nada:
+    el hecho queda solo como evento de seguridad sin negocio."""
     tenant_id: uuid.UUID | None = getattr(quien, "tenant_id", None)
     if tenant_id is None and not getattr(quien, "tiene_negocio", False):
         return
@@ -26,10 +27,15 @@ async def auditar_autenticacion(
         abrir = actor_tx(pool, quien.user_id) if tenant_id is None else tenant_tx(pool, tenant_id, quien.user_id)
         async with abrir as conn:
             if tenant_id is None:
-                filas = await conn.fetch(SQL_NEGOCIOS_DE_LA_CUENTA)
-                if len(filas) != 1:
+                propios = [fila["tenant_id"] for fila in await conn.fetch(SQL_NEGOCIOS_DE_LA_CUENTA)]
+                pedido = getattr(quien, "negocio_pedido", None)
+                if pedido in propios:
+                    elegido = pedido
+                elif len(propios) == 1:
+                    elegido = propios[0]
+                else:
                     return
-                await fijar_tenant(conn, filas[0]["tenant_id"], quien.user_id)
+                await fijar_tenant(conn, elegido, quien.user_id)
             await registrar(conn, accion, "auth", quien.user_id, metadata)
     except Exception as e:  # noqa: BLE001 - el audit es de mejor esfuerzo; el detalle puede nombrar datos
         _log.error("audit_auth_fallo", extra={"codigo_error": accion, "error_tipo": type(e).__name__})

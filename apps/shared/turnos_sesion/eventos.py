@@ -13,6 +13,7 @@ criterio completo está en `turnos_observabilidad.eventos_seguridad`.
                    la aceptación de una invitación (recurso `invitacion`)
   login_fallido    credenciales incorrectas, cuenta sin acceso, límite de intentos, Turnstile inválido
   mfa_fallido      código de verificación incorrecto o límite de intentos del segundo factor
+  sesion_refrescada / sesion_cerrada   el refresco y el logout: no son de ningún negocio
   acceso_denegado  el 401, el 403 y (si el backend lo pide) el 404 de un pedido con código de error propio
   fallo_integracion  Supabase Auth o Turnstile sin responder
 
@@ -94,6 +95,24 @@ def login_fallido(
         ip=ip,
         motivo=motivo,
     )
+
+
+def _de_la_sesion(tipo: TipoEvento, identidad: IdentidadJWT, ip: str | None) -> None:
+    emitir_evento_seguridad(
+        tipo,
+        resultado=Resultado.OK,
+        recurso=RECURSO_SESION,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, identidad.user_id),
+        ip=ip,
+    )
+
+
+def sesion_refrescada(identidad: IdentidadJWT, ip: str | None) -> None:
+    _de_la_sesion(TipoEvento.SESION_REFRESCADA, identidad, ip)
+
+
+def sesion_cerrada(identidad: IdentidadJWT, ip: str | None) -> None:
+    _de_la_sesion(TipoEvento.SESION_CERRADA, identidad, ip)
 
 
 def mfa_fallido(motivo: str, ip: str | None, *, sesion: Any = None) -> None:

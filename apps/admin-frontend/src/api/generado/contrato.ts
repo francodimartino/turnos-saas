@@ -892,6 +892,8 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+            /** Tenant User Id */
+            tenant_user_id?: string | null;
             /** Turnstile Token */
             turnstile_token?: string | null;
         };

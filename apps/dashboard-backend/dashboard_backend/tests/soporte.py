@@ -82,6 +82,8 @@ class ConnFalsa(TransaccionPorExecute):
         self.estado_tenant = {"status": "active", "is_owner": False, "is_active": True, "aceptada": True}
         # Las pertenencias vigentes de la cuenta, para los pedidos sin `X-Negocio-Id`.
         self.negocios: list[uuid.UUID] = []
+        # Las invitaciones que la cuenta todavía no aceptó (ids de `tenant_users`).
+        self.invitaciones_pendientes: set[uuid.UUID] = set()
         self.estado_staff = {"is_owner": False, "is_active": True, "tiene": True}
         self.ping_falla = False
         self.nombre_negocio = "Negocio de prueba"
@@ -102,6 +104,9 @@ class ConnFalsa(TransaccionPorExecute):
 
     async def fetchrow(self, sql, *args):
         self.ejecutado.append((sql, args))
+        if "aceptar_pertenencia" in sql:
+            pendiente = args[0] in self.invitaciones_pendientes
+            return {"tenant_id": uuid.uuid4(), "aceptada_ahora": True} if pendiente else None
         if "from public.tenants t" in sql:
             return self.estado_tenant
         if "tenant_user_permissions" in sql:
@@ -111,7 +116,7 @@ class ConnFalsa(TransaccionPorExecute):
     async def fetch(self, sql, *args):
         self.ejecutado.append((sql, args))
         if "listar_negocios_de_cuenta" in sql:
-            return [{"tenant_id": n, "nombre": self.nombre_negocio} for n in self.negocios]
+            return [{"tenant_id": n, "nombre": self.nombre_negocio, "is_owner": False} for n in self.negocios]
         if "public.permissions" in sql:
             return [{"permission_key": k} for k in self.catalogo_permisos]
         if "tenant_user_permissions" in sql:
