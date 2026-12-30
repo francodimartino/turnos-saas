@@ -12,7 +12,11 @@ import type { Negocio } from "../../../api/negocios";
 import { VERSION_POLITICA } from "../../../politica";
 import { describirInstante, fechaEnZona, fechaLarga, horaEnZona, instanteDe } from "../../../compartido/horarios/fechas";
 import type { Horario } from "../../../compartido/horarios/tipos";
+import { Boton } from "../../../compartido/ui/Boton";
+import { Tarjeta } from "../../../compartido/ui/Tarjeta";
+import { PasoDeReserva, Tilde } from "../PasoDeReserva";
 import { ResumenDelTurno } from "../ResumenDelTurno";
+import { PasosElegidos } from "./PasosElegidos";
 import { normalizarEmail } from "../../../compartido/acceso/codigo";
 import {
   normalizarNombre,
@@ -257,9 +261,9 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
   };
 
   const cambiar = (
-    <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={onCambiarHorario}>
+    <Boton variante="secundario" className="boton-de-texto" disabled={ocupado} onClick={onCambiarHorario}>
       Cambiar el horario
-    </button>
+    </Boton>
   );
 
   const cuerpo = (() => {
@@ -277,9 +281,7 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
               No pudimos revisar tu sesión. Revisá tu conexión e intentá de nuevo.
             </p>
             <p className="acciones">
-              <button type="button" className="boton" onClick={() => setIntentoDeSesion((n) => n + 1)}>
-                Reintentar
-              </button>
+              <Boton onClick={() => setIntentoDeSesion((n) => n + 1)}>Reintentar</Boton>
               {cambiar}
             </p>
           </>
@@ -332,12 +334,12 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
               </p>
             )}
             <p className="acciones">
-              <button type="button" className="boton" disabled={ocupado} onClick={() => void ejecutar(hacerReserva)}>
+              <Boton disabled={ocupado} onClick={() => void ejecutar(hacerReserva)}>
                 Confirmar la reserva
-              </button>
-              <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={() => void ejecutar(noSoyYo)}>
+              </Boton>
+              <Boton variante="secundario" className="boton-de-texto" disabled={ocupado} onClick={() => void ejecutar(noSoyYo)}>
                 No soy yo
-              </button>
+              </Boton>
               {cambiar}
             </p>
           </>
@@ -373,14 +375,46 @@ export function FlujoDeReserva({ slug, negocio, servicio, horario, zona, datos, 
     }
   })();
 
-  return (
-    <section className="paso flujo-reserva" aria-labelledby="flujo-titulo">
-      <h2 id="flujo-titulo" ref={titulo} tabIndex={-1}>
-        {paso.tipo === "listo" ? (paso.reserva.estado === "pending" ? "Solicitud enviada" : "Reserva confirmada") : paso.tipo === "datos" && acceso.fase.tipo === "codigo" ? "Ingresá el código" : TITULOS[paso.tipo]}
-      </h2>
-      {paso.tipo !== "listo" && <ResumenDelTurno negocio={negocio} servicio={servicio} horario={horario} zona={zona} />}
-      {cuerpo}
+  const enCodigo = paso.tipo === "datos" && acceso.fase.tipo === "codigo";
+  const tarjeta = (
+    <section className={`paso paso-${paso.tipo === "listo" ? "hecho" : "abierto"} flujo-reserva`} aria-labelledby="flujo-titulo">
+      <div className="paso-cabecera">
+        <span className="paso-numero" aria-hidden="true">
+          {paso.tipo === "listo" ? <Tilde /> : enCodigo ? 5 : 4}
+        </span>
+        <div className="paso-textos">
+          <h2 id="flujo-titulo" ref={titulo} tabIndex={-1}>
+            {paso.tipo === "listo" ? (paso.reserva.estado === "pending" ? "Solicitud enviada" : "Reserva confirmada") : enCodigo ? "Ingresá el código" : TITULOS[paso.tipo]}
+          </h2>
+        </div>
+      </div>
+      <div className="paso-cuerpo">{cuerpo}</div>
     </section>
+  );
+  // Con la reserva hecha, lo elegido ya lo dice el resultado.
+  if (paso.tipo === "listo") return tarjeta;
+
+  return (
+    <div className="pasos-de-reserva">
+      <h2 className="titulo-de-reserva">Reservá tu turno</h2>
+      <div className="pasos-columna">
+        <PasosElegidos negocio={negocio} servicio={servicio} horario={horario} zona={zona} />
+        {acceso.fase.tipo === "codigo" && enCodigo && (
+          <PasoDeReserva
+            numero={4}
+            estado="hecho"
+            titulo="Tus datos"
+            valor={`${normalizarNombre(datos.nombre) ?? ""} · ${acceso.fase.email}`}
+          />
+        )}
+        {tarjeta}
+        {paso.tipo === "datos" && !enCodigo && <PasoDeReserva numero={5} estado="futuro" titulo="Código" sinRegion />}
+      </div>
+      {/* En el celular no se muestra: los pasos hechos ya dicen lo mismo. */}
+      <Tarjeta titulo="Tu turno" className="resumen resumen-en-curso">
+        <ResumenDelTurno negocio={negocio} servicio={servicio} horario={horario} zona={zona} />
+      </Tarjeta>
+    </div>
   );
 }
 
@@ -453,31 +487,29 @@ function FallaDeReserva({
       </p>
       <p className="acciones">
         {(falla.tipo === "ocupado" || falla.tipo === "vencido") && (
-          <button type="button" className="boton" onClick={() => onElegirOtro(falla.mensaje)}>
-            Elegir otro horario
-          </button>
+          <Boton onClick={() => onElegirOtro(falla.mensaje)}>Elegir otro horario</Boton>
         )}
         {falla.tipo === "nueva_clave" && (
           <>
-            <button type="button" className="boton" disabled={enviando} onClick={onReintentar}>
+            <Boton disabled={enviando} onClick={onReintentar}>
               Reservar de nuevo
-            </button>
+            </Boton>
             {cambiar}
           </>
         )}
         {falla.tipo === "reintentar" && (
           <>
-            <button type="button" className="boton" disabled={enviando} onClick={onReintentar}>
+            <Boton disabled={enviando} onClick={onReintentar}>
               Reintentar
-            </button>
+            </Boton>
             {cambiar}
           </>
         )}
         {falla.tipo === "incierto" && (
           <>
-            <button type="button" className="boton" disabled={enviando} onClick={onReintentar}>
+            <Boton disabled={enviando} onClick={onReintentar}>
               Reintentar
-            </button>
+            </Boton>
             <Link to={`/${slug}/mis-turnos`} className="boton boton-secundario">
               Ver mis turnos
             </Link>
@@ -485,9 +517,7 @@ function FallaDeReserva({
           </>
         )}
         {falla.tipo === "politica" && (
-          <button type="button" className="boton" onClick={() => window.location.reload()}>
-            Recargar la página
-          </button>
+          <Boton onClick={() => window.location.reload()}>Recargar la página</Boton>
         )}
         {falla.tipo === "informar" && cambiar}
       </p>
@@ -530,9 +560,9 @@ function ResultadoDeReserva({ reserva, email, slug, zona, onTerminar }: { reserv
         <Link to={`/${slug}/mis-turnos`} className="boton">
           Ver mis turnos
         </Link>
-        <button type="button" className="boton boton-secundario" onClick={onTerminar}>
+        <Boton variante="secundario" onClick={onTerminar}>
           Hacer otra reserva
-        </button>
+        </Boton>
       </p>
     </>
   );

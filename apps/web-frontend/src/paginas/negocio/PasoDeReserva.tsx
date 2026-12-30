@@ -12,23 +12,32 @@ interface Props {
   valor?: ReactNode;
   textoCambiar?: string;
   onCambiar?: () => void;
+  /** El paso no es una región con nombre: para uno por venir que se llama igual que el campo del paso abierto. */
+  sinRegion?: boolean;
   ref?: Ref<HTMLElement>;
   onPointerDown?: (e: PointerEvent) => void;
   onKeyDown?: (e: KeyboardEvent) => void;
   children?: ReactNode;
 }
 
+/** La marca de un paso hecho. */
+export function Tilde() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
+      <path fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" d="m5 12.5 4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
 /** Un paso de la reserva: hecho (colapsado en su elección), abierto o todavía por venir. */
-export function PasoDeReserva({ numero, estado, titulo, rotulo, valor, textoCambiar, onCambiar, ref, onPointerDown, onKeyDown, children }: Props) {
+export function PasoDeReserva({ numero, estado, titulo, rotulo, valor, textoCambiar, onCambiar, sinRegion = false, ref, onPointerDown, onKeyDown, children }: Props) {
   const id = useId();
   return (
-    <section ref={ref} className={`paso paso-${estado}`} aria-labelledby={id} onPointerDown={onPointerDown} onKeyDown={onKeyDown}>
+    <section ref={ref} className={`paso paso-${estado}`} aria-labelledby={sinRegion ? undefined : id} onPointerDown={onPointerDown} onKeyDown={onKeyDown}>
       <div className="paso-cabecera">
         <span className="paso-numero" aria-hidden="true">
           {estado === "hecho" ? (
-            <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
-              <path fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" d="m5 12.5 4.5 4.5L19 7.5" />
-            </svg>
+            <Tilde />
           ) : (
             numero
           )}

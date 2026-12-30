@@ -32,11 +32,6 @@ main:has(.pasos-de-reserva) {
   box-shadow: var(--ui-sombra);
 }
 
-/* La pantalla de datos y código es un paso suelto, sin cabecera de paso. */
-.paso.flujo-reserva {
-  padding: var(--ui-e4);
-}
-
 .paso-futuro {
   border: 1.5px dashed var(--ui-linea-fuerte);
   background: transparent;

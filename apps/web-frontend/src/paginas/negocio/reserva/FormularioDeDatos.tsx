@@ -1,5 +1,6 @@
 import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { Boton } from "../../../compartido/ui/Boton";
 import { CampoEmail, ID_CAMPO_EMAIL } from "../../../compartido/acceso/CampoEmail";
 import "../../../compartido/acceso/formularios.css";
 import type { CampoDelFormulario, DatosDelFormulario, ErroresDelFormulario } from "./datos";
@@ -118,9 +119,9 @@ export function FormularioDeDatos({ datos, onDatos, errores, conEmail, mensaje, 
         )}
       </div>
       {extra}
-      <button type="submit" className="boton" disabled={enviando || bloqueado}>
+      <Boton type="submit" disabled={enviando || bloqueado}>
         {enviando ? textoEnviando : textoBoton}
-      </button>
+      </Boton>
     </form>
   );
 }

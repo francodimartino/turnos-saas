@@ -1,33 +1,111 @@
-/* Reserva del horario elegido: título, resumen y resultado. Usa las variables de color del negocio. */
-
-.flujo-reserva h2 {
-  margin-top: 0;
-}
+/* Datos, código y confirmación de la reserva: el paso abierto, con los colores del negocio. */
 
 .flujo-reserva:focus-within h2:focus {
   outline: none;
 }
 
-.flujo-reserva .acciones {
+.flujo-reserva .paso-cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e4);
+  padding-top: var(--ui-e2);
+}
+
+.flujo-reserva p {
   margin: 0;
 }
 
+.flujo-reserva .formulario {
+  gap: var(--ui-e5);
+}
+
+/* La acción principal ocupa el ancho; las demás van debajo, escritas como enlaces y separadas. */
+.flujo-reserva .acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--ui-e3) var(--ui-e4);
+}
+
+.flujo-reserva .ui-boton-primario,
+.flujo-reserva .boton:not(.boton-secundario) {
+  width: 100%;
+  min-height: 3.25rem;
+}
+
+/* Las acciones que son enlaces con forma de botón centran su texto como los botones. */
+.flujo-reserva a.boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* El ingreso por código es compartido con otras pantallas: acá "Pedir un código nuevo" toma la forma de enlace. */
+.flujo-reserva .acciones button.boton.boton-secundario {
+  padding: var(--ui-e2);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-acento);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.flujo-reserva .acciones button.boton:disabled {
+  color: var(--ui-tinta-2);
+}
+
+.flujo-reserva .acciones button.boton:not(.boton-secundario):disabled {
+  border-color: var(--ui-relleno);
+  background: var(--ui-relleno);
+}
+
+.flujo-reserva .campo input:not([type="checkbox"]) {
+  background: var(--ui-fondo);
+}
+
+.flujo-reserva .campo input[aria-invalid="true"]:not([type="checkbox"]) {
+  border-color: var(--ui-error);
+  background: var(--ui-error-fondo);
+}
+
+.flujo-reserva .campo-error {
+  color: var(--ui-error);
+}
+
+.flujo-reserva .mensaje-error {
+  border-color: var(--ui-error);
+  background: var(--ui-error-fondo);
+  color: var(--ui-error);
+}
+
+.flujo-reserva .campo input.campo-codigo {
+  max-width: 15rem;
+}
+
 .flujo-reserva .resumen-datos {
-  margin-bottom: 1rem;
+  margin: 0;
 }
 
 .resultado {
-  margin: 0 0 1rem;
-  padding: 0.75rem 1rem;
-  border-left: 0.5rem solid var(--secundario, #b45309);
-  background: var(--ui-fondo);
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--ui-exito-fondo);
+  color: var(--ui-exito);
   font-weight: 700;
 }
 
-.flujo-reserva > .mensaje-error {
-  margin-bottom: 1rem;
+.paso-hecho.flujo-reserva .paso-textos h2 {
+  color: var(--ui-tinta);
+  font-size: 1.25rem;
 }
 
 .quien-reserva {
-  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+
+/* En el celular los pasos hechos ya muestran lo elegido. */
+@media (max-width: 59.99rem) {
+  .ui-tarjeta.resumen-en-curso {
+    display: none;
+  }
 }
