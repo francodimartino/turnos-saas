@@ -222,10 +222,10 @@ async def test_cancelar_dentro_del_plazo_cancela_y_audita_con_el_actor_del_conte
 
 async def test_cancelar_fuera_del_plazo_se_rechaza_sin_tocar_nada(pool_bot, escenario, db_superuser):
     a = escenario["a"]
-    reserva = await _turno(pool_bot, a, datetime.now(UTC) + timedelta(hours=23, minutes=50))
+    reserva = await _turno(pool_bot, a, datetime.now(UTC) + timedelta(hours=1, minutes=50))
     with pytest.raises(PlazoVencido) as error:
         await _cancelar(pool_bot, a, reserva)
-    assert error.value.horas_plazo == 24
+    assert error.value.horas_plazo == 2
     assert (await _fila(db_superuser, reserva))["status"] == "confirmed"
     assert await _auditoria(db_superuser, reserva) == []
 

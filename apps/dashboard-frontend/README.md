@@ -82,7 +82,7 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
     previsualiza antes con un `blob:` local. Si la imagen no carga, o hay logo guardado pero sin URL, la vista previa
     avisa que hay un logo guardado en vez de mostrar una imagen rota. Guardar colores o plazo no cambia el logo
     mostrado; `logo_ruta` sigue en los settings y es lo que indica que hay un logo guardado.
-  - Colores (`#RRGGBB`, vacío = sin color propio) y plazo de cancelación (entero de 0 a 720 horas, vacío = 24 horas):
+  - Colores (`#RRGGBB`, vacío = sin color propio) y plazo de cancelación (entero de 0 a 720 horas, vacío = 2 horas):
     `PATCH /local/apariencia`, que solo recibe lo que cambió (`null` borra la clave). `logo_ruta` no se edita por
     `PATCH /local/settings` (422 `logo_no_editable`).
   - Los mensajes de error se arman por código (`mensajes.ts`), nunca con el texto del backend.
