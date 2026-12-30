@@ -13,12 +13,14 @@ import math
 import re
 import uuid
 from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import asyncpg
-from turnos_dominio import alta, avisos, cambios, consulta
+from turnos_dominio import alta, asignacion, avisos, cambios, consulta
 from turnos_dominio.mover import SQL_TURNO_PARA_MOVER
 from turnos_queries.bloqueo import SQL_BLOQUEAR_PROFESIONAL
 
+from web_backend import consultas as sql_negocio
 from web_backend import consultas_datos as sql_datos
 from web_backend import consultas_reservas as sql
 from web_backend.acceso import email_alias
@@ -294,10 +296,30 @@ class EstadoReservas:
                 and (b.get("google_calendar_event_id") is not None or b["status"] == "confirmed")
             )
             return [{"id": i} for i in ids[:lote]]
-        if consulta_sql == consulta._SQL_REGLAS:
-            return [{"day_of_week": d, "start_time": a, "end_time": b} for d, a, b in self.reglas.get(args[0], [])]
-        if consulta_sql == consulta._SQL_OCUPADOS:
-            return self._ocupados(*args)
+        if consulta_sql == consulta.SQL_PROFESIONALES_DEL_SERVICIO:
+            return self._del_servicio(*args)
+        if consulta_sql == consulta.SQL_REGLAS:
+            return [
+                {"professional_id": p, "day_of_week": d, "start_time": a, "end_time": b}
+                for p in args[0]
+                for d, a, b in self.reglas.get(p, [])
+            ]
+        if consulta_sql == consulta.SQL_OCUPADOS:
+            profesionales, desde, hasta, excluir = args
+            return [
+                {"professional_id": p, **ocupado}
+                for p in profesionales
+                for ocupado in self._ocupados(p, desde, hasta, excluir)
+            ]
+        if consulta_sql == asignacion.SQL_CARGA:
+            return self._carga(*args)
+        if consulta_sql == sql_negocio.SQL_PROFESIONALES_RESERVABLES:
+            return self._reservables(*args)
+        if consulta_sql == sql_negocio.SQL_NOMBRES_DE_PROFESIONALES:
+            tenant, ids = args
+            propios = self.catalogo.items() if self._visible(tenant) else ()
+            nombres = {p: v["profesional"] for (t, p, _), v in propios if t == tenant}
+            return [{"id": p, "name": nombres[p]} for p in ids if p in nombres]
         return NO_MANEJADA
 
     def fetchval(self, consulta_sql: str, args: tuple):
@@ -306,17 +328,6 @@ class EstadoReservas:
             return self.settings.get(args[0], {}).get("cancelacion_plazo_horas")
         if consulta_sql == cambios.SQL_ANTICIPACION:
             return self.settings.get(args[0], {}).get("booking_min_notice_minutes")
-        if consulta_sql == consulta._SQL_SERVICIO:
-            for (tenant, profesional, servicio), p in self.catalogo.items():
-                if (
-                    servicio == args[0]
-                    and profesional == args[1]
-                    and self._visible(tenant)
-                    and p["activo"]
-                    and p.get("profesional_activo", True)
-                ):
-                    return p["duracion"]
-            return None
         if consulta_sql == cambios.SQL_MOVIMIENTOS_DEL_CLIENTE:
             tenant, ficha, ahora = args
             return sum(
@@ -336,6 +347,40 @@ class EstadoReservas:
         return NO_MANEJADA
 
     # -- implementación -------------------------------------------------------------------------------------------
+
+    def _del_servicio(self, servicio, profesionales):
+        return [
+            {"profesional_id": profesional, "duration_minutes": p["duracion"]}
+            for (tenant, profesional, s), p in self.catalogo.items()
+            if s == servicio
+            and profesional in profesionales
+            and self._visible(tenant)
+            and p["activo"]
+            and p.get("profesional_activo", True)
+        ]
+
+    def _reservables(self, tenant, servicio, modos):
+        return sorted(
+            (
+                {"profesional_id": profesional, **self._datos_reserva(t, profesional, s, modos)}
+                for (t, profesional, s), p in self.catalogo.items()
+                if t == tenant and s == servicio and self._datos_reserva(t, profesional, s, modos) is not None
+            ),
+            key=lambda f: str(f["profesional_id"]),
+        )
+
+    def _carga(self, tenant, profesionales, desde, hasta, zona):
+        cuenta: dict[tuple, int] = {}
+        for b in self.bookings:
+            if (
+                b["tenant_id"] == tenant
+                and b["professional_id"] in profesionales
+                and self._ocupa(b)
+                and desde <= b["inicio"] < hasta
+            ):
+                clave = (b["professional_id"], b["inicio"].astimezone(ZoneInfo(zona)).date())
+                cuenta[clave] = cuenta.get(clave, 0) + 1
+        return [{"professional_id": p, "dia": d, "turnos": n} for (p, d), n in cuenta.items()]
 
     def _datos_reserva(self, tenant, profesional, servicio, modos):
         p = self.catalogo.get((tenant, profesional, servicio))

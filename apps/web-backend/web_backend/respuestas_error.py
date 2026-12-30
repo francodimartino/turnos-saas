@@ -1,13 +1,14 @@
 """Las respuestas de error del servicio, declaradas para el contrato OpenAPI, sin FastAPI.
 
 Toda respuesta de error tiene la misma forma, la de `turnos_http`: `{"detail": {"codigo", "mensaje"}}`. El `codigo` es
-estable y lo usa la web; el `mensaje` es texto para la persona. Tres respuestas llevan además un dato propio, y cada
+estable y lo usa la web; el `mensaje` es texto para la persona. Cuatro respuestas llevan además un dato propio, y cada
 una tiene su modelo, que extiende la forma común sin cambiarla (el `codigo` va fijo, para que quien lee el contrato
 distinga el caso):
 
   parametros_invalidos  `campos`: los nombres de los parámetros con problema (422)
   fuera_de_plazo        `horas_plazo`: el plazo del negocio para cambiar un turno (409)
   slug_redirigido       `slug_vigente`: la dirección actual del negocio (301, con el encabezado `Location`)
+  horario_ocupado       `alternativas`: al reservar o mover, hasta tres horarios cercanos libres (409)
 
 `errores` arma el `responses=` de cada ruta: los errores que cualquier pedido puede recibir (el negocio no existe, un
 parámetro fuera de tope, una URL o un cuerpo demasiado grandes, la base ocupada) más los propios de esa ruta.
@@ -16,6 +17,8 @@ parámetro fuera de tope, una URL o un cuerpo demasiado grandes, la base ocupada
 from typing import Any, Literal
 
 from pydantic import BaseModel
+
+from web_backend.respuestas_reservas import AlternativaOut
 
 
 class DetalleErrorOut(BaseModel):
@@ -43,6 +46,27 @@ class DetalleFueraDePlazoOut(DetalleErrorOut):
 
 class ErrorFueraDePlazoOut(BaseModel):
     detail: DetalleFueraDePlazoOut
+
+
+class DetalleHorarioOcupadoOut(DetalleErrorOut):
+    codigo: Literal["horario_ocupado"]
+    alternativas: list[AlternativaOut]
+
+
+class ErrorHorarioOcupadoOut(BaseModel):
+    detail: DetalleHorarioOcupadoOut
+
+
+def datos_de_horario_ocupado(alternativas) -> dict[str, Any]:
+    """El dato propio del 409 `horario_ocupado`, listo para el cuerpo (`AlternativaOfrecida` -> JSON)."""
+    return {
+        "alternativas": [
+            AlternativaOut(
+                inicio=a.inicio, fin=a.fin, profesional_id=a.profesional_id, profesional=a.profesional
+            ).model_dump(mode="json")
+            for a in alternativas
+        ]
+    }
 
 
 class DetalleRedirigidoOut(DetalleErrorOut):
@@ -95,10 +119,12 @@ def errores(
     cambio_de_turno: bool = False,
     borra_cookie_en_401: bool = True,
     sin_404: bool = False,
+    horario_ocupado: bool = False,
 ) -> dict[int | str, dict[str, Any]]:
     """El `responses=` de una ruta: los errores comunes, los `propios` y, si `escribe`, el de origen ajeno (403).
 
     `cambio_de_turno` agrega al 409 la forma del fuera de plazo (con las horas del plazo del negocio).
+    `horario_ocupado` agrega al 409 la forma con los horarios alternativos.
     `borra_cookie_en_401` declara el `Set-Cookie` del 401 `sesion_invalida`; una ruta cuyo 401 no es ese (el código
     equivocado al ingresar) no lo declara. `sin_404` quita el 404 de una ruta que responde igual exista o no el negocio.
     """
@@ -112,8 +138,11 @@ def errores(
         modelo: Any = ErrorOut
         if estado == 422:
             modelo = ErrorOut | ErrorParametrosOut
-        elif estado == 409 and cambio_de_turno:
-            modelo = ErrorOut | ErrorFueraDePlazoOut
+        elif estado == 409:
+            if cambio_de_turno:
+                modelo = modelo | ErrorFueraDePlazoOut
+            if horario_ocupado:
+                modelo = modelo | ErrorHorarioOcupadoOut
         elif estado == 301:
             modelo = ErrorRedirigidoOut
         respuesta: dict[str, Any] = {"model": modelo, "description": _DESCRIPCIONES[estado]}
