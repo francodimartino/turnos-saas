@@ -45,3 +45,8 @@ export function sumarDias(fecha: string, dias: number): string {
   d.setUTCDate(d.getUTCDate() + dias);
   return d.toISOString().slice(0, 10);
 }
+
+/** Hora `HH:MM` de Buenos Aires. */
+export function horaBuenosAires(ahora: Date = new Date()): string {
+  return new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, hour: "2-digit", minute: "2-digit", hour12: false }).format(ahora);
+}
