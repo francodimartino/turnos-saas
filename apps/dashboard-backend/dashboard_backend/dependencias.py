@@ -6,7 +6,9 @@ query. El negocio activo lo declara el header `X-Negocio-Id` y solo vale si la b
 pertenece a él (`platform_auth.sesion_dashboard_en_vivo`). Variantes:
 
   - `deps.sesion`                    autentica (JWT + MFA + tenant activo + staff activo, todo en vivo).
-  - `deps.sesion_enrollment`         igual, pero acepta `aal1` de owner/admin (solo para el enrollment de MFA).
+  - `deps.sesion_enrollment`         igual, pero acepta `aal1` de owner/admin (solo para el segundo factor) y no exige
+                                     elegir negocio: con varios y sin header, o sin ninguno todavía, entrega la
+                                     cuenta (`SesionCuenta`).
   - `deps.tx`                        UNA transacción con tenant y actor: dentro de ella se lee el estado vivo de la
                                      sesión (tenant, staff, owner); el token inválido es 401 sin tomar conexión.
   - `deps.tx_con_permiso(clave)`     además exige el `permission_key` (el owner vivo siempre lo tiene); el chequeo
@@ -27,6 +29,7 @@ from fastapi import Depends, Request
 from platform_auth import (
     ErrorAuth,
     IdentidadDashboard,
+    NegocioNoElegido,
     Permiso,
     SesionDashboard,
     VerificadorJWT,
@@ -46,6 +49,7 @@ from dashboard_backend.errores_db import (
     ErrorResultadoIncierto,
     es_conflicto_de_concurrencia,
 )
+from dashboard_backend.sesion_cuenta import cuenta_de_identidad
 
 ACTOR_TYPE = "tenant_user"
 _log = logging.getLogger("dashboard_backend.dependencias")
@@ -72,13 +76,32 @@ def _correr_tras_confirmar(accion: Callable[[], None]) -> None:
         _log.error("accion_tras_confirmar_fallida", extra={"error_tipo": type(error).__name__})
 
 
+def _dependencia_segundo_factor(verificador: VerificadorJWT, obtener_pool: Callable[[], Any]) -> Callable[..., Any]:
+    """Para `/auth/mfa/*`: con un negocio resoluble valida su estado en vivo; si no hay uno elegido, la cuenta."""
+    de_la_cuenta = dependencia_identidad_dashboard(verificador, enrollment=True, admite_sin_negocio=True)
+
+    async def _dependencia(request: Request) -> Any:
+        identidad = await de_la_cuenta(request)
+        if not identidad.tiene_negocio:
+            return cuenta_de_identidad(identidad)
+        try:
+            async with transaccion_de_sesion(obtener_pool(), identidad) as conn:
+                return await sesion_dashboard_en_vivo(conn, identidad, enrollment=True)
+        except NegocioNoElegido:
+            return cuenta_de_identidad(identidad)
+        except ErrorAuth as e:
+            raise http_desde_error_auth(e) from None
+
+    return _dependencia
+
+
 class DependenciasDashboard(DependenciasSesion):
     def __init__(self, verificador: VerificadorJWT, obtener_pool: Callable[[], Any]):
         super().__init__(
             dependencia_dashboard(verificador, obtener_pool),
-            dependencia_dashboard(verificador, obtener_pool, enrollment=True),
+            _dependencia_segundo_factor(verificador, obtener_pool),
             actor_type=ACTOR_TYPE,
-            contexto_de=lambda s: {"tenant_id": str(s.tenant_id)},
+            contexto_de=lambda s: {"tenant_id": str(s.tenant_id)} if hasattr(s, "tenant_id") else {},
         )
         self._obtener_pool = obtener_pool
         self.obtener_pool = obtener_pool

@@ -45,8 +45,9 @@ Con Turnstile activo, el login exige `turnstile_token` (400 `turnstile_invalido`
 `turnstile_no_disponible` si Cloudflare no responde: falla cerrado). El rechazo ocurre antes de llamar a Supabase
 Auth. Nada de esto loguea email, IP ni token.
 
-Eventos de seguridad (`turnos_sesion.eventos`): el login (ok, fallido, límite de intentos, Turnstile), el segundo factor
-y las fallas de Supabase Auth y de Turnstile dejan su evento, una vez por hecho y sin datos personales.
+Eventos de seguridad (`turnos_sesion.eventos`): el login (ok, fallido, límite de intentos, Turnstile), el segundo
+factor, el refresco, el logout y las fallas de Supabase Auth y de Turnstile dejan su evento, una vez por hecho y sin
+datos personales.
 
 Auditoría: login ok, alta y verificación de MFA, código TOTP inválido, refresh y logout dejan una fila
 (`auth_login_succeeded`, `auth_mfa_enrolled`, `auth_mfa_verified`, `auth_mfa_failed`, `auth_session_refreshed`,
@@ -132,6 +133,10 @@ class ServiciosAuth:
     lo usa) o `None` si el token no se pudo identificar; nunca debe romper el flujo. `cuerpo_sesion(request)` arma la
     respuesta de `GET /auth/sesion` resolviendo su propia sesión. `login_fallido(codigo, error)` es opcional: se llama
     ante un login rechazado por Supabase (`error`) o por una cuenta sin acceso (`error=None`).
+
+    `acceso_por_invitacion(identidad, tenant_user_id)` es opcional: deja entrar a una cuenta que todavía no tiene
+    acceso pero sí una invitación sin aceptar. `quien_audita(request, identidad)`, también opcional, completa con datos
+    del pedido la identidad que recibe `auditar` en el login, el refresco y el logout.
     """
 
     cliente: ClienteSupabaseAuth
@@ -150,6 +155,8 @@ class ServiciosAuth:
     auditar: Callable[[str, Any, dict[str, Any] | None], Awaitable[None]]
     cuerpo_sesion: Callable[[Request], Awaitable[dict[str, Any]]]
     login_fallido: Callable[[str, ErrorSupabaseAuth | None], Awaitable[None]] | None = None
+    acceso_por_invitacion: Callable[[IdentidadJWT, uuid.UUID], Awaitable[bool]] | None = None
+    quien_audita: Callable[[Request, IdentidadJWT], Any] | None = None
     # Topes por cuenta. `por_email` bloquea una clave (email, IP agrupada): quien falla desde otra IP no deja afuera al
     # dueño. Contra la fuerza bruta repartida en muchas IPs: `por_email_distribuido` cuenta los fallos del email desde
     # cualquier IP y, al superar su umbral, `ritmo_email` pone en fila los intentos de ese email, un turno cada pocos
@@ -183,6 +190,8 @@ class LoginIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=1024)
     turnstile_token: str | None = Field(default=None, max_length=4096)
+    # Del enlace de una invitación: deja entrar a una cuenta que todavía no tiene acceso, para aceptarla.
+    tenant_user_id: uuid.UUID | None = None
 
     @field_validator("email")
     @classmethod
@@ -276,11 +285,12 @@ def _identidad_de(s: ServiciosAuth, tokens: TokensSesion) -> IdentidadJWT:
         raise AuthNoDisponible() from None
 
 
-def siguiente_paso(request: Request, tokens: TokensSesion) -> dict[str, Any]:
-    """Qué sigue tras autenticarse. Una cuenta sin acceso a este backend no recibe cookies (403)."""
+def siguiente_paso(request: Request, tokens: TokensSesion, *, invitada: bool = False) -> dict[str, Any]:
+    """Qué sigue tras autenticarse. Una cuenta sin acceso a este backend no recibe cookies (403), salvo que venga con
+    una invitación sin aceptar (`invitada`)."""
     s = servicios_de(request)
     identidad = _identidad_de(s, tokens)
-    if not s.tiene_acceso(identidad):
+    if not invitada and not s.tiene_acceso(identidad):
         raise _sin_acceso(s)
     if tokens.factores_verificados and identidad.aal != "aal2":
         return {"siguiente_paso": "verificar_mfa", "factor_id": tokens.factores_verificados[0]}
@@ -316,13 +326,26 @@ def evento_de_ingreso(request: Request, tokens: TokensSesion, recurso: str, moti
         eventos.login_ok(identidad, _ip_del_evento(request), recurso=recurso, motivo=motivo)
 
 
+async def _tiene_invitacion(s: ServiciosAuth, tokens: TokensSesion, tenant_user_id: uuid.UUID | None) -> bool:
+    """Solo se consulta por una cuenta sin acceso que dice traer una invitación."""
+    if tenant_user_id is None or s.acceso_por_invitacion is None:
+        return False
+    identidad = _identidad_de(s, tokens)
+    return not s.tiene_acceso(identidad) and await s.acceso_por_invitacion(identidad, tenant_user_id)
+
+
+def _quien_audita(request: Request, identidad: IdentidadJWT | None) -> Any:
+    s = servicios_de(request)
+    return identidad if identidad is None or s.quien_audita is None else s.quien_audita(request, identidad)
+
+
 async def auditar_con_tokens(
     request: Request, accion: str, tokens: TokensSesion, metadata: dict[str, Any] | None = None
 ) -> None:
     s = servicios_de(request)
     hay, identidad = _identidad_para_audit(s, accion, tokens.access_token)
     if hay:
-        await s.auditar(accion, identidad, metadata)
+        await s.auditar(accion, _quien_audita(request, identidad), metadata)
 
 
 def _token_de(request: Request) -> str:
@@ -418,7 +441,8 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
                 s.por_email_distribuido.liberar(datos.email)
     s.claves_conocidas.agregar(clave, huella)  # contraseña verificada: esta IP queda en el carril del dueño
     try:
-        paso = siguiente_paso(request, tokens)
+        invitada = await _tiene_invitacion(s, tokens, datos.tenant_user_id)
+        paso = siguiente_paso(request, tokens, invitada=invitada)
     except HTTPException:
         request.scope[eventos.CLAVE_SIN_EVENTO_DE_DENEGACION] = True  # ya es un `login_fallido`
         eventos.login_fallido(
@@ -567,6 +591,9 @@ async def refrescar(request: Request, respuesta: Response) -> Any:
         await s.cliente.cerrar_sesion(tokens.access_token)
         return respuesta_sesion_vencida(s.cookies)
     s.cookies.poner(respuesta, tokens, marca=marca)
+    identidad = identidad_del_ingreso(request, tokens)
+    if identidad is not None:
+        eventos.sesion_refrescada(identidad, _ip_del_evento(request))
     await auditar_con_tokens(request, AUDIT_REFRESCO, tokens)
     return {"expira_en": tokens.expires_in}
 
@@ -595,7 +622,8 @@ async def logout(request: Request) -> Response:
             # El access token que ya salió sigue siendo un JWT válido hasta su `exp`: se recuerda la sesión cerrada.
             s.verificador.revocar(quien)
         if hay and quien is not None:
-            await s.auditar(AUDIT_LOGOUT, quien, None)
+            eventos.sesion_cerrada(quien, _ip_del_evento(request))
+            await s.auditar(AUDIT_LOGOUT, _quien_audita(request, quien), None)
     refresco = request.cookies.get(s.cookies.refresco)
     if refresco and not cerrada:
         # El access ya venció (dura menos que el refresh) o no vino: sin él Supabase no cierra la sesión, así que se

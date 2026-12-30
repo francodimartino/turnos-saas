@@ -37,7 +37,9 @@ async def test_sin_header_y_con_un_solo_negocio_usa_ese():
 async def test_sin_header_y_con_varios_negocios_es_409():
     app, _, pool = app_de_prueba()
     pool.conn.negocios = [NEGOCIO_A, NEGOCIO_B]
-    r = await _sesion(app)
+    acceso = token(user_id=USUARIO, tiene_negocio=True)
+    async with http(app, completar_negocio=False) as c:
+        r = await c.get("/staff", headers={"Authorization": f"Bearer {acceso}"})
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "negocio_no_elegido"
 
 

@@ -2,7 +2,12 @@
 
 Login, MFA (enrolar y verificar), refrescar, logout y sesión los define una sola vez `turnos_sesion.rutas_auth`
 (límites de intentos por IP y por email, Turnstile, cookies, auditoría); acá solo se arma lo propio del dashboard y
-se suma un endpoint:
+se suman estos endpoints:
+
+  GET  /auth/negocios             los negocios de la cuenta (id, nombre, is_owner); no hace falta elegir ninguno.
+  POST /auth/negocios/{tenant_id}/entrar
+                                  valida en vivo la pertenencia y la regla de MFA, deja `auth_negocio_seleccionado`
+                                  en el audit de ESE negocio y devuelve su contexto.
 
   POST /auth/invitacion/aceptar   token_hash del mail de invitación + contraseña nueva -> sesión; cuenta intentos
                                   por IP, exige Turnstile (si está activo) y deja `auth_invitation_accepted`. La
@@ -15,24 +20,37 @@ se suma un endpoint:
                                   reintenta sin otro enlace.
 
 Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
-  - Solo entra quien tiene un negocio (claim `tiene_negocio`): sin él, 403 `sin_acceso_dashboard` y sin cookies.
+  - Solo entra quien tiene un negocio (claim `tiene_negocio`): sin él, 403 `sin_acceso_dashboard` y sin cookies,
+    salvo que el login traiga el `tenant_user_id` de una invitación propia sin aceptar.
   - Exige MFA el owner y el admin de plataforma; el resto sigue con `siguiente_paso: listo` si no tiene factor.
-  - La auditoría escribe en el negocio de la sesión, con el usuario como actor; antes de que haya sesión (login,
-    refresh, logout) en el único negocio de la cuenta, y con varios en ninguno. Es de mejor esfuerzo: si falla, se
-    loguea sin PII y el flujo sigue.
+  - La auditoría escribe en el negocio elegido, con el usuario como actor: el de la sesión y, en el login, el refresco y
+    el logout, el de `X-Negocio-Id` si la cuenta pertenece a él, o su único negocio. Sin negocio elegido queda solo
+    el evento de seguridad, sin negocio. Es de mejor esfuerzo: si falla, se loguea sin PII y el flujo sigue.
   - El login FALLIDO no va a `audit_log`: un intento con un email cualquiera no pertenece a ningún local, y abrir la
     escritura sin local permitiría llenar la tabla desde afuera. Queda solo como log estructurado
     (`auth_login_failed`, sin email, IP ni token) y en los logs de Supabase Auth.
+  - `/auth/mfa/*` y `/auth/sesion` no exigen elegir negocio: con varios y sin header, la sesión responde sin negocio.
   - `GET /auth/sesion` devuelve user_id, tenant_id, is_owner, aal, los permisos vivos y `factor_mfa_id` (el factor
     TOTP verificado, consultado a Supabase con el token de la propia sesión): sirve para pedir un TOTP reciente tras
     recargar. Si Supabase no contesta o limita, va en null y el panel sigue andando; si da la sesión por inválida, 401.
 """
 
 import logging
-from typing import Any
+import uuid
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request, Response
-from platform_auth import ErrorAuth, VerificadorJWT, extraer_bearer, listar_permisos_vivos
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from platform_auth import (
+    CABECERA_NEGOCIO,
+    ErrorAuth,
+    IdentidadDashboard,
+    IdentidadJWT,
+    NegocioNoElegido,
+    VerificadorJWT,
+    extraer_bearer,
+    invitacion_pendiente,
+    listar_negocios,
+)
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import http_desde_error_auth, respuesta_error
 from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
@@ -63,7 +81,16 @@ from turnos_supabase_proxy import (
 from dashboard_backend import eventos as eventos_dashboard
 from dashboard_backend.auditoria_auth import auditar_autenticacion
 from dashboard_backend.config import Config
-from dashboard_backend.dependencias import DependenciasDashboard, dependencias_de
+from dashboard_backend.dependencias import (
+    DependenciasDashboard,
+    Transaccion,
+    dependencias_de,
+    identidad_actual,
+    pool_actual,
+)
+from dashboard_backend.negocios_cuenta import contexto_del_negocio, pedir_negocio, registrar_entrada
+from dashboard_backend.respuestas_negocios import ContextoNegocioOut, NegociosOut
+from dashboard_backend.sesion_cuenta import cuenta_con_negocio_declarado
 
 _log = logging.getLogger("dashboard_backend.auth")
 NOMBRE_TOTP = "Turnos"
@@ -134,25 +161,52 @@ async def _factor_mfa(request: Request) -> str | None:
     return factores[0] if factores else None
 
 
+async def _contexto_de(tx: Transaccion) -> dict[str, Any]:
+    try:
+        return await contexto_del_negocio(tx.conn, tx.sesion)
+    except ErrorAuth as e:
+        raise http_desde_error_auth(e) from None
+
+
+async def _contexto_activo(request: Request, identidad: IdentidadDashboard) -> dict[str, Any]:
+    """El negocio activo del pedido y sus permisos. Con varios negocios y sin elegir, ninguno (acá no es un error)."""
+    try:
+        async with dependencias_de(request).abrir_sesion(identidad) as tx:
+            return await _contexto_de(tx)
+    except HTTPException as e:
+        if isinstance(e.detail, dict) and e.detail.get("codigo") == NegocioNoElegido.codigo:
+            return {"tenant_id": None, "is_owner": None, "permisos": []}
+        raise
+
+
 async def _cuerpo_sesion(request: Request) -> dict[str, Any]:
-    deps = dependencias_de(request)
-    identidad = await deps.identidad(request)
-    async with deps.abrir_sesion(identidad) as tx:
-        s = tx.sesion
-        # Los permisos se leen en vivo en cada request (nunca del JWT): el frontend filtra la navegación con ellos.
-        try:
-            permisos = await listar_permisos_vivos(tx.conn, s)
-        except ErrorAuth as e:
-            raise http_desde_error_auth(e) from None
-        cuerpo = {
-            "user_id": str(s.user_id),
-            "tenant_id": str(s.tenant_id),
-            "is_owner": s.is_owner,
-            "aal": s.aal,
-            "permisos": permisos,
-        }
+    identidad = await dependencias_de(request).identidad(request)
+    contexto = await _contexto_activo(request, identidad)
+    cuerpo = {"user_id": str(identidad.user_id), "aal": identidad.aal, **contexto}
     # Fuera de la transacción: no se retiene una conexión de la base mientras contesta Supabase.
     return {**cuerpo, "factor_mfa_id": await _factor_mfa(request)}
+
+
+@router.get("/negocios", response_model=NegociosOut)
+async def negocios_de_la_cuenta(
+    identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)],
+    pool: Annotated[Any, Depends(pool_actual)],
+) -> Any:
+    negocios = await listar_negocios(pool, identidad.user_id)
+    return {"negocios": [{"id": str(n.id), "nombre": n.nombre, "is_owner": n.is_owner} for n in negocios]}
+
+
+@router.post("/negocios/{tenant_id}/entrar", response_model=ContextoNegocioOut)
+async def entrar_al_negocio(
+    tenant_id: uuid.UUID,
+    request: Request,
+    identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)],
+) -> Any:
+    # La regla de MFA ya se aplicó con los claims (`identidad_actual`); al abrir se valida la pertenencia en vivo y se
+    # vuelve a aplicar con el owner vivo de ese negocio.
+    async with dependencias_de(request).abrir_sesion(pedir_negocio(identidad, tenant_id)) as tx:
+        await registrar_entrada(tx.conn, tx.sesion)
+        return await _contexto_de(tx)
 
 
 def servicios_auth(
@@ -171,6 +225,9 @@ def servicios_auth(
     async def login_fallido(codigo: str, error: ErrorSupabaseAuth | None) -> None:
         if isinstance(error, CredencialesInvalidas):
             _log.warning("auth_login_failed", extra={"motivo": "credenciales_invalidas"})
+
+    async def acceso_por_invitacion(identidad: IdentidadJWT, tenant_user_id: uuid.UUID) -> bool:
+        return await invitacion_pendiente(deps.obtener_pool(), identidad.user_id, tenant_user_id)
 
     return ServiciosAuth(
         cliente=cliente,
@@ -202,4 +259,8 @@ def servicios_auth(
         auditar=auditar,
         cuerpo_sesion=_cuerpo_sesion,
         login_fallido=login_fallido,
+        acceso_por_invitacion=acceso_por_invitacion,
+        quien_audita=lambda request, identidad: cuenta_con_negocio_declarado(
+            identidad, request.headers.get(CABECERA_NEGOCIO)
+        ),
     )

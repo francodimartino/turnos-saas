@@ -88,6 +88,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/negocios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Negocios De La Cuenta */
+        get: operations["negocios_de_la_cuenta_auth_negocios_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/negocios/{tenant_id}/entrar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Entrar Al Negocio */
+        post: operations["entrar_al_negocio_auth_negocios__tenant_id__entrar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/recuperar": {
         parameters: {
             query?: never;
@@ -1225,6 +1259,15 @@ export interface components {
             /** Otras Sesiones Cerradas */
             otras_sesiones_cerradas: boolean;
         };
+        /** ContextoNegocioOut */
+        ContextoNegocioOut: {
+            /** Is Owner */
+            is_owner: boolean;
+            /** Permisos */
+            permisos: string[];
+            /** Tenant Id */
+            tenant_id: string;
+        };
         /** ContrasenaActualIn */
         ContrasenaActualIn: {
             /** Contrasena Actual */
@@ -1409,6 +1452,8 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+            /** Tenant User Id */
+            tenant_user_id?: string | null;
             /** Turnstile Token */
             turnstile_token?: string | null;
         };
@@ -1429,6 +1474,20 @@ export interface components {
              * Format: date-time
              */
             start_at: string;
+        };
+        /** NegocioOut */
+        NegocioOut: {
+            /** Id */
+            id: string;
+            /** Is Owner */
+            is_owner: boolean;
+            /** Nombre */
+            nombre: string;
+        };
+        /** NegociosOut */
+        NegociosOut: {
+            /** Negocios */
+            negocios: components["schemas"]["NegocioOut"][];
         };
         /** OwnerCuerpo */
         OwnerCuerpo: {
@@ -2162,6 +2221,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MFAVerificadaOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    negocios_de_la_cuenta_auth_negocios_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NegociosOut"];
+                };
+            };
+        };
+    };
+    entrar_al_negocio_auth_negocios__tenant_id__entrar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextoNegocioOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
