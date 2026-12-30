@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ErrorApi } from "../../api/cliente";
+import { formatearTelefono } from "../../compartido/formato";
 import {
   LIMITE_CLIENTES,
   listarClientes,
@@ -43,7 +44,7 @@ function nombre(c: Pick<ClienteListado, "name">): string {
 }
 
 function datosDeContacto(c: Pick<ClienteListado, "phone" | "email">): string {
-  return [c.phone, c.email].filter((x): x is string => x !== null && x !== "").join(" · ") || "sin teléfono ni email";
+  return [c.phone && formatearTelefono(c.phone), c.email].filter((x): x is string => x !== null && x !== "").join(" · ") || "sin teléfono ni email";
 }
 
 /** Unir dos fichas de la misma persona: busca la otra, explica qué ficha queda y pide confirmación expresa. */

@@ -47,6 +47,58 @@ describe("PaginaClientes", () => {
     expect(backend.llamadas.some((l) => l.url.includes("busqueda=Ana"))).toBe(true);
   });
 
+  it("cada cliente es una fila tocable con su nombre accesible y el teléfono con formato", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /local/settings": [SETTINGS],
+      "GET /clientes": [LISTA(ANA, { ...ANA, id: "c-2", name: "Beto", phone: "+59899123456" })],
+    });
+    montarPantalla(<PaginaClientes />);
+    const fila = await screen.findByRole("button", { name: "Ver Ana Pérez" });
+    expect(fila).toHaveTextContent("+54 9 11 5555-1234");
+    expect(fila).toHaveAccessibleDescription("+54 9 11 5555-1234");
+    expect(screen.getByRole("button", { name: "Ver Beto" })).toHaveTextContent("+59899123456");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Clientes" })).getAllByRole("button")).toHaveLength(2);
+  });
+
+  it("con una sola página no muestra «Anteriores» ni «Siguientes»", async () => {
+    instalarBackend({ "GET /auth/sesion": [OWNER], "GET /local/settings": [SETTINGS], "GET /clientes": [LISTA(ANA)] });
+    montarPantalla(<PaginaClientes />);
+    await screen.findByRole("button", { name: "Ver Ana Pérez" });
+    expect(screen.queryByRole("button", { name: "Anteriores" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Siguientes" })).not.toBeInTheDocument();
+  });
+
+  it("con más de una página deja avanzar y volver", async () => {
+    const llena = Array.from({ length: 50 }, (_, i) => ({ ...ANA, id: `c-${i}`, name: `Cliente ${i}` }));
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /local/settings": [SETTINGS],
+      "GET /clientes": (_c, url) => (url.includes("offset=50") ? LISTA(ANA) : LISTA(...llena)),
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaClientes />);
+    await u.click(await screen.findByRole("button", { name: "Siguientes" }));
+    expect(await screen.findByRole("button", { name: "Ver Ana Pérez" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Siguientes" })).toBeDisabled();
+    await u.click(screen.getByRole("button", { name: "Anteriores" }));
+    expect(await screen.findByRole("button", { name: "Ver Cliente 0" })).toBeInTheDocument();
+  });
+
+  it("un teléfono buscado como se muestra se manda como está guardado", async () => {
+    const backend = instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /local/settings": [SETTINGS],
+      "GET /clientes": [LISTA(ANA)],
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaClientes />);
+    await u.type(await screen.findByLabelText("Buscar por nombre o teléfono"), "+54 9 11 5555-1234");
+    await u.click(screen.getByRole("button", { name: "Buscar" }));
+    await waitFor(() => expect(backend.llamadas.some((l) => l.url.includes("busqueda=%2B5491155551234"))).toBe(true));
+  });
+
   it("alta manual: manda el teléfono tal cual, el nombre y los datos adicionales", async () => {
     const backend = instalarBackend({
       "GET /auth/sesion": [OWNER],
