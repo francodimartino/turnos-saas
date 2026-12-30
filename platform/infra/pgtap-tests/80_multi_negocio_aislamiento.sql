@@ -59,6 +59,21 @@ begin
 end
 $$;
 
+-- Como `valor`, pero como dueño de las funciones: para las internas, que ningún rol de la aplicación ejecuta directo.
+create function pg_temp.como_duenio(p_negocio text, p_consulta text) returns text language plpgsql as $$
+declare
+  v text;
+begin
+  perform pg_temp.contexto(p_negocio);
+  begin
+    execute pg_temp.sustituir(p_consulta) into v;
+  exception when others then
+    return 'err ' || sqlstate || ' ' || sqlerrm;
+  end;
+  return coalesce(v, '');
+end
+$$;
+
 -- Ejecuta una sentencia como dashboard_service: 'ok <filas>' o 'err <sqlstate> <mensaje>'. Con p_persistir = false
 -- los efectos se revierten (subtransacción abortada a propósito).
 create function pg_temp.ejecutar(p_negocio text, p_sql text, p_persistir boolean default false) returns text
@@ -109,7 +124,9 @@ begin
       ('{uA2}', '{A}', null, false, 'Colega de A', now()),
       ('{uB1}', '{B}', '{CTA}', true, 'Nombre en B', now()),
       ('{uB2}', '{B}', '{OTRA}', true, 'Colega de B', now()),
-      ('{uC1}', '{C}', null, true, 'Owner de C', now());
+      ('{uC1}', '{C}', null, true, 'Owner de C', now()),
+      -- invitación pendiente de la otra cuenta: nadie más que ella la puede aceptar
+      ('00000000-0000-0000-0000-0000000080b6', '{C}', '{OTRA}', false, 'Invitada a C', null);
     insert into public.tenant_user_permissions (tenant_id, tenant_user_id, permission_key) values
       ('{A}', '{uA1}', 'view_bookings'), ('{A}', '{uA1}', 'edit_prices'), ('{B}', '{uB1}', 'manage_schedule');
     insert into public.professionals (id, tenant_id, name, tenant_user_id) values
@@ -121,11 +138,12 @@ begin
     insert into public.end_customers (id, tenant_id, name) values
       ('00000000-0000-0000-0000-0000000080f1', '{A}', 'Cliente A'),
       ('00000000-0000-0000-0000-0000000080f2', '{B}', 'Cliente B');
-    insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status) values
+    insert into public.bookings
+      (tenant_id, end_customer_id, service_id, professional_id, time_range, status, google_calendar_event_id) values
       ('{A}', '00000000-0000-0000-0000-0000000080f1', '00000000-0000-0000-0000-0000000080e1',
-       '00000000-0000-0000-0000-0000000080d1', tstzrange('2030-01-01 10:00+00', '2030-01-01 10:30+00'), 'confirmed'),
+       '00000000-0000-0000-0000-0000000080d1', tstzrange('2030-01-01 10:00+00', '2030-01-01 10:30+00'), 'confirmed', 'mn-evento-a'),
       ('{B}', '00000000-0000-0000-0000-0000000080f2', '00000000-0000-0000-0000-0000000080e2',
-       '00000000-0000-0000-0000-0000000080d2', tstzrange('2030-01-01 10:00+00', '2030-01-01 10:30+00'), 'confirmed');
+       '00000000-0000-0000-0000-0000000080d2', tstzrange('2030-01-01 10:00+00', '2030-01-01 10:30+00'), 'confirmed', 'mn-evento-b');
     insert into public.audit_log (tenant_id, actor_type, actor_id, action) values
       ('{A}', 'staff', '{CTA}', 'mn_accion_a'), ('{B}', 'staff', '{CTA}', 'mn_accion_b');
     insert into public.tenant_integrations (tenant_id, integration_type, config) values
@@ -341,14 +359,43 @@ insert into casos (descr, esperado, real) values
        and has_function_privilege('dashboard_service', p.oid, 'EXECUTE'))),
   ('listar_negocios_de_cuenta devuelve solo los negocios de la cuenta del actor', 'Negocio A,Negocio B',
     pg_temp.valor('A', $q$select string_agg(nombre, ',' order by nombre) from public.listar_negocios_de_cuenta()$q$)),
-  ('aceptar_pertenencia no acepta ni devuelve la fila de otra cuenta', '0',
-    pg_temp.valor('A', $q$select count(*)::text from public.aceptar_pertenencia('{uB2}')$q$)),
+  ('aceptar_pertenencia no devuelve la invitación pendiente de otra cuenta', '0',
+    pg_temp.valor('C', $q$select count(*)::text
+      from public.aceptar_pertenencia('00000000-0000-0000-0000-0000000080b6')$q$)),
   ('buscar_cuenta_por_email devuelve solo el id del email pedido', '00000000-0000-0000-0000-0000000080c2',
     pg_temp.valor('A', $q$select public.buscar_cuenta_por_email('otra@ejemplo.invalid')::text$q$)),
   ('cuenta_tiene_otro_negocio solo responde sí o no', 'true',
-    pg_temp.valor('A', $q$select public.cuenta_tiene_otro_negocio('{CTA}', '{A}')::text$q$)),
-  ('calendar_scrub_targets no se puede usar fuera de una sesión de la aplicación', 'err 42501%',
-    pg_temp.valor('A', $q$select count(*)::text from public.calendar_scrub_targets('{B}')$q$));
+    pg_temp.valor('A', $q$select public.cuenta_tiene_otro_negocio('{CTA}', '{A}')::text$q$));
+
+insert into casos (descr, esperado, real) values
+  ('la invitación pendiente de la otra cuenta sigue sin aceptar', 'true',
+    (select (aceptada_at is null)::text from public.tenant_users
+      where id = '00000000-0000-0000-0000-0000000080b6'));
+
+-- calendar_scrub_targets rechaza por session_user antes de mirar el negocio (en pgTAP no es un rol de la aplicación):
+-- el aislamiento se prueba en la función interna, con el actor que le pasaría dashboard_service
+insert into casos (descr, esperado, real) values
+  ('calendar_scrub_targets bajo A no entrega eventos de B, donde la cuenta también está', 'err 42501 tenant mismatch%',
+    pg_temp.como_duenio('A', $q$select string_agg(google_calendar_event_id, ',')
+      from public.calendar_scrub_targets_core('{B}', null, 'staff')$q$)),
+  ('calendar_scrub_targets bajo A devuelve solo los eventos de A', 'mn-evento-a',
+    pg_temp.como_duenio('A', $q$select string_agg(google_calendar_event_id, ',' order by google_calendar_event_id)
+      from public.calendar_scrub_targets_core('{A}', null, 'staff')$q$));
+
+-- consume_oauth_state_nonce: el mismo nonce es independiente en cada negocio. `valor` no revierte lo consumido; una
+-- sentencia por llamada fija el orden
+create temp view consumir_nonce as
+select $q$select public.consume_oauth_state_nonce('mn-nonce', now() + interval '1 hour')::text$q$::text as q;
+
+insert into casos (descr, esperado, real)
+  select 'bajo A se consume el nonce', 'true', pg_temp.valor('A', q) from consumir_nonce;
+insert into casos (descr, esperado, real)
+  select 'consumido en A, bajo B sigue disponible: no lo consume ni lo revela', 'true', pg_temp.valor('B', q)
+    from consumir_nonce;
+insert into casos (descr, esperado, real)
+  select 'bajo A no se consume dos veces', 'false', pg_temp.valor('A', q) from consumir_nonce;
+insert into casos (descr, esperado, real)
+  select 'bajo B tampoco', 'false', pg_temp.valor('B', q) from consumir_nonce;
 
 -- ---------------------------------------------------------------------------
 -- Cambiar de negocio dentro de la misma conexión y transacción, como tenant_tx
