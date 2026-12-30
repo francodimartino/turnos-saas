@@ -14,7 +14,9 @@ import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
 import { AnonimizarCliente, AvisoAnonimizado } from "./AnonimizarCliente";
 import { FormularioCliente } from "./FormularioCliente";
+import { formatearTelefono, textoDeBusqueda } from "./telefono";
 import { UnirCliente } from "./UnirCliente";
+import "./clientes.css";
 
 function etiquetaCanal(canal: string): string {
   if (canal === "telegram") return "Telegram";
@@ -67,7 +69,7 @@ function DetalleCliente({
               <>
                 <dl>
                   <dt>Teléfono</dt>
-                  <dd>{c.phone ?? "-"}</dd>
+                  <dd>{c.phone ? formatearTelefono(c.phone) : "-"}</dd>
                   <dt>Email</dt>
                   <dd>{c.email ?? "-"}</dd>
                   <dt>Canales</dt>
@@ -172,7 +174,7 @@ export function PaginaClientes() {
   function buscar(e: FormEvent) {
     e.preventDefault();
     setOffset(0);
-    setBusqueda(escrito);
+    setBusqueda(textoDeBusqueda(escrito));
   }
 
   function seleccionar(id: string | null) {
@@ -196,45 +198,46 @@ export function PaginaClientes() {
             {clientes.length === 0 ? (
               <p>{busqueda === "" ? "Todavía no hay clientes." : "No se encontraron clientes con esa búsqueda."}</p>
             ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Nombre</th>
-                    <th>Teléfono</th>
-                    <th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {clientes.map((c) => (
-                    <tr key={c.id}>
-                      <td>{nombreVisible(c)}</td>
-                      <td>{c.phone ?? "-"}</td>
-                      <td>
-                        <button type="button" onClick={() => seleccionar(c.id)}>
-                          Ver {nombreVisible(c)}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ul className="clientes-lista" aria-label="Clientes">
+                {clientes.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      className="clientes-fila"
+                      aria-label={`Ver ${nombreVisible(c)}`}
+                      aria-describedby={`cliente-telefono-${c.id}`}
+                      aria-current={c.id === seleccionado}
+                      onClick={() => seleccionar(c.id)}
+                    >
+                      <span className="clientes-datos">
+                        <strong>{nombreVisible(c)}</strong>
+                        <span id={`cliente-telefono-${c.id}`}>{c.phone ? formatearTelefono(c.phone) : "-"}</span>
+                      </span>
+                      <span aria-hidden="true">›</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
-            <div className="acciones">
-              <button
-                type="button"
-                disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - LIMITE_CLIENTES))}
-              >
-                Anteriores
-              </button>
-              <button
-                type="button"
-                disabled={clientes.length < LIMITE_CLIENTES}
-                onClick={() => setOffset(offset + LIMITE_CLIENTES)}
-              >
-                Siguientes
-              </button>
-            </div>
+            {/* Con una sola página no hay a dónde moverse. */}
+            {(offset > 0 || clientes.length >= LIMITE_CLIENTES) && (
+              <div className="acciones">
+                <button
+                  type="button"
+                  disabled={offset === 0}
+                  onClick={() => setOffset(Math.max(0, offset - LIMITE_CLIENTES))}
+                >
+                  Anteriores
+                </button>
+                <button
+                  type="button"
+                  disabled={clientes.length < LIMITE_CLIENTES}
+                  onClick={() => setOffset(offset + LIMITE_CLIENTES)}
+                >
+                  Siguientes
+                </button>
+              </div>
+            )}
           </>
         )}
       </Estado>

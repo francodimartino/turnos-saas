@@ -36,6 +36,7 @@ export function Navegacion({ secciones, alSalir }: Props) {
 function Mas({ secciones, actual, alSalir }: Props & { actual: boolean }) {
   const [abierto, setAbierto] = useState(false);
   const id = useId();
+  const tituloId = useId();
   const boton = useRef<HTMLButtonElement>(null);
   const hoja = useRef<HTMLDivElement>(null);
 
@@ -84,7 +85,10 @@ function Mas({ secciones, actual, alSalir }: Props & { actual: boolean }) {
       {abierto && (
         <>
           <div className="marco-velo" aria-hidden="true" onClick={cerrar} />
-          <div ref={hoja} id={id} className="marco-hoja" role="dialog" aria-modal="true" aria-label="Más secciones" tabIndex={-1}>
+          <div ref={hoja} id={id} className="marco-hoja" role="dialog" aria-modal="true" aria-labelledby={tituloId} tabIndex={-1}>
+            <h2 id={tituloId} className="ui-solo-lectores">
+              Más
+            </h2>
             <ul className="marco-lista">
               {secciones.map((s) => (
                 <li key={s.ruta}>
@@ -96,6 +100,9 @@ function Mas({ secciones, actual, alSalir }: Props & { actual: boolean }) {
             </ul>
             <button type="button" className="marco-salir" onClick={alSalir}>
               Cerrar sesión
+            </button>
+            <button type="button" className="marco-cerrar" onClick={cerrar}>
+              Cerrar
             </button>
           </div>
         </>

@@ -64,7 +64,7 @@ const pestanas = () => within(screen.getByRole("navigation")).getAllByRole("link
 
 async function abrirMas(usuario: ReturnType<typeof userEvent.setup>) {
   await usuario.click(await screen.findByRole("button", { name: "Más" }));
-  return screen.getByRole("dialog", { name: "Más secciones" });
+  return screen.getByRole("dialog", { name: "Más" });
 }
 
 describe("Layout", () => {
@@ -154,7 +154,7 @@ describe("Más", () => {
     expect(boton).toHaveAttribute("aria-expanded", "true");
     expect(hoja).toHaveAttribute("aria-modal", "true");
     const primero = within(hoja).getByRole("link", { name: "Servicios" });
-    const ultimo = within(hoja).getByRole("button", { name: "Cerrar sesión" });
+    const ultimo = within(hoja).getByRole("button", { name: "Cerrar" });
     expect(primero).toHaveFocus();
     await usuario.tab({ shift: true });
     expect(ultimo).toHaveFocus();
@@ -164,6 +164,14 @@ describe("Más", () => {
       await usuario.tab();
       expect(hoja).toContainElement(document.activeElement as HTMLElement);
     }
+  });
+
+  it('tiene un título para lectores de pantalla y un botón "Cerrar" que devuelve el foco', async () => {
+    const { usuario, hoja, boton } = await abrir();
+    expect(within(hoja).getByRole("heading", { name: "Más" })).toHaveClass("ui-solo-lectores");
+    await usuario.click(within(hoja).getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(boton).toHaveFocus();
   });
 
   it("se cierra con Escape y devuelve el foco al botón", async () => {
@@ -198,15 +206,21 @@ describe("marco del panel", () => {
     },
   };
 
-  it("el encabezado muestra el logo y la dirección del negocio, y el panel no toma su color", async () => {
-    instalarBackend({ "GET /auth/sesion": [OWNER()], "GET /local/settings": [SETTINGS] });
+  const NEGOCIOS = { cuerpo: { negocios: [{ id: "t-1", nombre: "Barbería del Centro", is_owner: true }] } };
+
+  it("con un solo negocio el encabezado muestra logo y nombre, sin desplegable ni dirección, y sin su color", async () => {
+    instalarBackend({ "GET /auth/sesion": [OWNER()], "GET /auth/negocios": [NEGOCIOS], "GET /local/settings": [SETTINGS] });
     const { container } = montar();
     expect(await screen.findByRole("img", { name: "Logo del negocio" })).toHaveAttribute("src", SETTINGS.cuerpo.logo_url);
-    expect(screen.getByRole("banner")).toHaveTextContent("Av. Siempre Viva 742");
+    const encabezado = screen.getByRole("banner");
+    expect(encabezado).toHaveTextContent("Barbería del Centro");
+    expect(encabezado).not.toHaveTextContent("Av. Siempre Viva 742");
+    expect(encabezado).not.toHaveTextContent("▾");
+    expect(screen.queryByRole("button", { name: /Cambiar de negocio/ })).not.toBeInTheDocument();
     expect(container.querySelector(".marco")).not.toHaveAttribute("style");
   });
 
-  it("si no se pueden leer los datos del negocio, el panel sigue con el encabezado genérico", async () => {
+  it("si no se puede leer la lista de negocios ni sus datos, el panel sigue con el encabezado genérico", async () => {
     instalarBackend({ "GET /auth/sesion": [OWNER()], "GET /local/settings": [{ status: 500 }] });
     montar();
     expect(await screen.findByRole("banner")).toHaveTextContent("Panel del negocio");
