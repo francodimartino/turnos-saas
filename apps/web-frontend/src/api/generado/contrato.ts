@@ -357,6 +357,8 @@ export interface components {
              * @constant
              */
             codigo: "horario_ocupado";
+            /** De Otros Profesionales */
+            de_otros_profesionales: boolean;
             /** Mensaje */
             mensaje: string;
         };

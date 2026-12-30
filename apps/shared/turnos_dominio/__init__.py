@@ -55,7 +55,13 @@ from turnos_dominio.alta import (
     liberar_vencidos_solapados,
     mover_turno,
 )
-from turnos_dominio.asignacion import Alternativa, buscar_alternativas, candidatos_para_asignar, ordenar_por_carga
+from turnos_dominio.asignacion import (
+    Alternativa,
+    Alternativas,
+    buscar_alternativas,
+    candidatos_para_asignar,
+    ordenar_por_carga,
+)
 from turnos_dominio.avisos import (
     AvisoCliente,
     AvisoInvalido,
@@ -111,6 +117,7 @@ from turnos_dominio.mover import (
 
 __all__ = [
     "Alternativa",
+    "Alternativas",
     "alternativas_para_mover",
     "buscar_alternativas",
     "calcular_huecos_por_profesional",

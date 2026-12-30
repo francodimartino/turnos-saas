@@ -148,9 +148,7 @@ async def test_la_cantidad_de_consultas_no_depende_de_la_cantidad_de_profesional
 # --- Horarios cercanos --------------------------------------------------------------------------------------------
 
 
-async def _alternativas(
-    agenda, hhmm="10:00", *, profesionales=(ANA,), preferido=None, ultimo=LUNES + timedelta(30), **kw
-):
+async def _buscar(agenda, hhmm="10:00", *, profesionales=(ANA,), preferido=None, ultimo=LUNES + timedelta(30), **kw):
     return await buscar_alternativas(
         agenda,
         tenant_id=TENANT,
@@ -164,12 +162,16 @@ async def _alternativas(
     )
 
 
+async def _alternativas(agenda, *args, **kwargs):
+    return (await _buscar(agenda, *args, **kwargs)).horarios
+
+
 def _inicios(alternativas: list[Alternativa]):
     return [a.inicio for a in alternativas]
 
 
 async def test_sin_agenda_no_hay_alternativas():
-    assert await _alternativas(Agenda({ANA: []})) == []
+    assert await _alternativas(Agenda({ANA: []})) == ()
 
 
 async def test_con_un_solo_hueco_libre_se_ofrece_uno():
@@ -197,11 +199,11 @@ async def test_no_se_ofrecen_dias_anteriores_al_pedido():
 
 async def test_respeta_la_anticipacion_minima_y_la_maxima():
     agenda = Agenda({ANA: LUNES_DE_9_A_12})
-    assert await _alternativas(agenda, ultimo=LUNES, no_antes_de=_a_las("11:30")) == [
-        Alternativa(_a_las("11:30"), _a_las("12:00"), ANA)
-    ]
+    assert await _alternativas(agenda, ultimo=LUNES, no_antes_de=_a_las("11:30")) == (
+        Alternativa(_a_las("11:30"), _a_las("12:00"), ANA),
+    )
     agenda = Agenda({ANA: [(3, "09:00", "09:30")]})  # solo miércoles
-    assert await _alternativas(agenda, ultimo=LUNES + timedelta(days=1)) == []
+    assert await _alternativas(agenda, ultimo=LUNES + timedelta(days=1)) == ()
 
 
 async def test_busca_lejos_cuando_los_dias_cercanos_estan_completos():
@@ -211,26 +213,48 @@ async def test_busca_lejos_cuando_los_dias_cercanos_estan_completos():
     assert _inicios(await _alternativas(agenda, ultimo=LUNES + timedelta(days=365)))[0] == _a_las("09:00", lejos)
 
 
-async def test_la_cercania_manda_sobre_el_profesional_elegido():
-    agenda = Agenda({ANA: [(1, "16:00", "17:00")], BETO: [(1, "10:00", "10:30")]})
-    encontradas = await _alternativas(agenda, profesionales=(ANA, BETO), preferido=ANA)
-    assert [(a.inicio, a.profesional_id) for a in encontradas] == [
-        (_a_las("10:00"), BETO),
+async def test_con_profesional_elegido_solo_se_ofrecen_sus_horarios_aunque_otro_este_libre_a_la_hora():
+    agenda = Agenda({ANA: [(1, "16:00", "17:00")], BETO: LUNES_DE_9_A_12})
+    encontradas = await _buscar(agenda, profesionales=(ANA, BETO), preferido=ANA, ultimo=LUNES)
+    assert [(a.inicio, a.profesional_id) for a in encontradas.horarios] == [
         (_a_las("16:00"), ANA),
         (_a_las("16:15"), ANA),
+        (_a_las("16:30"), ANA),
     ]
+    assert encontradas.de_otros is False
 
 
-async def test_a_igual_distancia_va_primero_el_horario_del_profesional_elegido():
-    agenda = Agenda({ANA: [(1, "09:30", "10:00")], BETO: [(1, "10:30", "11:00")]})
-    encontradas = await _alternativas(agenda, profesionales=(ANA, BETO), preferido=BETO, ultimo=LUNES)
-    assert [(a.inicio, a.profesional_id) for a in encontradas] == [(_a_las("10:30"), BETO), (_a_las("09:30"), ANA)]
+async def test_si_el_elegido_tiene_un_solo_horario_no_se_completa_con_otros():
+    agenda = Agenda({ANA: [(1, "16:00", "16:30")], BETO: LUNES_DE_9_A_12})
+    encontradas = await _buscar(agenda, profesionales=(ANA, BETO), preferido=ANA, ultimo=LUNES)
+    assert [(a.inicio, a.profesional_id) for a in encontradas.horarios] == [(_a_las("16:00"), ANA)]
+    assert encontradas.de_otros is False
 
 
-async def test_si_el_elegido_esta_libre_en_un_horario_ofrecido_lo_atiende_el():
-    agenda = Agenda({ANA: LUNES_DE_9_A_12, BETO: LUNES_DE_9_A_12})
-    encontradas = await _alternativas(agenda, profesionales=(ANA, BETO), preferido=BETO)
-    assert {a.profesional_id for a in encontradas} == {BETO}
+async def test_solo_si_el_elegido_no_tiene_nada_se_ofrecen_los_de_otros_y_se_avisa():
+    agenda = Agenda({ANA: [], BETO: LUNES_DE_9_A_12, CARO: LUNES_DE_9_A_12})
+    encontradas = await _buscar(agenda, profesionales=(ANA, BETO, CARO), preferido=ANA, ultimo=LUNES)
+    assert [(a.inicio, a.profesional_id) for a in encontradas.horarios] == [
+        (_a_las("10:00"), BETO),
+        (_a_las("09:45"), BETO),
+        (_a_las("10:15"), BETO),
+    ]
+    assert encontradas.de_otros is True
+
+
+async def test_sin_nadie_libre_no_se_avisa_que_son_de_otros():
+    encontradas = await _buscar(Agenda({ANA: [], BETO: []}), profesionales=(ANA, BETO), preferido=ANA)
+    assert (encontradas.horarios, encontradas.de_otros) == ((), False)
+
+
+async def test_sin_profesional_elegido_se_combinan_todos_por_cercania():
+    agenda = Agenda({ANA: [(1, "09:30", "10:00")], BETO: [(1, "10:15", "10:45")]})
+    encontradas = await _buscar(agenda, profesionales=(ANA, BETO), ultimo=LUNES)
+    assert [(a.inicio, a.profesional_id) for a in encontradas.horarios] == [
+        (_a_las("10:15"), BETO),
+        (_a_las("09:30"), ANA),
+    ]
+    assert encontradas.de_otros is False
 
 
 async def test_sin_preferido_cada_alternativa_va_a_quien_tiene_menos_turnos_ese_dia():

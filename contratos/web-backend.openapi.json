@@ -213,6 +213,10 @@
             "title": "Codigo",
             "type": "string"
           },
+          "de_otros_profesionales": {
+            "title": "De Otros Profesionales",
+            "type": "boolean"
+          },
           "mensaje": {
             "title": "Mensaje",
             "type": "string"
@@ -221,7 +225,8 @@
         "required": [
           "codigo",
           "mensaje",
-          "alternativas"
+          "alternativas",
+          "de_otros_profesionales"
         ],
         "title": "DetalleHorarioOcupadoOut",
         "type": "object"

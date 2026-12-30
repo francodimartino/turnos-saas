@@ -53,6 +53,15 @@ class Alternativa:
     profesional_id: uuid.UUID
 
 
+@dataclass(frozen=True)
+class Alternativas:
+    """Los horarios que se ofrecen. `de_otros`: se había elegido un profesional, no tiene ningún horario libre y los que
+    van son de otros: quien los muestra lo tiene que decir, para que la persona elija."""
+
+    horarios: tuple[Alternativa, ...] = ()
+    de_otros: bool = False
+
+
 def ordenar_por_carga(libres: Iterable[uuid.UUID], carga: Mapping[uuid.UUID, int]) -> list[uuid.UUID]:
     """Los profesionales libres, del que tiene menos turnos al que tiene más; el empate, por id."""
     return sorted(libres, key=lambda p: (carga.get(p, 0), str(p)))
@@ -127,10 +136,47 @@ def _tramos(desde: date, hasta: date) -> Iterable[tuple[date, date]]:
         dias = 7 if dias == 1 else dias * 2
 
 
-def _orden_de_oferta(
-    ventana: Ventana, libres: Sequence[uuid.UUID], deseado: datetime, preferido: uuid.UUID | None
-) -> tuple:
-    return (_dia_de(ventana.inicio), abs(ventana.inicio - deseado), preferido not in libres, ventana.inicio)
+async def _mas_cercanos(
+    conn: Any,
+    profesionales: Sequence[uuid.UUID],
+    servicio_id: uuid.UUID,
+    deseado: datetime,
+    ultimo_dia: date,
+    *,
+    no_antes_de: datetime,
+    excluir_turno: uuid.UUID | None,
+    excluir_inicio: datetime | None,
+    duracion_minutos: int | None,
+    maximo: int,
+) -> list[tuple[Ventana, list[uuid.UUID]]]:
+    """Los `maximo` horarios en que alguno de `profesionales` está libre, con quiénes: por día desde el pedido y, dentro
+    de cada día, por cercanía a la hora pedida (a igual distancia, el más temprano)."""
+    if not profesionales:
+        return []
+
+    def orden(ventana: Ventana) -> tuple:
+        return (_dia_de(ventana.inicio), abs(ventana.inicio - deseado), ventana.inicio)
+
+    elegidos: list[tuple[Ventana, list[uuid.UUID]]] = []
+    for desde, hasta in _tramos(_dia_de(deseado), ultimo_dia):
+        huecos = await calcular_huecos_por_profesional(
+            conn,
+            profesionales,
+            servicio_id,
+            Ventana(_medianoche(desde), _medianoche(hasta + timedelta(days=1))),
+            no_antes_de=no_antes_de,
+            excluir_turno=excluir_turno,
+            duracion_minutos=duracion_minutos,
+        )
+        libres: dict[Ventana, list[uuid.UUID]] = {}
+        for profesional, ventanas in huecos.items():
+            for ventana in ventanas:
+                if ventana.inicio != excluir_inicio:
+                    libres.setdefault(ventana, []).append(profesional)
+        elegidos += [(v, libres[v]) for v in sorted(libres, key=orden)[: maximo - len(elegidos)]]
+        if len(elegidos) == maximo:
+            break
+    return elegidos
 
 
 async def buscar_alternativas(
@@ -147,57 +193,43 @@ async def buscar_alternativas(
     excluir_inicio: datetime | None = None,
     duracion_minutos: int | None = None,
     maximo: int = MAX_ALTERNATIVAS,
-) -> list[Alternativa]:
+) -> Alternativas:
     """Hasta `maximo` horarios libres del servicio cercanos a `deseado`, uno por horario.
 
-    Primero los del mismo día y después los de los días siguientes en orden, hasta `ultimo_dia` (el último reservable)
-    y nunca antes de `no_antes_de` (anticipación mínima). Dentro de cada día, por cercanía a la hora pedida; a igual
-    distancia va antes el horario en que está libre `preferido` (el profesional que se había elegido) y, si eso no
-    desempata, el más temprano. Cada horario lo atiende `preferido` si está libre; si no, quien corresponda por la regla
-    de reparto de ese día.
-    `excluir_turno`, `excluir_inicio` y `duracion_minutos` son para mover un turno: él no cuenta como ocupado, su
+    Primero los del mismo día, por cercanía a la hora pedida, y después los de los días siguientes en orden, hasta
+    `ultimo_dia` (el último reservable) y nunca antes de `no_antes_de` (anticipación mínima).
+
+    `preferido` es el profesional que la persona eligió y se respeta: se ofrecen solo sus horarios, aunque sean menos de
+    `maximo`. Recién si no tiene ninguno en todo ese rango se ofrecen los de los otros, con `de_otros` verdadero. Sin
+    `preferido` ("cualquiera") se combinan todos y cada horario va a quien corresponda por la regla de reparto de ese
+    día. `excluir_turno`, `excluir_inicio` y `duracion_minutos` son para mover un turno: él no cuenta como ocupado, su
     horario actual no se ofrece y el horario nuevo dura lo que dura él.
     """
-    dia_pedido = _dia_de(deseado)
-
-    elegidas: list[tuple[Ventana, list[uuid.UUID]]] = []
-    for desde, hasta in _tramos(dia_pedido, ultimo_dia):
-        huecos = await calcular_huecos_por_profesional(
-            conn,
-            profesionales,
-            servicio_id,
-            Ventana(_medianoche(desde), _medianoche(hasta + timedelta(days=1))),
-            no_antes_de=no_antes_de,
-            excluir_turno=excluir_turno,
-            duracion_minutos=duracion_minutos,
-        )
-        libres: dict[Ventana, list[uuid.UUID]] = {}
-        for profesional, ventanas in huecos.items():
-            for ventana in ventanas:
-                if ventana.inicio != excluir_inicio:
-                    libres.setdefault(ventana, []).append(profesional)
-        orden = sorted(libres, key=lambda v: _orden_de_oferta(v, libres[v], deseado, preferido))
-        for ventana in orden[: maximo - len(elegidas)]:
-            elegidas.append((ventana, libres[ventana]))
-        if len(elegidas) == maximo:
-            break
-    if not elegidas:
-        return []
-
-    a_repartir = [(v, libres_) for v, libres_ in elegidas if preferido not in libres_]
-    carga: dict[date, dict[uuid.UUID, int]] = {}
-    if a_repartir:
-        carga = await _carga_por_dia(
-            conn,
-            tenant_id,
-            sorted({p for _, libres_ in a_repartir for p in libres_}, key=str),
-            {_dia_de(v.inicio) for v, _ in a_repartir},
-        )
-    return [
-        Alternativa(
-            v.inicio,
-            v.fin,
-            preferido if preferido in libres_ else ordenar_por_carga(libres_, carga.get(_dia_de(v.inicio), {}))[0],
-        )
-        for v, libres_ in elegidas
-    ]
+    filtros: dict[str, Any] = {
+        "no_antes_de": no_antes_de,
+        "excluir_turno": excluir_turno,
+        "excluir_inicio": excluir_inicio,
+        "duracion_minutos": duracion_minutos,
+        "maximo": maximo,
+    }
+    if preferido is not None:
+        propios = await _mas_cercanos(conn, [preferido], servicio_id, deseado, ultimo_dia, **filtros)
+        if propios:
+            return Alternativas(tuple(Alternativa(v.inicio, v.fin, preferido) for v, _ in propios))
+        profesionales = [p for p in profesionales if p != preferido]
+    elegidos = await _mas_cercanos(conn, profesionales, servicio_id, deseado, ultimo_dia, **filtros)
+    if not elegidos:
+        return Alternativas()
+    carga = await _carga_por_dia(
+        conn,
+        tenant_id,
+        sorted({p for _, libres in elegidos for p in libres}, key=str),
+        {_dia_de(v.inicio) for v, _ in elegidos},
+    )
+    return Alternativas(
+        tuple(
+            Alternativa(v.inicio, v.fin, ordenar_por_carga(libres, carga.get(_dia_de(v.inicio), {}))[0])
+            for v, libres in elegidos
+        ),
+        de_otros=preferido is not None,
+    )

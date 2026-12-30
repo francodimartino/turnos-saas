@@ -181,6 +181,29 @@ async def test_el_horario_ocupado_ofrece_tres_cercanos_al_reservar_y_al_mover(se
     assert _ofrecidas(movido) == [("09:30", "Ana"), ("10:30", "Ana"), ("09:15", "Ana")]
 
 
+async def test_el_profesional_elegido_se_respeta_y_solo_sin_lugar_se_ofrecen_otros(servicio, escenario, db_superuser):
+    await db_superuser.execute(
+        "update public.tenants set settings = settings || '{\"booking_max_advance_days\": 14}'::jsonb where id = $1",
+        escenario["a"],
+    )
+    await _segundo_profesional(db_superuser, escenario)
+    await _turno_directo(db_superuser, escenario, escenario["profesional_a"], _hora(_proximo_lunes(), "10:00"))
+    token = await _sesion(servicio, escenario)
+    r = await _reservar(servicio, escenario, token)
+    assert _ofrecidas(r) == [("09:30", "Ana"), ("10:30", "Ana"), ("09:15", "Ana")]
+    assert r.json()["detail"]["de_otros_profesionales"] is False
+    await db_superuser.execute(
+        "insert into public.availability_blocks (tenant_id, professional_id, time_range) "
+        "values ($1, $2, tstzrange(now(), now() + interval '30 days'))",
+        escenario["a"],
+        escenario["profesional_a"],
+    )
+    r = await _reservar(servicio, escenario, token)
+    assert _ofrecidas(r) == [("10:00", "Bruno"), ("09:45", "Bruno"), ("10:15", "Bruno")]
+    assert r.json()["detail"]["de_otros_profesionales"] is True
+    assert await _reparto(db_superuser, escenario) == {"Ana": 1}  # con Bruno no se reservó nada
+
+
 async def test_sin_ningun_horario_libre_las_alternativas_vienen_vacias(servicio, escenario, db_superuser):
     await db_superuser.execute(
         "update public.tenants set settings = settings || '{\"booking_max_advance_days\": 14}'::jsonb where id = $1",

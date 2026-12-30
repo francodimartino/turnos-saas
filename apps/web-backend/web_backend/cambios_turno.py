@@ -70,7 +70,7 @@ from turnos_negocio import (
 )
 
 from web_backend import consultas_acceso as sql_acceso
-from web_backend.alternativas import AlternativaOfrecida, con_nombres
+from web_backend.alternativas import Ofrecidas, con_nombres
 from web_backend.esquemas_reservas import PATRON_UUID
 from web_backend.huecos import ErrorHuecos, anticipacion_del_negocio
 
@@ -124,7 +124,7 @@ class HorarioOcupado(ErrorCambio):
     codigo = "horario_ocupado"
     mensaje = "Ese horario ya no está disponible. Elegí otro."
 
-    def __init__(self, alternativas: tuple[AlternativaOfrecida, ...] = ()) -> None:
+    def __init__(self, alternativas: Ofrecidas = Ofrecidas()) -> None:  # noqa: B008 - inmutable
         super().__init__("horario ocupado")
         self.alternativas = alternativas  # horarios cercanos libres donde sí se puede mover
 

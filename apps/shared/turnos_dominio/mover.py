@@ -22,7 +22,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from turnos_dominio.asignacion import Alternativa, buscar_alternativas
+from turnos_dominio.asignacion import Alternativas, buscar_alternativas
 from turnos_dominio.cambios import (
     CambioYaPendiente,
     CanalDelCambio,
@@ -191,7 +191,7 @@ async def alternativas_para_mover(
     deseado: datetime,
     ultimo_dia: date,
     ahora: datetime | None = None,
-) -> list[Alternativa]:
+) -> Alternativas:
     """Hasta tres horarios cercanos a `deseado`, que estaba ocupado, donde se puede mover el turno.
 
     Son del profesional del turno (mover lo conserva) y duran lo que dura el turno, que no cuenta como ocupado; su

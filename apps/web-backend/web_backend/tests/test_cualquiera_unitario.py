@@ -3,6 +3,7 @@ en memoria de la base (el SQL real y la concurrencia están en la integración).
 
 from datetime import datetime, time
 
+import pytest
 from turnos_negocio import ZONA_HORARIA
 
 from web_backend.tests.soporte import PROFESIONAL_1, PROFESIONAL_2, SERVICIO_1, TENANT_A, http
@@ -36,6 +37,10 @@ def _ocupar(pool, profesional, hhmm, *, dia=DIA, minutos=30):
 
 async def _sin_elegir(app, cookie, hhmm="10:00", **cambios):
     return await _reservar(app, cookie, inicio=_iso(hhmm), profesional_id=..., **cambios)
+
+
+def _de_otros(respuesta) -> bool:
+    return respuesta.json()["detail"]["de_otros_profesionales"]
 
 
 def _alternativas(respuesta) -> list[tuple[str, str]]:
@@ -196,27 +201,57 @@ async def test_cuando_el_dia_no_alcanza_siguen_los_dias_siguientes():
     ]
 
 
-async def test_con_un_profesional_concreto_ocupado_el_mismo_horario_con_otro_es_la_primera_alternativa():
+async def test_con_profesional_elegido_solo_vienen_sus_horarios_aunque_otro_este_libre_a_la_hora():
     app, pool = _dos_profesionales()
     _ocupar(pool, ANA, "10:00")
     r = await _reservar(app, await _entrar(app), inicio=_iso("10:00"))
-    assert _alternativas(r) == [(_iso("10:00"), "Beto"), (_iso("09:45"), "Beto"), (_iso("10:15"), "Beto")]
+    assert _alternativas(r) == [(_iso("09:30"), "Ana"), (_iso("10:30"), "Ana"), (_iso("09:15"), "Ana")]
+    assert _de_otros(r) is False
 
 
-async def test_los_horarios_lejanos_del_elegido_no_tapan_a_otro_libre_a_la_hora_pedida():
+async def test_si_al_elegido_le_queda_un_solo_horario_no_se_completa_con_otros():
     app, pool = _dos_profesionales()
-    pool.conn.reservas.reglas[ANA] = [(1, time(16, 0), time(17, 0))]
-    pool.conn.reservas.reglas[BETO] = [(1, time(10, 0), time(10, 30))]
+    pool.conn.reservas.reglas[ANA] = [(1, time(10, 0), time(11, 0))]
+    pool.conn.reservas.settings[TENANT_A] = {"booking_max_advance_days": "7"}
+    _ocupar(pool, ANA, "10:00")
     r = await _reservar(app, await _entrar(app), inicio=_iso("10:00"))
-    assert _alternativas(r) == [(_iso("10:00"), "Beto"), (_iso("16:00"), "Ana"), (_iso("16:15"), "Ana")]
+    assert _alternativas(r) == [(_iso("10:30"), "Ana")]
+    assert _de_otros(r) is False
+
+
+async def test_si_el_elegido_no_tiene_nada_libre_vienen_los_de_otros_y_la_respuesta_lo_dice():
+    app, pool = _dos_profesionales()
+    pool.conn.reservas.reglas[ANA] = [(1, time(10, 0), time(10, 30))]
+    pool.conn.reservas.settings[TENANT_A] = {"booking_max_advance_days": "7"}
+    _ocupar(pool, ANA, "10:00")
+    r = await _reservar(app, await _entrar(app), inicio=_iso("10:00"))
+    assert _alternativas(r) == [(_iso("10:00"), "Beto"), (_iso("09:45"), "Beto"), (_iso("10:15"), "Beto")]
+    assert _de_otros(r) is True
+
+
+@pytest.mark.parametrize("perdido_al_escribir", [False, True])
+async def test_nunca_se_reserva_con_otro_profesional_que_el_elegido(perdido_al_escribir):
+    app, pool = _dos_profesionales()
+    cookie = await _entrar(app)
+    if perdido_al_escribir:  # otra reserva toma el horario entre el chequeo y el alta
+        pool.conn.reservas.fallas_una_vez["insert into public.bookings"] = "23P01"
+    else:
+        _ocupar(pool, ANA, "10:00")
+    antes = len(pool.conn.reservas.bookings)
+    r = await _reservar(app, cookie, inicio=_iso("10:00"))
+    assert r.status_code == 409, r.text
+    assert len(pool.conn.reservas.bookings) == antes
+    assert not [b for b in pool.conn.reservas.bookings if b["professional_id"] == BETO]
 
 
 async def test_sin_elegir_y_con_todos_ocupados_tambien_hay_alternativas():
     app, pool = _dos_profesionales()
     _ocupar(pool, ANA, "10:00")
     _ocupar(pool, BETO, "10:00")
-    encontradas = _alternativas(await _sin_elegir(app, await _entrar(app)))
+    r = await _sin_elegir(app, await _entrar(app))
+    encontradas = _alternativas(r)
     assert [i for i, _ in encontradas] == [_iso("09:30"), _iso("10:30"), _iso("09:15")]
+    assert _de_otros(r) is False
 
 
 async def test_las_alternativas_respetan_la_anticipacion_minima():

@@ -60,7 +60,7 @@ from turnos_telefonos import normalizar_e164
 
 from web_backend import consultas_acceso as sql_acceso
 from web_backend import consultas_reservas as sql
-from web_backend.alternativas import AlternativaOfrecida, con_nombres
+from web_backend.alternativas import Ofrecidas, con_nombres
 from web_backend.huecos import ErrorHuecos, anticipacion_del_negocio, profesionales_reservables
 from web_backend.negocio import MODOS_RESERVABLES
 from web_backend.politica import VERSION_POLITICA
@@ -172,7 +172,7 @@ class HorarioOcupado(ErrorReserva):
     codigo = "horario_ocupado"
     mensaje = "Ese horario ya no está disponible. Elegí otro."
 
-    def __init__(self, alternativas: tuple[AlternativaOfrecida, ...] = ()) -> None:
+    def __init__(self, alternativas: Ofrecidas = Ofrecidas()) -> None:  # noqa: B008 - inmutable
         super().__init__("horario ocupado")
         self.alternativas = alternativas  # horarios cercanos libres del mismo servicio
 
@@ -407,7 +407,7 @@ async def _exigir_tope_por_ip(conn: Any, tenant_id: uuid.UUID, ip_hash: str | No
 async def _horario_ocupado(
     conn: Any, tenant_id: uuid.UUID, pedido: PedidoDeReserva, limites: LimitesReserva, ahora: datetime
 ) -> HorarioOcupado:
-    """El 409 con los horarios cercanos libres del servicio; si se pidió un profesional, se lo prefiere."""
+    """El 409 con los horarios cercanos libres del servicio; si se pidió un profesional, se lo respeta."""
     candidatos = await profesionales_reservables(conn, tenant_id, pedido.servicio_id)
     encontradas = await buscar_alternativas(
         conn,

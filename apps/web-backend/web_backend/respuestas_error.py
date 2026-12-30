@@ -8,7 +8,7 @@ distinga el caso):
   parametros_invalidos  `campos`: los nombres de los parámetros con problema (422)
   fuera_de_plazo        `horas_plazo`: el plazo del negocio para cambiar un turno (409)
   slug_redirigido       `slug_vigente`: la dirección actual del negocio (301, con el encabezado `Location`)
-  horario_ocupado       `alternativas`: al reservar o mover, hasta tres horarios cercanos libres (409)
+  horario_ocupado       `alternativas` y `de_otros_profesionales`: al reservar o mover, hasta tres horarios libres (409)
 
 `errores` arma el `responses=` de cada ruta: los errores que cualquier pedido puede recibir (el negocio no existe, un
 parámetro fuera de tope, una URL o un cuerpo demasiado grandes, la base ocupada) más los propios de esa ruta.
@@ -51,6 +51,8 @@ class ErrorFueraDePlazoOut(BaseModel):
 class DetalleHorarioOcupadoOut(DetalleErrorOut):
     codigo: Literal["horario_ocupado"]
     alternativas: list[AlternativaOut]
+    # Verdadero: el profesional elegido no tiene ningún horario libre y las alternativas son de otros.
+    de_otros_profesionales: bool
 
 
 class ErrorHorarioOcupadoOut(BaseModel):
@@ -58,14 +60,15 @@ class ErrorHorarioOcupadoOut(BaseModel):
 
 
 def datos_de_horario_ocupado(alternativas) -> dict[str, Any]:
-    """El dato propio del 409 `horario_ocupado`, listo para el cuerpo (`AlternativaOfrecida` -> JSON)."""
+    """El dato propio del 409 `horario_ocupado`, listo para el cuerpo (`Ofrecidas` -> JSON)."""
     return {
         "alternativas": [
             AlternativaOut(
                 inicio=a.inicio, fin=a.fin, profesional_id=a.profesional_id, profesional=a.profesional
             ).model_dump(mode="json")
-            for a in alternativas
-        ]
+            for a in alternativas.horarios
+        ],
+        "de_otros_profesionales": alternativas.de_otros,
     }
 
 

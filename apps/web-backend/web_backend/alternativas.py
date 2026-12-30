@@ -5,12 +5,11 @@ negocio, para reservar y para mover.
 """
 
 import uuid
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from turnos_dominio.asignacion import Alternativa
+from turnos_dominio.asignacion import Alternativas
 from turnos_negocio import ZONA_HORARIA
 
 from web_backend import consultas
@@ -24,15 +23,22 @@ class AlternativaOfrecida:
     profesional: str
 
 
-async def con_nombres(
-    conn: Any, tenant_id: uuid.UUID, alternativas: Sequence[Alternativa]
-) -> tuple[AlternativaOfrecida, ...]:
+@dataclass(frozen=True)
+class Ofrecidas:
+    """Lo que lleva el 409: los horarios y si son de otro profesional que el elegido (`Alternativas.de_otros`)."""
+
+    horarios: tuple[AlternativaOfrecida, ...] = ()
+    de_otros: bool = False
+
+
+async def con_nombres(conn: Any, tenant_id: uuid.UUID, encontradas: Alternativas) -> Ofrecidas:
+    alternativas = encontradas.horarios
     if not alternativas:
-        return ()
+        return Ofrecidas()
     ids = sorted({a.profesional_id for a in alternativas}, key=str)
     filas = await conn.fetch(consultas.SQL_NOMBRES_DE_PROFESIONALES, tenant_id, ids)
     nombres = {f["id"]: f["name"] for f in filas}
-    return tuple(
+    horarios = tuple(
         AlternativaOfrecida(
             a.inicio.astimezone(ZONA_HORARIA),
             a.fin.astimezone(ZONA_HORARIA),
@@ -41,3 +47,4 @@ async def con_nombres(
         )
         for a in alternativas
     )
+    return Ofrecidas(horarios, encontradas.de_otros)
