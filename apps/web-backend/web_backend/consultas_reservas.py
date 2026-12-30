@@ -94,6 +94,28 @@ order by lower(b.time_range), b.id
 limit $3
 """
 
+# Los turnos de la ficha que no salieron, hasta `DIAS_CANCELADOS_VISIBLES` días después del horario que tenían.
+# `desenlace` es `rechazado` (lo rechazó el negocio; el único con `motivo`), `vencido` (nadie respondió a tiempo) o
+# `cancelado` (el resto, también los anteriores a que se guardara la marca). `$3` es el tope, `$4` el instante actual y
+# `$5` los días.
+DIAS_CANCELADOS_VISIBLES = 7
+SQL_MIS_CANCELADOS = """
+select b.id, s.name as servicio, p.name as profesional,
+       lower(b.time_range) as inicio, upper(b.time_range) as fin,
+       coalesce(b.cierre, 'cancelado') as desenlace, r.motivo
+from public.bookings b
+join public.services s on s.id = b.service_id
+join public.professionals p on p.id = b.professional_id
+left join public.rechazos_turno r
+       on r.booking_id = b.id and r.tenant_id = $1 and b.cierre = 'rechazado'
+where b.tenant_id = $1 and s.tenant_id = $1 and p.tenant_id = $1
+  and b.end_customer_id = $2
+  and b.status = 'cancelled'
+  and upper(b.time_range) > $4::timestamptz - make_interval(days => $5)
+order by lower(b.time_range) desc, b.id
+limit $3
+"""
+
 # Reclama la clave de idempotencia de la reserva (función de la base, `SECURITY DEFINER`; el rol no toca la tabla). Va
 # en la misma transacción que el alta del turno, con el id que tendrá el turno: `nueva`, `repetida` (con el turno ya
 # creado), `conflicto` (la clave se usó con otro pedido), `reintentar`, o un valor de entrada inválida

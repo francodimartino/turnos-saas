@@ -63,6 +63,14 @@ class AltaPack(BaseModel):
         return None if valor is None else _aware(valor)
 
 
+class RechazoTurno(BaseModel):
+    """Rechazar un turno por aprobar. El `motivo` es opcional y lo ve el cliente (en el aviso y en la web)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    motivo: str | None = Field(default=None, max_length=MAX_LARGO_MOTIVO)
+
+
 class CancelacionEnBloque(BaseModel):
     """Cancelar los turnos futuros de la ficha con ese email. Sin `confirmar` solo cuenta (vista previa).
 
