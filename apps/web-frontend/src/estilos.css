@@ -33,10 +33,14 @@
   margin-top: 2rem;
 }
 
+.marca,
+.pie a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+}
+
 .marca {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--ui-tinta);
   text-decoration: none;
 }
 
@@ -62,10 +66,10 @@ h2 {
 
 .aviso {
   padding: 0.75rem 1rem;
-  background: #fff4d6;
-  border: 2px solid #8a5a00;
-  border-radius: 0.5rem;
-  color: #4a3000;
+  background: var(--ui-alerta-fondo);
+  border: 2px solid var(--ui-alerta);
+  border-radius: var(--ui-radio);
+  color: var(--ui-alerta);
 }
 
 .boton {
@@ -98,13 +102,13 @@ button.boton.boton-secundario {
 button.boton.boton-peligro {
   background: var(--ui-error);
   border-color: var(--ui-error);
-  color: #fff;
+  color: var(--blanco);
 }
 
 button.boton:disabled {
   background: var(--ui-relleno);
   border-color: var(--ui-relleno);
-  color: #6b6157;
+  color: var(--ui-tinta-2);
   cursor: not-allowed;
 }
 
@@ -151,7 +155,7 @@ button.boton:disabled {
 .aviso-resultado {
   margin: 0;
   padding: 0.75rem 1rem;
-  border-left: 0.5rem solid var(--secundario, #b45309);
+  border-left: 0.5rem solid var(--secundario, var(--ui-acento));
   background: var(--ui-superficie);
   font-weight: 600;
 }

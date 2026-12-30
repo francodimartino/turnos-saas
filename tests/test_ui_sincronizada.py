@@ -1,5 +1,5 @@
-"""El sistema de diseño (`src/compartido/ui`) es el mismo en los tres frontends: la fuente es el panel del negocio y
-`scripts/sincronizar_ui.py` genera las copias. Si difieren, el CI falla."""
+"""El sistema de diseño (`src/compartido/ui`) es el mismo en el panel del negocio y en la web de reservas: la fuente es
+el panel y `scripts/sincronizar_ui.py` genera la copia. Si difieren, el CI falla."""
 
 import importlib.util
 import sys
