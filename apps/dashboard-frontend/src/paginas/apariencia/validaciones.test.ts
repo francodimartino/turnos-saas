@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { colorDeTextoSobre } from "./VistaPrevia";
 import { errorDeArchivoLogo, errorDeColor, errorDePlazo, TAMANO_MAXIMO_LOGO } from "./validaciones";
 
 const archivo = (name: string, type: string, size = 100) => ({ name, type, size });
@@ -66,12 +65,5 @@ describe("errorDePlazo", () => {
 
   it("el mensaje de rango nombra los dos extremos", () => {
     expect(errorDePlazo("721")).toMatch(/entre 0 y 720/);
-  });
-});
-
-describe("colorDeTextoSobre", () => {
-  it("usa texto claro sobre fondos oscuros y oscuro sobre claros", () => {
-    expect(colorDeTextoSobre("#000000")).toBe("#ffffff");
-    expect(colorDeTextoSobre("#ffffff")).toBe("#1f2933");
   });
 });

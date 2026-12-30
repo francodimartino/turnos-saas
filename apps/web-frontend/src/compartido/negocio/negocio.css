@@ -67,16 +67,13 @@
   font-weight: 700;
 }
 
+/* Texto de tinta plena: la tinta suave no llega a 4,5:1 sobre el tinte fuerte de todos los colores. */
 .direccion,
 .atienden {
   margin: 0;
+  color: var(--ui-tinta);
   font-size: 0.95rem;
   overflow-wrap: anywhere;
-}
-
-.direccion,
-.atienden {
-  color: var(--ui-tinta-2);
 }
 
 .direccion {

@@ -1,4 +1,4 @@
-/* Páginas propias de Agendemos: la libreta abierta sobre el papel. La cabecera y el pie no llevan barra blanca. */
+/* Páginas propias de Agendemos, sobre el papel. La cabecera y el pie no llevan barra. */
 
 .sitio {
   display: flex;
@@ -30,25 +30,6 @@
   min-height: var(--ui-alto);
 }
 
-.sitio .marca {
-  gap: var(--ui-e3);
-  font-size: 1.25rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-/* La tapa de la libreta, con dos renglones: solo forma, sin texto. */
-.sitio .marca::before {
-  content: "";
-  width: 2rem;
-  height: 2rem;
-  border-radius: 0.625rem;
-  background:
-    linear-gradient(var(--ui-sobre-marca), var(--ui-sobre-marca)) 50% 38% / 50% 2px no-repeat,
-    linear-gradient(var(--ui-sobre-marca), var(--ui-sobre-marca)) 50% 64% / 50% 2px no-repeat,
-    var(--ui-marca);
-}
-
 .sitio main {
   box-sizing: border-box;
   width: 100%;
@@ -70,7 +51,7 @@
   font-size: 1.375rem;
 }
 
-/* Aviso (página inexistente o que no se puede mostrar): un renglón libre de la libreta. */
+/* Aviso (página inexistente o lo que no se puede mostrar). */
 .sitio-aviso {
   max-width: 36rem;
   margin: var(--ui-e7) auto 0;
@@ -78,7 +59,6 @@
   border: 2px dashed var(--ui-linea-fuerte);
   border-radius: 1.5rem;
   background: var(--ui-superficie);
-  box-shadow: var(--ui-sombra);
 }
 
 .sitio .sitio-aviso h1 {

@@ -3,11 +3,11 @@
  * contraste AA (WCAG 2.1) en cada uso. Un valor inválido cae al color por defecto; nunca se inserta crudo en un estilo.
  */
 
-import { contraste, esColorHex, FONDO, MARCA_POR_DEFECTO, oscurecerHastaContraste, temaDeMarca, textoSobre, variablesDeMarca } from "../ui/tema";
+import { AMARILLO, contraste, esColorHex, FONDO, MARCA_POR_DEFECTO, oscurecerHastaContraste, temaDeMarca, textoSobre, variablesDeMarca } from "../ui/tema";
 
-/** El mismo color neutro del sistema de diseño. */
+/** Sin color propio, el violeta de la marca; sin secundario, el amarillo. */
 export const PRINCIPAL_POR_DEFECTO = MARCA_POR_DEFECTO;
-export const SECUNDARIO_POR_DEFECTO = "#B45309";
+export const SECUNDARIO_POR_DEFECTO = AMARILLO;
 
 const MINIMO_TEXTO_AA = 4.5;
 

@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { guardarApariencia, type CambiosApariencia, type SettingsMarca } from "../../api/marca";
 import { Campo } from "../../compartido/Campo";
+import { MARCA_POR_DEFECTO } from "../../compartido/ui/tema";
 import { mensajeDeGuardarApariencia } from "./mensajes";
 import { errorDeColor, errorDePlazo, esColorValido, PLAZO_MAXIMO_HORAS, PLAZO_MINIMO_HORAS, PLAZO_POR_DEFECTO_HORAS } from "./validaciones";
 
@@ -15,13 +16,13 @@ interface Props {
 const textoDe = (v: string | null | undefined) => v ?? "";
 const plazoDe = (s: SettingsMarca) => (s.cancelacion_plazo_horas == null ? "" : String(s.cancelacion_plazo_horas));
 
-/** Selector nativo de color; solo acepta `#RRGGBB`, así que si el texto no es válido muestra un negro neutro. */
+/** Selector nativo de color; solo acepta `#RRGGBB`, así que si el texto no es válido muestra el violeta de la marca. */
 function Selector({ etiqueta, valor, alCambiar }: { etiqueta: string; valor: string; alCambiar: (v: string) => void }) {
   return (
     <input
       type="color"
       aria-label={etiqueta}
-      value={esColorValido(valor.trim()) ? valor.trim().toLowerCase() : "#000000"}
+      value={esColorValido(valor.trim()) ? valor.trim().toLowerCase() : MARCA_POR_DEFECTO.toLowerCase()}
       onChange={(e) => alCambiar(e.target.value)}
     />
   );
