@@ -41,7 +41,7 @@ class CambioSlugOut(BaseModel):
 class ResetTotpOut(BaseModel):
     """Reset del TOTP del owner: negocio, usuario, factores borrados y sesiones cerradas (0 si ya no tenía).
 
-    `otros_negocios`: cuántos negocios más tiene la cuenta, a los que el reset también alcanza (solo la cantidad).
+    `otros_negocios`: cuántas otras pertenencias aceptadas de negocios no purgados tiene la cuenta (solo la cantidad).
     """
 
     tenant_id: str

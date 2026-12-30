@@ -286,7 +286,7 @@ describe("pedido de cambio de horario", () => {
       await u.click(within(hoja).getByRole("button", { name: "Aprobar cambio" }));
       expect(await within(hoja).findByRole("alert")).toHaveTextContent("Ese horario ya no está libre.");
       expect(within(hoja).queryByRole("button", { name: "Aprobar cambio" })).toBeNull();
-      expect(within(hoja).getByRole("button", { name: "Rechazar cambio" })).toHaveFocus();
+      await waitFor(() => expect(within(hoja).getByRole("button", { name: "Rechazar cambio" })).toHaveFocus());
       await u.keyboard("{Escape}");
       await u.click(within(a).getByRole("button", { name: /Lucía P\./ }));
       const otraVez = screen.getByRole("dialog");

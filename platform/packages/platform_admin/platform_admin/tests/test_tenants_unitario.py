@@ -261,7 +261,7 @@ async def test_create_tenant_con_cuenta_nueva_invita_y_escribe_aceptada_at_sin_n
 
 
 async def test_create_tenant_no_consulta_invitaciones_ni_cuentas_de_otros_negocios():
-    conn = _conn_creacion(respuestas_extra={"pending_invite_email) = lower": True, "cuenta_tiene_otro_negocio": True})
+    conn = _conn_creacion(respuestas_extra={"pending_invite_email) = lower": True})
     res = await create_tenant(PoolFalso(conn), ClienteAuthFalso(), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
     assert res.estado == "ok"
 

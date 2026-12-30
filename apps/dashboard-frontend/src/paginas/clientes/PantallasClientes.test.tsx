@@ -230,7 +230,8 @@ describe("packs en la ficha", () => {
     expect(within(talones[0] as HTMLElement).getByRole("progressbar")).toHaveAttribute("value", "3");
     expect(talones[1]?.querySelectorAll('[data-usada="true"]')).toHaveLength(3);
     expect(talones[1]?.querySelectorAll("[data-usada]")).toHaveLength(10);
-    expect(talones[2]).toHaveClass("clientes-talon-terminado");
+    expect(talones[2]?.querySelector("article")).toHaveClass("ui-talon", "clientes-pack-terminado");
+    expect(talones[1]?.querySelector("article")).not.toHaveClass("clientes-pack-terminado");
   });
 
   it("si fallan se explica y se puede reintentar, sin perder la ficha", async () => {
@@ -316,6 +317,7 @@ describe("packs en la ficha", () => {
     const hoja = await completar();
     await within(hoja).findByRole("alert");
     await u.click(within(hoja).getByRole("button", { name: "Volver" }));
+    await u.click(screen.getByRole("button", { name: "Salir igual" }));
     await completar();
     expect(await screen.findByText("Pack asignado.")).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "Ver Beto Gómez" }));
@@ -348,6 +350,7 @@ describe("guardar un cliente", () => {
     expect(within(hoja).getByLabelText("Nombre")).toHaveValue("Zoe");
     // Al reabrir no queda nada de ese intento.
     await u.keyboard("{Escape}");
+    await u.click(screen.getByRole("button", { name: "Salir igual" }));
     await u.click(await boton(abrir));
     expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -393,6 +396,7 @@ describe("unir fichas", () => {
     await u.click(within(hoja).getByRole("radio", { name: /Beto/ }));
     expect(hoja).toHaveTextContent(/pasan a «Beto Gómez»/);
     await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    // El título toma el foco un instante después de dibujarse.
     const titulo = await screen.findByRole("heading", { name: "Beto Gómez" });
     await waitFor(() => expect(titulo).toHaveFocus());
     expect(screen.getByText(/Las fichas se unieron/)).toBeInTheDocument();
@@ -531,21 +535,31 @@ describe("sin conexión o con el servidor caído al guardar", () => {
     return () => expect(within(hoja).getByLabelText(/para confirmar/)).toHaveValue("ANONIMIZAR");
   }
 
-  const GUARDADOS: [string, string, (u: Usuario) => Promise<() => void>][] = [
-    ["alta", "POST /clientes", (u) => completarCliente(u, "Nuevo cliente")],
-    ["edición", "PATCH /clientes/c-1", (u) => completarCliente(u, "Editar")],
-    ["pack", "POST /packs", completarPack],
-    ["unión", "POST /clientes/c-2/unir", completarUnion],
-    ["anonimización", "POST /clientes/c-1/anonimizar", completarAnonimizacion],
+  const NO_SE_GUARDO = "No se guardó. Probá de nuevo.";
+  const GUARDADOS: [string, string, (u: Usuario) => Promise<() => void>, string][] = [
+    ["alta", "POST /clientes", (u) => completarCliente(u, "Nuevo cliente"), NO_SE_GUARDO],
+    ["edición", "PATCH /clientes/c-1", (u) => completarCliente(u, "Editar"), NO_SE_GUARDO],
+    ["pack", "POST /packs", completarPack, NO_SE_GUARDO],
+    [
+      "unión",
+      "POST /clientes/c-2/unir",
+      completarUnion,
+      "No pudimos confirmar si las fichas se unieron. Revisá la ficha y la lista antes de probar de nuevo.",
+    ],
+    [
+      "anonimización",
+      "POST /clientes/c-1/anonimizar",
+      completarAnonimizacion,
+      "No pudimos confirmar si la ficha se anonimizó. Revisá la lista antes de probar de nuevo.",
+    ],
   ];
 
-  describe.each(GUARDADOS)("%s", (_nombre, ruta, completar) => {
-    it.each(CAIDAS)("%s: dice que no se guardó y conserva lo escrito", async (_caida, responder) => {
+  describe.each(GUARDADOS)("%s", (_nombre, ruta, completar, mensaje) => {
+    it.each(CAIDAS)("%s: avisa y conserva lo escrito", async (_caida, responder) => {
       const { u } = montar({ [ruta]: responder });
       const sigueEscrito = await completar(u);
-      expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
-        "No se guardó. Probá de nuevo.",
-      );
+      const alerta = await within(screen.getByRole("dialog")).findByRole("alert");
+      expect(alerta.textContent).toBe(mensaje);
       sigueEscrito();
       expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
     });
@@ -775,7 +789,7 @@ describe("esperas, vacíos y avisos que faltaban", () => {
     await u.click(hoja.parentElement as HTMLElement);
     expect(hoja).toBeInTheDocument();
     envio.soltar();
-    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se guardó.");
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No pudimos confirmar si la ficha se anonimizó.");
   });
 
   async function abrirBusqueda(u: Usuario) {
@@ -967,6 +981,10 @@ describe("áreas táctiles (con el CSS cargado sobre la base)", () => {
     await u.type(alta.getByLabelText("Nombre"), "Z");
     await u.click(alta.getByRole("button", { name: "Guardar" }));
     await alta.findByRole("link", { name: "Ver el cliente existente" });
+    expect(chicos()).toEqual([]);
+    // Y la pregunta por los cambios sin guardar, encima de la hoja.
+    await u.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(chicos()).toEqual([]);
   });
 

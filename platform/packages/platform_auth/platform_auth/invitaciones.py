@@ -20,7 +20,8 @@ puede distinguir los dos casos. Lo que cambia es cómo se entera la persona y c�
     pertenencia cuando la cuenta confirma su email (disparador sobre `auth.users`);
   - cuenta ya confirmada: la API no manda nada; quien llama le avisa por email
     (`ResultadoInvitacion.avisar_por_email`) y la propia cuenta la acepta.
-Lo único que se rechaza es volver a sumar a quien ya está en ESTE negocio; de los demás negocios no se mira nada.
+Lo único que se rechaza es volver a sumar a quien en ESTE negocio está desactivado, o aceptado con la cuenta confirmada
+(en los demás casos es un reintento: `creado=False`); de los demás negocios no se mira nada.
 """
 
 import re

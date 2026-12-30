@@ -185,6 +185,8 @@ describe("PaginaClientes", () => {
     const enlace = await screen.findByRole("link", { name: "Ver el cliente existente" });
     expect(enlace).toHaveAttribute("href", "/clientes?cliente=c-1");
     await u.click(enlace);
+    // Seguir el enlace descarta lo escrito: pregunta antes.
+    await u.click(screen.getByRole("button", { name: "Salir igual" }));
     const detalle = await screen.findByRole("region", { name: "Detalle del cliente" });
     expect(await within(detalle).findByText("OSDE")).toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Nuevo cliente" })).not.toBeInTheDocument();

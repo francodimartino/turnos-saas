@@ -14,6 +14,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 MIGRACIONES = RAIZ / "supabase" / "migrations"
 PLANTILLAS = RAIZ / "platform" / "infra" / "rls-policy-templates"
 NOMBRE = "20260103005400_multi_negocio_tenant_users.sql"
+RETIRO = "20260103005550_retirar_cuenta_tiene_otro_negocio.sql"
 
 
 def _sql() -> str:
@@ -98,8 +99,19 @@ def test_la_funcion_de_rechazo_transitorio_es_definer_con_capacidad_y_grants_jus
     )
 
 
-def test_la_funcion_esta_en_la_lista_de_funciones_que_cruzan_negocios():
-    docs = (RAIZ / "docs" / "force-rls.md").read_text(encoding="utf-8")
-    pgtap = (RAIZ / "supabase" / "tests" / "turnos_94_force_rls.sql").read_text(encoding="utf-8")
-    assert "| `cuenta_tiene_otro_negocio` | resolucion |" in docs
-    assert "('cuenta_tiene_otro_negocio', 'resolucion'," in pgtap
+def test_una_migracion_posterior_retira_la_funcion_del_rechazo_transitorio():
+    """Las altas ya no rechazan una cuenta de otro negocio: la función quedó sin quien la llame."""
+    retiro = MIGRACIONES / RETIRO
+    assert (PLANTILLAS / RETIRO).read_bytes() == retiro.read_bytes()
+    lineas = [x for x in retiro.read_text(encoding="utf-8").splitlines() if not x.lstrip().startswith("--")]
+    assert [x.strip() for x in lineas if x.strip()] == ["drop function public.cuenta_tiene_otro_negocio(uuid, uuid);"]
+
+
+def test_la_funcion_retirada_no_queda_en_las_listas_que_cruzan_negocios():
+    for ruta in (
+        "docs/force-rls.md",
+        "supabase/tests/turnos_94_force_rls.sql",
+        "supabase/inventario_privilegios.txt",
+        "platform/infra/pgtap-tests/44_funciones_plataforma_grants.sql",
+    ):
+        assert "cuenta_tiene_otro_negocio" not in (RAIZ / ruta).read_text(encoding="utf-8"), ruta

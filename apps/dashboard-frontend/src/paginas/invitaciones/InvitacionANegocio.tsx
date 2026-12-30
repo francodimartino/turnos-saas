@@ -9,7 +9,7 @@ import { mensajeDeError } from "../../compartido/WidgetTurnstile";
 const NO_DISPONIBLE = "Esta invitación no está disponible para tu cuenta. Pedí que te inviten de nuevo.";
 
 /**
- * Destino del email que invita a una cuenta que ya existe (`/invitaciones/{id}`). Al aceptar, se renueva el token y
+ * Destino del email que invita a una cuenta ya confirmada (`/invitaciones/{id}`). Al aceptar, se renueva el token y
  * se entra al negocio. Sin sesión se ingresa primero y la invitación se retoma sola.
  */
 export function InvitacionANegocio() {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { anotarCambios } from "./salidas";
@@ -43,7 +43,7 @@ export function AvisoDeCambios({ hayCambios }: { hayCambios: boolean }) {
 
   if (salida === null) return null;
   return (
-    <Dialogo
+    <HojaDePregunta
       seguir={() => setSalida(null)}
       salir={() => {
         setSalida(null);
@@ -53,39 +53,73 @@ export function AvisoDeCambios({ hayCambios }: { hayCambios: boolean }) {
   );
 }
 
-function Dialogo({ seguir, salir }: { seguir: () => void; salir: () => void }) {
-  const primero = useRef<HTMLButtonElement>(null);
-  const ultimo = useRef<HTMLButtonElement>(null);
+interface Pregunta {
+  titulo?: string;
+  /** El botón que hace lo que se pregunta. */
+  confirmar?: string;
+  /** El que no hace nada: también Escape y tocar el velo. */
+  volver?: string;
+  /** Mientras se espera al servidor no responde ni se cierra. */
+  ocupado?: boolean;
+  seguir: () => void;
+  salir: () => void;
+}
+
+/**
+ * Una pregunta de dos respuestas sobre lo que se está haciendo. Sin más datos es la de los cambios sin guardar:
+ * "Seguir editando" primero y "Salir igual". Con `confirmar` y `volver` pregunta por otra acción, con la de confirmar
+ * arriba y el foco en la de volver.
+ */
+export function HojaDePregunta({ titulo = "Tenés cambios sin guardar.", confirmar, volver, ocupado = false, seguir, salir }: Pregunta) {
+  const id = useId();
+  const caja = useRef<HTMLDivElement>(null);
+  const botonVolver = useRef<HTMLButtonElement>(null);
+  const botonSalir = useRef<HTMLButtonElement>(null);
+  const esAccion = confirmar !== undefined;
 
   // El foco entra al abrir y vuelve a donde estaba al cerrar.
   useEffect(() => {
     const anterior = document.activeElement as HTMLElement | null;
-    primero.current?.focus();
+    botonVolver.current?.focus();
     return () => anterior?.focus();
   }, []);
+
+  // Sin botones que tomar, el foco queda en la pregunta y no en la página.
+  useEffect(() => {
+    if (ocupado) caja.current?.focus();
+  }, [ocupado]);
 
   function alPulsar(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.preventDefault();
-      seguir();
+      // Que no lo atienda además la hoja que haya debajo.
+      e.stopPropagation();
+      if (!ocupado) seguir();
     } else if (e.key === "Tab") {
       // Hay dos botones: el foco va de uno al otro y no sale de la hoja.
       e.preventDefault();
-      (document.activeElement === primero.current ? ultimo : primero).current?.focus();
+      if (!ocupado) (document.activeElement === botonVolver.current ? botonSalir : botonVolver).current?.focus();
     }
   }
 
+  const deVolver = (
+    <button ref={botonVolver} type="button" className={`ui-boton ui-boton-${esAccion ? "secundario" : "primario"}`} disabled={ocupado} onClick={seguir}>
+      {volver ?? "Seguir editando"}
+    </button>
+  );
+  const deSalir = (
+    <button ref={botonSalir} type="button" className={`ui-boton ui-boton-${esAccion ? "primario" : "secundario"}`} disabled={ocupado} onClick={salir}>
+      {confirmar ?? "Salir igual"}
+    </button>
+  );
+
   return createPortal(
     <div className="aviso-cambios" onKeyDown={alPulsar}>
-      <div className="aviso-cambios-velo" aria-hidden="true" onClick={seguir} />
-      <div className="aviso-cambios-hoja" role="alertdialog" aria-modal="true" aria-labelledby="aviso-cambios-titulo">
-        <h2 id="aviso-cambios-titulo">Tenés cambios sin guardar.</h2>
-        <button ref={primero} type="button" className="ui-boton ui-boton-primario" onClick={seguir}>
-          Seguir editando
-        </button>
-        <button ref={ultimo} type="button" className="ui-boton ui-boton-secundario" onClick={salir}>
-          Salir igual
-        </button>
+      <div className="aviso-cambios-velo" aria-hidden="true" onClick={ocupado ? undefined : seguir} />
+      <div ref={caja} tabIndex={-1} className="aviso-cambios-hoja" role="alertdialog" aria-modal="true" aria-labelledby={id}>
+        <h2 id={id}>{titulo}</h2>
+        {esAccion ? deSalir : deVolver}
+        {esAccion ? deVolver : deSalir}
       </div>
     </div>,
     document.body,
