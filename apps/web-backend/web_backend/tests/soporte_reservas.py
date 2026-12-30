@@ -25,6 +25,7 @@ from web_backend import consultas_datos as sql_datos
 from web_backend import consultas_reservas as sql
 from web_backend.acceso import email_alias
 from web_backend.tests.soporte_acceso import NO_MANEJADA, EstadoAcceso
+from web_backend.tests.soporte_espera import EsperaEnMemoria
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC no existe en Python 3.10
 VENTANA_SEG = 3600
@@ -39,7 +40,7 @@ class ErrorDeBase(Exception):
         self.sqlstate = sqlstate
 
 
-class EstadoReservas:
+class EstadoReservas(EsperaEnMemoria):
     def __init__(self, acceso: EstadoAcceso, ahora: datetime) -> None:
         self.acceso = acceso
         self.ahora = ahora
@@ -65,6 +66,7 @@ class EstadoReservas:
         # Como `fallas`, pero falla una sola vez (un deadlock que el reintento supera).
         self.fallas_una_vez: dict[str, str] = {}
         self.plantillas_que_fallan: set[str] = set()  # encolar una de estas plantillas corta la conexión
+        self.iniciar_espera()
         self.inicio_tx: tuple = self._estado()
 
     # -- datos de prueba ------------------------------------------------------------------------------------------
@@ -136,12 +138,14 @@ class EstadoReservas:
     # -- deshacer -------------------------------------------------------------------------------------------------
 
     def _estado(self) -> tuple:
-        datos = (self.fichas, self.bookings, self.reservas_ip, self.outbox, self.claves)
+        datos = (self.fichas, self.bookings, self.reservas_ip, self.outbox, self.claves, self.pedidos, self.avisos)
         return copy.deepcopy(datos), len(self.acceso.auditoria)
 
     def _restaurar(self, instantanea: tuple) -> None:
         datos, auditoria = instantanea
-        self.fichas, self.bookings, self.reservas_ip, self.outbox, self.claves = copy.deepcopy(datos)
+        self.fichas, self.bookings, self.reservas_ip, self.outbox, self.claves, self.pedidos, self.avisos = (
+            copy.deepcopy(datos)
+        )
         del self.acceso.auditoria[auditoria:]
 
     def comenzar(self) -> None:
@@ -277,7 +281,7 @@ class EstadoReservas:
             return self._turno_de_clave(*args)
         if consulta_sql == avisos.SQL_FICHA_PARA_AVISO:
             return self._ficha_para_aviso(args[0])
-        return NO_MANEJADA
+        return self.fetchrow_espera(consulta_sql, args)
 
     def fetch(self, consulta_sql: str, args: tuple):
         self._falla(consulta_sql)
@@ -320,7 +324,7 @@ class EstadoReservas:
             propios = self.catalogo.items() if self._visible(tenant) else ()
             nombres = {p: v["profesional"] for (t, p, _), v in propios if t == tenant}
             return [{"id": p, "name": nombres[p]} for p in ids if p in nombres]
-        return NO_MANEJADA
+        return self.fetch_espera(consulta_sql, args)
 
     def fetchval(self, consulta_sql: str, args: tuple):
         self._falla(consulta_sql)

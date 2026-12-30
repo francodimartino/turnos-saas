@@ -32,6 +32,22 @@
         "title": "AlternativaOut",
         "type": "object"
       },
+      "AvisoHuecoIn": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "AvisoHuecoIn",
+        "type": "object"
+      },
       "CanalOut": {
         "properties": {
           "canal": {
@@ -399,6 +415,41 @@
         "title": "ErrorRedirigidoOut",
         "type": "object"
       },
+      "HuecoOfrecidoOut": {
+        "properties": {
+          "fin": {
+            "format": "date-time",
+            "title": "Fin",
+            "type": "string"
+          },
+          "inicio": {
+            "format": "date-time",
+            "title": "Inicio",
+            "type": "string"
+          },
+          "negocio": {
+            "title": "Negocio",
+            "type": "string"
+          },
+          "profesional": {
+            "title": "Profesional",
+            "type": "string"
+          },
+          "servicio": {
+            "title": "Servicio",
+            "type": "string"
+          }
+        },
+        "required": [
+          "negocio",
+          "servicio",
+          "profesional",
+          "inicio",
+          "fin"
+        ],
+        "title": "HuecoOfrecidoOut",
+        "type": "object"
+      },
       "HuecoOut": {
         "properties": {
           "fin": {
@@ -525,6 +576,13 @@
             ],
             "title": "Email"
           },
+          "lista_espera": {
+            "items": {
+              "$ref": "#/components/schemas/PedidoEsperaOut"
+            },
+            "title": "Lista Espera",
+            "type": "array"
+          },
           "nombre": {
             "anyOf": [
               {
@@ -563,7 +621,8 @@
           "telefono",
           "email",
           "canales",
-          "politica"
+          "politica",
+          "lista_espera"
         ],
         "title": "MisDatosOut",
         "type": "object"
@@ -755,6 +814,191 @@
           "profesionales"
         ],
         "title": "NegocioOut",
+        "type": "object"
+      },
+      "PedidoEsperaIn": {
+        "additionalProperties": false,
+        "properties": {
+          "acepta_politica": {
+            "default": false,
+            "title": "Acepta Politica",
+            "type": "boolean"
+          },
+          "dia": {
+            "maxLength": 10,
+            "minLength": 10,
+            "title": "Dia",
+            "type": "string"
+          },
+          "franja": {
+            "enum": [
+              "manana",
+              "tarde",
+              "cualquiera"
+            ],
+            "title": "Franja",
+            "type": "string"
+          },
+          "nombre": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nombre"
+          },
+          "profesional_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profesional Id"
+          },
+          "servicio_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Servicio Id",
+            "type": "string"
+          },
+          "telefono": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Telefono"
+          },
+          "version_politica": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Version Politica"
+          }
+        },
+        "required": [
+          "servicio_id",
+          "dia",
+          "franja"
+        ],
+        "title": "PedidoEsperaIn",
+        "type": "object"
+      },
+      "PedidoEsperaOut": {
+        "properties": {
+          "dia": {
+            "format": "date",
+            "title": "Dia",
+            "type": "string"
+          },
+          "estado": {
+            "enum": [
+              "activo",
+              "cumplido",
+              "cancelado"
+            ],
+            "title": "Estado",
+            "type": "string"
+          },
+          "franja": {
+            "enum": [
+              "manana",
+              "tarde",
+              "cualquiera"
+            ],
+            "title": "Franja",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "profesional": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profesional"
+          },
+          "profesional_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profesional Id"
+          },
+          "servicio": {
+            "title": "Servicio",
+            "type": "string"
+          },
+          "servicio_id": {
+            "format": "uuid",
+            "title": "Servicio Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "servicio_id",
+          "servicio",
+          "profesional_id",
+          "profesional",
+          "dia",
+          "franja",
+          "estado"
+        ],
+        "title": "PedidoEsperaOut",
+        "type": "object"
+      },
+      "PedidosEsperaOut": {
+        "properties": {
+          "pedidos": {
+            "items": {
+              "$ref": "#/components/schemas/PedidoEsperaOut"
+            },
+            "title": "Pedidos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pedidos"
+        ],
+        "title": "PedidosEsperaOut",
         "type": "object"
       },
       "PedirCambioEmailIn": {
@@ -1168,6 +1412,66 @@
         "title": "SesionIniciadaOut",
         "type": "object"
       },
+      "TomarHuecoIn": {
+        "additionalProperties": false,
+        "properties": {
+          "acepta_politica": {
+            "default": false,
+            "title": "Acepta Politica",
+            "type": "boolean"
+          },
+          "nombre": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nombre"
+          },
+          "telefono": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Telefono"
+          },
+          "token": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          },
+          "version_politica": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Version Politica"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "TomarHuecoIn",
+        "type": "object"
+      },
       "TurnoPropioOut": {
         "properties": {
           "cambio_vence_en": {
@@ -1410,6 +1714,338 @@
         "summary": "Ver Negocio",
         "tags": [
           "negocios"
+        ]
+      }
+    },
+    "/negocios/{slug}/aviso-hueco": {
+      "post": {
+        "operationId": "ver_aviso_hueco_negocios__slug__aviso_hueco_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvisoHuecoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HuecoOfrecidoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Ver Aviso Hueco Negocios  Slug  Aviso Hueco Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Ver Aviso Hueco",
+        "tags": [
+          "lista de espera"
+        ]
+      }
+    },
+    "/negocios/{slug}/aviso-hueco/confirmar": {
+      "post": {
+        "operationId": "tomar_hueco_negocios__slug__aviso_hueco_confirmar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TomarHuecoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Borra la cookie de sesión de este negocio.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorHorarioOcupadoOut"
+                    }
+                  ],
+                  "title": "Response 409 Tomar Hueco Negocios  Slug  Aviso Hueco Confirmar Post"
+                }
+              }
+            },
+            "description": "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Tomar Hueco Negocios  Slug  Aviso Hueco Confirmar Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Tomar Hueco",
+        "tags": [
+          "lista de espera"
         ]
       }
     },
@@ -1751,6 +2387,458 @@
         "summary": "Ver Huecos",
         "tags": [
           "negocios"
+        ]
+      }
+    },
+    "/negocios/{slug}/lista-espera": {
+      "get": {
+        "operationId": "ver_lista_espera_negocios__slug__lista_espera_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidosEsperaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Borra la cookie de sesión de este negocio.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Ver Lista Espera Negocios  Slug  Lista Espera Get"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Ver Lista Espera",
+        "tags": [
+          "lista de espera"
+        ]
+      },
+      "post": {
+        "operationId": "anotarse_negocios__slug__lista_espera_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedidoEsperaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidoEsperaOut"
+                }
+              }
+            },
+            "description": "Ese pedido ya estaba anotado: no se duplica."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidoEsperaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Borra la cookie de sesión de este negocio.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Anotarse Negocios  Slug  Lista Espera Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Anotarse",
+        "tags": [
+          "lista de espera"
+        ]
+      }
+    },
+    "/negocios/{slug}/lista-espera/{pedido_id}": {
+      "delete": {
+        "operationId": "borrar_pedido_negocios__slug__lista_espera__pedido_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pedido_id",
+            "required": true,
+            "schema": {
+              "title": "Pedido Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Borra la cookie de sesión de este negocio.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Borrar Pedido Negocios  Slug  Lista Espera  Pedido Id  Delete"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Borrar Pedido",
+        "tags": [
+          "lista de espera"
         ]
       }
     },
