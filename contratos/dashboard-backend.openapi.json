@@ -1368,6 +1368,19 @@
         "title": "Invitacion",
         "type": "object"
       },
+      "InvitacionAceptadaOut": {
+        "properties": {
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id"
+        ],
+        "title": "InvitacionAceptadaOut",
+        "type": "object"
+      },
       "InvitacionOut": {
         "properties": {
           "creado": {
@@ -2658,6 +2671,10 @@
             "title": "Id",
             "type": "string"
           },
+          "invitacion_pendiente": {
+            "title": "Invitacion Pendiente",
+            "type": "boolean"
+          },
           "is_active": {
             "title": "Is Active",
             "type": "boolean"
@@ -2692,6 +2709,7 @@
           "is_owner",
           "is_active",
           "es_yo",
+          "invitacion_pendiente",
           "created_at",
           "permission_keys"
         ],
@@ -3371,6 +3389,49 @@
           }
         },
         "summary": "Aceptar Invitacion",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/invitaciones/{tenant_user_id}/aceptar": {
+      "post": {
+        "operationId": "aceptar_invitacion_pendiente_auth_invitaciones__tenant_user_id__aceptar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitacionAceptadaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Aceptar Invitacion Pendiente",
         "tags": [
           "auth"
         ]

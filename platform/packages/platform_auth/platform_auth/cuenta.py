@@ -35,6 +35,15 @@ async def listar_negocios(pool: Any, user_id: uuid.UUID) -> list[NegocioDeCuenta
     return [NegocioDeCuenta(f["tenant_id"], f["nombre"], f["is_owner"] is True) for f in filas]
 
 
+async def aceptar_pertenencia(conn: Any, tenant_user_id: uuid.UUID) -> tuple[uuid.UUID, bool] | None:
+    """Acepta una pertenencia de la cuenta fijada en la transacción: `(negocio, si la aceptó ahora)`.
+
+    `None` si no corresponde: una ajena no se distingue de una inexistente, desactivada o de un negocio no activo.
+    """
+    fila = await conn.fetchrow(_SQL_ACEPTAR, tenant_user_id)
+    return None if fila is None else (fila["tenant_id"], fila["aceptada_ahora"] is True)
+
+
 async def invitacion_pendiente(pool: Any, user_id: uuid.UUID, tenant_user_id: uuid.UUID) -> bool:
     """¿La cuenta puede aceptar esta invitación y todavía no lo hizo? No la acepta: la transacción se revierte.
 
@@ -42,7 +51,7 @@ async def invitacion_pendiente(pool: Any, user_id: uuid.UUID, tenant_user_id: uu
     """
     try:
         async with actor_tx(pool, user_id) as conn:
-            fila = await conn.fetchrow(_SQL_ACEPTAR, tenant_user_id)
-            raise _Revertir(fila is not None and fila["aceptada_ahora"] is True)
+            aceptada = await aceptar_pertenencia(conn, tenant_user_id)
+            raise _Revertir(aceptada is not None and aceptada[1])
     except _Revertir as resultado:
         return resultado.pendiente

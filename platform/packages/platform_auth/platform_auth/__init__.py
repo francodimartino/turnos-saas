@@ -16,7 +16,7 @@ from platform_auth.auth_admin import (
     SupabaseAuthAdmin,
 )
 from platform_auth.catalogo_permisos import Permiso, claves_de_permisos
-from platform_auth.cuenta import NegocioDeCuenta, invitacion_pendiente, listar_negocios
+from platform_auth.cuenta import NegocioDeCuenta, aceptar_pertenencia, invitacion_pendiente, listar_negocios
 from platform_auth.dependencias import (
     dependencia_admin,
     dependencia_dashboard,
@@ -45,7 +45,7 @@ from platform_auth.invitaciones import (
     NombreInvalido,
     PermisoDesconocido,
     ResultadoInvitacion,
-    StaffYaExiste,
+    StaffYaEnEsteNegocio,
     invitar_staff,
     normalizar_nombre,
 )
@@ -87,6 +87,7 @@ __all__ = [
     "IdentidadJWT",
     "NegocioDeCuenta",
     "invitacion_pendiente",
+    "aceptar_pertenencia",
     "listar_negocios",
     "MFARequerida",
     "NoAutenticado",
@@ -100,7 +101,7 @@ __all__ = [
     "SesionDashboard",
     "SesionesRevocadas",
     "StaffInactivo",
-    "StaffYaExiste",
+    "StaffYaEnEsteNegocio",
     "SupabaseAuthAdmin",
     "CABECERA_NEGOCIO",
     "SQL_NEGOCIOS_DE_LA_CUENTA",
