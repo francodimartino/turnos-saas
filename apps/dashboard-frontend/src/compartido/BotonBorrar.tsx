@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { erroresDeApi } from "./errores";
+import { Boton } from "./ui/Boton";
+import "./panelDeGestion.css";
 
 interface Props {
   /** Nombre del registro, para los textos ("Corte"). */
@@ -31,20 +33,20 @@ export function BotonBorrar({ nombre, borrar, alBorrar }: Props) {
     return (
       <span className="confirmar">
         ¿Borrar {nombre}?{" "}
-        <button type="button" disabled={trabajando} onClick={() => void confirmar()}>
+        <Boton variante="peligro" disabled={trabajando} onClick={() => void confirmar()}>
           Confirmar borrado de {nombre}
-        </button>{" "}
-        <button type="button" onClick={() => setConfirmando(false)}>
+        </Boton>{" "}
+        <Boton variante="secundario" onClick={() => setConfirmando(false)}>
           Cancelar
-        </button>
+        </Boton>
       </span>
     );
   }
   return (
-    <span>
-      <button type="button" onClick={() => setConfirmando(true)}>
+    <span className="gestion-borrado">
+      <Boton variante="secundario" className="gestion-borrar" onClick={() => setConfirmando(true)}>
         Borrar {nombre}
-      </button>
+      </Boton>
       {error && <p role="alert">{error}</p>}
     </span>
   );
