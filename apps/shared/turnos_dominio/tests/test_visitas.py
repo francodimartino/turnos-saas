@@ -107,3 +107,33 @@ def test_las_fechas_se_cuentan_en_la_zona_del_negocio():
     inicio = datetime(2026, 3, 1, 1, 0, tzinfo=UTC)
     fila = {"inicio": inicio, "fin": inicio + timedelta(hours=1), "status": "completed", "pending_expires_at": None}
     assert resumir_visitas([fila], AHORA).ultima_visita == date(2026, 2, 28)
+
+
+def turno_a_las(*fecha_utc):
+    inicio = datetime(*fecha_utc, tzinfo=UTC)
+    return {"inicio": inicio, "fin": inicio + timedelta(minutes=30), "status": "completed", "pending_expires_at": None}
+
+
+def test_dos_turnos_el_mismo_dia_son_una_sola_visita():
+    r = resumir_visitas([turno_a_las(2026, 6, 1, 13, 0), turno_a_las(2026, 6, 1, 14, 0)], AHORA)
+    assert (r.visitas, r.ultima_visita) == (1, date(2026, 6, 1))
+
+
+def test_cerca_de_la_medianoche_el_dia_es_el_de_la_zona_del_negocio():
+    # 23:00 y 00:30 de Buenos Aires: dos días distintos, aunque en UTC caigan el mismo.
+    distintos = [turno_a_las(2026, 6, 2, 2, 0), turno_a_las(2026, 6, 2, 3, 30)]
+    assert resumir_visitas(distintos, AHORA).visitas == 2
+    # 20:30 y 21:30 de Buenos Aires: el mismo día, aunque en UTC sean dos.
+    mismo = [turno_a_las(2026, 6, 1, 23, 30), turno_a_las(2026, 6, 2, 0, 30)]
+    assert resumir_visitas(mismo, AHORA).visitas == 1
+
+
+def test_los_turnos_repetidos_del_dia_no_suman_para_el_minimo_de_visitas():
+    r = resumir_visitas([turno(40), turno(40), turno(10), turno(10)], AHORA)
+    assert (r.visitas, r.intervalo_dias, r.para_recuperar) == (2, None, False)
+
+
+def test_dos_servicios_el_mismo_dia_no_bajan_el_intervalo_ni_mandan_a_recuperar():
+    turnos = [turno(dias) for dias in (45, 25, 5) for _ in range(2)]
+    r = resumir_visitas(turnos, AHORA)
+    assert (r.visitas, r.intervalo_dias, r.para_recuperar) == (3, 20, False)

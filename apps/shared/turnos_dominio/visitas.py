@@ -1,6 +1,7 @@
 """Visitas de un cliente: único lugar donde se definen la visita, el intervalo habitual y quién es para recuperar.
 
-- **Visita:** un turno confirmado o completado que ya terminó. Cada turno cuenta, aunque haya otro el mismo día.
+- **Visita:** un día con al menos un turno confirmado o completado que ya terminó. Varios turnos del mismo día son una
+  sola visita.
 - **Próximo turno:** el primero por empezar o en curso que sigue en pie: confirmado, o pendiente sin vencer.
 - **Intervalo habitual:** la mediana de los días entre visitas; solo con al menos `MIN_VISITAS_INTERVALO`.
 - **Para recuperar:** tiene intervalo, pasaron más de `FACTOR_RECUPERAR` intervalos desde la última visita y no tiene
@@ -62,15 +63,15 @@ def resumir_visitas(
     zona: ZoneInfo = ZONA_HORARIA,
 ) -> ResumenVisitas:
     """Aplica la regla a los turnos de un cliente (`inicio`, `fin`, `status` y `pending_expires_at` de cada uno)."""
-    fechas: list[date] = []
+    dias: set[date] = set()
     proximos: list[datetime] = []
     for turno in turnos:
         if turno["fin"] > ahora:
             if _sigue_en_pie(turno, ahora):
                 proximos.append(turno["inicio"])
         elif turno["status"] in _ESTADOS_DE_VISITA:
-            fechas.append(turno["inicio"].astimezone(zona).date())
-    fechas.sort()
+            dias.add(turno["inicio"].astimezone(zona).date())
+    fechas = sorted(dias)
     proximo = min(proximos, default=None)
 
     intervalo = None
