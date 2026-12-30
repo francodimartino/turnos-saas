@@ -230,6 +230,192 @@ describe("Invitación", () => {
   });
 });
 
+describe("Alta del segundo factor: cargando y error", () => {
+  const paso = { siguiente_paso: "enrolar_mfa", expira_en: 60 };
+  const factor = { factor_id: "factor-totp", qr_code: "data:,", secret: "CLAVE", uri: "x" };
+
+  async function llegar(enrolar: ManejadorFalso | RespuestaFalsa[], verificar: ManejadorFalso | RespuestaFalsa[] = colgada) {
+    const usuario = userEvent.setup();
+    instalarBackend({
+      "GET /auth/sesion": [SIN_SESION],
+      "POST /auth/login": [{ cuerpo: paso }],
+      "POST /auth/mfa/enrolar": enrolar,
+      "POST /auth/mfa/verificar": verificar,
+    });
+    montar("/login");
+    await ingresar(usuario);
+    await screen.findByRole("heading", { level: 1, name: "Configurá la verificación en dos pasos" });
+    return usuario;
+  }
+
+  it("mientras llega el código QR hay un bloque con aria-busy y no se puede activar", async () => {
+    await llegar(colgada);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando…");
+    expect(document.querySelector(".entrada-qr")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Activar" })).toBeDisabled();
+  });
+
+  it("si no se puede empezar, lo avisa y deja de mostrar que carga", async () => {
+    await llegar([falla(503, "auth_no_disponible", "Autenticación no disponible por el momento")]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Autenticación no disponible");
+    expect(document.querySelector(".entrada-qr")).toBeNull();
+    expect(screen.getByRole("button", { name: "Activar" })).toBeDisabled();
+  });
+
+  it("código mal: error en el campo, con el foco", async () => {
+    const usuario = await llegar([{ cuerpo: factor }], [falla(401, "codigo_mfa_invalido")]);
+    await screen.findByRole("img");
+    await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "123456");
+    await usuario.click(screen.getByRole("button", { name: "Activar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese código no es.");
+    expect(screen.getByLabelText("Código de 6 dígitos")).toHaveFocus();
+  });
+
+  it("mientras activa, el botón lo dice", async () => {
+    const usuario = await llegar([{ cuerpo: factor }]);
+    await screen.findByRole("img");
+    await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "123456");
+    await usuario.click(screen.getByRole("button", { name: "Activar" }));
+
+    expect(screen.getByRole("button", { name: "Confirmando…" })).toBeDisabled();
+  });
+});
+
+describe("Contraseña nueva: código del segundo factor mal", () => {
+  it("el error queda en el campo del código, con el foco", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({
+      "GET /auth/sesion": [SIN_SESION],
+      "POST /auth/recuperar/confirmar": [
+        falla(422, "codigo_mfa_requerido"),
+        falla(401, "codigo_mfa_invalido", "El código de verificación es incorrecto o venció"),
+      ],
+    });
+    window.history.replaceState(null, "", "/recuperar/nueva#token_hash=abc");
+    montar("/recuperar/nueva");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), FRASE);
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), FRASE);
+    await usuario.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+    await usuario.type(await screen.findByLabelText("Código de verificación"), "111111");
+    await usuario.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("incorrecto o venció");
+    expect(screen.getByLabelText("Código de verificación")).toHaveFocus();
+  });
+});
+
+describe("Elegir negocio: vacío y error", () => {
+  const sinElegir = { cuerpo: { user_id: "u-1", tenant_id: "", is_owner: false, aal: "aal1" } };
+
+  it("sin ningún negocio muestra «Sin acceso» con cómo salir", async () => {
+    instalarBackend({ "GET /auth/sesion": [sinElegir], "GET /auth/negocios": [{ cuerpo: { negocios: [] } }] });
+    montar("/elegir-negocio");
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Sin acceso" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeInTheDocument();
+    sinMenu();
+  });
+
+  it("si la lista no carga, lo avisa y deja probar de nuevo", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({
+      "GET /auth/sesion": [sinElegir],
+      "GET /auth/negocios": [falla(500, "error_interno"), { cuerpo: { negocios: NEGOCIOS } }],
+    });
+    montar("/elegir-negocio");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cargar tus negocios.");
+    await usuario.click(screen.getByRole("button", { name: "Probar de nuevo" }));
+
+    expect(await screen.findByRole("button", { name: "Norte" })).toBeInTheDocument();
+  });
+
+  async function elegirNorte(entrar: ManejadorFalso | RespuestaFalsa[]) {
+    const usuario = userEvent.setup();
+    instalarBackend({
+      "GET /auth/sesion": [sinElegir],
+      "GET /auth/negocios": [{ cuerpo: { negocios: NEGOCIOS } }],
+      "POST /auth/negocios/t-1/entrar": entrar,
+    });
+    montar("/elegir-negocio");
+    await usuario.click(await screen.findByRole("button", { name: "Norte" }));
+  }
+
+  it("mientras entra, las filas quedan deshabilitadas", async () => {
+    await elegirNorte(colgada);
+
+    expect(screen.getByRole("button", { name: "Norte" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sur" })).toBeDisabled();
+  });
+
+  it("si no se puede entrar, lo avisa y deja elegir de nuevo", async () => {
+    await elegirNorte([falla(503, "auth_no_disponible", "Autenticación no disponible por el momento")]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Autenticación no disponible");
+    expect(screen.getByRole("button", { name: "Norte" })).toBeEnabled();
+  });
+});
+
+describe("Invitación: cargando y error", () => {
+  const conSesion = {
+    "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1" })],
+    "GET /auth/negocios": [{ cuerpo: { negocios: [NEGOCIOS[0]] } }],
+  };
+  const ACEPTAR = `POST /auth/invitaciones/${INVITACION}/aceptar`;
+
+  it("mientras no se sabe si hay sesión, no se puede aceptar", () => {
+    instalarBackend({ "GET /auth/sesion": colgada });
+    montar(`/invitaciones/${INVITACION}`);
+
+    expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeDisabled();
+  });
+
+  it("mientras acepta, lo dice y no deja cambiar de cuenta", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({ ...conSesion, [ACEPTAR]: colgada });
+    montar(`/invitaciones/${INVITACION}`);
+    await screen.findByRole("button", { name: "No soy yo" });
+    await usuario.click(screen.getByRole("button", { name: "Aceptar invitación" }));
+
+    expect(screen.getByRole("button", { name: "Aceptando…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "No soy yo" })).toBeDisabled();
+  });
+
+  it("un error del servidor se avisa y deja reintentar", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({ ...conSesion, [ACEPTAR]: [falla(503, "auth_no_disponible", "Autenticación no disponible")] });
+    montar(`/invitaciones/${INVITACION}`);
+    await screen.findByRole("button", { name: "No soy yo" });
+    await usuario.click(screen.getByRole("button", { name: "Aceptar invitación" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Autenticación no disponible");
+    expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled();
+  });
+
+  it("sin cuenta: mientras crea, el botón lo dice", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({ "GET /auth/sesion": [SIN_SESION], "POST /auth/invitacion/aceptar": colgada });
+    montar("/invitacion?token_hash=abc");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), FRASE);
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), FRASE);
+    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+
+    expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
+  });
+});
+
+describe("Carga del panel", () => {
+  it("una ruta protegida muestra los bloques mientras resuelve la sesión", () => {
+    instalarBackend({ "GET /auth/sesion": colgada });
+    montar("/");
+
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando…");
+    expect(document.querySelector(".entrada-esqueleto")).toHaveAttribute("aria-busy", "true");
+  });
+});
+
 describe("estilos de la entrada", () => {
   const leer = (ruta: string) => readFileSync(join(import.meta.dirname, "..", ruta), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const hoja = document.createElement("style");

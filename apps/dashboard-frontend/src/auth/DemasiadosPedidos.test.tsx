@@ -90,6 +90,22 @@ describe("429 al cargar la sesión", () => {
     expect(screen.getByRole("button", { name: /Reintentar en 5 s/ })).toBeInTheDocument();
   });
 
+  it("mientras reintenta, el botón lo dice y no pide dos veces", async () => {
+    const usuario = userEvent.setup();
+    let pedidos = 0;
+    instalarBackend({
+      "GET /auth/sesion": () => (pedidos++ === 0 ? limite() : new Promise<RespuestaFalsa>(() => undefined)),
+    });
+    montar();
+    await esperaElAviso();
+    await usuario.click(reintentar());
+    await usuario.click(reintentar());
+
+    expect(reintentar()).toHaveAccessibleName("Reintentando…");
+    expect(reintentar()).toHaveAttribute("aria-disabled", "true");
+    expect(pedidos).toBe(2);
+  });
+
   it("con un 401 sigue mandando al ingreso", async () => {
     instalarBackend({ "GET /auth/sesion": [{ status: 401 }] });
     montar();

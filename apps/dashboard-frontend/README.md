@@ -142,6 +142,10 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
   navegador no envía la cookie `SameSite=Strict`. El backend también exige que `DASHBOARD_ORIGIN` sea exactamente el
   origen de esta app (CORS con credenciales y comprobación de `Origin` en los métodos que escriben).
 - Un 401 sin posibilidad de renovar equivale a sesión cerrada: se vuelve a `/login`.
+- Un 429 al cargar la sesión (`/auth/sesion`, o la lista de negocios cuando todavía no hay uno elegido) no es una sesión
+  cerrada: `RutaProtegida` y `/elegir-negocio` muestran `src/auth/DemasiadosPedidos.tsx`, con un botón "Reintentar" que
+  espera lo que diga `Retry-After` (sin ese header, o si CORS no lo expone, queda habilitado enseguida). Un 429 del
+  refresco (`/auth/refrescar`) sigue tratándose como refresco fallido.
 
 ## Flujo de autenticación y MFA (ARCHITECTURE.md §3.6)
 
@@ -162,11 +166,21 @@ contraseña (con el código de verificación si la cuenta tiene segundo factor) 
 El mail de invitación debe apuntar a `/invitacion?token_hash=...` de esta app.
 
 Quien ya tiene cuenta recibe en cambio `/invitaciones/{tenant_user_id}`: la pantalla manda `tenant_user_id` en el login
-si todavía no hay sesión, llama a `POST /auth/invitaciones/{id}/aceptar`, renueva el token y entra al negocio.
+si todavía no hay sesión, llama a `POST /auth/invitaciones/{id}/aceptar`, renueva el token y entra al negocio. Con sesión
+abierta, "No soy yo" la cierra y vuelve a ingresar sin olvidar la invitación.
+
+### Pantallas para entrar
+
+Ingreso, segundo factor, recuperación, contraseña nueva, elegir negocio, invitaciones y "Sin acceso" usan el mismo marco
+(`src/compartido/Entrada.tsx` y `entrada.css`): logo, una tarjeta de hasta 440 px y sin menú. Cuando el título visible es
+un saludo, `proposito` agrega un segundo encabezado solo para lectores de pantalla que dice para qué sirve. Un error de un
+campo queda pegado a él y le da el foco; los demás van sobre el botón. Mientras se envía, el botón lo dice y queda
+deshabilitado; al cargar se ven bloques recién a los 300 ms.
 
 ## Varios negocios en una cuenta
 
-Con más de uno se elige en cada ingreso (`/elegir-negocio`) y el encabezado permite cambiar sin cerrar sesión. El
+Con más de uno se elige en cada ingreso (`/elegir-negocio`, que muestra el rol en cada uno) y el encabezado permite
+cambiar sin cerrar sesión. El
 negocio activo es por pestaña y viaja en `X-Negocio-Id` con cada pedido. Al cambiar se rehace el panel entero.
 
 ## Permisos y navegación
