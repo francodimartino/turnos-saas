@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { join, relative } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { recordarInvitacion } from "./auth/invitacionPendiente";
 
 /** Reglas de ARCHITECTURE.md §3.1.5 que no deben romperse sin que falle algo: el navegador no habla con Supabase. */
 
@@ -31,17 +32,39 @@ describe("restricciones de seguridad del frontend", () => {
   });
 
   it("no usa localStorage ni sessionStorage para la sesión", () => {
-    // Única excepción: el módulo de preferencias de presentación (se verifica aparte qué guarda).
-    const preferencias = join("src", "compartido", "preferenciasLocales.ts");
-    for (const f of fuentes.filter((f) => !f.endsWith(preferencias))) {
-      expect(readFileSync(f, "utf8"), f).not.toMatch(/localStorage|sessionStorage/);
+    // Ninguna excepción guarda credenciales: el negocio de la pestaña, la invitación que falta aceptar y la vista
+    // de la agenda. Cada una puede usar solo su almacenamiento, y solo en su archivo.
+    const permitidos: Record<string, RegExp> = {
+      [join("src", "api", "negocioActivo.ts")]: /localStorage/,
+      [join("src", "auth", "invitacionPendiente.ts")]: /sessionStorage/,
+      [join("src", "compartido", "preferenciasLocales.ts")]: /sessionStorage/,
+    };
+    for (const f of fuentes) {
+      const excepcion = Object.entries(permitidos).find(([ruta]) => f.endsWith(ruta));
+      const prohibido = excepcion ? excepcion[1] : /localStorage|sessionStorage/;
+      expect(readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""), f).not.toMatch(prohibido);
     }
   });
 
   it("las preferencias locales solo guardan la vista de la agenda", () => {
     const codigo = readFileSync(join(RAIZ, "src", "compartido", "preferenciasLocales.ts"), "utf8");
-    expect(codigo).not.toMatch(/sessionStorage/);
     expect(codigo.match(/localStorage\.setItem\([^)]*\)/g)).toEqual(["localStorage.setItem(CLAVE_VISTA, vista)"]);
+  });
+
+  it("localStorage solo lo usan la invitación pendiente y las preferencias, y la invitación guarda su id por 2 horas", () => {
+    const sinComentarios = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const usan = fuentes.filter((f) => /localStorage/.test(sinComentarios(f)));
+    expect(usan.map((f) => relative(RAIZ, f).replaceAll("\\", "/")).sort()).toEqual([
+      "src/auth/invitacionPendiente.ts",
+      "src/compartido/preferenciasLocales.ts",
+    ]);
+
+    vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const id = "cccccccc-0000-4000-8000-000000000003";
+    recordarInvitacion(id);
+    expect(Object.entries({ ...window.localStorage })).toEqual([
+      ["invitacion-pendiente", JSON.stringify({ id, vence: 1_000_000 + 2 * 60 * 60 * 1000 })],
+    ]);
   });
 
   it("las únicas variables VITE_ son la URL del API, el DSN público de Sentry y la site key pública de Turnstile", () => {

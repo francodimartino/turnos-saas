@@ -1,6 +1,6 @@
 /*
- * Preferencias de presentación que se recuerdan en este dispositivo. Es el único módulo que usa el almacenamiento del
- * navegador, y solo para esto: nunca la sesión ni datos de personas (ver README).
+ * Preferencias de presentación que se recuerdan en este dispositivo y valen para cualquier negocio: nunca la sesión,
+ * datos de personas ni del negocio (ver README).
  */
 
 export type VistaAgenda = "dia" | "semana";

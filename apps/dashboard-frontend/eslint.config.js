@@ -135,7 +135,7 @@ export default tseslint.config(
     },
   },
   {
-    // Único módulo que usa el almacenamiento del navegador: solo preferencias de presentación, nunca la sesión.
+    // Preferencias de presentación en el navegador, nunca la sesión ni datos del negocio.
     files: ["src/compartido/preferenciasLocales.ts"],
     rules: { "no-restricted-globals": ["error", ...GLOBALES_DE_NAVEGACION], "no-restricted-properties": "off" },
   },
@@ -143,6 +143,12 @@ export default tseslint.config(
     // Único módulo que navega hacia afuera: exige https antes de llamar a location.assign.
     files: ["src/compartido/navegacion.ts"],
     rules: { "no-restricted-syntax": ["error", ...SINTAXIS_DE_HTML, ...SINTAXIS_DE_ENLACES] },
+  },
+  {
+    // Única excepción: la invitación que falta aceptar (un id que solo sirve a la cuenta invitada, nunca la sesión)
+    // tiene que sobrevivir a la pestaña nueva que abre el email de recuperación de contraseña.
+    files: ["src/auth/invitacionPendiente.ts"],
+    rules: { "no-restricted-properties": "off" },
   },
   {
     files: ["**/*.test.{ts,tsx}", "vite.config.ts", "scripts/**/*.mjs"],
