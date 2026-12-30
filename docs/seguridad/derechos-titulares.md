@@ -59,7 +59,7 @@ la persona puede reclamar ante la AAIP, por lo que **el plazo interno es la mita
        - Sentry: buscar por la persona y borrar si algún evento la incluyera.
        - Google Calendar: el panel (y el bot, después del COMMIT) limpian los eventos al anonimizar; la web encola una sincronización que el enviador aplica. Verificar en el calendario del negocio que el evento quedó neutro; el Cron Job de purga solo reintenta los fallos.
        - Telegram: los mensajes del chat los controla la persona; no se pueden borrar desde el servidor.
-     Los backups caducan por retención (7 y 30 días): no se editan. Si se restaura uno, se reaplica la anonimización
+     Los backups caducan por retención y no se editan: el externo a los 30 días; el de Supabase (7 días) está previsto y todavía no existe. Si se restaura uno, se reaplica la anonimización
      (ver [`docs/restaurar-backup.md`](../restaurar-backup.md)).
 5. **Responder** a la persona dentro del plazo, diciendo qué se hizo y qué quedó pendiente y por qué. Si el pedido se
    rechaza, la respuesta indica el motivo y que puede reclamar ante la AAIP.

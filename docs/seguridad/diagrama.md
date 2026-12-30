@@ -1,6 +1,6 @@
 # Diagrama: límites de confianza y puntos de entrada
 
-Es la vista de seguridad del sistema desplegado. Los nodos de Render llevan el nombre exacto del servicio en
+Es la vista de seguridad del sistema desplegado. Los controles de los proveedores (Cloudflare, Supabase, Render) son los que prevé `docs/deploy.md`: los marcados como **previstos** se crean o se confirman el día del deploy y todavía no existen. Los nodos de Render llevan el nombre exacto del servicio en
 `render.yaml`; un test verifica que no sobre ni falte ninguno.
 
 ## Diagrama
@@ -94,7 +94,9 @@ flowchart LR
     env -->|"avisos de turnos"| tg
     bot -->|"respuestas del chat"| tg
     env -->|"sincroniza eventos"| gcal
-    dash -->|"crea, mueve y confirma eventos con datos del cliente; vuelta de OAuth; limpieza al anonimizar"| gcal
+    dash -->|"crea, mueve y confirma eventos con datos del cliente; limpieza al anonimizar"| gcal
+    gcal -->|"vuelta de OAuth: redirige al navegador con code y state"| feDash
+    feDash -->|"POST /calendar/callback con code y state, cookie de sesion"| cf
     bot -->|"sincroniza eventos con datos del cliente"| gcal
     dash -->|"avisos directos"| tg
     webb -->|"verifica Turnstile"| cf
@@ -131,7 +133,7 @@ flowchart LR
 
 | Límite | De un lado | Del otro | Qué lo guarda |
 |---|---|---|---|
-| Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF y **una regla de rate limiting combinada, prevista: se crea en el deploy y todavía no existe** (plan Free, por IP, 100 pedidos en 10 segundos: toda la API de reservas, `/auth/*` del panel y del administrador y el webhook del bot; no cubre el resto de la API del panel), Turnstile en login, al aceptar una invitación, al pedir y al fijar la recuperación de contraseña, al pedir el código de la web y al denunciar un negocio |
+| Internet a Cloudflare | Cualquier visitante | Borde del sistema | WAF y **una regla de rate limiting combinada, prevista: se crea en el deploy y todavía no existe** (plan Free, por IP, 100 pedidos en 10 segundos: toda la API de reservas, `/auth/*` del panel y del administrador y el webhook del bot; no cubre el resto de la API del panel). **Previsto, todavía no existe:** una regla de WAF para `bot.` que solo deja pasar `POST` a `/api/bot/telegram/*` desde las redes de Telegram y los `GET`/`HEAD` de `/health` (`docs/deploy.md`), Turnstile en login, al aceptar una invitación, al pedir y al fijar la recuperación de contraseña, al pedir el código de la web y al denunciar un negocio |
 | Cloudflare a Render | Pedidos que llegan a un backend | Código de la aplicación | En los cuatro servicios públicos (bot, web, panel del negocio y administración), cabecera secreta de origen (`ORIGEN_CABECERA_NOMBRE` y `ORIGEN_CABECERA_SECRETO`): quien le pega directo a `onrender.com` recibe 403 y no esquiva los topes por IP. `/health` queda exento. El bot, además de esa cabecera, acepta solo webhooks con el secreto del negocio |
 | Frontend a backend | Navegador de la persona | Backend de su producto | Cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CORS acotado a un solo origen; CSP estricta en los tres frontends |
 | Internet a Supabase | Cualquier visitante o atacante con el host público del proyecto | Auth, Storage y el pooler de Postgres de Supabase, sin pasar por Cloudflare | Auth: signup desactivado, MFA, límites de Supabase y HaveIBeenPwned (según el plan); Storage: solo lectura anónima; Postgres: Network Restrictions por IP, SSL obligatorio y roles de mínimo privilegio. Los roles `anon` y `authenticated` no tienen permisos sobre las tablas (la app no usa PostgREST) |
@@ -153,13 +155,14 @@ Todo lo que acepta tráfico de Internet, incluidos los tres puntos públicos de 
 | Recuperar la contraseña del panel | `api.agendemos.ar`, `POST /auth/recuperar` y `POST /auth/recuperar/confirmar` | `turnos-dashboard-backend` | Cualquiera, sin sesión | Pedir el enlace: Turnstile (`recuperar_contrasena`), tope por IP y por email (3 por hora) y respuesta uniforme `202`, exista o no la cuenta. Confirmar: Turnstile (`nueva_contrasena`), tope por IP, enlace de Supabase de un solo uso y con vencimiento, código TOTP si la cuenta tiene factor (con el tope por cuenta de códigos), política de contraseñas, cierre de todas las sesiones y aviso por email. No abre sesión |
 | Panel de administración (estático) | `admin.agendemos.ar` | Vercel, solo DNS | Administrador de plataforma | Ninguna (página pública) |
 | API del panel de administración | `admin-api.agendemos.ar` | `turnos-admin-backend` | Administrador de plataforma | Supabase Auth con MFA obligatorio y reautenticación TOTP en las acciones críticas |
-| Webhook de Telegram | `bot.agendemos.ar` | `turnos-bot` | Telegram | Cabecera `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio |
+| Webhook de Telegram | `bot.agendemos.ar` | `turnos-bot` | Telegram | Cabecera `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio; regla de WAF que lo limita a las redes de Telegram, **prevista para el deploy** |
 | Denuncia pública de un negocio | `reservas-api.agendemos.ar`, `POST /negocios/{slug}/reportes` | `turnos-web-backend` | Cualquier visitante, sin cuenta | Turnstile y topes por IP y por IP y negocio; el texto llega por email a `seguridad@agendemos.ar` y no se guarda en la base |
 | Verificación de salud | `/health` de cada servicio web | Todos los servicios web | Render y UptimeRobot | Ninguna; devuelve solo estado y commit desplegado |
 | API de Supabase Auth | `<ref>.supabase.co/auth/v1` | Supabase Auth | Quien tenga la clave anónima (pública por diseño) | Signup desactivado (`enable_signup = false`: solo se entra por invitación), sin providers sociales ni login anónimo, MFA TOTP obligatorio para owners y administradores, límites propios de Supabase Auth. **No pasa por Cloudflare**: los topes por IP y email y Turnstile del proxy no se aplican a una llamada directa (ver [`modelo-amenazas.md`](modelo-amenazas.md), sección 1) |
 | Storage público de logos | `<ref>.supabase.co/storage/v1` | Supabase Storage | Cualquier visitante (lectura) | Bucket público de solo lectura anónima; la escritura solo la hacen los backends con su clave `sb_secret_`; solo PNG, JPG o WebP validados por sus bytes |
 | Postgres y pooler | `<host-del-pooler>:5432` y `6543` | Supabase Postgres | Los servicios y quien conozca el host | **Network Restrictions** con las IP de salida de Render y del backup, SSL obligatorio (`Enforce SSL`) y `sslmode=verify-full` del lado de los servicios; contraseña propia por rol; RLS y FORCE RLS. Son obligatorias y se verifican el día del deploy (`docs/deploy.md`) |
-| Vuelta de OAuth de Google | `app.agendemos.ar/calendar/callback` | `turnos-dashboard-backend` | Owner o staff | Estado firmado con `CALENDAR_OAUTH_STATE_SECRET` |
+| Vuelta de OAuth de Google (la página) | `app.agendemos.ar/calendar/callback` | `dashboard-frontend`, estático en Vercel | Owner o staff | Ninguna: es una página pública que lee `code` y `state` de la URL y los reenvía a la API |
+| Vuelta de OAuth de Google (la API) | `POST api.agendemos.ar/calendar/callback` | `turnos-dashboard-backend` | Owner o staff con sesión | Cookie de sesión, chequeo de `Origin`, `state` firmado (`CALENDAR_OAUTH_STATE_SECRET`, 10 minutos) atado al negocio y al usuario que inició la conexión, y un nonce de un solo uso. El `GET` de esa ruta no hace nada |
 
 `turnos-enviador` no tiene dominio: nadie lo llama, solo se consulta su `/health`.
 

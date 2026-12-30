@@ -24,8 +24,9 @@ Se protege: acceso a los datos de los negocios y a la plataforma.
 | S | Fuerza bruta del segundo factor (códigos TOTP) | Tope de intentos de código por usuario (`por_cuenta_mfa`, 5 en 15 minutos, vengan de la IP que vengan): al agotarlo se cierra la sesión y hay que volver a iniciar sesión; además el tope por IP del endpoint |
 | S | Fuerza bruta repartida en muchas IPs contra un email | Tope distribuido por email (`por_email_distribuido`, 20 fallos en 15 minutos desde cualquier IP) y, pasado el umbral, fila de espera (`ritmo_email`) que rechaza con 429 si pide más de unos 15 s; las IPv6 se cuentan por su /64 |
 | S | Que esa fila la llene un atacante y deje afuera al dueño | El dueño que ya entró tiene un carril que no hace fila: por (email, IP) conocida o por la cookie de dispositivo (huella de la contraseña, 90 días), con su propio tope de fallos (`por_carril`) |
-| S | Tomar una cuenta por la recuperación de contraseña: controlar el email de la cuenta o interceptar el enlace | `POST /auth/recuperar` responde igual exista o no la cuenta, con Turnstile y tope por IP y por email (3 por hora). El enlace de Supabase es de un solo uso y vence; si la cuenta tiene un segundo factor hay que dar un código TOTP, con el tope por cuenta (`por_cuenta_mfa`) y 429 `demasiados_codigos` que gasta el enlace; la contraseña nueva pasa la política. Al fijarla se cierran todas las sesiones, se deja `auth_password_recovered` en el audit, el evento de seguridad y un aviso por email al dueño de la cuenta (`avisos.CONTRASENA_CAMBIADA`). La recuperación no abre sesión. **Riesgo residual:** una cuenta sin segundo factor (staff) cae con solo controlar el email; el aviso llega a ese mismo email |
+| S | Tomar una cuenta por la recuperación de contraseña: controlar el email de la cuenta o interceptar el enlace | `POST /auth/recuperar` responde igual exista o no la cuenta, con Turnstile y tope por IP y por email (3 por hora). El enlace de Supabase es de un solo uso y vence; si la cuenta tiene un segundo factor hay que dar un código TOTP, con el tope por cuenta (`por_cuenta_mfa`) y 429 `demasiados_codigos` que gasta el enlace; la contraseña nueva pasa la política. Al fijarla se cierran todas las sesiones, se deja `auth_password_recovered` en el `audit_log` de cada negocio activo de la cuenta (sin nombrar a los otros), el evento de seguridad y un aviso por email al dueño de la cuenta (`avisos.CONTRASENA_CAMBIADA`). La recuperación no abre sesión. **Riesgo residual:** una cuenta sin segundo factor (staff) cae con solo controlar el email; el aviso llega a ese mismo email |
 | I | Robar los tokens de una recuperación a medias | La cookie `__Host-dash_recuperacion` (`HttpOnly`, `Secure`, firmada, atada al enlace, 15 minutos) guarda los tokens sin cifrar; se borra al terminar o al agotar los códigos. Quien lea la cookie los lee: el control es el vencimiento corto y que la sesión solo sirve para fijar la contraseña. Falsificarla exige `SESION_ACTIVIDAD_CLAVE` |
+| E | Una cuenta que está en varios negocios actúa o ve en uno que no eligió | El negocio activo se declara por pedido (`X-Negocio-Id` o `POST /auth/negocios/{id}/entrar`) y se valida en vivo contra las pertenencias aceptadas de la cuenta; la regla de MFA es de la cuenta; la auditoría va al negocio elegido y las filas de un negocio no nombran a los otros. Un nombre cargado en un negocio no lo ve otro (`display_name` por negocio) |
 | E | Un staff se da permisos de owner; un owner afecta a otro negocio | Solo un owner cambia `is_owner` o permisos de otro; RLS por negocio; matriz de autorización verificada por tests contra dos negocios |
 | E | Acción crítica del administrador desde una sesión vieja | Reautenticación TOTP reciente (`REAUTENTICACION_TOTP_SEG`) en bajas, resets de TOTP, cambio de slug y de credenciales |
 
@@ -51,7 +52,7 @@ Se protege: los turnos y los datos de quien conversa con el bot.
 
 | STRIDE | Amenaza | Control |
 |---|---|---|
-| S | Enviar un update falso al webhook | Cada update exige `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio; sin él no se procesa nada |
+| S | Enviar un update falso al webhook | Cada update exige `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio; sin él no se procesa nada. **Previsto para el deploy, todavía no existe:** una regla de WAF en Cloudflare que bloquea en `bot.` todo lo que no sea `POST` a `/api/bot/telegram/*` desde las redes de Telegram (`149.154.160.0/20` y `91.108.4.0/22`), con `GET` y `HEAD` de `/health` exceptuados (`docs/deploy.md`); hoy quedan la cabecera de origen y el filtro del bot |
 | S | Que una persona se haga pasar por otra | El negocio y el cliente se resuelven por el bot y el identificador de Telegram, no por texto que escribe la persona |
 | T | Repetir un update (reentrega) | Deduplicación en `inbound_messages` por negocio, canal e id del mensaje |
 | T | Update con campos o tamaños inesperados | Validación contra un esquema; tipos incorrectos se rechazan |
@@ -66,7 +67,7 @@ Se protege: la información de los clientes de cada negocio.
 
 | STRIDE | Amenaza | Control |
 |---|---|---|
-| S | Invitación a un email ajeno | Invitación con enlace de un solo uso, vigencia acotada y Turnstile al aceptar |
+| S | Invitación a un email ajeno | Invitación con enlace de un solo uso, vigencia acotada y Turnstile al aceptar. Si el email ya tiene una cuenta, la pertenencia queda pendiente: sin acceso, sin avisos del negocio y sin contar como owner hasta que esa cuenta la acepte con su sesión (`POST /auth/invitaciones/{id}/aceptar`); solo la cuenta de la fila puede aceptarla |
 | T | Staff modifica datos fuera de su permiso | Permiso por endpoint comprobado en la capa de dependencias; matriz de autorización como oráculo de pruebas |
 | T | Cambio de email de acceso para tomar la cuenta | Solicitud con enlace de un solo uso a la dirección nueva y aviso al email viejo; contraseña actual y código reciente para cambiar credenciales |
 | R | Un staff niega haber borrado o exportado | `audit_log` y eventos de seguridad |
@@ -86,6 +87,7 @@ Se protege: todos los negocios.
 | R | Negar una baja o una impersonación | Auditoría con cadena de hashes; verificación de la cadena desde el panel |
 | I | Ver datos de negocios sin necesidad | Rol de solo lectura para las consultas; el acceso a un negocio deja evento `acceso_admin_negocio` |
 | D | Baja masiva por error | Bajar la gracia de borrado exige confirmación; la gracia mínima es 30 días impuesta por la base |
+| E | Resetear el TOTP de un owner para tomar la cuenta | Exige reautenticación TOTP reciente del administrador y un motivo; el factor y las sesiones son de la **cuenta**, así que el reset vale en todos sus negocios y deja `account_totp_reset` en cada uno de los otros, sin motivo ni nombres de los demás (`docs/reset-totp-owner.md`) |
 | E | Sesión de un negocio llegando al admin | Backend, cookie y rol de base distintos; el panel no es alcanzable por los roles del panel del negocio |
 
 ## 6. Enviador y Cron Jobs

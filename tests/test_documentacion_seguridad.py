@@ -294,8 +294,8 @@ def test_el_mapa_declara_el_contenido_real_del_evento_de_calendar():
         assert "nunca el teléfono" in fila_cliente
     inventario = next(x for x in _leer("inventario-activos.md").splitlines() if x.startswith("| Google Calendar"))
     assert "nombre del cliente" in inventario
-    from_neutro = re.search(r'TextoNeutro\("([^"]+)", "([^"]+)"\)', calendario)
-    assert from_neutro and from_neutro.group(1) in fila_evento and from_neutro.group(2) in fila_evento
+    texto_neutro = re.search(r'TextoNeutro\("([^"]+)", "([^"]+)"\)', calendario)
+    assert texto_neutro and texto_neutro.group(1) in fila_evento and texto_neutro.group(2) in fila_evento
 
 
 def test_el_mapa_cubre_nombres_e_invitaciones_pendientes():
@@ -641,7 +641,9 @@ def test_la_retencion_de_sesiones_web_y_avisos_coincide_con_las_migraciones():
 def test_la_recuperacion_de_contrasena_esta_en_diagrama_amenazas_y_mapa():
     rutas = (RAIZ / "apps/dashboard-backend/dashboard_backend/rutas_recuperacion.py").read_text(encoding="utf-8")
     assert 'prefix="/auth/recuperar"' in rutas.replace(" ", "") or "/auth/recuperar" in rutas
-    assert 'AUDIT_CONTRASENA_RECUPERADA = "auth_password_recovered"' in rutas
+    auditoria = (RAIZ / "apps/dashboard-backend/dashboard_backend/auditoria_auth.py").read_text(encoding="utf-8")
+    assert 'AUDIT_CONTRASENA_RECUPERADA = "auth_password_recovered"' in auditoria
+    assert "AUDIT_CONTRASENA_RECUPERADA" in rutas
     entradas = _leer("diagrama.md")
     fila = next(x for x in entradas.splitlines() if x.startswith("| Recuperar la contraseña del panel"))
     for dato in (
@@ -770,3 +772,110 @@ def test_la_poda_de_mensajes_entrantes_se_declara_sin_job_que_la_ejecute():
     assert "ningún job la ejecuta" in fila and "sin plazo" in fila and "Se podan a los 7 días" not in mapa
     cobertura = next(x for x in mapa.splitlines() if x.startswith("| `inbound_messages` |"))
     assert "ningún job la ejecuta" in cobertura
+
+
+def _lineas_de_seguridad() -> list[tuple[str, int, str]]:
+    return [
+        (ruta.name, n, linea)
+        for ruta in sorted((RAIZ / "docs" / "seguridad").glob("*.md"))
+        for n, linea in enumerate(ruta.read_text(encoding="utf-8").splitlines(), 1)
+    ]
+
+
+def test_toda_mencion_al_backup_de_supabase_lo_declara_previsto():
+    for nombre, n, linea in _lineas_de_seguridad():
+        minuscula = linea.lower()
+        if "backup de supabase" in minuscula or "backups caducan" in minuscula or "(7 y 30 días)" in minuscula:
+            assert "previst" in minuscula or "no existe" in minuscula, f"{nombre}:{n}: {linea[:120]}"
+        assert "7 y 30 días" not in minuscula, f"{nombre}:{n}"
+
+
+def test_el_vault_y_los_backups_dicen_lo_mismo_en_todas_las_filas():
+    mapa = _leer("mapa-datos.md")
+    credenciales = next(x for x in mapa.splitlines() if x.startswith("| Credenciales de integraciones"))
+    assert "No salen en ningún backup" not in mapa and "No salen en ningún backup" not in credenciales
+    assert "backup externo a R2" in credenciales and "previsto" in credenciales and "Vault" in credenciales
+    supabase = next(x for x in mapa.splitlines() if x.startswith("| Backup de Supabase"))
+    assert "Vault, cifrado por Supabase" in supabase and "Previsto" in supabase
+    externo = next(x for x in mapa.splitlines() if x.startswith("| Backup externo nocturno"))
+    assert "excepto el esquema `vault`" in externo
+    script = (RAIZ / ".github" / "scripts" / "backup-base.sh").read_text(encoding="utf-8")
+    assert "--exclude-schema=vault" in script  # el volcado externo lo excluye
+    assert "esquema `vault` no sale en el backup externo" in _leer("inventario-activos.md")
+    assert "`public` y de `auth`, sin el esquema `vault`" in (RAIZ / "docs" / "restaurar-backup.md").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_la_vuelta_de_oauth_de_google_se_atribuye_a_la_pagina_y_a_la_api():
+    rutas = (RAIZ / "apps/dashboard-backend/dashboard_backend/rutas_calendar.py").read_text(encoding="utf-8")
+    assert "POST /calendar/callback" in rutas and "GET    /calendar/callback" in rutas
+    assert "consume_oauth_state_nonce" in rutas and "Origin" in rutas
+    app = (RAIZ / "apps/dashboard-frontend/src/App.tsx").read_text(encoding="utf-8")
+    assert 'path="calendar/callback"' in app
+    diagrama = _leer("diagrama.md")
+    pagina = next(x for x in diagrama.splitlines() if x.startswith("| Vuelta de OAuth de Google (la página)"))
+    assert "dashboard-frontend" in pagina and "Vercel" in pagina and "`code` y `state`" in pagina
+    api = next(x for x in diagrama.splitlines() if x.startswith("| Vuelta de OAuth de Google (la API)"))
+    for dato in ("POST api.agendemos.ar/calendar/callback", "turnos-dashboard-backend", "Origin", "nonce", "negocio"):
+        assert dato in api, dato
+    assert (
+        "| Vuelta de OAuth de Google | `app.agendemos.ar/calendar/callback` | `turnos-dashboard-backend`"
+        not in diagrama
+    )
+    bloque = re.findall(r"```mermaid\n(.*?)```", diagrama, re.S)[0]
+    assert re.search(r"gcal -->\|[^|]*vuelta de OAuth[^|]*\| feDash", bloque)
+    assert re.search(r"feDash -->\|[^|]*POST /calendar/callback[^|]*\| cf", bloque)
+    vercel = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Registros de acceso de Vercel"))
+    assert "/calendar/callback" in vercel and "`code`" in vercel and "`state`" in vercel and "a completar" in vercel
+
+
+def test_la_regla_de_waf_del_bot_prevista_en_deploy_esta_en_diagrama_amenazas_e_inventario():
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "Regla de WAF para el bot" in deploy
+    for red in ("149.154.160.0/20", "91.108.4.0/22"):
+        assert red in deploy
+    amenazas = next(
+        x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| S | Enviar un update falso al webhook")
+    )
+    for dato in ("Previsto para el deploy", "todavía no existe", "149.154.160.0/20", "91.108.4.0/22", "/health"):
+        assert dato in amenazas, dato
+    diagrama = _leer("diagrama.md")
+    limite = next(x for x in diagrama.splitlines() if x.startswith("| Internet a Cloudflare"))
+    assert "regla de WAF para `bot.`" in limite and "Previsto, todavía no existe" in limite
+    webhook = next(x for x in diagrama.splitlines() if x.startswith("| Webhook de Telegram"))
+    assert "prevista para el deploy" in webhook
+    cloudflare = next(x for x in _leer("inventario-activos.md").splitlines() if x.startswith("| Cloudflare |"))
+    assert "regla de WAF para el webhook del bot (prevista para el deploy" in cloudflare
+
+
+def test_las_cuentas_en_varios_negocios_se_describen_como_las_migraciones_y_el_codigo():
+    pendiente = (RAIZ / "supabase/migrations/20260103005480_pertenencia_pendiente_sin_efectos.sql").read_text(
+        encoding="utf-8"
+    )
+    assert "tu.is_active and tu.aceptada_at is not null" in pendiente
+    rutas = (RAIZ / "apps/dashboard-backend/dashboard_backend/rutas_auth.py").read_text(encoding="utf-8")
+    assert "/auth/negocios/{tenant_id}/entrar" in rutas and "/auth/invitaciones/{tenant_user_id}/aceptar" in rutas
+    assert 'CABECERA_NEGOCIO = "X-Negocio-Id"' in (
+        RAIZ / "platform/packages/platform_auth/platform_auth/sesion.py"
+    ).read_text(encoding="utf-8")
+    assert "__Host-dash_invitacion" in rutas
+    reset = (RAIZ / "docs" / "reset-totp-owner.md").read_text(encoding="utf-8")
+    assert "account_totp_reset" in reset and "cuenta" in reset
+    mapa = _leer("mapa-datos.md")
+    nombre = next(x for x in mapa.splitlines() if x.startswith("| Nombre del owner y del staff"))
+    assert "`tenant_users.display_name`" in nombre and "en cada negocio" in nombre
+    invitacion = next(x for x in mapa.splitlines() if x.startswith("| Email y nombre de una invitación pendiente"))
+    assert "`aceptada_at`" in invitacion and "sin avisos" in invitacion and "/invitaciones/{id}" in invitacion
+    cookie = next(x for x in mapa.splitlines() if x.startswith("| Sesión de invitación pendiente"))
+    assert "__Host-dash_invitacion" in cookie and "no cifrados" in cookie
+    amenazas = _leer("modelo-amenazas.md")
+    for dato in ("X-Negocio-Id", "account_totp_reset", "hasta que esa cuenta la acepte", "de cada negocio activo"):
+        assert dato in amenazas, dato
+    assert "no revoca el permiso en Google mientras la persona tenga Calendar conectado en otro" in _leer("claves.md")
+
+
+def test_architecture_y_el_mapa_coinciden_en_que_la_poda_de_mensajes_entrantes_no_corre():
+    arquitectura = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    assert "En la misma corrida borra las filas de `inbound_messages`" not in arquitectura
+    assert "pero el job todavía no la llama: esa poda está pendiente" in arquitectura
