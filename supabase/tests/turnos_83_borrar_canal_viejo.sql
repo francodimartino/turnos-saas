@@ -19,7 +19,7 @@ select hasnt_column('public', 'end_customers', 'channel_user_id', 'end_customers
 select is(  -- 3
   (select string_agg(attname::text, ',' order by attname) from pg_attribute
     where attrelid = 'public.end_customers'::regclass and attnum > 0 and not attisdropped),
-  'channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,phone,politica_aceptada_at,politica_version,tenant_id',
+  'channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,phone,politica_aceptada_at,politica_version,telefono_confiable,tenant_id',
   'las columnas de end_customers son exactamente estas');
 select has_index('public', 'end_customers', 'end_customers_tenant_hash_idx',  -- 4
   'el recontacto busca el pseudónimo por (tenant_id, channel_user_hash)');
@@ -53,7 +53,8 @@ select is(  -- 11
      select r, 'SELECT' as p, c
        from unnest(array['bot_service', 'dashboard_service', 'platform_admin_readonly']) as r
       cross join unnest(array['channel_user_hash', 'created_at', 'deleted_at', 'email', 'email_alias', 'extra_data', 'id', 'name',
-                              'phone', 'politica_aceptada_at', 'politica_version', 'tenant_id']) as c
+                              'phone', 'politica_aceptada_at', 'politica_version', 'telefono_confiable',
+                              'tenant_id']) as c
      union all
      select 'bot_service', 'INSERT', c from unnest(array['phone', 'tenant_id']) as c
      union all
