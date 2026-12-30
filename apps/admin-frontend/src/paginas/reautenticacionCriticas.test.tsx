@@ -47,7 +47,7 @@ describe("cambio de slug con reautenticación", () => {
     const usuario = userEvent.setup();
     await usuario.type(screen.getByLabelText(/Dirección web nueva/), "ana-nueva");
     await usuario.click(screen.getByRole("button", { name: "Cambiar dirección web" }));
-    await usuario.click(await screen.findByRole("button", { name: "Confirmar cambio" }));
+    await usuario.click(await screen.findByRole("button", { name: "Sí, cambiar" }));
     return usuario;
   }
 
@@ -91,7 +91,7 @@ describe("cambio de slug con reautenticación", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("la dirección web no se cambió");
     expect(b.cuantas(RUTA)).toBe(1);
     expect(screen.getByLabelText(/Dirección web nueva/)).toHaveValue("ana-nueva");
-    expect(screen.getByRole("button", { name: "Confirmar cambio" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Sí, cambiar" })).toBeEnabled();
   });
 });
 

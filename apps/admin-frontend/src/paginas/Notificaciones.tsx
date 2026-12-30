@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
-import { problemasNotificaciones, type CanalNotificacion } from "../api/panel";
-import { ConCarga } from "../compartido/ConCarga";
+import { problemasNotificaciones, type CanalNotificacion, type ProblemasNotificaciones } from "../api/panel";
+import { EstadoCargando, EstadoError, EstadoVacio } from "../compartido/ui/Estados";
+import { Select } from "../compartido/ui/Select";
 import { textoDetalle } from "../compartido/nombresAuditoria";
 import { useCarga } from "../compartido/useCarga";
 import { fechaHora } from "../formato";
@@ -32,112 +33,106 @@ const ESTADO_LIMPIEZA: Record<string, string> = {
 export function Notificaciones() {
   const [canal, setCanal] = useState<CanalNotificacion | "">("");
   const cargar = useCallback(() => problemasNotificaciones(canal === "" ? undefined : canal), [canal]);
-  const { carga } = useCarga(cargar);
+  const { carga, recargar } = useCarga(cargar);
   const [descartadas, setDescartadas] = useState<ReadonlySet<string>>(new Set());
   return (
-    <section>
-      <h1>Notificaciones con problemas</h1>
-      <label className="campo">
-        Canal
-        <select value={canal} onChange={(e) => setCanal(esCanal(e.target.value) ? e.target.value : "")}>
-          <option value="">Todos</option>
-          {Object.entries(CANALES).map(([valor, etiqueta]) => (
-            <option key={valor} value={valor}>
-              {etiqueta}
-            </option>
-          ))}
-        </select>
-        <small>Filtra las notificaciones; las limpiezas de Calendar no dependen del canal.</small>
-      </label>
-      <ConCarga
-        carga={carga}
-        hijos={({ notificaciones, limpiezas_calendar: todas }) => {
-          const limpiezas_calendar = todas.filter((l) => !descartadas.has(l.id));
-          return (
-          <>
-            <h2>Notificaciones fallidas o pendientes hace más de 1 hora</h2>
-            {notificaciones.length === 0 ? (
-              <p>No hay notificaciones con problemas.</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Fecha (Buenos Aires)</th>
-                    <th>Negocio</th>
-                    <th>Canal</th>
-                    <th>Estado</th>
-                    <th>Reintentos</th>
-                    <th>Último error</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {notificaciones.map((n) => (
-                    <tr key={n.id}>
-                      <td>{fechaHora(n.created_at)}</td>
-                      <td>
-                        <Link to={`/tenants/${n.tenant_id}`} className="ui-enlace-suelto">Ver negocio</Link>
-                      </td>
-                      <td>{etiquetaCanal(n.channel)}</td>
-                      <td>{n.status === "failed" ? "Fallida" : "Pendiente"}</td>
-                      <td>{n.retry_count}</td>
-                      <td>{n.last_error ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <h2>Limpiezas de Google Calendar fallidas</h2>
-            <p>
-              Eventos que no se pudieron anonimizar. El proceso diario los reintenta; cada evento queda sin resolver hasta
-              que una fila lo marca como resuelto.
-            </p>
-            {limpiezas_calendar.length === 0 ? (
-              <p>No hay limpiezas pendientes.</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Fecha (Buenos Aires)</th>
-                    <th>Estado</th>
-                    <th>Negocio</th>
-                    <th>Detalle</th>
-                    <th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {limpiezas_calendar.map((l) => (
-                    <tr key={l.id}>
-                      <td>{fechaHora(l.created_at)}</td>
-                      <td>
-                        {ESTADO_LIMPIEZA[l.action] ?? l.action}
-                        {typeof l.metadata?.intentos === "number" && l.action !== "calendar_scrub_resolved" && l.action !== "calendar_scrub_discarded"
-                          ? ` (${l.metadata.intentos} intentos)`
-                          : ""}
-                      </td>
-                      <td>{l.tenant_id ? <Link to={`/tenants/${l.tenant_id}`} className="ui-enlace-suelto">Ver negocio</Link> : "—"}</td>
-                      <td>
-                        {l.metadata ? textoDetalle(l.metadata) : "—"}
-                      </td>
-                      <td>
-                        {esPendiente(l.action) && l.tenant_id && typeof l.metadata?.event_id === "string" ? (
-                          <DescartarLimpieza
-                            tenantId={l.tenant_id}
-                            eventId={l.metadata.event_id}
-                            alDescartar={() => setDescartadas((prev) => new Set(prev).add(l.id))}
-                          />
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </>
-          );
-        }}
-      />
+    <section className="pantalla">
+      <h1>Avisos con fallas</h1>
+      <Select
+        etiqueta="Canal"
+        ayuda="Filtra los avisos; las limpiezas de Calendar no dependen del canal."
+        value={canal}
+        onChange={(e) => setCanal(esCanal(e.target.value) ? e.target.value : "")}
+      >
+        <option value="">Todos</option>
+        {Object.entries(CANALES).map(([valor, etiqueta]) => (
+          <option key={valor} value={valor}>
+            {etiqueta}
+          </option>
+        ))}
+      </Select>
+      {carga.tipo === "cargando" ? (
+        <EstadoCargando />
+      ) : carga.tipo === "error" ? (
+        <EstadoError mensaje="No pudimos cargar los avisos." alReintentar={recargar} />
+      ) : (
+        <Avisos
+          datos={carga.datos}
+          canal={canal}
+          descartadas={descartadas}
+          alDescartar={(id) => setDescartadas((prev) => new Set(prev).add(id))}
+        />
+      )}
     </section>
+  );
+}
+
+function Avisos({
+  datos,
+  canal,
+  descartadas,
+  alDescartar,
+}: {
+  datos: ProblemasNotificaciones;
+  canal: CanalNotificacion | "";
+  descartadas: ReadonlySet<string>;
+  alDescartar: (id: string) => void;
+}) {
+  const limpiezas = datos.limpiezas_calendar.filter((l) => !descartadas.has(l.id));
+  return (
+    <>
+      <h2>Fallidos o pendientes hace más de 1 hora</h2>
+      {datos.notificaciones.length === 0 ? (
+        <EstadoVacio titulo={canal === "" ? "Todo se está entregando." : "No hay avisos con fallas en ese canal."} />
+      ) : (
+        <ul className="filas filas-tarjeta" aria-label="Avisos">
+          {datos.notificaciones.map((n) => (
+            <li key={n.id} className="fila-dato">
+              <div>
+                <span className="fila-titulo">
+                  {etiquetaCanal(n.channel)} · {n.status === "failed" ? "Fallida" : "Pendiente"}
+                </span>
+                <span className="fila-detalle">{n.last_error ?? "Sin detalle del error"}</span>
+                <span className="fila-detalle">
+                  {fechaHora(n.created_at)} · {n.retry_count === 1 ? "1 reintento" : `${n.retry_count} reintentos`}
+                </span>
+              </div>
+              <Link to={`/tenants/${n.tenant_id}`} className="ui-enlace-suelto">Ver negocio</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h2>Limpiezas de Google Calendar fallidas</h2>
+      <p>
+        Eventos que no se pudieron anonimizar. El proceso diario los reintenta; cada evento queda sin resolver hasta que una
+        fila lo marca como resuelto.
+      </p>
+      {limpiezas.length === 0 ? (
+        <EstadoVacio titulo="No hay limpiezas pendientes." />
+      ) : (
+        <ul className="filas filas-tarjeta" aria-label="Limpiezas">
+          {limpiezas.map((l) => (
+            <li key={l.id} className="fila-dato">
+              <div>
+                <span className="fila-titulo">
+                  {ESTADO_LIMPIEZA[l.action] ?? l.action}
+                  {typeof l.metadata?.intentos === "number" && l.action !== "calendar_scrub_resolved" && l.action !== "calendar_scrub_discarded"
+                    ? ` (${l.metadata.intentos} intentos)`
+                    : ""}
+                </span>
+                <span className="fila-detalle">{l.metadata ? textoDetalle(l.metadata) : "Sin detalle"}</span>
+                <span className="fila-detalle">{fechaHora(l.created_at)}</span>
+                {esPendiente(l.action) && l.tenant_id && typeof l.metadata?.event_id === "string" && (
+                  <DescartarLimpieza tenantId={l.tenant_id} eventId={l.metadata.event_id} alDescartar={() => alDescartar(l.id)} />
+                )}
+              </div>
+              {l.tenant_id && (
+                <Link to={`/tenants/${l.tenant_id}`} className="ui-enlace-suelto">Ver negocio</Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

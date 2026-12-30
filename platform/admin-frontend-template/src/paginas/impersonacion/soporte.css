@@ -1,0 +1,81 @@
+/* Consulta de soporte: la franja amarilla fija dice de quién son los datos. */
+
+.motivo-area {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 6.875rem;
+}
+
+/* El color y la línea de abajo llegan a los dos bordes de la ventana sin ensanchar la página. */
+.franja-soporte {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin-bottom: var(--ui-e4);
+  padding: var(--ui-e3) 0 calc(var(--ui-e3) + 3px);
+  color: var(--tinta);
+  background: var(--amarillo);
+  box-shadow: 0 0 0 100vmax var(--amarillo);
+  clip-path: inset(0 -100vmax);
+}
+
+.franja-soporte::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--tinta);
+  box-shadow: 0 0 0 100vmax var(--tinta);
+  clip-path: inset(0 -100vmax);
+}
+
+.franja-soporte p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.franja-soporte .franja-motivo {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.875rem;
+}
+
+.franja-acciones,
+.selector-listas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+  margin-top: var(--ui-e2);
+}
+
+.franja-acciones .ui-boton {
+  text-decoration: none;
+}
+
+.selector-listas {
+  margin-bottom: var(--ui-e3);
+}
+
+.pantalla .selector-listas .ui-chip[aria-pressed="true"] {
+  background: var(--ui-tinta);
+  color: var(--blanco);
+}
+
+/* La franja va pegada a la barra. */
+.pantalla > .franja-soporte {
+  margin-top: calc(-1 * var(--ui-e7));
+}
+
+@media (max-width: 767px) {
+  .pantalla > .franja-soporte {
+    margin-top: calc(-1 * var(--ui-e4));
+  }
+
+  /* El desplazamiento horizontal del contenido (para las tablas) anularía la franja fija; acá no hay tablas. */
+  .marco-contenido:has(.franja-soporte) {
+    overflow-x: visible;
+  }
+}

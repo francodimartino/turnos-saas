@@ -1,8 +1,12 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { listarOwners, MOTIVO_MAXIMO, resetearTotpOwner, type Owner } from "../../api/panel";
 import { ErrorApi } from "../../api/cliente";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { largoDelMotivo } from "../../compartido/motivo";
+import { Hoja } from "../../compartido/Hoja";
+import { Boton } from "../../compartido/ui/Boton";
+import { EstadoCargando, EstadoError } from "../../compartido/ui/Estados";
+import { Etiquetado } from "../../compartido/ui/Etiquetado";
 import { useCarga } from "../../compartido/useCarga";
 
 /** Mensaje propio de cada error del backend; no refleja el motivo escrito ni el texto que manda el servidor. */
@@ -44,7 +48,6 @@ function ResetDeUnOwner({ tenantId, owner }: { tenantId: string; owner: Owner })
   const [exito, setExito] = useState<string | null>(null);
   const enCurso = useRef(false);
   const reautenticar = useReautenticar();
-  const idTitulo = useId();
 
   const identidad = identidadDe(owner);
   const limpio = motivo.trim();
@@ -94,44 +97,43 @@ function ResetDeUnOwner({ tenantId, owner }: { tenantId: string; owner: Owner })
         <strong>{identidad}</strong>
       </p>
       {owner.tiene_cuenta ? (
-        <button type="button" disabled={confirmando || enviando} onClick={abrir}>
-          Restablecer código de verificación
-        </button>
+        <Boton variante="secundario" disabled={enviando} onClick={abrir}>
+          Reiniciar segundo factor
+        </Boton>
       ) : (
-        <p>Todavía no tiene cuenta: no hay código de verificación para restablecer.</p>
+        <p>Todavía no tiene cuenta: no hay segundo factor para reiniciar.</p>
       )}
       {confirmando && (
-        <div role="alertdialog" aria-labelledby={idTitulo} className="confirmacion">
-          <h3 id={idTitulo}>Confirmar el restablecimiento del código de verificación</h3>
+        <Hoja titulo="¿Reiniciar el segundo factor?" ocupada={enviando} alCerrar={cancelar}>
           <p>
-            Vas a borrar el código de verificación de <strong>{identidad}</strong>. Se cierran todas sus sesiones y tiene que configurar un
-            código nuevo la próxima vez que ingrese.
+            <strong>{identidad}</strong> va a tener que configurarlo de nuevo la próxima vez que ingrese. Se cierran todas sus
+            sesiones.
           </p>
           <p>
-            El restablecimiento vale para la cuenta entera, no solo para este negocio: si la cuenta se usa en otros negocios, también los
-            alcanza.
+            El reinicio vale para la cuenta entera, no solo para este negocio: si la cuenta se usa en otros negocios, también los alcanza.
           </p>
-          <label className="campo">
-            Motivo (queda en la auditoría)
-            <textarea
-              rows={3}
-              value={motivo}
-              disabled={enviando}
-              onChange={(e) => setMotivo(e.target.value)}
-              aria-invalid={motivo !== "" && errorMotivo !== null}
-            />
-          </label>
-          {motivo !== "" && errorMotivo && <p role="alert">{errorMotivo}</p>}
-          <div className="acciones">
-            <button type="button" disabled={enviando || errorMotivo !== null} onClick={() => void confirmar()}>
-              Confirmar restablecimiento
-            </button>
-            <button type="button" disabled={enviando} onClick={cancelar}>
-              Cancelar
-            </button>
+          <Etiquetado etiqueta="Motivo (queda en la auditoría)" error={motivo !== "" && errorMotivo ? errorMotivo : undefined}>
+            {(atributos) => (
+              <textarea
+                {...atributos}
+                className="ui-control"
+                rows={3}
+                value={motivo}
+                disabled={enviando}
+                onChange={(e) => setMotivo(e.target.value)}
+              />
+            )}
+          </Etiquetado>
+          <div className="hoja-botones">
+            <Boton disabled={enviando || errorMotivo !== null} onClick={() => void confirmar()}>
+              {enviando ? "Confirmando…" : "Sí, reiniciar"}
+            </Boton>
+            <Boton variante="secundario" disabled={enviando} onClick={cancelar}>
+              Volver
+            </Boton>
           </div>
           {error && <p role="alert">{error}</p>}
-        </div>
+        </Hoja>
       )}
       {exito && <p role="status">{exito}</p>}
     </li>
@@ -145,20 +147,21 @@ function ResetDeUnOwner({ tenantId, owner }: { tenantId: string; owner: Owner })
  */
 export function SeccionResetTotp({ tenantId }: { tenantId: string }) {
   const cargar = useCallback(() => listarOwners(tenantId), [tenantId]);
-  const { carga } = useCarga(cargar);
+  const { carga, recargar } = useCarga(cargar);
 
-  if (carga.tipo === "cargando") return null;
   return (
-    <div className="panel">
-      <h2>Código de verificación de los dueños</h2>
-      {carga.tipo === "error" ? (
-        <p>No se pudo leer la lista de dueños. Recargá la ficha para volver a intentar.</p>
+    <div>
+      <h3>Segundo factor</h3>
+      {carga.tipo === "cargando" ? (
+        <EstadoCargando />
+      ) : carga.tipo === "error" ? (
+        <EstadoError mensaje="No se pudo leer la lista de dueños." alReintentar={recargar} />
       ) : carga.datos.length === 0 ? (
         <p>El negocio no tiene dueños.</p>
       ) : (
         <>
-          <p>Si un dueño perdió el dispositivo con su código de verificación, podés borrarlo para que configure uno nuevo.</p>
-          <ul>
+          <p>Si un dueño perdió el teléfono con su app de verificación, se reinicia para que configure una nueva.</p>
+          <ul className="filas">
             {carga.datos.map((o) => (
               <ResetDeUnOwner key={o.usuario_id} tenantId={tenantId} owner={o} />
             ))}
