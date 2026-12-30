@@ -1,5 +1,6 @@
 """Los documentos versionados describen el sistema tal como es, sin citar herramientas externas al proyecto."""
 
+import ast
 import re
 from pathlib import Path
 
@@ -160,8 +161,149 @@ def test_deploy_pide_borrar_calendar_oauth_state_secret_de_bot_y_purga():
     assert re.search(patron, checklist, re.S)
 
 
+# Al invitar a quien ya tiene cuenta no se le avisa que la tiene: se lo invita a sumarse al equipo del negocio.
+AVISO_DE_CUENTA_EXISTENTE = (
+    r"avis(a|o|ar)\b[^.;|]{0,40}\b(existe|tiene)\s+(ya\s+)?(una\s+|la\s+)?cuenta|aviso de (una )?cuenta (ya )?existente"
+)
+
+
+def test_ningun_documento_describe_un_aviso_de_cuenta_existente():
+    readmes = [
+        p.relative_to(RAIZ).as_posix() for p in (RAIZ / "apps").rglob("README.md") if "node_modules" not in p.parts
+    ]
+    for ruta in DOCUMENTOS + sorted(readmes):
+        texto = " ".join((RAIZ / ruta).read_text(encoding="utf-8").split())
+        hallazgo = re.search(AVISO_DE_CUENTA_EXISTENTE, texto, re.IGNORECASE)
+        assert not hallazgo, f"{ruta}: {hallazgo[0]}"
+
+
 def _arquitectura() -> str:
     return (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+
+
+def _parrafo(inicio: str) -> str:
+    """La línea de ARCHITECTURE.md que empieza (sin sangría ni viñeta) con `inicio`."""
+    lineas = [x.strip() for x in _arquitectura().splitlines()]
+    return next(x for x in lineas if x.lstrip("-0123456789. ").startswith(inicio))
+
+
+def _rutas_auth(archivo: str) -> list[str]:
+    """Las rutas de los `@router.get/post` del archivo, sin la barra inicial. Se leen del árbol sintáctico: un
+    decorador partido en varias líneas cuenta igual."""
+    arbol = ast.parse((RAIZ / archivo).read_text(encoding="utf-8"))
+    return [
+        d.args[0].value.removeprefix("/")
+        for funcion in ast.walk(arbol)
+        if isinstance(funcion, ast.AsyncFunctionDef | ast.FunctionDef)
+        for d in funcion.decorator_list
+        if isinstance(d, ast.Call) and getattr(d.func, "attr", None) in ("get", "post")
+    ]
+
+
+def test_las_rutas_de_auth_se_atribuyen_al_router_que_las_define():
+    compartido = "apps/shared/turnos_sesion/rutas_auth.py"
+    propio = "apps/dashboard-backend/dashboard_backend/rutas_auth.py"
+    parrafo = _parrafo("**Login, MFA, invitaciones")
+    assert (len(_rutas_auth(compartido)), len(_rutas_auth(propio))) == (6, 4), _rutas_auth(propio)
+    compartidas, propias = parrafo.split(f"(`{compartido}`)")[0], parrafo.split(f"(`{propio}`)")
+    assert len(propias) > 1, propio
+    for ruta in _rutas_auth(compartido):
+        assert f"`{ruta}`" in compartidas, ruta
+    frase = propias[1].split(".")[0]
+    for ruta in _rutas_auth(propio):
+        assert f"`{ruta}`" not in compartidas, ruta
+        assert f"`{ruta}`" in frase, ruta
+    otro = "apps/dashboard-backend/dashboard_backend/rutas_recuperacion.py"
+    fuente = (RAIZ / otro).read_text(encoding="utf-8")
+    prefijo = re.search(r'APIRouter\(prefix="/auth/([^"]+)"', fuente)[1]
+    olvidada = [prefijo + ("/" + resto if resto else "") for resto in _rutas_auth(otro)]
+    assert len(olvidada) == 2
+    frase_de_recuperacion = propias[1].split("(`rutas_recuperacion.py`)")[1].split(" (§")[0]
+    for ruta in olvidada:
+        assert f"`{ruta}`" in frase_de_recuperacion, ruta
+        assert f"`{ruta}`" not in compartidas, ruta
+
+
+def test_el_alta_de_un_negocio_se_describe_en_una_sola_transaccion():
+    fuente = (RAIZ / "platform/packages/platform_admin/platform_admin/tenants.py").read_text(encoding="utf-8")
+    alta = fuente.split("async def create_tenant(")[1].split("\nasync def ")[0]
+    assert alta.count("admin_tx(") == 1 and "_invitar_en_alta(conn" in alta
+    parrafo = _parrafo("**Alta**: manual por Franco")
+    assert "no una sola transacción" not in parrafo
+    assert "en una sola transacción" in parrafo
+    assert "fuera de toda transacción" in parrafo
+
+
+def test_el_codigo_rechazado_al_recuperar_no_se_audita_sin_negocio_elegido():
+    # Sin negocio declarado y con varios, `auditar_autenticacion` no escribe la fila: el documento lo tiene que decir.
+    parrafo = _parrafo("**Contraseña olvidada**")
+    frase = next(x for x in parrafo.split(". ") if "auth_mfa_failed" in x)
+    assert "con varios" in frase
+
+
+def test_el_audit_log_admite_filas_sin_negocio():
+    parrafo = _parrafo("**Ningún evento revela actividad de otro negocio.**")
+    assert "es de un solo negocio y" not in parrafo
+    assert "de ninguno" in parrafo
+
+
+def test_reinvitar_solo_es_409_desactivado_o_aceptado_con_la_cuenta_confirmada():
+    parrafo = _parrafo("**Invitaciones a cuentas nuevas y existentes**")
+    assert "confirmado o no" not in parrafo
+    assert "está desactivado, o lo aceptó y su cuenta está confirmada" in parrafo
+
+
+def test_el_reset_de_totp_alcanza_las_pertenencias_aceptadas_de_negocios_no_purgados():
+    reset = (RAIZ / "platform/packages/platform_admin/platform_admin/reset_totp.py").read_text(encoding="utf-8")
+    assert "tu.aceptada_at is not null and t.status <> 'purged'" in reset
+    esperado = "aceptadas de negocios no purgados"
+    assert esperado in _parrafo("**Ningún evento revela actividad de otro negocio.**")
+    assert esperado in _parrafo("**El factor TOTP es de la cuenta, no de un negocio.**")
+    for ruta in ("docs/reset-totp-owner.md", "docs/seguridad/modelo-amenazas.md", "apps/admin-backend/README.md"):
+        assert esperado in " ".join((RAIZ / ruta).read_text(encoding="utf-8").split()), ruta
+
+
+def test_el_boton_de_reset_se_nombra_como_en_el_panel():
+    seccion = "apps/admin-frontend/src/paginas/tenants/SeccionResetTotp.tsx"
+    boton = "Reiniciar segundo factor"
+    assert boton in (RAIZ / seccion).read_text(encoding="utf-8")
+    for ruta in ("ARCHITECTURE.md", "apps/admin-frontend/README.md"):
+        assert f"`{boton}`" in (RAIZ / ruta).read_text(encoding="utf-8"), ruta
+
+
+def test_las_columnas_con_datos_personales_de_tenant_users_estan_todas():
+    parrafo = _parrafo("**Baja de staff**")
+    assert "salvo una, transitoria" not in parrafo
+    for columna in ("display_name", "pending_invite_email", "pending_invite_name"):
+        assert f"`{columna}`" in parrafo, columna
+
+
+def test_el_navegador_del_panel_guarda_tambien_la_vista_de_la_agenda():
+    vista = RAIZ / "apps/dashboard-frontend/src/paginas/turnos/preferenciasLocales.ts"
+    assert "localStorage.setItem" in vista.read_text(encoding="utf-8")
+    parrafo = _parrafo("**Qué guarda el navegador (panel del negocio)**")
+    assert "solo dos datos" not in parrafo and "solo tres datos" in parrafo
+    assert "vista de la agenda" in parrafo
+
+
+def test_el_enlace_para_aceptar_es_solo_de_una_cuenta_ya_confirmada():
+    """Quien nunca confirmó recibe la invitación de Supabase, sin ese enlace, y queda aceptado al confirmar."""
+    parrafo = _parrafo("**Una cuenta, varios negocios.**")
+    frase = next(x for x in parrafo.split(". ") if "enlace para aceptarla" in x)
+    assert "ya confirmada" in frase and "nunca la confirmó" in parrafo
+    generalizacion = re.compile(r"(quien|cuenta que|cuenta a la que) ya (tiene (una )?cuenta|existe|existía)")
+    for ruta in (
+        "apps/dashboard-backend/dashboard_backend/correos_cuenta.py",
+        "apps/dashboard-backend/dashboard_backend/staff.py",
+        "apps/dashboard-frontend/README.md",
+        "apps/dashboard-frontend/src/paginas/invitaciones/InvitacionANegocio.tsx",
+        "docs/seguridad/mapa-datos.md",
+    ):
+        hallazgo = generalizacion.search(" ".join((RAIZ / ruta).read_text(encoding="utf-8").split()).lower())
+        assert not hallazgo, f"{ruta}: {hallazgo[0]}"
+    assert "(cuenta que ya existía)" not in _parrafo("**Aceptar una pertenencia pendiente**")
+    assert "a quien ya tiene cuenta" not in _arquitectura()
+    assert "(aceptado, o desactivado) es 409" not in (RAIZ / "apps/dashboard-backend/README.md").read_text("utf-8")
 
 
 def test_arquitectura_documenta_lo_que_cambio():

@@ -1,5 +1,5 @@
 """Los emails de la cuenta del panel: el enlace para confirmar el email nuevo, el aviso al viejo y la invitación a
-sumarse a un negocio para quien ya tiene una cuenta.
+sumarse a un negocio para quien ya tiene la cuenta confirmada.
 
 Los textos del cambio de email no llevan el nombre del negocio ni el email de la otra dirección: quien recibe el aviso
 se entera de que pasó, no de a qué dirección. La invitación (`enviar_invitacion_al_equipo`) nombra solo al negocio que
@@ -83,7 +83,9 @@ def _texto_invitacion(negocio: str, enlace: str) -> str:
 async def enviar_invitacion_al_equipo(
     correo: Any, destino: str, negocio: str | None, enlace: str, tenant_user_id: uuid.UUID
 ) -> None:
-    """Invita a quien ya tiene cuenta a aceptar su pertenencia a `negocio`. `ErrorEmail` si el proveedor no lo acepta.
+    """Invita a quien ya confirmó su cuenta a aceptar su pertenencia a `negocio`.
+
+    `ErrorEmail` si el proveedor no lo acepta.
 
     La clave de idempotencia es nueva en cada llamada: reinvitar tiene que volver a mandar el email."""
     nombre = nombre_negocio_para_asunto(negocio) or "un negocio"  # va al asunto, que es un encabezado

@@ -23,8 +23,8 @@ Invitar (`invitar`) es la única operación que no cabe en una sola transacción
 API (red, sin límite corto de tiempo) y no debe retener una conexión del pool mientras espera. Por eso `invitar_staff`
 valida en una transacción corta, llama a la API sin conexión tomada y escribe el alta, los permisos y la auditoría en
 otra; la sesión viva se lee en una tercera, antes de empezar. Cada una es corta y ninguna sobrevive a la llamada.
-La orquestación de la invitación (owner vivo, topes, duración mínima y el aviso a quien ya tiene cuenta) también vive
-acá: el router solo traduce el resultado.
+La orquestación de la invitación (owner vivo, topes, duración mínima y el aviso a quien ya confirmó su cuenta) también
+vive acá: el router solo traduce el resultado.
 """
 
 import asyncio
@@ -218,7 +218,7 @@ class LimitesInvitacion:
 async def avisar_invitacion_pendiente(
     correo: Any, pool: Any, sesion: SesionDashboard, email: str, tenant_user_id: uuid.UUID, origen_panel: str
 ) -> None:
-    """Le avisa a quien ya tiene cuenta que este negocio lo invitó, con el enlace para aceptar. Nunca lanza: la
+    """Le avisa a quien ya confirmó su cuenta que este negocio lo invitó, con el enlace para aceptar. Nunca lanza: la
     invitación ya está hecha y la respuesta no puede depender de si el aviso salió (reinvitar lo vuelve a mandar)."""
     if correo is None:
         _log.warning("aviso_invitacion_sin_cliente_de_email")

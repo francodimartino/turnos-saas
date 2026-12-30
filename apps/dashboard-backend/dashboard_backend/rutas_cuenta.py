@@ -21,7 +21,8 @@
 
 La cuenta es siempre la del token: ningún dato del cuerpo dice de quién es la contraseña que se cambia. Cada cambio y
 cada rechazo dejan su evento `cambio_credenciales` (sin contraseñas, tokens ni emails) y, si el cambio se hizo, una
-fila de auditoría (`auth_password_changed`, `auth_email_changed`) en cada negocio de la cuenta (`auditoria_auth`).
+fila de auditoría (`auth_password_changed`,
+`auth_email_changed`) en cada negocio activo de la cuenta (`auditoria_auth`).
 """
 
 import logging

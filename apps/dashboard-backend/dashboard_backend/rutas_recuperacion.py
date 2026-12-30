@@ -7,8 +7,9 @@
 
   POST /auth/recuperar/confirmar  token_hash del email + contraseña nueva (+ código TOTP si la cuenta tiene segundo
                                   factor: 422 `codigo_mfa_requerido`) -> cambia la contraseña, cierra todas las
-                                  sesiones, deja `auth_password_recovered` en cada negocio de la cuenta y avisa por
-                                  email. No abre sesión. Cuenta intentos por IP y exige Turnstile
+                                  sesiones, deja `auth_password_recovered` en cada negocio activo de la cuenta y
+                                  avisa por email.
+                                  No abre sesión. Cuenta intentos por IP y exige Turnstile
                                   (`nueva_contrasena`). Agotar los códigos es 429
                                   `demasiados_codigos` y gasta el enlace. Un enlace vencido, usado o
                                   ajeno es 400 `enlace_invalido`. Una contraseña que no cumple la política se rechaza
