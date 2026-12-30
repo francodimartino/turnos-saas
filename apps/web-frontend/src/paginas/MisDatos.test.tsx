@@ -444,7 +444,8 @@ describe("nada personal queda en el navegador ni en la dirección", () => {
     expect(direcciones).toEqual([`/${SLUG}/mis-datos`, `/${SLUG}/mis-datos`, `/${SLUG}`]);
     // Los pedidos tampoco llevan datos en la dirección: el email y el código viajan en el cuerpo.
     for (const llamada of b.llamadas) {
-      expect(new URL(llamada.url).search).toBe("");
+      // Al volver a la página del negocio se piden horarios: ahí solo viajan el servicio, el profesional y las fechas.
+      if (!llamada.clave.endsWith("/huecos")) expect(new URL(llamada.url).search).toBe("");
       expect(llamada.headers.has("Authorization")).toBe(false);
     }
   });

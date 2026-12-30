@@ -1,0 +1,150 @@
+/* El talón y el sello (guía y complemento 1, puntos 2 y 3). */
+
+.cliente-talon-marco {
+  position: relative;
+  min-width: 0;
+}
+
+.cliente-ranura {
+  position: relative;
+  z-index: 1;
+  height: 10px;
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--negocio-ranura, var(--tinta));
+}
+
+.cliente-ranura + .cliente-talon {
+  margin-top: -5px;
+  animation: sale 0.5s ease-out;
+}
+
+.cliente-talon {
+  --ui-foco: var(--tinta);
+  position: relative;
+  border-radius: var(--r-talon);
+  background: var(--papel);
+  color: var(--tinta);
+}
+
+.cliente-talon-cuerpo {
+  padding: 20px 20px 14px;
+}
+
+.cliente-talon p {
+  margin: 0;
+}
+
+.cliente-talon-rotulo {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.cliente-talon-hora {
+  font-family: var(--f-titulo);
+  font-size: 76px;
+  font-weight: 800;
+  letter-spacing: -3px;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.cliente-talon-fecha {
+  color: var(--negocio-acento, var(--ui-acento));
+  font-family: var(--f-voz);
+  font-style: italic;
+  font-size: 30px;
+  line-height: 1.2;
+}
+
+.cliente-talon-chico .cliente-talon-hora {
+  font-size: 48px;
+  letter-spacing: -1px;
+}
+
+.cliente-talon-chico .cliente-talon-fecha {
+  font-size: 22px;
+}
+
+.cliente-talon-pie {
+  position: relative;
+  padding: 14px 20px 16px;
+  border-top: 2px dashed var(--tinta);
+  overflow-wrap: anywhere;
+}
+
+.cliente-talon-pie::before,
+.cliente-talon-pie::after {
+  content: "";
+  position: absolute;
+  top: -12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--talon-muesca, var(--ui-fondo));
+}
+
+.cliente-talon-pie::before {
+  left: -11px;
+}
+
+.cliente-talon-pie::after {
+  right: -11px;
+}
+
+/* Código de barras de adorno. */
+.cliente-talon-barras {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin-top: 12px;
+  fill: var(--tinta);
+}
+
+/* El sello cae sobre el borde de arriba, por encima de la ranura, sin tapar la hora. */
+.cliente-talon-sellos {
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  right: 10px;
+}
+
+.cliente-sello {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border: 4px solid var(--negocio-acento, var(--violeta));
+  border-radius: 12px;
+  color: var(--negocio-acento, var(--violeta));
+  font-family: var(--f-titulo);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  transform: rotate(-10deg);
+  animation: sello 0.35s ease-out;
+}
+
+.cliente-talon-chico .cliente-sello {
+  font-size: 20px;
+}
+
+.cliente-sello-en-espera {
+  border-style: dashed;
+}
+
+.cliente-sello-hecho {
+  border-width: 4px;
+  border-radius: 10px;
+  background: var(--blanco);
+  font-size: 22px;
+}
+
+@media (max-width: 359px) {
+  .cliente-talon-hora {
+    font-size: 64px;
+  }
+
+  .cliente-sello {
+    font-size: 18px;
+  }
+}
