@@ -94,6 +94,7 @@ export function negocioDePrueba(cambios: Partial<Esquemas["NegocioOut"]> = {}): 
       {
         id: "8a0f2f0e-3b8e-4c43-9b53-1d6c5c1f7a10",
         nombre: "Corte de pelo",
+        articulo: "un",
         duracion_minutos: 30,
         precio: 8500,
         profesionales: ["5c1b0f1e-7d44-4a52-8f0a-2a9b3e6d4c21"],
@@ -212,10 +213,10 @@ export const IDS = {
 export function negocioConEquipo(cambios: Partial<Esquemas["NegocioOut"]> = {}): Esquemas["NegocioOut"] {
   return negocioDePrueba({
     servicios: [
-      { id: IDS.corte, nombre: "Corte de pelo", duracion_minutos: 30, precio: 8500, profesionales: [IDS.lucia, IDS.mateo] },
-      { id: IDS.color, nombre: "Color", duracion_minutos: 90, precio: 24000.5, profesionales: [IDS.lucia] },
-      { id: IDS.peinado, nombre: "Peinado", duracion_minutos: 60, precio: 0, profesionales: [IDS.mateo, IDS.sofia] },
-      { id: IDS.sinEquipo, nombre: "Masaje", duracion_minutos: 45, precio: 12000, profesionales: [] },
+      { id: IDS.corte, nombre: "Corte de pelo", articulo: "un", duracion_minutos: 30, precio: 8500, profesionales: [IDS.lucia, IDS.mateo] },
+      { id: IDS.color, nombre: "Color", articulo: "un", duracion_minutos: 90, precio: 24000.5, profesionales: [IDS.lucia] },
+      { id: IDS.peinado, nombre: "Peinado", articulo: "un", duracion_minutos: 60, precio: 0, profesionales: [IDS.mateo, IDS.sofia] },
+      { id: IDS.sinEquipo, nombre: "Masaje", articulo: "un", duracion_minutos: 45, precio: 12000, profesionales: [] },
     ],
     profesionales: [
       { id: IDS.lucia, nombre: "Lucía Fernández", servicios: [IDS.corte, IDS.color] },

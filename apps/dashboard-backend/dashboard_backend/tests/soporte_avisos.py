@@ -21,6 +21,11 @@ from dashboard_backend.tests.soporte import AUD, SECRETO, ConnFalsa, PoolFalso, 
 MENSAJE_SIN_DESTINATARIO = "el negocio no puede quedar sin ningún destinatario de avisos por email"
 
 
+def _miembro(persona: dict) -> bool:
+    """Activa y con la invitación aceptada: lo único que cuenta para los avisos."""
+    return persona["is_active"] and not persona["pendiente"]
+
+
 class _CheckWhatsapp(CheckViolationError):
     constraint_name = a.RESTRICCION_WHATSAPP
 
@@ -37,7 +42,9 @@ class ConnAvisos(ConnFalsa):
         self.falla_al_escribir: Exception | None = None  # p. ej. un deadlock que aborta la transacción
         self._respaldo: tuple | None = None
 
-    def agregar(self, tenant, *, is_owner=False, is_active=True, permisos=(), auth_user_id=None) -> uuid.UUID:
+    def agregar(
+        self, tenant, *, is_owner=False, is_active=True, permisos=(), auth_user_id=None, pendiente=False
+    ) -> uuid.UUID:
         i = uuid.uuid4()
         self.staff[i] = {
             "id": i,
@@ -45,6 +52,7 @@ class ConnAvisos(ConnFalsa):
             "is_owner": is_owner,
             "is_active": is_active,
             "auth_user_id": auth_user_id,
+            "pendiente": pendiente,
             "permisos": set(permisos),
             "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),  # noqa: UP017
         }
@@ -67,11 +75,11 @@ class ConnAvisos(ConnFalsa):
 
     def _destinatarios(self, tenant) -> int:
         return sum(
-            1 for i, p in self.staff.items() if p["tenant"] == tenant and p["is_active"] and self._recibe_por_email(i)
+            1 for i, p in self.staff.items() if p["tenant"] == tenant and _miembro(p) and self._recibe_por_email(i)
         )
 
     def _exigir_destinatario(self, tenant) -> None:
-        hay_owner = any(p["tenant"] == tenant and p["is_owner"] and p["is_active"] for p in self.staff.values())
+        hay_owner = any(p["tenant"] == tenant and p["is_owner"] and _miembro(p) for p in self.staff.values())
         if hay_owner and self._destinatarios(tenant) < 1:
             raise CheckViolationError(MENSAJE_SIN_DESTINATARIO)
 
@@ -137,7 +145,7 @@ class ConnAvisos(ConnFalsa):
             tenant, usuario = args
             filas = []
             for i, p in self.staff.items():
-                if p["tenant"] != tenant or not p["is_active"]:
+                if p["tenant"] != tenant or not _miembro(p):
                     continue
                 c = self.config.get(i)
                 por_defecto = p["is_owner"] or "approve_bookings" in p["permisos"]
@@ -163,7 +171,7 @@ class ConnAvisos(ConnFalsa):
             self.ejecutado.append((sql, args))
             tenant, ids = args
             return [
-                {"id": i, "is_active": self.staff[i]["is_active"]}
+                {"id": i, "is_active": self.staff[i]["is_active"], "invitacion_pendiente": self.staff[i]["pendiente"]}
                 for i in sorted(ids, key=str)
                 if i in self.staff and self.staff[i]["tenant"] == tenant
             ]

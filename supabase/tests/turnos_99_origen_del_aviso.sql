@@ -4,6 +4,8 @@
 -- los canales. Cubre la columna y su CHECK, la función de encolado con origen, la compatibilidad con el encolado de
 -- siempre, la unión de fichas, el aislamiento entre negocios y los permisos por rol.
 begin;
+-- Las personas que inserta este archivo ya aceptaron su invitación (se revierte con la transacción).
+alter table public.tenant_users alter column aceptada_at set default now();
 select plan(31);
 
 do $$

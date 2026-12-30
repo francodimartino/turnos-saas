@@ -6,7 +6,7 @@ errores propios que cada canal traduce a su respuesta.
 
 Reglas:
 
-- Cancelar y mover solo se puede hasta `cancelacion_plazo_horas` antes del inicio del turno (24 si el negocio no lo
+- Cancelar y mover solo se puede hasta `cancelacion_plazo_horas` antes del inicio del turno (2 si el negocio no lo
   configuró; el valor justo en el plazo todavía se permite). Pasado el plazo: `PlazoVencido`. La regla vale igual para
   un turno `pending` (pedido todavía sin aprobar) que para uno `confirmed`: el cliente no tiene más margen por el
   hecho de que el negocio no haya contestado.
@@ -238,7 +238,7 @@ class CambioResuelto:
 
 
 async def plazo_cancelacion_horas(conn: Any, tenant_id: uuid.UUID) -> int:
-    """`cancelacion_plazo_horas` del tenant (0 a 720), o 24 si no está o no es un entero válido."""
+    """`cancelacion_plazo_horas` del tenant (0 a 720), o 2 si no está o no es un entero válido."""
     return interpretar(await conn.fetchval(SQL_PLAZO, tenant_id), REGLA_PLAZO_CANCELACION)
 
 

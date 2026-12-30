@@ -83,6 +83,8 @@ def identificar_dashboard(
     enrollment: bool = False,
     negocio: str | None = None,
     estado: Any = None,
+    admite_sin_negocio: bool = False,
+    admite_cualquier_cuenta: bool = False,
 ) -> IdentidadDashboard:
     """Pasos 1 a 3 del orden de chequeos, sin tocar la base: JWT válido, `tiene_negocio`, `X-Negocio-Id` y MFA por
     claims.
@@ -90,9 +92,15 @@ def identificar_dashboard(
     Un token inválido, vencido o de una cuenta sin negocio se rechaza acá (401) antes de tomar una conexión del pool.
     `negocio` es el valor crudo del header y `estado`, donde queda anotado el negocio una vez validado
     (`request.state`).
+
+    `admite_sin_negocio` es solo para el segundo factor: una cuenta sin ningún negocio vigente que ya tiene un factor
+    (claim `has_mfa`) lo verifica, por ejemplo para aceptar después su primera invitación.
+    `admite_cualquier_cuenta` es solo para aceptar una invitación: entra cualquier cuenta, tenga o no un negocio; la
+    regla de MFA se aplica igual.
     """
     verificada = verificador.verificar(token)
-    if not verificada.tiene_negocio:
+    sin_acceso = not verificada.tiene_negocio and not (admite_sin_negocio and verificada.has_mfa)
+    if sin_acceso and not admite_cualquier_cuenta:
         # Franco, o staff desactivado: no es una sesión de dashboard.
         raise NoAutenticado()
     identidad = IdentidadDashboard(

@@ -32,9 +32,9 @@ from asyncpg.exceptions import PostgresError
 from platform_audit import registrar
 from platform_auth import SesionDashboard
 
-from dashboard_backend.staff import SQL_IDENTIDAD
+from dashboard_backend.staff import SQL_IDENTIDAD, ErrorInvitacionPendiente
 
-# Todos los activos del tenant, con lo que realmente rige para cada uno: la fila si existe y, si no, el default por rol.
+# Activos que aceptaron la invitación, con lo que rige para cada uno: su fila o, si no tiene, el default por rol.
 SQL_LISTAR = """
 select u.id, u.is_owner, (u.auth_user_id = $2) as es_yo, (c.tenant_user_id is null) as es_default,
   coalesce(c.recibe_avisos, d.por_defecto) as recibe_avisos,
@@ -48,12 +48,12 @@ cross join lateral (
     where p.tenant_user_id = u.id and p.permission_key = 'approve_bookings'
   ) as por_defecto
 ) d
-where u.tenant_id = $1 and u.is_active
+where u.tenant_id = $1 and u.is_active and u.aceptada_at is not null
 order by u.created_at, u.id
 """
 # `for update` en orden de id: serializa con otro cambio a la misma persona y con su desactivación, sin deadlock.
 SQL_BLOQUEAR_STAFF = """
-select id, is_active from public.tenant_users
+select id, is_active, (aceptada_at is null) as invitacion_pendiente from public.tenant_users
 where tenant_id = $1 and id = any($2::uuid[])
 order by id
 for update
@@ -92,6 +92,7 @@ __all__ = [
     "CambioAvisos",
     "ErrorCambioInvalido",
     "ErrorCanalNoDisponible",
+    "ErrorInvitacionPendiente",
     "ErrorSinDestinatarioDeAvisos",
     "ErrorStaffInactivo",
     "ErrorStaffInexistente",
@@ -202,6 +203,8 @@ async def aplicar_cambios(conn: Any, sesion: SesionDashboard, cambios: Sequence[
         raise ErrorStaffInexistente
     if any(p["is_active"] is not True for p in personas.values()):
         raise ErrorStaffInactivo
+    if any(p["invitacion_pendiente"] for p in personas.values()):
+        raise ErrorInvitacionPendiente
     actuales = {f["tenant_user_id"]: f for f in await conn.fetch(SQL_ACTUALES, sesion.tenant_id, ids)}
 
     insertar: list[CambioAvisos] = []

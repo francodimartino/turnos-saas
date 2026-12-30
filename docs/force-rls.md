@@ -59,6 +59,8 @@ Capacidades:
 | `buscar_cuenta_por_email` | resolucion | Resuelve la cuenta de Auth de un email, sin contexto de negocio. |
 | `aceptar_pertenencia` | resolucion | Resuelve el negocio de una pertenencia pendiente de la cuenta del actor; la escritura va con el contexto de ese negocio. |
 | `registrar_pedido_codigo_global` | resolucion | Tope global por email: tabla sin negocio. |
+| `cuenta_tiene_calendar_conectado` | resolucion | Dice si la cuenta del actor tiene un Calendar conectado en alguno de sus negocios, en cualquier estado; solo un booleano. |
+| `descartar_solicitudes_cambio_email` | resolucion | Borra las solicitudes de cambio de email pendientes de la cuenta del actor; cada borrado va con el contexto de su negocio. |
 | `store_tenant_integration` | plataforma | Plataforma carga la integración de un negocio puntual sin contexto. |
 | `cambiar_slug_tenant` | plataforma | Plataforma cambia el slug de un negocio puntual sin contexto. |
 | `discard_calendar_scrub` | plataforma | Plataforma descarta una limpieza de Calendar de un negocio puntual. |

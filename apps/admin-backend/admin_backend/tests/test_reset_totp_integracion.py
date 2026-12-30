@@ -251,6 +251,7 @@ async def test_resetea_el_owner_de_a_y_audita_con_actor_negocio_usuario_y_motivo
         "usuario_id": str(a["owner"]),
         "factores_eliminados": 2,
         "sesiones_cerradas": 0,
+        "otros_negocios": 0,
     }
     assert auth.factores[a["cuenta"]] == []
     assert auth.factores[b["cuenta"]] == b["factores"]  # el owner de B no se toca

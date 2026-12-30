@@ -111,7 +111,7 @@ async def test_alta_y_reenvio_devuelven_solo_tenant_id_y_estado(monkeypatch):
     async with http(app) as c:
         alta = await c.post("/tenants", json=cuerpo, headers=bearer())
         reenvio = await c.post(f"/tenants/{TENANT}/reenviar-invitacion", headers=bearer())
-    esperado = {"tenant_id": str(TENANT), "estado_invitacion": "enviada"}
+    esperado = {"tenant_id": str(TENANT), "estado_invitacion": "enviada", "cuenta_existente": False}
     assert alta.status_code == 201 and alta.json() == esperado
     assert reenvio.status_code == 200 and reenvio.json() == esperado
 

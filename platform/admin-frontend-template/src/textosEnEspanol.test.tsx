@@ -266,7 +266,6 @@ describe("textos en español", () => {
 
   it.each([
     [409, "slug_en_uso", "Ya existe un tenant con ese slug", "Ya hay un negocio con esa dirección web."],
-    [409, "owner_no_disponible", "No se pudo dar de alta al owner con ese email", "No se pudo dar de alta al dueño con ese email."],
     [422, "datos_invalidos", "owner_email no es un email válido", "Revisá el email del dueño: no es un email válido."],
     [422, "datos_invalidos", "owner_nombre tiene caracteres no permitidos",
       "Revisá el nombre del dueño: es obligatorio, de hasta 120 caracteres y sin caracteres especiales."],
@@ -334,7 +333,7 @@ describe("textos en español", () => {
     const mensajes = [
       ...["slug_invalido", "slug_reservado", "slug_en_uso", "slug_sin_cambio", "cambio_slug_concurrente", "purga_en_curso",
         "transicion_invalida", "tenant_no_encontrado", "otro"].map((c) => mensajeDeCambioSlug(de(c))),
-      ...["motivo_invalido", "owner_sin_cuenta", "owner_no_disponible", "usuario_no_es_owner", "tenant_no_encontrado",
+      ...["motivo_invalido", "owner_sin_cuenta", "usuario_no_es_owner", "tenant_no_encontrado",
         "auth_no_disponible", "sesiones_no_cerradas", "sesiones_no_cerradas_tras_borrar", "otro"].map((c) => mensajeDeResetTotp(de(c))),
     ];
     expect(mensajes.filter((m) => EN_INGLES.test(m))).toEqual([]);

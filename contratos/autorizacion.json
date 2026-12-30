@@ -385,6 +385,29 @@
             "name": "Otro nombre"
           }
         },
+        "GET /auth/negocios": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "Solo los negocios de la propia cuenta.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "POST /auth/negocios/{tenant_id}/entrar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "nota": "Valida en vivo que la cuenta pertenezca a ese negocio; uno ajeno es 403 igual que uno inexistente."
+        },
+        "POST /auth/invitaciones/{tenant_user_id}/aceptar": {
+          "acceso": [
+            "staff",
+            "owner",
+            "admin_aal2"
+          ],
+          "nota": "Cualquier cuenta con sesión, tenga o no un negocio; solo acepta la fila propia."
+        },
         "POST /auth/invitacion/aceptar": {
           "acceso": [
             "anonimo",

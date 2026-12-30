@@ -1,5 +1,7 @@
 -- Invariante del último owner activo de un tenant (§2.9).
 begin;
+-- Las personas que inserta este archivo ya aceptaron su invitación (se revierte con la transacción).
+alter table public.tenant_users alter column aceptada_at set default now();
 select plan(15);
 
 insert into public.tenants (id, name, slug) values

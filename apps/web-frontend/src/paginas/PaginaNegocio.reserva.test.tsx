@@ -115,6 +115,7 @@ describe("página del negocio: encabezado y datos", () => {
     const servicios = Array.from({ length: 30 }, (_, i) => ({
       id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
       nombre: `Servicio número ${i + 1} con un nombre bastante largo para probar el ajuste de línea`,
+      articulo: "un" as const,
       duracion_minutos: 15 + i,
       precio: 1000 * (i + 1),
       profesionales: [IDS.lucia],
@@ -587,7 +588,7 @@ describe("página del negocio: 'Cualquiera'", () => {
       nombre: `Profesional ${i + 1}`,
       servicios: [IDS.corte],
     }));
-    const servicio = { id: IDS.corte, nombre: "Corte de pelo", duracion_minutos: 30, precio: 8500, profesionales: profesionales.map((p) => p.id) };
+    const servicio = { id: IDS.corte, nombre: "Corte de pelo", articulo: "un" as const, duracion_minutos: 30, precio: 8500, profesionales: profesionales.map((p) => p.id) };
     let enVuelo = 0;
     let maximo = 0;
     let pedidos = 0;

@@ -177,6 +177,23 @@ describe("alta de tenant", () => {
     expect(screen.getByRole("button", { name: "Crear negocio" })).toBeEnabled();
   });
 
+  it("si el email ya tiene cuenta, la confirmación explica que se le sumó el negocio sin invitación nueva", async () => {
+    instalarBackend({
+      ...SESION,
+      "POST /tenants": [{ status: 201, cuerpo: { tenant_id: ID, estado_invitacion: "ok", cuenta_existente: true } }],
+    });
+    montarEn("/tenants/nuevo");
+    const usuario = userEvent.setup();
+    await usuario.type(await screen.findByLabelText("Nombre del negocio"), "Peluquería Ana");
+    await usuario.type(screen.getByLabelText(/^Dirección web/), "peluqueria-ana");
+    await usuario.type(screen.getByLabelText("Nombre del dueño"), "Ana Gómez");
+    await usuario.type(screen.getByLabelText(/^Email del dueño/), "ana@example.com");
+    await usuario.click(screen.getByRole("button", { name: "Crear negocio" }));
+    const estado = await screen.findByRole("status");
+    expect(estado).toHaveTextContent("ya tenía cuenta: se le sumó este negocio, sin invitación nueva");
+    expect(estado).not.toHaveTextContent("la invitación al dueño fue enviada");
+  });
+
   it("avisa si la invitación quedó pendiente", async () => {
     instalarBackend({
       ...SESION,
@@ -343,6 +360,23 @@ describe("ficha: invitación pendiente", () => {
     expect(await screen.findByText("Invitación enviada.")).toBeInTheDocument();
     expect(backend.llamadas.find((l) => l.clave === `POST /tenants/${ID}/reenviar-invitacion`)?.cuerpo).toBeUndefined();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Reenviar invitación" })).not.toBeInTheDocument());
+  });
+
+  it("si el email ya tiene cuenta, el reenvío lo explica en vez de decir que envió la invitación", async () => {
+    instalarBackend({
+      ...SESION,
+      [`GET /tenants/${ID}`]: [
+        { cuerpo: tenant({ invitacion_pendiente: true }) },
+        { cuerpo: tenant({ invitacion_pendiente: false }) },
+      ],
+      [`GET /tenants/${ID}/facturacion`]: [{ cuerpo: { tenant_id: ID, paid_until: null, billing_notes: null } }],
+      [`POST /tenants/${ID}/reenviar-invitacion`]: [{ cuerpo: { tenant_id: ID, estado_invitacion: "ok", cuenta_existente: true } }],
+    });
+    montarEn(`/tenants/${ID}`);
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole("button", { name: "Reenviar invitación" }));
+    expect(await screen.findByText(/ya tenía cuenta: se le sumó este negocio, sin invitación nueva/)).toBeInTheDocument();
+    expect(screen.queryByText("Invitación enviada.")).not.toBeInTheDocument();
   });
 
   it("permite corregir el email y muestra el 409 si ya no hay invitación pendiente", async () => {

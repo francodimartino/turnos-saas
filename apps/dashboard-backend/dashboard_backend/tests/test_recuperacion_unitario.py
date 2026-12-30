@@ -440,7 +440,7 @@ async def test_el_nombre_del_negocio_no_puede_ser_la_contrasena_aunque_el_token_
     assert not e.llamadas("PUT", "/user")
 
 
-async def test_con_varios_negocios_cambia_igual_y_no_audita_en_ninguno():
+async def test_con_varios_negocios_cambia_igual_y_queda_auditado_en_cada_uno():
     e = Escenario()
     e.pool.conn.negocios = [e.tenant_id, uuid.uuid4()]
     async with http(e.app) as c:
@@ -448,7 +448,7 @@ async def test_con_varios_negocios_cambia_igual_y_no_audita_en_ninguno():
 
     assert r.status_code == 200, r.text
     assert e.llamadas("PUT", "/user")
-    assert not e.pool.conn.auditoria
+    assert [fila[0] for fila in e.pool.conn.auditoria] == ["auth_password_recovered"] * 2
 
 
 # --- Con segundo factor ---
