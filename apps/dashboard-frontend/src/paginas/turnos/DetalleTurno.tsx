@@ -1,0 +1,85 @@
+import type { Turno } from "../../api/turnos";
+import { Sello } from "../../compartido/ui/Sello";
+import { Talon } from "../../compartido/ui/Talon";
+import { AccionesTurno, type Accion } from "./AccionesTurno";
+import type { AlCambiar } from "./cambios";
+import { cambioVencido, cuando, diaCorto, diaDe, diaYHora, horaDe } from "./fechas";
+import { nombreCompleto, pedidoVencido, pideCambio } from "./personas";
+
+interface Props {
+  turno: Turno;
+  ahora: number;
+  /** El día que se está mirando: si el turno es de otro, el talón dice cuál. */
+  diaVisible: string;
+  puedeGestionar: boolean;
+  alCambiar: AlCambiar;
+  alActuar?: () => void;
+  alHacer?: (accion: Accion) => void;
+}
+
+/** El talón de un turno: quién, qué, cuándo y lo que se puede hacer con él. */
+export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alActuar, alHacer }: Props) {
+  const cambio = pideCambio(turno);
+  const dia = diaDe(turno.start_at);
+  const conAcciones = puedeGestionar && (turno.status === "pending" || turno.status === "confirmed");
+
+  const pie = conAcciones && (
+    // La clave evita que una confirmación abierta de un turno se aplique a otro.
+    <AccionesTurno
+      key={turno.id}
+      turno={turno}
+      ahora={ahora}
+      variante="talon"
+      alCambiar={alCambiar}
+      {...(alActuar ? { alActuar } : {})}
+      {...(alHacer ? { alHacer } : {})}
+    />
+  );
+
+  return (
+    <Talon pie={pie} className="turno-talon">
+      {turno.status === "completed" && <Sello texto="HECHO" />}
+      {!cambio && (
+        <p className="turno-rango">
+          {dia !== diaVisible && `${diaCorto(dia)} · `}
+          {horaDe(turno.start_at)} a {horaDe(turno.end_at)} · con {turno.professional_name}
+        </p>
+      )}
+      <h2 className="turno-nombre">{nombreCompleto(turno)}</h2>
+      <p className="turno-servicio voz">
+        {cambio ? `${turno.service_name} con ${turno.professional_name}` : turno.service_name}
+      </p>
+      {cambio && (
+        <>
+          <dl className="turno-cambio">
+            <div>
+              <dt>Ahora</dt>
+              <dd>{diaYHora(turno.start_at)}</dd>
+            </div>
+            <div className="turno-cambio-pedido">
+              <dt>Pide</dt>
+              <dd>{diaYHora(turno.starts_at_propuesto ?? "")}</dd>
+            </div>
+          </dl>
+          <p className="turno-meta">
+            {cambioVencido(turno, ahora)
+              ? "El pedido venció. Sigue el horario original."
+              : turno.cambio_pendiente_expira_at && `El pedido vence ${cuando(turno.cambio_pendiente_expira_at, ahora)}.`}
+          </p>
+        </>
+      )}
+      {turno.status === "pending" && (
+        <p className="turno-aviso">
+          {pedidoVencido(turno, ahora)
+            ? "Este pedido ya venció."
+            : `Por aprobar${turno.pending_expires_at ? ` · vence ${cuando(turno.pending_expires_at, ahora)}` : ""}`}
+        </p>
+      )}
+      {!cambio && turno.status !== "pending" && (
+        <p className="turno-meta">
+          {turno.status === "confirmed" ? "Confirmado" : turno.status === "completed" ? "Completado" : "Cancelado"}
+        </p>
+      )}
+    </Talon>
+  );
+}

@@ -3,6 +3,7 @@ import { Link, Outlet } from "react-router-dom";
 import { useSesion } from "../auth/SesionContext";
 import { leerSettings } from "../api/catalogo";
 import type { Sesion } from "../api/auth";
+import { pedirSalida } from "../compartido/salidas";
 import { Logo } from "../compartido/ui/Logo";
 import { useCarga } from "../compartido/useCarga";
 import { CabeceraNegocio } from "./CabeceraNegocio";
@@ -34,7 +35,7 @@ export function Layout({ secciones = SECCIONES }: Props) {
       secciones={secciones}
       nombre={nombre}
       selector={selector}
-      alSalir={() => void salir()}
+      alSalir={() => pedirSalida(() => void salir())}
     />
   );
 }

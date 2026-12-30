@@ -16,7 +16,8 @@ que no tiene grants sobre tablas: solo ejecuta funciones `SECURITY DEFINER`.
    - la lista de espera y los avisos de hueco, 30 días después de la fecha pedida u ofrecida
      (`podar_lista_espera_vencida`);
    - los enlaces de turno y las confirmaciones de asistencia, 30 días después de la fecha del turno
-     (`podar_enlaces_turno_vencidos`).
+     (`podar_enlaces_turno_vencidos`);
+   - el registro de envíos manuales, 12 meses después de confirmado el envío (`podar_envios_manuales_vencidos`).
 
 ## Retención de los datos efímeros de la web
 

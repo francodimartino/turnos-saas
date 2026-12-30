@@ -414,7 +414,10 @@ async def verificar_aislamiento(
         for propio, ajeno in ((a, b), (b, a)):
             async with tenant_tx(m.pools[rol], propio.tenant_id) as conn:
                 for tabla in TABLAS_CON_TENANT:
-                    if not await m.db.fetchval("select has_table_privilege($1, $2, 'select')", rol, f"public.{tabla}"):
+                    # por columna: bot_service no lee la tabla entera de end_customers
+                    if not await m.db.fetchval(
+                        "select has_column_privilege($1, $2, 'tenant_id', 'select')", rol, f"public.{tabla}"
+                    ):
                         continue
                     visibles = await conn.fetchval(
                         f"select count(*) from public.{tabla} where tenant_id = $1", ajeno.tenant_id

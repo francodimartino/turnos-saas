@@ -285,3 +285,85 @@ describe("PaginaCuenta: errores del servidor", () => {
     await waitFor(() => expect(backend.cuantas(RUTA)).toBe(1));
   });
 });
+
+describe("modelo formulario", () => {
+  const pestanaPregunta = () => {
+    const evento = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(evento);
+    return evento.defaultPrevented;
+  };
+
+  it("el foco va al primer campo con error y lo escrito cuenta como cambio sin guardar", async () => {
+    comoOwner();
+    instalarBackend({});
+    const u = userEvent.setup();
+    montarPantalla(<PaginaCuenta />);
+    const actual = await screen.findByLabelText("Contraseña actual");
+    expect(pestanaPregunta()).toBe(false);
+    await u.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+    expect(actual).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Cambiar email" }));
+    expect(screen.getByLabelText("Email nuevo")).toHaveFocus();
+    await u.type(screen.getByLabelText("Email nuevo"), "a");
+    expect(pestanaPregunta()).toBe(true);
+  });
+});
+
+describe("estados de Mi cuenta", () => {
+  const nunca = () => new Promise<RespuestaFalsa>(() => undefined);
+
+  async function enviarEmail(u: ReturnType<typeof userEvent.setup>) {
+    await u.type(screen.getByLabelText("Email nuevo"), "nuevo@ejemplo.com");
+    await u.type(screen.getByLabelText("Contraseña actual (para cambiar el email)"), ACTUAL);
+    await u.click(screen.getByRole("button", { name: "Cambiar email" }));
+  }
+
+  it("vacío: los campos empiezan en blanco, sin errores ni avisos", () => {
+    instalarBackend({});
+    montarPantalla(<PaginaCuenta />);
+    for (const etiqueta of ["Contraseña actual", "Contraseña nueva", "Repetí la contraseña nueva", "Email nuevo", "Contraseña actual (para cambiar el email)"])
+      expect(screen.getByLabelText(etiqueta)).toHaveValue("");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("cargando: cada formulario dice que está en curso y no deja repetir", async () => {
+    instalarBackend({ [RUTA]: nunca, "POST /cuenta/email": nunca });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaCuenta />);
+    await llenar(u);
+    await enviar(u);
+    expect(screen.getByRole("button", { name: "Cambiando…" })).toBeDisabled();
+    await enviarEmail(u);
+    expect(screen.getByRole("button", { name: "Enviando…" })).toBeDisabled();
+  });
+
+  it("error: cada formulario lo anuncia y conserva lo que no es la contraseña actual", async () => {
+    instalarBackend({ [RUTA]: [{ status: 500 }], "POST /cuenta/email": [{ status: 500 }] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaCuenta />);
+    await llenar(u);
+    await enviar(u);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByLabelText("Contraseña nueva")).toHaveValue(NUEVA);
+    await enviarEmail(u);
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+    expect(screen.getByLabelText("Email nuevo")).toHaveValue("nuevo@ejemplo.com");
+    expect(screen.getByLabelText("Contraseña actual (para cambiar el email)")).toHaveValue("");
+  });
+});
+
+describe("foco después de enviar y vuelta", () => {
+  it("al cambiar la contraseña va al mensaje de éxito, y al fallar al del error", async () => {
+    instalarBackend({ [RUTA]: [{ status: 500 }, OK] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaCuenta />);
+    await llenar(u);
+    await enviar(u);
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    await u.type(screen.getByLabelText("Contraseña actual"), ACTUAL);
+    await enviar(u);
+    expect(await screen.findByRole("status")).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Volver a Hoy" })).toHaveAttribute("href", "/");
+  });
+});
