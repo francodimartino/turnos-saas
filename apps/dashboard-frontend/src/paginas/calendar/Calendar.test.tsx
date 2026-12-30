@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
@@ -245,5 +245,24 @@ describe("Google Calendar de un profesional", () => {
     await u.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByText("No está conectado.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Google Calendar" })).toHaveFocus();
+  });
+
+  it("si se sale de la ficha antes de que llegue la dirección, no lleva a Google", async () => {
+    let responder: (r: { cuerpo: { url: string } }) => void = () => {};
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /profesionales": [{ cuerpo: [ANA] }],
+      ...SERVICIOS,
+      "GET /profesionales/p-1/calendar": [ESTADO(false)],
+      "POST /profesionales/p-1/calendar/conexion": () => new Promise<{ cuerpo: { url: string } }>((ok) => (responder = ok)),
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await u.click(await screen.findByRole("button", { name: /^Ana/ }));
+    await u.click(await screen.findByRole("button", { name: "Conectar" }));
+    await u.click(screen.getByRole("button", { name: "Seguir" }));
+    await u.click(screen.getByRole("button", { name: "Volver a Profesionales" }));
+    await act(async () => responder({ cuerpo: { url: URL_GOOGLE } }));
+    expect(irAUrlExterna).not.toHaveBeenCalled();
   });
 });

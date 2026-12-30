@@ -226,7 +226,10 @@ describe("PaginaServicios", () => {
   it("un 403 al cargar no es un error: la parte es de quien administra", async () => {
     instalarBackend({ "GET /auth/sesion": [OWNER], "GET /servicios": [{ status: 403 }] });
     montarPantalla(<PaginaServicios />);
-    expect(await screen.findByText("Esta parte la maneja quien administra el negocio.")).toBeInTheDocument();
+    // Primero llegan la sesión (dueña: puede editar) y recién después el rechazo de la lista.
+    expect(await screen.findByRole("heading", { name: "Servicios" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Esta parte la maneja quien administra el negocio.")).toBeInTheDocument());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

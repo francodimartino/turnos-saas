@@ -134,10 +134,16 @@ section.lista {
 /* Una casilla por fila: toda la fila se toca. */
 .ui-casilla.lista-casilla {
   display: flex;
+  justify-content: flex-start;
   gap: var(--ui-e3);
   min-height: var(--ui-alto);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.lista-servicio {
+  display: grid;
+  gap: var(--ui-e2);
 }
 
 .lista-casilla input {
@@ -196,6 +202,14 @@ section.lista {
 .lista-opcion:has(input:disabled) {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.lista-boton-corto {
+  justify-self: start;
+}
+
+.ajustes [role="group"] > h2 {
+  margin-bottom: var(--ui-e3);
 }
 
 .lista-datos {

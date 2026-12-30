@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { desconectarCalendar, estadoCalendar, iniciarConexionCalendar } from "../../api/calendar";
 import type { Profesional } from "../../api/catalogo";
 import { ErrorApi } from "../../api/cliente";
@@ -8,6 +8,7 @@ import { ZONA_HORARIA } from "../../compartido/formato";
 import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
 import { esUrlHttps, irAUrlExterna } from "../../compartido/navegacion";
 import { pedirSalida } from "../../compartido/salidas";
+import { Boton } from "../../compartido/ui/Boton";
 import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
 import type { AvisoCalendar } from "./resultados";
@@ -39,6 +40,14 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
   const [confirmando, setConfirmando] = useState<"conectar" | "desconectar" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tarjeta, enfocar] = useFocoEnError<HTMLDivElement>();
+  // Si la ficha se cerró mientras se pedía la dirección, la respuesta ya no lleva a nadie a Google.
+  const abierta = useRef(true);
+  useEffect(() => {
+    abierta.current = true;
+    return () => {
+      abierta.current = false;
+    };
+  }, []);
 
   function abrir(cual: "conectar" | "desconectar") {
     setError(null);
@@ -56,6 +65,7 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
     setConectando(true);
     try {
       const { url } = await iniciarConexionCalendar(profesional.id);
+      if (!abierta.current) return;
       if (!esUrlHttps(url)) fallo("El servidor devolvió una dirección de conexión inválida. Avisá a soporte.");
       else irAUrlExterna(url);
     } catch (e) {
@@ -106,9 +116,9 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
           estado.conectado ? (
             <>
               <p>{estado.conectado_desde ? `Conectado desde el ${diaYMes(estado.conectado_desde)}.` : "Conectado."}</p>
-              <button type="button" className="ajustes-secundario" onClick={() => abrir("desconectar")}>
+              <Boton variante="contorno" className="lista-boton-corto" onClick={() => abrir("desconectar")}>
                 Desconectar
-              </button>
+              </Boton>
             </>
           ) : (
             <>
@@ -122,14 +132,13 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
                 <p>La conexión con Google Calendar todavía no está disponible para este local. Avisá a soporte para que la active.</p>
               )}
               {estado.puede_conectar && (
-                <button
-                  type="button"
-                  className="ajustes-secundario"
+                <Boton
+                  className="lista-boton-corto"
                   disabled={conectando || !estado.google_configurado}
                   onClick={() => abrir("conectar")}
                 >
                   {conectando ? "Confirmando…" : "Conectar"}
-                </button>
+                </Boton>
               )}
             </>
           )

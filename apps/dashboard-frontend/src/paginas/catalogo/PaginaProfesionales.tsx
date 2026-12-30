@@ -81,7 +81,7 @@ function TarjetaQueHace({ profesionalId, queHace, alCargar, alElegir, puedeEdita
             servicios.map((s) => {
               const modo = queHace?.elegido[s.id];
               return (
-                <div key={s.id} className="ajustes-pila">
+                <div key={s.id} className="lista-servicio">
                   <label className="ui-casilla lista-casilla">
                     <input
                       type="checkbox"
