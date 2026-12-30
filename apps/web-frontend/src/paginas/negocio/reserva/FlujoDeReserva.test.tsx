@@ -634,6 +634,33 @@ describe("reservar: errores del pedido de reserva", () => {
     expect(screen.getByRole("button", { name: "Dale, reservar" })).toBeDisabled();
   });
 
+  async function reservarDespuesDelCodigo(respuesta: RespuestaFalsa) {
+    backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [SESION_INICIADA], [RESERVAS]: [respuesta] });
+    await llegarAlFormulario();
+    await escribirDatos();
+    await enviarDatos();
+    await escribirCodigo("123456");
+  }
+
+  it("409 después del código: el foco queda en la hoja, Escape la cierra y el foco va al título", async () => {
+    await reservarDespuesDelCodigo(errorDePrueba(409, "horario_ocupado"));
+    const hoja = await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." });
+    await screen.findByRole("heading", { name: "¿Lo confirmamos?" });
+    expect(hoja).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(hoja).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "¿Lo confirmamos?" })).toHaveFocus();
+  });
+
+  it.each([
+    ["nombre_invalido", "Nombre"],
+    ["telefono_invalido", /WhatsApp|Teléfono/],
+  ])("422 %s después del código: el foco queda en el campo con error", async (codigo, campo) => {
+    await reservarDespuesDelCodigo(errorDePrueba(422, codigo));
+    await screen.findByRole("heading", { name: "¿A nombre de quién?" });
+    await waitFor(() => expect(screen.getByLabelText(campo)).toHaveFocus());
+  });
+
   it("'Ver todos los horarios' desde la hoja abre la lista completa en la frase", async () => {
     await hastaLaReserva({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ver todos los horarios" }));

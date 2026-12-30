@@ -272,10 +272,21 @@ export function FlujoDeReserva(props: Props) {
     }
   }, [nivel, sobraElPaso, onVolver]);
 
-  // Cada pantalla lleva el foco a su título: el lector de pantalla anuncia dónde está.
+  // Cada pantalla nueva lleva el foco a su título: el lector de pantalla anuncia dónde está. Salvo que a la vez se abra
+  // la hoja (el foco es de la hoja) o se haya pedido enfocar un campo con error.
+  const previo = useRef<{ pantalla: string | null; enfocar: typeof enfocar }>({ pantalla: null, enfocar });
+  const hayHoja = ocupado !== null;
   useEffect(() => {
+    const antes = previo.current;
+    previo.current = { pantalla, enfocar };
+    if (antes.pantalla !== pantalla && antes.enfocar === enfocar && !hayHoja) titulo.current?.focus();
+  }, [pantalla, enfocar, hayHoja]);
+
+  // La hoja de horario ocupado no la abre un control: al cerrarla el foco va al título.
+  const cerrarHoja = () => {
+    setOcupado(null);
     titulo.current?.focus();
-  }, [pantalla]);
+  };
 
   const alPedirCodigo = async (token: string | null): Promise<ResultadoDeEnvio> => {
     const email = normalizarEmail(datos.email) ?? "";
@@ -444,10 +455,10 @@ export function FlujoDeReserva(props: Props) {
           pedido={ocupado.pedido}
           respuesta={ocupado.respuesta}
           zona={zona}
-          onCerrar={() => setOcupado(null)}
+          onCerrar={cerrarHoja}
           onVerTodos={props.onVerTodos}
           onElegir={(nuevo) => {
-            setOcupado(null);
+            cerrarHoja();
             props.onCambiarHorario(nuevo);
             void ejecutar((senal) => hacerReserva(senal, nuevo, nuevo.profesionales[0]));
           }}
