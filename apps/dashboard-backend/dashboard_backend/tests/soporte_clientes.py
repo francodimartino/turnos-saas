@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from platform_auth import VerificadorJWT
 from platform_calendar import EventoNoLimpiado
+from turnos_dominio.visitas import SQL_TURNOS_DE_CLIENTES
 from turnos_queries.consultas import SQL_LISTAR_CLIENTES
 
 from dashboard_backend import clientes as c
@@ -25,6 +26,7 @@ class ConnClientes(ConnFalsa):
         self.targets: list[dict] = []
         self.duplicado: uuid.UUID | None = None
         self.canales: list[dict] = []
+        self.turnos: list[dict] = []
         # Si es True, la próxima escritura con email choca con el índice único (carrera entre dos requests).
         self.choque_de_indice: uuid.UUID | None = None
         self.auditoria: list[tuple] = []
@@ -130,6 +132,8 @@ class ConnClientes(ConnFalsa):
                 for f in self.clientes.values()
                 if f["tenant_id"] == args[0] and f["id"] in args[1]
             ]
+        if sql == SQL_TURNOS_DE_CLIENTES:
+            return [t for t in self.turnos if t["tenant_id"] == args[0] and t["end_customer_id"] in args[1]]
         if sql == c.SQL_CANALES:
             return [
                 {"end_customer_id": k["end_customer_id"], "canal": k["canal"], "verificado": k["verificado"]}

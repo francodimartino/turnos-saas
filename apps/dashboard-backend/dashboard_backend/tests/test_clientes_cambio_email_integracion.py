@@ -218,7 +218,9 @@ async def test_cambiar_el_email_cierra_la_sesion_web_y_el_aviso_deja_de_ir_al_em
     r = await _patch(panel, escenario, ficha, {"email": f" {escenario['nuevo'].upper()} "})
 
     assert r.status_code == 200, r.text
-    assert set(r.json().keys()) == forma_antes
+    # La edición devuelve la ficha sin los datos de visitas, que solo trae `GET /clientes/{id}`.
+    de_visitas = {"visitas", "intervalo_dias", "ultima_visita", "proximo_turno", "para_recuperar"}
+    assert set(r.json().keys()) == forma_antes - de_visitas
     assert r.json()["email"] == escenario["nuevo"]
     assert r.json()["canales"] == []
     # La web: la sesión de antes ya no existe.
