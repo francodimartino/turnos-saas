@@ -26,25 +26,31 @@ def _lista(texto: str) -> list[str]:
     return re.findall(r"'(\w+)'", texto)
 
 
-def _funciones_posteriores() -> dict[str, str]:
-    """Funciones que una migración posterior a la de FORCE crea ya con su capacidad (`set application_name`)."""
-    resultado = {}
+def _con_las_posteriores(de_force: dict[str, str]) -> dict[str, str]:
+    """La lista de FORCE más las funciones que una migración posterior crea ya con su capacidad
+    (`set application_name`), menos las que una posterior borra (`drop function`) sin volver a crearlas."""
+    resultado = dict(de_force)
+    borradas: set[str] = set()
     for migracion in sorted(MIGRACIONES.glob("*.sql")):
         if migracion.name <= MIGRACION.name:
             continue
         sql = re.sub(
             r"\s+", " ", "\n".join(x for x in _texto(migracion).splitlines() if not x.lstrip().startswith("--"))
         )
-        for nombre, resto in re.findall(r"create (?:or replace )?function public\.(\w+)\((.*?)\$\$", sql, re.I):
-            capacidad = re.search(r"set application_name = 'cruza_negocios:(\w+)'", resto)
-            if capacidad:
+        patron = r"drop function (?:if exists )?public\.(\w+)|create (?:or replace )?function public\.(\w+)\((.*?)\$\$"
+        for borrada, nombre, resto in re.findall(patron, sql, re.I):
+            if borrada:
+                borradas.add(borrada)
+                continue
+            borradas.discard(nombre)
+            if capacidad := re.search(r"set application_name = 'cruza_negocios:(\w+)'", resto):
                 resultado[nombre] = capacidad.group(1)
-    return resultado
+    return {f: c for f, c in resultado.items() if f not in borradas}
 
 
 def _funciones_migracion() -> dict[str, str]:
     de_force = dict(re.findall(r"^\s+\('(\w+)', '(\w+)'\),?$", _texto(MIGRACION), re.M))
-    return {**de_force, **_funciones_posteriores()}
+    return _con_las_posteriores(de_force)
 
 
 def _funciones_pgtap() -> dict[str, str]:
