@@ -236,7 +236,7 @@ def test_el_diagrama_incluye_los_flujos_hacia_terceros_que_el_codigo_usa():
 def test_la_denuncia_publica_esta_en_las_amenazas_y_las_casillas_en_el_inventario():
     assert "## 8. Denuncia pública" in _leer("modelo-amenazas.md")
     inventario = _leer("inventario-activos.md")
-    assert "sin elegir" in inventario and "seguridad@" in inventario
+    assert "Cloudflare Email Routing" in inventario and "seguridad@" in inventario
 
 
 def test_claves_no_promete_rotar_la_clave_hmac_con_el_setup_ni_inventa_un_rol_de_lectura():

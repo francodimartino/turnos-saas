@@ -119,6 +119,20 @@ async def test_quien_ya_esta_en_este_negocio_es_409_sin_aviso(activa, aceptada):
     assert correo.enviados == []
 
 
+async def test_quien_fue_aceptado_sin_confirmar_su_cuenta_no_es_409_y_recibe_de_nuevo_la_invitacion():
+    """El owner del alta nace aceptado aunque no haya confirmado: Supabase le reenvía su invitación y nada cambia."""
+    correo, admin = CorreoSimulado(), AuthAdminSimulado()
+    app, conn = app_staff(cliente_admin=admin, cliente_email=correo)
+    conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
+    fila = uuid.uuid4()
+    conn.cuentas[EMAIL] = admin.auth_user_id
+    conn.pertenencias[admin.auth_user_id] = {"id": fila, "is_active": True, "aceptada": True}
+    r = await _invitar(app)
+    assert r.status_code == 200 and r.json() == {"tenant_user_id": str(fila), "creado": False}
+    assert admin.emails == [EMAIL]
+    assert correo.enviados == [] and conn.auditoria == []
+
+
 async def test_el_aviso_sale_despues_de_responder():
     """El tiempo de la respuesta no puede depender del envío."""
     orden: list[str] = []

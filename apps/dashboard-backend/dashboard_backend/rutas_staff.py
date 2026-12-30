@@ -32,7 +32,8 @@ un email sin cuenta (o con una que nunca confirmó) recibe la invitación de Sup
 uno con cuenta confirmada recibe, después de la respuesta, un email con el nombre de este negocio y el enlace para
 aceptar. La respuesta es la misma en los dos casos (201 `creado: true`) y tarda al menos
 `staff.DURACION_MINIMA_INVITACION_SEG`; nada de ella habla de otros negocios. Reinvitar a quien está pendiente es 200
-`creado: false`; quien ya está en este negocio (aceptado, o desactivado) es 409 `staff_ya_en_este_negocio`. Un rechazo
+`creado: false`, y también a quien aceptó sin haber confirmado su cuenta. Desactivado, o aceptado con la cuenta
+confirmada, es 409 `staff_ya_en_este_negocio`. Un rechazo
 definitivo de la API es 502 `invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`.
 
 Este módulo solo traduce HTTP: las reglas (incluidos el chequeo de owner y los topes de la
