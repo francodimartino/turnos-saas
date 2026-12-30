@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ErrorApi } from "../../api/cliente";
 import { crearCliente, modificarCliente, type Cliente } from "../../api/clientes";
+import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import type { CampoExtra } from "../../compartido/camposExtra";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
+import { pedirSalida } from "../../compartido/salidas";
+import { Hoja } from "../../compartido/ui/Hoja";
 import { fallaAlGuardar, MENSAJE_NO_SE_GUARDO } from "./estadosClientes";
-import { HojaCliente } from "./HojaCliente";
 import { useFocoEnElError } from "./useFocoEnElError";
 
 interface Props {
@@ -20,10 +22,25 @@ interface Props {
   alVerExistente: () => void;
 }
 
-function enlaceExistente(id: string, alVer: () => void) {
+/** El enlace a la ficha que ya existía. Seguirlo cierra el formulario, así que antes pregunta por lo escrito. */
+function EnlaceExistente({ id, alVer }: { id: string; alVer: () => void }) {
+  const navegar = useNavigate();
+  const destino = `/clientes?cliente=${encodeURIComponent(id)}`;
   return (
     <p role="status">
-      <Link to={`/clientes?cliente=${encodeURIComponent(id)}`} onClick={alVer} className="ui-enlace-suelto">
+      <Link
+        to={`/clientes?cliente=${encodeURIComponent(id)}`}
+        className="ui-enlace-suelto"
+        onClick={(e) => {
+          // Abrirlo en otra pestaña no saca de acá: el formulario queda como está.
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          pedirSalida(() => {
+            alVer();
+            void navegar(destino);
+          });
+        }}
+      >
         Ver el cliente existente
       </Link>
     </p>
@@ -53,6 +70,30 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
   const [enviando, setEnviando] = useState(false);
   const formulario = useFocoEnElError<HTMLFormElement>(errores);
 
+  // Solo lo que cambió respecto de lo guardado: es lo que se manda al editar.
+  function cambiosDe(cliente: Cliente, extra: Record<string, string>) {
+    const cambios: Parameters<typeof modificarCliente>[1] = {};
+    if (telefono.trim() !== (cliente.phone ?? "").trim()) cambios.phone = telefono.trim();
+    if (nombre.trim() !== (cliente.name ?? "").trim()) cambios.name = nombre.trim();
+    if (email.trim() !== (cliente.email ?? "").trim()) cambios.email = email.trim() === "" ? null : email.trim();
+    // Campo por campo: el orden de las claves o una que ya no está configurada no son un cambio.
+    if (camposExtra.some((c) => extraDe(c.key).trim() !== valorExtra(cliente, c.key).trim())) cambios.extra_data = extra;
+    return cambios;
+  }
+
+  function extraEscrito() {
+    const extra: Record<string, string> = {};
+    for (const c of camposExtra) {
+      const valor = extraDe(c.key).trim();
+      if (valor !== "") extra[c.key] = valor;
+    }
+    return extra;
+  }
+
+  const hayCambios = inicial
+    ? Object.keys(cambiosDe(inicial, extraEscrito())).length > 0
+    : [telefono, nombre, email, ...camposExtra.map((c) => extraDe(c.key))].some((v) => v.trim() !== "");
+
   async function enviar(e: FormEvent) {
     e.preventDefault();
     setDuplicado(null);
@@ -64,21 +105,12 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
       setErrores({ campos, general: null });
       return;
     }
-    const extra: Record<string, string> = {};
-    for (const c of camposExtra) {
-      const valor = extraDe(c.key).trim();
-      if (valor !== "") extra[c.key] = valor;
-    }
+    const extra = extraEscrito();
     setErrores(SIN_ERRORES);
     setEnviando(true);
     try {
       if (inicial) {
-        const cambios: Parameters<typeof modificarCliente>[1] = {};
-        if (telefono.trim() !== (inicial.phone ?? "")) cambios.phone = telefono.trim();
-        if (nombre.trim() !== (inicial.name ?? "")) cambios.name = nombre.trim();
-        if (email.trim() !== (inicial.email ?? "")) cambios.email = email.trim() === "" ? null : email.trim();
-        // Campo por campo: el orden de las claves o una que ya no está configurada no son un cambio.
-        if (camposExtra.some((c) => extraDe(c.key).trim() !== valorExtra(inicial, c.key).trim())) cambios.extra_data = extra;
+        const cambios = cambiosDe(inicial, extra);
         if (Object.keys(cambios).length > 0) {
           alGuardar(await modificarCliente(inicial.id, cambios));
           return;
@@ -125,52 +157,57 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
 
   const titulo = inicial ? "Editar cliente" : "Nuevo cliente";
   return (
-    <HojaCliente titulo={titulo} textoCerrar="Cancelar" alCerrar={alCancelar} bloqueada={enviando}>
-      <form
-        className="clientes-formulario"
-      ref={formulario}
-        aria-label={titulo}
-        onSubmit={(e) => void enviar(e)}
-        noValidate
-      >
-        <Campo
-          etiqueta="Teléfono"
-          ayuda="Con o sin +54: por ejemplo 11 5555-1234 o +5491155551234."
-          error={errores.campos["phone"]}
-        >
-          {(a) => (
-            <input {...a} type="tel" value={telefono} maxLength={64} onChange={(e) => setTelefono(e.target.value)} />
-          )}
-        </Campo>
-        {duplicado?.campo === "phone" && enlaceExistente(duplicado.id, alVerExistente)}
-        <Campo
-          etiqueta="Email"
-          ayuda="Opcional. Sirve para reconocer a la persona si reserva por la web."
-          error={errores.campos["email"]}
-        >
-          {(a) => <input {...a} type="email" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} />}
-        </Campo>
-        {duplicado?.campo === "email" && enlaceExistente(duplicado.id, alVerExistente)}
-        <Campo etiqueta="Nombre" error={errores.campos["name"]}>
-          {(a) => <input {...a} value={nombre} maxLength={200} onChange={(e) => setNombre(e.target.value)} />}
-        </Campo>
-        {camposExtra.map((c) => (
-          <Campo key={c.key} etiqueta={c.label}>
-            {(a) => (
-              <input
-                {...a}
-                value={extraDe(c.key)}
-                maxLength={500}
-                onChange={(e) => setExtras((x) => ({ ...x, [c.key]: e.target.value }))}
-              />
-            )}
-          </Campo>
-        ))}
-        {errores.general && <p role="alert">{errores.general}</p>}
-        <button type="submit" className="clientes-primario" disabled={enviando}>
-          {enviando ? "Guardando…" : "Guardar"}
-        </button>
-      </form>
-    </HojaCliente>
+    <>
+      <AvisoDeCambios hayCambios={hayCambios} />
+      <Hoja titulo={titulo} textoCerrar="Cancelar" alCerrar={() => pedirSalida(alCancelar)} bloqueada={enviando}>
+        <div className="clientes-en-hoja">
+          <form
+            className="clientes-formulario"
+            ref={formulario}
+            aria-label={titulo}
+            onSubmit={(e) => void enviar(e)}
+            noValidate
+          >
+            <Campo
+              etiqueta="Teléfono"
+              ayuda="Con o sin +54: por ejemplo 11 5555-1234 o +5491155551234."
+              error={errores.campos["phone"]}
+            >
+              {(a) => (
+                <input {...a} type="tel" value={telefono} maxLength={64} onChange={(e) => setTelefono(e.target.value)} />
+              )}
+            </Campo>
+            {duplicado?.campo === "phone" && <EnlaceExistente id={duplicado.id} alVer={alVerExistente} />}
+            <Campo
+              etiqueta="Email"
+              ayuda="Opcional. Sirve para reconocer a la persona si reserva por la web."
+              error={errores.campos["email"]}
+            >
+              {(a) => <input {...a} type="email" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} />}
+            </Campo>
+            {duplicado?.campo === "email" && <EnlaceExistente id={duplicado.id} alVer={alVerExistente} />}
+            <Campo etiqueta="Nombre" error={errores.campos["name"]}>
+              {(a) => <input {...a} value={nombre} maxLength={200} onChange={(e) => setNombre(e.target.value)} />}
+            </Campo>
+            {camposExtra.map((c) => (
+              <Campo key={c.key} etiqueta={c.label}>
+                {(a) => (
+                  <input
+                    {...a}
+                    value={extraDe(c.key)}
+                    maxLength={500}
+                    onChange={(e) => setExtras((x) => ({ ...x, [c.key]: e.target.value }))}
+                  />
+                )}
+              </Campo>
+            ))}
+            {errores.general && <p role="alert">{errores.general}</p>}
+            <button type="submit" className="clientes-primario" disabled={enviando}>
+              {enviando ? "Guardando…" : "Guardar"}
+            </button>
+          </form>
+        </div>
+      </Hoja>
+    </>
   );
 }

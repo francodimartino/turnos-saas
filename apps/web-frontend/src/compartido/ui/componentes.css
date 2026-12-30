@@ -495,6 +495,7 @@
 }
 
 .ui-hoja-titulo {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 1.375rem;
 }

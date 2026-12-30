@@ -1,4 +1,4 @@
-/* Clientes: lista, ficha, talones y hojas. Los colores y las medidas salen de `compartido/ui/tokens.css`. */
+/* Clientes: lista, ficha, talones y lo que va en las hojas. Los colores y las medidas salen de `compartido/ui/tokens.css`. */
 
 .clientes-titulo {
   display: flex;
@@ -209,53 +209,31 @@
   line-height: 1.2;
 }
 
-/* Talón: dos zonas, línea punteada y una muesca en cada extremo, del color del fondo. */
+/* Los talones son los compartidos: acá van sobre blanco, y las muescas toman el color del fondo de la ficha. */
 .clientes-talones {
   display: grid;
   gap: var(--ui-e3);
+  --ui-talon-detras: var(--ui-fondo);
 }
 
-.clientes-talon {
-  border-radius: var(--ui-radio-grande);
+.clientes-talones .ui-talon,
+.ui-talon.clientes-proximo {
   background: var(--ui-superficie);
 }
 
-.clientes-talon-terminado {
-  border: 1.5px solid var(--ui-linea-fuerte);
-  background: transparent;
-}
-
-.clientes-talon-cuerpo {
+.clientes-pack .ui-talon-cuerpo {
   display: grid;
   gap: var(--ui-e2);
-  padding: var(--ui-e4) var(--ui-e5);
 }
 
-.clientes-talon-pie {
-  position: relative;
-  padding: var(--ui-e3) var(--ui-e5);
-  border-top: 2px dashed var(--ui-tinta);
+.clientes-pack .ui-talon-pie {
   color: var(--ui-tinta-2);
   font-size: 0.875rem;
 }
 
-.clientes-talon-pie::before,
-.clientes-talon-pie::after {
-  content: "";
-  position: absolute;
-  top: -0.75rem;
-  width: 1.375rem;
-  height: 1.375rem;
-  border-radius: 50%;
-  background: var(--ui-fondo);
-}
-
-.clientes-talon-pie::before {
-  left: -0.6875rem;
-}
-
-.clientes-talon-pie::after {
-  right: -0.6875rem;
+.clientes-talones .clientes-pack-terminado {
+  border: 1.5px solid var(--ui-linea-fuerte);
+  background: transparent;
 }
 
 .clientes-puntos {
@@ -328,48 +306,11 @@
   background: var(--ui-linea);
 }
 
-/* Hojas: desde abajo en el celular, ventana centrada desde 768 px. */
-.clientes-velo {
-  position: fixed;
-  inset: 0;
-  z-index: 90; /* debajo del diálogo que pide confirmar la identidad */
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: var(--ui-velo);
-}
-
-.clientes-hoja {
-  box-sizing: border-box;
+/* Lo que va adentro de la hoja compartida. */
+.clientes-en-hoja {
   display: grid;
-  align-content: start;
   gap: var(--ui-e3);
-  width: 100%;
-  max-height: 88vh;
-  overflow-y: auto;
-  padding: var(--ui-e4) var(--ui-e4) calc(var(--ui-e4) + env(safe-area-inset-bottom));
-  border-top: 2px solid var(--ui-tinta);
-  border-radius: 1.5rem 1.5rem 0 0;
-  background: var(--ui-superficie);
-}
-
-.clientes-hoja h2 {
-  margin: 0;
-  font-size: 1.375rem;
-  overflow-wrap: anywhere;
-}
-
-@media (min-width: 768px) {
-  .clientes-velo {
-    align-items: center;
-  }
-
-  .clientes-hoja {
-    width: 30rem;
-    padding: var(--ui-e5);
-    border: 2px solid var(--ui-tinta);
-    border-radius: 1.5rem;
-  }
+  min-width: 0;
 }
 
 .clientes-formulario {
@@ -398,7 +339,7 @@
 }
 
 /* Errores: sobre durazno. */
-.clientes-hoja [role="alert"],
+.clientes-en-hoja [role="alert"],
 .clientes-advertencia {
   margin: 0;
   padding: var(--ui-e3);

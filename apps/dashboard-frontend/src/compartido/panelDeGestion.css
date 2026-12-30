@@ -1,5 +1,5 @@
 /*
- * Pantallas de gestión del panel (servicios, profesionales, equipo y disponibilidad). Colores,
+ * Pantallas de gestión del panel (servicios, profesionales y equipo). Colores,
  * radios y medidas salen de `ui/tokens.css`; los botones, campos y estados, de `ui/componentes.css`.
  */
 
@@ -33,7 +33,7 @@
   margin-top: var(--ui-e4);
 }
 
-.gestion-bloques > :is(.gestion-tabla, .gestion-columnas, .ui-estado) {
+.gestion-bloques > :is(.gestion-tabla, .ui-estado) {
   justify-self: stretch;
 }
 
@@ -155,34 +155,6 @@
   gap: var(--ui-e2);
 }
 
-/* Listas de filas (horarios y bloqueos). */
-.gestion-lista {
-  justify-self: stretch;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.gestion-lista li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-e2);
-  padding: var(--ui-e3) 0;
-  border-bottom: 1px solid var(--ui-linea);
-}
-
-.gestion-lista li:last-child {
-  border-bottom: 0;
-}
-
-.gestion-lista-texto {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
 /* Tarjetas de la pantalla y formularios. El selector doble le gana a `.marco section`. */
 .gestion .gestion-tarjeta {
   box-sizing: border-box;
@@ -261,20 +233,6 @@
   max-width: 34rem;
   margin: 0;
   padding: var(--ui-e5);
-}
-
-/* Horarios y bloqueos, uno debajo del otro: cada fila entra en una línea con sus acciones. */
-.gestion-columnas {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--ui-e4);
-  max-width: 52rem;
-}
-
-.gestion-selector {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 20rem;
 }
 
 @container (max-width: 46rem) {
