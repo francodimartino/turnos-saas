@@ -84,12 +84,12 @@ async def test_el_preflight_de_otro_origen_se_rechaza(origen):
     assert "access-control-allow-origin" not in r.headers
 
 
-async def test_el_preflight_del_origen_permitido_solo_admite_get_post_y_delete_con_credenciales():
+async def test_el_preflight_del_origen_permitido_solo_admite_get_post_patch_y_delete_con_credenciales():
     app, _ = app_de_prueba()
     cliente = http(app)
     ok = await cliente.options("/negocios/sol", headers={"Origin": ORIGEN, "Access-Control-Request-Method": "GET"})
     assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == ORIGEN
-    assert ok.headers["access-control-allow-methods"] == "GET, POST, DELETE"
+    assert ok.headers["access-control-allow-methods"] == "GET, POST, PATCH, DELETE"
     assert ok.headers["access-control-allow-credentials"] == "true"
     post = await cliente.options(
         "/negocios/sol/codigos",
@@ -100,7 +100,7 @@ async def test_el_preflight_del_origen_permitido_solo_admite_get_post_y_delete_c
         },
     )
     assert post.status_code == 200 and "Content-Type" in post.headers["access-control-allow-headers"]
-    for metodo in ("PUT", "PATCH"):
+    for metodo in ("PUT", "TRACE"):
         r = await cliente.options("/negocios/sol", headers={"Origin": ORIGEN, "Access-Control-Request-Method": metodo})
         assert r.status_code == 400
 

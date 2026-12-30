@@ -15,7 +15,8 @@ en la misma transacción que el cambio (si algo falla no queda nada: ni el cambi
 
 El horario nuevo, además, tiene que ser uno de los que `horarios_para_mover` ofrece (la agenda del profesional, la
 grilla, los bloqueos, profesional y servicio activos): si no, 409 `horario_ocupado` y no se escribe nada. Se comprueba
-después de la política del dominio, así que sus errores (plazo, cambio pendiente, pasado...) no quedan tapados.
+después de la política del dominio, así que sus errores (plazo, cambio pendiente, pasado...) no quedan tapados. Ese 409
+lleva hasta tres horarios cercanos libres del mismo profesional.
 
 Avisos: la cancelación avisa al cliente y al negocio; un movimiento directo, también. Un movimiento que queda esperando
 al negocio le avisa solo a él: a la persona le alcanza con la respuesta, que dice que el horario original sigue
@@ -58,6 +59,7 @@ from turnos_dominio import (
     horarios_para_mover as dominio_horarios_para_mover,
 )
 from turnos_dominio import limites as lim
+from turnos_dominio.mover import alternativas_para_mover
 from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
@@ -68,6 +70,7 @@ from turnos_negocio import (
 )
 
 from web_backend import consultas_acceso as sql_acceso
+from web_backend.alternativas import Ofrecidas, con_nombres
 from web_backend.esquemas_reservas import PATRON_UUID
 from web_backend.huecos import ErrorHuecos, anticipacion_del_negocio
 
@@ -120,6 +123,10 @@ class HorarioOcupado(ErrorCambio):
     estado = 409
     codigo = "horario_ocupado"
     mensaje = "Ese horario ya no está disponible. Elegí otro."
+
+    def __init__(self, alternativas: Ofrecidas = Ofrecidas()) -> None:  # noqa: B008 - inmutable
+        super().__init__("horario ocupado")
+        self.alternativas = alternativas  # horarios cercanos libres donde sí se puede mover
 
 
 class HorarioEnElPasado(ErrorCambio):
@@ -217,10 +224,11 @@ def parsear_id(texto: str) -> uuid.UUID:
     return uuid.UUID(texto)
 
 
-async def exigir_fecha_en_rango(conn: Any, tenant_id: uuid.UUID, inicio: datetime, ahora: datetime) -> None:
+async def exigir_fecha_en_rango(conn: Any, tenant_id: uuid.UUID, inicio: datetime, ahora: datetime) -> int:
     """Nadie mueve un turno a una fecha que el negocio no deja reservar (`FechaFueraDeRango`).
 
-    El límite es el del negocio, leído en el momento: un cambio del owner rige desde el siguiente pedido.
+    El límite es el del negocio, leído en el momento: un cambio del owner rige desde el siguiente pedido. Devuelve ese
+    límite, en días.
     """
     try:
         dias = await anticipacion_del_negocio(conn, tenant_id)
@@ -228,6 +236,7 @@ async def exigir_fecha_en_rango(conn: Any, tenant_id: uuid.UUID, inicio: datetim
         raise (NegocioInexistente() if error.estado == 404 else AnticipacionNoDisponible()) from None
     if lim.supera_anticipacion_maxima(inicio, ahora, dias):
         raise FechaFueraDeRango(dias)
+    return dias
 
 
 async def fijar_actor(conn: Any, ficha_id: uuid.UUID) -> None:
@@ -299,7 +308,7 @@ async def mover(
     ahora: datetime,
 ) -> TurnoMovidoPropio:
     """Mueve el turno de la ficha a `nuevo_inicio` (misma duración y profesional), directo o pidiendo aprobación."""
-    await exigir_fecha_en_rango(conn, tenant_id, nuevo_inicio, ahora)
+    dias = await exigir_fecha_en_rango(conn, tenant_id, nuevo_inicio, ahora)
     await fijar_actor(conn, ficha_id)
     try:
         movido = await mover_revalidando(
@@ -311,6 +320,18 @@ async def mover(
             canal=CANAL,
             ahora=ahora,
         )
+    except _HorarioOcupadoDelDominio:
+        # El dominio ya deshizo lo que había escrito: la transacción sigue sirviendo para leer.
+        encontradas = await alternativas_para_mover(
+            conn,
+            tenant_id=tenant_id,
+            end_customer_id=ficha_id,
+            booking_id=turno_id,
+            deseado=nuevo_inicio,
+            ultimo_dia=lim.ultimo_dia_reservable(ahora.astimezone(ZONA_HORARIA).date(), dias),
+            ahora=ahora,
+        )
+        raise HorarioOcupado(await con_nombres(conn, tenant_id, encontradas)) from None
     except (ErrorDeTurno, ReservaRechazada) as error:
         raise _traducir(error) from None
     if movido.resultado == RESULTADO_PENDIENTE:

@@ -14,6 +14,8 @@ RUTAS_CON_CUERPO = [
     "/negocios/sol/reservas",
     f"/negocios/sol/reservas/{ID_TURNO}/mover",
     "/negocios/sol/sesion/reautenticar",
+    "/negocios/sol/mis-datos/email/codigos",
+    "/negocios/sol/mis-datos/email",
 ]
 
 CUERPOS_INVALIDOS = [
