@@ -40,6 +40,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/negocios/{slug}/aviso-hueco": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ver Aviso Hueco */
+        post: operations["ver_aviso_hueco_negocios__slug__aviso_hueco_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/negocios/{slug}/aviso-hueco/confirmar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tomar Hueco */
+        post: operations["tomar_hueco_negocios__slug__aviso_hueco_confirmar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/negocios/{slug}/codigos": {
         parameters: {
             query?: never;
@@ -69,6 +103,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/negocios/{slug}/lista-espera": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ver Lista Espera */
+        get: operations["ver_lista_espera_negocios__slug__lista_espera_get"];
+        put?: never;
+        /** Anotarse */
+        post: operations["anotarse_negocios__slug__lista_espera_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/negocios/{slug}/lista-espera/{pedido_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Borrar Pedido */
+        delete: operations["borrar_pedido_negocios__slug__lista_espera__pedido_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -305,6 +374,11 @@ export interface components {
              */
             profesional_id: string;
         };
+        /** AvisoHuecoIn */
+        AvisoHuecoIn: {
+            /** Token */
+            token: string;
+        };
         /** CanalOut */
         CanalOut: {
             /** Canal */
@@ -461,6 +535,25 @@ export interface components {
         ErrorRedirigidoOut: {
             detail: components["schemas"]["DetalleRedirigidoOut"];
         };
+        /** HuecoOfrecidoOut */
+        HuecoOfrecidoOut: {
+            /**
+             * Fin
+             * Format: date-time
+             */
+            fin: string;
+            /**
+             * Inicio
+             * Format: date-time
+             */
+            inicio: string;
+            /** Negocio */
+            negocio: string;
+            /** Profesional */
+            profesional: string;
+            /** Servicio */
+            servicio: string;
+        };
         /** HuecoOut */
         HuecoOut: {
             /**
@@ -509,6 +602,8 @@ export interface components {
             canales: components["schemas"]["CanalOut"][];
             /** Email */
             email: string | null;
+            /** Lista Espera */
+            lista_espera: components["schemas"]["PedidoEsperaOut"][];
             /** Nombre */
             nombre: string | null;
             politica: components["schemas"]["PoliticaOut"] | null;
@@ -573,6 +668,82 @@ export interface components {
             slug: string;
             /** Zona Horaria */
             zona_horaria: string;
+        };
+        /** PedidoEsperaIn */
+        PedidoEsperaIn: {
+            /**
+             * Acepta Politica
+             * @default false
+             */
+            acepta_politica: boolean;
+            /** Dia */
+            dia: string;
+            /**
+             * Franja
+             * @enum {string}
+             */
+            franja: "manana" | "tarde" | "cualquiera";
+            /**
+             * Nombre
+             * @default null
+             */
+            nombre: string | null;
+            /**
+             * Profesional Id
+             * @default null
+             */
+            profesional_id: string | null;
+            /** Servicio Id */
+            servicio_id: string;
+            /**
+             * Telefono
+             * @default null
+             */
+            telefono: string | null;
+            /**
+             * Version Politica
+             * @default null
+             */
+            version_politica: string | null;
+        };
+        /** PedidoEsperaOut */
+        PedidoEsperaOut: {
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "activo" | "cumplido" | "cancelado";
+            /**
+             * Franja
+             * @enum {string}
+             */
+            franja: "manana" | "tarde" | "cualquiera";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Profesional */
+            profesional: string | null;
+            /** Profesional Id */
+            profesional_id: string | null;
+            /** Servicio */
+            servicio: string;
+            /**
+             * Servicio Id
+             * Format: uuid
+             */
+            servicio_id: string;
+        };
+        /** PedidosEsperaOut */
+        PedidosEsperaOut: {
+            /** Pedidos */
+            pedidos: components["schemas"]["PedidoEsperaOut"][];
         };
         /** PedirCambioEmailIn */
         PedirCambioEmailIn: {
@@ -733,6 +904,31 @@ export interface components {
             estado: string;
             /** Expira En Seg */
             expira_en_seg: number;
+        };
+        /** TomarHuecoIn */
+        TomarHuecoIn: {
+            /**
+             * Acepta Politica
+             * @default false
+             */
+            acepta_politica: boolean;
+            /**
+             * Nombre
+             * @default null
+             */
+            nombre: string | null;
+            /**
+             * Telefono
+             * @default null
+             */
+            telefono: string | null;
+            /** Token */
+            token: string;
+            /**
+             * Version Politica
+             * @default null
+             */
+            version_politica: string | null;
         };
         /** TurnoCanceladoOut */
         TurnoCanceladoOut: {
@@ -920,6 +1116,230 @@ export interface operations {
             };
         };
     };
+    ver_aviso_hueco_negocios__slug__aviso_hueco_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvisoHuecoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HuecoOfrecidoOut"];
+                };
+            };
+            /** @description El origen del pedido no es el de la web, o hace falta verificar un código reciente. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description La dirección del pedido supera el largo permitido. */
+            414: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Error interno, sin detalles. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos. */
+            503: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    tomar_hueco_negocios__slug__aviso_hueco_confirmar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TomarHuecoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReservaOut"];
+                };
+            };
+            /** @description No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve. */
+            401: {
+                headers: {
+                    /** @description Borra la cookie de sesión de este negocio. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El origen del pedido no es el de la web, o hace falta verificar un código reciente. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorHorarioOcupadoOut"];
+                };
+            };
+            /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description La dirección del pedido supera el largo permitido. */
+            414: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Error interno, sin detalles. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos. */
+            503: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     pedir_codigo_negocios__slug__codigos_post: {
         parameters: {
             query?: never;
@@ -1065,6 +1485,323 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorRedirigidoOut"];
+                };
+            };
+            /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description La dirección del pedido supera el largo permitido. */
+            414: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Error interno, sin detalles. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos. */
+            503: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    ver_lista_espera_negocios__slug__lista_espera_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedidosEsperaOut"];
+                };
+            };
+            /** @description No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve. */
+            401: {
+                headers: {
+                    /** @description Borra la cookie de sesión de este negocio. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description La dirección del pedido supera el largo permitido. */
+            414: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Error interno, sin detalles. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos. */
+            503: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    anotarse_negocios__slug__lista_espera_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PedidoEsperaIn"];
+            };
+        };
+        responses: {
+            /** @description Ese pedido ya estaba anotado: no se duplica. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedidoEsperaOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedidoEsperaOut"];
+                };
+            };
+            /** @description No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve. */
+            401: {
+                headers: {
+                    /** @description Borra la cookie de sesión de este negocio. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El origen del pedido no es el de la web, o hace falta verificar un código reciente. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description La dirección del pedido supera el largo permitido. */
+            414: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Error interno, sin detalles. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos. */
+            503: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    borrar_pedido_negocios__slug__lista_espera__pedido_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                pedido_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve. */
+            401: {
+                headers: {
+                    /** @description Borra la cookie de sesión de este negocio. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El origen del pedido no es el de la web, o hace falta verificar un código reciente. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */

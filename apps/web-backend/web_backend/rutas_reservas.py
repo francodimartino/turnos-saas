@@ -74,7 +74,8 @@ Configuracion = Annotated[Any, Depends(config_actual)]
 Reloj = Annotated[Any, Depends(reloj_actual)]
 
 
-def _http(error: reservas.ErrorReserva):
+def http_de_reserva(error: reservas.ErrorReserva):
+    """El error de dominio de una reserva (o de la lista de espera) como respuesta HTTP."""
     extra = datos_de_horario_ocupado(error.alternativas) if isinstance(error, reservas.HorarioOcupado) else {}
     http = error_http(error.estado, error.codigo, error.mensaje, **extra)
     if error.espera_seg is not None:
@@ -133,12 +134,12 @@ async def reservar(slug: Slug, request: Request, response: Response, pool: Pool,
         except reservas.FichaNoDisponible:
             raise sin_sesion(resuelto.tenant_id) from None
         except reservas.ErrorReserva as error:
-            raise _http(error) from None
+            raise http_de_reserva(error) from None
         except ERRORES_BASE_NO_DISPONIBLE as error:
             # La clave tiene una FK diferida al turno: si la transacción se cierra sin él, la base responde 23503 al
             # cerrar. Es un pedido que no se completó (no quedó nada), no una caída: la persona reintenta igual.
             if getattr(error, "sqlstate", None) == SQLSTATE_CLAVE_FORANEA:
-                raise _http(reservas.ReservaNoCompletada()) from None
+                raise http_de_reserva(reservas.ReservaNoCompletada()) from None
             raise
     if creada.repetida:
         response.headers[CABECERA_REPETIDA] = "true"

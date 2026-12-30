@@ -33,7 +33,7 @@ import re
 import unicodedata
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 from platform_audit import registrar
@@ -415,6 +415,44 @@ async def _exigir_tope_por_ip(conn: Any, tenant_id: uuid.UUID, ip_hash: str | No
         raise DemasiadasReservas(int(fila["espera_seg"]))
 
 
+def datos_de_la_persona(ficha: Any, pedido: PedidoDeReserva) -> tuple[bool, str | None, str | None]:
+    """Lo que hay que guardar en la ficha antes de atender un pedido (aceptación de la política, nombre y teléfono);
+    levanta si falta el consentimiento o algún dato. No escribe."""
+    guardar_politica = _exigir_consentimiento(ficha, pedido)
+    return (guardar_politica, *_datos_que_faltan(ficha, pedido))
+
+
+async def guardar_datos_de_la_persona(
+    conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, datos: tuple[bool, str | None, str | None]
+) -> None:
+    """Escribe lo que devolvió `datos_de_la_persona`, con su `audit_log`. El actor ya tiene que estar fijado."""
+    guardar_politica, nombre_nuevo, telefono_nuevo = datos
+    if nombre_nuevo is not None or telefono_nuevo is not None:
+        await conn.fetchrow(sql.SQL_COMPLETAR_FICHA, tenant_id, ficha_id, nombre_nuevo, telefono_nuevo)
+        campos = [c for c, v in (("nombre", nombre_nuevo), ("telefono", telefono_nuevo)) if v is not None]
+        await registrar(conn, AUDIT_FICHA_COMPLETADA, "end_customers", ficha_id, {"campos": campos})
+    if guardar_politica:
+        await conn.fetchrow(sql.SQL_ACEPTAR_POLITICA, tenant_id, ficha_id, VERSION_POLITICA)
+        await registrar(conn, AUDIT_POLITICA_ACEPTADA, "end_customers", ficha_id, {"version": VERSION_POLITICA})
+
+
+async def ultimo_dia_para_reservar(conn: Any, tenant_id: uuid.UUID, ahora: datetime) -> tuple[date, int]:
+    """El último día que el negocio deja reservar y sus días de anticipación máxima."""
+    limites = await _limites(conn, tenant_id)
+    dias = limites.anticipacion_maxima_dias
+    return lim.ultimo_dia_reservable(ahora.astimezone(ZONA_HORARIA).date(), dias), dias
+
+
+async def horario_ocupado(conn: Any, tenant_id: uuid.UUID, pedido: PedidoDeReserva, ahora: datetime) -> HorarioOcupado:
+    """El 409 con los horarios cercanos a `pedido`, para quien sabe de antemano que ese horario ya se tomó."""
+    return await _horario_ocupado(conn, tenant_id, pedido, await _limites(conn, tenant_id), ahora)
+
+
+async def datos_de_candidatos(conn: Any, tenant_id: uuid.UUID, pedido: PedidoDeReserva) -> dict[uuid.UUID, Any]:
+    """Quiénes pueden atender el servicio pedido (o la pareja elegida); `ServicioOProfesionalInexistente` si nadie."""
+    return await _datos_de_candidatos(conn, tenant_id, pedido)
+
+
 async def _horario_ocupado(
     conn: Any, tenant_id: uuid.UUID, pedido: PedidoDeReserva, limites: LimitesReserva, ahora: datetime
 ) -> HorarioOcupado:
@@ -623,8 +661,7 @@ async def reservar(
         )
         if ya_creada is not None:
             return ya_creada
-    guardar_politica = _exigir_consentimiento(ficha, pedido)
-    nombre_nuevo, telefono_nuevo = _datos_que_faltan(ficha, pedido)
+    de_la_persona = datos_de_la_persona(ficha, pedido)
 
     datos_de = await _datos_de_candidatos(conn, tenant_id, pedido)
     limites = await _limites(conn, tenant_id)
@@ -635,13 +672,7 @@ async def reservar(
 
     # Desde acá se escribe. Quien actúa en `audit_log` es la ficha.
     await conn.fetchval(sql_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
-    if nombre_nuevo is not None or telefono_nuevo is not None:
-        await conn.fetchrow(sql.SQL_COMPLETAR_FICHA, tenant_id, ficha_id, nombre_nuevo, telefono_nuevo)
-        campos = [c for c, v in (("nombre", nombre_nuevo), ("telefono", telefono_nuevo)) if v is not None]
-        await registrar(conn, AUDIT_FICHA_COMPLETADA, "end_customers", ficha_id, {"campos": campos})
-    if guardar_politica:
-        await conn.fetchrow(sql.SQL_ACEPTAR_POLITICA, tenant_id, ficha_id, VERSION_POLITICA)
-        await registrar(conn, AUDIT_POLITICA_ACEPTADA, "end_customers", ficha_id, {"version": VERSION_POLITICA})
+    await guardar_datos_de_la_persona(conn, tenant_id, ficha_id, de_la_persona)
 
     creado = None
     for profesional_id in quienes:
