@@ -3,7 +3,7 @@ import { ErrorApi } from "../../api/cliente";
 export type AccionAvisos = "guardar" | "volver_al_default";
 
 const PREFIJO: Record<AccionAvisos, string> = {
-  guardar: "No se guardaron los cambios de avisos.",
+  guardar: "No se guardó.",
   volver_al_default: "No se pudo volver a esa persona a la configuración por defecto.",
 };
 

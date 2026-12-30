@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -132,7 +134,7 @@ describe("guardar cambios", () => {
   it("sin cambios el botón de guardar está deshabilitado", async () => {
     base();
     montarPantalla(<PaginaAvisos />);
-    expect(await screen.findByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Guardar" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Descartar cambios" })).toBeDisabled();
   });
 
@@ -147,8 +149,8 @@ describe("guardar cambios", () => {
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Ana Pérez"));
     await u.click(screen.getByLabelText("Recibe avisos: Beto Gómez"));
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    expect(await screen.findByText("Cambios guardados.")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
     expect(cuerpoDelPut(backend)).toEqual({
       cambios: [
         { staff_id: ANA.id, recibe_avisos: false, canal_email: false },
@@ -159,7 +161,7 @@ describe("guardar cambios", () => {
     expect(screen.getByLabelText("Recibe avisos: Ana Pérez")).not.toBeChecked();
     expect(screen.getByLabelText("Recibe avisos: Beto Gómez")).toBeChecked();
     expect(screen.getByRole("button", { name: "Volver al default: Ana Pérez" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
   });
 
   it("regresión: activar a quien el backend devuelve con recibe_avisos y canal_email en false envía los dos en true", async () => {
@@ -174,8 +176,8 @@ describe("guardar cambios", () => {
     expect(screen.getByLabelText("Email: nueva@negocio.com")).not.toBeChecked();
     await u.click(recibe);
     expect(screen.getByLabelText("Email: nueva@negocio.com")).toBeChecked();
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    expect(await screen.findByText("Cambios guardados.")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
     expect(cuerpoDelPut(backend)).toEqual({ cambios: [{ staff_id: PENDIENTE.id, recibe_avisos: true, canal_email: true }] });
     expect(screen.getByLabelText("Recibe avisos: nueva@negocio.com")).toBeChecked();
     expect(screen.getByLabelText("Email: nueva@negocio.com")).toBeChecked();
@@ -196,8 +198,8 @@ describe("guardar cambios", () => {
     montarPantalla(<PaginaAvisos />);
     const etiqueta = control === "recibe" ? "Recibe avisos: Beto Gómez" : "Email: Beto Gómez";
     await u.click(await screen.findByLabelText(etiqueta));
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    expect(await screen.findByText("Cambios guardados.")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
     const enviado = cuerpoDelPut(backend) as { cambios: { staff_id: string; recibe_avisos: boolean; canal_email: boolean }[] };
     expect(enviado.cambios).toEqual([{ staff_id: BETO.id, recibe_avisos: recibeFinal, canal_email: emailFinal }]);
   });
@@ -217,9 +219,9 @@ describe("guardar cambios", () => {
     montarPantalla(<PaginaAvisos />);
     const casilla = await screen.findByLabelText("Recibe avisos: Ana Pérez");
     await u.click(casilla);
-    expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled();
     await u.click(casilla);
-    expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
     expect(backend.cuantas("PUT /local/avisos")).toBe(0);
   });
 
@@ -251,17 +253,17 @@ describe("guardar cambios", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Ana Pérez"));
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
     const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent(/^No se guardaron los cambios de avisos\./);
+    expect(alerta).toHaveTextContent(/^No se guardó\./);
     expect(alerta).toHaveTextContent(mensaje);
     expect(alerta).not.toHaveTextContent(TEXTO_DEL_BACKEND);
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(backend.cuantas("PUT /local/avisos")).toBe(1);
     // No se da por guardado: el cambio sigue pendiente y se puede reintentar.
-    expect(screen.queryByText("Cambios guardados.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Guardado")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Recibe avisos: Ana Pérez")).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled();
   });
 
   it("guardar: un 422 parametros_invalidos usa el mensaje propio", async () => {
@@ -274,7 +276,7 @@ describe("guardar cambios", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Ana Pérez"));
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(/El servidor no aceptó el pedido/);
     expect(alerta).not.toHaveTextContent(TEXTO_DEL_BACKEND);
@@ -289,7 +291,7 @@ describe("guardar cambios", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Ana Pérez"));
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo conectar con el servidor/);
   });
 
@@ -301,10 +303,10 @@ describe("guardar cambios", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Ana Pérez"));
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    expect(await screen.findByText("Cambios guardados.")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -314,13 +316,13 @@ describe("guardar cambios", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Ana Pérez"));
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    await u.click(screen.getByRole("button", { name: "Guardando…" }));
+    expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Descartar cambios" })).toBeDisabled();
     expect(screen.getByLabelText("Recibe avisos: Beto Gómez")).toBeDisabled();
     soltar();
-    expect(await screen.findByText("Cambios guardados.")).toBeInTheDocument();
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
     expect(backend.cuantas("PUT /local/avisos")).toBe(1);
     expect(screen.getByLabelText("Recibe avisos: Beto Gómez")).toBeEnabled();
   });
@@ -404,8 +406,8 @@ describe("permisos", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Ana Pérez"));
-    await u.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    expect(await screen.findByText("Cambios guardados.")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
     expect(backend.cuantas("PUT /local/avisos")).toBe(1);
   });
 
@@ -413,7 +415,7 @@ describe("permisos", () => {
     const backend = base({ "GET /auth/sesion": [OTROS_PERMISOS] });
     montarPantalla(<PaginaAvisos />);
     expect(await screen.findByText(/No tenés permiso para configurar los avisos del negocio/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Guardar cambios" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Recibe avisos/)).not.toBeInTheDocument();
     expect(backend.cuantas("GET /local/avisos")).toBe(0);
   });
@@ -425,5 +427,85 @@ describe("permisos", () => {
     expect(etiquetas(sesion([], true))).toContain("Avisos");
     expect(etiquetas(sesion(["manage_schedule", "view_bookings"]))).not.toContain("Avisos");
     expect(etiquetas(sesion([]))).not.toContain("Avisos");
+  });
+});
+
+describe("interruptores", () => {
+  const sinHojas = () => document.querySelectorAll("style[data-prueba]").forEach((e) => e.remove());
+  afterEach(sinHojas);
+
+  it("cada uno tiene nombre, explicación y Sí o No escrito, y se cambia con el teclado", async () => {
+    base();
+    const u = userEvent.setup();
+    montarPantalla(<PaginaAvisos />);
+    const recibe = await screen.findByRole("switch", { name: "Recibe avisos: Ana Pérez" });
+    expect(recibe).toHaveAccessibleDescription(/turno nuevo para aprobar/);
+    const fila = recibe.closest("label")!;
+    expect(fila).toHaveTextContent("Recibe avisos");
+    expect(fila).toHaveTextContent(/Sí$/);
+    recibe.focus();
+    await u.keyboard(" ");
+    expect(recibe).not.toBeChecked();
+    expect(recibe).toHaveFocus();
+    expect(fila).toHaveTextContent(/No$/);
+    expect(screen.getByRole("switch", { name: "WhatsApp: Ana Pérez" })).toBeDisabled();
+  });
+
+  it("la fila mide 64 px", async () => {
+    const hoja = document.head.appendChild(document.createElement("style"));
+    hoja.dataset["prueba"] = "";
+    hoja.textContent = readFileSync(join(import.meta.dirname, "avisos.css"), "utf8");
+    base();
+    montarPantalla(<PaginaAvisos />);
+    const fila = (await screen.findByRole("switch", { name: "Email: Ana Pérez" })).closest("label")!;
+    expect(getComputedStyle(fila).minHeight).toBe("4rem");
+  });
+});
+
+describe("estados de Avisos", () => {
+  it("cargando: lo anuncia y todavía no muestra interruptores", async () => {
+    base({ "GET /local/avisos": () => new Promise(() => undefined) });
+    montarPantalla(<PaginaAvisos />);
+    expect(await screen.findByText("Cargando…")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("vacío: sin nadie en el equipo lo dice y no deja guardar", async () => {
+    base({ "GET /local/avisos": () => avisos() });
+    montarPantalla(<PaginaAvisos />);
+    expect(await screen.findByText("Todavía no hay nadie en el equipo.")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+  });
+
+  it("error: lo anuncia y ofrece Reintentar", async () => {
+    base({ "GET /local/avisos": [{ status: 500 }] });
+    montarPantalla(<PaginaAvisos />);
+    expect(await screen.findByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+});
+
+describe("foco después de cada acción", () => {
+  it("al guardar va a Guardado y al fallar, al mensaje", async () => {
+    base({ "PUT /local/avisos": [{ status: 500 }, avisos(ANA, BETO, PENDIENTE)] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaAvisos />);
+    await u.click(await screen.findByLabelText("Recibe avisos: Beto Gómez"));
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Guardado")).toHaveFocus();
+  });
+
+  it("al Volver al default va al mensaje, y al Descartar cambios al primer interruptor", async () => {
+    base({ "PUT /local/avisos": () => avisos(ANA, { ...BETO, es_default: true }, PENDIENTE) });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaAvisos />);
+    await u.click(await screen.findByLabelText("Recibe avisos: Beto Gómez"));
+    await u.click(screen.getByRole("button", { name: "Descartar cambios" }));
+    expect(screen.getByLabelText("Recibe avisos: Ana Pérez")).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Volver al default: Beto Gómez" }));
+    expect(await screen.findByText("Beto Gómez volvió a la configuración por defecto.")).toHaveFocus();
   });
 });

@@ -33,7 +33,7 @@ describe("errorDeArchivoLogo", () => {
   it("acepta exactamente 1 MB y rechaza un byte más", () => {
     expect(TAMANO_MAXIMO_LOGO).toBe(1_048_576);
     expect(errorDeArchivoLogo(archivo("a.png", "image/png", 1_048_576))).toBeNull();
-    expect(errorDeArchivoLogo(archivo("a.png", "image/png", 1_048_577))).toMatch(/más de 1 MB/);
+    expect(errorDeArchivoLogo(archivo("a.png", "image/png", 1_048_577))).toMatch(/pesa demasiado.*1 MB/);
   });
 
   it("rechaza un archivo vacío", () => {
