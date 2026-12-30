@@ -160,6 +160,22 @@ def test_deploy_pide_borrar_calendar_oauth_state_secret_de_bot_y_purga():
     assert re.search(patron, checklist, re.S)
 
 
+# Al invitar a quien ya tiene cuenta no se le avisa que la tiene: se lo invita a sumarse al equipo del negocio.
+AVISO_DE_CUENTA_EXISTENTE = (
+    r"avis(a|o|ar)\b[^.;|]{0,40}\b(existe|tiene)\s+(ya\s+)?(una\s+|la\s+)?cuenta|aviso de (una )?cuenta (ya )?existente"
+)
+
+
+def test_ningun_documento_describe_un_aviso_de_cuenta_existente():
+    readmes = [
+        p.relative_to(RAIZ).as_posix() for p in (RAIZ / "apps").rglob("README.md") if "node_modules" not in p.parts
+    ]
+    for ruta in DOCUMENTOS + sorted(readmes):
+        texto = " ".join((RAIZ / ruta).read_text(encoding="utf-8").split())
+        hallazgo = re.search(AVISO_DE_CUENTA_EXISTENTE, texto, re.IGNORECASE)
+        assert not hallazgo, f"{ruta}: {hallazgo[0]}"
+
+
 def _arquitectura() -> str:
     return (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
 
