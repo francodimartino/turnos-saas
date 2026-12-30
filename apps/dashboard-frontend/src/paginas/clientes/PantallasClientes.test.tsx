@@ -464,7 +464,7 @@ describe("hojas", () => {
 
   it("el diálogo que confirma la identidad queda por encima: recibe el foco y su Escape no cierra la hoja", async () => {
     const { u } = montar({
-      "GET /auth/sesion": [sesionDe({ is_owner: true, aal: "aal2", factor_mfa_id: "f-1" })],
+      "GET /auth/sesion": [sesionDe({ is_owner: true, aal: "aal2", factor_mfa_id: "factor-1" })],
       "POST /clientes/c-1/anonimizar": [
         { status: 403, cuerpo: { detail: { codigo: "reautenticacion_requerida", mensaje: "x" } } },
       ],
