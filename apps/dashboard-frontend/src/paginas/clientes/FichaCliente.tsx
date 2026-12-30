@@ -1,0 +1,210 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  detalleCliente,
+  type ClienteFicha,
+  type ResultadoAnonimizar,
+  type ResultadoUnion,
+} from "../../api/clientes";
+import type { CampoExtra } from "../../compartido/camposExtra";
+import { formatearFechaHora } from "../../compartido/formato";
+import { useCarga } from "../../compartido/useCarga";
+import { AnonimizarCliente } from "./AnonimizarCliente";
+import { errorDeCarga, Esqueleto, FalloDeCarga } from "./estadosClientes";
+import { cadaCuanto, fechaCorta, turnoCorto } from "./fechas";
+import { FormularioCliente } from "./FormularioCliente";
+import { PacksCliente } from "./PacksCliente";
+import { formatearTelefono } from "./telefono";
+import { UnirCliente } from "./UnirCliente";
+
+export function nombreVisible(c: { sin_cliente_identificable: boolean; name: string | null }): string {
+  return c.sin_cliente_identificable ? "Cliente anonimizado" : (c.name ?? "Sin nombre");
+}
+
+function etiquetaCanal(canal: string): string {
+  if (canal === "telegram") return "Telegram";
+  if (canal === "email") return "Email";
+  if (canal === "whatsapp") return "WhatsApp";
+  return "Otro canal";
+}
+
+/** El nombre toma el foco al abrirse la ficha: en el celular la lista (y lo que se tocó) deja de verse. */
+function TituloFicha({ texto }: { texto: string }) {
+  const titulo = useRef<HTMLHeadingElement>(null);
+  useEffect(() => titulo.current?.focus(), []);
+  return (
+    <h2 ref={titulo} tabIndex={-1} data-foco-de-respaldo>
+      {texto}
+    </h2>
+  );
+}
+
+function Cifras({ cliente }: { cliente: ClienteFicha }) {
+  const { visitas, intervalo_dias: intervalo, ultima_visita: ultima } = cliente;
+  return (
+    <ul className="clientes-cifras" aria-label="Visitas">
+      <li>
+        <span className="clientes-cifra">{visitas}</span>
+        <span>{visitas === 1 ? "visita" : "visitas"}</span>
+      </li>
+      <li>
+        <span className="clientes-cifra">{intervalo === null ? "—" : cadaCuanto(intervalo)}</span>
+        <span>viene cada</span>
+        {intervalo === null && <span>Todavía no hay un ritmo</span>}
+      </li>
+      <li>
+        <span className="clientes-cifra">{ultima === null ? "—" : fechaCorta(ultima)}</span>
+        <span>última vez</span>
+      </li>
+    </ul>
+  );
+}
+
+interface Props {
+  id: string;
+  camposExtra: readonly CampoExtra[];
+  puedeEditar: boolean;
+  puedeAnonimizar: boolean;
+  puedeUnir: boolean;
+  /** Aviso de una unión que dejó esta ficha. */
+  unida: boolean;
+  alCambiar: () => void;
+  alAbrirHoja: () => void;
+  alUnir: (resultado: ResultadoUnion) => void;
+  alAnonimizar: (resultado: ResultadoAnonimizar) => void;
+  alCerrar: () => void;
+}
+
+export function FichaCliente({
+  id,
+  camposExtra,
+  puedeEditar,
+  puedeAnonimizar,
+  puedeUnir,
+  unida,
+  alCambiar,
+  alAbrirHoja,
+  alUnir,
+  alAnonimizar,
+  alCerrar,
+}: Props) {
+  const cargar = useCallback(
+    () =>
+      detalleCliente(id).catch((e: unknown) => {
+        throw errorDeCarga(e, "la ficha");
+      }),
+    [id],
+  );
+  const { carga, recargar } = useCarga(cargar);
+  const [editando, setEditando] = useState(false);
+  // Una unión mueve los packs a esta ficha: se vuelven a pedir.
+  const [versionPacks, setVersionPacks] = useState(0);
+
+  function datos(c: ClienteFicha) {
+    if (c.sin_cliente_identificable) {
+      return (
+        <>
+          <TituloFicha texto={nombreVisible(c)} />
+          <p>
+            Este cliente fue anonimizado
+            {c.deleted_at ? ` el ${formatearFechaHora(c.deleted_at)}` : ""}: no quedan datos que lo identifiquen.
+          </p>
+        </>
+      );
+    }
+    return (
+      <>
+        <TituloFicha texto={nombreVisible(c)} />
+        <p className="clientes-contacto">
+          <span>{c.phone ? formatearTelefono(c.phone) : "Sin teléfono"}</span>
+          <span aria-hidden="true"> · </span>
+          <span>{c.email ?? "Sin email"}</span>
+        </p>
+        {c.canales.length > 0 && (
+          <ul className="clientes-canales" aria-label="Canales del cliente">
+            {c.canales.map((k, i) => (
+              <li key={`${k.canal}-${i}`}>
+                {etiquetaCanal(k.canal)} ({k.verificado ? "verificado" : "sin verificar"})
+              </li>
+            ))}
+          </ul>
+        )}
+        {camposExtra.length > 0 && (
+          <dl className="clientes-extras">
+            {camposExtra.map((x) => (
+              <div key={x.key}>
+                <dt>{x.label}</dt>
+                <dd>{String(c.extra_data?.[x.key] ?? "-")}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {puedeEditar && (
+          <div className="clientes-acciones">
+            <button
+              type="button"
+              className="clientes-contorno"
+              onClick={() => {
+                alAbrirHoja();
+                setEditando(true);
+              }}
+            >
+              Editar
+            </button>
+          </div>
+        )}
+        <Cifras cliente={c} />
+        <PacksCliente key={versionPacks} clienteId={c.id} nombre={nombreVisible(c)} />
+        {c.proximo_turno && (
+          <section aria-label="Próximo turno">
+            <h3>Próximo turno</h3>
+            <p className="clientes-talon clientes-talon-cuerpo">
+              <strong>{turnoCorto(c.proximo_turno)}</strong>
+            </p>
+          </section>
+        )}
+        {(puedeUnir || puedeAnonimizar) && (
+          <div className="clientes-pie">
+            {puedeUnir && (
+              <UnirCliente
+                cliente={c}
+                alUnir={(r) => {
+                  if (r.cliente.id === id) {
+                    recargar();
+                    setVersionPacks((v) => v + 1);
+                  }
+                  alUnir(r);
+                }}
+              />
+            )}
+            {puedeAnonimizar && <AnonimizarCliente cliente={c} alAnonimizar={alAnonimizar} />}
+          </div>
+        )}
+        {editando && (
+          <FormularioCliente
+            inicial={c}
+            camposExtra={camposExtra}
+            alGuardar={() => {
+              setEditando(false);
+              recargar();
+              alCambiar();
+            }}
+            alCancelar={() => setEditando(false)}
+            alVerExistente={() => setEditando(false)}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="clientes-ficha" role="region" aria-label="Detalle del cliente">
+      <button type="button" className="clientes-volver" data-foco-de-respaldo onClick={alCerrar}>
+        ‹ Clientes
+      </button>
+      {unida && <p role="status">Las fichas se unieron. La otra ficha quedó anonimizada.</p>}
+      {carga.estado === "cargando" && <Esqueleto que="la ficha" />}
+      {carga.estado === "error" && <FalloDeCarga mensaje={carga.mensaje} reintentar={recargar} />}
+      {carga.estado === "lista" && datos(carga.datos)}
+    </div>
+  );
+}

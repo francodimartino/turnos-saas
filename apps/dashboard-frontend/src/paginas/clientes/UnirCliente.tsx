@@ -1,17 +1,20 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ErrorApi } from "../../api/cliente";
 import {
+  detalleCliente,
   LIMITE_CLIENTES,
   listarClientes,
+  listarPacksDe,
   unirClientes,
   type Cliente,
   type ClienteListado,
   type ResultadoUnion,
 } from "../../api/clientes";
+import { HojaCliente } from "./HojaCliente";
 import { formatearTelefono, textoDeBusqueda } from "./telefono";
 
 interface Props {
-  /** La ficha que queda. */
+  /** La ficha abierta: queda ella salvo que se elija la otra. */
   cliente: Cliente;
   alUnir: (resultado: ResultadoUnion) => void;
 }
@@ -45,6 +48,106 @@ function nombre(c: Pick<ClienteListado, "name">): string {
 
 function datosDeContacto(c: Pick<ClienteListado, "phone" | "email">): string {
   return [c.phone && formatearTelefono(c.phone), c.email].filter((x): x is string => x !== null && x !== "").join(" · ") || "sin teléfono ni email";
+}
+
+/** Visitas y packs de una ficha, para comparar. `null`: no se pudieron leer. */
+interface Resumen {
+  visitas: number | null;
+  packs: number | null;
+}
+
+async function resumenDe(id: string): Promise<Resumen> {
+  const [ficha, packs] = await Promise.allSettled([detalleCliente(id), listarPacksDe(id)]);
+  return {
+    visitas: ficha.status === "fulfilled" && typeof ficha.value.visitas === "number" ? ficha.value.visitas : null,
+    packs: packs.status === "fulfilled" && Array.isArray(packs.value) ? packs.value.length : null,
+  };
+}
+
+function textoDeResumen(r: Resumen | undefined): string {
+  if (!r) return "";
+  const partes: string[] = [];
+  if (r.visitas !== null) partes.push(`${r.visitas} ${r.visitas === 1 ? "visita" : "visitas"}`);
+  if (r.packs !== null) partes.push(`${r.packs} ${r.packs === 1 ? "pack" : "packs"}`);
+  return partes.join(" · ");
+}
+
+type Ficha = Pick<ClienteListado, "id" | "name" | "phone" | "email">;
+
+/** El segundo paso: elegir qué ficha queda, leer qué pasa con la otra y confirmar. */
+function ElegirCualQueda({
+  actual,
+  otra,
+  trabajando,
+  error,
+  alElegir,
+  alUnir,
+}: {
+  actual: Ficha;
+  otra: Ficha;
+  trabajando: boolean;
+  error: string | null;
+  alElegir: () => void;
+  alUnir: (queda: Ficha, seVa: Ficha) => void;
+}) {
+  const [quedaId, setQuedaId] = useState(actual.id);
+  const [resumenes, setResumenes] = useState<Record<string, Resumen> | null>(null);
+  useEffect(() => {
+    let vigente = true;
+    void Promise.all([resumenDe(actual.id), resumenDe(otra.id)]).then(([a, o]) => {
+      if (vigente) setResumenes({ [actual.id]: a, [otra.id]: o });
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [actual.id, otra.id]);
+
+  const queda = quedaId === actual.id ? actual : otra;
+  const seVa = quedaId === actual.id ? otra : actual;
+
+  return (
+    <div className="clientes-formulario" role="group" aria-label="Confirmar unión de fichas">
+      <fieldset className="clientes-opciones" disabled={trabajando}>
+        <legend className="ui-solo-lectores">Ficha que queda</legend>
+        {[actual, otra].map((f) => (
+          <label key={f.id} className="clientes-opcion opcion" data-elegida={f.id === quedaId}>
+            <input
+              type="radio"
+              name="ficha-que-queda"
+              checked={f.id === quedaId}
+              onChange={() => {
+                setQuedaId(f.id);
+                alElegir();
+              }}
+            />
+            <span>
+              <strong>{nombre(f)}</strong>
+              <span>{[datosDeContacto(f), textoDeResumen(resumenes?.[f.id])].filter(Boolean).join(" · ")}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {resumenes === null && <p role="status">Cargando las visitas y los packs…</p>}
+      {resumenes !== null && Object.values(resumenes).some((r) => r.visitas === null || r.packs === null) && (
+        <p role="status">No pudimos cargar todas las visitas y los packs.</p>
+      )}
+      <div className="clientes-advertencia">
+        <p>
+          Los turnos, packs, canales y avisos de «{nombre(seVa)}» ({datosDeContacto(seVa)}) pasan a «{nombre(queda)}» (
+          {datosDeContacto(queda)}) y la otra ficha queda anonimizada.
+        </p>
+        <p>
+          «{nombre(queda)}» conserva su nombre, teléfono, email y datos adicionales; solo completa los que le falten. Si
+          tenían un dato distinto, el de la otra ficha no se conserva.
+        </p>
+        <p>No se puede deshacer.</p>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <button type="button" className="clientes-primario" disabled={trabajando} onClick={() => alUnir(queda, seVa)}>
+        {trabajando ? "Uniendo…" : "Unir fichas"}
+      </button>
+    </div>
+  );
 }
 
 /** Unir dos fichas de la misma persona: busca la otra, explica qué ficha queda y pide confirmación expresa. */
@@ -81,11 +184,11 @@ export function UnirCliente({ cliente, alUnir }: Props) {
     setTrabajando(false);
   }
 
-  async function confirmar(absorbida: ClienteListado) {
+  async function confirmar(queda: Ficha, seVa: Ficha) {
     setTrabajando(true);
     setError(null);
     try {
-      const r = await unirClientes(cliente.id, absorbida.id);
+      const r = await unirClientes(queda.id, seVa.id);
       cerrar();
       alUnir(r);
     } catch (err) {
@@ -94,85 +197,80 @@ export function UnirCliente({ cliente, alUnir }: Props) {
     setTrabajando(false);
   }
 
-  if (!abierto) {
-    return (
-      <button type="button" onClick={() => setAbierto(true)}>
+  return (
+    <>
+      <button type="button" className="clientes-enlace" onClick={() => setAbierto(true)}>
         Unir con otra ficha
       </button>
-    );
-  }
-
-  if (elegido) {
-    return (
-      <div className="panel" role="group" aria-label="Confirmar unión de fichas">
-        <h3>Unir fichas</h3>
-        <p>
-          <strong>Esta acción es irreversible.</strong>
-        </p>
-        <ul>
-          <li>
-            Queda la ficha de <strong>{nombre(cliente)}</strong> ({datosDeContacto(cliente)}).
-          </li>
-          <li>
-            La ficha de <strong>{nombre(elegido)}</strong> ({datosDeContacto(elegido)}) se anonimiza: deja de poder
-            identificarse a esa persona.
-          </li>
-          <li>Sus turnos, packs, canales y avisos pasan a la ficha que queda.</li>
-          <li>
-            La ficha que queda conserva su nombre, teléfono y email; solo completa los que le falten. Si las dos fichas
-            tenían un dato distinto, el de la ficha anonimizada no se conserva.
-          </li>
-        </ul>
-        {error && <p role="alert">{error}</p>}
-        <div className="acciones">
-          <button type="button" disabled={trabajando} onClick={() => void confirmar(elegido)}>
-            Confirmar unión
-          </button>
-          <button type="button" disabled={trabajando} onClick={cerrar}>
-            Cancelar
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="panel" role="group" aria-label="Unir con otra ficha">
-      <h3>Unir con otra ficha</h3>
-      <p>Buscá la otra ficha de la misma persona. La ficha de {nombre(cliente)} es la que queda.</p>
-      <form className="filtros" role="search" onSubmit={(e) => void buscar(e)}>
-        <label>
-          Buscar la otra ficha por nombre o teléfono
-          <input value={escrito} maxLength={100} onChange={(e) => setEscrito(e.target.value)} />
-        </label>
-        <button type="submit" disabled={trabajando}>
-          Buscar ficha
-        </button>
-      </form>
-      {error && <p role="alert">{error}</p>}
-      {truncado && (
-        <p role="status">
-          Hay muchos resultados y solo se muestran los primeros: afiná la búsqueda para encontrar la ficha.
-        </p>
-      )}
-      {resultados !== null &&
-        (resultados.length === 0 ? (
-          <p>No se encontraron otras fichas con esa búsqueda.</p>
-        ) : (
-          <ul>
-            {resultados.map((c) => (
-              <li key={c.id}>
-                {nombre(c)} ({datosDeContacto(c)}){" "}
-                <button type="button" onClick={() => setElegido(c)}>
-                  Elegir a {nombre(c)}
+      {abierto && (
+        <HojaCliente
+          titulo={elegido ? "¿Cuál ficha queda?" : "¿Con cuál la unís?"}
+          alCerrar={cerrar}
+          // Con la unión en curso no se puede salir; una búsqueda sí se puede abandonar.
+          bloqueada={trabajando && elegido !== null}
+        >
+          {elegido ? (
+            <ElegirCualQueda
+              actual={cliente}
+              otra={elegido}
+              trabajando={trabajando}
+              error={error}
+              alElegir={() => setError(null)}
+              alUnir={(queda, seVa) => void confirmar(queda, seVa)}
+            />
+          ) : (
+            <>
+              <form className="clientes-formulario" role="search" onSubmit={(e) => void buscar(e)}>
+                <div className="campo">
+                  <label htmlFor="buscar-otra-ficha">Buscar la otra ficha por nombre o teléfono</label>
+                  <input
+                    id="buscar-otra-ficha"
+                    value={escrito}
+                    maxLength={100}
+                    onChange={(e) => setEscrito(e.target.value)}
+                  />
+                </div>
+                <button type="submit" className="clientes-primario" disabled={trabajando}>
+                  {trabajando ? "Buscando…" : "Buscar ficha"}
                 </button>
-              </li>
-            ))}
-          </ul>
-        ))}
-      <button type="button" onClick={cerrar}>
-        Cancelar
-      </button>
-    </div>
+              </form>
+              {error && <p role="alert">{error}</p>}
+              {truncado && (
+                <p role="status">
+                  Hay muchos resultados y solo se muestran los primeros: afiná la búsqueda para encontrar la ficha.
+                </p>
+              )}
+              {resultados !== null &&
+                (resultados.length === 0 ? (
+                  <p>No se encontraron otras fichas con esa búsqueda.</p>
+                ) : (
+                  <ul className="clientes-lista" aria-label="Otras fichas">
+                    {resultados.map((c) => (
+                      <li key={c.id}>
+                        <button
+                          type="button"
+                          className="clientes-fila"
+                          aria-label={`Elegir a ${nombre(c)}`}
+                          aria-describedby={`otra-ficha-${c.id}`}
+                          onClick={() => {
+                            setError(null);
+                            setElegido(c);
+                          }}
+                        >
+                          <span className="clientes-datos">
+                            <strong>{nombre(c)}</strong>
+                            <span id={`otra-ficha-${c.id}`}>{datosDeContacto(c)}</span>
+                          </span>
+                          <span aria-hidden="true">›</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ))}
+            </>
+          )}
+        </HojaCliente>
+      )}
+    </>
   );
 }

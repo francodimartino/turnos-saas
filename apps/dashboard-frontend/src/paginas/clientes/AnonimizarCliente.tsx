@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { anonimizarCliente, type Cliente, type ResultadoAnonimizar } from "../../api/clientes";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { useSesion } from "../../auth/SesionContext";
 import { erroresDeApi } from "../../compartido/errores";
+import { HojaCliente } from "./HojaCliente";
 
 /** Palabra que hay que escribir para confirmar: anonimizar no se puede deshacer. */
 export const PALABRA_CONFIRMACION = "ANONIMIZAR";
@@ -23,12 +24,14 @@ function avisoCalendario(r: ResultadoAnonimizar): string | null {
   return null;
 }
 
-/** Mensaje tras anonimizar; vive fuera del botón porque la ficha se recarga y el botón desaparece. */
+/** Mensaje tras anonimizar; vive en la lista, a la que se vuelve, y toma el foco porque la ficha ya no está. */
 export function AvisoAnonimizado({ resultado }: { resultado: ResultadoAnonimizar }) {
   const aviso = avisoCalendario(resultado);
+  const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => caja.current?.focus(), []);
   return (
-    <div>
-      <p role="status">El cliente fue anonimizado. Ya no se puede identificar a la persona.</p>
+    <div ref={caja} className="clientes-aviso" tabIndex={-1}>
+      <p role="status">Ficha anonimizada.</p>
       {aviso && <p role="alert">{aviso}</p>}
     </div>
   );
@@ -70,68 +73,61 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
     setAbierto(false);
   }
 
-  if (!abierto) {
-    return (
-      <button type="button" onClick={() => setAbierto(true)}>
-        Anonimizar a {cliente.name ?? "este cliente"}
-      </button>
-    );
-  }
-
   const coincide = texto.trim() === PALABRA_CONFIRMACION && (!pideContrasena || contrasena !== "");
   return (
-    <div className="panel" role="group" aria-label="Confirmar anonimización">
-      <h3>Anonimizar cliente (derecho al olvido)</h3>
-      <p>
-        <strong>Esta acción es irreversible.</strong> Se borran el nombre, el teléfono y los datos adicionales del
-        cliente, y ya no se podrá saber quién es.
-      </p>
-      <ul>
-        <li>Los turnos futuros que estén pendientes de aprobación se cancelan y liberan el horario.</li>
-        <li>
-          Los turnos ya confirmados y los pasados se conservan en el historial, pero se muestran sin cliente
-          identificable.
-        </li>
-        <li>Los eventos de sus turnos se quitan de Google Calendar.</li>
-      </ul>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (coincide) void confirmar();
-        }}
-      >
-        <div className="campo">
-          <label htmlFor="confirmacion-anonimizar">Para confirmar, escribí {PALABRA_CONFIRMACION}</label>
-          <input
-            id="confirmacion-anonimizar"
-            value={texto}
-            autoComplete="off"
-            onChange={(e) => setTexto(e.target.value)}
-          />
-        </div>
-        {pideContrasena && (
-          <div className="campo">
-            <label htmlFor="contrasena-anonimizar">Tu contraseña actual (para confirmar que sos vos)</label>
-            <input
-              id="contrasena-anonimizar"
-              type="password"
-              autoComplete="current-password"
-              maxLength={1024}
-              value={contrasena}
-              onChange={(e) => setContrasena(e.target.value)}
-            />
-          </div>
-        )}
-        {error && <p role="alert">{error}</p>}
-        <div className="acciones">
-          <button type="submit" disabled={!coincide || trabajando}>
-            Confirmar anonimización
-          </button>
-          <button type="button" onClick={cancelar}>
-            Cancelar
-          </button>
-        </div>
-      </form>
-    </div>
+    <>
+      <button type="button" className="clientes-enlace" onClick={() => setAbierto(true)}>
+        Anonimizar ficha
+      </button>
+      {abierto && (
+        <HojaCliente titulo={`¿Anonimizar a ${cliente.name ?? "este cliente"}?`} alCerrar={cancelar} bloqueada={trabajando}>
+          <p className="clientes-advertencia">Se borran sus datos para siempre. No se puede deshacer.</p>
+          <ul className="clientes-consecuencias">
+            <li>Se borran el nombre, el teléfono y los datos adicionales, y ya no se podrá saber quién es.</li>
+            <li>Los turnos futuros que estén pendientes de aprobación se cancelan y liberan el horario.</li>
+            <li>
+              Los turnos ya confirmados y los pasados se conservan en el historial, pero se muestran sin cliente
+              identificable.
+            </li>
+            <li>Los eventos de sus turnos se quitan de Google Calendar.</li>
+          </ul>
+          <form
+            className="clientes-formulario"
+            aria-label="Confirmar anonimización"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (coincide && !trabajando) void confirmar();
+            }}
+          >
+            <div className="campo">
+              <label htmlFor="confirmacion-anonimizar">Escribí {PALABRA_CONFIRMACION} para confirmar</label>
+              <input
+                id="confirmacion-anonimizar"
+                value={texto}
+                autoComplete="off"
+                onChange={(e) => setTexto(e.target.value)}
+              />
+            </div>
+            {pideContrasena && (
+              <div className="campo">
+                <label htmlFor="contrasena-anonimizar">Tu contraseña actual (para confirmar que sos vos)</label>
+                <input
+                  id="contrasena-anonimizar"
+                  type="password"
+                  autoComplete="current-password"
+                  maxLength={1024}
+                  value={contrasena}
+                  onChange={(e) => setContrasena(e.target.value)}
+                />
+              </div>
+            )}
+            {error && <p role="alert">{error}</p>}
+            <button type="submit" className="clientes-primario" disabled={!coincide || trabajando}>
+              {trabajando ? "Anonimizando…" : "Anonimizar ficha"}
+            </button>
+          </form>
+        </HojaCliente>
+      )}
+    </>
   );
 }

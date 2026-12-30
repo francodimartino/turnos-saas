@@ -5,6 +5,8 @@ import { crearCliente, modificarCliente, type Cliente } from "../../api/clientes
 import { Campo } from "../../compartido/Campo";
 import type { CampoExtra } from "../../compartido/camposExtra";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
+import { fallaAlGuardar, MENSAJE_NO_SE_GUARDO } from "./estadosClientes";
+import { HojaCliente } from "./HojaCliente";
 
 interface Props {
   /** `null`: alta manual. */
@@ -114,61 +116,59 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
       } else if (err instanceof ErrorApi && err.codigo === "nombre_invalido") {
         setErrores({ campos: { name: err.message }, general: null });
       } else {
-        setErrores(erroresDeApi(err));
+        setErrores(fallaAlGuardar(err) ? { campos: {}, general: MENSAJE_NO_SE_GUARDO } : erroresDeApi(err));
       }
       setEnviando(false);
     }
   }
 
+  const titulo = inicial ? "Editar cliente" : "Nuevo cliente";
   return (
-    <form
-      className="formulario"
-      aria-label={inicial ? "Editar cliente" : "Nuevo cliente"}
-      onSubmit={(e) => void enviar(e)}
-      noValidate
-    >
-      <Campo
-        etiqueta="Teléfono"
-        ayuda="Con o sin +54: por ejemplo 11 5555-1234 o +5491155551234."
-        error={errores.campos["phone"]}
+    <HojaCliente titulo={titulo} textoCerrar="Cancelar" alCerrar={alCancelar} bloqueada={enviando}>
+      <form
+        className="clientes-formulario"
+        aria-label={titulo}
+        onSubmit={(e) => void enviar(e)}
+        noValidate
       >
-        {(a) => (
-          <input {...a} type="tel" value={telefono} maxLength={64} onChange={(e) => setTelefono(e.target.value)} />
-        )}
-      </Campo>
-      {duplicado?.campo === "phone" && enlaceExistente(duplicado.id, alVerExistente)}
-      <Campo
-        etiqueta="Email"
-        ayuda="Opcional. Sirve para reconocer a la persona si reserva por la web."
-        error={errores.campos["email"]}
-      >
-        {(a) => <input {...a} type="email" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} />}
-      </Campo>
-      {duplicado?.campo === "email" && enlaceExistente(duplicado.id, alVerExistente)}
-      <Campo etiqueta="Nombre" error={errores.campos["name"]}>
-        {(a) => <input {...a} value={nombre} maxLength={200} onChange={(e) => setNombre(e.target.value)} />}
-      </Campo>
-      {camposExtra.map((c) => (
-        <Campo key={c.key} etiqueta={c.label}>
+        <Campo
+          etiqueta="Teléfono"
+          ayuda="Con o sin +54: por ejemplo 11 5555-1234 o +5491155551234."
+          error={errores.campos["phone"]}
+        >
           {(a) => (
-            <input
-              {...a}
-              value={extras[c.key] ?? ""}
-              maxLength={500}
-              onChange={(e) => setExtras((x) => ({ ...x, [c.key]: e.target.value }))}
-            />
+            <input {...a} type="tel" value={telefono} maxLength={64} onChange={(e) => setTelefono(e.target.value)} />
           )}
         </Campo>
-      ))}
-      {errores.general && <p role="alert">{errores.general}</p>}
-      <div className="acciones">
-        <button type="submit" disabled={enviando}>
-          Guardar
+        {duplicado?.campo === "phone" && enlaceExistente(duplicado.id, alVerExistente)}
+        <Campo
+          etiqueta="Email"
+          ayuda="Opcional. Sirve para reconocer a la persona si reserva por la web."
+          error={errores.campos["email"]}
+        >
+          {(a) => <input {...a} type="email" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} />}
+        </Campo>
+        {duplicado?.campo === "email" && enlaceExistente(duplicado.id, alVerExistente)}
+        <Campo etiqueta="Nombre" error={errores.campos["name"]}>
+          {(a) => <input {...a} value={nombre} maxLength={200} onChange={(e) => setNombre(e.target.value)} />}
+        </Campo>
+        {camposExtra.map((c) => (
+          <Campo key={c.key} etiqueta={c.label}>
+            {(a) => (
+              <input
+                {...a}
+                value={extras[c.key] ?? ""}
+                maxLength={500}
+                onChange={(e) => setExtras((x) => ({ ...x, [c.key]: e.target.value }))}
+              />
+            )}
+          </Campo>
+        ))}
+        {errores.general && <p role="alert">{errores.general}</p>}
+        <button type="submit" className="clientes-primario" disabled={enviando}>
+          {enviando ? "Guardando…" : "Guardar"}
         </button>
-        <button type="button" onClick={alCancelar}>
-          Cancelar
-        </button>
-      </div>
-    </form>
+      </form>
+    </HojaCliente>
   );
 }
