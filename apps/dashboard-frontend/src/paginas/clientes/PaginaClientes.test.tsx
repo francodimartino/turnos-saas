@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sesionDe } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion, montarPantalla } from "../../test/montar";
 import { instalarClientes as instalarBackend, OWNER, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 
@@ -76,11 +76,11 @@ describe("PaginaClientes", () => {
     const ficha = await screen.findByRole("region", { name: "Detalle del cliente" });
     expect(await within(ficha).findByText("+54 9 11 5555-1234")).toBeInTheDocument();
 
-    await u.click(within(ficha).getByRole("button", { name: "Editar" }));
+    await u.click(await within(ficha).findByRole("button", { name: "Editar" }));
     expect(screen.getByLabelText("Teléfono")).toHaveValue("+5491155551234");
     await u.click(screen.getByRole("button", { name: "Cancelar" }));
 
-    await u.click(within(ficha).getByRole("button", { name: "Unir con otra ficha" }));
+    await u.click(await within(ficha).findByRole("button", { name: "Unir con otra ficha" }));
     await u.type(screen.getByLabelText("Buscar la otra ficha por nombre o teléfono"), "+54 9 341 555-0102");
     await u.click(screen.getByRole("button", { name: "Buscar ficha" }));
     await u.click(await screen.findByRole("button", { name: "Elegir a Beto" }));
@@ -320,7 +320,7 @@ describe("PaginaClientes", () => {
       "GET /clientes/c-1": [{ cuerpo: { ...ANA, extra_data: {}, ...VISITAS_DE_FICHA } }],
     });
     const u = userEvent.setup();
-    montarPantalla(<PaginaClientes />);
+    montarConSesion(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
     await screen.findByRole("region", { name: "Detalle del cliente" });
     expect(screen.queryByRole("button", { name: "Nuevo cliente" })).not.toBeInTheDocument();

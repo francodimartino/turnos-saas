@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaDisponibilidad } from "./PaginaDisponibilidad";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -183,7 +183,7 @@ describe("PaginaDisponibilidad", () => {
 
   it("sin manage_schedule se ve la disponibilidad pero no se puede modificar", async () => {
     base({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["manage_staff"] })] });
-    montarPantalla(<PaginaDisponibilidad />);
+    montarConSesion(<PaginaDisponibilidad />);
     expect(await screen.findByText(/Lunes: 09:00 a 13:00/)).toBeInTheDocument();
     expect(await screen.findByText(/Navidad/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Agregar horario" })).not.toBeInTheDocument();

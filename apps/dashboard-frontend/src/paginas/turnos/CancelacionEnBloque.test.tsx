@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { seccionesVisibles } from "../../layout/permisos";
 import { SECCIONES } from "../../layout/secciones";
 import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion } from "../../test/montar";
 import { CancelacionEnBloque } from "./CancelacionEnBloque";
 import { mensajeDeCancelacion, validarEmail, validarMotivo } from "./reglasCancelacion";
 import { ErrorApi } from "../../api/cliente";
@@ -45,7 +45,7 @@ describe("camino feliz", () => {
       ],
     });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await buscar(u);
 
     expect(await screen.findByRole("status")).toHaveTextContent("ana@ejemplo.com tiene 2 turnos futuros");
@@ -55,7 +55,7 @@ describe("camino feliz", () => {
     await u.type(screen.getByLabelText("Motivo de la cancelación"), "  Cierre por duelo  ");
     await u.click(screen.getByRole("button", { name: "Cancelar 2 turnos" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Se cancelaron 2 turnos de ana@ejemplo.com.");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Se cancelaron 2 turnos de ana@ejemplo.com."));
     expect(backend.llamadas.at(-1)?.cuerpo).toEqual({
       email: "ana@ejemplo.com",
       confirmar: true,
@@ -68,7 +68,7 @@ describe("camino feliz", () => {
   it("el foco pasa al encabezado de cada vista", async () => {
     instalarBackend({ "GET /auth/sesion": [OWNER], [RUTA]: [salida({ cantidad: 1 })] });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await buscar(u);
     await screen.findByLabelText("Motivo de la cancelación");
     expect(screen.getByRole("heading", { name: "Cancelar turnos por email" })).toHaveFocus();
@@ -88,7 +88,7 @@ describe("camino feliz", () => {
       ],
     });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await buscar(u);
     await u.type(await screen.findByLabelText("Motivo de la cancelación"), "Motivo");
     await u.click(screen.getByRole("button", { name: "Cancelar 2 turnos" }));
@@ -100,7 +100,7 @@ describe("cero turnos", () => {
   it("un email sin turnos no ofrece cancelar", async () => {
     instalarBackend({ "GET /auth/sesion": [OWNER], [RUTA]: [salida({ cantidad: 0 })] });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await buscar(u);
     expect(await screen.findByRole("status")).toHaveTextContent("no tiene turnos futuros");
     expect(screen.queryByLabelText("Motivo de la cancelación")).toBeNull();
@@ -121,14 +121,14 @@ describe("cantidad distinta (409)", () => {
       ],
     });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await buscar(u);
     await u.type(await screen.findByLabelText("Motivo de la cancelación"), "Motivo");
     await u.click(screen.getByRole("button", { name: "Cancelar 2 turnos" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("La cantidad de turnos cambió");
     expect(screen.getByRole("alert")).not.toHaveTextContent("TEXTO-DEL-SERVIDOR");
-    expect(await screen.findByRole("status")).toHaveTextContent("tiene 3 turnos futuros");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("tiene 3 turnos futuros"));
     expect(screen.getByLabelText("Motivo de la cancelación")).toHaveValue("Motivo");
 
     await u.click(screen.getByRole("button", { name: "Cancelar 3 turnos" }));
@@ -149,7 +149,7 @@ describe("restantes", () => {
       ],
     });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await buscar(u);
     expect(await screen.findByRole("status")).toHaveTextContent("Se cancelarán los 50 más próximos");
     await u.type(screen.getByLabelText("Motivo de la cancelación"), "Motivo");
@@ -173,7 +173,7 @@ describe("errores", () => {
   ])("en la vista previa: %s", async (codigo, status, texto) => {
     instalarBackend({ "GET /auth/sesion": [OWNER], [RUTA]: [fallo(status, codigo)] });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await buscar(u);
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(texto);
@@ -190,7 +190,7 @@ describe("errores", () => {
   ])("al confirmar: %s", async (codigo, status, texto) => {
     instalarBackend({ "GET /auth/sesion": [OWNER], [RUTA]: [salida({ cantidad: 1 }), fallo(status, codigo)] });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await buscar(u);
     await u.type(await screen.findByLabelText("Motivo de la cancelación"), "Motivo");
     await u.click(screen.getByRole("button", { name: "Cancelar 1 turno" }));
@@ -203,7 +203,7 @@ describe("errores", () => {
   it("valida email y motivo antes de llamar al servidor y deja el foco en el campo", async () => {
     const backend = instalarBackend({ "GET /auth/sesion": [OWNER], [RUTA]: [salida({ cantidad: 1 })] });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await u.click(await screen.findByRole("button", { name: "Buscar turnos" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Ingresá el email");
     expect(screen.getByLabelText("Email del cliente")).toHaveFocus();
@@ -221,7 +221,7 @@ describe("errores", () => {
 describe("permiso", () => {
   it("sin approve_bookings muestra el aviso y no llama al servidor", async () => {
     const backend = instalarBackend({ "GET /auth/sesion": [SIN_PERMISO], [RUTA]: [salida({})] });
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     expect(await screen.findByRole("alert")).toHaveTextContent("No tenés permiso");
     expect(screen.queryByLabelText("Email del cliente")).toBeNull();
     expect(backend.cuantas(RUTA)).toBe(0);
@@ -229,7 +229,7 @@ describe("permiso", () => {
 
   it("con approve_bookings (no owner) la pantalla funciona", async () => {
     instalarBackend({ "GET /auth/sesion": [CON_PERMISO], [RUTA]: [salida({})] });
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     expect(await screen.findByLabelText("Email del cliente")).toBeInTheDocument();
   });
 
@@ -252,7 +252,7 @@ describe("doble envío", () => {
       [RUTA]: () => (++n === 1 ? (salida({ cantidad: 1 }) as RespuestaFalsa) : retenida),
     });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await buscar(u);
     await u.type(await screen.findByLabelText("Motivo de la cancelación"), "Motivo");
     const boton = screen.getByRole("button", { name: "Cancelar 1 turno" });
@@ -268,7 +268,7 @@ describe("doble envío", () => {
     const retenida = new Promise<RespuestaFalsa>((res) => (soltar = res));
     const backend = instalarBackend({ "GET /auth/sesion": [OWNER], [RUTA]: () => retenida });
     const u = userEvent.setup();
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await u.type(await screen.findByLabelText("Email del cliente"), "ana@ejemplo.com");
     await u.dblClick(screen.getByRole("button", { name: "Buscar turnos" }));
     expect(backend.cuantas(RUTA)).toBe(1);

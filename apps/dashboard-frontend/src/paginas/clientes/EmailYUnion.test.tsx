@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sesionDe } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion, montarPantalla } from "../../test/montar";
 import { instalarClientes as instalarBackend, OWNER, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 
@@ -258,7 +258,7 @@ describe("unir dos fichas", () => {
       "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos })],
     });
     const u = userEvent.setup();
-    montarPantalla(<PaginaClientes />);
+    montarConSesion(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
     await screen.findByRole("region", { name: "Detalle del cliente" });
     await screen.findByText("ana@ejemplo.com");

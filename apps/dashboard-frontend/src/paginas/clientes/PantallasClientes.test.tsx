@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion, montarPantalla } from "../../test/montar";
 import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 
@@ -70,7 +70,8 @@ const boton = (nombre: string) => screen.findByRole("button", { name: nombre });
 function montar(rutas: Parameters<typeof instalarClientes>[0] = {}, ruta = "/") {
   const backend = instalarClientes({ ...RUTAS, ...rutas });
   const u = userEvent.setup();
-  montarPantalla(<PaginaClientes />, ruta);
+  // Con una sesión propia se prueban permisos: la pantalla se monta cuando ya se sabe quién es.
+  (rutas["GET /auth/sesion"] ? montarConSesion : montarPantalla)(<PaginaClientes />, ruta);
   return { backend, u };
 }
 
@@ -90,7 +91,7 @@ describe("lista", () => {
   it("vacía: lo dice y ofrece un solo «Nuevo cliente»", async () => {
     montar({ "GET /clientes": [LISTA()] });
     expect(await screen.findByText("Todavía no hay clientes.")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Nuevo cliente" })).toHaveLength(1);
+    expect(await screen.findAllByRole("button", { name: "Nuevo cliente" })).toHaveLength(1);
   });
 
   it("vacía y sin permiso de edición no ofrece el alta", async () => {
@@ -106,7 +107,7 @@ describe("lista", () => {
     const { u } = montar({ "GET /clientes": (_c, url) => (url.includes("busqueda=") ? LISTA() : LISTA(ANA)) });
     await u.type(await screen.findByRole("searchbox", { name: "Buscar por nombre o teléfono" }), "Zoe");
     expect(await screen.findByText("No encontramos a «Zoe».")).toBeInTheDocument();
-    await u.click(screen.getByRole("button", { name: "Crear cliente" }));
+    await u.click(await screen.findByRole("button", { name: "Crear cliente" }));
     expect(screen.getByRole("dialog", { name: "Nuevo cliente" })).toBeInTheDocument();
   });
 
@@ -221,7 +222,7 @@ describe("packs en la ficha", () => {
       ],
     });
     const packs = within(await abrirFicha(u));
-    const talones = within(await packs.findByRole("region", { name: "Packs" })).getAllByRole("listitem");
+    const talones = await within(await packs.findByRole("region", { name: "Packs" })).findAllByRole("listitem");
     expect(talones[0]).toHaveTextContent("3 de 30 usadasCompra · vence el 30 jun 2030");
     expect(talones[1]).toHaveTextContent("Corte de pelo3 de 10 usadasAsignado por el local · sin vencimiento");
     expect(talones[2]).toHaveTextContent("Agotado");
@@ -392,7 +393,8 @@ describe("unir fichas", () => {
     await u.click(within(hoja).getByRole("radio", { name: /Beto/ }));
     expect(hoja).toHaveTextContent(/pasan a «Beto Gómez»/);
     await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
-    expect(await screen.findByRole("heading", { name: "Beto Gómez" })).toHaveFocus();
+    const titulo = await screen.findByRole("heading", { name: "Beto Gómez" });
+    await waitFor(() => expect(titulo).toHaveFocus());
     expect(screen.getByText(/Las fichas se unieron/)).toBeInTheDocument();
     expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-2/unir")?.cuerpo).toEqual({ absorber_id: "c-1" });
     expect(backend.cuantas("POST /clientes/c-1/unir")).toBe(0);

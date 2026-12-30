@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
 import { conAncho } from "../../test/medios";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaTurnos } from "./PaginaTurnos";
 
 beforeEach(() => window.localStorage.clear());
@@ -115,7 +115,7 @@ async function irA(dia: string) {
 /** Monta la pantalla parada en el día de prueba. */
 async function montar(dia = DIA) {
   const u = userEvent.setup();
-  montarPantalla(<PaginaTurnos />);
+  montarConSesion(<PaginaTurnos />);
   const a = await irA(dia);
   return { u, a };
 }
@@ -538,7 +538,7 @@ describe("lo que depende de qué día es hoy", () => {
     vi.setSystemTime(new Date(`${DIA_PASADO}T13:10:00+00:00`));
     backend({ "GET /turnos": turnosDe({ agenda: [turno({ id: "t-1" }, DIA_PASADO), turno({ id: "t-7" })] }), ...rutas });
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     return { u, a: await agenda() };
   }
 
@@ -589,7 +589,7 @@ describe("vista semanal", () => {
   it("arranca en la vista que quedó guardada", async () => {
     window.localStorage.setItem("agendemos.agenda.vista", "semana");
     backend();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     const a = await agenda();
     expect(within(a).getByRole("button", { name: "Semana" })).toHaveAttribute("aria-pressed", "true");
   });
@@ -650,7 +650,7 @@ describe("pedidos que esperan el OK", () => {
 
   it("con uno solo la franja habla en singular", async () => {
     backend({ "GET /turnos": turnosDe({ agenda: [], pendientes: [PENDIENTE] }) });
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     expect(await screen.findByText("1 pedido espera tu OK")).toBeInTheDocument();
   });
 
@@ -665,7 +665,7 @@ describe("pedidos que esperan el OK", () => {
       },
     });
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     expect(await screen.findByText("3 pedidos esperan tu OK")).toBeInTheDocument();
     const revisar = screen.getByRole("button", { name: "Revisar" });
     await u.click(revisar);
@@ -700,7 +700,7 @@ describe("pedidos que esperan el OK", () => {
       }),
     });
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     await u.click(await screen.findByRole("button", { name: "Revisar" }));
     const cambios = within(screen.getByRole("dialog")).getByRole("group", { name: "Cambios de horario" });
     expect(within(cambios).getAllByRole("listitem").map((f) => f.querySelector("p")?.textContent)).toEqual([
@@ -713,7 +713,7 @@ describe("pedidos que esperan el OK", () => {
   it("rechazar un turno nuevo pide confirmación y no ofrece motivo", async () => {
     const b = backend({ "POST /turnos/t-2/rechazar": () => ({ cuerpo: { ...PENDIENTE, status: "cancelled" } }) });
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     await u.click(await screen.findByRole("button", { name: "Revisar" }));
     const hoja = screen.getByRole("dialog");
     await u.click(within(hoja).getByRole("button", { name: "Rechazar" }));
@@ -729,7 +729,7 @@ describe("pedidos que esperan el OK", () => {
       "GET /turnos": turnosDe({ agenda: [], pendientes: [{ ...PENDIENTE, pending_expires_at: "2020-01-01T00:00:00+00:00" }] }),
     });
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     await u.click(await screen.findByRole("button", { name: "Revisar" }));
     const hoja = screen.getByRole("dialog");
     expect(within(hoja).getByText("Este pedido ya venció.")).toBeInTheDocument();
@@ -747,7 +747,7 @@ describe("pedidos que esperan el OK", () => {
       },
     });
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     await u.click(await screen.findByRole("button", { name: "Revisar" }));
     const hoja = screen.getByRole("dialog");
     await u.click(within(hoja).getByRole("button", { name: "Aprobar" }));
@@ -759,7 +759,7 @@ describe("pedidos que esperan el OK", () => {
 describe("alta de turnos y packs", () => {
   async function abrirAlta() {
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     await u.click((await screen.findAllByRole("button", { name: "Nuevo turno" }))[0] as HTMLElement);
     return { u, f: screen.getByRole("region", { name: "Crear turno" }) };
   }
@@ -861,7 +861,7 @@ describe("alta de turnos y packs", () => {
       "POST /packs": () => ({ status: 201, cuerpo: { id: "k-2" } }),
     });
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     const k = await screen.findByRole("region", { name: "Packs" });
     expect(await within(k).findByText("2 de 5 usadas")).toBeInTheDocument();
     expect(within(k).getByText("Sin vencimiento")).toBeInTheDocument();
@@ -880,7 +880,7 @@ describe("alta de turnos y packs", () => {
   it("valida la cantidad de sesiones del pack", async () => {
     const b = backend();
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     const k = await screen.findByRole("region", { name: "Packs" });
     await u.click(await within(k).findByRole("button", { name: "Asignar pack" }));
     expect(within(k).getByText(/Indicá cuántas sesiones/)).toBeInTheDocument();

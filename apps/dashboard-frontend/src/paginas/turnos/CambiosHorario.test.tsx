@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Turno } from "../../api/turnos";
 import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
 import { conAncho } from "../../test/medios";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion } from "../../test/montar";
 import { PaginaTurnos } from "./PaginaTurnos";
 
 beforeEach(() => window.localStorage.clear());
@@ -90,7 +90,7 @@ const listasDeCambios = (b: ReturnType<typeof backend>) =>
 
 async function montar(dia = DIA) {
   const u = userEvent.setup();
-  montarPantalla(<PaginaTurnos />);
+  montarConSesion(<PaginaTurnos />);
   const a = await screen.findByRole("region", { name: "Agenda" });
   fireEvent.change(within(a).getByLabelText("Fecha"), { target: { value: dia } });
   return { u, a };
@@ -179,7 +179,7 @@ describe("pedido de cambio de horario", () => {
   it("en la hoja de pedidos un cambio vencido se puede rechazar", async () => {
     const b = backend([VENCIDO], { "POST /turnos/t-10/cambio/rechazar": () => resultado("programado") });
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     await u.click(await screen.findByRole("button", { name: "Revisar" }));
     const hoja = screen.getByRole("dialog", { name: "Esperan tu OK" });
     expect(within(hoja).queryByRole("button", { name: "Aprobar cambio" })).toBeNull();
@@ -346,7 +346,7 @@ describe("pedido de cambio de horario", () => {
             : lista([VIGENTE]),
     });
     const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
+    montarConSesion(<PaginaTurnos />);
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron cargar los cambios.");
     falla = false;
     await u.click(screen.getByRole("button", { name: "Reintentar" }));
@@ -358,7 +358,7 @@ describe("pedido de cambio de horario", () => {
     it("un usuario no dueño con approve_bookings ve la franja y puede resolver", async () => {
       const b = backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": () => resultado("programado") }, SOLO_APROBAR);
       const u = userEvent.setup();
-      montarPantalla(<PaginaTurnos />);
+      montarConSesion(<PaginaTurnos />);
       await u.click(await screen.findByRole("button", { name: "Revisar" }));
       await u.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Aprobar cambio" }));
       await waitFor(() => expect(b.cuantas("POST /turnos/t-9/cambio/aprobar")).toBe(1));

@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaLocal } from "./PaginaLocal";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -170,7 +170,7 @@ describe("PaginaLocal", () => {
 
   it("sin manage_schedule el formulario es de solo lectura y no tiene botón de guardar", async () => {
     base({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["view_bookings"] })] });
-    montarPantalla(<PaginaLocal />);
+    montarConSesion(<PaginaLocal />);
     expect(await screen.findByLabelText("Dirección")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
   });
@@ -317,7 +317,7 @@ describe("PaginaLocal", () => {
 
     it("el staff que no es owner no ve ni edita el campo", async () => {
       base({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["manage_schedule"] })] });
-      montarPantalla(<PaginaLocal />);
+      montarConSesion(<PaginaLocal />);
       await screen.findByLabelText("Dirección");
       expect(screen.queryByLabelText(ETIQUETA)).not.toBeInTheDocument();
     });
@@ -348,7 +348,8 @@ describe("modelo formulario", () => {
     expect(pestanaPregunta()).toBe(true);
     await u.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Guardado");
-    expect(pestanaPregunta()).toBe(false);
+    // El aviso de salida se quita en un efecto, después de pintar "Guardado".
+    await waitFor(() => expect(pestanaPregunta()).toBe(false));
     await u.type(direccion, "0");
     expect(screen.queryByText("Guardado")).not.toBeInTheDocument();
   });
@@ -440,9 +441,11 @@ describe("números, datos adicionales y foco", () => {
     await u.type(campo, valor);
     await u.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByText("Guardado")).toHaveFocus();
-    const evento = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(evento);
-    expect(evento.defaultPrevented).toBe(false);
+    await waitFor(() => {
+      const evento = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(evento);
+      expect(evento.defaultPrevented).toBe(false);
+    });
   });
 
   it.each([

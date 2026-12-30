@@ -320,6 +320,8 @@ describe("cambiar de negocio desde el encabezado", () => {
     await elegir(usuario, SUR.nombre);
 
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+    // Sigue deshabilitado hasta que llega el factor: un clic antes se pierde.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Activar" })).toBeEnabled());
     await usuario.click(screen.getByRole("button", { name: "Activar" }));
 
     await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
