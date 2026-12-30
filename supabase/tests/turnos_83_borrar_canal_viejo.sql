@@ -56,13 +56,16 @@ select is(  -- 11
                               'phone', 'politica_aceptada_at', 'politica_version', 'telefono_confiable',
                               'tenant_id']) as c
      union all
+     select r, 'SELECT', 'notas' from unnest(array['dashboard_service', 'platform_admin_readonly']) as r
+     union all
      select 'bot_service', 'INSERT', c from unnest(array['phone', 'tenant_id']) as c
      union all
      select 'bot_service', 'UPDATE', c from unnest(array['name', 'phone']) as c
      union all
-     select 'dashboard_service', 'INSERT', c from unnest(array['email', 'extra_data', 'name', 'phone', 'tenant_id']) as c
+     select 'dashboard_service', 'INSERT', c
+       from unnest(array['email', 'extra_data', 'name', 'notas', 'phone', 'tenant_id']) as c
      union all
-     select 'dashboard_service', 'UPDATE', c from unnest(array['email', 'extra_data', 'name', 'phone']) as c
+     select 'dashboard_service', 'UPDATE', c from unnest(array['email', 'extra_data', 'name', 'notas', 'phone']) as c
   ) y),
   'grants exactos de bot_service, dashboard_service y platform_admin_readonly sobre end_customers');
 select is(  -- 12
