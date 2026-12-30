@@ -78,6 +78,12 @@ export function PaginaClientes() {
     (fila ?? buscador.current)?.focus();
   }, [seleccionado]);
 
+  // Tras un alta el foco va al buscador: el botón que abrió la hoja puede desaparecer al volver a pedir la lista.
+  const [altas, setAltas] = useState(0);
+  useEffect(() => {
+    if (altas > 0) buscador.current?.focus();
+  }, [altas]);
+
   function seleccionar(id: string | null) {
     setConsulta(id === null ? {} : { cliente: id }, { replace: true });
   }
@@ -228,6 +234,7 @@ export function PaginaClientes() {
           camposExtra={camposExtra}
           alGuardar={() => {
             setCreando(false);
+            setAltas((n) => n + 1);
             setVersion((v) => v + 1);
           }}
           alCancelar={() => setCreando(false)}

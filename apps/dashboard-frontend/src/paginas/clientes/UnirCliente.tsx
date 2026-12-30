@@ -10,6 +10,7 @@ import {
   type ClienteListado,
   type ResultadoUnion,
 } from "../../api/clientes";
+import { fallaAlGuardar, MENSAJE_NO_SE_GUARDO } from "./estadosClientes";
 import { HojaCliente } from "./HojaCliente";
 import { formatearTelefono, textoDeBusqueda } from "./telefono";
 
@@ -21,7 +22,7 @@ interface Props {
 
 /** Mensaje según el código del backend: nunca se muestra el texto que mande el servidor. */
 export function mensajeDeUnion(e: unknown): string {
-  if (!(e instanceof ErrorApi)) return "No se pudo unir las fichas. Probá de nuevo.";
+  if (fallaAlGuardar(e) || !(e instanceof ErrorApi)) return MENSAJE_NO_SE_GUARDO;
   switch (e.codigo) {
     case "union_misma_ficha":
       return "No se puede unir una ficha consigo misma: elegí otra.";

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { ErrorApi } from "../../api/cliente";
 import { anonimizarCliente, type Cliente, type ResultadoAnonimizar } from "../../api/clientes";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { useSesion } from "../../auth/SesionContext";
 import { erroresDeApi } from "../../compartido/errores";
+import { fallaAlGuardar, MENSAJE_NO_SE_GUARDO } from "./estadosClientes";
 import { HojaCliente } from "./HojaCliente";
+import { useFocoEnElError } from "./useFocoEnElError";
 
 /** Palabra que hay que escribir para confirmar: anonimizar no se puede deshacer. */
 export const PALABRA_CONFIRMACION = "ANONIMIZAR";
@@ -47,11 +50,14 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
   const pideContrasena = estado.estado === "activa" && !estado.sesion.isOwner && estado.sesion.aal !== "aal2";
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorDeContrasena, setErrorDeContrasena] = useState<{ texto: string } | null>(null);
+  const formulario = useFocoEnElError<HTMLFormElement>(errorDeContrasena);
   const reautenticar = useReautenticar();
 
   async function confirmar() {
     setTrabajando(true);
     setError(null);
+    setErrorDeContrasena(null);
     try {
       const r = await reautenticar(() => anonimizarCliente(cliente.id, pideContrasena ? contrasena : undefined));
       setContrasena("");
@@ -60,7 +66,11 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
       alAnonimizar(r);
     } catch (e) {
       // Cancelar el código no es un error: no se anonimizó nada y la confirmación sigue abierta.
-      if (!esAccionCancelada(e)) setError(erroresDeApi(e).general ?? "No se pudo anonimizar");
+      if (esAccionCancelada(e)) setError(null);
+      else if (e instanceof ErrorApi && e.codigo === "contrasena_actual_incorrecta") {
+        setErrorDeContrasena({ texto: "La contraseña actual no es correcta." });
+      } else if (fallaAlGuardar(e)) setError(MENSAJE_NO_SE_GUARDO);
+      else setError(erroresDeApi(e).general ?? "No se pudo anonimizar");
     }
     setTrabajando(false);
   }
@@ -70,6 +80,7 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
     setTexto("");
     setContrasena("");
     setError(null);
+    setErrorDeContrasena(null);
     setAbierto(false);
   }
 
@@ -93,6 +104,7 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
           </ul>
           <form
             className="clientes-formulario"
+            ref={formulario}
             aria-label="Confirmar anonimización"
             onSubmit={(e) => {
               e.preventDefault();
@@ -117,8 +129,15 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
                   autoComplete="current-password"
                   maxLength={1024}
                   value={contrasena}
+                  aria-invalid={errorDeContrasena !== null}
+                  aria-describedby={errorDeContrasena ? "error-contrasena-anonimizar" : undefined}
                   onChange={(e) => setContrasena(e.target.value)}
                 />
+                {errorDeContrasena && (
+                  <p id="error-contrasena-anonimizar" role="alert">
+                    {errorDeContrasena.texto}
+                  </p>
+                )}
               </div>
             )}
             {error && <p role="alert">{error}</p>}

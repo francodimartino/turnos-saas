@@ -146,6 +146,10 @@
 }
 
 /* El nombre recibe el foco al abrir la ficha: el contorno ciñe el texto y no parece un campo. */
+.clientes-confirmacion {
+  width: fit-content;
+}
+
 .clientes-ficha h2 {
   width: fit-content;
   margin: var(--ui-e2) 0 0;

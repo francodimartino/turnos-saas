@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
@@ -276,7 +276,7 @@ describe("packs en la ficha", () => {
     await u.click(enviar);
     expect(within(hoja).getByLabelText("Servicio")).toHaveAccessibleDescription("Elegí un servicio.");
     expect(within(hoja).getByLabelText("Cantidad de sesiones")).toHaveAccessibleDescription("Poné cuántas sesiones.");
-    expect(enviar).toHaveFocus();
+    expect(within(hoja).getByLabelText("Servicio")).toHaveFocus();
     expect(backend.cuantas("POST /packs")).toBe(0);
 
     await u.selectOptions(within(hoja).getByLabelText("Servicio"), "s-1");
@@ -483,25 +483,303 @@ describe("hojas", () => {
   });
 });
 
-describe("áreas táctiles", () => {
-  const css = readFileSync(join(import.meta.dirname, "clientes.css"), "utf8");
-  // Las comas de adentro de `:is()` no separan selectores.
-  const reglaDe = (selector: string) =>
-    [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
-      .filter(([, selectores = ""]) => selectores.split(/,(?![^(]*\))/).some((s) => s.trim().endsWith(selector)))
-      .map(([, , cuerpo]) => cuerpo)
-      .join("");
+describe("sin conexión o con el servidor caído al guardar", () => {
+  const CAIDAS: [string, () => Promise<RespuestaFalsa>][] = [
+    ["sin conexión", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["500", async () => FALLO],
+    ["503", async () => ({ status: 503 })],
+  ];
+
+  async function completarCliente(u: Usuario, abrir: string) {
+    if (abrir === "Editar") await abrirFicha(u);
+    await u.click(await boton(abrir));
+    const hoja = screen.getByRole("dialog");
+    for (const [campo, valor] of [["Teléfono", "1122223333"], ["Nombre", "Zoe"]] as const) {
+      await u.clear(within(hoja).getByLabelText(campo));
+      await u.type(within(hoja).getByLabelText(campo), valor);
+    }
+    await u.click(within(hoja).getByRole("button", { name: "Guardar" }));
+    return () => expect(within(hoja).getByLabelText("Nombre")).toHaveValue("Zoe");
+  }
+  async function completarPack(u: Usuario) {
+    await abrirFicha(u);
+    await u.click(await boton("Asignar pack"));
+    const hoja = screen.getByRole("dialog");
+    await u.selectOptions(within(hoja).getByLabelText("Servicio"), "s-1");
+    await u.type(within(hoja).getByLabelText("Cantidad de sesiones"), "5");
+    await u.click(within(hoja).getByRole("button", { name: "Asignar pack" }));
+    return () => expect(within(hoja).getByLabelText("Cantidad de sesiones")).toHaveValue(5);
+  }
+  async function completarUnion(u: Usuario) {
+    await abrirFicha(u);
+    await u.click(await boton("Unir con otra ficha"));
+    const hoja = screen.getByRole("dialog");
+    await u.click(within(hoja).getByRole("button", { name: "Buscar ficha" }));
+    await u.click(await within(hoja).findByRole("button", { name: "Elegir a Beto Gómez" }));
+    await u.click(within(hoja).getByRole("radio", { name: /Beto/ }));
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    return () => expect(within(hoja).getByRole("radio", { name: /Beto/ })).toBeChecked();
+  }
+  async function completarAnonimizacion(u: Usuario) {
+    await abrirFicha(u);
+    await u.click(await boton("Anonimizar ficha"));
+    const hoja = screen.getByRole("dialog");
+    await u.type(within(hoja).getByLabelText(/para confirmar/), "ANONIMIZAR");
+    await u.click(within(hoja).getByRole("button", { name: "Anonimizar ficha" }));
+    return () => expect(within(hoja).getByLabelText(/para confirmar/)).toHaveValue("ANONIMIZAR");
+  }
+
+  const GUARDADOS: [string, string, (u: Usuario) => Promise<() => void>][] = [
+    ["alta", "POST /clientes", (u) => completarCliente(u, "Nuevo cliente")],
+    ["edición", "PATCH /clientes/c-1", (u) => completarCliente(u, "Editar")],
+    ["pack", "POST /packs", completarPack],
+    ["unión", "POST /clientes/c-2/unir", completarUnion],
+    ["anonimización", "POST /clientes/c-1/anonimizar", completarAnonimizacion],
+  ];
+
+  describe.each(GUARDADOS)("%s", (_nombre, ruta, completar) => {
+    it.each(CAIDAS)("%s: dice que no se guardó y conserva lo escrito", async (_caida, responder) => {
+      const { u } = montar({ [ruta]: responder });
+      const sigueEscrito = await completar(u);
+      expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
+        "No se guardó. Probá de nuevo.",
+      );
+      sigueEscrito();
+      expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    });
+  });
+});
+
+describe("errores de campo: marcan el campo, lo asocian al mensaje y le dan el foco", () => {
+  async function abrirAlta(u: Usuario) {
+    await u.click(await boton("Nuevo cliente"));
+    return within(screen.getByRole("dialog"));
+  }
+  function marcado(campo: HTMLElement, mensaje: RegExp | string) {
+    expect(campo).toHaveAttribute("aria-invalid", "true");
+    expect(campo).toHaveAccessibleDescription(expect.stringMatching(mensaje));
+    expect(campo).toHaveFocus();
+  }
 
   it.each([
-    ".clientes-primario",
-    ".clientes-contorno",
-    ".clientes-enlace",
-    ".clientes-volver",
-    ".clientes-buscador",
-    ".clientes-fila",
-    ".clientes-opcion",
-    ".campo :is(input, select)",
-  ])("%s mide al menos 44 px de alto", (selector) => {
-    expect(reglaDe(selector)).toMatch(/min-height: (var\(--ui-alto(-boton)?\)|3rem|4rem)/);
+    ["Teléfono", "", "a@b.com", "Zoe", /Ingresá el teléfono/],
+    ["Email", "1122223333", "mal", "Zoe", /email válido/],
+    ["Nombre", "1122223333", "a@b.com", "", /Ingresá el nombre/],
+  ])("validación de %s", async (etiqueta, telefono, email, nombre, mensaje) => {
+    const { u } = montar();
+    const hoja = await abrirAlta(u);
+    for (const [campo, valor] of [["Teléfono", telefono], ["Email", email], ["Nombre", nombre]] as const) {
+      if (valor) await u.type(hoja.getByLabelText(campo), valor);
+    }
+    await u.click(hoja.getByRole("button", { name: "Guardar" }));
+    marcado(hoja.getByLabelText(etiqueta), mensaje);
+  });
+
+  it.each([
+    [409, "cliente_duplicado", "Teléfono", /Ya existe un cliente con ese teléfono/],
+    [409, "cliente_existente", "Email", /Ya existe un cliente con ese email/],
+    [422, "email_invalido", "Email", /email válido/],
+    [422, "telefono_invalido", "Teléfono", /respuesta/],
+    [422, "nombre_invalido", "Nombre", /respuesta/],
+  ])("respuesta %i %s", async (status, codigo, etiqueta, mensaje) => {
+    const { u } = montar({ "POST /clientes": [{ status, cuerpo: { detail: { codigo, mensaje: "respuesta" } } }] });
+    const hoja = await abrirAlta(u);
+    await u.type(hoja.getByLabelText("Teléfono"), "1122223333");
+    await u.type(hoja.getByLabelText("Nombre"), "Zoe");
+    await u.click(hoja.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => marcado(hoja.getByLabelText(etiqueta), mensaje));
+  });
+
+  it("el pack marca cada campo y enfoca el primero", async () => {
+    const { u } = montar();
+    await abrirFicha(u);
+    await u.click(await boton("Asignar pack"));
+    const hoja = within(screen.getByRole("dialog"));
+    await u.click(hoja.getByRole("button", { name: "Asignar pack" }));
+    marcado(hoja.getByLabelText("Servicio"), "Elegí un servicio.");
+    await u.selectOptions(hoja.getByLabelText("Servicio"), "s-1");
+    await u.click(hoja.getByRole("button", { name: "Asignar pack" }));
+    marcado(hoja.getByLabelText("Cantidad de sesiones"), "Poné cuántas sesiones.");
+  });
+
+  it("la contraseña incorrecta al anonimizar", async () => {
+    const { u } = montar({
+      "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["view_bookings", "delete_customers"] })],
+      "POST /clientes/c-1/anonimizar": [
+        { status: 400, cuerpo: { detail: { codigo: "contrasena_actual_incorrecta", mensaje: "x" } } },
+      ],
+    });
+    await abrirFicha(u);
+    await u.click(await boton("Anonimizar ficha"));
+    const hoja = within(screen.getByRole("dialog"));
+    await u.type(hoja.getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
+    await u.type(hoja.getByLabelText(/Tu contraseña actual/), "mala");
+    await u.click(hoja.getByRole("button", { name: "Anonimizar ficha" }));
+    await waitFor(() => marcado(hoja.getByLabelText(/Tu contraseña actual/), "La contraseña actual no es correcta."));
+  });
+});
+
+describe("el foco después de guardar", () => {
+  async function guardarAlta(u: Usuario) {
+    const hoja = within(screen.getByRole("dialog"));
+    await u.type(hoja.getByLabelText("Teléfono"), "1122223333");
+    await u.type(hoja.getByLabelText("Nombre"), "Zoe");
+    await u.click(hoja.getByRole("button", { name: "Guardar" }));
+  }
+
+  it.each([
+    ["Nuevo cliente", [LISTA(), LISTA(ANA)], ""],
+    ["Crear cliente", [LISTA(ANA), LISTA(), LISTA(ANA)], "Zoe"],
+  ])("alta desde «%s», un botón que después desaparece: va al buscador", async (abrir, listas, busqueda) => {
+    const { u } = montar({ "GET /clientes": listas, "POST /clientes": [{ status: 201, cuerpo: ANA }] });
+    if (busqueda) await u.type(await screen.findByRole("searchbox"), busqueda);
+    await u.click(await boton(abrir));
+    await guardarAlta(u);
+    await boton("Ver Ana Pérez");
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+  });
+
+  async function guardarEdicion(u: Usuario) {
+    await u.click(await boton("Editar"));
+    const hoja = within(screen.getByRole("dialog"));
+    await u.clear(hoja.getByLabelText("Nombre"));
+    await u.type(hoja.getByLabelText("Nombre"), "Zoe");
+    await u.click(hoja.getByRole("button", { name: "Guardar" }));
+  }
+
+  it("edición: queda en el nombre de la ficha", async () => {
+    const { u } = montar({ "PATCH /clientes/c-1": [{ cuerpo: FICHA_ANA }] });
+    await abrirFicha(u);
+    await guardarEdicion(u);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Ana Pérez" })).toHaveFocus());
+  });
+
+  it("edición con la ficha que después no carga: va a «‹ Clientes»", async () => {
+    const { u } = montar({ "GET /clientes/c-1": [{ cuerpo: FICHA_ANA }, FALLO], "PATCH /clientes/c-1": [{ cuerpo: FICHA_ANA }] });
+    await abrirFicha(u);
+    await guardarEdicion(u);
+    await screen.findByText("Algo se trabó.");
+    expect(screen.getByRole("button", { name: "‹ Clientes" })).toHaveFocus();
+  });
+
+  it.each([
+    ["siguen cargando", [PACKS(), PACKS(PACK)]],
+    ["no vuelven a cargar y el botón desaparece", [PACKS(), FALLO]],
+  ])("pack asignado y los packs %s: va a la confirmación", async (_caso, packs) => {
+    const { u } = montar({ "GET /packs": packs, "POST /packs": [{ status: 201, cuerpo: PACK }] });
+    await abrirFicha(u);
+    await u.click(await boton("Asignar pack"));
+    const hoja = within(screen.getByRole("dialog"));
+    await u.selectOptions(hoja.getByLabelText("Servicio"), "s-1");
+    await u.type(hoja.getByLabelText("Cantidad de sesiones"), "5");
+    await u.click(hoja.getByRole("button", { name: "Asignar pack" }));
+    await screen.findByText(packs[1] === FALLO ? "Algo se trabó." : "3 de 10 usadas");
+    expect(screen.getByText("Pack asignado.")).toHaveFocus();
+  });
+
+  it("unión que deja la ficha abierta: va a la confirmación", async () => {
+    const { u } = montar({
+      "POST /clientes/c-1/unir": [{ cuerpo: { cliente: FICHA_ANA, absorbida_id: "c-2", turnos: 0, packs: 0 } }],
+    });
+    await abrirFicha(u);
+    await u.click(await boton("Unir con otra ficha"));
+    const hoja = screen.getByRole("dialog");
+    await u.click(within(hoja).getByRole("button", { name: "Buscar ficha" }));
+    await u.click(await within(hoja).findByRole("button", { name: "Elegir a Beto Gómez" }));
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    expect(await screen.findByText(/Las fichas se unieron/)).toHaveFocus();
+  });
+});
+
+describe("guardar no deja cambios falsos", () => {
+  const SETTINGS = {
+    cuerpo: { settings: { end_customer_extra_fields: [{ key: "a", label: "Dato A" }, { key: "b", label: "Dato B" }] } },
+  };
+
+  it("sin tocar nada no manda nada, aunque las claves vengan en otro orden o sobren", async () => {
+    const { backend, u } = montar({
+      "GET /local/settings": [SETTINGS],
+      "GET /clientes/c-1": [{ cuerpo: { ...FICHA_ANA, extra_data: { b: "2", vieja: "x", a: "1" } } }],
+    });
+    await abrirFicha(u);
+    await u.click(await boton("Editar"));
+    await u.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(backend.cuantas("PATCH /clientes/c-1")).toBe(0);
+  });
+
+  it("reabierto muestra el valor normalizado por el servidor y guardarlo no manda nada", async () => {
+    const guardada = { ...FICHA_ANA, phone: "+5491122223333" };
+    // La ficha nueva nunca llega: lo que se ve sale de la respuesta del guardado.
+    const despues = retenida({ cuerpo: guardada });
+    let pedidos = 0;
+    const { backend, u } = montar({
+      "GET /clientes/c-1": () => (pedidos++ === 0 ? { cuerpo: FICHA_ANA } : despues.manejador()),
+      "PATCH /clientes/c-1": [{ cuerpo: guardada }],
+    });
+    await abrirFicha(u);
+    await u.click(await boton("Editar"));
+    let hoja = within(screen.getByRole("dialog"));
+    await u.clear(hoja.getByLabelText("Teléfono"));
+    await u.type(hoja.getByLabelText("Teléfono"), "11 2222-3333");
+    await u.click(hoja.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await u.click(await boton("Editar"));
+    hoja = within(screen.getByRole("dialog"));
+    expect(hoja.getByLabelText("Teléfono")).toHaveValue("+5491122223333");
+    await u.click(hoja.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(backend.cuantas("PATCH /clientes/c-1")).toBe(1);
+  });
+});
+
+describe("áreas táctiles (con el CSS cargado sobre la base)", () => {
+  const hoja = document.createElement("style");
+  beforeAll(() => {
+    hoja.textContent = ["../../compartido/ui/base.css", "../../compartido/ui/componentes.css", "clientes.css"]
+      .map((ruta) => readFileSync(join(import.meta.dirname, ruta), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))
+      .join("\n");
+    document.head.append(hoja);
+  });
+  afterAll(() => hoja.remove());
+
+  /** 44 px o más: los tokens de alto o una medida fija. */
+  const ALTOS = ["var(--ui-alto)", "var(--ui-alto-boton)", "3rem", "4rem"];
+  const chicos = () =>
+    [...document.body.querySelectorAll<HTMLElement>("button, a[href], select, input:not([type=radio]), label.opcion")]
+      .filter((e) => !ALTOS.includes(getComputedStyle(e).minHeight))
+      .map((e) => `${e.tagName} ${e.className} «${e.textContent}» ${getComputedStyle(e).minHeight}`);
+
+  it("lista, ficha y cada hoja", async () => {
+    const muchos = Array.from({ length: 50 }, (_, i) => ({ ...ANA, id: i === 0 ? "c-1" : `x-${i}`, name: i === 0 ? "Ana Pérez" : i === 1 ? "Beto Gómez" : `P ${i}` }));
+    const { u } = montar({ "GET /clientes": [LISTA(...muchos)], "POST /clientes": [{ status: 409, cuerpo: { detail: { codigo: "cliente_duplicado", mensaje: "x", cliente_id: "c-1" } } }] });
+    await abrirFicha(u);
+    await boton("Asignar pack");
+    expect(chicos()).toEqual([]);
+    for (const nombre of ["Editar", "Asignar pack", "Anonimizar ficha", "Unir con otra ficha"]) {
+      await u.click(await boton(nombre));
+      expect(chicos()).toEqual([]);
+      if (nombre !== "Unir con otra ficha") await u.keyboard("{Escape}");
+    }
+    const union = screen.getByRole("dialog");
+    await u.click(within(union).getByRole("button", { name: "Buscar ficha" }));
+    await u.click(await within(union).findByRole("button", { name: "Elegir a Beto Gómez" }));
+    expect(chicos()).toEqual([]);
+    await u.keyboard("{Escape}");
+    // Con la ficha abierta, en angosto la lista no se ve.
+    await u.click(screen.getByRole("button", { name: "‹ Clientes" }));
+    await u.click(await boton("Nuevo cliente"));
+    const alta = within(screen.getByRole("dialog"));
+    await u.type(alta.getByLabelText("Teléfono"), "1");
+    await u.type(alta.getByLabelText("Nombre"), "Z");
+    await u.click(alta.getByRole("button", { name: "Guardar" }));
+    await alta.findByRole("link", { name: "Ver el cliente existente" });
+    expect(chicos()).toEqual([]);
+  });
+
+  it("vacío y error", async () => {
+    montar({ "GET /clientes": [FALLO] });
+    await boton("Reintentar");
+    expect(chicos()).toEqual([]);
   });
 });

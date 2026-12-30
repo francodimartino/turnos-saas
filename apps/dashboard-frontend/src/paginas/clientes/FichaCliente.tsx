@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   detalleCliente,
+  type Cliente,
   type ClienteFicha,
   type ResultadoAnonimizar,
   type ResultadoUnion,
@@ -25,6 +26,17 @@ function etiquetaCanal(canal: string): string {
   if (canal === "email") return "Email";
   if (canal === "whatsapp") return "WhatsApp";
   return "Otro canal";
+}
+
+/** Confirmación de la unión: toma el foco, porque lo que se tocó estaba en la hoja que se cerró. */
+function AvisoUnion() {
+  const aviso = useRef<HTMLParagraphElement>(null);
+  useEffect(() => aviso.current?.focus(), []);
+  return (
+    <p ref={aviso} className="clientes-confirmacion" role="status" tabIndex={-1}>
+      Las fichas se unieron. La otra ficha quedó anonimizada.
+    </p>
+  );
 }
 
 /** El nombre toma el foco al abrirse la ficha: en el celular la lista (y lo que se tocó) deja de verse. */
@@ -99,7 +111,21 @@ export function FichaCliente({
   // Una unión mueve los packs a esta ficha: se vuelven a pedir.
   const [versionPacks, setVersionPacks] = useState(0);
 
-  function datos(c: ClienteFicha) {
+  // La respuesta del guardado trae los datos ya normalizados: se usan hasta que llega la ficha nueva.
+  const [guardado, setGuardado] = useState<{ sobre: ClienteFicha; datos: Cliente } | null>(null);
+  const volver = useRef<HTMLButtonElement>(null);
+  const caja = useRef<HTMLDivElement>(null);
+  // Tras guardar el foco queda en el nombre; si lo que lo tenía desaparece (falla al volver a pedir), en "‹ Clientes".
+  const [ediciones, setEdiciones] = useState(0);
+  useEffect(() => {
+    if (ediciones > 0) caja.current?.querySelector("h2")?.focus();
+  }, [ediciones]);
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) volver.current?.focus();
+  }, [carga]);
+
+  function datos(original: ClienteFicha) {
+    const c = guardado?.sobre === original ? { ...original, ...guardado.datos } : original;
     if (c.sin_cliente_identificable) {
       return (
         <>
@@ -183,8 +209,10 @@ export function FichaCliente({
           <FormularioCliente
             inicial={c}
             camposExtra={camposExtra}
-            alGuardar={() => {
+            alGuardar={(nuevo) => {
+              if (nuevo) setGuardado({ sobre: original, datos: nuevo });
               setEditando(false);
+              setEdiciones((n) => n + 1);
               recargar();
               alCambiar();
             }}
@@ -197,11 +225,11 @@ export function FichaCliente({
   }
 
   return (
-    <div className="clientes-ficha" role="region" aria-label="Detalle del cliente">
-      <button type="button" className="clientes-volver" data-foco-de-respaldo onClick={alCerrar}>
+    <div ref={caja} className="clientes-ficha" role="region" aria-label="Detalle del cliente">
+      <button ref={volver} type="button" className="clientes-volver" data-foco-de-respaldo onClick={alCerrar}>
         ‹ Clientes
       </button>
-      {unida && <p role="status">Las fichas se unieron. La otra ficha quedó anonimizada.</p>}
+      {unida && <AvisoUnion />}
       {carga.estado === "cargando" && <Esqueleto que="la ficha" />}
       {carga.estado === "error" && <FalloDeCarga mensaje={carga.mensaje} reintentar={recargar} />}
       {carga.estado === "lista" && datos(carga.datos)}

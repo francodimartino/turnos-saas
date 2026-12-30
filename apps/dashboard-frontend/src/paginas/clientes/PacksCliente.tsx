@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { listarServicios, type Servicio } from "../../api/catalogo";
 import { listarPacksDe, type Pack } from "../../api/clientes";
 import { asignarPack } from "../../api/turnos";
@@ -10,6 +10,7 @@ import { usePermiso } from "../../compartido/usePermiso";
 import { errorDeCarga, Esqueleto, fallaAlGuardar, FalloDeCarga, MENSAJE_NO_SE_GUARDO } from "./estadosClientes";
 import { fechaCorta } from "./fechas";
 import { HojaCliente } from "./HojaCliente";
+import { useFocoEnElError } from "./useFocoEnElError";
 
 const ORIGEN: Record<string, string> = { manual_grant: "Asignado por el local", purchase: "Compra" };
 /** Con más sesiones que estas, los puntos no se leen: se dibuja una barra. */
@@ -66,6 +67,7 @@ function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar }: Prop
   const [vence, setVence] = useState("");
   const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
   const [guardando, setGuardando] = useState(false);
+  const formulario = useFocoEnElError<HTMLFormElement>(errores);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -95,7 +97,7 @@ function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar }: Prop
 
   return (
     <HojaCliente titulo="Asignar pack" alCerrar={alCerrar} bloqueada={guardando}>
-      <form className="clientes-formulario" aria-label="Asignar pack" onSubmit={(e) => void enviar(e)} noValidate>
+      <form ref={formulario} className="clientes-formulario" aria-label="Asignar pack" onSubmit={(e) => void enviar(e)} noValidate>
         <Campo etiqueta="Cliente">{(a) => <input {...a} value={nombre} readOnly />}</Campo>
         <Campo etiqueta="Servicio" error={errores.campos["service_id"]}>
           {(a) => (
@@ -138,6 +140,11 @@ export function PacksCliente({ clienteId, nombre }: { clienteId: string; nombre:
   const { carga, recargar } = useCarga(cargar);
   const [asignando, setAsignando] = useState(false);
   const [asignado, setAsignado] = useState(false);
+  // El foco va a la confirmación: el botón que abrió la hoja puede desaparecer al volver a pedir los packs.
+  const confirmacion = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (asignado) confirmacion.current?.focus();
+  }, [asignado]);
 
   return (
     <section className="clientes-packs" aria-label="Packs">
@@ -156,7 +163,11 @@ export function PacksCliente({ clienteId, nombre }: { clienteId: string; nombre:
           </button>
         )}
       </div>
-      {asignado && <p role="status">Pack asignado.</p>}
+      {asignado && (
+        <p ref={confirmacion} className="clientes-confirmacion" role="status" tabIndex={-1}>
+          Pack asignado.
+        </p>
+      )}
       {carga.estado === "cargando" && <Esqueleto que="los packs" filas={1} />}
       {carga.estado === "error" && <FalloDeCarga mensaje={carga.mensaje} reintentar={recargar} />}
       {carga.estado === "lista" &&

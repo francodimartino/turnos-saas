@@ -77,6 +77,8 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
     contraseña actual o un código TOTP). Después se vuelve a la lista.
   - Cargas: bloques a los 300 ms. Errores de lectura: "Algo se trabó." con "Reintentar". Si no se sabe si algo se guardó
     (sin conexión o falla del servidor): "No se guardó. Probá de nuevo.", sin borrar lo escrito.
+  - Un error de campo marca el campo y le da el foco. Después de guardar, asignar un pack, unir o anonimizar, el foco
+    queda en algo que no desaparece (buscador, nombre de la ficha o la confirmación).
 - `/equipo` (`manage_staff`): activar/desactivar; invitar, editar permisos y dar/quitar owner solo lo ve el owner.
   El catálogo de permisos con su descripción está en `src/paginas/staff/catalogoPermisos.ts`.
 - Google Calendar por profesional, en `/profesionales`. La vuelta de Google puede llegar a
