@@ -17,6 +17,7 @@ pytest.importorskip("asyncpg")
 
 from dashboard_backend.tests.soporte import ORIGEN, http, sesion_json  # noqa: E402
 from dashboard_backend.tests.soporte_multi_negocio import (  # noqa: E402
+    INICIO_TURNO,
     PERMISOS_DE_ELLA_EN_A,
     TURNOS,
     Panel,
@@ -256,10 +257,11 @@ async def test_el_owner_de_a_no_encuentra_ninguna_pista_de_b_en_el_panel(panel, 
         f"/profesionales/{datos_a['profesional']}/calendar",
         f"/profesionales/{datos_a['profesional']}/servicios",
     ]
+    con_parametros = {"/turnos": TURNOS, "/agenda": f"/agenda?dia={INICIO_TURNO.date()}"}
     vistas = {}
     for ruta in (*listados, *detalles):
-        # El listado de turnos exige un rango de fechas.
-        r = await panel.pedir("GET", TURNOS if ruta == "/turnos" else ruta, "owner_a", "a")
+        # El listado de turnos exige un rango de fechas y la agenda, un día.
+        r = await panel.pedir("GET", con_parametros.get(ruta, ruta), "owner_a", "a")
         assert r.status_code == 200, (ruta, r.text)
         vistas[ruta] = r.text
     assert escenario["correo"]["ella"] in vistas["/staff"]  # control: a `ella` sí la ve, como empleada de A
