@@ -416,6 +416,28 @@ describe("Carga del panel", () => {
   });
 });
 
+describe("Invitación sin cuenta: foco en el campo con error", () => {
+  const debil = falla(422, "contrasena_debil");
+
+  it.each([
+    ["la política", "corta", "corta", "Contraseña nueva", "al menos 12 caracteres"],
+    ["«no coinciden»", FRASE, `${FRASE}!`, "Repetí la contraseña", "no coinciden"],
+    ["la contraseña débil", FRASE, FRASE, "Contraseña nueva", "Esa contraseña no sirve"],
+  ])("el error de %s queda en su campo, inválido y con el foco", async (_caso, nueva, repetida, etiqueta, texto) => {
+    const usuario = userEvent.setup();
+    instalarBackend({ "GET /auth/sesion": [SIN_SESION], "POST /auth/invitacion/aceptar": [debil] });
+    montar("/invitacion?token_hash=abc");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), nueva);
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), repetida);
+    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(texto);
+    const campo = screen.getByLabelText(etiqueta);
+    expect(campo).toHaveFocus();
+    expect(campo).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
 describe("estilos de la entrada", () => {
   const leer = (ruta: string) => readFileSync(join(import.meta.dirname, "..", ruta), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const hoja = document.createElement("style");
@@ -439,6 +461,7 @@ describe("estilos de la entrada", () => {
     ['<main class="entrada"><button class="ui-boton">a</button></main>', "button", "var(--ui-alto-boton)"],
     ['<main class="entrada"><ul class="lista-negocios"><li><button>a</button></li></ul></main>', "button", "4rem"],
     ['<main class="entrada"><button class="entrada-enlace ui-enlace-suelto">a</button></main>', "button", "var(--ui-alto)"],
+    ['<main class="entrada"><a class="ui-enlace-suelto" href="/">a</a></main>', "a", "var(--ui-alto)"],
   ])("lo que se toca mide 44 px o más: %s", (html, selector, alto) => {
     expect(estilo(html, selector).alto).toBe(alto);
   });

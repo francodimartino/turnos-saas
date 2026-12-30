@@ -106,6 +106,32 @@ describe("429 al cargar la sesión", () => {
     expect(pedidos).toBe(2);
   });
 
+  it.each([
+    ["30", "Reintentar en 30 s"],
+    [undefined, "Reintentar"],
+  ])("con el token vencido y el refresco frenado (Retry-After %s) no va al ingreso", async (retryAfter, nombre) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const backend = instalarBackend({
+      "GET /auth/sesion": [{ status: 401 }, { status: 401 }, SESION],
+      "POST /auth/refrescar": [limite(retryAfter), {}],
+      "GET /auth/negocios": [{ cuerpo: { negocios: [NEGOCIOS[0]] } }],
+    });
+    montar();
+
+    await esperaElAviso();
+    expect(reintentar()).toHaveAccessibleName(nombre);
+    if (retryAfter !== undefined) {
+      await usuario.click(reintentar());
+      expect(backend.cuantas("GET /auth/sesion")).toBe(1);
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+    }
+    await usuario.click(reintentar());
+
+    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(backend.cuantas("POST /auth/refrescar")).toBe(2);
+  });
+
   it("con un 401 sigue mandando al ingreso", async () => {
     instalarBackend({ "GET /auth/sesion": [{ status: 401 }] });
     montar();

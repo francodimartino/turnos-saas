@@ -23,6 +23,8 @@ export function InvitacionANegocio() {
   const [noDisponible, setNoDisponible] = useState(!esIdDeInvitacion(invitacionId));
   const [enviando, setEnviando] = useState(false);
   const retomada = useRef(false);
+  /** Negocio de la invitación ya aceptada: si falla lo que sigue, reintentar no la vuelve a aceptar. */
+  const aceptada = useRef<string | null>(null);
 
   const irAIngresar = useCallback(
     (id: string) => {
@@ -37,7 +39,8 @@ export function InvitacionANegocio() {
     setError(null);
     setEnviando(true);
     try {
-      const { tenant_id } = await aceptarInvitacionPendiente(invitacionId);
+      const tenant_id = aceptada.current ?? (await aceptarInvitacionPendiente(invitacionId)).tenant_id;
+      aceptada.current = tenant_id;
       olvidarInvitacion();
       await refrescarSesion();
       const resultado = await entrar(tenant_id, () => navegar("/", { replace: true }));

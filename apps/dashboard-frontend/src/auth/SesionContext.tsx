@@ -178,7 +178,12 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         await entrarANegocio(tenantId);
       } catch (e) {
         if (esError(e, "mfa_requerida")) {
-          const factor = factorRef.current ?? (await obtenerSesion().catch(() => null))?.factorMfaId ?? null;
+          // Con un 429 no se sabe si ya tiene factor: se avisa, en lugar de mandarlo a dar de alta otro.
+          const sinSesion = (error: unknown) => {
+            if (porLimite(error) !== null) throw error;
+            return null;
+          };
+          const factor = factorRef.current ?? (await obtenerSesion().catch(sinSesion))?.factorMfaId ?? null;
           setNegocioTrasMfa(tenantId);
           definirPasoMfa(factor === null ? { paso: "enrolar" } : { paso: "verificar", factorId: factor });
           return factor === null ? "/mfa/enrolar" : "/mfa/verificar";

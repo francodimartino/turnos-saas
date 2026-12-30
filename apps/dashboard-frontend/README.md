@@ -142,10 +142,12 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
   navegador no envía la cookie `SameSite=Strict`. El backend también exige que `DASHBOARD_ORIGIN` sea exactamente el
   origen de esta app (CORS con credenciales y comprobación de `Origin` en los métodos que escriben).
 - Un 401 sin posibilidad de renovar equivale a sesión cerrada: se vuelve a `/login`.
-- Un 429 al cargar la sesión (`/auth/sesion`, o la lista de negocios cuando todavía no hay uno elegido) no es una sesión
-  cerrada: `RutaProtegida` y `/elegir-negocio` muestran `src/auth/DemasiadosPedidos.tsx`, con un botón "Reintentar" que
-  espera lo que diga `Retry-After` (sin ese header queda habilitado enseguida). Un 429 del
-  refresco (`/auth/refrescar`) sigue tratándose como refresco fallido.
+- Un 429 no es una sesión cerrada, venga de donde venga. El del refresco (`POST /auth/refrescar`) sale de `solicitar`
+  como `ErrorApi` 429 con su `reintentarEnSeg`, para todas las peticiones que compartían la renovación y sin avisar que
+  se perdió la sesión; solo un refresco fallido por otra causa la cierra. En un pedido común lo muestra la pantalla, que
+  conserva lo escrito. Al cargar la sesión (`/auth/sesion`, o la lista de negocios sin uno elegido),
+  `RutaProtegida`, `/elegir-negocio` y `/cuenta/confirmar-email` muestran `src/auth/DemasiadosPedidos.tsx`, con un botón
+  "Reintentar" que espera lo que diga `Retry-After` (sin ese header queda habilitado enseguida).
 
 ## Flujo de autenticación y MFA (ARCHITECTURE.md §3.6)
 
