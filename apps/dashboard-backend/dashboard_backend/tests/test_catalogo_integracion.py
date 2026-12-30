@@ -187,6 +187,16 @@ async def test_crud_de_servicios_y_el_tenant_sale_de_la_sesion(a, escenario, db_
     assert (await a("GET", f"/servicios/{sid}")).status_code == 404
 
 
+async def test_el_articulo_del_servicio_se_lee_se_edita_y_es_de_cada_negocio(a, b):
+    sid = await _servicio(a)
+    assert (await a("GET", f"/servicios/{sid}")).json()["article"] == "un"
+    r = await a("PATCH", f"/servicios/{sid}", {"article": "una"})
+    assert r.status_code == 200 and r.json()["article"] == "una"
+    assert [s["article"] for s in (await a("GET", "/servicios")).json()] == ["una"]
+    assert (await b("PATCH", f"/servicios/{sid}", {"article": "unos"})).status_code == 404
+    assert (await a("GET", f"/servicios/{sid}")).json()["article"] == "una"
+
+
 async def test_servicios_exigen_edit_prices_para_escribir(app, escenario):
     sin = Cliente(app, escenario, "sin")
     precios = Cliente(app, escenario, "precios")

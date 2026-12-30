@@ -76,7 +76,7 @@ limit $3 offset $4
 """
 
 SQL_LISTAR_SERVICIOS = """
-select s.id, s.tenant_id, s.name, s.duration_minutes, s.price, s.deposit_amount, s.is_active, s.created_at
+select s.id, s.tenant_id, s.name, s.duration_minutes, s.price, s.deposit_amount, s.article, s.is_active, s.created_at
 from public.services s
 where s.tenant_id = $1 and ($2::boolean or s.is_active)
 order by s.name, s.id

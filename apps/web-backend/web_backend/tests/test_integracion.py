@@ -267,6 +267,7 @@ async def test_la_pagina_de_un_negocio_trae_solo_lo_publico_y_solo_lo_reservable
         {
             "id": str(escenario["s_a"]),
             "nombre": "Corte",
+            "articulo": "un",
             "duracion_minutos": 30,
             "precio": 1500.5,
             "profesionales": [str(escenario["p_a"])],

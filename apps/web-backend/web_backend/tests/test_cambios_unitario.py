@@ -201,17 +201,17 @@ async def test_la_sesion_de_otro_negocio_no_cancela_el_turno_de_este():
 
 
 async def test_pasado_el_plazo_es_409_fuera_de_plazo_con_las_horas_y_no_se_toca_nada():
-    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=23))
+    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=1))
     antes = _instantanea(pool)
     r = await _cancelar(app, cookie, turno)
     assert r.status_code == 409
     detalle = r.json()["detail"]
-    assert (detalle["codigo"], detalle["horas_plazo"]) == ("fuera_de_plazo", 24)
+    assert (detalle["codigo"], detalle["horas_plazo"]) == ("fuera_de_plazo", 2)
     _sin_cambios(pool, antes)
 
 
 async def test_justo_en_el_plazo_todavia_se_puede_cancelar_y_el_plazo_sale_de_los_ajustes_del_negocio():
-    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=24))
+    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=2))
     assert (await _cancelar(app, cookie, turno)).status_code == 200
     app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=30))
     pool.conn.reservas.settings[TENANT_A] = {"cancelacion_plazo_horas": "48"}
@@ -494,11 +494,11 @@ async def test_pedir_dos_veces_el_cambio_a_aprobar_es_409_cambio_ya_pendiente():
 
 
 async def test_mover_un_turno_que_esta_fuera_del_plazo_es_409_con_las_horas():
-    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=10))
+    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=1))
     antes = _instantanea(pool)
     r = await _mover(app, cookie, turno, LUNES_12)
     assert r.status_code == 409
-    assert (r.json()["detail"]["codigo"], r.json()["detail"]["horas_plazo"]) == ("fuera_de_plazo", 24)
+    assert (r.json()["detail"]["codigo"], r.json()["detail"]["horas_plazo"]) == ("fuera_de_plazo", 2)
     _sin_cambios(pool, antes)
 
 
@@ -752,7 +752,7 @@ async def test_los_horarios_para_mover_sin_fechas_son_422():
 
 
 async def test_no_se_ofrecen_horarios_para_un_turno_fuera_de_plazo_cancelado_o_con_un_cambio_pendiente():
-    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=5))
+    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=1))
     r = await _huecos(app, cookie, turno, desde="2026-11-02", hasta="2026-11-09")
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "fuera_de_plazo"
     app, pool, cookie, turno = await _con_turno(estado="cancelled")
@@ -825,7 +825,7 @@ async def test_lo_que_el_listado_ofrece_se_acepta_al_confirmar(modo):
 
 async def test_los_errores_de_la_politica_no_quedan_tapados_por_el_horario_no_ofrecido():
     # Todos con un horario nuevo que el listado no ofrecería (un martes): manda el error de la política.
-    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=5))
+    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=1))
     assert (await _mover(app, cookie, turno, MARTES_10)).json()["detail"]["codigo"] == "fuera_de_plazo"
     app, pool, cookie, turno = await _con_turno(estado="cancelled")
     assert (await _mover(app, cookie, turno, MARTES_10)).json()["detail"]["codigo"] == "turno_no_modificable"

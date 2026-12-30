@@ -2073,6 +2073,17 @@
       },
       "ServicioIn": {
         "properties": {
+          "article": {
+            "default": "un",
+            "enum": [
+              "un",
+              "una",
+              "unos",
+              "unas"
+            ],
+            "title": "Article",
+            "type": "string"
+          },
           "deposit_amount": {
             "anyOf": [
               {
@@ -2125,6 +2136,10 @@
       },
       "ServicioOut": {
         "properties": {
+          "article": {
+            "title": "Article",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2175,6 +2190,7 @@
           "duration_minutes",
           "price",
           "deposit_amount",
+          "article",
           "is_active",
           "created_at"
         ],
@@ -2183,6 +2199,23 @@
       },
       "ServicioParche": {
         "properties": {
+          "article": {
+            "anyOf": [
+              {
+                "enum": [
+                  "un",
+                  "una",
+                  "unos",
+                  "unas"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Article"
+          },
           "deposit_amount": {
             "anyOf": [
               {

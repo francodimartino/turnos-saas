@@ -174,10 +174,23 @@ def test_plazo_cero_permite_hasta_el_inicio_y_rechaza_un_turno_ya_empezado():
 
 @pytest.mark.parametrize(
     ("valor", "esperado"),
-    [(None, 24), ("48", 48), ("0", 0), ("720", 720), ("721", 24), ("-1", 24), ("abc", 24), ("", 24), (24, 24)],
+    [(None, 2), ("24", 24), ("48", 48), ("0", 0), ("720", 720), ("721", 2), ("-1", 2), ("abc", 2), ("", 2), (24, 2)],
 )
-async def test_el_plazo_sale_del_setting_y_si_falta_o_es_basura_es_24(valor, esperado):
+async def test_el_plazo_sale_del_setting_y_si_falta_o_es_basura_es_2(valor, esperado):
     assert await cambios.plazo_cancelacion_horas(ConnFalsa(plazo=valor), TENANT) == esperado
+
+
+@pytest.mark.parametrize(("guardado", "horas"), [(None, 2), ("24", 24)])
+async def test_cancelar_usa_2_horas_sin_valor_guardado_y_conserva_el_que_el_negocio_ya_tenia(guardado, horas):
+    """El valor por defecto solo rige para quien no guardó un plazo: uno guardado (p. ej. 24) sigue mandando."""
+    justo = AHORA + timedelta(hours=horas)
+    await _cancelar(ConnFalsa(_turno(inicio=justo, fin=justo + MEDIA_HORA), plazo=guardado))
+    antes = justo - timedelta(minutes=1)
+    conn = ConnFalsa(_turno(inicio=antes, fin=antes + MEDIA_HORA), plazo=guardado)
+    with pytest.raises(PlazoVencido) as error:
+        await _cancelar(conn)
+    assert error.value.horas_plazo == horas
+    assert not conn.sentencias("set status") and not conn.auditorias()
 
 
 @pytest.mark.parametrize(("valor", "esperado"), [(None, 24), ("2", 2), ("168", 168), ("0", 24), ("169", 24), ("x", 24)])
@@ -224,12 +237,12 @@ async def test_cancelar_con_plazo_cero_hasta_el_inicio_y_no_despues():
 
 
 async def test_cancelar_con_el_plazo_del_negocio_y_con_el_default_si_no_lo_configuro():
-    inicio = AHORA + timedelta(hours=40)
+    inicio = AHORA + timedelta(hours=5)
     turno = _turno(inicio=inicio, fin=inicio + MEDIA_HORA)
-    await _cancelar(ConnFalsa(turno, plazo="36"))
+    await _cancelar(ConnFalsa(turno, plazo="4"))
     with pytest.raises(PlazoVencido):
-        await _cancelar(ConnFalsa(turno, plazo="48"))
-    await _cancelar(ConnFalsa(turno, plazo=None))  # 24 por defecto
+        await _cancelar(ConnFalsa(turno, plazo="6"))
+    await _cancelar(ConnFalsa(turno, plazo=None))  # 2 por defecto: con 5 horas de margen alcanza
 
 
 async def test_un_pending_vencido_no_se_cancela_como_turno_vivo():
