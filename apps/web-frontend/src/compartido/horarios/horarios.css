@@ -137,7 +137,7 @@
 
 .dia input:focus-visible + .dia-caja,
 .hora input:focus-visible + .hora-caja {
-  outline: 3px solid var(--ui-acento);
+  outline: 3px solid var(--ui-foco);
   outline-offset: 3px;
 }
 

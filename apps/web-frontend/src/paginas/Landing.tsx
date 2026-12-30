@@ -49,7 +49,7 @@ export function Landing() {
 
         <Tarjeta className="contacto" titulo="Contacto">
           <p>
-            Si querés sumar tu negocio, escribinos a <a href={`mailto:${EMAIL_CONTACTO}`}>{EMAIL_CONTACTO}</a> y te
+            Si querés sumar tu negocio, escribinos a <a href={`mailto:${EMAIL_CONTACTO}`} className="ui-enlace-suelto">{EMAIL_CONTACTO}</a> y te
             contamos cómo empezar.
           </p>
         </Tarjeta>

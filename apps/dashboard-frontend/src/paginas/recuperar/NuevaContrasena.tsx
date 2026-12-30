@@ -72,7 +72,7 @@ export function NuevaContrasena() {
         {titulo}
         <p role="alert">{enlaceGastado ?? "El enlace para recuperar la contraseña no es válido."}</p>
         <p>
-          <Link to="/recuperar">Pedir otro enlace</Link>
+          <Link to="/recuperar" className="ui-enlace-suelto">Pedir otro enlace</Link>
         </p>
       </main>
     );
@@ -90,7 +90,7 @@ export function NuevaContrasena() {
         </p>
         <p>
           {/* Carga completa: las cookies de sesión de este navegador ya no valen. */}
-          <a href="/login">Ingresar</a>
+          <a href="/login" className="ui-enlace-suelto">Ingresar</a>
         </p>
       </main>
     );

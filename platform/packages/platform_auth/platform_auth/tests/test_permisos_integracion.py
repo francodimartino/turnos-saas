@@ -276,7 +276,10 @@ async def test_owner_invita_staff_con_permisos_y_queda_auditado(escenario, pool,
         "select tenant_id, auth_user_id, is_owner, is_active, aceptada_at from public.tenant_users where id = $1",
         r.tenant_user_id,
     )
-    assert fila["aceptada_at"] is not None
+    assert fila["aceptada_at"] is None  # hasta que confirme el email
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", fila["auth_user_id"])
+    aceptada = "select aceptada_at is not null from public.tenant_users where id = $1"
+    assert await db_superuser.fetchval(aceptada, r.tenant_user_id) is True
     assert fila["tenant_id"] == escenario["tenant"]
     assert fila["auth_user_id"] == cliente.cuentas[email]
     assert fila["is_owner"] is False and fila["is_active"] is True
@@ -355,7 +358,7 @@ async def test_invitar_a_alguien_que_ya_es_staff_de_otro_tenant_crea_una_pertene
     try:
         invitar = {"nombre": NOMBRE, "sesion": _sesion_de(escenario, "owner", is_owner=True)}
         r = await invitar_staff(email, [], pool=pool, cliente=cliente, **invitar)
-        assert (r.creado, r.pendiente, r.auth_user_id) == (True, True, cuenta)
+        assert (r.creado, r.avisar_por_email, r.auth_user_id) == (True, True, cuenta)
         fila = await db_superuser.fetchrow(
             "select display_name, aceptada_at from public.tenant_users where id = $1", r.tenant_user_id
         )

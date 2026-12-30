@@ -1,16 +1,12 @@
 import type { Sesion } from "../api/auth";
 import type { Permiso } from "../api/generado/permisos";
 
-/** Bloque de la navegación al que pertenece la sección. */
-export type Grupo = "dia" | "catalogo" | "local" | "cuenta";
-
 export interface Seccion {
   ruta: string;
   etiqueta: string;
   /** `permission_key` (§2.4) que habilita la sección. Sin valor: visible para todo usuario con sesión. */
   permiso?: Permiso;
-  grupo?: Grupo;
-  /** En el celular queda a la vista en la barra inferior; el resto va en "Más". */
+  /** Es una pestaña del encabezado; el resto va en "Más". */
   enBarra?: boolean;
 }
 

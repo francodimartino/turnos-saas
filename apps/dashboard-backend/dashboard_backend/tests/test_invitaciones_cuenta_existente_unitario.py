@@ -82,7 +82,7 @@ async def test_una_cuenta_nueva_no_recibe_ese_aviso():
     r = await _invitar(app)
     assert r.status_code == 201 and correo.enviados == []
     [(sql, args)] = _altas(conn)
-    assert "now()" in sql and args[2] == "Ana Pérez"
+    assert "null" in sql and "now()" not in sql and args[2] == "Ana Pérez"
 
 
 @pytest.mark.parametrize("falla", [ErrorEmail(estado_http=502), RuntimeError("detalle interno de ejemplo.invalid")])

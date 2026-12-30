@@ -16,7 +16,7 @@
 --   4. los flujos reales de vencimiento, outbox, poda y resolución de slug siguen funcionando con ese dueño;
 --   5. aislamiento entre dos negocios con los roles reales de la app, con las tablas ya en manos de ese dueño.
 begin;
-select plan(70);
+select plan(71);
 
 select diag('dueño de las tablas: ' || r.rolname || ' (superuser=' || r.rolsuper || ', bypassrls=' || r.rolbypassrls || ')')
   from pg_roles r where r.oid = (select relowner from pg_class where oid = 'public.tenants'::regclass);
@@ -48,6 +48,7 @@ insert into excepciones values
   ('prune_bot_sessions', 'purga', 'Poda por antigüedad las sesiones del bot de todos los negocios.'),
   ('prune_notification_outbox', 'purga', 'Poda por antigüedad el outbox de todos los negocios.'),
   ('podar_datos_web_vencidos', 'purga', 'Poda por antigüedad los datos temporales de la web de todos los negocios.'),
+  ('podar_lista_espera_vencida', 'purga', 'Poda por antigüedad los pedidos de lista de espera y los avisos de hueco de todos los negocios.'),
   ('list_calendar_scrubs_pending', 'purga', 'Lista las limpiezas de Calendar pendientes de todos los negocios.'),
   ('record_calendar_scrub_result', 'purga', 'Registra el resultado de una limpieza de Calendar de un negocio sin contexto.'),
   ('calendar_scrub_targets', 'purga', 'Eventos de Calendar a limpiar de un negocio en purga, sin contexto.'),
@@ -64,6 +65,7 @@ insert into excepciones values
   ('listar_negocios_de_cuenta', 'resolucion', 'Lista los negocios de la cuenta del actor: una cuenta puede estar en varios y no hay contexto elegido.'),
   ('buscar_cuenta_por_email', 'resolucion', 'Resuelve la cuenta de Auth de un email, sin contexto de negocio.'),
   ('aceptar_pertenencia', 'resolucion', 'Resuelve el negocio de una pertenencia pendiente de la cuenta del actor; la escritura va con el contexto de ese negocio.'),
+  ('aceptar_pertenencias_al_confirmar_email', 'resolucion', 'Disparador al confirmar el email: busca las invitaciones pendientes de la cuenta; cada una se escribe con el contexto de su negocio.'),
   ('registrar_pedido_codigo_global', 'resolucion', 'Tope global por email: tabla sin negocio.'),
   ('cuenta_tiene_calendar_conectado', 'resolucion', 'Dice si la cuenta del actor tiene un Calendar conectado en alguno de sus negocios, en cualquier estado; solo un booleano.'),
   ('descartar_solicitudes_cambio_email', 'resolucion', 'Borra las solicitudes de cambio de email pendientes de la cuenta del actor; cada borrado va con el contexto de su negocio.'),
@@ -79,6 +81,7 @@ insert into excepciones values
 create temp table cruce (tabla text primary key, caps text[] not null, lectura text[] not null);
 insert into cruce values
   ('audit_log', array['purga', 'vencimiento', 'outbox', 'plataforma'], '{}'),
+  ('avisos_hueco', array['purga'], '{}'),
   ('avisos_negocio_config', array['purga'], '{}'),
   ('booking_packs', array['purga', 'vencimiento'], '{}'),
   ('bookings', array['purga', 'vencimiento', 'outbox', 'plataforma'], '{}'),
@@ -91,6 +94,7 @@ insert into cruce values
   ('end_customers', array['purga', 'vencimiento', 'outbox'], '{}'),
   ('fallos_codigo_web', array['purga'], '{}'),
   ('inbound_messages', array['purga'], '{}'),
+  ('lista_espera', array['purga'], '{}'),
   ('notification_outbox', array['purga', 'vencimiento', 'outbox'], '{}'),
   ('notifications_log', array['purga'], '{}'),
   ('oauth_state_nonces', array['purga'], '{}'),
@@ -502,6 +506,15 @@ select is(pg_temp.como_valor('dashboard_service',
   'cuenta: descartar_solicitudes_cambio_email corre con el dueño sujeto a RLS');
 select is((select count(*)::int from public.solicitudes_cambio_email where token_hash = repeat('9', 64)), 0,
   'cuenta: y la solicitud pendiente quedó borrada');
+-- Cuenta nueva invitada a los dos negocios: al confirmar el email, el disparador acepta las dos pertenencias
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000094c7', 'nueva94@ejemplo.invalid');
+insert into public.tenant_users (tenant_id, auth_user_id, aceptada_at) values
+  ('00000000-0000-0000-0000-000000009411', '00000000-0000-0000-0000-0000000094c7', null),
+  ('00000000-0000-0000-0000-000000009412', '00000000-0000-0000-0000-0000000094c7', null);
+update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-0000000094c7';
+select is((select count(*)::int from public.tenant_users
+            where auth_user_id = '00000000-0000-0000-0000-0000000094c7' and aceptada_at is not null), 2,
+  'cuenta: confirmar el email acepta las invitaciones con el dueño sujeto a RLS');
 select set_config('app.current_actor_id', '', true);
 
 -- El núcleo de la anonimización (la función pública deriva el actor de session_user, que en el test es el rol de la

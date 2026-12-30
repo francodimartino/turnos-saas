@@ -1,4 +1,4 @@
-/* Política de privacidad: una hoja de la libreta, con los apartados separados por renglones. El selector con `.sitio`
+/* Política de privacidad: una hoja, con los apartados separados por líneas. El selector con `.sitio`
  * gana a `.ui-tarjeta`, que se carga después que este archivo. */
 
 .politica {

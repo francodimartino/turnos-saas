@@ -615,3 +615,44 @@ async def test_invitar_desde_a_una_cuenta_de_b_queda_pendiente_hasta_que_la_acep
     assert (await http(app).post(entrar_b, headers=_como_en(escenario, "b_staff", "b"))).status_code == 200
     r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
     assert r.status_code == 409 and r.json()["detail"]["codigo"] == "staff_ya_en_este_negocio"
+
+
+async def test_cuenta_nueva_y_existente_se_ven_igual_y_la_nueva_queda_activa_al_confirmar(
+    dashboard, escenario, db_superuser
+):
+    nueva = escenario["auth"]["invitado"]
+    correo_nueva = await db_superuser.fetchval("select email from auth.users where id = $1", nueva)
+    confirmada = ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
+    casos = {
+        correo_nueva: _app(dashboard, cliente_admin=auth_admin_http(nueva)),
+        escenario["correo"]["b_staff"]: _app(dashboard, cliente_admin=AuthAdminSimulado(error=confirmada)),
+    }
+    filas = {}
+    for correo, app in casos.items():
+        cuerpo = {"email": correo, "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+        r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+        assert r.status_code == 201 and r.json()["creado"] is True, r.text
+        filas[correo] = r.json()["tenant_user_id"]
+
+    app = casos[correo_nueva]
+    lista = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+    por_id = {f["id"]: f for f in lista.json()["staff"]}
+    # Solo difiere lo que identifica a cada persona.
+    propio = ("id", "email", "created_at")
+    vistas = [{k: v for k, v in por_id[f].items() if k not in propio} for f in filas.values()]
+    assert vistas[0] == vistas[1] and vistas[0]["invitacion_pendiente"] is True
+
+    fila_nueva = filas[correo_nueva]
+    ruta_owner = f"/staff/{fila_nueva}/owner"
+    r = await http(app).put(ruta_owner, json={"is_owner": True}, headers=_h(escenario, "owner"))
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "invitacion_pendiente"
+    entrar = f"/auth/negocios/{escenario['a']}/entrar"
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "invitado", "a"))).status_code == 403
+
+    # Confirmar el email (lo hace Supabase Auth al canjear el enlace) la deja activa, sin ningún otro paso.
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", nueva)
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "invitado", "a"))).status_code == 200
+    lista = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+    por_id = {f["id"]: f for f in lista.json()["staff"]}
+    assert por_id[fila_nueva]["invitacion_pendiente"] is False
+    assert por_id[filas[escenario["correo"]["b_staff"]]]["invitacion_pendiente"] is True

@@ -250,6 +250,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AlternativaOut */
+        AlternativaOut: {
+            /**
+             * Fin
+             * Format: date-time
+             */
+            fin: string;
+            /**
+             * Inicio
+             * Format: date-time
+             */
+            inicio: string;
+            /** Profesional */
+            profesional: string;
+            /**
+             * Profesional Id
+             * Format: uuid
+             */
+            profesional_id: string;
+        };
         /** CanalOut */
         CanalOut: {
             /** Canal */
@@ -328,6 +348,20 @@ export interface components {
             /** Mensaje */
             mensaje: string;
         };
+        /** DetalleHorarioOcupadoOut */
+        DetalleHorarioOcupadoOut: {
+            /** Alternativas */
+            alternativas: components["schemas"]["AlternativaOut"][];
+            /**
+             * Codigo
+             * @constant
+             */
+            codigo: "horario_ocupado";
+            /** De Otros Profesionales */
+            de_otros_profesionales: boolean;
+            /** Mensaje */
+            mensaje: string;
+        };
         /** DetalleParametrosOut */
         DetalleParametrosOut: {
             /** Campos */
@@ -355,6 +389,10 @@ export interface components {
         /** ErrorFueraDePlazoOut */
         ErrorFueraDePlazoOut: {
             detail: components["schemas"]["DetalleFueraDePlazoOut"];
+        };
+        /** ErrorHorarioOcupadoOut */
+        ErrorHorarioOcupadoOut: {
+            detail: components["schemas"]["DetalleHorarioOcupadoOut"];
         };
         /** ErrorOut */
         ErrorOut: {
@@ -538,8 +576,11 @@ export interface components {
              * @default null
              */
             nombre: string | null;
-            /** Profesional Id */
-            profesional_id: string;
+            /**
+             * Profesional Id
+             * @default null
+             */
+            profesional_id: string | null;
             /** Servicio Id */
             servicio_id: string;
             /**
@@ -929,9 +970,9 @@ export interface operations {
         parameters: {
             query: {
                 servicio_id: string;
-                profesional_id: string;
                 desde: string;
                 hasta: string;
+                profesional_id?: string | null;
             };
             header?: never;
             path: {
@@ -1470,7 +1511,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorOut"];
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorHorarioOcupadoOut"];
                 };
             };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
@@ -1800,7 +1841,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorFueraDePlazoOut"];
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorFueraDePlazoOut"] | components["schemas"]["ErrorHorarioOcupadoOut"];
                 };
             };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */

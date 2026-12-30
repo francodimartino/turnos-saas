@@ -29,7 +29,7 @@ from web_backend import cambios_turno, huecos, reservas
 from web_backend.dependencias import abrir_negocio, fijar_tenant_para_logs, pool_actual, reloj_actual
 from web_backend.esquemas_reservas import MovimientoIn
 from web_backend.peticion import cuerpo_json, leer_cuerpo, sesion_de_la_cookie
-from web_backend.respuestas_error import errores
+from web_backend.respuestas_error import datos_de_horario_ocupado, errores
 from web_backend.respuestas_negocio import HuecoOut, HuecosMoverOut
 from web_backend.respuestas_reservas import CancelacionOut, MovimientoOut
 from web_backend.rutas_negocio import Slug, resolver_negocio
@@ -49,6 +49,8 @@ def _http(error: cambios_turno.ErrorCambio | reservas.ErrorReserva | huecos.Erro
             http.headers = {"Retry-After": str(error.espera_seg)}
         return http
     extra = error.extra if isinstance(error, cambios_turno.ErrorCambio) else {}
+    if isinstance(error, cambios_turno.HorarioOcupado):
+        extra = datos_de_horario_ocupado(error.alternativas)
     http = error_http(getattr(error, "estado", 422), error.codigo, error.mensaje, **extra)
     espera = getattr(error, "espera_seg", None)
     if espera is not None:
@@ -82,7 +84,7 @@ async def cancelar_turno(slug: Slug, reserva_id: str, request: Request, pool: Po
 @router.post(
     "/negocios/{slug}/reservas/{reserva_id}/mover",
     response_model=MovimientoOut,
-    responses=errores(401, 409, escribe=True, cambio_de_turno=True),
+    responses=errores(401, 409, escribe=True, cambio_de_turno=True, horario_ocupado=True),
     openapi_extra=cuerpo_json(MovimientoIn),
 )
 async def mover_turno(slug: Slug, reserva_id: str, request: Request, pool: Pool, reloj: Reloj):

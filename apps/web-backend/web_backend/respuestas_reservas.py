@@ -17,6 +17,15 @@ class ReservaOut(BaseModel):
     vence_en: datetime | None  # hasta cuándo espera la aprobación del negocio (solo `pending`)
 
 
+class AlternativaOut(BaseModel):
+    """Un horario libre cercano al que estaba ocupado, con quién lo atendería."""
+
+    inicio: datetime
+    fin: datetime
+    profesional_id: uuid.UUID
+    profesional: str
+
+
 class TurnoPropioOut(BaseModel):
     id: uuid.UUID
     servicio: str

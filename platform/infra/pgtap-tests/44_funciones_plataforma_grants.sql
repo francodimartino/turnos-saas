@@ -32,6 +32,7 @@ insert into definer_esperadas values
   ('borrar_claves_idempotencia_panel_de_tenant_purgado'), ('borrar_claves_idempotencia_panel_de_ficha_anonimizada'),
   ('borrar_rechazos_de_ficha_anonimizada'),
   ('podar_codigos_web_del_tenant'), ('podar_datos_web_vencidos'),
+  ('borrar_lista_espera_de_ficha_anonimizada'), ('podar_lista_espera_vencida'),
   ('podar_fallos_codigo_web_del_tenant'), ('borrar_fallos_codigo_web_de_tenant_purgado'),
   ('registrar_pedido_codigo_global'),
   ('podar_reservas_web_ip_del_tenant'), ('borrar_reservas_web_ip_de_tenant_purgado'),
@@ -43,7 +44,8 @@ insert into definer_esperadas values
   ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions'),
   ('cuenta_tiene_otro_negocio'),
   ('listar_negocios_de_cuenta'), ('buscar_cuenta_por_email'), ('aceptar_pertenencia'),
-  ('cuenta_tiene_calendar_conectado'), ('descartar_solicitudes_cambio_email');
+  ('cuenta_tiene_calendar_conectado'), ('descartar_solicitudes_cambio_email'),
+  ('aceptar_pertenencias_al_confirmar_email');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -52,8 +54,10 @@ insert into definer_esperadas values
 -- borrar_datos_web_de_tenant_purgado, podar_reservas_web_ip_del_tenant, borrar_reservas_web_ip_de_tenant_purgado,
 -- borrar_claves_reserva_web_de_tenant_purgado, borrar_solicitudes_cambio_email_de_tenant_purgado,
 -- borrar_claves_idempotencia_panel_de_tenant_purgado, borrar_claves_idempotencia_panel_de_ficha_anonimizada,
+-- borrar_lista_espera_de_ficha_anonimizada,
 -- podar_codigos_web_del_tenant, avisos_negocio_destinatarios_email, avisos_negocio_verificar_tenant,
 -- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox),
+-- aceptar_pertenencias_al_confirmar_email (disparador sobre auth.users),
 -- calendar_registrar_fallo (la usan registrar_fallo_calendar y claim_notification_outbox), calendar_turno_a_limpiar (la
 -- regla de qué evento puede tener un nombre que ya no debe estar: la usan las funciones de Calendar).
 create temp table esperado (fn text, rol text);
@@ -122,7 +126,8 @@ insert into esperado values
   ('buscar_cuenta_por_email', 'dashboard_service'), ('buscar_cuenta_por_email', 'platform_admin'),
   ('registrar_pedido_codigo_global', 'web_reservas'),
   ('reclamar_clave_reserva_web', 'web_reservas'),
-  ('podar_datos_web_vencidos', 'scheduler_job');
+  ('podar_datos_web_vencidos', 'scheduler_job'),
+  ('podar_lista_espera_vencida', 'scheduler_job');
 
 -- Vistas de deteccion sobre pg_proc: se usan sobre el esquema real y, mas abajo, sobre una funcion
 -- de prueba mal hecha para comprobar que el meta-test realmente falla.
@@ -205,7 +210,7 @@ select ok(not has_function_privilege('scheduler_job', 'public.get_integration_se
   'scheduler_job no puede ejecutar get_integration_secret, find_integration ni claim_notification_outbox');
 select is(
   (select string_agg(fn, ',' order by fn) from v_acls where rol = 'scheduler_job'),
-  'expire_pending_bookings,podar_datos_web_vencidos,prune_bot_sessions,prune_notification_outbox,revert_expired_booking_changes,tenants_con_vencimientos',
+  'expire_pending_bookings,podar_datos_web_vencidos,podar_lista_espera_vencida,prune_bot_sessions,prune_notification_outbox,revert_expired_booking_changes,tenants_con_vencimientos',
   'scheduler_job ejecuta exactamente las funciones del job de vencimiento');
 -- purge_job conserva get_integration_secret; platform_admin ya no lo ejecuta ni anonimiza clientes
 select ok(has_function_privilege('purge_job', 'public.get_integration_secret(uuid)', 'execute')
