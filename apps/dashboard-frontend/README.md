@@ -69,9 +69,24 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 
 ## Clientes, equipo y Google Calendar
 
-- `/clientes` (`view_bookings`): búsqueda, alta manual (`manage_customers`), edición y anonimización (`delete_customers`,
-  con confirmación escribiendo una palabra; es irreversible). Los datos adicionales salen de
-  `end_customer_extra_fields` de los ajustes del local.
+- `/clientes` (`view_bookings`): lista y ficha. Desde 900 px la ficha va al costado de la lista; más angosto es una
+  pantalla aparte con "‹ Clientes". `?cliente=<id>` abre una ficha.
+  - Lista: el buscador busca solo, 250 ms después de la última tecla (o con Enter). Cada fila muestra el teléfono y un
+    dato de visitas, en este orden: "viene el …", "no vuelve hace … semanas", "vino el …", "todavía no vino"
+    (`paginas/clientes/fechas.ts`). La API no informa el total: con exactamente 50 clientes igual aparece "Siguientes".
+  - Ficha: contacto, canales, datos adicionales (`end_customer_extra_fields` de los ajustes del local), visitas, "viene
+    cada" (con menos de tres visitas, "—"), última vez, packs de sesiones y próximo turno. Asignar un pack requiere
+    `approve_bookings`. La lista general de packs sigue en `/turnos`.
+  - Alta y edición (`manage_customers`), unión y anonimización se abren en hojas: se cierran con Escape, con su botón o
+    tocando el velo (no con un pedido en curso) y devuelven el foco a lo que las abrió.
+  - Unir con otra ficha (`manage_customers`): se busca la otra, se elige cuál queda (la abierta viene marcada) y se
+    confirma. La otra ficha queda anonimizada.
+  - Anonimizar (`delete_customers`): irreversible; se confirma escribiendo ANONIMIZAR (y, según la cuenta, con la
+    contraseña actual o un código TOTP). Después se vuelve a la lista.
+  - Cargas: bloques a los 300 ms. Errores de lectura: "Algo se trabó." con "Reintentar". Si no se sabe si algo se guardó
+    (sin conexión o falla del servidor): "No se guardó. Probá de nuevo.", sin borrar lo escrito.
+  - Un error de campo marca el campo y le da el foco. Después de guardar, asignar un pack, unir o anonimizar, el foco
+    queda en algo que no desaparece (buscador, nombre de la ficha o la confirmación).
 - `/equipo` (`manage_staff`): activar/desactivar; invitar, editar permisos y dar/quitar owner solo lo ve el owner.
   El catálogo de permisos con su descripción está en `src/paginas/staff/catalogoPermisos.ts`.
 - Google Calendar por profesional, en `/profesionales`. La vuelta de Google puede llegar a
