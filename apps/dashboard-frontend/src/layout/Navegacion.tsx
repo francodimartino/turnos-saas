@@ -98,7 +98,15 @@ function Mas({ secciones, actual, alSalir }: Props & { actual: boolean }) {
                 </li>
               ))}
             </ul>
-            <button type="button" className="marco-salir" onClick={alSalir}>
+            <button
+              type="button"
+              className="marco-salir"
+              onClick={() => {
+                // La hoja se cierra primero: si hay que preguntar por cambios sin guardar, no queda debajo.
+                cerrar();
+                alSalir();
+              }}
+            >
               Cerrar sesión
             </button>
             <button type="button" className="marco-cerrar" onClick={cerrar}>

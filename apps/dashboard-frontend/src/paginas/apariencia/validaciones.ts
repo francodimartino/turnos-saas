@@ -15,9 +15,9 @@ export function errorDeArchivoLogo(archivo: { name: string; type: string; size: 
   const nombre = archivo.name.toLowerCase();
   const tipoValido = TIPOS_LOGO.includes(archivo.type.toLowerCase());
   const extensionValida = EXTENSIONES_LOGO.some((e) => nombre.endsWith(e));
-  if (!tipoValido || !extensionValida) return "El logo tiene que ser una imagen PNG, JPG o WebP (no se aceptan otros formatos, como SVG).";
+  if (!tipoValido || !extensionValida) return "Subí una imagen PNG, JPG o WebP.";
   if (archivo.size === 0) return "El archivo está vacío.";
-  if (archivo.size > TAMANO_MAXIMO_LOGO) return "El logo pesa más de 1 MB: elegí una imagen más liviana.";
+  if (archivo.size > TAMANO_MAXIMO_LOGO) return "Ese archivo pesa demasiado: el máximo es 1 MB.";
   return null;
 }
 

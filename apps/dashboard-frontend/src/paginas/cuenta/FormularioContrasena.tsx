@@ -1,8 +1,10 @@
 import { useRef, useState, type FormEvent } from "react";
 import { cambiarContrasena } from "../../api/cuenta";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
+import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import { mensajeDeCuenta } from "../../compartido/mensajesCuenta";
+import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { incumplimientoDePolitica, TEXTO_POLITICA } from "../../compartido/politicaContrasena";
 
 type Resultado =
@@ -20,6 +22,7 @@ export function FormularioContrasena() {
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [enviando, setEnviando] = useState(false);
   const enCurso = useRef(false);
+  const [formulario, enfocarError] = useFocoEnError<HTMLFormElement>();
 
   function validar(): Record<string, string> {
     const errores: Record<string, string> = {};
@@ -39,7 +42,10 @@ export function FormularioContrasena() {
     const errores = validar();
     setCampos(errores);
     setResultado(null);
-    if (Object.keys(errores).length > 0) return;
+    if (Object.keys(errores).length > 0) {
+      enfocarError();
+      return;
+    }
     enCurso.current = true;
     setEnviando(true);
     try {
@@ -59,11 +65,13 @@ export function FormularioContrasena() {
     } finally {
       enCurso.current = false;
       setEnviando(false);
+      enfocarError();
     }
   }
 
   return (
-    <form className="formulario" aria-label="Cambiar contraseña" onSubmit={(e) => void enviar(e)} noValidate>
+    <form ref={formulario} className="ajustes-tarjeta" aria-label="Cambiar contraseña" onSubmit={(e) => void enviar(e)} noValidate>
+      <AvisoDeCambios hayCambios={actual !== "" || nueva !== "" || repetida !== ""} />
       <Campo etiqueta="Contraseña actual" error={campos["actual"]}>
         {(a) => (
           <input
@@ -103,19 +111,19 @@ export function FormularioContrasena() {
           />
         )}
       </Campo>
-      {resultado?.tipo === "error" && <p role="alert">{resultado.mensaje}</p>}
+      {resultado?.tipo === "error" && <p data-resultado tabIndex={-1} role="alert">{resultado.mensaje}</p>}
       {resultado?.tipo === "cancelado" && (
-        <p role="status">No se cambió la contraseña: cancelaste la confirmación de identidad.</p>
+        <p data-resultado tabIndex={-1} role="status">No se cambió la contraseña: cancelaste la confirmación de identidad.</p>
       )}
       {resultado?.tipo === "exito" && (
-        <p role="status">
+        <p data-resultado tabIndex={-1} role="status">
           {resultado.otrasSesionesCerradas
             ? "Listo, cambiaste tu contraseña. Cerramos tus otras sesiones: en tus otros dispositivos vas a tener que ingresar de nuevo. Esta sesión sigue abierta."
             : "Listo, cambiaste tu contraseña."}
         </p>
       )}
-      <div className="acciones">
-        <button type="submit" disabled={enviando}>
+      <div>
+        <button type="submit" className="ajustes-guardar" disabled={enviando}>
           {enviando ? "Cambiando…" : "Cambiar contraseña"}
         </button>
       </div>
