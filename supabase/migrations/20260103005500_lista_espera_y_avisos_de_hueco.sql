@@ -159,7 +159,7 @@ create trigger lista_espera_fijar_franja
   before insert or update of franja, hora_desde, hora_hasta on public.lista_espera
   for each row execute function public.lista_espera_fijar_franja();
 
--- Un pedido cumplido o cancelado no vuelve a otro estado.
+-- Un pedido cumplido o cancelado no vuelve a otro estado, y solo pasa a cumplido si uno de sus avisos ya se usó.
 create function public.lista_espera_estado_final()
 returns trigger
 language plpgsql
@@ -168,6 +168,12 @@ as $$
 begin
   if old.estado <> 'activo' and new.estado is distinct from old.estado then
     raise exception 'el pedido ya está cerrado' using errcode = 'check_violation';
+  end if;
+  if old.estado = 'activo' and new.estado = 'cumplido' and not exists (
+    select 1 from public.avisos_hueco a
+     where a.tenant_id = old.tenant_id and a.lista_espera_id = old.id and a.usado_at is not null
+  ) then
+    raise exception 'el pedido no tiene un aviso usado' using errcode = 'check_violation';
   end if;
   return new;
 end
@@ -210,6 +216,7 @@ create trigger avisos_hueco_forzar_tenant_id
 -- Revocar y usar se escriben una sola vez. Un aviso se usa solo si está vigente y su pedido sigue activo: quien
 -- confirma marca primero el aviso y después el pedido como cumplido, en la misma transacción (el bloqueo del pedido
 -- hace que dos avisos del mismo pedido no se usen a la vez).
+-- Orden de bloqueo: primero los avisos y después el pedido. Anonimizar y unir lo respetan.
 create function public.avisos_hueco_validar_cambio()
 returns trigger
 language plpgsql
@@ -317,6 +324,13 @@ declare
   v_previo text := current_setting('app.current_tenant_id', true);
 begin
   perform set_config('app.current_tenant_id', new.tenant_id::text, true);
+  -- mismo orden que quien confirma (primero los avisos, después el pedido): sin esto se traban entre sí
+  perform 1 from public.avisos_hueco a
+    where a.tenant_id = new.tenant_id
+      and a.lista_espera_id in (select l.id from public.lista_espera l
+                                 where l.tenant_id = new.tenant_id and l.end_customer_id = new.id)
+    order by a.id
+      for update;
   delete from public.lista_espera l
    where l.tenant_id = new.tenant_id and l.end_customer_id = new.id;
   perform set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
@@ -530,6 +544,15 @@ begin
    where cc.tenant_id = v_tenant and cc.end_customer_id = p_principal and cc.canal = 'email'
      and cc.verificado_at is null
      and (v_email_final is null or cc.identificador <> lower(v_email_final));
+
+  -- Los avisos de las dos fichas se bloquean antes que sus pedidos, en el mismo orden que quien confirma.
+  perform 1 from public.avisos_hueco a
+    where a.tenant_id = v_tenant
+      and a.lista_espera_id in (select l.id from public.lista_espera l
+                                 where l.tenant_id = v_tenant
+                                   and l.end_customer_id in (p_principal, p_absorbida))
+    order by a.id
+      for update;
 
   -- Lista de espera. Primero los avisos de los pedidos repetidos pasan al de la principal y esos repetidos se borran;
   -- después se mueve el resto. Va antes de anonimizar la absorbida, que borraría sus pedidos.

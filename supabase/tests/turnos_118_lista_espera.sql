@@ -2,7 +2,7 @@
 -- aislamiento entre negocios (también con FK cruzada), franja, estados, token único, anonimizar, unir, purgar, borrado
 -- reaplicado tras restaurar una copia y poda a los 30 días.
 begin;
-select plan(92);
+select plan(96);
 
 do $$
 declare
@@ -226,6 +226,12 @@ select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
   'err 23514', 'un pedido cancelado no pasa a cumplido');  -- 34
 select is(pg_temp.como('web_reservas', pg_temp.a(), pg_temp.pedir(null, 'f03', 'c01', null, 6, 'manana')), 'ok 1',
   'con el anterior cancelado se puede volver a pedir');  -- 35
+select is(pg_temp.como('web_reservas', pg_temp.a(), format(
+  'update public.lista_espera set estado = %L where id in (select id from public.lista_espera where end_customer_id = %L and estado = ''activo'')', 'cumplido', pg_temp.id('f03')), 'err 23514',
+  'web_reservas no marca cumplido un pedido sin avisos');  -- 36
+select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
+  'update public.lista_espera set estado = %L where id in (select id from public.lista_espera where end_customer_id = %L and estado = ''activo'')', 'cumplido', pg_temp.id('f03')), 'err 23514',
+  'dashboard_service no marca cumplido un pedido sin avisos');  -- 37
 
 -- ---------------------------------------------------------------------------
 -- 3. Avisos de hueco: el panel crea y revoca, la web lee y marca usado
@@ -247,73 +253,73 @@ $$;
 
 select is(pg_temp.como('dashboard_service', pg_temp.a(),
   pg_temp.avisar((select id from pedidos where clave = 'manana'), 'b01', '1', 3)), 'ok 1',
-  'dashboard_service crea un aviso');  -- 36
+  'dashboard_service crea un aviso');  -- 38
 select is(pg_temp.como('dashboard_service', pg_temp.a(),
   pg_temp.avisar((select id from pedidos where clave = 'manana'), 'b01', '1', 3)), 'err 23505',
-  'no hay dos avisos con el mismo hash');  -- 37
+  'no hay dos avisos con el mismo hash');  -- 39
 select is(pg_temp.como(null, '', format(
   'insert into public.avisos_hueco (lista_espera_id, professional_id, time_range, token_hash, vence_at)
    values (%L, %L, %L, %L, %L)',
   pg_temp.id('d02'), pg_temp.id('b02'), pg_temp.hueco(3), pg_temp.hash('1'), lower(pg_temp.hueco(3)))), 'err 23505',
-  'el hash es único también entre negocios');  -- 38
+  'el hash es único también entre negocios');  -- 40
 select is(pg_temp.como('dashboard_service', pg_temp.a(), pg_temp.avisar(pg_temp.id('d02'), 'b01', '2', 3)),
-  'err 23503', 'bajo A no se avisa a un pedido de B');  -- 39
+  'err 23503', 'bajo A no se avisa a un pedido de B');  -- 41
 select is(pg_temp.como('dashboard_service', pg_temp.a(),
   pg_temp.avisar((select id from pedidos where clave = 'manana'), 'b02', '2', 3)), 'err 23503',
-  'bajo A no se ofrece un profesional de B');  -- 40
+  'bajo A no se ofrece un profesional de B');  -- 42
 select is(pg_temp.como(null, '', pg_temp.avisar(pg_temp.id('d02'), 'b01', '2', 3)), 'err 23503',
-  'ni el dueño cruza el pedido de B con un profesional de A');  -- 41
+  'ni el dueño cruza el pedido de B con un profesional de A');  -- 43
 select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
   'insert into public.avisos_hueco (lista_espera_id, professional_id, time_range, token_hash, vence_at)
    values (%L, %L, %L, %L, %L)',
   (select id from pedidos where clave = 'manana'), pg_temp.id('b01'), pg_temp.hueco(3), 'token-en-claro',
-  lower(pg_temp.hueco(3)))), 'err 23514', 'solo se guarda un hash hexadecimal de 64');  -- 42
+  lower(pg_temp.hueco(3)))), 'err 23514', 'solo se guarda un hash hexadecimal de 64');  -- 44
 select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
   'insert into public.avisos_hueco (lista_espera_id, professional_id, time_range, token_hash, vence_at)
    values (%L, %L, %L, %L, %L)',
   (select id from pedidos where clave = 'manana'), pg_temp.id('b01'), pg_temp.hueco(3), pg_temp.hash('3'),
-  lower(pg_temp.hueco(3)) + interval '1 second')), 'err 23514', 'el enlace no vence después del inicio del hueco');  -- 43
+  lower(pg_temp.hueco(3)) + interval '1 second')), 'err 23514', 'el enlace no vence después del inicio del hueco');  -- 45
 select is(pg_temp.como('web_reservas', pg_temp.a(),
   pg_temp.avisar((select id from pedidos where clave = 'manana'), 'b01', '4', 3)), 'err 42501',
-  'web_reservas no crea avisos');  -- 44
+  'web_reservas no crea avisos');  -- 46
 select is(pg_temp.como('dashboard_service', pg_temp.a(), 'select token_hash from public.avisos_hueco limit 1'),
-  'err 42501', 'dashboard_service no lee el hash');  -- 45
+  'err 42501', 'dashboard_service no lee el hash');  -- 47
 select is(pg_temp.como('dashboard_service', pg_temp.a(), 'update public.avisos_hueco set usado_at = now()'),
-  'err 42501', 'dashboard_service no marca usado');  -- 46
+  'err 42501', 'dashboard_service no marca usado');  -- 48
 select is(pg_temp.como('web_reservas', pg_temp.a(), 'update public.avisos_hueco set revocado_at = now()'),
-  'err 42501', 'web_reservas no revoca');  -- 47
+  'err 42501', 'web_reservas no revoca');  -- 49
 select is(pg_temp.como('web_reservas', pg_temp.a(), 'update public.avisos_hueco set vence_at = vence_at'),
-  'err 42501', 'web_reservas no extiende un enlace');  -- 48
+  'err 42501', 'web_reservas no extiende un enlace');  -- 50
 select is(pg_temp.como('web_reservas', pg_temp.a(), 'delete from public.avisos_hueco'), 'err 42501',
-  'web_reservas no borra avisos');  -- 49
+  'web_reservas no borra avisos');  -- 51
 select is(pg_temp.como('web_reservas', pg_temp.a(),
   format('select count(*) from public.avisos_hueco where token_hash = %L', pg_temp.hash('1'))), '1',
-  'web_reservas lee el aviso por el hash');  -- 50
+  'web_reservas lee el aviso por el hash');  -- 52
 select is(pg_temp.como('web_reservas', pg_temp.b(),
   format('select count(*) from public.avisos_hueco where token_hash = %L', pg_temp.hash('1'))), '0',
-  'otro negocio no lo ve');  -- 51
+  'otro negocio no lo ve');  -- 53
 select is(pg_temp.como('web_reservas', pg_temp.b(), 'update public.avisos_hueco set usado_at = now()'), 'ok 0',
-  'otro negocio no lo marca usado');  -- 52
+  'otro negocio no lo marca usado');  -- 54
 select is(pg_temp.como('dashboard_service', pg_temp.b(), 'update public.avisos_hueco set revocado_at = now()'), 'ok 0',
-  'otro negocio no lo revoca');  -- 53
+  'otro negocio no lo revoca');  -- 55
 
 -- vigencia del uso: otro aviso del mismo pedido y uno de otro pedido
 select is(pg_temp.como('dashboard_service', pg_temp.a(),
   pg_temp.avisar((select id from pedidos where clave = 'manana'), 'b03', '5', 3)), 'ok 1',
-  'un pedido puede tener más de un aviso');  -- 54
+  'un pedido puede tener más de un aviso');  -- 56
 select is(pg_temp.como('dashboard_service', pg_temp.a(),
   pg_temp.avisar((select id from pedidos where clave = 'tarde'), 'b01', '6', 3)), 'ok 1',
-  'aviso para otro pedido');  -- 55
+  'aviso para otro pedido');  -- 57
 select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
   'update public.avisos_hueco set revocado_at = now() where professional_id = %L and lista_espera_id = %L',
   pg_temp.id('b01'), (select id from pedidos where clave = 'tarde'))), 'ok 1',
-  'dashboard_service revoca un aviso');  -- 56
+  'dashboard_service revoca un aviso');  -- 58
 select is(pg_temp.como('web_reservas', pg_temp.a(), format(
   'update public.avisos_hueco set usado_at = now() where token_hash = %L', pg_temp.hash('6'))), 'err 23514',
-  'un aviso revocado no se usa');  -- 57
+  'un aviso revocado no se usa');  -- 59
 select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
   'update public.avisos_hueco set revocado_at = null where lista_espera_id = %L',
-  (select id from pedidos where clave = 'tarde'))), 'err 23514', 'una revocación no se deshace');  -- 58
+  (select id from pedidos where clave = 'tarde'))), 'err 23514', 'una revocación no se deshace');  -- 60
 -- aviso vencido (creado en el pasado)
 insert into public.avisos_hueco (lista_espera_id, professional_id, time_range, token_hash, created_at, vence_at)
   values ((select id from pedidos where clave = 'tarde'), pg_temp.id('b01'),
@@ -321,28 +327,36 @@ insert into public.avisos_hueco (lista_espera_id, professional_id, time_range, t
           now() - interval '2 hours', now() - interval '1 minute');
 select is(pg_temp.como('web_reservas', pg_temp.a(), format(
   'update public.avisos_hueco set usado_at = now() where token_hash = %L', pg_temp.hash('7'))), 'err 23514',
-  'un aviso vencido no se usa');  -- 59
-select is(pg_temp.como('web_reservas', pg_temp.a(), format(
-  'update public.avisos_hueco set usado_at = now() where token_hash = %L', pg_temp.hash('1'))), 'ok 1',
-  'web_reservas marca usado un aviso vigente');  -- 60
-select is(pg_temp.como('web_reservas', pg_temp.a(), format(
-  'update public.avisos_hueco set usado_at = now() + interval ''1 second'' where token_hash = %L', pg_temp.hash('1'))),
-  'err 23514', 'el uso se escribe una sola vez');  -- 61
+  'un aviso vencido no se usa');  -- 61
 select is(pg_temp.como('web_reservas', pg_temp.a(), format(
   'update public.lista_espera set estado = %L where id = %L', 'cumplido',
-  (select id from pedidos where clave = 'manana'))), 'ok 1', 'web_reservas marca el pedido como cumplido');  -- 62
+  (select id from pedidos where clave = 'manana')), 'err 23514',
+  'web_reservas no marca cumplido un pedido cuyo aviso no se usó');  -- 62
+select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
+  'update public.lista_espera set estado = %L where id = %L', 'cumplido',
+  (select id from pedidos where clave = 'manana')), 'err 23514',
+  'dashboard_service no marca cumplido un pedido cuyo aviso no se usó');  -- 63
+select is(pg_temp.como('web_reservas', pg_temp.a(), format(
+  'update public.avisos_hueco set usado_at = now() where token_hash = %L', pg_temp.hash('1'))), 'ok 1',
+  'web_reservas marca usado un aviso vigente');  -- 64
+select is(pg_temp.como('web_reservas', pg_temp.a(), format(
+  'update public.avisos_hueco set usado_at = now() + interval ''1 second'' where token_hash = %L', pg_temp.hash('1'))),
+  'err 23514', 'el uso se escribe una sola vez');  -- 65
+select is(pg_temp.como('web_reservas', pg_temp.a(), format(
+  'update public.lista_espera set estado = %L where id = %L', 'cumplido',
+  (select id from pedidos where clave = 'manana'))), 'ok 1', 'web_reservas marca el pedido como cumplido');  -- 66
 select is(pg_temp.como('web_reservas', pg_temp.a(), format(
   'update public.avisos_hueco set usado_at = now() where token_hash = %L', pg_temp.hash('5'))), 'err 23514',
-  'con el pedido cumplido, su otro aviso no se usa');  -- 63
+  'con el pedido cumplido, su otro aviso no se usa');  -- 67
 select is(pg_temp.como('dashboard_service', pg_temp.a(),
   pg_temp.avisar((select id from pedidos where clave = 'manana'), 'b01', '8', 3)), 'err 23514',
-  'no se avisa a un pedido cerrado');  -- 64
+  'no se avisa a un pedido cerrado');  -- 68
 
 -- borrar un profesional se lleva sus avisos (y sus pedidos), sin romper la baja
 select is(pg_temp.como(null, pg_temp.a(), format('delete from public.professionals where id = %L', pg_temp.id('b03'))),
-  'ok 1', 'un profesional con avisos se puede borrar');  -- 65
+  'ok 1', 'un profesional con avisos se puede borrar');  -- 69
 select is((select count(*)::int from public.avisos_hueco where token_hash = pg_temp.hash('5')), 0,
-  'sus avisos se borran con él');  -- 66
+  'sus avisos se borran con él');  -- 70
 
 -- ---------------------------------------------------------------------------
 -- 4. Unir fichas
@@ -355,18 +369,18 @@ insert into public.avisos_hueco (lista_espera_id, professional_id, time_range, t
   values (pg_temp.id('d41'), pg_temp.id('b01'), pg_temp.hueco(4), pg_temp.hash('9'), lower(pg_temp.hueco(4)));
 select is(left(pg_temp.como(null, pg_temp.a(), format(
   'select public.unir_end_customers_core(%L, %L, %L, %L)::text',
-  pg_temp.id('f01'), pg_temp.id('f04'), 'staff', pg_temp.id('e01'))), 1), '{', 'la unión se completa');  -- 67
+  pg_temp.id('f01'), pg_temp.id('f04'), 'staff', pg_temp.id('e01'))), 1), '{', 'la unión se completa');  -- 71
 select is((select count(*)::int from public.lista_espera where end_customer_id = pg_temp.id('f04')), 0,
-  'la absorbida queda sin pedidos');  -- 68
+  'la absorbida queda sin pedidos');  -- 72
 select is((select end_customer_id from public.lista_espera where id = pg_temp.id('d42')), pg_temp.id('f01'),
-  'el pedido distinto pasa a la principal');  -- 69
+  'el pedido distinto pasa a la principal');  -- 73
 select is((select count(*)::int from public.lista_espera where id = pg_temp.id('d41')), 0,
-  'el pedido repetido no se duplica');  -- 70
+  'el pedido repetido no se duplica');  -- 74
 select is((select l.end_customer_id::text || ' ' || l.dia || ' ' || l.franja
              from public.avisos_hueco a join public.lista_espera l on l.id = a.lista_espera_id
             where a.token_hash = pg_temp.hash('9')),
   pg_temp.id('f01')::text || ' ' || (pg_temp.hoy() + 4) || ' cualquiera',
-  'el enlace del repetido sigue valiendo, sobre el pedido de la principal');  -- 71
+  'el enlace del repetido sigue valiendo, sobre el pedido de la principal');  -- 75
 
 -- ---------------------------------------------------------------------------
 -- 5. Anonimizar y reaplicar un borrado
@@ -375,18 +389,18 @@ create temp table copia_lista as select * from public.lista_espera where end_cus
 create temp table copia_avisos as
   select * from public.avisos_hueco where lista_espera_id in (select id from copia_lista);
 select ok((select count(*) from copia_lista) > 0 and (select count(*) from copia_avisos) > 0,
-  'hay pedidos y avisos antes de anonimizar');  -- 72
+  'hay pedidos y avisos antes de anonimizar');  -- 76
 select is(pg_temp.como(null, pg_temp.a(), format(
   'select public.anonymize_end_customer_core(%L, %L, %L)::text', pg_temp.id('f01'), 'staff', pg_temp.id('e01')))
-  like 'err %', false, 'la ficha se anonimiza');  -- 73
+  like 'err %', false, 'la ficha se anonimiza');  -- 77
 select is((select count(*)::int from public.lista_espera where end_customer_id = pg_temp.id('f01')), 0,
-  'anonimizar borra los pedidos');  -- 74
+  'anonimizar borra los pedidos');  -- 78
 select is((select count(*)::int from public.avisos_hueco where id in (select id from copia_avisos)), 0,
-  'y los avisos con sus enlaces');  -- 75
+  'y los avisos con sus enlaces');  -- 79
 select is((select count(*)::int from public.lista_espera where end_customer_id = pg_temp.id('f03')), 2,
-  'los pedidos de otras fichas quedan');  -- 76
+  'los pedidos de otras fichas quedan');  -- 80
 select is(pg_temp.como('web_reservas', pg_temp.a(), pg_temp.pedir(null, 'f01', 'c01', null, 3, 'manana')), 'err 23514',
-  'no se anota una ficha anonimizada');  -- 77
+  'no se anota una ficha anonimizada');  -- 81
 -- una restauración trae los pedidos de vuelta: repetir el borrado los vuelve a borrar
 set local session_replication_role = replica;
 insert into public.lista_espera select * from copia_lista;
@@ -394,10 +408,10 @@ insert into public.avisos_hueco select * from copia_avisos;
 reset session_replication_role;
 select is(pg_temp.como(null, pg_temp.a(), format(
   'select public.anonymize_end_customer_core(%L, %L, %L)::text', pg_temp.id('f01'), 'staff', pg_temp.id('e01')))
-  like 'err %', false, 'reaplicar el borrado no falla');  -- 78
+  like 'err %', false, 'reaplicar el borrado no falla');  -- 82
 select is((select count(*)::int from public.lista_espera where end_customer_id = pg_temp.id('f01'))
         + (select count(*)::int from public.avisos_hueco where id in (select id from copia_avisos)), 0,
-  'reaplicar borra lo que volvió');  -- 79
+  'reaplicar borra lo que volvió');  -- 83
 
 -- ---------------------------------------------------------------------------
 -- 6. Purgar un negocio
@@ -406,13 +420,13 @@ insert into public.avisos_hueco (lista_espera_id, professional_id, time_range, t
   values (pg_temp.id('d02'), pg_temp.id('b02'), pg_temp.hueco(3), pg_temp.hash('b'), lower(pg_temp.hueco(3)));
 update public.tenants set status = 'inactive', deactivated_at = now() - interval '400 days' where id = pg_temp.id('a02');
 select is(pg_temp.como('purge_job', '', format('select count(*) from public.purge_tenant_data(%L)', pg_temp.b()))
-  like 'err %', false, 'la purga del negocio B corre');  -- 80
+  like 'err %', false, 'la purga del negocio B corre');  -- 84
 select is((select count(*)::int from public.lista_espera where tenant_id = pg_temp.id('a02')), 0,
-  'la purga borra los pedidos del negocio');  -- 81
+  'la purga borra los pedidos del negocio');  -- 85
 select is((select count(*)::int from public.avisos_hueco where tenant_id = pg_temp.id('a02')), 0,
-  'la purga borra sus avisos');  -- 82
+  'la purga borra sus avisos');  -- 86
 select is((select count(*)::int from public.lista_espera where tenant_id = pg_temp.id('a01')), 2,
-  'la purga de B no toca a A');  -- 83
+  'la purga de B no toca a A');  -- 87
 
 -- ---------------------------------------------------------------------------
 -- 7. Poda a los 30 días
@@ -439,26 +453,26 @@ select pg_temp.id('a01'), p, pg_temp.id('b01'), pg_temp.hueco(d), pg_temp.hash(h
 reset session_replication_role;
 
 select is((select prosecdef from pg_proc where oid = 'public.podar_lista_espera_vencida()'::regprocedure), true,
-  'la poda es SECURITY DEFINER');  -- 84
+  'la poda es SECURITY DEFINER');  -- 88
 select ok((select p.proconfig @> array['application_name=cruza_negocios:purga']
              and exists (select 1 from unnest(p.proconfig) c where c in ('search_path=""', 'search_path='))
              from pg_proc p where p.oid = 'public.podar_lista_espera_vencida()'::regprocedure),
-  'declara la capacidad purga y fija search_path');  -- 85
+  'declara la capacidad purga y fija search_path');  -- 89
 select is_empty(
   $$select r from unnest(array['web_reservas', 'dashboard_service', 'bot_service', 'enviador', 'purge_job',
                                'platform_admin', 'platform_admin_readonly', 'anon', 'authenticated', 'service_role']) r
      where has_function_privilege(r, 'public.podar_lista_espera_vencida()', 'EXECUTE')$$,
-  'solo scheduler_job la ejecuta');  -- 86
+  'solo scheduler_job la ejecuta');  -- 90
 select is(pg_temp.como('scheduler_job', '',
   $$select pedidos || '|' || avisos from public.podar_lista_espera_vencida()$$), '3|2',
-  'borra, en todos los negocios, lo anterior a 30 días (los avisos del pedido borrado se van con él)');  -- 87
+  'borra, en todos los negocios, lo anterior a 30 días (los avisos del pedido borrado se van con él)');  -- 91
 select results_eq('select id from public.lista_espera order by id',
-  array[pg_temp.id('d52'), pg_temp.id('d53')], 'quedan el pedido de hace 30 días y el futuro');  -- 88
+  array[pg_temp.id('d52'), pg_temp.id('d53')], 'quedan el pedido de hace 30 días y el futuro');  -- 92
 select results_eq('select left(token_hash, 1) from public.avisos_hueco order by 1',
-  array['d', 'e'], 'quedan el aviso de hace 30 días y el futuro');  -- 89
+  array['d', 'e'], 'quedan el aviso de hace 30 días y el futuro');  -- 93
 select is(pg_temp.como('scheduler_job', '',
   $$select pedidos || '|' || avisos from public.podar_lista_espera_vencida()$$), '0|0',
-  'una segunda poda no encuentra nada');  -- 90
+  'una segunda poda no encuentra nada');  -- 94
 
 -- ---------------------------------------------------------------------------
 -- 8. Funciones de disparador: search_path fijo y sin EXECUTE para la aplicación
@@ -470,7 +484,7 @@ select is_empty(
                          'avisos_hueco_forzar_tenant_id', 'avisos_hueco_validar_cambio',
                          'borrar_lista_espera_de_ficha_anonimizada')
        and not exists (select 1 from unnest(p.proconfig) c where c in ('search_path=""', 'search_path='))$$,
-  'todas fijan search_path vacío');  -- 91
+  'todas fijan search_path vacío');  -- 95
 select is_empty(
   $$select p.proname, r from pg_proc p
      cross join unnest(array['web_reservas', 'dashboard_service', 'bot_service', 'anon', 'authenticated']) r
@@ -479,7 +493,7 @@ select is_empty(
                          'avisos_hueco_forzar_tenant_id', 'avisos_hueco_validar_cambio',
                          'borrar_lista_espera_de_ficha_anonimizada')
        and has_function_privilege(r, p.oid, 'EXECUTE')$$,
-  'ningún rol las ejecuta directo');  -- 92
+  'ningún rol las ejecuta directo');  -- 96
 
 select * from finish();
 rollback;
