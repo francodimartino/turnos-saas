@@ -4,9 +4,9 @@ import { crearTurno } from "../../api/turnos";
 import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { localAIso } from "../../compartido/formato";
-import type { AlCambiar } from "./cambios";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { nombreCliente, type Base } from "./base";
-import { MENSAJE_HORARIO_OCUPADO } from "./errores";
+import { MENSAJE_HORARIO_OCUPADO } from "../../compartido/turnos/errores";
 
 interface Props {
   base: Base;

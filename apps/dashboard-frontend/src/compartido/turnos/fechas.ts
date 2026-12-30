@@ -1,4 +1,4 @@
-import { formatearFechaHora, isoALocal, localAIso } from "../../compartido/formato";
+import { formatearFechaHora, isoALocal, localAIso } from "../formato";
 
 /** Los "días" son textos AAAA-MM-DD del calendario de Buenos Aires; la aritmética se hace en UTC para no depender del equipo. */
 export type Vista = "dia" | "semana";

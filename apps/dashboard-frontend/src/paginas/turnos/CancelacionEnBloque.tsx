@@ -3,7 +3,7 @@ import { cancelarPorEmail, type ResultadoCancelacionEnBloque } from "../../api/t
 import { ErrorApi } from "../../api/cliente";
 import { usePermiso } from "../../compartido/usePermiso";
 import { useSesion } from "../../auth/SesionContext";
-import { avisoDeResultado } from "./errores";
+import { avisoDeResultado } from "../../compartido/turnos/errores";
 import {
   LARGO_MAXIMO_EMAIL,
   LARGO_MAXIMO_MOTIVO,

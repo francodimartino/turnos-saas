@@ -11,7 +11,7 @@ import {
   type Turno,
 } from "../../api/turnos";
 import { ErrorApi } from "../../api/cliente";
-import { isoALocal, localAIso } from "../../compartido/formato";
+import { isoALocal, localAIso } from "../formato";
 import type { AlCambiar } from "./cambios";
 import { useEnVuelo } from "./enVuelo";
 import { textoError } from "./errores";

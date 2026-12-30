@@ -3,8 +3,8 @@ import { ESTADOS_TURNO, listarTurnos, LIMITE_TURNOS, type EstadoTurno, type Turn
 import type { Profesional } from "../../api/catalogo";
 import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
-import type { AlCambiar } from "./cambios";
-import { diaDe, etiquetaDia, hoy, rango, sumarDias, type Vista } from "./fechas";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
+import { diaDe, etiquetaDia, hoy, rango, sumarDias, type Vista } from "../../compartido/turnos/fechas";
 import { ETIQUETA_ESTADO, TablaTurnos } from "./TablaTurnos";
 
 interface Props {

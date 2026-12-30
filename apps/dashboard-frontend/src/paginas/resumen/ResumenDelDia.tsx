@@ -13,11 +13,11 @@ import { EstadoCargando, EstadoError, EstadoVacio } from "../../compartido/ui/Es
 import { Pastilla } from "../../compartido/ui/Pastilla";
 import { Tarjeta } from "../../compartido/ui/Tarjeta";
 import { useCarga } from "../../compartido/useCarga";
-import { AccionesTurno } from "../turnos/AccionesTurno";
-import type { AlCambiar } from "../turnos/cambios";
-import { ProveedorEnVuelo } from "../turnos/enVuelo";
-import { avisoDeResultado } from "../turnos/errores";
-import { cambioVencido, etiquetaDia, horaDe, hoy, rango, sumarDias } from "../turnos/fechas";
+import { AccionesTurno } from "../../compartido/turnos/AccionesTurno";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
+import { ProveedorEnVuelo } from "../../compartido/turnos/enVuelo";
+import { avisoDeResultado } from "../../compartido/turnos/errores";
+import { cambioVencido, etiquetaDia, horaDe, hoy, rango, sumarDias } from "../../compartido/turnos/fechas";
 import { cuando, vencimiento, type Vencimiento } from "./presentacion";
 
 /** Cuántos se listan en cada bloque; el resto se ve en Turnos. */

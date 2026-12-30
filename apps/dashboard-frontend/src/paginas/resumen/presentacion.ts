@@ -1,4 +1,4 @@
-import { diaDe, etiquetaDia, horaDe, sumarDias } from "../turnos/fechas";
+import { diaDe, etiquetaDia, horaDe, sumarDias } from "../../compartido/turnos/fechas";
 
 const HORA_MS = 60 * 60 * 1000;
 /** Con menos de este margen para resolver, el vencimiento se destaca. */

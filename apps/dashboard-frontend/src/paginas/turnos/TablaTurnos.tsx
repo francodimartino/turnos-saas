@@ -1,8 +1,8 @@
 import type { Turno } from "../../api/turnos";
 import { formatearFechaHora } from "../../compartido/formato";
-import { AccionesTurno } from "./AccionesTurno";
-import type { AlCambiar } from "./cambios";
-import { cambioVencido, horaDe, rangoLegible } from "./fechas";
+import { AccionesTurno } from "../../compartido/turnos/AccionesTurno";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
+import { cambioVencido, horaDe, rangoLegible } from "../../compartido/turnos/fechas";
 
 export const ETIQUETA_ESTADO: Record<Turno["status"], string> = {
   pending: "Pendiente de aprobación",

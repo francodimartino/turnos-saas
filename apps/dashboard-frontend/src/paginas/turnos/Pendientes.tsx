@@ -3,8 +3,8 @@ import { listarTurnos, LIMITE_TURNOS } from "../../api/turnos";
 import { localAIso } from "../../compartido/formato";
 import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
-import { hoy, sumarDias } from "./fechas";
-import type { AlCambiar } from "./cambios";
+import { hoy, sumarDias } from "../../compartido/turnos/fechas";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { TablaTurnos } from "./TablaTurnos";
 
 interface Props {

@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { listarCambiosPendientes, LIMITE_TURNOS } from "../../api/turnos";
 import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
-import type { AlCambiar } from "./cambios";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { TablaTurnos } from "./TablaTurnos";
 
 interface Props {
