@@ -184,7 +184,13 @@ class ServicioPanel:
         self.app, self.supabase, self.pool = app_panel(
             pool=pool,
             almacenamiento=self.almacenamiento.cliente,
-            config=config_prueba(config_ip=ConfigIp(header=ENCABEZADO_IP)),
+            # La matriz hace cientos de pedidos seguidos con las mismas sesiones: sin esto contestaría el tope de
+            # pedidos (429) en vez de la autorización. El tope tiene sus propias pruebas.
+            config=config_prueba(
+                config_ip=ConfigIp(header=ENCABEZADO_IP),
+                pedidos_limite_sesion=1_000_000,
+                pedidos_limite_negocio=1_000_000,
+            ),
         )
         self.supabase.responder("POST", "/auth/v1/token", 200, sesion_json())
         # El staff sin segundo factor (aal1): su cuenta no tiene factores verificados.

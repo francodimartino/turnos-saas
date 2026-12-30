@@ -74,7 +74,7 @@ Se protege: la información de los clientes de cada negocio.
 | R | Un staff niega haber borrado o exportado | `audit_log` y eventos de seguridad |
 | I | Un negocio lee los clientes de otro | RLS y FORCE RLS en todas las tablas, filtro por `tenant_id` también en la aplicación, los tests pgTAP corren en el CI cuando la PR toca la base, Python o los tests (no en una PR solo de documentación o de frontends). `main` no tiene branch protection (repositorio privado en GitHub Free): que el CI esté en verde antes de mergear se cumple por proceso y no lo impone la plataforma; es un riesgo aceptado |
 | I | Subir un logo con código | Solo PNG, JPG o WebP validados por sus bytes; el SVG se rechaza |
-| D | Un negocio consume los recursos de todos | Existen topes puntuales: las invitaciones de staff (por persona y por negocio, por hora y por día), la recuperación de contraseña (3 por hora por email), el cambio de email, su confirmación y la reautenticación, además del límite de tamaño del cuerpo y los límites de reserva por negocio. **La API autenticada del panel (clientes, turnos, catálogo) no tiene tope por IP ni por negocio**: riesgo abierto, aceptado para el piloto por ser tráfico de personas autenticadas; un negocio o una sesión robada podría agotar los recursos de todos. Pendiente: definir un tope por negocio |
+| D | Un negocio consume los recursos de todos | La API autenticada del panel tiene un **tope de pedidos por sesión y por negocio** (`tope_pedidos`: 300 por minuto cada uno, configurable; 429 `demasiados_pedidos` con `Retry-After`). El del negocio se cuenta recién con la pertenencia validada en vivo, así que declarar un `X-Negocio-Id` ajeno no gasta su cupo. Además: las invitaciones de staff (por persona y por negocio, por hora y por día), la recuperación de contraseña (3 por hora por email), el cambio de email, su confirmación y la reautenticación, el límite de tamaño del cuerpo y los límites de reserva por negocio. **Lo que no cubre:** no es por IP; el contador vive en la memoria del proceso (con más de una instancia cada una cuenta por separado y un reinicio lo vacía); con el mismo valor en los dos, una sola sesión robada puede agotar el cupo de su negocio y dejar sin panel a sus compañeros durante la ventana; cuenta pedidos y no su costo; y la API del panel de administración no lo tiene |
 | E | Una ruta nueva sin control de acceso | Una prueba exige que cada ruta esté en la matriz de autorización y que cada entrada de la matriz sea una ruta |
 
 ## 5. Panel de administración de plataforma
@@ -140,10 +140,10 @@ Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de
   revocable por separado (ver [`claves.md`](claves.md)).
 - **Regla de rate limiting del borde todavía no creada.** `docs/deploy.md` prevé una sola regla combinada (plan Free) que
   cubre `reservas-api`, `/auth/*` de los paneles y el webhook del bot; se crea el día del deploy. Hasta entonces, y para
-  lo que la regla no cubre (por ejemplo, el resto de la API del panel), quedan los topes de la aplicación (por IP, por
-  email, por chat) y es un riesgo abierto. Es de un solo umbral por IP y 10 segundos de bloqueo: no frena un ataque
+  lo que la regla no cubre (por ejemplo, el resto de la API de los paneles), quedan los topes de la aplicación (por IP,
+  por email, por chat, por sesión y por negocio) y es un riesgo abierto. Es de un solo umbral por IP y 10 segundos de bloqueo: no frena un ataque
   distribuido.
-- **API autenticada del panel sin tope por IP ni por negocio.** Ver la fila de "Un negocio consume los recursos de todos".
+- **API autenticada del panel: tope por sesión y por negocio, no por IP, y en memoria.** Ver la fila de "Un negocio consume los recursos de todos".
 - **Reintentos en memoria.** Un reinicio a mitad de un reintento puede perder ese reintento; la fila queda visible.
 - **Los avisos fallidos al negocio no se registran.** `notifications_log` es por ficha de cliente: el enviador no escribe nada ahí para un aviso al negocio y el visor de notificaciones con problemas no lo ve. Hasta que se registre, un aviso al negocio que no sale solo se nota por los logs.
 - **Hoy no existe ningún backup.** El workflow del backup externo está deshabilitado y el de Supabase es previsto (plan Free): es un riesgo abierto hasta completar el alta del backup externo (`docs/deploy.md`, paso 16 de la puesta en marcha), que se hace antes de abrir a clientes.

@@ -17,11 +17,12 @@ tenant activo, con el primer intento inmediato; 2) revierte sus cambios de horar
 Después, para toda la base, poda las sesiones del bot, las filas ya cerradas del outbox y los datos efímeros de la
 web de todos los negocios, tengan tráfico o no
 (`podar_datos_web_vencidos`: códigos, registro de reservas por IP y fallos de código a la hora; claves de
-reserva a las 24 horas; solicitudes de cambio de email del panel vencidas hace más de 24 horas) y la lista de espera con
-sus avisos de hueco (`podar_lista_espera_vencida`: 30 días después de la fecha pedida u ofrecida), cada una en su propia
-transacción. Quien reclama las filas y las envía por todos los
-canales verificados es el servicio enviador: el job no reclama el outbox, no habla con Telegram ni con email
-y no lee credenciales ni datos de clientes (las funciones solo le devuelven ids de turno y de fila).
+reserva a las 24 horas; solicitudes de cambio de email del panel vencidas hace más de 24 horas; sesiones de la web 24
+horas después de dejar de valer, sin informar cuántas) y la lista de espera con sus avisos de hueco
+(`podar_lista_espera_vencida`: 30 días después de la fecha pedida u ofrecida), cada una en su propia transacción. Quien
+reclama las filas y las envía por todos los canales verificados es el servicio enviador: el job no reclama el outbox, no
+habla con Telegram ni con email y no lee credenciales ni datos de clientes (las funciones solo le devuelven ids de turno
+y de fila).
 
 Cada paso de cada negocio se aísla: si uno falla se reporta y se loguea con su `tenant_id` (solo el tipo del error, sin
 datos personales) y los demás negocios y pasos siguen, y el job termina con código 1 para que Render envíe el email de
