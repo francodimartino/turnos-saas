@@ -1,52 +1,85 @@
 import { useCallback, useState } from "react";
-import { Estado } from "../../compartido/Estado";
 import { useCarga } from "../../compartido/useCarga";
+import { useAhora } from "../../compartido/useAhora";
 import { usePermiso } from "../../compartido/usePermiso";
-import { ProveedorEnVuelo } from "./enVuelo";
-import type { AlCambiar } from "./cambios";
+import "./agenda.css";
 import { Agenda } from "./Agenda";
 import { cargarBase } from "./base";
+import type { AlCambiar } from "./cambios";
+import { ProveedorEnVuelo } from "./enVuelo";
 import { avisoDeResultado } from "./errores";
+import { EsperanTuOk } from "./EsperanTuOk";
+import { ErrorDeAgenda, EsqueletoAgenda } from "./estadosAgenda";
 import { FormularioTurno } from "./FormularioTurno";
-import { CambiosPendientes } from "./CambiosPendientes";
 import { Packs } from "./Packs";
-import { Pendientes } from "./Pendientes";
+import { usePedidos } from "./usePedidos";
 
+/** La sección Agenda: el día y la semana, los pedidos que esperan el OK, el alta de turnos y los packs. */
 export function PaginaTurnos() {
   const puedeGestionar = usePermiso("approve_bookings");
   const { carga, recargar } = useCarga(cargarBase);
-  // Cada cambio confirmado sube la versión: la agenda y los pendientes se vuelven a pedir al servidor.
+  // Cada cambio confirmado sube la versión: la agenda y los pedidos se vuelven a pedir al servidor.
   const [version, setVersion] = useState(0);
   const [aviso, setAviso] = useState<{ texto: string; esError: boolean } | null>(null);
+  const [hoja, setHoja] = useState<"alta" | "pedidos" | null>(null);
+  const pedidos = usePedidos(version, puedeGestionar);
+  const ahora = useAhora();
 
   const alCambiar = useCallback<AlCambiar>((r, novedad) => {
     const texto = novedad?.error ?? ([novedad?.hecho, avisoDeResultado(r)].filter(Boolean).join(" ") || null);
     setAviso(texto === null ? null : { texto, esError: novedad?.error !== undefined });
     setVersion((v) => v + 1);
   }, []);
+  const cerrarHoja = () => {
+    setHoja(null);
+    setAviso(null);
+  };
+
+  const nodoAviso = aviso && (
+    <p className="agenda-aviso" role={aviso.esError ? "alert" : "status"}>
+      {aviso.texto}
+    </p>
+  );
 
   return (
     <ProveedorEnVuelo>
-      <section>
-        <h1>Turnos</h1>
+      <section className="agenda-pagina">
         {!puedeGestionar && <p>Solo podés ver los turnos: gestionarlos requiere un permiso que tu usuario no tiene.</p>}
-        {aviso && <p role={aviso.esError ? "alert" : "status"}>{aviso.texto}</p>}
-        <Estado carga={carga} reintentar={recargar}>
-          {(base) => (
-            <>
-              {puedeGestionar && <FormularioTurno base={base} alCambiar={alCambiar} />}
-              {puedeGestionar && <CambiosPendientes version={version} alCambiar={alCambiar} />}
-              <Pendientes puedeGestionar={puedeGestionar} version={version} alCambiar={alCambiar} />
-              <Agenda
-                profesionales={base.profesionales}
-                puedeGestionar={puedeGestionar}
-                version={version}
-                alCambiar={alCambiar}
-              />
-              <Packs base={base} puedeGestionar={puedeGestionar} />
-            </>
-          )}
-        </Estado>
+        {carga.estado === "cargando" && <EsqueletoAgenda />}
+        {carga.estado === "error" && <ErrorDeAgenda alReintentar={recargar} />}
+        {carga.estado === "lista" && (
+          <>
+            <Agenda
+              profesionales={carga.datos.profesionales}
+              puedeGestionar={puedeGestionar}
+              version={version}
+              alCambiar={alCambiar}
+              pedidos={pedidos}
+              aviso={hoja === null ? nodoAviso : null}
+              alRevisar={() => {
+                setAviso(null);
+                setHoja("pedidos");
+              }}
+              alAbrirAlta={() => setHoja("alta")}
+              nuevoTurno={
+                puedeGestionar && (
+                  <FormularioTurno
+                    base={carga.datos}
+                    alCambiar={alCambiar}
+                    abierto={hoja === "alta"}
+                    alAbrir={() => setHoja("alta")}
+                    alCerrar={cerrarHoja}
+                    aviso={nodoAviso}
+                  />
+                )
+              }
+            />
+            {puedeGestionar && hoja === "pedidos" && (
+              <EsperanTuOk pedidos={pedidos} ahora={ahora} alCambiar={alCambiar} alCerrar={cerrarHoja} aviso={nodoAviso} />
+            )}
+            <Packs base={carga.datos} puedeGestionar={puedeGestionar} />
+          </>
+        )}
       </section>
     </ProveedorEnVuelo>
   );

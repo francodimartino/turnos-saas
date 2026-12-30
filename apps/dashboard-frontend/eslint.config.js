@@ -135,6 +135,11 @@ export default tseslint.config(
     },
   },
   {
+    // Único módulo que usa el almacenamiento del navegador: solo preferencias de presentación, nunca la sesión.
+    files: ["src/compartido/preferenciasLocales.ts"],
+    rules: { "no-restricted-globals": ["error", ...GLOBALES_DE_NAVEGACION], "no-restricted-properties": "off" },
+  },
+  {
     // Único módulo que navega hacia afuera: exige https antes de llamar a location.assign.
     files: ["src/compartido/navegacion.ts"],
     rules: { "no-restricted-syntax": ["error", ...SINTAXIS_DE_HTML, ...SINTAXIS_DE_ENLACES] },

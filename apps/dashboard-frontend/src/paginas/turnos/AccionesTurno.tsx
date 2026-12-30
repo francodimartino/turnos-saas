@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   aprobarCambioTurno,
   aprobarTurno,
@@ -12,60 +12,136 @@ import {
 } from "../../api/turnos";
 import { ErrorApi } from "../../api/cliente";
 import { isoALocal, localAIso } from "../../compartido/formato";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
 import type { AlCambiar } from "./cambios";
 import { useEnVuelo } from "./enVuelo";
 import { textoError } from "./errores";
-import { cambioVencido, rangoLegible } from "./fechas";
+import { cambioVencido, diaCorto, diaDe, horaDe } from "./fechas";
+import { nombreDePila, pedidoVencido, pideCambio } from "./personas";
 
-/** Conflictos de un cambio de horario tras los cuales la lista ya no refleja la realidad: se vuelve a pedir. */
-const CODIGOS_CAMBIO_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido"];
+/** Conflictos tras los cuales la pantalla ya no refleja la realidad: se vuelve a pedir y el mensaje queda arriba. */
+const CODIGOS_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido", "turno_vencido"];
+
+export type Accion = "aprobar" | "rechazar" | "completar" | "mover" | "cancelar" | "aprobar_cambio" | "rechazar_cambio";
 
 interface Props {
   turno: Turno;
+  ahora: number;
   alCambiar: AlCambiar;
+  /** `talon`: el pie del detalle, con todas las acciones. `fila`: una fila de pedidos, solo aprobar y rechazar. */
+  variante: "talon" | "fila";
+  /** Id del texto que dice de qué turno son los botones. */
+  descritoPor?: string;
+  /** Se llama cuando una acción salió bien. */
+  alHacer?: (accion: Accion) => void;
 }
 
-type Modo = "mover" | "cancelar" | "rechazar" | "aprobar_cambio" | "rechazar_cambio" | null;
+type Modo = "mover" | "cancelar" | "rechazar" | "completar" | "rechazar_cambio" | null;
+
+const empezo = (turno: Turno, ahora: number) => Date.parse(turno.start_at) <= ahora;
 
 /** El `modo` abierto solo tiene sentido mientras el turno siga en el estado que lo permite (una recarga puede cambiarlo). */
-function modoVigente(modo: Modo, turno: Turno, hayCambio: boolean): Modo {
-  if (modo === "aprobar_cambio" || modo === "rechazar_cambio") return hayCambio ? modo : null;
+function modoVigente(modo: Modo, turno: Turno, ahora: number): Modo {
+  if (modo === "rechazar_cambio") return pideCambio(turno) ? modo : null;
   if (modo === "rechazar") return turno.status === "pending" ? modo : null;
+  if (modo === "completar") return turno.status === "confirmed" && empezo(turno, ahora) ? modo : null;
   if (modo === "mover" || modo === "cancelar") return turno.status === "confirmed" ? modo : null;
   return modo;
 }
 
-/** Acciones sobre un turno según su estado. Las que mueven o cancelan piden confirmación. */
-export function AccionesTurno({ turno, alCambiar }: Props) {
-  const [modoElegido, setModo] = useState<Modo>(null);
-  const [inicio, setInicio] = useState(isoALocal(turno.start_at));
-  const [error, setError] = useState<string | null>(null);
+/** Qué se dice cuando salió bien. "Le avisamos" solo si el servidor confirma que el aviso se está mandando. */
+function textoHecho(accion: Accion, turno: Turno, r: ResultadoTurno): string {
+  const nombre = nombreDePila(turno);
+  const textos: Record<Accion, string> = {
+    aprobar: "Aprobado.",
+    rechazar: "Turno rechazado.",
+    completar: "Marcado como completado.",
+    mover: "Turno movido.",
+    cancelar: "Cancelado. El horario quedó libre.",
+    aprobar_cambio: "Cambiado.",
+    rechazar_cambio: "Cambio rechazado.",
+  };
+  return r.aviso === "programado" && nombre ? `${textos[accion]} Le avisamos a ${nombre}.` : textos[accion];
+}
 
-  // El estado en vuelo se comparte por turno con las demás listas de la pantalla donde aparece el mismo turno.
+interface PropsDeConfirmacion {
+  pregunta: string;
+  detalle?: string;
+  si: string;
+  trabajando: boolean;
+  alConfirmar: () => void;
+  volver: ReactNode;
+}
+
+function Confirmacion({ pregunta, detalle, si, trabajando, alConfirmar, volver }: PropsDeConfirmacion) {
+  return (
+    <div className="turno-confirmar" role="group" aria-label={pregunta}>
+      <p className="turno-pregunta" tabIndex={-1} data-foco>
+        {pregunta}
+      </p>
+      {detalle && <p className="turno-detalle">{detalle}</p>}
+      <Boton disabled={trabajando} onClick={alConfirmar}>
+        {si}
+      </Boton>
+      {volver}
+    </div>
+  );
+}
+
+/** Acciones sobre un turno según su estado. Mover, cancelar, rechazar y completar se confirman antes. */
+export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, alHacer }: Props) {
+  const [modoElegido, setModo] = useState<Modo>(null);
+  const [dia, setDia] = useState(() => diaDe(turno.start_at));
+  const [hora, setHora] = useState(() => horaDe(turno.start_at));
+  const [error, setError] = useState<string | null>(null);
+  const caja = useRef<HTMLDivElement>(null);
+  const modoAnterior = useRef<Modo>(null);
+  const montado = useRef(true);
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+    };
+  }, []);
+
+  // El estado en vuelo se comparte por turno con las demás partes de la pantalla donde aparece el mismo turno.
   const { ocupados, tomar, soltar } = useEnVuelo();
   const trabajando = ocupados.has(turno.id);
 
-  const hayCambio = turno.starts_at_propuesto !== null && turno.ends_at_propuesto !== null;
-  const modo = modoVigente(modoElegido, turno, hayCambio);
-  // Si el turno cambió por una recarga (p. ej. el cambio se resolvió desde otra lista), se descarta el modo que quedó abierto.
+  const modo = modoVigente(modoElegido, turno, ahora);
+  // Si el turno cambió por una recarga, se descarta el modo que quedó abierto.
   if (modo !== modoElegido) setModo(modo);
 
-  async function ejecutar(accion: () => Promise<ResultadoTurno>, hecho?: string) {
+  // Al abrir o cerrar una confirmación los botones cambian: el foco pasa a lo nuevo para no perderse.
+  useEffect(() => {
+    if (modoAnterior.current === modo) return;
+    modoAnterior.current = modo;
+    const destino = caja.current?.querySelector<HTMLElement>("[data-foco]") ?? caja.current?.querySelector<HTMLElement>("button");
+    destino?.focus();
+  }, [modo]);
+
+  async function ejecutar(accion: Accion, pedir: () => Promise<ResultadoTurno>) {
     if (!tomar(turno.id)) return;
     setError(null);
     try {
-      const r = await accion();
+      const r = await pedir();
       setModo(null);
-      alCambiar(r, hecho === undefined ? undefined : { hecho });
+      alCambiar(r, { hecho: textoHecho(accion, turno, r) });
+      alHacer?.(accion);
     } catch (e) {
-      if (e instanceof ErrorApi && CODIGOS_CAMBIO_DESACTUALIZADO.includes(e.codigo)) {
-        // El cambio ya se resolvió o venció: se refresca la lista y el mensaje queda arriba, porque la fila puede desaparecer.
+      const codigo = e instanceof ErrorApi ? e.codigo : "";
+      if (CODIGOS_DESACTUALIZADO.includes(codigo)) {
+        // Ya se resolvió o venció: se refresca y el mensaje queda arriba, porque esto puede desaparecer.
         setModo(null);
+        alCambiar(undefined, { error: textoError(e) });
+      } else if (!montado.current) {
+        // Se cerró mientras esperaba: el error no se puede perder.
         alCambiar(undefined, { error: textoError(e) });
       } else {
         setError(textoError(e));
-        // Otro usuario ya cambió el turno: se refresca la lista para mostrar su estado real.
-        if (e instanceof ErrorApi && e.codigo === "estado_invalido") alCambiar();
+        // Otro usuario ya cambió el turno: se refresca para mostrar su estado real.
+        if (codigo === "estado_invalido") alCambiar();
       }
     } finally {
       soltar(turno.id);
@@ -74,110 +150,135 @@ export function AccionesTurno({ turno, alCambiar }: Props) {
 
   if (turno.status === "cancelled" || turno.status === "completed") return null;
 
-  const vencido = hayCambio && cambioVencido(turno);
-
+  const enTalon = variante === "talon";
+  const principal = enTalon ? "cliente" : "primario";
+  const describe = descritoPor ? { "aria-describedby": descritoPor } : {};
+  const nombre = nombreDePila(turno);
+  const cambio = pideCambio(turno);
+  const elegir = (nuevo: Modo) => {
+    setError(null);
+    setModo(nuevo);
+  };
+  const volver = (
+    <Boton variante="contorno" disabled={trabajando} onClick={() => elegir(null)}>
+      Volver
+    </Boton>
+  );
   return (
-    <div className="acciones">
-      {modo === null && hayCambio && (
-        <p className="acciones-cambio">
-          {!vencido && (
-            <>
-              <button type="button" disabled={trabajando} onClick={() => {
-                  setError(null);
-                  setModo("aprobar_cambio");
-                }}>
-                Aprobar cambio de horario
-              </button>{" "}
-            </>
+    <div ref={caja} className={enTalon ? "turno-acciones" : "turno-acciones turno-acciones-fila"}>
+      {modo === null && cambio && (
+        <>
+          {!cambioVencido(turno, ahora) && (
+            <Boton
+              variante={principal}
+              disabled={trabajando}
+              {...describe}
+              onClick={() => void ejecutar("aprobar_cambio", () => aprobarCambioTurno(turno.id))}
+            >
+              Aprobar cambio
+            </Boton>
           )}
-          <button type="button" disabled={trabajando} onClick={() => setModo("rechazar_cambio")}>
-            Rechazar cambio de horario
-          </button>
-        </p>
+          <Boton variante="contorno" disabled={trabajando} {...describe} onClick={() => elegir("rechazar_cambio")}>
+            {enTalon || cambioVencido(turno, ahora) ? "Rechazar cambio" : "Rechazar"}
+          </Boton>
+        </>
       )}
       {modo === null && turno.status === "pending" && (
         <>
-          <button type="button" disabled={trabajando} onClick={() => void ejecutar(() => aprobarTurno(turno.id))}>
-            Aprobar
-          </button>{" "}
-          <button type="button" disabled={trabajando} onClick={() => setModo("rechazar")}>
+          {!pedidoVencido(turno, ahora) && (
+            <Boton
+              variante={principal}
+              disabled={trabajando}
+              {...describe}
+              onClick={() => void ejecutar("aprobar", () => aprobarTurno(turno.id))}
+            >
+              Aprobar
+            </Boton>
+          )}
+          <Boton variante="contorno" disabled={trabajando} {...describe} onClick={() => elegir("rechazar")}>
             Rechazar
-          </button>
+          </Boton>
         </>
       )}
-      {modo === null && turno.status === "confirmed" && (
+      {modo === null && enTalon && turno.status === "confirmed" && (
         <>
-          <button type="button" disabled={trabajando} onClick={() => void ejecutar(() => completarTurno(turno.id))}>
-            Marcar completado
-          </button>{" "}
-          <button type="button" disabled={trabajando} onClick={() => {
-              setError(null);
-              setInicio(isoALocal(turno.start_at));
-              setModo("mover");
-            }}>
+          {empezo(turno, ahora) && (
+            <Boton variante={cambio ? "contorno" : "cliente"} disabled={trabajando} onClick={() => elegir("completar")}>
+              Marcar completado
+            </Boton>
+          )}
+          <Boton
+            variante="contorno"
+            disabled={trabajando}
+            onClick={() => {
+              setDia(diaDe(turno.start_at));
+              setHora(horaDe(turno.start_at));
+              elegir("mover");
+            }}
+          >
             Mover
-          </button>{" "}
-          <button type="button" disabled={trabajando} onClick={() => setModo("cancelar")}>
+          </Boton>
+          <Boton variante="enlace" disabled={trabajando} onClick={() => elegir("cancelar")}>
             Cancelar turno
-          </button>
+          </Boton>
         </>
+      )}
+      {modo === "completar" && (
+        <Confirmacion
+          pregunta="¿Marcar como completado?"
+          si="Sí"
+          trabajando={trabajando}
+          alConfirmar={() => void ejecutar("completar", () => completarTurno(turno.id))}
+          volver={volver}
+        />
+      )}
+      {modo === "cancelar" && (
+        <Confirmacion
+          pregunta={nombre ? `¿Cancelar el turno de ${nombre}?` : "¿Cancelar este turno?"}
+          detalle="Se le avisa al cliente."
+          si="Sí, cancelar"
+          trabajando={trabajando}
+          alConfirmar={() => void ejecutar("cancelar", () => cancelarTurno(turno.id))}
+          volver={volver}
+        />
+      )}
+      {modo === "rechazar" && (
+        <Confirmacion
+          pregunta={nombre ? `¿Rechazar el turno de ${nombre}?` : "¿Rechazar este turno?"}
+          detalle="Se le avisa al cliente."
+          si="Sí, rechazar"
+          trabajando={trabajando}
+          alConfirmar={() => void ejecutar("rechazar", () => rechazarTurno(turno.id))}
+          volver={volver}
+        />
+      )}
+      {modo === "rechazar_cambio" && (
+        <Confirmacion
+          pregunta={nombre ? `¿Rechazar el cambio de ${nombre}?` : "¿Rechazar este cambio?"}
+          detalle={`Sigue el ${diaCorto(diaDe(turno.start_at))} a las ${horaDe(turno.start_at)}.`}
+          si="Sí, rechazar"
+          trabajando={trabajando}
+          alConfirmar={() => void ejecutar("rechazar_cambio", () => rechazarCambioTurno(turno.id))}
+          volver={volver}
+        />
       )}
       {modo === "mover" && (
         <form
+          className="turno-confirmar"
+          aria-label="Mover turno"
           onSubmit={(ev) => {
             ev.preventDefault();
-            if (inicio) void ejecutar(() => moverTurno(turno.id, localAIso(inicio)));
+            if (dia && hora) void ejecutar("mover", () => moverTurno(turno.id, localAIso(`${dia}T${hora}`)));
           }}
         >
-          <label>
-            Nuevo horario
-            <input type="datetime-local" required value={inicio} onChange={(e) => setInicio(e.target.value)} />
-          </label>{" "}
-          <button type="submit" disabled={trabajando}>
-            Confirmar movimiento
-          </button>{" "}
-          <button type="button" disabled={trabajando} onClick={() => setModo(null)}>
-            Volver
-          </button>
+          <Campo etiqueta="Día" type="date" required value={dia} onChange={(e) => setDia(e.target.value)} data-foco />
+          <Campo etiqueta="Hora" type="time" required value={hora} onChange={(e) => setHora(e.target.value)} />
+          <p className="turno-detalle">{isoALocal(turno.start_at) === `${dia}T${hora}` ? "Elegí el horario nuevo." : "Se le avisa al cliente."}</p>
+          <Boton type="submit" disabled={trabajando}>
+            Guardar cambio
+          </Boton>
+          {volver}
         </form>
-      )}
-      {(modo === "cancelar" || modo === "rechazar") && (
-        <span className="confirmar">
-          {modo === "cancelar" ? "¿Cancelar este turno?" : "¿Rechazar esta solicitud?"} Se le avisa al cliente.{" "}
-          <button
-            type="button"
-            disabled={trabajando}
-            onClick={() => void ejecutar(() => (modo === "cancelar" ? cancelarTurno(turno.id) : rechazarTurno(turno.id)))}
-          >
-            {modo === "cancelar" ? "Confirmar cancelación" : "Confirmar rechazo"}
-          </button>{" "}
-          <button type="button" disabled={trabajando} onClick={() => setModo(null)}>
-            Volver
-          </button>
-        </span>
-      )}
-      {(modo === "aprobar_cambio" || modo === "rechazar_cambio") && hayCambio && (
-        <span className="confirmar">
-          {modo === "aprobar_cambio"
-            ? `¿Aprobar el cambio? El turno pasa a ${rangoLegible(turno.starts_at_propuesto ?? "", turno.ends_at_propuesto ?? "")}.`
-            : "¿Rechazar el cambio? El turno conserva su horario actual."}{" "}
-          Se le avisa al cliente.{" "}
-          <button
-            type="button"
-            disabled={trabajando}
-            onClick={() =>
-              void ejecutar(
-                () => (modo === "aprobar_cambio" ? aprobarCambioTurno(turno.id) : rechazarCambioTurno(turno.id)),
-                modo === "aprobar_cambio" ? "Cambio de horario aprobado." : "Cambio de horario rechazado.",
-              )
-            }
-          >
-            {modo === "aprobar_cambio" ? "Confirmar aprobación del cambio" : "Confirmar rechazo del cambio"}
-          </button>{" "}
-          <button type="button" disabled={trabajando} onClick={() => setModo(null)}>
-            Volver
-          </button>
-        </span>
       )}
       {error && <p role="alert">{error}</p>}
     </div>

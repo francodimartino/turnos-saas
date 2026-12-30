@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { ErrorApi } from "../../api/cliente";
 import { crearTurno } from "../../api/turnos";
 import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { localAIso } from "../../compartido/formato";
+import { Boton } from "../../compartido/ui/Boton";
+import { Hoja } from "../../compartido/ui/Hoja";
 import type { AlCambiar } from "./cambios";
 import { nombreCliente, type Base } from "./base";
 import { MENSAJE_HORARIO_OCUPADO } from "./errores";
@@ -11,11 +13,14 @@ import { MENSAJE_HORARIO_OCUPADO } from "./errores";
 interface Props {
   base: Base;
   alCambiar: AlCambiar;
+  abierto: boolean;
+  alAbrir: () => void;
+  alCerrar: () => void;
+  aviso: ReactNode;
 }
 
-/** Alta de un turno por el negocio: nace confirmado y dura lo que dura el servicio. */
-export function FormularioTurno({ base, alCambiar }: Props) {
-  const [abierto, setAbierto] = useState(false);
+/** Alta de un turno por el negocio (nace confirmado y dura lo que dura el servicio): el botón y su hoja. Lo escrito se conserva al cerrarla. */
+export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, aviso }: Props) {
   const [busqueda, setBusqueda] = useState("");
   const [clienteId, setClienteId] = useState("");
   const [servicioId, setServicioId] = useState("");
@@ -76,79 +81,78 @@ export function FormularioTurno({ base, alCambiar }: Props) {
     }
   }
 
-  if (!abierto) {
-    return (
-      <section aria-label="Crear turno">
-        <button type="button" onClick={() => setAbierto(true)}>
-          Nuevo turno
-        </button>
-        {creado && <p role="status">Turno creado.</p>}
-      </section>
-    );
-  }
-
   return (
-    <section aria-label="Crear turno">
-      <h2>Nuevo turno</h2>
-      <form className="formulario" onSubmit={(ev) => void enviar(ev)} noValidate>
-        <label>
-          Buscar cliente
-          <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
-        </label>
-        <Campo etiqueta="Cliente" error={errores.campos["end_customer_id"]}>
-          {(a) => (
-            <select {...a} value={clienteId} onChange={(e) => setClienteId(e.target.value)}>
-              <option value="">Elegí un cliente</option>
-              {clientes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {nombreCliente(c)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Campo>
-        <Campo etiqueta="Servicio" error={errores.campos["service_id"]}>
-          {(a) => (
-            <select {...a} value={servicioId} onChange={(e) => elegirServicio(e.target.value)}>
-              <option value="">Elegí un servicio</option>
-              {servicios.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.duration_minutes} min)
-                </option>
-              ))}
-            </select>
-          )}
-        </Campo>
-        <Campo
-          etiqueta="Profesional"
-          error={errores.campos["professional_id"]}
-          {...(servicioId === "" ? { ayuda: "Primero elegí el servicio: solo se listan quienes lo hacen." } : {})}
+    <>
+      <Boton onClick={alAbrir}>Nuevo turno</Boton>
+      {abierto && (
+        <Hoja
+          titulo="Nuevo turno"
+          alCerrar={() => {
+            setCreado(false);
+            alCerrar();
+          }}
         >
-          {(a) => (
-            <select {...a} value={profesionalId} onChange={(e) => setProfesionalId(e.target.value)}>
-              <option value="">Elegí un profesional</option>
-              {profesionales.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Campo>
-        <Campo etiqueta="Día y hora (Buenos Aires)" error={errores.campos["start_at"]}>
-          {(a) => <input {...a} type="datetime-local" value={inicio} onChange={(e) => setInicio(e.target.value)} />}
-        </Campo>
-        {errores.general && <p role="alert">{errores.general}</p>}
-        {creado && <p role="status">Turno creado.</p>}
-        <div>
-          <button type="submit" disabled={trabajando}>
-            Crear turno
-          </button>{" "}
-          <button type="button" onClick={() => setAbierto(false)}>
-            Cerrar
-          </button>
-        </div>
-      </form>
-    </section>
+          {aviso}
+          <section aria-label="Crear turno">
+          <form className="formulario" onSubmit={(ev) => void enviar(ev)} noValidate>
+            <label>
+              Buscar cliente
+              <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+            </label>
+            <Campo etiqueta="Cliente" error={errores.campos["end_customer_id"]}>
+              {(a) => (
+                <select {...a} value={clienteId} onChange={(e) => setClienteId(e.target.value)}>
+                  <option value="">Elegí un cliente</option>
+                  {clientes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {nombreCliente(c)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Campo>
+            <Campo etiqueta="Servicio" error={errores.campos["service_id"]}>
+              {(a) => (
+                <select {...a} value={servicioId} onChange={(e) => elegirServicio(e.target.value)}>
+                  <option value="">Elegí un servicio</option>
+                  {servicios.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.duration_minutes} min)
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Campo>
+            <Campo
+              etiqueta="Profesional"
+              error={errores.campos["professional_id"]}
+              {...(servicioId === "" ? { ayuda: "Primero elegí el servicio: solo se listan quienes lo hacen." } : {})}
+            >
+              {(a) => (
+                <select {...a} value={profesionalId} onChange={(e) => setProfesionalId(e.target.value)}>
+                  <option value="">Elegí un profesional</option>
+                  {profesionales.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Campo>
+            <Campo etiqueta="Día y hora (Buenos Aires)" error={errores.campos["start_at"]}>
+              {(a) => <input {...a} type="datetime-local" value={inicio} onChange={(e) => setInicio(e.target.value)} />}
+            </Campo>
+            {errores.general && <p role="alert">{errores.general}</p>}
+            {creado && <p role="status">Turno creado.</p>}
+            <div>
+              <Boton type="submit" disabled={trabajando}>
+                Crear turno
+              </Boton>
+            </div>
+          </form>
+          </section>
+        </Hoja>
+      )}
+    </>
   );
 }

@@ -31,23 +31,29 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 
 ## Turnos y cambios de horario
 
-- `/turnos`: agenda por día o semana, solicitudes pendientes de aprobación y packs. Gestionar turnos (aprobar, rechazar,
-  mover, cancelar, completar, crear) requiere `approve_bookings`; sin ese permiso la pantalla es de solo lectura.
-- Cambios de horario pendientes (`approve_bookings`; la sección no existe sin ese permiso): lista los turnos que tienen un
-  cambio por resolver (`GET /turnos?cambio_pendiente=true`, sin rango de fechas) con el horario actual, el propuesto y
-  cuándo vence, en hora de Buenos Aires. La agenda y los pendientes muestran el mismo detalle en el turno afectado.
-  "Aprobar cambio de horario" y "Rechazar cambio de horario" piden confirmación y llaman a
-  `POST /turnos/{id}/cambio/aprobar` y `/rechazar`. Un cambio vencido (venció, el horario propuesto ya pasó o el turno
-  original ya empezó: la misma regla del servidor, `cambioVencido` en `fechas.ts`) se distingue y solo admite rechazar.
-- El estado "en vuelo" se comparte por turno entre todas las listas de la pantalla (`paginas/turnos/enVuelo.tsx`): un turno
-  que aparece en la agenda, en los pendientes y en los cambios de horario tiene deshabilitados todos sus botones, en cada
-  lista donde aparece, mientras una de sus acciones espera al servidor; ni un segundo clic ni otra lista pueden lanzar una
-  segunda acción sobre ese turno. Las acciones de otros turnos no se bloquean. Si el turno cambia por una recarga (por
-  ejemplo el cambio se resolvió desde otra lista), la confirmación que había quedado abierta se descarta.
-- Los 409 `cambio_no_pendiente` y `cambio_vencido` vuelven a pedir las listas y dejan el mensaje arriba de la pantalla,
-  porque la fila puede desaparecer; `horario_ocupado`, `operacion_concurrente`, 403, 404 y 422 se muestran en la fila.
-- Al aprobar o rechazar un cambio se confirma arriba de la pantalla ("Cambio de horario aprobado." o "Cambio de horario
-  rechazado."). Las demás acciones no agregan una confirmación propia.
+- `/turnos` (pestaña "Agenda"): el día en una grilla por profesional (uno por vez en celular) o la semana, el talón de
+  cada turno (panel al costado desde 1200 px; hoja debajo de ese ancho), el alta y los packs. Gestionar turnos (aprobar,
+  rechazar, mover, cancelar, completar, crear) requiere `approve_bookings`; sin ese permiso la pantalla es de solo lectura.
+  La vista elegida (Día o Semana) se recuerda en el dispositivo.
+- Los horarios de atención, los días cerrados y la ocupación salen de las reglas y los bloqueos de disponibilidad
+  (`paginas/turnos/horarios.ts`). Si no se pueden leer, la agenda se muestra igual y lo avisa. Los turnos cancelados no
+  se piden salvo que se elija ese estado en el filtro.
+- Pedidos que esperan respuesta (`approve_bookings`): una franja en la agenda abre la hoja "Esperan tu OK", con los
+  turnos nuevos y los cambios de horario (`GET /turnos?cambio_pendiente=true`, sin rango de fechas), cada grupo por
+  vencimiento. La grilla marca el turno que pide cambio y, mientras el pedido está vigente, el horario pedido, aunque
+  caiga otro día (esto se ve también sin el permiso de aprobar).
+- Aprobar un cambio se aplica al tocar y rechazarlo pide confirmación (`POST /turnos/{id}/cambio/aprobar` y `/rechazar`).
+  Un cambio vencido (venció, el horario propuesto ya pasó o el turno original ya empezó: la misma regla del servidor,
+  `cambioVencido` en `fechas.ts`) solo admite rechazar.
+- Un turno confirmado se puede mover y cancelar; desde su hora de inicio también marcar como completado, con
+  confirmación porque no se puede deshacer.
+- El estado "en vuelo" se comparte por turno (`paginas/turnos/enVuelo.tsx`): mientras una de sus acciones espera al
+  servidor, todos los botones de ese turno quedan deshabilitados, en el talón y en la hoja de pedidos.
+- Los 409 `cambio_no_pendiente`, `cambio_vencido` y `turno_vencido` vuelven a pedir los datos y dejan el mensaje arriba,
+  porque el pedido puede desaparecer (un proceso revierte los vencidos); `horario_ocupado`, `operacion_concurrente`, 403,
+  404 y 422 se muestran junto a los botones.
+- Cada acción confirma lo que hizo ("Aprobado.", "Cambiado.", "Cancelado. El horario quedó libre.", etc.) y agrega "Le
+  avisamos a {nombre}" solo si el servidor responde `programado`.
 - Tras cualquier acción sobre un turno se muestra, si corresponde, qué pasó con Google Calendar y con el aviso al cliente
   (`aviso` de la respuesta). Con `programado` (se envía al instante) y `no_aplica` no hay texto. `pendiente_de_envio` dice
   que el aviso quedó en cola, sin envío inmediato (no afirma cuántos canales tiene el cliente ni cuándo se manda);
@@ -128,7 +134,7 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 `SameSite=Strict` (`__Host-dash_acceso` y `__Host-dash_refresco`) y nunca en el cuerpo de una respuesta. El frontend solo hace
 `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`). Consecuencias:
 
-- No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token.
+- No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token. El único uso del almacenamiento del navegador es recordar la vista de la agenda (Día o Semana), en `compartido/preferenciasLocales.ts`.
 - El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos` y `factor_mfa_id`) se pide a
   `GET /auth/sesion` al cargar la app y se mantiene en memoria. Con `factor_mfa_id` se puede confirmar una acción
   crítica con el código TOTP también después de recargar. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.

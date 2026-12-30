@@ -1,10 +1,12 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { instalarBackend, sesionDe } from "../../test/falsoBackend";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
+import { conAncho } from "../../test/medios";
 import { montarPantalla } from "../../test/montar";
 import { PaginaTurnos } from "./PaginaTurnos";
 
+beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 const OWNER = sesionDe({ is_owner: true, aal: "aal2" });
@@ -17,7 +19,10 @@ const COLOR = { id: "s-2", name: "Color", duration_minutes: 60, price: "5000.00"
 const LUCIA = { id: "c-1", name: "Lucía Pérez", phone: "+5491155500101", sin_cliente_identificable: false };
 const ANONIMO = { id: "c-2", name: null, phone: null, sin_cliente_identificable: true };
 
-// 2026-10-08 10:00 en Buenos Aires = 13:00 UTC.
+/** Días de prueba: lejos en el futuro (todavía no empezó) y en el pasado (ya empezó), sin depender del reloj. */
+const DIA = "2099-10-08"; // jueves
+const DIA_PASADO = "2020-10-08"; // jueves
+
 const base = {
   end_customer_id: "c-1",
   service_id: "s-1",
@@ -34,42 +39,41 @@ const base = {
   professional_name: "Ana",
   sin_cliente_identificable: false,
 };
-const CONFIRMADO = {
+// 13:00 UTC = 10:00 en Buenos Aires.
+const turno = (datos: Record<string, unknown>, dia = DIA, hora = "13") => ({
   ...base,
-  id: "t-1",
-  start_at: "2026-10-08T13:00:00+00:00",
-  end_at: "2026-10-08T13:30:00+00:00",
+  start_at: `${dia}T${hora}:00:00+00:00`,
+  end_at: `${dia}T${hora}:30:00+00:00`,
   status: "confirmed",
-};
-const PENDIENTE = {
-  ...base,
-  id: "t-2",
-  professional_id: "p-2",
-  professional_name: "Beto",
-  start_at: "2026-10-08T14:00:00+00:00",
-  end_at: "2026-10-08T14:30:00+00:00",
-  status: "pending",
-  pending_expires_at: "2026-10-07T20:00:00+00:00",
-};
-const ANONIMIZADO = {
-  ...base,
-  id: "t-3",
-  end_customer_id: "c-2",
-  customer_name: null,
-  sin_cliente_identificable: true,
-  start_at: "2026-10-08T16:00:00+00:00",
-  end_at: "2026-10-08T16:30:00+00:00",
-  status: "confirmed",
-};
+  ...datos,
+});
+const CONFIRMADO = turno({ id: "t-1" });
+const PENDIENTE = turno(
+  {
+    id: "t-2",
+    professional_id: "p-2",
+    professional_name: "Beto",
+    customer_name: "Diego Ruiz",
+    status: "pending",
+    pending_expires_at: "2099-10-07T12:00:00+00:00",
+  },
+  DIA,
+  "14",
+);
+const ANONIMIZADO = turno({ id: "t-3", end_customer_id: "c-2", customer_name: null, sin_cliente_identificable: true }, DIA, "16");
 
 type Rutas = Parameters<typeof instalarBackend>[0];
 type Turno = Record<string, unknown>;
 
-/** `GET /turnos` simulado: la lista de pendientes pide `estado=pending`; la agenda, el resto. */
-function turnosDe(estado: { agenda: Turno[]; pendientes: Turno[] }) {
-  return (_cuerpo: unknown, url: string) => ({
-    cuerpo: { turnos: url.includes("estado=pending") ? estado.pendientes : estado.agenda, limite: 200, offset: 0 },
-  });
+const lista = (turnos: Turno[]): RespuestaFalsa => ({ cuerpo: { turnos, limite: 200, offset: 0 } });
+
+/** `GET /turnos` simulado: los pedidos nuevos piden solo `estado=pending`; los cambios, `cambio_pendiente`. */
+function turnosDe(estado: { agenda: Turno[]; pendientes?: Turno[]; cambios?: Turno[] }) {
+  return (_cuerpo: unknown, url: string) => {
+    if (url.includes("cambio_pendiente=true")) return lista(estado.cambios ?? []);
+    const estados = new URL(url, "http://x").searchParams.getAll("estado");
+    return lista(estados.join() === "pending" ? (estado.pendientes ?? []) : estado.agenda);
+  };
 }
 
 function backend(extra: Rutas = {}, sesion = OWNER) {
@@ -90,204 +94,490 @@ function backend(extra: Rutas = {}, sesion = OWNER) {
       },
     ],
     "GET /turnos": turnosDe({ agenda: [CONFIRMADO, PENDIENTE, ANONIMIZADO], pendientes: [PENDIENTE] }),
+    "GET /reglas-disponibilidad": [{ cuerpo: [] }],
+    "GET /bloqueos-disponibilidad": [{ cuerpo: [] }],
     "GET /packs": [{ cuerpo: { packs: [] } }],
     ...extra,
   });
 }
 
 const agenda = () => screen.findByRole("region", { name: "Agenda" });
-const pendientes = () => screen.findByRole("region", { name: "Pendientes de aprobación" });
 
-async function filaConfirmada() {
+async function irA(dia: string) {
   const a = await agenda();
-  return (await within(a).findByText("10:00 a 10:30")).closest("tr") as HTMLElement;
+  fireEvent.change(within(a).getByLabelText("Fecha"), { target: { value: dia } });
+  return a;
 }
 
-describe("PaginaTurnos", () => {
-  it("muestra la agenda por día y profesional, distingue los pendientes y los clientes anonimizados", async () => {
-    backend();
-    montarPantalla(<PaginaTurnos />);
-    const a = await agenda();
-    expect(await within(a).findByRole("heading", { name: "Ana" })).toBeInTheDocument();
-    expect(within(a).getByRole("heading", { name: "Beto" })).toBeInTheDocument();
-    expect(within(a).getByRole("heading", { name: /jueves, 8 de octubre/i })).toBeInTheDocument();
-    // Hora de Buenos Aires, no UTC.
-    expect(within(a).getByText("10:00 a 10:30")).toBeInTheDocument();
-    expect(within(a).getAllByText("sin cliente identificable")).toHaveLength(1);
-    expect(within(a).getByText("Pendiente de aprobación", { selector: "span" }).closest("tr")).toHaveClass("turno-pendiente");
-    expect(within(a).getAllByText("Confirmado", { selector: "span" })[0]?.closest("tr")).not.toHaveClass("turno-pendiente");
+/** Monta la pantalla parada en el día de prueba. */
+async function montar(dia = DIA) {
+  const u = userEvent.setup();
+  montarPantalla(<PaginaTurnos />);
+  const a = await irA(dia);
+  return { u, a };
+}
+
+/** En el celular: toca el bloque de la grilla y devuelve la hoja con el talón. */
+async function abrir(u: ReturnType<typeof userEvent.setup>, a: HTMLElement, bloque: RegExp) {
+  await u.click(await within(a).findByRole("button", { name: bloque }));
+  return screen.findByRole("dialog");
+}
+
+const consultasDeAgenda = (b: ReturnType<typeof backend>) =>
+  b.llamadas.filter((l) => l.clave === "GET /turnos" && l.url.includes("estado=confirmed"));
+
+describe("agenda por día", () => {
+  it("en computadora muestra una columna por profesional, con el pedido rayado y sin pedir los cancelados", async () => {
+    conAncho(1366);
+    const b = backend();
+    const { a } = await montar();
+    expect(await within(a).findByRole("heading", { level: 1 })).toHaveTextContent("Jueves 8, turno por turno");
+    const deAna = await within(a).findByRole("group", { name: "Ana" });
+    const deBeto = within(a).getByRole("group", { name: "Beto" });
+    expect(within(deAna).getByRole("button", { name: /Lucía P\.\s*Corte\s*10:00/ })).toBeInTheDocument();
+    expect(within(deAna).getByRole("button", { name: /sin cliente identificable/ })).toBeInTheDocument();
+    expect(within(deBeto).getByRole("button", { name: /Por aprobar · Corte/ })).toHaveClass("rayado-por-aprobar");
+    expect(consultasDeAgenda(b).at(-1)?.url).not.toContain("cancelled");
   });
 
-  it("aprobar una solicitud pendiente la saca de la lista", async () => {
-    let aprobado = false;
+  it("en computadora deja a la vista el talón del próximo turno y cambia al tocar otro", async () => {
+    conAncho(1366);
+    backend();
+    const { u, a } = await montar();
+    const panel = await within(a).findByRole("complementary", { name: "El talón que tocaste" });
+    expect(await within(panel).findByRole("heading", { name: "Lucía Pérez" })).toBeInTheDocument();
+    expect(within(panel).getByText("10:00 a 10:30 · con Ana")).toBeInTheDocument();
+    await u.click(within(a).getByRole("button", { name: /Diego R\./ }));
+    expect(within(panel).getByRole("heading", { name: "Diego Ruiz" })).toBeInTheDocument();
+    expect(panel).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("en el celular muestra un profesional por vez", async () => {
+    backend();
+    const { u, a } = await montar();
+    expect(await within(a).findByRole("group", { name: "Ana" })).toBeInTheDocument();
+    expect(within(a).queryByRole("group", { name: "Beto" })).toBeNull();
+    await u.click(within(a).getByRole("button", { name: "Beto" }));
+    expect(within(a).getByRole("group", { name: "Beto" })).toBeInTheDocument();
+    expect(within(a).getByRole("button", { name: "Beto" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("la hoja del talón atrapa el foco, se cierra con Escape o el velo y devuelve el foco al bloque", async () => {
+    backend();
+    const { u, a } = await montar();
+    const bloque = await within(a).findByRole("button", { name: /Lucía P\./ });
+    await u.click(bloque);
+    const hoja = screen.getByRole("dialog", { name: "Turno de Lucía Pérez" });
+    expect(hoja).toHaveFocus();
+    for (let i = 0; i < 8; i++) {
+      await u.tab();
+      expect(hoja).toContainElement(document.activeElement as HTMLElement);
+    }
+    await u.tab({ shift: true });
+    expect(hoja).toContainElement(document.activeElement as HTMLElement);
+    await u.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bloque).toHaveFocus();
+    await u.click(bloque);
+    fireEvent.mouseDown(screen.getByRole("dialog").parentElement as HTMLElement);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("antes de la hora solo se puede mover y cancelar", async () => {
+    backend();
+    const { u, a } = await montar();
+    const hoja = await abrir(u, a, /Lucía P\./);
+    expect(within(hoja).getByRole("button", { name: "Mover" })).toBeEnabled();
+    expect(within(hoja).getByRole("button", { name: "Cancelar turno" })).toBeEnabled();
+    expect(within(hoja).queryByRole("button", { name: "Marcar completado" })).toBeNull();
+    expect(within(hoja).queryByText(/recordatorio|WhatsApp/i)).toBeNull();
+  });
+
+  it("desde la hora de inicio se puede completar, con confirmación, y queda el sello HECHO sin acciones", async () => {
+    const empezado = turno({ id: "t-1" }, DIA_PASADO);
+    let hecho = false;
     const b = backend({
-      "GET /turnos": (_c, url) =>
-        aprobado ? { cuerpo: { turnos: [] } } : turnosDe({ agenda: [PENDIENTE], pendientes: [PENDIENTE] })(null, url),
-      "POST /turnos/t-2/aprobar": () => {
-        aprobado = true;
-        return { cuerpo: { ...PENDIENTE, status: "confirmed", calendario: { estado: "creado" }, aviso: "programado" } };
+      "GET /turnos": (c, url) => turnosDe({ agenda: [hecho ? { ...empezado, status: "completed" } : empezado] })(c, url),
+      "POST /turnos/t-1/completar": () => {
+        hecho = true;
+        return { cuerpo: { ...empezado, status: "completed", aviso: "no_aplica" } };
       },
     });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    const p = await pendientes();
-    await u.click(await within(p).findByRole("button", { name: "Aprobar" }));
-    expect(await within(p).findByText("No hay solicitudes pendientes.")).toBeInTheDocument();
-    expect(b.cuantas("POST /turnos/t-2/aprobar")).toBe(1);
+    const { u, a } = await montar(DIA_PASADO);
+    const hoja = await abrir(u, a, /Lucía P\./);
+    await u.click(within(hoja).getByRole("button", { name: "Marcar completado" }));
+    expect(within(hoja).getByText("¿Marcar como completado?")).toHaveFocus();
+    await u.click(within(hoja).getByRole("button", { name: "Volver" }));
+    expect(b.cuantas("POST /turnos/t-1/completar")).toBe(0);
+    await u.click(within(hoja).getByRole("button", { name: "Marcar completado" }));
+    await u.click(within(hoja).getByRole("button", { name: "Sí" }));
+    expect(await within(hoja).findByText("HECHO")).toHaveAttribute("aria-live", "polite");
+    expect(within(hoja).queryByRole("button", { name: /Marcar|Mover|Cancelar turno/ })).toBeNull();
+    expect(within(hoja).getByRole("status")).toHaveTextContent("Marcado como completado.");
+    expect(b.cuantas("POST /turnos/t-1/completar")).toBe(1);
+    await u.click(within(hoja).getByRole("button", { name: "Cerrar" }));
+    expect(within(a).getByRole("button", { name: /Lucía P\.\s*Hecho · Corte/ })).toHaveClass("bloque-completed");
   });
 
-  it("rechazar pide confirmación antes de llamar al servidor", async () => {
+  it("cancelar pregunta por el nombre y solo entonces cancela", async () => {
+    let cancelado = false;
     const b = backend({
-      "POST /turnos/t-2/rechazar": () => ({ cuerpo: { ...PENDIENTE, status: "cancelled" } }),
+      "GET /turnos": (c, url) => turnosDe({ agenda: cancelado ? [] : [CONFIRMADO] })(c, url),
+      "POST /turnos/t-1/cancelar": () => {
+        cancelado = true;
+        return { cuerpo: { ...CONFIRMADO, status: "cancelled", aviso: "programado" } };
+      },
     });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    const p = await pendientes();
-    await u.click(await within(p).findByRole("button", { name: "Rechazar" }));
-    expect(b.cuantas("POST /turnos/t-2/rechazar")).toBe(0);
-    await u.click(within(p).getByRole("button", { name: "Confirmar rechazo" }));
-    expect(b.cuantas("POST /turnos/t-2/rechazar")).toBe(1);
-  });
-
-  it("mover a un horario ocupado muestra el choque y deja el formulario abierto", async () => {
-    const b = backend({
-      "POST /turnos/t-1/mover": () => ({
-        status: 409,
-        cuerpo: { detail: { codigo: "horario_ocupado", mensaje: "El horario se superpone con otro turno." } },
-      }),
-    });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    const fila = await filaConfirmada();
-    await u.click(within(fila).getByRole("button", { name: "Mover" }));
-    const campo = within(fila).getByLabelText("Nuevo horario");
-    expect(campo).toHaveValue("2026-10-08T10:00");
-    fireEvent.change(campo, { target: { value: "2026-10-09T15:00" } });
-    await u.click(within(fila).getByRole("button", { name: "Confirmar movimiento" }));
-    expect(await within(fila).findByRole("alert")).toHaveTextContent(/horario está ocupado/i);
-    expect(b.llamadas.find((l) => l.clave === "POST /turnos/t-1/mover")?.cuerpo).toEqual({
-      start_at: "2026-10-09T15:00:00-03:00",
-    });
-    expect(within(fila).getByLabelText("Nuevo horario")).toBeInTheDocument();
-  });
-
-  it("mover a un horario libre recarga la agenda", async () => {
-    const b = backend({
-      "POST /turnos/t-1/mover": () => ({ cuerpo: { ...CONFIRMADO, calendario: { estado: "actualizado" } } }),
-    });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    const fila = await filaConfirmada();
-    await u.click(within(fila).getByRole("button", { name: "Mover" }));
-    fireEvent.change(within(fila).getByLabelText("Nuevo horario"), { target: { value: "2026-10-09T11:00" } });
-    const antes = b.cuantas("GET /turnos");
-    await u.click(within(fila).getByRole("button", { name: "Confirmar movimiento" }));
-    await waitFor(() => expect(b.cuantas("GET /turnos")).toBeGreaterThan(antes));
-    expect(b.cuantas("POST /turnos/t-1/mover")).toBe(1);
-  });
-
-  it("cancelar pide confirmación y solo entonces cancela", async () => {
-    const b = backend({
-      "POST /turnos/t-1/cancelar": () => ({ cuerpo: { ...CONFIRMADO, status: "cancelled" } }),
-    });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    const fila = await filaConfirmada();
-    await u.click(within(fila).getByRole("button", { name: "Cancelar turno" }));
-    expect(within(fila).getByText(/¿Cancelar este turno\?/)).toBeInTheDocument();
+    const { u, a } = await montar();
+    const hoja = await abrir(u, a, /Lucía P\./);
+    await u.click(within(hoja).getByRole("button", { name: "Cancelar turno" }));
+    expect(within(hoja).getByText("¿Cancelar el turno de Lucía?")).toBeInTheDocument();
+    await u.click(within(hoja).getByRole("button", { name: "Volver" }));
     expect(b.cuantas("POST /turnos/t-1/cancelar")).toBe(0);
-    await u.click(within(fila).getByRole("button", { name: "Volver" }));
-    expect(b.cuantas("POST /turnos/t-1/cancelar")).toBe(0);
-    await u.click(within(fila).getByRole("button", { name: "Cancelar turno" }));
-    await u.click(within(fila).getByRole("button", { name: "Confirmar cancelación" }));
+    await u.click(within(hoja).getByRole("button", { name: "Cancelar turno" }));
+    await u.click(within(hoja).getByRole("button", { name: "Sí, cancelar" }));
+    expect(await within(a).findByRole("status")).toHaveTextContent("Cancelado. El horario quedó libre. Le avisamos a Lucía.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await within(a).findByText("Nadie todavía.")).toBeInTheDocument();
     expect(b.cuantas("POST /turnos/t-1/cancelar")).toBe(1);
   });
 
-  it("marcar completado llama al servidor", async () => {
-    const b = backend({ "POST /turnos/t-1/completar": () => ({ cuerpo: { ...CONFIRMADO, status: "completed" } }) });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    const fila = await filaConfirmada();
-    await u.click(within(fila).getByRole("button", { name: "Marcar completado" }));
-    expect(b.cuantas("POST /turnos/t-1/completar")).toBe(1);
+  it("mover pide solo día y hora; un choque se muestra como alerta y deja el formulario abierto", async () => {
+    const b = backend({
+      "POST /turnos/t-1/mover": [
+        { status: 409, cuerpo: { detail: { codigo: "horario_ocupado", mensaje: "El horario se superpone." } } },
+        { cuerpo: { ...CONFIRMADO, aviso: "programado" } },
+      ],
+    });
+    const { u, a } = await montar();
+    const hoja = await abrir(u, a, /Lucía P\./);
+    await u.click(within(hoja).getByRole("button", { name: "Mover" }));
+    expect(within(hoja).getByLabelText("Día")).toHaveValue(DIA);
+    expect(within(hoja).getByLabelText("Día")).toHaveFocus();
+    expect(within(hoja).getByLabelText("Hora")).toHaveValue("10:00");
+    fireEvent.change(within(hoja).getByLabelText("Hora"), { target: { value: "15:00" } });
+    await u.click(within(hoja).getByRole("button", { name: "Guardar cambio" }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent(/horario está ocupado/i);
+    expect(b.llamadas.find((l) => l.clave === "POST /turnos/t-1/mover")?.cuerpo).toEqual({
+      start_at: `${DIA}T15:00:00-03:00`,
+    });
+    const antes = b.cuantas("GET /turnos");
+    await u.click(within(hoja).getByRole("button", { name: "Guardar cambio" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(b.cuantas("GET /turnos")).toBeGreaterThan(antes);
+    expect(await within(a).findByRole("status")).toHaveTextContent("Turno movido. Le avisamos a Lucía.");
   });
 
-  it("un turno que otro usuario ya cambió refresca la lista y explica el motivo", async () => {
+  it("un turno que otro usuario ya cambió refresca la agenda y explica el motivo", async () => {
     const b = backend({
       "POST /turnos/t-2/aprobar": () => ({
         status: 409,
         cuerpo: { detail: { codigo: "estado_invalido", mensaje: "No se puede aprobar un turno en estado 'cancelled'." } },
       }),
     });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    const p = await pendientes();
+    const { u, a } = await montar();
+    await u.click(await within(a).findByRole("button", { name: "Beto" }));
+    const hoja = await abrir(u, a, /Diego R\./);
     const antes = b.cuantas("GET /turnos");
-    await u.click(await within(p).findByRole("button", { name: "Aprobar" }));
-    expect(await within(p).findByRole("alert")).toHaveTextContent("No se puede aprobar un turno en estado 'cancelled'.");
+    await u.click(within(hoja).getByRole("button", { name: "Aprobar" }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se puede aprobar un turno en estado 'cancelled'.");
     await waitFor(() => expect(b.cuantas("GET /turnos")).toBeGreaterThan(antes));
   });
 
   it("avisa si el cambio quedó guardado pero Calendar falló", async () => {
     backend({
-      "POST /turnos/t-1/completar": () => ({ cuerpo: { ...CONFIRMADO, calendario: { estado: "error" } } }),
+      "POST /turnos/t-1/cancelar": () => ({ cuerpo: { ...CONFIRMADO, calendario: { estado: "error" } } }),
     });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    const fila = await filaConfirmada();
-    await u.click(within(fila).getByRole("button", { name: "Marcar completado" }));
+    const { u, a } = await montar();
+    const hoja = await abrir(u, a, /Lucía P\./);
+    await u.click(within(hoja).getByRole("button", { name: "Cancelar turno" }));
+    await u.click(within(hoja).getByRole("button", { name: "Sí, cancelar" }));
     expect(await screen.findByText(/no se pudo actualizar Google Calendar/)).toBeInTheDocument();
   });
 
-  it("sin approve_bookings se ve todo pero no hay acciones, ni alta de turnos, ni alta de packs", async () => {
-    backend({}, SOLO_VER);
-    montarPantalla(<PaginaTurnos />);
-    await filaConfirmada();
-    expect(screen.queryByRole("button", { name: /Aprobar|Rechazar|Mover|Cancelar turno|Marcar completado/ })).toBeNull();
+  it("sin approve_bookings se ve todo pero no hay acciones, ni alta, ni franja de pedidos, ni alta de packs", async () => {
+    const b = backend({}, SOLO_VER);
+    const { u, a } = await montar();
+    const hoja = await abrir(u, a, /Lucía P\./);
+    expect(within(hoja).queryByRole("button", { name: /Aprobar|Rechazar|Mover|Cancelar turno|Marcar completado/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Nuevo turno" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Revisar" })).toBeNull();
+    expect(screen.queryByText(/tu OK/)).toBeNull();
     expect(screen.queryByRole("form", { name: "Asignar pack" })).toBeNull();
     expect(screen.getByText(/Solo podés ver los turnos/)).toBeInTheDocument();
+    // Los pedidos de turno nuevo ni se consultan.
+    expect(b.llamadas.filter((l) => l.url.includes("estado=pending") && !l.url.includes("estado=confirmed"))).toEqual([]);
   });
 
   it("filtra por profesional y por estado pidiéndolo al servidor", async () => {
     const b = backend();
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    const a = await agenda();
-    await within(a).findByText("10:00 a 10:30");
+    const { u, a } = await montar();
+    await within(a).findByRole("button", { name: /Lucía P\./ });
     await u.selectOptions(within(a).getByLabelText("Profesional"), "p-2");
-    await u.selectOptions(within(a).getByLabelText("Estado"), "confirmed");
+    await u.selectOptions(within(a).getByLabelText("Estado"), "cancelled");
     await waitFor(() => {
-      const ultima = b.llamadas.filter((l) => l.clave === "GET /turnos" && !l.url.includes("estado=pending")).at(-1);
+      const ultima = b.llamadas.filter((l) => l.clave === "GET /turnos" && l.url.includes("estado=cancelled")).at(-1);
       expect(ultima?.url).toContain("professional_id=p-2");
-      expect(ultima?.url).toContain("estado=confirmed");
     });
   });
 
-  it("la vista semanal pide siete días de Buenos Aires", async () => {
+  it("las flechas avanzan un día y Hoy vuelve", async () => {
     const b = backend();
-    const u = userEvent.setup();
+    const { u, a } = await montar();
+    await u.click(within(a).getByRole("button", { name: "Siguiente" }));
+    await waitFor(() => expect(decodeURIComponent(consultasDeAgenda(b).at(-1)?.url ?? "")).toContain("desde=2099-10-09T00:00"));
+    await u.click(within(a).getByRole("button", { name: "Anterior" }));
+    await waitFor(() => expect(decodeURIComponent(consultasDeAgenda(b).at(-1)?.url ?? "")).toContain("desde=2099-10-08T00:00"));
+    await u.click(within(a).getByRole("button", { name: "Hoy" }));
+    expect(within(a).getByLabelText("Fecha")).not.toHaveValue(DIA);
+  });
+});
+
+describe("estados de la agenda", () => {
+  const REGLA = { id: "r-1", professional_id: "p-1", day_of_week: 4, start_time: "09:00:00", end_time: "18:00:00" };
+  const sinTurnos = { "GET /turnos": turnosDe({ agenda: [] }) };
+
+  it("mientras carga marca aria-busy y los bloques aparecen recién a los 300 ms", async () => {
+    vi.useFakeTimers();
+    try {
+      backend({ "GET /profesionales": () => new Promise<RespuestaFalsa>(() => undefined) });
+      montarPantalla(<PaginaTurnos />);
+      const cargando = screen.getByRole("status");
+      expect(cargando).toHaveAttribute("aria-busy", "true");
+      expect(cargando.querySelector(".agenda-esqueleto-columna")).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(cargando.querySelector(".agenda-esqueleto-columna")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("un día libre ofrece cargar un turno", async () => {
+    backend({ ...sinTurnos, "GET /reglas-disponibilidad": [{ cuerpo: [REGLA] }] });
+    const { u, a } = await montar();
+    expect(await within(a).findByText("Nadie todavía.")).toBeInTheDocument();
+    await u.click(within(a).getAllByRole("button", { name: "Nuevo turno" }).at(-1) as HTMLElement);
+    expect(screen.getByRole("dialog", { name: "Nuevo turno" })).toBeInTheDocument();
+  });
+
+  it("un día sin atención dice que no abre", async () => {
+    backend({ ...sinTurnos, "GET /reglas-disponibilidad": [{ cuerpo: [REGLA] }] });
+    const { a } = await montar("2099-10-09");
+    expect(await within(a).findByText("Ese día no abrís.")).toBeInTheDocument();
+  });
+
+  it("un bloqueo de todo el local también cierra el día", async () => {
+    const bloqueo = { id: "b-1", professional_id: null, start_at: `${DIA}T03:00:00+00:00`, end_at: "2099-10-09T03:00:00+00:00" };
+    backend({
+      ...sinTurnos,
+      "GET /reglas-disponibilidad": [{ cuerpo: [REGLA] }],
+      "GET /bloqueos-disponibilidad": [{ cuerpo: [bloqueo] }],
+    });
+    const { a } = await montar();
+    expect(await within(a).findByText("Ese día no abrís.")).toBeInTheDocument();
+  });
+
+  it("si la agenda no carga lo dice como alerta y deja reintentar", async () => {
+    let falla = true;
+    backend({
+      "GET /turnos": (c, url) =>
+        falla && url.includes("estado=confirmed") ? { status: 500, cuerpo: {} } : turnosDe({ agenda: [CONFIRMADO] })(c, url),
+    });
+    const { u, a } = await montar();
+    const alerta = await within(a).findByRole("alert");
+    expect(alerta).toHaveTextContent("Algo se trabó.");
+    expect(alerta).toHaveTextContent("No pudimos cargar la agenda. Tus turnos siguen guardados.");
+    falla = false;
+    await u.click(within(a).getByRole("button", { name: "Reintentar" }));
+    expect(await within(a).findByRole("button", { name: /Lucía P\./ })).toBeInTheDocument();
+  });
+
+  it("si no cargan los horarios la agenda se ve igual y lo avisa", async () => {
+    backend({ "GET /reglas-disponibilidad": [{ status: 500, cuerpo: {} }] });
+    const { a } = await montar();
+    expect(await within(a).findByRole("button", { name: /Lucía P\./ })).toBeInTheDocument();
+    expect(within(a).getByText("No pudimos cargar los horarios de atención.")).toBeInTheDocument();
+  });
+});
+
+describe("vista semanal", () => {
+  const REGLA = { id: "r-1", professional_id: "p-1", day_of_week: 4, start_time: "09:00:00", end_time: "11:00:00" };
+  const VIERNES = { ...REGLA, id: "r-2", day_of_week: 5 };
+
+  it("pide siete días de Buenos Aires, se titula con ellos y recuerda la elección", async () => {
+    const b = backend();
+    const { u, a } = await montar("2099-10-07");
+    await u.click(within(a).getByRole("button", { name: "Semana" }));
+    await waitFor(() => {
+      const q = new URL(consultasDeAgenda(b).at(-1)?.url ?? "", "http://x").searchParams;
+      expect(q.get("desde")).toBe("2099-10-05T00:00:00-03:00");
+      expect(q.get("hasta")).toBe("2099-10-12T00:00:00-03:00");
+    });
+    expect(within(a).getByRole("heading", { level: 1 })).toHaveTextContent("Semana del 5 al 11");
+    expect(window.localStorage.getItem("agendemos.agenda.vista")).toBe("semana");
+  });
+
+  it("arranca en la vista que quedó guardada", async () => {
+    window.localStorage.setItem("agendemos.agenda.vista", "semana");
+    backend();
     montarPantalla(<PaginaTurnos />);
     const a = await agenda();
-    await within(a).findByText("10:00 a 10:30");
-    fireEvent.change(within(a).getByLabelText("Fecha"), { target: { value: "2026-10-07" } });
-    await u.selectOptions(within(a).getByLabelText("Vista"), "semana");
-    await waitFor(() => {
-      const ultima = b.llamadas.filter((l) => l.clave === "GET /turnos" && !l.url.includes("estado=pending")).at(-1);
-      const q = new URL(ultima?.url ?? "", "http://x").searchParams;
-      expect(q.get("desde")).toBe("2026-10-05T00:00:00-03:00");
-      expect(q.get("hasta")).toBe("2026-10-12T00:00:00-03:00");
-    });
+    expect(within(a).getByRole("button", { name: "Semana" })).toHaveAttribute("aria-pressed", "true");
   });
+
+  it("en el celular son 7 filas con cantidad, pedidos, ocupación, vacíos y cerrados; tocar una abre el día", async () => {
+    backend({ "GET /reglas-disponibilidad": [{ cuerpo: [REGLA, VIERNES] }] });
+    const { u, a } = await montar();
+    await u.click(within(a).getByRole("button", { name: "Semana" }));
+    const jueves = await within(a).findByRole("button", { name: /Jue 8/ });
+    expect(jueves).toHaveTextContent("3 turnos · 1 espera tu OK");
+    expect(jueves).toHaveTextContent("75 % ocupado");
+    expect(within(a).getByRole("button", { name: /Vie 9/ })).toHaveTextContent("Sin turnos");
+    expect(within(a).getByRole("button", { name: /Lun 5/ })).toHaveTextContent("Cerrado");
+    expect(within(a).getAllByRole("button", { name: /^(Lun|Mar|Mié|Jue|Vie|Sáb|Dom) \d/ })).toHaveLength(7);
+    await u.click(jueves);
+    expect(within(a).getByRole("heading", { level: 1 })).toHaveTextContent("Jueves 8");
+  });
+
+  it("en computadora son 7 columnas; tocar un turno abre su detalle y tocar el día abre Día", async () => {
+    conAncho(1366);
+    backend();
+    const { u, a } = await montar();
+    await u.click(within(a).getByRole("button", { name: "Semana" }));
+    const turnoDeLaSemana = await within(a).findByRole("button", { name: /10:00\s*Lucía/ });
+    await u.click(turnoDeLaSemana);
+    const hoja = screen.getByRole("dialog", { name: "Turno de Lucía Pérez" });
+    await u.click(within(hoja).getByRole("button", { name: "Cerrar" }));
+    expect(turnoDeLaSemana).toHaveFocus();
+    expect(within(a).getAllByRole("heading", { level: 2 })).toHaveLength(7);
+    await u.click(within(a).getByRole("button", { name: "Jue 8" }));
+    expect(within(a).getByRole("heading", { level: 1 })).toHaveTextContent("Jueves 8");
+  });
+
+  it("filtra por persona con los botones del equipo", async () => {
+    const b = backend();
+    const { u, a } = await montar();
+    await u.click(within(a).getByRole("button", { name: "Semana" }));
+    const equipo = within(a).getByRole("group", { name: "Equipo" });
+    await u.click(within(equipo).getByRole("button", { name: "Beto" }));
+    await waitFor(() => expect(consultasDeAgenda(b).at(-1)?.url).toContain("professional_id=p-2"));
+    expect(within(equipo).getByRole("button", { name: "Beto" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("pedidos que esperan el OK", () => {
+  const CON_CAMBIO = turno({
+    id: "t-9",
+    starts_at_propuesto: "2099-10-09T15:00:00+00:00",
+    ends_at_propuesto: "2099-10-09T15:30:00+00:00",
+    cambio_pendiente_expira_at: "2099-10-07T20:00:00+00:00",
+  });
+  const OTRO = {
+    ...PENDIENTE,
+    id: "t-8",
+    customer_name: "Sol Díaz",
+    pending_expires_at: "2099-10-06T12:00:00+00:00",
+  };
+
+  it("con uno solo la franja habla en singular", async () => {
+    backend({ "GET /turnos": turnosDe({ agenda: [], pendientes: [PENDIENTE] }) });
+    montarPantalla(<PaginaTurnos />);
+    expect(await screen.findByText("1 pedido espera tu OK")).toBeInTheDocument();
+  });
+
+  it("la hoja separa turnos nuevos y cambios, cada grupo por vencimiento, y se puede aprobar desde ahí", async () => {
+    let aprobado = false;
+    const b = backend({
+      "GET /turnos": (c, url) =>
+        turnosDe({ agenda: [], pendientes: aprobado ? [PENDIENTE] : [PENDIENTE, OTRO], cambios: [CON_CAMBIO] })(c, url),
+      "POST /turnos/t-8/aprobar": () => {
+        aprobado = true;
+        return { cuerpo: { ...OTRO, status: "confirmed", aviso: "programado" } };
+      },
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    expect(await screen.findByText("3 pedidos esperan tu OK")).toBeInTheDocument();
+    const revisar = screen.getByRole("button", { name: "Revisar" });
+    await u.click(revisar);
+    const hoja = screen.getByRole("dialog", { name: "Esperan tu OK" });
+    const nuevos = within(hoja).getByRole("group", { name: "Turnos nuevos" });
+    expect(within(nuevos).getAllByRole("listitem").map((f) => f.querySelector("p")?.textContent)).toEqual([
+      "Sol Díaz",
+      "Diego Ruiz",
+    ]);
+    const cambios = within(hoja).getByRole("group", { name: "Cambios de horario" });
+    expect(within(cambios).getByRole("listitem")).toHaveTextContent("jue 8 10:00 →pide pasar a vie 9 12:00");
+    await u.click(within(within(nuevos).getByRole("listitem", { name: "Sol Díaz" })).getByRole("button", { name: "Aprobar" }));
+    expect(await within(hoja).findByRole("status")).toHaveTextContent("Aprobado. Le avisamos a Sol.");
+    await waitFor(() => expect(within(hoja).queryByText("Sol Díaz")).toBeNull());
+    expect(hoja).toContainElement(document.activeElement as HTMLElement);
+    expect(b.cuantas("POST /turnos/t-8/aprobar")).toBe(1);
+    await u.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(revisar).toHaveFocus();
+  });
+
+  it("rechazar un turno nuevo pide confirmación y no ofrece motivo", async () => {
+    const b = backend({ "POST /turnos/t-2/rechazar": () => ({ cuerpo: { ...PENDIENTE, status: "cancelled" } }) });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    await u.click(await screen.findByRole("button", { name: "Revisar" }));
+    const hoja = screen.getByRole("dialog");
+    await u.click(within(hoja).getByRole("button", { name: "Rechazar" }));
+    expect(within(hoja).getByText("¿Rechazar el turno de Diego?")).toBeInTheDocument();
+    expect(within(hoja).queryByRole("textbox")).toBeNull();
+    expect(b.cuantas("POST /turnos/t-2/rechazar")).toBe(0);
+    await u.click(within(hoja).getByRole("button", { name: "Sí, rechazar" }));
+    expect(b.cuantas("POST /turnos/t-2/rechazar")).toBe(1);
+  });
+
+  it("un pedido vencido solo se puede rechazar", async () => {
+    backend({
+      "GET /turnos": turnosDe({ agenda: [], pendientes: [{ ...PENDIENTE, pending_expires_at: "2020-01-01T00:00:00+00:00" }] }),
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    await u.click(await screen.findByRole("button", { name: "Revisar" }));
+    const hoja = screen.getByRole("dialog");
+    expect(within(hoja).getByText("Este pedido ya venció.")).toBeInTheDocument();
+    expect(within(hoja).queryByRole("button", { name: "Aprobar" })).toBeNull();
+    expect(within(hoja).getByRole("button", { name: "Rechazar" })).toBeEnabled();
+  });
+
+  it("si venció mientras se miraba, lo dice y vuelve a pedir la lista", async () => {
+    let vencio = false;
+    backend({
+      "GET /turnos": (c, url) => turnosDe({ agenda: [], pendientes: vencio ? [] : [PENDIENTE] })(c, url),
+      "POST /turnos/t-2/aprobar": () => {
+        vencio = true;
+        return { status: 409, cuerpo: { detail: { codigo: "turno_vencido", mensaje: "La solicitud venció." } } };
+      },
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    await u.click(await screen.findByRole("button", { name: "Revisar" }));
+    const hoja = screen.getByRole("dialog");
+    await u.click(within(hoja).getByRole("button", { name: "Aprobar" }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent("Este pedido ya venció. El horario quedó libre.");
+    expect(await within(hoja).findByText("No hay nada esperando.")).toBeInTheDocument();
+  });
+});
+
+describe("alta de turnos y packs", () => {
+  async function abrirAlta() {
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    await u.click((await screen.findAllByRole("button", { name: "Nuevo turno" }))[0] as HTMLElement);
+    return { u, f: screen.getByRole("region", { name: "Crear turno" }) };
+  }
 
   it("crea un turno: solo ofrece los profesionales que hacen el servicio y manda el horario con zona", async () => {
     const b = backend({
       "POST /turnos": () => ({ status: 201, cuerpo: { ...CONFIRMADO, calendario: { estado: "creado" } } }),
     });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    await u.click(await screen.findByRole("button", { name: "Nuevo turno" }));
-    const f = screen.getByRole("region", { name: "Crear turno" });
+    const { u, f } = await abrirAlta();
     // El cliente anonimizado no se puede elegir.
     expect(within(f).queryByRole("option", { name: /sin cliente identificable/ })).toBeNull();
     await u.selectOptions(within(f).getByLabelText("Cliente"), "c-1");
@@ -314,10 +604,7 @@ describe("PaginaTurnos", () => {
         cuerpo: { detail: { codigo: "horario_ocupado", mensaje: "El horario se superpone." } },
       }),
     });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    await u.click(await screen.findByRole("button", { name: "Nuevo turno" }));
-    const f = screen.getByRole("region", { name: "Crear turno" });
+    const { u, f } = await abrirAlta();
     await u.selectOptions(within(f).getByLabelText("Cliente"), "c-1");
     await u.selectOptions(within(f).getByLabelText("Servicio"), "s-1");
     await u.selectOptions(within(f).getByLabelText("Profesional"), "p-1");
@@ -327,16 +614,18 @@ describe("PaginaTurnos", () => {
     expect(within(f).getByLabelText("Día y hora (Buenos Aires)")).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("no envía el alta si faltan datos y dice cuáles", async () => {
+  it("no envía el alta si faltan datos, dice cuáles y conserva lo escrito al cerrar", async () => {
     const b = backend();
-    const u = userEvent.setup();
-    montarPantalla(<PaginaTurnos />);
-    await u.click(await screen.findByRole("button", { name: "Nuevo turno" }));
-    await u.click(screen.getByRole("button", { name: "Crear turno" }));
+    const { u, f } = await abrirAlta();
+    await u.selectOptions(within(f).getByLabelText("Cliente"), "c-1");
+    await u.click(within(f).getByRole("button", { name: "Crear turno" }));
     const avisos = (await screen.findAllByRole("alert")).map((n) => n.textContent);
-    expect(avisos).toContain("Elegí un cliente");
+    expect(avisos).toContain("Elegí un servicio");
     expect(avisos).toContain("Indicá el día y la hora");
     expect(b.cuantas("POST /turnos")).toBe(0);
+    await u.keyboard("{Escape}");
+    await u.click((screen.getAllByRole("button", { name: "Nuevo turno" }))[0] as HTMLElement);
+    expect(screen.getByLabelText("Cliente")).toHaveValue("c-1");
   });
 
   it("lista los packs con su consumo y asigna uno manual", async () => {

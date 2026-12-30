@@ -1,0 +1,526 @@
+/* Agenda del panel. Colores, radios y medidas salen de `compartido/ui/tokens.css`. */
+
+.marco .agenda-pagina > section {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.marco .agenda section,
+.marco section.agenda {
+  padding: 0;
+}
+
+.agenda {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e3);
+}
+
+.agenda-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3) var(--ui-e5);
+}
+
+.agenda-cabecera h1 {
+  margin: 0;
+  font-size: clamp(2.125rem, 4.5vw, 3.25rem);
+  letter-spacing: -2px;
+  line-height: 1.1;
+}
+
+.agenda-cabecera h1 .voz {
+  color: var(--violeta);
+  letter-spacing: -1px;
+}
+
+.agenda-botones,
+.agenda-opciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+}
+
+.agenda .ui-chip[aria-pressed="true"] {
+  border-color: var(--tinta);
+  background: var(--tinta);
+  box-shadow: none;
+  color: var(--blanco);
+}
+
+.agenda-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e2) var(--ui-e5);
+}
+
+.agenda-filtros[open] {
+  flex-basis: 100%;
+}
+
+.agenda-filtros summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+  color: var(--ui-acento);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agenda-filtros .filtros {
+  margin: var(--ui-e2) 0 0;
+}
+
+.agenda-aviso {
+  margin: 0;
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--ui-exito-fondo);
+  color: var(--tinta);
+  font-weight: 700;
+}
+
+.agenda-aviso[role="alert"] {
+  background: var(--ui-error-fondo);
+  color: var(--ui-error);
+}
+
+.agenda-franja {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--lila);
+  font-weight: 700;
+}
+
+.agenda-franja p {
+  margin: 0;
+}
+
+.agenda-franja-error {
+  background: var(--ui-error-fondo);
+}
+
+.agenda-cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--e-tarjetas);
+}
+
+.agenda-con-panel {
+  grid-template-columns: minmax(0, 1fr) 25.625rem;
+}
+
+.agenda-cuerpo > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e3);
+  min-width: 0;
+}
+
+.agenda-panel {
+  --ui-talon-detras: var(--violeta);
+  position: sticky;
+  top: var(--ui-e4);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  align-content: start;
+  display: grid;
+  gap: var(--ui-e4);
+  padding: var(--ui-e6);
+  border-radius: var(--r-talon-detalle);
+  background: var(--violeta);
+  color: var(--sobre-violeta);
+}
+
+.agenda-panel > p {
+  margin: 0;
+}
+
+.agenda-panel-rotulo {
+  font-weight: 700;
+}
+
+/* Profesionales: lila, menta y durazno. */
+[data-color="0"] {
+  --color-profesional: var(--lila);
+}
+
+[data-color="1"] {
+  --color-profesional: var(--menta);
+}
+
+[data-color="2"] {
+  --color-profesional: var(--durazno);
+}
+
+/* Grilla del día */
+.grilla-marco {
+  overflow-x: auto;
+  padding: 0.25rem;
+}
+
+.grilla {
+  --ancho-columna: 0px;
+  display: grid;
+  grid-template-columns: 2.5rem repeat(var(--columnas), minmax(var(--ancho-columna), 1fr));
+  column-gap: var(--e-columnas);
+}
+
+@media (min-width: 768px) {
+  .grilla {
+    --ancho-columna: 11.25rem;
+  }
+}
+
+.grilla-horas {
+  position: relative;
+  margin-top: 2.5rem;
+  color: var(--ui-tinta-2);
+  font-size: 0.8125rem;
+}
+
+.grilla-horas span {
+  position: absolute;
+  left: 0;
+}
+
+.grilla-columna h2 {
+  height: 2.5rem;
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.1875rem;
+  line-height: 2rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grilla-pista {
+  position: relative;
+  margin-bottom: var(--ui-e4);
+}
+
+.grilla-pista ul,
+.semana-columnas,
+.semana-columna ul,
+.semana-filas,
+.pedidos-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grilla-pista li {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.grilla-linea,
+.grilla-ahora {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--ui-linea);
+}
+
+.grilla-ahora {
+  z-index: 2;
+  border-top: 2px solid var(--violeta);
+  pointer-events: none;
+}
+
+.bloque {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 100%;
+  height: 100%;
+  min-height: var(--ui-alto);
+  overflow: hidden;
+  padding: 0.25rem 0.625rem;
+  border: 3px solid transparent;
+  border-radius: var(--r-turno);
+  background-color: var(--color-profesional);
+  color: var(--tinta);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.bloque strong {
+  font-size: 0.875rem;
+}
+
+.bloque > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bloque-pending,
+.bloque-cambio,
+.bloque[aria-current="true"] {
+  border-color: var(--tinta);
+}
+
+.bloque-completed,
+.bloque-cancelled {
+  border: 1.5px solid var(--ui-linea);
+  background-color: var(--blanco);
+}
+
+.bloque-cancelled strong {
+  text-decoration: line-through;
+}
+
+.bloque-completed[aria-current="true"],
+.bloque-cancelled[aria-current="true"] {
+  border: 3px solid var(--tinta);
+}
+
+.bloque-pedido {
+  border: 3px dashed var(--tinta);
+  background-color: transparent;
+}
+
+/* Semana */
+.semana-columnas {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--ui-e2);
+}
+
+.semana-columna {
+  padding: 0.25rem;
+  border: 2px solid transparent;
+  border-radius: var(--r-turno);
+}
+
+.semana-columna.semana-hoy {
+  border-color: var(--violeta);
+}
+
+.semana-columna h2 {
+  margin: 0 0 var(--ui-e2);
+  font-size: 1.0625rem;
+}
+
+.semana-titulo {
+  width: 100%;
+  padding: 0 0.25rem;
+  border: 0;
+  background: transparent;
+  font-family: var(--f-titulo);
+  font-weight: 700;
+  text-align: left;
+}
+
+.semana-columna ul {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.semana-columna .bloque {
+  border-radius: 0.625rem;
+  padding: 0.25rem 0.375rem;
+}
+
+.semana-filas {
+  overflow: hidden;
+  border-radius: var(--r-talon);
+  background: var(--blanco);
+}
+
+.semana-fila {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--ui-e3);
+  row-gap: 0.25rem;
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.625rem 1.125rem;
+  border: 0;
+  border-bottom: 1px solid var(--ui-linea);
+  border-radius: 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.semana-fila > span:not(.semana-flecha, .ui-solo-lectores) {
+  grid-column: 1;
+}
+
+.semana-flecha {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+}
+
+.semana-fila.semana-hoy {
+  background: var(--lila);
+}
+
+.semana-fila.semana-hoy .turno-meta {
+  color: var(--tinta);
+}
+
+.semana-fila-dia {
+  font-weight: 700;
+}
+
+.semana-barra {
+  display: block;
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--ui-linea);
+}
+
+.semana-barra > span {
+  display: block;
+  height: 100%;
+  background: var(--violeta);
+}
+
+/* El talón de un turno */
+.turno-talon p {
+  margin: 0;
+}
+
+.turno-rango {
+  font-weight: 700;
+}
+
+.turno-talon .turno-nombre {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 2.5rem;
+  letter-spacing: -1px;
+  line-height: 1.05;
+}
+
+.turno-servicio {
+  color: var(--violeta);
+  font-size: 1.75rem;
+  line-height: 1.3;
+}
+
+.turno-meta {
+  margin: 0;
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.turno-talon .turno-aviso {
+  margin-top: var(--ui-e3);
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  font-weight: 700;
+}
+
+.turno-cambio {
+  display: grid;
+  gap: var(--ui-e1);
+  margin: var(--ui-e2) 0;
+}
+
+.turno-cambio div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  padding: var(--ui-e2) var(--ui-e3);
+  border: 3px solid transparent;
+  border-radius: var(--r-turno);
+}
+
+.turno-cambio div:first-child {
+  padding-right: 0;
+  padding-left: 0;
+  border: 0;
+}
+
+.turno-cambio dt {
+  color: var(--ui-tinta-2);
+}
+
+.turno-cambio dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.turno-cambio .turno-cambio-pedido {
+  border: 3px dashed var(--tinta);
+}
+
+.turno-acciones,
+.turno-confirmar {
+  display: grid;
+  gap: var(--ui-e3);
+}
+
+.turno-acciones p {
+  margin: 0;
+}
+
+.turno-acciones-fila {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.turno-pregunta {
+  font-family: var(--f-titulo);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.turno-detalle {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+/* Hoja de pedidos */
+.pedidos-grupo {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.pedido {
+  display: grid;
+  gap: 0.25rem;
+  padding: var(--ui-e3) 0;
+  border-bottom: 1px solid var(--ui-linea);
+}
+
+.pedido p {
+  margin: 0;
+}
+
+.pedido-nombre {
+  font-weight: 700;
+}
+
+/* Cargando */
+.agenda-esqueleto {
+  display: flex;
+  gap: var(--e-columnas);
+  min-height: 24rem;
+}
+
+.agenda-esqueleto-columna {
+  flex: 1;
+  border-radius: var(--r-turno);
+  background: var(--ui-linea);
+}

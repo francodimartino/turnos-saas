@@ -31,9 +31,17 @@ describe("restricciones de seguridad del frontend", () => {
   });
 
   it("no usa localStorage ni sessionStorage para la sesión", () => {
-    for (const f of fuentes) {
+    // Única excepción: el módulo de preferencias de presentación (se verifica aparte qué guarda).
+    const preferencias = join("src", "compartido", "preferenciasLocales.ts");
+    for (const f of fuentes.filter((f) => !f.endsWith(preferencias))) {
       expect(readFileSync(f, "utf8"), f).not.toMatch(/localStorage|sessionStorage/);
     }
+  });
+
+  it("las preferencias locales solo guardan la vista de la agenda", () => {
+    const codigo = readFileSync(join(RAIZ, "src", "compartido", "preferenciasLocales.ts"), "utf8");
+    expect(codigo).not.toMatch(/sessionStorage/);
+    expect(codigo.match(/localStorage\.setItem\([^)]*\)/g)).toEqual(["localStorage.setItem(CLAVE_VISTA, vista)"]);
   });
 
   it("las únicas variables VITE_ son la URL del API, el DSN público de Sentry y la site key pública de Turnstile", () => {
