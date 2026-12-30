@@ -96,6 +96,8 @@ describe("área táctil de las secciones con lista y formulario", () => {
     const u = userEvent.setup();
     montarPantalla(pantalla);
     const boton = await screen.findByRole("button", { name: fila });
+    // El alta aparece cuando ya se sabe qué puede hacer la persona.
+    await screen.findByRole("button", { name: /^(Nuevo|Invitar)/ });
     medir();
     await u.click(boton);
     const accion = await screen.findByRole("button", { name: abre });

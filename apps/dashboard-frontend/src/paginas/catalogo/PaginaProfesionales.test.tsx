@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { instalarBackend, sesionDe } from "../../test/falsoBackend";
+import { instalarBackend, retenida, sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { PaginaProfesionales } from "./PaginaProfesionales";
 
@@ -91,6 +91,12 @@ describe("PaginaProfesionales", () => {
   async function abrirAna(u: ReturnType<typeof userEvent.setup>) {
     await u.click(await screen.findByRole("button", { name: /^Ana/ }));
   }
+  /** La casilla se habilita recién cuando se sabe qué hace (y que se puede editar). */
+  async function corteListo() {
+    const casilla = await screen.findByRole("checkbox", { name: "Corte" });
+    await waitFor(() => expect(casilla).toBeEnabled());
+    return casilla;
+  }
   const modos = (servicio: string) => screen.getByRole("radiogroup", { name: `Cómo se confirma ${servicio}` });
 
   it("marca lo que hace y cómo se confirma, sin ofrecer seña, y lo manda recién al guardar", async () => {
@@ -105,7 +111,7 @@ describe("PaginaProfesionales", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaProfesionales />);
     await abrirAna(u);
-    const corte = await screen.findByRole("checkbox", { name: "Corte" });
+    const corte = await corteListo();
     expect(corte).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Tintura" })).toBeChecked();
     expect(within(modos("Tintura")).getByRole("radio", { name: "Se confirma solo" })).toBeChecked();
@@ -136,7 +142,7 @@ describe("PaginaProfesionales", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaProfesionales />);
     await abrirAna(u);
-    await u.click(await screen.findByRole("checkbox", { name: "Corte" }));
+    await u.click(await corteListo());
     await u.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
     expect(screen.getByRole("checkbox", { name: "Corte" })).not.toBeChecked();
@@ -156,7 +162,7 @@ describe("PaginaProfesionales", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaProfesionales />);
     await abrirAna(u);
-    await u.click(await screen.findByRole("checkbox", { name: "Corte" }));
+    await u.click(await corteListo());
     await u.click(screen.getByRole("button", { name: "Volver a Profesionales" }));
     expect(screen.getByRole("alertdialog", { name: "Tenés cambios sin guardar." })).toBeInTheDocument();
   });
@@ -173,7 +179,7 @@ describe("PaginaProfesionales", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaProfesionales />);
     await abrirAna(u);
-    await u.click(screen.getByRole("button", { name: "Eliminar profesional" }));
+    await u.click(await screen.findByRole("button", { name: "Eliminar profesional" }));
     await u.click(screen.getByRole("button", { name: "Sí, eliminar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/desactivalo/);
   });
@@ -220,7 +226,7 @@ describe("PaginaProfesionales", () => {
     montarPantalla(<PaginaProfesionales />);
     expect(await screen.findByText("Usuario vinculado")).toBeInTheDocument();
     expect(screen.getByText("Sin usuario")).toBeInTheDocument();
-    await u.click(screen.getByRole("button", { name: "Nuevo profesional" }));
+    await u.click(await screen.findByRole("button", { name: "Nuevo profesional" }));
     expect(screen.queryByLabelText("Usuario vinculado (opcional)")).not.toBeInTheDocument();
     await u.type(screen.getByLabelText("Nombre"), "Carla");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -229,7 +235,8 @@ describe("PaginaProfesionales", () => {
       name: "Carla",
       is_active: true,
     });
-    await u.click(await screen.findByRole("button", { name: "Volver a Profesionales" }));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Volver a Profesionales" }));
     await u.click(await screen.findByRole("button", { name: /^Beto/ }));
     expect(screen.queryByLabelText("Usuario vinculado (opcional)")).not.toBeInTheDocument();
     await u.type(screen.getByLabelText("Nombre"), " B");
@@ -238,7 +245,162 @@ describe("PaginaProfesionales", () => {
     const cuerpo = backend.llamadas.find((l) => l.clave === "PATCH /profesionales/p-2")?.cuerpo as Record<string, unknown>;
     expect(cuerpo).toEqual({ name: "Beto B", is_active: true });
     expect(cuerpo).not.toHaveProperty("tenant_user_id");
-    await u.click(await screen.findByRole("button", { name: "Volver a Profesionales" }));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Volver a Profesionales" }));
     expect(await screen.findByText("Beto B")).toBeInTheDocument();
+  });
+
+  const FALLAS = [
+    ["sin conexión", () => Promise.reject(new TypeError("red")), "No se guardó. Probá de nuevo."],
+    ["un 500", () => ({ status: 500 }), "No se guardó. Probá de nuevo."],
+    ["un 429", () => ({ status: 429, cuerpo: { detail: { codigo: "d", mensaje: "Demasiados pedidos." } } }), "Demasiados pedidos."],
+    ["un 403", () => ({ status: 403 }), "No tenés permiso para hacer este cambio"],
+  ] as const;
+  const FICHA = {
+    "GET /auth/sesion": [OWNER],
+    "GET /profesionales": [{ cuerpo: [ANA] }],
+    "GET /profesionales/p-1/calendar": [SIN_CONECTAR],
+    "GET /servicios": [{ cuerpo: [CORTE] }],
+    "GET /profesionales/p-1/servicios": [{ cuerpo: [ASIGNACION("s-1", "auto")] }],
+  };
+
+  it.each(FALLAS)("guardar la ficha falla por %s: aviso con foco y queda lo escrito", async (_caso, respuesta, texto) => {
+    instalarBackend({ ...FICHA, "PATCH /profesionales/p-1": respuesta });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await abrirAna(u);
+    await corteListo();
+    await u.type(screen.getByLabelText("Nombre"), " María");
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(texto);
+    await waitFor(() => expect(alerta).toHaveFocus());
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Ana María");
+    expect(screen.queryByText("Guardado")).not.toBeInTheDocument();
+  });
+
+  it.each(FALLAS)("un alta que falla por %s: aviso con foco y queda lo escrito", async (_caso, respuesta, texto) => {
+    instalarBackend({ "GET /auth/sesion": [OWNER], "GET /profesionales": [{ cuerpo: [] }], "POST /profesionales": respuesta });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await u.click(await screen.findByRole("button", { name: "Nuevo profesional" }));
+    await u.type(screen.getByLabelText("Nombre"), "Carla");
+    await u.type(screen.getByLabelText("Usuario vinculado (opcional)"), USUARIO);
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(texto);
+    await waitFor(() => expect(alerta).toHaveFocus());
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Carla");
+    expect(screen.getByLabelText("Usuario vinculado (opcional)")).toHaveValue(USUARIO);
+    expect(screen.getByRole("heading", { name: "Nuevo profesional" })).toBeInTheDocument();
+  });
+
+  it("los errores de campo marcan el campo y le dan el foco", async () => {
+    const backend = instalarBackend({ "GET /auth/sesion": [OWNER], "GET /profesionales": [{ cuerpo: [] }] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await u.click(await screen.findByRole("button", { name: "Nuevo profesional" }));
+    expect(screen.getByRole("heading", { name: "Nuevo profesional" })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Datos" })).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "Nuevo profesional" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver a Profesionales" })).toHaveTextContent("‹ Profesionales");
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    const nombre = screen.getByLabelText("Nombre");
+    await waitFor(() => expect(nombre).toHaveFocus());
+    expect(nombre).toHaveAttribute("aria-invalid", "true");
+    expect(nombre).toHaveAccessibleDescription("Ingresá el nombre del profesional");
+    const usuario = screen.getByLabelText("Usuario vinculado (opcional)");
+    expect(usuario).toHaveAccessibleDescription(
+      "Identificador de la cuenta de staff que atiende con este perfil. Dejalo vacío si no tiene cuenta.",
+    );
+    await u.type(nombre, "Carla");
+    await u.type(usuario, "x");
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(usuario).toHaveFocus());
+    expect(usuario).toHaveAttribute("aria-invalid", "true");
+    expect(usuario).toHaveAccessibleDescription(/El identificador de usuario no tiene un formato válido$/);
+    expect(backend.cuantas("POST /profesionales")).toBe(0);
+  });
+
+  it("guardando los datos: lo dice y no se puede tocar Datos, Qué hace ni eliminar", async () => {
+    instalarBackend({ ...FICHA, "PATCH /profesionales/p-1": () => new Promise<never>(() => {}) });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await abrirAna(u);
+    await corteListo();
+    expect(screen.getByRole("form", { name: "Editar profesional" })).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
+    expect(screen.getByLabelText("Nombre")).toBeDisabled();
+    expect(screen.getByLabelText("Usuario vinculado (opcional)")).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Activo (recibe turnos)" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Corte" })).toBeDisabled();
+    for (const radio of within(modos("Corte")).getAllByRole("radio")) expect(radio).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Eliminar profesional" })).toBeDisabled();
+  });
+
+  it("guardando Qué hace: lo dice y no se puede cambiar mientras tanto", async () => {
+    instalarBackend({ ...FICHA, "PUT /profesionales/p-1/servicios/s-1": () => new Promise<never>(() => {}) });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await abrirAna(u);
+    await corteListo();
+    await u.click(within(modos("Corte")).getByRole("radio", { name: "Lo apruebo yo" }));
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
+    expect(screen.getByRole("group", { name: "Qué hace" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Corte" })).toBeDisabled();
+    for (const radio of within(modos("Corte")).getAllByRole("radio")) expect(radio).toBeDisabled();
+  });
+
+  it("un servicio con seña lo dice y esa opción no se puede elegir", async () => {
+    instalarBackend({ ...FICHA, "GET /profesionales/p-1/servicios": [{ cuerpo: [ASIGNACION("s-1", "deposit")] }] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await abrirAna(u);
+    expect(await screen.findByRole("radio", { name: "Con seña (no disponible)" })).toBeDisabled();
+  });
+
+  it("la fila de un profesional inactivo lo dice", async () => {
+    instalarBackend({ "GET /auth/sesion": [OWNER], "GET /profesionales": [{ cuerpo: [{ ...ANA, is_active: false }] }] });
+    montarPantalla(<PaginaProfesionales />);
+    expect(await screen.findByText("Sin usuario · inactivo")).toBeInTheDocument();
+  });
+
+  it("un alta que responde cuando ya se salió aparece igual en la lista y no mueve la pantalla", async () => {
+    const lenta = retenida();
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /profesionales": [{ cuerpo: [ANA] }, { cuerpo: [ANA, { ...ANA, id: "p-2", name: "Carla" }] }],
+      "POST /profesionales": lenta.manejador,
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await u.click(await screen.findByRole("button", { name: "Nuevo profesional" }));
+    await u.type(screen.getByLabelText("Nombre"), "Carla");
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    await u.click(screen.getByRole("button", { name: "Volver a Profesionales" }));
+    await u.click(screen.getByRole("button", { name: "Salir igual" }));
+    await lenta.responder({ status: 201, cuerpo: { ...ANA, id: "p-2", name: "Carla" } });
+    expect(await screen.findByRole("button", { name: /^Carla/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nuevo profesional" })).toHaveFocus();
+  });
+
+  it("vincular y editar que responden cuando ya se salió actualizan la lista", async () => {
+    const lenta = retenida();
+    instalarBackend({
+      ...FICHA,
+      "GET /profesionales": [{ cuerpo: [ANA] }, { cuerpo: [{ ...ANA, tenant_user_id: USUARIO }] }],
+      "PATCH /profesionales/p-1": lenta.manejador,
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await abrirAna(u);
+    await u.type(await screen.findByLabelText("Usuario vinculado (opcional)"), USUARIO);
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    await u.click(screen.getByRole("button", { name: "Volver a Profesionales" }));
+    await u.click(screen.getByRole("button", { name: "Salir igual" }));
+    await lenta.responder({ cuerpo: {} });
+    expect(await screen.findByText("Usuario vinculado")).toBeInTheDocument();
   });
 });

@@ -18,7 +18,8 @@ interface Props {
   /** Cómo se nombra a la persona: su nombre, o su email si todavía no tiene cuenta. */
   nombre: string;
   soyOwner: boolean;
-  alCambiar: () => void;
+  /** Algo se guardó: qué cambió en la persona. */
+  alCambiar: (cambio: Partial<MiembroStaff>) => void;
   alVolver: () => void;
 }
 
@@ -50,7 +51,7 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
   const retirados = miembro.permission_keys.filter((k) => !esPermisoConocido(k));
 
   /** Hacer owner, dar de baja a un owner y las demás escaladas piden un código TOTP reciente. */
-  async function ejecutar(accion: () => Promise<unknown>, exito: string, origen: string) {
+  async function ejecutar(accion: () => Promise<unknown>, exito: string, origen: string, cambio: Partial<MiembroStaff>) {
     setResultado(null);
     setEnCurso(origen === "[data-permisos]" ? "permisos" : "accion");
     try {
@@ -69,14 +70,15 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
     setEnCurso(null);
     setResultado({ esError: false, texto: exito });
     enfocar("[data-resultado]");
-    alCambiar();
+    alCambiar(cambio);
     return true;
   }
 
   async function guardar(e: FormEvent) {
     e.preventDefault();
     const enviados = seleccion;
-    if (await ejecutar(() => cambiarPermisos(miembro.id, enviados), "Guardado", "[data-permisos]")) setBase(enviados);
+    const cambio = { permission_keys: enviados };
+    if (await ejecutar(() => cambiarPermisos(miembro.id, enviados), "Guardado", "[data-permisos]", cambio)) setBase(enviados);
   }
 
   async function desactivar() {
@@ -91,7 +93,7 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
     setDesactivando(false);
     setResultado({ esError: false, texto: `${nombre} fue desactivada.` });
     enfocar("[data-resultado]");
-    alCambiar();
+    alCambiar({ is_active: false });
     return null;
   }
 
@@ -171,6 +173,7 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
                 () => cambiarOwner(miembro.id, !miembro.is_owner),
                 miembro.is_owner ? `${nombre} ya no es owner.` : `${nombre} ahora es owner.`,
                 "[data-owner]",
+                { is_owner: !miembro.is_owner },
               )
             }
           >
@@ -197,7 +200,9 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
               className="ajustes-secundario"
               data-reactivar
               disabled={enCurso !== null}
-              onClick={() => void ejecutar(() => reactivarStaff(miembro.id), `${nombre} fue reactivada.`, "[data-reactivar]")}
+              onClick={() =>
+                void ejecutar(() => reactivarStaff(miembro.id), `${nombre} fue reactivada.`, "[data-reactivar]", { is_active: true })
+              }
             >
               Reactivar a {nombre}
             </button>

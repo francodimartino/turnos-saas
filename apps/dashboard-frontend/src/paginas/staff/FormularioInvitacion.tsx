@@ -14,11 +14,14 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PERMISOS_INICIALES: Permiso[] = ["view_bookings"];
 
 interface Props {
+  /** El alta salió bien: se avisa aunque el formulario ya esté cerrado. */
   alInvitar: (creado: boolean) => void;
+  /** Sale del formulario después de un alta, solo si sigue abierto. */
+  alTerminar: () => void;
   alVolver: () => void;
 }
 
-export function FormularioInvitacion({ alInvitar, alVolver }: Props) {
+export function FormularioInvitacion({ alInvitar, alTerminar, alVolver }: Props) {
   const [nombre, setNombre] = useState("");
   const [email, setEmail] = useState("");
   const [permisos, setPermisos] = useState<Permiso[]>(PERMISOS_INICIALES);
@@ -52,7 +55,8 @@ export function FormularioInvitacion({ alInvitar, alVolver }: Props) {
     setEnviando(true);
     try {
       const r = await reautenticar(() => invitarStaff(email.trim(), nombre.trim(), permisos));
-      if (abierto.current) alInvitar(r.creado);
+      alInvitar(r.creado);
+      if (abierto.current) alTerminar();
     } catch (err) {
       setEnviando(false);
       if (esAccionCancelada(err)) {

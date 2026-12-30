@@ -1,7 +1,7 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { instalarBackend, sesionDe } from "../../test/falsoBackend";
+import { instalarBackend, retenida, sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { PaginaProfesionales } from "../catalogo/PaginaProfesionales";
 
@@ -179,6 +179,7 @@ describe("Google Calendar de un profesional", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaProfesionales />);
     await u.click(await screen.findByRole("button", { name: /^Ana/ }));
+    await waitFor(() => expect(screen.getByLabelText("Nombre")).toBeEnabled());
     await u.type(screen.getByLabelText("Nombre"), " María");
     await u.click(await screen.findByRole("button", { name: "Conectar" }));
     await u.click(screen.getByRole("button", { name: "Seguir" }));
@@ -248,13 +249,13 @@ describe("Google Calendar de un profesional", () => {
   });
 
   it("si se sale de la ficha antes de que llegue la dirección, no lleva a Google", async () => {
-    let responder: (r: { cuerpo: { url: string } }) => void = () => {};
+    const lenta = retenida();
     instalarBackend({
       "GET /auth/sesion": [OWNER],
       "GET /profesionales": [{ cuerpo: [ANA] }],
       ...SERVICIOS,
       "GET /profesionales/p-1/calendar": [ESTADO(false)],
-      "POST /profesionales/p-1/calendar/conexion": () => new Promise<{ cuerpo: { url: string } }>((ok) => (responder = ok)),
+      "POST /profesionales/p-1/calendar/conexion": lenta.manejador,
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaProfesionales />);
@@ -262,7 +263,85 @@ describe("Google Calendar de un profesional", () => {
     await u.click(await screen.findByRole("button", { name: "Conectar" }));
     await u.click(screen.getByRole("button", { name: "Seguir" }));
     await u.click(screen.getByRole("button", { name: "Volver a Profesionales" }));
-    await act(async () => responder({ cuerpo: { url: URL_GOOGLE } }));
+    await lenta.responder({ cuerpo: { url: URL_GOOGLE } });
     expect(irAUrlExterna).not.toHaveBeenCalled();
+  });
+
+  it("mientras pide la dirección el botón dice Confirmando… y no se puede tocar", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /profesionales": [{ cuerpo: [ANA] }],
+      ...SERVICIOS,
+      "GET /profesionales/p-1/calendar": [ESTADO(false)],
+      "POST /profesionales/p-1/calendar/conexion": () => new Promise<never>(() => {}),
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />);
+    await u.click(await screen.findByRole("button", { name: /^Ana/ }));
+    await u.click(await screen.findByRole("button", { name: "Conectar" }));
+    expect(screen.getByRole("button", { name: "Volver" })).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Seguir" }));
+    expect(screen.getByRole("button", { name: "Confirmando…" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Conectar" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["ok", "status", "Listo, quedó conectado."],
+    ["state_invalido", "alert", "No se conectó. Probá de nuevo."],
+    ["cancelado", "alert", "No se conectó. Probá de nuevo."],
+    ["google_rechazo", "alert", "No se conectó. Probá de nuevo."],
+    ["google_no_disponible", "alert", "No se conectó. Probá de nuevo."],
+    ["sin_permiso", "alert", "No tenés permiso para conectar el calendario de ese profesional."],
+    ["profesional_invalido", "alert", "Ese profesional no existe o está inactivo."],
+    ["calendar_no_configurado", "alert", "La conexión con Google Calendar todavía no está disponible. Avisá a soporte."],
+  ])("la vuelta con %s se anuncia como %s con su texto", async (resultado, rol, texto) => {
+    instalarBackend({ "GET /auth/sesion": [OWNER], "GET /profesionales": [{ cuerpo: [] }] });
+    montarPantalla(<PaginaProfesionales />, `/profesionales?google_calendar=${resultado}`);
+    expect(await screen.findByText(texto)).toHaveAttribute("role", rol);
+  });
+
+  it("los textos completos de dirección inválida, no disponible y conectado sin fecha", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /profesionales": [{ cuerpo: [ANA] }],
+      ...SERVICIOS,
+      "GET /profesionales/p-1/calendar": [ESTADO(false)],
+      "POST /profesionales/p-1/calendar/conexion": () => ({ cuerpo: { url: "http://google.example" } }),
+    });
+    const u = userEvent.setup();
+    const primera = montarPantalla(<PaginaProfesionales />);
+    await u.click(await screen.findByRole("button", { name: /^Ana/ }));
+    await u.click(await screen.findByRole("button", { name: "Conectar" }));
+    await u.click(screen.getByRole("button", { name: "Seguir" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("El servidor devolvió una dirección de conexión inválida. Avisá a soporte.");
+    await waitFor(() => expect(alerta).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Conectar" })).toBeEnabled();
+    primera.unmount();
+
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /profesionales": [{ cuerpo: [ANA] }],
+      ...SERVICIOS,
+      "GET /profesionales/p-1/calendar": [ESTADO(false, false)],
+    });
+    const segunda = montarPantalla(<PaginaProfesionales />);
+    await u.click(await screen.findByRole("button", { name: /^Ana/ }));
+    expect(
+      await screen.findByText(
+        "La conexión con Google Calendar todavía no está disponible para este local. Avisá a soporte para que la active.",
+      ),
+    ).toBeInTheDocument();
+    segunda.unmount();
+
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /profesionales": [{ cuerpo: [ANA] }],
+      ...SERVICIOS,
+      "GET /profesionales/p-1/calendar": [{ cuerpo: { ...ESTADO(true).cuerpo, conectado_desde: null } }],
+    });
+    montarPantalla(<PaginaProfesionales />);
+    await u.click(await screen.findByRole("button", { name: /^Ana/ }));
+    expect(await screen.findByText("Conectado.")).toBeInTheDocument();
   });
 });

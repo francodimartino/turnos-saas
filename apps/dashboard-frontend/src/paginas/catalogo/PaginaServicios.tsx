@@ -11,6 +11,7 @@ import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import { erroresAlGuardar, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { CargaDeSeccion, SinPermiso } from "../../compartido/EstadosDeSeccion";
+import { formatearDinero } from "../../compartido/formato";
 import { FormularioDeSeccion } from "../../compartido/FormularioDeSeccion";
 import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
 import { Boton } from "../../compartido/ui/Boton";
@@ -25,15 +26,6 @@ const REGLAS_ERROR = [
   [/duraci/i, "duration_minutes"],
   [/precio/i, "price"],
 ] as const;
-
-/** Pesos sin decimales cuando el precio es entero ("$ 8.500"). */
-const formatearPrecio = (valor: number) =>
-  new Intl.NumberFormat("es-AR", {
-    style: "currency",
-    currency: "ARS",
-    minimumFractionDigits: Number.isInteger(valor) ? 0 : 2,
-    maximumFractionDigits: 2,
-  }).format(valor);
 
 const escritoDe = (s: Servicio | null) => ({
   nombre: s?.name ?? "",
@@ -184,7 +176,7 @@ function Fila({ servicio }: { servicio: Servicio }) {
     <span className="lista-textos">
       <strong>{servicio.name}</strong>
       <small>
-        {servicio.duration_minutes} min · {formatearPrecio(Number(servicio.price))}
+        {servicio.duration_minutes} min · {formatearDinero(servicio.price)}
         {servicio.is_active ? "" : " · pausado"}
       </small>
     </span>

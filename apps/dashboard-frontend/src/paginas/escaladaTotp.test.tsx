@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, type RespuestaFalsa } from "../test/falsoBackend";
@@ -68,6 +68,30 @@ async function cancelarDialogo(u: ReturnType<typeof userEvent.setup>) {
 /** El botón de la hoja de anonimizar: en la ficha hay un enlace con el mismo nombre. */
 const botonDeConfirmar = () =>
   within(screen.getByRole("dialog", { name: "¿Anonimizar a Ana Pérez?" })).getByRole("button", { name: "Anonimizar ficha" });
+
+describe("cancelar el código no es un error y el foco vuelve a lo que lo pidió", () => {
+  it.each([
+    ["los permisos", "PUT /staff/u-2/permisos", "Guardar"],
+    ["el rol de owner", "PUT /staff/u-2/owner", "Hacer owner a Beto"],
+    ["la desactivación", "POST /staff/u-2/desactivar", "Desactivar a Beto"],
+    ["la invitación", "POST /staff/invitaciones", "Enviar invitación"],
+  ])("%s", async (_caso, pedido, boton) => {
+    instalarBackend({ "GET /staff": [STAFF], [pedido]: [PIDE_TOTP] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaStaff />);
+    if (pedido.endsWith("invitaciones")) {
+      await u.click(await screen.findByRole("button", { name: "Invitar a una persona" }));
+      await u.type(screen.getByLabelText("Nombre completo"), "Nora");
+      await u.type(screen.getByLabelText("Email de la persona"), "nora@negocio.com");
+    } else await abrir(u, "Beto");
+    await u.click(screen.getByRole("button", { name: boton }));
+    if (pedido.endsWith("desactivar")) await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
+    await cancelarDialogo(u);
+    await waitFor(() => expect(screen.getByRole("button", { name: boton })).toHaveFocus());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
 
 describe("escalada de privilegios: TOTP reciente en el panel", () => {
   it("hacer owner: el 403 abre el diálogo, se verifica el código y se reintenta una vez", async () => {

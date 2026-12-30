@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { instalarBackend, sesionDe } from "../../test/falsoBackend";
+import { instalarBackend, retenida, sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { PaginaServicios } from "./PaginaServicios";
 
@@ -24,12 +24,12 @@ describe("PaginaServicios", () => {
     montarPantalla(<PaginaServicios />);
 
     expect(await screen.findByText("Corte")).toBeInTheDocument();
-    await u.click(screen.getByRole("button", { name: "Nuevo servicio" }));
+    await u.click(await screen.findByRole("button", { name: "Nuevo servicio" }));
     await u.type(screen.getByLabelText("Nombre"), "Barba");
     await u.type(screen.getByLabelText("Duración (minutos)"), "20");
     await u.type(screen.getByLabelText("Precio"), "8000,50");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Guardado");
+    expect(await screen.findByText("Guardado")).toHaveAttribute("role", "status");
     await u.click(screen.getByRole("button", { name: "Volver a Servicios" }));
 
     expect(await screen.findByText("Barba")).toBeInTheDocument();
@@ -251,6 +251,7 @@ describe("PaginaServicios", () => {
     ["sin conexión", () => Promise.reject(new TypeError("red")), "No se guardó. Probá de nuevo."],
     ["un 500", () => ({ status: 500 }), "No se guardó. Probá de nuevo."],
     ["un 429", () => ({ status: 429, cuerpo: { detail: { codigo: "demasiados", mensaje: "Demasiados pedidos." } } }), "Demasiados pedidos."],
+    ["un 403", () => ({ status: 403 }), "No tenés permiso para hacer este cambio"],
   ])("guardado fallido por %s: avisa, lleva el foco al aviso y conserva lo escrito", async (_caso, respuesta, texto) => {
     instalarBackend({ "GET /auth/sesion": [OWNER], "GET /servicios": [{ cuerpo: [CORTE] }], "PATCH /servicios/s-1": respuesta });
     const u = userEvent.setup();
@@ -277,11 +278,11 @@ describe("PaginaServicios", () => {
   });
 
   it("el error de un servicio no aparece en otro, y la respuesta tardía no toca el que se abrió después", async () => {
-    let responder: (r: { status: number }) => void = () => {};
+    const lenta = retenida();
     instalarBackend({
       "GET /auth/sesion": [OWNER],
       "GET /servicios": [{ cuerpo: [CORTE, { ...CORTE, id: "s-2", name: "Barba" }] }],
-      "PATCH /servicios/s-1": () => new Promise<{ status: number }>((ok) => (responder = ok)),
+      "PATCH /servicios/s-1": lenta.manejador,
       "PATCH /servicios/s-2": () => ({ status: 500 }),
     });
     const u = userEvent.setup();
@@ -296,7 +297,7 @@ describe("PaginaServicios", () => {
     await u.click(screen.getByRole("button", { name: "Guardar" }));
     await u.click(screen.getByRole("button", { name: "Volver a Servicios" }));
     await u.click(screen.getByRole("button", { name: /^Barba/ }));
-    await act(async () => responder({ status: 500 }));
+    await lenta.responder({ status: 500 });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Barba" })).toHaveFocus();
   });
@@ -340,5 +341,86 @@ describe("PaginaServicios", () => {
     await u.click(screen.getByRole("button", { name: "Volver a Servicios" }));
     await u.click(screen.getByRole("button", { name: "Salir igual" }));
     expect(screen.getByRole("button", { name: "Nuevo servicio" })).toHaveFocus();
+  });
+
+  it("los errores de duración y precio dicen qué se espera, y el formulario tiene nombre", async () => {
+    instalarBackend({ "GET /auth/sesion": [OWNER], "GET /servicios": [{ cuerpo: [] }] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaServicios />);
+    await u.click(await screen.findByRole("button", { name: "Nuevo servicio" }));
+    expect(screen.getByRole("form", { name: "Nuevo servicio" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver a Servicios" })).toHaveTextContent("‹ Servicios");
+    expect(screen.getByRole("checkbox", { name: "Activo (se ofrece a los clientes)" })).toBeChecked();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(screen.getByLabelText("Duración (minutos)")).toHaveAccessibleDescription(
+      "Ingresá una duración en minutos (entero mayor a 0)",
+    );
+    expect(screen.getByLabelText("Precio")).toHaveAccessibleDescription(
+      "Ingresá un precio válido (por ejemplo 15000 o 15000,50)",
+    );
+    expect(screen.getByLabelText("Precio")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it.each([
+    ["sin conexión", () => Promise.reject(new TypeError("red")), "No se guardó. Probá de nuevo."],
+    ["un 500", () => ({ status: 500 }), "No se guardó. Probá de nuevo."],
+    ["un 429", () => ({ status: 429, cuerpo: { detail: { codigo: "d", mensaje: "Demasiados pedidos." } } }), "Demasiados pedidos."],
+    ["un 403", () => ({ status: 403 }), "No tenés permiso para hacer este cambio"],
+  ])("un alta que falla por %s: aviso con foco y queda lo escrito", async (_caso, respuesta, texto) => {
+    instalarBackend({ "GET /auth/sesion": [OWNER], "GET /servicios": [{ cuerpo: [] }], "POST /servicios": respuesta });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaServicios />);
+    await u.click(await screen.findByRole("button", { name: "Nuevo servicio" }));
+    await u.type(screen.getByLabelText("Nombre"), "Barba");
+    await u.type(screen.getByLabelText("Duración (minutos)"), "20");
+    await u.type(screen.getByLabelText("Precio"), "100");
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(texto);
+    await waitFor(() => expect(alerta).toHaveFocus());
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Barba");
+    expect(screen.getByRole("heading", { name: "Nuevo servicio" })).toBeInTheDocument();
+  });
+
+  it("mientras guarda una edición tampoco se puede eliminar", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /servicios": [{ cuerpo: [CORTE] }],
+      "PATCH /servicios/s-1": () => new Promise<never>(() => {}),
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaServicios />);
+    await u.click(await screen.findByRole("button", { name: /^Corte/ }));
+    expect(screen.getByRole("form", { name: "Editar servicio" })).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(screen.getByRole("button", { name: "Eliminar servicio" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Activo (se ofrece a los clientes)" })).toBeDisabled();
+  });
+
+  it.each([
+    ["un alta", "POST /servicios", "Nuevo servicio"],
+    ["una edición", "PATCH /servicios/s-1", /^Corte/],
+  ])("%s que responde cuando ya se salió actualiza la lista y no mueve la pantalla", async (_caso, pedido, abre) => {
+    const lenta = retenida();
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /servicios": [{ cuerpo: [CORTE] }, { cuerpo: [{ ...CORTE, id: "s-9", name: "Guardado tarde" }] }],
+      [pedido]: lenta.manejador,
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaServicios />);
+    await u.click(await screen.findByRole("button", { name: abre }));
+    await u.clear(screen.getByLabelText("Nombre"));
+    await u.type(screen.getByLabelText("Nombre"), "Barba");
+    if (pedido.startsWith("POST")) {
+      await u.type(screen.getByLabelText("Duración (minutos)"), "20");
+      await u.type(screen.getByLabelText("Precio"), "100");
+    }
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
+    await u.click(screen.getByRole("button", { name: "Volver a Servicios" }));
+    await u.click(screen.getByRole("button", { name: "Salir igual" }));
+    await lenta.responder({ cuerpo: {} });
+    expect(await screen.findByRole("button", { name: /^Guardado tarde/ })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

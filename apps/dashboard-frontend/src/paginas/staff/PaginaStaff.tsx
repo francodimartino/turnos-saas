@@ -28,11 +28,26 @@ function Equipo() {
           .map((m, i) => ({ m, nombre: etiquetaDe(m, i) }))
           .sort((a, b) => Number(b.m.is_active) - Number(a.m.is_active))
       : [];
-  const elegida = personas.find((p) => p.m.id === lista.abierto);
+  // Se guarda lo que se abrió: si la recarga posterior falla, la ficha y su mensaje siguen en pantalla.
+  const [abierta, setAbierta] = useState<(typeof personas)[number] | null>(null);
+  const [cargaVista, setCargaVista] = useState(carga);
+  if (cargaVista !== carga) {
+    setCargaVista(carga);
+    const fresca = personas.find((p) => p.m.id === abierta?.m.id);
+    if (fresca) setAbierta(fresca);
+  }
+  const elegida = abierta !== null && abierta.m.id === lista.abierto ? abierta : null;
 
   function abrir(id: string) {
     setAviso(null);
+    setAbierta(personas.find((p) => p.m.id === id) ?? null);
     lista.abrir(id);
+  }
+
+  /** Lo que el servidor ya confirmó se ve en la ficha sin esperar la recarga. */
+  function cambiada(id: string, cambio: Partial<MiembroStaff>) {
+    setAbierta((actual) => (actual?.m.id === id ? { ...actual, m: { ...actual.m, ...cambio } } : actual));
+    recargar();
   }
 
   return (
@@ -47,8 +62,8 @@ function Equipo() {
                 : "Esa persona ya estaba en el equipo: no se cambiaron sus permisos.",
             );
             recargar();
-            lista.volver("[data-aviso]");
           }}
+          alTerminar={() => lista.volver("[data-aviso]")}
         />
       ) : elegida ? (
         <FichaDePersona
@@ -56,7 +71,7 @@ function Equipo() {
           miembro={elegida.m}
           nombre={elegida.nombre}
           soyOwner={soyOwner}
-          alCambiar={recargar}
+          alCambiar={(cambio) => cambiada(elegida.m.id, cambio)}
           alVolver={() => lista.volver()}
         />
       ) : (
