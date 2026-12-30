@@ -153,7 +153,11 @@ describe("pedido de cambio de horario", () => {
     await u.click(within(hoja).getByRole("button", { name: "Aprobar cambio" }));
     expect(await within(a).findByRole("status")).toHaveTextContent(/^Cambiado\. Le avisamos a Lucía\.$/);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(within(a).queryByRole("button", { name: /Pide cambio/ })).toBeNull();
+    // La confirmación aparece antes de que se recargue la agenda: se espera el bloque ya sin el pedido.
+    await waitFor(() => {
+      expect(within(a).getByRole("button", { name: /Lucía P\./ })).toBeInTheDocument();
+      expect(within(a).queryByRole("button", { name: /Pide cambio/ })).toBeNull();
+    });
     expect(b.llamadas.find((l) => l.clave === "POST /turnos/t-9/cambio/aprobar")?.cuerpo).toBeUndefined();
   });
 

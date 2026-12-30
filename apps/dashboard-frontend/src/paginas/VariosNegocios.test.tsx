@@ -143,7 +143,8 @@ describe("elegir negocio al ingresar", () => {
 
     await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
     expect(backend.de(`POST /auth/negocios/${SUR.id}/entrar`)).toHaveLength(1);
-    expect(backend.de("GET /local/settings").map((p) => p.negocio)).toEqual([SUR.id]);
+    // El panel pide los datos en un efecto, que corre después de pintar el encabezado.
+    await waitFor(() => expect(backend.de("GET /local/settings").map((p) => p.negocio)).toEqual([SUR.id]));
     expect(window.sessionStorage.getItem("negocio-activo")).toBe(SUR.id);
     expect(window.localStorage.length).toBe(0);
   });
@@ -275,6 +276,18 @@ describe("cambiar de negocio desde el encabezado", () => {
     const despues = backend.pedidos.slice(backend.pedidos.findIndex((p) => p.clave.endsWith("/entrar")) + 1);
     expect(despues.length).toBeGreaterThan(0);
     expect(despues.every((p) => p.negocio === SUR.id)).toBe(true);
+  });
+
+  it("el negocio nuevo no aparece nunca con la pantalla en la que estaba el anterior", async () => {
+    const { backend, usuario } = await enNorte({ rutas: { "GET /clientes": () => ({ cuerpo: { clientes: [] } }) } }, "/clientes");
+    await waitFor(() => expect(backend.de("GET /clientes")).toHaveLength(1));
+
+    await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
+    await elegir(usuario, SUR.nombre);
+    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+
+    // Si en algún render intermedio se viera Clientes ya con el negocio nuevo, habría pedido sus clientes.
+    expect(backend.de("GET /clientes").map((p) => p.negocio)).toEqual([NORTE.id]);
   });
 
   it("la lista se cierra con Escape y devuelve el foco al botón, sin cambiar de negocio", async () => {
