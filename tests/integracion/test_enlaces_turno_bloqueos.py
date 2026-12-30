@@ -118,7 +118,7 @@ async def _esperar_bloqueo(db, pid):
         if await db.fetchval("select wait_event_type from pg_stat_activity where pid = $1", pid) == "Lock":
             return
         await asyncio.sleep(0.1)
-    pytest.fail("la operación del panel no llegó a esperar por el turno")
+    pytest.fail("la segunda operación no llegó a esperar por el turno")
 
 
 @pytest.mark.parametrize(
@@ -148,6 +148,36 @@ async def test_confirmar_a_la_vez_no_produce_interbloqueo(conectar_como, db_supe
         "select count(*) from public.enlaces_turno where booking_id = $1 and revocado_at is null", escenario["turno"]
     )
     assert vigentes == 0
+    if fichas == ("ficha",):
+        assert await _confirmaciones(db_superuser, escenario["turno"]) == 0
+
+
+async def _confirmaciones(db, turno):
+    return await db.fetchval("select count(*) from public.confirmaciones_turno where booking_id = $1", turno)
+
+
+async def test_confirmar_mientras_se_anonimiza_espera_y_se_rechaza(conectar_como, db_superuser, escenario):
+    web = await conectar_como("web_reservas")
+    panel = await conectar_como("dashboard_service")
+    tx = await _contexto(panel, escenario["tenant"])
+    await panel.execute("select public.anonymize_end_customer($1)", escenario["ficha"])
+    confirmacion = asyncio.create_task(
+        _en_transaccion(
+            web,
+            escenario["tenant"],
+            "insert into public.confirmaciones_turno (booking_id) values ($1)",
+            escenario["turno"],
+        )
+    )
+    try:
+        await _esperar_bloqueo(db_superuser, web.get_server_pid())
+        await tx.commit()
+        with pytest.raises(asyncpg.CheckViolationError):
+            await asyncio.wait_for(confirmacion, timeout=30)
+    finally:
+        if not confirmacion.done():
+            confirmacion.cancel()
+    assert await _confirmaciones(db_superuser, escenario["turno"]) == 0
 
 
 async def test_dos_altas_simultaneas_no_toman_el_mismo_codigo(conectar_como, db_superuser, escenario):

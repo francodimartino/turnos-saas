@@ -108,14 +108,16 @@ begin
         v_codigo := v_codigo || substr(c_alfabeto, 1 + floor(random() * length(c_alfabeto))::int, 1);
       end loop;
     end if;
-    if pg_try_advisory_xact_lock(hashtext('turnos_codigo:' || new.tenant_id::text), hashtext(v_codigo) & 255)
-       and not exists (
-         select 1 from public.bookings b
-          where b.codigo = v_codigo and b.tenant_id = new.tenant_id and b.id <> new.id
-            and upper(b.time_range) > now())
-    then
-      new.codigo := v_codigo;
-      return new;
+    -- el bloqueo y la búsqueda van en sentencias distintas: la búsqueda ve lo que confirmó quien lo tenía antes
+    if pg_try_advisory_xact_lock(hashtext('turnos_codigo:' || new.tenant_id::text), hashtext(v_codigo) & 255) then
+      if not exists (
+        select 1 from public.bookings b
+         where b.codigo = v_codigo and b.tenant_id = new.tenant_id and b.id <> new.id
+           and upper(b.time_range) > now())
+      then
+        new.codigo := v_codigo;
+        return new;
+      end if;
     end if;
     v_codigo := null;
   end loop;
@@ -229,7 +231,8 @@ create trigger enlaces_turno_revocacion_unica
   before update of revocado_at on public.enlaces_turno
   for each row execute function public.enlaces_turno_revocacion_unica();
 
--- Solo se confirma un turno vigente que todavía no empezó.
+-- Solo se confirma un turno vigente que todavía no empezó y cuya ficha no está anonimizada. Como en los enlaces, la
+-- ficha se mira en otra sentencia, ya con el turno tomado.
 create function public.confirmaciones_turno_validar()
 returns trigger
 language plpgsql
@@ -237,10 +240,12 @@ set search_path = ''
 as $$
 declare
   v_tenant_id uuid;
+  v_end_customer_id uuid;
   v_status text;
   v_inicio timestamptz;
 begin
-  select b.tenant_id, b.status, lower(b.time_range) into v_tenant_id, v_status, v_inicio
+  select b.tenant_id, b.end_customer_id, b.status, lower(b.time_range)
+    into v_tenant_id, v_end_customer_id, v_status, v_inicio
     from public.bookings b
    where b.id = new.booking_id
      for share;
@@ -250,6 +255,10 @@ begin
   end if;
   if v_status not in ('pending', 'confirmed') or v_inicio <= now() then
     raise exception 'el turno ya no se puede confirmar' using errcode = 'check_violation';
+  end if;
+  if exists (select 1 from public.end_customers ec
+              where ec.tenant_id = v_tenant_id and ec.id = v_end_customer_id and ec.deleted_at is not null) then
+    raise exception 'la ficha está anonimizada' using errcode = 'check_violation';
   end if;
   new.tenant_id := v_tenant_id;
   new.confirmado_at := now();

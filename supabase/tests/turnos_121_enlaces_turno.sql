@@ -2,7 +2,7 @@
 -- (bookings.codigo): grants por columna y rol, aislamiento entre negocios (también con FK cruzada), vencimiento,
 -- movimiento y cancelación, unir, anonimizar, borrado reaplicado, purga y poda a los 30 días.
 begin;
-select plan(69);
+select plan(70);
 
 do $$
 declare
@@ -311,6 +311,8 @@ select is((select count(*)::int from public.confirmaciones_turno where booking_i
   'y las confirmaciones');  -- 56
 select is(pg_temp.como('dashboard_service', pg_temp.a(), pg_temp.enlazar('d03', '9')), 'err 23514',
   'no hay enlace nuevo para una ficha anonimizada');  -- 57
+select is(pg_temp.como('web_reservas', pg_temp.a(), pg_temp.confirmar('d03')), 'err 23514',
+  'ni se confirma un turno de una ficha anonimizada');  -- 58
 -- una restauración trae las filas de vuelta: repetir el borrado las vuelve a borrar
 set local session_replication_role = replica;
 insert into public.enlaces_turno select * from copia_enlaces;
@@ -318,10 +320,10 @@ insert into public.confirmaciones_turno select * from copia_confirmaciones;
 reset session_replication_role;
 select is(pg_temp.como(null, pg_temp.a(), format(
   'select public.anonymize_end_customer_core(%L, %L, %L)::text', pg_temp.id('f03'), 'staff', pg_temp.id('e01')))
-  like 'err %', false, 'reaplicar el borrado no falla');  -- 58
+  like 'err %', false, 'reaplicar el borrado no falla');  -- 59
 select is((select count(*)::int from public.enlaces_turno where booking_id = pg_temp.id('d03'))
         + (select count(*)::int from public.confirmaciones_turno where booking_id = pg_temp.id('d03')), 0,
-  'reaplicar borra lo que volvió');  -- 59
+  'reaplicar borra lo que volvió');  -- 60
 
 -- ---------------------------------------------------------------------------
 -- 8. Purgar un negocio
@@ -331,12 +333,12 @@ insert into public.enlaces_turno (booking_id, token_hash, vence_at)
 insert into public.confirmaciones_turno (booking_id) values (pg_temp.id('d02'));
 update public.tenants set status = 'inactive', deactivated_at = now() - interval '400 days' where id = pg_temp.id('a02');
 select is(pg_temp.como('purge_job', '', format('select count(*) from public.purge_tenant_data(%L)', pg_temp.b()))
-  like 'err %', false, 'la purga del negocio B corre');  -- 60
+  like 'err %', false, 'la purga del negocio B corre');  -- 61
 select is((select count(*)::int from public.enlaces_turno where tenant_id = pg_temp.id('a02'))
         + (select count(*)::int from public.confirmaciones_turno where tenant_id = pg_temp.id('a02')), 0,
-  'la purga borra sus enlaces y confirmaciones');  -- 61
+  'la purga borra sus enlaces y confirmaciones');  -- 62
 select ok((select count(*) from public.enlaces_turno where tenant_id = pg_temp.id('a01')) > 0,
-  'la purga de B no toca a A');  -- 62
+  'la purga de B no toca a A');  -- 63
 
 -- ---------------------------------------------------------------------------
 -- 9. Poda a los 30 días de la fecha del turno
@@ -356,17 +358,17 @@ select is_empty(
   $$select r from unnest(array['web_reservas', 'dashboard_service', 'bot_service', 'enviador', 'purge_job',
                                'platform_admin', 'platform_admin_readonly', 'anon', 'authenticated', 'service_role']) r
      where has_function_privilege(r, 'public.podar_enlaces_turno_vencidos()', 'EXECUTE')$$,
-  'solo scheduler_job poda');  -- 63
+  'solo scheduler_job poda');  -- 64
 select is(pg_temp.como('scheduler_job', '',
   $$select enlaces || '|' || confirmaciones from public.podar_enlaces_turno_vencidos()$$), '1|1',
-  'borra lo de turnos de hace más de 30 días');  -- 64
+  'borra lo de turnos de hace más de 30 días');  -- 65
 select results_eq('select booking_id from public.enlaces_turno', array[pg_temp.id('e32')],
-  'queda el enlace del turno de hace 30 días');  -- 65
+  'queda el enlace del turno de hace 30 días');  -- 66
 select results_eq('select booking_id from public.confirmaciones_turno', array[pg_temp.id('e32')],
-  'y su confirmación');  -- 66
+  'y su confirmación');  -- 67
 select is(pg_temp.como('scheduler_job', '',
   $$select enlaces || '|' || confirmaciones from public.podar_enlaces_turno_vencidos()$$), '0|0',
-  'una segunda poda no encuentra nada');  -- 67
+  'una segunda poda no encuentra nada');  -- 68
 
 -- ---------------------------------------------------------------------------
 -- 10. Funciones de disparador: search_path fijo y sin EXECUTE para la aplicación
@@ -379,12 +381,12 @@ create temp view disparadores as
                        'borrar_enlaces_de_ficha_anonimizada');
 select is((select count(*)::int from disparadores d
             where exists (select 1 from unnest(d.proconfig) c where c in ('search_path=""', 'search_path='))), 6,
-  'las seis fijan search_path vacío');  -- 68
+  'las seis fijan search_path vacío');  -- 69
 select is_empty(
   $$select d.proname, r from disparadores d
      cross join unnest(array['web_reservas', 'dashboard_service', 'bot_service', 'anon', 'authenticated']) r
      where has_function_privilege(r, d.oid, 'EXECUTE')$$,
-  'ningún rol las ejecuta directo');  -- 69
+  'ningún rol las ejecuta directo');  -- 70
 
 select * from finish();
 rollback;

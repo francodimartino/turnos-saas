@@ -364,7 +364,7 @@ enlaces_turno (                   -- enlace privado de un turno (migración 2026
 )
 confirmaciones_turno (            -- cuándo el cliente confirmó que asiste; aparte de bookings.status
   booking_id uuid pk, tenant_id uuid not null,     -- fk compuesta, on delete cascade
-  confirmado_at timestamptz not null default now() -- lo pone la base; solo un turno pending o confirmed que no empezó
+  confirmado_at timestamptz not null default now() -- lo pone la base; solo un turno pending o confirmed que no empezó, de una ficha sin anonimizar
 )
 -- enlaces_turno y confirmaciones_turno: RLS tenant_isolation y FORCE (grants en §3.2). Un disparador sobre bookings vale
 -- para todos los canales: mover el horario borra la confirmación y deja cada enlace venciendo como tarde al nuevo inicio
