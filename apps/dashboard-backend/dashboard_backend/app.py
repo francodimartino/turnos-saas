@@ -86,6 +86,7 @@ from dashboard_backend.rutas_recuperacion import router as router_recuperacion
 from dashboard_backend.rutas_settings import router as router_settings
 from dashboard_backend.rutas_staff import router as router_staff
 from dashboard_backend.rutas_turnos import router as router_turnos
+from dashboard_backend.tope_pedidos import TopePedidos
 
 SERVICIO = "dashboard-backend"
 
@@ -114,6 +115,9 @@ RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
         ("POST", "/auth/invitaciones/{tenant_user_id}/aceptar"),
     }
 )
+# Las únicas rutas con credencial que no cuentan para el tope de pedidos (`tope_pedidos`); las públicas tampoco.
+# `/auth/refrescar` presenta el refresh token, no una sesión, y ya tiene su propio tope por IP.
+RUTAS_SIN_TOPE_DE_PEDIDOS = frozenset({("POST", "/auth/refrescar")})
 TIMEOUT_AVISOS_SEG = 15.0
 TIMEOUT_HEALTH_SEG = 3.0
 _log = logging.getLogger("dashboard_backend")
@@ -238,10 +242,14 @@ def crear_app(
                 await contenedor.pool.close()
                 contenedor.pool = None
 
+    async def _autenticar_con_tope(request: Request) -> None:
+        # Toda ruta que pide sesión pasa por acá una vez por pedido, también las que se agreguen.
+        request.app.state.tope_pedidos.contar_sesion(await identidad_actual(request))
+
     guardia = crear_guardia(
         publicas=RUTAS_PUBLICAS,
         con_autenticacion_propia=RUTAS_CON_AUTENTICACION_PROPIA,
-        autenticar=identidad_actual,
+        autenticar=_autenticar_con_tope,
     )
     app = FastAPI(
         title="turnos-saas dashboard-backend",
@@ -252,10 +260,12 @@ def crear_app(
         dependencies=[Depends(guardia)],
     )
     cliente = cliente_auth or ClienteSupabaseAuth.desde_config(config)
-    deps = DependenciasDashboard(verificador, contenedor.obtener)
+    deps = DependenciasDashboard(verificador, contenedor.obtener, lambda: app.state.tope_pedidos)
     app.state.dependencias = deps
     app.state.auth = servicios_auth(config, cliente, deps, verificador, verificador_turnstile)
     app.state.config = config
+    # Pedidos por minuto de la API autenticada, por sesión y por negocio.
+    app.state.tope_pedidos = TopePedidos(config.pedidos_limite_sesion, config.pedidos_limite_negocio)
     # Topes de invitaciones de staff: por persona, y por negocio y hora y día.
     app.state.limites_invitacion = staff.LimitesInvitacion()
     # Intentos fallidos al confirmar la contraseña actual (cambios de la propia cuenta): el tope del login por email.
@@ -393,6 +403,8 @@ def crear_app(
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type", "Idempotency-Key", "X-Negocio-Id"],
+        # El panel está en otro origen: sin esto no puede leer cuánto esperar ante un 429.
+        expose_headers=["Retry-After"],
     )
     # Más externo que CORS y que todo lo demás, salvo headers de seguridad y logs: el 403 también lleva los headers.
     app.add_middleware(MiddlewareOrigenVerificado, config=config.origen, config_ip=config.config_ip)

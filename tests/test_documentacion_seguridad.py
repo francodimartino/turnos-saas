@@ -594,10 +594,26 @@ def test_los_topes_del_panel_que_declara_la_documentacion_son_los_que_tiene_el_c
         "limite_recuperacion",
         "limites_invitacion",
     }, topes
+    # el tope de pedidos de toda la API autenticada: por sesión en el guardia y por negocio al validar la pertenencia
+    assert "app.state.tope_pedidos = TopePedidos(" in app and "contar_sesion(await identidad_actual(request))" in app
+    panel = RAIZ / "apps/dashboard-backend/dashboard_backend"
+    assert "contar_negocio(" in (panel / "dependencias.py").read_text(encoding="utf-8")
+    modulo = (panel / "tope_pedidos.py").read_text(encoding="utf-8")
+    assert "LIMITE_SESION_DEFECTO = 300" in modulo and "LIMITE_NEGOCIO_DEFECTO = 300" in modulo
+    assert "VENTANA_SEG = 60" in modulo and "LimitadorIntentos(" in modulo
     fila = next(x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| D | Un negocio consume"))
-    for texto in ("invitaciones de staff", "cambio de email", "reautenticación", "no tiene tope por IP ni por negocio"):
+    for texto in (
+        "tope de pedidos por sesión y por negocio",
+        "300 por minuto",
+        "demasiados_pedidos",
+        "invitaciones de staff",
+        "cambio de email",
+        "reautenticación",
+        "no es por IP",
+        "memoria del proceso",
+    ):
         assert texto in fila, texto
-    # ninguna ruta de datos del panel usa un limitador, salvo estas (declaradas en la fila de arriba)
+    # además del tope general, ninguna ruta de datos usa un limitador propio, salvo estas (declaradas en la fila)
     con_tope = {"rutas_auth.py", "rutas_cuenta.py", "rutas_staff.py", "rutas_recuperacion.py"}
     rutas = sorted((RAIZ / "apps/dashboard-backend/dashboard_backend").glob("rutas_*.py"))
     assert len(rutas) >= 10, rutas
