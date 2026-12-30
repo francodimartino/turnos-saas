@@ -17,6 +17,8 @@ interface OpcionesRender {
   "expired-callback": () => void;
   "refresh-expired": "auto" | "manual" | "never";
   "error-callback": () => void;
+  theme?: "light";
+  size?: "flexible" | "compact";
 }
 
 interface ApiTurnstile {
@@ -79,8 +81,16 @@ interface EstadoTurnstile {
   widget: ReactNode;
 }
 
-/** `accion` identifica el formulario (`pedir_codigo`, `denunciar`): el backend exige la misma que devuelve Cloudflare. */
-export function useTurnstile(accion: string): EstadoTurnstile {
+/** Ancho mínimo del widget `flexible`; en un contenedor más angosto va el `compact`. */
+const ANCHO_MINIMO_FLEXIBLE = 300;
+
+/**
+ * `accion` identifica el formulario (`pedir_codigo`, `denunciar`): el backend exige la misma que devuelve Cloudflare.
+ *
+ * Con `mensajeDeFalla` (la reserva), una verificación que falla o vence muestra ese texto y reinicia el widget, que ocupa
+ * todo el ancho en tema claro.
+ */
+export function useTurnstile(accion: string, mensajeDeFalla?: string): EstadoTurnstile {
   const siteKey = siteKeyTurnstile();
   const activo = siteKey !== "";
   const contenedor = useRef<HTMLDivElement | null>(null);
@@ -95,7 +105,11 @@ export function useTurnstile(accion: string): EstadoTurnstile {
     cargarScript().then(
       (api) => {
         if (cancelado || !contenedor.current) return;
+        const ancho = contenedor.current.clientWidth;
         idWidget.current = api.render(contenedor.current, {
+          ...(mensajeDeFalla === undefined
+            ? {}
+            : { theme: "light" as const, size: ancho > 0 && ancho < ANCHO_MINIMO_FLEXIBLE ? ("compact" as const) : ("flexible" as const) }),
           sitekey: siteKey,
           action: accion,
           "refresh-expired": "auto",
@@ -105,15 +119,21 @@ export function useTurnstile(accion: string): EstadoTurnstile {
             setFalla(null);
           },
           // Un token vencido se renueva solo (`refresh-expired`): hasta que llega el nuevo no hay token que enviar.
-          "expired-callback": () => setToken(null),
+          "expired-callback": () => {
+            setToken(null);
+            if (mensajeDeFalla === undefined) return;
+            setFalla(mensajeDeFalla);
+            if (idWidget.current !== null) window.turnstile?.reset(idWidget.current);
+          },
           "error-callback": () => {
             setToken(null);
+            if (mensajeDeFalla !== undefined) setFalla(mensajeDeFalla);
             if (erroresSeguidos.current < REINTENTOS_ANTE_ERROR && idWidget.current !== null) {
               erroresSeguidos.current += 1;
               window.turnstile?.reset(idWidget.current);
               return;
             }
-            setFalla("No se pudo completar la verificación anti-bots. Recargá la página e intentá de nuevo.");
+            setFalla(mensajeDeFalla ?? "No se pudo completar la verificación anti-bots. Recargá la página e intentá de nuevo.");
           },
         });
       },
@@ -126,7 +146,7 @@ export function useTurnstile(accion: string): EstadoTurnstile {
       if (idWidget.current !== null) window.turnstile?.remove(idWidget.current);
       idWidget.current = null;
     };
-  }, [activo, siteKey, accion]);
+  }, [activo, siteKey, accion, mensajeDeFalla]);
 
   const reiniciar = useCallback(() => {
     setToken(null);

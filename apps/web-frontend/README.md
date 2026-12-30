@@ -15,19 +15,18 @@ Rutas:
   un error con el botón "Reintentar" (sin conexión, 5xx o una respuesta que no es JSON). Un nombre reservado
   (`/precios`, `/contacto`...) o con formato inválido nunca se trata como negocio, no se consulta y muestra "no encontramos
   esta página". Un slug anterior lleva al vigente y la barra de direcciones queda con el vigente (ver "Cliente de API").
-  Con el negocio cargado muestra el logo (o la inicial si no tiene o no carga), nombre, dirección y quiénes atienden, y
-  tres pasos: servicio (precio y duración), profesional (o "Cualquiera") y día y hora. Al elegir un horario se ve el
-  resumen del turno con el botón "Reservar este horario" (ver "Reserva con código por email").
+  Con el negocio cargado muestra el logo (si tiene y carga), el nombre, la dirección, el enlace "Mis turnos" y la reserva
+  (ver "Reserva en una página").
 - `/<slug>/mis-turnos`: los turnos de la persona en ese negocio (ver "Mis turnos"). Mismas reglas de slug que `/<slug>`.
 - `/<slug>/mis-datos`: ver y borrar los datos propios (ver "Mis datos"). Mismas reglas de slug.
 
 ## Página del negocio
 
-- **Colores** (`src/paginas/negocio/colores.ts`): los dos colores del negocio se validan como `#RRGGBB` antes de usarse; uno
-  inválido o ausente cae al de la marca. Se aplican solo como variables CSS (`--principal`, `--secundario`...), nunca como
-  texto de estilo. El texto sobre cada color es blanco o negro, el de más contraste (siempre AA, 4,5:1), y el "acento"
-  (bordes, foco, estado elegido) es el principal oscurecido hasta 4,5:1 sobre el fondo de la página. Lo elegido se distingue
-  por relleno, borde y tilde, no solo por el color.
+- **Colores**: la web usa solo el color principal del negocio, validado como `#RRGGBB`; uno inválido o ausente cae al de la
+  marca. En la reserva, `temaNegocio` (`src/compartido/talon/temaNegocio.ts`) decide con él el fondo de la página y los colores de
+  texto, botón y acento, siempre con 4,5:1 como mínimo, y suma un contorno cuando el color es casi blanco. "Mis turnos" y
+  "Mis datos" usan las variables de `src/compartido/negocio/colores.ts`. Se aplican solo como variables CSS, nunca como texto
+  de estilo.
 - **Logo**: solo una URL `https`; la CSP (`vercel.json`) permite en `img-src` únicamente el host exacto del proyecto de
   Supabase Storage (`https://<proyecto>.supabase.co`); si cambia el proyecto hay que actualizarlo ahí y en
   `src/seguridad.test.ts`.
@@ -50,6 +49,16 @@ Rutas:
   revalida contra la respuesta nueva: si sigue libre se conserva con sus profesionales actuales; si no, se limpia con un aviso.
   Los datos de la elección nunca van a la URL ni a ningún almacenamiento.
 
+## Reserva en una página
+
+`src/paginas/negocio/Reserva.tsx` arma el turno como una frase ("Quiero un corte con ... el ... a las ...") sobre su talón.
+Cada palabra abre una hoja con las opciones; arranca con el primer servicio, "cualquiera" si hay más de un profesional y el
+primer horario libre, y "Ver todos los horarios" abre el selector completo. Los pasos siguientes (datos y código) van en la
+misma dirección: el número de paso viaja en el historial, así Atrás vuelve uno sin perder lo escrito. El talón se sella
+("AGENDADO" o "EN ESPERA") solo con la respuesta del servidor.
+
+El talón, el sello y la hoja son piezas compartidas (`src/compartido/talon/`: `Talon`, `Sello`, `Hoja`).
+
 ## Reserva con código por email
 
 `src/paginas/negocio/reserva/` (`FlujoDeReserva.tsx`) lleva el horario elegido hasta la reserva:
@@ -57,24 +66,27 @@ Rutas:
 1. **Sesión.** `GET /negocios/{slug}/sesion` (`consultarSesion` en `src/api/sesion.ts`): un 401 es "no hay sesión". Con sesión
    se saltea el código y solo se confirma; si la ficha no tiene nombre, teléfono o la aceptación de la política (422
    `datos_requeridos` o `consentimiento_requerido`) se pide ese formulario, sin email.
-   Para que en un dispositivo compartido se sepa con quién se reserva, la pantalla muestra "Vas a reservar como" y el
-   `email_enmascarado` que manda el servidor (se muestra tal cual: la web nunca recibe ni vuelve a enmascarar el email
-   completo); si viene `null` dice "Ya ingresaste en este dispositivo". "No soy yo" llama a `POST /sesion/cerrar`
+   Para que en un dispositivo compartido se sepa con quién se reserva, la pantalla muestra sus datos
+   (`GET /mis-datos`, que el servidor entrega solo si el código se verificó hace poco) o, si no, el `email_enmascarado` de la
+   sesión tal cual; si viene `null` dice "Ya ingresaste en este dispositivo". "No soy {nombre}" o "No soy yo" llama a `POST /sesion/cerrar`
    (`cerrarSesion`), descarta lo escrito y el intento con su `Idempotency-Key` y vuelve al ingreso (datos, código); si el cierre falla, avisa
    en la misma pantalla y deja reintentar o confirmar. Nada de esto usa `sessionStorage` ni `localStorage`.
-2. **Datos y consentimiento** (sin sesión): nombre, teléfono, email y la casilla de la política (sin marcar, con enlace a
+2. **Datos y consentimiento** (sin sesión): nombre, WhatsApp, email y la casilla de la política (sin marcar, con enlace a
    `/privacidad` en otra pestaña para no perder lo escrito; se manda `VERSION_POLITICA`). El teléfono se normaliza a E.164
    argentino con las mismas reglas del servidor (`telefono.ts`, contrastado caso por caso con `normalizar_e164`) y el email
    se recorta y pasa a minúsculas antes de enviar; los errores se muestran antes de pedir nada.
 3. **Turnstile** (`src/compartido/acceso/WidgetTurnstile.tsx`, copia del que usan el dashboard y el admin: no hay paquete
    compartido entre apps) y
-   `POST /codigos`. El token es de un solo uso: si el pedido falla, el desafío se reinicia.
-4. **Código** de 6 dígitos (`inputmode="numeric"`, `autocomplete="one-time-code"`; acepta "123 456") y `POST /sesion`. Ante
-   cualquier rechazo (401) el mensaje es el mismo, sin intentos restantes ni motivo; el 429 `demasiados_intentos` tiene su
-   texto con la espera. En los dos casos se puede pedir un código nuevo y lo escrito se conserva.
+   `POST /codigos`. El token es de un solo uso: si el pedido falla, el desafío se reinicia, y reenviar el código pide una
+   verificación nueva.
+4. **Código** de 6 dígitos (se envía al escribir el sexto; "Reenviar código" aparece a los 30 segundos) (`inputmode="numeric"`, `autocomplete="one-time-code"`; acepta "123 456") y `POST /sesion`. El
+   servidor rechaza con el mismo 401 cualquier código: la pantalla dice "venció" si ya pasó la vigencia que informó y
+   "probaste muchas veces" al quinto rechazo; el 429 `demasiados_intentos` muestra su texto con la espera. Siempre se puede
+   pedir un código nuevo y lo escrito se conserva.
 5. **Reserva** (`POST /reservas`). Con "Cualquiera", si el primer profesional se ocupó recién se prueba con el siguiente. Si
-   el horario ya pasó, se avisa sin pedirle nada al servidor. Un horario ocupado o fuera de rango lleva de vuelta a elegir
-   (con los horarios nuevos y lo escrito intacto). El resultado distingue "confirmado" de "pendiente de aprobación".
+   el horario ya pasó, se avisa sin pedirle nada al servidor. Un horario ocupado abre una hoja con los
+   tres libres más cercanos (`HojaDeOcupado`), solo del profesional elegido; con "cualquiera" cada uno dice con quién es y
+   tocarlo reserva con esa persona. Uno fuera de rango lleva de vuelta a elegir, con lo escrito intacto. El resultado distingue "confirmado" de "pendiente de aprobación".
 6. **Reintento seguro.** Cada intento lleva una clave UUID (`crypto.randomUUID`, con respaldo de `getRandomValues`) en la
    cabecera `Idempotency-Key` (`reserva/intento.ts`). Si la respuesta se pierde (corte de red, tiempo agotado o un error que no
    se entiende), "Reintentar" manda la misma clave y exactamente el mismo cuerpo: si el turno ya se había creado, el servidor
@@ -82,12 +94,12 @@ Rutas:
    solo si cambia el pedido (servicio, horario, profesionales, nombre, teléfono o aceptación), si la reserva termina o si el
    servidor dice que ya no sirve. Con "Cualquiera" el reintento tras un corte va al mismo profesional que se había mandado
    (otro sería otro pedido); si un profesional se ocupó de verdad (409 `horario_ocupado`), el siguiente lleva clave nueva. La
-   clave vive solo en memoria, en la pantalla de la reserva, y sobrevive a "Cambiar el horario": volver al mismo horario tras un corte
+   clave vive solo en memoria, en la pantalla de la reserva, y sobrevive a volver a la frase: elegir el mismo horario tras un corte
    conserva la clave. Errores: 409 `reintentar_reserva` y `reserva_no_completada` se reintentan con la misma clave;
    409 `reserva_ya_no_vigente` (el turno de esa clave se canceló, venció o ya pasó), 409 `clave_reutilizada` y 422
    `clave_idempotencia_invalida` explican qué pasó y ofrecen "Reservar de nuevo" con una clave nueva.
    Si el servidor no contesta a tiempo (tiempo agotado) la pantalla no dice que falló: avisa "No pudimos confirmar tu
-   reserva: puede haberse hecho" y ofrece "Reintentar" (seguro, misma clave), "Ver mis turnos" y "Cambiar el horario".
+   reserva: puede haberse hecho" y ofrece "Reintentar" (seguro, misma clave), "Ver mis turnos" y "Volver".
 
 Cada botón se deshabilita mientras su pedido está en vuelo y un segundo toque no manda otro. Lo escrito vive solo en la
 memoria de la pantalla: nada va a `localStorage`, `sessionStorage`, la URL ni Sentry, y el código del frontend nunca lee la
@@ -95,7 +107,7 @@ cookie de sesión (`HttpOnly`).
 
 ## Denunciar un negocio
 
-Debajo de los pasos de reserva de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/negocio/reporte/`, llamada en
+Al pie de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/negocio/reporte/`, llamada en
 `src/api/reportes.ts`). No pide sesión ni datos de quien denuncia.
 
 - **Motivo** (obligatorio, uno de la lista): `suplantacion`, `contenido_inapropiado`, `fraude`, `spam` u `otro`.

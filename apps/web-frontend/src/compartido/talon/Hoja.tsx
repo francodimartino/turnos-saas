@@ -1,0 +1,69 @@
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import "./hoja.css";
+
+interface Props {
+  titulo: string;
+  onCerrar: () => void;
+  children: ReactNode;
+}
+
+const ENFOCABLES = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Hoja desde abajo en el celular y ventana centrada desde 768 px. Atrapa el foco, se cierra con Escape, con "Cerrar" o
+ * tocando el velo, y devuelve el foco a lo que la abrió.
+ */
+export function Hoja({ titulo, onCerrar, children }: Props) {
+  const id = useId();
+  const caja = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const antes = document.activeElement as HTMLElement | null;
+    // La opción elegida, si hay; si no, la hoja misma (el lector de pantalla anuncia el título).
+    (caja.current?.querySelector<HTMLElement>('[aria-pressed="true"], input:checked') ?? caja.current)?.focus();
+    return () => {
+      if (antes?.isConnected) antes.focus();
+    };
+  }, []);
+
+  const alPulsar = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onCerrar();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const items = [...(caja.current?.querySelectorAll<HTMLElement>(ENFOCABLES) ?? [])];
+    const primero = items[0];
+    const ultimo = items.at(-1);
+    if (primero === undefined || ultimo === undefined) {
+      e.preventDefault();
+    } else if (e.shiftKey && (document.activeElement === primero || document.activeElement === caja.current)) {
+      e.preventDefault();
+      ultimo.focus();
+    } else if (!e.shiftKey && document.activeElement === ultimo) {
+      e.preventDefault();
+      primero.focus();
+    }
+  };
+
+  return (
+    <div
+      className="ui-velo"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCerrar();
+      }}
+    >
+      <div ref={caja} className="ui-hoja" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onKeyDown={alPulsar}>
+        <h2 id={id} className="ui-hoja-titulo">
+          {titulo}
+        </h2>
+        {children}
+        <button type="button" className="ui-hoja-cerrar" onClick={onCerrar}>
+          Cerrar
+        </button>
+      </div>
+    </div>
+  );
+}

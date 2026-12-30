@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../App";
 import type { Esquemas } from "../../../api/tipos";
@@ -24,6 +24,7 @@ const CODIGOS = `POST /negocios/${SLUG}/codigos`;
 const INICIAR = `POST /negocios/${SLUG}/sesion`;
 const RESERVAS = `POST /negocios/${SLUG}/reservas`;
 const CERRAR = `POST /negocios/${SLUG}/sesion/cerrar`;
+const MIS_DATOS = `GET /negocios/${SLUG}/mis-datos`;
 
 const AHORA = new Date("2026-12-17T15:00:00-03:00");
 const INICIO = "2026-12-18T10:00:00-03:00";
@@ -60,28 +61,48 @@ function backend(rutas: Rutas) {
   });
 }
 
-async function llegarAlFormulario(servicio: RegExp = /Color/) {
+const abrirPagina = () =>
   render(
     <MemoryRouter initialEntries={[`/${SLUG}`]}>
       <App />
     </MemoryRouter>,
   );
-  await userEvent.click(await screen.findByRole("radio", { name: servicio }));
-  await userEvent.click(await screen.findByRole("radio", { name: "10:00" }));
-  await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
+
+/** Toca una palabra de la frase y elige una opción en su hoja. */
+async function elegirEnLaFrase(palabra: RegExp, opcion: RegExp | string) {
+  await userEvent.click(await screen.findByRole("button", { name: palabra }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: opcion }));
+}
+
+const elegirHora = (hora: string) => elegirEnLaFrase(/^Hora:/, hora);
+
+async function reservarLaFrase() {
+  const boton = await screen.findByRole("button", { name: "Dale, reservar" });
+  await waitFor(() => expect(boton).toBeEnabled());
+  await userEvent.click(boton);
+}
+
+async function llegarAlFormulario(servicio: RegExp = /^Color/) {
+  abrirPagina();
+  await elegirEnLaFrase(/^Servicio:/, servicio);
+  await screen.findByRole("button", { name: "Hora: 10:00" });
+  await reservarLaFrase();
 }
 
 async function escribirDatos(email = "Ana@Ejemplo.com") {
-  await userEvent.type(await screen.findByLabelText("Nombre y apellido"), "Ana Pérez");
-  await userEvent.type(screen.getByLabelText(/^Teléfono/), "11 5550-0101");
+  await userEvent.type(await screen.findByLabelText("Nombre"), "Ana Pérez");
+  await userEvent.type(screen.getByLabelText("WhatsApp"), "11 5550-0101");
   const campoEmail = screen.queryByLabelText("Email");
   if (campoEmail !== null) await userEvent.type(campoEmail, email);
   await userEvent.click(screen.getByRole("checkbox", { name: /política de privacidad/ }));
 }
 
-const enviarDatos = () => userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
-const escribirCodigo = async (codigo: string) => userEvent.type(await screen.findByLabelText("Código"), codigo);
-const confirmarCodigo = () => userEvent.click(screen.getByRole("button", { name: "Confirmar y reservar" }));
+const enviarDatos = () => userEvent.click(screen.getByRole("button", { name: "Mandame el código" }));
+const CAMPO_CODIGO = "Código de 6 números";
+/** Al sexto número se envía solo. */
+const escribirCodigo = async (codigo: string) => userEvent.type(await screen.findByLabelText(CAMPO_CODIGO), codigo);
+const confirmarTurno = async () => userEvent.click(await screen.findByRole("button", { name: "Confirmar turno" }));
+const reservaHecha = () => screen.findByRole("heading", { name: /^(Listo|Falta el OK del local)/ });
 
 function cuerpos(b: ReturnType<typeof instalarBackend>, clave: string) {
   return b.llamadas.filter((l) => l.clave === clave).map((l) => l.cuerpo);
@@ -100,15 +121,23 @@ afterEach(() => {
 });
 
 describe("reservar con sesión en el negocio", () => {
-  it("saltea los datos y el código: solo se confirma, y la sesión viaja por cookie", async () => {
-    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [reservaOut()] });
+  const MIS_DATOS_OK: RespuestaFalsa = {
+    cuerpo: { nombre: "Lucía Pérez", telefono: "+5491155500101", email: "lucia@mail.com", canales: [], politica: null },
+  };
+
+  it("muestra sus datos y confirma sin código, con la sesión por cookie", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [MIS_DATOS]: [MIS_DATOS_OK], [RESERVAS]: [reservaOut()] });
     await llegarAlFormulario();
-    expect(await screen.findByRole("button", { name: "Confirmar la reserva" })).toBeEnabled();
+    expect(await screen.findByRole("heading", { name: "¿Lo confirmamos?" })).toHaveFocus();
+    expect(screen.getByText("Lucía Pérez")).toBeInTheDocument();
+    expect(screen.getByText("+5491155500101")).toBeInTheDocument();
+    expect(screen.getByText("lucia@mail.com")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No soy Lucía" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await confirmarTurno();
+    expect(await screen.findByRole("heading", { name: "Listo, Lucía." })).toHaveFocus();
     expect(b.cuantas(CODIGOS)).toBe(0);
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar la reserva" }));
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Tu turno está confirmado.");
     expect(cuerpos(b, RESERVAS)).toEqual([
       {
         servicio_id: IDS.color,
@@ -124,19 +153,47 @@ describe("reservar con sesión en el negocio", () => {
     for (const l of b.llamadas) expect(l.headers.has("Authorization"), l.clave).toBe(false);
   });
 
-  it.each([
-    ["consentimiento_requerido", "Para reservar tenés que aceptar la política de privacidad."],
-    ["datos_requeridos", "Para reservar necesitamos tu nombre y tu teléfono."],
-  ])("si la ficha necesita datos (%s) muestra el formulario sin email y reserva con ellos", async (codigo, mensaje) => {
-    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [errorDePrueba(422, codigo), reservaOut()] });
+  it("si el servidor no entrega sus datos (verificación vieja) muestra lo que hay y ofrece \"No soy yo\"", async () => {
+    backend({ [SESION]: [CON_SESION], [MIS_DATOS]: [errorDePrueba(403, "requiere_codigo_reciente")], [RESERVAS]: [reservaOut()] });
     await llegarAlFormulario();
-    await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    expect(await screen.findByText("Ya ingresaste en este dispositivo.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No soy yo" })).toBeInTheDocument();
+    await confirmarTurno();
+    expect(await screen.findByRole("heading", { name: "Listo." })).toBeInTheDocument();
+  });
+
+  it("una sesión vencida sigue el camino normal, sin mensaje de error", async () => {
+    backend({ [SESION]: [CON_SESION], [MIS_DATOS]: [SIN_SESION], [RESERVAS]: [SIN_SESION] });
+    await llegarAlFormulario();
+    await confirmarTurno();
+    expect(await screen.findByRole("button", { name: "Mandame el código" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("la casilla vuelve solo si el servidor pide aceptar la política, sin pedir los datos de nuevo", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [MIS_DATOS]: [MIS_DATOS_OK], [RESERVAS]: [errorDePrueba(422, "consentimiento_requerido"), reservaOut()] });
+    await llegarAlFormulario();
+    await confirmarTurno();
+    const casilla = await screen.findByRole("checkbox", { name: /política de privacidad/ });
+    expect(casilla).toHaveFocus();
+    expect(screen.getByRole("alert")).toHaveTextContent("Para seguir, aceptá la política de privacidad.");
+    expect(screen.queryByLabelText("Nombre")).not.toBeInTheDocument();
+    await userEvent.click(casilla);
+    await confirmarTurno();
+    await reservaHecha();
+    expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ nombre: null, telefono: null, acepta_politica: true, version_politica: "2026-12-28" });
+  });
+
+  it("si a la ficha le faltan datos (datos_requeridos) muestra el formulario sin email y reserva con ellos", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [errorDePrueba(422, "datos_requeridos"), reservaOut()] });
+    await llegarAlFormulario();
+    await confirmarTurno();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Para reservar necesitamos tu nombre y tu teléfono.");
     expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Enviarme el código" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mandame el código" })).not.toBeInTheDocument();
     await escribirDatos();
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar la reserva" }));
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await confirmarTurno();
+    await reservaHecha();
     expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ nombre: "Ana Pérez", telefono: "+5491155500101", acepta_politica: true, version_politica: "2026-12-28" });
     expect(b.cuantas(CODIGOS)).toBe(0);
   });
@@ -146,7 +203,7 @@ describe("reservar con sesión en el negocio", () => {
     await llegarAlFormulario();
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos revisar tu sesión");
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-    expect(await screen.findByRole("button", { name: "Confirmar la reserva" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Confirmar turno" })).toBeInTheDocument();
     expect(b.cuantas(SESION)).toBe(2);
   });
 
@@ -155,21 +212,27 @@ describe("reservar con sesión en el negocio", () => {
     const reserva = retenida();
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: reserva.manejar });
     await llegarAlFormulario();
-    await userEvent.dblClick(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+    await userEvent.dblClick(await screen.findByRole("button", { name: "Confirmar turno" }));
+    expect(screen.getByRole("button", { name: "Confirmando…" })).toBeDisabled();
+    expect(screen.queryByText("AGENDADO")).not.toBeInTheDocument();
     await reserva.soltar(reservaOut());
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await reservaHecha();
     expect(b.cuantas(RESERVAS)).toBe(1);
   });
 });
 
 describe("reservar sin sesión: datos y consentimiento", () => {
-  it("pide nombre, teléfono, email y la aceptación (casilla sin marcar, con el enlace a la política)", async () => {
+  it("pide nombre, WhatsApp, email y la aceptación (casilla sin marcar, con el enlace a la política)", async () => {
     backend({ [SESION]: [SIN_SESION] });
     await llegarAlFormulario();
-    expect(await screen.findByLabelText("Nombre y apellido")).toHaveAttribute("autocomplete", "name");
-    expect(screen.getByLabelText(/^Teléfono/)).toHaveAttribute("autocomplete", "tel");
+    expect(await screen.findByRole("heading", { name: "¿A nombre de quién?" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Nombre")).toHaveAttribute("autocomplete", "name");
+    expect(screen.getByLabelText("WhatsApp")).toHaveAttribute("type", "tel");
     expect(screen.getByLabelText("Email")).toHaveAttribute("type", "email");
-    expect(screen.getByRole("checkbox", { name: /política de privacidad/ })).not.toBeChecked();
+    expect(screen.getByLabelText("Email")).toHaveAttribute("autocomplete", "email");
+    expect(screen.getByText("Ahí te llega el código para confirmar.")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Acepto la política de privacidad." })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Mandame el código" })).toBeEnabled();
     const enlace = screen.getByRole("link", { name: "política de privacidad" });
     expect(enlace).toHaveAttribute("href", "/privacidad");
     expect(enlace).toHaveAttribute("target", "_blank");
@@ -182,7 +245,7 @@ describe("reservar sin sesión: datos y consentimiento", () => {
     await escribirDatos();
     await userEvent.click(screen.getByRole("checkbox", { name: /política de privacidad/ }));
     await enviarDatos();
-    expect(await screen.findByText("Para reservar tenés que aceptar la política de privacidad.")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Para seguir, aceptá la política de privacidad.");
     expect(screen.getByRole("checkbox", { name: /política de privacidad/ })).toHaveFocus();
     expect(screen.getByRole("checkbox", { name: /política de privacidad/ })).toHaveAttribute("aria-invalid", "true");
     expect(b.cuantas(CODIGOS)).toBe(0);
@@ -191,26 +254,26 @@ describe("reservar sin sesión: datos y consentimiento", () => {
   it("con todo vacío marca cada campo, lleva el foco al primero y no envía", async () => {
     const b = backend({ [SESION]: [SIN_SESION] });
     await llegarAlFormulario();
-    await screen.findByLabelText("Nombre y apellido");
+    await screen.findByLabelText("Nombre");
     await enviarDatos();
-    expect(await screen.findByText("Escribí tu nombre.")).toBeInTheDocument();
-    expect(screen.getByText("Escribí tu teléfono.")).toBeInTheDocument();
-    expect(screen.getByText("Escribí tu email.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveFocus();
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveAccessibleDescription("Escribí tu nombre.");
+    expect(await screen.findByText("Decinos tu nombre.")).toHaveAttribute("role", "alert");
+    expect(screen.getByText("Revisá el número de WhatsApp.")).toHaveAttribute("role", "alert");
+    expect(screen.getByText("Revisá el email.")).toHaveAttribute("role", "alert");
+    expect(screen.getByLabelText("Nombre")).toHaveFocus();
+    expect(screen.getByLabelText("Nombre")).toHaveAccessibleDescription("Decinos tu nombre.");
     expect(b.cuantas(CODIGOS)).toBe(0);
   });
 
-  it("un teléfono o un email inválidos se explican antes de enviar", async () => {
+  it("un WhatsApp o un email inválidos se explican antes de enviar", async () => {
     const b = backend({ [SESION]: [SIN_SESION] });
     await llegarAlFormulario();
-    await userEvent.type(await screen.findByLabelText("Nombre y apellido"), "Ana");
-    await userEvent.type(screen.getByLabelText(/^Teléfono/), "12345");
+    await userEvent.type(await screen.findByLabelText("Nombre"), "Ana");
+    await userEvent.type(screen.getByLabelText("WhatsApp"), "12345");
     await userEvent.type(screen.getByLabelText("Email"), "ana@");
     await userEvent.click(screen.getByRole("checkbox", { name: /política de privacidad/ }));
     await enviarDatos();
-    expect(await screen.findByText(/El teléfono no es válido. Escribilo con el código de área/)).toBeInTheDocument();
-    expect(screen.getByText(/El email no es válido/)).toBeInTheDocument();
+    expect(await screen.findByText("Revisá el número de WhatsApp.")).toBeInTheDocument();
+    expect(screen.getByText("Revisá el email.")).toBeInTheDocument();
     expect(b.cuantas(CODIGOS)).toBe(0);
   });
 });
@@ -222,18 +285,20 @@ describe("reservar sin sesión: el código por email", () => {
     await escribirDatos();
     await enviarDatos();
 
-    const campo = await screen.findByLabelText("Código");
-    expect(screen.getByRole("heading", { name: "Ingresá el código" })).toHaveFocus();
+    const campo = await screen.findByLabelText(CAMPO_CODIGO);
+    expect(screen.getByRole("heading", { name: "Revisá tu email" })).toHaveFocus();
     expect(campo).toHaveAttribute("inputmode", "numeric");
     expect(campo).toHaveAttribute("autocomplete", "one-time-code");
     expect(screen.getByText("ana@ejemplo.com")).toBeInTheDocument();
-    expect(screen.getByText(/Vale 10 minutos/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirmar y reservar" })).toBeDisabled();
+    expect(screen.getByText(/El código vale 10 minutos\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirmar turno" })).toBeDisabled();
+    expect(screen.getByText(/Reenviar en (30|29) s/)).toBeInTheDocument();
 
-    await userEvent.type(campo, "123 456");
-    expect(campo).toHaveValue("123456");
-    await confirmarCodigo();
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    // Pegado con espacios: quedan los seis números y se envía solo.
+    campo.focus();
+    await userEvent.paste("123 456");
+    expect(await screen.findByRole("heading", { name: "Listo, Ana." })).toBeInTheDocument();
+    expect(screen.getByText("AGENDADO")).toBeInTheDocument();
 
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: null }]);
     expect(cuerpos(b, INICIAR)).toEqual([{ email: "ana@ejemplo.com", codigo: "123456" }]);
@@ -249,6 +314,7 @@ describe("reservar sin sesión: el código por email", () => {
       },
     ]);
     expect(b.llamadas.map((l) => l.clave).filter((c) => c.startsWith("POST") || c === SESION)).toEqual([SESION, CODIGOS, INICIAR, RESERVAS, SESION]);
+    expect(b.cuantas(MIS_DATOS)).toBe(0);
   });
 
   it("nada de lo escrito queda en el navegador ni en la dirección", async () => {
@@ -257,15 +323,14 @@ describe("reservar sin sesión: el código por email", () => {
     await escribirDatos();
     await enviarDatos();
     await escribirCodigo("123456");
-    await confirmarCodigo();
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await reservaHecha();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     expect(document.cookie).toBe("");
     expect(document.location.search + document.location.hash).toBe("");
   });
 
-  it("el resultado pendiente de aprobación se distingue del confirmado y dice hasta cuándo", async () => {
+  it("el resultado pendiente de aprobación lleva el sello EN ESPERA y dice hasta cuándo", async () => {
     backend({
       [SESION]: [SIN_SESION],
       [CODIGOS]: [CODIGO_ENVIADO],
@@ -276,44 +341,24 @@ describe("reservar sin sesión: el código por email", () => {
     await escribirDatos();
     await enviarDatos();
     await escribirCodigo("123456");
-    await confirmarCodigo();
-    expect(await screen.findByRole("heading", { name: "Solicitud enviada" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("pendiente de aprobación del negocio: el turno todavía no está confirmado");
+    expect(await screen.findByRole("heading", { name: "Falta el OK del local." })).toBeInTheDocument();
+    expect(screen.getByText("EN ESPERA")).toBeInTheDocument();
+    expect(screen.queryByText("AGENDADO")).not.toBeInTheDocument();
     // 01:30 UTC del 18 es el jueves 17 a las 22:30 en el negocio.
-    expect(screen.getByText(/antes del jueves 17 de diciembre a las 22:30 hs/)).toBeInTheDocument();
-    expect(screen.queryByText("Tu turno está confirmado.")).not.toBeInTheDocument();
+    expect(screen.getByText(/Barbería del Centro tiene hasta el jueves 17 de diciembre a las 22:30\. Te avisamos por email\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
   });
 
   describe("aviso por email en el resultado", () => {
     const CON_EMAIL: RespuestaFalsa = { cuerpo: { autenticada: true, expira_en_seg: 2_000_000, email_enmascarado: "a***@ejemplo.com" } };
 
-    async function reservarPorCodigo() {
-      await llegarAlFormulario();
-      await escribirDatos();
-      await enviarDatos();
-      await escribirCodigo("123456");
-      await confirmarCodigo();
-    }
-
-    it("pendiente: dice que se avisará por email al enmascarado que mandó el servidor", async () => {
-      backend({
-        [SESION]: [SIN_SESION, CON_EMAIL],
-        [CODIGOS]: [CODIGO_ENVIADO],
-        [INICIAR]: [SESION_INICIADA],
-        [RESERVAS]: [reservaOut({ estado: "pending", vence_en: "2026-12-18T01:30:00Z" })],
-      });
-      await reservarPorCodigo();
-      expect(await screen.findByRole("heading", { name: "Solicitud enviada" })).toBeInTheDocument();
-      expect(screen.getByText("Te avisaremos por email a a***@ejemplo.com cuando el negocio confirme.")).toBeInTheDocument();
-      expect(screen.queryByText(/Ana@Ejemplo\.com/i)).not.toBeInTheDocument();
-    });
-
-    it("confirmado automáticamente: dice que se envió la confirmación", async () => {
+    it("confirmado: dice que se envió la confirmación y ofrece cambiar algo", async () => {
       backend({ [SESION]: [CON_EMAIL], [RESERVAS]: [reservaOut()] });
       await llegarAlFormulario();
-      await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
-      expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+      await confirmarTurno();
+      await reservaHecha();
       expect(screen.getByText("Te enviamos la confirmación a a***@ejemplo.com.")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Cambiar algo" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
     });
 
     it.each([
@@ -323,30 +368,29 @@ describe("reservar sin sesión: el código por email", () => {
     ])("%s: el resultado sale igual, sin la frase del email", async (_nombre, segunda) => {
       backend({ [SESION]: [CON_SESION, segunda], [RESERVAS]: [reservaOut()] });
       await llegarAlFormulario();
-      await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
-      expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
-      expect(screen.getByRole("status")).toHaveTextContent("Tu turno está confirmado.");
-      expect(screen.queryByText(/Te enviamos la confirmación|Te avisaremos por email/)).not.toBeInTheDocument();
+      await confirmarTurno();
+      await reservaHecha();
+      expect(screen.getByText("Tu turno está confirmado.")).toBeInTheDocument();
+      expect(screen.queryByText(/Te enviamos la confirmación/)).not.toBeInTheDocument();
     });
 
-    it("si la reserva falla no aparece el aviso", async () => {
-      backend({ [SESION]: [CON_EMAIL], [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
+    it("si la reserva falla no aparece ni el aviso ni el sello", async () => {
+      backend({ [SESION]: [CON_EMAIL], [RESERVAS]: [errorDePrueba(429, "demasiadas_reservas")] });
       await llegarAlFormulario();
-      await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+      await confirmarTurno();
       expect(await screen.findByRole("alert")).toBeInTheDocument();
-      expect(screen.queryByText(/Te enviamos la confirmación|Te avisaremos por email/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Te enviamos la confirmación|AGENDADO/)).not.toBeInTheDocument();
     });
   });
 
   it("al terminar se puede hacer otra reserva desde cero", async () => {
-    backend({ [SESION]: [SIN_SESION, CON_SESION], [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [SESION_INICIADA], [RESERVAS]: [reservaOut()] });
+    backend({ [SESION]: [CON_SESION], [RESERVAS]: [reservaOut()] });
     await llegarAlFormulario();
-    await escribirDatos();
-    await enviarDatos();
-    await escribirCodigo("123456");
-    await confirmarCodigo();
-    await userEvent.click(await screen.findByRole("button", { name: "Hacer otra reserva" }));
-    expect(await screen.findByRole("region", { name: "Tu turno" })).toHaveTextContent("Falta elegir el servicio.");
+    await confirmarTurno();
+    await reservaHecha();
+    await userEvent.click(screen.getByRole("button", { name: "Hacer otra reserva" }));
+    expect(await screen.findByRole("button", { name: "Dale, reservar" })).toBeInTheDocument();
+    expect(screen.queryByText("AGENDADO")).not.toBeInTheDocument();
   });
 
   it("los pedidos se mandan de a uno aunque se toque dos veces", async () => {
@@ -356,12 +400,12 @@ describe("reservar sin sesión: el código por email", () => {
     const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: codigos.manejar, [INICIAR]: iniciar.manejar, [RESERVAS]: [reservaOut()] });
     await llegarAlFormulario();
     await escribirDatos();
-    await userEvent.dblClick(screen.getByRole("button", { name: "Enviarme el código" }));
+    await userEvent.dblClick(screen.getByRole("button", { name: "Mandame el código" }));
     await codigos.soltar(CODIGO_ENVIADO);
     await escribirCodigo("123456");
-    await userEvent.dblClick(screen.getByRole("button", { name: "Confirmar y reservar" }));
+    await userEvent.dblClick(screen.getByRole("button", { name: "Confirmando…" }));
     await iniciar.soltar(SESION_INICIADA);
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await reservaHecha();
     expect(b.cuantas(CODIGOS)).toBe(1);
     expect(b.cuantas(INICIAR)).toBe(1);
     expect(b.cuantas(RESERVAS)).toBe(1);
@@ -375,20 +419,20 @@ describe("reservar sin sesión: el código por email", () => {
     ["503 envio_no_disponible", errorDePrueba(503, "envio_no_disponible"), /No pudimos enviar el código por email/],
     ["404 no_disponible", errorDePrueba(404, "no_disponible"), /dejó de estar disponible/],
     ["403 origen_no_permitido", errorDePrueba(403, "origen_no_permitido"), /desde esta dirección/],
-    ["422 parametros_invalidos", errorDePrueba(422, "parametros_invalidos"), /Algo salió mal/],
-    ["500 error_interno", errorDePrueba(500, "error_interno"), /Algo salió mal/],
+    ["422 parametros_invalidos", errorDePrueba(422, "parametros_invalidos"), /No pudimos mandar el código. Probá de nuevo./],
+    ["500 error_interno", errorDePrueba(500, "error_interno"), /No pudimos mandar el código. Probá de nuevo./],
   ] satisfies [string, RespuestaFalsa, RegExp][])("al pedir el código, %s: avisa, conserva lo escrito y permite reintentar", async (_n, error, mensaje) => {
     const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: [error, CODIGO_ENVIADO] });
     await llegarAlFormulario();
     await escribirDatos();
     await enviarDatos();
     expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("Ana Pérez");
-    expect(screen.getByLabelText(/^Teléfono/)).toHaveValue("11 5550-0101");
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Ana Pérez");
+    expect(screen.getByLabelText("WhatsApp")).toHaveValue("11 5550-0101");
     expect(screen.getByLabelText("Email")).toHaveValue("Ana@Ejemplo.com");
     expect(screen.getByRole("checkbox", { name: /política de privacidad/ })).toBeChecked();
     await enviarDatos();
-    expect(await screen.findByLabelText("Código")).toBeInTheDocument();
+    expect(await screen.findByLabelText(CAMPO_CODIGO)).toBeInTheDocument();
     expect(b.cuantas(CODIGOS)).toBe(2);
   });
 
@@ -419,10 +463,10 @@ describe("reservar sin sesión: el código por email", () => {
     await escribirDatos();
     await enviarDatos();
     expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("Ana Pérez");
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Ana Pérez");
     cortada = false;
     await enviarDatos();
-    expect(await screen.findByLabelText("Código")).toBeInTheDocument();
+    expect(await screen.findByLabelText(CAMPO_CODIGO)).toBeInTheDocument();
   });
 });
 
@@ -432,58 +476,64 @@ describe("reservar sin sesión: rechazos del código", () => {
     await llegarAlFormulario();
     await escribirDatos();
     await enviarDatos();
-    await screen.findByLabelText("Código");
+    await screen.findByLabelText(CAMPO_CODIGO);
     return b;
   }
+  const campo = () => screen.getByLabelText<HTMLInputElement>(CAMPO_CODIGO);
+  const RECHAZO = errorDePrueba(401, "codigo_invalido");
 
-  it.each([
-    ["401 codigo_invalido", errorDePrueba(401, "codigo_invalido")],
-    ["401 con cualquier otro motivo", errorDePrueba(401, "codigo_vencido")],
-  ])("%s: mensaje genérico, sin intentos restantes ni motivo, y el código escrito se conserva", async (_n, rechazo) => {
-    const b = await hastaElCodigo({ [INICIAR]: [rechazo] });
+  it("código incorrecto: quedan los números, seleccionados, y se puede corregir", async () => {
+    const b = await hastaElCodigo({ [INICIAR]: [RECHAZO, SESION_INICIADA], [RESERVAS]: [reservaOut()] });
     await escribirCodigo("123456");
-    await confirmarCodigo();
-    const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("El código no es válido o venció. Revisalo o pedí uno nuevo.");
-    expect(alerta).not.toHaveTextContent(/intento|quedan|vencido|equivocado/i);
-    expect(screen.getByLabelText("Código")).toHaveValue("123456");
-    expect(screen.getByLabelText("Código")).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Pedir un código nuevo" })).toBeEnabled();
-    expect(b.cuantas(RESERVAS)).toBe(0);
-  });
-
-  it("después de un rechazo se puede corregir el código y reservar", async () => {
-    const b = await hastaElCodigo({ [INICIAR]: [errorDePrueba(401, "codigo_invalido"), SESION_INICIADA], [RESERVAS]: [reservaOut()] });
-    await escribirCodigo("123456");
-    await confirmarCodigo();
-    await screen.findByRole("alert");
-    await userEvent.clear(screen.getByLabelText("Código"));
-    await userEvent.type(screen.getByLabelText("Código"), "654321");
-    await confirmarCodigo();
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese código no es. Revisalo y probá de nuevo.");
+    expect(campo()).toHaveValue("123456");
+    await waitFor(() => expect(campo()).toHaveFocus());
+    expect([campo().selectionStart, campo().selectionEnd]).toEqual([0, 6]);
+    // Se escribe encima de lo seleccionado.
+    await userEvent.keyboard("654321");
+    await reservaHecha();
     expect(cuerpos(b, INICIAR)).toEqual([
       { email: "ana@ejemplo.com", codigo: "123456" },
       { email: "ana@ejemplo.com", codigo: "654321" },
     ]);
   });
 
-  it("429 demasiados_intentos tiene su propio mensaje con la espera y deja pedir un código nuevo", async () => {
-    await hastaElCodigo({ [INICIAR]: [errorDePrueba(429, "demasiados_intentos", { "Retry-After": "600" })] });
+  it("pasada la vigencia que dio el servidor: código vencido, casilleros vacíos y 'Mandame otro código'", async () => {
+    const b = await hastaElCodigo({ [INICIAR]: [RECHAZO] });
+    vi.setSystemTime(new Date(AHORA.getTime() + 11 * 60_000));
     await escribirCodigo("123456");
-    await confirmarCodigo();
-    const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("demasiados intentos con códigos incorrectos desde esta conexión");
-    expect(alerta).toHaveTextContent("en 10 minutos");
-    expect(alerta).toHaveTextContent("pedí un código nuevo");
-    expect(alerta).not.toHaveTextContent("El código no es válido o venció");
-    expect(screen.getByRole("button", { name: "Pedir un código nuevo" })).toBeEnabled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("El código venció. Pedí uno nuevo.");
+    expect(campo()).toHaveValue("");
+    await userEvent.click(screen.getByRole("button", { name: "Mandame otro código" }));
+    expect(await screen.findByText("Listo, va otro.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(b.cuantas(CODIGOS)).toBe(2);
   });
 
-  it("429 demasiados_intentos sin Retry-After dice 'en un rato'", async () => {
-    await hastaElCodigo({ [INICIAR]: [errorDePrueba(429, "demasiados_intentos")] });
+  it("al quinto rechazo: probaste muchas veces", async () => {
+    await hastaElCodigo({ [INICIAR]: [RECHAZO] });
+    for (let i = 0; i < 4; i++) {
+      await userEvent.clear(campo());
+      await userEvent.type(campo(), `12345${i}`);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Ese código no es");
+      await waitFor(() => expect(campo()).not.toHaveAttribute("readonly"));
+    }
+    await userEvent.clear(campo());
+    await userEvent.type(campo(), "999999");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Probaste muchas veces. Pedí un código nuevo."));
+    expect(campo()).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Mandame otro código" })).toBeEnabled();
+  });
+
+  it.each([
+    ["con Retry-After", errorDePrueba(429, "demasiados_intentos", { "Retry-After": "600" }), "en 10 minutos"],
+    ["sin Retry-After", errorDePrueba(429, "demasiados_intentos"), "en un rato"],
+  ])("429 demasiados_intentos %s: muestra el tope del servidor", async (_n, error, espera) => {
+    await hastaElCodigo({ [INICIAR]: [error] });
     await escribirCodigo("123456");
-    await confirmarCodigo();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Probá de nuevo en un rato");
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("demasiados intentos con códigos incorrectos desde esta conexión");
+    expect(alerta).toHaveTextContent(espera);
   });
 
   it.each([
@@ -495,23 +545,36 @@ describe("reservar sin sesión: rechazos del código", () => {
   ] satisfies [string, RespuestaFalsa, RegExp][])("%s al canjear el código: avisa y no pierde el código", async (_n, error, mensaje) => {
     await hastaElCodigo({ [INICIAR]: [error] });
     await escribirCodigo("123456");
-    await confirmarCodigo();
     expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
-    expect(screen.getByLabelText("Código")).toHaveValue("123456");
+    expect(campo()).toHaveValue("123456");
   });
 
-  it("pedir un código nuevo vuelve a los datos, conservados, y manda otro código", async () => {
-    const b = await hastaElCodigo({ [INICIAR]: [errorDePrueba(401, "codigo_invalido")], [CODIGOS]: [CODIGO_ENVIADO, CODIGO_ENVIADO] });
-    await escribirCodigo("000000");
-    await confirmarCodigo();
-    await screen.findByRole("alert");
-    await userEvent.click(screen.getByRole("button", { name: "Pedir un código nuevo" }));
-    expect(await screen.findByRole("heading", { name: "Tus datos" })).toHaveFocus();
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("Ana Pérez");
+  it("'Reenviar código' aparece a los 30 segundos y manda otro al mismo email", async () => {
+    const b = await hastaElCodigo({});
+    expect(screen.queryByRole("button", { name: "Reenviar código" })).not.toBeInTheDocument();
+    vi.setSystemTime(new Date(AHORA.getTime() + 31_000));
+    await userEvent.click(await screen.findByRole("button", { name: "Reenviar código" }));
+    expect(await screen.findByText("Listo, va otro.")).toBeInTheDocument();
+    expect(screen.getByText(/Reenviar en (30|29) s/)).toBeInTheDocument();
+    expect(cuerpos(b, CODIGOS)).toHaveLength(2);
+  });
+
+  it("si el reenvío choca con un tope, muestra lo que dice el servidor", async () => {
+    await hastaElCodigo({ [CODIGOS]: [CODIGO_ENVIADO, errorDePrueba(429, "demasiados_pedidos", { "Retry-After": "90" })] });
+    vi.setSystemTime(new Date(AHORA.getTime() + 31_000));
+    await userEvent.click(await screen.findByRole("button", { name: "Reenviar código" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pediste demasiados códigos. Probá de nuevo en 2 minutos");
+  });
+
+  it("'Cambiar email' vuelve a los datos con todo cargado", async () => {
+    const b = await hastaElCodigo({ [CODIGOS]: [CODIGO_ENVIADO, CODIGO_ENVIADO] });
+    await userEvent.click(screen.getByRole("button", { name: "Cambiar email" }));
+    expect(await screen.findByRole("heading", { name: "¿A nombre de quién?" })).toHaveFocus();
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Ana Pérez");
     expect(screen.getByLabelText("Email")).toHaveValue("Ana@Ejemplo.com");
     expect(screen.getByRole("checkbox", { name: /política de privacidad/ })).toBeChecked();
     await enviarDatos();
-    expect(await screen.findByLabelText("Código")).toHaveValue("");
+    expect(await screen.findByLabelText(CAMPO_CODIGO)).toHaveValue("");
     expect(b.cuantas(CODIGOS)).toBe(2);
   });
 });
@@ -520,23 +583,15 @@ describe("reservar: errores del pedido de reserva", () => {
   async function hastaLaReserva(rutas: Rutas) {
     const b = backend({ [SESION]: [CON_SESION], ...rutas });
     await llegarAlFormulario();
-    await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+    await confirmarTurno();
     return b;
   }
 
-  it("409 horario_ocupado: avisa y vuelve a elegir con ese horario limpio y el motivo a la vista", async () => {
-    const b = await hastaLaReserva({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ese horario se acaba de ocupar. Elegí otro.");
-    await userEvent.click(screen.getByRole("button", { name: "Elegir otro horario" }));
-    expect(await screen.findByRole("radio", { name: "11:00" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Tu turno" })).toHaveTextContent("Ese horario se acaba de ocupar. Elegí otro.");
-    expect(screen.getByRole("region", { name: "Tu turno" })).toHaveTextContent("Falta elegir el día y el horario.");
-    expect(screen.getByRole("radio", { name: "10:00" })).not.toBeChecked();
-    expect(b.cuantas(HUECOS)).toBe(2); // se volvieron a pedir los horarios
-  });
+  const TRES = () => ({ cuerpo: huecosDePrueba([INICIO, "2026-12-18T11:00:00-03:00", "2026-12-19T10:00:00-03:00", "2026-12-18T17:00:00-03:00"]) });
 
-  it("el horario que se ocupó mientras pedía el código: lo escrito se conserva al elegir otro", async () => {
+  it("409 horario_ocupado: ofrece los tres más cercanos y elegir uno confirma sin pedir otro código", async () => {
     const b = backend({
+      [HUECOS]: TRES,
       [SESION]: [SIN_SESION, CON_SESION],
       [CODIGOS]: [CODIGO_ENVIADO],
       [INICIAR]: [SESION_INICIADA],
@@ -546,14 +601,33 @@ describe("reservar: errores del pedido de reserva", () => {
     await escribirDatos();
     await enviarDatos();
     await escribirCodigo("123456");
-    await confirmarCodigo();
-    await userEvent.click(await screen.findByRole("button", { name: "Elegir otro horario" }));
-    await userEvent.click(await screen.findByRole("radio", { name: "11:00" }));
-    await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
-    // Ya hay sesión (el código se canjeó): solo se confirma, con lo que se había escrito.
-    await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    const hoja = await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." });
+    await within(hoja).findByRole("button", { name: "11:00" });
+    expect(within(hoja).getAllByRole("button").map((x) => x.textContent)).toEqual(["11:00", "17:00", "sáb 19 · 10:00", "Ver todos los horarios", "Cerrar"]);
+    await userEvent.click(within(hoja).getByRole("button", { name: "11:00" }));
+    await reservaHecha();
     expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ inicio: "2026-12-18T11:00:00-03:00", nombre: "Ana Pérez", telefono: "+5491155500101", acepta_politica: true });
+    expect(b.cuantas(CODIGOS)).toBe(1);
+    expect(b.cuantas(INICIAR)).toBe(1);
+  });
+
+  it("cerrando la hoja queda el aviso, y 'Elegir otro horario' vuelve a la frase sin horario y con el motivo", async () => {
+    await hastaLaReserva({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
+    const hoja = await screen.findByRole("dialog");
+    await userEvent.keyboard("{Escape}");
+    expect(hoja).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Ese horario se acaba de ocupar. Elegí otro.");
+    await userEvent.click(screen.getByRole("button", { name: "Elegir otro horario" }));
+    expect(await screen.findByRole("button", { name: "Hora: elegí" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Ese horario se acaba de ocupar. Elegí otro.");
+    expect(screen.getByRole("button", { name: "Dale, reservar" })).toBeDisabled();
+  });
+
+  it("'Ver todos los horarios' desde la hoja abre la lista completa en la frase", async () => {
+    await hastaLaReserva({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ver todos los horarios" }));
+    const hoja = await screen.findByRole("dialog", { name: "Todos los horarios" });
+    expect(await within(hoja).findByRole("radio", { name: "11:00" })).toBeInTheDocument();
   });
 
   it.each([
@@ -564,22 +638,22 @@ describe("reservar: errores del pedido de reserva", () => {
     await hastaLaReserva({ [RESERVAS]: [error] });
     expect(await screen.findByRole("alert")).toHaveTextContent("Ese horario ya no se puede reservar. Elegí otro.");
     await userEvent.click(screen.getByRole("button", { name: "Elegir otro horario" }));
-    expect(await screen.findByRole("radio", { name: "11:00" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Hora: elegí" })).toBeInTheDocument();
   });
 
   it("si el horario venció mientras la persona tardaba, lo avisa sin pedirle nada al servidor y vuelve a elegir", async () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [reservaOut()] });
     await llegarAlFormulario();
-    const confirmar = await screen.findByRole("button", { name: "Confirmar la reserva" });
+    const confirmar = await screen.findByRole("button", { name: "Confirmar turno" });
     vi.setSystemTime(new Date("2026-12-18T10:05:00-03:00"));
     await userEvent.click(confirmar);
     expect(await screen.findByRole("alert")).toHaveTextContent("Ese horario ya pasó. Elegí otro.");
     expect(b.cuantas(RESERVAS)).toBe(0);
     await userEvent.click(screen.getByRole("button", { name: "Elegir otro horario" }));
-    expect(await screen.findByRole("region", { name: "Tu turno" })).toHaveTextContent("Ese horario ya pasó. Elegí otro.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese horario ya pasó. Elegí otro.");
   });
 
-  it("401 sesion_invalida: la sesión venció, vuelve a los datos con el aviso y conserva lo escrito", async () => {
+  it("401 sesion_invalida tras el código: vuelve a los datos, sin mensaje de error y con lo escrito", async () => {
     backend({
       [SESION]: [SIN_SESION],
       [CODIGOS]: [CODIGO_ENVIADO],
@@ -590,9 +664,9 @@ describe("reservar: errores del pedido de reserva", () => {
     await escribirDatos();
     await enviarDatos();
     await escribirCodigo("123456");
-    await confirmarCodigo();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció. Pedí un código nuevo para confirmar la reserva.");
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("Ana Pérez");
+    expect(await screen.findByRole("button", { name: "Mandame el código" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Ana Pérez");
     expect(screen.getByLabelText("Email")).toHaveValue("Ana@Ejemplo.com");
   });
 
@@ -605,10 +679,11 @@ describe("reservar: errores del pedido de reserva", () => {
     expect(recargar).toHaveBeenCalledTimes(1);
   });
 
-  it("409 tope_de_turnos_activos: lo explica y deja cambiar el horario", async () => {
+  it("409 tope_de_turnos_activos: lo explica y deja volver", async () => {
     await hastaLaReserva({ [RESERVAS]: [errorDePrueba(409, "tope_de_turnos_activos")] });
     expect(await screen.findByRole("alert")).toHaveTextContent("Ya tenés el máximo de turnos activos en este negocio");
-    expect(screen.getByRole("button", { name: "Cambiar el horario" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Confirmar turno" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver" })).toBeEnabled();
   });
 
   it("429 demasiadas_reservas: dice cuánto esperar", async () => {
@@ -632,7 +707,7 @@ describe("reservar: errores del pedido de reserva", () => {
     const b = await hastaLaReserva({ [RESERVAS]: [error, reservaOut()] });
     expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await reservaHecha();
     expect(cuerpos(b, RESERVAS)[1]).toEqual(cuerpos(b, RESERVAS)[0]);
   });
 
@@ -650,9 +725,8 @@ describe("reservar: errores del pedido de reserva", () => {
     await escribirDatos();
     await enviarDatos();
     await escribirCodigo("123456");
-    await confirmarCodigo();
     expect((await screen.findAllByText(mensaje)).length).toBeGreaterThan(0);
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("Ana Pérez");
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Ana Pérez");
     expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
   });
 
@@ -670,67 +744,154 @@ describe("reservar: errores del pedido de reserva", () => {
       }),
     );
     await llegarAlFormulario();
-    await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Confirmar turno" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
     cortada = false;
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await reservaHecha();
+  });
+});
+
+/** El servicio por defecto (corte, con dos profesionales) queda en "cualquiera". */
+async function confirmarConCualquiera(rutas: Rutas) {
+  const b = backend({ [SESION]: [CON_SESION], [HUECOS]: () => ({ cuerpo: huecosDePrueba([INICIO]) }), ...rutas });
+  abrirPagina();
+  await screen.findByRole("button", { name: "Profesional: cualquiera" });
+  await reservarLaFrase();
+  await confirmarTurno();
+  return b;
+}
+
+describe("horario tomado: con quién son las alternativas", () => {
+  const POR_PROFESIONAL = (url: string): RespuestaFalsa => ({
+    cuerpo: huecosDePrueba(
+      new URL(url).searchParams.get("profesional_id") === IDS.lucia ? [INICIO, "2026-12-18T11:00:00-03:00"] : [INICIO, "2026-12-18T12:00:00-03:00"],
+    ),
+  });
+  const opciones = (hoja: HTMLElement) =>
+    within(hoja)
+      .getAllByRole("button")
+      .map((b) => b.textContent)
+      .filter((t) => /\d/.test(t ?? ""));
+  const profesionalesPedidos = (b: ReturnType<typeof instalarBackend>) => cuerpos(b, RESERVAS).map((c) => (c as { profesional_id: string }).profesional_id);
+
+  it("con un profesional elegido solo se ofrecen sus horarios, sin nombre, y se reserva con esa persona", async () => {
+    const b = backend({ [SESION]: [CON_SESION], [HUECOS]: POR_PROFESIONAL, [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut()] });
+    abrirPagina();
+    await elegirEnLaFrase(/^Profesional:/, "Mateo Ruiz");
+    await screen.findByRole("button", { name: "Hora: 10:00" });
+    await reservarLaFrase();
+    await confirmarTurno();
+    const hoja = await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." });
+    await within(hoja).findByRole("button", { name: "12:00" });
+    expect(opciones(hoja)).toEqual(["12:00"]);
+    expect(b.llamadas.filter((l) => l.clave === HUECOS).every((l) => !l.url.includes(IDS.sofia))).toBe(true);
+    await userEvent.click(within(hoja).getByRole("button", { name: "12:00" }));
+    await reservaHecha();
+    expect(profesionalesPedidos(b)).toEqual([IDS.mateo, IDS.mateo]);
+  });
+
+  it("si el elegido no tiene otro horario libre no se ofrece el de otra persona", async () => {
+    let ocupado = false;
+    const b = backend({
+      [SESION]: [CON_SESION],
+      [HUECOS]: (url) => (ocupado ? { cuerpo: huecosDePrueba(new URL(url).searchParams.get("profesional_id") === IDS.mateo ? [] : [INICIO]) } : POR_PROFESIONAL(url)),
+      [RESERVAS]: () => {
+        ocupado = true;
+        return Promise.resolve(errorDePrueba(409, "horario_ocupado"));
+      },
+    });
+    abrirPagina();
+    await elegirEnLaFrase(/^Profesional:/, "Mateo Ruiz");
+    await screen.findByRole("button", { name: "Hora: 10:00" });
+    await reservarLaFrase();
+    await confirmarTurno();
+    const hoja = await screen.findByRole("dialog");
+    expect(await within(hoja).findByText("No encontramos otro horario libre cercano.")).toBeInTheDocument();
+    expect(opciones(hoja)).toEqual([]);
+    expect(b.cuantas(RESERVAS)).toBe(1);
+  });
+
+  it("con 'cualquiera' cada horario dice con quién es y tocarlo reserva con esa persona, sin probar con otra", async () => {
+    const b = backend({
+      [SESION]: [CON_SESION],
+      [HUECOS]: POR_PROFESIONAL,
+      [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), errorDePrueba(409, "horario_ocupado"), reservaOut({ profesional: "Mateo Ruiz" })],
+    });
+    abrirPagina();
+    await screen.findByRole("button", { name: "Hora: 10:00" });
+    await reservarLaFrase();
+    await confirmarTurno();
+    const hoja = await screen.findByRole("dialog");
+    await within(hoja).findByRole("button", { name: "12:00 con Mateo Ruiz" });
+    expect(opciones(hoja)).toEqual(["11:00 con Lucía Fernández", "12:00 con Mateo Ruiz"]);
+    expect(b.cuantas(RESERVAS)).toBe(2);
+    await userEvent.click(within(hoja).getByRole("button", { name: "12:00 con Mateo Ruiz" }));
+    await reservaHecha();
+    expect(profesionalesPedidos(b)).toEqual([IDS.lucia, IDS.mateo, IDS.mateo]);
   });
 });
 
 describe("reservar con 'Cualquiera'", () => {
-  async function conCualquiera(rutas: Rutas) {
-    const b = backend({ [SESION]: [CON_SESION], ...rutas });
-    render(
-      <MemoryRouter initialEntries={[`/${SLUG}`]}>
-        <App />
-      </MemoryRouter>,
-    );
-    await userEvent.click(await screen.findByRole("radio", { name: /Corte de pelo/ }));
-    await userEvent.click(await screen.findByRole("radio", { name: /Cualquiera/ }));
-    await userEvent.click(await screen.findByRole("radio", { name: "10:00" }));
-    await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
-    return b;
-  }
-
-  const AMBOS: Rutas[typeof HUECOS] = () => ({ cuerpo: huecosDePrueba([INICIO]) });
-
   it("si el primer profesional se ocupó recién, prueba con el siguiente", async () => {
-    const b = await conCualquiera({
-      [HUECOS]: AMBOS,
-      [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut({ profesional: "Mateo Ruiz" })],
-    });
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    const b = await confirmarConCualquiera({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut({ profesional: "Mateo Ruiz" })] });
+    await reservaHecha();
     const usados = cuerpos(b, RESERVAS).map((c) => (c as { profesional_id: string }).profesional_id);
     expect(usados).toEqual([IDS.lucia, IDS.mateo]);
-    expect(screen.getByText("Mateo Ruiz")).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Tu turno" })).toHaveTextContent("con Mateo Ruiz");
   });
 
-  it("si todos se ocuparon, dice que hay que elegir otro horario", async () => {
-    const b = await conCualquiera({ [HUECOS]: AMBOS, [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ese horario se acaba de ocupar");
+  it("si todos se ocuparon, ofrece otros horarios", async () => {
+    const b = await confirmarConCualquiera({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
+    expect(await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." })).toBeInTheDocument();
     expect(b.cuantas(RESERVAS)).toBe(2);
   });
 
   it("otro error no prueba con el siguiente", async () => {
-    const b = await conCualquiera({ [HUECOS]: AMBOS, [RESERVAS]: [errorDePrueba(429, "demasiadas_reservas")] });
+    const b = await confirmarConCualquiera({ [RESERVAS]: [errorDePrueba(429, "demasiadas_reservas")] });
     expect(await screen.findByRole("alert")).toHaveTextContent("demasiadas reservas");
     expect(b.cuantas(RESERVAS)).toBe(1);
   });
 });
 
-describe("volver a elegir el horario", () => {
-  it("'Cambiar el horario' vuelve a la elección con el horario elegido y lo escrito se conserva al volver", async () => {
-    backend({ [SESION]: [SIN_SESION, SIN_SESION] });
+describe("volver a la frase", () => {
+  it("'Volver' conserva el horario elegido y lo escrito", async () => {
+    backend({ [SESION]: [SIN_SESION] });
     await llegarAlFormulario();
-    await userEvent.type(await screen.findByLabelText("Nombre y apellido"), "Ana Pérez");
-    await userEvent.click(screen.getAllByRole("button", { name: "Cambiar el horario" })[0]!);
-    expect(await screen.findByRole("radio", { name: "10:00" })).toBeChecked();
-    await userEvent.click(screen.getByRole("radio", { name: "11:00" }));
-    await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
-    expect(await screen.findByLabelText("Nombre y apellido")).toHaveValue("Ana Pérez");
-    expect(screen.getByRole("heading", { name: "Tus datos" })).toBeInTheDocument();
+    await userEvent.type(await screen.findByLabelText("Nombre"), "Ana Pérez");
+    await userEvent.click(screen.getByRole("button", { name: "Volver" }));
+    expect(await screen.findByRole("button", { name: "Hora: 10:00" })).toBeInTheDocument();
+    await elegirHora("11:00");
+    await reservarLaFrase();
+    expect(await screen.findByLabelText("Nombre")).toHaveValue("Ana Pérez");
+    expect(screen.getByRole("article", { name: "Tu turno" })).toHaveTextContent("11:00");
+  });
+
+  it("Atrás del navegador vuelve un paso por vez sin perder lo escrito", async () => {
+    backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
+    let volver = () => {};
+    function Atras() {
+      const navegar = useNavigate();
+      volver = () => void navegar(-1);
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={[`/${SLUG}`]}>
+        <App />
+        <Atras />
+      </MemoryRouter>,
+    );
+    await reservarLaFrase();
+    await escribirDatos();
+    await enviarDatos();
+    await screen.findByLabelText(CAMPO_CODIGO);
+    act(() => volver());
+    expect(await screen.findByRole("heading", { name: "¿A nombre de quién?" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Ana Pérez");
+    act(() => volver());
+    expect(await screen.findByRole("button", { name: "Dale, reservar" })).toBeInTheDocument();
+    await reservarLaFrase();
+    expect(await screen.findByLabelText("Email")).toHaveValue("Ana@Ejemplo.com");
   });
 });
 
@@ -738,6 +899,8 @@ describe("verificación anti-bots (Turnstile)", () => {
   interface OpcionesFalsas {
     callback: (token: string) => void;
     "refresh-expired"?: string;
+    theme?: string;
+    size?: string;
     action: string;
     "expired-callback": () => void;
     "error-callback": () => void;
@@ -766,29 +929,36 @@ describe("verificación anti-bots (Turnstile)", () => {
     act(() => opciones!.callback(token));
   };
 
+  const boton = () => screen.getByRole("button", { name: "Mandame el código" });
+  const FALLA = "No pudimos verificar que sos una persona. Probá de nuevo.";
+
   it("sin site key no hay widget ni token", async () => {
     const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
     await llegarAlFormulario();
     await escribirDatos();
     expect(screen.queryByTestId("turnstile")).not.toBeInTheDocument();
     await enviarDatos();
-    await screen.findByLabelText("Código");
+    await screen.findByLabelText(CAMPO_CODIGO);
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: null }]);
-    expect(b.cuantas(CODIGOS)).toBe(1);
   });
 
-  it("con site key muestra el widget, no deja enviar hasta resolverlo y manda el token", async () => {
+  it("va entre la casilla y el botón, flexible y claro; tocar sin verificar lo pide; verificado, manda el token", async () => {
     activar();
     const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
     await llegarAlFormulario();
     await escribirDatos();
-    expect(await screen.findByTestId("turnstile")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
-    await resolver("token-1");
-    expect(opciones!.action).toBe("pedir_codigo");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
+    const widget = await screen.findByTestId("turnstile");
+    const casilla = screen.getByRole("checkbox", { name: /política de privacidad/ });
+    expect(casilla.compareDocumentPosition(widget) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(widget.compareDocumentPosition(boton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(boton()).toBeEnabled();
     await enviarDatos();
-    await screen.findByLabelText("Código");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Falta la verificación. Completá el recuadro.");
+    expect(b.cuantas(CODIGOS)).toBe(0);
+    await resolver("token-1");
+    expect(opciones).toMatchObject({ action: "pedir_codigo", theme: "light", size: "flexible" });
+    await enviarDatos();
+    await screen.findByLabelText(CAMPO_CODIGO);
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: "token-1" }]);
   });
 
@@ -798,118 +968,82 @@ describe("verificación anti-bots (Turnstile)", () => {
     await llegarAlFormulario();
     await escribirDatos();
     await resolver("token-1");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
     await enviarDatos();
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos verificar que sos una persona");
+    expect(await screen.findByRole("alert")).toHaveTextContent(FALLA);
     expect(reset).toHaveBeenCalledWith("widget-1");
-    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("Ana Pérez");
-    act(() => opciones!.callback("token-2"));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Ana Pérez");
+    await enviarDatos();
+    expect(await screen.findByText("Falta la verificación. Completá el recuadro.")).toBeInTheDocument();
   });
 
-  it("una validación local fallida no gasta el token: se corrige el email y se reintenta con el mismo", async () => {
+  it("una validación local fallida no gasta el token", async () => {
     activar();
     const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
     await llegarAlFormulario();
     await escribirDatos("ana@");
     await resolver("token-1");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
     await enviarDatos();
-    expect(await screen.findByText(/El email no es válido/)).toBeInTheDocument();
-    expect(b.cuantas(CODIGOS)).toBe(0);
+    expect(await screen.findByText("Revisá el email.")).toBeInTheDocument();
     expect(reset).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled();
     await userEvent.clear(screen.getByLabelText("Email"));
     await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
     await enviarDatos();
-    await screen.findByLabelText("Código");
+    await screen.findByLabelText(CAMPO_CODIGO);
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: "token-1" }]);
-    expect(reset).not.toHaveBeenCalled();
   });
 
-  it("si el desafío vence se renueva solo y, mientras tanto, se bloquea el envío", async () => {
+  it.each(["expired-callback", "error-callback"] as const)("%s: avisa, reinicia el widget y un token nuevo limpia el aviso", async (evento) => {
+    activar();
+    backend({ [SESION]: [SIN_SESION] });
+    await llegarAlFormulario();
+    await resolver("token-1");
+    act(() => opciones![evento]());
+    expect(await screen.findByRole("alert")).toHaveTextContent(FALLA);
+    expect(reset).toHaveBeenCalledWith("widget-1");
+    act(() => opciones!.callback("token-2"));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("reenviar muestra una verificación nueva, sobre el enlace, y manda su token", async () => {
     activar();
     const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
     await llegarAlFormulario();
     await escribirDatos();
     await resolver("token-1");
-    expect(opciones!["refresh-expired"]).toBe("auto");
-    act(() => opciones!["expired-callback"]());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled());
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    act(() => opciones!.callback("token-2"));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
     await enviarDatos();
-    await screen.findByLabelText("Código");
-    expect(cuerpos(b, CODIGOS)).toEqual([{ email: "ana@ejemplo.com", turnstile_token: "token-2" }]);
-  });
-
-  it("si el widget falla se reinicia una vez solo; si vuelve a fallar, lo avisa sin colgar la pantalla", async () => {
-    activar();
-    backend({ [SESION]: [SIN_SESION] });
-    await llegarAlFormulario();
-    await escribirDatos();
-    await resolver("token-1");
-    act(() => opciones!["error-callback"]());
-    expect(reset).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(/No se pudo completar la verificación anti-bots/)).not.toBeInTheDocument();
-    act(() => opciones!["error-callback"]());
-    expect(await screen.findByText(/No se pudo completar la verificación anti-bots/)).toBeInTheDocument();
-    expect(reset).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("Ana Pérez");
-    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
-  });
-
-  it("un token nuevo después de un error limpia el aviso y rearma el reintento automático", async () => {
-    activar();
-    backend({ [SESION]: [SIN_SESION] });
-    await llegarAlFormulario();
-    await escribirDatos();
-    await resolver("token-1");
-    act(() => opciones!["error-callback"]());
-    act(() => opciones!["error-callback"]());
-    await screen.findByText(/No se pudo completar la verificación anti-bots/);
-    act(() => opciones!.callback("token-2"));
-    await waitFor(() => expect(screen.queryByText(/No se pudo completar la verificación anti-bots/)).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled();
-    act(() => opciones!["error-callback"]());
-    expect(reset).toHaveBeenCalledTimes(2);
-  });
-
-  it("al pasar al código el widget se quita; al pedir otro código vuelve uno nuevo", async () => {
-    activar();
-    backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO, CODIGO_ENVIADO] });
-    await llegarAlFormulario();
-    await escribirDatos();
-    await resolver("token-1");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
-    await enviarDatos();
-    await screen.findByLabelText("Código");
-    expect(remove).toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Pedir un código nuevo" }));
+    await screen.findByLabelText(CAMPO_CODIGO);
+    expect(screen.queryByTestId("turnstile")).not.toBeInTheDocument();
+    vi.setSystemTime(new Date(AHORA.getTime() + 31_000));
+    opciones = null;
+    await userEvent.click(await screen.findByRole("button", { name: "Reenviar código" }));
     expect(await screen.findByTestId("turnstile")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
+    expect(b.cuantas(CODIGOS)).toBe(1);
+    await resolver("token-2");
+    expect(await screen.findByText("Listo, va otro.")).toBeInTheDocument();
+    expect(screen.queryByTestId("turnstile")).not.toBeInTheDocument();
+    expect(cuerpos(b, CODIGOS)[1]).toEqual({ email: "ana@ejemplo.com", turnstile_token: "token-2" });
   });
 
   it("con sesión no se pide la verificación", async () => {
     activar();
     backend({ [SESION]: [CON_SESION] });
     await llegarAlFormulario();
-    await screen.findByRole("button", { name: "Confirmar la reserva" });
+    await screen.findByRole("button", { name: "Confirmar turno" });
     expect(screen.queryByTestId("turnstile")).not.toBeInTheDocument();
   });
 });
 
 describe("accesibilidad del recorrido", () => {
-  it("cada paso lleva el foco a su título y los avisos son anunciados", async () => {
+  it("cada paso lleva el foco a su título", async () => {
     backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO] });
     await llegarAlFormulario();
-    expect(await screen.findByRole("heading", { name: "Tus datos" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "¿A nombre de quién?" })).toHaveFocus());
     await escribirDatos();
     await enviarDatos();
-    expect(await screen.findByRole("heading", { name: "Ingresá el código" })).toHaveFocus();
-    expect(within(screen.getByRole("region", { name: "Ingresá el código" })).getByRole("button", { name: "Pedir un código nuevo" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Revisá tu email" })).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Cambiar email" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Volver" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Reservá tu turno" })).toHaveFocus());
   });
 });
 
@@ -930,13 +1064,13 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
   const pedidos = (b: ReturnType<typeof instalarBackend>) => b.llamadas.filter((l) => l.clave === RESERVAS);
   const claves = (b: ReturnType<typeof instalarBackend>) => pedidos(b).map((l) => l.headers.get("Idempotency-Key"));
   const reintentar = () => userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-  const confirmar = async () => userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+  const confirmar = confirmarTurno;
 
   it("cada reserva manda una clave UUID en Idempotency-Key", async () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [reservaOut()] });
     await llegarAlFormulario();
     await confirmar();
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await reservaHecha();
     expect(claves(b)).toHaveLength(1);
     expect(claves(b)[0]).toMatch(UUID);
   });
@@ -950,7 +1084,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     await waitFor(() => expect(b.cuantas(RESERVAS)).toBe(2));
     expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
     await reintentar();
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await reservaHecha();
     const [a, segunda, tercera] = claves(b);
     expect(a).toMatch(UUID);
     expect(segunda).toBe(a);
@@ -977,12 +1111,12 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
       expect(alerta).not.toHaveTextContent(/tardó demasiado|no se pudo reservar/i);
     });
 
-    it("ofrece Reintentar, Ver mis turnos y Cambiar el horario", async () => {
+    it("ofrece Reintentar, Ver mis turnos y Volver", async () => {
       await hastaElTiempoAgotado({ [RESERVAS]: SIN_RESPUESTA });
       await screen.findByRole("alert");
       expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
       expect(screen.getByRole("link", { name: "Ver mis turnos" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Cambiar el horario" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Volver" })).toBeInTheDocument();
     });
 
     it("Reintentar vuelve a mandar la misma clave y el mismo cuerpo, y muestra el turno si ya se había creado", async () => {
@@ -993,7 +1127,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
       await screen.findByRole("alert");
       expect(screen.getByRole("link", { name: "Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
       await reintentar();
-      expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+      await reservaHecha();
       expect(new Set(claves(b)).size).toBe(1);
       expect(cuerpos(b, RESERVAS)[1]).toEqual(cuerpos(b, RESERVAS)[0]);
     });
@@ -1005,7 +1139,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     await confirmar();
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar tu reserva");
     await reintentar();
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await reservaHecha();
     expect(new Set(claves(b)).size).toBe(1);
     expect(b.cuantas(RESERVAS)).toBe(2);
   });
@@ -1019,9 +1153,9 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     await confirmar();
     await screen.findByRole("alert");
     await reintentar();
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
-    expect(screen.getByText("Lucía Fernández")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Tu turno está confirmado.");
+    await reservaHecha();
+    expect(screen.getByRole("article", { name: "Tu turno" })).toHaveTextContent("Lucía Fernández");
+    expect(screen.getByText("Tu turno está confirmado.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(new Set(claves(b)).size).toBe(1);
   });
@@ -1038,7 +1172,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     await screen.findByRole("alert");
     await userEvent.dblClick(screen.getByRole("button", { name: "Reintentar" }));
     await reserva.soltar(reservaOut());
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await reservaHecha();
     expect(b.cuantas(RESERVAS)).toBe(2);
     expect(new Set(claves(b)).size).toBe(1);
   });
@@ -1047,23 +1181,28 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     const reserva = retenida();
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: reserva.manejar });
     await llegarAlFormulario();
-    await userEvent.dblClick(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+    await userEvent.dblClick(await screen.findByRole("button", { name: "Confirmar turno" }));
     await reserva.soltar(reservaOut());
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await reservaHecha();
     expect(claves(b)).toHaveLength(1);
     expect(claves(b)[0]).toMatch(UUID);
   });
+
+  const volverAlaFrase = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Volver" }));
+    await screen.findByRole("button", { name: "Dale, reservar" });
+  };
 
   it("al elegir otro horario después de un corte, la clave es otra", async () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, reservaOut()]) });
     await llegarAlFormulario();
     await confirmar();
     await screen.findByRole("alert");
-    await userEvent.click(screen.getAllByRole("button", { name: "Cambiar el horario" })[0]!);
-    await userEvent.click(await screen.findByRole("radio", { name: "11:00" }));
-    await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
+    await volverAlaFrase();
+    await elegirHora("11:00");
+    await reservarLaFrase();
     await confirmar();
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await reservaHecha();
     const [primera, segunda] = claves(b);
     expect(primera).toMatch(UUID);
     expect(segunda).toMatch(UUID);
@@ -1071,15 +1210,15 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     expect((cuerpos(b, RESERVAS)[1] as { inicio: string }).inicio).toBe("2026-12-18T11:00:00-03:00");
   });
 
-  it("al volver a elegir el mismo horario después de un corte, la clave se conserva", async () => {
+  it("al volver a confirmar el mismo horario después de un corte, la clave se conserva", async () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, reservaOut()]) });
     await llegarAlFormulario();
     await confirmar();
     await screen.findByRole("alert");
-    await userEvent.click(screen.getAllByRole("button", { name: "Cambiar el horario" })[0]!);
-    await userEvent.click(await screen.findByRole("button", { name: "Reservar este horario" }));
+    await volverAlaFrase();
+    await reservarLaFrase();
     await confirmar();
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await reservaHecha();
     const [primera, segunda] = claves(b);
     expect(segunda).toBe(primera);
   });
@@ -1088,11 +1227,9 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [reservaOut()] });
     await llegarAlFormulario();
     await confirmar();
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await reservaHecha();
     await userEvent.click(screen.getByRole("button", { name: "Hacer otra reserva" }));
-    await userEvent.click(await screen.findByRole("radio", { name: /Color/ }));
-    await userEvent.click(await screen.findByRole("radio", { name: "10:00" }));
-    await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
+    await reservarLaFrase();
     await confirmar();
     await waitFor(() => expect(b.cuantas(RESERVAS)).toBe(2));
     const [primera, segunda] = claves(b);
@@ -1109,7 +1246,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     await confirmar();
     expect(await screen.findByRole("alert")).toHaveTextContent(new RegExp(aviso, "i"));
     await reintentar();
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await reservaHecha();
     expect(new Set(claves(b)).size).toBe(1);
     expect(b.cuantas(RESERVAS)).toBe(2);
   });
@@ -1121,7 +1258,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Ese turno ya no está vigente");
     expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reservar de nuevo" }));
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await reservaHecha();
     const [primera, segunda] = claves(b);
     expect(segunda).toMatch(UUID);
     expect(segunda).not.toBe(primera);
@@ -1137,7 +1274,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     await confirmar();
     expect(await screen.findByRole("alert")).toHaveTextContent("de nuevo");
     await userEvent.click(screen.getByRole("button", { name: "Reservar de nuevo" }));
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await reservaHecha();
     const [primera, segunda] = claves(b);
     expect(segunda).not.toBe(primera);
   });
@@ -1148,8 +1285,8 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     await confirmar();
     await screen.findByRole("alert");
     await escribirDatos();
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar la reserva" }));
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar turno" }));
+    await reservaHecha();
     const [primera, segunda] = claves(b);
     expect(segunda).not.toBe(primera);
   });
@@ -1162,44 +1299,27 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     await reintentar();
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await reservaHecha();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     expect(document.location.search + document.location.hash).toBe("");
   });
 
   describe("con 'Cualquiera'", () => {
-    const AMBOS: Rutas[typeof HUECOS] = () => ({ cuerpo: huecosDePrueba([INICIO]) });
-
-    async function conCualquiera(rutas: Rutas) {
-      const b = backend({ [SESION]: [CON_SESION], [HUECOS]: AMBOS, ...rutas });
-      render(
-        <MemoryRouter initialEntries={[`/${SLUG}`]}>
-          <App />
-        </MemoryRouter>,
-      );
-      await userEvent.click(await screen.findByRole("radio", { name: /Corte de pelo/ }));
-      await userEvent.click(await screen.findByRole("radio", { name: /Cualquiera/ }));
-      await userEvent.click(await screen.findByRole("radio", { name: "10:00" }));
-      await userEvent.click(screen.getByRole("button", { name: "Reservar este horario" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
-      return b;
-    }
-
     const profesionales = (b: ReturnType<typeof instalarBackend>) => cuerpos(b, RESERVAS).map((c) => (c as { profesional_id: string }).profesional_id);
 
     it("el reintento tras un corte manda el mismo profesional y la misma clave, sin saltar al siguiente", async () => {
-      const b = await conCualquiera({ [RESERVAS]: secuencia([RED, reservaOut()]) });
+      const b = await confirmarConCualquiera({ [RESERVAS]: secuencia([RED, reservaOut()]) });
       await screen.findByRole("alert");
       await reintentar();
-      await screen.findByRole("heading", { name: "Reserva confirmada" });
+      await reservaHecha();
       expect(profesionales(b)).toEqual([IDS.lucia, IDS.lucia]);
       expect(new Set(claves(b)).size).toBe(1);
     });
 
     it("si el primero se ocupó, el siguiente profesional va con una clave nueva", async () => {
-      const b = await conCualquiera({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut({ profesional: "Mateo Ruiz" })] });
-      await screen.findByRole("heading", { name: "Reserva confirmada" });
+      const b = await confirmarConCualquiera({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut({ profesional: "Mateo Ruiz" })] });
+      await reservaHecha();
       expect(profesionales(b)).toEqual([IDS.lucia, IDS.mateo]);
       const [primera, segunda] = claves(b);
       expect(segunda).toMatch(UUID);
@@ -1207,10 +1327,10 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     });
 
     it("si se cortó al probar con el segundo, el reintento sigue con el segundo y su misma clave", async () => {
-      const b = await conCualquiera({ [RESERVAS]: secuencia([errorDePrueba(409, "horario_ocupado"), RED, reservaOut({ profesional: "Mateo Ruiz" })]) });
+      const b = await confirmarConCualquiera({ [RESERVAS]: secuencia([errorDePrueba(409, "horario_ocupado"), RED, reservaOut({ profesional: "Mateo Ruiz" })]) });
       await screen.findByRole("alert");
       await reintentar();
-      await screen.findByRole("heading", { name: "Reserva confirmada" });
+      await reservaHecha();
       expect(profesionales(b)).toEqual([IDS.lucia, IDS.mateo, IDS.mateo]);
       const [primera, segunda, tercera] = claves(b);
       expect(segunda).not.toBe(primera);
@@ -1226,13 +1346,12 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
   const noSoyYo = () => userEvent.click(screen.getByRole("button", { name: "No soy yo" }));
   const claveDe = (b: ReturnType<typeof instalarBackend>) => b.llamadas.filter((l) => l.clave === RESERVAS).map((l) => l.headers.get("Idempotency-Key"));
 
-  it("muestra el email enmascarado tal cual viene y reserva a ese nombre", async () => {
+  it("sin datos de la ficha muestra el email enmascarado tal cual viene", async () => {
     const b = backend({ [SESION]: [CON_EMAIL], [RESERVAS]: [reservaOut()] });
     await llegarAlFormulario();
     expect(await screen.findByText("f***@gmail.com")).toBeInTheDocument();
-    expect(screen.getByText(/Vas a reservar como/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar la reserva" }));
-    expect(await screen.findByRole("heading", { name: "Reserva confirmada" })).toBeInTheDocument();
+    await confirmarTurno();
+    await reservaHecha();
     expect(cuerpos(b, RESERVAS)).toHaveLength(1);
     expect(b.cuantas(CERRAR)).toBe(0);
   });
@@ -1243,7 +1362,6 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
     const boton = await screen.findByRole("button", { name: "No soy yo" });
     expect(boton).toBeEnabled();
     expect(boton.tagName).toBe("BUTTON");
-    expect(screen.getByText("f***@gmail.com").closest("p")).toHaveTextContent("Vas a reservar como f***@gmail.com");
     await userEvent.tab();
     await userEvent.tab();
     await userEvent.tab();
@@ -1256,9 +1374,8 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
   it("sin email enmascarado dice que ya ingresó en este dispositivo y ofrece \"No soy yo\"", async () => {
     backend({ [SESION]: [SIN_EMAIL] });
     await llegarAlFormulario();
-    expect(await screen.findByText("Ya ingresaste en este dispositivo")).toBeInTheDocument();
+    expect(await screen.findByText("Ya ingresaste en este dispositivo.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "No soy yo" })).toBeInTheDocument();
-    expect(screen.queryByText(/Vas a reservar como/)).not.toBeInTheDocument();
   });
 
   it("\"No soy yo\" cierra la sesión y vuelve al ingreso con los datos vacíos", async () => {
@@ -1266,10 +1383,10 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
     await llegarAlFormulario();
     await screen.findByText("f***@gmail.com");
     await noSoyYo();
-    expect(await screen.findByRole("button", { name: "Enviarme el código" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Mandame el código" })).toBeInTheDocument();
     expect(b.cuantas(CERRAR)).toBe(1);
     expect(screen.queryByText("f***@gmail.com")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Nombre y apellido")).toHaveValue("");
+    expect(screen.getByLabelText("Nombre")).toHaveValue("");
     expect(b.cuantas(RESERVAS)).toBe(0);
   });
 
@@ -1283,22 +1400,21 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
       [INICIAR]: [SESION_INICIADA],
     });
     await llegarAlFormulario();
-    await userEvent.click(await screen.findByRole("button", { name: "Confirmar la reserva" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Confirmar turno" }));
     await screen.findByRole("alert");
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     await screen.findByRole("alert");
     const [primera, segunda] = claveDe(b);
     expect(segunda).toBe(primera);
-    await userEvent.click(screen.getByRole("button", { name: "Cambiar el horario" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Reservar este horario" }));
+    await userEvent.click(screen.getByRole("button", { name: "Volver" }));
+    await reservarLaFrase();
     await userEvent.click(await screen.findByRole("button", { name: "No soy yo" }));
-    await screen.findByRole("button", { name: "Enviarme el código" });
+    await screen.findByRole("button", { name: "Mandame el código" });
     expect(b.cuantas(CERRAR)).toBe(1);
     await escribirDatos();
     await enviarDatos();
     await escribirCodigo("123456");
-    await confirmarCodigo();
-    await screen.findByRole("heading", { name: "Reserva confirmada" });
+    await reservaHecha();
     const claves = claveDe(b);
     expect(claves).toHaveLength(3);
     expect(claves[2]).not.toBe(primera);
@@ -1315,10 +1431,10 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
     await noSoyYo();
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cerrar la sesión");
     expect(screen.getByRole("button", { name: "No soy yo" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Confirmar la reserva" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Confirmar turno" })).toBeEnabled();
     expect(screen.getByText("f***@gmail.com")).toBeInTheDocument();
     await noSoyYo();
-    expect(await screen.findByRole("button", { name: "Enviarme el código" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Mandame el código" })).toBeInTheDocument();
     expect(b.cuantas(CERRAR)).toBe(2);
   });
 
@@ -1328,7 +1444,7 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
     await screen.findByText("f***@gmail.com");
     const boton = screen.getByRole("button", { name: "No soy yo" });
     await userEvent.dblClick(boton);
-    await screen.findByRole("button", { name: "Enviarme el código" });
+    await screen.findByRole("button", { name: "Mandame el código" });
     expect(b.cuantas(CERRAR)).toBe(1);
   });
 
@@ -1337,6 +1453,6 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
     await llegarAlFormulario();
     await screen.findByText("f***@gmail.com");
     await noSoyYo();
-    expect(await screen.findByRole("button", { name: "Enviarme el código" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Mandame el código" })).toBeInTheDocument();
   });
 });

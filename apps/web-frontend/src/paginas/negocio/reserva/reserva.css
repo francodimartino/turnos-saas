@@ -1,33 +1,333 @@
-/* Reserva del horario elegido: título, resumen y resultado. Usa las variables de color del negocio. */
+/* La reserva en el color del negocio (complemento 1, puntos 2 y 3; complemento 2, puntos 12 y 13). */
 
-.flujo-reserva h2 {
-  margin-top: 0;
+.pagina-reserva {
+  --ui-foco: var(--negocio-texto);
+  --talon-muesca: var(--negocio-fondo);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--negocio-fondo);
+  color: var(--negocio-texto);
+}
+
+.pagina-reserva main {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 30rem;
+  padding: var(--ui-e4) 14px 0;
+}
+
+.pagina-reserva .pie-cliente {
+  max-width: 30rem;
+}
+
+.pagina-reserva a {
+  color: inherit;
+}
+
+/* Dentro de lo blanco y lo crema, la tinta de siempre. */
+.pagina-reserva :is(.reserva-tarjeta, .denunciar-panel, .aviso-resultado, input) {
+  --ui-foco: var(--tinta);
+  color: var(--tinta);
+}
+
+.pagina-reserva .saltar:focus {
+  color: var(--tinta);
+}
+
+.reserva-paso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e4);
+  min-width: 0;
+}
+
+.pagina-reserva.con-contorno .ui-talon {
+  filter: drop-shadow(1.5px 0 0 var(--tinta)) drop-shadow(-1.5px 0 0 var(--tinta)) drop-shadow(0 1.5px 0 var(--tinta)) drop-shadow(0 -1.5px 0 var(--tinta));
+}
+
+.frase {
+  margin: 0;
+  font-family: var(--f-titulo);
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.palabra {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 4px solid var(--negocio-subrayado);
+  border-radius: 12px;
+  background: var(--blanco);
+  color: var(--negocio-acento);
+  font: inherit;
+  font-size: 30px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* Lo blanco no se distingue de un fondo casi blanco: la palabra lleva además un borde fino. */
+.con-contorno .palabra {
+  box-shadow: 0 0 0 1px var(--tinta);
+}
+
+.reserva-titulo {
+  margin: 0;
+  font-size: 1.875rem;
+  line-height: 1.15;
+}
+
+.pagina-negocio .reserva-titulo {
+  margin: 0;
+  font-size: 1.875rem;
 }
 
 .flujo-reserva:focus-within h2:focus {
   outline: none;
 }
 
-.flujo-reserva .acciones {
+.reserva-texto {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.reserva-centrado {
+  text-align: center;
+}
+
+.reserva-tarjeta {
+  padding: var(--ui-e4) var(--ui-e5);
+  border-radius: var(--r-talon);
+  background: var(--blanco);
+  overflow-wrap: anywhere;
+}
+
+.reserva-tarjeta p {
   margin: 0;
 }
 
-.flujo-reserva .resumen-datos {
-  margin-bottom: 1rem;
+/* El botón principal de la pantalla. */
+.pagina-reserva .reserva-principal {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--ui-alto-cliente);
+  padding: var(--ui-e2) var(--ui-e5);
+  border: 2px solid var(--negocio-boton);
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--negocio-boton);
+  color: var(--negocio-boton-texto);
+  font: inherit;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
 }
 
-.resultado {
-  margin: 0 0 1rem;
-  padding: 0.75rem 1rem;
-  border-left: 0.5rem solid var(--secundario, var(--ui-acento));
-  background: var(--ui-fondo);
+.pagina-reserva .reserva-principal:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.reserva-enlace {
+  justify-self: center;
+  min-height: var(--ui-alto);
+  min-width: var(--ui-alto);
+  padding: var(--ui-e1) var(--ui-e2);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.reserva-enlace:disabled {
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+}
+
+.reserva-enlaces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-e1);
+}
+
+.reserva-espera {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Formulario sobre el color del negocio. */
+.pagina-reserva .campo label {
+  font-size: 0.875rem;
+}
+
+.pagina-reserva .campo-ayuda {
+  color: inherit;
+  font-size: 0.875rem;
+}
+
+.pagina-reserva .campo input[aria-invalid="true"] {
+  border: 3px solid var(--tinta);
+}
+
+.pagina-reserva .campo-error,
+.pagina-reserva .mensaje-error {
+  padding: var(--ui-e2) var(--ui-e3);
+  border: 0;
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--tinta);
+}
+
+.pagina-reserva .campo-casilla .casilla {
+  font-size: 1rem;
+}
+
+.pagina-reserva .casilla input {
+  accent-color: var(--negocio-acento);
+}
+
+.verificacion {
+  display: grid;
+  justify-items: center;
+  gap: var(--ui-e2);
+}
+
+/* El lugar del recuadro queda reservado desde el principio: el botón no salta. */
+.verificacion .turnstile {
+  width: 100%;
+  min-height: 65px;
+  text-align: center;
+}
+
+.verificacion .turnstile p {
+  margin: 0;
+  padding: var(--ui-e2) var(--ui-e3);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--tinta);
+}
+
+/* Seis casilleros dibujados debajo de un solo campo transparente. */
+.casilleros {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.casillero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  border: 1.5px solid var(--tinta-suave);
+  border-radius: var(--ui-radio);
+  background: var(--blanco);
+  color: var(--tinta);
+  font-family: var(--f-titulo);
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+
+.casilleros[data-seleccionado] .casillero {
+  border: 3px solid var(--tinta);
+  background: var(--durazno);
+}
+
+.casilleros:focus-within .casillero[data-activo] {
+  outline: 3px solid var(--ui-foco);
+}
+
+.casilleros input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 1rem;
+  opacity: 0;
+}
+
+/* Hojas de la frase. */
+.hoja-lista {
+  display: grid;
+  gap: var(--ui-e2);
+}
+
+.hoja-opcion {
+  display: grid;
+  justify-items: start;
+  min-height: 64px;
+  padding: var(--ui-e2) var(--ui-e4);
+  border: 1.5px solid var(--linea);
+  border-radius: var(--ui-radio-grande);
+  background: var(--blanco);
+  color: var(--tinta);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hoja-opcion-titulo {
   font-weight: 700;
 }
 
-.flujo-reserva > .mensaje-error {
-  margin-bottom: 1rem;
+.hoja-opcion-detalle {
+  font-size: 0.875rem;
 }
 
-.quien-reserva {
-  margin: 0 0 1rem;
+.hoja-horas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+}
+
+.hoja-hora {
+  min-height: var(--ui-alto);
+  min-width: 4.5rem;
+  padding: var(--ui-e2) var(--ui-e4);
+  border: 1.5px solid var(--linea);
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--blanco);
+  color: var(--tinta);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hoja-opcion[aria-pressed="true"],
+.hoja-hora[aria-pressed="true"] {
+  border-color: var(--tinta);
+  background: var(--tinta);
+  color: var(--blanco);
+}
+
+.hoja-opcion:disabled {
+  border-style: dashed;
+  color: var(--tinta-suave);
+  cursor: not-allowed;
+}
+
+.hoja-todos {
+  width: 100%;
+  margin-top: var(--ui-e4);
+  border: 2px solid var(--tinta);
 }

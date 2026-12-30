@@ -71,21 +71,29 @@ export function useAccesoPorCodigo({ slug, onSesion, canjear = iniciarSesion }: 
     [ejecutar, slug],
   );
 
-  /** Canjea el código; si abre la sesión sigue con `onSesion`. Un rechazo deja su mensaje en `mensaje`. */
+  /**
+   * Canjea el código; si abre la sesión sigue con `onSesion`. Un rechazo deja su mensaje en `mensaje` y se devuelve, para
+   * quien deba distinguir el caso; sin rechazo devuelve `null`.
+   */
   const confirmar = useCallback(
-    (codigo: string) => {
-      if (fase.tipo !== "codigo") return Promise.resolve();
+    async (codigo: string): Promise<unknown> => {
+      if (fase.tipo !== "codigo") return null;
       const { email } = fase;
-      return ejecutar(async (senal) => {
+      let rechazo: unknown = null;
+      await ejecutar(async (senal) => {
         setMensaje(null);
         try {
           await alCanjear.current(slug, email, codigo, senal);
         } catch (e) {
-          if (!senal.aborted) setMensaje(falloAlIngresarCodigo(e).mensaje);
+          if (!senal.aborted) {
+            rechazo = e;
+            setMensaje(falloAlIngresarCodigo(e).mensaje);
+          }
           return;
         }
         if (!senal.aborted) await alSesion.current(senal);
       });
+      return rechazo;
     },
     [ejecutar, fase, slug],
   );

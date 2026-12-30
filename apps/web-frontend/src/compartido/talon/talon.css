@@ -1,0 +1,149 @@
+/* El talón y el sello (guía y complemento 1, puntos 2 y 3). */
+
+.ui-talon-marco {
+  position: relative;
+  min-width: 0;
+}
+
+.ui-ranura {
+  position: relative;
+  z-index: 1;
+  height: 10px;
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--negocio-ranura, var(--tinta));
+}
+
+.ui-ranura + .ui-talon {
+  margin-top: -5px;
+  animation: sale 0.5s ease-out;
+}
+
+.ui-talon {
+  --ui-foco: var(--tinta);
+  position: relative;
+  border-radius: var(--r-talon);
+  background: var(--papel);
+  color: var(--tinta);
+}
+
+.ui-talon-cuerpo {
+  padding: 20px 20px 14px;
+}
+
+.ui-talon p {
+  margin: 0;
+}
+
+.ui-talon-rotulo {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.ui-talon-hora {
+  font-family: var(--f-titulo);
+  font-size: 76px;
+  font-weight: 800;
+  letter-spacing: -3px;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-talon-fecha {
+  color: var(--negocio-acento, var(--ui-acento));
+  font-family: var(--f-voz);
+  font-style: italic;
+  font-size: 30px;
+  line-height: 1.2;
+}
+
+.ui-talon-chico .ui-talon-hora {
+  font-size: 48px;
+  letter-spacing: -1px;
+}
+
+.ui-talon-chico .ui-talon-fecha {
+  font-size: 22px;
+}
+
+.ui-talon-pie {
+  position: relative;
+  padding: 14px 20px 16px;
+  border-top: 2px dashed var(--tinta);
+  overflow-wrap: anywhere;
+}
+
+.ui-talon-pie::before,
+.ui-talon-pie::after {
+  content: "";
+  position: absolute;
+  top: -12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--talon-muesca, var(--ui-fondo));
+}
+
+.ui-talon-pie::before {
+  left: -11px;
+}
+
+.ui-talon-pie::after {
+  right: -11px;
+}
+
+/* Código de barras de adorno. */
+.ui-talon-barras {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin-top: 12px;
+  fill: var(--tinta);
+}
+
+.ui-talon-sellos {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+}
+
+.ui-sello {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border: 5px solid var(--negocio-acento, var(--violeta));
+  border-radius: 12px;
+  color: var(--negocio-acento, var(--violeta));
+  font-family: var(--f-titulo);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  transform: rotate(-10deg);
+  animation: sello 0.35s ease-out;
+}
+
+.ui-talon-chico .ui-sello {
+  border-width: 4px;
+  font-size: 22px;
+}
+
+.ui-sello-en-espera {
+  border-style: dashed;
+}
+
+.ui-sello-hecho {
+  border-width: 4px;
+  border-radius: 10px;
+  background: var(--blanco);
+  font-size: 22px;
+}
+
+@media (max-width: 359px) {
+  .ui-talon-hora {
+    font-size: 64px;
+  }
+
+  .ui-sello {
+    font-size: 22px;
+  }
+}
