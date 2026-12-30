@@ -870,7 +870,12 @@ def test_las_cuentas_en_varios_negocios_se_describen_como_las_migraciones_y_el_c
     cookie = next(x for x in mapa.splitlines() if x.startswith("| Sesión de invitación pendiente"))
     assert "__Host-dash_invitacion" in cookie and "no cifrados" in cookie
     amenazas = _leer("modelo-amenazas.md")
-    for dato in ("X-Negocio-Id", "account_totp_reset", "hasta que esa cuenta la acepte", "de cada negocio activo"):
+    for dato in (
+        "X-Negocio-Id",
+        "account_totp_reset",
+        "Toda invitación nace pendiente",
+        "de cada negocio activo",
+    ):
         assert dato in amenazas, dato
     assert "no revoca el permiso en Google mientras la persona tenga Calendar conectado en otro" in _leer("claves.md")
 
@@ -879,3 +884,99 @@ def test_architecture_y_el_mapa_coinciden_en_que_la_poda_de_mensajes_entrantes_n
     arquitectura = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
     assert "En la misma corrida borra las filas de `inbound_messages`" not in arquitectura
     assert "pero el job todavía no la llama: esa poda está pendiente" in arquitectura
+
+
+MARCA_BACKUP_EXTERNO = "el workflow del backup externo está deshabilitado"
+
+
+def test_el_backup_externo_se_da_por_previsto_donde_deploy_dice_que_esta_deshabilitado():
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "**Estado actual: el workflow está deshabilitado**" in deploy and "no hay ninguna copia externa" in deploy
+    for nombre in (
+        "mapa-datos.md",
+        "modelo-amenazas.md",
+        "inventario-activos.md",
+        "plazos-correccion.md",
+        "claves.md",
+        "runbook-incidentes.md",
+        "diagrama.md",
+    ):
+        assert "previst" in _leer(nombre).lower(), nombre
+    for nombre, comienzo in (
+        ("mapa-datos.md", "| Backup externo nocturno"),
+        ("inventario-activos.md", "| Cloudflare R2"),
+        ("plazos-correccion.md", "| Backup externo"),
+    ):
+        fila = next(x for x in _leer(nombre).splitlines() if x.startswith(comienzo))
+        assert MARCA_BACKUP_EXTERNO in fila and "previst" in fila, nombre
+    amenazas = _leer("modelo-amenazas.md")
+    seccion = amenazas[amenazas.index("## 7.") : amenazas.index("## 8.")]
+    assert (
+        "**Estado: previsto, hoy no existe ningún backup.**" in seccion and MARCA_BACKUP_EXTERNO.capitalize() in seccion
+    )
+    assert "Riesgo abierto: ante una base dañada o borrada no hay de dónde restaurar" in seccion
+    assert "**Hoy no existe ningún backup.**" in amenazas.split("## Riesgos aceptados")[1]
+    runbook = next(
+        x for x in _leer("runbook-incidentes.md").splitlines() if x.startswith("| 7 | **Restaurar un backup**")
+    )
+    assert "Hoy no hay ninguno que restaurar" in runbook and "Mientras tanto" in runbook and "apagar" in runbook
+    diagrama = _leer("diagrama.md")
+    assert "backup nocturno (previsto, workflow deshabilitado)" in diagrama and "(previsto, hoy no existe)" in diagrama
+
+
+def test_ninguna_linea_da_por_activo_el_backup_externo():
+    patron = re.compile(r"backup externo|backup nocturno|volcado|BACKUP_|\bR2\b", re.I)
+    marcas = (
+        "previst",
+        "deshabilitado",
+        "cuando exista",
+        "cuando se habilite",
+        "saldrá",
+        "llevará",
+        "incluirá",
+        "guardará",
+        "descifrará",
+        "hoy no",
+        "riesgo",
+        "control pendiente",
+        "se cargan",
+    )
+    for nombre, n, linea in _lineas_de_seguridad():
+        if patron.search(linea) and not linea.startswith("#"):
+            assert any(m in linea.lower() for m in marcas), f"{nombre}:{n}: {linea[:140]}"
+
+
+def test_la_data_api_de_supabase_es_una_entrada_o_un_control_a_verificar():
+    config = (RAIZ / "supabase" / "config.toml").read_text(encoding="utf-8")
+    assert 'schemas = ["public", "graphql_public"]' in config
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    assert "no tienen ningún privilegio** sobre `public`" in deploy and "/rest/v1/tenants?select=id" in deploy
+    inventario = (RAIZ / "supabase" / "inventario_privilegios.txt").read_text(encoding="utf-8").splitlines()
+    assert not [x for x in inventario if x.startswith(("anon |", "authenticated |")) and "atributos" not in x]
+    diagrama = _leer("diagrama.md")
+    entrada = next(x for x in diagrama.splitlines() if x.startswith("| Data API de Supabase"))
+    for dato in ("rest/v1", "graphql/v1", "ningún privilegio", "a verificar el día del deploy", "42501"):
+        assert dato in entrada, dato
+    bloque = re.findall(r"```mermaid\n(.*?)```", diagrama, re.S)[0]
+    assert re.search(r"atacante -\.->\|[^|]*Data API[^|]*\| pg", bloque)
+    limite = next(x for x in diagrama.splitlines() if x.startswith("| Internet a Supabase"))
+    assert "Data API" in limite and "a verificar en el deploy" in limite
+
+
+def test_la_rectificacion_la_hace_el_negocio_y_no_el_administrador_de_plataforma():
+    inventario = (RAIZ / "supabase" / "inventario_privilegios.txt").read_text(encoding="utf-8").splitlines()
+    assert not [x for x in inventario if x.startswith("platform_admin |") and "end_customers" in x]
+    assert "platform_admin_readonly | tabla | public.end_customers | SELECT" in inventario
+    assert '@router.patch("/{cliente_id}"' in (
+        RAIZ / "apps/dashboard-backend/dashboard_backend/rutas_clientes.py"
+    ).read_text(encoding="utf-8")
+    derechos = _leer("derechos-titulares.md")
+    paso = derechos[derechos.index("**Rectificación o actualización:**") :].split("- **Supresión:**")[0]
+    for dato in (
+        "el negocio, desde su panel",
+        "PATCH /clientes/{id}",
+        "platform_admin",
+        "5 días hábiles",
+        "asesor legal",
+    ):
+        assert dato in paso, dato

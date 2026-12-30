@@ -54,5 +54,5 @@ problemas a la vez.
 | `turnos-admin-backend` | Media | Solo lo usa Franco | Un día |
 | `turnos-job-purga` | Media | El borrado de datos vencidos se atrasa pero no se pierde; se retoma | Un día |
 | `turnos-job-vencimiento` | Media | Los turnos pendientes quedan sin vencer un rato | Horas |
-| Backup externo | Alta | Es la única copia fuera de Supabase | Una noche sin copia es aceptable; tres seguidas son incidente |
+| Backup externo (previsto: el workflow del backup externo está deshabilitado y hoy no existe) | Alta | Cuando exista, será la única copia fuera de Supabase. Hasta entonces, no tener ninguna es un riesgo abierto | Una vez habilitado: una noche sin copia es aceptable; tres seguidas son incidente |
 | Frontends (Vercel) | Media | Son estáticos y se vuelven a publicar | Horas |

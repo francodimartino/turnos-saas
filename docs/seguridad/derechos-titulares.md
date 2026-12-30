@@ -44,8 +44,7 @@ la persona puede reclamar ante la AAIP, por lo que **el plazo interno es la mita
 4. **Atender según el derecho:**
    - **Acceso:** exportar lo que figura de la persona (fichas, canales, turnos, aceptación de la política y los datos adicionales `extra_data`, que la web de "Mis datos" no muestra pero el bot sí) y enviarlo
      por el canal verificado. No se incluyen datos de otras personas ni notas internas del negocio sobre terceros.
-   - **Rectificación o actualización:** corregir el dato en la ficha. Si el dato lo cargó el negocio, se le avisa del
-     cambio.
+   - **Rectificación o actualización:** el dato lo corrige **el negocio, desde su panel** (Clientes, la ficha; `PATCH /clientes/{id}`), no el administrador de plataforma: `platform_admin` no tiene privilegios sobre `end_customers` y `platform_admin_readonly` solo lee. Franco le pide el cambio al negocio y le avisa de qué dato corregir; si el negocio no responde dentro de los 5 días hábiles, Franco consulta al asesor legal antes de tocar la base a mano, igual que con la supresión.
    - **Supresión:** anonimizar la ficha con `anonymize_end_customer`. Esa función **no la puede ejecutar el
      administrador de plataforma** (se le revocó el permiso) y exige un actor autorizado en el contexto del negocio.
      Cómo se hace: (a) lo más simple, pedirle a la persona que use "Mis datos" en la página del negocio (o "borrar mis
@@ -59,7 +58,7 @@ la persona puede reclamar ante la AAIP, por lo que **el plazo interno es la mita
        - Sentry: buscar por la persona y borrar si algún evento la incluyera.
        - Google Calendar: el panel (y el bot, después del COMMIT) limpian los eventos al anonimizar; la web encola una sincronización que el enviador aplica. Verificar en el calendario del negocio que el evento quedó neutro; el Cron Job de purga solo reintenta los fallos.
        - Telegram: los mensajes del chat los controla la persona; no se pueden borrar desde el servidor.
-     Los backups caducan por retención y no se editan: el externo a los 30 días; el de Supabase (7 días) está previsto y todavía no existe. Si se restaura uno, se reaplica la anonimización
+     Hoy no hay backups: el externo (30 días) y el de Supabase (7 días) son previstos y todavía no existen; cuando existan caducan por retención y no se editan. Si se restaura uno, se reaplica la anonimización
      (ver [`docs/restaurar-backup.md`](../restaurar-backup.md)).
 5. **Responder** a la persona dentro del plazo, diciendo qué se hizo y qué quedó pendiente y por qué. Si el pedido se
    rechaza, la respuesta indica el motivo y que puede reclamar ante la AAIP.

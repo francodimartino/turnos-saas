@@ -24,9 +24,9 @@ proveedor avisa de un acceso no esperado. La lista completa de claves y cómo se
 | Paso | Qué se hace | Quién |
 |---|---|---|
 | 1 | **Identificar** qué clave es, desde cuándo estuvo expuesta y quién pudo verla. Mirar el panel del proveedor: usos, accesos, IP | Franco |
-| 2 | **Revocar o rotar primero lo que da más poder**, en este orden: (a) cuenta de administración de un panel, (b) claves de la Auth Admin API (`SUPABASE_SERVICE_ROLE_KEY`), (c) contraseñas de los roles de la base, **incluida la del rol `backup_dump` (`BACKUP_DATABASE_URL`), que lee toda la base salvo `vault` y tiene `BYPASSRLS`**, (d) token de R2 y clave privada de age, (e) claves de Resend, (f) secretos de firma y de origen, (g) el resto | Franco |
+| 2 | **Revocar o rotar primero lo que da más poder**, en este orden: (a) cuenta de administración de un panel, (b) claves de la Auth Admin API (`SUPABASE_SERVICE_ROLE_KEY`), (c) contraseñas de los roles de la base, **incluida la del rol `backup_dump` (`BACKUP_DATABASE_URL`), que lee toda la base salvo `vault` y tiene `BYPASSRLS`**, (d) token de R2 y clave privada de age (previstos, si ya se completó el alta del backup), (e) claves de Resend, (f) secretos de firma y de origen, (g) el resto | Franco |
 | 3 | **Cerrar las sesiones.** Si hay duda de que se pudieron emitir sesiones: cambiar `SESION_ACTIVIDAD_CLAVE` del servicio (todas las sesiones de ese panel piden volver a entrar) y, para la web de reservas, `WEB_CLAVE_HMAC` (todas las sesiones y códigos dejan de valer). En Supabase Auth se pueden cerrar las sesiones de un usuario puntual | Franco |
-| 4 | **Revisar el uso indebido** durante la ventana de exposición: `audit_log`, eventos de seguridad (`login_ok` inesperados, `cambio_credenciales`, `cambio_permisos`, `acceso_admin_negocio`), usuarios y factores MFA recientes en Supabase Auth, envíos en Resend, objetos nuevos en R2 | Franco |
+| 4 | **Revisar el uso indebido** durante la ventana de exposición: `audit_log`, eventos de seguridad (`login_ok` inesperados, `cambio_credenciales`, `cambio_permisos`, `acceso_admin_negocio`), usuarios y factores MFA recientes en Supabase Auth, envíos en Resend, objetos nuevos en R2 (previsto) | Franco |
 | 5 | **Si se usó:** tratarlo como fuga de datos (sección 3) y suspender los negocios afectados | Franco |
 | 6 | **Si la clave estuvo en un commit,** rotarla igual: borrar el commit no alcanza, el historial, los clones y las copias de CI ya la tienen | Franco |
 | 7 | **Comprobar** que todo funciona con las claves nuevas (`/health` de cada servicio, un envío de prueba, una reserva de prueba, el login de un usuario de prueba) | Franco |
@@ -44,8 +44,8 @@ Casos particulares:
   probar contraseñas sin conexión. Rotar la clave en ese servicio de inmediato (invalida las cookies de dispositivo, las
   de actividad, las de invitación y las de recuperación de contraseña pendiente) y, si pudo haber cookies expuestas junto con la clave, **cambiar las contraseñas**
   de las cuentas de ese panel y revisar los accesos. La cookie `__Host-dash_recuperacion` lleva tokens de sesión sin cifrar durante 15 minutos: si la clave se filtró, por sí sola no da acceso (hacen falta esos tokens y el mismo enlace), pero ante un robo de esa cookie hay que cerrar las sesiones de la cuenta en Supabase Auth y cambiar su contraseña.
-- **Clave privada de age:** el backup que cifra con ella sigue siendo ilegible para quien no la tenga, pero quien tenga
-  la privada y el archivo lo abre. Generar un par nuevo, cambiar `BACKUP_AGE_PUBLIC_KEY`, y borrar del bucket los
+- **Clave privada de age** (backup externo previsto; si todavía no hay backups, solo se reemplaza el par): el backup que cifra con ella sigue siendo ilegible para quien no la tenga, pero quien tenga
+  la privada y el archivo lo abre. Generar un par nuevo, cambiar `BACKUP_AGE_PUBLIC_KEY` (previsto), y borrar del bucket los
   backups cuya clave se expuso si también se pudo acceder al bucket.
 - **Cuenta del administrador de plataforma comprometida:** desde el panel de Supabase (Authentication) cambiar la
   contraseña, borrar sus factores MFA y cerrar sus sesiones; después volver a enrolar el factor desde el login. No usar
@@ -63,7 +63,7 @@ Se aplica cuando un servicio no responde, `/health` falla, un Cron Job no corre 
 | 4 | **Base:** revisar el panel de Supabase. Si la base está dañada, restaurar (paso 7). Si es un proveedor caído, esperar su restauración y avisar si pasa de una hora | Franco |
 | 5 | **Cron Job que no corrió:** lanzarlo a mano desde Render. El de purga retoma lo pendiente; el de vencimiento no pierde nada por atrasarse | Franco |
 | 6 | **Enviador caído:** los avisos quedan `pending` y se retoman solos al volver; confirmar después que la cola se vacía | Franco |
-| 7 | **Restaurar un backup** (último recurso): seguir [`docs/deploy.md`](../deploy.md) ("Restaurar desde el backup externo") y, **antes de restaurar, exportar la lista de borrados** que describe [`docs/restaurar-backup.md`](../restaurar-backup.md); **después, reaplicarla**. Sin ese paso se devuelve a personas que ya pidieron su borrado | Franco |
+| 7 | **Restaurar un backup** (último recurso). **Hoy no hay ninguno que restaurar:** el workflow del backup externo está deshabilitado y el de Supabase es previsto. Mientras tanto, ante una base dañada o borrada: cortar lo que escribe (apagar los servicios afectados en Render), no ejecutar nada más sobre la base, reconstruir lo posible a mano con SQL a partir de `audit_log`, los logs y las migraciones, y consultar al soporte de Supabase sin garantía de recuperación en el plan Free. Completar el alta del backup antes de abrir a clientes (`docs/deploy.md`). Cuando exista un backup, seguir [`docs/deploy.md`](../deploy.md) ("Restaurar desde el backup externo") y, **antes de restaurar, exportar la lista de borrados** que describe [`docs/restaurar-backup.md`](../restaurar-backup.md); **después, reaplicarla**. Sin ese paso se devuelve a personas que ya pidieron su borrado | Franco |
 | 8 | **Si la caída fue un ataque** (denegación de servicio, abuso): bajar el umbral de la regla combinada de rate limiting de Cloudflare (prevista en el deploy: reservas-api, `/auth/*` de los paneles y webhook del bot; la API autenticada del panel no está cubierta, así que ahí hay que apagar la ruta afectada) y revisar si hubo acceso indebido (sección 3) | Franco |
 | 9 | **Cerrar:** comprobar `/health` y una reserva de punta a punta; registrar la duración, la causa y el cambio que evita que se repita | Franco |
 
@@ -87,7 +87,7 @@ un negocio ve datos de otro, una exportación sale a quien no debía, un backup 
 | 9 | **Cerrar** con el registro: fecha, causa, alcance, avisos enviados con su hora, cambios hechos | Franco |
 
 Los datos de un backup y de los proveedores externos (Resend, Sentry, logs de Render) también cuentan en el alcance:
-revisarlos en [`mapa-datos.md`](mapa-datos.md). **El backup externo incluye el esquema `auth`**: si se sospecha que el
+revisarlos en [`mapa-datos.md`](mapa-datos.md). **El backup externo (previsto; hoy no existe) incluirá el esquema `auth`**: si se sospecha que el
 archivo cifrado y la clave privada de age salieron, el alcance del aviso suma los emails de acceso, los hashes de
 contraseña y los factores TOTP de owners, staff y administradores (además de los datos de clientes), y hay que forzar
 el cambio de contraseña y el reenrolamiento del segundo factor de esas cuentas.

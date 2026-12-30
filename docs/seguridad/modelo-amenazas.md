@@ -67,7 +67,7 @@ Se protege: la información de los clientes de cada negocio.
 
 | STRIDE | Amenaza | Control |
 |---|---|---|
-| S | Invitación a un email ajeno | Invitación con enlace de un solo uso, vigencia acotada y Turnstile al aceptar. Si el email ya tiene una cuenta, la pertenencia queda pendiente: sin acceso, sin avisos del negocio y sin contar como owner hasta que esa cuenta la acepte con su sesión (`POST /auth/invitaciones/{id}/aceptar`); solo la cuenta de la fila puede aceptarla |
+| S | Invitación a un email ajeno | Invitación con enlace de un solo uso, vigencia acotada y Turnstile al aceptar. Toda invitación nace pendiente, tenga o no cuenta el email (quien invita no puede deducir si la persona ya existía): sin acceso, sin avisos del negocio y sin contar como owner hasta que se acepte, una cuenta nueva al confirmar su email y una existente hasta que esa cuenta la acepte con su sesión (`POST /auth/invitaciones/{id}/aceptar`); solo la cuenta de la fila puede aceptarla |
 | T | Staff modifica datos fuera de su permiso | Permiso por endpoint comprobado en la capa de dependencias; matriz de autorización como oráculo de pruebas |
 | T | Cambio de email de acceso para tomar la cuenta | Solicitud con enlace de un solo uso a la dirección nueva y aviso al email viejo; contraseña actual y código reciente para cambiar credenciales |
 | R | Un staff niega haber borrado o exportado | `audit_log` y eventos de seguridad |
@@ -104,17 +104,19 @@ Se protege: los avisos y el borrado de datos.
 
 ## 7. Backup y restauración
 
+**Estado: previsto, hoy no existe ningún backup.** El workflow del backup externo está deshabilitado (`docs/deploy.md`, "Backup externo"): fallaba todas las noches porque el almacenamiento todavía no está configurado, y el backup de Supabase también es previsto (plan Free). **Riesgo abierto: ante una base dañada o borrada no hay de dónde restaurar.** Lo que sigue describe el control **previsto**, que se activa antes de abrir a clientes.
+
 Se protege: una copia de toda la base salvo el Vault. Incluye el esquema `public` (clientes, turnos, auditoría) y el esquema `auth` (emails de acceso, hashes de contraseña y factores TOTP de owners, staff y administradores): si el archivo se abre, no solo se exponen datos de clientes sino también material para atacar cuentas.
 
 | STRIDE | Amenaza | Control |
 |---|---|---|
-| S | Subir un archivo falso al bucket | El token de R2 está limitado a su bucket (pero puede escribir y borrar en él); una restauración se hace con un archivo cuyo origen se conoce |
+| S | Subir un archivo falso al bucket (control previsto) | El token de R2 está limitado a su bucket (pero puede escribir y borrar en él); una restauración se hace con un archivo cuyo origen se conoce |
 | T | Alterar un backup | El archivo está cifrado; la restauración se prueba contra una base descartable antes de darla por buena |
 | R | No saber qué se borró después del backup | Los borrados quedan en `audit_log` y en los logs; `reaplicar_borrados.py` los vuelve a aplicar tras restaurar |
-| I | Leer el backup (incluido `auth`) | Cifrado con age dentro del runner; el volcado nunca toca el disco sin cifrar ni se guarda como artefacto; sin el esquema `vault` (las credenciales de integraciones no salen); bucket privado; la clave privada no está en el repositorio |
+| I | Leer el backup (incluido `auth`; control previsto) | Cifrado con age dentro del runner; el volcado nunca toca el disco sin cifrar ni se guarda como artefacto; sin el esquema `vault` (las credenciales de integraciones no salen); bucket privado; la clave privada no está en el repositorio |
 | D | Perder la clave privada o el bucket | La clave privada tiene copia en el gestor y sin conexión; el backup diario de Supabase (7 días) está **previsto**: llega con el plan Pro, que se contrata antes del piloto; hoy el plan es Free y no existe |
 | E | Un token del workflow con permiso de borrar | **Riesgo abierto:** el token se crea como Object Read & Write y en R2 eso permite borrar objetos, así que un token filtrado puede borrar los backups (el aviso de que no hay backup llegaría tarde). Control pendiente: bucket lock o retención en R2; mientras tanto, la clave se guarda solo en el environment `backup` de GitHub, restringido a `main` |
-| E | Robar `BACKUP_DATABASE_URL` en GitHub | Es una credencial de base que lee todo lo que se vuelca, incluido `auth`; usa el rol propio `backup_dump` (login, `BYPASSRLS` y solo lectura sobre todos los esquemas menos `vault`), nunca `postgres`; aun así lee todo, incluido `auth`. Vive en el environment `backup` de GitHub, restringido a `main`. Se cuida como tal y entra en el orden de revocación del runbook (ver [`claves.md`](claves.md)) |
+| E | Robar `BACKUP_DATABASE_URL` en GitHub (previsto: se carga al completar el alta del backup) | Es una credencial de base que lee todo lo que se vuelca, incluido `auth`; usa el rol propio `backup_dump` (login, `BYPASSRLS` y solo lectura sobre todos los esquemas menos `vault`), nunca `postgres`; aun así lee todo, incluido `auth`. Vive en el environment `backup` de GitHub, restringido a `main`. Se cuida como tal y entra en el orden de revocación del runbook (ver [`claves.md`](claves.md)) |
 
 ## 8. Denuncia pública de un negocio
 
@@ -142,6 +144,7 @@ Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de
   distribuido.
 - **API autenticada del panel sin tope por IP ni por negocio.** Ver la fila de "Un negocio consume los recursos de todos".
 - **Reintentos en memoria.** Un reinicio a mitad de un reintento puede perder ese reintento; la fila queda visible.
-- **El backup externo lleva los datos de `auth`.** Se acepta porque sin ellos restaurar dejaría a todos sin acceso; el cifrado con age y el bucket privado son el control. El token de R2 y la clave privada de age pasan a ser de máxima criticidad.
+- **Hoy no existe ningún backup.** El workflow del backup externo está deshabilitado y el de Supabase es previsto (plan Free): es un riesgo abierto hasta completar el alta del backup externo (`docs/deploy.md`, paso 16 de la puesta en marcha), que se hace antes de abrir a clientes.
+- **El backup externo (previsto) lleva los datos de `auth`.** Se acepta porque sin ellos restaurar dejaría a todos sin acceso; el cifrado con age y el bucket privado son el control. El token de R2 y la clave privada de age pasan a ser de máxima criticidad.
 - **Las casillas `seguridad@` y `hola@` dependen de un proveedor todavía sin definir** (ver [`inventario-activos.md`](inventario-activos.md)): hasta entonces es un riesgo abierto, a completar.
-- **Un backup restaurado trae de vuelta lo borrado.** Se mitiga con el procedimiento de reaplicación.
+- **Un backup restaurado trae de vuelta lo borrado** (cuando existan backups). Se mitiga con el procedimiento de reaplicación.
