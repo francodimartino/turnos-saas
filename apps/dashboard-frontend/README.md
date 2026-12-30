@@ -87,7 +87,7 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 
 ## Pantallas de ajustes
 
-Datos del local, Apariencia, Avisos y Mi cuenta comparten el mismo modelo (`src/compartido/ajustes.css`): el enlace
+Datos del local, Apariencia, Avisos, Mi cuenta y Cancelar por email comparten el mismo modelo (`src/compartido/ajustes.css`): el enlace
 "‹ Hoy" (`VolverAHoy`), título, campos en tarjetas y el botón a lo ancho.
 
 - Foco (`useFocoEnError`): después de enviar va al primer campo con error y, si no hay, al mensaje de resultado.

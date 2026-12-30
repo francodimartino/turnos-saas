@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { cancelarPorEmail, type ResultadoCancelacionEnBloque } from "../../api/turnos";
 import { ErrorApi } from "../../api/cliente";
 import { useSesion } from "../../auth/SesionContext";
@@ -7,6 +6,7 @@ import { Boton } from "../../compartido/ui/Boton";
 import { Campo } from "../../compartido/ui/Campo";
 import { Etiquetado } from "../../compartido/ui/Etiquetado";
 import { usePermiso } from "../../compartido/usePermiso";
+import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { avisoDeResultado } from "./errores";
 import {
   errorDeCampo,
@@ -22,6 +22,7 @@ import {
   validarMotivo,
   type EtapaError,
 } from "./reglasCancelacion";
+import "../../compartido/ajustes.css";
 import "./cancelacion.css";
 
 /** En qué paso está la pantalla: buscar el email, ver cuántos turnos hay, confirmar con motivo, o el resultado. */
@@ -57,22 +58,16 @@ export function CancelacionEnBloque() {
   useEffect(() => {
     const destinos = { titulo, mensaje, email: campoEmail, motivo: campoMotivo };
     destinos[foco.destino].current?.focus();
-  }, [foco]);
+  }, [foco, estado.estado]);
 
   const enfocar = (destino: Destino) => setFoco((f) => ({ destino, n: f.n + 1 }));
 
   if (estado.estado !== "activa") return null;
 
-  const volverAHoy = (
-    <Link to="/" className="ui-enlace-suelto cancelar-email-volver" aria-label="Volver a Hoy">
-      ‹ Hoy
-    </Link>
-  );
-
   if (!permitido) {
     return (
-      <section className="cancelar-email">
-        {volverAHoy}
+      <section className="ajustes cancelar-email">
+        <VolverAHoy />
         <h1>Cancelar por email</h1>
         <p className="cancelar-email-aviso" role="alert">
           {MENSAJE_SIN_PERMISO}
@@ -121,7 +116,7 @@ export function CancelacionEnBloque() {
       setErrorMotivo(texto);
       enfocar("motivo");
     } else {
-      setError({ texto, reintentable: etapa === "vista_previa" && seCortoOFallo(e) });
+      setError({ texto, reintentable: seCortoOFallo(e) });
       enfocar("mensaje");
     }
   }
@@ -145,7 +140,6 @@ export function CancelacionEnBloque() {
 
   function buscar(e?: FormEvent) {
     e?.preventDefault();
-    if (bloqueado.current) return;
     const fallo = validarEmail(email);
     if (fallo !== null) {
       limpiarErrores();
@@ -162,7 +156,7 @@ export function CancelacionEnBloque() {
 
   function confirmar(e: FormEvent) {
     e.preventDefault();
-    if (fase.fase !== "confirmacion" || bloqueado.current) return;
+    if (fase.fase !== "confirmacion") return;
     const fallo = validarMotivo(motivo);
     if (fallo !== null) {
       limpiarErrores();
@@ -210,8 +204,8 @@ export function CancelacionEnBloque() {
     const conProblemas = hechos.filter((t) => avisoDeResultado(t) !== null).length;
     const noSePudo = `${omitidas} no se ${omitidas === 1 ? "pudo" : "pudieron"} cancelar.`;
     return (
-      <section className="cancelar-email">
-        {volverAHoy}
+      <section className="ajustes cancelar-email">
+        <VolverAHoy />
         <h1 ref={titulo} tabIndex={-1} aria-describedby="resumen-cancelacion">
           {canceladas === 0 ? "No se canceló ningún turno." : "Listo."}
         </h1>
@@ -259,8 +253,8 @@ export function CancelacionEnBloque() {
   );
 
   return (
-    <section className="cancelar-email">
-      {volverAHoy}
+    <section className="ajustes cancelar-email">
+      <VolverAHoy />
       <h1>Cancelar por email</h1>
       <p id="paso-cancelacion" className="cancelar-email-paso">
         Paso {paso} de 3
@@ -268,7 +262,7 @@ export function CancelacionEnBloque() {
 
       {fase.fase === "busqueda" && (
         <form onSubmit={buscar} noValidate role="search" aria-label="Buscar turnos por email">
-          <div className="cancelar-email-tarjeta">
+          <div className="ajustes-tarjeta">
             {encabezado("¿De quién son los turnos?")}
             <Campo
               etiqueta="Email del cliente"
@@ -304,7 +298,7 @@ export function CancelacionEnBloque() {
 
       {fase.fase === "encontrados" && (
         <>
-          <div className="cancelar-email-tarjeta">
+          <div className="ajustes-tarjeta">
             {encabezado(
               fase.cantidad === 0
                 ? "No tiene turnos futuros."
@@ -329,7 +323,7 @@ export function CancelacionEnBloque() {
 
       {fase.fase === "confirmacion" && (
         <form onSubmit={confirmar} noValidate aria-label="Confirmar la cancelación">
-          <div className="cancelar-email-tarjeta">
+          <div className="ajustes-tarjeta">
             {encabezado(`Vas a cancelar ${turnos(Math.min(fase.cantidad, fase.tope))}`)}
             <p className="cancelar-email-dato">{fase.email}</p>
             {fase.cantidad > fase.tope && <p>Son los más próximos.</p>}

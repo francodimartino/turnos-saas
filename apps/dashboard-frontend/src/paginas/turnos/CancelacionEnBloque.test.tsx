@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { seccionesVisibles } from "../../layout/permisos";
 import { SECCIONES } from "../../layout/secciones";
-import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
+import { instalarBackend, SIN_SESION, sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { CancelacionEnBloque } from "./CancelacionEnBloque";
 import {
@@ -274,6 +274,8 @@ describe("cantidad distinta (409)", () => {
     await confirmar(u, "2 turnos");
     expect(await screen.findByRole("alert")).toHaveTextContent(MENSAJE_CANTIDAD_SIN_RECONTAR);
     expect(screen.getByRole("alert")).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Vas a cancelar 2 turnos" })).toBeInTheDocument();
+    expect(campoMotivo()).toHaveValue("Motivo");
   });
 
   it("mientras vuelve a contar no muestra ningún aviso", async () => {
@@ -366,6 +368,7 @@ describe("errores al confirmar", () => {
     expect(alerta).toHaveFocus();
     expect(campoMotivo()).toHaveValue("Motivo");
     expect(boton("Cancelar 1 turno")).toHaveAttribute("aria-disabled", "false");
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
   });
 
   it("error de red: no afirma que no se canceló, y el aviso no aparece en otro paso", async () => {
@@ -422,6 +425,7 @@ describe("permiso", () => {
     const backend = instalarBackend({ "GET /auth/sesion": [SIN_PERMISO], [RUTA]: [salida({})] });
     montarPantalla(<CancelacionEnBloque />);
     expect(await screen.findByRole("alert")).toHaveTextContent(MENSAJE_SIN_PERMISO);
+    expect(screen.getByRole("heading", { level: 1, name: "Cancelar por email" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Volver a Hoy" })).toHaveAttribute("href", "/");
     expect(screen.queryByLabelText("Email del cliente")).toBeNull();
     expect(backend.cuantas(RUTA)).toBe(0);
@@ -465,6 +469,9 @@ describe("mientras espera", () => {
     await u.dblClick(boton("Cancelar 1 turno"));
     expect(boton("Cancelando…")).toHaveAttribute("aria-disabled", "true");
     expect(boton("Cancelando…")).toHaveFocus();
+    expect(boton("Volver")).toHaveAttribute("aria-disabled", "true");
+    await u.type(campoMotivo(), " más");
+    expect(campoMotivo()).toHaveValue("Motivo");
     await tocar(u, "Volver");
     expect(screen.getByRole("heading", { name: "Vas a cancelar 1 turno" })).toBeInTheDocument();
     expect(backend.cuantas(RUTA)).toBe(2);
@@ -474,9 +481,196 @@ describe("mientras espera", () => {
   });
 });
 
+describe("espera de «Seguir con los que quedan»", () => {
+  it("dice Buscando…, traba los dos botones, no repite el pedido, no cambia de paso y el foco no cae en body", async () => {
+    const { backend, u, soltar } = montarRetenido(3, salida({ cantidad: 51 }), hecha(50, { cantidad: 51, restantes: 1 }));
+    await confirmar(u, "50 turnos");
+    await screen.findByText("Queda 1.");
+    await tocar(u, "Seguir con los que quedan");
+    expect(boton("Buscando…")).toHaveAttribute("aria-disabled", "true");
+    expect(boton("Volver al inicio")).toHaveAttribute("aria-disabled", "true");
+    expect(boton("Buscando…")).toHaveFocus();
+    await tocar(u, "Buscando…");
+    await tocar(u, "Volver al inicio");
+    expect(screen.getByRole("heading", { name: "Listo." })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Email del cliente")).toBeNull();
+    expect(backend.cuantas(RUTA)).toBe(3);
+    expect(document.body).not.toHaveFocus();
+    soltar(salida({ cantidad: 1 }));
+    expect(await titulo("Vas a cancelar 1 turno")).toHaveFocus();
+  });
+});
+
+describe("nombres, descripciones y atributos", () => {
+  it("al entrar el foco está en el título del paso, que se describe con el número de paso", async () => {
+    montar(salida({ cantidad: 1 }));
+    const h = await titulo("¿De quién son los turnos?");
+    expect(h).toHaveFocus();
+    expect(h).toHaveAccessibleDescription("Paso 1 de 3");
+  });
+
+  it("los títulos de los pasos 2 y 3 dicen en qué paso se está y los formularios tienen nombre", async () => {
+    const { u } = montar(salida({ cantidad: 2 }));
+    expect(await screen.findByRole("search", { name: "Buscar turnos por email" })).toBeInTheDocument();
+    await buscar(u);
+    expect(await titulo("Tiene 2 turnos futuros")).toHaveAccessibleDescription("Paso 2 de 3");
+    await tocar(u, "Seguir");
+    expect(await titulo("Vas a cancelar 2 turnos")).toHaveAccessibleDescription("Paso 3 de 3");
+    expect(screen.getByRole("form", { name: "Confirmar la cancelación" })).toBeInTheDocument();
+    expect(screen.getByText("ana@ejemplo.com")).toBeInTheDocument();
+    expect(screen.getByText("Se le manda el aviso de cancelación al cliente.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["sin problemas", hecha(2), "Listo.", "Cancelamos 2 turnos.", "status", "cancelar-email-exito"],
+    [
+      "parcial",
+      hecha(1, { omitidas: 1 }),
+      "Listo.",
+      "Cancelamos 1 turno. 1 no se pudo cancelar. Cambió de estado mientras tanto.",
+      "alert",
+      "cancelar-email-aviso",
+    ],
+    [
+      "nada que cancelar",
+      hecha(0, { turnos: [] }),
+      "No se canceló ningún turno.",
+      "No había turnos para cancelar.",
+      "status",
+      "cancelar-email-aviso",
+    ],
+  ])("resultado %s: el título se describe con el resumen", async (_caso, respuesta, h1, resumen, rol, clase) => {
+    const { u } = montar(salida({ cantidad: 2 }), respuesta);
+    await confirmar(u, "2 turnos");
+    const h = await titulo(h1);
+    // Los dos párrafos del resumen se leen seguidos; el espacio entre ellos lo decide el cálculo del nombre accesible.
+    const sinEspacios = (t: string) => t.replace(/\s/g, "");
+    expect(sinEspacios(document.getElementById(h.getAttribute("aria-describedby") ?? "")?.textContent ?? "")).toBe(
+      sinEspacios(resumen),
+    );
+    expect(h).toHaveAccessibleDescription(expect.stringContaining(resumen.split(".")[0] as string) as unknown as string);
+    expect(screen.getByRole(rol)).toHaveClass(clase);
+    expect(screen.getByText("ana@ejemplo.com")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Volver a Hoy" })).toHaveAttribute("href", "/");
+    expect(boton("Volver al inicio")).toHaveClass("ui-boton-primario");
+  });
+
+  it("si quedan turnos, el principal es seguir y volver queda secundario", async () => {
+    const { u } = montar(salida({ cantidad: 51 }), hecha(50, { cantidad: 51, restantes: 1 }));
+    await confirmar(u, "50 turnos");
+    expect(await screen.findByText("Queda 1.")).toHaveAttribute("role", "status");
+    expect(boton("Seguir con los que quedan")).toHaveClass("ui-boton-primario");
+    expect(boton("Volver al inicio")).toHaveClass("ui-boton-contorno");
+  });
+
+  it("los campos tienen su tipo y su largo máximo", async () => {
+    const { u } = montar(salida({ cantidad: 1 }));
+    await titulo("¿De quién son los turnos?");
+    expect(campoEmail()).toHaveAttribute("type", "email");
+    expect(campoEmail()).toHaveAttribute("maxlength", "320");
+    await buscar(u);
+    await screen.findByRole("button", { name: "Seguir" });
+    await tocar(u, "Seguir");
+    expect(campoMotivo()).toHaveAttribute("maxlength", "200");
+  });
+
+  it("un email mal escrito lo avisa la pantalla y no el navegador", async () => {
+    const { backend, u } = montar(salida({ cantidad: 1 }));
+    await buscar(u, "sin-arroba");
+    expect(screen.getByRole("alert")).toHaveTextContent("El email no es válido.");
+    expect(backend.cuantas(RUTA)).toBe(0);
+  });
+
+  it("sin sesión activa no dibuja nada", async () => {
+    const backend = instalarBackend({ "GET /auth/sesion": [SIN_SESION], [RUTA]: [salida({})] });
+    montarPantalla(<CancelacionEnBloque />);
+    await waitFor(() => expect(backend.cuantas("GET /auth/sesion")).toBeGreaterThan(0));
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
+describe("el tope y lo que se olvida al volver", () => {
+  it("usa el tope que manda el servidor", async () => {
+    const { u } = montar(salida({ cantidad: 3, tope: 2 }));
+    await buscar(u);
+    expect(await screen.findByText("Tiene 3. Se cancelan 2 por vez.")).toBeInTheDocument();
+    await tocar(u, "Seguir");
+    expect(screen.getByRole("heading", { name: "Vas a cancelar 2 turnos" })).toBeInTheDocument();
+    expect(boton("Cancelar 2 turnos")).toBeInTheDocument();
+  });
+
+  it("con tantos turnos como el tope no habla de tandas", async () => {
+    const { u } = montar(salida({ cantidad: 50 }));
+    await buscar(u);
+    await screen.findByRole("button", { name: "Seguir" });
+    expect(screen.queryByText(/por vez/)).toBeNull();
+    await tocar(u, "Seguir");
+    expect(screen.queryByText("Son los más próximos.")).toBeNull();
+  });
+
+  it("al volver al paso 1 el motivo se borra", async () => {
+    const { u } = montar(salida({ cantidad: 1 }));
+    await buscar(u);
+    await screen.findByRole("button", { name: "Seguir" });
+    await tocar(u, "Seguir");
+    await u.type(campoMotivo(), "Motivo");
+    await tocar(u, "Volver");
+    await tocar(u, "Volver");
+    await tocar(u, "Buscar turnos");
+    await screen.findByRole("button", { name: "Seguir" });
+    await tocar(u, "Seguir");
+    expect(campoMotivo()).toHaveValue("");
+  });
+
+  it("el error de campo del email no vuelve al regresar al paso 1", async () => {
+    const { u } = montar(salida({ cantidad: 1 }));
+    await titulo("¿De quién son los turnos?");
+    await tocar(u, "Buscar turnos");
+    await buscar(u);
+    await screen.findByRole("button", { name: "Seguir" });
+    await tocar(u, "Volver");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(campoEmail()).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("un error del pedido se va si el envío siguiente no pasa la validación", async () => {
+    const { u } = montar(fallo(500, "x"), salida({ cantidad: 1 }), fallo(500, "x"));
+    await buscar(u);
+    await screen.findByRole("alert");
+    await u.clear(campoEmail());
+    await tocar(u, "Buscar turnos");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Ingresá el email");
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+
+    await buscar(u);
+    await screen.findByRole("button", { name: "Seguir" });
+    await tocar(u, "Seguir");
+    await u.type(campoMotivo(), "Motivo");
+    await tocar(u, "Cancelar 1 turno");
+    await screen.findByText(/No sabemos/);
+    await u.clear(campoMotivo());
+    await tocar(u, "Cancelar 1 turno");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Escribí el motivo.");
+  });
+
+  it("un email rechazado al seguir se avisa en el resultado, sin Reintentar aparte", async () => {
+    const { u } = montar(salida({ cantidad: 51 }), hecha(50, { cantidad: 51, restantes: 1 }), fallo(422, "email_invalido"));
+    await confirmar(u, "50 turnos");
+    await screen.findByText("Queda 1.");
+    await tocar(u, "Seguir con los que quedan");
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("El email no es válido.");
+    expect(alerta).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+  });
+});
+
 describe("medidas táctiles con las hojas de estilo reales", () => {
   const leer = (ruta: string) => readFileSync(join(import.meta.dirname, ruta), "utf8");
-  const hojas = ["../../compartido/ui/base.css", "../../compartido/ui/componentes.css", "../../estilos.css", "cancelacion.css"];
+  const hojas = ["../../compartido/ui/base.css", "../../compartido/ui/componentes.css", "../../estilos.css", "../../compartido/ajustes.css", "cancelacion.css"];
   const ALTOS = ["var(--ui-alto)", "var(--ui-alto-boton)", "2.75rem"];
 
   function controles() {
@@ -511,6 +705,13 @@ describe("medidas táctiles con las hojas de estilo reales", () => {
       await screen.findByRole("button", { name: "Reintentar" });
       revisar(4);
       expect(getComputedStyle(screen.getByRole("link")).minWidth).toBe("var(--ui-alto)");
+      // En espera el botón se ve deshabilitado aunque conserve el foco.
+      boton("Buscar turnos").setAttribute("aria-disabled", "true");
+      expect(getComputedStyle(boton("Buscar turnos")).cursor).toBe("not-allowed");
+      // El campo con error lleva el borde de tinta del modelo formulario, no el rojo de los componentes base.
+      campoEmail().setAttribute("aria-invalid", "true");
+      // jsdom no calcula el borde abreviado con variables: se mira el fondo, que fija la misma regla.
+      expect(getComputedStyle(campoEmail()).background).toBe("var(--ui-superficie)");
     } finally {
       estilo.remove();
     }

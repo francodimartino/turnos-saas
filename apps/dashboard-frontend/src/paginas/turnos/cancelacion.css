@@ -1,43 +1,25 @@
 /*
- * "Cancelar por email": modelo formulario en tres pasos. El selector doble le gana a `.marco section`. Colores,
- * radios y medidas salen de `compartido/ui/tokens.css`; botones y campos, de `compartido/ui/componentes.css`.
+ * Lo propio de "Cancelar por email" sobre el modelo formulario de `compartido/ajustes.css` (título, tarjetas, vuelta y
+ * campo con error). Los botones y el campo de texto salen de `compartido/ui/componentes.css`.
  */
 
-.marco section.cancelar-email,
-section.cancelar-email {
-  box-sizing: border-box;
+.cancelar-email {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--ui-e3);
-  max-width: 35rem;
-  padding: 0;
   overflow-wrap: anywhere;
 }
 
-.cancelar-email-volver {
+.cancelar-email .ajustes-volver {
   justify-self: start;
-  font-weight: 700;
-  text-decoration: none;
 }
 
-.cancelar-email h1 {
-  margin: 0;
-  font-size: clamp(2.3125rem, 6vw, 3.25rem);
-}
-
-.cancelar-email h2 {
-  margin: 0;
-  font-size: 1.125rem;
-}
-
-.cancelar-email p {
+.cancelar-email.ajustes :is(h1, p, form) {
   margin: 0;
 }
 
-.cancelar-email form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+.cancelar-email.ajustes form {
   gap: var(--ui-e3);
 }
 
@@ -50,28 +32,16 @@ section.cancelar-email {
   font-size: 0.875rem;
 }
 
-.cancelar-email-tarjeta {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--ui-e4);
-  padding: var(--ui-e5);
-  border-radius: var(--ui-radio-grande);
-  background: var(--ui-superficie);
-}
-
 .cancelar-email .ui-etiqueta {
   font-size: 0.875rem;
 }
 
-.cancelar-email .ui-control {
+.cancelar-email.ajustes textarea.ui-control {
   min-height: var(--ui-alto-boton);
 }
 
-.cancelar-email textarea.ui-control {
-  resize: vertical;
-}
-
-.cancelar-email .ui-control[aria-invalid="true"] {
+/* El campo con error del modelo formulario le gana al de `componentes.css`. */
+.cancelar-email.ajustes .ui-control[aria-invalid="true"] {
   border: 3px solid var(--tinta);
   background: var(--ui-superficie);
 }
