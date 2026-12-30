@@ -15,6 +15,9 @@ pertenece a él (`platform_auth.sesion_dashboard_en_vivo`). Variantes:
                                      corre dentro de la misma transacción que usará el endpoint.
   - `deps.tx_solo_owner`             exige owner vivo (escalación de privilegios, §2.9).
 
+Con la pertenencia confirmada, el pedido cuenta para el tope por negocio (`tope_pedidos`): acá, que es el único
+lugar donde se resuelve el negocio activo, así que una ruta nueva queda cubierta sola.
+
 La transacción hace COMMIT al terminar el endpoint y ROLLBACK si este lanza cualquier excepción (incluido
 `HTTPException`). Dentro del endpoint los logs llevan `tenant_id` y `actor_type`.
 """
@@ -50,6 +53,7 @@ from dashboard_backend.errores_db import (
     es_conflicto_de_concurrencia,
 )
 from dashboard_backend.sesion_cuenta import cuenta_de_identidad
+from dashboard_backend.tope_pedidos import TopePedidos
 
 ACTOR_TYPE = "tenant_user"
 _log = logging.getLogger("dashboard_backend.dependencias")
@@ -76,12 +80,17 @@ def _correr_tras_confirmar(accion: Callable[[], None]) -> None:
         _log.error("accion_tras_confirmar_fallida", extra={"error_tipo": type(error).__name__})
 
 
-def _dependencia_segundo_factor(verificador: VerificadorJWT, obtener_pool: Callable[[], Any]) -> Callable[..., Any]:
-    """Para `/auth/mfa/*`: con un negocio resoluble valida su estado en vivo; si no hay uno elegido, la cuenta."""
+def _dependencia_segundo_factor(
+    verificador: VerificadorJWT, obtener_pool: Callable[[], Any], contar_sesion: Callable[[IdentidadDashboard], None]
+) -> Callable[..., Any]:
+    """Para `/auth/mfa/*`: con un negocio resoluble valida su estado en vivo; si no hay uno elegido, la cuenta.
+
+    El guardia global no pasa por estas rutas (se autentican acá), así que acá cuentan para el tope por sesión."""
     de_la_cuenta = dependencia_identidad_dashboard(verificador, enrollment=True, admite_sin_negocio=True)
 
     async def _dependencia(request: Request) -> Any:
         identidad = await de_la_cuenta(request)
+        contar_sesion(identidad)
         if not identidad.tiene_negocio:
             return cuenta_de_identidad(identidad)
         try:
@@ -96,10 +105,19 @@ def _dependencia_segundo_factor(verificador: VerificadorJWT, obtener_pool: Calla
 
 
 class DependenciasDashboard(DependenciasSesion):
-    def __init__(self, verificador: VerificadorJWT, obtener_pool: Callable[[], Any]):
+    def __init__(
+        self, verificador: VerificadorJWT, obtener_pool: Callable[[], Any], obtener_tope: Callable[[], TopePedidos]
+    ):
+        de_la_sesion = dependencia_dashboard(verificador, obtener_pool)
+
+        async def sesion_con_tope(request: Request) -> SesionDashboard:
+            s = await de_la_sesion(request)
+            obtener_tope().contar_negocio(s.identidad.estado_pedido, s.tenant_id)
+            return s
+
         super().__init__(
-            dependencia_dashboard(verificador, obtener_pool),
-            _dependencia_segundo_factor(verificador, obtener_pool),
+            sesion_con_tope,
+            _dependencia_segundo_factor(verificador, obtener_pool, lambda i: obtener_tope().contar_sesion(i)),
             actor_type=ACTOR_TYPE,
             contexto_de=lambda s: {"tenant_id": str(s.tenant_id)} if hasattr(s, "tenant_id") else {},
         )
@@ -121,6 +139,7 @@ class DependenciasDashboard(DependenciasSesion):
                 async with transaccion_de_sesion(obtener_pool(), identidad) as conn:
                     try:
                         s = await sesion_dashboard_en_vivo(conn, identidad)
+                        obtener_tope().contar_negocio(identidad.estado_pedido, s.tenant_id)
                         await verificaciones(conn, s)
                     except ErrorAuth as e:
                         raise http_desde_error_auth(e) from None
