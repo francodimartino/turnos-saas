@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contraste, esColorHex, PRINCIPAL_POR_DEFECTO, SECUNDARIO_POR_DEFECTO, temaDelNegocio, textoSobre, variablesDelTema } from "./colores";
 
-const FONDO_DE_PAGINA = "#FAF7F2";
+const FONDO_DE_PAGINA = "#F3EEE3";
 
 /** Una grilla de colores que incluye los difíciles: amarillos, grises medios, blancos, negros y saturados. */
 function muestra(): string[] {
@@ -54,9 +54,10 @@ describe("temaDelNegocio", () => {
     expect(tema.secundario).toBe(SECUNDARIO_POR_DEFECTO);
   });
 
-  it("los colores por defecto son el principal neutro y cumplen AA con su texto", () => {
+  it("los colores por defecto son el violeta y el amarillo de la marca y cumplen AA con su texto", () => {
     const tema = temaDelNegocio(null, null);
-    expect(tema.principal).toBe("#5B4636");
+    expect(tema.principal).toBe("#3A1FC4");
+    expect(tema.secundario).toBe("#FFD84D");
     expect(contraste(tema.principal, tema.textoPrincipal)).toBeGreaterThanOrEqual(4.5);
     expect(contraste(tema.secundario, tema.textoSecundario)).toBeGreaterThanOrEqual(4.5);
   });
@@ -95,5 +96,22 @@ describe("contraste AA con cualquier color del negocio", () => {
   it("calcula el contraste conocido de blanco sobre negro", () => {
     expect(contraste("#FFFFFF", "#000000")).toBeCloseTo(21, 5);
     expect(contraste("#777777", "#FFFFFF")).toBeCloseTo(4.48, 1);
+  });
+});
+
+describe("el color del negocio ocupa el lugar del violeta", () => {
+  it("pisa las variables de marca y conserva el resto de la paleta", () => {
+    const variables = variablesDelTema(temaDelNegocio("#0B4F8A", null));
+    expect(variables["--violeta"]).toBe("#0B4F8A");
+    expect(variables["--ui-boton"]).toBe("#0B4F8A");
+    for (const nombre of ["--tinta", "--papel", "--amarillo", "--durazno", "--menta", "--lila", "--linea", "--ui-fondo", "--ui-tinta"])
+      expect(variables).not.toHaveProperty(nombre);
+  });
+
+  it("el texto sobre ese color tiene al menos 4,5:1", () => {
+    for (const color of muestra()) {
+      const variables = variablesDelTema(temaDelNegocio(color, null));
+      expect(contraste(variables["--violeta"]!, variables["--sobre-violeta"]!), color).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

@@ -29,7 +29,6 @@ main:has(.pasos-de-reserva) {
   border: 1.5px solid transparent;
   border-radius: var(--ui-radio-grande);
   background: var(--ui-superficie);
-  box-shadow: var(--ui-sombra);
 }
 
 /* La pantalla de datos y código es un paso suelto, sin cabecera de paso. */
@@ -305,7 +304,7 @@ main:has(.pasos-de-reserva) {
     padding: var(--ui-e3) var(--ui-e4) calc(var(--ui-e3) + env(safe-area-inset-bottom));
     border: 0;
     border-radius: 1.375rem 1.375rem 0 0;
-    box-shadow: var(--ui-sombra-menu);
+    border: 2px solid var(--ui-tinta);
   }
 
   .resumen-listo .resumen-linea {

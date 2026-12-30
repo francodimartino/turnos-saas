@@ -30,7 +30,7 @@
 }
 
 .campo input[aria-invalid="true"] {
-  border-color: #9b1c1c;
+  border-color: var(--ui-error);
 }
 
 .campo input:focus-visible,
@@ -49,16 +49,16 @@
   margin: 0;
   font-size: 0.95rem;
   font-weight: 600;
-  color: #9b1c1c;
+  color: var(--ui-error);
 }
 
 .mensaje-error {
   margin: 0;
   padding: 0.75rem 1rem;
-  border: 2px solid #9b1c1c;
+  border: 2px solid var(--ui-error);
   border-radius: var(--ui-radio);
-  background: #fdecea;
-  color: #6b1010;
+  background: var(--ui-error-fondo);
+  color: var(--ui-error);
 }
 
 .campo-casilla .casilla {

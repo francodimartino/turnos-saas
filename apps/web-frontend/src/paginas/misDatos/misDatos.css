@@ -55,13 +55,13 @@
   display: grid;
   gap: 0.75rem;
   padding: 1rem;
-  border: 2px solid #9b1c1c;
+  border: 2px solid var(--ui-error);
   border-radius: var(--ui-radio-grande);
   background: var(--ui-superficie);
 }
 
 .borrar-datos h3:focus {
-  outline: 3px solid #9b1c1c;
+  outline: 3px solid var(--ui-error);
   outline-offset: 3px;
 }
 

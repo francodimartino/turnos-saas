@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { Logo } from "./ui/Logo";
 import "./sitio.css";
 
 interface Props {
@@ -17,7 +18,7 @@ export function Marco({ children, sitio = false }: Props) {
       </a>
       <header className="cabecera">
         <Link to="/" className="marca">
-          Agendemos
+          <Logo />
         </Link>
       </header>
       <main id="contenido" tabIndex={-1}>

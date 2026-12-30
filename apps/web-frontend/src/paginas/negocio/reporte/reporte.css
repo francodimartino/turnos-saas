@@ -53,7 +53,7 @@
 }
 
 .campo textarea[aria-invalid="true"] {
-  border-color: #9b1c1c;
+  border-color: var(--ui-error);
 }
 
 .campo textarea:focus-visible {

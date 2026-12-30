@@ -1,6 +1,6 @@
 /*
- * Pantallas de gestión del panel (servicios, profesionales, equipo y disponibilidad) con la dirección Libreta. Colores,
- * radios y sombras salen de `ui/tokens.css`; los botones, campos y estados, de `ui/componentes.css`.
+ * Pantallas de gestión del panel (servicios, profesionales, equipo y disponibilidad). Colores,
+ * radios y medidas salen de `ui/tokens.css`; los botones, campos y estados, de `ui/componentes.css`.
  */
 
 .gestion {
@@ -67,7 +67,6 @@
   border-spacing: 0;
   border-radius: var(--ui-radio-grande);
   background: var(--ui-superficie);
-  box-shadow: var(--ui-sombra);
 }
 
 .gestion .gestion-tabla :is(th, td) {
@@ -308,7 +307,6 @@
     border: 1.5px solid var(--ui-linea);
     border-radius: var(--ui-radio-grande);
     background: var(--ui-superficie);
-    box-shadow: var(--ui-sombra);
   }
 
   .gestion .gestion-tabla tbody tr:last-child {
