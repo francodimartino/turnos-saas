@@ -196,19 +196,19 @@ async def test_cuando_el_dia_no_alcanza_siguen_los_dias_siguientes():
     ]
 
 
-async def test_con_un_profesional_concreto_ocupado_se_ofrecen_primero_sus_otros_horarios():
+async def test_con_un_profesional_concreto_ocupado_el_mismo_horario_con_otro_es_la_primera_alternativa():
     app, pool = _dos_profesionales()
     _ocupar(pool, ANA, "10:00")
     r = await _reservar(app, await _entrar(app), inicio=_iso("10:00"))
-    assert _alternativas(r) == [(_iso("09:30"), "Ana"), (_iso("10:30"), "Ana"), (_iso("09:15"), "Ana")]
+    assert _alternativas(r) == [(_iso("10:00"), "Beto"), (_iso("09:45"), "Beto"), (_iso("10:15"), "Beto")]
 
 
-async def test_si_el_profesional_elegido_no_alcanza_se_completa_con_los_de_otros():
+async def test_los_horarios_lejanos_del_elegido_no_tapan_a_otro_libre_a_la_hora_pedida():
     app, pool = _dos_profesionales()
-    pool.conn.reservas.reglas[ANA] = [(1, time(10, 0), time(11, 0))]
-    _ocupar(pool, ANA, "10:00")
+    pool.conn.reservas.reglas[ANA] = [(1, time(16, 0), time(17, 0))]
+    pool.conn.reservas.reglas[BETO] = [(1, time(10, 0), time(10, 30))]
     r = await _reservar(app, await _entrar(app), inicio=_iso("10:00"))
-    assert _alternativas(r) == [(_iso("10:30"), "Ana"), (_iso("10:00"), "Beto"), (_iso("09:45"), "Beto")]
+    assert _alternativas(r) == [(_iso("10:00"), "Beto"), (_iso("16:00"), "Ana"), (_iso("16:15"), "Ana")]
 
 
 async def test_sin_elegir_y_con_todos_ocupados_tambien_hay_alternativas():

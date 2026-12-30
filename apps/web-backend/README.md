@@ -178,8 +178,9 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **Horarios cercanos.** El 409 `horario_ocupado`, al reservar o al mover, trae
   `alternativas[{inicio, fin, profesional_id, profesional}]`: hasta tres horarios libres del mismo servicio (vacía si no
   hay ninguno), primero los del mismo día y después los de días siguientes, dentro de la anticipación mínima y máxima del
-  negocio. Al reservar, en cada día van primero los del profesional elegido y se completa con los de otros, por cercanía a
-  la hora pedida; al mover son siempre del profesional del turno.
+  negocio. Dentro de cada día van por cercanía a la hora pedida, sea quien sea el profesional; el elegido solo desempata
+  (a igual distancia va antes el horario en que está libre, y si lo está lo atiende él). Al mover son siempre del
+  profesional del turno.
 - **Reintento seguro (`Idempotency-Key`).** `POST /negocios/{slug}/reservas` acepta la cabecera `Idempotency-Key`, un UUID
   que genera quien reserva, uno por intento (formato inválido, vacío o repetida en dos cabeceras: 422
   `clave_idempotencia_invalida`, sin llegar a la base). Si la respuesta se pierde (corte de red o tiempo agotado después de
