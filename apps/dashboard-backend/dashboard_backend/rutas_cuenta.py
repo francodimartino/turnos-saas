@@ -10,17 +10,18 @@
                             demás sesiones de la persona: la de este navegador sigue abierta.
 
   POST /cuenta/email        pide cambiar el email de acceso: guarda una solicitud de un solo uso (24 horas, la anterior
-                            deja de valer), manda el enlace al email NUEVO y no cambia nada todavía. Se confirma la
-                            identidad igual que para la contraseña (owner: TOTP reciente; staff: su contraseña actual),
-                            con un tope de pedidos por persona y hora. Responde igual con un email libre que con uno
-                            que ya es de otra cuenta.
+                            de la cuenta deja de valer, se haya pedido donde se haya pedido), manda el enlace al
+                            email NUEVO y no cambia nada todavía. Se confirma la identidad igual que para la contraseña
+                            (owner: TOTP reciente; staff: su contraseña actual), con un tope de pedidos por persona y
+                            hora. Responde igual con un email libre que con uno que ya es de otra cuenta.
   POST /cuenta/email/confirmar
-                            confirma con el token del enlace, con la sesión iniciada: cambia el email de acceso en
-                            Supabase Auth, cierra las demás sesiones y avisa al email viejo.
+                            confirma con el token del enlace, con la sesión iniciada (en cualquiera de los negocios
+                            de la cuenta): cambia el email de acceso en Supabase Auth, cierra las demás sesiones y
+                            avisa al email viejo.
 
 La cuenta es siempre la del token: ningún dato del cuerpo dice de quién es la contraseña que se cambia. Cada cambio y
 cada rechazo dejan su evento `cambio_credenciales` (sin contraseñas, tokens ni emails) y, si el cambio se hizo, una
-fila de auditoría (`auth_password_changed`, `auth_email_changed`).
+fila de auditoría (`auth_password_changed`, `auth_email_changed`) en cada negocio de la cuenta (`auditoria_auth`).
 """
 
 import logging
@@ -39,13 +40,12 @@ from turnos_sesion.contrasenas import contexto_de_email, cumple_la_politica
 from turnos_supabase_proxy import ContrasenaDebil, ErrorSupabaseAuth, MismaContrasena, SesionesNoCerradas
 
 from dashboard_backend import cambio_email, correos_cuenta, eventos
+from dashboard_backend.auditoria_auth import AUDIT_CONTRASENA_CAMBIADA, AUDIT_EMAIL_CAMBIADO
 from dashboard_backend.cambio_email import ClienteCambioEmail, EmailInvalido, ErrorSolicitudEmail
 from dashboard_backend.dependencias import pool_actual, sesion_actual
 from dashboard_backend.reautenticacion import confirmar_contrasena_actual, reautenticar
 
 _log = logging.getLogger("dashboard_backend.cuenta")
-AUDIT_CONTRASENA_CAMBIADA = "auth_password_changed"
-AUDIT_EMAIL_CAMBIADO = "auth_email_changed"
 
 router = APIRouter(prefix="/cuenta", tags=["cuenta"])
 
@@ -283,7 +283,7 @@ async def confirmar_cambio_email(
         ) from None
     # Desde acá el email ya cambió en Supabase: lo que sigue no lo deshace, solo deja constancia y avisa.
     try:
-        await cambio_email.marcar_usada(pool, sesion, solicitud.id)
+        await cambio_email.marcar_usada(pool, sesion, solicitud)
     except cambio_email.SolicitudVencida:
         _log.warning("cuenta_email_vencio_al_confirmar")
     except cambio_email.SolicitudUsada as e:

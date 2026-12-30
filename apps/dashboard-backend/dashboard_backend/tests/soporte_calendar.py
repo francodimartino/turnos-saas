@@ -98,6 +98,13 @@ class ConnCalendar(ConnFalsa):
         secreto = None if refresh_token is None else json.dumps({"refresh_token": refresh_token})
         self.integraciones[professional_id] = {"id": uuid.uuid4(), "config": {}, "secret": secreto}
 
+    def _actor(self) -> str | None:
+        """`app.current_actor_id` de la última transacción que lo fijó."""
+        for sql, args in reversed(self.ejecutado):
+            if "set_config('app.current_actor_id'" in sql:
+                return str(args[-1])
+        return None
+
     def sentencias_de_escritura_directa(self) -> list[str]:
         """INSERT/UPDATE/DELETE sobre `tenant_integrations` (no debería haber: se escribe solo por funciones SQL)."""
         return [
@@ -127,6 +134,17 @@ class ConnCalendar(ConnFalsa):
         return await super().fetchrow(sql, *args)
 
     async def fetchval(self, sql, *args):
+        if sql == rc.SQL_CUENTA_VINCULADA:
+            self.ejecutado.append((sql, args))
+            p = self.profesionales.get(args[0])
+            return None if p is None else p["vinculado_a"]
+        if sql == rc.SQL_CUENTA_USA_CALENDAR:
+            # La función de la base mira todas las fichas de la cuenta del actor, en cualquier estado.
+            self.ejecutado.append((sql, args))
+            return any(
+                str(p["vinculado_a"]) == self._actor() and i in self.integraciones
+                for i, p in self.profesionales.items()
+            )
         if sql == rc.SQL_CONSUMIR_NONCE:
             self.ejecutado.append((sql, args))
             nonce, expira = args
