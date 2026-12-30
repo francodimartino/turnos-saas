@@ -1,0 +1,215 @@
+/*
+ * Modelos de lista y de formulario de las secciones de "Más" (Servicios, Profesionales y Equipo). El formulario usa
+ * además las medidas de `ajustes.css`. El selector doble le gana a `.marco section`.
+ */
+
+.marco section.lista,
+section.lista {
+  box-sizing: border-box;
+  max-width: 68.75rem;
+  margin: 0;
+  padding: var(--ui-e5) 0 var(--ui-e7);
+  border: 0;
+  background: transparent;
+}
+
+.lista-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  margin-bottom: var(--ui-e3);
+}
+
+.lista-cabecera h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: clamp(2.3125rem, 6vw, 3.25rem);
+  overflow-wrap: anywhere;
+}
+
+.lista-nota {
+  margin: 0 0 var(--ui-e3);
+  color: var(--ui-tinta-2);
+}
+
+.lista-filas {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r-talon);
+  background: var(--ui-superficie);
+  list-style: none;
+}
+
+.lista-filas li + li {
+  border-top: 1px solid var(--ui-linea);
+}
+
+/* Toda la fila es el botón. */
+.lista-filas .lista-fila {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.625rem 1.125rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-tinta);
+  font-weight: 400;
+  text-align: left;
+}
+
+.lista-filas button.lista-fila:focus-visible {
+  outline-offset: -3px;
+}
+
+.lista-textos {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lista-textos small {
+  color: var(--ui-tinta-2);
+}
+
+.lista-filas .lista-fila-apagada {
+  color: var(--ui-tinta-2);
+}
+
+.lista-vacio {
+  margin: var(--ui-e3) 0;
+}
+
+.lista-cargando {
+  display: grid;
+  gap: var(--ui-e2);
+  min-height: 4rem;
+}
+
+.lista-bloque {
+  display: block;
+  height: 4rem;
+  border-radius: var(--ui-radio);
+  background: var(--ui-linea);
+}
+
+.lista-confirmacion {
+  display: grid;
+  gap: var(--ui-e3);
+}
+
+.lista-confirmacion p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.lista-error {
+  padding: var(--ui-e2) var(--ui-e3);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--tinta);
+  font-weight: 700;
+}
+
+.ui-hoja .ui-hoja-titulo {
+  overflow-wrap: anywhere;
+}
+
+/* Formulario. */
+.ajustes .lista-volver {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--violeta);
+}
+
+/* Una casilla por fila: toda la fila se toca. */
+.ui-casilla.lista-casilla {
+  display: flex;
+  gap: var(--ui-e3);
+  min-height: var(--ui-alto);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lista-casilla input {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--tinta);
+}
+
+/* Las dos formas de confirmar, como píldoras. */
+.lista-opciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+  padding-left: 2.25rem;
+}
+
+.lista-opcion {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+  min-width: var(--ui-alto);
+  padding: 0 var(--ui-e3);
+  border: 2px solid var(--ui-linea);
+  border-radius: var(--ui-radio-pastilla);
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lista-opcion input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: var(--ui-alto);
+  min-height: var(--ui-alto);
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.lista-opcion:has(input:checked) {
+  border-color: var(--tinta);
+  background: var(--tinta);
+  color: var(--blanco);
+}
+
+.lista-opcion:has(input:focus-visible) {
+  outline: 3px solid var(--ui-foco);
+  outline-offset: 2px;
+}
+
+.lista-opcion:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lista-datos {
+  display: grid;
+  gap: var(--ui-e2);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.lista-datos dt {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.lista-datos dd {
+  margin: 0;
+}
