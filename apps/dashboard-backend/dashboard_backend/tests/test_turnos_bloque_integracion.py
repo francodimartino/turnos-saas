@@ -202,9 +202,10 @@ async def _estados(db, datos):
 
 
 async def _auditoria(db, datos):
+    # Por `chain_seq` y no por `created_at`: un pedido deja todas sus filas en una transacción, con la misma hora.
     return await db.fetch(
         "select action, actor_type, actor_id, entity, entity_id, metadata from public.audit_log "
-        "where tenant_id = $1 and action in ('booking_cancelled', 'bookings_cancelled_in_bulk') order by created_at",
+        "where tenant_id = $1 and action in ('booking_cancelled', 'bookings_cancelled_in_bulk') order by chain_seq",
         datos["tenant"],
     )
 

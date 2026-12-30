@@ -27,7 +27,7 @@ where id = $1
 # para saber si se superó.
 TOPE_FILAS_CATALOGO = 2000
 SQL_CATALOGO = """
-select s.id as servicio_id, s.name as servicio, s.duration_minutes, s.price,
+select s.id as servicio_id, s.name as servicio, s.article, s.duration_minutes, s.price,
        p.id as profesional_id, p.name as profesional
 from public.professional_services ps
 join public.services s on s.id = ps.service_id

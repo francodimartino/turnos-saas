@@ -33,7 +33,7 @@ async def test_la_pagina_devuelve_nombre_marca_direccion_servicios_y_profesional
     pool.conn.catalogo = [
         fila_catalogo(SERVICIO_1, PROFESIONAL_1, nombre_s="Corte", duracion=30, precio="1500", nombre_p="Ana"),
         fila_catalogo(SERVICIO_1, PROFESIONAL_2, nombre_s="Corte", duracion=30, precio="1500", nombre_p="Beto"),
-        fila_catalogo(SERVICIO_2, PROFESIONAL_1, nombre_s="Color", duracion=90, precio="4500.50", nombre_p="Ana"),
+        fila_catalogo(SERVICIO_2, PROFESIONAL_1, nombre_s="Depilación", duracion=90, precio="4500.50", articulo="una"),
     ]
     r = await http(app).get("/negocios/sol")
     assert r.status_code == 200
@@ -49,13 +49,15 @@ async def test_la_pagina_devuelve_nombre_marca_direccion_servicios_y_profesional
             {
                 "id": str(SERVICIO_1),
                 "nombre": "Corte",
+                "articulo": "un",
                 "duracion_minutos": 30,
                 "precio": 1500,
                 "profesionales": [str(PROFESIONAL_1), str(PROFESIONAL_2)],
             },
             {
                 "id": str(SERVICIO_2),
-                "nombre": "Color",
+                "nombre": "Depilación",
+                "articulo": "una",
                 "duracion_minutos": 90,
                 "precio": 4500.5,
                 "profesionales": [str(PROFESIONAL_1)],
@@ -152,7 +154,7 @@ async def test_la_respuesta_no_trae_mas_campos_que_los_documentados():
     # El id del negocio no sale (salvo dentro de la ruta del objeto de Storage que forma la URL del logo).
     assert str(TENANT_A) not in str({k: v for k, v in cuerpo.items() if k != "logo"})
     for servicio in cuerpo["servicios"]:
-        assert set(servicio) == {"id", "nombre", "duracion_minutos", "precio", "profesionales"}
+        assert set(servicio) == {"id", "nombre", "articulo", "duracion_minutos", "precio", "profesionales"}
     for profesional in cuerpo["profesionales"]:
         assert set(profesional) == {"id", "nombre", "servicios"}
 
