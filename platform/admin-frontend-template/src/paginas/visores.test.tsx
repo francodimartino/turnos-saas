@@ -129,7 +129,7 @@ describe("auditoría del tenant", () => {
     expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
   });
 
-  it("sin registros lo dice, y mientras carga también", async () => {
+  it("sin registros lo dice", async () => {
     instalarBackend({ ...SESION, [`GET /tenants/${ID}/audit-log`]: [{ cuerpo: [] }] });
     montarEn(`/tenants/${ID}/auditoria`);
     expect(await screen.findByText("Todavía no hay nada registrado.")).toBeInTheDocument();

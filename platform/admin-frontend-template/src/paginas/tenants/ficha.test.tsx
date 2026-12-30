@@ -146,6 +146,47 @@ describe("avisos con fallas y configuración: carga y error", () => {
     await waitFor(() => expect(backend.cuantas(clave)).toBe(2));
   });
 
+  it.each([
+    ["auditoría", `/tenants/${ID}/auditoria`, "/audit-log"],
+    ["avisos con fallas", "/avisos-con-fallas", "/notificaciones/problemas"],
+    ["configuración", "/configuracion", "/settings"],
+  ])("%s dice que está cargando mientras no llega la respuesta", async (_nombre, ruta, pedido) => {
+    instalarBackend({ ...sesion, [`GET /tenants/${ID}`]: [{ cuerpo: negocio() }] });
+    const base = globalThis.fetch;
+    let retenidos = 0;
+    vi.stubGlobal("fetch", (entrada: RequestInfo | URL, init?: RequestInit) => {
+      if (!new URL(String(entrada), "http://localhost").pathname.endsWith(pedido)) return base(entrada, init);
+      retenidos += 1;
+      return new Promise<Response>(() => undefined);
+    });
+    montarEn(ruta);
+    await waitFor(() => expect(retenidos).toBeGreaterThan(0));
+    const cargando = screen.getByRole("status");
+    expect(cargando).toHaveAttribute("aria-busy", "true");
+    expect(cargando).toHaveTextContent("Cargando…");
+  });
+
+  it("sin valores configurados, Configuración lo dice y no ofrece guardar", async () => {
+    instalarBackend({ ...sesion, "GET /settings": [{ cuerpo: {} }] });
+    montarEn("/configuracion");
+    expect(await screen.findByText("No hay valores configurados.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
+  });
+
+  it("filtrando por un canal sin fallas, lo dice de ese canal y no que todo se entrega", async () => {
+    const backend = instalarBackend({
+      ...sesion,
+      "GET /notificaciones/problemas": [{ cuerpo: { notificaciones: [], limpiezas_calendar: [] } }],
+    });
+    const usuario = userEvent.setup();
+    montarEn("/avisos-con-fallas");
+    await screen.findByText("Todo se está entregando.");
+    await usuario.selectOptions(screen.getByLabelText("Canal"), "email");
+    expect(await screen.findByText("No hay avisos con fallas en ese canal.")).toBeInTheDocument();
+    expect(screen.queryByText("Todo se está entregando.")).not.toBeInTheDocument();
+    expect(backend.llamadas.at(-1)?.url).toBe("/notificaciones/problemas?canal=email");
+  });
+
   it("la dirección anterior de la sección lleva a «Avisos con fallas»", async () => {
     instalarBackend({ ...sesion, "GET /notificaciones/problemas": [{ cuerpo: { notificaciones: [], limpiezas_calendar: [] } }] });
     montarEn("/notificaciones");
