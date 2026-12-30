@@ -258,7 +258,8 @@ async def test_el_owner_de_a_no_encuentra_ninguna_pista_de_b_en_el_panel(panel, 
     ]
     vistas = {}
     for ruta in (*listados, *detalles):
-        r = await panel.pedir("GET", ruta, "owner_a", "a")
+        # El listado de turnos exige un rango de fechas.
+        r = await panel.pedir("GET", TURNOS if ruta == "/turnos" else ruta, "owner_a", "a")
         assert r.status_code == 200, (ruta, r.text)
         vistas[ruta] = r.text
     assert escenario["correo"]["ella"] in vistas["/staff"]  # control: a `ella` sí la ve, como empleada de A

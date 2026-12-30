@@ -178,7 +178,11 @@ async def test_dar_de_baja_y_purgar_a_conserva_la_cuenta_y_todo_lo_de_b(
     )
 
     assert await db_superuser.fetchval("select status::text from public.tenants where id = $1", a) == "purged"
-    assert await db_superuser.fetchval("select count(*) from public.bookings where tenant_id = $1", a) == 0
+    # A conserva su historial de turnos, sin los datos de sus clientes ni sus credenciales.
+    assert await db_superuser.fetchval(
+        "select bool_and(deleted_at is not null) from public.end_customers where tenant_id = $1", a
+    )
+    assert await _secrets_de(db_superuser, a) == []
     # Se borran las cuentas que eran solo de A; la de ella sigue, con su factor.
     assert set(auth.pedidos) == {cuentas["owner_a"], cuentas["staff_a"]}
     assert await db_superuser.fetchval("select count(*) from auth.users where id = $1", cuentas["ella"]) == 1

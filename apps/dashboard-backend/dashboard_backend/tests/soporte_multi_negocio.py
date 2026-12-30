@@ -122,8 +122,9 @@ async def _borrar_todo(db, tenants: list, cuentas: list) -> None:
         for tabla in tablas:
             await db.execute(f'delete from public."{tabla["table_name"]}" where tenant_id = any($1::uuid[])', tenants)
         await db.execute("delete from public.tenants where id = any($1::uuid[])", tenants)
+        # Acá dentro: la base no deja borrar al último platform admin.
+        await db.execute("delete from public.platform_admins where auth_user_id = any($1::uuid[])", cuentas)
     await db.execute("delete from vault.secrets where id = any($1::uuid[])", [f["secret_id"] for f in secretos])
-    await db.execute("delete from public.platform_admins where auth_user_id = any($1::uuid[])", cuentas)
     await db.execute("delete from auth.users where id = any($1::uuid[])", cuentas)
 
 
