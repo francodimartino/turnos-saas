@@ -278,9 +278,9 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 | Método y ruta | Permiso (§2.4) | Resultado |
 |---|---|---|
 | `GET /clientes?busqueda=&limite=&offset=` | `view_bookings` | Lista del tenant; `busqueda` filtra por nombre o teléfono. Cada ficha entregada en la página cuenta para la alerta de lectura masiva (§6.3 de `ARCHITECTURE.md`), igual que abrir el detalle: paginar no esquiva el conteo; una página vacía no suma y una ficha repetida en la misma página cuenta una vez. |
-| `GET /clientes/{id}` | `view_bookings` | Detalle con `extra_data`. 404 si no existe o es de otro tenant. Abrirlo cuenta para la alerta de lectura masiva. |
+| `GET /clientes/{id}` | `view_bookings` | Detalle con `extra_data` y las `notas` internas. 404 si no existe o es de otro tenant. Abrirlo cuenta para la alerta de lectura masiva. |
 | `POST /clientes` | `manage_customers` | Alta manual: `phone` (obligatorio; se guarda en E.164), `name`, `extra_data`. 409 `cliente_duplicado` (con el `cliente_id` existente) si el teléfono ya está cargado en el tenant (§2.8). |
-| `PATCH /clientes/{id}` | `manage_customers` | Corrige `phone`/`name`/`extra_data`. 409 `cliente_anonimizado` si ya fue anonimizado. |
+| `PATCH /clientes/{id}` | `manage_customers` | Corrige `phone`/`name`/`email`/`extra_data`/`notas` (hasta 1000 caracteres; null o vacío las borra; 422 `notas_invalidas` si llevan un NUL). La auditoría nombra los campos, nunca sus valores. 409 `cliente_anonimizado` si ya fue anonimizado. |
 | `POST /clientes/{id}/anonimizar` | `delete_customers` | Llama a `anonymize_end_customer`, hace COMMIT y recién entonces limpia Google Calendar. |
 
 No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
@@ -306,8 +306,8 @@ No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); bo
 
 | Método y ruta | Permiso (§2.4) | Resultado |
 |---|---|---|
-| `GET /turnos?desde=&hasta=&estado=&professional_id=&cambio_pendiente=` | `view_bookings` | Turnos que se superponen con el rango (fechas con zona horaria), vía `turnos_queries`. Con `cambio_pendiente=true` solo los que tienen un cambio de horario por resolver (vigente, o vencido que el job todavía no revirtió) y el rango es opcional; sin esa marca `desde` y `hasta` son obligatorios (422 `rango_requerido`). Cada turno trae `starts_at_propuesto`, `ends_at_propuesto` y `cambio_pendiente_expira_at` (nulos si no hay cambio). |
-| `GET /turnos/{id}` | `view_bookings` | Detalle. 404 si no existe o es de otro tenant. |
+| `GET /turnos?desde=&hasta=&estado=&professional_id=&cambio_pendiente=` | `view_bookings` | Turnos que se superponen con el rango (fechas con zona horaria), vía `turnos_queries`. Con `cambio_pendiente=true` solo los que tienen un cambio de horario por resolver (vigente, o vencido que el job todavía no revirtió) y el rango es opcional; sin esa marca `desde` y `hasta` son obligatorios (422 `rango_requerido`). Cada turno trae `starts_at_propuesto`, `ends_at_propuesto` y `cambio_pendiente_expira_at` (nulos si no hay cambio), `recordatorio_enviado` y `cliente_confirmo`; nunca las notas. |
+| `GET /turnos/{id}` | `view_bookings` | Detalle, con `recordatorio_enviado`, `cliente_confirmo` y las `notas` internas de la ficha. 404 si no existe o es de otro tenant. |
 | `POST /turnos` | `approve_bookings` | Alta del negocio: nace `confirmed`, dura lo que el servicio; `booking_pack_id` opcional consume una sesión. |
 | `POST /turnos/{id}/aprobar`, `/rechazar` | `approve_bookings` o el profesional vinculado (`professionals.tenant_user_id`) | `pending` a `confirmed` / `cancelled`. `/rechazar` admite un cuerpo opcional `{motivo}`: hasta 200 caracteres y sin caracteres de control (422 si no cumple). El cliente lo ve en el aviso y en sus turnos de la web. |
 | `POST /turnos/{id}/cambio/aprobar`, `/rechazar` | `approve_bookings` (el profesional vinculado solo no alcanza) | Resuelven con `turnos_dominio` el cambio de horario que pidió el cliente: aprobar mueve el turno al horario propuesto, rechazar conserva el original (también si ya venció). Dejan `audit_log` (`booking_change_approved` / `booking_change_rejected`) y encolan, en la misma transacción, el aviso `cambio_horario_aprobado` / `cambio_horario_rechazado` al cliente por la regla única de canales; tras el COMMIT se sincroniza Calendar y se envía solo si la ficha tiene un único Telegram verificado (si no, `aviso: pendiente_de_envio`). Errores: 404 `turno_no_encontrado`, 409 `cambio_no_pendiente` (sin cambio o ya resuelto), 409 `cambio_vencido` (venció o el turno ya empezó; solo se puede rechazar), 409 `horario_ocupado` (el horario nuevo lo ocupó otro turno) y 409 `operacion_concurrente`. |
@@ -329,6 +329,16 @@ No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); bo
 - Un turno de un cliente anonimizado se devuelve con `sin_cliente_identificable: true` y no se le avisa.
 - El alta y el movimiento del negocio no validan reglas de disponibilidad ni bloqueos (el negocio puede pisarlos); el
   único límite duro es el choque con otro turno del mismo profesional.
+
+## Agenda del día y lista de espera (`rutas_agenda.py`, `rutas_lista_espera.py`)
+
+Las reglas y el SQL están en `agenda.py` y `lista_espera.py`, sin FastAPI; el detalle de la agenda y de cuándo un hueco es ofrecible está en `ARCHITECTURE.md` §7.1.
+
+| Método y ruta | Permiso (§2.4) | Resultado |
+|---|---|---|
+| `GET /agenda?dia=AAAA-MM-DD` | `view_bookings` | `{dia, zona_horaria, sin_horarios, apertura, cierre, profesionales: [{professional_id, professional_name, ventanas: [{start_at, end_at}], libres: [{start_at, end_at, ofrecible, personas_en_espera}]}]}`. `dia` entre 2000-01-01 y 2100-12-31. Los turnos en sí salen de `GET /turnos`. |
+| `GET /lista-espera?dia=&limite=&offset=` | `view_bookings` | `{pedidos: [{id, end_customer_id, customer_name, customer_phone, service_id, service_name, professional_id, professional_name, dia, franja, created_at}], limite, offset}`: solo los activos, de ese día o de hoy en adelante; `limite` hasta 200 (100 por defecto). Cuenta para la alerta de lectura masiva. |
+| `DELETE /lista-espera/{pedido_id}` | `approve_bookings` | 204 y el pedido queda `cancelado` (`waitlist_entry_cancelled`). 404 `pedido_no_encontrado` si no existe o es de otro negocio; 409 `pedido_cerrado` si ya se cumplió o se dio de baja. |
 
 ## Altas idempotentes (`idempotencia.py`)
 

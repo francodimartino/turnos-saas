@@ -3,6 +3,23 @@
  */
 
 export interface paths {
+    "/agenda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ver Agenda */
+        get: operations["ver_agenda_agenda_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/invitacion/aceptar": {
         parameters: {
             query?: never;
@@ -398,6 +415,40 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lista-espera": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar */
+        get: operations["listar_lista_espera_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lista-espera/{pedido_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Dar De Baja */
+        delete: operations["dar_de_baja_lista_espera__pedido_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -959,6 +1010,24 @@ export interface components {
             /** Turnstile Token */
             turnstile_token?: string | null;
         };
+        /** AgendaOut */
+        AgendaOut: {
+            /** Apertura */
+            apertura: string | null;
+            /** Cierre */
+            cierre: string | null;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            /** Profesionales */
+            profesionales: components["schemas"]["ProfesionalEnAgendaOut"][];
+            /** Sin Horarios */
+            sin_horarios: boolean;
+            /** Zona Horaria */
+            zona_horaria: string;
+        };
         /** AltaCliente */
         AltaCliente: {
             /** Email */
@@ -1240,6 +1309,8 @@ export interface components {
             intervalo_dias: number | null;
             /** Name */
             name: string | null;
+            /** Notas */
+            notas: string | null;
             /** Para Recuperar */
             para_recuperar: boolean;
             /** Phone */
@@ -1300,6 +1371,8 @@ export interface components {
             id: string;
             /** Name */
             name: string | null;
+            /** Notas */
+            notas: string | null;
             /** Phone */
             phone: string | null;
             /** Sin Cliente Identificable */
@@ -1398,6 +1471,8 @@ export interface components {
             } | null;
             /** Name */
             name?: string | null;
+            /** Notas */
+            notas?: string | null;
             /** Phone */
             phone?: string | null;
         };
@@ -1415,6 +1490,23 @@ export interface components {
         /** ErrorOut */
         ErrorOut: {
             detail: components["schemas"]["DetalleErrorOut"];
+        };
+        /** EspacioLibreOut */
+        EspacioLibreOut: {
+            /**
+             * End At
+             * Format: date-time
+             */
+            end_at: string;
+            /** Ofrecible */
+            ofrecible: boolean;
+            /** Personas En Espera */
+            personas_en_espera: number;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
         };
         /** EstadoCalendarOut */
         EstadoCalendarOut: {
@@ -1456,6 +1548,19 @@ export interface components {
             /** Otras Sesiones Cerradas */
             otras_sesiones_cerradas: boolean;
         };
+        /** IntervaloOut */
+        IntervaloOut: {
+            /**
+             * End At
+             * Format: date-time
+             */
+            end_at: string;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
+        };
         /** Invitacion */
         Invitacion: {
             /** Email */
@@ -1485,6 +1590,15 @@ export interface components {
             limite: number;
             /** Offset */
             offset: number;
+        };
+        /** ListaEsperaOut */
+        ListaEsperaOut: {
+            /** Limite */
+            limite: number;
+            /** Offset */
+            offset: number;
+            /** Pedidos */
+            pedidos: components["schemas"]["PedidoEnEsperaOut"][];
         };
         /** ListaPacksOut */
         ListaPacksOut: {
@@ -1590,6 +1704,46 @@ export interface components {
             /** Used Sessions */
             used_sessions: number;
         };
+        /** PedidoEnEsperaOut */
+        PedidoEnEsperaOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Customer Name */
+            customer_name: string | null;
+            /** Customer Phone */
+            customer_phone: string | null;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            /**
+             * End Customer Id
+             * Format: uuid
+             */
+            end_customer_id: string;
+            /** Franja */
+            franja: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Professional Id */
+            professional_id: string | null;
+            /** Professional Name */
+            professional_name: string | null;
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+            /** Service Name */
+            service_name: string;
+        };
         /** PedirRecuperacionIn */
         PedirRecuperacionIn: {
             /** Email */
@@ -1613,6 +1767,20 @@ export interface components {
             id: string;
             /** Permission Keys */
             permission_keys: string[];
+        };
+        /** ProfesionalEnAgendaOut */
+        ProfesionalEnAgendaOut: {
+            /** Libres */
+            libres: components["schemas"]["EspacioLibreOut"][];
+            /**
+             * Professional Id
+             * Format: uuid
+             */
+            professional_id: string;
+            /** Professional Name */
+            professional_name: string;
+            /** Ventanas */
+            ventanas: components["schemas"]["IntervaloOut"][];
         };
         /** ProfesionalIn */
         ProfesionalIn: {
@@ -2007,6 +2175,8 @@ export interface components {
             booking_pack_id: string | null;
             /** Cambio Pendiente Expira At */
             cambio_pendiente_expira_at: string | null;
+            /** Cliente Confirmo */
+            cliente_confirmo: boolean;
             /**
              * Created At
              * Format: date-time
@@ -2037,6 +2207,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Notas */
+            notas: string | null;
             /** Pending Expires At */
             pending_expires_at: string | null;
             /**
@@ -2046,6 +2218,8 @@ export interface components {
             professional_id: string;
             /** Professional Name */
             professional_name: string;
+            /** Recordatorio Enviado */
+            recordatorio_enviado: boolean;
             /** Service Duration Minutes */
             service_duration_minutes: number;
             /**
@@ -2075,6 +2249,8 @@ export interface components {
             booking_pack_id: string | null;
             /** Cambio Pendiente Expira At */
             cambio_pendiente_expira_at: string | null;
+            /** Cliente Confirmo */
+            cliente_confirmo: boolean;
             /**
              * Created At
              * Format: date-time
@@ -2110,6 +2286,8 @@ export interface components {
             professional_id: string;
             /** Professional Name */
             professional_name: string;
+            /** Recordatorio Enviado */
+            recordatorio_enviado: boolean;
             /**
              * Service Id
              * Format: uuid
@@ -2177,6 +2355,37 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    ver_agenda_agenda_get: {
+        parameters: {
+            query: {
+                dia: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgendaOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     aceptar_invitacion_auth_invitacion_aceptar_post: {
         parameters: {
             query?: never;
@@ -3046,6 +3255,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SaludOut"];
+                };
+            };
+        };
+    };
+    listar_lista_espera_get: {
+        parameters: {
+            query?: {
+                dia?: string | null;
+                limite?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListaEsperaOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    dar_de_baja_lista_espera__pedido_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pedido_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

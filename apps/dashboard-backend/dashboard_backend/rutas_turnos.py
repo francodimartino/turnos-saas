@@ -18,6 +18,9 @@ Permisos (§2.4), chequeados en vivo dentro de la misma transacción del endpoin
                                                   `TOPE_CANCELACION_EN_BLOQUE` por pedido)
   POST /packs                                     `approve_bookings`  (siempre `origin='manual_grant'`)
 
+El listado y el detalle dicen si hay recordatorio enviado y si el cliente confirmó; solo el detalle trae las notas de
+la ficha.
+
 No hay DELETE: los turnos se cancelan. Un turno o cliente de otro tenant es indistinguible de uno inexistente (404).
 
 Este módulo solo traduce HTTP: las reglas y el SQL están en `gestion_turnos` y `turnos`, la etapa posterior al COMMIT

@@ -105,6 +105,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   web_hueco_tomado: "Hueco de la lista de espera tomado",
   web_lista_espera_anotada: "Anotado en la lista de espera",
   web_lista_espera_borrada: "Pedido de la lista de espera borrado",
+  waitlist_entry_cancelled: "Pedido de la lista de espera dado de baja",
   web_politica_aceptada: "Política de privacidad aceptada",
   web_sesion_cerrada: "Sesión de cliente cerrada",
   web_sesion_creada: "Sesión de cliente iniciada",

@@ -38,6 +38,8 @@ const VIGENTE: Turno = {
   professional_name: "Ana",
   sin_cliente_identificable: false,
   created_at: "2099-10-01T12:00:00+00:00",
+  recordatorio_enviado: false,
+  cliente_confirmo: false,
 };
 // El cambio venció y nadie lo revirtió todavía: el servidor lo sigue listando.
 const VENCIDO: Turno = {

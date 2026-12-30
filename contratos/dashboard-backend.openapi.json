@@ -35,6 +35,64 @@
         "title": "AceptarInvitacionIn",
         "type": "object"
       },
+      "AgendaOut": {
+        "properties": {
+          "apertura": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apertura"
+          },
+          "cierre": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cierre"
+          },
+          "dia": {
+            "format": "date",
+            "title": "Dia",
+            "type": "string"
+          },
+          "profesionales": {
+            "items": {
+              "$ref": "#/components/schemas/ProfesionalEnAgendaOut"
+            },
+            "title": "Profesionales",
+            "type": "array"
+          },
+          "sin_horarios": {
+            "title": "Sin Horarios",
+            "type": "boolean"
+          },
+          "zona_horaria": {
+            "title": "Zona Horaria",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dia",
+          "zona_horaria",
+          "sin_horarios",
+          "apertura",
+          "cierre",
+          "profesionales"
+        ],
+        "title": "AgendaOut",
+        "type": "object"
+      },
       "AltaCliente": {
         "properties": {
           "email": {
@@ -782,6 +840,17 @@
             ],
             "title": "Name"
           },
+          "notas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notas"
+          },
           "para_recuperar": {
             "title": "Para Recuperar",
             "type": "boolean"
@@ -841,6 +910,7 @@
           "created_at",
           "sin_cliente_identificable",
           "extra_data",
+          "notas",
           "ultima_visita",
           "proximo_turno",
           "para_recuperar",
@@ -1063,6 +1133,17 @@
             ],
             "title": "Name"
           },
+          "notas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notas"
+          },
           "phone": {
             "anyOf": [
               {
@@ -1089,7 +1170,8 @@
           "deleted_at",
           "created_at",
           "sin_cliente_identificable",
-          "extra_data"
+          "extra_data",
+          "notas"
         ],
         "title": "ClienteOut",
         "type": "object"
@@ -1349,6 +1431,18 @@
             ],
             "title": "Name"
           },
+          "notas": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notas"
+          },
           "phone": {
             "anyOf": [
               {
@@ -1403,6 +1497,36 @@
           "detail"
         ],
         "title": "ErrorOut",
+        "type": "object"
+      },
+      "EspacioLibreOut": {
+        "properties": {
+          "end_at": {
+            "format": "date-time",
+            "title": "End At",
+            "type": "string"
+          },
+          "ofrecible": {
+            "title": "Ofrecible",
+            "type": "boolean"
+          },
+          "personas_en_espera": {
+            "title": "Personas En Espera",
+            "type": "integer"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_at",
+          "end_at",
+          "ofrecible",
+          "personas_en_espera"
+        ],
+        "title": "EspacioLibreOut",
         "type": "object"
       },
       "EstadoCalendarOut": {
@@ -1533,6 +1657,26 @@
         "title": "FijarContrasenaOut",
         "type": "object"
       },
+      "IntervaloOut": {
+        "properties": {
+          "end_at": {
+            "format": "date-time",
+            "title": "End At",
+            "type": "string"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_at",
+          "end_at"
+        ],
+        "title": "IntervaloOut",
+        "type": "object"
+      },
       "Invitacion": {
         "properties": {
           "email": {
@@ -1615,6 +1759,32 @@
           "offset"
         ],
         "title": "ListaClientesOut",
+        "type": "object"
+      },
+      "ListaEsperaOut": {
+        "properties": {
+          "limite": {
+            "title": "Limite",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "pedidos": {
+            "items": {
+              "$ref": "#/components/schemas/PedidoEnEsperaOut"
+            },
+            "title": "Pedidos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pedidos",
+          "limite",
+          "offset"
+        ],
+        "title": "ListaEsperaOut",
         "type": "object"
       },
       "ListaPacksOut": {
@@ -1881,6 +2051,103 @@
         "title": "PackOut",
         "type": "object"
       },
+      "PedidoEnEsperaOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "customer_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Phone"
+          },
+          "dia": {
+            "format": "date",
+            "title": "Dia",
+            "type": "string"
+          },
+          "end_customer_id": {
+            "format": "uuid",
+            "title": "End Customer Id",
+            "type": "string"
+          },
+          "franja": {
+            "title": "Franja",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "professional_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Professional Id"
+          },
+          "professional_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Professional Name"
+          },
+          "service_id": {
+            "format": "uuid",
+            "title": "Service Id",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "end_customer_id",
+          "customer_name",
+          "customer_phone",
+          "service_id",
+          "service_name",
+          "professional_id",
+          "professional_name",
+          "dia",
+          "franja",
+          "created_at"
+        ],
+        "title": "PedidoEnEsperaOut",
+        "type": "object"
+      },
       "PedirRecuperacionIn": {
         "properties": {
           "email": {
@@ -1959,6 +2226,41 @@
           "permission_keys"
         ],
         "title": "PermisosStaffOut",
+        "type": "object"
+      },
+      "ProfesionalEnAgendaOut": {
+        "properties": {
+          "libres": {
+            "items": {
+              "$ref": "#/components/schemas/EspacioLibreOut"
+            },
+            "title": "Libres",
+            "type": "array"
+          },
+          "professional_id": {
+            "format": "uuid",
+            "title": "Professional Id",
+            "type": "string"
+          },
+          "professional_name": {
+            "title": "Professional Name",
+            "type": "string"
+          },
+          "ventanas": {
+            "items": {
+              "$ref": "#/components/schemas/IntervaloOut"
+            },
+            "title": "Ventanas",
+            "type": "array"
+          }
+        },
+        "required": [
+          "professional_id",
+          "professional_name",
+          "ventanas",
+          "libres"
+        ],
+        "title": "ProfesionalEnAgendaOut",
         "type": "object"
       },
       "ProfesionalIn": {
@@ -3154,6 +3456,10 @@
             ],
             "title": "Cambio Pendiente Expira At"
           },
+          "cliente_confirmo": {
+            "title": "Cliente Confirmo",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -3223,6 +3529,17 @@
             "title": "Id",
             "type": "string"
           },
+          "notas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notas"
+          },
           "pending_expires_at": {
             "anyOf": [
               {
@@ -3243,6 +3560,10 @@
           "professional_name": {
             "title": "Professional Name",
             "type": "string"
+          },
+          "recordatorio_enviado": {
+            "title": "Recordatorio Enviado",
+            "type": "boolean"
           },
           "service_duration_minutes": {
             "title": "Service Duration Minutes",
@@ -3306,6 +3627,9 @@
           "professional_name",
           "sin_cliente_identificable",
           "created_at",
+          "recordatorio_enviado",
+          "cliente_confirmo",
+          "notas",
           "google_calendar_event_id",
           "customer_phone",
           "service_duration_minutes",
@@ -3339,6 +3663,10 @@
               }
             ],
             "title": "Cambio Pendiente Expira At"
+          },
+          "cliente_confirmo": {
+            "title": "Cliente Confirmo",
+            "type": "boolean"
           },
           "created_at": {
             "format": "date-time",
@@ -3408,6 +3736,10 @@
             "title": "Professional Name",
             "type": "string"
           },
+          "recordatorio_enviado": {
+            "title": "Recordatorio Enviado",
+            "type": "boolean"
+          },
           "service_id": {
             "format": "uuid",
             "title": "Service Id",
@@ -3461,7 +3793,9 @@
           "service_name",
           "professional_name",
           "sin_cliente_identificable",
-          "created_at"
+          "created_at",
+          "recordatorio_enviado",
+          "cliente_confirmo"
         ],
         "title": "TurnoListadoOut",
         "type": "object"
@@ -3563,6 +3897,49 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/agenda": {
+      "get": {
+        "operationId": "ver_agenda_agenda_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dia",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Dia",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgendaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Ver Agenda",
+        "tags": [
+          "agenda"
+        ]
+      }
+    },
     "/auth/invitacion/aceptar": {
       "post": {
         "operationId": "aceptar_invitacion_auth_invitacion_aceptar_post",
@@ -4777,6 +5154,116 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/lista-espera": {
+      "get": {
+        "operationId": "listar_lista_espera_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dia",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dia"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaEsperaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Listar",
+        "tags": [
+          "lista de espera"
+        ]
+      }
+    },
+    "/lista-espera/{pedido_id}": {
+      "delete": {
+        "operationId": "dar_de_baja_lista_espera__pedido_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pedido_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pedido Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Dar De Baja",
+        "tags": [
+          "lista de espera"
+        ]
       }
     },
     "/local/apariencia": {

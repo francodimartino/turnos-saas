@@ -192,6 +192,13 @@
           ],
           "permiso": "manage_schedule"
         },
+        "DELETE /lista-espera/{pedido_id}": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
         "DELETE /local/logo": {
           "acceso": [
             "staff",
@@ -237,6 +244,13 @@
             "owner"
           ],
           "permiso": "edit_prices"
+        },
+        "GET /agenda": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings"
         },
         "GET /auth/sesion": {
           "acceso": [
@@ -289,6 +303,13 @@
             "owner"
           ],
           "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
+        "GET /lista-espera": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings"
         },
         "GET /local/avisos": {
           "acceso": [

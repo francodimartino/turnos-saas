@@ -232,6 +232,22 @@ async def _anonimizados(conn: Any, tenant_id: uuid.UUID, filas: list[dict[str, A
     return {r["id"] for r in await conn.fetch(t.SQL_CLIENTES_ELIMINADOS, tenant_id, ids)}
 
 
+async def _con_seguimiento(conn: Any, tenant_id: uuid.UUID, turnos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Suma a cada turno si hay recordatorio enviado y si el cliente confirmó, con una consulta para todos."""
+    if not turnos:
+        return []
+    filas = await conn.fetch(t.SQL_SEGUIMIENTO, tenant_id, [x["id"] for x in turnos])
+    por_turno = {f["id"]: f for f in filas}
+    return [
+        {
+            **x,
+            "recordatorio_enviado": por_turno[x["id"]]["recordatorio_enviado"],
+            "cliente_confirmo": por_turno[x["id"]]["cliente_confirmo"],
+        }
+        for x in turnos
+    ]
+
+
 async def listar(
     conn: Any,
     tenant_id: uuid.UUID,
@@ -266,8 +282,9 @@ async def listar(
         solo_cambio_pendiente=cambio_pendiente,
     )
     anonimos = await _anonimizados(conn, tenant_id, filas)
+    turnos = [t.presentar_turno(f, f["end_customer_id"] in anonimos) for f in filas]
     return {
-        "turnos": [t.presentar_turno(f, f["end_customer_id"] in anonimos) for f in filas],
+        "turnos": await _con_seguimiento(conn, tenant_id, turnos),
         "limite": limite,
         "offset": offset,
     }
@@ -278,7 +295,9 @@ async def detalle(conn: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID) -> dict[
     if fila is None:
         raise TurnoNoEncontrado
     anonimos = await _anonimizados(conn, tenant_id, [fila])
-    return t.presentar_turno(fila, fila["end_customer_id"] in anonimos)
+    (turno,) = await _con_seguimiento(conn, tenant_id, [t.presentar_turno(fila, fila["end_customer_id"] in anonimos)])
+    ficha = await conn.fetchrow(t.SQL_NOTAS, tenant_id, fila["end_customer_id"])
+    return {**turno, "notas": None if ficha is None else ficha["notas"]}
 
 
 async def crear(conn: Any, tenant_id: uuid.UUID, datos: AltaTurno) -> CambioConfirmado:
