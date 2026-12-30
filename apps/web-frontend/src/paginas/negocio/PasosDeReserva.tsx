@@ -339,7 +339,7 @@ export function PasosDeReserva({ negocio }: { negocio: Negocio }) {
       </Tarjeta>
 
       <p className="enlace-mis-turnos">
-        <Link to={`/${negocio.slug}/mis-turnos`}>¿Ya reservaste? Ver mis turnos</Link>
+        <Link to={`/${negocio.slug}/mis-turnos`} className="ui-enlace-suelto">¿Ya reservaste? Ver mis turnos</Link>
       </p>
     </div>
   );

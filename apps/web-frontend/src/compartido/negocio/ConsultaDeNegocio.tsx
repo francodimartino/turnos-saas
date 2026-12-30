@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from "react";
+import { temaDelNegocio, variablesDelTema } from "./colores";
 import { Navigate } from "react-router-dom";
 import type { Negocio } from "../../api/negocios";
 import { Marco } from "../Marco";
@@ -58,6 +59,6 @@ export function ConsultaDeNegocio({ slug, rutaDe, tituloDeLaPagina, children }: 
       );
     case "listo":
       if (estado.negocio.slug !== slug) return <Navigate to={rutaDe(estado.negocio.slug)} replace />;
-      return <Marco>{children(estado.negocio)}</Marco>;
+      return <Marco temaDelPie={variablesDelTema(temaDelNegocio(estado.negocio.color_principal, estado.negocio.color_secundario))}>{children(estado.negocio)}</Marco>;
   }
 }

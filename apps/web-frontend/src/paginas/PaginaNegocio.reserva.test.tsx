@@ -208,6 +208,14 @@ describe("página del negocio: colores", () => {
     },
   );
 
+  it("el pie toma el color del negocio y la marca de la cabecera conserva el suyo", async () => {
+    instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioDePrueba({ color_principal: "#0b4f8a" }) }] });
+    abrir();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("contentinfo").style.getPropertyValue("--ui-acento")).toBe("#0B4F8A");
+    expect(document.querySelector(".cabecera")).not.toHaveAttribute("style");
+  });
+
   it("un negocio sin colores usa los colores por defecto", async () => {
     instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioDePrueba({ color_principal: null, color_secundario: null }) }] });
     abrir();

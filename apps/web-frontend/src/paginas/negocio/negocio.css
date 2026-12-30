@@ -197,7 +197,7 @@ main:has(.pasos-de-reserva) {
 }
 
 .opcion input:focus-visible + .opcion-caja {
-  outline: 3px solid var(--ui-acento);
+  outline: 3px solid var(--ui-foco);
   outline-offset: 3px;
 }
 

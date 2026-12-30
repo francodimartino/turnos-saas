@@ -355,3 +355,16 @@
 .ui-logo-asterisco {
   color: var(--ui-acento);
 }
+
+/* Área táctil de 44 px: enlaces que no van dentro de una frase y casillas sin texto al lado. */
+.ui-enlace-suelto,
+.ui-casilla {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+  min-width: var(--ui-alto);
+}
+
+.ui-casilla {
+  justify-content: center;
+}
