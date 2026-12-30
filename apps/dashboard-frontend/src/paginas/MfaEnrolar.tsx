@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { enrolarMfa, verificarMfa, type EnrolamientoMfa } from "../api/auth";
 import { ErrorApi } from "../api/cliente";
+import { SalidaDeMfa } from "../auth/SalidaDeMfa";
 import { useSesion } from "../auth/SesionContext";
 import { useTerminarMfa } from "../auth/useTerminarMfa";
 
@@ -80,6 +81,7 @@ export function MfaEnrolar() {
           Activar
         </button>
       </form>
+      <SalidaDeMfa />
     </main>
   );
 }

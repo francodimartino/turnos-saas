@@ -131,12 +131,13 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 - No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token. Las dos
   únicas cosas que se guardan no son credenciales: el negocio de la pestaña (`sessionStorage`,
   `src/api/negocioActivo.ts`) y la invitación que falta aceptar (`localStorage` con caducidad,
-  `src/auth/invitacionPendiente.ts`).
+  `src/auth/invitacionPendiente.ts`). Cerrar sesión borra las dos.
 - El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos` y `factor_mfa_id`) se pide a
   `GET /auth/sesion` al cargar la app y se mantiene en memoria. Con `factor_mfa_id` se puede confirmar una acción
   crítica con el código TOTP también después de recargar. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.
-- El paso de MFA pendiente tras el login (enrolar o verificar y el `factor_id`) también vive solo en memoria: si se
-  recarga la página en medio del flujo, se vuelve a iniciar sesión.
+- El paso de MFA pendiente tras el login o al cambiar de negocio (enrolar o verificar y el `factor_id`) también vive
+  solo en memoria: si se recarga la página en medio del flujo, se pierde. Se descarta además al salir de esas pantallas,
+  al entrar a un negocio y al perderse la sesión; con sesión abierta, las dos pantallas tienen un enlace para volver.
 - Frontend y backend tienen que ser del mismo sitio (por ejemplo `panel.ejemplo.com` y `api.ejemplo.com`), si no el
   navegador no envía la cookie `SameSite=Strict`. El backend también exige que `DASHBOARD_ORIGIN` sea exactamente el
   origen de esta app (CORS con credenciales y comprobación de `Origin` en los métodos que escriben).

@@ -3,6 +3,7 @@ import { ErrorApi, registrarAlPerderNegocio, registrarAlPerderSesion, type Negoc
 import { cerrarSesion, entrarANegocio, listarNegocios, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
 import { reiniciarClavesPendientes } from "../api/idempotencia";
 import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
+import { olvidarInvitacion } from "./invitacionPendiente";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
 
@@ -27,7 +28,7 @@ interface ValorSesion {
   estado: EstadoSesion;
   /** Negocios de la cuenta; `null` si no se pudo leer la lista. */
   negocios: Negocio[] | null;
-  /** Paso de MFA pendiente tras el login (solo en memoria: al recargar se vuelve a iniciar sesión). */
+  /** Paso de MFA pendiente tras el login o al cambiar de negocio (solo en memoria: se pierde al recargar). */
   pasoMfa: PasoMfa | null;
   definirPasoMfa: (paso: PasoMfa | null) => void;
   /** Factor TOTP de la cuenta (lo trae `/auth/sesion` al cargar o recargar): lo necesita la reautenticación. */
@@ -141,6 +142,12 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     };
   }, [aplicar]);
 
+  /** Se terminó o se dejó de lado el segundo factor: no queda nada a medias. */
+  const soltarPasoMfa = useCallback(() => {
+    definirPaso(null);
+    setNegocioTrasMfa(null);
+  }, []);
+
   /** Lo que se guarda del negocio anterior fuera de las pantallas. El factor TOTP no: es de la cuenta. */
   const soltarNegocio = useCallback(() => {
     // Mientras se resuelve el negocio nuevo no se muestra el panel (que además se rehace por negocio: `Layout`).
@@ -166,14 +173,14 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         }
         throw e;
       }
-      setNegocioTrasMfa(null);
+      soltarPasoMfa();
       alEntrar?.();
       soltarNegocio();
       fijarNegocio(tenantId);
       await recargar();
       return "ok";
     },
-    [definirPasoMfa, recargar, soltarNegocio],
+    [definirPasoMfa, recargar, soltarNegocio, soltarPasoMfa],
   );
 
   useEffect(
@@ -190,11 +197,12 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
     () =>
       registrarAlPerderSesion(() => {
+        soltarPasoMfa();
         recordarFactorMfa(null);
         setNegocios(null);
         setEstado({ estado: "anonima" });
       }),
-    [],
+    [soltarPasoMfa],
   );
 
   const olvidarNegocioTrasMfa = useCallback(() => setNegocioTrasMfa(null), []);
@@ -204,14 +212,15 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
       await cerrarSesion();
     } finally {
       olvidarNegocio();
+      // En una computadora compartida, la próxima cuenta no tiene que retomar la invitación de esta.
+      olvidarInvitacion();
       reiniciarClavesPendientes();
-      definirPaso(null);
-      setNegocioTrasMfa(null);
+      soltarPasoMfa();
       recordarFactorMfa(null);
       setNegocios(null);
       setEstado({ estado: "anonima" });
     }
-  }, []);
+  }, [soltarPasoMfa]);
 
   const valor = useMemo(
     () => ({

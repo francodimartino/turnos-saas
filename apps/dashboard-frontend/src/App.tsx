@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { RutaProtegida } from "./auth/RutaProtegida";
+import { useAbandonoDeMfa } from "./auth/useAbandonoDeMfa";
 import { Layout } from "./layout/Layout";
 import { PaginaProfesionales } from "./paginas/catalogo/PaginaProfesionales";
 import { PaginaClientes } from "./paginas/clientes/PaginaClientes";
@@ -25,6 +26,7 @@ import { MfaEnrolar } from "./paginas/MfaEnrolar";
 import { MfaVerificar } from "./paginas/MfaVerificar";
 
 export function App() {
+  useAbandonoDeMfa();
   return (
     <Routes>
       <Route path="/login" element={<Login />} />

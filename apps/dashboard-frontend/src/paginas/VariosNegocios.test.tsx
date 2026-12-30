@@ -1,11 +1,13 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { solicitar } from "../api/cliente";
+import { crearConClave } from "../api/idempotencia";
+import { invitacionPendiente, recordarInvitacion } from "../auth/invitacionPendiente";
 import { ProveedorReautenticacion } from "../auth/Reautenticacion";
-import { ProveedorSesion } from "../auth/SesionContext";
+import { ProveedorSesion, useSesion } from "../auth/SesionContext";
 import { SIN_SESION, type RespuestaFalsa } from "../test/falsoBackend";
 
 const NORTE = { id: "aaaaaaaa-0000-4000-8000-000000000001", nombre: "Peluquería Norte", is_owner: false };
@@ -28,6 +30,7 @@ afterEach(() => {
 interface Pedido {
   clave: string;
   negocio: string | null;
+  claveIdempotencia: string | null;
 }
 
 interface Opciones {
@@ -45,7 +48,7 @@ function backendDeVariosNegocios({ negocios = [NORTE, SUR], conSesion = true, ru
   function responder(clave: string, negocio: string | null): RespuestaFalsa {
     const propia = rutas[clave]?.(negocio);
     if (propia) {
-      if (clave === "POST /auth/login") ingresado = true;
+      if (clave === "POST /auth/login" || clave === "POST /auth/invitacion/aceptar") ingresado = true;
       return propia;
     }
     if (clave === "POST /auth/login") {
@@ -78,8 +81,9 @@ function backendDeVariosNegocios({ negocios = [NORTE, SUR], conSesion = true, ru
     "fetch",
     vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
       const clave = `${init?.method ?? "GET"} ${new URL(String(entrada), "http://localhost").pathname}`;
-      const negocio = new Headers(init?.headers).get("X-Negocio-Id");
-      pedidos.push({ clave, negocio });
+      const cabeceras = new Headers(init?.headers);
+      const negocio = cabeceras.get("X-Negocio-Id");
+      pedidos.push({ clave, negocio, claveIdempotencia: cabeceras.get("Idempotency-Key") });
       const r = responder(clave, negocio);
       const status = r.status ?? 200;
       return new Response(status === 204 ? null : JSON.stringify(r.cuerpo ?? {}), { status });
@@ -88,10 +92,25 @@ function backendDeVariosNegocios({ negocios = [NORTE, SUR], conSesion = true, ru
   return { pedidos, de: (clave: string) => pedidos.filter((p) => p.clave === clave) };
 }
 
-function montar(ruta = "/") {
+/** Lo que la sesión tiene anotado del segundo factor, y los botones atrás y adelante del navegador. */
+function Sonda() {
+  const { pasoMfa, negocioTrasMfa } = useSesion();
+  const navegar = useNavigate();
+  return (
+    <aside>
+      <output data-testid="paso-mfa">{`${pasoMfa?.paso ?? "sin paso"} ${negocioTrasMfa ?? "sin negocio"}`}</output>
+      <button onClick={() => void navegar(-1)}>Atrás</button>
+      <button onClick={() => void navegar(1)}>Adelante</button>
+      <button onClick={() => void navegar("/")}>Ir al inicio</button>
+    </aside>
+  );
+}
+
+function montar(ruta = "/", { sonda = false }: { sonda?: boolean } = {}) {
   return render(
     <MemoryRouter initialEntries={[ruta]}>
       <ProveedorSesion>
+        {sonda && <Sonda />}
         <ProveedorReautenticacion>
           <App />
         </ProveedorReautenticacion>
@@ -159,16 +178,16 @@ describe("elegir negocio al ingresar", () => {
   });
 });
 
-describe("cambiar de negocio desde el encabezado", () => {
-  async function enNorte(opciones: Opciones = {}, ruta = "/") {
-    window.sessionStorage.setItem("negocio-activo", NORTE.id);
-    const backend = backendDeVariosNegocios(opciones);
-    const usuario = userEvent.setup();
-    montar(ruta);
-    await screen.findByRole("banner");
-    return { backend, usuario };
-  }
+async function enNorte(opciones: Opciones = {}, ruta = "/", sonda = false) {
+  window.sessionStorage.setItem("negocio-activo", NORTE.id);
+  const backend = backendDeVariosNegocios(opciones);
+  const usuario = userEvent.setup();
+  montar(ruta, { sonda });
+  await screen.findByRole("banner");
+  return { backend, usuario };
+}
 
+describe("cambiar de negocio desde el encabezado", () => {
   it("entra al otro, vuelve al inicio y no queda ningún dato del anterior en pantalla", async () => {
     const clientes = (negocio: string | null) => ({
       cuerpo: {
@@ -372,5 +391,174 @@ describe("confirmar el cambio de email con varios negocios", () => {
     await elegir(usuario, NORTE.nombre);
     expect(await screen.findByRole("button", { name: "Confirmar cambio de email" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("segundo factor a medias", () => {
+  const FALTA_MFA = { status: 403, cuerpo: { detail: { codigo: "mfa_requerida", mensaje: "Falta el segundo factor" } } };
+  const RUTAS: Opciones["rutas"] = {
+    [`POST /auth/negocios/${SUR.id}/entrar`]: () => FALTA_MFA,
+    "POST /auth/mfa/enrolar": () => ({ cuerpo: { factor_id: "factor-uno", qr_code: "data:,", secret: "ABC", uri: "x" } }),
+  };
+  const paso = () => screen.getByTestId("paso-mfa").textContent;
+  const PENDIENTE = `enrolar ${SUR.id}`;
+  const LIMPIO = "sin paso sin negocio";
+
+  async function elegirSurDesdeElPanel(rutas: Opciones["rutas"] = {}) {
+    const armado = await enNorte({ rutas: { ...RUTAS, ...rutas } }, "/", true);
+    await armado.usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
+    await elegir(armado.usuario, SUR.nombre);
+    await screen.findByRole("heading", { name: "Configurá la verificación en dos pasos" });
+    expect(paso()).toBe(PENDIENTE);
+    return armado;
+  }
+
+  it("volver atrás lo abandona y, si después vence la sesión, se llega al login", async () => {
+    let vencida = false;
+    const vence = () => (vencida ? SIN_SESION : undefined);
+    const { usuario } = await elegirSurDesdeElPanel({
+      "GET /clientes": vence,
+      "POST /auth/refrescar": () => SIN_SESION,
+    });
+    await usuario.click(screen.getByRole("button", { name: "Atrás" }));
+    await waitFor(() => expect(paso()).toBe(LIMPIO));
+    await usuario.click(screen.getByRole("button", { name: "Adelante" }));
+    expect(screen.queryByRole("heading", { name: "Configurá la verificación en dos pasos" })).not.toBeInTheDocument();
+
+    await usuario.click(screen.getByRole("button", { name: "Ir al inicio" }));
+    await screen.findByRole("heading", { name: "Panel" });
+    vencida = true;
+    await act(() => solicitar("/clientes").catch(() => undefined));
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+  });
+
+  it("desde el alta del segundo factor hay una salida al panel que lo abandona", async () => {
+    const { usuario } = await elegirSurDesdeElPanel();
+    await usuario.click(screen.getByRole("link", { name: "Volver al panel" }));
+    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(paso()).toBe(LIMPIO);
+    expect(screen.getByRole("banner")).toHaveTextContent("Calle Norte 100");
+  });
+
+  it("la pantalla del código también tiene salida al panel", async () => {
+    const { usuario } = await enNorte(
+      {
+        rutas: {
+          ...RUTAS,
+          "GET /auth/sesion": (negocio) => ({
+            cuerpo: { user_id: "u-1", tenant_id: negocio, is_owner: false, aal: "aal1", permisos: [], factor_mfa_id: "factor-uno" },
+          }),
+        },
+      },
+      "/",
+      true,
+    );
+    await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
+    await elegir(usuario, SUR.nombre);
+    await screen.findByRole("heading", { name: "Verificación en dos pasos" });
+    await usuario.click(screen.getByRole("link", { name: "Volver al panel" }));
+    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(paso()).toBe(LIMPIO);
+  });
+
+  it("si todavía no había negocio elegido, la salida vuelve al selector", async () => {
+    backendDeVariosNegocios({ rutas: RUTAS });
+    const usuario = userEvent.setup();
+    montar("/elegir-negocio", { sonda: true });
+    await elegir(usuario, SUR.nombre);
+    await usuario.click(await screen.findByRole("link", { name: "Volver a elegir negocio" }));
+    expect(await screen.findByRole("heading", { name: "Elegí un negocio" })).toBeInTheDocument();
+    expect(paso()).toBe(LIMPIO);
+  });
+
+  /** En el enlace de cambio de email se puede elegir un negocio que pide MFA sin ir a la pantalla del código. */
+  async function pendienteSinPasarPorLaPantalla(rutas: Opciones["rutas"]) {
+    window.history.replaceState(null, "", "/cuenta/confirmar-email#token=token-del-email");
+    backendDeVariosNegocios({ rutas: { ...RUTAS, ...rutas } });
+    const usuario = userEvent.setup();
+    montar("/cuenta/confirmar-email", { sonda: true });
+    await elegir(usuario, SUR.nombre);
+    await screen.findByRole("alert");
+    expect(paso()).toBe(PENDIENTE);
+    return usuario;
+  }
+
+  it("entrar con éxito a un negocio lo da por abandonado", async () => {
+    const usuario = await pendienteSinPasarPorLaPantalla({});
+    await elegir(usuario, NORTE.nombre);
+    await screen.findByRole("button", { name: "Confirmar cambio de email" });
+    expect(paso()).toBe(LIMPIO);
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("al perderse la sesión se limpia y una ruta privada lleva al login", async () => {
+    const usuario = await pendienteSinPasarPorLaPantalla({
+      [`POST /auth/negocios/${NORTE.id}/entrar`]: () => SIN_SESION,
+      "POST /auth/refrescar": () => SIN_SESION,
+    });
+    await elegir(usuario, NORTE.nombre);
+    await waitFor(() => expect(paso()).toBe(LIMPIO));
+    await usuario.click(screen.getByRole("button", { name: "Ir al inicio" }));
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    window.history.replaceState(null, "", "/");
+  });
+});
+
+describe("lo que un ingreso, un cambio o una salida olvidan", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("un ingreso nuevo olvida el negocio que recordaba la pestaña y vuelve a preguntar", async () => {
+    window.sessionStorage.setItem("negocio-activo", SUR.id);
+    backendDeVariosNegocios({ conSesion: false });
+    const usuario = userEvent.setup();
+    montar("/login");
+    await usuario.type(await screen.findByLabelText("Email"), "ana@ejemplo.test");
+    await usuario.type(screen.getByLabelText("Contraseña"), "secreta123");
+    await usuario.click(screen.getByRole("button", { name: "Ingresar" }));
+
+    expect(await screen.findByRole("heading", { name: "Elegí un negocio" })).toBeInTheDocument();
+    expect(window.sessionStorage.getItem("negocio-activo")).toBeNull();
+  });
+
+  it("aceptar la invitación del email también vuelve a preguntar", async () => {
+    window.sessionStorage.setItem("negocio-activo", SUR.id);
+    backendDeVariosNegocios({ conSesion: false, rutas: { "POST /auth/invitacion/aceptar": () => LOGIN_OK } });
+    const usuario = userEvent.setup();
+    montar("/invitacion?token_hash=token-de-invitacion");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una frase bien larga 42");
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), "una frase bien larga 42");
+    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+
+    expect(await screen.findByRole("heading", { name: "Elegí un negocio" })).toBeInTheDocument();
+    expect(window.sessionStorage.getItem("negocio-activo")).toBeNull();
+  });
+
+  it("cambiar de negocio vacía las claves de idempotencia pendientes", async () => {
+    const { backend, usuario } = await enNorte({ rutas: { "POST /clientes": () => ({ status: 500 }) } });
+    const alta = () => crearConClave("/clientes", { name: "Ana" }).catch(() => undefined);
+    await alta();
+    await alta();
+
+    await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
+    await elegir(usuario, SUR.nombre);
+    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Avenida Sur 200"));
+    await alta();
+
+    const [primera, reintento, enSur] = backend.de("POST /clientes").map((p) => p.claveIdempotencia);
+    expect(reintento).toBe(primera);
+    expect(enSur).toBeTruthy();
+    expect(enSur).not.toBe(primera);
+  });
+
+  it("cerrar sesión olvida la invitación pendiente", async () => {
+    recordarInvitacion("cccccccc-0000-4000-8000-000000000003");
+    backendDeVariosNegocios({ negocios: [], rutas: { "GET /auth/sesion": () => NO_DISPONIBLE } });
+    const usuario = userEvent.setup();
+    montar("/");
+    await usuario.click(await screen.findByRole("button", { name: "Cerrar sesión" }));
+    await screen.findByRole("heading", { name: "Iniciar sesión" });
+    expect(invitacionPendiente()).toBeNull();
   });
 });
