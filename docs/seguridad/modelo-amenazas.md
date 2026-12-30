@@ -88,7 +88,7 @@ Se protege: todos los negocios.
 | R | Negar una baja o una impersonación | Auditoría con cadena de hashes; verificación de la cadena desde el panel |
 | I | Ver datos de negocios sin necesidad | Rol de solo lectura para las consultas; el acceso a un negocio deja evento `acceso_admin_negocio` |
 | D | Baja masiva por error | Bajar la gracia de borrado exige confirmación; la gracia mínima es 30 días impuesta por la base |
-| E | Resetear el TOTP de un owner para tomar la cuenta | Exige reautenticación TOTP reciente del administrador y un motivo; el factor y las sesiones son de la **cuenta**, así que el reset vale en todos sus negocios y deja `account_totp_reset` en cada uno de los otros, sin motivo ni nombres de los demás (`docs/reset-totp-owner.md`) |
+| E | Resetear el TOTP de un owner para tomar la cuenta | Exige reautenticación TOTP reciente del administrador y un motivo; el factor y las sesiones son de la **cuenta**, así que el reset vale en todos sus negocios y deja `account_totp_reset` en los otros con pertenencias aceptadas de negocios no purgados, sin motivo ni nombres de los demás (`docs/reset-totp-owner.md`) |
 | E | Sesión de un negocio llegando al admin | Backend, cookie y rol de base distintos; el panel no es alcanzable por los roles del panel del negocio |
 
 ## 6. Enviador y Cron Jobs

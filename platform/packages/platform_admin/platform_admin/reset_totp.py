@@ -10,7 +10,8 @@ seguir. Solo se cierran las del usuario afectado, nunca las de otros usuarios de
 El access token ya emitido vale hasta su vencimiento propio (minutos), pero ya no se puede refrescar.
 
 El factor y las sesiones son de la CUENTA: si la cuenta está en varios negocios, el reset vale en todos. Cada uno de
-los demás (pertenencias aceptadas) recibe su propia fila `account_totp_reset`, sin motivo, sin el rol ni nada que
+los demás (pertenencias aceptadas de negocios no purgados,
+también desactivadas) recibe su propia fila `account_totp_reset`, sin motivo, sin el rol ni nada que
 nombre a otro negocio; el resultado dice solo cuántos son (`otros_negocios`), para que el panel lo advierta.
 
 Garantías:

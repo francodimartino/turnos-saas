@@ -203,6 +203,15 @@ def test_las_rutas_de_auth_se_atribuyen_al_router_que_las_define():
     for ruta in _rutas_auth(propio):
         assert f"`{ruta}`" not in compartidas, ruta
         assert f"`{ruta}`" in frase, ruta
+    otro = "apps/dashboard-backend/dashboard_backend/rutas_recuperacion.py"
+    fuente = (RAIZ / otro).read_text(encoding="utf-8")
+    prefijo = re.search(r'APIRouter\(prefix="/auth/([^"]+)"', fuente)[1]
+    olvidada = [prefijo + resto for resto in re.findall(r'^@router\.post\("([^"]*)"', fuente, re.MULTILINE)]
+    assert len(olvidada) == 2
+    frase_de_recuperacion = propias[1].split("(`rutas_recuperacion.py`)")[1].split(" (§")[0]
+    for ruta in olvidada:
+        assert f"`{ruta}`" in frase_de_recuperacion, ruta
+        assert f"`{ruta}`" not in compartidas, ruta
 
 
 def test_el_alta_de_un_negocio_se_describe_en_una_sola_transaccion():
@@ -226,6 +235,37 @@ def test_el_audit_log_admite_filas_sin_negocio():
     parrafo = _parrafo("**Ningún evento revela actividad de otro negocio.**")
     assert "es de un solo negocio y" not in parrafo
     assert "de ninguno" in parrafo
+
+
+def test_reinvitar_solo_es_409_desactivado_o_aceptado_con_la_cuenta_confirmada():
+    parrafo = _parrafo("**Invitaciones a cuentas nuevas y existentes**")
+    assert "confirmado o no" not in parrafo
+    assert "está desactivado, o lo aceptó y su cuenta está confirmada" in parrafo
+
+
+def test_el_reset_de_totp_alcanza_las_pertenencias_aceptadas_de_negocios_no_purgados():
+    reset = (RAIZ / "platform/packages/platform_admin/platform_admin/reset_totp.py").read_text(encoding="utf-8")
+    assert "tu.aceptada_at is not null and t.status <> 'purged'" in reset
+    esperado = "aceptadas de negocios no purgados"
+    assert esperado in _parrafo("**Ningún evento revela actividad de otro negocio.**")
+    assert esperado in _parrafo("**El factor TOTP es de la cuenta, no de un negocio.**")
+    for ruta in ("docs/reset-totp-owner.md", "docs/seguridad/modelo-amenazas.md", "apps/admin-backend/README.md"):
+        assert esperado in " ".join((RAIZ / ruta).read_text(encoding="utf-8").split()), ruta
+
+
+def test_el_boton_de_reset_se_nombra_como_en_el_panel():
+    seccion = "apps/admin-frontend/src/paginas/tenants/SeccionResetTotp.tsx"
+    boton = "Reiniciar segundo factor"
+    assert boton in (RAIZ / seccion).read_text(encoding="utf-8")
+    for ruta in ("ARCHITECTURE.md", "apps/admin-frontend/README.md"):
+        assert f"`{boton}`" in (RAIZ / ruta).read_text(encoding="utf-8"), ruta
+
+
+def test_las_columnas_con_datos_personales_de_tenant_users_estan_todas():
+    parrafo = _parrafo("**Baja de staff**")
+    assert "salvo una, transitoria" not in parrafo
+    for columna in ("display_name", "pending_invite_email", "pending_invite_name"):
+        assert f"`{columna}`" in parrafo, columna
 
 
 def test_arquitectura_documenta_lo_que_cambio():
