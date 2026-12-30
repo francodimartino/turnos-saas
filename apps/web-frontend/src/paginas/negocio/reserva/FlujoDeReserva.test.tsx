@@ -1539,3 +1539,124 @@ describe("dispositivo compartido: con quién se reserva y \"No soy yo\"", () => 
     expect(await screen.findByRole("button", { name: "Mandame el código" })).toBeInTheDocument();
   });
 });
+
+describe("el foco y las hojas de la reserva", () => {
+  let atras = () => {};
+  function Atras() {
+    const navegar = useNavigate();
+    atras = () => void navegar(-1);
+    return null;
+  }
+  const montar = (rutas: Rutas) => {
+    backend(rutas);
+    render(
+      <MemoryRouter initialEntries={[`/${SLUG}`]}>
+        <App />
+        <Atras />
+      </MemoryRouter>,
+    );
+  };
+  const tocar = async (nombre: RegExp | string) => userEvent.click(await screen.findByRole("button", { name: nombre }));
+  const enLaHoja = async (nombre: RegExp | string) => userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: nombre }));
+
+  const desdeLaFrase = (boton: RegExp) => async () => {
+    montar({ [SESION]: [SIN_SESION] });
+    await screen.findByRole("button", { name: "Hora: 10:00" });
+    await tocar(boton);
+  };
+  const reservarHasta = async (rutas: Rutas) => {
+    montar(rutas);
+    await elegirEnLaFrase(/^Servicio:/, /^Color/);
+    await screen.findByRole("button", { name: "Hora: 10:00" });
+    await reservarLaFrase();
+  };
+  const ocupadoConSesion = async () => {
+    await reservarHasta({ [SESION]: [CON_SESION], [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
+    await confirmarTurno();
+  };
+  const ocupadoTrasElCodigo = async () => {
+    await reservarHasta({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [SESION_INICIADA], [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
+    await escribirDatos();
+    await enviarDatos();
+    await escribirCodigo("123456");
+  };
+  const todosDesdeOcupado = (abrir: () => Promise<void>) => async () => {
+    await abrir();
+    await screen.findByRole("dialog");
+    await enLaHoja("Ver todos los horarios");
+    await screen.findByRole("dialog", { name: "Todos los horarios" });
+  };
+
+  const HOJAS: [string, () => Promise<void>][] = [
+    ["servicio", desdeLaFrase(/^Servicio:/)],
+    ["profesional", desdeLaFrase(/^Profesional:/)],
+    ["día", desdeLaFrase(/^Día:/)],
+    ["hora", desdeLaFrase(/^Hora:/)],
+    ["todos los horarios", desdeLaFrase(/^Ver todos los horarios$/)],
+    ["horario ocupado con sesión", ocupadoConSesion],
+    ["horario ocupado tras el código", ocupadoTrasElCodigo],
+    ["todos, desde ocupado con sesión", todosDesdeOcupado(ocupadoConSesion)],
+    ["todos, desde ocupado tras el código", todosDesdeOcupado(ocupadoTrasElCodigo)],
+  ];
+  const CIERRES: [string, (hoja: HTMLElement) => Promise<void>][] = [
+    ["Escape", async () => { await userEvent.keyboard("{Escape}"); }],
+    ["Cerrar", () => enLaHoja("Cerrar")],
+    ["el velo", (hoja) => userEvent.click(hoja.parentElement!)],
+  ];
+
+  it.each(HOJAS.flatMap(([hoja, abrir]) => CIERRES.map(([cierre, cerrar]) => [hoja, cierre, abrir, cerrar] as const)))(
+    "hoja %s, cerrada con %s: el foco está adentro y después no queda en el body",
+    async (_hoja, _cierre, abrir, cerrar) => {
+      await abrir();
+      const hoja = await screen.findByRole("dialog");
+      await waitFor(() => expect(hoja).toContainElement(document.activeElement as HTMLElement));
+      await cerrar(hoja);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(document.activeElement).not.toBe(document.body);
+    },
+  );
+
+  it.each([
+    ["servicio", /^Servicio:/, /^Color/],
+    ["profesional", /^Profesional:/, /Lucía/],
+    ["hora", /^Hora:/, "11:00"],
+  ])("elegir en la hoja de %s la cierra y el foco no queda en el body", async (_n, boton, opcion) => {
+    await desdeLaFrase(boton)();
+    await enLaHoja(opcion);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("Atrás con la hoja de horario ocupado abierta: se cierra y el foco va al título de la frase", async () => {
+    await ocupadoConSesion();
+    await screen.findByRole("dialog");
+    act(() => atras());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Reservá tu turno" })).toHaveFocus());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Volver", () => tocar("Volver")],
+    ["Atrás", async () => act(() => atras())],
+  ])("%s desde la confirmación: el foco va al título de la frase", async (_n, salir) => {
+    await reservarHasta({ [SESION]: [CON_SESION] });
+    await screen.findByRole("button", { name: "Confirmar turno" });
+    await salir();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Reservá tu turno" })).toHaveFocus());
+  });
+
+  it.each([
+    ["la sesión vencida", async () => confirmarTurno()],
+    ["No soy", async () => tocar(/^No soy/)],
+  ])("%s: el foco va al título del paso de datos", async (_n, accion) => {
+    await reservarHasta({
+      [SESION]: [CON_SESION],
+      [MIS_DATOS]: [{ cuerpo: { nombre: "Ana Pérez", telefono: "+5491155500101", email: "ana@ejemplo.com", canales: [], politica: null, lista_espera: [] } }],
+      [RESERVAS]: [errorDePrueba(401, "sesion_invalida")],
+      [CERRAR]: [{ cuerpo: { estado: "sesion_cerrada" } }],
+    });
+    await screen.findByRole("button", { name: "Confirmar turno" });
+    await accion();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "¿A nombre de quién?" })).toHaveFocus());
+  });
+});

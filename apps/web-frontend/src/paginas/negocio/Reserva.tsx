@@ -101,12 +101,15 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
 
   const titulo = useRef<HTMLHeadingElement>(null);
   const enFrase = hecha === null && (nivel === 1 || horario === null || servicio === null);
-  const salio = useRef(false);
-  // Al volver a la frase (no la primera vez) el foco va a su título.
+  const previo = useRef({ enFrase, hayHoja: false });
+  // Al volver a la frase (no la primera vez) el foco va a su título, salvo que haya una hoja abierta: ahí es de la hoja.
+  // Si al cerrarla no quedó a quién devolverlo (quien la abrió ya no está), también va al título.
   useEffect(() => {
-    if (!enFrase) salio.current = true;
-    else if (salio.current) titulo.current?.focus();
-  }, [enFrase]);
+    const antes = previo.current;
+    previo.current = { enFrase, hayHoja: abierta !== null };
+    if (!enFrase || abierta !== null) return;
+    if (!antes.enFrase || (antes.hayHoja && document.activeElement === document.body)) titulo.current?.focus();
+  }, [enFrase, abierta]);
 
   const volverALaFrase = () => {
     if (nivel !== 1) void navegar(1 - nivel);

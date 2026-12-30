@@ -71,3 +71,25 @@ describe("Hoja", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
+
+describe("Hoja: lo enfocado desaparece", () => {
+  // En la app la hoja se vuelve a dibujar cuando cambia lo que muestra: el estado es de quien la usa.
+  function Padre() {
+    const [hay, setHay] = useState(true);
+    return (
+      <Hoja titulo="¿Qué día?" alCerrar={() => {}}>
+        {hay && (
+          <button type="button" onClick={() => setHay(false)}>
+            Reintentar
+          </button>
+        )}
+      </Hoja>
+    );
+  }
+
+  it("el foco queda en la hoja y no en el body", async () => {
+    render(<Padre />);
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(screen.getByRole("dialog")).toHaveFocus();
+  });
+});

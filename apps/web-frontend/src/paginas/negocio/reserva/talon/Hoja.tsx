@@ -26,6 +26,11 @@ export function Hoja({ titulo, alCerrar, children }: Props) {
     };
   }, []);
 
+  // Si lo que tenía el foco desaparece con la hoja abierta (p. ej. "Reintentar"), el foco vuelve a la hoja.
+  useEffect(() => {
+    if (document.activeElement === document.body) caja.current?.focus();
+  });
+
   const alPulsar = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
