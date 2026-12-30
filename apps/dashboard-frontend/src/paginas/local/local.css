@@ -1,0 +1,14 @@
+/* Cada dato adicional: identificador y nombre lado a lado, con su enlace para quitarlo abajo. */
+.local-extra {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ui-e2);
+}
+
+.local-extra button {
+  grid-column: 1 / -1;
+}
+
+.ajustes .ajustes-tarjeta .local-extras {
+  margin: 0;
+}

@@ -1,0 +1,97 @@
+/* Placa del logo: 40 × 40, radio 12, blanca con borde, con la imagen entera adentro. */
+.apariencia-placa {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--ui-linea);
+  border-radius: var(--r-chip);
+  background: var(--ui-superficie);
+  overflow: hidden;
+}
+
+.apariencia-placa img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.apariencia-logo-fila {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e3);
+}
+
+.ajustes .apariencia-logo-fila .ajustes-secundario {
+  width: auto;
+  padding-inline: var(--ui-e6);
+}
+
+.ajustes .apariencia-logo p {
+  margin: 0;
+}
+
+.apariencia-logo .campo:empty {
+  display: none;
+}
+
+.apariencia-color {
+  display: flex;
+  gap: var(--ui-e2);
+}
+
+.apariencia-color input[type="color"] {
+  flex: none;
+  width: 3rem;
+  min-height: var(--ui-alto-boton);
+}
+
+.ajustes .apariencia-previa {
+  margin: 0;
+}
+
+.apariencia-cabecera {
+  display: grid;
+  gap: var(--ui-e3);
+  padding: var(--ui-e4);
+  border-radius: var(--r-talon);
+}
+
+/* Un fondo casi papel lleva borde de tinta para distinguirse. */
+.apariencia-contorno {
+  border: 1.5px solid var(--tinta);
+}
+
+.apariencia-negocio {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e3);
+}
+
+.apariencia-frase {
+  font-family: var(--f-titulo);
+  font-size: 1.375rem;
+  font-weight: 800;
+}
+
+.apariencia-palabra {
+  display: inline-block;
+  padding: 0 var(--ui-e3);
+  border-bottom: 4px solid;
+  border-radius: var(--r-chip);
+  background: var(--blanco);
+}
+
+.apariencia-boton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ui-alto-cliente);
+  border-radius: var(--ui-radio-pastilla);
+  font-weight: 700;
+}
+
+.ajustes .apariencia-logo {
+  margin-bottom: var(--ui-e4);
+}
