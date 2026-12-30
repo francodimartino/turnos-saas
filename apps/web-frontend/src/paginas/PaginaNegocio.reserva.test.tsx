@@ -203,17 +203,25 @@ describe("página del negocio: colores", () => {
       instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioDePrueba({ color_principal: invalido, color_secundario: invalido }) }] });
       abrir();
       await screen.findByRole("heading", { level: 1 });
-      expect(pagina().style.getPropertyValue("--principal")).toBe("#5B4636");
-      expect(pagina().style.getPropertyValue("--secundario")).toBe("#B45309");
+      expect(pagina().style.getPropertyValue("--principal")).toBe("#3A1FC4");
+      expect(pagina().style.getPropertyValue("--secundario")).toBe("#FFD84D");
       expect(pagina().getAttribute("style") ?? "").not.toContain(invalido);
     },
   );
+
+  it("el pie toma el color del negocio y la marca de la cabecera conserva el suyo", async () => {
+    instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioDePrueba({ color_principal: "#0b4f8a" }) }] });
+    abrir();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("contentinfo").style.getPropertyValue("--ui-acento")).toBe("#0B4F8A");
+    expect(document.querySelector(".cabecera")).not.toHaveAttribute("style");
+  });
 
   it("un negocio sin colores usa los colores por defecto", async () => {
     instalarBackend({ [RUTA_NEGOCIO]: [{ cuerpo: negocioDePrueba({ color_principal: null, color_secundario: null }) }] });
     abrir();
     await screen.findByRole("heading", { level: 1 });
-    expect(pagina().style.getPropertyValue("--principal")).toBe("#5B4636");
+    expect(pagina().style.getPropertyValue("--principal")).toBe("#3A1FC4");
   });
 });
 
