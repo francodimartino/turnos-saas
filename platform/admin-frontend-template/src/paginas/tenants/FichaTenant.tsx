@@ -23,7 +23,7 @@ export function FichaTenant() {
   return (
     <section>
       <p>
-        <Link to="/tenants">← Negocios</Link>
+        <Link to="/tenants" className="ui-enlace-suelto">← Negocios</Link>
       </p>
       <ConCarga
         carga={carga}
@@ -61,8 +61,8 @@ export function FichaTenant() {
               )}
             </dl>
             <nav aria-label="Vistas del negocio" className="acciones">
-              <Link to={`/tenants/${t.id}/auditoria`}>Auditoría</Link>
-              {t.status !== "purged" && t.status !== "purging" && <Link to={`/tenants/${t.id}/impersonar`}>Ver como el negocio (solo lectura)</Link>}
+              <Link to={`/tenants/${t.id}/auditoria`} className="ui-enlace-suelto">Auditoría</Link>
+              {t.status !== "purged" && t.status !== "purging" && <Link to={`/tenants/${t.id}/impersonar`} className="ui-enlace-suelto">Ver como el negocio (solo lectura)</Link>}
             </nav>
             <AccionesTenant tenant={t} alCambiar={recargar} />
             <SeccionInvitacion tenantId={t.id} pendiente={t.invitacion_pendiente} alCambiar={recargar} />

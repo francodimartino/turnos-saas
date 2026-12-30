@@ -114,6 +114,15 @@ async def test_el_staff_pide_el_cambio_y_el_enlace_llega_solo_al_email_nuevo(eve
     _sin_datos(eventos, token_enlace)
 
 
+async def test_el_pedido_queda_auditado_en_el_negocio_activo_y_sin_datos_personales():
+    app, _, conn, _, correo = _armar()
+    ana = Persona()
+    valor = await _solicitar_y_leer_token(app, ana, correo)
+    [fila] = conn.auditoria
+    assert "auth_email_change_requested" in fila
+    assert all(dato not in str(fila) for dato in (NUEVO, VIEJO, valor, cambio_email.hash_del_token(valor)))
+
+
 async def test_el_owner_con_totp_reciente_pide_el_cambio(eventos):
     app, _, conn, _, correo = _armar(owner=True)
     r = await _pedir(app, Persona(owner=True))

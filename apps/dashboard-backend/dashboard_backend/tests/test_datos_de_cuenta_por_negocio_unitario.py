@@ -132,7 +132,12 @@ async def test_el_cambio_de_email_se_audita_en_cada_negocio_sin_nombrar_al_otro(
     enlace = await _pedir_email(app, A, correo)
     assert (await _confirmar(app, A, enlace)).status_code == 200
     filas = _auditoria(conn)
-    assert [(n, a[0]) for n, a in filas] == [(str(A), "auth_email_changed"), (str(B), "auth_email_changed")]
+    # El pedido deja su fila solo donde se hizo; el cambio, una en cada negocio.
+    assert [(n, a[0]) for n, a in filas] == [
+        (str(A), "auth_email_change_requested"),
+        (str(A), "auth_email_changed"),
+        (str(B), "auth_email_changed"),
+    ]
     for negocio, args in filas:
         otro = str(B if negocio == str(A) else A)
         assert otro not in str(args) and EMAIL not in str(args) and NUEVO not in str(args)
