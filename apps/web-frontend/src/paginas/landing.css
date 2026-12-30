@@ -69,17 +69,27 @@
 
 .inicio-talones li {
   display: flex;
-  flex-direction: column;
   min-width: 0;
   margin: 0;
-  border-radius: var(--r-talon);
-  background: var(--blanco);
 }
 
-.inicio-paso {
+/* El talón compartido, en blanco sobre el papel y con las medidas de esta página; los tres cortes quedan alineados. */
+.inicio-talones .ui-talon {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--blanco);
+  overflow-wrap: anywhere;
+}
+
+.inicio-talones .ui-talon-cuerpo {
   flex: 1;
   padding: 24px 20px 22px;
-  overflow-wrap: anywhere;
+}
+
+.inicio-talones .ui-talon-pie {
+  padding: 14px 20px 16px;
 }
 
 .inicio-numero {
@@ -90,7 +100,7 @@
   line-height: 1.2;
 }
 
-.inicio-paso h3 {
+.inicio-talones h3 {
   margin: 8px 0 0;
   font-family: var(--f-texto);
   font-size: 16px;

@@ -35,11 +35,11 @@ describe("página de inicio", () => {
     expect(screen.getAllByRole("heading").map((h) => h.tagName)).toEqual(["H1", "H2", "H3", "H3", "H3"]);
   });
 
-  it("muestra los tres pasos como una lista numerada, cada uno con su corte de talón", () => {
+  it("muestra los tres pasos como una lista numerada, cada uno como un talón", () => {
     mostrar();
     const pasos = within(screen.getByRole("list")).getAllByRole("listitem");
     expect(pasos.map((p) => within(p).getByRole("heading").textContent)).toEqual(["Armás tu negocio", "Compartís tu link", "Tus clientes reservan"]);
-    expect(pasos.map((p) => p.querySelector(".talon-troquel")!.textContent)).toEqual([
+    expect(pasos.map((p) => p.querySelector(".ui-talon-pie")!.textContent)).toEqual([
       "Servicios, profesionales y horarios.",
       "agendemos.ar/tu-negocio",
       "Sin crear cuenta ni contraseña.",

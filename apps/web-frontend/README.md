@@ -57,7 +57,7 @@ primer horario libre, y "Ver todos los horarios" abre el selector completo. Los 
 misma dirección: el número de paso viaja en el historial, así Atrás vuelve uno sin perder lo escrito. El talón se sella
 ("AGENDADO" o "EN ESPERA") solo con la respuesta del servidor.
 
-El talón de un turno, el sello y la hoja son las piezas de la reserva (`src/paginas/negocio/reserva/talon/`: `Talon`, `Sello`, `Hoja`); el corte del talón (línea punteada con muescas), que también usan los pasos de la landing, es `Troquel` (`src/compartido/talon/`).
+El talón de un turno, el sello y la hoja son las piezas de la reserva (`src/paginas/negocio/reserva/talon/`: `Talon`, `Sello`, `Hoja`). Los pasos de la landing usan el talón del sistema de diseño (`src/compartido/ui/Talon.tsx`).
 
 ## Reserva con código por email
 

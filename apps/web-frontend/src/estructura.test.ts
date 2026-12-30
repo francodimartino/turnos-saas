@@ -12,7 +12,7 @@ describe("estructura de carpetas de src", () => {
     expect(existsSync(join(SRC, "paginas"))).toBe(true);
   });
 
-  it("el selector de horarios, el acceso por código, los datos del negocio y el corte del talón, usados por dos pantallas, viven en compartido/ y no se copian", () => {
+  it("el selector de horarios, el acceso por código y los datos del negocio, usados por dos pantallas, viven en compartido/ y no se copian", () => {
     for (const ruta of [
       ["compartido", "horarios", "SelectorDeHorarios.tsx"],
       ["compartido", "horarios", "useHorarios.ts"],
@@ -22,7 +22,6 @@ describe("estructura de carpetas de src", () => {
       ["compartido", "acceso", "WidgetTurnstile.tsx"],
       ["compartido", "negocio", "ConsultaDeNegocio.tsx"],
       ["compartido", "negocio", "EncabezadoNegocio.tsx"],
-      ["compartido", "talon", "Troquel.tsx"],
     ]) {
       expect(existsSync(join(SRC, ...ruta)), ruta.join("/")).toBe(true);
     }

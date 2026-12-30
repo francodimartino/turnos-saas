@@ -1,5 +1,5 @@
 import { Marco } from "../compartido/Marco";
-import { Troquel } from "../compartido/talon/Troquel";
+import { Talon } from "../compartido/ui/Talon";
 import { EMAIL_CONTACTO } from "../contacto";
 import "./landing.css";
 
@@ -39,15 +39,12 @@ export function Landing() {
         <ol className="inicio-talones" role="list">
           {PASOS.map((paso, i) => (
             <li key={paso.titulo}>
-              <div className="inicio-paso">
+              <Talon variante="tarea" pie={<p>{paso.texto}</p>}>
                 <p className="inicio-numero" aria-hidden="true">
                   {i + 1}
                 </p>
                 <h3>{paso.titulo}</h3>
-              </div>
-              <Troquel>
-                <p>{paso.texto}</p>
-              </Troquel>
+              </Talon>
             </li>
           ))}
         </ol>
