@@ -62,10 +62,16 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   `error`, `sin_integracion`, `cliente_anonimizado` y `sin_canal` tienen su propio texto. Los textos salen de
   `avisoDeResultado` (`paginas/turnos/errores.ts`) y `errores.test.ts` comprueba que cada estado siga existiendo en el backend.
 
-- `/cancelar-por-email`: cancelación en bloque de los turnos futuros de un cliente por su email (`approve_bookings`).
-  Primero cuenta (`POST /turnos/cancelar-por-email` sin `confirmar`) y muestra la cantidad; para confirmar pide un
-  motivo y manda esa `cantidad_esperada` (409 `cantidad_distinta` si cambió). Cancela de a 50 como máximo por pedido y
-  avisa cuántos faltan. El cliente recibe un aviso por pedido, con los turnos cancelados en ese pedido.
+- `/cancelar-por-email` (`approve_bookings`): cancelación en bloque de los turnos futuros de un cliente por su email, en
+  tres pasos ("Paso n de 3"): buscar el email, ver cuántos turnos hay y confirmar con un motivo.
+  - La cuenta sale de `POST /turnos/cancelar-por-email` sin `confirmar`; al confirmar se manda esa
+    `cantidad_esperada`. Ante un 409 `cantidad_distinta` vuelve a contar y muestra la cantidad nueva.
+  - Cancela como máximo `tope` turnos por pedido (50, los más próximos); si quedan, "Seguir con los que quedan" vuelve a
+    contar y lleva al paso 3 con el mismo motivo. El cliente recibe un aviso por pedido, con los turnos de ese pedido.
+  - El resultado dice cuántos se cancelaron y cuántos no porque cambiaron de estado mientras tanto, y si en alguno falló
+    Google Calendar o el aviso. No lista los turnos: la respuesta solo trae su id.
+  - Si al confirmar se corta la red o responde un 5xx, la pantalla dice que no se sabe si se cancelaron y manda a revisar
+    la agenda: no afirma que no se canceló.
 
 ## Clientes, equipo y Google Calendar
 
@@ -110,15 +116,32 @@ lista con su botón de alta y filas que se tocan enteras y, en su lugar, el form
 
 ## Pantallas de ajustes
 
-Datos del local, Apariencia, Avisos y Mi cuenta comparten el mismo modelo (`src/compartido/ajustes.css`): el enlace
+Datos del local, Apariencia, Avisos, Mi cuenta y Cancelar por email comparten el mismo modelo (`src/compartido/ajustes.css`): el enlace
 "‹ Hoy" (`VolverAHoy`), título, campos en tarjetas y el botón a lo ancho.
 
 - Foco (`useFocoEnError`): después de enviar va al primer campo con error y, si no hay, al mensaje de resultado.
 - Cambios sin guardar (`AvisoDeCambios`): pregunta "Seguir editando" o "Salir igual" al seguir un enlace, al ir Atrás
   o Adelante, al cerrar sesión y al cambiar de negocio; al cerrar o recargar pregunta el navegador. Atrás se resuelve
   en `src/compartido/salidas.ts`, sin agregar entradas al historial (usa `history.state.idx`, que numera el
-  enrutador). Una acción nueva que saque de la pantalla sin ser un enlace tiene que pasar por `pedirSalida`.
+  enrutador). Una acción nueva que saque de la pantalla sin ser un enlace tiene que pasar por `pedirSalida`. La hoja de
+  la pregunta (`HojaDePregunta`) también sirve para confirmar un borrado.
 - Tests: `src/salidas.test.tsx` (cada salida) y `src/ajustesTactil.test.tsx` (44 px).
+
+## Disponibilidad
+
+`/disponibilidad` (`src/paginas/disponibilidad/`): la lectura es de cualquier staff; cambiar requiere `manage_schedule`.
+Un selector "Horarios / Bloqueos" separa las dos partes. Usa el modelo de las pantallas de ajustes (`ajustes.css`).
+
+- Horarios: se elige el profesional y la semana se ve con una fila por día. Cada franja es una regla semanal; un día
+  puede tener varias y el panel no rechaza las que se superponen. Agregar, cambiar, quitar y prender o apagar un día
+  solo cambian la pantalla: "Guardar horarios" manda un pedido por franja (altas, cambios y, al final, bajas). Si uno
+  falla, se vuelve a leer lo guardado para que reintentar no repita lo que ya entró. Las franjas que acá no se tocaron
+  quedan como estén en el servidor (otra persona pudo cambiarlas o quitarlas) y, si las dos tocaron la misma, se avisa
+  antes de reintentar (`rebasar` en `franjas.ts`).
+- Bloqueos (feriados y vacaciones): los que no terminaron, de todo el local o de un profesional, con alta, edición (el
+  alcance no se cambia) y borrado con confirmación. Las fechas se muestran y se cargan en la zona del negocio.
+  Si guardar o borrar falla sin respuesta clara (red, 5xx), se vuelve a leer la lista antes de decir que no se hizo.
+- Ninguna de las dos avisa de turnos que queden fuera de un horario o dentro de un bloqueo; no se cancelan solos.
 
 ## Apariencia y avisos al negocio
 
