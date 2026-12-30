@@ -13,6 +13,8 @@ export type EstadoSesion =
   /** La cuenta tiene varios negocios y todavía no dijo con cuál quiere trabajar. */
   | { estado: "eligiendo" }
   | { estado: "sin_acceso" }
+  /** El servidor respondió 429 al cargar: no se sabe quién es, y no es lo mismo que no haber ingresado. */
+  | { estado: "limitada"; esperaSeg: number; hasta: number }
   | { estado: "activa"; sesion: Sesion };
 
 export type ResultadoDeEntrar = "ok" | "/mfa/enrolar" | "/mfa/verificar";
@@ -52,13 +54,25 @@ function esError(e: unknown, codigo: string): boolean {
   return e instanceof ErrorApi && e.estado === 403 && e.codigo === codigo;
 }
 
-async function negociosOpcionales(): Promise<Negocio[] | null> {
+async function negociosOpcionales(alFallar?: (e: unknown) => void): Promise<Negocio[] | null> {
   try {
     const negocios = await listarNegocios();
     return Array.isArray(negocios) ? negocios : null;
-  } catch {
+  } catch (e) {
+    alFallar?.(e);
     return null;
   }
+}
+
+/** El resultado para un 429 (sin `Retry-After` se puede reintentar ya), o `null` si el error es otro. */
+function porLimite(e: unknown): Resultado | null {
+  if (!(e instanceof ErrorApi && e.estado === 429)) return null;
+  const esperaSeg = Math.ceil(e.reintentarEnSeg ?? 0);
+  return {
+    estado: { estado: "limitada", esperaSeg, hasta: Date.now() + esperaSeg * 1000 },
+    negocios: null,
+    factorMfaId: null,
+  };
 }
 
 /**
@@ -79,23 +93,26 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
       return { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
     }
     // 401 (sin sesión o refresh vencido), 403 `mfa_requerida` (sesión aal1 de un owner) o red caída:
-    // en todos los casos no hay sesión de dashboard utilizable.
-    return { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    // en todos los casos no hay sesión de dashboard utilizable. Un 429 no dice nada de la sesión.
+    return porLimite(e) ?? { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
   }
 
-  const negocios = await negociosOpcionales();
+  let limite: Resultado | null = null;
+  const negocios = await negociosOpcionales((e) => (limite = porLimite(e)));
   const resultado = (estado: EstadoSesion): Resultado => ({ estado, negocios, factorMfaId: sesion.factorMfaId });
   const unico = negocios?.length === 1 ? negocios[0] : undefined;
 
   if (negocios?.length === 0 || (unico !== undefined && unico.id === rechazado))
     return resultado({ estado: "sin_acceso" });
   if (sesion.tenantId === "") {
+    // Sin negocio elegido y sin la lista no hay nada que ofrecer.
+    if (limite !== null) return limite;
     if (unico === undefined) return resultado({ estado: "eligiendo" });
     fijarNegocio(unico.id);
     try {
       sesion = await obtenerSesion();
-    } catch {
-      return resultado({ estado: "anonima" });
+    } catch (e) {
+      return porLimite(e) ?? resultado({ estado: "anonima" });
     }
     if (sesion.tenantId === "") return resultado({ estado: "eligiendo" });
   }

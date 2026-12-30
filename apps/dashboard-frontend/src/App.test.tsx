@@ -92,7 +92,7 @@ describe("login", () => {
     montar("/login");
     await completarLogin(usuario);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Email o contraseña incorrectos");
+    expect(await screen.findByRole("alert")).toHaveTextContent("El email o la contraseña no coinciden.");
     expect(screen.getByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ingresar" })).toBeEnabled();
   });
@@ -160,7 +160,7 @@ describe("MFA", () => {
     const campo = await screen.findByLabelText("Código de 6 dígitos");
     await usuario.type(campo, "000000");
     await usuario.click(screen.getByRole("button", { name: "Verificar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("incorrecto o venció");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese código no es. Probá con el nuevo.");
 
     await usuario.clear(campo);
     await usuario.type(campo, "654321");

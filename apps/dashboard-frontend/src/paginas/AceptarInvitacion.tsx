@@ -1,8 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { aceptarInvitacion } from "../api/auth";
 import { useContinuarTrasLogin } from "../auth/useContinuarTrasLogin";
 import { ErrorApi } from "../api/cliente";
+import { Entrada } from "../compartido/Entrada";
+import { Boton } from "../compartido/ui/Boton";
+import { Campo } from "../compartido/ui/Campo";
 import { incumplimientoDePolitica, TEXTO_POLITICA } from "../compartido/politicaContrasena";
 import { mensajeDeError, useTurnstile } from "../compartido/WidgetTurnstile";
 
@@ -36,74 +39,82 @@ export function AceptarInvitacion() {
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const turnstile = useTurnstile("aceptar_invitacion");
+  const [errorDe, setErrorDe] = useState<{ campo: "password" | "repetida"; texto: string } | null>(null);
+  const campoContrasena = useRef<HTMLInputElement>(null);
+  const campoRepetida = useRef<HTMLInputElement>(null);
+
+  /** El error queda pegado a su campo, que recibe el foco. */
+  function marcar(campo: NonNullable<typeof errorDe>["campo"], texto: string) {
+    setErrorDe({ campo, texto });
+    ({ password: campoContrasena, repetida: campoRepetida })[campo].current?.focus();
+  }
+  const errorEn = (campo: NonNullable<typeof errorDe>["campo"]) => (errorDe?.campo === campo ? errorDe.texto : undefined);
 
   if (!tokenHash) {
     return (
-      <main className="tarjeta">
-        <h1>Invitación</h1>
+      <Entrada titulo="Te invitaron.">
         <p role="alert">El enlace de invitación no es válido. Pedí que te envíen una invitación nueva.</p>
-      </main>
+      </Entrada>
     );
   }
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setErrorDe(null);
     const incumplimiento = incumplimientoDePolitica(password);
     if (incumplimiento) {
-      setError(incumplimiento);
+      marcar("password", incumplimiento);
       return;
     }
     if (password !== repetida) {
-      setError("Las contraseñas no coinciden");
+      marcar("repetida", "Las contraseñas no coinciden");
       return;
     }
     setEnviando(true);
     try {
       await continuar(await aceptarInvitacion(tokenHash!, password, turnstile.token ?? undefined));
     } catch (err) {
-      setError(
-        err instanceof ErrorApi && err.codigo === "contrasena_debil"
-          ? TEXTO_CONTRASENA_DEBIL
-          : mensajeDeError(err, "No se pudo aceptar la invitación"),
-      );
+      const codigo = err instanceof ErrorApi ? err.codigo : "";
+      if (codigo === "contrasena_debil") marcar("password", TEXTO_CONTRASENA_DEBIL);
+      else if (codigo === "invitacion_invalida") setError("La invitación es inválida o venció. Pedí que te inviten de nuevo.");
+      else setError(mensajeDeError(err, "No se pudo aceptar la invitación"));
       turnstile.reiniciar();
       setEnviando(false);
     }
   }
 
   return (
-    <main className="tarjeta">
-      <h1>Aceptar invitación</h1>
+    <Entrada titulo="Te invitaron.">
       <p>Elegí una contraseña para tu cuenta.</p>
       <p>{TEXTO_POLITICA}</p>
       <form onSubmit={(e) => void enviar(e)}>
-        <label>
-          Contraseña nueva
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <label>
-          Repetí la contraseña
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={repetida}
-            onChange={(e) => setRepetida(e.target.value)}
-          />
-        </label>
+        <Campo
+          ref={campoContrasena}
+          etiqueta="Contraseña nueva"
+          type="password"
+          autoComplete="new-password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          error={errorEn("password")}
+        />
+        <Campo
+          ref={campoRepetida}
+          etiqueta="Repetí la contraseña"
+          type="password"
+          autoComplete="new-password"
+          required
+          value={repetida}
+          onChange={(e) => setRepetida(e.target.value)}
+          error={errorEn("repetida")}
+        />
         {turnstile.widget}
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={enviando || (turnstile.activo && !turnstile.token)}>
-          Crear cuenta
-        </button>
+        <Boton type="submit" disabled={enviando || (turnstile.activo && !turnstile.token)}>
+          {enviando ? "Guardando…" : "Crear cuenta"}
+        </Boton>
       </form>
-    </main>
+    </Entrada>
   );
 }

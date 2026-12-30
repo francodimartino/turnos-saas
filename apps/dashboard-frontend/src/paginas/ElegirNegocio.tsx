@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { DemasiadosPedidos } from "../auth/DemasiadosPedidos";
 import { useSesion } from "../auth/SesionContext";
 import { SinAcceso } from "../auth/SinAcceso";
 import { esRutaInterna } from "../auth/useContinuarTrasLogin";
+import { CargandoEntrada, Entrada } from "../compartido/Entrada";
 import { mensajeDeError } from "../compartido/errores";
 import { ListaDeNegocios } from "../compartido/ListaDeNegocios";
+import { Boton } from "../compartido/ui/Boton";
 
 /** Con varios negocios, se elige en cada ingreso con cuál trabajar. */
 export function ElegirNegocio() {
@@ -14,7 +17,8 @@ export function ElegirNegocio() {
   const [error, setError] = useState<string | null>(aviso ?? null);
   const [entrando, setEntrando] = useState(false);
 
-  if (estado.estado === "cargando") return <p role="status">Cargando…</p>;
+  if (estado.estado === "cargando") return <CargandoEntrada />;
+  if (estado.estado === "limitada") return <DemasiadosPedidos limite={estado} />;
   if (estado.estado === "anonima") {
     const destinoMfa = pasoMfa ? `/mfa/${pasoMfa.paso}` : null;
     return <Navigate to={destinoMfa ?? "/login"} replace />;
@@ -38,24 +42,21 @@ export function ElegirNegocio() {
   }
 
   return (
-    <main className="tarjeta">
-      <h1>Elegí un negocio</h1>
+    <Entrada titulo="¿A cuál entrás?" proposito="Elegí un negocio">
       {negocios === null ? (
         <>
           <p role="alert">No pudimos cargar tus negocios.</p>
-          <button type="button" onClick={() => void recargar()}>
-            Probar de nuevo
-          </button>
+          <Boton onClick={() => void recargar()}>Probar de nuevo</Boton>
         </>
       ) : (
-        <ListaDeNegocios negocios={negocios} deshabilitada={entrando} alElegir={(id) => void elegir(id)} />
+        <ListaDeNegocios conRol negocios={negocios} deshabilitada={entrando} alElegir={(id) => void elegir(id)} />
       )}
       {error && <p role="alert">{error}</p>}
-      <p>
-        <button type="button" onClick={() => void salir()}>
+      <p className="entrada-pie">
+        <button type="button" className="entrada-enlace ui-enlace-suelto" onClick={() => void salir()}>
           Cerrar sesión
         </button>
       </p>
-    </main>
+    </Entrada>
   );
 }

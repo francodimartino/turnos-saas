@@ -4,6 +4,8 @@ import { aceptarInvitacionPendiente, refrescarSesion } from "../../api/auth";
 import { ErrorApi } from "../../api/cliente";
 import { esIdDeInvitacion, olvidarInvitacion, recordarInvitacion } from "../../auth/invitacionPendiente";
 import { useSesion } from "../../auth/SesionContext";
+import { Entrada } from "../../compartido/Entrada";
+import { Boton } from "../../compartido/ui/Boton";
 import { mensajeDeError } from "../../compartido/WidgetTurnstile";
 
 const NO_DISPONIBLE = "Esta invitación no está disponible para tu cuenta. Pedí que te inviten de nuevo.";
@@ -66,20 +68,15 @@ export function InvitacionANegocio() {
     if (esIdDeInvitacion(invitacionId)) irAIngresar(invitacionId);
   }
 
+  const conSesion = estado.estado === "activa" || estado.estado === "eligiendo" || estado.estado === "sin_acceso";
+
   return (
-    <main className="tarjeta">
-      <h1>Invitación</h1>
+    <Entrada titulo="Te invitaron.">
       {noDisponible ? (
         <>
           <p role="alert">{NO_DISPONIBLE}</p>
-          {esIdDeInvitacion(invitacionId) && (
-            <p>
-              <button type="button" onClick={() => void cambiarDeCuenta()}>
-                Ingresar con otra cuenta
-              </button>
-            </p>
-          )}
-          <p>
+          {esIdDeInvitacion(invitacionId) && <Boton onClick={() => void cambiarDeCuenta()}>Ingresar con otra cuenta</Boton>}
+          <p className="entrada-pie">
             <Link className="ui-enlace-suelto" to="/">
               Ir al panel
             </Link>
@@ -90,11 +87,23 @@ export function InvitacionANegocio() {
           <p>Te invitaron a sumarte al equipo de un negocio con tu cuenta.</p>
           {estado.estado === "anonima" && <p>Si hace falta, primero te vamos a pedir tu email y tu contraseña.</p>}
           {error && <p role="alert">{error}</p>}
-          <button type="button" disabled={enviando || estado.estado === "cargando"} onClick={() => void aceptar()}>
+          <Boton disabled={enviando || estado.estado === "cargando"} onClick={() => void aceptar()}>
             {enviando ? "Aceptando…" : "Aceptar invitación"}
-          </button>
+          </Boton>
+          {conSesion && (
+            <p className="entrada-pie">
+              <button
+                type="button"
+                className="entrada-enlace ui-enlace-suelto"
+                disabled={enviando}
+                onClick={() => void cambiarDeCuenta()}
+              >
+                No soy yo
+              </button>
+            </p>
+          )}
         </>
       )}
-    </main>
+    </Entrada>
   );
 }

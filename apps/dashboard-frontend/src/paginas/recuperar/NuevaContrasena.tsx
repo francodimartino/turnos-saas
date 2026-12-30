@@ -1,7 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { fijarContrasena } from "../../api/auth";
 import { ErrorApi } from "../../api/cliente";
+import { Entrada } from "../../compartido/Entrada";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
 import { incumplimientoDePolitica, TEXTO_POLITICA } from "../../compartido/politicaContrasena";
 import { mensajeDeError, useTurnstile } from "../../compartido/WidgetTurnstile";
 
@@ -27,6 +30,17 @@ export function NuevaContrasena() {
   const [otrasCerradas, setOtrasCerradas] = useState<boolean | null>(null);
   const [enviando, setEnviando] = useState(false);
   const turnstile = useTurnstile("nueva_contrasena");
+  const [errorDe, setErrorDe] = useState<{ campo: "password" | "repetida" | "codigo"; texto: string } | null>(null);
+  const campoContrasena = useRef<HTMLInputElement>(null);
+  const campoRepetida = useRef<HTMLInputElement>(null);
+  const campoCodigo = useRef<HTMLInputElement>(null);
+
+  /** El error queda pegado a su campo, que recibe el foco. */
+  function marcar(campo: NonNullable<typeof errorDe>["campo"], texto: string) {
+    setErrorDe({ campo, texto });
+    ({ password: campoContrasena, repetida: campoRepetida, codigo: campoCodigo })[campo].current?.focus();
+  }
+  const errorEn = (campo: NonNullable<typeof errorDe>["campo"]) => (errorDe?.campo === campo ? errorDe.texto : undefined);
 
   useEffect(() => {
     if (window.location.hash !== "") {
@@ -38,13 +52,14 @@ export function NuevaContrasena() {
     e.preventDefault();
     if (tokenHash === null) return;
     setError(null);
+    setErrorDe(null);
     const incumplimiento = incumplimientoDePolitica(password);
     if (incumplimiento) {
-      setError(incumplimiento);
+      marcar("password", incumplimiento);
       return;
     }
     if (password !== repetida) {
-      setError("Las contraseñas no coinciden");
+      marcar("repetida", "Las contraseñas no coinciden");
       return;
     }
     setEnviando(true);
@@ -57,6 +72,8 @@ export function NuevaContrasena() {
       // Con `demasiados_codigos` el enlace ya se gastó; el tope por IP (`demasiados_intentos`) deja reintentar.
       if (codigoDeError === "enlace_invalido" || codigoDeError === "demasiados_codigos") setEnlaceGastado(mensaje);
       else if (codigoDeError === "codigo_mfa_requerido") setPideCodigo(true);
+      else if (codigoDeError === "codigo_mfa_invalido") marcar("codigo", mensaje);
+      else if (codigoDeError === "contrasena_debil") marcar("password", mensaje);
       else setError(mensaje);
       turnstile.reiniciar();
     } finally {
@@ -64,86 +81,83 @@ export function NuevaContrasena() {
     }
   }
 
-  const titulo = <h1>Elegir contraseña nueva</h1>;
+  const titulo = "Nueva contraseña";
 
   if (tokenHash === null || enlaceGastado !== null) {
     return (
-      <main className="tarjeta">
-        {titulo}
+      <Entrada titulo={titulo}>
         <p role="alert">{enlaceGastado ?? "El enlace para recuperar la contraseña no es válido."}</p>
-        <p>
+        <p className="entrada-pie">
           <Link to="/recuperar" className="ui-enlace-suelto">Pedir otro enlace</Link>
         </p>
-      </main>
+      </Entrada>
     );
   }
 
   if (otrasCerradas !== null) {
     return (
-      <main className="tarjeta">
-        {titulo}
+      <Entrada titulo={titulo}>
         <p role="status">
           Cambiaste tu contraseña.{" "}
           {otrasCerradas
             ? "Cerramos tus sesiones abiertas: ingresá con la contraseña nueva."
             : "Pero no pudimos cerrar tus otras sesiones: ingresá y cambiala de nuevo desde Mi cuenta."}
         </p>
-        <p>
+        <p className="entrada-pie">
           {/* Carga completa: las cookies de sesión de este navegador ya no valen. */}
           <a href="/login" className="ui-enlace-suelto">Ingresar</a>
         </p>
-      </main>
+      </Entrada>
     );
   }
 
   return (
-    <main className="tarjeta">
-      {titulo}
+    <Entrada titulo={titulo}>
       <p>{TEXTO_POLITICA}</p>
       <form onSubmit={(e) => void enviar(e)}>
-        <label>
-          Contraseña nueva
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <label>
-          Repetí la contraseña
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={repetida}
-            onChange={(e) => setRepetida(e.target.value)}
-          />
-        </label>
+        <Campo
+          ref={campoContrasena}
+          etiqueta="Contraseña nueva"
+          type="password"
+          autoComplete="new-password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          error={errorEn("password")}
+        />
+        <Campo
+          ref={campoRepetida}
+          etiqueta="Repetí la contraseña"
+          type="password"
+          autoComplete="new-password"
+          required
+          value={repetida}
+          onChange={(e) => setRepetida(e.target.value)}
+          error={errorEn("repetida")}
+        />
         {pideCodigo && (
           <>
             <p>Tu cuenta tiene verificación en dos pasos: ingresá el código de tu app de autenticación.</p>
-            <label>
-              Código de verificación
-              <input
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="\d{6}"
-                maxLength={6}
-                required
-                value={codigo}
-                onChange={(e) => setCodigo(e.target.value)}
-              />
-            </label>
+            <Campo
+              ref={campoCodigo}
+              etiqueta="Código de verificación"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="\d{6}"
+              maxLength={6}
+              required
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value)}
+              error={errorEn("codigo")}
+            />
           </>
         )}
         {turnstile.widget}
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={enviando || (turnstile.activo && !turnstile.token)}>
-          Guardar contraseña
-        </button>
+        <Boton type="submit" disabled={enviando || (turnstile.activo && !turnstile.token)}>
+          {enviando ? "Guardando…" : "Guardar contraseña"}
+        </Boton>
       </form>
-    </main>
+    </Entrada>
   );
 }
