@@ -1218,6 +1218,41 @@ export interface components {
             /** Turnos */
             turnos: components["schemas"]["TurnoCanceladoEnBloqueOut"][];
         };
+        /** ClienteFichaOut */
+        ClienteFichaOut: {
+            /** Canales */
+            canales: components["schemas"]["CanalClienteOut"][];
+            /** Channel */
+            channel: string | null;
+            /** Created At */
+            created_at: string | null;
+            /** Deleted At */
+            deleted_at: string | null;
+            /** Email */
+            email: string | null;
+            /** Extra Data */
+            extra_data: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id: string;
+            /** Intervalo Dias */
+            intervalo_dias: number | null;
+            /** Name */
+            name: string | null;
+            /** Para Recuperar */
+            para_recuperar: boolean;
+            /** Phone */
+            phone: string | null;
+            /** Proximo Turno */
+            proximo_turno: string | null;
+            /** Sin Cliente Identificable */
+            sin_cliente_identificable: boolean;
+            /** Ultima Visita */
+            ultima_visita: string | null;
+            /** Visitas */
+            visitas: number;
+        };
         /** ClienteListadoOut */
         ClienteListadoOut: {
             /** Canales */
@@ -1234,10 +1269,16 @@ export interface components {
             id: string;
             /** Name */
             name: string | null;
+            /** Para Recuperar */
+            para_recuperar: boolean;
             /** Phone */
             phone: string | null;
+            /** Proximo Turno */
+            proximo_turno: string | null;
             /** Sin Cliente Identificable */
             sin_cliente_identificable: boolean;
+            /** Ultima Visita */
+            ultima_visita: string | null;
         };
         /** ClienteOut */
         ClienteOut: {
@@ -2757,7 +2798,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ClienteOut"];
+                    "application/json": components["schemas"]["ClienteFichaOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
