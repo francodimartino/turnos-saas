@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { verificarMfa } from "../api/auth";
 import { useSesion } from "../auth/SesionContext";
+import { PaginaDeIngreso } from "../compartido/PaginaDeIngreso";
+import { Boton } from "../compartido/ui/Boton";
 import { mensajeDeError } from "../compartido/mensajesDeError";
 
 /** Segundo paso del login de un usuario que ya tiene un factor TOTP verificado. */
@@ -37,8 +39,8 @@ export function MfaVerificar() {
   }
 
   return (
-    <main className="tarjeta">
-      <h1>Verificación en dos pasos</h1>
+    <PaginaDeIngreso>
+      <h1>Un paso más.</h1>
       <p>Escribí el código de 6 dígitos de tu app autenticadora.</p>
       <form onSubmit={(e) => void enviar(e)}>
         <label>
@@ -54,10 +56,10 @@ export function MfaVerificar() {
           />
         </label>
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={enviando}>
-          Verificar
-        </button>
+        <Boton type="submit" disabled={enviando}>
+          {enviando ? "Verificando…" : "Verificar"}
+        </Boton>
       </form>
-    </main>
+    </PaginaDeIngreso>
   );
 }

@@ -146,6 +146,7 @@ async def test_ver_los_datos_devuelve_solo_los_campos_de_la_propia_ficha():
             {"canal": "telegram", "identificador": "123456789", "verificado": False},
         ],
         "politica": {"version": "v1", "aceptada_at": "2026-10-01T12:00:00Z"},
+        "lista_espera": [],
     }
     assert "Otra Persona" not in r.text and str(ficha) not in r.text and token not in r.text
     assert r.headers["cache-control"] == "no-store"

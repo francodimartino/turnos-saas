@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { enrolarMfa, verificarMfa, type EnrolamientoMfa } from "../api/auth";
 import { useSesion } from "../auth/SesionContext";
+import { PaginaDeIngreso } from "../compartido/PaginaDeIngreso";
+import { Boton } from "../compartido/ui/Boton";
 import { mensajeDeError } from "../compartido/mensajesDeError";
 
 /** Alta del factor TOTP de un administrador sin MFA: muestra el QR, pide el primer código y abre la sesión aal2. */
@@ -52,7 +54,7 @@ export function MfaEnrolar() {
   }
 
   return (
-    <main className="tarjeta">
+    <PaginaDeIngreso>
       <h1>Configurá la verificación en dos pasos</h1>
       <p>Escaneá el código QR con tu app autenticadora y escribí el código de 6 dígitos que muestra.</p>
       {factor && (
@@ -77,10 +79,10 @@ export function MfaEnrolar() {
           />
         </label>
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={!factor || enviando}>
-          Activar
-        </button>
+        <Boton type="submit" disabled={!factor || enviando}>
+          {enviando ? "Verificando…" : "Activar"}
+        </Boton>
       </form>
-    </main>
+    </PaginaDeIngreso>
   );
 }

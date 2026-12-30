@@ -27,6 +27,7 @@ function datos(cambios: Partial<Esquemas["MisDatosOut"]> = {}): RespuestaFalsa {
       { canal: "telegram", identificador: "98765", verificado: false },
     ],
     politica: { version: "2026-03", aceptada_at: "2026-11-03T14:30:00Z" },
+    lista_espera: [],
     ...cambios,
   };
   return { cuerpo };

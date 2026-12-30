@@ -110,6 +110,9 @@ async def vincular_alta_manual(
 ) -> EndCustomer | None:
     """Agrega el canal verificado a la ficha viva con ese teléfono (§2.8).
 
+    Solo cuentan los teléfonos confiables (`telefono_confiable`, lo marca la base): el que cargó el negocio. Uno
+    escrito en la web puede ser de otra persona, y unir por él le mostraría a quien escribe una ficha ajena.
+
     Solo toma fichas todavía sin canal de chat (ni Telegram ni WhatsApp): una ficha ya ligada a otra cuenta no
     se pisa, porque eso le daría a quien conoce un número el perfil de otra persona. Un canal de email no lo
     impide: el email no se usa para unir en el bot. Con varias, la más antigua. `None` si no hay ninguna.
@@ -123,7 +126,7 @@ async def vincular_alta_manual(
     fila = await conn.fetchrow(
         "with objetivo as ("
         "  select ec.id from public.end_customers ec "
-        "   where ec.tenant_id = $1 and ec.phone = $4 and ec.deleted_at is null "
+        "   where ec.tenant_id = $1 and ec.phone = $4 and ec.deleted_at is null and ec.telefono_confiable "
         "     and not exists (select 1 from public.canales_cliente cc "
         "                      where cc.tenant_id = ec.tenant_id and cc.end_customer_id = ec.id "
         "                        and cc.canal in ('telegram', 'whatsapp')) "
