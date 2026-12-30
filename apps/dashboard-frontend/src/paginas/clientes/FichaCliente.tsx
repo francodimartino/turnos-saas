@@ -8,6 +8,7 @@ import {
 } from "../../api/clientes";
 import type { CampoExtra } from "../../compartido/camposExtra";
 import { formatearFechaHora } from "../../compartido/formato";
+import { Talon } from "../../compartido/ui/Talon";
 import { useCarga } from "../../compartido/useCarga";
 import { AnonimizarCliente } from "./AnonimizarCliente";
 import { errorDeCarga, Esqueleto, FalloDeCarga } from "./estadosClientes";
@@ -124,6 +125,13 @@ export function FichaCliente({
     if (document.activeElement === document.body) volver.current?.focus();
   }, [carga]);
 
+  // Una unión o anonimización sin confirmar pudo haberse aplicado: se vuelve a pedir todo para que se pueda revisar.
+  function revisar() {
+    recargar();
+    setVersionPacks((v) => v + 1);
+    alCambiar();
+  }
+
   function datos(original: ClienteFicha) {
     const c = guardado?.sobre === original ? { ...original, ...guardado.datos } : original;
     if (c.sin_cliente_identificable) {
@@ -183,9 +191,9 @@ export function FichaCliente({
         {c.proximo_turno && (
           <section aria-label="Próximo turno">
             <h3>Próximo turno</h3>
-            <p className="clientes-talon clientes-talon-cuerpo">
+            <Talon variante="tarea" className="clientes-proximo">
               <strong>{turnoCorto(c.proximo_turno)}</strong>
-            </p>
+            </Talon>
           </section>
         )}
         {(puedeUnir || puedeAnonimizar) && (
@@ -200,9 +208,10 @@ export function FichaCliente({
                   }
                   alUnir(r);
                 }}
+                alDudar={revisar}
               />
             )}
-            {puedeAnonimizar && <AnonimizarCliente cliente={c} alAnonimizar={alAnonimizar} />}
+            {puedeAnonimizar && <AnonimizarCliente cliente={c} alAnonimizar={alAnonimizar} alDudar={revisar} />}
           </div>
         )}
         {editando && (

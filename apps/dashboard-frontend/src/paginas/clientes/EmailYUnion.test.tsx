@@ -371,6 +371,8 @@ describe("edición: conflictos y cambio de email", () => {
     expect(enlace).toHaveAttribute("href", "/clientes?cliente=c-2");
     expect(screen.getByLabelText("Email")).toHaveAccessibleDescription(/Ya existe un cliente con ese email/);
     await u.click(enlace);
+    // Seguir el enlace descarta lo escrito: pregunta antes.
+    await u.click(screen.getByRole("button", { name: "Salir igual" }));
     expect(await screen.findByRole("heading", { name: "Beto Gómez" })).toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Editar" })).not.toBeInTheDocument();
   });
