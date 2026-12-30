@@ -1,0 +1,51 @@
+/* Hoja desde abajo en el celular y ventana centrada de 480 px desde 768. */
+.aviso-cambios {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.aviso-cambios-velo {
+  position: absolute;
+  inset: 0;
+  background: var(--ui-velo);
+}
+
+.aviso-cambios-hoja {
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  gap: var(--ui-e3);
+  width: 100%;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: var(--ui-e6) var(--ui-e4);
+  border-top: 2px solid var(--tinta);
+  border-radius: var(--r-talon-detalle) var(--r-talon-detalle) 0 0;
+  background: var(--ui-superficie);
+}
+
+.aviso-cambios-hoja h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+@media (min-width: 768px) {
+  .aviso-cambios {
+    align-items: center;
+  }
+
+  .aviso-cambios-hoja {
+    width: 30rem;
+    padding: var(--ui-e6);
+    border-radius: var(--r-talon-detalle);
+  }
+}
+
+/* El secundario de estas hojas lleva el borde de tinta, como los de las pantallas. */
+.aviso-cambios-hoja .ui-boton-secundario {
+  border: 2px solid var(--tinta);
+}

@@ -85,25 +85,41 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   (`GOOGLE_OAUTH_REDIRECT_URI` apuntando al dashboard), que canjea `code`/`state` con `POST /calendar/callback` y vuelve
   a `/profesionales`; así las cookies pueden ser `SameSite=Strict`.
 
+## Pantallas de ajustes
+
+Datos del local, Apariencia, Avisos y Mi cuenta comparten el mismo modelo (`src/compartido/ajustes.css`): el enlace
+"‹ Hoy" (`VolverAHoy`), título, campos en tarjetas y el botón a lo ancho.
+
+- Foco (`useFocoEnError`): después de enviar va al primer campo con error y, si no hay, al mensaje de resultado.
+- Cambios sin guardar (`AvisoDeCambios`): pregunta "Seguir editando" o "Salir igual" al seguir un enlace, al ir Atrás
+  o Adelante, al cerrar sesión y al cambiar de negocio; al cerrar o recargar pregunta el navegador. Atrás se resuelve
+  en `src/compartido/salidas.ts`, sin agregar entradas al historial (usa `history.state.idx`, que numera el
+  enrutador). Una acción nueva que saque de la pantalla sin ser un enlace tiene que pasar por `pedirSalida`.
+- Tests: `src/salidas.test.tsx` (cada salida) y `src/ajustesTactil.test.tsx` (44 px).
+
 ## Apariencia y avisos al negocio
 
-- `/apariencia` (`manage_schedule`, oculta sin ese permiso): logo, colores y plazo de cancelación, con vista previa.
+- `/apariencia` (`manage_schedule`, oculta sin ese permiso): logo, color del negocio y plazo de cancelación, con vista previa ("Así se ve": fondo, frase y botón
+  como los pinta la página de reservas; `temaDeReserva.ts` repite la cuenta de `temaNegocio` de la web).
   - Logo: `POST` y `DELETE /local/logo`. El archivo se valida antes de enviarlo (PNG, JPG o WebP por tipo MIME **y**
     extensión, hasta 1 MB = 1 048 576 bytes, sin SVG); el backend vuelve a validar por los bytes. El cuerpo viaja como
     binario (`solicitar(..., { binario })`), no multipart. `GET /local/settings` y las respuestas de subir y quitar el
     logo traen `logo_url`, la URL pública del logo guardado (`null` si no hay logo o no se pudo armar): la vista previa
     la muestra al entrar, al recargar y tras subir, reemplazar o quitar. Un archivo elegido que todavía no se subió se
     previsualiza antes con un `blob:` local. Si la imagen no carga, o hay logo guardado pero sin URL, la vista previa
-    avisa que hay un logo guardado en vez de mostrar una imagen rota. Guardar colores o plazo no cambia el logo
+    avisa que hay un logo guardado en vez de mostrar una imagen rota. Guardar el color o el plazo no cambia el logo
     mostrado; `logo_ruta` sigue en los settings y es lo que indica que hay un logo guardado.
-  - Colores (`#RRGGBB`, vacío = sin color propio) y plazo de cancelación (entero de 0 a 720 horas, vacío = 2 horas):
-    `PATCH /local/apariencia`, que solo recibe lo que cambió (`null` borra la clave). `logo_ruta` no se edita por
+  - El color secundario no se muestra ni se envía: el que el negocio tenga guardado queda como está (la web de
+    reservas ya no lo usa).
+  - Color del negocio (`color_principal`, `#RRGGBB`, vacío = sin color propio) y plazo de cancelación (entero de 0 a 720 horas, vacío = 2 horas):
+    `PATCH /local/apariencia`, que solo recibe lo que cambió (`null` borra la clave). Sin conexión el aviso es "No se guardó. Probá de nuevo." con el motivo. `logo_ruta` no se edita por
     `PATCH /local/settings` (422 `logo_no_editable`).
   - Los mensajes de error se arman por código (`mensajes.ts`), nunca con el texto del backend.
 - `/avisos` (`manage_staff`, oculta sin ese permiso): quién del equipo recibe los avisos del negocio y por qué canal
   (`GET` y `PUT /local/avisos`). Los cambios de varias personas viajan en un solo pedido (así se puede pasar el aviso de
   una persona a otra); "Volver al default" borra la configuración propia de esa persona. WhatsApp se muestra
-  deshabilitado con su aclaración: el backend lo rechaza (`canal_no_disponible`).
+  deshabilitado con su aclaración: el backend lo rechaza (`canal_no_disponible`). Cada opción es un interruptor de
+  64 px con "Sí" o "No" escrito.
 
 ## Datos del local y mi cuenta
 

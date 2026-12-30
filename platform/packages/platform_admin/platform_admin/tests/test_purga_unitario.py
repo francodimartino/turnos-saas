@@ -650,6 +650,12 @@ async def test_si_falla_la_poda_se_reporta_sin_romper_la_purga(e):
     assert e.reportador.excepciones[0][1]["paso"] == "prune_inbound_messages"
 
 
+async def test_si_falla_la_purga_de_un_tenant_igual_se_poda(e):
+    e.base.inyectar["purge_tenant_data"] = [RuntimeError("fallo")]
+    resultado = await e.correr()
+    assert not resultado.ok and resultado.fallidos == 1 and resultado.mensajes_podados == 7
+
+
 # ---------------------------------------------------------------------------
 # Adaptador de Sentry
 # ---------------------------------------------------------------------------
