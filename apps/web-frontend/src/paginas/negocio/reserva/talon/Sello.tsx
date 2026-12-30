@@ -1,4 +1,4 @@
-import { clases } from "../ui/clases";
+import { clases } from "../../../../compartido/ui/clases";
 import "./talon.css";
 
 const TEXTOS = {

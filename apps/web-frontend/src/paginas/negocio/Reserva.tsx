@@ -4,8 +4,8 @@ import type { Negocio } from "../../api/negocios";
 import { ahoraDelServidor } from "../../api/relojDelServidor";
 import { diaCorto, diasEntre, fechaEnZona, fechaLarga, horaEnZona, instanteDe, numeroDeDia, zonaValida } from "../../compartido/horarios/fechas";
 import type { EstadoDeHorarios, Horario } from "../../compartido/horarios/tipos";
-import { Sello } from "../../compartido/talon/Sello";
-import { Talon } from "../../compartido/talon/Talon";
+import { Sello } from "./reserva/talon/Sello";
+import { Talon } from "./reserva/talon/Talon";
 import { HorariosDelServicio, type AccionesDeHorarios } from "./HorariosDelServicio";
 import { DATOS_VACIOS, type DatosDelFormulario } from "./reserva/datos";
 import { AlmacenDeIntento } from "./reserva/intento";
@@ -164,7 +164,11 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
           setAbierta("todos");
           volverALaFrase();
         }}
-        onCambiarHorario={setHorario}
+        onCambiarHorario={(h) => {
+          // Se tocó un horario de una persona en particular: la frase pasa a decir la misma, para no mezclarlos al volver.
+          setHorario(h);
+          if (equipo.length > 1) setProfesional(h.profesionales[0]!);
+        }}
         onReservado={(resultado) => {
           setHecha(resultado);
           volverALaFrase();

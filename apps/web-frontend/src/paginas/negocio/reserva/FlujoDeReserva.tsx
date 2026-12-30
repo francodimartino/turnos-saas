@@ -12,7 +12,7 @@ import { useTurnstile, type ResultadoDeEnvio } from "../../../compartido/acceso/
 import { instanteDe } from "../../../compartido/horarios/fechas";
 import type { Horario } from "../../../compartido/horarios/tipos";
 import { mensajeAlCerrarSesion } from "../../../compartido/mensajesDeError";
-import { Talon } from "../../../compartido/talon/Talon";
+import { Talon } from "./talon/Talon";
 import { VERSION_POLITICA } from "../../../politica";
 import { CodigoDeReserva } from "./CodigoDeReserva";
 import { DATOS_VACIOS, normalizarNombre, validarDatos, type CampoDelFormulario, type DatosDelFormulario, type ErroresDelFormulario } from "./datos";
@@ -83,8 +83,8 @@ export function FlujoDeReserva(props: Props) {
   const [enviando, setEnviando] = useState(false);
   const [enfocar, setEnfocar] = useState<{ campo: CampoDelFormulario } | null>(null);
   const [intentoDeSesion, setIntentoDeSesion] = useState(0);
-  // El horario que se ocupó y, con un profesional elegido, lo que el servidor ofrece en su lugar.
-  const [ocupado, setOcupado] = useState<{ inicio: string; pedido: string; delServidor: HorarioOcupado | null } | null>(null);
+  // El horario que se ocupó, a quién se le pidió (`null`: "cualquiera") y lo que el servidor ofrece en su lugar.
+  const [ocupado, setOcupado] = useState<{ inicio: string; pedido: string | null; respuesta: HorarioOcupado | null } | null>(null);
   // El acceso por código (pedir el código y canjearlo) es el mismo de otras pantallas; al abrir la sesión sigue con la reserva.
   const reservarAlTenerSesion = useRef<(senal: AbortSignal) => Promise<void>>(async () => {});
   const acceso = useAccesoPorCodigo({ slug, onSesion: (senal) => reservarAlTenerSesion.current(senal) });
@@ -161,7 +161,8 @@ export function FlujoDeReserva(props: Props) {
     setSesion({ autenticada: false });
   };
 
-  const hacerReserva = async (senal: AbortSignal, elegido: Horario = horario) => {
+  /** `persona` es la que se tocó en la hoja; sin ella va el profesional elegido o, con "cualquiera", ninguno y lo asigna el servidor. */
+  const hacerReserva = async (senal: AbortSignal, elegido: Horario = horario, persona?: string) => {
     limpiar();
     // Con el código recién canjeado ya hay sesión: si algo falla, la pantalla pasa a la de confirmar.
     const quedarConfirmando = () => {
@@ -184,46 +185,34 @@ export function FlujoDeReserva(props: Props) {
     }
     const nombre = normalizarNombre(datos.nombre);
     const telefono = normalizarTelefono(datos.telefono);
-    // Con "cualquiera" hay varios profesionales con ese horario: si el primero se ocupó recién, se prueba con el siguiente.
-    const posibles = elegido.profesionales;
-    // Un reintento tras un corte repite la misma clave y el mismo profesional; otro pedido lleva otra clave.
-    let actual = intento.para(
-      huellaDelPedido({ servicioId: servicio.id, inicio: elegido.inicio, profesionales: posibles, nombre, telefono, aceptaPolitica: datos.aceptaPolitica }),
+    const pedido = persona ?? (candidatos.length === 1 ? candidatos[0]! : null);
+    // Un reintento tras un corte repite la misma clave y el mismo cuerpo; otro pedido lleva otra clave.
+    const clave = intento.para(
+      huellaDelPedido({ servicioId: servicio.id, inicio: elegido.inicio, profesional: pedido, nombre, telefono, aceptaPolitica: datos.aceptaPolitica }),
     );
     try {
-      for (let i = actual.indice; i < posibles.length; i++) {
-        try {
-          const reserva = await reservar(
-            slug,
-            {
-              servicio_id: servicio.id,
-              profesional_id: posibles[i] ?? "",
-              inicio: elegido.inicio,
-              nombre,
-              telefono,
-              acepta_politica: datos.aceptaPolitica,
-              version_politica: datos.aceptaPolitica ? VERSION_POLITICA : null,
-            },
-            actual.clave,
-            senal,
-          );
-          intento.olvidar();
-          // La reserva no devuelve el email: se pregunta a la sesión (que lo da enmascarado). Si falla, el resultado sale sin el aviso.
-          const email = await consultarSesion(slug, senal).then(
-            (s) => s.emailEnmascarado,
-            () => null,
-          );
-          const conocido = sesion !== null && sesion !== "error" && sesion.autenticada ? sesion.datos?.nombre : null;
-          if (!senal.aborted) props.onReservado({ reserva, email, nombre: nombreDePila(conocido ?? nombre) });
-          return;
-        } catch (e) {
-          if (e instanceof ErrorApi && e.codigo === "horario_ocupado" && i < posibles.length - 1) {
-            actual = intento.avanzar() ?? actual;
-            continue;
-          }
-          throw e;
-        }
-      }
+      const reserva = await reservar(
+        slug,
+        {
+          servicio_id: servicio.id,
+          profesional_id: pedido,
+          inicio: elegido.inicio,
+          nombre,
+          telefono,
+          acepta_politica: datos.aceptaPolitica,
+          version_politica: datos.aceptaPolitica ? VERSION_POLITICA : null,
+        },
+        clave,
+        senal,
+      );
+      intento.olvidar();
+      // La reserva no devuelve el email: se pregunta a la sesión (que lo da enmascarado). Si falla, el resultado sale sin el aviso.
+      const email = await consultarSesion(slug, senal).then(
+        (s) => s.emailEnmascarado,
+        () => null,
+      );
+      const conocido = sesion !== null && sesion !== "error" && sesion.autenticada ? sesion.datos?.nombre : null;
+      if (!senal.aborted) props.onReservado({ reserva, email, nombre: nombreDePila(conocido ?? nombre) });
     } catch (e) {
       if (senal.aborted) return;
       const fallo = falloAlReservar(e);
@@ -248,11 +237,7 @@ export function FlujoDeReserva(props: Props) {
         return;
       }
       setFalla(fallo);
-      if (fallo.tipo === "ocupado") {
-        // Con "cualquiera" el servidor contesta por la última persona que se probó: los cercanos se buscan entre todo el equipo.
-        const delServidor = candidatos.length === 1 && e instanceof ErrorApi ? e.ocupado : null;
-        setOcupado({ inicio: elegido.inicio, pedido: posibles[0] ?? "", delServidor });
-      }
+      if (fallo.tipo === "ocupado") setOcupado({ inicio: elegido.inicio, pedido, respuesta: e instanceof ErrorApi ? e.ocupado : null });
     }
   };
 
@@ -273,6 +258,19 @@ export function FlujoDeReserva(props: Props) {
     datos: "¿A nombre de quién?",
     codigo: "Revisá tu email",
   };
+
+  // El paso 3 del historial es solo el del código: si la pantalla pasa a otra cosa (sesión vencida, "No soy …", una reserva
+  // que falló) se vuelve al 2, para que Volver y Atrás siempre cambien de pantalla.
+  const volviendo = useRef(false);
+  const sobraElPaso = nivel === 3 && !trabajando && !enCodigo;
+  const { onVolver } = props;
+  useEffect(() => {
+    if (nivel !== 3) volviendo.current = false;
+    else if (sobraElPaso && !volviendo.current) {
+      volviendo.current = true;
+      onVolver();
+    }
+  }, [nivel, sobraElPaso, onVolver]);
 
   // Cada pantalla lleva el foco a su título: el lector de pantalla anuncia dónde está.
   useEffect(() => {
@@ -302,7 +300,7 @@ export function FlujoDeReserva(props: Props) {
       conErrores(encontrados);
       return;
     }
-    void ejecutar(hacerReserva);
+    void ejecutar((senal) => hacerReserva(senal));
   };
 
   const nombresDelHorario = negocio.profesionales.filter((p) => horario.profesionales.includes(p.id)).map((p) => p.nombre);
@@ -370,7 +368,7 @@ export function FlujoDeReserva(props: Props) {
           falla={falla}
           mensaje={mensaje}
           trabajando={trabajando}
-          onConfirmar={() => void ejecutar(hacerReserva)}
+          onConfirmar={() => void ejecutar((senal) => hacerReserva(senal))}
           onElegirOtro={props.onElegirOtro}
           onNoSoy={() => void ejecutar(noSoy)}
           volver={volver}
@@ -441,20 +439,17 @@ export function FlujoDeReserva(props: Props) {
       {cuerpo}
       {ocupado !== null && (
         <HojaDeOcupado
-          slug={slug}
-          servicioId={servicio.id}
-          profesionales={candidatos}
           equipo={negocio.profesionales}
           ocupado={ocupado.inicio}
           pedido={ocupado.pedido}
-          delServidor={ocupado.delServidor}
+          respuesta={ocupado.respuesta}
           zona={zona}
           onCerrar={() => setOcupado(null)}
           onVerTodos={props.onVerTodos}
           onElegir={(nuevo) => {
             setOcupado(null);
             props.onCambiarHorario(nuevo);
-            void ejecutar((senal) => hacerReserva(senal, nuevo));
+            void ejecutar((senal) => hacerReserva(senal, nuevo, nuevo.profesionales[0]));
           }}
         />
       )}

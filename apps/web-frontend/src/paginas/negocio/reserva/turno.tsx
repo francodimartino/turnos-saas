@@ -16,7 +16,7 @@ export function DetalleDelTurno({ servicio, nombre, profesional }: { servicio: S
   return (
     <p>
       <strong>{nombre ?? servicio.nombre}</strong> con {profesional} · {formatearDuracion(servicio.duracion_minutos)} ·{" "}
-      <span className="no-cortar">{formatearPrecio(servicio.precio)}</span>
+      <span className="no-cortar">{formatearPrecio(servicio.precio).replace(" ", "\u00a0")}</span>
     </p>
   );
 }

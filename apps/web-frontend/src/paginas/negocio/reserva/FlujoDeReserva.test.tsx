@@ -34,6 +34,21 @@ const CON_SESION: RespuestaFalsa = { cuerpo: { autenticada: true, expira_en_seg:
 const CODIGO_ENVIADO: RespuestaFalsa = { status: 202, cuerpo: { estado: "enviado", vigencia_minutos: 10 } };
 const SESION_INICIADA: RespuestaFalsa = { cuerpo: { estado: "sesion_iniciada", expira_en_seg: 2_592_000 } };
 
+/** El 409 con lo que el servidor ofrece en su lugar. */
+function ocupadoConAlternativas(alternativas: [inicio: string, profesionalId: string, profesional: string][], deOtros = false): RespuestaFalsa {
+  return {
+    status: 409,
+    cuerpo: {
+      detail: {
+        codigo: "horario_ocupado",
+        mensaje: "Mensaje del servidor.",
+        alternativas: alternativas.map(([inicio, profesional_id, profesional]) => ({ inicio, fin: inicio, profesional_id, profesional })),
+        de_otros_profesionales: deOtros,
+      },
+    },
+  };
+}
+
 function reservaOut(cambios: Partial<Esquemas["ReservaOut"]> = {}): RespuestaFalsa {
   return {
     status: 201,
@@ -510,9 +525,12 @@ describe("reservar sin sesión: rechazos del código", () => {
     expect(b.cuantas(CODIGOS)).toBe(2);
   });
 
-  it("al quinto rechazo: probaste muchas veces", async () => {
-    await hastaElCodigo({ [INICIAR]: [RECHAZO] });
-    for (let i = 0; i < 4; i++) {
+  it.each([
+    ["con Retry-After", { "Retry-After": "600" }, "Probaste muchas veces. Pedí un código nuevo dentro de 10 minutos."],
+    ["sin Retry-After", undefined, "Probaste muchas veces. Pedí un código nuevo."],
+  ])("tres rechazos y el 429 del servidor (%s): casilleros vacíos y 'Mandame otro código'", async (_n, cabeceras, texto) => {
+    const b = await hastaElCodigo({ [INICIAR]: [RECHAZO, RECHAZO, RECHAZO, errorDePrueba(429, "demasiados_intentos", cabeceras)] });
+    for (let i = 0; i < 3; i++) {
       await userEvent.clear(campo());
       await userEvent.type(campo(), `12345${i}`);
       expect(await screen.findByRole("alert")).toHaveTextContent("Ese código no es");
@@ -520,20 +538,11 @@ describe("reservar sin sesión: rechazos del código", () => {
     }
     await userEvent.clear(campo());
     await userEvent.type(campo(), "999999");
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Probaste muchas veces. Pedí un código nuevo."));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(texto));
     expect(campo()).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Mandame otro código" })).toBeEnabled();
-  });
-
-  it.each([
-    ["con Retry-After", errorDePrueba(429, "demasiados_intentos", { "Retry-After": "600" }), "en 10 minutos"],
-    ["sin Retry-After", errorDePrueba(429, "demasiados_intentos"), "en un rato"],
-  ])("429 demasiados_intentos %s: muestra el tope del servidor", async (_n, error, espera) => {
-    await hastaElCodigo({ [INICIAR]: [error] });
-    await escribirCodigo("123456");
-    const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("demasiados intentos con códigos incorrectos desde esta conexión");
-    expect(alerta).toHaveTextContent(espera);
+    await userEvent.click(screen.getByRole("button", { name: "Mandame otro código" }));
+    expect(await screen.findByText("Listo, va otro.")).toBeInTheDocument();
+    expect(b.cuantas(CODIGOS)).toBe(2);
   });
 
   it.each([
@@ -587,26 +596,28 @@ describe("reservar: errores del pedido de reserva", () => {
     return b;
   }
 
-  const TRES = () => ({ cuerpo: huecosDePrueba([INICIO, "2026-12-18T11:00:00-03:00", "2026-12-19T10:00:00-03:00", "2026-12-18T17:00:00-03:00"]) });
-
-  it("409 horario_ocupado: ofrece los tres más cercanos y elegir uno confirma sin pedir otro código", async () => {
+  it("409 horario_ocupado: muestra las alternativas del servidor y elegir una confirma sin pedir otro código", async () => {
     const b = backend({
-      [HUECOS]: TRES,
       [SESION]: [SIN_SESION, CON_SESION],
       [CODIGOS]: [CODIGO_ENVIADO],
       [INICIAR]: [SESION_INICIADA],
-      [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut({ inicio: "2026-12-18T11:00:00-03:00" })],
+      [RESERVAS]: [
+        ocupadoConAlternativas([
+          ["2026-12-18T11:00:00-03:00", IDS.lucia, "Lucía Fernández"],
+          ["2026-12-19T10:00:00-03:00", IDS.lucia, "Lucía Fernández"],
+        ]),
+        reservaOut({ inicio: "2026-12-18T11:00:00-03:00" }),
+      ],
     });
     await llegarAlFormulario();
     await escribirDatos();
     await enviarDatos();
     await escribirCodigo("123456");
     const hoja = await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." });
-    await within(hoja).findByRole("button", { name: "11:00" });
-    expect(within(hoja).getAllByRole("button").map((x) => x.textContent)).toEqual(["11:00", "17:00", "sáb 19 · 10:00", "Ver todos los horarios", "Cerrar"]);
+    expect(within(hoja).getAllByRole("button").map((x) => x.textContent)).toEqual(["11:00", "sáb 19 · 10:00", "Ver todos los horarios", "Cerrar"]);
     await userEvent.click(within(hoja).getByRole("button", { name: "11:00" }));
     await reservaHecha();
-    expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ inicio: "2026-12-18T11:00:00-03:00", nombre: "Ana Pérez", telefono: "+5491155500101", acepta_politica: true });
+    expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ inicio: "2026-12-18T11:00:00-03:00", profesional_id: IDS.lucia, nombre: "Ana Pérez", acepta_politica: true });
     expect(b.cuantas(CODIGOS)).toBe(1);
     expect(b.cuantas(INICIAR)).toBe(1);
   });
@@ -752,6 +763,72 @@ describe("reservar: errores del pedido de reserva", () => {
   });
 });
 
+const profesionalesPedidos = (b: ReturnType<typeof instalarBackend>) => cuerpos(b, RESERVAS).map((c) => (c as { profesional_id: string | null }).profesional_id);
+/** Los botones de la hoja que son horarios. */
+const horariosDe = (hoja: HTMLElement) =>
+  within(hoja)
+    .getAllByRole("button")
+    .map((b) => b.textContent)
+    .filter((t) => /\d/.test(t ?? ""));
+
+describe("horario tomado con un profesional elegido", () => {
+  async function reservarConMateo(rutas: Rutas) {
+    const b = backend({ [SESION]: [CON_SESION], ...rutas });
+    abrirPagina();
+    await elegirEnLaFrase(/^Profesional:/, "Mateo Ruiz");
+    await screen.findByRole("button", { name: "Hora: 10:00" });
+    await reservarLaFrase();
+    await confirmarTurno();
+    return { b, hoja: await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." }) };
+  }
+
+  it("muestra sus horarios sin nombre, sin volver a buscar, y reserva con esa persona", async () => {
+    const { b, hoja } = await reservarConMateo({
+      [RESERVAS]: [ocupadoConAlternativas([["2026-12-18T12:30:00-03:00", IDS.mateo, "Mateo Ruiz"]]), reservaOut()],
+    });
+    const consultas = b.cuantas(HUECOS);
+    expect(within(hoja).getByText("Probá con estos:")).toBeInTheDocument();
+    expect(horariosDe(hoja)).toEqual(["12:30"]);
+    await userEvent.click(within(hoja).getByRole("button", { name: "12:30" }));
+    await reservaHecha();
+    expect(b.cuantas(HUECOS)).toBe(consultas);
+    expect(profesionalesPedidos(b)).toEqual([IDS.mateo, IDS.mateo]);
+  });
+
+  it("si no tiene nada libre lo dice, nombra a cada quien y solo reserva con otra persona al tocarla", async () => {
+    const { b, hoja } = await reservarConMateo({
+      [RESERVAS]: [ocupadoConAlternativas([["2026-12-18T10:00:00-03:00", IDS.lucia, "Lucía Fernández"]], true), reservaOut()],
+    });
+    expect(within(hoja).getByText("Mateo Ruiz no tiene horarios libres. ¿Querés con otra persona?")).toBeInTheDocument();
+    expect(horariosDe(hoja)).toEqual(["10:00 con Lucía Fernández"]);
+    expect(b.cuantas(RESERVAS)).toBe(1);
+    await userEvent.click(within(hoja).getByRole("button", { name: "10:00 con Lucía Fernández" }));
+    await reservaHecha();
+    expect(profesionalesPedidos(b)).toEqual([IDS.mateo, IDS.lucia]);
+  });
+
+  it("si con la otra persona falla, al volver la frase dice esa persona con ese horario", async () => {
+    await reservarConMateo({
+      [RESERVAS]: [
+        ocupadoConAlternativas([["2026-12-18T11:00:00-03:00", IDS.lucia, "Lucía Fernández"]], true),
+        errorDePrueba(429, "demasiadas_reservas"),
+      ],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "11:00 con Lucía Fernández" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("demasiadas reservas");
+    await userEvent.click(screen.getByRole("button", { name: "Volver" }));
+    expect(await screen.findByRole("button", { name: "Profesional: Lucía Fernández" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hora: 11:00" })).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Tu turno" })).toHaveTextContent("con Lucía Fernández");
+  });
+
+  it("si el servidor no ofrece ninguno lo dice", async () => {
+    const { hoja } = await reservarConMateo({ [RESERVAS]: [ocupadoConAlternativas([])] });
+    expect(within(hoja).getByText("No encontramos otro horario libre cercano.")).toBeInTheDocument();
+    expect(horariosDe(hoja)).toEqual([]);
+  });
+});
+
 /** El servicio por defecto (corte, con dos profesionales) queda en "cualquiera". */
 async function confirmarConCualquiera(rutas: Rutas) {
   const b = backend({ [SESION]: [CON_SESION], [HUECOS]: () => ({ cuerpo: huecosDePrueba([INICIO]) }), ...rutas });
@@ -762,148 +839,85 @@ async function confirmarConCualquiera(rutas: Rutas) {
   return b;
 }
 
-describe("horario tomado: con quién son las alternativas", () => {
-  const POR_PROFESIONAL = (url: string): RespuestaFalsa => ({
-    cuerpo: huecosDePrueba(
-      new URL(url).searchParams.get("profesional_id") === IDS.lucia ? [INICIO, "2026-12-18T11:00:00-03:00"] : [INICIO, "2026-12-18T12:00:00-03:00"],
-    ),
-  });
-  const opciones = (hoja: HTMLElement) =>
-    within(hoja)
-      .getAllByRole("button")
-      .map((b) => b.textContent)
-      .filter((t) => /\d/.test(t ?? ""));
-  const profesionalesPedidos = (b: ReturnType<typeof instalarBackend>) => cuerpos(b, RESERVAS).map((c) => (c as { profesional_id: string }).profesional_id);
-
-  it("con un profesional elegido solo se ofrecen sus horarios, sin nombre, y se reserva con esa persona", async () => {
-    const b = backend({ [SESION]: [CON_SESION], [HUECOS]: POR_PROFESIONAL, [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut()] });
-    abrirPagina();
-    await elegirEnLaFrase(/^Profesional:/, "Mateo Ruiz");
-    await screen.findByRole("button", { name: "Hora: 10:00" });
-    await reservarLaFrase();
-    await confirmarTurno();
-    const hoja = await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." });
-    await within(hoja).findByRole("button", { name: "12:00" });
-    expect(opciones(hoja)).toEqual(["12:00"]);
-    expect(b.llamadas.filter((l) => l.clave === HUECOS).every((l) => !l.url.includes(IDS.sofia))).toBe(true);
-    await userEvent.click(within(hoja).getByRole("button", { name: "12:00" }));
-    await reservaHecha();
-    expect(profesionalesPedidos(b)).toEqual([IDS.mateo, IDS.mateo]);
-  });
-
-  it("si el elegido no tiene otro horario libre no se ofrece el de otra persona", async () => {
-    let ocupado = false;
-    const b = backend({
-      [SESION]: [CON_SESION],
-      [HUECOS]: (url) => (ocupado ? { cuerpo: huecosDePrueba(new URL(url).searchParams.get("profesional_id") === IDS.mateo ? [] : [INICIO]) } : POR_PROFESIONAL(url)),
-      [RESERVAS]: () => {
-        ocupado = true;
-        return Promise.resolve(errorDePrueba(409, "horario_ocupado"));
-      },
-    });
-    abrirPagina();
-    await elegirEnLaFrase(/^Profesional:/, "Mateo Ruiz");
-    await screen.findByRole("button", { name: "Hora: 10:00" });
-    await reservarLaFrase();
-    await confirmarTurno();
-    const hoja = await screen.findByRole("dialog");
-    expect(await within(hoja).findByText("No encontramos otro horario libre cercano.")).toBeInTheDocument();
-    expect(opciones(hoja)).toEqual([]);
-    expect(b.cuantas(RESERVAS)).toBe(1);
-  });
-
-  const ocupadoConAlternativas = (alternativas: [string, string, string][], deOtros: boolean): RespuestaFalsa => ({
-    status: 409,
-    cuerpo: {
-      detail: {
-        codigo: "horario_ocupado",
-        mensaje: "Mensaje del servidor.",
-        alternativas: alternativas.map(([inicio, profesional_id, profesional]) => ({ inicio, fin: inicio, profesional_id, profesional })),
-        de_otros_profesionales: deOtros,
-      },
-    },
-  });
-
-  async function reservarConMateo(rutas: Rutas) {
-    const b = backend({ [SESION]: [CON_SESION], [HUECOS]: POR_PROFESIONAL, ...rutas });
-    abrirPagina();
-    await elegirEnLaFrase(/^Profesional:/, "Mateo Ruiz");
-    await screen.findByRole("button", { name: "Hora: 10:00" });
-    await reservarLaFrase();
-    await confirmarTurno();
-    return { b, hoja: await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." }) };
-  }
-
-  it("muestra las alternativas que manda el servidor, sin volver a buscar", async () => {
-    const { b, hoja } = await reservarConMateo({
-      [RESERVAS]: [ocupadoConAlternativas([["2026-12-18T12:30:00-03:00", IDS.mateo, "Mateo Ruiz"]], false), reservaOut()],
-    });
-    const consultas = b.cuantas(HUECOS);
-    expect(within(hoja).getByText("Probá con estos:")).toBeInTheDocument();
-    expect(opciones(hoja)).toEqual(["12:30"]);
-    expect(b.cuantas(HUECOS)).toBe(consultas);
-    await userEvent.click(within(hoja).getByRole("button", { name: "12:30" }));
-    await reservaHecha();
-    expect(profesionalesPedidos(b)).toEqual([IDS.mateo, IDS.mateo]);
-  });
-
-  it("si el elegido no tiene nada libre lo dice, nombra a cada quien y solo reserva con otra persona al tocarla", async () => {
-    const { b, hoja } = await reservarConMateo({
-      [RESERVAS]: [ocupadoConAlternativas([["2026-12-18T10:00:00-03:00", IDS.lucia, "Lucía Fernández"]], true), reservaOut()],
-    });
-    expect(within(hoja).getByText("Mateo Ruiz no tiene horarios libres. ¿Querés con otra persona?")).toBeInTheDocument();
-    expect(opciones(hoja)).toEqual(["10:00 con Lucía Fernández"]);
-    expect(b.cuantas(RESERVAS)).toBe(1);
-    await userEvent.click(within(hoja).getByRole("button", { name: "10:00 con Lucía Fernández" }));
-    await reservaHecha();
-    expect(profesionalesPedidos(b)).toEqual([IDS.mateo, IDS.lucia]);
-  });
-
-  it("si el servidor no ofrece ninguno lo dice", async () => {
-    const { hoja } = await reservarConMateo({ [RESERVAS]: [ocupadoConAlternativas([], false)] });
-    expect(within(hoja).getByText("No encontramos otro horario libre cercano.")).toBeInTheDocument();
-    expect(opciones(hoja)).toEqual([]);
-  });
-
-  it("con 'cualquiera' cada horario dice con quién es y tocarlo reserva con esa persona, sin probar con otra", async () => {
-    const b = backend({
-      [SESION]: [CON_SESION],
-      [HUECOS]: POR_PROFESIONAL,
-      [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), errorDePrueba(409, "horario_ocupado"), reservaOut({ profesional: "Mateo Ruiz" })],
-    });
-    abrirPagina();
-    await screen.findByRole("button", { name: "Hora: 10:00" });
-    await reservarLaFrase();
-    await confirmarTurno();
-    const hoja = await screen.findByRole("dialog");
-    await within(hoja).findByRole("button", { name: "12:00 con Mateo Ruiz" });
-    expect(opciones(hoja)).toEqual(["11:00 con Lucía Fernández", "12:00 con Mateo Ruiz"]);
-    expect(b.cuantas(RESERVAS)).toBe(2);
-    await userEvent.click(within(hoja).getByRole("button", { name: "12:00 con Mateo Ruiz" }));
-    await reservaHecha();
-    expect(profesionalesPedidos(b)).toEqual([IDS.lucia, IDS.mateo, IDS.mateo]);
-  });
-});
-
 describe("reservar con 'Cualquiera'", () => {
-  it("si el primer profesional se ocupó recién, prueba con el siguiente", async () => {
-    const b = await confirmarConCualquiera({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut({ profesional: "Mateo Ruiz" })] });
+  it("manda el profesional nulo y el talón muestra a quien asignó el servidor", async () => {
+    const b = await confirmarConCualquiera({ [RESERVAS]: [reservaOut({ profesional: "Mateo Ruiz" })] });
     await reservaHecha();
-    const usados = cuerpos(b, RESERVAS).map((c) => (c as { profesional_id: string }).profesional_id);
-    expect(usados).toEqual([IDS.lucia, IDS.mateo]);
+    expect(profesionalesPedidos(b)).toEqual([null]);
     expect(screen.getByRole("article", { name: "Tu turno" })).toHaveTextContent("con Mateo Ruiz");
   });
 
-  it("si todos se ocuparon, ofrece otros horarios", async () => {
-    const b = await confirmarConCualquiera({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
-    expect(await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." })).toBeInTheDocument();
-    expect(b.cuantas(RESERVAS)).toBe(2);
+  it("horario tomado: un solo pedido y las alternativas del servidor con nombre; tocar una reserva con esa persona", async () => {
+    const b = await confirmarConCualquiera({
+      [RESERVAS]: [
+        ocupadoConAlternativas([
+          ["2026-12-18T11:00:00-03:00", IDS.lucia, "Lucía Fernández"],
+          ["2026-12-18T12:00:00-03:00", IDS.mateo, "Mateo Ruiz"],
+        ]),
+        reservaOut({ profesional: "Mateo Ruiz" }),
+      ],
+    });
+    const hoja = await screen.findByRole("dialog", { name: "Uy, ese horario se acaba de ocupar." });
+    expect(within(hoja).getByText("Probá con estos:")).toBeInTheDocument();
+    expect(horariosDe(hoja)).toEqual(["11:00 con Lucía Fernández", "12:00 con Mateo Ruiz"]);
+    expect(b.cuantas(RESERVAS)).toBe(1);
+    await userEvent.click(within(hoja).getByRole("button", { name: "12:00 con Mateo Ruiz" }));
+    await reservaHecha();
+    expect(profesionalesPedidos(b)).toEqual([null, IDS.mateo]);
+  });
+});
+
+describe("Volver y Atrás después del código", () => {
+  let atras = () => {};
+  function Atras() {
+    const navegar = useNavigate();
+    atras = () => void navegar(-1);
+    return null;
+  }
+
+  async function hastaDespuesDelCodigo(rutas: Rutas) {
+    backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [SESION_INICIADA], ...rutas });
+    render(
+      <MemoryRouter initialEntries={[`/${SLUG}`]}>
+        <App />
+        <Atras />
+      </MemoryRouter>,
+    );
+    await reservarLaFrase();
+    await escribirDatos();
+    await enviarDatos();
+    await escribirCodigo("123456");
+  }
+
+  const esLaFrase = () => screen.findByRole("button", { name: "Dale, reservar" });
+  const esDatos = () => screen.findByRole("button", { name: "Mandame el código" });
+
+  it("sesión vencida: quedan los datos, y del código nuevo se vuelve a los datos y después a la frase", async () => {
+    await hastaDespuesDelCodigo({ [RESERVAS]: [errorDePrueba(401, "sesion_invalida")] });
+    await esDatos();
+    await enviarDatos();
+    await screen.findByLabelText(CAMPO_CODIGO);
+    act(() => atras());
+    await esDatos();
+    expect(screen.queryByLabelText(CAMPO_CODIGO)).not.toBeInTheDocument();
+    act(() => atras());
+    expect(await esLaFrase()).toBeInTheDocument();
   });
 
-  it("otro error no prueba con el siguiente", async () => {
-    const b = await confirmarConCualquiera({ [RESERVAS]: [errorDePrueba(429, "demasiadas_reservas")] });
+  it("'No soy {nombre}' después del código: un solo Atrás vuelve a la frase", async () => {
+    await hastaDespuesDelCodigo({ [RESERVAS]: [errorDePrueba(429, "demasiadas_reservas")], [CERRAR]: [{ cuerpo: { estado: "sesion_cerrada" } }] });
+    await userEvent.click(await screen.findByRole("button", { name: /^No soy/ }));
+    await esDatos();
+    act(() => atras());
+    expect(await esLaFrase()).toBeInTheDocument();
+  });
+
+  it.each(["Volver", "Atrás"])("si la reserva falla, el primer %s cambia de pantalla", async (como) => {
+    await hastaDespuesDelCodigo({ [RESERVAS]: [errorDePrueba(429, "demasiadas_reservas")] });
     expect(await screen.findByRole("alert")).toHaveTextContent("demasiadas reservas");
-    expect(b.cuantas(RESERVAS)).toBe(1);
+    if (como === "Volver") await userEvent.click(screen.getByRole("button", { name: "Volver" }));
+    else act(() => atras());
+    expect(await esLaFrase()).toBeInTheDocument();
   });
 });
 
@@ -1359,35 +1373,24 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
   });
 
   describe("con 'Cualquiera'", () => {
-    const profesionales = (b: ReturnType<typeof instalarBackend>) => cuerpos(b, RESERVAS).map((c) => (c as { profesional_id: string }).profesional_id);
-
-    it("el reintento tras un corte manda el mismo profesional y la misma clave, sin saltar al siguiente", async () => {
+    it("el reintento tras un corte manda el mismo cuerpo sin profesional y la misma clave", async () => {
       const b = await confirmarConCualquiera({ [RESERVAS]: secuencia([RED, reservaOut()]) });
       await screen.findByRole("alert");
       await reintentar();
       await reservaHecha();
-      expect(profesionales(b)).toEqual([IDS.lucia, IDS.lucia]);
+      expect(profesionalesPedidos(b)).toEqual([null, null]);
       expect(new Set(claves(b)).size).toBe(1);
     });
 
-    it("si el primero se ocupó, el siguiente profesional va con una clave nueva", async () => {
-      const b = await confirmarConCualquiera({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado"), reservaOut({ profesional: "Mateo Ruiz" })] });
+    it("elegir una alternativa es otro pedido, con una clave nueva", async () => {
+      const b = await confirmarConCualquiera({
+        [RESERVAS]: [ocupadoConAlternativas([["2026-12-18T11:00:00-03:00", IDS.mateo, "Mateo Ruiz"]]), reservaOut()],
+      });
+      await userEvent.click(await screen.findByRole("button", { name: "11:00 con Mateo Ruiz" }));
       await reservaHecha();
-      expect(profesionales(b)).toEqual([IDS.lucia, IDS.mateo]);
       const [primera, segunda] = claves(b);
       expect(segunda).toMatch(UUID);
       expect(segunda).not.toBe(primera);
-    });
-
-    it("si se cortó al probar con el segundo, el reintento sigue con el segundo y su misma clave", async () => {
-      const b = await confirmarConCualquiera({ [RESERVAS]: secuencia([errorDePrueba(409, "horario_ocupado"), RED, reservaOut({ profesional: "Mateo Ruiz" })]) });
-      await screen.findByRole("alert");
-      await reintentar();
-      await reservaHecha();
-      expect(profesionales(b)).toEqual([IDS.lucia, IDS.mateo, IDS.mateo]);
-      const [primera, segunda, tercera] = claves(b);
-      expect(segunda).not.toBe(primera);
-      expect(tercera).toBe(segunda);
     });
   });
 });

@@ -1,4 +1,4 @@
-import { AMARILLO, contraste, esColorHex, FONDO, MARCA_POR_DEFECTO, temaDeMarca, textoSobre, TINTA, variablesDeMarca } from "../ui/tema";
+import { AMARILLO, contraste, esColorHex, FONDO, MARCA_POR_DEFECTO, temaDeMarca, textoSobre, TINTA, variablesDeMarca } from "../../../../compartido/ui/tema";
 
 // Sobre la tinta, el texto que corresponde es el blanco.
 const BLANCO = textoSobre(TINTA);

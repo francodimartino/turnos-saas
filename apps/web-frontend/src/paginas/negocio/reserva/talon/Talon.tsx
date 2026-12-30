@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { clases } from "../ui/clases";
+import { clases } from "../../../../compartido/ui/clases";
 import "./talon.css";
 
 /** Anchos de las barras de adorno (no codifican nada). */
@@ -52,7 +52,7 @@ export function Talon({ etiqueta = "Tu turno", rotulo = "Tu turno", hora, fecha,
   const grande = tamano === "grande";
   return (
     <div className={clases("cliente-talon-marco", className)}>
-      {ranura && grande && <div className="ui-ranura" aria-hidden="true" />}
+      {ranura && grande && <div className="cliente-ranura" aria-hidden="true" />}
       <article className={clases("cliente-talon", `cliente-talon-${tamano}`)} aria-label={etiqueta}>
         <div className="cliente-talon-cuerpo">
           <p className="cliente-talon-rotulo">{rotulo}</p>

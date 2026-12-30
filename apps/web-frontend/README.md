@@ -23,7 +23,7 @@ Rutas:
 ## Página del negocio
 
 - **Colores**: la web usa solo el color principal del negocio, validado como `#RRGGBB`; uno inválido o ausente cae al de la
-  marca. En la reserva, `temaNegocio` (`src/compartido/talon/temaNegocio.ts`) decide con él el fondo de la página y los colores de
+  marca. En la reserva, `temaNegocio` (`src/paginas/negocio/reserva/talon/temaNegocio.ts`) decide con él el fondo de la página y los colores de
   texto, botón y acento, siempre con 4,5:1 como mínimo, y suma un contorno cuando el color es casi blanco. "Mis turnos" y
   "Mis datos" usan las variables de `src/compartido/negocio/colores.ts`. Se aplican solo como variables CSS, nunca como texto
   de estilo.
@@ -57,7 +57,7 @@ primer horario libre, y "Ver todos los horarios" abre el selector completo. Los 
 misma dirección: el número de paso viaja en el historial, así Atrás vuelve uno sin perder lo escrito. El talón se sella
 ("AGENDADO" o "EN ESPERA") solo con la respuesta del servidor.
 
-El talón, el sello y la hoja son piezas compartidas (`src/compartido/talon/`: `Talon`, `Sello`, `Hoja`).
+El talón, el sello y la hoja son piezas compartidas (`src/paginas/negocio/reserva/talon/`: `Talon`, `Sello`, `Hoja`).
 
 ## Reserva con código por email
 
@@ -79,22 +79,21 @@ El talón, el sello y la hoja son piezas compartidas (`src/compartido/talon/`: `
    compartido entre apps) y
    `POST /codigos`. El token es de un solo uso: si el pedido falla, el desafío se reinicia, y reenviar el código pide una
    verificación nueva.
-4. **Código** de 6 dígitos (se envía al escribir el sexto; "Reenviar código" aparece a los 30 segundos) (`inputmode="numeric"`, `autocomplete="one-time-code"`; acepta "123 456") y `POST /sesion`. El
+4. **Código** de 6 dígitos (se envía al escribir el sexto; "Reenviar código" aparece a los 30 segundos; `inputmode="numeric"`, `autocomplete="one-time-code"`; acepta "123 456") y `POST /sesion`. El
    servidor rechaza con el mismo 401 cualquier código: la pantalla dice "venció" si ya pasó la vigencia que informó y
-   "probaste muchas veces" al quinto rechazo; el 429 `demasiados_intentos` muestra su texto con la espera. Siempre se puede
+   el 429 `demasiados_intentos` deja el código por gastado ("probaste muchas veces", con la espera que informe el servidor). Siempre se puede
    pedir un código nuevo y lo escrito se conserva.
-5. **Reserva** (`POST /reservas`). Con "Cualquiera", si el primer profesional se ocupó recién se prueba con el siguiente. Si
-   el horario ya pasó, se avisa sin pedirle nada al servidor. Un horario ocupado abre una hoja con los
-   tres libres más cercanos (`HojaDeOcupado`). Con un profesional elegido son las `alternativas` del 409; si
-   `de_otros_profesionales` es verdadero, la hoja avisa que no tiene horarios y nombra a la otra persona en cada uno. Con
-   "cualquiera" se buscan entre todo el equipo y cada uno dice con quién es. Nunca se reserva con otra persona sin tocarlo. Uno fuera de rango lleva de vuelta a elegir, con lo escrito intacto. El resultado distingue "confirmado" de "pendiente de aprobación".
+5. **Reserva** (`POST /reservas`). Con "Cualquiera" va con `profesional_id` nulo y el servidor lo asigna; el talón final
+   muestra a quien devolvió. Si el horario ya pasó, se avisa sin pedirle nada al servidor. Un horario ocupado abre una hoja
+   (`HojaDeOcupado`) con las `alternativas` del 409: con "cualquiera", o si `de_otros_profesionales` es verdadero, cada una
+   dice con quién es, y tocarla reserva con esa persona. Uno fuera de rango lleva de vuelta a elegir, con lo escrito intacto.
+   El resultado distingue "confirmado" de "pendiente de aprobación".
 6. **Reintento seguro.** Cada intento lleva una clave UUID (`crypto.randomUUID`, con respaldo de `getRandomValues`) en la
    cabecera `Idempotency-Key` (`reserva/intento.ts`). Si la respuesta se pierde (corte de red, tiempo agotado o un error que no
    se entiende), "Reintentar" manda la misma clave y exactamente el mismo cuerpo: si el turno ya se había creado, el servidor
    devuelve ese mismo turno (`Idempotent-Replayed`) y la pantalla lo muestra como cualquier reserva hecha. La clave cambia
-   solo si cambia el pedido (servicio, horario, profesionales, nombre, teléfono o aceptación), si la reserva termina o si el
-   servidor dice que ya no sirve. Con "Cualquiera" el reintento tras un corte va al mismo profesional que se había mandado
-   (otro sería otro pedido); si un profesional se ocupó de verdad (409 `horario_ocupado`), el siguiente lleva clave nueva. La
+   solo si cambia el pedido (servicio, horario, profesional, nombre, teléfono o aceptación), si la reserva termina o si el
+   servidor dice que ya no sirve. La
    clave vive solo en memoria, en la pantalla de la reserva, y sobrevive a volver a la frase: elegir el mismo horario tras un corte
    conserva la clave. Errores: 409 `reintentar_reserva` y `reserva_no_completada` se reintentan con la misma clave;
    409 `reserva_ya_no_vigente` (el turno de esa clave se canceló, venció o ya pasó), 409 `clave_reutilizada` y 422

@@ -7,8 +7,6 @@ import { FALLA_DE_VERIFICACION, textoDelPedido } from "./mensajes";
 
 /** Segundos entre un envío y el siguiente: solo de la pantalla (el servidor tiene sus propios topes). */
 export const ESPERA_DE_REENVIO_SEG = 30;
-/** Intentos que el servidor admite por código. */
-export const INTENTOS_POR_CODIGO = 5;
 
 interface Props {
   email: string;
@@ -38,7 +36,6 @@ export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfi
   const [ahora, setAhora] = useState(enviadoEn);
   const [reenviado, setReenviado] = useState(false);
   const [verificando, setVerificando] = useState(false);
-  const fallidos = useRef(0);
   const campo = useRef<HTMLInputElement>(null);
 
   const restan = Math.max(0, Math.ceil(ESPERA_DE_REENVIO_SEG - (ahora - enviadoEn) / 1000));
@@ -59,14 +56,16 @@ export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfi
       setAviso(null);
       return;
     }
-    if (rechazo instanceof ErrorApi && rechazo.estado === 401) {
-      fallidos.current += 1;
+    if (rechazo instanceof ErrorApi && rechazo.codigo === "demasiados_intentos") {
+      // El servidor ya no admite más pruebas: el código está gastado. La espera, si la informa, es la suya.
+      const espera = rechazo.reintentarEnSeg;
+      const cuando = espera === null ? "" : ` dentro de ${Math.ceil(espera / 60)} ${espera <= 60 ? "minuto" : "minutos"}`;
+      setCodigo("");
+      setAviso({ tipo: "gastado", texto: `Probaste muchas veces. Pedí un código nuevo${cuando}.` });
+    } else if (rechazo instanceof ErrorApi && rechazo.estado === 401) {
       if (Date.now() - enviadoEn >= vigenciaMin * 60_000) {
         setCodigo("");
         setAviso({ tipo: "gastado", texto: "El código venció. Pedí uno nuevo." });
-      } else if (fallidos.current >= INTENTOS_POR_CODIGO) {
-        setCodigo("");
-        setAviso({ tipo: "gastado", texto: "Probaste muchas veces. Pedí un código nuevo." });
       } else {
         setAviso({ tipo: "incorrecto", texto: "Ese código no es. Revisalo y probá de nuevo." });
       }
@@ -88,7 +87,6 @@ export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfi
       setAviso({ tipo: "otro", texto: textoDelPedido(fallo) });
       return;
     }
-    fallidos.current = 0;
     setCodigo("");
     setAviso(null);
     const momento = Date.now();

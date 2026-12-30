@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { render } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { negocioDePrueba } from "../../test/falsoBackend";
-import { temaNegocio, variablesDeNegocio } from "../talon/temaNegocio";
+import { temaNegocio, variablesDeNegocio } from "../../paginas/negocio/reserva/talon/temaNegocio";
 import { contraste } from "../ui/tema";
 import { EncabezadoNegocio } from "./EncabezadoNegocio";
 

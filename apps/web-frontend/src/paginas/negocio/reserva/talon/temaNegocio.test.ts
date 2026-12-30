@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMARILLO, contraste, FONDO, MARCA_POR_DEFECTO, TINTA } from "../ui/tema";
+import { AMARILLO, contraste, FONDO, MARCA_POR_DEFECTO, TINTA } from "../../../../compartido/ui/tema";
 import { temaNegocio, variablesDeNegocio } from "./temaNegocio";
 
 const BLANCO = "#FFFFFF";

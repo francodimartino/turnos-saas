@@ -4,7 +4,7 @@ import type { Negocio } from "../api/negocios";
 import { ConsultaDeNegocio } from "../compartido/negocio/ConsultaDeNegocio";
 import { EncabezadoNegocio } from "../compartido/negocio/EncabezadoNegocio";
 import { clases } from "../compartido/ui/clases";
-import { temaNegocio, variablesDeNegocio } from "../compartido/talon/temaNegocio";
+import { temaNegocio, variablesDeNegocio } from "./negocio/reserva/talon/temaNegocio";
 import { clasificarSlug } from "../slugs/reservados";
 import { vieneDeBorrarLosDatos } from "./avisoDeBorrado";
 import { NoEncontrada } from "./NoEncontrada";

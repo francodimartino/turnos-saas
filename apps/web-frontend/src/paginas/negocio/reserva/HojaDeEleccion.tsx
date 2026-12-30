@@ -2,7 +2,7 @@ import type { Negocio } from "../../../api/negocios";
 import { fechaEnZona, fechaLarga, horaEnZona, instanteDe } from "../../../compartido/horarios/fechas";
 import { SelectorDeHorarios, VerMasFechas } from "../../../compartido/horarios/SelectorDeHorarios";
 import type { EstadoDeHorarios, Horario } from "../../../compartido/horarios/tipos";
-import { Hoja } from "../../../compartido/talon/Hoja";
+import { Hoja } from "./talon/Hoja";
 import { formatearDuracion, formatearPrecio } from "../formatos";
 import type { Servicio } from "./turno";
 

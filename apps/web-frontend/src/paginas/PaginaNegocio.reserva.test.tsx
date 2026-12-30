@@ -15,7 +15,7 @@ import {
   retenida,
   type RespuestaFalsa,
 } from "../test/falsoBackend";
-import { temaNegocio, variablesDeNegocio } from "../compartido/talon/temaNegocio";
+import { temaNegocio, variablesDeNegocio } from "./negocio/reserva/talon/temaNegocio";
 
 const SLUG = "barberia-del-centro";
 const RUTA_NEGOCIO = `GET /negocios/${SLUG}`;
