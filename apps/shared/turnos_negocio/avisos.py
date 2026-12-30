@@ -13,8 +13,8 @@ vencimiento no arma textos: solo encola. El asunto del email de cada plantilla s
 Los avisos del cambio de horario al cliente (aprobado, rechazado, vencido) y los avisos al negocio (reserva,
 cancelación, movimiento y pedido de aprobación) se arman acá también, con los nombres de plantilla que admite el
 CHECK de `notification_outbox`. Los textos fijos no llevan datos del cliente: solo servicio, profesional y horario.
-La excepción
-es el aviso de rechazo, que agrega el motivo que escribió el negocio (texto libre).
+La excepción es el aviso de rechazo,
+que agrega el motivo que escribió el negocio (texto libre).
 """
 
 import json
