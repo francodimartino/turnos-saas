@@ -17,12 +17,10 @@ from turnos_negocio import ZONA_HORARIA
 
 from dashboard_backend import agenda
 from dashboard_backend.dependencias import Transaccion, con_transaccion, transaccion_con_permiso
+from dashboard_backend.rango_de_fechas import PRIMER_DIA, ULTIMO_DIA
 from dashboard_backend.respuestas_agenda import AgendaOut
 
 router = APIRouter(tags=["agenda"])
-
-PRIMER_DIA = date(2000, 1, 1)
-ULTIMO_DIA = date(2100, 12, 31)
 
 Ver = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(Permiso.VER_TURNOS))]
 Dia = Annotated[date, Query(ge=PRIMER_DIA, le=ULTIMO_DIA)]
