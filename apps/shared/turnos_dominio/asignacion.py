@@ -153,8 +153,8 @@ async def buscar_alternativas(
     Primero los del mismo día y después los de los días siguientes en orden, hasta `ultimo_dia` (el último reservable)
     y nunca antes de `no_antes_de` (anticipación mínima). Dentro de cada día, por cercanía a la hora pedida; a igual
     distancia va antes el horario en que está libre `preferido` (el profesional que se había elegido) y, si eso no
-    desempata, el más temprano. Cada horario lo atiende `preferido` si está libre; si no, quien corresponda por la regla de reparto
-    de ese día.
+    desempata, el más temprano. Cada horario lo atiende `preferido` si está libre; si no, quien corresponda por la regla
+    de reparto de ese día.
     `excluir_turno`, `excluir_inicio` y `duracion_minutos` son para mover un turno: él no cuenta como ocupado, su
     horario actual no se ofrece y el horario nuevo dura lo que dura él.
     """
