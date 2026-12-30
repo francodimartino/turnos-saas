@@ -286,6 +286,26 @@ def test_el_navegador_del_panel_guarda_tambien_la_vista_de_la_agenda():
     assert "vista de la agenda" in parrafo
 
 
+def test_el_enlace_para_aceptar_es_solo_de_una_cuenta_ya_confirmada():
+    """Quien nunca confirmó recibe la invitación de Supabase, sin ese enlace, y queda aceptado al confirmar."""
+    parrafo = _parrafo("**Una cuenta, varios negocios.**")
+    frase = next(x for x in parrafo.split(". ") if "enlace para aceptarla" in x)
+    assert "ya confirmada" in frase and "nunca la confirmó" in parrafo
+    generalizacion = re.compile(r"(quien|cuenta que|cuenta a la que) ya (tiene (una )?cuenta|existe|existía)")
+    for ruta in (
+        "apps/dashboard-backend/dashboard_backend/correos_cuenta.py",
+        "apps/dashboard-backend/dashboard_backend/staff.py",
+        "apps/dashboard-frontend/README.md",
+        "apps/dashboard-frontend/src/paginas/invitaciones/InvitacionANegocio.tsx",
+        "docs/seguridad/mapa-datos.md",
+    ):
+        hallazgo = generalizacion.search(" ".join((RAIZ / ruta).read_text(encoding="utf-8").split()).lower())
+        assert not hallazgo, f"{ruta}: {hallazgo[0]}"
+    assert "(cuenta que ya existía)" not in _parrafo("**Aceptar una pertenencia pendiente**")
+    assert "a quien ya tiene cuenta" not in _arquitectura()
+    assert "(aceptado, o desactivado) es 409" not in (RAIZ / "apps/dashboard-backend/README.md").read_text("utf-8")
+
+
 def test_arquitectura_documenta_lo_que_cambio():
     texto = _arquitectura()
     for esperado in (
