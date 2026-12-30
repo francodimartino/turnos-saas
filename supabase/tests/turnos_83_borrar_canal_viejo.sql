@@ -19,7 +19,7 @@ select hasnt_column('public', 'end_customers', 'channel_user_id', 'end_customers
 select is(  -- 3
   (select string_agg(attname::text, ',' order by attname) from pg_attribute
     where attrelid = 'public.end_customers'::regclass and attnum > 0 and not attisdropped),
-  'channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,phone,politica_aceptada_at,politica_version,telefono_confiable,tenant_id',
+  'channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,notas,phone,politica_aceptada_at,politica_version,telefono_confiable,tenant_id',
   'las columnas de end_customers son exactamente estas');
 select has_index('public', 'end_customers', 'end_customers_tenant_hash_idx',  -- 4
   'el recontacto busca el pseudónimo por (tenant_id, channel_user_hash)');

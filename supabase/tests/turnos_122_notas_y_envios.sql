@@ -55,6 +55,17 @@ begin
 end
 $$;
 
+-- Paso previo de un caso: no es un assert (lo que devolviera se leería como un resultado más), y falla si da error.
+create function pg_temp.preparar(p_rol text, p_ctx text, p_sql text) returns void language plpgsql as $$
+declare
+  v text := pg_temp.como(p_rol, p_ctx, p_sql);
+begin
+  if v like 'err %' then
+    raise exception 'paso previo: % en %', v, p_sql;
+  end if;
+end
+$$;
+
 -- las 15:00 de dentro de p_dias, en la zona de los negocios
 create function pg_temp.inicio(p_dias int) returns timestamptz language sql stable as $$
   select ((now() at time zone 'America/Argentina/Buenos_Aires')::date + p_dias + time '15:00')
@@ -250,9 +261,9 @@ select is((select count(*)::int || '|' || count(aviso_hueco_id)::int from public
 -- ---------------------------------------------------------------------------
 -- 4. Unir fichas: notas de las dos sin pasar el máximo, envíos a la principal
 -- ---------------------------------------------------------------------------
-select pg_temp.como('dashboard_service', pg_temp.a(), pg_temp.anotar('f03', 'principal'));
-select pg_temp.como('dashboard_service', pg_temp.a(), pg_temp.anotar('f04', 'absorbida'));
-select pg_temp.como('dashboard_service', pg_temp.a(), pg_temp.enviar('f04', 'recordatorio', 'd04'));
+select pg_temp.preparar('dashboard_service', pg_temp.a(), pg_temp.anotar('f03', 'principal'));
+select pg_temp.preparar('dashboard_service', pg_temp.a(), pg_temp.anotar('f04', 'absorbida'));
+select pg_temp.preparar('dashboard_service', pg_temp.a(), pg_temp.enviar('f04', 'recordatorio', 'd04'));
 select is(left(pg_temp.como(null, pg_temp.a(), format(
   'select public.unir_end_customers_core(%L, %L, %L, %L)::text',
   pg_temp.id('f03'), pg_temp.id('f04'), 'staff', pg_temp.id('a91'))), 1), '{', 'la unión se completa');  -- 46
@@ -262,13 +273,13 @@ select is(pg_temp.envios('f03') || '|' || pg_temp.envios('f04'), '1|0', 'los env
 -- juntas no entran: cada una conserva su parte
 update public.end_customers set notas = repeat('p', 1000) where id = pg_temp.id('f03');
 update public.end_customers set notas = repeat('s', 1000) where id = pg_temp.id('f05');
-select pg_temp.como(null, pg_temp.a(), format('select public.unir_end_customers_core(%L, %L, %L, %L)::text',
+select pg_temp.preparar(null, pg_temp.a(), format('select public.unir_end_customers_core(%L, %L, %L, %L)::text',
   pg_temp.id('f03'), pg_temp.id('f05'), 'staff', pg_temp.id('a91')));
 select is(pg_temp.notas('f03'), repeat('p', 500) || E'\n' || repeat('s', 499),
   'si no entran se recorta cada una a la mitad');  -- 50
 -- una corta deja su lugar a la otra
 update public.end_customers set notas = 'corta' where id = pg_temp.id('f06');
-select pg_temp.como(null, pg_temp.a(), format('select public.unir_end_customers_core(%L, %L, %L, %L)::text',
+select pg_temp.preparar(null, pg_temp.a(), format('select public.unir_end_customers_core(%L, %L, %L, %L)::text',
   pg_temp.id('f03'), pg_temp.id('f06'), 'staff', pg_temp.id('a91')));
 select is(length(pg_temp.notas('f03')) || '|' || right(pg_temp.notas('f03'), 6), '1000|' || E'\ncorta',
   'lo que una no usa queda para la otra');  -- 51
@@ -302,8 +313,8 @@ select is(pg_temp.envios('f01') || '|' || coalesce(pg_temp.notas('f01'), '<null>
 -- ---------------------------------------------------------------------------
 -- 6. Purgar un negocio
 -- ---------------------------------------------------------------------------
-select pg_temp.como('dashboard_service', pg_temp.b(), pg_temp.anotar('f02', 'de B'));
-select pg_temp.como(null, pg_temp.b(), format(
+select pg_temp.preparar('dashboard_service', pg_temp.b(), pg_temp.anotar('f02', 'de B'));
+select pg_temp.preparar(null, pg_temp.b(), format(
   'insert into public.envios_manuales (end_customer_id, tipo, booking_id) values (%L, %L, %L)',
   pg_temp.id('f02'), 'recordatorio', pg_temp.id('d02')));
 update public.tenants set status = 'inactive', deactivated_at = now() - interval '400 days' where id = pg_temp.id('a02');
