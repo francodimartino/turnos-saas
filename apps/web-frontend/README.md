@@ -5,7 +5,7 @@ prevista para Vercel (§5.3); todavía no se desplegó.
 
 Rutas:
 
-- `/`: landing comercial para negocios (propuesta, cómo funciona y contacto).
+- `/`: landing comercial para negocios: la propuesta, el botón "Sumar mi negocio" (abre un correo a la casilla de contacto, que también va escrita debajo), tres pasos con forma de talón y la política de privacidad. No llama a la API, así que no tiene estados de carga ni de error.
 - `/privacidad`: la política de privacidad (datos, finalidades, proveedores, plazos y derechos de la Ley 25.326). La
   versión es la constante `VERSION_POLITICA` de `src/politica.ts`, y los plazos y proveedores que menciona salen de
   `PLAZOS` y `PROVEEDORES` en el mismo archivo; se cambian ahí cuando cambie el texto o el servicio (un test de pytest
@@ -57,7 +57,7 @@ primer horario libre, y "Ver todos los horarios" abre el selector completo. Los 
 misma dirección: el número de paso viaja en el historial, así Atrás vuelve uno sin perder lo escrito. El talón se sella
 ("AGENDADO" o "EN ESPERA") solo con la respuesta del servidor.
 
-El talón, el sello y la hoja son piezas compartidas (`src/paginas/negocio/reserva/talon/`: `Talon`, `Sello`, `Hoja`).
+El talón de un turno, el sello y la hoja son las piezas de la reserva (`src/paginas/negocio/reserva/talon/`: `Talon`, `Sello`, `Hoja`); el corte del talón (línea punteada con muescas), que también usan los pasos de la landing, es `Troquel` (`src/compartido/talon/`).
 
 ## Reserva con código por email
 

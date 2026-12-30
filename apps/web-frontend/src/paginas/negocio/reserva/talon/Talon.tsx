@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Troquel } from "../../../../compartido/talon/Troquel";
 import { clases } from "../../../../compartido/ui/clases";
 import "./talon.css";
 
@@ -44,10 +45,7 @@ interface Props {
   className?: string;
 }
 
-/**
- * El talón: dos zonas separadas por una línea punteada con una muesca en cada extremo. Las muescas toman el color del
- * fondo de atrás (`--talon-muesca`; por defecto, el papel).
- */
+/** El talón de un turno: el cuerpo en papel y, debajo del corte (`Troquel`), el detalle y el código de barras. */
 export function Talon({ etiqueta = "Tu turno", rotulo = "Tu turno", hora, fecha, detalle, children, tamano = "grande", ranura = false, sello, className }: Props) {
   const grande = tamano === "grande";
   return (
@@ -61,10 +59,10 @@ export function Talon({ etiqueta = "Tu turno", rotulo = "Tu turno", hora, fecha,
           {children}
         </div>
         {(detalle !== undefined || grande) && (
-          <div className="cliente-talon-pie">
+          <Troquel>
             {detalle}
             {grande && <CodigoDeBarras />}
-          </div>
+          </Troquel>
         )}
         {/* La zona del sello existe desde antes de sellar para que el lector de pantalla lo anuncie; `null` la deja lista. */}
         {sello !== undefined && (

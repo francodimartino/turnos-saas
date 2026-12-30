@@ -1,120 +1,124 @@
-/* El selector con `.sitio` gana a `.ui-tarjeta`, que se carga después que este archivo. */
+/*
+ * Página de inicio: contenido de 1100 px como máximo con 16 px de margen, titular en dos voces, la acción en amarillo y
+ * tres talones blancos sobre el papel. Las medidas van en px: la raíz del sitio no mide 16.
+ */
 
-/* Landing: portada teñida, los pasos como una agenda y el contacto como ficha aparte. */
-
-.portada {
-  padding: var(--ui-e7) var(--ui-e5);
-  border-radius: var(--ui-radio-grande);
-  background: var(--ui-tinte);
+.sitio.inicio .cabecera,
+.sitio.inicio .pie,
+.sitio.inicio main {
+  max-width: 1132px;
+  padding-right: 16px;
+  padding-left: 16px;
 }
 
-.portada .destacado {
-  max-width: 38rem;
-  margin: var(--ui-e5) 0 0;
-  color: var(--ui-tinta);
-  font-size: clamp(1.125rem, 1.05rem + 0.4vw, 1.3rem);
+.sitio.inicio .cabecera {
+  padding-top: 20px;
 }
 
-.landing-cuerpo {
-  display: grid;
-  gap: var(--ui-e7);
-  margin-top: var(--ui-e7);
+.sitio.inicio main {
+  padding-bottom: 16px;
 }
 
-.pasos {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: paso;
+.sitio.inicio h1 {
+  font-size: clamp(37px, 11.8vw, 94px);
+  line-height: 1.08;
 }
 
-.pasos li {
-  position: relative;
-  margin: 0;
-  padding: 0 0 var(--ui-e6) 3.5rem;
-  counter-increment: paso;
-}
-
-.pasos li::before {
-  content: counter(paso);
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: var(--ui-radio-pastilla);
-  background: var(--ui-tinta);
-  color: var(--blanco);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-/* La línea que une un paso con el siguiente. */
-.pasos li:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  top: 2.5rem;
-  bottom: 0.25rem;
-  left: calc(1.125rem - 1px);
-  width: 2px;
-  background: var(--ui-linea-fuerte);
-}
-
-.pasos li:last-child {
-  padding-bottom: 0;
-}
-
-.pasos h3 {
-  margin: 0;
-  padding-top: 0.35rem;
-  font-size: 1.125rem;
-  overflow-wrap: anywhere;
-}
-
-.pasos p {
-  margin: var(--ui-e1) 0 0;
-  color: var(--ui-tinta-2);
-  overflow-wrap: anywhere;
-}
-
-.sitio .contacto {
-  border-top: 6px solid var(--ui-marca);
-}
-
-.sitio .contacto h2 {
-  margin-bottom: var(--ui-e2);
-}
-
-.sitio .contacto p {
-  margin: 0;
-}
-
-.sitio .contacto a {
+.inicio h1 em {
   display: block;
-  width: fit-content;
-  max-width: 100%;
-  box-sizing: border-box;
-  margin: var(--ui-e3) 0;
-  padding: 0.625rem var(--ui-e4);
-  border: 1.5px solid var(--ui-borde-boton);
-  border-radius: var(--ui-radio-pastilla);
-  background: var(--ui-boton);
-  color: var(--ui-sobre-boton);
+  color: var(--ui-acento);
+  letter-spacing: 0;
+}
+
+.inicio-texto {
+  max-width: 620px;
+  margin: 24px 0 0;
+  font-size: 18px;
+  line-height: 1.47;
+}
+
+.inicio-boton {
+  margin-top: 26px;
   font-weight: 700;
+  text-decoration: none;
+}
+
+.inicio-correo {
+  margin: 0;
+  font-size: 13px;
+}
+
+.inicio-correo a {
+  max-width: 100%;
+  color: var(--ui-tinta-2);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 52rem) {
-  .portada {
-    padding: 4rem 3rem 3.5rem;
-  }
+.inicio-correo a:hover {
+  text-decoration: underline;
+}
 
-  .landing-cuerpo {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    align-items: start;
-    gap: 3rem;
+.inicio-talones {
+  display: grid;
+  gap: var(--e-tarjetas);
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inicio-talones li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  border-radius: var(--r-talon);
+  background: var(--blanco);
+}
+
+.inicio-paso {
+  flex: 1;
+  padding: 24px 20px 22px;
+  overflow-wrap: anywhere;
+}
+
+.inicio-numero {
+  margin: 0;
+  font-family: var(--f-titulo);
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.inicio-paso h3 {
+  margin: 8px 0 0;
+  font-family: var(--f-texto);
+  font-size: 16px;
+  letter-spacing: 0;
+}
+
+.inicio-talones li p:not(.inicio-numero) {
+  margin: 0;
+  font-size: 15px;
+}
+
+.sitio.inicio .pie {
+  padding-top: 6px;
+  border-top: 0;
+  font-size: 13px;
+}
+
+.sitio.inicio .pie a {
+  color: var(--ui-tinta-2);
+  text-decoration: none;
+}
+
+.sitio.inicio .pie a:hover {
+  text-decoration: underline;
+}
+
+@media (min-width: 48rem) {
+  .inicio-talones {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

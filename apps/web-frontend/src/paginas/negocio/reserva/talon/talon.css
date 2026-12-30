@@ -66,32 +66,6 @@
   font-size: 22px;
 }
 
-.cliente-talon-pie {
-  position: relative;
-  padding: 14px 20px 16px;
-  border-top: 2px dashed var(--tinta);
-  overflow-wrap: anywhere;
-}
-
-.cliente-talon-pie::before,
-.cliente-talon-pie::after {
-  content: "";
-  position: absolute;
-  top: -12px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--talon-muesca, var(--ui-fondo));
-}
-
-.cliente-talon-pie::before {
-  left: -11px;
-}
-
-.cliente-talon-pie::after {
-  right: -11px;
-}
-
 /* Código de barras de adorno. */
 .cliente-talon-barras {
   display: block;

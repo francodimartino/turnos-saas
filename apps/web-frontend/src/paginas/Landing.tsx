@@ -1,59 +1,57 @@
 import { Marco } from "../compartido/Marco";
-import { Tarjeta } from "../compartido/ui/Tarjeta";
+import { Troquel } from "../compartido/talon/Troquel";
 import { EMAIL_CONTACTO } from "../contacto";
 import "./landing.css";
 
 const PASOS = [
-  {
-    titulo: "Armás tu negocio",
-    texto: "Cargás tus servicios, tus profesionales y los horarios en que atendés.",
-  },
-  {
-    titulo: "Compartís tu link",
-    texto: "Cada negocio tiene su propia dirección, agendemos.ar/tu-negocio, para pasar por redes o mensajes.",
-  },
-  {
-    titulo: "Tus clientes reservan",
-    texto: "Van a poder elegir servicio y horario desde el celular, sin crearse una cuenta.",
-  },
-  {
-    titulo: "Vos te enterás al instante",
-    texto: "Te va a llegar un aviso por cada reserva, cancelación o cambio, y tu agenda va a estar siempre al día.",
-  },
+  { titulo: "Armás tu negocio", texto: "Servicios, profesionales y horarios." },
+  { titulo: "Compartís tu link", texto: "agendemos.ar/tu-negocio" },
+  { titulo: "Tus clientes reservan", texto: "Sin crear cuenta ni contraseña." },
 ];
 
-/** Landing comercial para negocios: propuesta, cómo funciona y contacto. */
+/** Página de inicio para negocios: propuesta, contacto y los tres pasos, cada uno como un talón. No llama a la API. */
 export function Landing() {
   return (
-    <Marco sitio>
-      <section className="portada" aria-labelledby="propuesta">
-        <h1 id="propuesta">Turnos online para tu negocio</h1>
-        <p className="destacado">
-          Tus clientes van a poder reservar, cancelar y mover su turno solos, a cualquier hora y desde el celular. Vos
-          te dedicás a atender. Estamos preparando el servicio: todavía no está abierto.
+    <Marco sitio clase="inicio">
+      <section aria-labelledby="propuesta">
+        <h1 id="propuesta">
+          Turnos online <em className="voz">para tu negocio.</em>
+        </h1>
+        <p className="inicio-texto">
+          Tus clientes van a poder reservar, cambiar y cancelar solos, desde el celular. Vos te dedicás a atender. Estamos
+          preparando el servicio: todavía no está abierto.
+        </p>
+        <a href={`mailto:${EMAIL_CONTACTO}`} className="ui-boton ui-boton-cliente inicio-boton">
+          Sumar mi negocio
+        </a>
+        <p className="inicio-correo">
+          <a href={`mailto:${EMAIL_CONTACTO}`} className="ui-enlace-suelto">
+            {EMAIL_CONTACTO}
+          </a>
         </p>
       </section>
 
-      <div className="landing-cuerpo">
-        <section aria-labelledby="como-funciona">
-          <h2 id="como-funciona">Cómo funciona</h2>
-          <ol className="pasos">
-            {PASOS.map((paso) => (
-              <li key={paso.titulo}>
+      <section aria-labelledby="como-funciona">
+        <h2 id="como-funciona" className="ui-solo-lectores">
+          Cómo funciona
+        </h2>
+        {/* `role="list"`: sin viñetas, Safari deja de anunciarla como lista. */}
+        <ol className="inicio-talones" role="list">
+          {PASOS.map((paso, i) => (
+            <li key={paso.titulo}>
+              <div className="inicio-paso">
+                <p className="inicio-numero" aria-hidden="true">
+                  {i + 1}
+                </p>
                 <h3>{paso.titulo}</h3>
+              </div>
+              <Troquel>
                 <p>{paso.texto}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <Tarjeta className="contacto" titulo="Contacto">
-          <p>
-            Si querés sumar tu negocio, escribinos a <a href={`mailto:${EMAIL_CONTACTO}`} className="ui-enlace-suelto">{EMAIL_CONTACTO}</a> y te
-            contamos cómo empezar.
-          </p>
-        </Tarjeta>
-      </div>
+              </Troquel>
+            </li>
+          ))}
+        </ol>
+      </section>
     </Marco>
   );
 }
