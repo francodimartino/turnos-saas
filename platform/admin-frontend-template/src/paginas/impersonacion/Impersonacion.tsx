@@ -256,7 +256,8 @@ function Lista<T>({
   vacio: string;
   fila: (dato: T) => Fila;
 }): ReactNode {
-  if (carga.tipo === "cargando") return <EstadoCargando />;
+  // Con el motivo rechazado la pantalla vuelve a pedirlo: hasta entonces no se anuncia un error de la lista.
+  if (carga.tipo === "cargando" || (carga.tipo === "error" && carga.codigo === CODIGO_MOTIVO_INVALIDO)) return <EstadoCargando />;
   if (carga.tipo === "error") return <EstadoError mensaje="No pudimos cargar esta lista." alReintentar={recargar} />;
   if (carga.datos.length === 0) return <EstadoVacio titulo={vacio} />;
   return (

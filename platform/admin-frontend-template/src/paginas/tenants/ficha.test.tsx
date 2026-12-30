@@ -184,7 +184,7 @@ describe("avisos con fallas y configuración: carga y error", () => {
     await usuario.selectOptions(screen.getByLabelText("Canal"), "email");
     expect(await screen.findByText("No hay avisos con fallas en ese canal.")).toBeInTheDocument();
     expect(screen.queryByText("Todo se está entregando.")).not.toBeInTheDocument();
-    expect(backend.llamadas.at(-1)?.url).toBe("/notificaciones/problemas?canal=email");
+    await waitFor(() => expect(backend.llamadas.at(-1)?.url).toBe("/notificaciones/problemas?canal=email"));
   });
 
   it("la dirección anterior de la sección lleva a «Avisos con fallas»", async () => {
