@@ -4,7 +4,7 @@
 export const TAMANO_MAXIMO_LOGO = 1024 * 1024;
 export const PLAZO_MINIMO_HORAS = 0;
 export const PLAZO_MAXIMO_HORAS = 720;
-export const PLAZO_POR_DEFECTO_HORAS = 24;
+export const PLAZO_POR_DEFECTO_HORAS = 2;
 
 const TIPOS_LOGO = ["image/png", "image/jpeg", "image/webp"];
 const EXTENSIONES_LOGO = [".png", ".jpg", ".jpeg", ".webp"];

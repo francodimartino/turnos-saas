@@ -215,7 +215,7 @@ async def test_un_turno_pasado_no_se_cancela_por_el_bot(pool_bot, db_superuser, 
 
     llamadas = await bot.boton(a, "4006", f"cam:cc:{turno}")
     assert textos(llamadas) == (
-        "Este turno ya no se puede cancelar por acá: hace falta hacerlo con al menos 24 horas de anticipación. "
+        "Este turno ya no se puede cancelar por acá: hace falta hacerlo con al menos 2 horas de anticipación. "
         "Comunicate directamente con el negocio."
     )
     await _sin_cambios(db_superuser, a, antes)

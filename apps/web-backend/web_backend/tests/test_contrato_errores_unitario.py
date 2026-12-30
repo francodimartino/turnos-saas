@@ -316,7 +316,7 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
         pool.conn.reservas.resultado_forzado_clave = forzado
         r.append((RESERVAR, await _reservar_con_clave(app, cookie, OTRA_CLAVE, inicio=LUNES_11)))
     # Cambios de turno: 409 fuera de plazo y 404 de un turno que no es de la persona.
-    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=23))
+    app, pool, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=1))
     r.append((CANCELAR, await _cancelar(app, cookie, turno)))
     r.append((MOVER, await _mover(app, cookie, turno, OTRO_HORARIO)))
     r.append((HUECOS_DE_TURNO, await _huecos(app, cookie, turno)))
