@@ -50,6 +50,7 @@ class CambioConfirmado:
     plantilla: str | None
     aviso: AvisoEncolado = SIN_AVISO
     liberados: Sequence[AvisoLiberado] = ()
+    motivo: str | None = None  # el del rechazo, para el aviso que se envía al instante
 
 
 async def auditar_aparte(pool: Any, sesion: SesionDashboard, accion: str, turno_id: uuid.UUID, meta: dict) -> None:
@@ -129,7 +130,9 @@ async def cerrar(
         calendario = sync
     aviso = "no_aplica"
     if cambio.plantilla is not None:
-        aviso = await avisar(pool, sesion, tareas, opciones, fila, cambio.plantilla, cambio.inicio, cambio.aviso)
+        aviso = await avisar(
+            pool, sesion, tareas, opciones, fila, cambio.plantilla, cambio.inicio, cambio.aviso, cambio.motivo
+        )
     await avisar_liberados(pool, sesion, tareas, opciones, cambio.liberados)
     return presentar_cambio(cambio, evento, calendario, aviso)
 

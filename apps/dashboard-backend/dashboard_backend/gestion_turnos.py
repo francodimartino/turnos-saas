@@ -12,6 +12,9 @@ El alta y el movimiento pasan por `turnos_dominio.crear_turno` y `mover_turno`, 
 del profesional tomado primero. Liberan los pendientes vencidos que ocupan el horario y encolan sus avisos en la misma
 transacción. Un deadlock o un fallo de serialización se propaga tal cual: el router repite la transacción entera
 (`reintentar_transaccion`).
+
+Rechazar marca el turno (`bookings.cierre`) y guarda el motivo opcional en `rechazos_turno`; el `audit_log` solo dice
+si hubo motivo.
 """
 
 import uuid
@@ -339,14 +342,27 @@ async def cambiar_estado(
     accion_audit: str,
     plantilla: str | None,
     profesional_vinculado: bool = False,
+    rechazo: bool = False,
+    motivo: str | None = None,
 ) -> CambioConfirmado:
-    """Aprobar, rechazar, cancelar o completar: bloquea el turno, valida el estado, cambia, audita y encola el aviso."""
+    """Aprobar, rechazar, cancelar o completar: bloquea el turno, valida el estado, cambia, audita y encola el aviso.
+
+    Con `rechazo` el turno queda marcado como rechazado y, si hay `motivo`, se guarda en la misma transacción (salvo
+    para una ficha anonimizada). El motivo no va al `audit_log` (solo que lo hubo) ni al outbox.
+    """
     fila = await autorizar_y_cargar(conn, sesion, turno_id, profesional_vinculado=profesional_vinculado)
     _exigir_estado(fila, validos, verbo)
     if nuevo == "confirmed" and fila["vencido"]:
         raise TurnoVencido
+    motivo = _motivo_opcional(motivo) if rechazo and fila["customer_deleted_at"] is None else None
+    detalle_audit: dict[str, Any] = {"de": fila["status"], "a": nuevo}
     await conn.execute(t.SQL_CAMBIAR_ESTADO, sesion.tenant_id, turno_id, nuevo)
-    await registrar(conn, accion_audit, "bookings", turno_id, {"de": fila["status"], "a": nuevo})
+    if rechazo:
+        await conn.execute(t.SQL_MARCAR_RECHAZADO, sesion.tenant_id, turno_id)
+    if motivo is not None:
+        await conn.execute(t.SQL_GUARDAR_MOTIVO, sesion.tenant_id, turno_id, motivo)
+        detalle_audit["con_motivo"] = True
+    await registrar(conn, accion_audit, "bookings", turno_id, detalle_audit)
     aviso = await encolar_aviso_del_turno(conn, fila, plantilla, fila["start_at"])  # misma transacción del cambio
     return CambioConfirmado(
         fila,
@@ -356,6 +372,7 @@ async def cambiar_estado(
         sincronizar=nuevo != "completed",
         plantilla=plantilla,
         aviso=aviso,
+        motivo=motivo,
     )
 
 
@@ -436,12 +453,18 @@ class CancelacionEnBloqueHecha:
     omitidas: int = 0
 
 
-def _motivo_limpio(motivo: str | None) -> str:
+def _motivo_opcional(motivo: str | None) -> str | None:
+    """El motivo recortado, o `None` si no queda nada. Con caracteres de control es inválido."""
     texto = (motivo or "").strip()
-    if not texto:
-        raise MotivoRequerido
     if any(ord(c) < 32 or ord(c) == 127 for c in texto):
         raise MotivoInvalido
+    return texto or None
+
+
+def _motivo_limpio(motivo: str | None) -> str:
+    texto = _motivo_opcional(motivo)
+    if texto is None:
+        raise MotivoRequerido
     return texto
 
 

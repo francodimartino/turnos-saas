@@ -1659,6 +1659,11 @@ export interface components {
             /** Tenant User Id */
             tenant_user_id?: string | null;
         };
+        /** RechazoTurno */
+        RechazoTurno: {
+            /** Motivo */
+            motivo?: string | null;
+        };
         /** RefrescoOut */
         RefrescoOut: {
             /** Expira En */
@@ -4498,7 +4503,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RechazoTurno"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

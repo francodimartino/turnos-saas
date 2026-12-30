@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -37,8 +38,21 @@ class TurnoPropioOut(BaseModel):
     cambio_vence_en: datetime | None  # hasta cuándo espera la respuesta del negocio
 
 
+class TurnoCanceladoOut(BaseModel):
+    """Un turno propio que no salió (su estado en la base es `cancelled`)."""
+
+    id: uuid.UUID
+    servicio: str
+    profesional: str
+    inicio: datetime
+    fin: datetime
+    desenlace: Literal["rechazado", "vencido", "cancelado"]  # `vencido`: el negocio no respondió a tiempo
+    motivo: str | None  # el que escribió el negocio al rechazarlo, si escribió uno
+
+
 class MisTurnosOut(BaseModel):
-    turnos: list[TurnoPropioOut]
+    turnos: list[TurnoPropioOut]  # los vigentes
+    cancelados: list[TurnoCanceladoOut]
 
 
 class CancelacionOut(BaseModel):
