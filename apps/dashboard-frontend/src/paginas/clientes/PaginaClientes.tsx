@@ -136,7 +136,10 @@ export function PaginaClientes() {
           <>
             {carga.datos.clientes.length === 0 ? (
               <div className="clientes-vacio">
-                {carga.datos.buscado === "" ? (
+                {offset > 0 ? (
+                  // Una página después de la última (la API no informa el total): hay clientes, pero no acá.
+                  <p role="status">No hay más clientes.</p>
+                ) : carga.datos.buscado === "" ? (
                   <>
                     <p>Todavía no hay clientes.</p>
                     {puedeEditar && vacio && botonNuevo}

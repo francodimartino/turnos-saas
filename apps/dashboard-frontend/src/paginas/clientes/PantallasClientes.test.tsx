@@ -733,6 +733,188 @@ describe("guardar no deja cambios falsos", () => {
   });
 });
 
+describe("esperas, vacíos y avisos que faltaban", () => {
+  const rechazo = (status: number, codigo: string): RespuestaFalsa => ({
+    status,
+    cuerpo: { detail: { codigo, mensaje: "respuesta del servidor" } },
+  });
+
+  it.each([
+    ["sin búsqueda", ""],
+    ["con una búsqueda activa", "Cli"],
+  ])("una página después de la última, %s, dice que no hay más y deja volver", async (_caso, texto) => {
+    const llena = Array.from({ length: 50 }, (_, i) => ({ ...ANA, id: `x-${i}`, name: `Cliente ${i}` }));
+    const { u } = montar({ "GET /clientes": (_c, url) => (url.includes("offset=50") ? LISTA() : LISTA(...llena)) });
+    if (texto) {
+      await u.type(await screen.findByRole("searchbox"), texto);
+      await waitFor(() => expect(screen.getByRole("searchbox")).toHaveValue(texto));
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    await u.click(await boton("Siguientes"));
+    expect(await screen.findByText("No hay más clientes.")).toBeInTheDocument();
+    expect(screen.queryByText(/Todavía no hay clientes|No encontramos/)).not.toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Anteriores" }));
+    expect(await boton("Ver Cliente 0")).toBeInTheDocument();
+  });
+
+  it("anonimizando: la hoja queda bloqueada hasta que responde", async () => {
+    const envio = retenida(FALLO);
+    const { u } = montar({ "POST /clientes/c-1/anonimizar": envio.manejador });
+    await abrirFicha(u);
+    await u.click(await boton("Anonimizar ficha"));
+    const hoja = screen.getByRole("dialog");
+    expect(within(hoja).getByText("Se borran sus datos para siempre. No se puede deshacer.")).toBeInTheDocument();
+    await u.type(within(hoja).getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
+    await u.click(within(hoja).getByRole("button", { name: "Anonimizar ficha" }));
+    expect(within(hoja).getByRole("button", { name: "Anonimizando…" })).toBeDisabled();
+    expect(within(hoja).getByRole("button", { name: "Volver" })).toBeDisabled();
+    await u.keyboard("{Escape}");
+    expect(hoja).toBeInTheDocument();
+    await u.click(hoja.parentElement as HTMLElement);
+    expect(hoja).toBeInTheDocument();
+    envio.soltar();
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se guardó.");
+  });
+
+  async function abrirBusqueda(u: Usuario) {
+    await abrirFicha(u);
+    await u.click(await boton("Unir con otra ficha"));
+    return screen.getByRole("dialog");
+  }
+  const buscar = (u: Usuario, hoja: HTMLElement) =>
+    u.click(within(hoja).getByRole("button", { name: "Buscar ficha" }));
+
+  it("unir: avisa que está buscando", async () => {
+    const envio = retenida(LISTA(BETO));
+    let pedidos = 0;
+    const { u } = montar({ "GET /clientes": () => (pedidos++ === 0 ? LISTA(ANA) : envio.manejador()) });
+    const hoja = await abrirBusqueda(u);
+    await buscar(u, hoja);
+    expect(within(hoja).getByRole("button", { name: "Buscando…" })).toBeDisabled();
+    envio.soltar();
+    expect(await within(hoja).findByRole("button", { name: "Elegir a Beto Gómez" })).toBeInTheDocument();
+  });
+
+  it("unir: avisa que está cargando las visitas y los packs", async () => {
+    const envio = retenida({ cuerpo: FICHA_BETO });
+    const { u } = montar({ "GET /clientes/c-2": envio.manejador });
+    const hoja = await abrirBusqueda(u);
+    await buscar(u, hoja);
+    await u.click(await within(hoja).findByRole("button", { name: "Elegir a Beto Gómez" }));
+    expect(within(hoja).getByText("Cargando las visitas y los packs…")).toHaveAttribute("role", "status");
+    envio.soltar();
+    await waitFor(() => expect(within(hoja).queryByText("Cargando las visitas y los packs…")).not.toBeInTheDocument());
+  });
+
+  it("unir: sin otras fichas lo dice", async () => {
+    const { u } = montar({ "GET /clientes": [LISTA(ANA)] });
+    const hoja = await abrirBusqueda(u);
+    await buscar(u, hoja);
+    expect(await within(hoja).findByText("No se encontraron otras fichas con esa búsqueda.")).toBeInTheDocument();
+  });
+
+  it("unir: con la búsqueda al tope pide afinarla", async () => {
+    const muchos = Array.from({ length: 50 }, (_, i) => ({ ...BETO, id: `x-${i}`, name: `Persona ${i}` }));
+    const { u } = montar({ "GET /clientes": [LISTA(ANA), LISTA(...muchos)] });
+    const hoja = await abrirBusqueda(u);
+    await buscar(u, hoja);
+    expect(
+      await within(hoja).findByText(
+        "Hay muchos resultados y solo se muestran los primeros: afiná la búsqueda para encontrar la ficha.",
+      ),
+    ).toHaveAttribute("role", "status");
+  });
+
+  it("unir: sin permiso para buscar y un rechazo sin mensaje propio", async () => {
+    const sinDatos = { ...BETO, phone: null, name: null };
+    const { u } = montar({
+      "GET /clientes": [LISTA(ANA), rechazo(403, "sin_permiso"), LISTA(sinDatos)],
+      "POST /clientes/c-1/unir": [rechazo(409, "otro")],
+    });
+    const hoja = await abrirBusqueda(u);
+    await buscar(u, hoja);
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No tenés permiso para ver los clientes.");
+    await buscar(u, hoja);
+    const fila = await within(hoja).findByRole("button", { name: "Elegir a Sin nombre" });
+    expect(fila).toHaveAccessibleDescription("sin teléfono ni email");
+    await u.click(fila);
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se pudo unir las fichas. Probá de nuevo.");
+  });
+
+  it("anonimizar sin permiso en el servidor lo dice", async () => {
+    const { u } = montar({ "POST /clientes/c-1/anonimizar": [rechazo(403, "sin_permiso")] });
+    await abrirFicha(u);
+    await u.click(await boton("Anonimizar ficha"));
+    const hoja = screen.getByRole("dialog");
+    await u.type(within(hoja).getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
+    await u.click(within(hoja).getByRole("button", { name: "Anonimizar ficha" }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No tenés permiso para hacer este cambio");
+  });
+
+  it("si Google Calendar no respondió, avisa que el cliente igual quedó anonimizado", async () => {
+    const { u } = montar({
+      "POST /clientes/c-1/anonimizar": [
+        { cuerpo: { id: "c-1", sin_cliente_identificable: true, calendario: { estado: "error" } } },
+      ],
+    });
+    await abrirFicha(u);
+    await u.click(await boton("Anonimizar ficha"));
+    const hoja = screen.getByRole("dialog");
+    await u.type(within(hoja).getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
+    await u.click(within(hoja).getByRole("button", { name: "Anonimizar ficha" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no pudimos terminar de limpiar sus turnos");
+  });
+
+  it.each([
+    ["el alta", "Nuevo cliente", "POST /clientes"],
+    ["el pack", "Asignar pack", "POST /packs"],
+  ])("%s rechazado por permisos lo dice", async (_caso, abrir, ruta) => {
+    const { u } = montar({ [ruta]: [rechazo(403, "sin_permiso")] });
+    if (abrir === "Asignar pack") await abrirFicha(u);
+    await u.click(await boton(abrir));
+    const hoja = within(screen.getByRole("dialog"));
+    if (abrir === "Asignar pack") {
+      await u.selectOptions(hoja.getByLabelText("Servicio"), "s-1");
+      await u.type(hoja.getByLabelText("Cantidad de sesiones"), "1");
+      await u.click(hoja.getByRole("button", { name: "Asignar pack" }));
+    } else {
+      await u.type(hoja.getByLabelText("Teléfono"), "1122223333");
+      await u.type(hoja.getByLabelText("Nombre"), "Zoe");
+      await u.click(hoja.getByRole("button", { name: "Guardar" }));
+    }
+    expect(await hoja.findByRole("alert")).toHaveTextContent("No tenés permiso para hacer este cambio");
+  });
+
+  it("sin permiso de edición lo explica", async () => {
+    montar({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["view_bookings"] })] });
+    expect(
+      await screen.findByText("Solo podés ver los clientes: modificarlos requiere un permiso que tu usuario no tiene."),
+    ).toBeInTheDocument();
+  });
+
+  it("una ficha sin nombre, teléfono ni email lo dice", async () => {
+    const { u } = montar({
+      "GET /clientes": [LISTA({ ...ANA, name: null })],
+      "GET /clientes/c-1": [{ cuerpo: { ...FICHA_ANA, name: null, phone: null, email: null } }],
+    });
+    const ficha = await abrirFicha(u, "Sin nombre");
+    expect(await within(ficha).findByText("Sin teléfono")).toBeInTheDocument();
+    expect(within(ficha).getByText("Sin email")).toBeInTheDocument();
+    expect(within(ficha).getByRole("heading", { name: "Sin nombre" })).toBeInTheDocument();
+  });
+
+  it.each([
+    [403, "Esta parte la maneja quien administra el negocio."],
+    [404, "Acá no hay nada."],
+    [429, "respuesta del servidor"],
+  ])("un %i al cargar la lista o los packs tiene su texto", async (status, texto) => {
+    const { u } = montar({ "GET /packs": [rechazo(status, "x")] });
+    const ficha = await abrirFicha(u);
+    expect(await within(ficha).findByRole("alert")).toHaveTextContent(texto);
+  });
+});
+
 describe("áreas táctiles (con el CSS cargado sobre la base)", () => {
   const hoja = document.createElement("style");
   beforeAll(() => {
