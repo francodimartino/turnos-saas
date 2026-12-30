@@ -15,6 +15,7 @@ los trata Agendemos directamente.
 | Dato | Dónde se guarda | Quién accede | A qué tercero sale | Retención |
 |---|---|---|---|---|
 | Nombre, teléfono (E.164), email | Postgres de Supabase, ficha del cliente de cada negocio | El negocio (owner y staff con permiso), el servicio que opera el canal (bot, web-backend, enviador) con su rol, y el administrador de plataforma en modo lectura para soporte | Supabase (guarda); Resend (el email, al enviar avisos y códigos); Telegram (el identificador al responder y, ante "mis datos" en el bot, **el teléfono y el nombre de la ficha** en el mensaje de respuesta, además de lo que la persona escribe o comparte durante el alta; `apps/bot/turnos_bot/identidad/flujo.py`, `_formatear_mis_datos`); **Google Calendar: sale el nombre**, en el título y la descripción del evento, solo si el negocio conectó Calendar y nunca el teléfono (`apps/shared/turnos_negocio/calendario.py`) | Mientras la ficha esté vigente; la anonimización la borra al pedirlo la persona o al purgarse el negocio |
+| Origen del teléfono (`end_customers.telefono_confiable`) | Postgres, ficha del cliente: sí o no, según lo haya cargado el negocio o verificado el canal de chat. Lo escribe solo la base, según el rol que escribe el teléfono. El bot une a quien comparte su contacto con una ficha existente **solo** si está en sí, para no mostrarle la ficha y los turnos de otra persona a partir de un número escrito en la web (`ARCHITECTURE.md` §2.8) | Igual que la ficha; ningún rol de aplicación puede escribirlo | Ninguno | Igual que el teléfono; la anonimización lo pone en no |
 | Canales verificados (email, Telegram) | Postgres, tabla de canales de la ficha | Igual que la ficha | Telegram y Resend, para avisar | Hasta la anonimización |
 | Estado de la conversación del bot (`bot_sessions`) | Postgres: identificador de Telegram y lo que la persona va cargando en el alta o en la reserva (nombre, teléfono, paso, horario elegido) | Bot, con su rol | Ninguno | Se descarta tras 1 hora sin actividad; la anonimización borra las sesiones de la ficha |
 | Mensajes ya procesados (`inbound_messages`) | Postgres: negocio, canal e id del mensaje, sin texto | Bot | Ninguno | La función `prune_inbound_messages` (borra los de más de 7 días) existe, pero **hoy ningún job la ejecuta**: las filas se conservan sin plazo. Solo guardan el id del mensaje del canal, sin texto ni datos de la persona. Pendiente: programar la poda |
@@ -74,7 +75,7 @@ fila acá hace fallar el CI.
 
 | Tabla | Datos personales |
 |---|---|
-| `end_customers` | Sí: ficha del cliente (nombre, teléfono, email, `extra_data`, seudónimo). Ver "Datos de clientes finales" |
+| `end_customers` | Sí: ficha del cliente (nombre, teléfono y la marca de su origen `telefono_confiable`, email, `extra_data`, seudónimo). Ver "Datos de clientes finales" |
 | `canales_cliente` | Sí: identificador de Telegram y email verificado de la ficha |
 | `bookings` | Sí: turnos asociados a la ficha (también tras anonimizarla) |
 | `booking_packs` | Sí: packs de sesiones asociados a la ficha |
