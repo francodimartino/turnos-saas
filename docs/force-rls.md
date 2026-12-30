@@ -42,6 +42,7 @@ Capacidades:
 | `prune_bot_sessions` | purga | Poda por antigüedad las sesiones del bot de todos los negocios. |
 | `prune_notification_outbox` | purga | Poda por antigüedad el outbox de todos los negocios. |
 | `podar_datos_web_vencidos` | purga | Poda por antigüedad los datos temporales de la web de todos los negocios. |
+| `podar_lista_espera_vencida` | purga | Poda por antigüedad los pedidos de lista de espera y los avisos de hueco de todos los negocios. |
 | `list_calendar_scrubs_pending` | purga | Lista las limpiezas de Calendar pendientes de todos los negocios. |
 | `record_calendar_scrub_result` | purga | Registra el resultado de una limpieza de Calendar de un negocio sin contexto. |
 | `calendar_scrub_targets` | purga | Eventos de Calendar a limpiar de un negocio en purga, sin contexto. |
@@ -79,6 +80,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | Tabla | Lectura y escritura | Solo lectura |
 |---|---|---|
 | `audit_log` | purga, vencimiento, outbox, plataforma |  |
+| `avisos_hueco` | purga |  |
 | `avisos_negocio_config` | purga |  |
 | `booking_packs` | purga, vencimiento |  |
 | `bookings` | purga, vencimiento, outbox, plataforma |  |
@@ -91,6 +93,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | `end_customers` | purga, vencimiento, outbox |  |
 | `fallos_codigo_web` | purga |  |
 | `inbound_messages` | purga |  |
+| `lista_espera` | purga |  |
 | `notification_outbox` | purga, vencimiento, outbox |  |
 | `notifications_log` | purga |  |
 | `oauth_state_nonces` | purga |  |

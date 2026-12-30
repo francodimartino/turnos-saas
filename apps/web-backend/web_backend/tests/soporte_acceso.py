@@ -142,6 +142,10 @@ class EstadoAcceso:
             return self._datos_propios(*args)
         if consulta == sql_datos.SQL_EMAIL_PROPIO:
             return self._email_propio(*args)
+        if consulta == sql_datos.SQL_FICHA_PARA_EDITAR:
+            return self._datos_propios(*args)
+        if consulta == sql_datos.SQL_EMAIL_DE_OTRA_FICHA:
+            return self._email_de_otra_ficha(*args)
         if consulta == sql_datos.SQL_MARCAR_VERIFICACION:
             return self._marcar_verificacion(*args)
         return NO_MANEJADA
@@ -176,7 +180,44 @@ class EstadoAcceso:
             return self._auditar(*args)
         return NO_MANEJADA
 
+    def execute(self, consulta: str, args: tuple) -> None:
+        """Las escrituras de la edición de los propios datos (las que no devuelven filas)."""
+        if consulta == sql_datos.SQL_EDITAR_NOMBRE_TELEFONO:
+            tenant, ficha, nombre, telefono = args
+            if self._contexto_es(tenant):
+                nuevos = {"nombre": nombre, "telefono": telefono}
+                self.datos[ficha].update({k: v for k, v in nuevos.items() if v is not None})
+        elif consulta == sql_datos.SQL_CAMBIAR_EMAIL:
+            self._cambiar_email(*args)
+        elif consulta == sql_datos.SQL_REVOCAR_SESIONES_DE_FICHA:
+            tenant, ficha = args
+            for s in self.sesiones:
+                if s["end_customer_id"] == ficha and self._visible(s, tenant):
+                    s["revocada"] = True
+        elif consulta == sql_datos.SQL_DESCARTAR_CODIGOS_DE_FICHA:
+            tenant, ficha = args
+            for c in self.codigos:
+                if c["end_customer_id"] == ficha and self._visible(c, tenant):
+                    c["usado"] = True
+
     # -- implementación -------------------------------------------------------------------------------------------
+
+    def _email_de_otra_ficha(self, tenant, ficha, email):
+        otra = self.fichas.get((tenant, email))
+        canal = self.canales.get((tenant, email))
+        ocupado = (otra is not None and otra != ficha) or (canal is not None and canal["ficha"] != ficha)
+        return {"ocupado": 1} if ocupado and self._contexto_es(tenant) else None
+
+    def _cambiar_email(self, tenant, ficha, email):
+        """El update y el trigger `cierra_acceso_al_cambiar_email` (sesiones y canal del email anterior)."""
+        anterior = next((e for (t, e), f in self.fichas.items() if t == tenant and f == ficha), None)
+        if not self._contexto_es(tenant):
+            return
+        if anterior is not None:
+            del self.fichas[(tenant, anterior)]
+            self.canales.pop((tenant, anterior), None)
+            self.sesiones = [s for s in self.sesiones if s["end_customer_id"] != ficha]
+        self.fichas[(tenant, email)] = ficha
 
     def _contexto_es(self, tenant: uuid.UUID) -> bool:
         return str(tenant) == self.tenant_del_contexto

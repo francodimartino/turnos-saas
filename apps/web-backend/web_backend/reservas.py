@@ -7,6 +7,9 @@
 de la sesión (la que el acceso por código vinculó al email verificado): este módulo nunca busca ni une fichas, y el
 teléfono solo se guarda en esa ficha. Orden de `reservar`: ficha de la sesión, consentimiento, datos que faltan, pareja
 servicio-profesional, límites del negocio, tope por IP y horario libre; si algo de eso falla no se escribió nada.
+Sin profesional en el pedido ("cualquiera") el turno va a quien diga la regla de reparto de
+`turnos_dominio.asignacion`; si justo otro tomó ese horario con ese profesional, se intenta con el siguiente. Cuando
+el horario ya no está, `HorarioOcupado` lleva hasta tres horarios cercanos libres (`turnos_dominio.asignacion`).
 Después, en la misma transacción: nombre y teléfono si faltaban, la política aceptada, el turno (con
 `turnos_dominio.alta.crear_turno`: el modo de confirmación del servicio decide `confirmed` o `pending`, y aplica los
 límites del negocio), el aviso al cliente y al negocio en el outbox (y, si el turno quedó confirmado, la
@@ -36,6 +39,7 @@ from typing import Any
 from platform_audit import registrar
 from turnos_dominio import alta, horario_libre
 from turnos_dominio import limites as lim
+from turnos_dominio.asignacion import buscar_alternativas, candidatos_para_asignar
 from turnos_dominio.avisos import (
     encolar_aviso_negocio,
     encolar_aviso_segun_canales,
@@ -56,7 +60,8 @@ from turnos_telefonos import normalizar_e164
 
 from web_backend import consultas_acceso as sql_acceso
 from web_backend import consultas_reservas as sql
-from web_backend.huecos import ErrorHuecos, anticipacion_del_negocio
+from web_backend.alternativas import Ofrecidas, con_nombres
+from web_backend.huecos import ErrorHuecos, anticipacion_del_negocio, profesionales_reservables
 from web_backend.negocio import MODOS_RESERVABLES
 from web_backend.politica import VERSION_POLITICA
 
@@ -167,6 +172,10 @@ class HorarioOcupado(ErrorReserva):
     codigo = "horario_ocupado"
     mensaje = "Ese horario ya no está disponible. Elegí otro."
 
+    def __init__(self, alternativas: Ofrecidas = Ofrecidas()) -> None:  # noqa: B008 - inmutable
+        super().__init__("horario ocupado")
+        self.alternativas = alternativas  # horarios cercanos libres del mismo servicio
+
 
 class ClaveIdempotenciaInvalida(ErrorReserva):
     codigo = "clave_idempotencia_invalida"
@@ -204,7 +213,7 @@ class FichaNoDisponible(Exception):
 @dataclass(frozen=True)
 class PedidoDeReserva:
     servicio_id: uuid.UUID
-    profesional_id: uuid.UUID
+    profesional_id: uuid.UUID | None  # nulo: "cualquiera"
     inicio: datetime
     nombre: str | None
     telefono: str | None  # ya en E.164
@@ -395,6 +404,24 @@ async def _exigir_tope_por_ip(conn: Any, tenant_id: uuid.UUID, ip_hash: str | No
         raise DemasiadasReservas(int(fila["espera_seg"]))
 
 
+async def _horario_ocupado(
+    conn: Any, tenant_id: uuid.UUID, pedido: PedidoDeReserva, limites: LimitesReserva, ahora: datetime
+) -> HorarioOcupado:
+    """El 409 con los horarios cercanos libres del servicio; si se pidió un profesional, se lo respeta."""
+    candidatos = await profesionales_reservables(conn, tenant_id, pedido.servicio_id)
+    encontradas = await buscar_alternativas(
+        conn,
+        tenant_id=tenant_id,
+        servicio_id=pedido.servicio_id,
+        profesionales=[f["profesional_id"] for f in candidatos],
+        deseado=pedido.inicio,
+        no_antes_de=ahora + timedelta(minutes=limites.anticipacion_minutos),
+        ultimo_dia=lim.ultimo_dia_reservable(ahora.astimezone(ZONA_HORARIA).date(), limites.anticipacion_maxima_dias),
+        preferido=pedido.profesional_id,
+    )
+    return HorarioOcupado(await con_nombres(conn, tenant_id, encontradas))
+
+
 async def _exigir_horario_libre(
     conn: Any, pedido: PedidoDeReserva, duracion: int, limites: LimitesReserva, ahora: datetime
 ) -> None:
@@ -408,6 +435,54 @@ async def _exigir_horario_libre(
     )
     if not libre:
         raise HorarioOcupado
+
+
+async def _quienes_pueden_tomarlo(
+    conn: Any,
+    tenant_id: uuid.UUID,
+    pedido: PedidoDeReserva,
+    datos_de: dict[uuid.UUID, Any],
+    limites: LimitesReserva,
+    ahora: datetime,
+) -> list[uuid.UUID]:
+    """Los profesionales a los que intentar darles el turno, en orden: el pedido o, con "cualquiera", los libres según
+    la regla de reparto. Si el horario no está libre, `HorarioOcupado` con los horarios cercanos."""
+    duracion = next(iter(datos_de.values()))["duration_minutes"]
+    if pedido.profesional_id is None:
+        libres = await candidatos_para_asignar(
+            conn,
+            tenant_id=tenant_id,
+            servicio_id=pedido.servicio_id,
+            profesionales=list(datos_de),
+            inicio=pedido.inicio,
+            duracion_minutos=duracion,
+            no_antes_de=ahora + timedelta(minutes=limites.anticipacion_minutos),
+        )
+        if libres:
+            return libres
+    else:
+        try:
+            await _exigir_horario_libre(conn, pedido, duracion, limites, ahora)
+        except HorarioOcupado:
+            pass
+        else:
+            return [pedido.profesional_id]
+    raise await _horario_ocupado(conn, tenant_id, pedido, limites, ahora)
+
+
+async def _datos_de_candidatos(conn: Any, tenant_id: uuid.UUID, pedido: PedidoDeReserva) -> dict[uuid.UUID, Any]:
+    """Por profesional que puede tomar el turno, lo que hace falta para armarlo (nombres, duración y modo)."""
+    if pedido.profesional_id is None:
+        filas = await profesionales_reservables(conn, tenant_id, pedido.servicio_id)
+        datos_de = {f["profesional_id"]: f for f in filas}
+    else:
+        datos = await conn.fetchrow(
+            sql.SQL_DATOS_RESERVA, tenant_id, pedido.profesional_id, pedido.servicio_id, list(MODOS_RESERVABLES)
+        )
+        datos_de = {} if datos is None else {pedido.profesional_id: datos}
+    if not datos_de:
+        raise ServicioOProfesionalInexistente
+    return datos_de
 
 
 def _exigir_dentro_de_los_limites(inicio: datetime, limites: LimitesReserva, ahora: datetime) -> None:
@@ -540,16 +615,12 @@ async def reservar(
     guardar_politica = _exigir_consentimiento(ficha, pedido)
     nombre_nuevo, telefono_nuevo = _datos_que_faltan(ficha, pedido)
 
-    datos = await conn.fetchrow(
-        sql.SQL_DATOS_RESERVA, tenant_id, pedido.profesional_id, pedido.servicio_id, list(MODOS_RESERVABLES)
-    )
-    if datos is None:
-        raise ServicioOProfesionalInexistente
+    datos_de = await _datos_de_candidatos(conn, tenant_id, pedido)
     limites = await _limites(conn, tenant_id)
     _exigir_dentro_de_los_limites(pedido.inicio, limites, ahora)
     ip_hash = None if ip is None else hash_ip_reserva(clave, tenant_id, ip)
     await _exigir_tope_por_ip(conn, tenant_id, ip_hash, limite_por_ip)
-    await _exigir_horario_libre(conn, pedido, datos["duration_minutes"], limites, ahora)
+    quienes = await _quienes_pueden_tomarlo(conn, tenant_id, pedido, datos_de, limites, ahora)
 
     # Desde acá se escribe. Quien actúa en `audit_log` es la ficha.
     await conn.fetchval(sql_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
@@ -561,32 +632,37 @@ async def reservar(
         await conn.fetchrow(sql.SQL_ACEPTAR_POLITICA, tenant_id, ficha_id, VERSION_POLITICA)
         await registrar(conn, AUDIT_POLITICA_ACEPTADA, "end_customers", ficha_id, {"version": VERSION_POLITICA})
 
-    fin = pedido.inicio + timedelta(minutes=datos["duration_minutes"])
-    vence = None
-    if datos["modo"] == "approval":
-        horas = await horas_aprobacion_cambio(conn, tenant_id)
-        vence = min(ahora + timedelta(hours=horas), pedido.inicio)
-    try:
-        creado = await alta.crear_turno(
-            conn,
-            tenant_id=tenant_id,
-            end_customer_id=ficha_id,
-            servicio_id=pedido.servicio_id,
-            profesional_id=pedido.profesional_id,
-            inicio=pedido.inicio,
-            fin=fin,
-            estado="confirmed" if vence is None else "pending",
-            pending_expires_at=vence,
-            limites=limites,
-            limites_por_buzon=True,
-            liberar_vencidos=True,
-            ahora=ahora,
-            turno_id=turno_id,
-        )
-    except ReservaRechazada as rechazo:
-        raise _rechazo_de_limite(rechazo.motivo) from None
-    if creado is None:
-        raise HorarioOcupado  # otra reserva tomó el horario entre el chequeo y el alta
+    creado = None
+    for profesional_id in quienes:
+        datos = datos_de[profesional_id]
+        fin = pedido.inicio + timedelta(minutes=datos["duration_minutes"])
+        vence = None
+        if datos["modo"] == "approval":
+            horas = await horas_aprobacion_cambio(conn, tenant_id)
+            vence = min(ahora + timedelta(hours=horas), pedido.inicio)
+        try:
+            creado = await alta.crear_turno(
+                conn,
+                tenant_id=tenant_id,
+                end_customer_id=ficha_id,
+                servicio_id=pedido.servicio_id,
+                profesional_id=profesional_id,
+                inicio=pedido.inicio,
+                fin=fin,
+                estado="confirmed" if vence is None else "pending",
+                pending_expires_at=vence,
+                limites=limites,
+                limites_por_buzon=True,
+                liberar_vencidos=True,
+                ahora=ahora,
+                turno_id=turno_id,
+            )
+        except ReservaRechazada as rechazo:
+            raise _rechazo_de_limite(rechazo.motivo) from None
+        if creado is not None:
+            break
+    if creado is None:  # otra reserva tomó el horario entre el chequeo y el alta
+        raise await _horario_ocupado(conn, tenant_id, pedido, limites, ahora)
 
     await _avisar(conn, ficha_id, creado, pedido.inicio)
     if ip_hash is not None:

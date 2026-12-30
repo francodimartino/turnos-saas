@@ -17,7 +17,8 @@ class ReservaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     servicio_id: str = Field(min_length=36, max_length=36, pattern=PATRON_UUID)
-    profesional_id: str = Field(min_length=36, max_length=36, pattern=PATRON_UUID)
+    # Sin profesional (o nulo) es "cualquiera": se le asigna uno libre.
+    profesional_id: str | None = Field(default=None, min_length=36, max_length=36, pattern=PATRON_UUID)
     inicio: str = Field(min_length=1, max_length=MAX_LARGO_INICIO)
     nombre: str | None = Field(default=None, max_length=MAX_LARGO_NOMBRE)
     telefono: str | None = Field(default=None, max_length=MAX_LARGO_TELEFONO)
