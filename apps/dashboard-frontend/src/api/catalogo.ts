@@ -46,6 +46,8 @@ export const quitarServicio = (profesionalId: string, servicioId: string) =>
 
 export const listarReglas = (profesionalId: string) =>
   solicitar<ReglaDisponibilidad[]>(`/reglas-disponibilidad?professional_id=${encodeURIComponent(profesionalId)}&${LIMITE}`);
+/** Las reglas de todo el equipo en un solo pedido (horario de atención de la agenda). */
+export const listarTodasLasReglas = () => solicitar<ReglaDisponibilidad[]>("/reglas-disponibilidad?limite=500");
 export const crearRegla = (d: DatosRegla) =>
   solicitar<ReglaDisponibilidad>("/reglas-disponibilidad", { metodo: "POST", cuerpo: d });
 export const modificarRegla = (id: string, d: Esquemas["ReglaParche"]) =>
@@ -55,6 +57,9 @@ export const borrarRegla = (id: string) => solicitarSinContenido(`/reglas-dispon
 /** Bloqueos que todavía no terminaron (los pasados no aportan a la agenda). */
 export const listarBloqueos = (desde: Date) =>
   solicitar<Bloqueo[]>(`/bloqueos-disponibilidad?desde=${encodeURIComponent(desde.toISOString())}&${LIMITE}`);
+/** Bloqueos que pisan el rango [desde, hasta). */
+export const listarBloqueosEntre = (desde: string, hasta: string) =>
+  solicitar<Bloqueo[]>(`/bloqueos-disponibilidad?${new URLSearchParams({ desde, hasta, limite: "500" }).toString()}`);
 export const crearBloqueo = (d: DatosBloqueo) =>
   solicitar<Bloqueo>("/bloqueos-disponibilidad", { metodo: "POST", cuerpo: d });
 export const modificarBloqueo = (id: string, d: Esquemas["BloqueoParche"]) =>

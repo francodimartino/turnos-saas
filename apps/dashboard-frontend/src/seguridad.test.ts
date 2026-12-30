@@ -32,10 +32,12 @@ describe("restricciones de seguridad del frontend", () => {
   });
 
   it("no usa localStorage ni sessionStorage para la sesión", () => {
-    // Las dos excepciones no guardan credenciales: el negocio de la pestaña y la invitación que falta aceptar.
+    // Ninguna excepción guarda credenciales: el negocio de la pestaña, la invitación que falta aceptar y la vista
+    // de la agenda. Cada una puede usar solo su almacenamiento, y solo en su archivo.
     const permitidos: Record<string, RegExp> = {
       [join("src", "api", "negocioActivo.ts")]: /localStorage/,
       [join("src", "auth", "invitacionPendiente.ts")]: /sessionStorage/,
+      [join("src", "paginas", "turnos", "preferenciasLocales.ts")]: /sessionStorage/,
     };
     for (const f of fuentes) {
       const excepcion = Object.entries(permitidos).find(([ruta]) => f.endsWith(ruta));
@@ -44,10 +46,18 @@ describe("restricciones de seguridad del frontend", () => {
     }
   });
 
-  it("localStorage solo lo usa la invitación pendiente, y guarda nada más que su id por 2 horas", () => {
+  it("las preferencias locales solo guardan la vista de la agenda", () => {
+    const codigo = readFileSync(join(RAIZ, "src", "paginas", "turnos", "preferenciasLocales.ts"), "utf8");
+    expect(codigo.match(/localStorage\.setItem\([^)]*\)/g)).toEqual(["localStorage.setItem(CLAVE_VISTA, vista)"]);
+  });
+
+  it("localStorage solo lo usan la invitación pendiente y las preferencias, y la invitación guarda su id por 2 horas", () => {
     const sinComentarios = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const usan = fuentes.filter((f) => /localStorage/.test(sinComentarios(f)));
-    expect(usan.map((f) => relative(RAIZ, f).replaceAll("\\", "/"))).toEqual(["src/auth/invitacionPendiente.ts"]);
+    expect(usan.map((f) => relative(RAIZ, f).replaceAll("\\", "/")).sort()).toEqual([
+      "src/auth/invitacionPendiente.ts",
+      "src/paginas/turnos/preferenciasLocales.ts",
+    ]);
 
     vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     const id = "cccccccc-0000-4000-8000-000000000003";

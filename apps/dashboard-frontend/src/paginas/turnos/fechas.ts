@@ -35,13 +35,52 @@ export function horaDe(iso: string): string {
   return isoALocal(iso).slice(11, 16);
 }
 
-export function etiquetaDia(dia: string): string {
-  return new Intl.DateTimeFormat("es-AR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  }).format(new Date(`${dia}T00:00:00Z`));
+function formatoDia(dia: string, opciones: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat("es-AR", { ...opciones, timeZone: "UTC" }).format(new Date(`${dia}T00:00:00Z`));
+}
+
+/** 0 = domingo ... 6 = sábado, como las reglas de disponibilidad. */
+export function diaDeSemana(dia: string): number {
+  return new Date(`${dia}T00:00:00Z`).getUTCDay();
+}
+
+export function numeroDeDia(dia: string): number {
+  return Number(dia.slice(8, 10));
+}
+
+const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
+
+/** "Miércoles 30" (título de la agenda). */
+export function tituloDia(dia: string): string {
+  return `${conMayuscula(formatoDia(dia, { weekday: "long" }))} ${numeroDeDia(dia)}`;
+}
+
+/** "mié 30" (dentro de una frase o de una fila). */
+export function diaCorto(dia: string): string {
+  return `${formatoDia(dia, { weekday: "short" }).replace(".", "")} ${numeroDeDia(dia)}`;
+}
+
+/** "Mié 30" (encabezado de columna y fila de la semana). */
+export function diaDeColumna(dia: string): string {
+  return conMayuscula(diaCorto(dia));
+}
+
+/** "mié 30 · 10:00" */
+export function diaYHora(iso: string): string {
+  return `${diaCorto(diaDe(iso))} · ${horaDe(iso)}`;
+}
+
+/** "hoy a las 09:30", "mañana a las 09:00" o "el jue 31 a las 09:00". */
+export function cuando(iso: string, ahora: number = Date.now()): string {
+  const dia = diaDe(iso);
+  const actual = diaDe(new Date(ahora).toISOString());
+  const nombre = dia === actual ? "hoy" : dia === sumarDias(actual, 1) ? "mañana" : `el ${diaCorto(dia)}`;
+  return `${nombre} a las ${horaDe(iso)}`;
+}
+
+/** Minutos desde las 00:00 de `dia` (hora de Buenos Aires); puede ser negativo o pasar de 24 h. */
+export function minutosDelDia(dia: string, iso: string): number {
+  return (Date.parse(iso) - Date.parse(localAIso(`${dia}T00:00`))) / 60_000;
 }
 
 /** "08/10/2026 10:00 a 10:30" (hora de Buenos Aires); el cierre repite el día solo si es otro. */

@@ -247,3 +247,8 @@
     animation: none !important;
   }
 }
+
+/* Turno por aprobar: rayado a 135° entre el color del profesional (`--color-profesional`) y blanco, franjas de 10 px. */
+.rayado-por-aprobar {
+  background-image: repeating-linear-gradient(135deg, var(--color-profesional) 0 10px, var(--blanco) 10px 20px);
+}

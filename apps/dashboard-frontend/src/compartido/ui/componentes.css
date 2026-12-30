@@ -368,3 +368,163 @@
 .ui-casilla {
   justify-content: center;
 }
+
+/* Botones del talón: el de borde de tinta y el que se ve como un enlace. */
+.ui-boton-contorno {
+  border: 2px solid var(--ui-tinta);
+  background: transparent;
+  color: var(--ui-tinta);
+}
+
+.ui-boton-enlace {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-tinta);
+  font-weight: 500;
+  text-decoration: underline;
+}
+
+/* Talón: dos zonas, línea punteada y una muesca en cada extremo, del color de lo que hay detrás. */
+.ui-talon {
+  position: relative;
+  border-radius: var(--r-talon);
+  background: var(--papel);
+  color: var(--tinta);
+}
+
+.ui-talon-detalle {
+  border-radius: var(--r-talon-detalle);
+}
+
+.ui-talon-cuerpo {
+  position: relative;
+  padding: var(--ui-e5);
+}
+
+.ui-talon-pie {
+  --ui-muesca: 1.625rem;
+  position: relative;
+  display: grid;
+  gap: var(--ui-e3);
+  padding: var(--ui-e4) var(--ui-e5) var(--ui-e5);
+  border-top: 2px dashed var(--tinta);
+}
+
+.ui-talon-tarea .ui-talon-pie {
+  --ui-muesca: 1.375rem;
+}
+
+.ui-talon-pie::before,
+.ui-talon-pie::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--ui-muesca) / -2 - 1px);
+  width: var(--ui-muesca);
+  height: var(--ui-muesca);
+  border-radius: 50%;
+  background: var(--ui-talon-detras, var(--papel));
+}
+
+.ui-talon-pie::before {
+  left: calc(var(--ui-muesca) / -2);
+}
+
+.ui-talon-pie::after {
+  right: calc(var(--ui-muesca) / -2);
+}
+
+/* Sello */
+.ui-sello {
+  position: absolute;
+  padding: var(--ui-e1) var(--ui-e3);
+  border: 4px solid var(--violeta);
+  border-radius: 0.625rem;
+  color: var(--violeta);
+  font-family: var(--f-titulo);
+  font-weight: 800;
+  line-height: 1.2;
+  transform: rotate(-10deg);
+  animation: sello 0.35s ease-out;
+}
+
+.ui-sello-hecho {
+  top: 1.125rem;
+  right: 0.875rem;
+  background: var(--blanco);
+  font-size: 1.375rem;
+}
+
+.ui-sello-agendado {
+  top: 3.875rem;
+  right: 1.125rem;
+  border-width: 5px;
+  border-radius: var(--ui-radio);
+  font-size: 1.75rem;
+}
+
+/* Hoja: desde abajo en el celular, ventana centrada desde 768 px. */
+.ui-velo {
+  position: fixed;
+  inset: 0;
+  z-index: 90; /* debajo del diálogo que pide confirmar la identidad */
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--ui-velo);
+}
+
+.ui-hoja {
+  --ui-talon-detras: var(--ui-superficie);
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: var(--ui-e3);
+  width: 100%;
+  max-height: 88vh;
+  max-height: 88dvh;
+  overflow-y: auto;
+  padding: var(--ui-e4) var(--ui-e4) calc(var(--ui-e4) + env(safe-area-inset-bottom));
+  border-top: 2px solid var(--ui-tinta);
+  border-radius: 1.5rem 1.5rem 0 0;
+  background: var(--ui-superficie);
+  color: var(--ui-tinta);
+}
+
+.ui-hoja:focus {
+  outline: 3px solid var(--ui-foco);
+}
+
+.ui-hoja-titulo {
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.ui-hoja-cerrar {
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .ui-velo {
+    align-items: center;
+  }
+
+  .ui-hoja {
+    width: 30rem;
+    padding: var(--ui-e5);
+    border: 2px solid var(--ui-tinta);
+    border-radius: 1.5rem;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1199px) {
+  .ui-velo-lateral {
+    align-items: stretch;
+    justify-content: flex-end;
+  }
+
+  .ui-velo-lateral .ui-hoja {
+    max-height: none;
+    border-width: 0 0 0 2px;
+    border-radius: 1.5rem 0 0 1.5rem;
+  }
+}
