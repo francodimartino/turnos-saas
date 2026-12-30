@@ -20,6 +20,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/invitaciones/{tenant_user_id}/aceptar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Aceptar Invitacion Pendiente */
+        post: operations["aceptar_invitacion_pendiente_auth_invitaciones__tenant_user_id__aceptar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -1407,6 +1424,11 @@ export interface components {
             /** Permission Keys */
             permission_keys?: string[];
         };
+        /** InvitacionAceptadaOut */
+        InvitacionAceptadaOut: {
+            /** Tenant Id */
+            tenant_id: string;
+        };
         /** InvitacionOut */
         InvitacionOut: {
             /** Creado */
@@ -1839,6 +1861,8 @@ export interface components {
             es_yo: boolean | null;
             /** Id */
             id: string;
+            /** Invitacion Pendiente */
+            invitacion_pendiente: boolean;
             /** Is Active */
             is_active: boolean;
             /** Is Owner */
@@ -2117,6 +2141,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiguientePasoOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    aceptar_invitacion_pendiente_auth_invitaciones__tenant_user_id__aceptar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitacionAceptadaOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */

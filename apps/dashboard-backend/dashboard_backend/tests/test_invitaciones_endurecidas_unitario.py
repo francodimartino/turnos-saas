@@ -1,15 +1,13 @@
-"""Invitaciones del panel: contraseña inicial con la política del backend, topes por actor y por negocio, y una
-respuesta que no revela si un email ya tiene cuenta. Supabase Auth y la Auth Admin API son simulados."""
+"""Invitaciones del panel: contraseña inicial con la política del backend y topes por actor y por negocio. Supabase Auth
+y la Auth Admin API son simulados. El alta de una cuenta que ya existe está en
+`test_invitaciones_cuenta_existente_unitario`."""
 
 import asyncio
 import secrets
-import time
 import uuid
 
-import httpx
 import pytest
-from platform_auth import ErrorInvitacion, SupabaseAuthAdmin
-from turnos_email import ErrorEmail
+from platform_auth import ErrorInvitacion
 
 from dashboard_backend import staff
 from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, http, sesion_json, token
@@ -151,7 +149,7 @@ async def test_si_la_sesion_guardada_ya_no_vale_se_borra_la_cookie():
     assert '__Host-dash_invitacion=""' in r.headers["set-cookie"] or "Max-Age=0" in r.headers["set-cookie"]
 
 
-# --- invitar: topes y respuesta neutra ----------------------------------------------------------------------------
+# --- invitar: topes y errores ------------------------------------------------------------------------------------
 
 
 def _h(*, user=YO):
@@ -188,80 +186,6 @@ def _forma(r):
     return r.status_code, sorted(cuerpo), cuerpo["creado"], r.headers["content-type"]
 
 
-async def test_invitar_a_un_email_con_cuenta_en_otro_negocio_responde_igual_que_a_uno_nuevo():
-    """Cada negocio ignora a los demás: el dueño no puede saber si el email ya tiene cuenta en la plataforma."""
-    nuevo = await _invitar_a(AuthAdminSimulado())
-    confirmada = await _invitar_a(AuthAdminSimulado(error=_cuenta_existente()))
-    pendiente_en_otro = await _invitar_a(AuthAdminSimulado(), conn_ajustes=lambda c: setattr(c, "alta_ajena", True))
-    assert nuevo.status_code == 201
-    assert _forma(nuevo) == _forma(confirmada) == _forma(pendiente_en_otro)
-    for r in (confirmada, pendiente_en_otro):
-        assert "ejemplo.invalid" not in r.text
-
-
-async def test_con_cuenta_en_otro_negocio_el_flujo_real_no_escribe_nada_y_responde_201():
-    """Regresión (choque #530/#549): se consulta cuenta_tiene_otro_negocio y no se llega al alta; nunca 409 ni 500."""
-    app, conn = app_staff(cliente_admin=AuthAdminSimulado(), cliente_email=None)
-    _como_owner(conn)
-    conn.alta_ajena = True
-    r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
-    assert r.status_code == 201
-    assert not any("insert into public.tenant_users" in sql for sql, _ in conn.ejecutado)
-
-
-async def test_las_respuestas_exitosas_tardan_lo_mismo_sin_importar_si_el_email_ya_tiene_cuenta(monkeypatch):
-    """Un email nuevo espera a la API y uno con cuenta ajena no envía nada: un piso común tapa esa diferencia."""
-    piso = 0.4
-    monkeypatch.setattr(staff, "DURACION_MINIMA_INVITACION_SEG", piso)
-    duraciones = []
-    for admin in (
-        AuthAdminSimulado(),
-        AuthAdminSimulado(error=_cuenta_existente()),
-        AuthAdminSimulado(),  # invitación pendiente en otro negocio (abajo)
-    ):
-        inicio = time.monotonic()
-        r = await _invitar_a(
-            admin, conn_ajustes=(lambda c: setattr(c, "alta_ajena", True)) if len(duraciones) == 2 else None
-        )
-        duraciones.append(time.monotonic() - inicio)
-        assert r.status_code == 201
-    assert all(d >= piso - 0.02 for d in duraciones), duraciones
-
-
-async def test_los_errores_no_se_demoran_hasta_el_piso(monkeypatch):
-    monkeypatch.setattr(staff, "DURACION_MINIMA_INVITACION_SEG", 5.0)
-    inicio = time.monotonic()
-    r = await _invitar_a(AuthAdminSimulado(error=ErrorInvitacion("x", reintentable=True)))
-    assert r.status_code == 503 and time.monotonic() - inicio < 2.0
-
-
-async def test_a_quien_ya_tiene_cuenta_se_le_avisa_por_email_sin_nombrar_el_negocio():
-    correo = CorreoSimulado()
-    r = await _invitar_a(AuthAdminSimulado(error=_cuenta_existente()), correo=correo)
-    assert r.status_code == 201
-    [mail] = correo.enviados
-    assert mail["destino"] == "nuevo0@ejemplo.invalid"
-    assert "otro email" in mail["texto"] and "un solo negocio" in mail["texto"]
-    assert "Ana" not in mail["texto"] and mail["clave_idempotencia"].startswith("invitacion-cuenta-existente-")
-
-
-@pytest.mark.parametrize("falla", [ErrorEmail(estado_http=502), RuntimeError("detalle interno de ejemplo.invalid")])
-async def test_si_el_aviso_no_sale_la_respuesta_es_la_misma(falla):
-    r = await _invitar_a(AuthAdminSimulado(error=_cuenta_existente()), correo=CorreoSimulado(falla=falla))
-    assert r.status_code == 201 and "detalle interno" not in r.text
-
-
-async def test_sin_cliente_de_email_la_respuesta_es_la_misma():
-    r = await _invitar_a(AuthAdminSimulado(error=_cuenta_existente()), correo=None)
-    assert r.status_code == 201
-
-
-async def test_un_email_nuevo_no_dispara_el_aviso():
-    correo = CorreoSimulado()
-    assert (await _invitar_a(AuthAdminSimulado(), correo=correo)).status_code == 201
-    assert correo.enviados == []
-
-
 @pytest.mark.parametrize("estado", [401, 403, 422])
 async def test_los_demas_rechazos_definitivos_siguen_siendo_error_de_infraestructura(estado):
     """Una service key mal puesta o un email que Supabase no acepta no se disfrazan de invitación exitosa."""
@@ -270,23 +194,6 @@ async def test_los_demas_rechazos_definitivos_siguen_siendo_error_de_infraestruc
     r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
     assert r.status_code == 502 and r.json()["detail"]["codigo"] == "invitacion_rechazada"
     assert r.json()["detail"]["reintentable"] is False
-
-
-async def test_la_api_que_dice_email_exists_es_cuenta_existente_de_punta_a_punta():
-    peticiones: list = []
-
-    def _atender(request: httpx.Request) -> httpx.Response:
-        peticiones.append(1)
-        return httpx.Response(422, json={"error_code": "email_exists", "msg": "ya"})
-
-    admin = SupabaseAuthAdmin(
-        "https://supabase.ejemplo.test",
-        "service-role-de-prueba",
-        http=httpx.AsyncClient(transport=httpx.MockTransport(_atender)),
-    )
-    correo = CorreoSimulado()
-    r = await _invitar_a(admin, correo=correo)
-    assert r.status_code == 201 and peticiones and len(correo.enviados) == 1
 
 
 async def test_un_staff_sin_privilegios_no_gasta_el_cupo_del_negocio():
@@ -414,31 +321,6 @@ async def test_la_cookie_de_una_invitacion_no_vale_para_el_enlace_de_otra_person
     assert len(verificaciones) == 2  # el enlace de B sí se canjeó: la cookie de A se ignoró
 
 
-# --- reinvitar a alguien del propio negocio --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("activo", [True, False])
-async def test_reinvitar_a_un_miembro_con_cuenta_confirmada_no_lo_trata_como_cuenta_de_otro_negocio(activo):
-    correo = CorreoSimulado()
-    app, conn = app_staff(cliente_admin=AuthAdminSimulado(error=_cuenta_existente()), cliente_email=correo)
-    _como_owner(conn)
-    miembro = conn.agregar(is_active=activo)
-    conn.identidades[miembro] = {"email": "NUEVO0@ejemplo.invalid", "nombre": "Ana Pérez"}
-    r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
-    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "ya_es_parte_del_equipo"
-    assert correo.enviados == []  # no se le dice "usá otro email" a quien ya es del equipo
-    assert "ejemplo.invalid" not in r.text
-
-
-async def test_un_email_ajeno_al_equipo_con_cuenta_existente_sigue_siendo_neutro():
-    app, conn = app_staff(cliente_admin=AuthAdminSimulado(error=_cuenta_existente()), cliente_email=CorreoSimulado())
-    _como_owner(conn)
-    otro = conn.agregar()
-    conn.identidades[otro] = {"email": "otra-persona@ejemplo.invalid", "nombre": "Otra"}
-    r = await http(app).post("/staff/invitaciones", json=_cuerpo(), headers=_h())
-    assert r.status_code == 201
-
-
 # --- el tope diario, con el reloj inyectado -------------------------------------------------------------------------
 
 
@@ -469,38 +351,3 @@ async def test_el_tope_diario_por_negocio_corta_aunque_cada_hora_tenga_lugar():
     reloj.t += staff.VENTANA_DIA_SEG
     r = await http(app).post("/staff/invitaciones", json=_cuerpo(500), headers=_h(user=uuid.uuid4()))
     assert r.status_code == 201
-
-
-# --- el aviso sale después de responder -----------------------------------------------------------------------------
-
-
-async def test_el_aviso_de_cuenta_existente_sale_despues_de_responder():
-    """El tiempo de la respuesta no puede depender del envío: el email se manda cuando la respuesta ya salió."""
-    orden: list[str] = []
-
-    class _CorreoLento(CorreoSimulado):
-        async def enviar(self, destino, asunto, texto, **kwargs):
-            orden.append("envio")
-            await super().enviar(destino, asunto, texto, **kwargs)
-
-    correo = _CorreoLento()
-    app, conn = app_staff(cliente_admin=AuthAdminSimulado(error=_cuenta_existente()), cliente_email=correo)
-    _como_owner(conn)
-
-    class _Espia:
-        """ASGI que anota cuándo termina de salir el cuerpo de la respuesta."""
-
-        state = app.state  # el cliente de pruebas completa la cookie de actividad con la config de la app
-
-        async def __call__(self, scope, receive, send):
-            async def enviar(mensaje):
-                await send(mensaje)
-                if mensaje["type"] == "http.response.body" and not mensaje.get("more_body", False):
-                    orden.append("respuesta")
-
-            await app(scope, receive, enviar)
-
-    cliente = http(_Espia())
-    r = await cliente.post("/staff/invitaciones", json=_cuerpo(), headers=_h())
-    assert r.status_code == 201
-    assert orden == ["respuesta", "envio"] and len(correo.enviados) == 1

@@ -62,7 +62,11 @@ def dependencia_dashboard(
 
 
 def dependencia_identidad_dashboard(
-    verificador: VerificadorJWT, *, enrollment: bool = False, admite_sin_negocio: bool = False
+    verificador: VerificadorJWT,
+    *,
+    enrollment: bool = False,
+    admite_sin_negocio: bool = False,
+    admite_cualquier_cuenta: bool = False,
 ) -> Callable[[Request], Any]:
     """Dependencia que solo valida el token (JWT, `tiene_negocio`, MFA por claims) y la forma de `X-Negocio-Id`: no
     toca la base ni el pool.
@@ -80,6 +84,7 @@ def dependencia_identidad_dashboard(
                 negocio=request.headers.get(CABECERA_NEGOCIO),
                 estado=request.state,
                 admite_sin_negocio=admite_sin_negocio,
+                admite_cualquier_cuenta=admite_cualquier_cuenta,
             )
         except ErrorAuth as e:
             raise _http(e) from None

@@ -148,6 +148,8 @@ class DependenciasDashboard(DependenciasSesion):
                 yield t
 
         self._identidad_dep = identidad_dep
+        # Cualquier cuenta con sesión, tenga o no un negocio: para aceptar la primera invitación.
+        self.identidad_de_cuenta = dependencia_identidad_dashboard(verificador, admite_cualquier_cuenta=True)
         self._abrir = _abrir
         # Para los endpoints que abren sus propias transacciones cortas (no retienen la conexión mientras esperan a
         # una API externa): la dependencia que solo valida el token y la apertura de una transacción con sesión viva.
@@ -197,6 +199,11 @@ def dependencias_de(request: Request) -> DependenciasDashboard:
 async def identidad_actual(request: Request) -> IdentidadDashboard:
     """Valida el token (cookie o Bearer) sin tocar la base; el 401 sale antes de tomar una conexión."""
     return await dependencias_de(request).identidad(request)
+
+
+async def cuenta_actual(request: Request) -> IdentidadDashboard:
+    """Como `identidad_actual`, pero admite una cuenta que todavía no tiene ningún negocio (MFA por claims igual)."""
+    return await dependencias_de(request).identidad_de_cuenta(request)
 
 
 async def transaccion(

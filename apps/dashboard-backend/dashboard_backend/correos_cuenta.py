@@ -1,10 +1,9 @@
-"""Los emails de la cuenta del panel: el enlace para confirmar el email nuevo, el aviso al viejo y el aviso a quien ya
-tiene una cuenta y fue invitado a otro negocio.
+"""Los emails de la cuenta del panel: el enlace para confirmar el email nuevo, el aviso al viejo y la invitación a
+sumarse a un negocio para quien ya tiene una cuenta.
 
-Los textos no llevan el nombre del negocio ni el email de la otra dirección: quien recibe el aviso del cambio se entera
-de que pasó, no de a qué dirección. El aviso de cuenta existente (`avisar_cuenta_existente`) le dice a quien ya tiene
-una cuenta confirmada que lo quisieron sumar a un negocio y que, como una cuenta pertenece a un solo negocio, necesita
-otro email; no nombra el negocio ni a quien invitó, y se manda después de responder la invitación.
+Los textos del cambio de email no llevan el nombre del negocio ni el email de la otra dirección: quien recibe el aviso
+se entera de que pasó, no de a qué dirección. La invitación (`enviar_invitacion_al_equipo`) nombra solo al negocio que
+invita y lleva el enlace para aceptar; no dice nada de la cuenta ni de otros negocios.
 Ningún error ni log de este módulo lleva destinos, enlaces ni tokens.
 """
 
@@ -16,14 +15,14 @@ from turnos_email import ErrorEmail
 __all__ = [
     "ErrorEmail",
     "avisar_cambio_al_email_viejo",
-    "avisar_cuenta_existente",
     "enviar_confirmacion_al_email_nuevo",
+    "enviar_invitacion_al_equipo",
 ]
 
 CABECERAS_TRANSACCIONAL = {"Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All"}
 ASUNTO_CONFIRMACION = "Confirmá tu nuevo email de acceso"
 ASUNTO_AVISO = "Cambió el email de acceso de tu cuenta"
-ASUNTO_CUENTA_EXISTENTE = "Ya tenés una cuenta en Agendemos"
+ASUNTO_INVITACION = "Te invitaron a sumarte al equipo de {negocio}"
 
 
 def _texto_confirmacion(enlace: str, vigencia_horas: int) -> str:
@@ -69,22 +68,28 @@ async def avisar_cambio_al_email_viejo(correo: Any, destino: str, solicitud_id: 
     )
 
 
-def _texto_cuenta_existente() -> str:
+def _texto_invitacion(negocio: str, enlace: str) -> str:
     return (
-        "Alguien intentó sumarte al equipo de un negocio en Agendemos con este email, pero ya tenés una cuenta.\n\n"
-        "Cada cuenta pertenece a un solo negocio. Para sumarte a otro necesitás usar otro email: pedile a quien te "
-        "invitó que te invite con esa otra dirección.\n\n"
-        "Si no esperabas este mensaje, ignoralo: tu cuenta no cambió."
+        f"{negocio} te invitó a sumarte a su equipo en Agendemos.\n\n"
+        "Para aceptar, abrí este enlace y entrá con tu email y tu contraseña de siempre:\n\n"
+        f"{enlace}\n\n"
+        "Si no recordás la contraseña o nunca la configuraste, usá «Olvidé mi contraseña» en la pantalla de ingreso y "
+        "después volvé a abrir este enlace.\n\n"
+        "Hasta que aceptes no vas a tener acceso. Si no esperabas este mensaje, ignoralo."
     )
 
 
-async def avisar_cuenta_existente(correo: Any, destino: str, clave_idempotencia: str) -> None:
-    """Le avisa a quien ya tiene cuenta que lo invitaron a otro negocio y que necesita otro email. No nombra el negocio
-    ni a quien invitó. `ErrorEmail` si el proveedor no lo acepta."""
+async def enviar_invitacion_al_equipo(
+    correo: Any, destino: str, negocio: str, enlace: str, tenant_user_id: uuid.UUID
+) -> None:
+    """Invita a quien ya tiene cuenta a aceptar su pertenencia a `negocio`. `ErrorEmail` si el proveedor no lo acepta.
+
+    La clave de idempotencia es nueva en cada llamada: reinvitar tiene que volver a mandar el email."""
+    nombre = " ".join(negocio.split())  # sin saltos de línea: va al asunto
     await correo.enviar(
         destino,
-        ASUNTO_CUENTA_EXISTENTE,
-        _texto_cuenta_existente(),
+        ASUNTO_INVITACION.format(negocio=nombre),
+        _texto_invitacion(nombre, enlace),
         cabeceras=CABECERAS_TRANSACCIONAL,
-        clave_idempotencia=clave_idempotencia,
+        clave_idempotencia=f"invitacion-equipo-{tenant_user_id}-{uuid.uuid4()}",
     )

@@ -11,6 +11,8 @@ class StaffItemOut(BaseModel):
     is_active: bool
     # null en quien aún no aceptó la invitación: no tiene cuenta con la que compararlo.
     es_yo: bool | None
+    # true hasta que la cuenta acepta la invitación: todavía no tiene acceso.
+    invitacion_pendiente: bool
     created_at: str
     permission_keys: list[str]
 
@@ -20,7 +22,7 @@ class ListaStaffOut(BaseModel):
 
 
 class InvitacionOut(BaseModel):
-    """201 si se creó el alta, 200 si la persona ya estaba en el equipo."""
+    """201 si se creó el alta, 200 si la persona ya estaba invitada."""
 
     tenant_user_id: str
     creado: bool

@@ -8,13 +8,19 @@ import uuid
 from contextlib import asynccontextmanager
 
 import pytest
+from platform_auth import ErrorInvitacion
 
 pytestmark = pytest.mark.integracion
 
 asyncpg = pytest.importorskip("asyncpg")
 
 from dashboard_backend.tests.soporte import ORIGEN, http, token  # noqa: E402
-from dashboard_backend.tests.soporte_staff import app_staff, auth_admin_http  # noqa: E402
+from dashboard_backend.tests.soporte_staff import (  # noqa: E402
+    AuthAdminSimulado,
+    CorreoSimulado,
+    app_staff,
+    auth_admin_http,
+)
 
 
 class _PoolDeUnaConexion:
@@ -556,3 +562,56 @@ async def test_un_gestor_sin_owner_no_deja_ninguna_clave(dashboard, escenario, d
         await db_superuser.fetchval("select count(*) from public.claves_idempotencia_panel where clave = $1", clave)
         == 0
     )
+
+
+# --- la misma cuenta en dos negocios --------------------------------------------------------------------------
+
+
+def _como_en(escenario, quien, negocio):
+    """La cuenta `quien` pidiendo operar en `negocio` (`"a"` o `"b"`)."""
+    cookie = token(user_id=escenario["auth"][quien], tenant_id=escenario[negocio], aal="aal1")
+    return {"Cookie": f"__Host-dash_acceso={cookie}", "Origin": ORIGEN}
+
+
+async def test_invitar_desde_a_una_cuenta_de_b_queda_pendiente_hasta_que_la_acepta(dashboard, escenario, db_superuser):
+    correo = CorreoSimulado()
+    confirmada = ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
+    app = _app(dashboard, cliente_admin=AuthAdminSimulado(error=confirmada), cliente_email=correo)
+    cuerpo = {"email": escenario["correo"]["b_staff"], "nombre": "Nombre en A", "permission_keys": ["view_bookings"]}
+    r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+    assert r.status_code == 201, r.text
+    en_a = uuid.UUID(r.json()["tenant_user_id"])
+    assert [m["destino"] for m in correo.enviados] == [escenario["correo"]["b_staff"]]
+
+    lista = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+    por_id = {f["id"]: f for f in lista.json()["staff"]}
+    assert por_id[str(en_a)]["invitacion_pendiente"] is True and por_id[str(en_a)]["nombre"] == "Nombre en A"
+    for texto in (r.text, lista.text):  # nada de su otro negocio
+        assert "Persona b_staff" not in texto and str(escenario["fila"]["b_staff"]) not in texto
+        assert str(escenario["b"]) not in texto
+
+    # Sin aceptar no hay acceso ni figura entre sus negocios.
+    antes = await http(app).get("/auth/negocios", headers=_como_en(escenario, "b_staff", "b"))
+    assert [n["id"] for n in antes.json()["negocios"]] == [str(escenario["b"])]
+    entrar = f"/auth/negocios/{escenario['a']}/entrar"
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "b_staff", "b"))).status_code == 403
+
+    # Otra cuenta no puede aceptarla.
+    aceptar = f"/auth/invitaciones/{en_a}/aceptar"
+    assert (await http(app).post(aceptar, headers=_h(escenario, "lectura"))).status_code == 404
+    r = await http(app).post(aceptar, headers=_como_en(escenario, "b_staff", "b"))
+    assert r.status_code == 200 and r.json() == {"tenant_id": str(escenario["a"])}, r.text
+    assert (await http(app).post(aceptar, headers=_como_en(escenario, "b_staff", "b"))).status_code == 200
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "b_staff", "a"))).status_code == 200
+    acciones = [a[0] for a in await _auditoria(db_superuser, escenario["a"])]
+    assert acciones == ["staff_invited", "staff_invitation_accepted", "auth_negocio_seleccionado"]
+    assert await _auditoria(db_superuser, escenario["b"]) == []
+
+    # La baja en A no toca su acceso en B.
+    assert (await http(app).post(f"/staff/{en_a}/desactivar", headers=_h(escenario, "owner"))).status_code == 200
+    assert await _estado(db_superuser, escenario["fila"]["b_staff"]) == (False, True)
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "b_staff", "a"))).status_code == 403
+    entrar_b = f"/auth/negocios/{escenario['b']}/entrar"
+    assert (await http(app).post(entrar_b, headers=_como_en(escenario, "b_staff", "b"))).status_code == 200
+    r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "staff_ya_en_este_negocio"
