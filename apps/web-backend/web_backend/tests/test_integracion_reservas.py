@@ -895,3 +895,44 @@ async def test_el_alias_de_la_columna_generada_es_el_mismo_que_calcula_el_backen
     assert {f["email"] for f in filas} == set(EMAILS_DEL_ALIAS)
     for fila in filas:
         assert fila["email_alias"] == acceso.email_alias(fila["email"]), fila["email"]
+
+
+async def test_mis_turnos_distingue_rechazado_vencido_y_cancelado(servicio, escenario, db_superuser):
+    ana = await _sesion(servicio, escenario)
+    ana_en_b = await _sesion(servicio, escenario, EMAIL_ANA, slug=escenario["slug_b"], tenant=escenario["b"])
+    ids = []
+    for hora in ("10:00", "11:00"):
+        r = await _reservar(servicio, escenario, ana, inicio=_inicio(hora))
+        assert r.status_code == 201, r.text
+        ids.append(uuid.UUID(r.json()["id"]))
+    rechazado, cancelado = ids
+    await db_superuser.execute(
+        "update public.bookings set status = 'cancelled', cierre = 'rechazado' where id = $1", rechazado
+    )
+    await db_superuser.execute(
+        "insert into public.rechazos_turno (tenant_id, booking_id, motivo) values ($1, $2, 'No atendemos ese día')",
+        escenario["a"],
+        rechazado,
+    )
+    # Vencido como lo deja cualquier camino: un pendiente con el plazo cumplido que se cancela.
+    vencido = await db_superuser.fetchval(
+        "insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status,"
+        " pending_expires_at) select tenant_id, end_customer_id, service_id, professional_id,"
+        " tstzrange(lower(time_range) + interval '5 hours', upper(time_range) + interval '5 hours'), 'pending',"
+        " now() - interval '1 minute' from public.bookings where id = $1 returning id",
+        cancelado,
+    )
+    await db_superuser.execute("update public.bookings set status = 'cancelled' where id = $1", vencido)
+    await db_superuser.execute("update public.bookings set status = 'cancelled' where id = $1", cancelado)
+
+    async def _cancelados(token, slug, tenant):
+        r = await http(servicio).get(f"/negocios/{slug}/mis-turnos", headers=_cookie(token, tenant))
+        assert r.status_code == 200, r.text
+        return {t["id"]: (t["desenlace"], t["motivo"]) for t in r.json()["cancelados"]}
+
+    assert await _cancelados(ana, escenario["slug_a"], escenario["a"]) == {
+        str(rechazado): ("rechazado", "No atendemos ese día"),
+        str(vencido): ("vencido", None),
+        str(cancelado): ("cancelado", None),
+    }
+    assert await _cancelados(ana_en_b, escenario["slug_b"], escenario["b"]) == {}

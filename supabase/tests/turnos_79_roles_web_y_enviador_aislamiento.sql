@@ -106,6 +106,9 @@ insert into public.avisos_hueco (lista_espera_id, professional_id, time_range, t
    tstzrange('2031-03-02 12:00+00', '2031-03-02 12:30+00'), repeat('b', 64), '2031-03-02 12:00+00'),
   ('00000000-0000-0000-0000-0000000079b5', '00000000-0000-0000-0000-0000000079d2',
    tstzrange('2031-03-02 12:00+00', '2031-03-02 12:30+00'), repeat('c', 64), '2031-03-02 12:00+00');
+insert into public.rechazos_turno (booking_id, tenant_id, motivo) values
+  ('00000000-0000-0000-0000-0000000079f1', '00000000-0000-0000-0000-0000000079a1', 'Motivo de A'),
+  ('00000000-0000-0000-0000-0000000079f2', '00000000-0000-0000-0000-0000000079b1', 'Motivo de B');
 insert into public.enlaces_turno (booking_id, token_hash, vence_at)
   select id, repeat(case when id = '00000000-0000-0000-0000-0000000079f1' then 'd' else 'e' end, 64), lower(time_range)
     from public.bookings
@@ -143,6 +146,7 @@ insert into tablas_web values
   ('booking_packs', 'tenant_id'), ('sesiones_web', 'tenant_id'), ('codigos_web', 'tenant_id'),
   ('reservas_web_ip', 'tenant_id'),
   ('fallos_codigo_web', 'tenant_id'), ('lista_espera', 'tenant_id'), ('avisos_hueco', 'tenant_id'),
+  ('rechazos_turno', 'tenant_id'),
   ('enlaces_turno', 'tenant_id'), ('confirmaciones_turno', 'tenant_id');
 
 insert into casos (rol, ctx, sentencia, esperado, descripcion)
@@ -295,6 +299,9 @@ insert into casos (rol, ctx, sentencia, esperado, descripcion) values
    $q$select count(*) from public.resolve_outbox_delivery('00000000-0000-0000-0000-000000790001')$q$,
    array['err 42501'], 'enviador sin contexto no resuelve ningún aviso'),
   ('enviador', '',
+   $q$select public.motivo_rechazo_outbox('00000000-0000-0000-0000-000000790001')$q$,
+   array['err 42501'], 'enviador sin contexto no lee motivos de rechazo'),
+  ('enviador', '',
    $q$select public.registrar_entrega_reclamada('00000000-0000-0000-0000-000000790001', 0, 'cc:x', 'sent')::text$q$,
    array['err 42501'], 'enviador sin contexto no registra entregas'),
   ('enviador', '',
@@ -369,11 +376,11 @@ select is(pg_temp.como('enviador', '',
   '2', 'enviador reclama avisos pendientes de todos los negocios, sin contexto (por diseño)');  -- 14
 
 -- Con los roles de la web y del enviador no hay forma de leer los datos de B sin cambiar el contexto: las tablas
--- que tiene la web son exactamente las 18 de la lista y el enviador no tiene ninguna
+-- que tiene la web son exactamente las 19 de la lista y el enviador no tiene ninguna
 select is((select count(distinct c.relname) from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
               and has_any_column_privilege('web_reservas', c.oid, 'SELECT,INSERT,UPDATE')),
-  (select count(*) from tablas_web), 'las tablas que tiene web_reservas son exactamente las 18 que se probaron');  -- 15
+  (select count(*) from tablas_web), 'las tablas que tiene web_reservas son exactamente las 19 que se probaron');  -- 15
 select is((select count(*) from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
               and has_any_column_privilege('enviador', c.oid, 'SELECT,INSERT,UPDATE')),

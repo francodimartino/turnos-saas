@@ -2084,6 +2084,24 @@
         "title": "ProfesionalParche",
         "type": "object"
       },
+      "RechazoTurno": {
+        "properties": {
+          "motivo": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          }
+        },
+        "title": "RechazoTurno",
+        "type": "object"
+      },
       "RefrescoOut": {
         "properties": {
           "expira_en": {
@@ -6993,6 +7011,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RechazoTurno"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Datos"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
