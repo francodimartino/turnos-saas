@@ -63,9 +63,10 @@ select col_default_is('public', 'end_customers', 'telefono_confiable', 'false', 
 -- ---------------------------------------------------------------------------
 -- Alta
 -- ---------------------------------------------------------------------------
-select is(pg_temp.como('dashboard_service', $$insert into public.end_customers (id, tenant_id, phone)
-  values ('00000000-0000-0000-0000-00000000d001', '00000000-0000-0000-0000-0000000119a1', '+5491100119001')$$), 'ok',
-  'el panel da de alta');
+select is(pg_temp.como('dashboard_service', $$insert into public.end_customers (tenant_id, phone)
+  values ('00000000-0000-0000-0000-0000000119a1', '+5491100119001')$$), 'ok', 'el panel da de alta');
+-- ningún rol de aplicación elige el id: se fija acá, como dueño, para nombrar la ficha en lo que sigue
+update public.end_customers set id = '00000000-0000-0000-0000-00000000d001' where phone = '+5491100119001';
 select is(pg_temp.marca('d001'), true, 'lo que carga el panel es confiable');
 select is(pg_temp.como('bot_service', $$insert into public.end_customers (tenant_id, phone)
   values ('00000000-0000-0000-0000-0000000119a1', '+5491100119002')$$), 'ok', 'el bot da de alta');

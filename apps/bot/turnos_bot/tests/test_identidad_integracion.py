@@ -549,13 +549,13 @@ async def test_el_recontacto_no_cruza_tenants(pool_bot, db_superuser, tenants):
     assert llamadas[0]["cuerpo"]["reply_markup"]["keyboard"][0][0]["request_contact"] is True
 
 
-async def test_una_persona_de_la_web_con_el_mismo_email_no_se_une_en_el_bot_salvo_que_el_telefono_coincida(
+async def test_una_persona_de_la_web_con_el_mismo_email_no_se_une_en_el_bot_salvo_por_un_telefono_del_negocio(
     pool_bot, db_superuser, tenants
 ):
     a, _ = tenants
     web = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, phone, name, email) "
-        "values ($1, $2, 'Ana Web', 'ana@ejemplo.com') returning id",
+        "insert into public.end_customers (tenant_id, phone, name, email, telefono_confiable) "
+        "values ($1, $2, 'Ana Web', 'ana@ejemplo.com', true) returning id",
         a.tenant_id,
         TEL_B,
     )
@@ -571,7 +571,7 @@ async def test_una_persona_de_la_web_con_el_mismo_email_no_se_une_en_el_bot_salv
     otra = await _fila(db_superuser, a.tenant_id, "1020")
     assert otra["id"] != web and otra["email"] is None
     assert await _canales(db_superuser, web) == [("email", "ana@ejemplo.com", True)]
-    # mismo teléfono que la ficha de la web: se une como hasta hoy (§2.8) y conserva su canal de email
+    # mismo teléfono que el negocio le cargó a la ficha de la web: se une (§2.8) y conserva su canal de email
     await bot.texto(a, "1021", "hola")
     await bot.contacto(a, "1021", TEL_B.removeprefix("+"))
     assert await _canales(db_superuser, web) == [("email", "ana@ejemplo.com", True), ("telegram", "1021", True)]
