@@ -180,6 +180,54 @@ def _arquitectura() -> str:
     return (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
 
 
+def _parrafo(inicio: str) -> str:
+    """La línea de ARCHITECTURE.md que empieza (sin sangría ni viñeta) con `inicio`."""
+    lineas = [x.strip() for x in _arquitectura().splitlines()]
+    return next(x for x in lineas if x.lstrip("-0123456789. ").startswith(inicio))
+
+
+def _rutas_auth(archivo: str) -> list[str]:
+    fuente = (RAIZ / archivo).read_text(encoding="utf-8")
+    return re.findall(r'^@router\.(?:get|post)\("/([^"]+)"', fuente, re.MULTILINE)
+
+
+def test_las_rutas_de_auth_se_atribuyen_al_router_que_las_define():
+    compartido = "apps/shared/turnos_sesion/rutas_auth.py"
+    propio = "apps/dashboard-backend/dashboard_backend/rutas_auth.py"
+    parrafo = _parrafo("**Login, MFA, invitaciones")
+    compartidas, propias = parrafo.split(f"(`{compartido}`)")[0], parrafo.split(f"(`{propio}`)")
+    assert len(propias) > 1, propio
+    for ruta in _rutas_auth(compartido):
+        assert f"`{ruta}`" in compartidas, ruta
+    frase = propias[1].split(".")[0]
+    for ruta in _rutas_auth(propio):
+        assert f"`{ruta}`" not in compartidas, ruta
+        assert f"`{ruta}`" in frase, ruta
+
+
+def test_el_alta_de_un_negocio_se_describe_en_una_sola_transaccion():
+    fuente = (RAIZ / "platform/packages/platform_admin/platform_admin/tenants.py").read_text(encoding="utf-8")
+    alta = fuente.split("async def create_tenant(")[1].split("\nasync def ")[0]
+    assert alta.count("admin_tx(") == 1 and "_invitar_en_alta(conn" in alta
+    parrafo = _parrafo("**Alta**: manual por Franco")
+    assert "no una sola transacción" not in parrafo
+    assert "en una sola transacción" in parrafo
+    assert "fuera de toda transacción" in parrafo
+
+
+def test_el_codigo_rechazado_al_recuperar_no_se_audita_sin_negocio_elegido():
+    # Sin negocio declarado y con varios, `auditar_autenticacion` no escribe la fila: el documento lo tiene que decir.
+    parrafo = _parrafo("**Contraseña olvidada**")
+    frase = next(x for x in parrafo.split(". ") if "auth_mfa_failed" in x)
+    assert "con varios" in frase
+
+
+def test_el_audit_log_admite_filas_sin_negocio():
+    parrafo = _parrafo("**Ningún evento revela actividad de otro negocio.**")
+    assert "es de un solo negocio y" not in parrafo
+    assert "de ninguno" in parrafo
+
+
 def test_arquitectura_documenta_lo_que_cambio():
     texto = _arquitectura()
     for esperado in (
