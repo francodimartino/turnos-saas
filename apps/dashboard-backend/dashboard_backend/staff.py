@@ -74,7 +74,8 @@ order by u.created_at, u.id
 SQL_IDENTIDAD = "select tenant_user_id, email, nombre from public.get_tenant_staff_identity($1)"
 # `for update` serializa dos cambios simultáneos sobre la misma persona.
 SQL_OBJETIVO = """
-select id, is_owner, is_active from public.tenant_users where tenant_id = $1 and id = $2 for update
+select id, is_owner, is_active, (aceptada_at is null) as invitacion_pendiente
+from public.tenant_users where tenant_id = $1 and id = $2 for update
 """
 SQL_NOMBRE_NEGOCIO = "select name from public.tenants where id = $1"
 SQL_CATALOGO = "select key from public.permissions order by key"
@@ -95,6 +96,7 @@ update public.tenant_users set is_active = $3 where tenant_id = $1 and id = $2 r
 """
 
 __all__ = [
+    "ErrorInvitacionPendiente",
     "ErrorPermisoDesconocido",
     "ErrorSinDestinatarioDeAvisos",
     "ErrorStaffInactivo",
@@ -122,6 +124,10 @@ class ErrorPermisoDesconocido(Exception):
 
 class ErrorStaffInactivo(Exception):
     """No se le da `is_owner` a alguien desactivado."""
+
+
+class ErrorInvitacionPendiente(Exception):
+    """La persona todavía no aceptó la invitación: no puede ser owner ni recibir avisos."""
 
 
 class ErrorUltimoOwner(Exception):
@@ -313,6 +319,8 @@ async def cambiar_owner(
         return _estado(objetivo)
     if es_owner and objetivo["is_active"] is not True:
         raise ErrorStaffInactivo
+    if es_owner and objetivo["invitacion_pendiente"]:
+        raise ErrorInvitacionPendiente
     with _traducir_rechazos_de_la_base():
         fila = await conn.fetchrow(SQL_CAMBIAR_OWNER, sesion.tenant_id, staff_id, es_owner)
     await registrar(conn, "staff_owner_granted" if es_owner else "staff_owner_revoked", "tenant_user", staff_id)

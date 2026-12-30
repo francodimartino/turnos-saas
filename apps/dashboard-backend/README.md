@@ -221,11 +221,13 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 | `GET /staff` | `manage_staff` | Staff del tenant: `id`, `nombre` (string o `null`), `email` (string o `null`), `is_owner`, `is_active`, `es_yo`, `invitacion_pendiente` (la cuenta todavía no aceptó: no tiene acceso), `created_at`, `permission_keys`. Nombre y email vienen de `public.get_tenant_staff_identity`: con cuenta vinculada, `email` es el de la cuenta y `nombre` es el `display_name` de la persona en este negocio y, si falta, el nombre de la cuenta; con invitación pendiente, `email` es el de la invitación y `nombre` es `null`. Nunca trae `auth_user_id`. |
 | `POST /staff/invitaciones` `{email, nombre, permission_keys}` | owner vivo | `platform_auth.invitar_staff`. `nombre` es obligatorio (texto de 1 a 120 caracteres; se limpian los espacios): si falta o es inválido, 422 `{detail: {codigo: "nombre_invalido", mensaje: "Nombre inválido: ..."}}` sin repetir el valor y sin llamar a la API. Queda guardado como `display_name` de la persona en este negocio. Email sin cuenta (o con una que nunca confirmó): invitación de Supabase (con `nombre` como user metadata `full_name`) y pertenencia aceptada. Email con cuenta confirmada: pertenencia pendiente y, después de responder, un email que nombra al negocio y lleva el enlace `<DASHBOARD_ORIGIN>/invitaciones/{tenant_user_id}` (de mejor esfuerzo; reinvitar lo vuelve a mandar). Respuesta en los dos casos: 201 `{tenant_user_id, creado: true}`; 200 `{..., creado: false}` si ya estaba invitado en este negocio (no cambia permisos). Quien ya está en este negocio (cuenta confirmada y aceptada, o desactivada) es 409 `staff_ya_en_este_negocio`. Toda respuesta exitosa tarda al menos 1,5 s (`staff.DURACION_MINIMA_INVITACION_SEG`). Topes en memoria, contados por pedido que pasa la validación de forma y después de comprobar que quien pide es owner vivo (403 `no_es_owner` no gasta cupo): 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día; agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la API. Un rechazo definitivo de la API (clave de servicio mal configurada, email que Supabase no acepta) es 502 `invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`. |
 | `PUT /staff/{id}/permisos` `{permission_keys}` | owner vivo | Reemplaza el set. 422 `permiso_desconocido` si alguna clave no está en el catálogo. |
-| `PUT /staff/{id}/owner` `{is_owner}` | owner vivo | Da o quita `is_owner`. No se le da a alguien desactivado (409 `staff_inactivo`). |
+| `PUT /staff/{id}/owner` `{is_owner}` | owner vivo | Da o quita `is_owner`. No se le da a alguien desactivado (409 `staff_inactivo`) ni a quien todavía no aceptó la invitación (409 `invitacion_pendiente`). |
 | `POST /staff/{id}/desactivar`, `/reactivar` | `manage_staff` (owner vivo si el objetivo es owner) | `is_active` false/true; nunca se borra la fila. Reactivar sin ser owner deja a la persona sin permisos (se borran antes de reactivar y queda `staff_permissions_changed` en `audit_log`); si reactiva un owner, los permisos se conservan. |
 
 - `manage_staff` no alcanza para dar permisos ni `is_owner` (se podría auto-promover): esas rutas piden owner vivo, leído
   de la base en la misma transacción que la escritura. Un staff desactivado pierde el acceso en su próximo request.
+- Una pertenencia sin aceptar no tiene efectos: no puede ser owner, no cuenta como último owner ni como destinataria de
+  avisos, y no los recibe.
 - Último owner activo: lo protege el trigger de la base; el rechazo sale como 409 `ultimo_owner` con mensaje claro.
 - Destinatarios de avisos: el local no puede quedar sin nadie que reciba los avisos por email (el owner y quienes
   aprueban turnos reciben por defecto, salvo que la configuración diga otra cosa). Si `PUT /staff/{id}/permisos` (quitar
@@ -243,7 +245,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 
 | Método y ruta | Exige | Resultado |
 |---|---|---|
-| `GET /local/avisos` | `manage_staff` | `{staff, canales}`. `staff`: las personas activas del tenant con `id`, `nombre`, `email`, `is_owner`, `es_yo`, `es_default` (true si no tiene fila propia y rige el default por rol), `recibe_avisos`, `canal_email`, `canal_whatsapp` y `recibe_por_email` (`recibe_avisos` y `canal_email`). `canales`: `email` disponible, `whatsapp` visible pero no disponible. |
+| `GET /local/avisos` | `manage_staff` | `{staff, canales}`. `staff`: las personas activas que aceptaron su invitación, con `id`, `nombre`, `email`, `is_owner`, `es_yo`, `es_default` (true si no tiene fila propia y rige el default por rol), `recibe_avisos`, `canal_email`, `canal_whatsapp` y `recibe_por_email` (`recibe_avisos` y `canal_email`). `canales`: `email` disponible, `whatsapp` visible pero no disponible. |
 | `PUT /local/avisos` `{cambios: [...]}` | `manage_staff` | Aplica los cambios y devuelve lo mismo que el `GET`. Cada cambio es `{staff_id, por_defecto: true}` (la persona vuelve al default: se borra su fila) o `{staff_id, recibe_avisos, canal_email}` (se crea o actualiza su fila). De 1 a 100 cambios por pedido. |
 
 - Default por rol (sin fila): reciben, por email, el owner y quienes tienen el permiso `approve_bookings`. Una fila reemplaza
@@ -251,7 +253,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 - `canal_whatsapp` solo admite falso (todavía no hay envío por WhatsApp): activarlo es 422 `canal_no_disponible`.
 - Errores 4xx con código propio (nunca 500): 422 `cambio_invalido` (mezcla `por_defecto` con preferencias, o falta una de las
   dos), `staff_repetido`, `staff_inexistente` (persona inexistente o de otro negocio, sin distinguirlas), `canal_no_disponible`;
-  409 `staff_inactivo`; 409 `sin_destinatario_de_avisos` (el cambio dejaría al negocio sin ningún destinatario de email: la
+  409 `staff_inactivo`; 409 `invitacion_pendiente`; 409 `sin_destinatario_de_avisos` (el cambio dejaría al negocio sin ningún destinatario de email: la
   base lo rechaza, no se escribe ni se audita nada); 409 `conflicto_de_concurrencia` (reintentable: deadlock o fallo de
   serialización). Cuerpo mal formado o más de 100 cambios: 422 de validación.
 - Concurrencia: las filas de `tenant_users` de las personas tocadas se bloquean en orden de id (un cambio y la baja de la misma

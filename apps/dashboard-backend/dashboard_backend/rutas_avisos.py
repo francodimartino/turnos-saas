@@ -12,7 +12,8 @@ Un `PUT` que no cambia nada no escribe ni audita; uno que cambia algo deja una f
 personas que cambiaron.
 
 Errores: 422 `cambio_invalido`, `staff_repetido`, `staff_inexistente` (también para una persona de otro negocio),
-`canal_no_disponible`; 409 `staff_inactivo` y `sin_destinatario_de_avisos` (el cambio dejaría al negocio sin nadie que
+`canal_no_disponible`; 409 `staff_inactivo`,
+`invitacion_pendiente` y `sin_destinatario_de_avisos` (el cambio dejaría al negocio sin nadie que
 reciba los avisos por email: la base lo rechaza y no se escribe ni se audita nada); 409 `conflicto_de_concurrencia`
 (reintentable) si Postgres abortó la transacción por un choque con otro cambio.
 
@@ -31,6 +32,7 @@ from dashboard_backend.avisos_negocio import (
     CambioAvisos,
     ErrorCambioInvalido,
     ErrorCanalNoDisponible,
+    ErrorInvitacionPendiente,
     ErrorSinDestinatarioDeAvisos,
     ErrorStaffInactivo,
     ErrorStaffInexistente,
@@ -85,6 +87,10 @@ async def cambiar_avisos(datos: AvisosCuerpo, tx: GestionaPersonal) -> Any:
     except ErrorStaffInactivo:
         raise error_http(
             409, "staff_inactivo", "Alguna de las personas indicadas está desactivada: primero reactivala."
+        ) from None
+    except ErrorInvitacionPendiente:
+        raise error_http(
+            409, "invitacion_pendiente", "Alguna de las personas indicadas todavía no aceptó la invitación."
         ) from None
     except ErrorSinDestinatarioDeAvisos:
         raise error_http(409, "sin_destinatario_de_avisos", _MENSAJE_SIN_DESTINATARIO) from None

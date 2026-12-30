@@ -554,8 +554,9 @@ async def test_una_sincronizacion_de_calendar_sin_booking_id_va_a_failed_sin_toc
 
 async def _negocio_con_personal(db, d, cuantos):
     await db.execute(
-        "insert into public.tenant_users (id, tenant_id, pending_invite_email) "
-        "select gen_random_uuid(), $1, 'personal-' || g || '-' || $2 || '@negocio.test' from generate_series(1, $3) g",
+        "insert into public.tenant_users (id, tenant_id, pending_invite_email, aceptada_at) "
+        "select gen_random_uuid(), $1, 'personal-' || g || '-' || $2 || '@negocio.test', now() "
+        "from generate_series(1, $3) g",
         d["tenant"],
         d["tenant"].hex[:8],
         cuantos,

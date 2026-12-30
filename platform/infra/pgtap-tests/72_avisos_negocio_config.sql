@@ -3,6 +3,8 @@
 -- tenant), regla por defecto (owner y quienes aprueban turnos), que el negocio nunca quede sin destinatario de
 -- email, WhatsApp deshabilitado y registro de avisos por email.
 begin;
+-- Las personas que inserta este archivo ya aceptaron su invitación (se revierte con la transacción).
+alter table public.tenant_users alter column aceptada_at set default now();
 select plan(82);
 
 do $$

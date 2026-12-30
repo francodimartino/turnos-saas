@@ -11,6 +11,7 @@ import uuid
 from typing import Any
 
 from turnos_email import ErrorEmail
+from turnos_negocio.avisos import nombre_negocio_para_asunto
 
 __all__ = [
     "ErrorEmail",
@@ -80,12 +81,12 @@ def _texto_invitacion(negocio: str, enlace: str) -> str:
 
 
 async def enviar_invitacion_al_equipo(
-    correo: Any, destino: str, negocio: str, enlace: str, tenant_user_id: uuid.UUID
+    correo: Any, destino: str, negocio: str | None, enlace: str, tenant_user_id: uuid.UUID
 ) -> None:
     """Invita a quien ya tiene cuenta a aceptar su pertenencia a `negocio`. `ErrorEmail` si el proveedor no lo acepta.
 
     La clave de idempotencia es nueva en cada llamada: reinvitar tiene que volver a mandar el email."""
-    nombre = " ".join(negocio.split())  # sin saltos de línea: va al asunto
+    nombre = nombre_negocio_para_asunto(negocio) or "un negocio"  # va al asunto, que es un encabezado
     await correo.enviar(
         destino,
         ASUNTO_INVITACION.format(negocio=nombre),

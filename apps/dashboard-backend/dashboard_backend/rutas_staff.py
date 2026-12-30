@@ -84,6 +84,7 @@ from dashboard_backend.respuestas_staff import (
     PermisosStaffOut,
 )
 from dashboard_backend.staff import (
+    ErrorInvitacionPendiente,
     ErrorPermisoDesconocido,
     ErrorSinDestinatarioDeAvisos,
     ErrorStaffInactivo,
@@ -275,6 +276,10 @@ async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, tx: SoloOwner) 
         raise no_encontrado("La persona del equipo") from None
     except ErrorStaffInactivo:
         raise error_http(409, "staff_inactivo", "Primero reactivá a esa persona para hacerla owner.") from None
+    except ErrorInvitacionPendiente:
+        raise error_http(
+            409, "invitacion_pendiente", "Esa persona todavía no aceptó la invitación: no se la puede hacer owner."
+        ) from None
     except ErrorUltimoOwner:
         raise error_http(409, "ultimo_owner", _MENSAJE_ULTIMO_OWNER) from None
     except ErrorSinDestinatarioDeAvisos:
