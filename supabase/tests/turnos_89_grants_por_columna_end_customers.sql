@@ -84,16 +84,16 @@ $$;
 
 select is(pg_temp.lista('bot_service', 'SELECT'),
   'channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,phone,politica_aceptada_at,politica_version,telefono_confiable,tenant_id',
-  'bot_service lee todas las columnas de end_customers');
+  'bot_service lee todas las columnas de end_customers menos notas');
 select is(pg_temp.lista('bot_service', 'INSERT'), 'phone,tenant_id', 'bot_service inserta solo tenant_id y phone');
 select is(pg_temp.lista('bot_service', 'UPDATE'), 'name,phone', 'bot_service actualiza solo name y phone');
 select is(pg_temp.lista('dashboard_service', 'SELECT'),
-  'channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,phone,politica_aceptada_at,politica_version,telefono_confiable,tenant_id',
+  'channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,notas,phone,politica_aceptada_at,politica_version,telefono_confiable,tenant_id',
   'dashboard_service lee todas las columnas de end_customers');
-select is(pg_temp.lista('dashboard_service', 'INSERT'), 'email,extra_data,name,phone,tenant_id',
-  'dashboard_service inserta solo tenant_id, phone, name, extra_data y email');
-select is(pg_temp.lista('dashboard_service', 'UPDATE'), 'email,extra_data,name,phone',
-  'dashboard_service actualiza solo phone, name, extra_data y email');
+select is(pg_temp.lista('dashboard_service', 'INSERT'), 'email,extra_data,name,notas,phone,tenant_id',
+  'dashboard_service inserta solo tenant_id, phone, name, extra_data, email y notas');
+select is(pg_temp.lista('dashboard_service', 'UPDATE'), 'email,extra_data,name,notas,phone',
+  'dashboard_service actualiza solo phone, name, extra_data, email y notas');
 select is(pg_temp.lista('platform_admin_readonly', 'INSERT') || pg_temp.lista('platform_admin_readonly', 'UPDATE'), '',
   'platform_admin_readonly no escribe ninguna columna');
 select is(pg_temp.lista('web_reservas', 'INSERT'), 'email,name,phone,politica_aceptada_at,politica_version,tenant_id',

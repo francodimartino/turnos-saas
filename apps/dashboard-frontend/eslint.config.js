@@ -135,6 +135,11 @@ export default tseslint.config(
     },
   },
   {
+    // Preferencias de presentación en el navegador, nunca la sesión ni datos del negocio.
+    files: ["src/paginas/turnos/preferenciasLocales.ts"],
+    rules: { "no-restricted-globals": ["error", ...GLOBALES_DE_NAVEGACION], "no-restricted-properties": "off" },
+  },
+  {
     // Único módulo que navega hacia afuera: exige https antes de llamar a location.assign.
     files: ["src/compartido/navegacion.ts"],
     rules: { "no-restricted-syntax": ["error", ...SINTAXIS_DE_HTML, ...SINTAXIS_DE_ENLACES] },

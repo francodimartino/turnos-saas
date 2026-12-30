@@ -7,7 +7,8 @@ create temp table esperado (rol text, tabla text, privs text);
 -- privilegios de tabla esperados, en el orden SELECT,INSERT,UPDATE,DELETE; lo que no figura = ninguno.
 -- bot_service no tiene nada sobre payments ni dashboard_service sobre audit_log; platform_admin solo lee
 -- platform_admins.
--- end_customers: bot_service y dashboard_service leen la tabla y escriben solo por columna (lista exacta en turnos_89 y turnos_83).
+-- end_customers: dashboard_service lee la tabla y bot_service lee por columna (todas menos notas); los dos escriben solo por
+-- columna (lista exacta en turnos_89 y turnos_83).
 -- Los grants por columna (tenants.settings, tenant_integrations, tenant_users para dashboard_service y
 -- platform_admin_readonly: todas menos pending_invite_email; se verifican más abajo y en 47 y 48.
 -- oauth_state_nonces: ningun rol tiene privilegios de tabla (dashboard_service solo ejecuta consume_oauth_state_nonce, 51).
@@ -20,7 +21,6 @@ create temp table esperado (rol text, tabla text, privs text);
 -- avisos_negocio_config: dashboard_service solo tiene DELETE de tabla (volver al default) y lee, inserta y actualiza por columna; platform_admin_readonly solo lee por columna, 72.
 -- notifications_log: bot_service y dashboard_service solo leen; escriben por record_notification_attempt (48).
 insert into esperado values
-  ('bot_service', 'end_customers', 'SELECT'),
   ('bot_service', 'canales_cliente', 'SELECT,INSERT'),
   ('bot_service', 'notifications_log', 'SELECT'),
   ('bot_service', 'inbound_messages', 'INSERT'),

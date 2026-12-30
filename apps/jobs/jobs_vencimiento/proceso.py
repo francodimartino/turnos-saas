@@ -3,7 +3,8 @@ datos efímeros de la web (ARCHITECTURE.md §5.4.1, §3.2, §6.1, §6.4).
 
 `scheduler_job` no tiene grants sobre ninguna tabla: todo pasa por funciones SECURITY DEFINER
 (`tenants_con_vencimientos`, `expire_pending_bookings`, `revert_expired_booking_changes`, `prune_bot_sessions`,
-`prune_notification_outbox`, `podar_datos_web_vencidos`, `podar_lista_espera_vencida`, `podar_enlaces_turno_vencidos`).
+`prune_notification_outbox`, `podar_datos_web_vencidos`, `podar_lista_espera_vencida`, `podar_enlaces_turno_vencidos`,
+`podar_envios_manuales_vencidos`).
 Este módulo no ejecuta SQL propio sobre tablas.
 
 El job vence y encola; no envía nada. Un negocio por vez: primero lista los negocios con algo para vencer
@@ -19,11 +20,12 @@ web de todos los negocios, tengan tráfico o no
 (`podar_datos_web_vencidos`: códigos, registro de reservas por IP y fallos de código a la hora; claves de
 reserva a las 24 horas; solicitudes de cambio de email del panel vencidas hace más de 24 horas; sesiones de la web 24
 horas después de dejar de valer, sin informar cuántas), la lista de espera con sus avisos de hueco
-(`podar_lista_espera_vencida`: 30 días después de la fecha pedida u ofrecida) y los enlaces de turno con sus
-confirmaciones (`podar_enlaces_turno_vencidos`: 30 días después de la fecha del turno), cada una en su propia
-transacción. Quien reclama las filas y las envía por todos los canales verificados es el servicio enviador: el job no
-reclama el outbox, no habla con Telegram ni con email y no lee credenciales ni datos de clientes (las funciones solo le
-devuelven ids de turno y de fila).
+(`podar_lista_espera_vencida`: 30 días después de la fecha pedida u ofrecida), los enlaces de turno con sus
+confirmaciones (`podar_enlaces_turno_vencidos`: 30 días después de la fecha del turno) y el registro de envíos manuales
+(`podar_envios_manuales_vencidos`: 12 meses después de confirmado el envío), cada una en su propia transacción.
+Quien reclama las filas y las envía por todos los canales verificados es el servicio enviador: el job no reclama el
+outbox, no habla con Telegram ni con email y no lee credenciales ni datos de clientes (las funciones solo le devuelven
+ids de turno y de fila).
 
 Cada paso de cada negocio se aísla: si uno falla se reporta y se loguea con su `tenant_id` (solo el tipo del error, sin
 datos personales) y los demás negocios y pasos siguen, y el job termina con código 1 para que Render envíe el email de
@@ -67,6 +69,8 @@ SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves, cambios_email from 
 SQL_PODA_ESPERA = "select pedidos, avisos from public.podar_lista_espera_vencida()"
 # Poda de los enlaces de turno y de las confirmaciones de asistencia, 30 días después de la fecha del turno.
 SQL_PODA_ENLACES = "select enlaces, confirmaciones from public.podar_enlaces_turno_vencidos()"
+# Poda del registro de envíos manuales, 12 meses después de confirmado el envío.
+SQL_PODA_ENVIOS = "select public.podar_envios_manuales_vencidos()"
 
 Reportar = Callable[..., None]
 
@@ -90,6 +94,7 @@ class Resultado:
     espera_avisos_borrados: int = 0  # avisos de hueco de más de 30 días
     enlaces_turno_borrados: int = 0  # enlaces de turnos de más de 30 días
     confirmaciones_borradas: int = 0  # confirmaciones de asistencia de turnos de más de 30 días
+    envios_manuales_borrados: int = 0  # registros de envíos manuales de más de 12 meses
     fallos: int = 0
     omitida: bool = False  # otra instancia ya corría: esta salió sin hacer nada
 
@@ -219,6 +224,11 @@ async def ejecutar(
             r.confirmaciones_borradas = int(borrados["confirmaciones"] or 0)
     except Exception as error:  # noqa: BLE001
         _fallo(r, reportar, "no se pudo podar los enlaces de turno", error)
+    try:
+        async with pool.acquire() as conn:
+            r.envios_manuales_borrados = int(await conn.fetchval(SQL_PODA_ENVIOS) or 0)
+    except Exception as error:  # noqa: BLE001
+        _fallo(r, reportar, "no se pudo podar los envíos manuales", error)
     log.info(
         "vencimiento_terminado",
         extra={
@@ -240,6 +250,7 @@ async def ejecutar(
             "espera_avisos_borrados": r.espera_avisos_borrados,
             "enlaces_turno_borrados": r.enlaces_turno_borrados,
             "confirmaciones_borradas": r.confirmaciones_borradas,
+            "envios_manuales_borrados": r.envios_manuales_borrados,
         },
     )
     return r
