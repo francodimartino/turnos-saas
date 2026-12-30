@@ -8,6 +8,7 @@ import {
   type ClienteListado,
   type ResultadoUnion,
 } from "../../api/clientes";
+import { Boton } from "../../compartido/ui/Boton";
 
 interface Props {
   /** La ficha que queda. */
@@ -95,15 +96,15 @@ export function UnirCliente({ cliente, alUnir }: Props) {
 
   if (!abierto) {
     return (
-      <button type="button" onClick={() => setAbierto(true)}>
+      <Boton variante="secundario" onClick={() => setAbierto(true)}>
         Unir con otra ficha
-      </button>
+      </Boton>
     );
   }
 
   if (elegido) {
     return (
-      <div className="panel" role="group" aria-label="Confirmar unión de fichas">
+      <div className="clientes-paso" role="group" aria-label="Confirmar unión de fichas">
         <h3>Unir fichas</h3>
         <p>
           <strong>Esta acción es irreversible.</strong>
@@ -123,30 +124,30 @@ export function UnirCliente({ cliente, alUnir }: Props) {
           </li>
         </ul>
         {error && <p role="alert">{error}</p>}
-        <div className="acciones">
-          <button type="button" disabled={trabajando} onClick={() => void confirmar(elegido)}>
+        <div className="clientes-botones">
+          <Boton variante="peligro" disabled={trabajando} onClick={() => void confirmar(elegido)}>
             Confirmar unión
-          </button>
-          <button type="button" disabled={trabajando} onClick={cerrar}>
+          </Boton>
+          <Boton variante="secundario" disabled={trabajando} onClick={cerrar}>
             Cancelar
-          </button>
+          </Boton>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="panel" role="group" aria-label="Unir con otra ficha">
+    <div className="clientes-paso" role="group" aria-label="Unir con otra ficha">
       <h3>Unir con otra ficha</h3>
       <p>Buscá la otra ficha de la misma persona. La ficha de {nombre(cliente)} es la que queda.</p>
-      <form className="filtros" role="search" onSubmit={(e) => void buscar(e)}>
+      <form className="clientes-buscador" role="search" onSubmit={(e) => void buscar(e)}>
         <label>
           Buscar la otra ficha por nombre o teléfono
-          <input value={escrito} maxLength={100} onChange={(e) => setEscrito(e.target.value)} />
+          <input className="ui-control" value={escrito} maxLength={100} onChange={(e) => setEscrito(e.target.value)} />
         </label>
-        <button type="submit" disabled={trabajando}>
+        <Boton variante="secundario" type="submit" disabled={trabajando}>
           Buscar ficha
-        </button>
+        </Boton>
       </form>
       {error && <p role="alert">{error}</p>}
       {truncado && (
@@ -158,20 +159,22 @@ export function UnirCliente({ cliente, alUnir }: Props) {
         (resultados.length === 0 ? (
           <p>No se encontraron otras fichas con esa búsqueda.</p>
         ) : (
-          <ul>
+          <ul className="clientes-resultados">
             {resultados.map((c) => (
               <li key={c.id}>
-                {nombre(c)} ({datosDeContacto(c)}){" "}
-                <button type="button" onClick={() => setElegido(c)}>
+                <span>
+                  {nombre(c)} ({datosDeContacto(c)})
+                </span>
+                <Boton variante="secundario" onClick={() => setElegido(c)}>
                   Elegir a {nombre(c)}
-                </button>
+                </Boton>
               </li>
             ))}
           </ul>
         ))}
-      <button type="button" onClick={cerrar}>
+      <Boton variante="secundario" onClick={cerrar}>
         Cancelar
-      </button>
+      </Boton>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { crearCliente, modificarCliente, type Cliente } from "../../api/clientes
 import { Campo } from "../../compartido/Campo";
 import type { CampoExtra } from "../../compartido/camposExtra";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
+import { Boton } from "../../compartido/ui/Boton";
 
 interface Props {
   /** `null`: alta manual. */
@@ -122,7 +123,7 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
 
   return (
     <form
-      className="formulario"
+      className="clientes-formulario"
       aria-label={inicial ? "Editar cliente" : "Nuevo cliente"}
       onSubmit={(e) => void enviar(e)}
       noValidate
@@ -161,13 +162,13 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
         </Campo>
       ))}
       {errores.general && <p role="alert">{errores.general}</p>}
-      <div className="acciones">
-        <button type="submit" disabled={enviando}>
+      <div className="clientes-botones">
+        <Boton type="submit" disabled={enviando}>
           Guardar
-        </button>
-        <button type="button" onClick={alCancelar}>
+        </Boton>
+        <Boton variante="secundario" onClick={alCancelar}>
           Cancelar
-        </button>
+        </Boton>
       </div>
     </form>
   );

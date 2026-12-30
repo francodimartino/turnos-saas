@@ -3,6 +3,8 @@ import { anonimizarCliente, type Cliente, type ResultadoAnonimizar } from "../..
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { useSesion } from "../../auth/SesionContext";
 import { erroresDeApi } from "../../compartido/errores";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
 
 /** Palabra que hay que escribir para confirmar: anonimizar no se puede deshacer. */
 export const PALABRA_CONFIRMACION = "ANONIMIZAR";
@@ -28,7 +30,7 @@ export function AvisoAnonimizado({ resultado }: { resultado: ResultadoAnonimizar
   const aviso = avisoCalendario(resultado);
   return (
     <div>
-      <p role="status">El cliente fue anonimizado. Ya no se puede identificar a la persona.</p>
+      <p className="clientes-exito" role="status">El cliente fue anonimizado. Ya no se puede identificar a la persona.</p>
       {aviso && <p role="alert">{aviso}</p>}
     </div>
   );
@@ -72,15 +74,17 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
 
   if (!abierto) {
     return (
-      <button type="button" onClick={() => setAbierto(true)}>
-        Anonimizar a {cliente.name ?? "este cliente"}
-      </button>
+      <div className="clientes-destructiva">
+        <Boton variante="secundario" onClick={() => setAbierto(true)}>
+          Anonimizar a {cliente.name ?? "este cliente"}
+        </Boton>
+      </div>
     );
   }
 
   const coincide = texto.trim() === PALABRA_CONFIRMACION && (!pideContrasena || contrasena !== "");
   return (
-    <div className="panel" role="group" aria-label="Confirmar anonimización">
+    <div className="clientes-paso clientes-paso-peligro" role="group" aria-label="Confirmar anonimización">
       <h3>Anonimizar cliente (derecho al olvido)</h3>
       <p>
         <strong>Esta acción es irreversible.</strong> Se borran el nombre, el teléfono y los datos adicionales del
@@ -95,41 +99,36 @@ export function AnonimizarCliente({ cliente, alAnonimizar }: Props) {
         <li>Los eventos de sus turnos se quitan de Google Calendar.</li>
       </ul>
       <form
+        className="clientes-formulario"
         onSubmit={(e) => {
           e.preventDefault();
           if (coincide) void confirmar();
         }}
       >
-        <div className="campo">
-          <label htmlFor="confirmacion-anonimizar">Para confirmar, escribí {PALABRA_CONFIRMACION}</label>
-          <input
-            id="confirmacion-anonimizar"
-            value={texto}
-            autoComplete="off"
-            onChange={(e) => setTexto(e.target.value)}
-          />
-        </div>
+        <Campo
+          etiqueta={`Para confirmar, escribí ${PALABRA_CONFIRMACION}`}
+          value={texto}
+          autoComplete="off"
+          onChange={(e) => setTexto(e.target.value)}
+        />
         {pideContrasena && (
-          <div className="campo">
-            <label htmlFor="contrasena-anonimizar">Tu contraseña actual (para confirmar que sos vos)</label>
-            <input
-              id="contrasena-anonimizar"
-              type="password"
-              autoComplete="current-password"
-              maxLength={1024}
-              value={contrasena}
-              onChange={(e) => setContrasena(e.target.value)}
-            />
-          </div>
+          <Campo
+            etiqueta="Tu contraseña actual (para confirmar que sos vos)"
+            type="password"
+            autoComplete="current-password"
+            maxLength={1024}
+            value={contrasena}
+            onChange={(e) => setContrasena(e.target.value)}
+          />
         )}
         {error && <p role="alert">{error}</p>}
-        <div className="acciones">
-          <button type="submit" disabled={!coincide || trabajando}>
+        <div className="clientes-botones">
+          <Boton variante="peligro" type="submit" disabled={!coincide || trabajando}>
             Confirmar anonimización
-          </button>
-          <button type="button" onClick={cancelar}>
+          </Boton>
+          <Boton variante="secundario" onClick={cancelar}>
             Cancelar
-          </button>
+          </Boton>
         </div>
       </form>
     </div>

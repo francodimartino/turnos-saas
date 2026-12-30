@@ -1,0 +1,367 @@
+/*
+ * Clientes (dirección Libreta): la lista como hoja de papel y la ficha al costado; en el celular, cada cliente es una
+ * tarjeta y la ficha queda arriba de la lista. Colores y medidas salen de `compartido/ui/tokens.css`.
+ */
+
+.clientes {
+  max-width: 72rem;
+}
+
+.clientes h1,
+.clientes h2,
+.clientes h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.clientes-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  margin-bottom: var(--ui-e4);
+}
+
+.clientes-cabecera h1 {
+  font-size: 1.875rem;
+}
+
+.clientes-nota {
+  margin: 0 0 var(--ui-e4);
+  color: var(--ui-tinta-2);
+}
+
+.clientes-buscador {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ui-e2);
+  margin-bottom: var(--ui-e5);
+}
+
+.clientes-buscador label {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  gap: var(--ui-e1);
+  max-width: 26rem;
+  font-weight: 700;
+}
+
+.clientes-buscador .ui-control {
+  border-radius: var(--ui-radio-pastilla);
+  padding-inline: var(--ui-e4);
+  font-weight: 400;
+}
+
+.clientes-cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--ui-e6);
+}
+
+.clientes-lista,
+.clientes-lateral {
+  min-width: 0;
+}
+
+.clientes-lateral {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e4);
+}
+
+/* Lista */
+
+.clientes .clientes-tabla {
+  margin-bottom: var(--ui-e4);
+}
+
+.clientes .clientes-tabla th {
+  color: var(--ui-tinta-2);
+  font-size: 0.8125rem;
+}
+
+.clientes .clientes-tabla th,
+.clientes .clientes-tabla td {
+  padding: var(--ui-e2) var(--ui-e3);
+  overflow-wrap: anywhere;
+}
+
+/* El teléfono no se parte. */
+.clientes .clientes-tabla td:nth-child(2) {
+  white-space: nowrap;
+}
+
+.clientes .clientes-tabla th:last-child,
+.clientes .clientes-tabla td:last-child {
+  text-align: right;
+}
+
+.clientes-tabla tr[aria-current="true"] {
+  background: var(--ui-tinte);
+}
+
+@media (hover: hover) {
+  .clientes-tabla tbody tr:hover {
+    background: var(--ui-tinte);
+  }
+}
+
+.clientes-identidad {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e3);
+  min-width: 0;
+}
+
+.clientes-tabla .clientes-identidad {
+  font-weight: 700;
+}
+
+.clientes-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--ui-tinte-fuerte);
+  color: var(--ui-tinta);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.clientes-paginas,
+.clientes-botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+}
+
+/* Ficha y alta */
+
+.clientes-ficha,
+.clientes-alta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e4);
+  padding: var(--ui-e5);
+  border: 1.5px solid var(--ui-linea);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+  box-shadow: var(--ui-sombra);
+}
+
+.clientes-ficha p,
+.clientes-ficha ul {
+  margin-block: 0;
+}
+
+.clientes-ficha h2,
+.clientes-alta h2 {
+  font-size: 1.25rem;
+}
+
+.clientes-ficha h3 {
+  font-size: 1.0625rem;
+}
+
+.clientes-datos {
+  display: grid;
+  margin: 0;
+}
+
+.clientes-datos > div {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--ui-e3);
+  padding: var(--ui-e2) 0;
+  border-bottom: 1px solid var(--ui-linea);
+}
+
+.clientes-datos dt {
+  color: var(--ui-tinta-2);
+}
+
+.clientes-datos dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.clientes-ficha ul.clientes-canales {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e1);
+  padding: 0;
+  list-style: none;
+}
+
+.clientes-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+}
+
+/* Lo irreversible va al final, separado y en rojo. */
+.clientes-destructiva {
+  flex-basis: 100%;
+  margin-top: var(--ui-e2);
+  padding-top: var(--ui-e3);
+  border-top: 1px solid var(--ui-linea);
+}
+
+.clientes-destructiva .ui-boton {
+  color: var(--ui-error);
+}
+
+.clientes-cerrar {
+  justify-self: start;
+}
+
+/* Pasos que se abren dentro de la ficha (unir, anonimizar) */
+
+.clientes-paso {
+  display: grid;
+  flex-basis: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--ui-e3);
+  padding: var(--ui-e4);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-relleno);
+  overflow-wrap: anywhere;
+}
+
+.clientes-paso-peligro {
+  border: 1.5px solid var(--ui-error);
+  background: var(--ui-superficie);
+}
+
+.clientes-paso ul {
+  padding-left: var(--ui-e5);
+}
+
+.clientes-paso > form {
+  justify-self: stretch;
+  margin-bottom: 0;
+}
+
+.clientes-paso ul.clientes-resultados {
+  display: grid;
+  justify-self: stretch;
+  gap: var(--ui-e2);
+  padding: 0;
+  list-style: none;
+}
+
+.clientes-resultados li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e2);
+  padding: var(--ui-e3);
+  border-radius: var(--ui-radio);
+  background: var(--ui-superficie);
+}
+
+/* Formularios: la etiqueta arriba y el control a todo el ancho */
+
+.clientes-formulario {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e3);
+}
+
+.clientes-formulario .campo {
+  margin: 0;
+}
+
+.clientes-formulario .campo label {
+  font-weight: 700;
+}
+
+.clientes-formulario .campo input {
+  width: 100%;
+}
+
+.clientes-formulario p {
+  margin-block: 0;
+}
+
+.clientes-ficha p.clientes-exito {
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--ui-exito-fondo);
+  color: var(--ui-exito);
+}
+
+/* Escritorio ancho: la ficha acompaña a la lista, a la vista aunque la lista sea larga. */
+@media (min-width: 1100px) {
+  .clientes-cuerpo-con-lateral {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+  }
+
+  .clientes-cuerpo-con-lateral .clientes-lista {
+    grid-area: 1 / 1;
+  }
+
+  .clientes-lateral {
+    position: sticky;
+    top: var(--ui-e4);
+    grid-area: 1 / 2;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .clientes-cabecera .ui-boton {
+    flex: 1 1 100%;
+  }
+
+  .clientes .clientes-tabla,
+  .clientes-tabla tbody {
+    display: block;
+  }
+
+  /* Los encabezados no se ven, pero siguen para los lectores de pantalla. */
+  .clientes-tabla thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .clientes-tabla tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-e2);
+    margin-bottom: var(--ui-e3);
+    padding: var(--ui-e4);
+    border: 1.5px solid var(--ui-linea);
+    border-radius: var(--ui-radio-grande);
+    background: var(--ui-superficie);
+    box-shadow: var(--ui-sombra);
+  }
+
+  .clientes-tabla tbody tr[aria-current="true"] {
+    border-color: var(--ui-acento);
+    background: var(--ui-tinte);
+  }
+
+  .clientes .clientes-tabla td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .clientes-tabla td .ui-boton {
+    width: 100%;
+  }
+}

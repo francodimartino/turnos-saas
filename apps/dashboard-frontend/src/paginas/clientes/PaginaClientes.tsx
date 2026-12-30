@@ -8,13 +8,18 @@ import {
   type ResultadoAnonimizar,
 } from "../../api/clientes";
 import { cargarCamposExtra, type CampoExtra } from "../../compartido/camposExtra";
-import { Estado } from "../../compartido/Estado";
 import { formatearFechaHora } from "../../compartido/formato";
+import { Boton } from "../../compartido/ui/Boton";
+import { clases } from "../../compartido/ui/clases";
+import { EstadoVacio } from "../../compartido/ui/Estados";
+import { Pastilla } from "../../compartido/ui/Pastilla";
 import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
 import { AnonimizarCliente, AvisoAnonimizado } from "./AnonimizarCliente";
 import { FormularioCliente } from "./FormularioCliente";
+import { Avatar, EstadoDeCarga, useFocoAlAbrir } from "./Piezas";
 import { UnirCliente } from "./UnirCliente";
+import "./clientes.css";
 
 function etiquetaCanal(canal: string): string {
   if (canal === "telegram") return "Telegram";
@@ -51,13 +56,17 @@ function DetalleCliente({
   const [editando, setEditando] = useState(false);
   const [anonimizado, setAnonimizado] = useState<ResultadoAnonimizar | null>(null);
   const [unido, setUnido] = useState(false);
+  const foco = useFocoAlAbrir();
 
   return (
-    <div className="panel" role="region" aria-label="Detalle del cliente">
-      <Estado carga={carga} reintentar={recargar}>
+    <div className="clientes-ficha" role="region" aria-label="Detalle del cliente" ref={foco} tabIndex={-1}>
+      <EstadoDeCarga carga={carga} reintentar={recargar}>
         {(c) => (
           <>
-            <h2>{nombreVisible(c)}</h2>
+            <div className="clientes-identidad">
+              <Avatar nombre={c.sin_cliente_identificable ? null : c.name} />
+              <h2>{nombreVisible(c)}</h2>
+            </div>
             {c.sin_cliente_identificable ? (
               <p>
                 Este cliente fue anonimizado
@@ -65,25 +74,33 @@ function DetalleCliente({
               </p>
             ) : (
               <>
-                <dl>
-                  <dt>Teléfono</dt>
-                  <dd>{c.phone ?? "-"}</dd>
-                  <dt>Email</dt>
-                  <dd>{c.email ?? "-"}</dd>
-                  <dt>Canales</dt>
-                  <dd>
-                    {c.canales.length === 0 ? (
-                      "-"
-                    ) : (
-                      <ul aria-label="Canales del cliente">
-                        {c.canales.map((k, i) => (
-                          <li key={`${k.canal}-${i}`}>
-                            {etiquetaCanal(k.canal)} ({k.verificado ? "verificado" : "sin verificar"})
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </dd>
+                <dl className="clientes-datos">
+                  <div>
+                    <dt>Teléfono</dt>
+                    <dd>{c.phone ?? "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Email</dt>
+                    <dd>{c.email ?? "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Canales</dt>
+                    <dd>
+                      {c.canales.length === 0 ? (
+                        "-"
+                      ) : (
+                        <ul className="clientes-canales" aria-label="Canales del cliente">
+                          {c.canales.map((k, i) => (
+                            <li key={`${k.canal}-${i}`}>
+                              <Pastilla tono={k.verificado ? "exito" : "neutro"}>
+                                {etiquetaCanal(k.canal)} ({k.verificado ? "verificado" : "sin verificar"})
+                              </Pastilla>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </dd>
+                  </div>
                   {camposExtra.map((x) => (
                     <div key={x.key}>
                       <dt>{x.label}</dt>
@@ -104,12 +121,8 @@ function DetalleCliente({
                     alVerExistente={() => setEditando(false)}
                   />
                 ) : (
-                  <div className="acciones">
-                    {puedeEditar && (
-                      <button type="button" onClick={() => setEditando(true)}>
-                        Editar cliente
-                      </button>
-                    )}
+                  <div className="clientes-acciones">
+                    {puedeEditar && <Boton onClick={() => setEditando(true)}>Editar cliente</Boton>}
                     {puedeUnir && (
                       <UnirCliente
                         cliente={c}
@@ -136,12 +149,38 @@ function DetalleCliente({
             )}
           </>
         )}
-      </Estado>
-      {unido && <p role="status">Las fichas se unieron. La otra ficha quedó anonimizada.</p>}
+      </EstadoDeCarga>
+      {unido && (
+        <p className="clientes-exito" role="status">
+          Las fichas se unieron. La otra ficha quedó anonimizada.
+        </p>
+      )}
       {anonimizado && <AvisoAnonimizado resultado={anonimizado} />}
-      <button type="button" onClick={alCerrar}>
+      <Boton variante="secundario" className="clientes-cerrar" onClick={alCerrar}>
         Cerrar detalle
-      </button>
+      </Boton>
+    </div>
+  );
+}
+
+interface PropsAlta {
+  camposExtra: readonly CampoExtra[];
+  alGuardar: () => void;
+  alCerrar: () => void;
+}
+
+function AltaDeCliente({ camposExtra, alGuardar, alCerrar }: PropsAlta) {
+  const foco = useFocoAlAbrir();
+  return (
+    <div className="clientes-alta" ref={foco} tabIndex={-1}>
+      <h2>Nuevo cliente</h2>
+      <FormularioCliente
+        inicial={null}
+        camposExtra={camposExtra}
+        alGuardar={alGuardar}
+        alCancelar={alCerrar}
+        alVerExistente={alCerrar}
+      />
     </div>
   );
 }
@@ -179,94 +218,118 @@ export function PaginaClientes() {
     setConsulta(id === null ? {} : { cliente: id }, { replace: true });
   }
 
+  const hayFormulario = puedeEditar && creando;
+  const hayLateral = hayFormulario || Boolean(seleccionado);
+
   return (
-    <section>
-      <h1>Clientes</h1>
-      {!puedeEditar && <p>Solo podés ver los clientes: modificarlos requiere un permiso que tu usuario no tiene.</p>}
-      <form className="filtros" role="search" onSubmit={buscar}>
+    <section className="clientes">
+      <header className="clientes-cabecera">
+        <h1>Clientes</h1>
+        {puedeEditar && !creando && <Boton onClick={() => setCreando(true)}>Nuevo cliente</Boton>}
+      </header>
+      {!puedeEditar && (
+        <p className="clientes-nota">
+          Solo podés ver los clientes: modificarlos requiere un permiso que tu usuario no tiene.
+        </p>
+      )}
+      <form className="clientes-buscador" role="search" onSubmit={buscar}>
         <label>
           Buscar por nombre o teléfono
-          <input value={escrito} maxLength={100} onChange={(e) => setEscrito(e.target.value)} />
+          <input className="ui-control" value={escrito} maxLength={100} onChange={(e) => setEscrito(e.target.value)} />
         </label>
-        <button type="submit">Buscar</button>
+        <Boton variante="secundario" type="submit">
+          Buscar
+        </Boton>
       </form>
-      <Estado carga={carga} reintentar={recargar}>
-        {({ clientes }) => (
-          <>
-            {clientes.length === 0 ? (
-              <p>{busqueda === "" ? "Todavía no hay clientes." : "No se encontraron clientes con esa búsqueda."}</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Nombre</th>
-                    <th>Teléfono</th>
-                    <th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {clientes.map((c) => (
-                    <tr key={c.id}>
-                      <td>{nombreVisible(c)}</td>
-                      <td>{c.phone ?? "-"}</td>
-                      <td>
-                        <button type="button" onClick={() => seleccionar(c.id)}>
-                          Ver {nombreVisible(c)}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      <div className={clases("clientes-cuerpo", hayLateral && "clientes-cuerpo-con-lateral")}>
+        {/* Antes que la lista: en pantallas angostas lo recién abierto queda arriba, en el mismo orden del foco. */}
+        {hayLateral && (
+          <div className="clientes-lateral">
+            {hayFormulario && (
+              <AltaDeCliente
+                camposExtra={camposExtra}
+                alGuardar={() => {
+                  setCreando(false);
+                  setVersion((v) => v + 1);
+                }}
+                alCerrar={() => setCreando(false)}
+              />
             )}
-            <div className="acciones">
-              <button
-                type="button"
-                disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - LIMITE_CLIENTES))}
-              >
-                Anteriores
-              </button>
-              <button
-                type="button"
-                disabled={clientes.length < LIMITE_CLIENTES}
-                onClick={() => setOffset(offset + LIMITE_CLIENTES)}
-              >
-                Siguientes
-              </button>
-            </div>
-          </>
+            {seleccionado && (
+              <DetalleCliente
+                key={seleccionado}
+                id={seleccionado}
+                camposExtra={camposExtra}
+                puedeEditar={puedeEditar}
+                puedeAnonimizar={puedeAnonimizar}
+                puedeUnir={puedeUnir}
+                alCambiar={() => setVersion((v) => v + 1)}
+                alCerrar={() => seleccionar(null)}
+              />
+            )}
+          </div>
         )}
-      </Estado>
-      {puedeEditar && !creando && (
-        <button type="button" onClick={() => setCreando(true)}>
-          Nuevo cliente
-        </button>
-      )}
-      {puedeEditar && creando && (
-        <FormularioCliente
-          inicial={null}
-          camposExtra={camposExtra}
-          alGuardar={() => {
-            setCreando(false);
-            setVersion((v) => v + 1);
-          }}
-          alCancelar={() => setCreando(false)}
-          alVerExistente={() => setCreando(false)}
-        />
-      )}
-      {seleccionado && (
-        <DetalleCliente
-          key={seleccionado}
-          id={seleccionado}
-          camposExtra={camposExtra}
-          puedeEditar={puedeEditar}
-          puedeAnonimizar={puedeAnonimizar}
-          puedeUnir={puedeUnir}
-          alCambiar={() => setVersion((v) => v + 1)}
-          alCerrar={() => seleccionar(null)}
-        />
-      )}
+        <div className="clientes-lista">
+          <EstadoDeCarga carga={carga} reintentar={recargar}>
+            {({ clientes }) => (
+              <>
+                {clientes.length === 0 ? (
+                  <EstadoVacio
+                    titulo={
+                      busqueda === "" ? "Todavía no hay clientes." : "No se encontraron clientes con esa búsqueda."
+                    }
+                  />
+                ) : (
+                  // Los roles van a la vista: en el celular las filas se dibujan como tarjetas y la tabla no se pierde.
+                  <table className="clientes-tabla" role="table">
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader">Nombre</th>
+                        <th role="columnheader">Teléfono</th>
+                        <th role="columnheader">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody role="rowgroup">
+                      {clientes.map((c) => (
+                        <tr key={c.id} role="row" aria-current={c.id === seleccionado ? "true" : undefined}>
+                          <td role="cell">
+                            <span className="clientes-identidad">
+                              <Avatar nombre={c.sin_cliente_identificable ? null : c.name} />
+                              <span>{nombreVisible(c)}</span>
+                            </span>
+                          </td>
+                          <td role="cell">{c.phone ?? "-"}</td>
+                          <td role="cell">
+                            <Boton variante="secundario" onClick={() => seleccionar(c.id)}>
+                              Ver {nombreVisible(c)}
+                            </Boton>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <div className="clientes-paginas">
+                  <Boton
+                    variante="secundario"
+                    disabled={offset === 0}
+                    onClick={() => setOffset(Math.max(0, offset - LIMITE_CLIENTES))}
+                  >
+                    Anteriores
+                  </Boton>
+                  <Boton
+                    variante="secundario"
+                    disabled={clientes.length < LIMITE_CLIENTES}
+                    onClick={() => setOffset(offset + LIMITE_CLIENTES)}
+                  >
+                    Siguientes
+                  </Boton>
+                </div>
+              </>
+            )}
+          </EstadoDeCarga>
+        </div>
+      </div>
     </section>
   );
 }
