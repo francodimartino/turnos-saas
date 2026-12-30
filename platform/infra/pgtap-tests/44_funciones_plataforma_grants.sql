@@ -42,7 +42,8 @@ insert into definer_esperadas values
   ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions'),
   ('cuenta_tiene_otro_negocio'),
   ('listar_negocios_de_cuenta'), ('buscar_cuenta_por_email'), ('aceptar_pertenencia'),
-  ('cuenta_tiene_calendar_conectado'), ('descartar_solicitudes_cambio_email');
+  ('cuenta_tiene_calendar_conectado'), ('descartar_solicitudes_cambio_email'),
+  ('aceptar_pertenencias_al_confirmar_email');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -53,6 +54,7 @@ insert into definer_esperadas values
 -- borrar_claves_idempotencia_panel_de_tenant_purgado, borrar_claves_idempotencia_panel_de_ficha_anonimizada,
 -- podar_codigos_web_del_tenant, avisos_negocio_destinatarios_email, avisos_negocio_verificar_tenant,
 -- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox),
+-- aceptar_pertenencias_al_confirmar_email (disparador sobre auth.users),
 -- calendar_registrar_fallo (la usan registrar_fallo_calendar y claim_notification_outbox), calendar_turno_a_limpiar (la
 -- regla de qué evento puede tener un nombre que ya no debe estar: la usan las funciones de Calendar).
 create temp table esperado (fn text, rol text);

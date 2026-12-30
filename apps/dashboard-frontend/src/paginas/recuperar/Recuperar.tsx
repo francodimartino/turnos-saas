@@ -48,7 +48,7 @@ export function Recuperar() {
         </form>
       )}
       <p>
-        <Link to="/login">Volver a ingresar</Link>
+        <Link to="/login" className="ui-enlace-suelto">Volver a ingresar</Link>
       </p>
     </main>
   );

@@ -19,7 +19,7 @@ interface Props {
 function enlaceExistente(id: string, alVer: () => void) {
   return (
     <p role="status">
-      <Link to={`/clientes?cliente=${encodeURIComponent(id)}`} onClick={alVer}>
+      <Link to={`/clientes?cliente=${encodeURIComponent(id)}`} onClick={alVer} className="ui-enlace-suelto">
         Ver el cliente existente
       </Link>
     </p>
