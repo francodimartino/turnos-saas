@@ -226,6 +226,7 @@ BASE_CLIENTE = {
     "created_at": "str",
     "sin_cliente_identificable": "bool",
 }
+FILA_CLIENTE = {**BASE_CLIENTE, "ultima_visita": "null", "proximo_turno": "null", "para_recuperar": "bool"}
 
 
 class ConnClientesListado(ConnClientes):
@@ -249,10 +250,10 @@ async def test_forma_de_los_endpoints_de_clientes():
     r = await cliente.get("/clientes", headers=_h(False))
     assert r.status_code == 200, r.text
     assert forma(r.json()) == {"clientes": "list", "limite": "int", "offset": "int"}
-    assert forma(r.json()["clientes"][0]) == BASE_CLIENTE  # el listado no trae extra_data
+    assert forma(r.json()["clientes"][0]) == FILA_CLIENTE  # el listado no trae extra_data
 
     r = await cliente.get(f"/clientes/{ID}", headers=_h(False))
-    assert forma(r.json()) == {**BASE_CLIENTE, "extra_data": "dict"}
+    assert forma(r.json()) == {**FILA_CLIENTE, "extra_data": "dict", "visitas": "int", "intervalo_dias": "null"}
     assert r.json()["extra_data"] == {"a": 1}
 
     r = await cliente.post("/clientes", json={"phone": "+54 9 11 5550-0101", "name": "Ana"}, headers=_h())

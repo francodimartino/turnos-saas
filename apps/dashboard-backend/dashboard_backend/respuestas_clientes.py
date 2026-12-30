@@ -4,6 +4,7 @@ Siguen la convención de `respuestas_turnos`: `<Entidad>Out` y `Lista<Entidades>
 `tenant_id` no se declara: nunca sale.
 """
 
+from datetime import date
 from typing import Any
 
 from pydantic import BaseModel
@@ -18,8 +19,8 @@ class CanalClienteOut(BaseModel):
     verificado: bool
 
 
-class ClienteListadoOut(BaseModel):
-    """Un cliente en `GET /clientes`: la consulta compartida del listado no trae `extra_data`."""
+class ClienteBaseOut(BaseModel):
+    """Los datos de la ficha que salen en todas las respuestas de clientes."""
 
     id: str
     channel: str | None
@@ -32,9 +33,33 @@ class ClienteListadoOut(BaseModel):
     sin_cliente_identificable: bool
 
 
-class ClienteOut(ClienteListadoOut):
+class VisitasDeFilaOut(BaseModel):
+    """Lo de visitas que lleva cada fila del listado; las reglas están en `turnos_dominio.visitas`."""
+
+    # Fecha en la zona horaria del negocio.
+    ultima_visita: date | None
+    # El primer turno en pie (confirmado, o pendiente sin vencer) por empezar o en curso.
+    proximo_turno: FechaHora | None
+    para_recuperar: bool
+
+
+class ClienteListadoOut(VisitasDeFilaOut, ClienteBaseOut):
+    """Un cliente en `GET /clientes`: la consulta compartida del listado no trae `extra_data`."""
+
+
+class ClienteOut(ClienteBaseOut):
+    """La ficha que devuelven el alta, la edición y la unión."""
+
     # Datos personales que el negocio define por tenant (§2.11): su forma no se puede fijar de antemano, por eso `Any`.
     extra_data: dict[str, Any] | None
+
+
+class ClienteFichaOut(VisitasDeFilaOut, ClienteOut):
+    """`GET /clientes/{id}`: la ficha con sus visitas."""
+
+    visitas: int
+    # Mediana de los días entre visitas; null con menos de tres.
+    intervalo_dias: int | None
 
 
 class ListaClientesOut(BaseModel):
