@@ -16,6 +16,8 @@ interface Props {
   etiqueta?: string;
   alCerrar: () => void;
   textoCerrar?: string;
+  /** Con un pedido en curso no se cierra (ni con el botón, ni con Escape, ni por el velo): la respuesta se ve acá. */
+  bloqueada?: boolean;
   /** Entre 768 y 1199 px se muestra como cajón a un costado en lugar de ventana centrada. */
   lateral?: boolean;
   children: ReactNode;
@@ -23,15 +25,15 @@ interface Props {
 
 /**
  * Hoja: sube desde abajo en el celular y es una ventana de 480 px desde 768. Atrapa el foco, se cierra con Escape, con
- * el botón o tocando el velo, y devuelve el foco a lo que la abrió.
+ * el botón o tocando el velo, y devuelve el foco a lo que la abrió; si eso ya no está, a `[data-foco-de-respaldo]`.
  */
-export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", lateral = false, children }: Props) {
+export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqueada = false, lateral = false, children }: Props) {
   const idTitulo = useId();
   const panel = useRef<HTMLDivElement>(null);
   const [origen] = useState(() => document.activeElement);
   const cerrar = useRef(alCerrar);
   useLayoutEffect(() => {
-    cerrar.current = alCerrar;
+    cerrar.current = bloqueada ? () => undefined : alCerrar;
   });
 
   useEffect(() => {
@@ -43,19 +45,27 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", later
 
     function alTeclear(e: KeyboardEvent) {
       const caja = panel.current;
-      if (pila[pila.length - 1] !== yo || !caja) return;
+      // Una tecla que ya atendió un diálogo de encima (la pregunta por los cambios sin guardar) no vuelve a actuar.
+      if (pila[pila.length - 1] !== yo || !caja || e.defaultPrevented) return;
       // Otro diálogo por encima (p. ej. confirmar la identidad) maneja su propio teclado.
       if (document.activeElement !== document.body && !caja.contains(document.activeElement)) return;
+      if (document.activeElement === document.body && document.querySelector('[role="dialog"]:not(.ui-hoja)')) return;
       if (e.key === "Escape") {
         e.preventDefault();
         cerrar.current();
         return;
       }
       if (e.key !== "Tab") return;
-      const items = [...caja.querySelectorAll<HTMLElement>(FOCALIZABLES)];
+      // `:disabled` alcanza también a lo que deshabilita un `fieldset`.
+      const items = [...caja.querySelectorAll<HTMLElement>(FOCALIZABLES)].filter((x) => !x.matches(":disabled"));
       const primero = items[0];
       const ultimo = items[items.length - 1];
-      if (!primero || !ultimo) return;
+      if (!primero || !ultimo) {
+        // Todo deshabilitado mientras se espera: el foco no se va a lo que está detrás.
+        e.preventDefault();
+        caja.focus();
+        return;
+      }
       const actual = document.activeElement;
       if (e.shiftKey && (actual === primero || actual === caja || actual === document.body)) {
         e.preventDefault();
@@ -70,20 +80,28 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", later
       document.removeEventListener("keydown", alTeclear);
       pila.splice(pila.indexOf(yo), 1);
       document.body.style.overflow = desplazamiento;
-      if (origen instanceof HTMLElement && origen.isConnected) origen.focus();
+      if (origen instanceof HTMLElement && origen.isConnected && origen !== document.body) origen.focus();
+      else document.querySelector<HTMLElement>("[data-foco-de-respaldo]")?.focus();
     };
   }, [origen]);
 
-  // Si lo que tenía el foco desapareció (un botón que ya no corresponde), el foco vuelve a la hoja y no a la página.
+  // Si lo que tenía el foco desapareció o quedó deshabilitado, el foco vuelve a la hoja y no a la página.
   useLayoutEffect(() => {
-    if (document.activeElement === document.body) panel.current?.focus();
+    const caja = panel.current;
+    const actual = document.activeElement;
+    if (actual === document.body || (actual !== null && caja?.contains(actual) && actual.matches(":disabled"))) {
+      caja?.focus();
+    }
   });
 
   return createPortal(
     <div
       className={clases("ui-velo", lateral && "ui-velo-lateral")}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) alCerrar();
+        if (e.target !== e.currentTarget) return;
+        // Sin esto el navegador manda el foco a la página después de devolverlo a lo que abrió la hoja.
+        e.preventDefault();
+        cerrar.current();
       }}
     >
       <div
@@ -101,7 +119,7 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", later
           </h2>
         )}
         {children}
-        <Boton variante="contorno" className="ui-hoja-cerrar" onClick={alCerrar}>
+        <Boton variante="contorno" className="ui-hoja-cerrar" disabled={bloqueada} onClick={alCerrar}>
           {textoCerrar}
         </Boton>
       </div>
