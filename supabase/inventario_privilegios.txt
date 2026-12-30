@@ -42,6 +42,7 @@ dashboard_service | columnas | public.avisos_negocio_config | INSERT(canal_email
 dashboard_service | columnas | public.canales_cliente | UPDATE(end_customer_id,verificado_at)
 dashboard_service | columnas | public.claves_idempotencia_panel | UPDATE(created_at,estado_http,respuesta,toma)
 dashboard_service | columnas | public.end_customers | INSERT(email,extra_data,name,phone,tenant_id); UPDATE(email,extra_data,name,phone)
+dashboard_service | columnas | public.enlaces_turno | INSERT(booking_id,tenant_id,token_hash,vence_at); SELECT(booking_id,created_at,id,revocado_at,tenant_id,vence_at); UPDATE(revocado_at)
 dashboard_service | columnas | public.lista_espera | UPDATE(estado)
 dashboard_service | columnas | public.solicitudes_cambio_email | UPDATE(usada_at)
 dashboard_service | columnas | public.tenant_integrations | SELECT(created_at,id,integration_type,professional_id,tenant_id)
@@ -77,6 +78,7 @@ dashboard_service | tabla | public.booking_packs | INSERT,SELECT,UPDATE
 dashboard_service | tabla | public.bookings | INSERT,SELECT,UPDATE
 dashboard_service | tabla | public.canales_cliente | INSERT,SELECT
 dashboard_service | tabla | public.claves_idempotencia_panel | DELETE,INSERT,SELECT
+dashboard_service | tabla | public.confirmaciones_turno | SELECT
 dashboard_service | tabla | public.end_customers | SELECT
 dashboard_service | tabla | public.lista_espera | SELECT
 dashboard_service | tabla | public.notifications_log | SELECT
@@ -162,6 +164,7 @@ scheduler_job | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCRE
 scheduler_job | esquema | public | USAGE
 scheduler_job | funcion | public.expire_pending_bookings(p_tenant_id uuid) | EXECUTE
 scheduler_job | funcion | public.podar_datos_web_vencidos() | EXECUTE
+scheduler_job | funcion | public.podar_enlaces_turno_vencidos() | EXECUTE
 scheduler_job | funcion | public.podar_lista_espera_vencida() | EXECUTE
 scheduler_job | funcion | public.prune_bot_sessions() | EXECUTE
 scheduler_job | funcion | public.prune_notification_outbox(p_retencion_dias integer) | EXECUTE
@@ -177,6 +180,7 @@ web_reservas | columnas | public.avisos_hueco | UPDATE(usado_at)
 web_reservas | columnas | public.booking_packs | SELECT(id,tenant_id,used_sessions); UPDATE(used_sessions)
 web_reservas | columnas | public.canales_cliente | INSERT(canal,end_customer_id,identificador,tenant_id,verificado_at); UPDATE(verificado_at)
 web_reservas | columnas | public.codigos_web | INSERT(alias_hash,codigo_hash,email_hash,end_customer_id,expira_at,ip_hash,tenant_id); UPDATE(activado_at,end_customer_id,intentos,usado_at)
+web_reservas | columnas | public.confirmaciones_turno | INSERT(booking_id,tenant_id)
 web_reservas | columnas | public.end_customers | INSERT(email,name,phone,politica_aceptada_at,politica_version,tenant_id); SELECT(created_at,deleted_at,email,email_alias,id,name,phone,politica_aceptada_at,politica_version,tenant_id); UPDATE(email,name,phone,politica_aceptada_at,politica_version)
 web_reservas | columnas | public.fallos_codigo_web | INSERT(email_hash,ip_hash,tenant_id)
 web_reservas | columnas | public.lista_espera | INSERT(dia,end_customer_id,franja,professional_id,service_id,tenant_id); UPDATE(estado)
@@ -200,6 +204,8 @@ web_reservas | tabla | public.avisos_hueco | SELECT
 web_reservas | tabla | public.bookings | INSERT,SELECT,UPDATE
 web_reservas | tabla | public.canales_cliente | SELECT
 web_reservas | tabla | public.codigos_web | SELECT
+web_reservas | tabla | public.confirmaciones_turno | SELECT
+web_reservas | tabla | public.enlaces_turno | SELECT
 web_reservas | tabla | public.fallos_codigo_web | SELECT
 web_reservas | tabla | public.lista_espera | SELECT
 web_reservas | tabla | public.professional_services | SELECT
