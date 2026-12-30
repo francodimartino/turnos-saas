@@ -1,13 +1,14 @@
 import { useSesion } from "../../auth/SesionContext";
 import { FormularioContrasena } from "./FormularioContrasena";
 import { FormularioEmail } from "./FormularioEmail";
+import "../../compartido/ajustes.css";
 
 /** Datos de la propia cuenta, para cualquier persona con sesión en el panel. */
 export function PaginaCuenta() {
   const { estado } = useSesion();
   if (estado.estado !== "activa") return null;
   return (
-    <section>
+    <section className="ajustes">
       <h1>Mi cuenta</h1>
       <h2>Cambiar contraseña</h2>
       <p>

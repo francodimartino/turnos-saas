@@ -1,16 +1,21 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { guardarApariencia, type CambiosApariencia, type SettingsMarca } from "../../api/marca";
+import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import { MARCA_POR_DEFECTO } from "../../compartido/ui/tema";
+import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { mensajeDeGuardarApariencia } from "./mensajes";
 import { errorDeColor, errorDePlazo, esColorValido, PLAZO_MAXIMO_HORAS, PLAZO_MINIMO_HORAS, PLAZO_POR_DEFECTO_HORAS } from "./validaciones";
 
 interface Props {
   settings: SettingsMarca;
   principal: string;
-  secundario: string;
-  alCambiarColores: (principal: string, secundario: string) => void;
+  alCambiarColor: (principal: string) => void;
   alGuardar: (settings: SettingsMarca) => void;
+  /** Hay un logo elegido sin subir: también es un cambio que se puede perder. */
+  logoSinSubir: boolean;
+  /** La vista previa, que va entre los campos y el botón. */
+  children: ReactNode;
 }
 
 const textoDe = (v: string | null | undefined) => v ?? "";
@@ -28,14 +33,19 @@ function Selector({ etiqueta, valor, alCambiar }: { etiqueta: string; valor: str
   );
 }
 
-/** Colores de la marca y plazo de cancelación: se guardan juntos y solo se envía lo que cambió. */
-export function FormularioColoresPlazo({ settings, principal, secundario, alCambiarColores, alGuardar }: Props) {
+/**
+ * Color del negocio y plazo de cancelación: se guardan juntos y solo se envía lo que cambió. El color secundario ya no
+ * se muestra ni se envía: el que tenga guardado el negocio queda como está.
+ */
+export function FormularioColoresPlazo({ settings, principal, alCambiarColor, alGuardar, logoSinSubir, children }: Props) {
   const [plazo, setPlazo] = useState(plazoDe(settings));
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const bloqueado = useRef(false);
+  const [formulario, enfocarError] = useFocoEnError<HTMLFormElement>();
+  const hayCambios = logoSinSubir || principal.trim() !== textoDe(settings.color_principal) || plazo.trim() !== plazoDe(settings);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -44,17 +54,17 @@ export function FormularioColoresPlazo({ settings, principal, secundario, alCamb
     setErrorGeneral(null);
     const erroresNuevos: Record<string, string> = {};
     const errorPrincipal = errorDeColor(principal);
-    const errorSecundario = errorDeColor(secundario);
     const errorPlazo = errorDePlazo(plazo);
     if (errorPrincipal) erroresNuevos["color_principal"] = errorPrincipal;
-    if (errorSecundario) erroresNuevos["color_secundario"] = errorSecundario;
     if (errorPlazo) erroresNuevos["plazo"] = errorPlazo;
     setErrores(erroresNuevos);
-    if (Object.keys(erroresNuevos).length > 0) return;
+    if (Object.keys(erroresNuevos).length > 0) {
+      enfocarError();
+      return;
+    }
 
     const cambios: CambiosApariencia = {};
     if (principal.trim() !== textoDe(settings.color_principal)) cambios.color_principal = principal.trim() === "" ? null : principal.trim();
-    if (secundario.trim() !== textoDe(settings.color_secundario)) cambios.color_secundario = secundario.trim() === "" ? null : secundario.trim();
     if (plazo.trim() !== plazoDe(settings)) cambios.cancelacion_plazo_horas = plazo.trim() === "" ? null : Number(plazo.trim());
     if (Object.keys(cambios).length === 0) {
       setErrorGeneral("No hay cambios para guardar.");
@@ -67,8 +77,8 @@ export function FormularioColoresPlazo({ settings, principal, secundario, alCamb
       const { settings: settingsGuardados } = await guardarApariencia(cambios);
       alGuardar(settingsGuardados);
       setPlazo(plazoDe(settingsGuardados));
-      alCambiarColores(textoDe(settingsGuardados.color_principal), textoDe(settingsGuardados.color_secundario));
-      setAviso("Cambios guardados.");
+      alCambiarColor(textoDe(settingsGuardados.color_principal));
+      setAviso("Guardado");
     } catch (err) {
       setErrorGeneral(mensajeDeGuardarApariencia(err));
     } finally {
@@ -78,25 +88,26 @@ export function FormularioColoresPlazo({ settings, principal, secundario, alCamb
   }
 
   return (
-    <form className="formulario" aria-label="Colores y plazo de cancelación" onSubmit={(e) => void enviar(e)} noValidate>
-      <fieldset disabled={enviando}>
-        <h2>Colores</h2>
-        <Campo etiqueta="Color principal" ayuda="Formato #RRGGBB. Vacío: sin color propio." error={errores["color_principal"]}>
+    <form
+      ref={formulario}
+      aria-label="Color y plazo de cancelación"
+      onSubmit={(e) => void enviar(e)}
+      onChange={() => setAviso(null)}
+      noValidate
+    >
+      <AvisoDeCambios hayCambios={hayCambios} />
+      <fieldset className="ajustes-tarjeta" disabled={enviando}>
+        <h2>Color</h2>
+        <Campo etiqueta="Color del negocio" ayuda="Formato #RRGGBB. Vacío: sin color propio." error={errores["color_principal"]}>
           {(a) => (
-            <div className="fila">
-              <input {...a} value={principal} maxLength={7} onChange={(e) => alCambiarColores(e.target.value, secundario)} />
-              <Selector etiqueta="Elegir color principal" valor={principal} alCambiar={(v) => alCambiarColores(v, secundario)} />
+            <div className="apariencia-color">
+              <input {...a} value={principal} maxLength={7} onChange={(e) => alCambiarColor(e.target.value)} />
+              <Selector etiqueta="Elegir color del negocio" valor={principal} alCambiar={alCambiarColor} />
             </div>
           )}
         </Campo>
-        <Campo etiqueta="Color secundario" ayuda="Formato #RRGGBB. Vacío: sin color propio." error={errores["color_secundario"]}>
-          {(a) => (
-            <div className="fila">
-              <input {...a} value={secundario} maxLength={7} onChange={(e) => alCambiarColores(principal, e.target.value)} />
-              <Selector etiqueta="Elegir color secundario" valor={secundario} alCambiar={(v) => alCambiarColores(principal, v)} />
-            </div>
-          )}
-        </Campo>
+      </fieldset>
+      <fieldset className="ajustes-tarjeta" disabled={enviando}>
         <h2>Cancelación</h2>
         <Campo
           etiqueta="Plazo de cancelación (horas)"
@@ -114,10 +125,11 @@ export function FormularioColoresPlazo({ settings, principal, secundario, alCamb
           )}
         </Campo>
       </fieldset>
+      {children}
       {errorGeneral && <p role="alert">{errorGeneral}</p>}
       {aviso && <p role="status">{aviso}</p>}
-      <button type="submit" disabled={enviando}>
-        Guardar cambios
+      <button type="submit" className="ajustes-guardar" disabled={enviando}>
+        {enviando ? "Guardando…" : "Guardar"}
       </button>
     </form>
   );

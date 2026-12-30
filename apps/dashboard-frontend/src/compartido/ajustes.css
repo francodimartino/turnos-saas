@@ -1,0 +1,137 @@
+/*
+ * Modelo formulario de las pantallas de ajustes (Datos del local, Apariencia, Avisos y Mi cuenta): título, campos en
+ * tarjetas y el botón a lo ancho. El selector doble le gana a `.marco section`.
+ */
+
+.marco section.ajustes,
+section.ajustes {
+  box-sizing: border-box;
+  max-width: 35rem;
+  padding: var(--ui-e5) 0 var(--ui-e7);
+}
+
+.ajustes h1 {
+  margin: 0 0 var(--ui-e3);
+  font-size: clamp(2.3125rem, 6vw, 3.25rem);
+  overflow-wrap: anywhere;
+}
+
+.ajustes form,
+.ajustes-pila {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e4);
+  margin: 0 0 var(--ui-e4);
+}
+
+.ajustes-tarjeta,
+.ajustes form.ajustes-tarjeta {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--ui-e5);
+  border: 0;
+  border-radius: var(--r-talon);
+  background: var(--ui-superficie);
+}
+
+.ajustes form.ajustes-tarjeta {
+  margin-bottom: var(--ui-e4);
+}
+
+.ajustes h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.ajustes p {
+  margin: 0 0 var(--ui-e3);
+  overflow-wrap: anywhere;
+}
+
+.ajustes .campo {
+  margin: 0;
+  gap: 0.375rem;
+}
+
+.ajustes .campo > label {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.ajustes :is(input:not([type="checkbox"], [type="color"], [type="file"]), textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--ui-alto-boton);
+}
+
+.ajustes textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.ajustes [aria-invalid="true"] {
+  border: 3px solid var(--tinta);
+}
+
+.ajustes .campo [role="alert"] {
+  margin: 0;
+  padding: var(--ui-e2) var(--ui-e3);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--tinta);
+  font-weight: 700;
+}
+
+.ajustes :is(.ajustes-guardar, .ajustes-secundario) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--ui-alto-boton);
+  border: 2px solid var(--tinta);
+  border-radius: var(--ui-radio-pastilla);
+  font-weight: 700;
+}
+
+.ajustes .ajustes-guardar {
+  background: var(--tinta);
+  color: var(--blanco);
+}
+
+.ajustes .ajustes-secundario {
+  background: transparent;
+  color: var(--tinta);
+}
+
+.ajustes :is(.ajustes-guardar, .ajustes-secundario):disabled {
+  border-color: var(--ui-relleno);
+  background: var(--ui-relleno);
+  color: var(--ui-tinta-2);
+}
+
+.ajustes .ajustes-enlace {
+  justify-self: start;
+  min-width: var(--ui-alto);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tinta);
+  font-weight: 400;
+  text-align: left;
+  text-decoration: underline;
+}
+
+.ajustes .ajustes-enlace:disabled {
+  background: transparent;
+  color: var(--ui-tinta-2);
+}
+
+.ajustes [role="status"] {
+  font-weight: 700;
+}
+
+.ajustes > h2 {
+  margin: var(--ui-e4) 0 var(--ui-e2);
+}

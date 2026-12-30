@@ -1,0 +1,75 @@
+/* Placa del logo: 40 × 40, radio 12, blanca con borde, con la imagen entera adentro. */
+.apariencia-placa {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--ui-linea);
+  border-radius: var(--r-chip);
+  background: var(--ui-superficie);
+  overflow: hidden;
+}
+
+.apariencia-placa img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.apariencia-logo-fila {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e3);
+}
+
+.ajustes .apariencia-logo-fila .ajustes-secundario {
+  width: auto;
+  padding-inline: var(--ui-e6);
+}
+
+.ajustes .apariencia-logo p {
+  margin: 0;
+}
+
+.apariencia-logo .campo:empty {
+  display: none;
+}
+
+.apariencia-color {
+  display: flex;
+  gap: var(--ui-e2);
+}
+
+.apariencia-color input[type="color"] {
+  flex: none;
+  width: 3rem;
+  min-height: var(--ui-alto-boton);
+}
+
+.ajustes .apariencia-previa {
+  margin: 0;
+}
+
+.apariencia-cabecera {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e3);
+  padding: var(--ui-e5);
+  border-radius: var(--r-talon);
+  color: var(--ui-tinta);
+}
+
+.apariencia-boton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ui-alto-boton);
+  border: 1.5px solid;
+  border-radius: var(--ui-radio-pastilla);
+  font-weight: 700;
+}
+
+.ajustes .apariencia-logo {
+  margin-bottom: var(--ui-e4);
+}

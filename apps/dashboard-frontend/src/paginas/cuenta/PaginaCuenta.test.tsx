@@ -285,3 +285,26 @@ describe("PaginaCuenta: errores del servidor", () => {
     await waitFor(() => expect(backend.cuantas(RUTA)).toBe(1));
   });
 });
+
+describe("modelo formulario", () => {
+  const pestanaPregunta = () => {
+    const evento = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(evento);
+    return evento.defaultPrevented;
+  };
+
+  it("el foco va al primer campo con error y lo escrito cuenta como cambio sin guardar", async () => {
+    comoOwner();
+    instalarBackend({});
+    const u = userEvent.setup();
+    montarPantalla(<PaginaCuenta />);
+    const actual = await screen.findByLabelText("Contraseña actual");
+    expect(pestanaPregunta()).toBe(false);
+    await u.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+    expect(actual).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Cambiar email" }));
+    expect(screen.getByLabelText("Email nuevo")).toHaveFocus();
+    await u.type(screen.getByLabelText("Email nuevo"), "a");
+    expect(pestanaPregunta()).toBe(true);
+  });
+});
