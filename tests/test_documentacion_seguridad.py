@@ -669,3 +669,38 @@ def test_la_purga_solo_elimina_las_cuentas_que_no_comparte_con_otro_negocio():
     fila = next(x for x in mapa.splitlines() if x.startswith("| Email, contraseña (hash), factores TOTP"))
     assert "solo las cuentas que no pertenecen a otro negocio" in fila
     assert "cuentas no compartidas" in _leer("diagrama.md")
+
+
+def test_pgtap_branch_protection_y_backup_de_supabase_se_declaran_como_son():
+    ci = (RAIZ / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "if: needs.cambios.outputs.db == 'true'" in ci.split("aislamiento-rls:")[1].split("steps:")[0]
+    amenazas = _leer("modelo-amenazas.md")
+    fila = next(x for x in amenazas.splitlines() if x.startswith("| I | Un negocio lee los clientes de otro"))
+    assert "cuando la PR toca la base, Python o los tests" in fila and "cada PR del CI" not in fila
+    assert "no tiene branch protection" in fila and "riesgo aceptado" in fila and "a confirmar" not in fila
+    assert "Sin branch protection en `main`" in amenazas
+    assert "Sin branch protection en `main`" in (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    assert "cuando la PR toca la base, Python o los tests" in _leer("diagrama.md")
+    assert "pgTAP en cada cambio" not in _leer("diagrama.md")
+    fila_d = next(x for x in amenazas.splitlines() if x.startswith("| D | Perder la clave privada o el bucket"))
+    assert "**previsto**" in fila_d and "hoy el plan es Free" in fila_d
+    mapa = _leer("mapa-datos.md")
+    backup = next(x for x in mapa.splitlines() if x.startswith("| Backup de Supabase"))
+    assert "**Previsto**" in backup and "plan Pro" in backup
+    assert "Free hasta antes del piloto" in _leer("inventario-activos.md")
+
+
+def test_los_avisos_de_turnos_al_negocio_salen_solo_por_email_a_la_invitacion_pendiente_tambien():
+    procesador = (RAIZ / "apps/enviador/enviador_app/procesador.py").read_text(encoding="utf-8")
+    assert "una del negocio, al\npersonal que el negocio configuró (email)" in procesador
+    migracion = RAIZ / "supabase/migrations/20260103004000_destinatarios_del_negocio.sql"
+    if not migracion.exists():
+        migracion = next((RAIZ / "supabase/migrations").glob("20260103004000*.sql"))
+    assert "coalesce(au.email::text, tu.pending_invite_email)" in migracion.read_text(encoding="utf-8")
+    mapa = _leer("mapa-datos.md")
+    turnos = next(x for x in mapa.splitlines() if x.startswith("| Turnos (servicio"))
+    assert "en el aviso al **negocio**, solo Resend, por email" in turnos and "al **cliente**" in turnos
+    pendiente = next(x for x in mapa.splitlines() if x.startswith("| Email y nombre de una invitación pendiente"))
+    assert "avisos de turnos del negocio" in pendiente and "pending_invite_email" in pendiente
+    cuenta = next(x for x in mapa.splitlines() if x.startswith("| Email, contraseña (hash), factores TOTP"))
+    assert "avisos de turnos del negocio" in cuenta and "servicio, profesional y horario" in cuenta

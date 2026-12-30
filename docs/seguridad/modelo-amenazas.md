@@ -70,7 +70,7 @@ Se protege: la información de los clientes de cada negocio.
 | T | Staff modifica datos fuera de su permiso | Permiso por endpoint comprobado en la capa de dependencias; matriz de autorización como oráculo de pruebas |
 | T | Cambio de email de acceso para tomar la cuenta | Solicitud con enlace de un solo uso a la dirección nueva y aviso al email viejo; contraseña actual y código reciente para cambiar credenciales |
 | R | Un staff niega haber borrado o exportado | `audit_log` y eventos de seguridad |
-| I | Un negocio lee los clientes de otro | RLS y FORCE RLS en todas las tablas, filtro por `tenant_id` también en la aplicación, pgTAP corre en cada PR del CI (que bloquee el merge depende de la protección de la rama, a confirmar) |
+| I | Un negocio lee los clientes de otro | RLS y FORCE RLS en todas las tablas, filtro por `tenant_id` también en la aplicación, los tests pgTAP corren en el CI cuando la PR toca la base, Python o los tests (no en una PR solo de documentación o de frontends). `main` no tiene branch protection (repositorio privado en GitHub Free): que el CI esté en verde antes de mergear se cumple por proceso y no lo impone la plataforma; es un riesgo aceptado |
 | I | Subir un logo con código | Solo PNG, JPG o WebP validados por sus bytes; el SVG se rechaza |
 | D | Un negocio consume los recursos de todos | Existen topes puntuales: las invitaciones de staff (por persona y por negocio, por hora y por día), la recuperación de contraseña (3 por hora por email), el cambio de email, su confirmación y la reautenticación, además del límite de tamaño del cuerpo y los límites de reserva por negocio. **La API autenticada del panel (clientes, turnos, catálogo) no tiene tope por IP ni por negocio**: riesgo abierto, aceptado para el piloto por ser tráfico de personas autenticadas; un negocio o una sesión robada podría agotar los recursos de todos. Pendiente: definir un tope por negocio |
 | E | Una ruta nueva sin control de acceso | Una prueba exige que cada ruta esté en la matriz de autorización y que cada entrada de la matriz sea una ruta |
@@ -110,7 +110,7 @@ Se protege: una copia de toda la base salvo el Vault. Incluye el esquema `public
 | T | Alterar un backup | El archivo está cifrado; la restauración se prueba contra una base descartable antes de darla por buena |
 | R | No saber qué se borró después del backup | Los borrados quedan en `audit_log` y en los logs; `reaplicar_borrados.py` los vuelve a aplicar tras restaurar |
 | I | Leer el backup (incluido `auth`) | Cifrado con age dentro del runner; el volcado nunca toca el disco sin cifrar ni se guarda como artefacto; sin el esquema `vault` (las credenciales de integraciones no salen); bucket privado; la clave privada no está en el repositorio |
-| D | Perder la clave privada o el bucket | La clave privada tiene copia en el gestor y sin conexión; además existe el backup de Supabase por 7 días |
+| D | Perder la clave privada o el bucket | La clave privada tiene copia en el gestor y sin conexión; el backup diario de Supabase (7 días) está **previsto**: llega con el plan Pro, que se contrata antes del piloto; hoy el plan es Free y no existe |
 | E | Un token del workflow con permiso de borrar | **Riesgo abierto:** el token se crea como Object Read & Write y en R2 eso permite borrar objetos, así que un token filtrado puede borrar los backups (el aviso de que no hay backup llegaría tarde). Control pendiente: bucket lock o retención en R2; mientras tanto, la clave se guarda solo en el environment `backup` de GitHub, restringido a `main` |
 | E | Robar `BACKUP_DATABASE_URL` en GitHub | Es una credencial de base que lee todo lo que se vuelca, incluido `auth`; usa el rol propio `backup_dump` (login, `BYPASSRLS` y solo lectura sobre todos los esquemas menos `vault`), nunca `postgres`; aun así lee todo, incluido `auth`. Vive en el environment `backup` de GitHub, restringido a `main`. Se cuida como tal y entra en el orden de revocación del runbook (ver [`claves.md`](claves.md)) |
 
@@ -129,6 +129,7 @@ Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de
 
 ## Riesgos aceptados
 
+- **Sin branch protection en `main`.** El repositorio es privado en una cuenta GitHub Free, donde la protección de ramas no está disponible; la regla de entrar por PR con el CI en verde se cumple por proceso. Se reconsidera al contratar GitHub Pro.
 - **La clave de la Auth Admin API en el panel del negocio.** Habilita toda esa API de Supabase (incluso generar enlaces
   de acceso). Se acepta para el piloto porque invitar staff es una función central; cada servicio tiene su clave propia,
   revocable por separado (ver [`claves.md`](claves.md)).
