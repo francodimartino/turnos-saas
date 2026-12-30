@@ -783,22 +783,21 @@ def test_deploy_no_repite_la_verificacion_de_la_regla_de_borde_y_architecture_no
     assert "Protección de `main` cuando existan los checks de CI" not in arquitectura
 
 
-def test_la_poda_de_mensajes_entrantes_se_declara_sin_job_que_la_ejecute():
+def test_la_poda_de_mensajes_entrantes_la_ejecuta_el_job_de_purga_y_los_documentos_dicen_el_plazo():
     migracion = (RAIZ / "supabase/migrations/20260101000500_platform_funcs_b.sql").read_text(encoding="utf-8")
     assert "create function public.prune_inbound_messages()" in migracion and "interval '7 days'" in migracion
-    llamadas = [
-        r
-        for r in (RAIZ / "apps").rglob("*.py")
-        if "tests" not in r.parts
-        and "node_modules" not in r.parts
-        and "prune_inbound_messages" in r.read_text(encoding="utf-8")
-    ]
-    assert llamadas == [], "si un job la ejecuta, el mapa tiene que decir el plazo real"
+    cascada = (RAIZ / "platform/packages/platform_admin/platform_admin/purga.py").read_text(encoding="utf-8")
+    assert '_SQL_PODAR = "select public.prune_inbound_messages()"' in cascada and "fetchval(_SQL_PODAR)" in cascada
+    assert "await purgar_tenants_vencidos(" in (RAIZ / "apps/jobs/jobs_purga/proceso.py").read_text(encoding="utf-8")
     mapa = _leer("mapa-datos.md")
     fila = next(x for x in mapa.splitlines() if x.startswith("| Mensajes ya procesados (`inbound_messages`)"))
-    assert "ningún job la ejecuta" in fila and "sin plazo" in fila and "Se podan a los 7 días" not in mapa
     cobertura = next(x for x in mapa.splitlines() if x.startswith("| `inbound_messages` |"))
-    assert "ningún job la ejecuta" in cobertura
+    for texto in (fila, cobertura):
+        assert "Cron Job de purga diaria" in texto and "más de 7 días" in texto and "sin plazo" not in texto
+    assert "`jobs_purga`" in fila and "hasta 8 días" in fila and "24 horas" in fila
+    restaurar = (RAIZ / "docs/restaurar-backup.md").read_text(encoding="utf-8")
+    assert "de más de 7 días" in restaurar and "`prune_inbound_messages`" in restaurar
+    assert "`prune_inbound_messages()`" in (RAIZ / "apps/jobs/jobs_purga/README.md").read_text(encoding="utf-8")
 
 
 def _lineas_de_seguridad() -> list[tuple[str, int, str]]:
@@ -907,10 +906,13 @@ def test_las_cuentas_en_varios_negocios_se_describen_como_las_migraciones_y_el_c
     assert "no revoca el permiso en Google mientras la persona tenga Calendar conectado en otro" in _leer("claves.md")
 
 
-def test_architecture_y_el_mapa_coinciden_en_que_la_poda_de_mensajes_entrantes_no_corre():
+def test_architecture_dice_que_la_poda_de_mensajes_entrantes_la_corre_el_job_de_purga():
     arquitectura = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
     assert "En la misma corrida borra las filas de `inbound_messages`" not in arquitectura
-    assert "pero el job todavía no la llama: esa poda está pendiente" in arquitectura
+    assert "el job todavía no la llama" not in arquitectura
+    seccion = arquitectura.split("### 5.4.1 Jobs programados")[1].split("**Segundo Cron Job")[0]
+    for dato in ("`prune_inbound_messages`", "haya o no negocios para purgar", "`mensajes_podados`"):
+        assert dato in seccion, dato
 
 
 MARCA_BACKUP_EXTERNO = "el workflow del backup externo está deshabilitado"
