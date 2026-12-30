@@ -2,7 +2,8 @@
 
   POST /negocios/{slug}/reservas   crea el turno de la persona de la sesión (y, la primera vez, su consentimiento);
                                    sin `profesional_id`, con quien corresponda entre los libres
-  GET  /negocios/{slug}/mis-turnos  los turnos vigentes de esa persona
+  GET  /negocios/{slug}/mis-turnos  los turnos vigentes de esa persona y los cancelados recientes, con
+                                    su desenlace (rechazado, vencido o cancelado)
 
 Los dos exigen la sesión del acceso por código (la cookie de este negocio): sin ella, revocada, vencida o de otro
 negocio es 401 `sesion_invalida` y borra la cookie, antes de mirar el cuerpo (un cuerpo inválido sin sesión es 401).
@@ -40,7 +41,7 @@ from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE
 from web_backend.esquemas_reservas import ReservaIn
 from web_backend.peticion import cuerpo_json, leer_cuerpo, sesion_de_la_cookie, sin_sesion
 from web_backend.respuestas_error import datos_de_horario_ocupado, errores
-from web_backend.respuestas_reservas import MisTurnosOut, ReservaOut, TurnoPropioOut
+from web_backend.respuestas_reservas import MisTurnosOut, ReservaOut, TurnoCanceladoOut, TurnoPropioOut
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
 router = APIRouter(tags=["reservas"])
@@ -161,6 +162,7 @@ async def ver_mis_turnos(slug: Slug, request: Request, pool: Pool, reloj: Reloj)
         async with abrir_negocio(pool, resuelto.tenant_id) as conn:
             sesion = await sesion_de_la_cookie(conn, request, resuelto)
             propios = await reservas.mis_turnos(conn, resuelto.tenant_id, sesion.end_customer_id, reloj())
+            cancelados = await reservas.mis_cancelados(conn, resuelto.tenant_id, sesion.end_customer_id, reloj())
     return MisTurnosOut(
         turnos=[
             TurnoPropioOut(
@@ -176,5 +178,17 @@ async def ver_mis_turnos(slug: Slug, request: Request, pool: Pool, reloj: Reloj)
                 cambio_vence_en=t.cambio_vence_en,
             )
             for t in propios
-        ]
+        ],
+        cancelados=[
+            TurnoCanceladoOut(
+                id=t.id,
+                servicio=t.servicio,
+                profesional=t.profesional,
+                inicio=t.inicio,
+                fin=t.fin,
+                desenlace=t.desenlace,
+                motivo=t.motivo,
+            )
+            for t in cancelados
+        ],
     )
