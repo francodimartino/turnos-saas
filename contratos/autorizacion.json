@@ -58,6 +58,39 @@
           ],
           "nota": "Solo la sesión vigente de ese negocio."
         },
+        "GET /negocios/{slug}/lista-espera": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "nota": "Solo los pedidos de la ficha de la sesión."
+        },
+        "POST /negocios/{slug}/lista-espera": {
+          "acceso": [
+            "cliente_web"
+          ]
+        },
+        "DELETE /negocios/{slug}/lista-espera/{pedido_id}": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "nota": "Solo los pedidos de la ficha de la sesión."
+        },
+        "POST /negocios/{slug}/aviso-hueco": {
+          "acceso": [
+            "anonimo",
+            "cliente_web",
+            "staff",
+            "owner"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "Lee lo que ofrece un enlace; el token del cuerpo es la credencial, no escribe si sirve y tiene tope por IP."
+        },
+        "POST /negocios/{slug}/aviso-hueco/confirmar": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "nota": "Además del token exige la sesión de la ficha del pedido."
+        },
         "POST /negocios/{slug}/codigos": {
           "acceso": [
             "anonimo",

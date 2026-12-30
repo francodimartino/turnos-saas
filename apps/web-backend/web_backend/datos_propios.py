@@ -1,6 +1,6 @@
 """Ver y borrar los propios datos (ARCHITECTURE.md §2.12, "Datos personales"): sin FastAPI.
 
-  leer    los datos de la propia ficha y sus canales, solo las columnas que la persona puede ver
+  leer    los datos de la propia ficha, sus canales y sus pedidos de la lista de espera
   borrar  anonimiza la ficha con `anonymize_end_customer`, que corre con el rol de la web
 
 Si la persona tiene turnos con un evento en Google Calendar (con su nombre), el borrado encola, en la misma
@@ -21,6 +21,7 @@ from turnos_dominio import encolar_sincronizacion_calendario
 
 from web_backend import consultas_acceso
 from web_backend import consultas_datos as sql
+from web_backend.lista_espera import Pedido, pedido_de_fila
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class DatosPropios:
     email: str | None
     canales: list[Canal]
     politica: Politica | None
+    lista_espera: list[Pedido]
 
 
 _LARGO_MAXIMO_EMAIL = 254
@@ -88,6 +90,7 @@ async def leer(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID) -> DatosPro
         email=fila["email"],
         canales=[Canal(c["canal"], c["identificador"], bool(c["verificado"])) for c in canales],
         politica=politica,
+        lista_espera=[pedido_de_fila(f) for f in await conn.fetch(sql.SQL_PEDIDOS_PROPIOS, tenant_id, ficha_id)],
     )
 
 

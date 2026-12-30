@@ -1,6 +1,7 @@
 """Ver y borrar los propios datos (ARCHITECTURE.md §2.12, "Datos personales").
 
-  GET    /negocios/{slug}/mis-datos  nombre, teléfono, email, canales y política aceptada de la propia ficha
+  GET    /negocios/{slug}/mis-datos  nombre, teléfono, email, canales, política aceptada y pedidos de
+                                     la lista de espera de la propia ficha
   DELETE /negocios/{slug}/mis-datos  anonimiza la propia ficha, cierra todas sus sesiones y borra la cookie (204)
 
 Los dos exigen una sesión vigente de este negocio (401 `sesion_invalida`, que borra la cookie) y, además, un código
@@ -14,6 +15,7 @@ pseudonimizar el canal de chat de la ficha, 503 `borrado_no_disponible` y no se 
 
 import logging
 import uuid
+from dataclasses import asdict
 from typing import Annotated, Any
 
 import asyncpg
@@ -25,6 +27,7 @@ from web_backend.dependencias import abrir_negocio, fijar_tenant_para_logs, pool
 from web_backend.peticion import sin_sesion
 from web_backend.respuestas_acceso import CanalOut, MisDatosOut, PoliticaOut
 from web_backend.respuestas_error import COOKIE_BORRADA, errores
+from web_backend.respuestas_espera import PedidoEsperaOut
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
 router = APIRouter(tags=["datos propios"])
@@ -72,6 +75,7 @@ async def ver_mis_datos(slug: Slug, request: Request, pool: Pool):
         politica=None
         if datos.politica is None
         else PoliticaOut(version=datos.politica.version, aceptada_at=datos.politica.aceptada_at),
+        lista_espera=[PedidoEsperaOut(**asdict(p)) for p in datos.lista_espera],
     )
 
 

@@ -75,3 +75,16 @@ with ligados as (
 )
 select count(*)::int from ligados
 """
+
+# Los pedidos de la lista de espera de la ficha, en cualquier estado (se borran solos 30 días después de su fecha).
+TOPE_PEDIDOS_PROPIOS = 200
+SQL_PEDIDOS_PROPIOS = f"""
+select l.id, l.service_id as servicio_id, s.name as servicio, l.professional_id as profesional_id,
+       p.name as profesional, l.dia, l.franja, l.estado
+from public.lista_espera l
+join public.services s on s.id = l.service_id
+left join public.professionals p on p.id = l.professional_id
+where l.tenant_id = $1 and s.tenant_id = $1 and l.end_customer_id = $2
+order by l.dia, l.created_at, l.id
+limit {TOPE_PEDIDOS_PROPIOS}
+"""  # noqa: S608 - el tope es una constante del módulo
