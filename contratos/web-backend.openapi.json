@@ -120,6 +120,30 @@
         "title": "CodigoPedidoOut",
         "type": "object"
       },
+      "ConfirmarCambioEmailIn": {
+        "additionalProperties": false,
+        "properties": {
+          "codigo": {
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^[0-9]{6}$",
+            "title": "Codigo",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 318,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "codigo"
+        ],
+        "title": "ConfirmarCambioEmailIn",
+        "type": "object"
+      },
       "DenunciaIn": {
         "additionalProperties": false,
         "properties": {
@@ -296,6 +320,39 @@
           "slug_vigente"
         ],
         "title": "DetalleRedirigidoOut",
+        "type": "object"
+      },
+      "EditarDatosIn": {
+        "additionalProperties": false,
+        "properties": {
+          "nombre": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nombre"
+          },
+          "telefono": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Telefono"
+          }
+        },
+        "title": "EditarDatosIn",
         "type": "object"
       },
       "ErrorFueraDePlazoOut": {
@@ -942,6 +999,35 @@
           "pedidos"
         ],
         "title": "PedidosEsperaOut",
+        "type": "object"
+      },
+      "PedirCambioEmailIn": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 318,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          },
+          "turnstile_token": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Turnstile Token"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "PedirCambioEmailIn",
         "type": "object"
       },
       "PedirCodigoIn": {
@@ -3026,6 +3112,512 @@
           }
         },
         "summary": "Ver Mis Datos",
+        "tags": [
+          "datos propios"
+        ]
+      },
+      "patch": {
+        "operationId": "editar_mis_datos_negocios__slug__mis_datos_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarDatosIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MisDatosOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Borra la cookie de sesión de este negocio.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Editar Mis Datos Negocios  Slug  Mis Datos Patch"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Editar Mis Datos",
+        "tags": [
+          "datos propios"
+        ]
+      }
+    },
+    "/negocios/{slug}/mis-datos/email": {
+      "post": {
+        "operationId": "confirmar_cambio_de_email_negocios__slug__mis_datos_email_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmarCambioEmailIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MisDatosOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Set-Cookie": {
+                "description": "La cookie de sesión de este negocio (`HttpOnly`): el token nunca viaja en el cuerpo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Borra la cookie de sesión de este negocio.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Confirmar Cambio De Email Negocios  Slug  Mis Datos Email Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirmar Cambio De Email",
+        "tags": [
+          "datos propios"
+        ]
+      }
+    },
+    "/negocios/{slug}/mis-datos/email/codigos": {
+      "post": {
+        "operationId": "pedir_codigo_de_cambio_de_email_negocios__slug__mis_datos_email_codigos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedirCambioEmailIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigoPedidoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El captcha no es válido."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Borra la cookie de sesión de este negocio.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Pedir Codigo De Cambio De Email Negocios  Slug  Mis Datos Email Codigos Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Pedir Codigo De Cambio De Email",
         "tags": [
           "datos propios"
         ]

@@ -58,6 +58,11 @@
           ],
           "nota": "Solo la sesión vigente de ese negocio."
         },
+        "PATCH /negocios/{slug}/mis-datos": {
+          "acceso": [
+            "cliente_web"
+          ]
+        },
         "GET /negocios/{slug}/lista-espera": {
           "acceso": [
             "cliente_web"
@@ -99,6 +104,24 @@
             "owner"
           ],
           "nota": "Pide un código por email; Turnstile y topes por email, IP y general.",
+          "dependencias": [
+            "turnstile_caido",
+            "turnstile_rechaza",
+            "email"
+          ]
+        },
+        "POST /negocios/{slug}/mis-datos/email": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "credencial_en_el_cuerpo": true,
+          "nota": "Además de la sesión, el código enviado al email nuevo."
+        },
+        "POST /negocios/{slug}/mis-datos/email/codigos": {
+          "acceso": [
+            "cliente_web"
+          ],
+          "nota": "Envía el código al email nuevo; Turnstile y los mismos topes que el ingreso.",
           "dependencias": [
             "turnstile_caido",
             "turnstile_rechaza",

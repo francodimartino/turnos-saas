@@ -197,4 +197,4 @@ def test_las_listas_de_publicas_son_las_esperadas():
         ("POST", "/negocios/{slug}/reportes"),
         ("POST", "/negocios/{slug}/aviso-hueco"),
     } == PUBLICAS_WEB
-    assert len(PROPIAS_WEB) == 14  # las rutas con sesión de la persona: cada una comprueba la cookie contra la base
+    assert len(PROPIAS_WEB) == 17  # las rutas con sesión de la persona: cada una comprueba la cookie contra la base

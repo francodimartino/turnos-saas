@@ -1,4 +1,5 @@
 import { solicitar, solicitarSinContenido } from "./cliente";
+import { olvidarNegocio } from "./negocioActivo";
 
 import type { Esquemas } from "./tipos";
 
@@ -19,12 +20,48 @@ export interface Sesion {
 }
 
 
-/** `turnstileToken` solo se manda si hay widget activo (sin site key el cuerpo queda como siempre). */
-export function login(email: string, password: string, turnstileToken?: string): Promise<RespuestaLogin> {
+export type Negocio = Esquemas["NegocioOut"];
+
+/**
+ * `turnstileToken` solo se manda si hay widget activo (sin site key el cuerpo queda como siempre). `invitacionId` es
+ * la invitación que la cuenta quiere aceptar: deja ingresar a una que todavía no tiene ningún negocio.
+ */
+export function login(
+  email: string,
+  password: string,
+  turnstileToken?: string,
+  invitacionId?: string | null,
+): Promise<RespuestaLogin> {
+  // El negocio se elige en cada ingreso.
+  olvidarNegocio();
   return solicitar("/auth/login", {
     metodo: "POST",
-    cuerpo: { email, password, ...(turnstileToken ? { turnstile_token: turnstileToken } : {}) },
+    cuerpo: {
+      email,
+      password,
+      ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+      ...(invitacionId ? { tenant_user_id: invitacionId } : {}),
+    },
   });
+}
+
+/** Los negocios de la cuenta; no hace falta haber elegido ninguno. */
+export async function listarNegocios(): Promise<Negocio[]> {
+  return (await solicitar<Esquemas["NegociosOut"]>("/auth/negocios")).negocios;
+}
+
+export function entrarANegocio(tenantId: string): Promise<Esquemas["ContextoNegocioOut"]> {
+  return solicitar(`/auth/negocios/${encodeURIComponent(tenantId)}/entrar`, { metodo: "POST" });
+}
+
+/** La cuenta de la sesión acepta su invitación pendiente. Después hay que llamar a `refrescarSesion`. */
+export function aceptarInvitacionPendiente(tenantUserId: string): Promise<Esquemas["InvitacionAceptadaOut"]> {
+  return solicitar(`/auth/invitaciones/${encodeURIComponent(tenantUserId)}/aceptar`, { metodo: "POST" });
+}
+
+/** Renueva el token para que ya incluya el negocio recién aceptado. */
+export function refrescarSesion(): Promise<Esquemas["RefrescoOut"]> {
+  return solicitar("/auth/refrescar", { metodo: "POST" });
 }
 
 export function enrolarMfa(): Promise<EnrolamientoMfa> {
@@ -39,6 +76,7 @@ export function verificarMfa(
 }
 
 export function aceptarInvitacion(tokenHash: string, password: string, turnstileToken?: string): Promise<RespuestaLogin> {
+  olvidarNegocio();
   return solicitar("/auth/invitacion/aceptar", {
     metodo: "POST",
     cuerpo: { token_hash: tokenHash, password, ...(turnstileToken ? { turnstile_token: turnstileToken } : {}) },

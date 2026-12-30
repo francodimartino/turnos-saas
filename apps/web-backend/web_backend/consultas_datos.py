@@ -88,3 +88,47 @@ where l.tenant_id = $1 and s.tenant_id = $1 and l.end_customer_id = $2
 order by l.dia, l.created_at, l.id
 limit {TOPE_PEDIDOS_PROPIOS}
 """  # noqa: S608 - el tope es una constante del módulo
+
+# --- Editar los propios datos -------------------------------------------------------------------------------------
+
+# La ficha de la sesión, bloqueada hasta el fin de la transacción para que dos ediciones no se pisen.
+SQL_FICHA_PARA_EDITAR = """
+select name as nombre, phone as telefono, email
+from public.end_customers
+where tenant_id = $1 and id = $2 and deleted_at is null
+for update
+"""
+
+# Cambia solo lo que se mandó (un nulo deja la columna como está).
+SQL_EDITAR_NOMBRE_TELEFONO = """
+update public.end_customers
+set name = coalesce($3::text, name), phone = coalesce($4::text, phone)
+where tenant_id = $1 and id = $2 and deleted_at is null
+"""
+
+# Si el email ya es de otra ficha del negocio, en la columna o como canal. Solo dice que sí o que no.
+SQL_EMAIL_DE_OTRA_FICHA = """
+select 1 as ocupado from public.end_customers
+where tenant_id = $1 and lower(email) = $3 and id <> $2
+union all
+select 1 from public.canales_cliente
+where tenant_id = $1 and canal = 'email' and identificador = $3 and end_customer_id <> $2
+limit 1
+"""
+
+SQL_CAMBIAR_EMAIL = """
+update public.end_customers set email = $3
+where tenant_id = $1 and id = $2 and deleted_at is null
+"""
+
+# Al cambiar el email no sobrevive ninguna sesión ni código pendiente de la ficha. La base ya borra las sesiones cuando
+# había un email anterior (`cierra_acceso_al_cambiar_email`); esto cubre también a la ficha que no tenía.
+SQL_REVOCAR_SESIONES_DE_FICHA = """
+update public.sesiones_web set revocada_at = now()
+where tenant_id = $1 and end_customer_id = $2 and revocada_at is null
+"""
+
+SQL_DESCARTAR_CODIGOS_DE_FICHA = """
+update public.codigos_web set usado_at = now()
+where tenant_id = $1 and end_customer_id = $2 and usado_at is null
+"""

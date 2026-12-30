@@ -94,6 +94,9 @@ RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
         ("GET", "/negocios/{slug}/lista-espera"),
         ("DELETE", "/negocios/{slug}/lista-espera/{pedido_id}"),
         ("POST", "/negocios/{slug}/aviso-hueco/confirmar"),
+        ("PATCH", "/negocios/{slug}/mis-datos"),
+        ("POST", "/negocios/{slug}/mis-datos/email/codigos"),
+        ("POST", "/negocios/{slug}/mis-datos/email"),
     }
 )
 
@@ -358,7 +361,7 @@ def crear_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[config.web_origin],
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Content-Type", "Idempotency-Key"],  # la reserva manda Idempotency-Key
         expose_headers=["Retry-After", "Date"],  # 429: cuánto esperar; Date: la web corrige el reloj del navegador
         allow_credentials=True,  # la sesión viaja en una cookie

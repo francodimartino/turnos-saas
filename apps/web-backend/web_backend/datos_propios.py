@@ -2,6 +2,7 @@
 
   leer    los datos de la propia ficha, sus canales y sus pedidos de la lista de espera
   borrar  anonimiza la ficha con `anonymize_end_customer`, que corre con el rol de la web
+  editar  cambia el nombre y el teléfono de la propia ficha (el email se cambia en `cambio_email`)
 
 Si la persona tiene turnos con un evento en Google Calendar (con su nombre), el borrado encola, en la misma
 transacción, la sincronización de cada uno: el servicio enviador reescribe el evento ya anonimizado.
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from platform_audit import registrar
 from turnos_dominio import encolar_sincronizacion_calendario
 
 from web_backend import consultas_acceso
@@ -100,6 +102,39 @@ async def leer_email_enmascarado(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid
     if fila is None:
         return None
     return enmascarar_email(fila["email"])
+
+
+AUDIT_DATOS_EDITADOS = "web_datos_editados"
+
+
+async def editar(
+    conn: Any,
+    tenant_id: uuid.UUID,
+    sesion_id: uuid.UUID,
+    ficha_id: uuid.UUID,
+    *,
+    nombre: str | None,
+    telefono: str | None,
+) -> bool:
+    """Cambia lo que se manda (ya validado y normalizado; `None` es "no se toca") en la ficha de la sesión.
+
+    El teléfono solo se guarda: nunca se usa para buscar, unir ni rechazar contra otra ficha. La constancia de
+    `audit_log` nombra los campos que cambiaron, nunca sus valores; sin diferencias no escribe nada. `False` si la
+    sesión o la ficha dejaron de existir mientras tanto.
+    """
+    if await conn.fetchrow(sql.SQL_BLOQUEAR_SESION, sesion_id, tenant_id) is None:
+        return False
+    actual = await conn.fetchrow(sql.SQL_FICHA_PARA_EDITAR, tenant_id, ficha_id)
+    if actual is None:
+        return False
+    # En `audit_log` van los nombres de las columnas, los mismos que usa el panel al editar un cliente.
+    nuevos = (("name", nombre, actual["nombre"]), ("phone", telefono, actual["telefono"]))
+    campos = [columna for columna, nuevo, anterior in nuevos if nuevo is not None and nuevo != anterior]
+    if campos:
+        await conn.fetchval(consultas_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
+        await conn.execute(sql.SQL_EDITAR_NOMBRE_TELEFONO, tenant_id, ficha_id, nombre, telefono)
+        await registrar(conn, AUDIT_DATOS_EDITADOS, "end_customers", ficha_id, {"campos": campos})
+    return True
 
 
 _UUID_NULO = uuid.UUID(int=0)

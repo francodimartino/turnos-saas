@@ -88,6 +88,9 @@ def test_el_readme_nombra_las_rutas_que_existen():
         ("POST", "/negocios/{slug}/sesion/reautenticar"),
         ("GET", "/negocios/{slug}/mis-datos"),
         ("DELETE", "/negocios/{slug}/mis-datos"),
+        ("PATCH", "/negocios/{slug}/mis-datos"),
+        ("POST", "/negocios/{slug}/mis-datos/email/codigos"),
+        ("POST", "/negocios/{slug}/mis-datos/email"),
     }
     for metodo, ruta in rutas:
         assert f"{metodo} {ruta}" in README

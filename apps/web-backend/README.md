@@ -70,6 +70,9 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 | `GET /negocios/{slug}/reservas/{reserva_id}/huecos?desde=&hasta=` | Exige la sesión y que el turno sea de esa persona. Misma forma que `GET /negocios/{slug}/huecos` (incluidos `limite_alcanzado` y `ultima_fecha`), pero el servicio y el profesional son los del turno, el propio turno no cuenta como ocupado (se puede correrlo a un horario que se solape con el actual), su horario actual no se ofrece y cada horario dura lo que dura el turno (mover conserva la duración), aunque el negocio haya cambiado la del servicio después de reservar; `mover` valida el mismo intervalo. Solo para un turno que todavía se puede cambiar: 409 si está fuera de plazo, ya no está vigente o tiene un cambio esperando al negocio. |
 | `GET /negocios/{slug}/mis-turnos` | Exige la sesión del negocio. `{turnos[{id, servicio, profesional, inicio, fin, estado, inicio_propuesto, fin_propuesto, cambio_vence_en}]}`: solo los turnos pendientes o confirmados que todavía no terminaron de la persona de la sesión (hasta 50, del más próximo al más lejano). Los tres últimos campos son el cambio de horario que espera la aprobación del negocio (el horario pedido y hasta cuándo vence); son `null` si no hay ninguno o si ya venció. |
 | `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`; el mismo tope de intentos fallidos por IP que el ingreso (429 `demasiados_intentos`). |
+| `PATCH /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. Cuerpo `{nombre?, telefono?}` (lo que no se manda no cambia), con las mismas validaciones y normalización que al reservar. Un teléfono que ya es de otra ficha se guarda igual: no une ni pisa nada. 200 con los datos como en `GET`. |
+| `POST /negocios/{slug}/mis-datos/email/codigos` | Mismas exigencias. Cuerpo `{email, turnstile_token}`: envía un código al email nuevo, con la vigencia, los intentos y los topes de `POST /codigos`. 202 igual sea de quien sea ese email; 422 `email_sin_cambios` si es el actual. Ese código no abre sesión. |
+| `POST /negocios/{slug}/mis-datos/email` | Sesión y cuerpo `{email, codigo}`. Cambia el email de la ficha de este negocio, avisa al anterior, cierra las otras sesiones y pone una cookie nueva; 200 con los datos como en `GET`. 401 `codigo_invalido`; 409 `email_no_disponible` si es de otra ficha del negocio (no se cambia nada). |
 | `GET /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. `{nombre, telefono, email, canales[{canal, identificador, verificado}], politica: {version, aceptada_at} \| null, lista_espera[]}` de la propia ficha, nada más (`lista_espera` trae sus pedidos en cualquier estado). |
 | `DELETE /negocios/{slug}/mis-datos` | Mismas exigencias. Anonimiza la propia ficha con `anonymize_end_customer` (con el rol de la web), lo que borra sus canales, sesiones y códigos, y borra la cookie. Por cada turno suyo con un evento en Google Calendar, o confirmado sin id guardado, encola, en la misma transacción, la sincronización con Calendar: el servicio enviador reescribe el evento anonimizado. 204 sin cuerpo; una segunda vez es 401, porque la sesión ya no existe. |
 | `POST /negocios/{slug}/lista-espera` | Exige la sesión del negocio. Cuerpo `{servicio_id, profesional_id, dia, franja, nombre, telefono, acepta_politica, version_politica}` (`profesional_id` nulo o ausente es "cualquiera"; `franja`: `manana`, `tarde` o `cualquiera`; datos y consentimiento como al reservar). 201 con el pedido (`{id, servicio_id, servicio, profesional_id, profesional, dia, franja, estado}`); 200 con el mismo si ya estaba anotado, sin duplicarlo ni gastar cupo. `dia` entre hoy y la anticipación máxima (422 `fecha_fuera_de_rango`). Topes: 5 pedidos activos por buzón de email (409 `tope_de_pedidos_activos`) y 10 altas por hora desde una IP en un negocio (429 `demasiados_pedidos`). |
@@ -247,6 +250,13 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   códigos de la ficha, cancela los turnos pendientes que todavía no empezaron (los confirmados quedan, sin cliente
   identificable) y deja en `audit_log` la constancia con el actor `web`, sin los valores originales. La ficha es siempre la
   de la sesión: nada del pedido elige de quién son los datos.
+- **Editar nombre y teléfono.** Mismas exigencias que ver. El teléfono solo se guarda en la ficha de la sesión: nunca se
+  usa para buscar, unir ni rechazar contra otra. `audit_log` (`web_datos_editados`) nombra los campos, nunca los valores.
+- **Cambiar el email** (`cambio_email`). El código se pide al email nuevo y queda atado al negocio, a la ficha y a ese
+  email, en un dominio de hash propio: no sirve para abrir sesión, ni uno de ingreso para cambiar el email. Hasta
+  confirmarlo sigue valiendo el anterior. Recién con el código correcto se mira si el email es de otra ficha. Al cambiar
+  se cierran todas las sesiones y códigos de la ficha, se abre una sesión nueva para quien confirmó, se avisa al email
+  anterior (si el aviso falla, el cambio queda hecho y se reporta) y queda `web_email_cambiado` en `audit_log`.
 
 ## Errores
 
@@ -260,7 +270,7 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 400 | `turnstile_invalido` | El captcha no pasó (token ausente, vencido o rechazado). |
 | 401 | `codigo_invalido` | El código no abre sesión, por cualquier motivo. |
 | 401 | `sesion_invalida` | Sin cookie de sesión, o sesión revocada, vencida o de otro negocio (borra la cookie). |
-| 403 | `requiere_codigo_reciente` | Ver o borrar los propios datos sin un código verificado en los últimos 10 minutos. |
+| 403 | `requiere_codigo_reciente` | Ver, editar o borrar los propios datos sin un código verificado en los últimos 10 minutos. |
 | 403 | `origen_no_permitido` | Método que escribe con `Origin` ausente o distinto de `WEB_ORIGIN`. |
 | 405 | `metodo_no_permitido` | Un método que la ruta no admite. |
 | 429 | `demasiados_pedidos` | Tope de códigos por email o por IP, con `Retry-After`. |
@@ -274,6 +284,9 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 422 | `nombre_invalido`, `telefono_invalido`, `inicio_invalido` | Nombre vacío, sin ninguna letra o con caracteres de control o de formato Unicode (invertir el texto, ancho cero, saltos de línea); teléfono que no es un número válido; horario sin zona horaria o mal formado. |
 | 422 | `anticipacion_insuficiente`, `fecha_fuera_de_rango` | El horario está antes de la anticipación mínima del negocio o más allá de la anticipación máxima del negocio (al reservar, al mover y al pedir horarios; el mensaje trae su número de días). |
 | 409 | `horario_ocupado` | El horario no está libre. |
+| 422 | `sin_cambios` | Editar los propios datos sin mandar nombre ni teléfono. |
+| 422 | `email_sin_cambios` | Pedir el cambio de email al email que la ficha ya tiene. |
+| 409 | `email_no_disponible` | El email nuevo, ya verificado, es de otra ficha del negocio: no se cambia nada. |
 | 422 | `clave_idempotencia_invalida` | La cabecera `Idempotency-Key` no es un UUID (o viene dos veces). |
 | 409 | `clave_reutilizada` | La misma `Idempotency-Key` ya se usó con otro pedido. |
 | 409 | `reserva_ya_no_vigente` | El turno de esa `Idempotency-Key` ya no está vigente (cancelado, vencido o pasado): reservar de nuevo con una clave nueva. |

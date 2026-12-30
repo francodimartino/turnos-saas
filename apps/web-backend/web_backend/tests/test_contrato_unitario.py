@@ -53,6 +53,9 @@ CUERPOS_LEIDOS_A_MANO: dict[tuple[str, str], type[BaseModel]] = {
     ("post", "/negocios/{slug}/reservas/{reserva_id}/mover"): esquemas_reservas.MovimientoIn,
     ("post", "/negocios/{slug}/lista-espera"): esquemas_espera.PedidoEsperaIn,
     ("post", "/negocios/{slug}/aviso-hueco/confirmar"): esquemas_espera.TomarHuecoIn,
+    ("patch", "/negocios/{slug}/mis-datos"): esquemas_acceso.EditarDatosIn,
+    ("post", "/negocios/{slug}/mis-datos/email/codigos"): esquemas_acceso.PedirCambioEmailIn,
+    ("post", "/negocios/{slug}/mis-datos/email"): esquemas_acceso.ConfirmarCambioEmailIn,
 }
 CUERPOS_DECLARADOS: dict[tuple[str, str], type[BaseModel]] = {
     ("post", "/negocios/{slug}/codigos"): esquemas_acceso.PedirCodigoIn,
@@ -132,7 +135,7 @@ def _modelos_de_respuesta(op: dict, esquemas: dict, *, errores: bool) -> set[str
 def test_las_rutas_recorridas_son_las_del_contrato(app, contrato):
     recorridas = {(m.lower(), r.path) for r in _rutas(app) for m in r.methods if m != "HEAD"}
     assert recorridas == {(m, ruta) for m, ruta, _ in _operaciones(contrato)}
-    assert len(recorridas) == 21
+    assert len(recorridas) == 24
 
 
 def test_toda_ruta_declara_su_modelo_de_respuesta(app):
@@ -242,7 +245,7 @@ def test_toda_ruta_declara_sus_errores_comunes(contrato):
         comunes = {404, 413, 414, 422, 500, 503}
         if ruta in RUTAS_SIN_404:
             comunes.discard(404)
-        if metodo in {"post", "delete"}:
+        if metodo in {"post", "patch", "delete"}:
             comunes.add(403)
         assert comunes <= declarados, f"{metodo} {ruta}: faltan {sorted(comunes - declarados)}"
 
