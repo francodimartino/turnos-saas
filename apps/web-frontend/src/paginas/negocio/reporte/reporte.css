@@ -1,9 +1,7 @@
 /* Enlace "Reportar este negocio" y su formulario, al pie de la página del negocio. */
 
-.denunciar {
-  margin-top: 2rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--ui-linea);
+.denunciar:has(.denunciar-panel) {
+  flex-basis: 100%;
 }
 
 .denunciar-enlace {
@@ -11,7 +9,7 @@
   padding: 0.5rem 0;
   border: 0;
   background: none;
-  color: var(--ui-acento);
+  color: inherit;
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
@@ -26,6 +24,11 @@
   display: grid;
   gap: 1rem;
   margin-top: 0.75rem;
+  padding: var(--ui-e4);
+  border-radius: var(--ui-radio-grande);
+  background: var(--blanco);
+  color: var(--tinta);
+  text-align: left;
 }
 
 .denunciar-motivos {

@@ -1,5 +1,6 @@
 import { ErrorApi, ErrorRed } from "../../../api/cliente";
-import { conEspera, deRed } from "../../../compartido/mensajesDeError";
+import type { FalloAlPedirCodigo } from "../../../compartido/acceso/mensajes";
+import { conEspera, deRed, GENERICO } from "../../../compartido/mensajesDeError";
 
 /** Qué pasa con la pantalla cuando `POST /reservas` falla. */
 export type FalloAlReservar =
@@ -84,4 +85,13 @@ export function avisoDeEmail(estado: string, emailEnmascarado: string | null): s
   const email = emailEnmascarado?.trim() ?? "";
   if (email === "") return null;
   return estado === "pending" ? `Te avisaremos por email a ${email} cuando el negocio confirme.` : `Te enviamos la confirmación a ${email}.`;
+}
+
+/** La verificación anti-robots falló o venció. */
+export const FALLA_DE_VERIFICACION = "No pudimos verificar que sos una persona. Probá de nuevo.";
+export const FALTA_LA_VERIFICACION = "Falta la verificación. Completá el recuadro.";
+
+/** El texto de un pedido de código que no salió: el del servidor si dice algo propio (un tope, la verificación). */
+export function textoDelPedido(fallo: FalloAlPedirCodigo): string {
+  return fallo.mensaje === GENERICO || fallo.mensaje === "" ? "No pudimos mandar el código. Probá de nuevo." : fallo.mensaje;
 }
