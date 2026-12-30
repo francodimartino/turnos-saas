@@ -6,6 +6,7 @@ import { ETIQUETAS_ESTADO } from "./EstadoTenant";
  * `tests/test_auditoria_nombres_visibles.py` falla si el código del repo escribe uno sin nombre.
  */
 export const ACCIONES: Readonly<Record<string, string>> = {
+  account_totp_reset: "Código de verificación de una cuenta del equipo restablecido",
   anonymize_end_customer: "Anonimización de un cliente",
   auth_email_changed: "Cambio de email",
   auth_invitation_accepted: "Invitación aceptada",

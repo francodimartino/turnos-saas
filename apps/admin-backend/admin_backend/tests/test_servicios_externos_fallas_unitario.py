@@ -136,6 +136,7 @@ class ConnPanel(ConnFalsa):
         self.tenants: dict = {}
         self.owners: dict = {}
         self.integraciones: dict = {}
+        self.cuentas: dict[str, uuid.UUID] = {}  # email en minúsculas -> cuenta de Auth que ya existe
         self.auditoria: list[tuple[str, str | None, dict]] = []
         self.cierres_de_sesion = 0
         self.sesiones_por_cierre = 2
@@ -213,17 +214,12 @@ class ConnPanel(ConnFalsa):
     async def fetchval(self, sql, *args):
         self.ejecutado.append((sql, args))
         self._romper_si_corresponde(sql)
-        if "cuenta_tiene_otro_negocio" in sql:  # rechazo transitorio del alta: la cuenta no está en otro negocio
-            return False
+        if "buscar_cuenta_por_email" in sql:
+            return self.cuentas.get(args[0].lower())
         if "write_audit_log" in sql:
             accion, _entidad, entidad_id, cuerpo, _tenant = args
             self.auditoria.append((accion, None if entidad_id is None else str(entidad_id), json.loads(cuerpo or "{}")))
             return uuid.uuid4()
-        if "select exists (select 1 from public.tenant_users where auth_user_id is null" in sql:
-            return any(
-                o["auth_user_id"] is None and (o["pending_invite_email"] or "").lower() == args[0].lower()
-                for o in self.owners.values()
-            )
         if sql.startswith("insert into public.tenants"):
             if any(t["slug"] == args[1] for t in self.tenants.values()):
                 raise asyncpg.UniqueViolationError()
@@ -472,12 +468,14 @@ async def test_alta_con_un_slug_repetido_es_409_y_no_invita_a_nadie_aunque_el_se
     assert conn.auditoria == []
 
 
-async def test_alta_con_el_email_de_una_invitacion_pendiente_ajena_es_409_sin_llamar_al_servicio():
+async def test_alta_con_el_email_de_una_cuenta_existente_no_llama_al_servicio_de_invitaciones():
     app, conn, auth, _ = _app_panel(AuthAdminSimulada(FALLAS["http_503"]))
     conn.crear_negocio(con_cuenta=False, email_pendiente=EMAIL_OWNER.upper(), slug="otro")
+    conn.cuentas[EMAIL_OWNER.lower()] = cuenta = uuid.uuid4()
     r = await http(app).post("/tenants", json=CUERPO_ALTA, headers=bearer())
-    assert _error_de_dominio(r, (409,)) == "owner_no_disponible"
-    assert auth.llamadas == [] and len(conn.tenants) == 1
+    assert r.status_code == 201 and r.json()["estado_invitacion"] == "ok" and r.json()["cuenta_existente"] is True
+    assert auth.llamadas == [] and len(conn.tenants) == 2
+    assert [o["auth_user_id"] for o in conn.owners.values()].count(cuenta) == 1
 
 
 async def test_altas_simultaneas_del_mismo_slug_con_el_servicio_roto_crean_un_solo_negocio():
