@@ -242,7 +242,7 @@ describe("cambiar de negocio desde el encabezado", () => {
 
     await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
     await elegir(usuario, SUR.nombre);
-    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Avenida Sur 200"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Cambiar de negocio/ })).toHaveTextContent(SUR.nombre));
     await usuario.click(screen.getByRole("link", { name: "Agenda" }));
 
     expect(await screen.findByRole("heading", { name: "Primera de Sur" })).toBeInTheDocument();
