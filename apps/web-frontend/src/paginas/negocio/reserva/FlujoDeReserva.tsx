@@ -172,7 +172,7 @@ export function FlujoDeReserva(props: Props) {
           : {
               autenticada: true,
               email: normalizarEmail(datos.email),
-              datos: { nombre: normalizarNombre(datos.nombre), telefono: datos.telefono.trim() || null, email: normalizarEmail(datos.email), canales: [], politica: null },
+              datos: { nombre: normalizarNombre(datos.nombre), telefono: datos.telefono.trim() || null, email: normalizarEmail(datos.email), canales: [], politica: null, lista_espera: [] },
             },
       );
       acceso.pedirOtro();
