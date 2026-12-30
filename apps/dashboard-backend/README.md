@@ -143,7 +143,7 @@ Dos pasos, los dos de quien tiene la sesión (la cuenta sale siempre del token):
 1. `POST /cuenta/email` (`email_nuevo`, `contrasena_actual`) → 202. La identidad se confirma igual que para la
    contraseña (owner: TOTP reciente y contraseña actual; staff: su contraseña actual, con el mismo tope de fallos). Guarda
    una solicitud de un solo uso que vale 24 horas (`solicitudes_cambio_email`: solo el hash SHA-256 del token; pedir otra
-   borra la anterior de la cuenta, se haya pedido desde el negocio que sea) y manda el enlace `<DASHBOARD_ORIGIN>/cuenta/confirmar-email#token=<token>` al email NUEVO por
+   borra la anterior de la cuenta, se haya pedido desde el negocio que sea, aunque hoy no pueda entrar a él) y manda el enlace `<DASHBOARD_ORIGIN>/cuenta/confirmar-email#token=<token>` al email NUEVO por
    Resend (`correos_cuenta.py`). No cambia nada hasta confirmar y responde igual con un email libre que con uno que ya es
    de otra cuenta (no lo consulta). Errores de dominio: 422 `email_invalido`, 422 `email_igual_al_actual`, 429
    `demasiadas_solicitudes` (3 pedidos por persona y hora), 503 `email_no_enviado` (la solicitud se borra) y 503
@@ -408,8 +408,9 @@ desde el dashboard, no Franco (§2.11.5).
   `calendar.events`.
 - **Cuenta en varios negocios:** la conexión es por negocio y cada profesional conecta la suya. Revocar en Google anula
   el permiso entero de esa cuenta de Google (también el token que use otro negocio), así que **no se revoca** mientras la
-  cuenta vinculada al profesional tenga un calendario conectado en otro de sus negocios: ahí solo se borran la
-  integración y su secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
+  cuenta vinculada al profesional tenga algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
+  desactivada o el negocio suspendido (`cuenta_tiene_calendar_conectado()`): ahí solo se borran la integración y su
+  secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
   revocación fallida (`error_inesperado`). Solo mira profesionales vinculados a la cuenta: uno sin vincular, conectado
   con la misma cuenta de Google en dos negocios, sigue compartiendo el permiso.
 

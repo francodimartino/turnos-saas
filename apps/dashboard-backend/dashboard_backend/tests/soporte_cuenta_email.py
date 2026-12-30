@@ -97,9 +97,13 @@ class ConnSolicitudes(ConnFalsa):
         await super().execute(sql, *args)
         if "set_config('app.current_tenant_id'" in sql:
             self.contexto = str(args[0])
-        elif sql == c.SQL_DESCARTAR_PENDIENTES and self._visible(args[0]):
-            for fila in self.vigentes(args[1]):
-                del self.solicitudes[fila["id"]]
+        elif sql == c.SQL_DESCARTAR_DE_LA_CUENTA:
+            # La función de la base borra las pendientes de cada ficha de la cuenta del actor, en cualquier estado.
+            actor = next(str(a[-1]) for s, a in reversed(self.ejecutado) if "app.current_actor_id" in s)
+            for (_, cuenta), ficha in self.personas.items():
+                if str(cuenta) == actor:
+                    for fila in self.vigentes(ficha):
+                        del self.solicitudes[fila["id"]]
         elif sql == c.SQL_DESCARTAR:
             fila = self.solicitudes.get(args[1])
             if fila is not None and fila["tenant"] == args[0] and self._visible(args[0]) and fila["usada_at"] is None:

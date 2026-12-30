@@ -6,8 +6,10 @@ import uuid
 import pytest
 
 from dashboard_backend import conexion_calendar as rc
+from dashboard_backend import turnos as t
 from dashboard_backend.tests.soporte import ORIGEN, PoolFalso, http, token
 from dashboard_backend.tests.soporte_calendar import ConnCalendar, GoogleSimulado, app_calendar
+from dashboard_backend.tests.soporte_turnos import ConnTurnos, app_turnos, fila_turno
 
 YO, OTRA = uuid.uuid4(), uuid.uuid4()
 A, B = uuid.UUID(int=0xA), uuid.UUID(int=0xB)
@@ -39,10 +41,8 @@ class ConnDosNegocios(ConnCalendar):
     async def fetchval(self, sql, *args):
         if sql == rc.SQL_CUENTA_VINCULADA and not self._del_contexto(args[0]):
             return None
-        if sql == rc.SQL_CALENDAR_DE_LA_CUENTA:
-            if self.comprobacion_falla:
-                raise ConnectionError("la base no responde")
-            assert str(args[0]) == self.contexto
+        if sql == rc.SQL_CUENTA_USA_CALENDAR and self.comprobacion_falla:
+            raise ConnectionError("la base no responde")
         if "pg_advisory_xact_lock" in sql:
             return None
         if ("find_integration" in sql and not self._del_contexto(args[1])) or (
@@ -116,6 +116,32 @@ async def test_al_desvincular_la_ultima_conexion_de_la_cuenta_se_revoca_en_googl
     assert len(google.revocaciones) == 1 and conn.integraciones == {}
 
 
+@pytest.mark.parametrize("estado_en_b", ["persona desactivada", "negocio suspendido"])
+async def test_la_conexion_de_b_protege_el_permiso_aunque_la_cuenta_no_pueda_entrar_a_b(estado_en_b):
+    """Desactivar a alguien o suspender el negocio no quita su integración: al volver, el token tiene que servir."""
+    app, conn, google, prof_a, prof_b = _entorno()
+    conn.negocios = [A]  # `listar_negocios_de_cuenta` deja afuera a B en los dos casos
+    conn.conectar(prof_a, "refresco-a")
+    conn.conectar(prof_b, "refresco-b")
+    r = await _pedir(app, "DELETE", f"/profesionales/{prof_a}/calendar", A)
+    assert r.status_code == 200, estado_en_b
+    assert google.revocaciones == [] and list(conn.integraciones) == [prof_b]
+
+
+@pytest.mark.parametrize("respuesta", [None, 1, "f"])
+async def test_una_respuesta_que_no_sea_un_no_claro_no_revoca(respuesta):
+    app, conn, google, prof_a, _ = _entorno()
+    conn.conectar(prof_a, "refresco-a")
+    original = conn.fetchval
+
+    async def fetchval(sql, *args):
+        return respuesta if sql == rc.SQL_CUENTA_USA_CALENDAR else await original(sql, *args)
+
+    conn.fetchval = fetchval
+    await _pedir(app, "DELETE", f"/profesionales/{prof_a}/calendar", A)
+    assert google.revocaciones == []
+
+
 async def test_la_conexion_de_otra_persona_en_b_no_impide_revocar():
     app, conn, google, prof_a, prof_b = _entorno()
     conn.profesionales[prof_b]["vinculado_a"] = OTRA
@@ -159,3 +185,51 @@ async def test_si_no_se_puede_comprobar_no_se_revoca_y_queda_para_hacerlo_a_mano
 
 def _filas_de_auditoria(conn):
     return [args for sql, args in conn.ejecutado if "write_audit_log" in sql]
+
+
+# --- la conexión de A no se usa en B ------------------------------------------------------------------------------
+
+
+class ConnTurnosConCalendar(ConnTurnos):
+    """La base de turnos con integraciones de Calendar por negocio, como las ve `find_integration` bajo la RLS."""
+
+    def __init__(self):
+        super().__init__()
+        self.contexto: str | None = None
+        self.integraciones: dict[tuple[str, uuid.UUID], tuple[uuid.UUID, str]] = {}  # (negocio, profesional)
+
+    async def execute(self, sql, *args):
+        if "set_config('app.current_tenant_id'" in sql:
+            self.contexto = str(args[0])
+        return await super().execute(sql, *args)
+
+    async def fetchval(self, sql, *args):
+        if "find_integration" in sql:
+            encontrada = self.integraciones.get((self.contexto, args[1]))
+            return None if encontrada is None else encontrada[0]
+        if "get_integration_secret" in sql:
+            return next((s for i, s in self.integraciones.values() if i == args[0]), None)
+        return await super().fetchval(sql, *args)
+
+
+@pytest.mark.parametrize("accion", ["aprobar", "mover", "cancelar"])
+@pytest.mark.parametrize(("negocio", "usa_google"), [(B, False), (A, True)])
+async def test_con_solo_a_conectado_los_turnos_de_b_no_llaman_a_google(accion, negocio, usa_google):
+    """El mismo pedido en A, como control, sí llama a Google: el montaje distingue los dos casos."""
+    google = GoogleSimulado(cuerpo={"access_token": "acceso-a", "expires_in": 3600, "id": "evt-nuevo"})
+    conn = ConnTurnosConCalendar()
+    profesional = {A: uuid.uuid4(), B: uuid.uuid4()}
+    conn.integraciones[(str(A), profesional[A])] = (uuid.uuid4(), '{"refresh_token": "refresco-a"}')
+    cambios = {"professional_id": profesional[negocio]}
+    if accion != "aprobar":
+        cambios |= {"status": "confirmed", "pending_expires_at": None, "google_calendar_event_id": "evt-1"}
+    fila = fila_turno(negocio, **cambios)
+    conn.turnos[fila["id"]] = fila
+    app, _, _, _ = app_turnos(conn=conn, fabrica=google.fabrica())
+    cuerpo = {"json": {"start_at": "2030-03-05T13:00:00+00:00"}} if accion == "mover" else {}
+    r = await _pedir(app, "POST", f"/turnos/{fila['id']}/{accion}", negocio, **cuerpo)
+    assert r.status_code == 200, r.text
+    assert bool(google.pedidos) is usa_google, r.json()["calendario"]
+    if not usa_google:
+        assert r.json()["calendario"] == {"estado": "sin_conexion"}
+    assert conn.ejecuciones(t.SQL_GUARDAR_EVENTO) == [] or usa_google

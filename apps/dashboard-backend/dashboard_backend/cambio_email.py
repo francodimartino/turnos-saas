@@ -6,9 +6,10 @@ dura `VIGENCIA_HORAS`.
 
 El cambio es de la CUENTA y no de un negocio: hay como mucho una solicitud sin usar por cuenta (pedir otra reemplaza
 la anterior, que deja de valer) y el enlace se confirma con cualquiera de sus negocios activo. La solicitud se guarda en
-el negocio desde el que se pidió; como la base aísla por negocio, para reemplazarla o buscarla se recorren los de la
-cuenta, fijando uno por vez. Cada función abre su propia transacción corta: la llamada a Supabase Auth y el envío
-del email van siempre fuera de toda transacción.
+el negocio desde el que se pidió. Como la base aísla por negocio, descartar las anteriores lo hace una función de la
+base (también en los negocios que hoy la persona no puede usar, que pueden volver) y para buscar un token se recorren
+los negocios activos de la cuenta, fijando uno por vez. Cada función abre su propia transacción corta: la llamada a
+Supabase Auth y el envío del email van siempre fuera de toda transacción.
 
 El email nuevo nunca va a logs, eventos ni auditoría: solo existe en la solicitud y en el mensaje que se le envía.
 """
@@ -34,10 +35,9 @@ _CARACTERES_PROHIBIDOS = r"@\s\x00-\x1f\x7f-\x9f"
 _EMAIL = re.compile(rf"^[^{_CARACTERES_PROHIBIDOS}]+@[^{_CARACTERES_PROHIBIDOS}]+\.[^{_CARACTERES_PROHIBIDOS}]+$")
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
 
-SQL_PERSONA = "select id from public.tenant_users where tenant_id = $1 and auth_user_id = $2 for update"
-SQL_DESCARTAR_PENDIENTES = """
-delete from public.solicitudes_cambio_email where tenant_id = $1 and tenant_user_id = $2 and usada_at is null
-"""
+SQL_PERSONA = "select id from public.tenant_users where tenant_id = $1 and auth_user_id = $2"
+# Función definer: borra las pendientes de la cuenta del actor en todos sus negocios, con candado hasta el COMMIT.
+SQL_DESCARTAR_DE_LA_CUENTA = "select public.descartar_solicitudes_cambio_email()"
 SQL_CREAR = """
 insert into public.solicitudes_cambio_email (tenant_id, tenant_user_id, email_nuevo, token_hash, expira_at)
 values ($1, $2, $3, $4, now() + make_interval(hours => $5))
@@ -148,30 +148,17 @@ async def _negocios_de_la_cuenta(conn: Any, sesion: SesionDashboard) -> list[uui
 async def crear_solicitud(pool: Any, sesion: SesionDashboard, email_nuevo: str) -> tuple[uuid.UUID, str]:
     """Guarda la solicitud (reemplazando la pendiente de la cuenta) y devuelve su id y el token, que solo existe acá.
 
-    Dos pedidos simultáneos de la misma cuenta hacen fila: los candados de sus fichas, tomados todos antes de escribir y
-    en orden de negocio, serializan el reemplazo sin que se traben entre sí."""
+    Dos pedidos simultáneos de la misma cuenta, desde el negocio que sea, hacen fila: el candado que toma la función de
+    descarte dura hasta el COMMIT."""
     token = generar_token()
     try:
-        async with actor_tx(pool, sesion.user_id) as conn:
-            fichas: dict[uuid.UUID, uuid.UUID] = {}
-            for negocio in await _negocios_de_la_cuenta(conn, sesion):
-                await fijar_tenant(conn, negocio, sesion.user_id)
-                ficha = await conn.fetchrow(SQL_PERSONA, negocio, sesion.user_id)
-                if ficha is not None:
-                    fichas[negocio] = ficha["id"]
-            if sesion.tenant_id not in fichas:
+        async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
+            await conn.execute(SQL_DESCARTAR_DE_LA_CUENTA)
+            persona = await conn.fetchrow(SQL_PERSONA, sesion.tenant_id, sesion.user_id)
+            if persona is None:
                 raise PersonaInexistente
-            for negocio, ficha_id in fichas.items():
-                await fijar_tenant(conn, negocio, sesion.user_id)
-                await conn.execute(SQL_DESCARTAR_PENDIENTES, negocio, ficha_id)
-            await fijar_tenant(conn, sesion.tenant_id, sesion.user_id)
             solicitud_id = await conn.fetchval(
-                SQL_CREAR,
-                sesion.tenant_id,
-                fichas[sesion.tenant_id],
-                email_nuevo,
-                hash_del_token(token),
-                VIGENCIA_HORAS,
+                SQL_CREAR, sesion.tenant_id, persona["id"], email_nuevo, hash_del_token(token), VIGENCIA_HORAS
             )
     except CheckViolationError:
         # Un email que la base no admite aunque pasó el formato de acá: es dato inválido, no una falla.

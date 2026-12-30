@@ -11,6 +11,7 @@ from dashboard_backend.auditoria_auth import auditar_autenticacion
 from dashboard_backend.tests.soporte import (
     ORIGEN,
     PoolFalso,
+    SupabaseSimulado,
     app_de_prueba,
     config_prueba,
     http,
@@ -18,9 +19,10 @@ from dashboard_backend.tests.soporte import (
     token,
 )
 from dashboard_backend.tests.soporte_cuenta_email import app_cuenta_email
-from dashboard_backend.tests.soporte_staff import ConnStaff, app_staff
+from dashboard_backend.tests.soporte_staff import AuthAdminSimulado, ConnStaff
 
 YO = uuid.uuid4()
+EMPLEADO = uuid.uuid4()
 A, B, AJENO = uuid.UUID(int=0xA), uuid.UUID(int=0xB), uuid.UUID(int=0xF)
 FACTOR = str(uuid.uuid4())
 EMAIL = "ana@ejemplo.test"
@@ -99,16 +101,27 @@ async def test_el_enlace_se_confirma_con_cualquier_negocio_activo(donde_confirma
     assert r.status_code == 400 and r.json()["detail"]["codigo"] == "solicitud_email_usada"
 
 
-async def test_los_candados_de_las_fichas_se_toman_en_orden_antes_de_escribir():
-    """Dos pedidos simultáneos desde negocios distintos hacen fila sin trabarse entre sí."""
-    app, conn, _, correo = _app(negocios=(B, A))
+@pytest.mark.parametrize("motivo", ["persona desactivada en A", "A suspendido"])
+async def test_el_enlace_viejo_de_a_no_revive_cuando_a_vuelve(motivo):
+    """Pedir en A, perder A, pedir en B y recuperar A: el primer enlace ya no confirma nada."""
+    app, conn, admin, correo = _app()
+    enlace_a = await _pedir_email(app, A, correo, "uno@ejemplo.test")
+    conn.negocios = [B]  # `listar_negocios_de_cuenta` deja A afuera en los dos casos
+    await _pedir_email(app, B, correo, "dos@ejemplo.test")
+    conn.negocios = [A, B]
+    r = await _confirmar(app, A, enlace_a)
+    assert r.status_code == 400 and r.json()["detail"]["codigo"] == "solicitud_email_invalida", motivo
+    assert admin.cambios == []
+
+
+async def test_las_pendientes_se_descartan_antes_de_crear_la_nueva_en_la_misma_transaccion():
+    """La función toma el candado de la cuenta: dos pedidos desde negocios distintos hacen fila."""
+    app, conn, _, correo = _app()
     await _pedir_email(app, B, correo)
-    orden = [
-        args[0] if sql == cambio_email.SQL_PERSONA else "escritura"
-        for sql, args in conn.ejecutado
-        if sql in (cambio_email.SQL_PERSONA, cambio_email.SQL_DESCARTAR_PENDIENTES, cambio_email.SQL_CREAR)
-    ]
-    assert orden == [A, B, "escritura", "escritura", "escritura"]
+    sentencias = conn.sentencias()
+    desde = sentencias.index(cambio_email.SQL_DESCARTAR_DE_LA_CUENTA)
+    hasta = sentencias.index(cambio_email.SQL_CREAR)
+    assert desde < hasta and "COMMIT" not in sentencias[desde:hasta]
 
 
 # --- contraseña y email se auditan en cada negocio de la cuenta ---------------------------------------------------
@@ -256,19 +269,48 @@ async def test_un_codigo_verificado_en_a_vale_como_totp_reciente_para_una_escala
 # --- la baja en un negocio no toca la cuenta ----------------------------------------------------------------------
 
 
-async def test_desactivar_en_a_no_cierra_sesiones_y_la_cuenta_sigue_entrando_en_b():
-    conn = ConnStaff()
-    conn.negocios = [A, B]
-    conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
-    empleado = conn.agregar(permisos=["view_bookings"])
+class ConnCuentaEnDosNegocios(ConnStaff):
+    """La misma cuenta (`EMPLEADO`) con ficha en A (la de `self.staff`) y en B. La sesión lee la ficha del negocio
+    pedido, así que desactivar la de A solo se nota en A."""
+
+    def __init__(self):
+        super().__init__()
+        self.negocios = [A, B]
+        self.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
+        self.ficha_en_a = self.agregar(permisos=["view_bookings"])
+
+    async def fetchrow(self, sql, *args):
+        if "from public.tenants t" in sql and args[1] == EMPLEADO:
+            activa = self.staff[self.ficha_en_a]["is_active"] if args[0] == A else True
+            return {"status": "active", "is_owner": False, "is_active": activa, "aceptada": True}
+        return await super().fetchrow(sql, *args)
+
+
+async def test_desactivar_en_a_corta_solo_a_y_la_misma_sesion_sigue_entrando_en_b():
+    conn = ConnCuentaEnDosNegocios()
     pool = PoolFalso()
     pool.conn = conn
-    app, _ = app_staff(pool=pool)
+    admin = AuthAdminSimulado()
+    sb = SupabaseSimulado()
+    sb.responder("GET", "/auth/v1/user", 200, {"id": str(EMPLEADO), "factors": []})
+    app, _, _ = app_de_prueba(supabase=sb, pool=pool)
+    app.state.cliente_admin = admin
+    sesion = token(user_id=EMPLEADO, tenant_id=A)
+
+    def empleado(negocio):
+        return {"Origin": ORIGEN, "Authorization": f"Bearer {sesion}", "X-Negocio-Id": str(negocio)}
+
     async with http(app) as c:
-        r = await c.post(f"/staff/{empleado}/desactivar", headers=_cabeceras(A, is_owner=True, aal="aal2"))
-    assert r.status_code == 200, r.text
-    sql = " ".join(conn.sentencias()).lower()
-    assert "revoke_user_sessions" not in sql and "auth.sessions" not in sql
-    # Nada de lo escrito es de otro negocio que A.
-    assert {n for n, _ in _filas(pool)} == {str(A)}
-    assert all(B not in args for _, args in conn.ejecutado)
+        for negocio in (A, B):
+            assert (await c.get("/auth/sesion", headers=empleado(negocio))).status_code == 200
+        r = await c.post(f"/staff/{conn.ficha_en_a}/desactivar", headers=_cabeceras(A, is_owner=True, aal="aal2"))
+        assert r.status_code == 200, r.text
+        r = await c.get("/auth/sesion", headers=empleado(A))
+        assert r.status_code == 403 and r.json()["detail"]["codigo"] == "negocio_no_disponible", r.text
+        r = await c.get("/auth/sesion", headers=empleado(B))
+        assert r.status_code == 200 and r.json()["tenant_id"] == str(B), r.text
+
+    assert [p.url.path for p in sb.llamadas if "logout" in p.url.path or "/admin/" in p.url.path] == []
+    assert admin.emails == []
+    assert "revoke_user_sessions" not in " ".join(conn.sentencias())
+    assert {negocio for negocio, _ in _filas(pool)} == {str(A)}
