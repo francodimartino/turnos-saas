@@ -84,6 +84,7 @@ async def test_la_sesion_recien_abierta_ve_sus_datos_y_la_verificacion_queda_en_
         "email": EMAIL_NORMALIZADO,
         "canales": [{"canal": "email", "identificador": EMAIL_NORMALIZADO, "verificado": True}],
         "politica": {"version": "v1", "aceptada_at": "2026-10-01T12:00:00Z"},
+        "lista_espera": [],
     }
     verificada = await db_superuser.fetchval("select codigo_verificado_at - created_at from public.sesiones_web")
     assert abs(verificada.total_seconds()) < 5

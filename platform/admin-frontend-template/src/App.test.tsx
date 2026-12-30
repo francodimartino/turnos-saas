@@ -32,7 +32,7 @@ describe("guardia de rutas", () => {
   it("sin sesión redirige a login", async () => {
     instalarBackend({ "GET /auth/sesion": [SIN_SESION], "POST /auth/refrescar": [SIN_SESION] });
     montar("/");
-    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Panel" })).not.toBeInTheDocument();
   });
 
@@ -56,7 +56,7 @@ describe("guardia de rutas", () => {
   it("una sesión aal1 no ve el panel: va a login", async () => {
     instalarBackend({ "GET /auth/sesion": [sesionDe({ aal: "aal1" })] });
     montar("/");
-    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Panel" })).not.toBeInTheDocument();
   });
 
@@ -101,8 +101,8 @@ describe("login", () => {
     montar("/login");
     await completarLogin(usuario);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("El email o la contraseña no son correctos.");
-    expect(screen.getByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("El email o la contraseña no coinciden.");
+    expect(screen.getByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ingresar" })).toBeEnabled();
   });
 
@@ -188,7 +188,7 @@ describe("MFA obligatoria", () => {
     const campo = await screen.findByLabelText("Código de 6 dígitos");
     await usuario.type(campo, "000000");
     await usuario.click(screen.getByRole("button", { name: "Verificar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("El código no es correcto");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese código no es");
 
     await usuario.clear(campo);
     await usuario.type(campo, "654321");
@@ -204,7 +204,7 @@ describe("MFA obligatoria", () => {
   it("las pantallas de MFA sin un login previo mandan a login", async () => {
     instalarBackend({ "GET /auth/sesion": [SIN_SESION], "POST /auth/refrescar": [SIN_SESION] });
     montar("/mfa/enrolar");
-    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
   });
 });
 
@@ -218,7 +218,7 @@ describe("logout", () => {
     montar("/");
     await usuario.click(await screen.findByRole("button", { name: "Cerrar sesión" }));
 
-    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
     expect(backend.cuantas("POST /auth/logout")).toBe(1);
   });
 
@@ -231,7 +231,7 @@ describe("logout", () => {
     montar("/");
     await usuario.click(await screen.findByRole("button", { name: "Cerrar sesión" }));
 
-    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
     expect(backend.cuantas("POST /auth/logout")).toBe(1);
   });
 });

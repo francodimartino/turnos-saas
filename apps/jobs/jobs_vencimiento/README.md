@@ -26,6 +26,7 @@ que no tiene grants sobre tablas: solo ejecuta funciones `SECURITY DEFINER`.
 | `reservas_web_ip` | 1 hora desde su creación |
 | `fallos_codigo_web` | 1 hora desde su creación |
 | `claves_reserva_web` y `claves_idempotencia_panel` (se cuentan juntas en `claves`) | 24 horas desde su creación |
+| `sesiones_web` (no se informan en el resultado) | 24 horas desde que la sesión deja de valer: cerrada, vencida, 14 días sin uso o 30 desde su creación |
 
 Un registro de exactamente 1 hora (o 24 horas) todavía se conserva; se borra en la primera corrida posterior a
 superarlo. Como el job corre cada 15 minutos, **un registro vencido se borra, como máximo, 15 minutos después de
