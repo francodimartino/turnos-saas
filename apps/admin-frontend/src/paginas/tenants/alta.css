@@ -1,0 +1,40 @@
+/* Alta de un negocio: los campos en una tarjeta y la acción a lo ancho. */
+
+.alta-negocio {
+  max-width: 35rem;
+}
+
+.marco-contenido .alta-negocio h1 {
+  margin: var(--ui-e1) 0 0;
+  font-size: clamp(2.125rem, 6vw, 3.25rem);
+}
+
+.alta-negocio .ui-boton {
+  text-decoration: none;
+}
+
+.alta-campos {
+  display: grid;
+  gap: var(--ui-e4);
+  margin-bottom: var(--ui-e3);
+}
+
+.alta-campos input.ui-control {
+  min-height: var(--ui-alto-boton);
+}
+
+/* La dirección pública va escrita delante del campo, dentro de la misma caja. */
+.alta-direccion {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e1);
+}
+
+.alta-direccion input.ui-control {
+  min-width: 0;
+}
+
+.alta-negocio .alta-enviar {
+  width: 100%;
+  margin-top: var(--ui-e3);
+}

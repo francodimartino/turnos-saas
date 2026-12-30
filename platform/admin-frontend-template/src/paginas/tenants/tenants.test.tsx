@@ -74,7 +74,7 @@ describe("estados de la lista y marco", () => {
   it("sin negocios lo dice", async () => {
     instalarBackend({ ...SESION, "GET /tenants": [{ cuerpo: [] }] });
     montarEn("/tenants");
-    expect(await screen.findByText("No hay negocios para mostrar.")).toBeInTheDocument();
+    expect(await screen.findByText("Todavía no hay negocios.")).toBeInTheDocument();
   });
 
   it("si la carga falla muestra el error y permite reintentar", async () => {
@@ -126,7 +126,7 @@ describe("alta de tenant", () => {
     await usuario.type(screen.getByLabelText(/^Dirección web/), "peluqueria-ana");
     await usuario.type(screen.getByLabelText(/^Nombre del dueño/), "Ana Gómez");
     await usuario.type(screen.getByLabelText(/^Email del dueño/), "ana@example.com");
-    await usuario.click(screen.getByRole("button", { name: "Crear negocio" }));
+    await usuario.click(screen.getByRole("button", { name: "Dar de alta e invitar" }));
   }
 
   it("crea el tenant y confirma que la invitación salió", async () => {
@@ -138,7 +138,7 @@ describe("alta de tenant", () => {
     montarEn("/tenants/nuevo");
     await completar(usuario);
 
-    expect(await screen.findByRole("status")).toHaveTextContent("la invitación al dueño fue enviada");
+    expect(await screen.findByRole("status")).toHaveTextContent("Listo. Le mandamos la invitación a ana@example.com.");
     expect(backend.llamadas.find((l) => l.clave === "POST /tenants")?.cuerpo).toEqual({
       name: "Peluquería Ana",
       slug: "peluqueria-ana",
@@ -146,7 +146,8 @@ describe("alta de tenant", () => {
       owner_nombre: "Ana Gómez",
     });
     expect(screen.getByRole("link", { name: /ficha del negocio/ })).toHaveAttribute("href", `/tenants/${ID}`);
-    expect(screen.queryByText("ana@example.com")).not.toBeInTheDocument();
+    // El email solo aparece en la confirmación: el formulario ya no está.
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("muestra el 422 datos_invalidos del nombre del owner", async () => {
@@ -174,7 +175,7 @@ describe("alta de tenant", () => {
     montarEn("/tenants/nuevo");
     await completar(usuario);
     expect(await screen.findByRole("alert")).toHaveTextContent("Revisá los datos ingresados");
-    expect(screen.getByRole("button", { name: "Crear negocio" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Dar de alta e invitar" })).toBeEnabled();
   });
 
   it("si el email ya tiene cuenta, la confirmación explica que se le sumó el negocio sin invitación nueva", async () => {
@@ -188,10 +189,10 @@ describe("alta de tenant", () => {
     await usuario.type(screen.getByLabelText(/^Dirección web/), "peluqueria-ana");
     await usuario.type(screen.getByLabelText("Nombre del dueño"), "Ana Gómez");
     await usuario.type(screen.getByLabelText(/^Email del dueño/), "ana@example.com");
-    await usuario.click(screen.getByRole("button", { name: "Crear negocio" }));
+    await usuario.click(screen.getByRole("button", { name: "Dar de alta e invitar" }));
     const estado = await screen.findByRole("status");
     expect(estado).toHaveTextContent("ya tenía cuenta: se le sumó este negocio, sin invitación nueva");
-    expect(estado).not.toHaveTextContent("la invitación al dueño fue enviada");
+    expect(estado).not.toHaveTextContent("Le mandamos la invitación");
   });
 
   it("avisa si la invitación quedó pendiente", async () => {
@@ -213,8 +214,8 @@ describe("alta de tenant", () => {
     const usuario = userEvent.setup();
     montarEn("/tenants/nuevo");
     await completar(usuario);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ya hay un negocio con esa dirección web.");
-    expect(screen.getByRole("button", { name: "Crear negocio" })).toBeEnabled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Esa dirección ya está en uso.");
+    expect(screen.getByRole("button", { name: "Dar de alta e invitar" })).toBeEnabled();
   });
 });
 

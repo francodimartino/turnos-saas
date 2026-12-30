@@ -42,7 +42,7 @@ export function Auditoria() {
   return (
     <section>
       <p>
-        <Link to={`/tenants/${id}`}>← Ficha del negocio</Link>
+        <Link to={`/tenants/${id}`} className="ui-enlace-suelto">← Ficha del negocio</Link>
       </p>
       <h1>Auditoría</h1>
       <VerificarIntegridad tenantId={id} />
