@@ -35,7 +35,7 @@ def test_los_rangos_enteros_son_los_de_la_base():
 
 def test_el_plazo_de_cancelacion_tiene_el_rango_y_el_default_decididos():
     assert dominio.RANGOS_ENTEROS_SETTINGS[dominio.CLAVE_PLAZO_CANCELACION] == (0, 720)
-    assert dominio.PLAZO_CANCELACION_DEFECTO_HORAS == 24
+    assert dominio.PLAZO_CANCELACION_DEFECTO_HORAS == 2
 
 
 def test_la_anticipacion_maxima_tiene_el_rango_y_el_default_decididos():

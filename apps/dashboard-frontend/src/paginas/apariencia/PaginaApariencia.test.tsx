@@ -505,13 +505,13 @@ describe("colores y vista previa", () => {
 });
 
 describe("plazo de cancelación", () => {
-  it("muestra el plazo actual y, sin valor, indica que rige el de 24 horas", async () => {
+  it("muestra el plazo actual y, sin valor, indica que rige el de 2 horas", async () => {
     base({}, {});
     montarPantalla(<PaginaApariencia />);
     const plazo = await screen.findByLabelText("Plazo de cancelación (horas)");
     expect(plazo).toHaveValue("");
-    expect(plazo).toHaveAttribute("placeholder", "24");
-    expect(plazo).toHaveAccessibleDescription(/Entre 0 y 720.*Vacío: 24 horas/);
+    expect(plazo).toHaveAttribute("placeholder", "2");
+    expect(plazo).toHaveAccessibleDescription(/Entre 0 y 720.*Vacío: 2 horas/);
   });
 
   it("muestra el plazo guardado", async () => {
