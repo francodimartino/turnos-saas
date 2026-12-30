@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { verificarMfa } from "../api/auth";
 import { ErrorApi } from "../api/cliente";
 import { useSesion } from "../auth/SesionContext";
+import { useTerminarMfa } from "../auth/useTerminarMfa";
 
 /** Segundo paso del login de un usuario que ya tiene un factor TOTP verificado. */
 export function MfaVerificar() {
-  const { pasoMfa, definirPasoMfa, recargar } = useSesion();
-  const navegar = useNavigate();
+  const { pasoMfa } = useSesion();
+  const terminar = useTerminarMfa();
   const [codigo, setCodigo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -26,9 +27,7 @@ export function MfaVerificar() {
       // La navegación de React Router es una transición (se aplica después): mientras tanto esta pantalla no
       // tiene que mandar a login por haber limpiado el paso de MFA.
       setTerminado(true);
-      await recargar();
-      definirPasoMfa(null);
-      navegar("/", { replace: true });
+      await terminar();
     } catch (err) {
       setTerminado(false);
       setError(err instanceof ErrorApi ? err.message : "No se pudo verificar el código");

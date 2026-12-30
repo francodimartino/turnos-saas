@@ -1,0 +1,75 @@
+/* Selector de negocio del encabezado. Usa las variables de `compartido/ui/tokens.css`. */
+
+.selector-negocio {
+  position: relative;
+  min-width: 0;
+}
+
+.selector-negocio-boton {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e2);
+  max-width: 100%;
+  min-height: var(--ui-alto);
+  padding: 0 var(--ui-e3);
+  font-weight: 700;
+}
+
+/* Hasta dos renglones: el nombre tiene que distinguirse de los otros. */
+.selector-negocio-nombre {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: left;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.selector-negocio-lista {
+  position: absolute;
+  top: calc(100% + var(--ui-e1));
+  left: 0;
+  z-index: 50;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(18rem, 75vw);
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--ui-e2);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+  box-shadow: var(--ui-sombra-menu);
+  list-style: none;
+}
+
+/* La barra lateral recorta lo que sobresale a los costados: la lista no es más ancha que su columna. */
+@media (min-width: 761px) {
+  .selector-negocio-lista {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+.selector-negocio-lista[hidden] {
+  display: none;
+}
+
+.selector-negocio-lista button {
+  width: 100%;
+  min-height: var(--ui-alto);
+  padding-inline: var(--ui-e3);
+  border: 0;
+  border-radius: var(--ui-radio);
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.selector-negocio-lista button[aria-current="true"] {
+  background: var(--ui-tinte-fuerte);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

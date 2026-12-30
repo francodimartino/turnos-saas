@@ -1,90 +1,233 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { registrarAlPerderSesion } from "../api/cliente";
-import { cerrarSesion, obtenerSesion, type Sesion } from "../api/auth";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ErrorApi, registrarAlPerderNegocio, registrarAlPerderSesion, type NegocioPerdido } from "../api/cliente";
+import { cerrarSesion, entrarANegocio, listarNegocios, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
+import { reiniciarClavesPendientes } from "../api/idempotencia";
+import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
 
-export type EstadoSesion = { estado: "cargando" } | { estado: "anonima" } | { estado: "activa"; sesion: Sesion };
+export type EstadoSesion =
+  | { estado: "cargando" }
+  | { estado: "anonima" }
+  /** La cuenta tiene varios negocios y todavía no dijo con cuál quiere trabajar. */
+  | { estado: "eligiendo" }
+  | { estado: "sin_acceso" }
+  | { estado: "activa"; sesion: Sesion };
+
+export type ResultadoDeEntrar = "ok" | "/mfa/enrolar" | "/mfa/verificar";
+
+interface Resultado {
+  estado: EstadoSesion;
+  /** `null` si no se pudo leer la lista. */
+  negocios: Negocio[] | null;
+  factorMfaId: string | null;
+}
 
 interface ValorSesion {
   estado: EstadoSesion;
+  /** Negocios de la cuenta; `null` si no se pudo leer la lista. */
+  negocios: Negocio[] | null;
   /** Paso de MFA pendiente tras el login (solo en memoria: al recargar se vuelve a iniciar sesión). */
   pasoMfa: PasoMfa | null;
   definirPasoMfa: (paso: PasoMfa | null) => void;
   /** Factor TOTP de la cuenta (lo trae `/auth/sesion` al cargar o recargar): lo necesita la reautenticación. */
   factorMfaId: string | null;
   recordarFactorMfa: (factorId: string | null) => void;
-  /** Vuelve a consultar al backend quién es el usuario. Devuelve la sesión o null si no hay una válida. */
+  /** Vuelve a consultar al backend quién es el usuario. Devuelve la sesión o null si no hay un negocio activo. */
   recargar: () => Promise<Sesion | null>;
+  /**
+   * Pasa a otro negocio sin cerrar sesión. `alEntrar` corre cuando el backend ya aceptó y antes de cambiar. Si primero
+   * falta el segundo factor devuelve la pantalla a la que hay que ir y anota el negocio en `negocioTrasMfa`.
+   */
+  entrar: (tenantId: string, alEntrar?: () => void) => Promise<ResultadoDeEntrar>;
+  negocioTrasMfa: string | null;
+  olvidarNegocioTrasMfa: () => void;
   salir: () => Promise<void>;
 }
 
 const Contexto = createContext<ValorSesion | null>(null);
 
+function esError(e: unknown, codigo: string): boolean {
+  return e instanceof ErrorApi && e.estado === 403 && e.codigo === codigo;
+}
+
+async function negociosOpcionales(): Promise<Negocio[] | null> {
+  try {
+    const negocios = await listarNegocios();
+    return Array.isArray(negocios) ? negocios : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Arma el estado a partir del backend y deja fijado el negocio de la pestaña. `rechazado` es el negocio al que un
+ * pedido acaba de negar el acceso: aunque sea el único de la lista, no se vuelve a entrar.
+ */
+async function resolverSesion(rechazado: string | null = null): Promise<Resultado> {
+  let sesion: Sesion;
+  try {
+    sesion = await obtenerSesion();
+  } catch (e) {
+    if (esError(e, "negocio_no_disponible")) {
+      if (negocioActivo() !== null) {
+        // El que recordaba la pestaña ya no sirve (baja, o ingresó otra cuenta): se resuelve sin él.
+        olvidarNegocio();
+        return resolverSesion(rechazado);
+      }
+      return { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
+    }
+    // 401 (sin sesión o refresh vencido), 403 `mfa_requerida` (sesión aal1 de un owner) o red caída:
+    // en todos los casos no hay sesión de dashboard utilizable.
+    return { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+  }
+
+  const negocios = await negociosOpcionales();
+  const resultado = (estado: EstadoSesion): Resultado => ({ estado, negocios, factorMfaId: sesion.factorMfaId });
+  const unico = negocios?.length === 1 ? negocios[0] : undefined;
+
+  if (negocios?.length === 0 || (unico !== undefined && unico.id === rechazado))
+    return resultado({ estado: "sin_acceso" });
+  if (sesion.tenantId === "") {
+    if (unico === undefined) return resultado({ estado: "eligiendo" });
+    fijarNegocio(unico.id);
+    try {
+      sesion = await obtenerSesion();
+    } catch {
+      return resultado({ estado: "anonima" });
+    }
+    if (sesion.tenantId === "") return resultado({ estado: "eligiendo" });
+  }
+  fijarNegocio(sesion.tenantId);
+  return resultado({ estado: "activa", sesion });
+}
+
 export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<EstadoSesion>({ estado: "cargando" });
+  const [negocios, setNegocios] = useState<Negocio[] | null>(null);
   const [pasoMfa, definirPaso] = useState<PasoMfa | null>(null);
   const [factorMfaId, recordarFactorMfa] = useState<string | null>(null);
+  const [negocioTrasMfa, setNegocioTrasMfa] = useState<string | null>(null);
+  const factorRef = useRef<string | null>(null);
 
   const definirPasoMfa = useCallback((paso: PasoMfa | null) => {
     if (paso?.paso === "verificar") recordarFactorMfa(paso.factorId);
     definirPaso(paso);
   }, []);
 
-  /** Guarda la sesión y, si el backend trae el factor TOTP, lo recuerda (así sobrevive a recargar la página). */
-  const aplicarSesion = useCallback((sesion: Sesion) => {
-    if (sesion.factorMfaId !== null) recordarFactorMfa(sesion.factorMfaId);
-    setEstado({ estado: "activa", sesion });
+  /** Guarda el resultado y, si el backend trae el factor TOTP, lo recuerda (así sobrevive a recargar la página). */
+  const aplicar = useCallback((r: Resultado) => {
+    if (r.factorMfaId !== null) recordarFactorMfa(r.factorMfaId);
+    setNegocios(r.negocios);
+    setEstado(r.estado);
   }, []);
 
+  useEffect(() => {
+    factorRef.current = factorMfaId;
+  }, [factorMfaId]);
+
   const recargar = useCallback(async (): Promise<Sesion | null> => {
-    try {
-      const sesion = await obtenerSesion();
-      aplicarSesion(sesion);
-      return sesion;
-    } catch {
-      // 401 (sin sesión o refresh vencido), 403 `mfa_requerida` (sesión aal1 de un owner) o red caída:
-      // en todos los casos no hay sesión de dashboard utilizable.
-      setEstado({ estado: "anonima" });
-      return null;
-    }
-  }, [aplicarSesion]);
+    const r = await resolverSesion();
+    aplicar(r);
+    return r.estado.estado === "activa" ? r.estado.sesion : null;
+  }, [aplicar]);
 
   useEffect(() => {
     // Carga inicial: el estado se actualiza cuando responde el backend (en el callback, no dentro del efecto).
     let vigente = true;
-    obtenerSesion().then(
-      (sesion) => vigente && aplicarSesion(sesion),
-      () => vigente && setEstado({ estado: "anonima" }),
-    );
+    void resolverSesion().then((r) => vigente && aplicar(r));
     return () => {
       vigente = false;
     };
-  }, [aplicarSesion]);
+  }, [aplicar]);
+
+  /** Lo que se guarda del negocio anterior fuera de las pantallas. El factor TOTP no: es de la cuenta. */
+  const soltarNegocio = useCallback(() => {
+    // Mientras se resuelve el negocio nuevo no se muestra el panel (que además se rehace por negocio: `Layout`).
+    setEstado({ estado: "cargando" });
+    reiniciarClavesPendientes();
+  }, []);
+
+  const entrar = useCallback(
+    async (tenantId: string, alEntrar?: () => void): Promise<ResultadoDeEntrar> => {
+      try {
+        await entrarANegocio(tenantId);
+      } catch (e) {
+        if (esError(e, "mfa_requerida")) {
+          const factor = factorRef.current ?? (await obtenerSesion().catch(() => null))?.factorMfaId ?? null;
+          setNegocioTrasMfa(tenantId);
+          definirPasoMfa(factor === null ? { paso: "enrolar" } : { paso: "verificar", factorId: factor });
+          return factor === null ? "/mfa/enrolar" : "/mfa/verificar";
+        }
+        if (esError(e, "negocio_no_disponible")) {
+          const lista = await negociosOpcionales();
+          setNegocios(lista);
+          if (lista?.length === 0) setEstado({ estado: "sin_acceso" });
+        }
+        throw e;
+      }
+      setNegocioTrasMfa(null);
+      alEntrar?.();
+      soltarNegocio();
+      fijarNegocio(tenantId);
+      await recargar();
+      return "ok";
+    },
+    [definirPasoMfa, recargar, soltarNegocio],
+  );
+
+  useEffect(
+    () =>
+      registrarAlPerderNegocio(({ codigo, negocio }: NegocioPerdido) => {
+        soltarNegocio();
+        olvidarNegocio();
+        void resolverSesion(codigo === "negocio_no_disponible" ? negocio : null).then(aplicar);
+      }),
+    [aplicar, soltarNegocio],
+  );
 
   useEffect(
     // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
     () =>
       registrarAlPerderSesion(() => {
         recordarFactorMfa(null);
+        setNegocios(null);
         setEstado({ estado: "anonima" });
       }),
     [],
   );
 
+  const olvidarNegocioTrasMfa = useCallback(() => setNegocioTrasMfa(null), []);
+
   const salir = useCallback(async () => {
     try {
       await cerrarSesion();
     } finally {
+      olvidarNegocio();
+      reiniciarClavesPendientes();
       definirPaso(null);
+      setNegocioTrasMfa(null);
       recordarFactorMfa(null);
+      setNegocios(null);
       setEstado({ estado: "anonima" });
     }
   }, []);
 
   const valor = useMemo(
-    () => ({ estado, pasoMfa, definirPasoMfa, factorMfaId, recordarFactorMfa, recargar, salir }),
-    [estado, pasoMfa, definirPasoMfa, factorMfaId, recargar, salir],
+    () => ({
+      estado,
+      negocios,
+      pasoMfa,
+      definirPasoMfa,
+      factorMfaId,
+      recordarFactorMfa,
+      recargar,
+      entrar,
+      negocioTrasMfa,
+      olvidarNegocioTrasMfa,
+      salir,
+    }),
+    [estado, negocios, pasoMfa, definirPasoMfa, factorMfaId, recargar, entrar, negocioTrasMfa, olvidarNegocioTrasMfa, salir],
   );
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }

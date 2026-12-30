@@ -15,6 +15,8 @@ import { PaginaCuenta } from "./paginas/cuenta/PaginaCuenta";
 import { PaginaLocal } from "./paginas/local/PaginaLocal";
 import { CalendarCallback } from "./paginas/CalendarCallback";
 import { AceptarInvitacion } from "./paginas/AceptarInvitacion";
+import { ElegirNegocio } from "./paginas/ElegirNegocio";
+import { InvitacionANegocio } from "./paginas/invitaciones/InvitacionANegocio";
 import { Inicio } from "./paginas/Inicio";
 import { Login } from "./paginas/Login";
 import { NuevaContrasena } from "./paginas/recuperar/NuevaContrasena";
@@ -30,6 +32,8 @@ export function App() {
       <Route path="/recuperar/nueva" element={<NuevaContrasena />} />
       <Route path="/cuenta/confirmar-email" element={<ConfirmarEmail />} />
       <Route path="/invitacion" element={<AceptarInvitacion />} />
+      <Route path="/invitaciones/:invitacionId" element={<InvitacionANegocio />} />
+      <Route path="/elegir-negocio" element={<ElegirNegocio />} />
       <Route path="/mfa/enrolar" element={<MfaEnrolar />} />
       <Route path="/mfa/verificar" element={<MfaVerificar />} />
       <Route element={<RutaProtegida />}>

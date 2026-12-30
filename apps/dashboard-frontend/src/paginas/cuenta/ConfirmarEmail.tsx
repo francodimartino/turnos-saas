@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { confirmarCambioEmail } from "../../api/cuenta";
 import { ErrorApi } from "../../api/cliente";
 import { useSesion } from "../../auth/SesionContext";
+import { ListaDeNegocios } from "../../compartido/ListaDeNegocios";
 import { mensajeDeCuenta } from "../../compartido/mensajesCuenta";
 
 type Resultado =
@@ -25,7 +26,7 @@ function esDefinitivo(e: unknown): boolean {
  * URL enseguida y lo guarda solo en memoria: nunca se muestra, ni se escribe en logs, ni queda en el historial.
  */
 export function ConfirmarEmail() {
-  const { estado } = useSesion();
+  const { estado, negocios, entrar } = useSesion();
   // La lectura es pura (sirve para el doble render de desarrollo); el fragmento se limpia en el efecto.
   const [token, setToken] = useState<string | null>(() => tokenDelFragmento(window.location.hash));
   const [resultado, setResultado] = useState<Resultado | null>(null);
@@ -56,6 +57,15 @@ export function ConfirmarEmail() {
     }
   }
 
+  async function elegir(id: string) {
+    setResultado(null);
+    try {
+      await entrar(id);
+    } catch (err) {
+      setResultado({ tipo: "error", mensaje: mensajeDeCuenta(err, "No pudimos entrar a ese negocio. Probá de nuevo.") });
+    }
+  }
+
   const titulo = <h1>Confirmar cambio de email</h1>;
 
   if (estado.estado === "cargando") {
@@ -67,7 +77,23 @@ export function ConfirmarEmail() {
     );
   }
 
-  if (estado.estado === "anonima" || (estado.sesion.isOwner && estado.sesion.aal !== "aal2")) {
+  // Con varios negocios hay que elegir uno antes de confirmar. Se elige acá mismo: salir de la pantalla perdería el
+  // enlace, que ya no está en la URL.
+  if (estado.estado === "eligiendo" && negocios !== null) {
+    return (
+      <main className="tarjeta">
+        {titulo}
+        <p>Para confirmar el cambio, primero elegí un negocio.</p>
+        <ListaDeNegocios
+          negocios={negocios}
+          alElegir={(id) => void elegir(id)}
+        />
+        {resultado?.tipo === "error" && <p role="alert">{resultado.mensaje}</p>}
+      </main>
+    );
+  }
+
+  if (estado.estado !== "activa" || (estado.sesion.isOwner && estado.sesion.aal !== "aal2")) {
     return (
       <main className="tarjeta">
         {titulo}

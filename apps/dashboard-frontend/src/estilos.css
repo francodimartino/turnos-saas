@@ -213,3 +213,24 @@
   gap: 0.25rem;
   margin-bottom: 0.75rem;
 }
+
+.enlace-tactil {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ui-alto);
+}
+
+/* Elegir negocio. */
+.lista-negocios {
+  display: grid;
+  gap: var(--ui-e2);
+  margin: 0 0 var(--ui-e4);
+  padding: 0;
+  list-style: none;
+}
+
+.lista-negocios button {
+  width: 100%;
+  min-height: var(--ui-alto);
+  overflow-wrap: anywhere;
+}

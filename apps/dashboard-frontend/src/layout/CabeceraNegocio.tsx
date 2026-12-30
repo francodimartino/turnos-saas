@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Esquemas } from "../api/tipos";
 import { Icono } from "./Icono";
 
@@ -6,7 +6,14 @@ import { Icono } from "./Icono";
  * Encabezado con lo que identifica al negocio: su logo y la dirección del local. Mientras cargan los datos (o si
  * no se pueden leer) queda el encabezado genérico: nunca bloquea el panel.
  */
-export function CabeceraNegocio({ datos }: { datos: Esquemas["SettingsOut"] | null }) {
+export function CabeceraNegocio({
+  datos,
+  selector,
+}: {
+  datos: Esquemas["SettingsOut"] | null;
+  /** Con varios negocios, reemplaza al título genérico (`SelectorNegocio`). */
+  selector?: ReactNode;
+}) {
   const logo = datos?.logo_url ?? null;
   const [logoFallido, setLogoFallido] = useState<string | null>(null);
   const direccion = datos?.settings.local_direccion;
@@ -21,7 +28,7 @@ export function CabeceraNegocio({ datos }: { datos: Esquemas["SettingsOut"] | nu
         </span>
       )}
       <span className="marco-nombre">
-        <strong>Panel del negocio</strong>
+        {selector ?? <strong>Panel del negocio</strong>}
         {direccion && <small>{direccion}</small>}
       </span>
     </header>

@@ -31,8 +31,15 @@ describe("restricciones de seguridad del frontend", () => {
   });
 
   it("no usa localStorage ni sessionStorage para la sesión", () => {
+    // Las dos excepciones no guardan credenciales: el negocio de la pestaña y la invitación que falta aceptar.
+    const permitidos: Record<string, RegExp> = {
+      [join("src", "api", "negocioActivo.ts")]: /localStorage/,
+      [join("src", "auth", "invitacionPendiente.ts")]: /sessionStorage/,
+    };
     for (const f of fuentes) {
-      expect(readFileSync(f, "utf8"), f).not.toMatch(/localStorage|sessionStorage/);
+      const excepcion = Object.entries(permitidos).find(([ruta]) => f.endsWith(ruta));
+      const prohibido = excepcion ? excepcion[1] : /localStorage|sessionStorage/;
+      expect(readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""), f).not.toMatch(prohibido);
     }
   });
 

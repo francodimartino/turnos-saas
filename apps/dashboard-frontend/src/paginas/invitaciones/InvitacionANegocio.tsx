@@ -1,0 +1,100 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { aceptarInvitacionPendiente, refrescarSesion } from "../../api/auth";
+import { ErrorApi } from "../../api/cliente";
+import { esIdDeInvitacion, olvidarInvitacion, recordarInvitacion } from "../../auth/invitacionPendiente";
+import { useSesion } from "../../auth/SesionContext";
+import { mensajeDeError } from "../../compartido/WidgetTurnstile";
+
+const NO_DISPONIBLE = "Esta invitación no está disponible para tu cuenta. Pedí que te inviten de nuevo.";
+
+/**
+ * Destino del email que invita a una cuenta que ya existe (`/invitaciones/{id}`). Al aceptar, se renueva el token y
+ * se entra al negocio. Sin sesión se ingresa primero y la invitación se retoma sola.
+ */
+export function InvitacionANegocio() {
+  const { invitacionId } = useParams();
+  const { estado, entrar, salir } = useSesion();
+  const navegar = useNavigate();
+  const vieneDeIngresar = (useLocation().state as { ingreso?: boolean } | null)?.ingreso === true;
+  const [error, setError] = useState<string | null>(null);
+  const [noDisponible, setNoDisponible] = useState(!esIdDeInvitacion(invitacionId));
+  const [enviando, setEnviando] = useState(false);
+  const retomada = useRef(false);
+
+  const irAIngresar = useCallback(
+    (id: string) => {
+      recordarInvitacion(id);
+      navegar("/login");
+    },
+    [navegar],
+  );
+
+  const aceptar = useCallback(async () => {
+    if (!esIdDeInvitacion(invitacionId)) return;
+    setError(null);
+    setEnviando(true);
+    try {
+      const { tenant_id } = await aceptarInvitacionPendiente(invitacionId);
+      olvidarInvitacion();
+      await refrescarSesion();
+      const resultado = await entrar(tenant_id, () => navegar("/", { replace: true }));
+      if (resultado !== "ok") navegar(resultado);
+    } catch (e) {
+      // Sin sesión, o con una que todavía no pasó el segundo factor: el login resuelve las dos cosas.
+      if (e instanceof ErrorApi && (e.estado === 401 || e.codigo === "mfa_requerida")) {
+        irAIngresar(invitacionId);
+        return;
+      }
+      if (e instanceof ErrorApi && e.codigo === "invitacion_no_encontrada") {
+        olvidarInvitacion();
+        setNoDisponible(true);
+      } else setError(mensajeDeError(e, "No pudimos aceptar la invitación. Probá de nuevo."));
+      setEnviando(false);
+    }
+  }, [entrar, invitacionId, irAIngresar, navegar]);
+
+  // Quien ingresó para aceptarla no tiene que volver a tocar el botón.
+  useEffect(() => {
+    if (!vieneDeIngresar || retomada.current || estado.estado === "cargando") return;
+    retomada.current = true;
+    void aceptar();
+  }, [aceptar, estado.estado, vieneDeIngresar]);
+
+  async function cambiarDeCuenta() {
+    await salir().catch(() => undefined);
+    if (esIdDeInvitacion(invitacionId)) irAIngresar(invitacionId);
+  }
+
+  return (
+    <main className="tarjeta">
+      <h1>Invitación</h1>
+      {noDisponible ? (
+        <>
+          <p role="alert">{NO_DISPONIBLE}</p>
+          {esIdDeInvitacion(invitacionId) && (
+            <p>
+              <button type="button" onClick={() => void cambiarDeCuenta()}>
+                Ingresar con otra cuenta
+              </button>
+            </p>
+          )}
+          <p>
+            <Link className="enlace-tactil" to="/">
+              Ir al panel
+            </Link>
+          </p>
+        </>
+      ) : (
+        <>
+          <p>Te invitaron a sumarte al equipo de un negocio con tu cuenta.</p>
+          {estado.estado === "anonima" && <p>Si hace falta, primero te vamos a pedir tu email y tu contraseña.</p>}
+          {error && <p role="alert">{error}</p>}
+          <button type="button" disabled={enviando || estado.estado === "cargando"} onClick={() => void aceptar()}>
+            {enviando ? "Aceptando…" : "Aceptar invitación"}
+          </button>
+        </>
+      )}
+    </main>
+  );
+}
