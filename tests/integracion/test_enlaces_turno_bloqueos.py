@@ -193,8 +193,8 @@ async def test_el_relleno_de_la_migracion_resuelve_codigos_repetidos(db_superuse
                 escenario["profesional"],
                 dias,
             )
-        # el estado que ve la migración: sin disparador, dos turnos futuros repetidos y uno sin código
-        await db_superuser.execute("alter table public.bookings disable trigger bookings_poner_codigo")
+        # el estado que ve la migración: sin disparadores, dos turnos futuros repetidos y uno sin código
+        await db_superuser.execute("set local session_replication_role = replica")
         await db_superuser.execute("alter table public.bookings alter column codigo drop not null")
         await db_superuser.execute("update public.bookings set codigo = 'AAAA' where id = any($1::uuid[])", ids[:2])
         await db_superuser.execute("update public.bookings set codigo = null where id = $1", ids[2])
