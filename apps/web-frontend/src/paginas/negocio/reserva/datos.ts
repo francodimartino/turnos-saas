@@ -32,20 +32,12 @@ export interface Requisitos {
 /** Los errores de cada campo, en español; vacío si todo está bien. */
 export function validarDatos(datos: DatosDelFormulario, { email }: Requisitos): ErroresDelFormulario {
   const errores: ErroresDelFormulario = {};
-  if (datos.nombre.trim() === "") errores.nombre = "Escribí tu nombre.";
+  if (datos.nombre.trim() === "") errores.nombre = "Decinos tu nombre.";
   else if (normalizarNombre(datos.nombre) === null) errores.nombre = "El nombre tiene caracteres que no podemos guardar.";
   else if (datos.nombre.trim().length > MAXIMO_NOMBRE) errores.nombre = `El nombre puede tener hasta ${MAXIMO_NOMBRE} letras.`;
 
-  if (datos.telefono.trim() === "") errores.telefono = "Escribí tu teléfono.";
-  else if (normalizarTelefono(datos.telefono) === null) {
-    errores.telefono = "El teléfono no es válido. Escribilo con el código de área, por ejemplo 11 5550 0101.";
-  }
-
-  if (email) {
-    if (datos.email.trim() === "") errores.email = "Escribí tu email.";
-    else if (normalizarEmail(datos.email) === null) errores.email = "El email no es válido. Revisá que tenga la forma nombre@ejemplo.com.";
-  }
-
-  if (!datos.aceptaPolitica) errores.aceptaPolitica = "Para reservar tenés que aceptar la política de privacidad.";
+  if (normalizarTelefono(datos.telefono) === null) errores.telefono = "Revisá el número de WhatsApp.";
+  if (email && normalizarEmail(datos.email) === null) errores.email = "Revisá el email.";
+  if (!datos.aceptaPolitica) errores.aceptaPolitica = "Para seguir, aceptá la política de privacidad.";
   return errores;
 }

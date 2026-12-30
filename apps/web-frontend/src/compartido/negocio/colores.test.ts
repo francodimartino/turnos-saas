@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contraste, esColorHex, PRINCIPAL_POR_DEFECTO, SECUNDARIO_POR_DEFECTO, temaDelNegocio, textoSobre, variablesDelTema } from "./colores";
+import { contraste, esColorHex, PRINCIPAL_POR_DEFECTO, temaDelNegocio, textoSobre, variablesDelTema } from "./colores";
 
 const FONDO_DE_PAGINA = "#F3EEE3";
 
@@ -33,40 +33,32 @@ describe("esColorHex", () => {
 });
 
 describe("temaDelNegocio", () => {
-  it("usa los colores válidos del negocio (en mayúsculas)", () => {
-    expect(temaDelNegocio("#d81b60", "#00897b")).toMatchObject({ principal: "#D81B60", secundario: "#00897B" });
+  it("usa el color principal válido del negocio (en mayúsculas)", () => {
+    expect(temaDelNegocio("#d81b60")).toMatchObject({ principal: "#D81B60" });
   });
 
   it.each([
-    ["nulos", null, null],
-    ["inválidos", "azul", "#12"],
-    ["con estilo inyectado", "#000000;position:fixed", "url(https://x)"],
-  ])("con colores %s cae a los colores por defecto", (_nombre, principal, secundario) => {
-    const tema = temaDelNegocio(principal, secundario);
+    ["nulo", null],
+    ["inválido", "azul"],
+    ["con estilo inyectado", "#000000;position:fixed"],
+  ])("con un color %s cae al color por defecto", (_nombre, principal) => {
+    const tema = temaDelNegocio(principal);
     expect(tema.principal).toBe(PRINCIPAL_POR_DEFECTO);
-    expect(tema.secundario).toBe(SECUNDARIO_POR_DEFECTO);
     for (const valor of Object.values(variablesDelTema(tema))) expect(valor).toMatch(/^#[0-9A-F]{6}$/);
   });
 
-  it("cada color se valida por separado: uno válido y otro inválido", () => {
-    const tema = temaDelNegocio("#D81B60", "no-es-un-color");
-    expect(tema.principal).toBe("#D81B60");
-    expect(tema.secundario).toBe(SECUNDARIO_POR_DEFECTO);
-  });
-
-  it("los colores por defecto son el violeta y el amarillo de la marca y cumplen AA con su texto", () => {
-    const tema = temaDelNegocio(null, null);
+  it("el color por defecto es el violeta de la marca, cumple AA con su texto y no hay color secundario", () => {
+    const tema = temaDelNegocio(null);
     expect(tema.principal).toBe("#3A1FC4");
-    expect(tema.secundario).toBe("#FFD84D");
     expect(contraste(tema.principal, tema.textoPrincipal)).toBeGreaterThanOrEqual(4.5);
-    expect(contraste(tema.secundario, tema.textoSecundario)).toBeGreaterThanOrEqual(4.5);
+    expect(variablesDelTema(tema)).not.toHaveProperty("--secundario");
   });
 });
 
 describe("contraste AA con cualquier color del negocio", () => {
   const colores = muestra();
 
-  it("el texto de botones y horarios elegidos (blanco o negro) tiene al menos 4,5:1 sobre el color principal y sobre el secundario", () => {
+  it("el texto de botones y horarios elegidos (blanco o negro) tiene al menos 4,5:1 sobre el color principal", () => {
     for (const color of colores) {
       const texto = textoSobre(color);
       expect(contraste(color, texto), `${color} con ${texto}`).toBeGreaterThanOrEqual(4.5);
@@ -83,14 +75,14 @@ describe("contraste AA con cualquier color del negocio", () => {
 
   it("el acento (bordes, foco, texto de enlace) tiene al menos 4,5:1 sobre el fondo de la página", () => {
     for (const color of colores) {
-      const { acento } = temaDelNegocio(color, null);
+      const { acento } = temaDelNegocio(color);
       expect(contraste(acento, FONDO_DE_PAGINA), `${color} -> ${acento}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   it("un color que ya contrasta queda como está y uno claro se oscurece sin perder el tono", () => {
-    expect(temaDelNegocio("#0B4F8A", null).acento).toBe("#0B4F8A");
-    expect(temaDelNegocio("#FFEB3B", null).acento).not.toBe("#FFEB3B");
+    expect(temaDelNegocio("#0B4F8A").acento).toBe("#0B4F8A");
+    expect(temaDelNegocio("#FFEB3B").acento).not.toBe("#FFEB3B");
   });
 
   it("calcula el contraste conocido de blanco sobre negro", () => {
@@ -101,7 +93,7 @@ describe("contraste AA con cualquier color del negocio", () => {
 
 describe("el color del negocio ocupa el lugar del violeta", () => {
   it("pisa las variables de marca y conserva el resto de la paleta", () => {
-    const variables = variablesDelTema(temaDelNegocio("#0B4F8A", null));
+    const variables = variablesDelTema(temaDelNegocio("#0B4F8A"));
     expect(variables["--violeta"]).toBe("#0B4F8A");
     expect(variables["--ui-boton"]).toBe("#0B4F8A");
     for (const nombre of ["--tinta", "--papel", "--amarillo", "--durazno", "--menta", "--lila", "--linea", "--ui-fondo", "--ui-tinta"])
@@ -110,7 +102,7 @@ describe("el color del negocio ocupa el lugar del violeta", () => {
 
   it("el texto sobre ese color tiene al menos 4,5:1", () => {
     for (const color of muestra()) {
-      const variables = variablesDelTema(temaDelNegocio(color, null));
+      const variables = variablesDelTema(temaDelNegocio(color));
       expect(contraste(variables["--violeta"]!, variables["--sobre-violeta"]!), color).toBeGreaterThanOrEqual(4.5);
     }
   });

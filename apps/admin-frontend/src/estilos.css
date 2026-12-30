@@ -264,14 +264,171 @@ button.peligro:disabled {
   max-width: 100%;
 }
 
-.banner-solo-lectura {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  padding: 0.75rem 1rem;
-  background: var(--amarillo);
-  color: var(--tinta);
-  border-bottom: 3px solid var(--tinta);
+/* Pantallas de una columna: ficha, soporte, auditoría, avisos y configuración. */
+.pantalla {
+  max-width: 35rem;
+  overflow-wrap: break-word;
+}
+
+.marco-contenido .pantalla h1 {
+  margin: var(--ui-e1) 0 var(--ui-e3);
+  font-size: clamp(2.125rem, 6vw, 3.25rem);
+}
+
+.pantalla h2 {
+  font-size: 1.125rem;
+}
+
+.pantalla .ui-tarjeta {
+  margin-top: 0;
+}
+
+.pantalla > .ui-tarjeta,
+.pantalla form > .ui-tarjeta {
+  margin-bottom: var(--ui-e3);
+}
+
+.volver {
+  margin: 0;
+}
+
+.volver .ui-enlace-suelto {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.boton-ancho {
+  width: 100%;
+  margin-bottom: var(--ui-e2);
+}
+
+.pantalla .ui-campo {
+  margin-bottom: var(--ui-e3);
+}
+
+.pantalla input.ui-control,
+.pantalla textarea.ui-control,
+.hoja textarea.ui-control {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+/* Listas: filas de 64 px; las que llevan a otro lado son un enlace que ocupa la fila entera. */
+.filas {
+  margin: 0 0 var(--ui-e3);
+  padding: 0;
+  list-style: none;
+}
+
+.filas-tarjeta {
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+}
+
+.filas-enmarcadas {
+  margin-bottom: 0;
+  border: 1px solid var(--ui-linea);
+  border-radius: var(--ui-radio-grande);
+}
+
+.filas > li + li {
+  border-top: 1px solid var(--ui-linea);
+}
+
+.fila-dato {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e1) var(--ui-e3);
+  min-height: 4rem;
+  padding: 0.625rem 1.125rem;
+}
+
+.fila-dato > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Con la confirmación abierta, la fila usa todo el ancho. */
+.fila-dato > div:has(form) {
+  flex-basis: 100%;
+}
+
+.fila-titulo,
+.fila-detalle {
+  display: block;
+}
+
+.fila-titulo {
+  font-weight: 700;
+}
+
+.fila-detalle {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.filas a.fila-enlace {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.625rem 2.5rem 0.625rem 1.125rem;
+  border-radius: inherit;
+  color: var(--ui-tinta);
+  text-decoration: none;
+  outline-offset: -3px;
+}
+
+.filas a.fila-enlace::after {
+  content: "›";
+  content: "›" / "";
+  position: absolute;
+  right: var(--ui-e4);
+}
+
+.filas a.fila-enlace:hover {
+  background: var(--ui-relleno);
+}
+
+/* Hoja de confirmación: el título y los botones a lo ancho. */
+.hoja h2 {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
+.hoja-botones {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-e2);
+  margin-top: var(--ui-e3);
+}
+
+.aviso-fuerte,
+.resultado-bien {
+  padding: var(--ui-e2) var(--ui-e3);
+  border-radius: var(--ui-radio);
+  font-weight: 700;
+}
+
+.aviso-fuerte {
+  background: var(--ui-alerta-fondo);
+}
+
+.resultado-bien {
+  background: var(--ui-exito-fondo);
+  color: var(--ui-exito);
+}
+
+.verificacion {
+  margin-bottom: var(--ui-e3);
 }
 
 /* Lo elegido se marca con borde y sombra: el contorno es solo del foco. */

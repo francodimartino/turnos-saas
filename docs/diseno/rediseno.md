@@ -2,6 +2,17 @@
 
 29 dic 2026 · @Fran
 
+## Qué documento manda
+
+Esta guía tiene tres complementos posteriores, cada uno en su carpeta con sus imágenes. Si dos se contradicen, gana el primero de esta lista:
+
+1. [Complemento 3](complemento-3/complemento-3.md): corrige el punto 15 del complemento 2 (panel de administración).
+2. [Complemento 2](complemento-2/complemento-2.md).
+3. [Complemento 1](complemento-1/complemento-guia.md).
+4. Esta guía.
+
+Las imágenes `75-soporte-390.png` y `75-soporte-1366.png` que menciona el complemento 2 quedaron sin efecto; las vigentes de ese panel están en el complemento 3. Donde el diseño pide un dato o una función que la aplicación no tiene, manda la aplicación.
+
 ## Cómo leer esta guía
 
 - **Manda lo visual:** las medidas y colores salen de la maqueta, cuyas capturas están en esta carpeta (`1 · Hoy@1x.png` y `2 · Agenda@1x.png`).

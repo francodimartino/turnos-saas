@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { asentar, instalarBackend, negocioDePrueba, NO_DISPONIBLE, ORIGEN_API, retenida, type RespuestaFalsa } from "../test/falsoBackend";
+import { asentar, huecosDePrueba, instalarBackend, negocioDePrueba, NO_DISPONIBLE, ORIGEN_API, retenida, type RespuestaFalsa } from "../test/falsoBackend";
 
 function Ubicacion() {
   return <p data-testid="ubicacion">{useLocation().pathname}</p>;
@@ -21,6 +21,9 @@ function irA(ruta: string) {
 
 const ENCONTRADO: RespuestaFalsa = { cuerpo: negocioDePrueba() };
 
+/** La página pide horarios apenas muestra el negocio. */
+const SIN_HORARIOS = () => ({ cuerpo: huecosDePrueba([]) });
+
 afterEach(() => {
   document.title = "";
 });
@@ -28,21 +31,21 @@ afterEach(() => {
 describe("/<slug>: consulta al backend", () => {
   it("muestra cargando mientras espera y luego el nombre del negocio", async () => {
     const carga = retenida();
-    instalarBackend({ "GET /negocios/barberia-del-centro": carga.manejar });
+    instalarBackend({ "GET /negocios/barberia-del-centro": carga.manejar, "GET /negocios/barberia-del-centro/huecos": SIN_HORARIOS });
     irA("/barberia-del-centro");
     expect(screen.getByRole("status")).toHaveTextContent("Cargando");
     await carga.soltar(ENCONTRADO);
     expect(await screen.findByRole("heading", { level: 1, name: "Barbería del Centro" })).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /Corte de pelo/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Servicio: Corte de pelo" })).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("Barbería del Centro — Agendemos"));
   });
 
   it("pide el negocio con la cookie de sesión del backend", async () => {
-    const backend = instalarBackend({ "GET /negocios/barberia-del-centro": [ENCONTRADO] });
+    const backend = instalarBackend({ "GET /negocios/barberia-del-centro": [ENCONTRADO], "GET /negocios/barberia-del-centro/huecos": SIN_HORARIOS });
     irA("/barberia-del-centro");
     await screen.findByRole("heading", { name: "Barbería del Centro" });
-    expect(backend.llamadas).toHaveLength(1);
+    expect(backend.cuantas("GET /negocios/barberia-del-centro")).toBe(1);
     expect(backend.llamadas[0]).toMatchObject({ url: `${ORIGEN_API}/negocios/barberia-del-centro`, credentials: "include" });
   });
 
@@ -63,7 +66,8 @@ describe("/<slug>: consulta al backend", () => {
     const intentos = vi.fn();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => {
+      vi.fn(async (entrada: RequestInfo | URL) => {
+        if (String(entrada).includes("/huecos")) return new Response(JSON.stringify(huecosDePrueba([])), { status: 200 });
         intentos();
         if (intentos.mock.calls.length === 1) throw new TypeError("Failed to fetch");
         return new Response(JSON.stringify(negocioDePrueba()), { status: 200 });
@@ -154,6 +158,7 @@ describe("/<slug>: respuestas que llegan tarde", () => {
     instalarBackend({
       "GET /negocios/barberia-del-centro": primero.manejar,
       "GET /negocios/otro-negocio": [{ cuerpo: negocioDePrueba({ slug: "otro-negocio", nombre: "Otro Negocio" }) }],
+      "GET /negocios/otro-negocio/huecos": SIN_HORARIOS,
     });
     irA("/barberia-del-centro");
     await userEvent.click(screen.getByRole("link", { name: "ir a otro negocio" }));

@@ -170,7 +170,7 @@ describe("textos en español", () => {
   it.each([
     ["/", "Panel"],
     ["/tenants/nuevo", "Nuevo negocio"],
-    ["/configuracion", "Configuración de la plataforma"],
+    ["/configuracion", "Configuración"],
   ])("%s", async (ruta, titulo) => {
     backend();
     montarEn(ruta);
@@ -184,7 +184,7 @@ describe("textos en español", () => {
     const usuario = userEvent.setup();
     montarEn(T);
     await screen.findByRole("button", { name: "Guardar facturación" });
-    await usuario.click(await screen.findByRole("button", { name: "Restablecer código de verificación" }));
+    await usuario.click(await screen.findByRole("button", { name: "Reiniciar segundo factor" }));
     await usuario.click(screen.getByRole("button", { name: "Dar de baja" }));
     await usuario.type(screen.getByLabelText(/Dirección web nueva/), "otra-direccion");
     await usuario.click(screen.getByRole("button", { name: "Cambiar dirección web" }));
@@ -195,18 +195,19 @@ describe("textos en español", () => {
   it("auditoría", async () => {
     backend();
     montarEn(`${T}/auditoria`);
-    await screen.findByRole("cell", { name: "Alta de negocio" });
+    await screen.findByText("Alta de negocio", { selector: ".fila-titulo" });
     for (const detalle of [
       "antes: Activo; ahora: Suspendido",
       "motivo: falló el envío de la invitación",
       "motivo: error del servicio de Google (HTTP 403)",
-      "vista: un turno; turno: b-1; motivo: Soporte",
+      "vista: un turno; turno: b-1",
       "de: pendiente; a: confirmado",
       "paso: relevamiento de cuentas de acceso; cantidad: 2; emails de invitación borrados: 1",
       "datos anonimizados: teléfono, nombre, identificador del canal, datos del pagador; turnos cancelados: 1",
       "servicio: s-1; confirmación: (antes: sin valor; ahora: con aprobación)",
     ]) {
-      expect(screen.getByRole("cell", { name: detalle })).toBeInTheDocument();
+      const hay = screen.getAllByText((_, el) => (el?.matches(".fila-detalle") ?? false) && (el?.textContent ?? "").endsWith(detalle));
+      expect(hay.length).toBeGreaterThan(0);
     }
     sinIngles();
   });
@@ -229,7 +230,7 @@ describe("textos en español", () => {
   it("notificaciones", async () => {
     backend();
     const usuario = userEvent.setup();
-    montarEn("/notificaciones");
+    montarEn("/avisos-con-fallas");
     await usuario.click(await screen.findByRole("button", { name: "Descartar" }));
     expect(screen.getAllByRole("link", { name: "Ver negocio" })).toHaveLength(2);
     sinIngles();
@@ -242,12 +243,12 @@ describe("textos en español", () => {
     await usuario.type(await screen.findByLabelText("Motivo"), "Consulta de soporte");
     sinIngles();
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    await screen.findByText("No hay datos para mostrar.");
+    await screen.findByText("No hay turnos.");
     for (const vista of ["Clientes", "Servicios", "Profesionales", "Packs"]) {
       await usuario.click(screen.getByRole("button", { name: vista }));
-      if (vista === "Clientes") await screen.findByRole("cell", { name: "Panel del negocio" });
-      else if (vista === "Packs") await screen.findByRole("cell", { name: "No corresponde" });
-      else await screen.findByText("No hay datos para mostrar.");
+      if (vista === "Clientes") await screen.findByText(/Panel del negocio/);
+      else if (vista === "Packs") await screen.findByText(/No corresponde/);
+      else await screen.findByText(vista === "Servicios" ? "No hay servicios." : "No hay profesionales.");
       sinIngles();
     }
   });
@@ -304,15 +305,19 @@ describe("textos en español", () => {
     backend({ [`POST ${T}/suspender`]: [errorDelBackend(409, "transicion_invalida", mensaje)] });
     const usuario = userEvent.setup();
     montarEn(T);
-    await usuario.click(await screen.findByRole("button", { name: "Suspender" }));
+    await usuario.click(await screen.findByRole("button", { name: "Suspender negocio" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, suspender" }));
     await alerta("No se puede suspender un negocio en estado «suspendido».");
   });
 
-  it.each([`${T}`, `${T}/auditoria`])("negocio inexistente en %s", async (ruta) => {
+  it.each([
+    [`${T}`, "El negocio no existe."],
+    [`${T}/auditoria`, "No pudimos cargar la auditoría."],
+  ])("negocio inexistente en %s", async (ruta, texto) => {
     const noExiste = [errorDelBackend(404, "tenant_no_encontrado", "El tenant no existe")];
     backend({ [`GET ${T}`]: noExiste, [`GET ${T}/facturacion`]: noExiste, [`GET ${T}/audit-log`]: noExiste });
     montarEn(ruta);
-    await alerta("El negocio no existe.");
+    await alerta(texto);
   });
 
   it("negocio inexistente en facturación y en la vista de solo lectura", async () => {
@@ -325,7 +330,7 @@ describe("textos en español", () => {
     montarEn(`${T}/impersonar`);
     await usuario.type(await screen.findByLabelText("Motivo"), "Consulta de soporte");
     await usuario.click(screen.getByRole("button", { name: "Ver datos" }));
-    await alerta("El negocio no existe.");
+    await alerta("No pudimos cargar esta lista.");
   });
 
   it("mensajes de error de dirección web y código de verificación", () => {

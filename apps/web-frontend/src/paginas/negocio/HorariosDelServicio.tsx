@@ -1,8 +1,12 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type RefObject } from "react";
 import { verHuecos } from "../../api/negocios";
-import { SelectorDeHorarios } from "../../compartido/horarios/SelectorDeHorarios";
-import type { Horario } from "../../compartido/horarios/tipos";
+import type { EstadoDeHorarios } from "../../compartido/horarios/tipos";
 import { useHorarios } from "../../compartido/horarios/useHorarios";
+
+export interface AccionesDeHorarios {
+  reintentar: () => void;
+  verMas: () => void;
+}
 
 interface Props {
   slug: string;
@@ -10,17 +14,18 @@ interface Props {
   /** Debe ser el mismo arreglo mientras no cambie la elección (es dependencia de la consulta). */
   profesionales: readonly { id: string; nombre: string }[];
   zonaHoraria: string;
-  elegido: string | null;
-  onElegir: (horario: Horario) => void;
-  /** Se llama con los horarios libres cada vez que llega una respuesta nueva (debe ser estable entre renders). */
-  onActualizados: (horarios: readonly Horario[]) => void;
+  /** Recibe cada estado nuevo de la consulta (debe ser estable entre renders). */
+  onEstado: (estado: EstadoDeHorarios) => void;
+  /** Donde quedan "reintentar" y "ver más fechas". */
+  accionesRef: RefObject<AccionesDeHorarios | null>;
 }
 
 /**
- * Consulta y muestra los horarios del servicio para uno o más profesionales. Quien lo monta le pone una `key` con el
- * servicio y los profesionales: al cambiar cualquiera se descarta todo lo de adentro (día elegido, pedidos en vuelo).
+ * Consulta los horarios del servicio para uno o más profesionales y se los pasa a quien dibuja la frase. No pinta nada.
+ * Quien lo monta le pone una `key` con el servicio y los profesionales: al cambiar cualquiera se descarta todo lo de
+ * adentro (lo pedido y los pedidos en vuelo).
  */
-export function HorariosDelServicio({ slug, servicioId, profesionales, zonaHoraria, elegido, onElegir, onActualizados }: Props) {
+export function HorariosDelServicio({ slug, servicioId, profesionales, zonaHoraria, onEstado, accionesRef }: Props) {
   const fuentes = useMemo(
     () =>
       profesionales.map((p) => ({
@@ -33,7 +38,10 @@ export function HorariosDelServicio({ slug, servicioId, profesionales, zonaHorar
   );
   const { estado, reintentar, verMas } = useHorarios({ fuentes, zonaHoraria });
   useEffect(() => {
-    if (estado.tipo === "listo") onActualizados(estado.horarios);
-  }, [estado, onActualizados]);
-  return <SelectorDeHorarios estado={estado} zonaHoraria={zonaHoraria} elegido={elegido} onElegir={onElegir} onReintentar={reintentar} onVerMas={verMas} />;
+    accionesRef.current = { reintentar, verMas };
+  });
+  useEffect(() => {
+    onEstado(estado);
+  }, [estado, onEstado]);
+  return null;
 }

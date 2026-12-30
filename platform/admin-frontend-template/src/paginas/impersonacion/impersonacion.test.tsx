@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
@@ -80,13 +80,16 @@ describe("impersonación de solo lectura", () => {
     const usuario = userEvent.setup();
     montarEn(BASE);
     await ingresarMotivo(usuario);
-    const banner = await screen.findByText(/Modo solo lectura/);
-    await waitFor(() => expect(banner.closest(".banner-solo-lectura")).toHaveTextContent("viendo Peluquería Ana"));
+    const franja = await screen.findByRole("region", { name: "Consulta de solo lectura" });
+    expect(franja).toHaveTextContent("Solo lectura · Peluquería Ana");
+    expect(franja).toHaveTextContent("Motivo: Reclamo de soporte");
+    expect(within(franja).getByRole("link", { name: "Volver a la ficha" })).toHaveAttribute("href", `/tenants/${ID}`);
+    expect(document.title).toBe("Consulta · Peluquería Ana");
 
     for (const vista of ["Clientes", "Servicios", "Profesionales", "Packs", "Turnos"]) {
       await usuario.click(screen.getByRole("button", { name: vista }));
       await screen.findByRole("heading", { name: vista });
-      expect(screen.getByText(/Modo solo lectura/)).toBeInTheDocument();
+      expect(screen.getByText(/Solo lectura ·/)).toBeInTheDocument();
     }
   });
 
@@ -94,7 +97,7 @@ describe("impersonación de solo lectura", () => {
     const backend = backendBase();
     montarEn(BASE);
     await ingresarMotivo(userEvent.setup());
-    const fila = (await screen.findByText("María Pérez")).closest("tr")!;
+    const fila = (await screen.findByText(/María Pérez/)).closest("li")!;
     expect(within(fila).getByText(/05\/10\/2026.*11:30/)).toBeInTheDocument();
     expect(within(fila).getByText("Confirmado")).toBeInTheDocument();
     const llamada = backend.llamadas.find((l) => l.clave === `POST ${BASE}/bookings`)!;
@@ -110,13 +113,13 @@ describe("impersonación de solo lectura", () => {
     montarEn(BASE);
     await ingresarMotivo(usuario);
     await usuario.click(await screen.findByRole("button", { name: "Clientes" }));
-    expect(await screen.findByText("+5491100000000")).toBeInTheDocument();
+    expect(await screen.findByText("+5491100000000 · Telegram")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Servicios" }));
-    expect(await screen.findByText("5000.00")).toBeInTheDocument();
+    expect(await screen.findByText("30 min · $ 5000.00")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Profesionales" }));
     expect(await screen.findByText("Ana")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Packs" }));
-    expect(await screen.findByText("2 de 5")).toBeInTheDocument();
+    expect(await screen.findByText("2 de 5 sesiones usadas")).toBeInTheDocument();
   });
 
   it("no ofrece ningún control de escritura y pide las vistas por POST", async () => {
@@ -129,7 +132,7 @@ describe("impersonación de solo lectura", () => {
       await screen.findByRole("heading", { name: vista });
     }
     await usuario.click(screen.getByRole("button", { name: "Turnos" }));
-    await screen.findByText("María Pérez");
+    await screen.findByText(/María Pérez/);
 
     // Nada de campos de edición (solo el rango de fechas de turnos) ni botones de acción sobre los datos.
     const botones = screen.getAllByRole("button").map((b) => b.textContent);
@@ -152,17 +155,86 @@ describe("impersonación de solo lectura", () => {
     expect(resto.every((l) => l.clave.startsWith("GET "))).toBe(true);
   });
 
-  it("muestra el error si el backend rechaza la consulta", async () => {
-    instalarBackend({
+  it("si el negocio no se puede cargar muestra el error con Reintentar y no pide datos", async () => {
+    const backend = instalarBackend({
       "GET /auth/sesion": [sesionDe({ aal: "aal2" })],
       [`GET /tenants/${ID}`]: [{ status: 404, cuerpo: { detail: { codigo: "tenant_no_encontrado", mensaje: "x" } } }],
-      [`POST ${BASE}/bookings`]: [
-        { status: 404, cuerpo: { detail: { codigo: "tenant_no_encontrado", mensaje: "El tenant no existe" } } },
-      ],
     });
     montarEn(BASE);
+    expect(await screen.findByRole("alert")).toHaveTextContent("El negocio no existe.");
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Motivo")).not.toBeInTheDocument();
+    expect(backend.llamadas.some((l) => l.url.includes("/impersonar/"))).toBe(false);
+  });
+
+  it.each([
+    ["Turnos", "bookings", "No hay turnos."],
+    ["Clientes", "clientes", "No hay clientes."],
+    ["Servicios", "servicios", "No hay servicios."],
+    ["Profesionales", "profesionales", "No hay profesionales."],
+    ["Packs", "packs", "No hay packs."],
+  ])("%s: vacío, error y reintento", async (nombre, ruta, vacio) => {
+    const original = backendBase();
+    const base = globalThis.fetch;
+    let pedidos = 0;
+    vi.stubGlobal("fetch", async (entrada: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(entrada).includes(`/impersonar/${ruta}`)) return base(entrada, init);
+      pedidos += 1;
+      return pedidos === 1
+        ? new Response(JSON.stringify({ detail: "x" }), { status: 500 })
+        : new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const usuario = userEvent.setup();
+    montarEn(BASE);
+    await ingresarMotivo(usuario);
+    if (nombre !== "Turnos") await usuario.click(await screen.findByRole("button", { name: nombre }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cargar esta lista.");
+    await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText(vacio)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(original.cuantas(`GET /tenants/${ID}`)).toBe(1);
+  });
+
+  it("mientras carga una lista lo dice, y el foco queda en el título", async () => {
+    backendBase();
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (entrada: RequestInfo | URL, init?: RequestInit) =>
+      String(entrada).includes("/impersonar/") ? new Promise<Response>(() => undefined) : base(entrada, init),
+    );
+    montarEn(BASE);
     await ingresarMotivo(userEvent.setup());
-    expect(await screen.findByText("El negocio no existe.")).toBeInTheDocument();
-    expect(screen.getByText(/Modo solo lectura/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("heading", { name: "Turnos" })).toHaveFocus();
+  });
+
+  it("al recargar la página el motivo se pierde y vuelve a pedirse, sin consultar", async () => {
+    const backend = backendBase();
+    const usuario = userEvent.setup();
+    const primera = montarEn(BASE);
+    await ingresarMotivo(usuario);
+    await screen.findByText(/María Pérez/);
+    primera.unmount();
+    const antes = backend.cuantas(`POST ${BASE}/bookings`);
+    montarEn(BASE);
+    expect(await screen.findByRole("heading", { name: "Consulta de soporte" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Motivo")).toHaveValue("");
+    expect(backend.cuantas(`POST ${BASE}/bookings`)).toBe(antes);
+  });
+
+  it("un pack sin sesiones por usar dice Agotado", async () => {
+    backendBase();
+    const base = globalThis.fetch;
+    const pack = { id: "k-9", end_customer_id: "c-1", total_sessions: 5, used_sessions: 5, payment_status: "paid", expires_at: null };
+    vi.stubGlobal("fetch", async (entrada: RequestInfo | URL, init?: RequestInit) =>
+      String(entrada).includes("/impersonar/packs")
+        ? new Response(JSON.stringify([pack]), { status: 200, headers: { "Content-Type": "application/json" } })
+        : base(entrada, init),
+    );
+    const usuario = userEvent.setup();
+    montarEn(BASE);
+    await ingresarMotivo(usuario);
+    await usuario.click(await screen.findByRole("button", { name: "Packs" }));
+    expect(await screen.findByText("Agotado")).toBeInTheDocument();
+    expect(screen.getByText("Pago: Pagado · Sin vencimiento")).toBeInTheDocument();
   });
 });

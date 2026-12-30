@@ -1,6 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { cargarTelegram } from "../../api/panel";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { Tarjeta } from "../../compartido/ui/Tarjeta";
 import { mensajeDeError } from "../../compartido/useCarga";
 
 const FORMATO_TOKEN = /^\d+:[A-Za-z0-9_-]+$/;
@@ -43,7 +46,9 @@ export function armarCredencial(
 export function SeccionTelegram({ tenantId }: { tenantId: string }) {
   const [token, setToken] = useState("");
   const [secretoWebhook, setSecretoWebhook] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ campo: "token" | "secreto" | null; texto: string } | null>(null);
+  const campoToken = useRef<HTMLInputElement>(null);
+  const campoSecreto = useRef<HTMLInputElement>(null);
   const [resultado, setResultado] = useState<{ webhookKey: string; webhookSecret: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const reautenticar = useReautenticar();
@@ -54,7 +59,9 @@ export function SeccionTelegram({ tenantId }: { tenantId: string }) {
     setResultado(null);
     const credencial = armarCredencial(token, secretoWebhook);
     if ("error" in credencial) {
-      setError(credencial.error);
+      const campo = credencial.error.startsWith("El token") ? "token" : "secreto";
+      setError({ campo, texto: credencial.error });
+      (campo === "token" ? campoToken : campoSecreto).current?.focus();
       return;
     }
     setOcupado(true);
@@ -66,9 +73,9 @@ export function SeccionTelegram({ tenantId }: { tenantId: string }) {
     } catch (err) {
       if (esAccionCancelada(err)) {
         // No se guardó nada: los datos quedan en el formulario para reintentar.
-        setError("Cancelaste la verificación: la credencial no se guardó.");
+        setError({ campo: null, texto: "Cancelaste la verificación: la credencial no se guardó." });
       } else {
-        setError(mensajeDeError(err));
+        setError({ campo: null, texto: mensajeDeError(err) });
         // Un error del servidor no deja el secreto en los campos ni en el estado del formulario.
         setToken("");
         setSecretoWebhook("");
@@ -79,41 +86,46 @@ export function SeccionTelegram({ tenantId }: { tenantId: string }) {
   }
 
   return (
-    <form className="panel" onSubmit={(e) => void guardar(e)}>
-      <h2>Bot de Telegram</h2>
-      <p>
-        La credencial se guarda cifrada y no se puede volver a ver. Cargar una nueva reemplaza la anterior.
-      </p>
-      <label className="campo">
-        Token del bot
-        <input type="password" autoComplete="off" required value={token} onChange={(e) => setToken(e.target.value)} />
-        <small>Lo da @BotFather al crear el bot. Tiene el formato 123456:ABC…</small>
-      </label>
-      <label className="campo">
-        Secreto del webhook (opcional)
-        <input
+    <Tarjeta titulo="Bot de Telegram">
+      <form onSubmit={(e) => void guardar(e)} noValidate>
+        <p>La credencial se guarda cifrada y no se puede volver a ver. Cargar una nueva reemplaza la anterior.</p>
+        <Campo
+          ref={campoToken}
+          etiqueta="Token del bot"
+          ayuda="Lo da @BotFather al crear el bot. Tiene el formato 123456:ABC…"
+          type="password"
+          autoComplete="off"
+          required
+          value={token}
+          error={error?.campo === "token" ? error.texto : undefined}
+          onChange={(e) => setToken(e.target.value)}
+        />
+        <Campo
+          ref={campoSecreto}
+          etiqueta="Secreto del webhook (opcional)"
+          ayuda="De 64 a 256 caracteres: letras, números, _ y -. Si lo dejás vacío se genera uno aleatorio."
           type="password"
           autoComplete="off"
           value={secretoWebhook}
+          error={error?.campo === "secreto" ? error.texto : undefined}
           onChange={(e) => setSecretoWebhook(e.target.value)}
         />
-        <small>De 64 a 256 caracteres: letras, números, _ y -. Si lo dejás vacío se genera uno aleatorio.</small>
-      </label>
-      <button type="submit" disabled={ocupado || token === ""}>
-        Guardar credencial
-      </button>
-      {resultado && (
-        <div role="status">
-          <p>
-            Credencial guardada. Identificador del webhook: <code>{resultado.webhookKey}</code>
-          </p>
-          <p>
-            Secreto del webhook: <code>{resultado.webhookSecret}</code>
-          </p>
-          <p>Copialo ahora: no se puede volver a ver. Es el que se registra en Telegram (setWebhook) y en el simulador.</p>
-        </div>
-      )}
-      {error && <p role="alert">{error}</p>}
-    </form>
+        <Boton type="submit" disabled={ocupado || token === ""}>
+          {ocupado ? "Guardando…" : "Guardar credencial"}
+        </Boton>
+        {resultado && (
+          <div role="status">
+            <p>
+              Credencial guardada. Identificador del webhook: <code>{resultado.webhookKey}</code>
+            </p>
+            <p>
+              Secreto del webhook: <code>{resultado.webhookSecret}</code>
+            </p>
+            <p>Copialo ahora: no se puede volver a ver. Es el que se registra en Telegram (setWebhook) y en el simulador.</p>
+          </div>
+        )}
+        {error && error.campo === null && <p role="alert">{error.texto}</p>}
+      </form>
+    </Tarjeta>
   );
 }

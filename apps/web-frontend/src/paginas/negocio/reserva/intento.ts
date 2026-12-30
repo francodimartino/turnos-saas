@@ -1,7 +1,7 @@
 /**
  * Intento de reserva: la clave de idempotencia (`Idempotency-Key`) con la que se pide un turno.
  *
- * Mientras el pedido no cambia (mismo servicio, horario, profesionales y datos) un reintento tras un corte usa la misma
+ * Mientras el pedido no cambia (mismo servicio, horario, profesional y datos) un reintento tras un corte usa la misma
  * clave y el servidor devuelve el turno ya creado en vez de crear otro. Si algo cambia o el intento terminó, la clave es
  * nueva. Vive solo en memoria.
  */
@@ -11,14 +11,13 @@ export interface IntentoDeReserva {
   huella: string;
   /** UUID que viaja en `Idempotency-Key`. */
   clave: string;
-  /** Profesional (entre los candidatos del horario) al que va este intento. */
-  indice: number;
 }
 
 export interface DatosDelPedido {
   servicioId: string;
   inicio: string;
-  profesionales: readonly string[];
+  /** `null` con "cualquiera". */
+  profesional: string | null;
   nombre: string | null;
   telefono: string | null;
   aceptaPolitica: boolean;
@@ -35,34 +34,23 @@ export function claveNueva(): string {
 }
 
 export function huellaDelPedido(p: DatosDelPedido): string {
-  return JSON.stringify([p.servicioId, p.inicio, p.profesionales, p.nombre, p.telefono, p.aceptaPolitica]);
+  return JSON.stringify([p.servicioId, p.inicio, p.profesional, p.nombre, p.telefono, p.aceptaPolitica]);
 }
 
-/** El intento vigente si el pedido es el mismo; si no, uno nuevo con otra clave y desde el primer candidato. */
+/** El intento vigente si el pedido es el mismo; si no, uno nuevo con otra clave. */
 export function intentoPara(previo: IntentoDeReserva | null, huella: string): IntentoDeReserva {
   if (previo !== null && previo.huella === huella) return previo;
-  return { huella, clave: claveNueva(), indice: 0 };
-}
-
-/** Pasa al siguiente profesional: es otro pedido, así que lleva otra clave. */
-export function siguienteCandidato(previo: IntentoDeReserva): IntentoDeReserva {
-  return { huella: previo.huella, clave: claveNueva(), indice: previo.indice + 1 };
+  return { huella, clave: claveNueva() };
 }
 
 /** Guarda el intento en curso entre pantallas: sobrevive a volver a elegir el horario. Solo memoria, nunca almacenamiento. */
 export class AlmacenDeIntento {
   private actual: IntentoDeReserva | null = null;
 
-  /** El intento para este pedido: el vigente si es el mismo, uno nuevo si no. */
-  para(huella: string): IntentoDeReserva {
+  /** La clave para este pedido: la vigente si es el mismo, una nueva si no. */
+  para(huella: string): string {
     this.actual = intentoPara(this.actual, huella);
-    return this.actual;
-  }
-
-  /** Pasa al siguiente profesional (otra clave). */
-  avanzar(): IntentoDeReserva | null {
-    if (this.actual !== null) this.actual = siguienteCandidato(this.actual);
-    return this.actual;
+    return this.actual.clave;
   }
 
   /** El intento terminó (turno creado) o ya no sirve: el próximo pedido empieza con una clave nueva. */

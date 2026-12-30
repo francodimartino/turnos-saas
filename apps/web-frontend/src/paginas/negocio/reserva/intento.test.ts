@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AlmacenDeIntento, claveNueva, huellaDelPedido, intentoPara, siguienteCandidato } from "./intento";
+import { AlmacenDeIntento, claveNueva, huellaDelPedido, intentoPara } from "./intento";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const PEDIDO = {
   servicioId: "s1",
   inicio: "2026-12-18T10:00:00-03:00",
-  profesionales: ["p1", "p2"],
+  profesional: "p1",
   nombre: "Ana Pérez",
   telefono: "+5491155500101",
   aceptaPolitica: true,
@@ -34,14 +34,14 @@ describe("claveNueva", () => {
 
 describe("huellaDelPedido", () => {
   it("es igual para el mismo pedido", () => {
-    expect(huellaDelPedido(PEDIDO)).toBe(huellaDelPedido({ ...PEDIDO, profesionales: ["p1", "p2"] }));
+    expect(huellaDelPedido(PEDIDO)).toBe(huellaDelPedido({ ...PEDIDO, profesional: "p1" }));
   });
 
   it.each([
     ["el servicio", { servicioId: "s2" }],
     ["el horario", { inicio: "2026-12-18T11:00:00-03:00" }],
-    ["los profesionales", { profesionales: ["p1"] }],
-    ["el orden de los profesionales", { profesionales: ["p2", "p1"] }],
+    ["el profesional", { profesional: "p2" }],
+    ["pasar a cualquiera", { profesional: null }],
     ["el nombre", { nombre: "Ana Paz" }],
     ["el teléfono", { telefono: "+5491155500102" }],
     ["la aceptación", { aceptaPolitica: false }],
@@ -57,32 +57,22 @@ describe("huellaDelPedido", () => {
 });
 
 describe("intentoPara", () => {
-  it("sin intento previo crea uno con clave nueva desde el primer candidato", () => {
+  it("sin intento previo crea uno con clave nueva", () => {
     const i = intentoPara(null, "h");
-    expect(i).toMatchObject({ huella: "h", indice: 0 });
+    expect(i.huella).toBe("h");
     expect(i.clave).toMatch(UUID);
   });
 
-  it("con el mismo pedido reutiliza la clave y el candidato", () => {
-    const previo = { huella: "h", clave: claveNueva(), indice: 1 };
+  it("con el mismo pedido reutiliza la clave", () => {
+    const previo = { huella: "h", clave: claveNueva() };
     expect(intentoPara(previo, "h")).toBe(previo);
   });
 
-  it("con otro pedido genera otra clave y vuelve al primer candidato", () => {
-    const previo = { huella: "h", clave: claveNueva(), indice: 1 };
+  it("con otro pedido genera otra clave", () => {
+    const previo = { huella: "h", clave: claveNueva() };
     const nuevo = intentoPara(previo, "otra");
     expect(nuevo.clave).not.toBe(previo.clave);
-    expect(nuevo).toMatchObject({ huella: "otra", indice: 0 });
-  });
-});
-
-describe("siguienteCandidato", () => {
-  it("avanza el candidato con una clave nueva", () => {
-    const previo = { huella: "h", clave: claveNueva(), indice: 0 };
-    const siguiente = siguienteCandidato(previo);
-    expect(siguiente.indice).toBe(1);
-    expect(siguiente.huella).toBe("h");
-    expect(siguiente.clave).not.toBe(previo.clave);
+    expect(nuevo.huella).toBe("otra");
   });
 });
 
@@ -90,24 +80,14 @@ describe("AlmacenDeIntento", () => {
   it("repite la clave mientras el pedido es el mismo y la cambia al cambiar", () => {
     const almacen = new AlmacenDeIntento();
     const a = almacen.para("h");
-    expect(almacen.para("h").clave).toBe(a.clave);
-    expect(almacen.para("otro").clave).not.toBe(a.clave);
+    expect(almacen.para("h")).toBe(a);
+    expect(almacen.para("otro")).not.toBe(a);
   });
 
   it("olvidar hace que el próximo pedido igual lleve otra clave", () => {
     const almacen = new AlmacenDeIntento();
     const a = almacen.para("h");
     almacen.olvidar();
-    expect(almacen.para("h").clave).not.toBe(a.clave);
-  });
-
-  it("avanzar sin intento no hace nada y con intento pasa al siguiente candidato", () => {
-    const almacen = new AlmacenDeIntento();
-    expect(almacen.avanzar()).toBeNull();
-    const a = almacen.para("h");
-    const b = almacen.avanzar();
-    expect(b?.indice).toBe(1);
-    expect(b?.clave).not.toBe(a.clave);
-    expect(almacen.para("h")).toBe(b);
+    expect(almacen.para("h")).not.toBe(a);
   });
 });

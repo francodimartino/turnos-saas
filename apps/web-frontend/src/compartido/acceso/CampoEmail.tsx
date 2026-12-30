@@ -8,10 +8,12 @@ interface Props {
   valor: string;
   onCambio: (valor: string) => void;
   error?: string;
+  /** La línea de ayuda debajo del campo. */
+  ayuda?: string;
 }
 
 /** El email al que se manda el código: teclado de email, autocompletado y el error asociado al campo. */
-export function CampoEmail({ valor, onCambio, error }: Props) {
+export function CampoEmail({ valor, onCambio, error, ayuda = "Te mandamos ahí un código para confirmar que sos vos." }: Props) {
   return (
     <div className="campo">
       <label htmlFor={ID_CAMPO_EMAIL}>Email</label>
@@ -28,9 +30,9 @@ export function CampoEmail({ valor, onCambio, error }: Props) {
         aria-invalid={error !== undefined ? true : undefined}
         aria-describedby={error !== undefined ? ID_ERROR : undefined}
       />
-      <p className="campo-ayuda">Te mandamos ahí un código para confirmar que sos vos.</p>
+      <p className="campo-ayuda">{ayuda}</p>
       {error !== undefined && (
-        <p id={ID_ERROR} className="campo-error">
+        <p id={ID_ERROR} className="campo-error" role="alert">
           {error}
         </p>
       )}
