@@ -62,10 +62,16 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   `error`, `sin_integracion`, `cliente_anonimizado` y `sin_canal` tienen su propio texto. Los textos salen de
   `avisoDeResultado` (`paginas/turnos/errores.ts`) y `errores.test.ts` comprueba que cada estado siga existiendo en el backend.
 
-- `/cancelar-por-email`: cancelación en bloque de los turnos futuros de un cliente por su email (`approve_bookings`).
-  Primero cuenta (`POST /turnos/cancelar-por-email` sin `confirmar`) y muestra la cantidad; para confirmar pide un
-  motivo y manda esa `cantidad_esperada` (409 `cantidad_distinta` si cambió). Cancela de a 50 como máximo por pedido y
-  avisa cuántos faltan. El cliente recibe un aviso por pedido, con los turnos cancelados en ese pedido.
+- `/cancelar-por-email` (`approve_bookings`): cancelación en bloque de los turnos futuros de un cliente por su email, en
+  tres pasos ("Paso n de 3"): buscar el email, ver cuántos turnos hay y confirmar con un motivo.
+  - La cuenta sale de `POST /turnos/cancelar-por-email` sin `confirmar`; al confirmar se manda esa
+    `cantidad_esperada`. Ante un 409 `cantidad_distinta` vuelve a contar y muestra la cantidad nueva.
+  - Cancela como máximo `tope` turnos por pedido (50, los más próximos); si quedan, "Seguir con los que quedan" vuelve a
+    contar y lleva al paso 3 con el mismo motivo. El cliente recibe un aviso por pedido, con los turnos de ese pedido.
+  - El resultado dice cuántos se cancelaron y cuántos no porque cambiaron de estado mientras tanto, y si en alguno falló
+    Google Calendar o el aviso. No lista los turnos: la respuesta solo trae su id.
+  - Si al confirmar se corta la red o responde un 5xx, la pantalla dice que no se sabe si se cancelaron y manda a revisar
+    la agenda: no afirma que no se canceló.
 
 ## Clientes, equipo y Google Calendar
 
@@ -96,7 +102,7 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 
 ## Pantallas de ajustes
 
-Datos del local, Apariencia, Avisos y Mi cuenta comparten el mismo modelo (`src/compartido/ajustes.css`): el enlace
+Datos del local, Apariencia, Avisos, Mi cuenta y Cancelar por email comparten el mismo modelo (`src/compartido/ajustes.css`): el enlace
 "‹ Hoy" (`VolverAHoy`), título, campos en tarjetas y el botón a lo ancho.
 
 - Foco (`useFocoEnError`): después de enviar va al primer campo con error y, si no hay, al mensaje de resultado.
