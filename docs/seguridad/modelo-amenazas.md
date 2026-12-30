@@ -37,6 +37,7 @@ Se protege: la agenda del negocio y los datos de las personas.
 | STRIDE | Amenaza | Control |
 |---|---|---|
 | S | Reservar a nombre de otro email | El turno exige un código de 6 dígitos enviado a ese email; solo se guarda su hash; 10 minutos y 5 intentos |
+| S | Cambiar el email de una ficha para quedarse con ella o con el email de otra persona | `POST /negocios/{slug}/mis-datos/email/codigos` exige sesión con verificación reciente (menos de 10 minutos), Turnstile y los topes de siempre, y responde igual sea de quien sea el email; el código va al email nuevo y está atado al negocio, a la ficha y a ese email. Al confirmar se avisa al email anterior y se cierran las otras sesiones; si el email ya es de otra ficha, 409 `email_no_disponible` |
 | S | Unir fichas por teléfono para ver turnos ajenos | La ficha se une solo por email verificado; el teléfono no sirve para buscar ni unir |
 | T | Mover o cancelar el turno de otro | La sesión opera siempre sobre la ficha vinculada; el token se busca dentro del negocio de la ruta; cookie por negocio |
 | T | Inyectar HTML o un destino malicioso | Pydantic con tipos y largos acotados; los frontends no insertan HTML crudo ni arman destinos con datos; CSP estricta |

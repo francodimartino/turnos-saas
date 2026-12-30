@@ -26,7 +26,7 @@ la persona puede reclamar ante la AAIP, por lo que **el plazo interno es la mita
 
 | Quién pide | Dónde | Cómo se resuelve |
 |---|---|---|
-| Cliente final por la web | "Mis datos" en la página del negocio | **Autoservicio e inmediato.** Pide un código por email, lo ingresa, y ve o borra sus datos. Ver o borrar exige un código de los últimos 10 minutos. **No es un acceso completo por sí solo**: muestra nombre, teléfono, email y la aceptación de la política, pero no los datos adicionales (`extra_data`) ni el historial de turnos; para un pedido de acceso completo se sigue el procedimiento por email de abajo |
+| Cliente final por la web | "Mis datos" en la página del negocio | **Autoservicio e inmediato.** Pide un código por email, lo ingresa, y ve o borra sus datos. Ver o borrar exige un código de los últimos 10 minutos. También permite **rectificar** el nombre, el teléfono y el email (el email nuevo se confirma con un código que llega a esa dirección y se avisa a la anterior). **No es un acceso completo por sí solo**: muestra nombre, teléfono, email y la aceptación de la política, pero no los datos adicionales (`extra_data`) ni el historial de turnos; para un pedido de acceso completo se sigue el procedimiento por email de abajo |
 | Cliente final por Telegram | Comandos "mis datos" y "borrar mis datos" del bot | **Autoservicio e inmediato** |
 | Cualquier persona, por email | `seguridad@agendemos.ar` | Se atiende manualmente según los pasos de abajo |
 | Cliente de un negocio, por el negocio | El negocio | El negocio puede rectificar la ficha desde su panel; si pide supresión, el negocio usa la anonimización de la ficha |

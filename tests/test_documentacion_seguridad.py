@@ -1040,3 +1040,21 @@ def test_la_cabecera_de_origen_es_codigo_pero_su_regla_de_cloudflare_es_del_depl
     )
     fila = next(x for x in _leer("diagrama.md").splitlines() if x.startswith("| Cloudflare a Render"))
     assert "se hacen en el deploy" in fila and "checklist" in fila
+
+
+def test_la_lista_de_espera_y_el_cambio_de_email_estan_documentados_contra_el_codigo():
+    """Cada tabla y flujo nuevo debe figurar con lo que el código hace hoy."""
+    migracion = (RAIZ / "supabase/migrations/20260103005500_lista_espera_y_avisos_de_hueco.sql").read_text(
+        encoding="utf-8"
+    )
+    assert "podar_lista_espera_vencida" in migracion
+    assert "token_hash" in migracion
+    mapa = (RAIZ / "docs/seguridad/mapa-datos.md").read_text(encoding="utf-8")
+    for tabla in ("lista_espera", "avisos_hueco"):
+        fila = next(linea for linea in mapa.splitlines() if linea.startswith(f"| `{tabla}` | Sí"))
+        assert "anonimiz" in fila.lower()
+    amenazas = (RAIZ / "docs/seguridad/modelo-amenazas.md").read_text(encoding="utf-8")
+    assert "mis-datos/email/codigos" in amenazas
+    assert "email_no_disponible" in amenazas
+    rutas = (RAIZ / "apps/web-backend/web_backend/rutas_datos.py").read_text(encoding="utf-8")
+    assert "email_no_disponible" in rutas

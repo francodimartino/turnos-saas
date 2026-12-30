@@ -86,6 +86,8 @@ fila acá hace fallar el CI.
 | `sesiones_web` | Hash del token de sesión |
 | `reservas_web_ip`, `fallos_codigo_web` | Hashes de IP y email para topes anti-abuso; el job de vencimiento los poda a la hora |
 | `pedidos_codigo_web_global` | Sí, seudónimo: `email_hash` (HMAC del email) por cada pedido admitido, sin negocio ni ficha. Solo se poda dentro de `registrar_pedido_codigo_global` (filas de más de una hora, al entrar un pedido nuevo): sin pedidos nuevos quedan sin plazo |
+| `lista_espera` | Sí, por la ficha (`end_customer_id`): qué servicio, profesional, día y franja quiere la persona. Se borra al anonimizar la ficha y al purgar el negocio; el job de vencimiento la poda 30 días después del día pedido. Hoy solo existe la base: ninguna ruta de la aplicación la escribe todavía |
+| `avisos_hueco` | Sí, por la ficha a través de `lista_espera`: guarda solo el hash del enlace (nunca el enlace en claro) y su vencimiento. Se borra junto con su pedido de espera (anonimización, purga del negocio, poda a los 30 días del hueco ofrecido) |
 | `claves_reserva_web` | Referencia a ficha y turno, sin datos propios; se poda a las 24 horas |
 | `claves_idempotencia_panel` | Sí: respuesta de las altas del panel. Fila propia arriba |
 | `solicitudes_cambio_email` | Sí: email nuevo del staff. Fila propia en "Datos de negocios y staff" |
