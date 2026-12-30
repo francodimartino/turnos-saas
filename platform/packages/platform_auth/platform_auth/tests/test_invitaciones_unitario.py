@@ -309,18 +309,19 @@ def _con_cuenta_confirmada(email="ana@ejemplo.invalid"):
     return base, cliente
 
 
-async def test_una_cuenta_nueva_queda_aceptada_con_su_nombre_en_el_negocio():
+async def test_una_cuenta_nueva_queda_pendiente_hasta_confirmar_con_su_nombre_en_el_negocio():
     base, cliente = _BaseFalsa(), _ClienteFalso()
     r = await _invitar(base, cliente, nombre="  Ana   Pérez ")
     fila = base.filas[r.auth_user_id]
-    assert fila["display_name"] == "Ana Pérez" and fila["aceptada_at"] == "now()"
-    assert r.pendiente is False and cliente.nombres == ["Ana Pérez"]
+    assert fila["display_name"] == "Ana Pérez" and fila["aceptada_at"] == "null"
+    # la invitación ya salió por Supabase: no hay que mandarle además el aviso propio
+    assert r.avisar_por_email is False and cliente.nombres == ["Ana Pérez"]
 
 
 async def test_una_cuenta_existente_y_confirmada_queda_pendiente_de_aceptar():
     base, cliente = _con_cuenta_confirmada()
     r = await _invitar(base, cliente, email=" Ana@Ejemplo.invalid ", nombre="Ana en este local")
-    assert (r.creado, r.pendiente) == (True, True)
+    assert (r.creado, r.avisar_por_email) == (True, True)
     assert r.auth_user_id == base.cuentas["ana@ejemplo.invalid"]
     fila = base.filas[r.auth_user_id]
     assert fila["aceptada_at"] == "null" and fila["display_name"] == "Ana en este local"
@@ -328,12 +329,12 @@ async def test_una_cuenta_existente_y_confirmada_queda_pendiente_de_aceptar():
     assert [a[0] for a in base.auditoria] == ["staff_invited"]
 
 
-async def test_una_cuenta_existente_sin_confirmar_reusa_la_invitacion_y_queda_aceptada():
+async def test_una_cuenta_existente_sin_confirmar_reusa_la_invitacion_y_queda_pendiente():
     base, cliente = _BaseFalsa(), _ClienteFalso()
     cuenta = base.cuentas["ana@ejemplo.invalid"] = cliente.ids["ana@ejemplo.invalid"] = uuid.uuid4()
     r = await _invitar(base, cliente, email="ana@ejemplo.invalid")
-    assert r.auth_user_id == cuenta and r.pendiente is False
-    assert base.filas[cuenta]["aceptada_at"] == "now()" and cliente.llamadas == ["ana@ejemplo.invalid"]
+    assert r.auth_user_id == cuenta and r.avisar_por_email is False
+    assert base.filas[cuenta]["aceptada_at"] == "null" and cliente.llamadas == ["ana@ejemplo.invalid"]
 
 
 async def test_reinvitar_una_pertenencia_pendiente_es_creado_false_y_no_cambia_permisos():
@@ -341,7 +342,8 @@ async def test_reinvitar_una_pertenencia_pendiente_es_creado_false_y_no_cambia_p
     primera = await _invitar(base, cliente, email="ana@ejemplo.invalid")
     base.estados[primera.auth_user_id] = {"aceptada": False}
     segunda = await _invitar(base, cliente, email="ana@ejemplo.invalid", permisos=("edit_prices",))
-    assert (segunda.creado, segunda.pendiente, segunda.tenant_user_id) == (False, True, primera.tenant_user_id)
+    assert (segunda.creado, segunda.avisar_por_email) == (False, True)
+    assert segunda.tenant_user_id == primera.tenant_user_id
     assert {k for (_, k) in base.permisos} == {"view_bookings", "approve_bookings"}
 
 
@@ -357,6 +359,30 @@ async def test_quien_ya_esta_en_este_negocio_es_409(estado):
     assert (e.value.status_code, e.value.codigo) == (409, "staff_ya_en_este_negocio")
     assert "otro" not in e.value.mensaje.lower()
     assert len(base.auditoria) == 1
+
+
+async def test_reinvitar_a_quien_no_confirmo_es_creado_false_y_vuelve_a_mandar_la_invitacion_de_supabase():
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    primera = await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    base.cuentas["ana@ejemplo.invalid"] = primera.auth_user_id
+    base.estados[primera.auth_user_id] = {"aceptada": False}
+    segunda = await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    assert (segunda.creado, segunda.avisar_por_email) == (False, False)
+    assert len(cliente.llamadas) == 2
+
+
+@pytest.mark.parametrize("confirmada", [True, False])
+async def test_reinvitar_a_una_persona_desactivada_es_409_sin_llamar_a_la_api(confirmada):
+    """Igual haya confirmado o no su email: si no, la respuesta diría si la cuenta ya existía."""
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    primera = await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    base.cuentas["ana@ejemplo.invalid"] = primera.auth_user_id
+    base.estados[primera.auth_user_id] = {"aceptada": False, "is_active": False}
+    if confirmada:
+        cliente.confirmadas.add("ana@ejemplo.invalid")
+    with pytest.raises(StaffYaEnEsteNegocio):
+        await _invitar(base, cliente, email="ana@ejemplo.invalid")
+    assert len(cliente.llamadas) == 1
 
 
 async def test_el_alta_toma_el_lock_de_la_cuenta_antes_de_escribir():
