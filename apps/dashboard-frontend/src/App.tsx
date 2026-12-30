@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { RutaProtegida } from "./auth/RutaProtegida";
+import { useAbandonoDeMfa } from "./auth/useAbandonoDeMfa";
 import { Layout } from "./layout/Layout";
 import { PaginaProfesionales } from "./paginas/catalogo/PaginaProfesionales";
 import { PaginaClientes } from "./paginas/clientes/PaginaClientes";
@@ -15,6 +16,8 @@ import { PaginaCuenta } from "./paginas/cuenta/PaginaCuenta";
 import { PaginaLocal } from "./paginas/local/PaginaLocal";
 import { CalendarCallback } from "./paginas/CalendarCallback";
 import { AceptarInvitacion } from "./paginas/AceptarInvitacion";
+import { ElegirNegocio } from "./paginas/ElegirNegocio";
+import { InvitacionANegocio } from "./paginas/invitaciones/InvitacionANegocio";
 import { Inicio } from "./paginas/Inicio";
 import { Login } from "./paginas/Login";
 import { NuevaContrasena } from "./paginas/recuperar/NuevaContrasena";
@@ -23,6 +26,7 @@ import { MfaEnrolar } from "./paginas/MfaEnrolar";
 import { MfaVerificar } from "./paginas/MfaVerificar";
 
 export function App() {
+  useAbandonoDeMfa();
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
@@ -30,6 +34,8 @@ export function App() {
       <Route path="/recuperar/nueva" element={<NuevaContrasena />} />
       <Route path="/cuenta/confirmar-email" element={<ConfirmarEmail />} />
       <Route path="/invitacion" element={<AceptarInvitacion />} />
+      <Route path="/invitaciones/:invitacionId" element={<InvitacionANegocio />} />
+      <Route path="/elegir-negocio" element={<ElegirNegocio />} />
       <Route path="/mfa/enrolar" element={<MfaEnrolar />} />
       <Route path="/mfa/verificar" element={<MfaVerificar />} />
       <Route element={<RutaProtegida />}>

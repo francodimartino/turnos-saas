@@ -3,7 +3,10 @@
  *
  * La sesión viaja en cookies HttpOnly que el backend pone y lee; acá solo se pide `credentials: "include"`.
  * El JavaScript nunca ve ni guarda un token.
+ *
+ * El negocio con el que se opera viaja aparte, en `X-Negocio-Id` (`negocioActivo.ts`).
  */
+import { negocioActivo } from "./negocioActivo";
 
 
 export class ErrorApi extends Error {
@@ -68,10 +71,36 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
 }
 
 /** Rutas de `/auth/` que sí renuevan ante un 401: el resto (login, MFA, invitación, logout, refrescar) no. */
-const RUTAS_AUTH_CON_REFRESH = new Set(["/auth/sesion"]);
+const RUTAS_AUTH_CON_REFRESH = new Set(["/auth/sesion", "/auth/negocios"]);
+const PREFIJOS_AUTH_CON_REFRESH = ["/auth/negocios/", "/auth/invitaciones/"];
 
 function dispararRefresh(ruta: string): boolean {
-  return !ruta.startsWith("/auth/") || RUTAS_AUTH_CON_REFRESH.has(ruta);
+  if (!ruta.startsWith("/auth/") || RUTAS_AUTH_CON_REFRESH.has(ruta)) return true;
+  return PREFIJOS_AUTH_CON_REFRESH.some((prefijo) => ruta.startsWith(prefijo));
+}
+
+/** El negocio de la pestaña ya no sirve para operar: o no se eligió ninguno, o la cuenta perdió el acceso a él. */
+export interface NegocioPerdido {
+  codigo: "negocio_no_elegido" | "negocio_no_disponible";
+  /** El que se mandó en el pedido rechazado. */
+  negocio: string | null;
+}
+
+let alPerderNegocio: ((perdido: NegocioPerdido) => void) | null = null;
+
+/** La app registra acá qué hacer cuando un pedido de datos rechaza el negocio. Devuelve cómo desregistrarse. */
+export function registrarAlPerderNegocio(callback: (perdido: NegocioPerdido) => void): () => void {
+  alPerderNegocio = callback;
+  return () => {
+    if (alPerderNegocio === callback) alPerderNegocio = null;
+  };
+}
+
+/** Las rutas `/auth/` no avisan (cada quien maneja su error), ni tampoco la respuesta tardía de un negocio anterior. */
+function avisarSiSeRechazoElNegocio(ruta: string, negocio: string | null, error: ErrorApi): void {
+  if (ruta.startsWith("/auth/") || negocio !== negocioActivo()) return;
+  if (error.codigo === "negocio_no_elegido" || error.codigo === "negocio_no_disponible")
+    alPerderNegocio?.({ codigo: error.codigo, negocio });
 }
 
 let refreshEnCurso: Promise<boolean> | null = null;
@@ -100,8 +129,13 @@ export function registrarAlPerderSesion(callback: () => void): () => void {
 function renovarSesion(): Promise<boolean> {
   if (refreshEnCurso) return refreshEnCurso;
   refreshEnCurso = (async () => {
+    const negocio = negocioActivo();
     try {
-      const r = await fetch(`${URL_API}/auth/refrescar`, { method: "POST", credentials: "include" });
+      const r = await fetch(`${URL_API}/auth/refrescar`, {
+        method: "POST",
+        credentials: "include",
+        headers: negocio === null ? {} : { "X-Negocio-Id": negocio },
+      });
       if (r.ok) return true;
     } catch {
       // Sin conexión: se trata como refresh fallido, sin reintentar.
@@ -120,6 +154,7 @@ async function enviar(
   ruta: string,
   metodo: string,
   cuerpo: unknown,
+  negocio: string | null,
   binario?: Blob,
   cabeceras: Readonly<Record<string, string>> = {},
 ): Promise<Response> {
@@ -128,14 +163,22 @@ async function enviar(
       return await fetch(`${URL_API}${ruta}`, {
         method: metodo,
         credentials: "include",
-        headers: { ...cabeceras, "Content-Type": binario.type },
+        headers: {
+          ...cabeceras,
+          ...(negocio === null ? {} : { "X-Negocio-Id": negocio }),
+          "Content-Type": binario.type,
+        },
         body: binario,
       });
     }
     return await fetch(`${URL_API}${ruta}`, {
       method: metodo,
       credentials: "include",
-      headers: cuerpo === undefined ? cabeceras : { ...cabeceras, "Content-Type": "application/json" },
+      headers: {
+        ...cabeceras,
+        ...(negocio === null ? {} : { "X-Negocio-Id": negocio }),
+        ...(cuerpo === undefined ? {} : { "Content-Type": "application/json" }),
+      },
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
     });
   } catch {
@@ -151,13 +194,19 @@ async function ejecutar(
   binario?: Blob,
   cabeceras?: Readonly<Record<string, string>>,
 ): Promise<Response> {
-  let respuesta = await enviar(ruta, metodo, cuerpo, binario, cabeceras);
+  // El negocio se toma una sola vez: el reintento no puede caer en otro si la pestaña cambió mientras tanto.
+  const negocio = negocioActivo();
+  let respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
   if (respuesta.status === 401 && dispararRefresh(ruta) && !sesionPerdida) {
-    if (await renovarSesion()) respuesta = await enviar(ruta, metodo, cuerpo, binario, cabeceras);
+    if (await renovarSesion()) respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   }
   if (respuesta.ok) sesionPerdida = false;
-  else throw await errorDeRespuesta(respuesta);
+  else {
+    const error = await errorDeRespuesta(respuesta);
+    avisarSiSeRechazoElNegocio(ruta, negocio, error);
+    throw error;
+  }
   return respuesta;
 }
 
@@ -183,4 +232,5 @@ export function reiniciarEstadoDeRefresh(): void {
   refreshEnCurso = null;
   sesionPerdida = false;
   alPerderSesion = null;
+  alPerderNegocio = null;
 }

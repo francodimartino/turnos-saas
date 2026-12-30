@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorApi, solicitar } from "../api/cliente";
+import { fijarNegocio } from "../api/negocioActivo";
 import { instalarBackend, sesionDe, type ManejadorFalso, type RespuestaFalsa } from "../test/falsoBackend";
 import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
 import { ProveedorSesion, useSesion } from "./SesionContext";
@@ -233,5 +234,33 @@ describe("reautenticar tras recargar la página", () => {
     expect(falso.llamadas.find((l) => l.clave === "POST /auth/mfa/verificar")?.cuerpo).toMatchObject({
       factor_id: "factor-1",
     });
+  });
+});
+
+describe("reautenticar cuando la pestaña pasa a otro negocio", () => {
+  it("con el diálogo abierto: verifica el código pero no repite la acción en el otro negocio", async () => {
+    backend({ "POST /auth/mfa/verificar": [{ cuerpo: MFA_OK }] });
+    const accion = vi.fn<() => Promise<string>>().mockRejectedValueOnce(pideTotp()).mockResolvedValue("repetida");
+    const usuario = await ejecutar(accion);
+    await screen.findByRole("dialog");
+
+    act(() => fijarNegocio("otro-negocio"));
+    await enviarCodigo(usuario);
+
+    await resultado("cancelada");
+    expect(accion).toHaveBeenCalledTimes(1);
+  });
+
+  it("antes de que llegue el 403: cancela sin abrir el diálogo", async () => {
+    backend();
+    const accion = vi.fn<() => Promise<string>>().mockImplementation(async () => {
+      fijarNegocio("otro-negocio");
+      throw pideTotp();
+    });
+    await ejecutar(accion);
+
+    await resultado("cancelada");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(accion).toHaveBeenCalledTimes(1);
   });
 });

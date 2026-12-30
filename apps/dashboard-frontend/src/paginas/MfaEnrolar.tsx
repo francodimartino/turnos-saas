@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { enrolarMfa, verificarMfa, type EnrolamientoMfa } from "../api/auth";
 import { ErrorApi } from "../api/cliente";
+import { SalidaDeMfa } from "../auth/SalidaDeMfa";
 import { useSesion } from "../auth/SesionContext";
+import { useTerminarMfa } from "../auth/useTerminarMfa";
 
 /** Alta del factor TOTP de un owner sin MFA: muestra el QR, pide el primer código y abre la sesión aal2. */
 export function MfaEnrolar() {
-  const { pasoMfa, definirPasoMfa, recordarFactorMfa, recargar } = useSesion();
-  const navegar = useNavigate();
+  const { pasoMfa, recordarFactorMfa } = useSesion();
+  const terminar = useTerminarMfa();
   const [factor, setFactor] = useState<EnrolamientoMfa | null>(null);
   const [codigo, setCodigo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -41,9 +43,7 @@ export function MfaEnrolar() {
       // La navegación de React Router es una transición (se aplica después): mientras tanto esta pantalla no
       // tiene que mandar a login por haber limpiado el paso de MFA.
       setTerminado(true);
-      await recargar();
-      definirPasoMfa(null);
-      navegar("/", { replace: true });
+      await terminar();
     } catch (err) {
       setTerminado(false);
       setError(err instanceof ErrorApi ? err.message : "No se pudo verificar el código");
@@ -81,6 +81,7 @@ export function MfaEnrolar() {
           Activar
         </button>
       </form>
+      <SalidaDeMfa />
     </main>
   );
 }

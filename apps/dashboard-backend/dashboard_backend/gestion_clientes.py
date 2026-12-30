@@ -26,12 +26,14 @@ por cada evento que no se pudo limpiar. Una falla del calendario nunca deshace n
 import json
 import logging
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from platform_audit import registrar
 from platform_auth import SesionDashboard
 from platform_calendar import ErrorConfiguracionCalendar, EventoNoLimpiado
 from platform_tenancy import ConexionBajoDemanda, tenant_tx
+from turnos_dominio.visitas import ResumenVisitas, resumir_visitas, turnos_por_cliente
 from turnos_negocio.calendario import TEXTO_EVENTO_ANONIMIZADO
 from turnos_queries import listar_clientes
 from turnos_telefonos import normalizar_e164
@@ -145,6 +147,24 @@ async def _presentar(conn: Any, tenant_id: uuid.UUID, fila: Any) -> dict[str, An
     return c.presentar(fila, canales.get(str(fila["id"])))
 
 
+async def _visitas_por_ficha(conn: Any, tenant_id: uuid.UUID, fichas: list[Any]) -> dict[str, ResumenVisitas]:
+    """El resumen de visitas de cada ficha, con una sola consulta para todas."""
+    turnos = await turnos_por_cliente(conn, tenant_id, [f["id"] for f in fichas])
+    ahora = datetime.now(timezone.utc)  # noqa: UP017
+    return {
+        str(f["id"]): resumir_visitas(turnos.get(f["id"], []), ahora, anonimizado=f["deleted_at"] is not None)
+        for f in fichas
+    }
+
+
+def _datos_de_fila(resumen: ResumenVisitas) -> dict[str, Any]:
+    return {
+        "ultima_visita": resumen.ultima_visita,
+        "proximo_turno": resumen.proximo_turno,
+        "para_recuperar": resumen.para_recuperar,
+    }
+
+
 async def listar(conn: Any, tenant_id: uuid.UUID, busqueda: str | None, limite: int, offset: int) -> dict[str, Any]:
     filas = await listar_clientes(conn, tenant_id=tenant_id, busqueda=busqueda or None, limite=limite, offset=offset)
     ids = [f["id"] for f in filas]
@@ -153,8 +173,15 @@ async def listar(conn: Any, tenant_id: uuid.UUID, busqueda: str | None, limite: 
     if ids:
         emails = {str(f["id"]): f["email"] for f in await conn.fetch(c.SQL_EMAILS, tenant_id, ids)}
         canales = await _canales_por_ficha(conn, tenant_id, ids)
+    visitas = await _visitas_por_ficha(conn, tenant_id, filas)
     return {
-        "clientes": [c.presentar({**f, "email": emails.get(str(f["id"]))}, canales.get(str(f["id"]))) for f in filas],
+        "clientes": [
+            {
+                **c.presentar({**f, "email": emails.get(str(f["id"]))}, canales.get(str(f["id"]))),
+                **_datos_de_fila(visitas[str(f["id"])]),
+            }
+            for f in filas
+        ],
         "limite": limite,
         "offset": offset,
     }
@@ -165,6 +192,20 @@ async def detalle(conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID) -> dic
     if fila is None:
         raise ErrorClienteInexistente
     return await _presentar(conn, tenant_id, fila)
+
+
+async def ficha_con_visitas(conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID) -> dict[str, Any]:
+    """La ficha (`detalle`) más sus datos de visitas."""
+    fila = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
+    if fila is None:
+        raise ErrorClienteInexistente
+    resumen = (await _visitas_por_ficha(conn, tenant_id, [fila]))[str(fila["id"])]
+    return {
+        **await _presentar(conn, tenant_id, fila),
+        **_datos_de_fila(resumen),
+        "visitas": resumen.visitas,
+        "intervalo_dias": resumen.intervalo_dias,
+    }
 
 
 async def _escribir_con_unicidad(
