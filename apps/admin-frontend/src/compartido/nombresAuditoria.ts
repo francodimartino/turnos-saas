@@ -8,6 +8,7 @@ import { ETIQUETAS_ESTADO } from "./EstadoTenant";
 export const ACCIONES: Readonly<Record<string, string>> = {
   account_totp_reset: "Código de verificación de una cuenta del equipo restablecido",
   anonymize_end_customer: "Anonimización de un cliente",
+  auth_email_change_requested: "Pedido de cambio de email",
   auth_email_changed: "Cambio de email",
   auth_invitation_accepted: "Invitación aceptada",
   auth_logged_out: "Cierre de sesión",
