@@ -204,12 +204,14 @@ async def test_un_contacto_ajeno_no_se_acepta(pool_bot, db_superuser, tenants):
 async def test_si_el_telefono_matchea_una_alta_manual_la_vincula_sin_duplicar(pool_bot, db_superuser, tenants):
     a, b = tenants
     manual_a = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, phone, name) values ($1, $2, 'Carga Manual') returning id",
+        "insert into public.end_customers (tenant_id, phone, name, telefono_confiable) "
+        "values ($1, $2, 'Carga Manual', true) returning id",
         a.tenant_id,
         TEL,
     )
     manual_b = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, phone, name) values ($1, $2, 'Otro Tenant') returning id",
+        "insert into public.end_customers (tenant_id, phone, name, telefono_confiable) "
+        "values ($1, $2, 'Otro Tenant', true) returning id",
         b.tenant_id,
         TEL,
     )
@@ -229,10 +231,112 @@ async def test_si_el_telefono_matchea_una_alta_manual_la_vincula_sin_duplicar(po
     assert await _canales(db_superuser, manual_b) == []
 
 
+async def _como(conectar_como, rol: str, tenant, sql: str, *args):
+    """Una sentencia con el rol de una app y el contexto de su negocio, como la corre ese servicio."""
+    conn = await conectar_como(rol)
+    async with conn.transaction():
+        await conn.execute("select set_config('app.current_tenant_id', $1, true)", str(tenant))
+        return await conn.fetchval(sql, *args)
+
+
+INSERTAR_FICHA = "insert into public.end_customers (tenant_id, phone, name) values ($1, $2, $3) returning id"
+CAMBIAR_TELEFONO = "update public.end_customers set phone = $2 where id = $1 returning id"
+
+
+async def test_un_telefono_escrito_en_la_web_no_une_ni_muestra_la_ficha_ajena(
+    pool_bot, db_superuser, tenants, conectar_como
+):
+    a, _ = tenants
+    # alguien reservó en la web escribiendo el número de otra persona
+    ajena = await _como(conectar_como, "web_reservas", a.tenant_id, INSERTAR_FICHA, a.tenant_id, TEL, "Pedro Ajeno")
+    servicio = await db_superuser.fetchval(
+        "insert into public.services (tenant_id, name, duration_minutes, price) "
+        "values ($1, 'Servicio De Pedro', 30, 100) returning id",
+        a.tenant_id,
+    )
+    profesional = await db_superuser.fetchval(
+        "insert into public.professionals (tenant_id, name) values ($1, 'Lucia') returning id", a.tenant_id
+    )
+    inicio = datetime.now(timezone.utc) + timedelta(days=2)  # noqa: UP017
+    await db_superuser.execute(
+        "insert into public.bookings (tenant_id, end_customer_id, service_id, professional_id, time_range, status) "
+        "values ($1, $2, $3, $4, tstzrange($5, $6), 'confirmed')",
+        a.tenant_id,
+        ajena,
+        servicio,
+        profesional,
+        inicio,
+        inicio + timedelta(minutes=30),
+    )
+
+    bot = Bot(pool_bot)
+    llamadas = await bot.texto(a, "1070", "hola")
+    llamadas += await bot.contacto(a, "1070", TEL_CRUDO)
+    llamadas += await bot.texto(a, "1070", "Ana Prueba")
+    llamadas += await bot.texto(a, "1070", "mis turnos")
+    llamadas += await bot.texto(a, "1070", "mis datos")
+
+    propia = await _fila(db_superuser, a.tenant_id, "1070")
+    assert propia["id"] != ajena
+    assert (propia["phone"], propia["name"], propia["telefono_confiable"]) == (TEL, "Ana Prueba", True)
+    assert await _canales(db_superuser, ajena) == []
+    assert await _auditorias(db_superuser, a.tenant_id, "link_customer_channel") == []
+    dicho = " ".join(_textos(llamadas))
+    assert "Pedro" not in dicho and "Servicio De Pedro" not in dicho
+
+
+@pytest.mark.parametrize(
+    ("usuario", "rol_que_carga", "rol_que_cambia", "une"),
+    [
+        ("1071", "dashboard_service", None, True),  # lo cargó el negocio
+        ("1072", "web_reservas", "dashboard_service", True),  # el negocio lo corrigió
+        ("1073", "dashboard_service", "web_reservas", False),  # el cliente lo cambió desde la web
+    ],
+)
+async def test_une_solo_por_un_numero_que_cargo_el_negocio(
+    pool_bot, db_superuser, tenants, conectar_como, usuario, rol_que_carga, rol_que_cambia, une
+):
+    a, _ = tenants
+    inicial = TEL if rol_que_cambia is None else TEL_B
+    ficha = await _como(conectar_como, rol_que_carga, a.tenant_id, INSERTAR_FICHA, a.tenant_id, inicial, "Ficha")
+    if rol_que_cambia is not None:
+        await _como(conectar_como, rol_que_cambia, a.tenant_id, CAMBIAR_TELEFONO, ficha, TEL)
+
+    bot = Bot(pool_bot)
+    await bot.texto(a, usuario, "hola")
+    await bot.contacto(a, usuario, TEL_CRUDO)
+
+    if not une:
+        await bot.texto(a, usuario, "Persona Nueva")
+    propia = await _fila(db_superuser, a.tenant_id, usuario)
+    assert (propia["id"] == ficha) is une
+    assert await _canales(db_superuser, ficha) == ([("telegram", usuario, True)] if une else [])
+
+
+async def test_la_web_no_marca_su_numero_imitando_la_constancia_de_una_union(db_superuser, tenants, conectar_como):
+    a, _ = tenants
+    ficha = await _como(conectar_como, "web_reservas", a.tenant_id, INSERTAR_FICHA, a.tenant_id, TEL, "Web")
+    otra = uuid.uuid4()
+    conn = await conectar_como("web_reservas")
+    async with conn.transaction():
+        await conn.execute("select set_config('app.current_tenant_id', $1, true)", str(a.tenant_id))
+        await conn.execute("select set_config('app.telefono_confiable_borrado', $1, true)", f"{otra} {TEL}")
+        await conn.execute(
+            "select public.write_audit_log('customers_merged', 'end_customers', $1, $2::jsonb, $3)",
+            ficha,
+            json.dumps({"absorbida_id": str(otra)}),
+            a.tenant_id,
+        )
+    assert await db_superuser.fetchval("select telefono_confiable from public.end_customers where id = $1", ficha) is (
+        False
+    )
+
+
 async def test_una_alta_manual_ya_vinculada_a_otra_cuenta_no_se_pisa(pool_bot, db_superuser, tenants):
     a, _ = tenants
     ocupada = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, phone, name) values ($1, $2, 'Titular') returning id",
+        "insert into public.end_customers (tenant_id, phone, name, telefono_confiable) "
+        "values ($1, $2, 'Titular', true) returning id",
         a.tenant_id,
         TEL,
     )
@@ -445,13 +549,13 @@ async def test_el_recontacto_no_cruza_tenants(pool_bot, db_superuser, tenants):
     assert llamadas[0]["cuerpo"]["reply_markup"]["keyboard"][0][0]["request_contact"] is True
 
 
-async def test_una_persona_de_la_web_con_el_mismo_email_no_se_une_en_el_bot_salvo_que_el_telefono_coincida(
+async def test_una_persona_de_la_web_con_el_mismo_email_no_se_une_en_el_bot_salvo_por_un_telefono_del_negocio(
     pool_bot, db_superuser, tenants
 ):
     a, _ = tenants
     web = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, phone, name, email) "
-        "values ($1, $2, 'Ana Web', 'ana@ejemplo.com') returning id",
+        "insert into public.end_customers (tenant_id, phone, name, email, telefono_confiable) "
+        "values ($1, $2, 'Ana Web', 'ana@ejemplo.com', true) returning id",
         a.tenant_id,
         TEL_B,
     )
@@ -467,7 +571,7 @@ async def test_una_persona_de_la_web_con_el_mismo_email_no_se_une_en_el_bot_salv
     otra = await _fila(db_superuser, a.tenant_id, "1020")
     assert otra["id"] != web and otra["email"] is None
     assert await _canales(db_superuser, web) == [("email", "ana@ejemplo.com", True)]
-    # mismo teléfono que la ficha de la web: se une como hasta hoy (§2.8) y conserva su canal de email
+    # mismo teléfono que el negocio le cargó a la ficha de la web: se une (§2.8) y conserva su canal de email
     await bot.texto(a, "1021", "hola")
     await bot.contacto(a, "1021", TEL_B.removeprefix("+"))
     assert await _canales(db_superuser, web) == [("email", "ana@ejemplo.com", True), ("telegram", "1021", True)]
@@ -586,7 +690,8 @@ async def test_dos_cuentas_con_el_mismo_telefono_se_serializan_y_la_segunda_no_t
 ):
     a, _ = tenants
     manual = await db_superuser.fetchval(
-        "insert into public.end_customers (tenant_id, phone, name) values ($1, $2, 'Carga Manual') returning id",
+        "insert into public.end_customers (tenant_id, phone, name, telefono_confiable) "
+        "values ($1, $2, 'Carga Manual', true) returning id",
         a.tenant_id,
         TEL,
     )
