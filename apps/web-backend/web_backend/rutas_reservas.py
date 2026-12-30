@@ -39,7 +39,7 @@ from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE
 from web_backend.esquemas_reservas import ReservaIn
 from web_backend.peticion import cuerpo_json, leer_cuerpo, sesion_de_la_cookie, sin_sesion
 from web_backend.respuestas_error import errores
-from web_backend.respuestas_reservas import MisTurnosOut, ReservaOut, TurnoPropioOut
+from web_backend.respuestas_reservas import MisTurnosOut, ReservaOut, TurnoCanceladoOut, TurnoPropioOut
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
 router = APIRouter(tags=["reservas"])
@@ -158,6 +158,7 @@ async def ver_mis_turnos(slug: Slug, request: Request, pool: Pool, reloj: Reloj)
         async with abrir_negocio(pool, resuelto.tenant_id) as conn:
             sesion = await sesion_de_la_cookie(conn, request, resuelto)
             propios = await reservas.mis_turnos(conn, resuelto.tenant_id, sesion.end_customer_id, reloj())
+            cancelados = await reservas.mis_cancelados(conn, resuelto.tenant_id, sesion.end_customer_id, reloj())
     return MisTurnosOut(
         turnos=[
             TurnoPropioOut(
@@ -172,5 +173,17 @@ async def ver_mis_turnos(slug: Slug, request: Request, pool: Pool, reloj: Reloj)
                 cambio_vence_en=t.cambio_vence_en,
             )
             for t in propios
-        ]
+        ],
+        cancelados=[
+            TurnoCanceladoOut(
+                id=t.id,
+                servicio=t.servicio,
+                profesional=t.profesional,
+                inicio=t.inicio,
+                fin=t.fin,
+                desenlace=t.desenlace,
+                motivo=t.motivo,
+            )
+            for t in cancelados
+        ],
     )

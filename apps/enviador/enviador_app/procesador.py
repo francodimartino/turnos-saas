@@ -85,6 +85,7 @@ from turnos_negocio import (
     ASUNTO_TURNOS_CANCELADOS,
     PLANTILLA_SINCRONIZACION_CALENDARIO,
     PLANTILLA_TURNO_CANCELADO,
+    PLANTILLA_TURNO_RECHAZADO,
     ParametrosDeAvisoInvalidos,
     TurnosCanceladosInvalidos,
     asunto_aviso_turno,
@@ -265,6 +266,13 @@ class ProcesadorOutbox:
             entregas = await conn.fetch("select * from public.consultar_entregas_outbox($1)", fila["id"])
         return destinos, {e["clave"]: (e["estado"], e["error"]) for e in entregas}
 
+    async def _motivo_de_rechazo(self, fila: Any) -> str | None:
+        """El motivo que escribió el negocio, solo para un aviso de rechazo. No viaja en el outbox: se lee al enviar."""
+        if fila["template"] != PLANTILLA_TURNO_RECHAZADO:
+            return None
+        async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
+            return await conn.fetchval("select public.motivo_rechazo_outbox($1)", fila["id"])
+
     async def _cerrar(self, fila: Any, status: str, motivo: str | None, reintento: int | None = None) -> bool:
         """Cierra o reprograma la fila sin propagar fallos. `False` si no se pudo, si ya no estaba `pending` o si otra
         instancia la reclamó después (la base compara el `attempts` que devolvió nuestro reclamo)."""
@@ -407,6 +415,7 @@ class ProcesadorOutbox:
                 inicio=parametros.inicio or turno["starts_at"],
                 vence=turno["pending_expires_at"],
                 negocio=negocio,
+                motivo=await self._motivo_de_rechazo(fila),
             )
             if individual is None:
                 return await self._descartar(fila, "plantilla_desconocida")

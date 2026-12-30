@@ -173,6 +173,7 @@ async def avisar(
     plantilla: str,
     inicio: datetime,
     aviso: AvisoEncolado,
+    motivo: str | None = None,
 ) -> str:
     """Programa el envío del aviso ya encolado (post-COMMIT). Devuelve qué pasó; nunca lanza."""
     if aviso.outbox_id is None:
@@ -192,7 +193,9 @@ async def avisar(
     pedido = EnvioPedido(
         end_customer_id=fila["end_customer_id"],
         destinatario=aviso.destinatario,
-        texto=mensaje_turnos_cancelados(aviso.turnos) if aviso.turnos else t.texto_aviso(plantilla, fila, inicio),
+        texto=mensaje_turnos_cancelados(aviso.turnos)
+        if aviso.turnos
+        else t.texto_aviso(plantilla, fila, inicio, motivo),
         template=plantilla,
         outbox_id=aviso.outbox_id,
     )

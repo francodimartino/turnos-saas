@@ -438,6 +438,13 @@
       },
       "MisTurnosOut": {
         "properties": {
+          "cancelados": {
+            "items": {
+              "$ref": "#/components/schemas/TurnoCanceladoOut"
+            },
+            "title": "Cancelados",
+            "type": "array"
+          },
           "turnos": {
             "items": {
               "$ref": "#/components/schemas/TurnoPropioOut"
@@ -447,7 +454,8 @@
           }
         },
         "required": [
-          "turnos"
+          "turnos",
+          "cancelados"
         ],
         "title": "MisTurnosOut",
         "type": "object"
@@ -998,6 +1006,64 @@
           "expira_en_seg"
         ],
         "title": "SesionIniciadaOut",
+        "type": "object"
+      },
+      "TurnoCanceladoOut": {
+        "properties": {
+          "desenlace": {
+            "enum": [
+              "rechazado",
+              "vencido",
+              "cancelado"
+            ],
+            "title": "Desenlace",
+            "type": "string"
+          },
+          "fin": {
+            "format": "date-time",
+            "title": "Fin",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inicio": {
+            "format": "date-time",
+            "title": "Inicio",
+            "type": "string"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "profesional": {
+            "title": "Profesional",
+            "type": "string"
+          },
+          "servicio": {
+            "title": "Servicio",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "servicio",
+          "profesional",
+          "inicio",
+          "fin",
+          "desenlace",
+          "motivo"
+        ],
+        "title": "TurnoCanceladoOut",
         "type": "object"
       },
       "TurnoPropioOut": {

@@ -31,7 +31,7 @@ import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from platform_audit import registrar
 from turnos_dominio import alta, horario_libre
@@ -235,6 +235,17 @@ class TurnoPropio:
     inicio_propuesto: datetime | None  # el horario pedido que espera al negocio; nulo si no hay o ya venció
     fin_propuesto: datetime | None
     cambio_vence_en: datetime | None
+
+
+@dataclass(frozen=True)
+class TurnoCancelado:
+    id: uuid.UUID
+    servicio: str
+    profesional: str
+    inicio: datetime
+    fin: datetime
+    desenlace: Literal["rechazado", "vencido", "cancelado"]
+    motivo: str | None  # solo en un rechazo, y si el negocio escribió uno
 
 
 def parsear_inicio(texto: str) -> datetime:
@@ -625,6 +636,25 @@ async def _avisar(conn: Any, ficha_id: uuid.UUID, creado: alta.TurnoCreado, inic
     )
     if confirmada:  # un pendiente nunca va al calendario: lo sincroniza quien lo apruebe
         await encolar_sincronizacion_calendario(conn, booking_id=creado.id)
+
+
+async def mis_cancelados(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, ahora: datetime) -> list[TurnoCancelado]:
+    """Los turnos de la ficha que no salieron y todavía se muestran, del horario más lejano al más viejo."""
+    filas = await conn.fetch(
+        sql.SQL_MIS_CANCELADOS, tenant_id, ficha_id, sql.TOPE_MIS_TURNOS, ahora, sql.DIAS_CANCELADOS_VISIBLES
+    )
+    return [
+        TurnoCancelado(
+            f["id"],
+            f["servicio"],
+            f["profesional"],
+            f["inicio"].astimezone(ZONA_HORARIA),
+            f["fin"].astimezone(ZONA_HORARIA),
+            f["desenlace"],
+            f["motivo"],
+        )
+        for f in filas
+    ]
 
 
 def _local(instante: datetime | None) -> datetime | None:

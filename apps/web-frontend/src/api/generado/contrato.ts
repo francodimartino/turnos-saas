@@ -424,6 +424,8 @@ export interface components {
         };
         /** MisTurnosOut */
         MisTurnosOut: {
+            /** Cancelados */
+            cancelados: components["schemas"]["TurnoCanceladoOut"][];
             /** Turnos */
             turnos: components["schemas"]["TurnoPropioOut"][];
         };
@@ -625,6 +627,35 @@ export interface components {
             estado: string;
             /** Expira En Seg */
             expira_en_seg: number;
+        };
+        /** TurnoCanceladoOut */
+        TurnoCanceladoOut: {
+            /**
+             * Desenlace
+             * @enum {string}
+             */
+            desenlace: "rechazado" | "vencido" | "cancelado";
+            /**
+             * Fin
+             * Format: date-time
+             */
+            fin: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Inicio
+             * Format: date-time
+             */
+            inicio: string;
+            /** Motivo */
+            motivo: string | null;
+            /** Profesional */
+            profesional: string;
+            /** Servicio */
+            servicio: string;
         };
         /** TurnoPropioOut */
         TurnoPropioOut: {
