@@ -2,6 +2,10 @@
 
 Cada profesional conecta su propio calendario por OAuth2 y el sync es unidireccional (lo hace `platform_calendar`).
 
+La conexión es por negocio: quien trabaja en dos conecta su calendario en cada uno. Pero Google anula al revocar el
+permiso entero de esa cuenta de Google, también el token que se use en el otro negocio: por eso no se revoca mientras la
+cuenta vinculada al profesional tenga un calendario conectado en otro de sus negocios (ahí se borra solo el secret).
+
 Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) conecta, ve y desconecta SU
 calendario sin permisos extra. Para el de cualquier otro profesional del tenant: ver su estado y desconectarlo pide
 `manage_staff`, pero CONECTARLO (o reemplazar su conexión) pide owner vivo: con `manage_staff` alguien podría apuntar
@@ -34,6 +38,7 @@ from platform_auth import (
     NoEsOwner,
     Permiso,
     Prohibido,
+    listar_negocios,
     verificar_owner_vivo,
     verificar_permiso,
 )
@@ -46,6 +51,7 @@ from platform_calendar import (
     ErrorRedCalendar,
 )
 from platform_secrets import AccesoSecretoDenegado, ErrorSecretos, Secreto, crear_almacen
+from platform_tenancy import tenant_tx
 
 _log = logging.getLogger("dashboard_backend.calendar")
 
@@ -72,6 +78,24 @@ TIPO_INTEGRACION = "google_calendar"
 SQL_INTEGRACION = """
 select created_at from public.tenant_integrations
 where tenant_id = $1 and integration_type = 'google_calendar' and professional_id = $2
+"""
+
+# La cuenta del profesional vinculado (la RLS acota al negocio de la transacción).
+SQL_CUENTA_VINCULADA = """
+select u.auth_user_id
+from public.professionals p
+join public.tenant_users u on u.id = p.tenant_user_id and u.tenant_id = p.tenant_id
+where p.id = $1
+"""
+# ¿La cuenta tiene, en este negocio, algún profesional propio con el calendario conectado?
+SQL_CALENDAR_DE_LA_CUENTA = """
+select exists (
+  select 1
+  from public.tenant_integrations i
+  join public.professionals p on p.tenant_id = i.tenant_id and p.id = i.professional_id
+  join public.tenant_users u on u.tenant_id = p.tenant_id and u.id = p.tenant_user_id
+  where i.tenant_id = $1 and i.integration_type = 'google_calendar' and u.auth_user_id = $2
+)
 """
 
 # Nonce de un solo uso del `state`: true la primera vez; false si ya se consumió o venció (ver la migración).
@@ -229,10 +253,12 @@ SQL_BLOQUEO_PROFESIONAL = "select pg_advisory_xact_lock(hashtextextended($1, 0))
 
 @dataclass(frozen=True)
 class Retiro:
-    """Lo que quedó de una integración retirada: su id (para la caché) y su refresh token, leído antes de borrarla."""
+    """Lo que quedó de una integración retirada: su id (para la caché), su refresh token, leído antes de borrarla, y la
+    cuenta del profesional vinculado, si tenía."""
 
     integracion: uuid.UUID
     refresh_token: Secreto | None = field(default=None, repr=False)
+    cuenta: uuid.UUID | None = None
 
 
 def _motivo_de_fallo(error: Exception) -> str:
@@ -273,8 +299,9 @@ async def retirar(conn: Any, fabrica: Callable[..., Any], professional_id: uuid.
     if integracion is None:
         return False, None
     refresh = await _leer_refresh_token(conn, fabrica, integracion)
+    cuenta = await conn.fetchval(SQL_CUENTA_VINCULADA, professional_id)
     habia = await almacen.eliminar_profesional(professional_id)
-    return habia, Retiro(integracion, refresh)
+    return habia, Retiro(integracion, refresh, cuenta)
 
 
 async def _auditar_fallo(
@@ -291,6 +318,18 @@ async def _auditar_fallo(
         _log.error("calendar_revocacion", extra={"resultado": "auditoria_fallida", "motivo": motivo})
 
 
+async def _conectado_en_otro_negocio(obtener_pool: Callable[[], Any], cuenta: uuid.UUID, este: uuid.UUID) -> bool:
+    """¿La cuenta tiene un calendario conectado en otro de sus negocios? Solo decide si revocar: no sale de acá."""
+    pool = obtener_pool()
+    for negocio in await listar_negocios(pool, cuenta):
+        if negocio.id == este:
+            continue
+        async with tenant_tx(pool, negocio.id, cuenta) as conn:
+            if await conn.fetchval(SQL_CALENDAR_DE_LA_CUENTA, negocio.id, cuenta) is True:
+                return True
+    return False
+
+
 async def revocar_retiro(
     abrir_sesion: Callable[[IdentidadDashboard], Any],
     abrir_conexion: Callable[[], Any],
@@ -298,11 +337,14 @@ async def revocar_retiro(
     identidad: IdentidadDashboard,
     professional_id: uuid.UUID,
     retiro: Retiro | None,
+    obtener_pool: Callable[[], Any],
 ) -> None:
     """Revoca en Google el token de una integración ya retirada y confirmada. Nunca levanta.
 
-    Si Google no responde bien (red, 400, 5xx) no se reintenta: queda en el log (solo resultado, motivo e id del
-    profesional) y en la auditoría para revocarlo a mano. Sin Calendar configurado no hay con qué hablar con Google.
+    No revoca si la cuenta del profesional usa Calendar en otro negocio (ver el encabezado). Si no se puede comprobar,
+    tampoco, y queda como una revocación fallida. Si Google no responde bien (red, 400, 5xx) no se reintenta: queda en
+    el log (solo resultado, motivo e id del profesional) y en la auditoría para revocarlo a mano. Sin Calendar
+    configurado no hay con qué hablar con Google.
     """
     if retiro is None:
         return
@@ -310,7 +352,12 @@ async def revocar_retiro(
         async with fabrica(abrir_conexion()) as servicio:
             # El token de acceso cacheado sigue vigente en memoria hasta una hora: se descarta siempre.
             servicio.descartar_token(retiro.integracion)
-            if retiro.refresh_token is not None:
+            if retiro.refresh_token is not None and not (
+                retiro.cuenta is not None
+                and await _conectado_en_otro_negocio(
+                    obtener_pool, retiro.cuenta, cast(uuid.UUID, identidad.negocio_activo)
+                )
+            ):
                 await servicio.revocar_credencial(retiro.refresh_token)
     except ErrorConfiguracionCalendar:
         _log.warning(

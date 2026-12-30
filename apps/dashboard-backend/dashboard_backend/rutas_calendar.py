@@ -8,7 +8,8 @@ Esta conexión la hace el negocio desde el dashboard, no Franco.
   POST   /calendar/callback  `{code, state}`     vuelta de Google: valida, guarda y devuelve JSON
   GET    /profesionales/{id}/calendar            `{conectado, conectado_desde, google_configurado, puede_conectar}`
   DELETE /profesionales/{id}/calendar            revoca el token en Google, desconecta y borra el secret de Vault
-                                                 (idempotente; si Google falla, desconecta igual y lo deja auditado)
+                                                 (idempotente; si Google falla, desconecta igual y lo deja auditado;
+                                                 no revoca si la persona usa Calendar en otro negocio)
 
 Este módulo solo traduce HTTP: la autorización, el flujo del callback y el SQL están en `conexion_calendar`, que no
 conoce FastAPI. La fábrica de Calendar y el origen del dashboard salen de `app.state` con `Depends`. Las rutas que
@@ -229,6 +230,12 @@ async def desconectar(professional_id: uuid.UUID, request: Request, identidad: I
         await _autorizar_o_http(tx, professional_id)
         habia, retiro = await calendar.retirar(tx.conn, fabrica, professional_id)
     await calendar.revocar_retiro(
-        abrir_sesion, conexion_corta(request, identidad), fabrica, identidad, professional_id, retiro
+        abrir_sesion,
+        conexion_corta(request, identidad),
+        fabrica,
+        identidad,
+        professional_id,
+        retiro,
+        dependencias_de(request).obtener_pool,
     )
     return {"profesional_id": str(professional_id), "conectado": False, "habia_conexion": habia}

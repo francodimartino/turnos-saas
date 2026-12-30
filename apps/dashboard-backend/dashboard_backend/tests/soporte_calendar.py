@@ -127,6 +127,17 @@ class ConnCalendar(ConnFalsa):
         return await super().fetchrow(sql, *args)
 
     async def fetchval(self, sql, *args):
+        if sql == rc.SQL_CUENTA_VINCULADA:
+            self.ejecutado.append((sql, args))
+            p = self.profesionales.get(args[0])
+            return None if p is None else p["vinculado_a"]
+        if sql == rc.SQL_CALENDAR_DE_LA_CUENTA:
+            self.ejecutado.append((sql, args))
+            negocio, cuenta = args
+            return any(
+                p["tenant_id"] == negocio and p["vinculado_a"] == cuenta and i in self.integraciones
+                for i, p in self.profesionales.items()
+            )
         if sql == rc.SQL_CONSUMIR_NONCE:
             self.ejecutado.append((sql, args))
             nonce, expira = args
