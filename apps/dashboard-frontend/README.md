@@ -144,7 +144,7 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 - Un 401 sin posibilidad de renovar equivale a sesión cerrada: se vuelve a `/login`.
 - Un 429 al cargar la sesión (`/auth/sesion`, o la lista de negocios cuando todavía no hay uno elegido) no es una sesión
   cerrada: `RutaProtegida` y `/elegir-negocio` muestran `src/auth/DemasiadosPedidos.tsx`, con un botón "Reintentar" que
-  espera lo que diga `Retry-After` (sin ese header, o si CORS no lo expone, queda habilitado enseguida). Un 429 del
+  espera lo que diga `Retry-After` (sin ese header queda habilitado enseguida). Un 429 del
   refresco (`/auth/refrescar`) sigue tratándose como refresco fallido.
 
 ## Flujo de autenticación y MFA (ARCHITECTURE.md §3.6)
