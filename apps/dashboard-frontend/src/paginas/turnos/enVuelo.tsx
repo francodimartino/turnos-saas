@@ -6,6 +6,9 @@ interface EnVuelo {
   /** Marca el turno como ocupado; devuelve false si ya lo estaba (otro clic, u otra lista que muestra el mismo turno). */
   tomar: (turnoId: string) => boolean;
   soltar: (turnoId: string) => void;
+  /** Pedidos de cambio cuyo horario ya no está libre (lo dijo el servidor al querer aprobarlos). */
+  sinLugar: ReadonlySet<string>;
+  marcarSinLugar: (pedido: string) => void;
 }
 
 const Contexto = createContext<EnVuelo | null>(null);
@@ -31,7 +34,13 @@ export function ProveedorEnVuelo({ children }: { children: ReactNode }) {
     setOcupados(new Set(tomados.current));
   }, []);
 
-  const valor = useMemo(() => ({ ocupados, tomar, soltar }), [ocupados, tomar, soltar]);
+  const [sinLugar, setSinLugar] = useState<ReadonlySet<string>>(new Set());
+  const marcarSinLugar = useCallback((pedido: string) => setSinLugar((antes) => new Set(antes).add(pedido)), []);
+
+  const valor = useMemo(
+    () => ({ ocupados, tomar, soltar, sinLugar, marcarSinLugar }),
+    [ocupados, tomar, soltar, sinLugar, marcarSinLugar],
+  );
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }
 
