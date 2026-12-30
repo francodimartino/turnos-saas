@@ -82,13 +82,15 @@ def cambio_permisos(sesion: Any, staff_id: uuid.UUID, motivo: str) -> None:
 
 
 def cambio_credenciales(sesion: Any, motivo: str, *, ok: bool = False, ip: str | None = None) -> None:
-    """El cambio de contraseña (o de email) de quien actúa: `ok` si se hizo, fallido si se rechazó por `motivo`."""
+    """El cambio de contraseña (o de email) de quien actúa: `ok` si se hizo, fallido si se rechazó por `motivo`.
+
+    `sesion` puede ser una sesión del panel o la identidad de la cuenta (recuperación): esta no tiene negocio."""
     emitir_evento_seguridad(
         TipoEvento.CAMBIO_CREDENCIALES,
         resultado=Resultado.OK if ok else Resultado.FALLIDO,
         recurso=RECURSO_CUENTA,
         actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
-        tenant_id=sesion.tenant_id,
+        tenant_id=getattr(sesion, "tenant_id", None),
         ip=ip,
         motivo=motivo,
     )

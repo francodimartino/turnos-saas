@@ -26,7 +26,7 @@ import weakref
 from typing import Annotated
 
 from fastapi import Body, Depends, HTTPException, Request
-from platform_auth import IdentidadJWT, Permiso, SesionDashboard, extraer_bearer
+from platform_auth import IdentidadDashboard, Permiso, SesionDashboard, extraer_bearer
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import error_http
 from turnos_sesion import eventos as eventos_sesion
@@ -60,7 +60,7 @@ def requiere_totp(sesion: SesionDashboard) -> bool:
     return sesion.is_owner or sesion.aal == "aal2"
 
 
-def exigir_totp_de_la_identidad(request: Request, identidad: IdentidadJWT, *, requiere: bool) -> None:
+def exigir_totp_de_la_identidad(request: Request, identidad: IdentidadDashboard, *, requiere: bool) -> None:
     """403 `reautenticacion_requerida` si `requiere` (owner o `aal2`) y el último código TOTP verificado del token no es
     reciente."""
     if not requiere:
@@ -80,7 +80,7 @@ async def reautenticar(request: Request, sesion: Annotated[SesionDashboard, Depe
     return sesion
 
 
-async def totp_reciente(request: Request, identidad: Annotated[IdentidadJWT, Depends(identidad_actual)]) -> None:
+async def totp_reciente(request: Request, identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)]) -> None:
     """Dependencia de las acciones de escalada (staff, permisos, owners, anonimizar): exige el TOTP reciente antes de
     abrir ninguna transacción. Se decide solo con los claims: no toma ninguna conexión.
     La usan las acciones de un owner (invitar, permisos, owners). Anonimizar, que también puede hacer un empleado sin
@@ -109,7 +109,7 @@ def reautenticar_accion_irreversible(permiso: Permiso):  # noqa: ANN201
 
     async def dependencia(
         request: Request,
-        identidad: Annotated[IdentidadJWT, Depends(identidad_actual)],
+        identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)],
         datos: Annotated[ContrasenaActualIn | None, Body()] = None,
     ) -> None:
         if identidad.is_owner or identidad.aal == "aal2":

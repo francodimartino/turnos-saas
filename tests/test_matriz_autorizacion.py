@@ -264,7 +264,7 @@ class ServicioPanel:
         else:
             permisos = frozenset()
         self.pool.conn.permisos = permisos
-        self.pool.conn.estado_tenant = {"status": "active", "is_owner": es_owner, "is_active": True}
+        self.pool.conn.estado_tenant = {"status": "active", "is_owner": es_owner, "is_active": True, "aceptada": True}
         if llamada.rol in ("staff", "owner"):
             jwt = token_panel(
                 user_id=uuid.uuid4(),

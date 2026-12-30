@@ -11,9 +11,9 @@ from platform_tenancy import crear_pool
 
 from platform_auth import (
     MFARequerida,
+    NegocioNoDisponible,
+    NegocioNoElegido,
     NoEsPlatformAdmin,
-    StaffInactivo,
-    TenantNoActivo,
     VerificadorJWT,
     autenticar_admin,
     autenticar_dashboard,
@@ -67,12 +67,23 @@ def _token(user_id, tenant_id, *, is_owner=False, is_platform_admin=False, aal="
             "role": "authenticated",
             "exp": int(time.time()) + 600,
             "aal": aal,
-            "tenant_id": None if tenant_id is None else str(tenant_id),
+            "tiene_negocio": tenant_id is not None,
             "is_owner": is_owner,
             "is_platform_admin": is_platform_admin,
         },
         SECRETO,
         algorithm="HS256",
+    )
+
+
+async def _entrar(user_id, tenant_id, *, verificador, pool, enrollment=False, **claims):
+    """Autentica un pedido del panel que declara `tenant_id` en `X-Negocio-Id`."""
+    return await autenticar_dashboard(
+        _token(user_id, tenant_id, **claims),
+        verificador=verificador,
+        pool=pool,
+        enrollment=enrollment,
+        negocio=str(tenant_id),
     )
 
 
@@ -107,8 +118,8 @@ async def escenario(db_superuser):
     for u in (owner, staff, ajeno):
         await _crear_usuario_auth(db_superuser, u)
     await db_superuser.execute(
-        "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values "
-        "($1, $2, true), ($1, $3, false), ($4, $5, false)",
+        "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) values "
+        "($1, $2, true, now()), ($1, $3, false, now()), ($4, $5, false, now())",
         tenant,
         owner,
         staff,
@@ -130,17 +141,20 @@ async def test_suspender_el_tenant_entre_dos_requests_con_el_mismo_token_da_403(
     pool = await pool_como("dashboard_service")
     token = _token(escenario["staff"], escenario["tenant"])
 
-    sesion = await autenticar_dashboard(token, verificador=verificador, pool=pool)
+    async def entrar():
+        return await autenticar_dashboard(token, verificador=verificador, pool=pool, negocio=str(escenario["tenant"]))
+
+    sesion = await entrar()
     assert sesion.tenant_id == escenario["tenant"]
 
     await db_superuser.execute("update public.tenants set status = 'suspended' where id = $1", escenario["tenant"])
-    with pytest.raises(TenantNoActivo) as e:
-        await autenticar_dashboard(token, verificador=verificador, pool=pool)
+    with pytest.raises(NegocioNoDisponible) as e:
+        await entrar()
     assert e.value.status_code == 403
 
     # Reactivado, el mismo token vuelve a servir: nada quedó cacheado.
     await db_superuser.execute("update public.tenants set status = 'active' where id = $1", escenario["tenant"])
-    assert await autenticar_dashboard(token, verificador=verificador, pool=pool)
+    assert await entrar()
 
 
 async def test_tenant_inactive_es_403(escenario, verificador, pool_como, db_superuser):
@@ -148,58 +162,79 @@ async def test_tenant_inactive_es_403(escenario, verificador, pool_como, db_supe
     await db_superuser.execute(
         "update public.tenants set status = 'inactive', deactivated_at = now() where id = $1", escenario["tenant"]
     )
-    with pytest.raises(TenantNoActivo):
-        await autenticar_dashboard(_token(escenario["staff"], escenario["tenant"]), verificador=verificador, pool=pool)
+    with pytest.raises(NegocioNoDisponible):
+        await _entrar(escenario["staff"], escenario["tenant"], verificador=verificador, pool=pool)
 
 
 async def test_staff_desactivado_entre_dos_requests_da_403(escenario, verificador, pool_como, db_superuser):
     pool = await pool_como("dashboard_service")
-    token = _token(escenario["staff"], escenario["tenant"])
-    assert await autenticar_dashboard(token, verificador=verificador, pool=pool)
+    assert await _entrar(escenario["staff"], escenario["tenant"], verificador=verificador, pool=pool)
 
     await db_superuser.execute(
         "update public.tenant_users set is_active = false where auth_user_id = $1", escenario["staff"]
     )
-    with pytest.raises(StaffInactivo) as e:
-        await autenticar_dashboard(token, verificador=verificador, pool=pool)
+    with pytest.raises(NegocioNoDisponible) as e:
+        await _entrar(escenario["staff"], escenario["tenant"], verificador=verificador, pool=pool)
     assert e.value.status_code == 403
 
 
-async def test_usuario_con_tenant_id_de_otro_tenant_en_el_token_es_403(escenario, verificador, pool_como):
-    # Defensa en profundidad: aunque el claim dijera otro tenant, la base no encuentra al usuario ahí.
+async def test_sin_header_usa_la_unica_pertenencia_y_con_dos_es_409(escenario, verificador, pool_como, db_superuser):
     pool = await pool_como("dashboard_service")
-    token = _token(escenario["ajeno"], escenario["tenant"])
-    with pytest.raises(StaffInactivo):
+    token = _token(escenario["staff"], escenario["tenant"])
+    sesion = await autenticar_dashboard(token, verificador=verificador, pool=pool)
+    assert sesion.tenant_id == escenario["tenant"]
+
+    await db_superuser.execute(
+        "insert into public.tenant_users (tenant_id, auth_user_id, aceptada_at) values ($1, $2, now())",
+        escenario["otro_tenant"],
+        escenario["staff"],
+    )
+    with pytest.raises(NegocioNoElegido):
         await autenticar_dashboard(token, verificador=verificador, pool=pool)
+    elegido = await _entrar(escenario["staff"], escenario["otro_tenant"], verificador=verificador, pool=pool)
+    assert elegido.tenant_id == escenario["otro_tenant"]
+
+
+async def test_el_header_de_un_negocio_ajeno_es_403(escenario, verificador, pool_como):
+    # El header lo elige el cliente: la base no encuentra al usuario en ese negocio.
+    pool = await pool_como("dashboard_service")
+    with pytest.raises(NegocioNoDisponible):
+        await _entrar(escenario["ajeno"], escenario["tenant"], verificador=verificador, pool=pool)
 
 
 async def test_owner_en_vivo_exige_aal2_aunque_el_claim_diga_que_no(escenario, verificador, pool_como):
     pool = await pool_como("dashboard_service")
     # El claim dice is_owner=false, pero la base dice que sí lo es.
-    token = _token(escenario["owner"], escenario["tenant"], is_owner=False, aal="aal1")
+    quien = (escenario["owner"], escenario["tenant"])
     with pytest.raises(MFARequerida):
-        await autenticar_dashboard(token, verificador=verificador, pool=pool)
-    sesion = await autenticar_dashboard(token, verificador=verificador, pool=pool, enrollment=True)
+        await _entrar(*quien, verificador=verificador, pool=pool, is_owner=False, aal="aal1")
+    sesion = await _entrar(*quien, verificador=verificador, pool=pool, is_owner=False, aal="aal1", enrollment=True)
     assert sesion.is_owner is True
 
 
 async def test_owner_degradado_en_vivo_pierde_el_privilegio(escenario, verificador, pool_como, db_superuser):
     pool = await pool_como("dashboard_service")
-    token = _token(escenario["owner"], escenario["tenant"], is_owner=True, aal="aal2")
-    assert (await autenticar_dashboard(token, verificador=verificador, pool=pool)).is_owner is True
+
+    async def entrar():
+        return await _entrar(
+            escenario["owner"], escenario["tenant"], verificador=verificador, pool=pool, is_owner=True, aal="aal2"
+        )
+
+    assert (await entrar()).is_owner is True
     # Hay otro owner? No: la base impide quitar al último. Se agrega uno y se degrada al primero.
     otro = uuid.uuid4()
     await _crear_usuario_auth(db_superuser, otro)
     try:
         await db_superuser.execute(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, true)",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) values "
+            "($1, $2, true, now())",
             escenario["tenant"],
             otro,
         )
         await db_superuser.execute(
             "update public.tenant_users set is_owner = false where auth_user_id = $1", escenario["owner"]
         )
-        assert (await autenticar_dashboard(token, verificador=verificador, pool=pool)).is_owner is False
+        assert (await entrar()).is_owner is False
     finally:
         await _borrar(db_superuser, "delete from public.tenant_users where auth_user_id = $1", otro)
         await _borrar(db_superuser, "delete from auth.users where id = $1", otro)

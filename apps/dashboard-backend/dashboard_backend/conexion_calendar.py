@@ -30,7 +30,7 @@ from typing import Any, cast
 from platform_audit import registrar
 from platform_auth import (
     ErrorAuth,
-    IdentidadJWT,
+    IdentidadDashboard,
     NoEsOwner,
     Permiso,
     Prohibido,
@@ -115,8 +115,8 @@ async def leer_integracion(conn: Any, sesion: Any, professional_id: uuid.UUID) -
 
 
 async def validar(
-    abrir_sesion: Callable[[IdentidadJWT], Any],
-    identidad: IdentidadJWT,
+    abrir_sesion: Callable[[IdentidadDashboard], Any],
+    identidad: IdentidadDashboard,
     servicio: Any,
     code: str,
     state: str,
@@ -154,10 +154,10 @@ async def validar(
 
 
 async def completar(
-    abrir_sesion: Callable[[IdentidadJWT], Any],
+    abrir_sesion: Callable[[IdentidadDashboard], Any],
     abrir_conexion: Callable[[], Any],
     fabrica: Callable[..., Any],
-    identidad: IdentidadJWT,
+    identidad: IdentidadDashboard,
     code: str,
     state: str,
     error: str,
@@ -172,8 +172,8 @@ async def completar(
         if resultado is not None:
             return resultado, profesional
         try:
-            # La dependencia de identidad ya rechazó las identidades sin tenant_id (no son sesiones de dashboard).
-            tenant_id = cast(uuid.UUID, identidad.tenant_id)
+            # `validar` ya resolvió y validó en vivo el negocio del pedido (y que el `state` sea de ese negocio).
+            tenant_id = cast(uuid.UUID, identidad.negocio_activo)
             await servicio.completar_autorizacion(code, state, tenant_id, identidad.user_id)
         except ErrorEstadoOAuth:
             return "state_invalido", None
@@ -194,10 +194,10 @@ async def completar(
 
 
 async def resolver(
-    abrir_sesion: Callable[[IdentidadJWT], Any],
+    abrir_sesion: Callable[[IdentidadDashboard], Any],
     abrir_conexion: Callable[[], Any],
     fabrica: Callable[..., Any],
-    identidad: IdentidadJWT,
+    identidad: IdentidadDashboard,
     code: str,
     state: str,
     error: str,
@@ -278,7 +278,10 @@ async def retirar(conn: Any, fabrica: Callable[..., Any], professional_id: uuid.
 
 
 async def _auditar_fallo(
-    abrir_sesion: Callable[[IdentidadJWT], Any], identidad: IdentidadJWT, professional_id: uuid.UUID, motivo: str
+    abrir_sesion: Callable[[IdentidadDashboard], Any],
+    identidad: IdentidadDashboard,
+    professional_id: uuid.UUID,
+    motivo: str,
 ) -> None:
     """Deja la falla de la revocación en `audit_log`, en una transacción aparte. Nunca levanta."""
     try:
@@ -289,10 +292,10 @@ async def _auditar_fallo(
 
 
 async def revocar_retiro(
-    abrir_sesion: Callable[[IdentidadJWT], Any],
+    abrir_sesion: Callable[[IdentidadDashboard], Any],
     abrir_conexion: Callable[[], Any],
     fabrica: Callable[..., Any],
-    identidad: IdentidadJWT,
+    identidad: IdentidadDashboard,
     professional_id: uuid.UUID,
     retiro: Retiro | None,
 ) -> None:

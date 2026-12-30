@@ -23,9 +23,7 @@ CODIGO = "reautenticacion_requerida"
 
 
 def _identidad(totp_en):
-    return IdentidadJWT(
-        user_id=uuid.uuid4(), tenant_id=None, is_owner=False, is_platform_admin=True, aal="aal2", totp_en=totp_en
-    )
+    return IdentidadJWT(user_id=uuid.uuid4(), is_owner=False, is_platform_admin=True, aal="aal2", totp_en=totp_en)
 
 
 # --- La regla, sin HTTP ------------------------------------------------------------------------------------------

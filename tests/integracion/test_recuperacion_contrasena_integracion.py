@@ -41,7 +41,9 @@ async def cuenta(db_superuser):
     )
     await db_superuser.execute("insert into auth.users (id, email) values ($1, $2)", usuario, email)
     await db_superuser.execute(
-        "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, true)", negocio, usuario
+        "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) values ($1, $2, true, now())",
+        negocio,
+        usuario,
     )
     try:
         yield {"negocio": negocio, "usuario": usuario, "email": email}
@@ -56,7 +58,8 @@ async def cuenta(db_superuser):
 
 async def test_recuperar_deja_la_auditoria_sin_datos_personales(conectar_como, db_superuser, cuenta):
     supabase = SupabaseSimulado()
-    acceso = token(user_id=cuenta["usuario"], tenant_id=cuenta["negocio"], is_owner=True)
+    # Como el token real: no dice de qué negocio es, solo que la cuenta tiene alguno.
+    acceso = token(user_id=cuenta["usuario"], tiene_negocio=True, is_owner=True)
     usuario = {"id": str(cuenta["usuario"]), "email": cuenta["email"], "factors": []}
     supabase.responder("POST", "/auth/v1/verify", 200, sesion_json(access=acceso))
     supabase.responder("GET", "/auth/v1/user", 200, usuario)
