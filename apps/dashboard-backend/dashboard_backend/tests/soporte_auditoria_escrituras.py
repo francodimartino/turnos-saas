@@ -558,7 +558,8 @@ async def _aprobar(e: Escritura) -> Envio:
 
 @caso("POST", "/turnos/{turno_id}/rechazar", "booking_rejected")
 async def _rechazar(e: Escritura) -> Envio:
-    return e.en_b("POST", f"/turnos/{await e.turno('pending')}/rechazar")
+    ruta = f"/turnos/{await e.turno('pending')}/rechazar"
+    return e.en_b("POST", ruta, json={"motivo": "Ese día no atendemos"})
 
 
 @caso("POST", "/turnos/{turno_id}/cambio/aprobar", "booking_change_approved")
