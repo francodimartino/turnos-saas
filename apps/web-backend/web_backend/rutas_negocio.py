@@ -1,7 +1,8 @@
 """Página pública de un negocio y sus horarios libres (ARCHITECTURE.md §2.12).
 
   GET /negocios/{slug}                 nombre, logo, colores, dirección, servicios con precio y duración, profesionales
-  GET /negocios/{slug}/huecos          horarios libres de un profesional para un servicio, en un rango de fechas
+  GET /negocios/{slug}/huecos          horarios libres para un servicio en un rango de fechas: de un profesional o,
+                                       sin `profesional_id`, de cualquiera de los que lo hacen
 
 Sin sesión ni cuenta. El slug se resuelve con la función pública de la base (solo negocios activos): uno inexistente,
 suspendido, dado de baja o reservado da el mismo 404 `no_disponible`; uno anterior responde 301 al pedido equivalente
@@ -45,6 +46,7 @@ PATRON_FECHA = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 
 Slug = Annotated[str, Path(min_length=1, max_length=negocio.MAX_LARGO_SLUG)]
 IdTexto = Annotated[str, Query(min_length=36, max_length=36, pattern=PATRON_UUID)]
+IdOpcional = Annotated[str | None, Query(min_length=36, max_length=36, pattern=PATRON_UUID)]
 FechaTexto = Annotated[str, Query(min_length=10, max_length=10, pattern=PATRON_FECHA)]
 
 Pool = Annotated[Any, Depends(pool_actual)]
@@ -123,11 +125,11 @@ async def ver_huecos(
     slug: Slug,
     request: Request,
     servicio_id: IdTexto,
-    profesional_id: IdTexto,
     desde: FechaTexto,
     hasta: FechaTexto,
     pool: Pool,
     reloj: Reloj,
+    profesional_id: IdOpcional = None,
 ):
     ahora = reloj()
     try:
@@ -137,14 +139,8 @@ async def ver_huecos(
     resuelto = await resolver_negocio(pool, slug)
     if resuelto.reemplazado:
         # Se arma desde lo ya validado, no desde el texto recibido: la redirección no refleja parámetros ajenos.
-        query = urlencode(
-            {
-                "servicio_id": str(consulta.servicio_id),
-                "profesional_id": str(consulta.profesional_id),
-                "desde": desde,
-                "hasta": hasta,
-            }
-        )
+        elegido = {} if consulta.profesional_id is None else {"profesional_id": str(consulta.profesional_id)}
+        query = urlencode({"servicio_id": str(consulta.servicio_id), **elegido, "desde": desde, "hasta": hasta})
         return _redireccion(f"/negocios/{resuelto.slug_vigente}/huecos?{query}", resuelto.slug_vigente)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
         try:

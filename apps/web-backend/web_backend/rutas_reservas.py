@@ -1,6 +1,7 @@
 """Reservar un turno y ver los propios (ARCHITECTURE.md §2.12).
 
-  POST /negocios/{slug}/reservas   crea el turno de la persona de la sesión (y, la primera vez, su consentimiento)
+  POST /negocios/{slug}/reservas   crea el turno de la persona de la sesión (y, la primera vez, su consentimiento);
+                                   sin `profesional_id`, con quien corresponda entre los libres
   GET  /negocios/{slug}/mis-turnos  los turnos vigentes de esa persona
 
 Los dos exigen la sesión del acceso por código (la cookie de este negocio): sin ella, revocada, vencida o de otro
@@ -38,7 +39,7 @@ from web_backend.dependencias import (
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE
 from web_backend.esquemas_reservas import ReservaIn
 from web_backend.peticion import cuerpo_json, leer_cuerpo, sesion_de_la_cookie, sin_sesion
-from web_backend.respuestas_error import errores
+from web_backend.respuestas_error import datos_de_horario_ocupado, errores
 from web_backend.respuestas_reservas import MisTurnosOut, ReservaOut, TurnoPropioOut
 from web_backend.rutas_negocio import Slug, resolver_negocio
 
@@ -74,7 +75,8 @@ Reloj = Annotated[Any, Depends(reloj_actual)]
 
 
 def _http(error: reservas.ErrorReserva):
-    http = error_http(error.estado, error.codigo, error.mensaje)
+    extra = datos_de_horario_ocupado(error.alternativas) if isinstance(error, reservas.HorarioOcupado) else {}
+    http = error_http(error.estado, error.codigo, error.mensaje, **extra)
     if error.espera_seg is not None:
         http.headers = {"Retry-After": str(error.espera_seg)}
     return http
@@ -83,7 +85,7 @@ def _http(error: reservas.ErrorReserva):
 def _pedido(datos: ReservaIn) -> reservas.PedidoDeReserva:
     return reservas.PedidoDeReserva(
         servicio_id=uuid.UUID(datos.servicio_id),
-        profesional_id=uuid.UUID(datos.profesional_id),
+        profesional_id=None if datos.profesional_id is None else uuid.UUID(datos.profesional_id),
         inicio=reservas.parsear_inicio(datos.inicio),
         nombre=reservas.limpiar_nombre(datos.nombre),
         telefono=reservas.normalizar_telefono(datos.telefono),
@@ -104,7 +106,7 @@ def _clave_de_la_cabecera(request: Request) -> str | None:
     "/negocios/{slug}/reservas",
     status_code=201,
     response_model=ReservaOut,
-    responses={**errores(401, 409, 429, escribe=True), 201: _RESPUESTA_CREADA},
+    responses={**errores(401, 409, 429, escribe=True, horario_ocupado=True), 201: _RESPUESTA_CREADA},
     openapi_extra={**cuerpo_json(ReservaIn), "parameters": [_PARAMETRO_CLAVE]},
 )
 async def reservar(slug: Slug, request: Request, response: Response, pool: Pool, config: Configuracion, reloj: Reloj):

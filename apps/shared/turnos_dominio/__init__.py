@@ -8,7 +8,10 @@ Qué vive acá: lo que significa "turno" y "hueco libre" para el negocio, sin sa
   y `duracion_minutos` opcionales: el turno que se mueve no cuenta como ocupado y los huecos duran lo que dura él).
   `horario_libre` es la comprobación de confirmar (reservar y mover, web y bot): si un inicio es de los que se ofrecen.
   La conexión viene de `platform_tenancy.tenant_tx`: la RLS
-  limita todo al tenant del contexto.
+  limita todo al tenant del contexto. `calcular_huecos_por_profesional` hace lo mismo para varios profesionales con la
+  misma cantidad de consultas, y `unir_huecos` junta sus horarios.
+- `asignacion`: turnos sin profesional elegido ("cualquiera"): a quién le toca (`candidatos_para_asignar`, con la regla
+  `ordenar_por_carga`) y los horarios cercanos a uno ocupado (`buscar_alternativas`).
 - `alta`: escritura de `bookings` compartida por los canales: `crear_turno` (un INSERT) y `mover_turno` (un
   UPDATE de `time_range`), con el lock por (tenant, profesional), el savepoint y la traducción del choque
   (23P01, 40P01, 40001). Lo que decide cada canal entra como parámetro explícito: `estado` y
@@ -52,6 +55,13 @@ from turnos_dominio.alta import (
     liberar_vencidos_solapados,
     mover_turno,
 )
+from turnos_dominio.asignacion import (
+    Alternativa,
+    Alternativas,
+    buscar_alternativas,
+    candidatos_para_asignar,
+    ordenar_por_carga,
+)
 from turnos_dominio.avisos import (
     AvisoCliente,
     AvisoInvalido,
@@ -94,12 +104,26 @@ from turnos_dominio.cambios import (
     mover_turno_cliente,
     rechazar_cambio_horario,
 )
-from turnos_dominio.consulta import calcular_huecos, horario_libre
+from turnos_dominio.consulta import calcular_huecos, calcular_huecos_por_profesional, horario_libre, unir_huecos
 from turnos_dominio.huecos import ReglaSemanal, Ventana, huecos_libres
 from turnos_dominio.limites import LimitesReserva, ReservaRechazada
-from turnos_dominio.mover import horarios_para_mover, huecos_de_movimiento, minutos_de, mover_revalidando
+from turnos_dominio.mover import (
+    alternativas_para_mover,
+    horarios_para_mover,
+    huecos_de_movimiento,
+    minutos_de,
+    mover_revalidando,
+)
 
 __all__ = [
+    "Alternativa",
+    "Alternativas",
+    "alternativas_para_mover",
+    "buscar_alternativas",
+    "calcular_huecos_por_profesional",
+    "candidatos_para_asignar",
+    "ordenar_por_carga",
+    "unir_huecos",
     "CambioNoPendiente",
     "CambioResuelto",
     "CambioVencido",

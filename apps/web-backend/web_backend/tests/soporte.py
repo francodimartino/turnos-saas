@@ -121,6 +121,7 @@ class ConnFalsa(TransaccionPorExecute):
         elif sql == "ROLLBACK":
             self.reservas.deshacer()
         self.reservas.execute(sql, args)
+        self.acceso.execute(sql, args)
         if sql == sql_acceso.SQL_RENOVAR_USO_SESION:
             if self.falla_renovacion:
                 raise RuntimeError("la renovación del último uso falló")

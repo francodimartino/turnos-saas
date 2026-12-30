@@ -23,6 +23,7 @@ traduce HTTP: las reglas están en `acceso`, las llamadas externas en `externos`
 """
 
 import logging
+import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -117,6 +118,89 @@ async def _abandonar_pedido(pool: Any, tenant_id: Any, codigo_id: Any) -> None:
         _log.warning("abandono_de_codigo_fallido")
 
 
+async def pedir_y_enviar_codigo(
+    request: Request,
+    *,
+    pool: Any,
+    config: Any,
+    turnstile: Any,
+    correo: Any,
+    resuelto: Any,
+    email: str,
+    token_captcha: str | None,
+    ficha_de_cambio: uuid.UUID | None = None,
+) -> CodigoPedidoOut:
+    """Captcha, topes, alta del código y envío: el camino del código de ingreso y el del cambio de email."""
+    ip = ip_real(request, config.ip)
+    eventos.pedido_codigo(resuelto.tenant_id, email, ip)
+    ip_captcha = ip_visitante(request, config.ip)  # a Turnstile va la IP real, no la clave agrupada del tope
+    try:
+        await externos.verificar_captcha(turnstile, token_captcha, ip_captcha, "pedir_codigo")
+    except externos.CaptchaInvalido:
+        eventos.login_fallido(resuelto.tenant_id, email, ip, "turnstile_invalido")
+        raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None
+    except externos.CaptchaNoDisponible:
+        eventos.fallo_integracion(resuelto.tenant_id, "turnstile", "no_disponible")
+        raise _con_espera(
+            error_http(
+                503,
+                "turnstile_no_disponible",
+                "No pudimos verificar que sos una persona. Probá de nuevo en unos minutos.",
+            ),
+            ESPERA_SERVICIO_EXTERNO_SEG,
+        ) from None
+    limites = acceso.LimitesDeCodigos(
+        config.limite_codigos_por_email,
+        config.limite_codigos_por_ip,
+        config.limite_codigos_por_email_total,
+        config.limite_codigos_por_servicio,
+    )
+    try:
+        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+            pedido = await acceso.pedir_codigo(
+                conn,
+                tenant_id=resuelto.tenant_id,
+                email=email,
+                ip=ip,
+                clave=config.clave_hmac,
+                limites=limites,
+                ficha_de_cambio=ficha_de_cambio,
+            )
+    except acceso.TopeDelServicioExcedido as tope:
+        # Sin email, IP ni hash: es una alerta de capacidad, no de una persona.
+        _log.warning("tope_global_de_codigos_lleno")
+        _alertar_tope_del_servicio(request, resuelto.tenant_id)
+        raise _demasiados_pedidos(tope) from None
+    except acceso.TopeExcedido as tope:
+        raise _demasiados_pedidos(tope) from None
+    # La transacción ya terminó: el envío nunca ocurre con una conexión de la base abierta. El pedido está pendiente
+    # y no es el código vigente hasta que el envío salga bien; una cancelación o un cierre del proceso en medio del
+    # envío lo dejan sin activar, y el anterior sigue valiendo.
+    try:
+        await externos.enviar_codigo(
+            correo, email, resuelto.nombre, pedido.codigo, de_cambio=ficha_de_cambio is not None
+        )
+    except Exception as error:
+        if not isinstance(error, externos.EnvioNoDisponible):
+            _log.warning("envio_codigo_inesperado")
+            # Solo el tipo: el mensaje de la excepción puede traer el email o la IP.
+            reportar_a_sentry("envio_codigo_inesperado", motivo=type(error).__name__)
+        await _abandonar_pedido(pool, resuelto.tenant_id, pedido.id)
+        eventos.fallo_integracion(resuelto.tenant_id, "email", "envio_fallido")
+        raise _envio_no_disponible() from None
+    try:
+        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+            activado = await acceso.activar_codigo(conn, tenant_id=resuelto.tenant_id, codigo_id=pedido.id)
+    except Exception as error:
+        _log.warning("activacion_de_codigo_fallida")
+        reportar_a_sentry("activacion_de_codigo_fallida", motivo=type(error).__name__)
+        raise _envio_no_disponible() from None
+    if not activado:
+        _log.warning("activacion_de_codigo_sin_efecto")
+        raise _envio_no_disponible()
+    return CodigoPedidoOut(estado="enviado", vigencia_minutos=acceso.VIGENCIA_CODIGO_MIN)
+
+
 @router.post(
     "/negocios/{slug}/codigos",
     status_code=202,
@@ -138,66 +222,16 @@ async def pedir_codigo(
         raise _email_invalido() from None
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
-        ip = ip_real(request, config.ip)
-        eventos.pedido_codigo(resuelto.tenant_id, email, ip)
-        ip_captcha = ip_visitante(request, config.ip)  # a Turnstile va la IP real, no la clave agrupada del tope
-        try:
-            await externos.verificar_captcha(turnstile, datos.turnstile_token, ip_captcha, "pedir_codigo")
-        except externos.CaptchaInvalido:
-            eventos.login_fallido(resuelto.tenant_id, email, ip, "turnstile_invalido")
-            raise error_http(400, "turnstile_invalido", "No pudimos verificar que sos una persona.") from None
-        except externos.CaptchaNoDisponible:
-            eventos.fallo_integracion(resuelto.tenant_id, "turnstile", "no_disponible")
-            raise _con_espera(
-                error_http(
-                    503,
-                    "turnstile_no_disponible",
-                    "No pudimos verificar que sos una persona. Probá de nuevo en unos minutos.",
-                ),
-                ESPERA_SERVICIO_EXTERNO_SEG,
-            ) from None
-        limites = acceso.LimitesDeCodigos(
-            config.limite_codigos_por_email,
-            config.limite_codigos_por_ip,
-            config.limite_codigos_por_email_total,
-            config.limite_codigos_por_servicio,
+        return await pedir_y_enviar_codigo(
+            request,
+            pool=pool,
+            config=config,
+            turnstile=turnstile,
+            correo=correo,
+            resuelto=resuelto,
+            email=email,
+            token_captcha=datos.turnstile_token,
         )
-        try:
-            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-                pedido = await acceso.pedir_codigo(
-                    conn, tenant_id=resuelto.tenant_id, email=email, ip=ip, clave=config.clave_hmac, limites=limites
-                )
-        except acceso.TopeDelServicioExcedido as tope:
-            # Sin email, IP ni hash: es una alerta de capacidad, no de una persona.
-            _log.warning("tope_global_de_codigos_lleno")
-            _alertar_tope_del_servicio(request, resuelto.tenant_id)
-            raise _demasiados_pedidos(tope) from None
-        except acceso.TopeExcedido as tope:
-            raise _demasiados_pedidos(tope) from None
-        # La transacción ya terminó: el envío nunca ocurre con una conexión de la base abierta. El pedido está pendiente
-        # y no es el código vigente hasta que el envío salga bien; una cancelación o un cierre del proceso en medio del
-        # envío lo dejan sin activar, y el anterior sigue valiendo.
-        try:
-            await externos.enviar_codigo(correo, email, resuelto.nombre, pedido.codigo)
-        except Exception as error:
-            if not isinstance(error, externos.EnvioNoDisponible):
-                _log.warning("envio_codigo_inesperado")
-                # Solo el tipo: el mensaje de la excepción puede traer el email o la IP.
-                reportar_a_sentry("envio_codigo_inesperado", motivo=type(error).__name__)
-            await _abandonar_pedido(pool, resuelto.tenant_id, pedido.id)
-            eventos.fallo_integracion(resuelto.tenant_id, "email", "envio_fallido")
-            raise _envio_no_disponible() from None
-        try:
-            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-                activado = await acceso.activar_codigo(conn, tenant_id=resuelto.tenant_id, codigo_id=pedido.id)
-        except Exception as error:
-            _log.warning("activacion_de_codigo_fallida")
-            reportar_a_sentry("activacion_de_codigo_fallida", motivo=type(error).__name__)
-            raise _envio_no_disponible() from None
-        if not activado:
-            _log.warning("activacion_de_codigo_sin_efecto")
-            raise _envio_no_disponible()
-    return CodigoPedidoOut(estado="enviado", vigencia_minutos=acceso.VIGENCIA_CODIGO_MIN)
 
 
 @router.post(

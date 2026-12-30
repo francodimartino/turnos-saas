@@ -106,6 +106,8 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   web_sesion_cerrada: "Sesión de cliente cerrada",
   web_sesion_creada: "Sesión de cliente iniciada",
   web_sesion_reautenticada: "Sesión de cliente confirmada de nuevo",
+  web_datos_editados: "Cliente cambió sus datos",
+  web_email_cambiado: "Cliente cambió su email",
 };
 
 export const ENTIDADES: Readonly<Record<string, string>> = {
