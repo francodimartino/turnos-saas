@@ -227,10 +227,10 @@ select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
 select is(pg_temp.como('web_reservas', pg_temp.a(), pg_temp.pedir(null, 'f03', 'c01', null, 6, 'manana')), 'ok 1',
   'con el anterior cancelado se puede volver a pedir');  -- 35
 select is(pg_temp.como('web_reservas', pg_temp.a(), format(
-  'update public.lista_espera set estado = %L where id in (select id from public.lista_espera where end_customer_id = %L and estado = ''activo'')', 'cumplido', pg_temp.id('f03')), 'err 23514',
+  'update public.lista_espera set estado = %L where id in (select id from public.lista_espera where end_customer_id = %L and estado = ''activo'')', 'cumplido', pg_temp.id('f03'))), 'err 23514',
   'web_reservas no marca cumplido un pedido sin avisos');  -- 36
 select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
-  'update public.lista_espera set estado = %L where id in (select id from public.lista_espera where end_customer_id = %L and estado = ''activo'')', 'cumplido', pg_temp.id('f03')), 'err 23514',
+  'update public.lista_espera set estado = %L where id in (select id from public.lista_espera where end_customer_id = %L and estado = ''activo'')', 'cumplido', pg_temp.id('f03'))), 'err 23514',
   'dashboard_service no marca cumplido un pedido sin avisos');  -- 37
 
 -- ---------------------------------------------------------------------------
@@ -330,11 +330,11 @@ select is(pg_temp.como('web_reservas', pg_temp.a(), format(
   'un aviso vencido no se usa');  -- 61
 select is(pg_temp.como('web_reservas', pg_temp.a(), format(
   'update public.lista_espera set estado = %L where id = %L', 'cumplido',
-  (select id from pedidos where clave = 'manana')), 'err 23514',
+  (select id from pedidos where clave = 'manana'))), 'err 23514',
   'web_reservas no marca cumplido un pedido cuyo aviso no se usó');  -- 62
 select is(pg_temp.como('dashboard_service', pg_temp.a(), format(
   'update public.lista_espera set estado = %L where id = %L', 'cumplido',
-  (select id from pedidos where clave = 'manana')), 'err 23514',
+  (select id from pedidos where clave = 'manana'))), 'err 23514',
   'dashboard_service no marca cumplido un pedido cuyo aviso no se usó');  -- 63
 select is(pg_temp.como('web_reservas', pg_temp.a(), format(
   'update public.avisos_hueco set usado_at = now() where token_hash = %L', pg_temp.hash('1'))), 'ok 1',
