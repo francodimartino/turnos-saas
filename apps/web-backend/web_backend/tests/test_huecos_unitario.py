@@ -268,7 +268,7 @@ async def test_un_parametro_mal_formado_o_demasiado_largo_da_422_sin_repetir_lo_
     assert pool.adquisiciones == 0 and calculo.llamadas == []
 
 
-@pytest.mark.parametrize("faltante", ["servicio_id", "profesional_id", "desde", "hasta"])
+@pytest.mark.parametrize("faltante", ["servicio_id", "desde", "hasta"])
 async def test_un_parametro_obligatorio_ausente_da_422(calculo, faltante):
     app, _ = app_de_prueba()
     params = consulta()

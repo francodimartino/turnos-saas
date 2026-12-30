@@ -190,6 +190,40 @@ def test_cada_carpeta_con_package_json_tiene_su_entrada_en_dependabot_y_en_verif
     assert en_disco == _frontends_dependabot(_leer(".github/dependabot.yml"))
 
 
+def _corte_franja_pantalla(tsx: str) -> str:
+    """Hora en la que termina la franja "Mañana" del selector de horarios, como HH:00."""
+    m = re.search(r'\{\s*nombre:\s*"Mañana",\s*hasta:\s*(\d+)', tsx)
+    assert m, "falta la franja Mañana en SelectorDeHorarios.tsx"
+    return f"{int(m.group(1)):02d}:00"
+
+
+def _corte_franja_base(sql: str) -> str:
+    m = re.search(r"c_corte constant time := '(\d{2}:\d{2})'", sql)
+    assert m, "falta c_corte en lista_espera_fijar_franja"
+    return m.group(1)
+
+
+def _migracion_de_franja() -> str:
+    """La última migración que define el disparador de la franja: es la que queda en la base."""
+    definen = [
+        sql
+        for ruta in sorted((RAIZ / "supabase/migrations").glob("*.sql"))
+        if "function public.lista_espera_fijar_franja" in (sql := ruta.read_text(encoding="utf-8"))
+    ]
+    assert definen, "ninguna migración define lista_espera_fijar_franja"
+    return definen[-1]
+
+
+def test_corte_entre_manana_y_tarde_coincide_en_pantalla_y_base():
+    pantalla = _leer("apps/web-frontend/src/compartido/horarios/SelectorDeHorarios.tsx")
+    assert _corte_franja_pantalla(pantalla) == _corte_franja_base(_migracion_de_franja())
+
+
+def test_corte_entre_manana_y_tarde_detecta_una_diferencia():
+    pantalla = '{ nombre: "Mañana", hasta: 13 },'
+    assert _corte_franja_pantalla(pantalla) != _corte_franja_base(_migracion_de_franja())
+
+
 def test_dependabot_cubre_python_con_un_solo_pyproject_y_grupos_de_minor_y_patch():
     """Hay un único `pyproject.toml` (todas las apps y paquetes Python se instalan desde él) y dependabot lo
     cubre en `/`; si apareciera otro, hace falta otra entrada con su directorio."""

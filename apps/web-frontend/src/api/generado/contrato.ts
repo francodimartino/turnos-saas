@@ -89,6 +89,41 @@ export interface paths {
         delete: operations["borrar_mis_datos_negocios__slug__mis_datos_delete"];
         options?: never;
         head?: never;
+        /** Editar Mis Datos */
+        patch: operations["editar_mis_datos_negocios__slug__mis_datos_patch"];
+        trace?: never;
+    };
+    "/negocios/{slug}/mis-datos/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirmar Cambio De Email */
+        post: operations["confirmar_cambio_de_email_negocios__slug__mis_datos_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/negocios/{slug}/mis-datos/email/codigos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pedir Codigo De Cambio De Email */
+        post: operations["pedir_codigo_de_cambio_de_email_negocios__slug__mis_datos_email_codigos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -250,6 +285,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AlternativaOut */
+        AlternativaOut: {
+            /**
+             * Fin
+             * Format: date-time
+             */
+            fin: string;
+            /**
+             * Inicio
+             * Format: date-time
+             */
+            inicio: string;
+            /** Profesional */
+            profesional: string;
+            /**
+             * Profesional Id
+             * Format: uuid
+             */
+            profesional_id: string;
+        };
         /** CanalOut */
         CanalOut: {
             /** Canal */
@@ -285,6 +340,13 @@ export interface components {
             estado: string;
             /** Vigencia Minutos */
             vigencia_minutos: number;
+        };
+        /** ConfirmarCambioEmailIn */
+        ConfirmarCambioEmailIn: {
+            /** Codigo */
+            codigo: string;
+            /** Email */
+            email: string;
         };
         /** DenunciaIn */
         DenunciaIn: {
@@ -328,6 +390,20 @@ export interface components {
             /** Mensaje */
             mensaje: string;
         };
+        /** DetalleHorarioOcupadoOut */
+        DetalleHorarioOcupadoOut: {
+            /** Alternativas */
+            alternativas: components["schemas"]["AlternativaOut"][];
+            /**
+             * Codigo
+             * @constant
+             */
+            codigo: "horario_ocupado";
+            /** De Otros Profesionales */
+            de_otros_profesionales: boolean;
+            /** Mensaje */
+            mensaje: string;
+        };
         /** DetalleParametrosOut */
         DetalleParametrosOut: {
             /** Campos */
@@ -352,9 +428,26 @@ export interface components {
             /** Slug Vigente */
             slug_vigente: string;
         };
+        /** EditarDatosIn */
+        EditarDatosIn: {
+            /**
+             * Nombre
+             * @default null
+             */
+            nombre: string | null;
+            /**
+             * Telefono
+             * @default null
+             */
+            telefono: string | null;
+        };
         /** ErrorFueraDePlazoOut */
         ErrorFueraDePlazoOut: {
             detail: components["schemas"]["DetalleFueraDePlazoOut"];
+        };
+        /** ErrorHorarioOcupadoOut */
+        ErrorHorarioOcupadoOut: {
+            detail: components["schemas"]["DetalleHorarioOcupadoOut"];
         };
         /** ErrorOut */
         ErrorOut: {
@@ -479,6 +572,16 @@ export interface components {
             /** Zona Horaria */
             zona_horaria: string;
         };
+        /** PedirCambioEmailIn */
+        PedirCambioEmailIn: {
+            /** Email */
+            email: string;
+            /**
+             * Turnstile Token
+             * @default null
+             */
+            turnstile_token: string | null;
+        };
         /** PedirCodigoIn */
         PedirCodigoIn: {
             /** Email */
@@ -536,8 +639,11 @@ export interface components {
              * @default null
              */
             nombre: string | null;
-            /** Profesional Id */
-            profesional_id: string;
+            /**
+             * Profesional Id
+             * @default null
+             */
+            profesional_id: string | null;
             /** Servicio Id */
             servicio_id: string;
             /**
@@ -898,9 +1004,9 @@ export interface operations {
         parameters: {
             query: {
                 servicio_id: string;
-                profesional_id: string;
                 desde: string;
                 hasta: string;
+                profesional_id?: string | null;
             };
             header?: never;
             path: {
@@ -1184,6 +1290,354 @@ export interface operations {
             };
         };
     };
+    editar_mis_datos_negocios__slug__mis_datos_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditarDatosIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MisDatosOut"];
+                };
+            };
+            /** @description No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve. */
+            401: {
+                headers: {
+                    /** @description Borra la cookie de sesión de este negocio. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El origen del pedido no es el de la web, o hace falta verificar un código reciente. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description La dirección del pedido supera el largo permitido. */
+            414: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Error interno, sin detalles. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos. */
+            503: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    confirmar_cambio_de_email_negocios__slug__mis_datos_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmarCambioEmailIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description La cookie de sesión de este negocio (`HttpOnly`): el token nunca viaja en el cuerpo. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MisDatosOut"];
+                };
+            };
+            /** @description No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve. */
+            401: {
+                headers: {
+                    /** @description Borra la cookie de sesión de este negocio. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El origen del pedido no es el de la web, o hace falta verificar un código reciente. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description La dirección del pedido supera el largo permitido. */
+            414: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Error interno, sin detalles. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos. */
+            503: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    pedir_codigo_de_cambio_de_email_negocios__slug__mis_datos_email_codigos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PedirCambioEmailIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodigoPedidoOut"];
+                };
+            };
+            /** @description El captcha no es válido. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve. */
+            401: {
+                headers: {
+                    /** @description Borra la cookie de sesión de este negocio. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El origen del pedido no es el de la web, o hace falta verificar un código reciente. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description La dirección del pedido supera el largo permitido. */
+            414: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Error interno, sin detalles. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos. */
+            503: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     ver_mis_turnos_negocios__slug__mis_turnos_get: {
         parameters: {
             query?: never;
@@ -1439,7 +1893,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorOut"];
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorHorarioOcupadoOut"];
                 };
             };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
@@ -1769,7 +2223,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorFueraDePlazoOut"];
+                    "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorFueraDePlazoOut"] | components["schemas"]["ErrorHorarioOcupadoOut"];
                 };
             };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */

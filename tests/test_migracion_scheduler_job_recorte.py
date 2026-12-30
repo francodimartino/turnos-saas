@@ -32,6 +32,7 @@ CONSERVADAS = {
     "prune_bot_sessions",
     "prune_notification_outbox",
     "podar_datos_web_vencidos",
+    "podar_lista_espera_vencida",
 }
 
 
