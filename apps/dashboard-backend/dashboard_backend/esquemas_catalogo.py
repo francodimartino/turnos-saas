@@ -25,6 +25,7 @@ from pydantic import (
 )
 from turnos_dominio.settings_tenant import CLAVE_ANTICIPACION_MAXIMA, validar_settings
 from turnos_dominio.valores_json import contiene_no_finito
+from turnos_negocio import Articulo
 
 Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Dinero = Annotated[Decimal, Field(max_digits=14, decimal_places=2, allow_inf_nan=False)]
@@ -68,6 +69,7 @@ class ServicioIn(_Entrada):
     duration_minutes: Minutos
     price: Dinero
     deposit_amount: Dinero | None = None
+    article: Articulo = "un"
     is_active: StrictBool = True
 
 
@@ -78,6 +80,7 @@ class ServicioParche(_Parche):
     duration_minutes: Minutos | None = None
     price: Dinero | None = None
     deposit_amount: Dinero | None = None
+    article: Articulo | None = None
     is_active: StrictBool | None = None
 
 

@@ -7,7 +7,8 @@ export type Dinero = string | number;
 export type ModoConfirmacion = Esquemas["ServicioDeProfesionalIn"]["confirmation_mode"];
 
 export type Servicio = Esquemas["ServicioOut"];
-export type DatosServicio = Esquemas["ServicioIn"];
+// El artículo es opcional: el formulario no lo edita, y sin enviarlo el alta queda en "un" y el PATCH no lo cambia.
+export type DatosServicio = Omit<Esquemas["ServicioIn"], "article"> & Partial<Pick<Esquemas["ServicioIn"], "article">>;
 export type Profesional = Esquemas["ProfesionalOut"];
 export type DatosProfesional = Esquemas["ProfesionalIn"];
 export type ServicioDeProfesional = Esquemas["AsignacionOut"];

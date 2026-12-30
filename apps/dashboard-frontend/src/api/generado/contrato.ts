@@ -1689,6 +1689,12 @@ export interface components {
         };
         /** ServicioIn */
         ServicioIn: {
+            /**
+             * Article
+             * @default un
+             * @enum {string}
+             */
+            article: "un" | "una" | "unos" | "unas";
             /** Deposit Amount */
             deposit_amount?: number | string | null;
             /** Duration Minutes */
@@ -1705,6 +1711,8 @@ export interface components {
         };
         /** ServicioOut */
         ServicioOut: {
+            /** Article */
+            article: string;
             /**
              * Created At
              * Format: date-time
@@ -1733,6 +1741,8 @@ export interface components {
         };
         /** ServicioParche */
         ServicioParche: {
+            /** Article */
+            article?: ("un" | "una" | "unos" | "unas") | null;
             /** Deposit Amount */
             deposit_amount?: number | string | null;
             /** Duration Minutes */

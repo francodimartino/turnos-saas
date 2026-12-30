@@ -18,6 +18,7 @@ class ServicioOut(BaseModel):
     duration_minutes: int
     price: Numero
     deposit_amount: Numero | None
+    article: str
     is_active: bool
     created_at: FechaHora
 
