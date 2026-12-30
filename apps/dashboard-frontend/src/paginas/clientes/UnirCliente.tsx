@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
 import { ErrorApi } from "../../api/cliente";
-import { formatearTelefono } from "../../compartido/formato";
 import {
   LIMITE_CLIENTES,
   listarClientes,
@@ -9,6 +8,7 @@ import {
   type ClienteListado,
   type ResultadoUnion,
 } from "../../api/clientes";
+import { formatearTelefono, textoDeBusqueda } from "./telefono";
 
 interface Props {
   /** La ficha que queda. */
@@ -71,7 +71,7 @@ export function UnirCliente({ cliente, alUnir }: Props) {
     setError(null);
     setTrabajando(true);
     try {
-      const { clientes } = await listarClientes(escrito, 0);
+      const { clientes } = await listarClientes(textoDeBusqueda(escrito), 0);
       setTruncado(clientes.length >= LIMITE_CLIENTES);
       setResultados(clientes.filter((c) => c.id !== cliente.id && !c.sin_cliente_identificable));
     } catch (err) {

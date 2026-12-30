@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatearTelefono, textoDeBusqueda } from "./formato";
+import { formatearTelefono, textoDeBusqueda } from "./telefono";
 
 describe("formatearTelefono", () => {
   it.each([

@@ -62,6 +62,33 @@ describe("PaginaClientes", () => {
     expect(within(screen.getByRole("list", { name: "Clientes" })).getAllByRole("button")).toHaveLength(2);
   });
 
+  it("la ficha y unir fichas muestran el teléfono con formato; editar precarga el guardado", async () => {
+    const backend = instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /local/settings": [SETTINGS],
+      "GET /clientes": [LISTA(ANA), LISTA(ANA, { ...ANA, id: "c-2", name: "Beto", phone: "+5493415550102" })],
+      "GET /clientes/c-1": [{ cuerpo: { ...ANA, extra_data: {} } }],
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaClientes />);
+    await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
+    const ficha = await screen.findByRole("region", { name: "Detalle del cliente" });
+    expect(await within(ficha).findByText("+54 9 11 5555-1234")).toBeInTheDocument();
+
+    await u.click(within(ficha).getByRole("button", { name: "Editar cliente" }));
+    expect(screen.getByLabelText("Teléfono")).toHaveValue("+5491155551234");
+    await u.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    await u.click(within(ficha).getByRole("button", { name: "Unir con otra ficha" }));
+    await u.type(screen.getByLabelText("Buscar la otra ficha por nombre o teléfono"), "+54 9 341 555-0102");
+    await u.click(screen.getByRole("button", { name: "Buscar ficha" }));
+    await u.click(await screen.findByRole("button", { name: "Elegir a Beto" }));
+    expect(backend.llamadas.some((l) => l.url.includes("busqueda=%2B5493415550102"))).toBe(true);
+    const confirmacion = screen.getByRole("group", { name: "Confirmar unión de fichas" });
+    expect(confirmacion).toHaveTextContent("+54 9 11 5555-1234");
+    expect(confirmacion).toHaveTextContent("+54 9 341 555-0102");
+  });
+
   it("con una sola página no muestra «Anteriores» ni «Siguientes»", async () => {
     instalarBackend({ "GET /auth/sesion": [OWNER], "GET /local/settings": [SETTINGS], "GET /clientes": [LISTA(ANA)] });
     montarPantalla(<PaginaClientes />);

@@ -9,11 +9,12 @@ import {
 } from "../../api/clientes";
 import { cargarCamposExtra, type CampoExtra } from "../../compartido/camposExtra";
 import { Estado } from "../../compartido/Estado";
-import { formatearFechaHora, formatearTelefono, textoDeBusqueda } from "../../compartido/formato";
+import { formatearFechaHora } from "../../compartido/formato";
 import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
 import { AnonimizarCliente, AvisoAnonimizado } from "./AnonimizarCliente";
 import { FormularioCliente } from "./FormularioCliente";
+import { formatearTelefono, textoDeBusqueda } from "./telefono";
 import { UnirCliente } from "./UnirCliente";
 import "./clientes.css";
 

@@ -151,6 +151,8 @@ describe("elegir negocio al ingresar", () => {
     montar("/");
     expect(await screen.findByRole("banner")).toHaveTextContent(NORTE.nombre);
     expect(screen.queryByRole("button", { name: /Cambiar de negocio/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(screen.queryByText(/Sesión iniciada como/)).not.toBeInTheDocument();
   });
 
   it("sin ninguno muestra que no tiene acceso y deja cerrar sesión", async () => {
@@ -208,7 +210,9 @@ describe("cambiar de negocio desde el encabezado", () => {
     await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
     expect(screen.getByRole("heading", { name: "Panel" })).toBeInTheDocument();
     expect(screen.queryByText("Clienta de Norte")).not.toBeInTheDocument();
-    expect(screen.queryByText("Calle Norte 100")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: `Cambiar de negocio. Ahora: ${NORTE.nombre}` }),
+    ).not.toBeInTheDocument();
     expect(backend.de("POST /auth/logout")).toHaveLength(0);
     const despues = backend.pedidos.slice(backend.pedidos.findIndex((p) => p.clave.endsWith("/entrar")) + 1);
     expect(despues.length).toBeGreaterThan(0);
