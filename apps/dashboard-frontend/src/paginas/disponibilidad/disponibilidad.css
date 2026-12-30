@@ -131,6 +131,14 @@
 }
 
 /* La hoja sale de la sección: el formulario lleva su propia separación. */
+.disponibilidad .disp-error p {
+  margin: 0;
+}
+
+.disponibilidad .disp-error p + p {
+  margin-top: var(--ui-e2);
+}
+
 .ajustes.disp-hoja {
   display: grid;
   gap: var(--ui-e4);

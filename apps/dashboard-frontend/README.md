@@ -100,9 +100,12 @@ Un selector "Horarios / Bloqueos" separa las dos partes. Usa el modelo de las pa
 - Horarios: se elige el profesional y la semana se ve con una fila por día. Cada franja es una regla semanal; un día
   puede tener varias y el panel no rechaza las que se superponen. Agregar, cambiar, quitar y prender o apagar un día
   solo cambian la pantalla: "Guardar horarios" manda un pedido por franja (altas, cambios y, al final, bajas). Si uno
-  falla, se vuelve a leer lo guardado para que reintentar no repita lo que ya entró (`franjas.ts`).
+  falla, se vuelve a leer lo guardado para que reintentar no repita lo que ya entró. Las franjas que acá no se tocaron
+  quedan como estén en el servidor (otra persona pudo cambiarlas o quitarlas) y, si las dos tocaron la misma, se avisa
+  antes de reintentar (`rebasar` en `franjas.ts`).
 - Bloqueos (feriados y vacaciones): los que no terminaron, de todo el local o de un profesional, con alta, edición (el
   alcance no se cambia) y borrado con confirmación. Las fechas se muestran y se cargan en la zona del negocio.
+  Si guardar o borrar falla sin respuesta clara (red, 5xx), se vuelve a leer la lista antes de decir que no se hizo.
 - Ninguna de las dos avisa de turnos que queden fuera de un horario o dentro de un bloqueo; no se cancelan solos.
 
 ## Apariencia y avisos al negocio

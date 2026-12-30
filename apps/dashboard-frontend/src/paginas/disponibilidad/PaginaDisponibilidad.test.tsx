@@ -139,7 +139,8 @@ describe("Disponibilidad: horarios", () => {
       expect(b).toBeDisabled();
     }
     await espera.soltar({ status: 201, cuerpo: { id: "r-9" } });
-    expect(await screen.findByText("Guardado")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
+    expect(screen.getByRole("status")).toHaveTextContent("Guardado");
     expect(boton("Guardar horarios")).toBeEnabled();
     expect(boton("Bloqueos")).toBeEnabled();
   });
@@ -264,6 +265,95 @@ describe("Disponibilidad: horarios", () => {
     expect(screen.getAllByRole("button", { name: "9:00 a 10:00, martes" })).toHaveLength(1);
   });
 
+  it("si falla una baja a mitad de camino: lo demás queda guardado y al reintentar solo se quita lo que faltaba", async () => {
+    let guardadas = [LUNES, LUNES_TARDE];
+    let bajas = 0;
+    const { backend, u } = await enHorarios({
+      "GET /reglas-disponibilidad": () => ({ cuerpo: guardadas }),
+      "POST /reglas-disponibilidad": (cuerpo) => {
+        const nueva = { id: "r-9", ...(cuerpo as Omit<typeof LUNES, "id">) };
+        guardadas = [...guardadas, nueva];
+        return { status: 201, cuerpo: nueva };
+      },
+      "DELETE /reglas-disponibilidad/r-1": () => {
+        guardadas = guardadas.filter((r) => r.id !== "r-1");
+        return { status: 204 };
+      },
+      "DELETE /reglas-disponibilidad/r-2": () => {
+        if (++bajas === 1) return falla(500);
+        guardadas = guardadas.filter((r) => r.id !== "r-2");
+        return { status: 204 };
+      },
+    });
+    await u.click(interruptor("lunes"));
+    await agregar(u, "martes", "09:00", "10:00");
+    await guardar(u);
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(NO_GUARDADO);
+    expect(alerta).toHaveFocus();
+    expect(dia("Lunes")).toHaveTextContent("No atiende");
+    await guardar(u);
+    await screen.findByText("Guardado");
+    expect(backend.cuantas("POST /reglas-disponibilidad")).toBe(1);
+    expect(backend.cuantas("DELETE /reglas-disponibilidad/r-1")).toBe(1);
+    expect(backend.cuantas("DELETE /reglas-disponibilidad/r-2")).toBe(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("lo que otra persona cambió o quitó no se pisa ni se vuelve a crear al reintentar", async () => {
+    let lecturas = 0;
+    const despues = [{ ...LUNES_TARDE, end_time: "19:00:00" }];
+    const { backend, u } = await enHorarios({
+      "GET /reglas-disponibilidad": () => ({ cuerpo: ++lecturas === 1 ? [LUNES, LUNES_TARDE] : despues }),
+      "POST /reglas-disponibilidad": () => falla(500),
+    });
+    await agregar(u, "martes", "09:00", "10:00");
+    await guardar(u);
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: "9:00 a 13:00, lunes" })).not.toBeInTheDocument();
+    expect(boton("14:00 a 19:00, lunes")).toBeInTheDocument();
+    await guardar(u);
+    await screen.findByRole("alert");
+    expect(backend.llamadas.filter((l) => /^(PATCH|DELETE)/.test(l.clave))).toEqual([]);
+    expect(backend.llamadas.filter((l) => l.clave.startsWith("POST /reglas")).map((l) => (l.cuerpo as { day_of_week: number }).day_of_week)).toEqual([2, 2]);
+  });
+
+  it("si se cruza con un cambio ajeno lo dice y conserva lo escrito", async () => {
+    let lecturas = 0;
+    const { u } = await enHorarios({
+      "GET /reglas-disponibilidad": () => ({ cuerpo: ++lecturas === 1 ? [LUNES] : [{ ...LUNES, end_time: "11:00:00" }] }),
+      "PATCH /reglas-disponibilidad/r-1": () => falla(500),
+    });
+    await u.click(boton("9:00 a 13:00, lunes"));
+    poner("Hasta", "12:00");
+    await u.click(boton("Listo"));
+    await guardar(u);
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(NO_GUARDADO);
+    expect(alerta).toHaveTextContent("Otra persona dejó ese horario en lunes 9:00 a 11:00.");
+    expect(boton("9:00 a 12:00, lunes")).toBeInTheDocument();
+  });
+
+  it("si no se pudo releer, lee antes de reintentar y no repite un alta que había entrado", async () => {
+    let lecturas = 0;
+    const { backend, u } = await enHorarios({
+      "GET /reglas-disponibilidad": () => {
+        lecturas += 1;
+        if (lecturas === 2 || lecturas === 3) return falla(500);
+        return { cuerpo: lecturas === 1 ? [LUNES] : [LUNES, regla("r-5", 2, "09:00", "10:00")] };
+      },
+      "POST /reglas-disponibilidad": () => falla(500),
+    });
+    await agregar(u, "martes", "09:00", "10:00");
+    await guardar(u);
+    await screen.findByRole("alert");
+    await guardar(u);
+    expect(await screen.findByRole("alert")).toHaveTextContent(NO_GUARDADO);
+    await guardar(u);
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    expect(backend.cuantas("POST /reglas-disponibilidad")).toBe(1);
+  });
+
   it("si el pedido falló pero el cambio entró, no anuncia un error", async () => {
     let lecturas = 0;
     await enHorarios({
@@ -362,6 +452,10 @@ describe("Disponibilidad: horarios", () => {
   it("sin manage_schedule se ve todo y no se puede tocar nada", async () => {
     const { u } = await montar({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["manage_staff"] })] });
     await screen.findByText("9:00 a 13:00");
+    // Sin interruptor, el nombre del día va escrito (no solo como etiqueta de la fila).
+    for (const nombre of ["Lunes", "Domingo"]) {
+      expect(within(dia(nombre)).getByText(nombre)).toHaveClass("ui-solo-lectores");
+    }
     expect(screen.getByText(/Solo podés ver la disponibilidad/)).toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Guardar|Otro horario|9:00/ })).not.toBeInTheDocument();
@@ -514,6 +608,60 @@ describe("Disponibilidad: bloqueos", () => {
     expect(boton("Guardar bloqueo")).toBeEnabled();
   });
 
+  const NUEVO = { id: "b-9", professional_id: null, start_at: "2027-03-01T13:00:00+00:00", end_at: "2027-03-01T14:00:00+00:00", reason: null };
+  const INCIERTO = () => falla(503, "No se pudo confirmar si el cambio se guardó.", "resultado_incierto");
+
+  async function altaQueFalla(u: Usuario) {
+    await u.click(boton("Nuevo bloqueo"));
+    poner(DESDE, "2027-03-01T10:00");
+    poner(HASTA, "2027-03-01T11:00");
+    await u.click(boton("Guardar bloqueo"));
+  }
+
+  it.each([
+    ["resultado incierto", INCIERTO],
+    ["un 500", () => falla(500)],
+  ])("tras %s vuelve a leer: si el bloqueo entró, queda Guardado y no se puede cargar dos veces", async (_n, fallar) => {
+    let lecturas = 0;
+    const { backend, u } = await enBloqueos({
+      "GET /bloqueos-disponibilidad": () => ({ cuerpo: ++lecturas === 1 ? [] : [NUEVO] }),
+      "POST /bloqueos-disponibilidad": fallar,
+    });
+    await altaQueFalla(u);
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    expect(await screen.findByText("Lun 1 de marzo, 10:00 a 11:00")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(backend.cuantas("POST /bloqueos-disponibilidad")).toBe(1);
+  });
+
+  it("tras un resultado incierto que no entró, la lista se vuelve a leer y el foco no se pierde", async () => {
+    const { backend, u } = await enBloqueos({ "POST /bloqueos-disponibilidad": INCIERTO });
+    await altaQueFalla(u);
+    expect(await screen.findByRole("alert")).toHaveTextContent(NO_GUARDADO);
+    await waitFor(() => expect(backend.cuantas("GET /bloqueos-disponibilidad")).toBeGreaterThanOrEqual(3));
+    expect(screen.getByLabelText(HASTA)).toHaveValue("2027-03-01T11:00");
+    await u.click(boton("‹ Disponibilidad"));
+    await u.click(boton("Salir igual"));
+    expect(boton("Nuevo bloqueo")).toHaveFocus();
+  });
+
+  it("si es incierto y no se puede releer, lo dice; al reintentar mira antes de volver a mandar", async () => {
+    let lecturas = 0;
+    const { backend, u } = await enBloqueos({
+      "GET /bloqueos-disponibilidad": () => {
+        lecturas += 1;
+        if (lecturas === 1) return { cuerpo: [] };
+        return lecturas <= 3 ? falla(500) : { cuerpo: [NUEVO] };
+      },
+      "POST /bloqueos-disponibilidad": INCIERTO,
+    });
+    await altaQueFalla(u);
+    expect(await screen.findByText("No se pudo confirmar si el cambio se guardó.")).toBeInTheDocument();
+    await u.click(boton("Guardar bloqueo"));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    expect(backend.cuantas("POST /bloqueos-disponibilidad")).toBe(1);
+  });
+
   async function pedirBorrado(u: Usuario) {
     await u.click(await screen.findByRole("button", { name: /11 al 24 de enero/ }));
     await u.click(boton("Quitar bloqueo"));
@@ -561,13 +709,45 @@ describe("Disponibilidad: bloqueos", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("si no se puede borrar lo dice en el formulario", async () => {
-    const { u } = await enBloqueos({ "DELETE /bloqueos-disponibilidad/b-2": () => falla(403) });
+  it.each([
+    ["un 403", () => falla(403), "No tenés permiso para hacer este cambio"],
+    ["un 409", () => falla(409, "Otro cambio se cruzó con este y no se guardó. Reintentá.", "conflicto_concurrente"), "Otro cambio se cruzó con este y no se guardó. Reintentá."],
+    ["un 500", () => falla(500, "texto interno"), NO_GUARDADO],
+    ["la red", () => Promise.reject<RespuestaFalsa>(new TypeError("sin red")), NO_GUARDADO],
+  ])("si al borrar falla %s lo dice en el formulario", async (_n, fallar, mensaje) => {
+    const { u } = await enBloqueos({ "DELETE /bloqueos-disponibilidad/b-2": fallar });
     await pedirBorrado(u);
     await u.click(boton("Sí, eliminar"));
     const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("No tenés permiso para hacer este cambio");
+    expect(alerta).toHaveTextContent(mensaje);
     expect(alerta).toHaveFocus();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["el servidor falló pero lo había borrado", () => falla(500)],
+    ["ya no existía", () => falla(404, "El bloqueo no existe", "no_encontrado")],
+  ])("si %s, vuelve a la lista sin anunciar un error", async (_n, fallar) => {
+    let lecturas = 0;
+    const { u } = await enBloqueos({
+      "GET /bloqueos-disponibilidad": () => ({ cuerpo: ++lecturas === 1 ? [FERIADO, VACACIONES] : [FERIADO] }),
+      "DELETE /bloqueos-disponibilidad/b-2": fallar,
+    });
+    await pedirBorrado(u);
+    await u.click(boton("Sí, eliminar"));
+    await waitFor(() => expect(boton("Nuevo bloqueo")).toHaveFocus());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("si no se puede saber si se borró, no afirma que no", async () => {
+    let lecturas = 0;
+    const { u } = await enBloqueos({
+      "GET /bloqueos-disponibilidad": () => (++lecturas === 1 ? { cuerpo: [VACACIONES] } : falla(500)),
+      "DELETE /bloqueos-disponibilidad/b-2": () => falla(500),
+    });
+    await pedirBorrado(u);
+    await u.click(boton("Sí, eliminar"));
+    expect(await screen.findByText(/No se pudo confirmar si el bloqueo se quitó/)).toHaveFocus();
+    expect(screen.queryByText(NO_GUARDADO)).not.toBeInTheDocument();
   });
 });

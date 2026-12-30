@@ -18,6 +18,8 @@ import {
   pendientes,
   rebasar,
   rotuloDe,
+  textoDelCruce,
+  type Cruce,
   type Franja,
 } from "./franjas";
 import { HojaFranja } from "./HojaFranja";
@@ -33,7 +35,7 @@ interface Abierta {
   errores: Record<string, string>;
 }
 
-type Resultado = { tipo: "status" | "alert"; texto: string } | null;
+type Resultado = { tipo: "status" | "alert"; texto: string; cruces?: Cruce[] } | null;
 
 interface Props {
   profesionalId: string;
@@ -51,6 +53,8 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
   const [enviando, setEnviando] = useState(false);
   const [contenido, enfocar] = useFocoEnError<HTMLDivElement>();
   const nuevas = useRef(0);
+  // Un guardado falló y no se pudo volver a leer: antes de repetir pedidos hay que saber qué quedó.
+  const sinLeer = useRef(false);
   const nuevaClave = () => `nueva-${++nuevas.current}`;
   const cambiosDeLaHoja = useCallback((hay: boolean) => setHojaConCambios(hay), []);
 
@@ -81,18 +85,45 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
     enfocar(`[data-otro="${franja.dia}"]`);
   }
 
+  const leer = async () => (await listarReglas(profesionalId)).map(aFranja);
+
   async function guardar() {
-    const porHacer = pendientes(borrador, base);
+    let guardado = base;
+    let escrito = borrador;
+    if (sinLeer.current) {
+      ocupar(true);
+      let ahora: Franja[];
+      try {
+        ahora = await leer();
+      } catch {
+        ocupar(false);
+        setResultado({ tipo: "alert", texto: NO_SE_GUARDO });
+        enfocar();
+        return;
+      }
+      sinLeer.current = false;
+      const junto = rebasar(borrador, base, ahora);
+      guardado = ahora;
+      escrito = junto.borrador;
+      setBase(guardado);
+      setBorrador(escrito);
+      if (junto.cruces.length > 0) {
+        ocupar(false);
+        setResultado({ tipo: "alert", texto: NO_SE_GUARDO, cruces: junto.cruces });
+        enfocar();
+        return;
+      }
+    }
+    const porHacer = pendientes(escrito, guardado);
     if (!hayPendientes(porHacer)) {
-      setResultado({ tipo: "status", texto: "No hay cambios para guardar" });
+      ocupar(false);
+      // Si venía de un guardado fallido y ya no queda nada por mandar, es que había entrado.
+      setResultado({ tipo: "status", texto: hayPendientes(pendientes(borrador, base)) ? "Guardado" : "No hay cambios para guardar" });
       enfocar();
       return;
     }
     setResultado(null);
-    setEnviando(true);
-    alOcupar(true);
-    let guardado = base;
-    let escrito = borrador;
+    ocupar(true);
     let actual: Franja | null = null;
     const cuerpo = (f: Franja) => ({ day_of_week: f.dia, start_time: f.desde, end_time: f.hasta });
     try {
@@ -120,24 +151,30 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
     } catch (err) {
       await contarFalla(err, actual, escrito, guardado);
     } finally {
-      setEnviando(false);
-      alOcupar(false);
+      ocupar(false);
     }
+  }
+
+  function ocupar(si: boolean) {
+    setEnviando(si);
+    alOcupar(si);
   }
 
   async function contarFalla(err: unknown, franja: Franja | null, escrito: Franja[], guardado: Franja[]) {
     // Se vuelve a leer lo guardado: así reintentar no repite lo que ya entró.
     let ahora: Franja[] | null = null;
     try {
-      ahora = (await listarReglas(profesionalId)).map(aFranja);
+      ahora = await leer();
     } catch {
-      // Sin lectura, queda lo que respondió cada pedido.
+      // Sin lectura, queda lo que respondió cada pedido; se vuelve a leer antes de reintentar.
+      sinLeer.current = true;
     }
     const nuevaBase = ahora ?? guardado;
-    const nuevoBorrador = ahora === null ? escrito : rebasar(escrito, guardado, ahora);
+    const { borrador: nuevoBorrador, cruces } =
+      ahora === null ? { borrador: escrito, cruces: [] } : rebasar(escrito, guardado, ahora);
     setBase(nuevaBase);
     setBorrador(nuevoBorrador);
-    if (ahora !== null && !hayPendientes(pendientes(nuevoBorrador, nuevaBase))) {
+    if (ahora !== null && cruces.length === 0 && !hayPendientes(pendientes(nuevoBorrador, nuevaBase))) {
       setResultado({ tipo: "status", texto: "Guardado" });
       enfocar();
       return;
@@ -146,10 +183,12 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
     const marcada = nuevoBorrador.find((f) => f.clave === franja?.clave);
     if (!sinMotivo(err) && marcada !== undefined && Object.keys(propios.campos).length > 0) {
       setAbierta({ franja: marcada, nueva: false, errores: propios.campos });
+      if (cruces.length > 0) setResultado({ tipo: "alert", texto: NO_SE_GUARDO, cruces });
       return;
     }
     const sinDato = sinMotivo(err) && !(ahora === null && esIncierto(err));
-    setResultado({ tipo: "alert", texto: sinDato ? NO_SE_GUARDO : (propios.general ?? Object.values(propios.campos)[0] ?? NO_SE_GUARDO) });
+    const texto = sinDato ? NO_SE_GUARDO : (propios.general ?? Object.values(propios.campos)[0] ?? NO_SE_GUARDO);
+    setResultado({ tipo: "alert", texto, cruces });
     enfocar();
   }
 
@@ -163,6 +202,8 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
           const atiende = franjas.length > 0;
           const rotulo = (
             <>
+              {/* Sin permiso no hay interruptor con nombre: el día va escrito entero para quien no ve. */}
+              {!puedeEditar && <span className="ui-solo-lectores">{DIAS[dia]}</span>}
               <b aria-hidden="true">{DIAS_CORTOS[dia]}</b>
               <small>{atiende ? "Sí" : "No"}</small>
             </>
@@ -225,9 +266,10 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
         })}
       </ul>
       {resultado && (
-        <p data-resultado tabIndex={-1} role={resultado.tipo} className={resultado.tipo === "alert" ? "disp-error" : undefined}>
-          {resultado.texto}
-        </p>
+        <div data-resultado tabIndex={-1} role={resultado.tipo} className={resultado.tipo === "alert" ? "disp-error" : undefined}>
+          <p>{resultado.texto}</p>
+          {resultado.cruces?.map((c, i) => <p key={i}>{textoDelCruce(c)}</p>)}
+        </div>
       )}
       {puedeEditar && (
         <button type="button" className="ajustes-guardar" disabled={enviando} onClick={() => void guardar()}>

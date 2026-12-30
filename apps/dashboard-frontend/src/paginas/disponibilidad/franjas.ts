@@ -70,18 +70,66 @@ export function pendientes(borrador: readonly Franja[], base: readonly Franja[])
 
 export const hayPendientes = (p: Pendientes) => p.altas.length + p.cambios.length + p.bajas.length > 0;
 
+/** Algo que otra persona hizo sobre una franja que acá también se había tocado. */
+export type Cruce =
+  /** Las dos la cambiaron: en la pantalla queda la de acá. */
+  | { tipo: "cambiada"; mia: Franja; ajena: Franja }
+  /** Acá se cambió y la otra persona la quitó: en la pantalla queda la de acá, para crear de nuevo. */
+  | { tipo: "quitada"; mia: Franja }
+  /** Acá se quitó y la otra persona la cambió: vuelve a la pantalla la ajena. */
+  | { tipo: "devuelta"; ajena: Franja };
+
 /**
- * Después de un guardado a medias: parte de lo que el servidor tiene ahora, sin perder lo escrito. Lo que ya se guardó
- * (aunque no haya llegado la respuesta) deja de estar pendiente y lo que otra persona agregó mientras tanto se conserva.
+ * Después de un guardado a medias: junta lo escrito con lo que el servidor tiene ahora, comparando cada franja con la
+ * que había antes (`antes`). La que no se tocó acá queda como esté en el servidor (cambiada o quitada por otra
+ * persona). Lo que sí se tocó sigue pendiente, y si la otra persona tocó lo mismo se informa como cruce: nada se pisa
+ * ni se quita sin que se haya dicho. Lo que ya se guardó (aunque no haya llegado la respuesta) deja de estar
+ * pendiente, y lo que otra persona agregó se conserva.
  */
-export function rebasar(borrador: readonly Franja[], antes: readonly Franja[], ahora: readonly Franja[]): Franja[] {
-  const vigentes = new Set(ahora.map((f) => f.id));
-  const propias = adoptar(
-    borrador.map((f) => (f.id !== null && !vigentes.has(f.id) ? { ...f, id: null } : f)),
-    ahora,
-  );
-  const conocidas = new Set([...antes.map((f) => f.id), ...propias.map((f) => f.id)]);
-  return [...propias, ...ahora.filter((f) => !conocidas.has(f.id))];
+export function rebasar(
+  borrador: readonly Franja[],
+  antes: readonly Franja[],
+  ahora: readonly Franja[],
+): { borrador: Franja[]; cruces: Cruce[] } {
+  const cruces: Cruce[] = [];
+  const escritas = borrador.flatMap((mia): Franja[] => {
+    if (mia.id === null) return [mia];
+    const previa = antes.find((f) => f.id === mia.id);
+    const ajena = ahora.find((f) => f.id === mia.id);
+    const tocada = previa === undefined || !mismoHorario(mia, previa);
+    if (ajena === undefined) {
+      if (!tocada) return [];
+      cruces.push({ tipo: "quitada", mia });
+      return [{ ...mia, id: null }];
+    }
+    if (!tocada) return [{ ...ajena, clave: mia.clave }];
+    if (previa !== undefined && !mismoHorario(ajena, previa) && !mismoHorario(ajena, mia)) {
+      cruces.push({ tipo: "cambiada", mia, ajena });
+    }
+    return [mia];
+  });
+  const propias = adoptar(escritas, ahora);
+  const presentes = new Set(propias.map((f) => f.id));
+  const sumadas = ahora.filter((ajena) => {
+    if (presentes.has(ajena.id)) return false;
+    const previa = antes.find((f) => f.id === ajena.id);
+    if (previa === undefined) return true;
+    // Se había quitado acá: sigue quitada salvo que la otra persona la haya cambiado.
+    if (mismoHorario(previa, ajena)) return false;
+    cruces.push({ tipo: "devuelta", ajena });
+    return true;
+  });
+  return { borrador: [...propias, ...sumadas], cruces };
+}
+
+const conDia = (f: Franja) => `${(DIAS[f.dia] ?? "").toLowerCase()} ${rotuloDe(f)}`;
+
+export function textoDelCruce(c: Cruce): string {
+  if (c.tipo === "cambiada") {
+    return `Otra persona dejó ese horario en ${conDia(c.ajena)}. En la pantalla está el tuyo, ${conDia(c.mia)}: si guardás, queda el tuyo.`;
+  }
+  if (c.tipo === "quitada") return `Otra persona quitó un horario que cambiaste. Si guardás, se crea ${conDia(c.mia)}.`;
+  return `Otra persona cambió un horario que quitaste y volvió a la pantalla: ${conDia(c.ajena)}. Si no va, quitalo de nuevo.`;
 }
 
 /** Prender un día devuelve lo que tenía guardado; si no tenía nada, un horario de 9 a 18. */

@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   borrarBloqueo,
   crearBloqueo,
@@ -8,6 +8,7 @@ import {
   type DatosBloqueo,
   type Profesional,
 } from "../../api/catalogo";
+import { ErrorApi } from "../../api/cliente";
 import { AvisoDeCambios, HojaDePregunta } from "../../compartido/AvisoDeCambios";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { isoALocal, localAIso } from "../../compartido/formato";
@@ -16,21 +17,34 @@ import { Campo } from "../../compartido/ui/Campo";
 import { EstadoVacio } from "../../compartido/ui/Estados";
 import { Select } from "../../compartido/ui/Select";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
-import { esIncierto, NO_SE_GUARDO, sinMotivo } from "./errores";
+import { BORRADO_SIN_CONFIRMAR, esIncierto, NO_SE_GUARDO, sinMotivo } from "./errores";
 import { Cargado } from "./estados";
 import { cuandoDelBloqueo } from "./fechasBloqueo";
 
 const TODO_EL_LOCAL = "local";
 
+const inexistente = (e: unknown) => e instanceof ErrorApi && e.estado === 404;
+
+/** Lo que el servidor tiene desde `inicio`: después de una falla sin respuesta clara, dice si el pedido entró. */
+const releer = (inicio: string) => listarBloqueos(new Date(inicio));
+
+const mismoBloqueo = (b: Bloqueo, datos: DatosBloqueo) =>
+  b.professional_id === datos.professional_id &&
+  Date.parse(b.start_at) === Date.parse(datos.start_at) &&
+  Date.parse(b.end_at) === Date.parse(datos.end_at) &&
+  (b.reason ?? null) === (datos.reason ?? null);
+
 interface PropsFormulario {
   profesionales: readonly Profesional[];
   inicial: Bloqueo | null;
   alGuardar: () => void;
-  alBorrar: (id: string) => void;
+  alBorrar: () => void;
+  /** La lista quedó vieja (o no se sabe): hay que volver a pedirla. */
+  alDudar: () => void;
   alVolver: () => void;
 }
 
-function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alVolver }: PropsFormulario) {
+function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alDudar, alVolver }: PropsFormulario) {
   const [original] = useState(() => ({
     alcance: inicial?.professional_id ?? TODO_EL_LOCAL,
     desde: inicial ? isoALocal(inicial.start_at) : "",
@@ -47,6 +61,8 @@ function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alVolv
   const [borrando, setBorrando] = useState(false);
   const [contenido, enfocar] = useFocoEnError<HTMLDivElement>();
   const ocupado = enviando || borrando;
+  // Un guardado falló y no se pudo volver a leer: antes de repetirlo hay que saber si entró.
+  const sinLeer = useRef(false);
 
   const hayCambios =
     alcance !== original.alcance || desde !== original.desde || hasta !== original.hasta || motivo.trim() !== original.motivo.trim();
@@ -63,23 +79,40 @@ function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alVolv
       return;
     }
     const base = { start_at: localAIso(desde), end_at: localAIso(hasta), reason: motivo.trim() === "" ? null : motivo.trim() };
-    setErrores(SIN_ERRORES);
-    setEnviando(true);
-    try {
-      if (inicial) {
-        // El alcance (profesional o todo el local) no es editable: para cambiarlo se quita y se crea otro.
-        await modificarBloqueo(inicial.id, base);
-      } else {
-        const datos: DatosBloqueo = { professional_id: alcance === TODO_EL_LOCAL ? null : alcance, ...base };
-        await crearBloqueo(datos);
-      }
-      alGuardar();
-    } catch (err) {
-      setErrores(
-        sinMotivo(err) && !esIncierto(err) ? { campos: {}, general: NO_SE_GUARDO } : erroresDeApi(err, { porDefecto: "end_at" }),
-      );
+    // El alcance (profesional o todo el local) no es editable: para cambiarlo se quita y se crea otro.
+    const datos: DatosBloqueo = { professional_id: alcance === TODO_EL_LOCAL ? null : alcance, ...base };
+    const yaEsta = (lista: Bloqueo[]) => lista.some((b) => (inicial === null || b.id === inicial.id) && mismoBloqueo(b, datos));
+    const fallar = (nuevos: ErroresFormulario) => {
+      setErrores(nuevos);
       setEnviando(false);
       enfocar();
+    };
+    setErrores(SIN_ERRORES);
+    setEnviando(true);
+    if (sinLeer.current) {
+      try {
+        if (yaEsta(await releer(datos.start_at))) return alGuardar();
+      } catch {
+        return fallar({ campos: {}, general: NO_SE_GUARDO });
+      }
+      sinLeer.current = false;
+    }
+    try {
+      if (inicial) await modificarBloqueo(inicial.id, base);
+      else await crearBloqueo(datos);
+      alGuardar();
+    } catch (err) {
+      if (inexistente(err)) alDudar();
+      if (!sinMotivo(err)) return fallar(erroresDeApi(err, { porDefecto: "end_at" }));
+      // Sin respuesta clara el pedido pudo haber entrado: se mira antes de decir que no, para no cargarlo dos veces.
+      alDudar();
+      try {
+        if (yaEsta(await releer(datos.start_at))) return alGuardar();
+      } catch {
+        sinLeer.current = true;
+        return fallar(esIncierto(err) ? erroresDeApi(err) : { campos: {}, general: NO_SE_GUARDO });
+      }
+      fallar({ campos: {}, general: NO_SE_GUARDO });
     }
   }
 
@@ -87,14 +120,26 @@ function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alVolv
     if (inicial === null) return;
     setErrores(SIN_ERRORES);
     setBorrando(true);
-    try {
-      await borrarBloqueo(inicial.id);
-      alBorrar(inicial.id);
-    } catch (err) {
+    const fallar = (general: string | null) => {
       setPreguntaBorrado(false);
       setBorrando(false);
-      setErrores({ campos: {}, general: erroresDeApi(err).general });
+      setErrores({ campos: {}, general });
       enfocar();
+    };
+    try {
+      await borrarBloqueo(inicial.id);
+      alBorrar();
+    } catch (err) {
+      // Si ya no existe, está quitado.
+      if (inexistente(err)) return alBorrar();
+      if (!sinMotivo(err)) return fallar(erroresDeApi(err).general);
+      alDudar();
+      try {
+        if (!(await releer(inicial.start_at)).some((b) => b.id === inicial.id)) return alBorrar();
+      } catch {
+        return fallar(BORRADO_SIN_CONFIRMAR);
+      }
+      fallar(NO_SE_GUARDO);
     }
   }
 
@@ -182,6 +227,8 @@ interface Vista {
   /** El bloqueo en el formulario; `null` en la lista. */
   abierto: Bloqueo | "nuevo" | null;
   guardado: boolean;
+  /** La lista se volvió a pedir con el formulario abierto: la fila de origen puede no estar todavía. */
+  releida: boolean;
   /** Cambia después de cada guardado o borrado, para volver a leer la lista desde cero. */
   version: number;
 }
@@ -191,7 +238,7 @@ export function Bloqueos({ profesionales, puedeEditar, cabecera }: Props) {
   // Se fija al montar: recalcular `ahora` en cada render cambiaría `cargar` y recargaría en bucle.
   const [ahora] = useState(() => new Date());
   const cargar = useCallback(() => listarBloqueos(ahora), [ahora]);
-  const [vista, setVista] = useState<Vista>({ abierto: null, guardado: false, version: 0 });
+  const [vista, setVista] = useState<Vista>({ abierto: null, guardado: false, releida: false, version: 0 });
   const [contenido, enfocar] = useFocoEnError<HTMLDivElement>();
   const { abierto } = vista;
 
@@ -199,7 +246,7 @@ export function Bloqueos({ profesionales, puedeEditar, cabecera }: Props) {
     id === null ? "Todo el local" : (profesionales.find((p) => p.id === id)?.name ?? "Profesional");
 
   function abrir(bloqueo: Bloqueo | "nuevo") {
-    setVista((v) => ({ ...v, abierto: bloqueo, guardado: false }));
+    setVista((v) => ({ ...v, abierto: bloqueo, guardado: false, releida: false }));
     enfocar("[data-titulo]");
   }
 
@@ -211,14 +258,15 @@ export function Bloqueos({ profesionales, puedeEditar, cabecera }: Props) {
           inicial={abierto === "nuevo" ? null : abierto}
           alVolver={() => {
             setVista((v) => ({ ...v, abierto: null }));
-            enfocar(abierto === "nuevo" ? "[data-nuevo]" : `[data-bloqueo="${abierto.id}"]`);
+            enfocar(abierto === "nuevo" || vista.releida ? "[data-nuevo]" : `[data-bloqueo="${abierto.id}"]`);
           }}
           alGuardar={() => {
-            setVista((v) => ({ abierto: null, guardado: true, version: v.version + 1 }));
+            setVista((v) => ({ abierto: null, guardado: true, releida: false, version: v.version + 1 }));
             enfocar("[data-resultado]");
           }}
+          alDudar={() => setVista((v) => ({ ...v, releida: true, version: v.version + 1 }))}
           alBorrar={() => {
-            setVista((v) => ({ abierto: null, guardado: false, version: v.version + 1 }));
+            setVista((v) => ({ abierto: null, guardado: false, releida: false, version: v.version + 1 }));
             enfocar("[data-nuevo]");
           }}
         />
