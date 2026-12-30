@@ -48,4 +48,19 @@ where ps.tenant_id = $1 and ps.service_id = $2 and ps.professional_id = $3
   and s.is_active and p.is_active and ps.confirmation_mode = any($4::text[])
 """
 
+# Quienes hacen un servicio y se pueden reservar (activos, en un modo que la web ofrece), con lo que hace falta para
+# armar el turno: los candidatos de "cualquiera" y de los horarios cercanos.
+SQL_PROFESIONALES_RESERVABLES = """
+select p.id as profesional_id, p.name as profesional, s.name as servicio, s.duration_minutes,
+       ps.confirmation_mode as modo
+from public.professional_services ps
+join public.services s on s.id = ps.service_id
+join public.professionals p on p.id = ps.professional_id
+where ps.tenant_id = $1 and ps.service_id = $2 and s.tenant_id = $1 and p.tenant_id = $1
+  and s.is_active and p.is_active and ps.confirmation_mode = any($3::text[])
+order by p.id
+"""
+
+SQL_NOMBRES_DE_PROFESIONALES = "select id, name from public.professionals where tenant_id = $1 and id = any($2::uuid[])"
+
 SQL_AVISO_MINIMO = "select settings ->> 'booking_min_notice_minutes' as aviso_minimo from public.tenants where id = $1"

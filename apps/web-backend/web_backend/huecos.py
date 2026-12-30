@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from turnos_dominio import Ventana, calcular_huecos
+from turnos_dominio import Ventana, calcular_huecos, calcular_huecos_por_profesional, unir_huecos
 from turnos_dominio.limites import (
     ANTICIPACION_MINIMA_MINUTOS,
     AnticipacionMaximaNoDisponible,
@@ -100,10 +100,13 @@ class RangoAcotado:
 
 @dataclass(frozen=True)
 class ConsultaHuecos:
-    """Pedido ya validado en forma (ids, fechas, tope del rango, no pasado). El límite del negocio se aplica después."""
+    """Pedido ya validado en forma (ids, fechas, tope del rango, no pasado). El límite del negocio se aplica después.
+
+    Sin `profesional_id` es "cualquiera": la unión de los horarios de quienes hacen el servicio.
+    """
 
     servicio_id: uuid.UUID
-    profesional_id: uuid.UUID
+    profesional_id: uuid.UUID | None
     desde: date
     hasta: date
 
@@ -176,22 +179,42 @@ def armar_rango(desde: date, hasta: date, ahora: datetime, dias_maximos: int) ->
     return acotar_rango(desde, hasta, hoy, dias_maximos)
 
 
-def armar_consulta(servicio_id: str, profesional_id: str, desde: str, hasta: str, ahora: datetime) -> ConsultaHuecos:
+def armar_consulta(
+    servicio_id: str, profesional_id: str | None, desde: str, hasta: str, ahora: datetime
+) -> ConsultaHuecos:
     """Valida el pedido ya con la forma correcta (ids y fechas con su largo y formato), sin tocar la base."""
     inicio, fin = parsear_fecha(desde), parsear_fecha(hasta)
     validar_rango(inicio, fin, ahora)
-    return ConsultaHuecos(uuid.UUID(servicio_id), uuid.UUID(profesional_id), inicio, fin)
+    elegido = None if profesional_id is None else uuid.UUID(profesional_id)
+    return ConsultaHuecos(uuid.UUID(servicio_id), elegido, inicio, fin)
+
+
+async def profesionales_reservables(conn: Any, tenant_id: uuid.UUID, servicio_id: uuid.UUID) -> list[Any]:
+    """Las filas de quienes hacen el servicio y la web puede reservar (ninguna si no existe o es de otro negocio)."""
+    return await conn.fetch(consultas.SQL_PROFESIONALES_RESERVABLES, tenant_id, servicio_id, list(MODOS_RESERVABLES))
 
 
 async def buscar_huecos(conn: Any, tenant_id: uuid.UUID, consulta: ConsultaHuecos, ahora: datetime) -> ResultadoHuecos:
-    """Huecos libres del profesional para el servicio. `conn` ya tiene el contexto de `tenant_id`.
+    """Huecos libres del profesional (o de cualquiera) para el servicio. `conn` ya tiene el contexto de `tenant_id`.
 
     El límite de anticipación se lee del negocio en cada consulta: un cambio del owner rige desde la siguiente.
     """
-    par = await conn.fetchrow(
-        consultas.SQL_PAR_RESERVABLE, tenant_id, consulta.servicio_id, consulta.profesional_id, list(MODOS_RESERVABLES)
-    )
-    if par is None:
+    candidatos: list[uuid.UUID] = []
+    if consulta.profesional_id is None:
+        candidatos = [
+            f["profesional_id"] for f in await profesionales_reservables(conn, tenant_id, consulta.servicio_id)
+        ]
+        existe = bool(candidatos)
+    else:
+        par = await conn.fetchrow(
+            consultas.SQL_PAR_RESERVABLE,
+            tenant_id,
+            consulta.servicio_id,
+            consulta.profesional_id,
+            list(MODOS_RESERVABLES),
+        )
+        existe = par is not None
+    if not existe:
         raise ServicioOProfesionalInexistente
     dias = await anticipacion_del_negocio(conn, tenant_id)
     acotado = acotar_rango(consulta.desde, consulta.hasta, validar_rango(consulta.desde, consulta.hasta, ahora), dias)
@@ -199,11 +222,15 @@ async def buscar_huecos(conn: Any, tenant_id: uuid.UUID, consulta: ConsultaHueco
         return ResultadoHuecos([], True, acotado.ultima_fecha)  # posterior al límite: no hay nada que calcular
     fila = await conn.fetchrow(consultas.SQL_AVISO_MINIMO, tenant_id)
     minutos = interpretar(None if fila is None else fila["aviso_minimo"], ANTICIPACION_MINIMA_MINUTOS)
-    libres = await calcular_huecos(
-        conn,
-        consulta.profesional_id,
-        consulta.servicio_id,
-        acotado.rango,
-        no_antes_de=ahora + timedelta(minutes=minutos),
-    )
+    no_antes_de = ahora + timedelta(minutes=minutos)
+    if consulta.profesional_id is None:
+        libres = unir_huecos(
+            await calcular_huecos_por_profesional(
+                conn, candidatos, consulta.servicio_id, acotado.rango, no_antes_de=no_antes_de
+            )
+        )
+    else:
+        libres = await calcular_huecos(
+            conn, consulta.profesional_id, consulta.servicio_id, acotado.rango, no_antes_de=no_antes_de
+        )
     return ResultadoHuecos(libres, acotado.limite_alcanzado, acotado.ultima_fecha)

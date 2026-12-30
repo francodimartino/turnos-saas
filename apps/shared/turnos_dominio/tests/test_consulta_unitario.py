@@ -6,7 +6,12 @@ from datetime import datetime, time, timedelta, timezone
 import pytest
 
 from turnos_dominio import Ventana
-from turnos_dominio.consulta import _SQL_OCUPADOS, calcular_huecos, horario_libre
+from turnos_dominio.consulta import (
+    SQL_OCUPADOS,
+    SQL_PROFESIONALES_DEL_SERVICIO,
+    calcular_huecos,
+    horario_libre,
+)
 
 UTC = timezone.utc  # noqa: UP017
 RANGO = Ventana(datetime(2026, 10, 5, 12, tzinfo=UTC), datetime(2026, 10, 5, 15, tzinfo=UTC))
@@ -16,11 +21,10 @@ class ConnFalsa:
     def __init__(self) -> None:
         self.pedidos: list[tuple] = []
 
-    async def fetchval(self, sql, *args):
-        return 30  # duración del servicio
-
     async def fetch(self, sql, *args):
-        if sql == _SQL_OCUPADOS:
+        if sql == SQL_PROFESIONALES_DEL_SERVICIO:
+            return [{"profesional_id": p, "duration_minutes": 30} for p in args[1]]
+        if sql == SQL_OCUPADOS:
             self.pedidos.append(args)
             return []
         return []  # sin reglas semanales: ningún hueco
@@ -42,17 +46,16 @@ async def test_excluir_turno_viaja_a_la_consulta_de_ocupados():
 
 
 def test_las_dos_ramas_de_turnos_de_la_consulta_excluyen_el_turno_propio():
-    assert _SQL_OCUPADOS.count("$4::uuid is null or id <> $4::uuid") == 2
+    assert SQL_OCUPADOS.count("$4::uuid is null or id <> $4::uuid") == 2
 
 
 class ConnConAgenda(ConnFalsa):
     """Un profesional que atiende los lunes de 12 a 15 UTC y un servicio de 30 minutos."""
 
     async def fetch(self, sql, *args):
-        if sql == _SQL_OCUPADOS:
-            self.pedidos.append(args)
-            return []
-        return [{"day_of_week": 1, "start_time": time(9, 0), "end_time": time(12, 0)}]
+        if sql in (SQL_OCUPADOS, SQL_PROFESIONALES_DEL_SERVICIO):
+            return await super().fetch(sql, *args)
+        return [{"professional_id": args[0][0], "day_of_week": 1, "start_time": time(9, 0), "end_time": time(12, 0)}]
 
 
 def _duraciones(huecos) -> set[timedelta]:
@@ -77,8 +80,10 @@ async def test_con_duracion_los_huecos_duran_eso_y_el_ultimo_tiene_que_caber_en_
 
 async def test_con_duracion_igual_se_sigue_exigiendo_servicio_y_profesional_activos():
     class SinServicio(ConnConAgenda):
-        async def fetchval(self, sql, *args):
-            return None
+        async def fetch(self, sql, *args):
+            if sql == SQL_PROFESIONALES_DEL_SERVICIO:
+                return []
+            return await super().fetch(sql, *args)
 
     assert await calcular_huecos(SinServicio(), uuid.uuid4(), uuid.uuid4(), RANGO, duracion_minutos=30) == []
 
