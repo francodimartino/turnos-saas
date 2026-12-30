@@ -117,8 +117,14 @@
   inset: 0;
 }
 
-.tabla-negocios tbody tr:focus-within {
-  box-shadow: inset 0 0 0 3px var(--ui-foco);
+.tabla-negocios tbody tr:has(.negocio-nombre:focus-visible) {
+  outline: 3px solid var(--ui-foco);
+  outline-offset: -3px;
+}
+
+/* El anillo lo dibuja la fila: sin esto el enlace pondría un segundo contorno adentro. */
+.negocio-nombre:focus-visible {
+  outline: none;
 }
 
 .tabla-negocios .negocio-dato::before {

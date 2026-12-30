@@ -9,10 +9,14 @@ import {
   impersonarServicios,
   obtenerTenant,
 } from "../../api/panel";
-import { ConCarga } from "../../compartido/ConCarga";
+import { Boton } from "../../compartido/ui/Boton";
+import { EstadoCargando, EstadoError, EstadoVacio } from "../../compartido/ui/Estados";
+import { Etiquetado } from "../../compartido/ui/Etiquetado";
+import { Chip } from "../../compartido/ui/Pastilla";
 import { useCarga, type Carga } from "../../compartido/useCarga";
 import { fechaHora, hoyBuenosAires, sumarDias } from "../../formato";
 import { largoDelMotivo, validarMotivo } from "../../compartido/motivo";
+import "./soporte.css";
 
 type Vista = "turnos" | "clientes" | "servicios" | "profesionales" | "packs";
 
@@ -28,11 +32,13 @@ const CODIGO_MOTIVO_INVALIDO = "motivo_invalido";
 
 /** Pide el motivo con el que se van a ver los datos. Solo vive en memoria: no se guarda en ningún storage. */
 function FormularioMotivo({
+  negocio,
   inicial,
   errorExterno,
   alConfirmar,
   alCancelar,
 }: {
+  negocio: string;
   inicial: string;
   errorExterno: string | null;
   alConfirmar: (motivo: string) => void;
@@ -40,13 +46,19 @@ function FormularioMotivo({
 }) {
   const [texto, setTexto] = useState(inicial);
   const [error, setError] = useState<string | null>(errorExterno);
+  const area = useRef<HTMLTextAreaElement>(null);
   const largo = largoDelMotivo(texto);
+
+  useEffect(() => {
+    if (errorExterno !== null) area.current?.focus();
+  }, [errorExterno]);
 
   function confirmar(e: FormEvent) {
     e.preventDefault();
     const r = validarMotivo(texto);
     if (r.error !== null) {
       setError(r.error);
+      area.current?.focus();
       return;
     }
     setError(null);
@@ -54,39 +66,38 @@ function FormularioMotivo({
   }
 
   return (
-    <form className="panel" onSubmit={confirmar} aria-labelledby="titulo-motivo">
-      <h2 id="titulo-motivo">¿Por qué vas a ver los datos de este negocio?</h2>
+    <form onSubmit={confirmar} noValidate aria-labelledby="titulo-soporte">
+      <h1 id="titulo-soporte">Consulta de soporte</h1>
       <p>
-        Vas a ver datos personales. El motivo queda registrado en la auditoría con cada consulta: no incluyas datos
-        personales (nombres, teléfonos, emails).
+        Vas a ver los datos de {negocio}, sin poder cambiar nada. Cada consulta queda en la auditoría con este motivo: no
+        incluyas datos personales (nombres, teléfonos, emails).
       </p>
-      <label className="campo">
-        Motivo
-        <textarea
-          rows={3}
-          required
-          value={texto}
-          aria-invalid={error !== null}
-          aria-describedby={error ? "error-motivo contador-motivo" : "contador-motivo"}
-          onChange={(e) => setTexto(e.target.value)}
-        />
-      </label>
-      <p id="contador-motivo">
-        {largo} de {MOTIVO_MAXIMO} caracteres
-      </p>
-      {error && (
-        <p id="error-motivo" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="acciones">
-        <button type="submit">Ver datos</button>
-        {alCancelar && (
-          <button type="button" onClick={alCancelar}>
-            Cancelar
-          </button>
-        )}
+      <div className="ui-tarjeta">
+        <Etiquetado
+          etiqueta="Motivo"
+          ayuda={`Obligatorio. ${largo} de ${MOTIVO_MAXIMO} caracteres.`}
+          error={error ?? undefined}
+        >
+          {(atributos) => (
+            <textarea
+              {...atributos}
+              ref={area}
+              className="ui-control motivo-area"
+              required
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+            />
+          )}
+        </Etiquetado>
       </div>
+      <Boton type="submit" className="boton-ancho">
+        Ver datos
+      </Boton>
+      {alCancelar && (
+        <Boton variante="secundario" className="boton-ancho" onClick={alCancelar}>
+          Volver
+        </Boton>
+      )}
     </form>
   );
 }
@@ -95,8 +106,11 @@ function FormularioMotivo({
  * Carga de una vista de impersonación: si el backend rechaza el motivo (422 `motivo_invalido`) avisa para volver a
  * pedirlo en vez de dejar un error suelto.
  */
-function useCargaConMotivo<T>(cargar: () => Promise<T>, alMotivoInvalido: (mensaje: string) => void): Carga<T> {
-  const { carga } = useCarga(cargar);
+function useCargaConMotivo<T>(
+  cargar: () => Promise<T>,
+  alMotivoInvalido: (mensaje: string) => void,
+): { carga: Carga<T>; recargar: () => void } {
+  const { carga, recargar } = useCarga(cargar);
   const aviso = useRef(alMotivoInvalido);
   useEffect(() => {
     aviso.current = alMotivoInvalido;
@@ -104,13 +118,13 @@ function useCargaConMotivo<T>(cargar: () => Promise<T>, alMotivoInvalido: (mensa
   useEffect(() => {
     if (carga.tipo === "error" && carga.codigo === CODIGO_MOTIVO_INVALIDO) aviso.current(carga.mensaje);
   }, [carga]);
-  return carga;
+  return { carga, recargar };
 }
 
 /**
- * Vista de impersonación (§2.11.4): lo que ve el dashboard de un tenant, **solo lectura**. Esta pantalla no tiene
- * formularios de edición ni botones de acción sobre los datos; el backend además solo expone GET para esto.
- * Antes de mostrar nada pide el motivo, que se manda en cada consulta.
+ * Consulta de soporte (§2.11.4): los datos de un negocio, **solo lectura**. Esta pantalla no tiene formularios de
+ * edición ni botones de acción sobre los datos; el backend además solo expone lecturas para esto. Antes de mostrar
+ * nada pide el motivo, que se manda en cada consulta.
  */
 export function Impersonacion() {
   const { id = "" } = useParams();
@@ -121,8 +135,24 @@ export function Impersonacion() {
   const [cambiando, setCambiando] = useState(false);
   const [errorMotivo, setErrorMotivo] = useState<string | null>(null);
   const cargarTenant = useCallback(() => obtenerTenant(id), [id]);
-  const { carga } = useCarga(cargarTenant);
+  const { carga, recargar } = useCarga(cargarTenant);
   const nombre = carga.tipo === "lista" ? carga.datos.name : null;
+  const titulo = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (nombre === null) return;
+    const anterior = document.title;
+    document.title = `Consulta · ${nombre}`;
+    return () => {
+      document.title = anterior;
+    };
+  }, [nombre]);
+
+  // Al entrar a los datos, el formulario desaparece: el foco va al título de la lista.
+  const viendo = motivo !== null && !cambiando;
+  useEffect(() => {
+    if (viendo) titulo.current?.focus();
+  }, [viendo]);
 
   const motivoRechazado = useCallback((mensaje: string) => {
     setMotivo(null);
@@ -130,19 +160,25 @@ export function Impersonacion() {
     setErrorMotivo(mensaje);
   }, []);
 
-  return (
-    <section>
-      <div className="banner-solo-lectura" role="status">
-        <strong>Modo solo lectura</strong>
-        {nombre ? ` — viendo ${nombre}.` : "."} No se puede modificar nada desde esta vista. Cada consulta queda
-        registrada en la auditoría.
-      </div>
-      <p>
-        <Link to={`/tenants/${id}`} className="ui-enlace-suelto">← Salir de la vista (ficha del negocio)</Link>
-      </p>
-      <h1>Vista del negocio</h1>
-      {motivo === null || cambiando ? (
+  if (carga.tipo !== "lista") {
+    return (
+      <section className="pantalla">
+        <p className="volver">
+          <Link to={`/tenants/${id}`} className="ui-enlace-suelto">‹ Ficha del negocio</Link>
+        </p>
+        {carga.tipo === "cargando" ? <EstadoCargando /> : <EstadoError mensaje={carga.mensaje} alReintentar={recargar} />}
+      </section>
+    );
+  }
+
+  if (motivo === null || cambiando) {
+    return (
+      <section className="pantalla">
+        <p className="volver">
+          <Link to={`/tenants/${id}`} className="ui-enlace-suelto">‹ {carga.datos.name}</Link>
+        </p>
         <FormularioMotivo
+          negocio={carga.datos.name}
           inicial={borrador}
           errorExterno={errorMotivo}
           alConfirmar={(m) => {
@@ -153,30 +189,44 @@ export function Impersonacion() {
           }}
           alCancelar={motivo === null ? undefined : () => setCambiando(false)}
         />
-      ) : (
-        <>
-          <p>
-            Motivo de la consulta: <q>{motivo}</q>{" "}
-            <button type="button" onClick={() => setCambiando(true)}>
-              Cambiar el motivo
-            </button>
-          </p>
-          <nav aria-label="Datos del negocio" className="acciones">
-            {VISTAS.map((v) => (
-              <button key={v.id} type="button" aria-pressed={vista === v.id} onClick={() => setVista(v.id)}>
-                {v.etiqueta}
-              </button>
-            ))}
-          </nav>
-          {vista === "turnos" && <Turnos tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />}
-          {vista === "clientes" && <Clientes tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />}
-          {vista === "servicios" && <Servicios tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />}
-          {vista === "profesionales" && (
-            <Profesionales tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />
-          )}
-          {vista === "packs" && <Packs tenantId={id} motivo={motivo} alMotivoInvalido={motivoRechazado} />}
-        </>
-      )}
+      </section>
+    );
+  }
+
+  const props = { tenantId: id, motivo, alMotivoInvalido: motivoRechazado };
+  return (
+    <section className="pantalla">
+      <div className="franja-soporte" role="region" aria-label="Consulta de solo lectura">
+        <p>
+          <strong>Solo lectura · {carga.datos.name}</strong>
+        </p>
+        <p className="franja-motivo" title={motivo}>
+          Motivo: {motivo}
+        </p>
+        <div className="franja-acciones">
+          <Link to={`/tenants/${id}`} className="ui-boton ui-boton-secundario">
+            Volver a la ficha
+          </Link>
+          <Boton variante="secundario" onClick={() => setCambiando(true)}>
+            Cambiar el motivo
+          </Boton>
+        </div>
+      </div>
+      <h1 ref={titulo} tabIndex={-1}>
+        {VISTAS.find((v) => v.id === vista)?.etiqueta}
+      </h1>
+      <nav aria-label="Datos del negocio" className="selector-listas">
+        {VISTAS.map((v) => (
+          <Chip key={v.id} seleccionado={vista === v.id} onClick={() => setVista(v.id)}>
+            {v.etiqueta}
+          </Chip>
+        ))}
+      </nav>
+      {vista === "turnos" && <Turnos {...props} />}
+      {vista === "clientes" && <Clientes {...props} />}
+      {vista === "servicios" && <Servicios {...props} />}
+      {vista === "profesionales" && <Profesionales {...props} />}
+      {vista === "packs" && <Packs {...props} />}
     </section>
   );
 }
@@ -187,19 +237,41 @@ interface PropsVista {
   alMotivoInvalido: (mensaje: string) => void;
 }
 
-function Tabla({ columnas, hijos, vacio }: { columnas: string[]; hijos: ReactNode; vacio: boolean }) {
-  if (vacio) return <p>No hay datos para mostrar.</p>;
+interface Fila {
+  id: string;
+  titulo: string;
+  detalle: string;
+  derecha?: string;
+}
+
+/** Una lista de solo lectura con sus tres estados. Las filas no se tocan. */
+function Lista<T>({
+  carga,
+  recargar,
+  vacio,
+  fila,
+}: {
+  carga: Carga<T[]>;
+  recargar: () => void;
+  vacio: string;
+  fila: (dato: T) => Fila;
+}): ReactNode {
+  // Con el motivo rechazado la pantalla vuelve a pedirlo: hasta entonces no se anuncia un error de la lista.
+  if (carga.tipo === "cargando" || (carga.tipo === "error" && carga.codigo === CODIGO_MOTIVO_INVALIDO)) return <EstadoCargando />;
+  if (carga.tipo === "error") return <EstadoError mensaje="No pudimos cargar esta lista." alReintentar={recargar} />;
+  if (carga.datos.length === 0) return <EstadoVacio titulo={vacio} />;
   return (
-    <table>
-      <thead>
-        <tr>
-          {columnas.map((c) => (
-            <th key={c}>{c}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>{hijos}</tbody>
-    </table>
+    <ul className="filas filas-tarjeta">
+      {carga.datos.map(fila).map((f) => (
+        <li key={f.id} className="fila-dato">
+          <div>
+            <span className="fila-titulo">{f.titulo}</span>
+            <span className="fila-detalle">{f.detalle}</span>
+          </div>
+          {f.derecha && <span className="fila-derecha">{f.derecha}</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -234,7 +306,7 @@ function Turnos({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
     () => impersonarBookings(tenantId, `${rango.desde}T00:00:00-03:00`, `${rango.hasta}T23:59:59-03:00`, motivo),
     [tenantId, rango, motivo],
   );
-  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
+  const { carga, recargar } = useCargaConMotivo(cargar, alMotivoInvalido);
 
   function aplicar(e: FormEvent) {
     e.preventDefault();
@@ -242,8 +314,7 @@ function Turnos({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
   }
 
   return (
-    <div>
-      <h2>Turnos</h2>
+    <>
       <form className="fila filtros" onSubmit={aplicar}>
         <label>
           Desde
@@ -253,131 +324,92 @@ function Turnos({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
           Hasta
           <input type="date" required value={hasta} onChange={(e) => setHasta(e.target.value)} />
         </label>
-        <button type="submit">Ver turnos</button>
+        <Boton type="submit" variante="secundario">
+          Ver turnos
+        </Boton>
       </form>
-      <ConCarga
+      <Lista
         carga={carga}
-        hijos={(turnos) => (
-          <Tabla
-            columnas={["Inicio (Buenos Aires)", "Cliente", "Servicio", "Profesional", "Estado"]}
-            vacio={turnos.length === 0}
-            hijos={turnos.map((t) => (
-              <tr key={t.id}>
-                <td>{fechaHora(t.start_at)}</td>
-                <td>{t.customer_name}</td>
-                <td>{t.service_name}</td>
-                <td>{t.professional_name}</td>
-                <td>{ESTADOS_TURNO[t.status] ?? t.status}</td>
-              </tr>
-            ))}
-          />
-        )}
+        recargar={recargar}
+        vacio="No hay turnos."
+        fila={(t) => ({
+          id: t.id,
+          titulo: `${fechaHora(t.start_at)} · ${t.customer_name}`,
+          detalle: `${t.service_name} con ${t.professional_name}`,
+          derecha: ESTADOS_TURNO[t.status] ?? t.status,
+        })}
       />
-    </div>
+    </>
   );
 }
 
 function Clientes({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
   const cargar = useCallback(() => impersonarClientes(tenantId, motivo), [tenantId, motivo]);
-  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
+  const { carga, recargar } = useCargaConMotivo(cargar, alMotivoInvalido);
   return (
-    <div>
-      <h2>Clientes</h2>
-      <ConCarga
-        carga={carga}
-        hijos={(clientes) => (
-          <Tabla
-            columnas={["Nombre", "Teléfono", "Canal"]}
-            vacio={clientes.length === 0}
-            hijos={clientes.map((c) => (
-              <tr key={c.id}>
-                <td>{c.deleted_at ? "(anonimizado)" : (c.name ?? "—")}</td>
-                <td>{c.phone ?? "—"}</td>
-                <td>{c.channel === null ? "—" : (CANALES_CLIENTE[c.channel] ?? c.channel)}</td>
-              </tr>
-            ))}
-          />
-        )}
-      />
-    </div>
+    <Lista
+      carga={carga}
+      recargar={recargar}
+      vacio="No hay clientes."
+      fila={(c) => ({
+        id: c.id,
+        titulo: c.deleted_at ? "(anonimizado)" : (c.name ?? "—"),
+        detalle: `${c.phone ?? "Sin teléfono"} · ${c.channel === null ? "Sin canal" : (CANALES_CLIENTE[c.channel] ?? c.channel)}`,
+      })}
+    />
   );
 }
 
 function Servicios({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
   const cargar = useCallback(() => impersonarServicios(tenantId, motivo), [tenantId, motivo]);
-  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
+  const { carga, recargar } = useCargaConMotivo(cargar, alMotivoInvalido);
   return (
-    <div>
-      <h2>Servicios</h2>
-      <ConCarga
-        carga={carga}
-        hijos={(servicios) => (
-          <Tabla
-            columnas={["Nombre", "Duración (min)", "Precio"]}
-            vacio={servicios.length === 0}
-            hijos={servicios.map((s) => (
-              <tr key={s.id}>
-                <td>{s.name}</td>
-                <td>{s.duration_minutes}</td>
-                <td>{s.price ?? "—"}</td>
-              </tr>
-            ))}
-          />
-        )}
-      />
-    </div>
+    <Lista
+      carga={carga}
+      recargar={recargar}
+      vacio="No hay servicios."
+      fila={(s) => ({
+        id: s.id,
+        titulo: s.name,
+        detalle: `${s.duration_minutes} min · ${s.price === null ? "Sin precio" : `$ ${s.price}`}`,
+      })}
+    />
   );
 }
 
 function Profesionales({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
   const cargar = useCallback(() => impersonarProfesionales(tenantId, motivo), [tenantId, motivo]);
-  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
+  const { carga, recargar } = useCargaConMotivo(cargar, alMotivoInvalido);
   return (
-    <div>
-      <h2>Profesionales</h2>
-      <ConCarga
-        carga={carga}
-        hijos={(profesionales) => (
-          <Tabla
-            columnas={["Nombre", "Activo"]}
-            vacio={profesionales.length === 0}
-            hijos={profesionales.map((p) => (
-              <tr key={p.id}>
-                <td>{p.name}</td>
-                <td>{p.is_active ? "Sí" : "No"}</td>
-              </tr>
-            ))}
-          />
-        )}
-      />
-    </div>
+    <Lista
+      carga={carga}
+      recargar={recargar}
+      vacio="No hay profesionales."
+      fila={(p) => ({ id: p.id, titulo: p.name, detalle: p.is_active ? "Activo" : "Inactivo" })}
+    />
   );
 }
 
+/** El pack no trae nombre de cliente ni de servicio: la fila se arma con las sesiones, el pago y el vencimiento. */
 function Packs({ tenantId, motivo, alMotivoInvalido }: PropsVista) {
   const cargar = useCallback(() => impersonarPacks(tenantId, motivo), [tenantId, motivo]);
-  const carga = useCargaConMotivo(cargar, alMotivoInvalido);
+  const { carga, recargar } = useCargaConMotivo(cargar, alMotivoInvalido);
   return (
-    <div>
-      <h2>Packs</h2>
-      <ConCarga
-        carga={carga}
-        hijos={(packs) => (
-          <Tabla
-            columnas={["Sesiones usadas", "Pago", "Vence (Buenos Aires)"]}
-            vacio={packs.length === 0}
-            hijos={packs.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  {p.used_sessions} de {p.total_sessions}
-                </td>
-                <td>{ESTADOS_PAGO[p.payment_status] ?? p.payment_status}</td>
-                <td>{fechaHora(p.expires_at)}</td>
-              </tr>
-            ))}
-          />
-        )}
-      />
-    </div>
+    <Lista
+      carga={carga}
+      recargar={recargar}
+      vacio="No hay packs."
+      fila={(p) => {
+        const agotado = p.used_sessions >= p.total_sessions;
+        const vence = p.expires_at ? `Vence ${fechaHora(p.expires_at)}` : "Sin vencimiento";
+        const pago = `Pago: ${ESTADOS_PAGO[p.payment_status] ?? p.payment_status}`;
+        return {
+          id: p.id,
+          titulo: `${p.used_sessions} de ${p.total_sessions} sesiones usadas`,
+          detalle: agotado ? `${pago} · ${vence}` : pago,
+          derecha: agotado ? "Agotado" : vence,
+        };
+      }}
+    />
   );
 }
