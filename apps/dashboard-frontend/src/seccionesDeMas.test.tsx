@@ -97,6 +97,7 @@ describe.each(CASOS)("hoja de $hoja", (caso) => {
     vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(() => {}));
     await u.click(screen.getByRole("button", { name: caso.confirma }));
     expect(screen.getByRole("button", { name: "Confirmando…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Volver" })).toBeDisabled();
     await u.keyboard("{Escape}");
     await u.click(screen.getByRole("button", { name: "Volver" }));
     expect(hoja(caso)).toBeInTheDocument();

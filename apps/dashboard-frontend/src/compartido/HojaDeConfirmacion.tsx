@@ -34,7 +34,7 @@ export function HojaDeConfirmacion({ titulo, texto, confirmar, alConfirmar, alCe
   }
 
   return (
-    <Hoja titulo={titulo} textoCerrar="Volver" alCerrar={() => !ocupado.current && alCerrar()}>
+    <Hoja titulo={titulo} textoCerrar="Volver" bloqueada={trabajando} alCerrar={alCerrar}>
       <div ref={contenido} className="lista-confirmacion">
         {texto && <p>{texto}</p>}
         {error && (
