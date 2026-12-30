@@ -257,6 +257,13 @@ button.peligro:disabled {
   gap: 0.25rem;
 }
 
+/* En el celular una opción larga no puede ensanchar el filtro más allá de la pantalla. */
+.filtros label,
+.filtros select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .banner-solo-lectura {
   position: sticky;
   top: 0;

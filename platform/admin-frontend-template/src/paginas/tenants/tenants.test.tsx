@@ -219,6 +219,55 @@ describe("alta de tenant", () => {
   });
 });
 
+describe("alta de tenant: errores pegados al campo", () => {
+  async function completar(usuario: ReturnType<typeof userEvent.setup>, email = "ana@example.com") {
+    await usuario.type(await screen.findByLabelText("Nombre del negocio"), "Peluquería Ana");
+    await usuario.type(screen.getByLabelText("Dirección web"), "peluqueria-ana");
+    await usuario.type(screen.getByLabelText("Nombre del dueño"), "Ana Gómez");
+    await usuario.type(screen.getByLabelText("Email del dueño"), email);
+    await usuario.click(screen.getByRole("button", { name: "Dar de alta e invitar" }));
+  }
+
+  async function quedaEnElCampo(usuario: ReturnType<typeof userEvent.setup>, etiqueta: string, texto: string) {
+    expect(await screen.findByRole("alert")).toHaveTextContent(texto);
+    const campo = screen.getByLabelText(etiqueta);
+    expect(campo).toHaveAttribute("aria-invalid", "true");
+    expect(campo).toHaveAccessibleDescription(expect.stringContaining(texto));
+    expect(campo).toHaveFocus();
+    await usuario.type(campo, "a");
+    expect(campo).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  }
+
+  it.each([
+    [409, "slug_en_uso", "x", "Dirección web", "Esa dirección ya está en uso."],
+    [409, "slug_reservado", "x", "Dirección web", "Esa dirección web está reservada por la plataforma"],
+    [422, "slug_invalido", "x", "Dirección web", "La dirección web no es válida"],
+    [422, "datos_invalidos", "owner_email no es un email válido", "Email del dueño", "Revisá el email."],
+  ])("rechazo del servidor %i %s", async (status, codigo, mensaje, etiqueta, texto) => {
+    instalarBackend({ ...SESION, "POST /tenants": [error(status, codigo, mensaje)] });
+    const usuario = userEvent.setup();
+    montarEn("/tenants/nuevo");
+    await completar(usuario);
+    await quedaEnElCampo(usuario, etiqueta, texto);
+  });
+
+  it("un email mal escrito se avisa en el campo, sin el globo del navegador y sin llamar al backend", async () => {
+    const backend = instalarBackend(SESION);
+    const usuario = userEvent.setup();
+    montarEn("/tenants/nuevo");
+    const email = await screen.findByLabelText("Email del dueño");
+    // El navegador no muestra su globo cuando se cancela el evento `invalid`.
+    let cancelado = false;
+    document.addEventListener("invalid", (e) => queueMicrotask(() => (cancelado = e.defaultPrevented)), { capture: true, once: true });
+    await completar(usuario, "ana.example.com");
+    expect(email).toHaveValue("ana.example.com");
+    expect(cancelado).toBe(true);
+    await quedaEnElCampo(usuario, "Email del dueño", "Revisá el email.");
+    expect(backend.cuantas("POST /tenants")).toBe(0);
+  });
+});
+
 describe("ficha: ciclo de vida", () => {
   function ficha(t: Tenant, extra: Record<string, unknown[]> = {}) {
     return instalarBackend({

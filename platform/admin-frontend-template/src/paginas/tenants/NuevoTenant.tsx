@@ -18,15 +18,21 @@ interface Creado {
   email: string;
 }
 
+const EMAIL_INVALIDO = "Revisá el email.";
+
 /** El error que corresponde a un campo, para mostrarlo pegado a él. */
 function errorDeCampo(e: unknown): { slug?: string; email?: string } | null {
   if (!(e instanceof ErrorApi)) return null;
   if (e.codigo === "slug_en_uso") return { slug: "Esa dirección ya está en uso." };
-  if (e.codigo === "datos_invalidos" && e.message.includes("owner_email")) return { email: "Revisá el email." };
+  if (e.codigo === "slug_reservado" || e.codigo === "slug_invalido") return { slug: mensajeDeError(e) };
+  if (e.codigo === "datos_invalidos" && e.message.includes("owner_email")) return { email: EMAIL_INVALIDO };
   return null;
 }
 
-/** Alta de tenant con nombre y email del owner (se le manda la invitación). Ninguno se vuelve a mostrar acá. */
+/**
+ * Alta de tenant con nombre y email del owner (se le manda la invitación). El email solo se vuelve a mostrar en la
+ * confirmación de que la invitación salió; el nombre del owner, no.
+ */
 export function NuevoTenant() {
   const [nombre, setNombre] = useState("");
   const [slug, setSlug] = useState("");
@@ -62,6 +68,15 @@ export function NuevoTenant() {
     } finally {
       setEnviando(false);
     }
+  }
+
+  /** El email mal escrito se avisa en el campo, sin el globo del navegador. */
+  function emailInvalido(e: FormEvent<HTMLInputElement>) {
+    e.preventDefault();
+    setErrores((previos) => ({ ...previos, email: EMAIL_INVALIDO }));
+    // Si hay un campo anterior sin completar, el navegador ya lleva el foco a ese.
+    const primero = Array.from(formulario.current?.querySelectorAll("input") ?? []).find((i) => !i.validity.valid);
+    if (primero === e.currentTarget) e.currentTarget.focus();
   }
 
   if (creado) {
@@ -137,6 +152,7 @@ export function NuevoTenant() {
             maxLength={254}
             autoComplete="off"
             value={email}
+            onInvalid={emailInvalido}
             onChange={(e) => {
               setEmail(e.target.value);
               setErrores((previos) => ({ ...previos, email: undefined }));
