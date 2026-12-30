@@ -531,6 +531,44 @@ describe("estados de la agenda", () => {
   });
 });
 
+describe("lo que depende de qué día es hoy", () => {
+  /** El jueves de `DIA_PASADO` a las 10:10 de Buenos Aires: la agenda arranca en ese día. */
+  async function hoyEsJueves(rutas: Rutas = {}) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${DIA_PASADO}T13:10:00+00:00`));
+    backend({ "GET /turnos": turnosDe({ agenda: [turno({ id: "t-1" }, DIA_PASADO), turno({ id: "t-7" })] }), ...rutas });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaTurnos />);
+    return { u, a: await agenda() };
+  }
+
+  it("la semana marca el día de hoy y solo ese", async () => {
+    const { u, a } = await hoyEsJueves();
+    await u.click(within(a).getByRole("button", { name: "Semana" }));
+    const hoy = await within(a).findByRole("button", { name: /jue 8\s*\(hoy\)/i });
+    expect(hoy).toHaveClass("semana-hoy");
+    expect(within(a).getAllByRole("button", { name: /\(hoy\)/ })).toHaveLength(1);
+  });
+
+  it("si hoy no hay atención lo dice con esas palabras", async () => {
+    const viernes = { id: "r-9", professional_id: "p-1", day_of_week: 5, start_time: "09:00:00", end_time: "11:00:00" };
+    const { a } = await hoyEsJueves({
+      "GET /turnos": turnosDe({ agenda: [] }),
+      "GET /reglas-disponibilidad": [{ cuerpo: [viernes] }],
+    });
+    expect(await within(a).findByText("Hoy no abrís.")).toBeInTheDocument();
+  });
+
+  it("la línea de la hora actual se dibuja hoy y no en otro día", async () => {
+    const { a } = await hoyEsJueves();
+    await within(a).findByRole("button", { name: /Lucía P\./ });
+    expect(a.querySelector(".grilla-ahora")).not.toBeNull();
+    await irA(DIA);
+    await within(a).findByRole("group", { name: "Ana" });
+    expect(a.querySelector(".grilla-ahora")).toBeNull();
+  });
+});
+
 describe("vista semanal", () => {
   const REGLA = { id: "r-1", professional_id: "p-1", day_of_week: 4, start_time: "09:00:00", end_time: "11:00:00" };
   const VIERNES = { ...REGLA, id: "r-2", day_of_week: 5 };
