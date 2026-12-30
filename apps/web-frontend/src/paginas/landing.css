@@ -1,6 +1,7 @@
 /*
  * Página de inicio: contenido de 1100 px como máximo con 16 px de margen, titular en dos voces, la acción en amarillo y
- * tres talones blancos sobre el papel. Las medidas van en px: la raíz del sitio no mide 16.
+ * tres talones blancos sobre el papel. Las medidas van en px porque la raíz del sitio mide 17: lo que las piezas
+ * compartidas dan en rem (logo, botón, muescas) se fija acá.
  */
 
 .sitio.inicio .cabecera,
@@ -12,33 +13,40 @@
 }
 
 .sitio.inicio .cabecera {
-  padding-top: 20px;
+  padding-top: 19px;
+}
+
+.sitio.inicio .ui-logo {
+  font-size: 26px;
 }
 
 .sitio.inicio main {
-  padding-bottom: 16px;
+  padding-bottom: 7px;
 }
 
 .sitio.inicio h1 {
-  font-size: clamp(37px, 11.8vw, 94px);
-  line-height: 1.08;
+  font-size: clamp(38px, 12.3vw, 96px);
+  line-height: 1.02;
 }
 
 .inicio h1 em {
   display: block;
   color: var(--ui-acento);
-  letter-spacing: 0;
+  letter-spacing: -0.02em;
 }
 
 .inicio-texto {
   max-width: 620px;
-  margin: 24px 0 0;
+  margin: 29px 0 0;
   font-size: 18px;
   line-height: 1.47;
 }
 
-.inicio-boton {
-  margin-top: 26px;
+.inicio a.inicio-boton {
+  min-height: 64px;
+  margin-top: 27px;
+  padding: 0 23px;
+  font-size: 19px;
   font-weight: 700;
   text-decoration: none;
 }
@@ -49,7 +57,11 @@
 }
 
 .inicio-correo a {
+  box-sizing: border-box;
   max-width: 100%;
+  /* El texto va arriba del área táctil: queda cerca del botón sin que las dos áreas se pisen. */
+  align-items: flex-start;
+  padding-top: 7px;
   color: var(--ui-tinta-2);
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -62,7 +74,7 @@
 .inicio-talones {
   display: grid;
   gap: var(--e-tarjetas);
-  margin: 12px 0 0;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -85,11 +97,15 @@
 
 .inicio-talones .ui-talon-cuerpo {
   flex: 1;
-  padding: 24px 20px 22px;
+  padding: 26px 20px 22px;
 }
 
 .inicio-talones .ui-talon-pie {
-  padding: 14px 20px 16px;
+  padding: 14px 20px;
+}
+
+.inicio-talones .ui-talon-tarea .ui-talon-pie {
+  --ui-muesca: 22px;
 }
 
 .inicio-numero {
@@ -101,9 +117,9 @@
 }
 
 .inicio-talones h3 {
-  margin: 8px 0 0;
+  margin: 5px 0 0;
   font-family: var(--f-texto);
-  font-size: 16px;
+  font-size: 15px;
   letter-spacing: 0;
 }
 
@@ -114,6 +130,7 @@
 
 .sitio.inicio .pie {
   padding-top: 6px;
+  padding-bottom: 13px;
   border-top: 0;
   font-size: 13px;
 }
@@ -128,6 +145,10 @@
 }
 
 @media (min-width: 48rem) {
+  .sitio.inicio .cabecera {
+    padding-top: 27px;
+  }
+
   .inicio-talones {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
