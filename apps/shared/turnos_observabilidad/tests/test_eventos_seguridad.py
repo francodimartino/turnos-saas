@@ -41,6 +41,8 @@ CATALOGO = {
     "login_ok",
     "login_fallido",
     "mfa_fallido",
+    "sesion_refrescada",
+    "sesion_cerrada",
     "acceso_denegado",
     "cambio_permisos",
     "baja_staff",
