@@ -1,0 +1,106 @@
+/*
+ * "Cancelar por email": modelo formulario en tres pasos. El selector doble le gana a `.marco section`. Colores,
+ * radios y medidas salen de `compartido/ui/tokens.css`; botones y campos, de `compartido/ui/componentes.css`.
+ */
+
+.marco section.cancelar-email,
+section.cancelar-email {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--ui-e3);
+  max-width: 35rem;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.cancelar-email-volver {
+  justify-self: start;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.cancelar-email h1 {
+  margin: 0;
+  font-size: clamp(2.3125rem, 6vw, 3.25rem);
+}
+
+.cancelar-email h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.cancelar-email p {
+  margin: 0;
+}
+
+.cancelar-email form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e3);
+}
+
+.cancelar-email-paso,
+.cancelar-email-dato {
+  color: var(--ui-tinta-2);
+}
+
+.cancelar-email-paso {
+  font-size: 0.875rem;
+}
+
+.cancelar-email-tarjeta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e4);
+  padding: var(--ui-e5);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+}
+
+.cancelar-email .ui-etiqueta {
+  font-size: 0.875rem;
+}
+
+.cancelar-email .ui-control {
+  min-height: var(--ui-alto-boton);
+}
+
+.cancelar-email textarea.ui-control {
+  resize: vertical;
+}
+
+.cancelar-email .ui-control[aria-invalid="true"] {
+  border: 3px solid var(--tinta);
+  background: var(--ui-superficie);
+}
+
+.cancelar-email :is(.ui-error-campo, .cancelar-email-aviso, .cancelar-email-exito, .cancelar-email-irreversible) {
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--tinta);
+  font-weight: 700;
+}
+
+.cancelar-email .cancelar-email-exito {
+  background: var(--menta);
+}
+
+.cancelar-email-irreversible p + p {
+  font-weight: 400;
+}
+
+.cancelar-email-botones {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e3);
+}
+
+.cancelar-email-botones .ui-boton[aria-disabled="true"] {
+  border-color: var(--ui-relleno);
+  background: var(--ui-relleno);
+  color: var(--ui-tinta-2);
+  cursor: not-allowed;
+}
