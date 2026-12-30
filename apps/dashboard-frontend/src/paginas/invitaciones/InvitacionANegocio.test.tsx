@@ -164,6 +164,36 @@ describe("aceptar la invitación a un negocio", () => {
     expect(invitacionPendiente()).toBe(ID);
   });
 
+  it.each(["listo", "verificar_mfa"])(
+    "si ingresó otra cuenta con negocios (login: %s), 'Ir al panel' entra sin volver al login",
+    async (paso) => {
+      let ingresada = false;
+      const sesion = { user_id: "u-2", tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] };
+      instalarBackend({
+        "GET /auth/sesion": () => (ingresada ? { cuerpo: sesion } : SIN_SESION),
+        "GET /auth/negocios": () => ({ cuerpo: { negocios: [NEGOCIO] } }),
+        "POST /auth/refrescar": () => SIN_SESION,
+        "POST /auth/login": () => {
+          ingresada = paso === "listo";
+          return { cuerpo: { siguiente_paso: paso, factor_id: "factor-uno", expira_en: 3600 } };
+        },
+        "POST /auth/mfa/verificar": () => ((ingresada = true), LOGIN_OK),
+        [ACEPTAR]: () => SIN_ENTRAR,
+      });
+      const usuario = userEvent.setup();
+      recordarInvitacion(ID);
+      montar("/login");
+      await ingresar(usuario);
+      if (paso === "verificar_mfa") {
+        await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+        await usuario.click(screen.getByRole("button", { name: "Verificar" }));
+      }
+
+      await usuario.click(await screen.findByRole("link", { name: "Ir al panel" }));
+      expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    },
+  );
+
   it("un enlace con un id mal formado no llama a nadie", async () => {
     const backend = cuentaSinNegocios();
     montar("/invitaciones/cualquier-cosa");

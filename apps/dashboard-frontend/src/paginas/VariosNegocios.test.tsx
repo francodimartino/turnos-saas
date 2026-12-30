@@ -230,6 +230,43 @@ describe("cambiar de negocio desde el encabezado", () => {
     expect(backend.de(`POST /auth/negocios/${SUR.id}/entrar`)).toHaveLength(2);
   });
 
+  const FALTA_MFA = { status: 403, cuerpo: { detail: { codigo: "mfa_requerida", mensaje: "Falta el segundo factor" } } };
+
+  /** Entra a Sur pidiendo el código de una cuenta que ya tiene factor; `despues` es lo que responde el segundo intento. */
+  async function entrarASurConCodigo(despues?: RespuestaFalsa) {
+    let verificado = false;
+    const armado = await enNorte({
+      rutas: {
+        "GET /auth/sesion": (negocio) => ({
+          cuerpo: { user_id: "u-1", tenant_id: negocio, is_owner: false, aal: "aal1", permisos: [], factor_mfa_id: "factor-uno" },
+        }),
+        [`POST /auth/negocios/${SUR.id}/entrar`]: () => (verificado ? despues : FALTA_MFA),
+        "POST /auth/mfa/verificar": () => {
+          verificado = true;
+          return LOGIN_OK;
+        },
+      },
+    });
+    await armado.usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
+    await elegir(armado.usuario, SUR.nombre);
+    await armado.usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+    await armado.usuario.click(screen.getByRole("button", { name: "Verificar" }));
+    return armado;
+  }
+
+  it("con un factor ya dado de alta, pide el código en /mfa/verificar y retoma la entrada", async () => {
+    const { backend } = await entrarASurConCodigo();
+    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Avenida Sur 200"));
+    expect(backend.de(`POST /auth/negocios/${SUR.id}/entrar`)).toHaveLength(2);
+    expect(backend.de("POST /auth/mfa/enrolar")).toHaveLength(0);
+  });
+
+  it("si la entrada falla después del código, vuelve al selector y dice por qué", async () => {
+    await entrarASurConCodigo(NO_DISPONIBLE);
+    expect(await screen.findByRole("heading", { name: "Elegí un negocio" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No pudimos entrar a ese negocio. No tenés acceso a ese negocio");
+  });
+
   it("un 409 negocio_no_elegido en un pedido lleva al selector", async () => {
     await enNorte({ rutas: { "GET /clientes": () => SIN_NEGOCIO_ELEGIDO, "GET /auth/sesion": sesionSinElegir() } }, "/clientes");
     expect(await screen.findByRole("heading", { name: "Elegí un negocio" })).toBeInTheDocument();
@@ -291,5 +328,49 @@ describe("dos pestañas", () => {
     const backend = backendDeVariosNegocios({ rutas: { "GET /x": () => ({ cuerpo: {} }) } });
     await solicitar("/x");
     expect(backend.de("GET /x")[0]?.negocio).toBeNull();
+  });
+});
+
+describe("confirmar el cambio de email con varios negocios", () => {
+  const CONFIRMAR = "POST /cuenta/email/confirmar";
+
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  function abrirEnlace(rutas: Opciones["rutas"] = {}) {
+    window.history.replaceState(null, "", "/cuenta/confirmar-email#token=token-del-email");
+    const backend = backendDeVariosNegocios({
+      rutas: { [CONFIRMAR]: () => ({ cuerpo: { otras_sesiones_cerradas: true } }), ...rutas },
+    });
+    const usuario = userEvent.setup();
+    montar("/cuenta/confirmar-email");
+    return { backend, usuario };
+  }
+
+  it("elige el negocio en la misma pantalla y confirma sin perder el enlace", async () => {
+    const { backend, usuario } = abrirEnlace();
+    await elegir(usuario, SUR.nombre);
+    await usuario.click(await screen.findByRole("button", { name: "Confirmar cambio de email" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Listo, cambiaste tu email.");
+    expect(backend.de(CONFIRMAR).map((p) => p.negocio)).toEqual([SUR.id]);
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it("si ese negocio pide el segundo factor, explica cómo seguir y el enlace sirve para elegir otro", async () => {
+    const { usuario } = abrirEnlace({
+      [`POST /auth/negocios/${SUR.id}/entrar`]: () => ({
+        status: 403,
+        cuerpo: { detail: { codigo: "mfa_requerida", mensaje: "Falta el segundo factor" } },
+      }),
+    });
+    await elegir(usuario, SUR.nombre);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("volvé a abrir el enlace del email");
+    expect(screen.getByRole("link", { name: "Ir a la verificación en dos pasos" })).toHaveAttribute("href", "/mfa/enrolar");
+    await elegir(usuario, NORTE.nombre);
+    expect(await screen.findByRole("button", { name: "Confirmar cambio de email" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

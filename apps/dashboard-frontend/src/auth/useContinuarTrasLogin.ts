@@ -34,12 +34,12 @@ export function useContinuarTrasLogin() {
       }
       definirPasoMfa(null);
       const invitacion = invitacionPendiente();
-      // Sin negocios todavía no hay sesión de panel que cargar: la pantalla de la invitación se encarga.
+      // Se carga antes de ir a la invitación: si no está disponible, quien ya tiene negocios sigue al panel.
+      await recargar();
       if (invitacion !== null) {
         navegar(rutaDeInvitacion(invitacion), { replace: true, state: { ingreso: true } });
         return;
       }
-      await recargar();
       const desde = (ubicacion.state as { desde?: string } | null)?.desde;
       navegar(esRutaInterna(desde) ? desde : "/", { replace: true });
     },

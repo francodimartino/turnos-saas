@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { join, relative } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { recordarInvitacion } from "./auth/invitacionPendiente";
 
 /** Reglas de ARCHITECTURE.md §3.1.5 que no deben romperse sin que falle algo: el navegador no habla con Supabase. */
 
@@ -41,6 +42,19 @@ describe("restricciones de seguridad del frontend", () => {
       const prohibido = excepcion ? excepcion[1] : /localStorage|sessionStorage/;
       expect(readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""), f).not.toMatch(prohibido);
     }
+  });
+
+  it("localStorage solo lo usa la invitación pendiente, y guarda nada más que su id por 2 horas", () => {
+    const sinComentarios = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const usan = fuentes.filter((f) => /localStorage/.test(sinComentarios(f)));
+    expect(usan.map((f) => relative(RAIZ, f).replaceAll("\\", "/"))).toEqual(["src/auth/invitacionPendiente.ts"]);
+
+    vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const id = "cccccccc-0000-4000-8000-000000000003";
+    recordarInvitacion(id);
+    expect(Object.entries({ ...window.localStorage })).toEqual([
+      ["invitacion-pendiente", JSON.stringify({ id, vence: 1_000_000 + 2 * 60 * 60 * 1000 })],
+    ]);
   });
 
   it("las únicas variables VITE_ son la URL del API, el DSN público de Sentry y la site key pública de Turnstile", () => {

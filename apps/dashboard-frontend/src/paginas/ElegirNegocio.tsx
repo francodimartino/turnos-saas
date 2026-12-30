@@ -10,8 +10,8 @@ import { ListaDeNegocios } from "../compartido/ListaDeNegocios";
 export function ElegirNegocio() {
   const { estado, negocios, pasoMfa, entrar, recargar, salir } = useSesion();
   const navegar = useNavigate();
-  const desde = (useLocation().state as { desde?: string } | null)?.desde;
-  const [error, setError] = useState<string | null>(null);
+  const { desde, aviso } = (useLocation().state ?? {}) as { desde?: string; aviso?: string };
+  const [error, setError] = useState<string | null>(aviso ?? null);
   const [entrando, setEntrando] = useState(false);
 
   if (estado.estado === "cargando") return <p role="status">Cargando…</p>;
@@ -20,7 +20,8 @@ export function ElegirNegocio() {
     return <Navigate to={destinoMfa ?? "/login"} replace />;
   }
   if (estado.estado === "sin_acceso") return <SinAcceso />;
-  if (negocios !== null && negocios.length <= 1) return <Navigate to="/" replace />;
+  // Con un aviso que mostrar, la pantalla se queda aunque haya un solo negocio.
+  if (negocios !== null && negocios.length <= 1 && aviso === undefined) return <Navigate to="/" replace />;
 
   async function elegir(id: string) {
     setError(null);
