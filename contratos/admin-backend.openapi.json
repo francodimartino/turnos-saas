@@ -769,6 +769,11 @@
       },
       "InvitacionOut": {
         "properties": {
+          "cuenta_existente": {
+            "default": false,
+            "title": "Cuenta Existente",
+            "type": "boolean"
+          },
           "estado_invitacion": {
             "title": "Estado Invitacion",
             "type": "string"
@@ -1169,6 +1174,10 @@
             "title": "Factores Eliminados",
             "type": "integer"
           },
+          "otros_negocios": {
+            "title": "Otros Negocios",
+            "type": "integer"
+          },
           "sesiones_cerradas": {
             "title": "Sesiones Cerradas",
             "type": "integer"
@@ -1186,7 +1195,8 @@
           "tenant_id",
           "usuario_id",
           "factores_eliminados",
-          "sesiones_cerradas"
+          "sesiones_cerradas",
+          "otros_negocios"
         ],
         "title": "ResetTotpOut",
         "type": "object"

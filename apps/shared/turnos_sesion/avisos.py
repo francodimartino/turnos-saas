@@ -1,4 +1,5 @@
-"""Avisos por email al titular de la cuenta cuando cambia algo que le da acceso: la contraseña o sus factores.
+"""Avisos por email al titular de la cuenta cuando cambia algo que le da acceso: la contraseña, sus factores o un
+negocio que se le suma.
 
 Los textos no llevan contraseñas, códigos, secretos ni datos del dispositivo: la persona se entera de que pasó y de qué
 hacer si no fue ella. Son de mejor esfuerzo: el cambio ya se hizo, y que el email no salga (sin cliente de email, sin
@@ -19,6 +20,7 @@ CABECERAS_TRANSACCIONAL = {"Auto-Submitted": "auto-generated", "X-Auto-Response-
 CONTRASENA_CAMBIADA = "contrasena_cambiada"
 FACTOR_AGREGADO = "factor_agregado"
 FACTOR_ELIMINADO = "factor_eliminado"
+SUMADO_A_NEGOCIO = "sumado_a_negocio"
 
 _AVISOS = {
     CONTRASENA_CAMBIADA: (
@@ -43,6 +45,14 @@ _AVISOS = {
         " pero pueden seguir funcionando hasta una hora más. "
         "En tu próximo ingreso vas a configurar uno nuevo.\n\n"
         "Si no pediste este cambio, avisale enseguida a la persona que administra tu negocio o a soporte.",
+    ),
+    SUMADO_A_NEGOCIO: (
+        "Te sumaron a un negocio en Agendemos",
+        "Tu cuenta de Agendemos quedó como dueña de un negocio más. "
+        "Entrá al panel con tu email y tu contraseña de siempre y vas a poder elegirlo. "
+        "Si no recordás la contraseña o nunca la configuraste, usá la opción para recuperarla en la pantalla de "
+        "ingreso.\n\n"
+        "Si no esperabas este mensaje, avisale a soporte.",
     ),
 }
 

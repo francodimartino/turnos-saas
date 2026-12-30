@@ -47,10 +47,11 @@ class AuthFalso:
         return True
 
 
-def _conn(*, tenant=1, owner=None, sesiones=0):
+def _conn(*, tenant=1, owner=None, sesiones=0, otras=()):
     owner = {"id": OWNER, "auth_user_id": CUENTA} if owner is None else owner
     return ConexionFalsa(
         respuestas={
+            "tu.auth_user_id = $1": list(otras),
             "from public.tenants": tenant,
             "from public.tenant_users": owner or None,
             "revoke_user_sessions": sesiones,
@@ -399,3 +400,65 @@ async def test_si_falla_el_registro_final_sin_factores_borrados_no_hay_a_quien_a
     with pytest.raises(RuntimeError) as e:
         await _reset(_pool(_conn(), _conn(sesiones=1), _conn(sesiones=0), sin_registro), AuthFalso())
     assert not hasattr(e.value, "factores_borrados")
+
+
+# --- Cuenta compartida entre negocios -------------------------------------------------------------------------------
+
+OTRO_NEGOCIO = uuid.uuid4()
+OTRA_FILA = uuid.uuid4()
+OTRAS = ({"id": OTRA_FILA, "tenant_id": OTRO_NEGOCIO},)
+
+
+def _filas(pool):
+    """(acción, entidad, metadata, negocio) de cada fila de auditoría escrita."""
+    return [(a[0], a[2], a[3], a[-1]) for c in pool.usadas for a in c.auditorias()]
+
+
+def _en_otro(pool):
+    return [f for f in _filas(pool) if f[0] == "account_totp_reset"]
+
+
+async def test_una_cuenta_compartida_deja_una_fila_en_el_otro_negocio_sin_nombrar_al_primero():
+    pool = _pool(_conn(otras=OTRAS), _conn(sesiones=1), _conn(), _conn())
+    res = await _reset(pool, AuthFalso([str(uuid.uuid4())]), motivo="llamada a Estética Sol")
+    assert res.otros_negocios == 1
+    ((_, entidad, meta, negocio),) = _en_otro(pool)
+    assert (entidad, negocio) == (OTRA_FILA, OTRO_NEGOCIO)
+    assert "Sol" not in meta and str(TENANT) not in meta and str(OWNER) not in meta
+    assert "sesiones" not in meta and '"factores_eliminados": 1' in meta
+
+
+async def test_sin_otros_negocios_la_cuenta_informa_cero():
+    res = await _reset(_pool(_conn(), _conn(sesiones=1), _conn(), _conn()), AuthFalso())
+    assert res.otros_negocios == 0
+
+
+async def test_solo_cuentan_las_pertenencias_aceptadas_de_negocios_no_purgados():
+    primera = _conn()
+    await _reset(_pool(primera, _conn(), _conn(), _conn()), AuthFalso())
+    ((sql, args),) = primera.con("tu.auth_user_id = $1")
+    assert "aceptada_at is not null" in sql and "'purged'" in sql and args == (CUENTA, TENANT)
+
+
+async def test_si_no_se_cerro_ni_se_borro_nada_el_otro_negocio_no_se_entera():
+    rota = ConexionFalsa(falla_en=("revoke_user_sessions", RuntimeError("x")))
+    pool = _pool(_conn(otras=OTRAS), rota, _conn())
+    with pytest.raises(SesionesNoCerradas):
+        await _reset(pool, AuthFalso([str(uuid.uuid4())]))
+    assert _en_otro(pool) == []
+
+
+@pytest.mark.parametrize("falla", ["factores", "sesiones_final"])
+async def test_un_reset_a_medias_tambien_queda_en_el_otro_negocio(falla):
+    f1, f2 = str(uuid.uuid4()), str(uuid.uuid4())
+    if falla == "factores":
+        pool = _pool(_conn(otras=OTRAS), _conn(sesiones=1), _conn(), _conn())
+        auth, error = AuthParcial([f1, f2]), FactoresNoDisponibles
+    else:
+        rota = ConexionFalsa(falla_en=("revoke_user_sessions", RuntimeError("x")))
+        pool = _pool(_conn(otras=OTRAS), _conn(sesiones=1), rota, _conn(), _conn())
+        auth, error = AuthFalso([f1]), SesionesNoCerradasTrasBorrar
+    with pytest.raises(error):
+        await _reset(pool, auth)
+    ((_, _, meta, negocio),) = _en_otro(pool)
+    assert negocio == OTRO_NEGOCIO and "motivo" not in meta

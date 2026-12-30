@@ -12,7 +12,8 @@ Las operaciones viven en `platform_admin` y corren con el rol Postgres
 (`errores.py`); una transición inválida es 409.
 
   GET  /tenants?status=                         lista
-  POST /tenants                                 alta (name, slug, settings?, owner_email, owner_nombre) + invitación
+  POST /tenants                                 alta (name, slug, settings?, owner_email, owner_nombre) + invitación,
+                                                o, si el email ya tiene cuenta, el aviso de que se le sumó un negocio
   GET  /tenants/{id}                            ficha (con owner_nombre y owner_email)
   GET  /tenants/{id}/owners                     los owners del negocio (usuario_id, nombre, email, tiene_cuenta)
   POST /tenants/{id}/suspender                  active -> suspended
@@ -135,7 +136,9 @@ async def listar(admin: Admin, obtener_pool: Pool, status: str | None = None) ->
 
 
 @router.post("/tenants", status_code=201, response_model=InvitacionOut)
-async def alta(datos: AltaTenantIn, admin: Admin, obtener_pool: Pool, cliente_auth_admin: ClienteAuth) -> InvitacionOut:
+async def alta(
+    request: Request, datos: AltaTenantIn, admin: Admin, obtener_pool: Pool, cliente_auth_admin: ClienteAuth
+) -> InvitacionOut:
     tenant_data: dict[str, Any] = {"name": datos.name, "slug": datos.slug}
     if datos.settings is not None:
         try:
@@ -152,7 +155,7 @@ async def alta(datos: AltaTenantIn, admin: Admin, obtener_pool: Pool, cliente_au
         owner_nombre=datos.owner_nombre,
         actor_id=admin.user_id,
     )
-    return InvitacionOut(tenant_id=str(res.tenant_id), estado_invitacion=res.estado)
+    return await _responder_invitacion(request, res)
 
 
 @router.get("/tenants/{tenant_id}")
@@ -197,6 +200,7 @@ async def reactivar(tenant_id: uuid.UUID, admin: Admin, obtener_pool: Pool) -> R
     "/tenants/{tenant_id}/reenviar-invitacion", response_model=InvitacionOut, dependencies=[Depends(totp_reciente)]
 )
 async def reenviar(
+    request: Request,
     tenant_id: uuid.UUID,
     admin: Admin,
     obtener_pool: Pool,
@@ -208,7 +212,20 @@ async def reenviar(
     res = await pa.reenviar_invitacion(
         obtener_pool(), cliente_auth_admin, tenant_id, email, owner_nombre=nombre, actor_id=admin.user_id
     )
-    return InvitacionOut(tenant_id=str(res.tenant_id), estado_invitacion=res.estado)
+    return await _responder_invitacion(request, res)
+
+
+async def _responder_invitacion(request: Request, res: pa.ResultadoAlta | pa.ResultadoInvitacion) -> InvitacionOut:
+    """Si la cuenta ya existía, le avisa que se le sumó un negocio (de mejor esfuerzo: el alta ya está hecha)."""
+    if res.avisar_a is not None:
+        correo = getattr(request.app.state, "cliente_email", None)
+        if correo is None:
+            _log.warning("aviso_sumado_a_negocio_omitido_sin_cliente_de_email")
+        else:
+            await avisos.enviar_aviso(correo, res.avisar_a, avisos.SUMADO_A_NEGOCIO)
+    return InvitacionOut(
+        tenant_id=str(res.tenant_id), estado_invitacion=res.estado, cuenta_existente=res.avisar_a is not None
+    )
 
 
 @router.post("/tenants/{tenant_id}/slug", response_model=CambioSlugOut, dependencies=[Depends(totp_reciente)])
@@ -251,6 +268,7 @@ async def reset_totp_owner(
         usuario_id=str(res.usuario_id),
         factores_eliminados=res.factores_eliminados,
         sesiones_cerradas=res.sesiones_cerradas,
+        otros_negocios=res.otros_negocios,
     )
 
 
