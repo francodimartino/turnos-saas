@@ -1,17 +1,79 @@
 /* Pasos para elegir el turno de un negocio: servicio, profesional, día y hora, y el resumen. */
 
-.pasos-de-reserva {
-  display: grid;
-  gap: 1.5rem;
+/* Con los pasos y el resumen lado a lado la página necesita más ancho que el resto del sitio. */
+main:has(.pasos-de-reserva) {
+  max-width: 66.25rem;
 }
 
-.paso,
-.resumen {
+.pasos-de-reserva {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e3);
+}
+
+.pagina-negocio .titulo-de-reserva {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.pasos-columna {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.paso {
   box-sizing: border-box;
-  padding: 1rem;
-  border: 1px solid var(--ui-linea);
+  min-width: 0;
+  padding: var(--ui-e2) var(--ui-e4);
+  border: 1.5px solid transparent;
   border-radius: var(--ui-radio-grande);
   background: var(--ui-superficie);
+  box-shadow: var(--ui-sombra);
+}
+
+/* La pantalla de datos y código es un paso suelto, sin cabecera de paso. */
+.paso.flujo-reserva {
+  padding: var(--ui-e4);
+}
+
+.paso-futuro {
+  border: 1.5px dashed var(--ui-linea-fuerte);
+  background: transparent;
+  box-shadow: none;
+}
+
+.paso-cabecera {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e3);
+  min-height: 3.5rem;
+}
+
+.paso-textos {
+  flex: 1;
+  min-width: 0;
+}
+
+.pagina-negocio .paso-textos h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.pagina-negocio .paso-hecho h2 {
+  color: var(--ui-tinta-2);
+  font-size: 0.8125rem;
+}
+
+.pagina-negocio .paso-futuro h2 {
+  color: var(--ui-tinta-2);
+  font-weight: 600;
+}
+
+.paso-valor {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .paso-numero {
@@ -19,14 +81,42 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
+  width: 1.75rem;
+  height: 1.75rem;
   border-radius: 50%;
-  box-sizing: border-box;
-  border: 2px solid var(--ui-tinta);
-  background: var(--secundario);
-  color: var(--texto-secundario);
-  font-size: 1rem;
+  background: var(--ui-relleno);
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.paso-abierto .paso-numero {
+  background: var(--ui-tinta);
+  color: var(--ui-superficie);
+}
+
+.paso-hecho .paso-numero {
+  background: var(--ui-boton);
+  color: var(--ui-sobre-boton);
+}
+
+.paso-cuerpo {
+  padding: var(--ui-e1) 0 var(--ui-e3);
+}
+
+/* "Cambiar": una acción secundaria escrita como enlace, con área táctil completa. */
+.ui-boton.boton-de-texto {
+  flex: none;
+  padding: var(--ui-e2);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-acento);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ui-boton.boton-listo {
+  margin-top: var(--ui-e3);
 }
 
 .paso-ayuda {
@@ -98,10 +188,9 @@
 }
 
 .opcion input:checked + .opcion-caja {
-  background: var(--principal);
-  border-color: var(--acento);
-  color: var(--texto-principal);
-  box-shadow: inset 0 0 0 1px var(--acento);
+  background: var(--ui-tinte-fuerte);
+  border-color: var(--ui-acento);
+  box-shadow: inset 0 0 0 1px var(--ui-acento);
 }
 
 .opcion input:checked + .opcion-caja .opcion-tilde {
@@ -109,7 +198,7 @@
 }
 
 .opcion input:focus-visible + .opcion-caja {
-  outline: 3px solid var(--acento);
+  outline: 3px solid var(--ui-acento);
   outline-offset: 3px;
 }
 
@@ -123,16 +212,42 @@
   color: var(--ui-tinta-2);
 }
 
-.resumen {
-  border-left: 0.5rem solid var(--secundario);
+.resumen-linea {
+  display: none;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
-.resumen h2 {
-  margin-bottom: 0.5rem;
+/* Dos clases: le gana a la tarjeta base, que se carga después de esta hoja. */
+.ui-tarjeta.resumen {
+  min-width: 0;
+}
+
+.no-cortar {
+  white-space: nowrap;
+}
+
+.pagina-negocio .resumen h2 {
+  margin-bottom: var(--ui-e3);
 }
 
 .resumen p {
   margin: 0;
+}
+
+/* En "Tu turno" los rótulos quedan en segundo plano; lo elegido es lo que se lee. */
+.resumen .resumen-datos dt {
+  color: var(--ui-tinta-2);
+  font-weight: 400;
+}
+
+.resumen .resumen-aviso {
+  margin-bottom: var(--ui-e2);
+}
+
+.ui-boton.resumen-reservar {
+  width: 100%;
+  min-height: 3.25rem;
 }
 
 .resumen-datos {
@@ -155,20 +270,13 @@
   color: var(--ui-tinta-2);
 }
 
-@media (min-width: 40rem) {
-  .paso,
-  .resumen {
-    padding: 1.25rem 1.5rem;
-  }
-}
-
 .resumen-aviso {
   margin: 0 0 0.5rem;
   padding: 0.5rem 0.75rem;
-  border: 2px solid #8a5a00;
+  border: 2px solid var(--ui-alerta);
   border-radius: var(--ui-radio);
-  background: #fff4d6;
-  color: #4a3000;
+  background: var(--ui-alerta-fondo);
+  color: var(--ui-alerta);
 }
 
 
@@ -180,4 +288,68 @@
 .enlace-mis-turnos a {
   display: inline-block;
   padding: 0.75rem 0.5rem;
+}
+
+/* Celular y tablet: con el turno completo, el resumen corto y el botón quedan a mano, fijos abajo. */
+@media (max-width: 59.99rem) {
+  .resumen.resumen-listo {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    display: grid;
+    gap: var(--ui-e2);
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: var(--ui-e3) var(--ui-e4) calc(var(--ui-e3) + env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 1.375rem 1.375rem 0 0;
+    box-shadow: var(--ui-sombra-menu);
+  }
+
+  .resumen-listo .resumen-linea {
+    display: block;
+  }
+
+  /* El detalle sigue disponible para lectores de pantalla. */
+  .pagina-negocio .resumen-listo h2,
+  .resumen-listo .resumen-datos {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Ni el foco ni el final de la página quedan tapados por la barra. */
+  html:has(.resumen-listo) {
+    scroll-padding-bottom: 11rem;
+  }
+
+  body:has(.resumen-listo) .pie {
+    padding-bottom: 10rem;
+  }
+}
+
+@media (min-width: 60rem) {
+  .pasos-de-reserva {
+    grid-template-columns: minmax(0, 1fr) 20.625rem;
+    column-gap: 1.75rem;
+    align-items: start;
+  }
+
+  .titulo-de-reserva,
+  .enlace-mis-turnos {
+    grid-column: 1 / -1;
+  }
+
+  .ui-tarjeta.resumen {
+    position: sticky;
+    top: var(--ui-e5);
+    border: 0;
+    border-top: 6px solid var(--ui-marca);
+  }
 }

@@ -17,9 +17,14 @@ Por tenant, en orden:
      una por cuenta de Auth vinculada al tenant, todas con la ruta del logo; si no hay cuentas pero sí logo, una
      única fila con la cuenta nula (que solo transporta la ruta). La base no quita la ruta de `settings`: cada
      corrida que retoma la purga la vuelve a recibir.
-  2. Eliminación de esas cuentas por la Auth Admin API (un 404 cuenta como éxito). Se omiten las de platform admins y
-     las que tienen otra pertenencia en un negocio no `purged`: `unlink_platform_admin_accounts` las desvincula del
-     tenant y las devuelve.
+  2. Eliminación de las cuentas exclusivas del negocio por la Auth Admin API (un 404 cuenta como éxito). Se omiten
+     las compartidas: las de platform admins y las que tienen otra pertenencia en un negocio no `purged`.
+     `unlink_platform_admin_accounts` (su nombre nombra solo a los admins, pero cubre ambos casos) las desvincula del
+     tenant y las devuelve. Se llama al empezar el paso y otra vez antes de cada borrado, porque una invitación puede
+     volver compartida una cuenta mientras se borran las anteriores; lo omitido en esas reconsultas se informa además
+     como `omitidos_al_borrar` y deja un aviso en el log. Si la reconsulta falla, esa cuenta no se borra.
+     Ventana residual: la reconsulta se confirma antes de llamar a Auth y su lock no cubre esa llamada. Una cuenta
+     que se vincule a otro negocio en ese intervalo se borra igual y esa pertenencia queda sin cuenta.
   3. Borrado del logo con el `borrar_logo` que se inyecta, fuera de toda transacción (si la ruta es nula no se
      llama). Este paquete no conoce Storage: `borrar_logo(tenant_id, ruta)` tiene que tratar un objeto que ya no
      existe como éxito y lanzar ante cualquier otra falla. Si lanza, el tenant no pasa a `purged`.
@@ -69,7 +74,7 @@ _SQL_LISTAR = "select tenant_id, days_overdue from public.list_tenants_due_for_p
 _SQL_BEGIN = "select public.begin_tenant_purge($1)"
 _SQL_TARGETS = "select integration_id, google_calendar_event_id from public.calendar_scrub_targets($1)"
 _SQL_PURGAR = "select auth_user_id, logo_ruta from public.purge_tenant_data($1)"
-_SQL_OMITIR_ADMINS = "select public.unlink_platform_admin_accounts($1) as auth_user_id"
+_SQL_DESVINCULAR_COMPARTIDAS = "select public.unlink_platform_admin_accounts($1) as auth_user_id"
 _SQL_MARCAR = "select public.mark_tenant_purged($1)"
 _SQL_PODAR = "select public.prune_inbound_messages()"
 
@@ -201,26 +206,50 @@ async def _purgar_datos(pool: Any, tenant_id: uuid.UUID) -> tuple[list[uuid.UUID
     return cuentas, ruta
 
 
+async def _desvincular_compartidas(pool: Any, tenant_id: uuid.UUID) -> set[uuid.UUID]:
+    # La base desvincula del tenant las cuentas compartidas (platform admin u otro negocio no purged) y las devuelve.
+    # Cada llamada devuelve solo las que todavía estaban vinculadas; su transacción se confirma antes de borrar.
+    async with admin_tx(pool) as conn:
+        filas = await conn.fetch(_SQL_DESVINCULAR_COMPARTIDAS, tenant_id)
+    return {f["auth_user_id"] for f in filas}
+
+
 async def _eliminar_cuentas(
     pool: Any, tenant_id: uuid.UUID, cuentas: list[uuid.UUID], cliente_auth: ClienteAuthEliminacion
 ) -> dict[str, int]:
-    # No se elimina la cuenta de un platform admin ni la que está también en otro negocio no purged: la base las
-    # desvincula del tenant y las devuelve para excluirlas.
-    async with admin_tx(pool) as conn:
-        filas = await conn.fetch(_SQL_OMITIR_ADMINS, tenant_id)
-    omitidas = {f["auth_user_id"] for f in filas}
-    a_eliminar = [c for c in cuentas if c not in omitidas]
+    # Solo se eliminan las cuentas exclusivas del negocio: las compartidas quedan fuera.
+    omitidas = await _desvincular_compartidas(pool, tenant_id)
+    eliminadas = 0
+    omitidas_al_borrar = 0
     # Se intentan todas aunque una falle: el progreso se conserva y la corrida siguiente termina el resto.
     primer_error: Exception | None = None
-    for cuenta in a_eliminar:
+    for cuenta in cuentas:
+        if cuenta in omitidas:
+            continue
         try:
+            # Reconsulta justo antes de borrar: una invitación pudo sumar la cuenta a otro negocio.
+            nuevas = await _desvincular_compartidas(pool, tenant_id)
+            omitidas |= nuevas
+            omitidas_al_borrar += len(nuevas)
+            if cuenta in omitidas:
+                continue
             await cliente_auth.eliminar_usuario(cuenta)  # False (404, ya no existía) también es éxito
+            eliminadas += 1
         except Exception as exc:
             if primer_error is None:
                 primer_error = exc
+    if omitidas_al_borrar:
+        _log.warning(
+            "Cuentas omitidas en la purga: pasaron a estar compartidas antes de borrarlas",
+            extra={"tenant_id": str(tenant_id), "paso": PASO_CUENTAS, "omitidos_al_borrar": omitidas_al_borrar},
+        )
     if primer_error is not None:
         raise primer_error
-    resumen = {"count": len(a_eliminar), "omitidos": len(cuentas) - len(a_eliminar)}
+    resumen = {
+        "count": eliminadas,
+        "omitidos": len(omitidas.intersection(cuentas)),
+        "omitidos_al_borrar": omitidas_al_borrar,
+    }
     async with admin_tx(pool) as conn:
         await registrar(
             conn, "tenant_purge_step", "tenants", tenant_id, {"step": PASO_CUENTAS, **resumen}, tenant_id=tenant_id
