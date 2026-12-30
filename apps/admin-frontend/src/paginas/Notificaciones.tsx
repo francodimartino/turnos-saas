@@ -75,7 +75,7 @@ export function Notificaciones() {
                     <tr key={n.id}>
                       <td>{fechaHora(n.created_at)}</td>
                       <td>
-                        <Link to={`/tenants/${n.tenant_id}`}>Ver negocio</Link>
+                        <Link to={`/tenants/${n.tenant_id}`} className="ui-enlace-suelto">Ver negocio</Link>
                       </td>
                       <td>{etiquetaCanal(n.channel)}</td>
                       <td>{n.status === "failed" ? "Fallida" : "Pendiente"}</td>
@@ -114,7 +114,7 @@ export function Notificaciones() {
                           ? ` (${l.metadata.intentos} intentos)`
                           : ""}
                       </td>
-                      <td>{l.tenant_id ? <Link to={`/tenants/${l.tenant_id}`}>Ver negocio</Link> : "—"}</td>
+                      <td>{l.tenant_id ? <Link to={`/tenants/${l.tenant_id}`} className="ui-enlace-suelto">Ver negocio</Link> : "—"}</td>
                       <td>
                         {l.metadata ? textoDetalle(l.metadata) : "—"}
                       </td>

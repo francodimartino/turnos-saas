@@ -19,13 +19,20 @@ beforeAll(() => document.head.append(hoja));
 afterAll(() => hoja.remove());
 
 const ALTO_TACTIL = "2.75rem"; // 44 px
+const ALTOS_DE_BOTON = {
+  primario: "var(--ui-alto-boton)", // 48 px
+  comando: "var(--ui-alto-boton)",
+  secundario: "var(--ui-alto-boton)",
+  peligro: "var(--ui-alto-boton)",
+  cliente: "var(--ui-alto-cliente)", // 64 px
+} as const;
 
 function alto(elemento: Element): string {
   return getComputedStyle(elemento).minHeight;
 }
 
 describe("Boton", () => {
-  it.each(["primario", "secundario", "peligro"] as const)("variante %s: nombre, foco y 44 px", async (variante) => {
+  it.each(["primario", "cliente", "comando", "secundario", "peligro"] as const)("variante %s: nombre, foco y alto táctil", async (variante) => {
     const alPulsar = vi.fn();
     render(
       <Boton variante={variante} onClick={alPulsar}>
@@ -35,7 +42,7 @@ describe("Boton", () => {
     const boton = screen.getByRole("button", { name: "Guardar cambios" });
     expect(boton).toHaveClass(`ui-boton-${variante}`);
     expect(boton).toHaveAttribute("type", "button");
-    expect(alto(boton)).toBe(ALTO_TACTIL);
+    expect(alto(boton)).toBe(ALTOS_DE_BOTON[variante]);
     await userEvent.tab();
     expect(boton).toHaveFocus();
     await userEvent.keyboard("{Enter}");
@@ -125,18 +132,30 @@ describe("Tarjeta, Pastilla y Chip", () => {
 // Se mide lo que cada componente pinta de verdad: los valores que le da la cascada de `componentes.css`, con las
 // variables resueltas como en la pantalla de un negocio (la marca pisa a `tokens.css`).
 const tokens = readFileSync(join(import.meta.dirname, "tokens.css"), "utf8");
-const NEUTROS = Object.fromEntries([...tokens.matchAll(/(--ui-[\w-]+):\s*(#[0-9a-fA-F]{6});/g)].map((m) => [m[1]!, m[2]!]));
+const NEUTROS = Object.fromEntries([...tokens.matchAll(/^\s*(--[\w-]+):\s*(#[0-9a-fA-F]{6}|var\(--[\w-]+\));/gm)].map((m) => [m[1]!, m[2]!]));
 
 function resolver(valor: string, variables: Record<string, string>): string {
   const nombre = /^var\((--[\w-]+)\)$/.exec(valor)?.[1];
-  const color = nombre ? variables[nombre] : valor;
-  if (!color || !/^#[0-9a-fA-F]{6}$/.test(color)) throw new Error(`No es un color que se pueda medir: "${valor}"`);
-  return color;
+  if (nombre) return resolver(variables[nombre] ?? "", variables);
+  if (!/^#[0-9a-fA-F]{6}$/.test(valor)) throw new Error(`No es un color que se pueda medir: "${valor}"`);
+  return valor;
 }
 
 describe("contraste AA con el color del negocio", () => {
   const componentes = [
     ["Botón primario", <Boton key="b">Texto</Boton>],
+    [
+      "Botón del cliente",
+      <Boton key="bc" variante="cliente">
+        Texto
+      </Boton>,
+    ],
+    [
+      "Botón de comando",
+      <Boton key="bm" variante="comando">
+        Texto
+      </Boton>,
+    ],
     [
       "Chip elegido",
       <Chip key="c" seleccionado>
@@ -239,7 +258,7 @@ describe("Estados", () => {
     render(<EstadoError mensaje="No pudimos cargar los turnos." alReintentar={reintentar} />);
     expect(screen.getByRole("alert")).toHaveTextContent("No pudimos cargar los turnos.");
     const boton = screen.getByRole("button", { name: "Reintentar" });
-    expect(alto(boton)).toBe(ALTO_TACTIL);
+    expect(alto(boton)).toBe(ALTOS_DE_BOTON.primario);
     await userEvent.tab();
     expect(boton).toHaveFocus();
     await userEvent.keyboard("{Enter}");

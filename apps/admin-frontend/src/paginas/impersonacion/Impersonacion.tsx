@@ -138,7 +138,7 @@ export function Impersonacion() {
         registrada en la auditoría.
       </div>
       <p>
-        <Link to={`/tenants/${id}`}>← Salir de la vista (ficha del negocio)</Link>
+        <Link to={`/tenants/${id}`} className="ui-enlace-suelto">← Salir de la vista (ficha del negocio)</Link>
       </p>
       <h1>Vista del negocio</h1>
       {motivo === null || cambiando ? (

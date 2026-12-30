@@ -1,5 +1,5 @@
 /*
- * Base de todo el sitio: papel, tipografía, foco y movimiento reducido. Los controles sin clase toman la forma del
+ * Base de todo el sitio: papel, tipografía, foco (3 px; tinta sobre claro, amarillo sobre violeta) y movimiento reducido. Los controles sin clase toman la forma del
  * sistema con `:where()` (especificidad cero): cualquier regla de una pantalla los pisa.
  */
 
@@ -17,8 +17,28 @@ body {
 h1,
 h2,
 h3 {
+  font-family: var(--f-titulo);
+  font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.01em;
+}
+
+h1 {
+  font-weight: 800;
+}
+
+/* La voz de la marca: la itálica, solo para frases cortas. */
+.voz {
+  font-family: var(--f-voz);
+  font-style: italic;
+  font-weight: 400;
+}
+
+/* Superficie violeta (o del color del negocio): cambia el texto y el color del foco de todo lo que contiene. */
+.sobre-violeta {
+  --ui-foco: var(--foco-sobre-violeta);
+  background: var(--violeta);
+  color: var(--sobre-violeta);
 }
 
 :where(a) {
@@ -67,12 +87,20 @@ h3 {
 :where(button:disabled) {
   border-color: var(--ui-relleno);
   background: var(--ui-relleno);
-  color: #6b6157;
+  color: var(--ui-tinta-2);
   cursor: not-allowed;
 }
 
+:where(input[type="color"], input[type="file"]) {
+  min-height: var(--ui-alto);
+}
+
+:where(input[type="color"]) {
+  min-width: var(--ui-alto);
+}
+
 :focus-visible {
-  outline: 3px solid var(--ui-acento);
+  outline: 3px solid var(--ui-foco);
   outline-offset: 2px;
 }
 

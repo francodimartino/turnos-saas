@@ -37,7 +37,7 @@ describe("cerrar sesión desde el diálogo de reautenticación", () => {
   it("factor null: Cerrar sesión cierra el diálogo y deja usar el formulario de ingreso", async () => {
     const usuario = await abrirDialogo(null);
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cerrar sesión" }));
-    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await usuario.type(screen.getByLabelText("Email"), "a@b.com");
     expect(screen.getByLabelText("Email")).toHaveValue("a@b.com");
@@ -52,7 +52,7 @@ describe("cerrar sesión desde el diálogo de reautenticación", () => {
     await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
     await usuario.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Cerrar sesión" }));
-    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await usuario.type(screen.getByLabelText("Email"), "a@b.com");
     expect(screen.getByLabelText("Email")).toHaveValue("a@b.com");
@@ -64,7 +64,7 @@ describe("cerrar sesión desde el diálogo de reautenticación", () => {
       "POST /auth/refrescar": [{ status: 401 }],
     });
     await solicitar("/settings").catch(() => undefined);
-    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(document.querySelector(".dialogo-fondo")).toBeNull();
     await usuario.type(screen.getByLabelText("Email"), "a@b.com");
@@ -97,7 +97,7 @@ describe("cerrar sesión desde el diálogo de reautenticación", () => {
     await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
     await solicitar("/settings").catch(() => undefined);
-    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hola de nuevo." })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(guardados).toBe(0);
   });
