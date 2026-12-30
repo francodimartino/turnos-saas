@@ -26,6 +26,7 @@ CAMPOS_EXTRA_PERMITIDOS = frozenset(
         "metodo", "ruta", "estado", "duracion_ms", "codigo_error", "error", "error_tipo", "motivo", "evento",
         "update_id", "respuestas", "sqlstate", "intento", "resultado", "profesional_id", "accion",
         "reintentable", "descripcion", "tenant_id", "actor_type", "variable", "purgados", "fallidos",
+        "mensajes_podados",
         "vencidos", "avisos_encolados", "sin_aviso", "cambios_vencidos", "cambios_avisos_encolados",
         "cambios_sin_aviso", "omitidos", "omitidos_al_borrar", "fallos", "sesiones_borradas",
         "outbox_podadas", "web_codigos_borrados", "web_reservas_ip_borradas", "web_fallos_borrados",
