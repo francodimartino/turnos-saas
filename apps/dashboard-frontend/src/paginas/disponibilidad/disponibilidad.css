@@ -1,0 +1,218 @@
+/*
+ * Disponibilidad: chips de profesional, la semana (una fila por día) y la lista de bloqueos. El título, las tarjetas,
+ * los campos y los botones a lo ancho son los del modelo formulario (`compartido/ajustes.css`).
+ */
+
+.disp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+  margin: 0 0 var(--ui-e4);
+}
+
+.disp-chips .ui-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.disp-chips .ui-chip[aria-pressed="true"] {
+  border-color: var(--tinta);
+  background: var(--tinta);
+  box-shadow: none;
+  color: var(--blanco);
+}
+
+.disp-semana,
+.disp-bloqueos {
+  margin: 0 0 var(--ui-e3);
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r-talon);
+  background: var(--ui-superficie);
+  list-style: none;
+}
+
+.disp-semana li,
+.disp-bloqueos li {
+  border-bottom: 1px solid var(--ui-linea);
+}
+
+.disp-semana li:last-child,
+.disp-bloqueos li:last-child {
+  border-bottom: 0;
+}
+
+.disp-semana li {
+  display: grid;
+  grid-template-columns: 4.25rem minmax(0, 1fr);
+  align-items: start;
+  padding: var(--ui-e2) 1.125rem;
+}
+
+.disponibilidad .disp-dia {
+  display: inline-grid;
+  justify-items: start;
+  align-content: start;
+  box-sizing: border-box;
+  min-width: var(--ui-alto);
+  min-height: var(--ui-alto);
+  padding: var(--ui-e1) 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  text-align: left;
+}
+
+.disponibilidad button.disp-dia {
+  cursor: pointer;
+}
+
+.disp-dia small {
+  color: var(--ui-tinta-2);
+}
+
+.disp-franjas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-e2);
+  min-width: 0;
+}
+
+.disponibilidad .disp-franja {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: var(--ui-alto);
+  min-width: var(--ui-alto);
+  padding: 0 0.875rem;
+  border: 1px solid var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.disponibilidad button.disp-franja {
+  cursor: pointer;
+}
+
+.disp-sin-atencion {
+  padding-top: var(--ui-e1);
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.disponibilidad .disp-otro {
+  box-sizing: border-box;
+  min-height: var(--ui-alto);
+  min-width: var(--ui-alto);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--violeta);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.disponibilidad .disp-error,
+.disp-hoja [role="alert"] {
+  padding: var(--ui-e2) var(--ui-e3);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--tinta);
+  font-weight: 700;
+}
+
+.ajustes.disp-hoja {
+  margin: 0;
+}
+
+.disp-hoja .ui-control[aria-invalid="true"] {
+  border: 3px solid var(--tinta);
+}
+
+.disp-hoja .ajustes-enlace {
+  min-height: var(--ui-alto);
+}
+
+.disp-titulo-lista {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e2);
+  margin: 0 0 var(--ui-e3);
+}
+
+.disponibilidad .disp-nuevo {
+  box-sizing: border-box;
+  min-height: var(--ui-alto-boton);
+  min-width: var(--ui-alto);
+  padding: 0 var(--ui-e5);
+  border: 2px solid var(--tinta);
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--tinta);
+  color: var(--blanco);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.disponibilidad .disp-bloqueo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.625rem 1.125rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  text-align: left;
+}
+
+.disponibilidad button.disp-bloqueo {
+  cursor: pointer;
+}
+
+/* El foco queda adentro de la tarjeta, que recorta lo que sobresale. */
+.disponibilidad .disp-bloqueo:focus-visible {
+  outline-offset: -3px;
+}
+
+.disp-bloqueo-texto {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.disp-bloqueo-texto small {
+  color: var(--ui-tinta-2);
+}
+
+.disponibilidad .disp-volver {
+  min-height: var(--ui-alto);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.disp-esqueleto {
+  display: grid;
+  gap: var(--ui-e2);
+  min-height: var(--ui-alto);
+}
+
+.disp-esqueleto-fila {
+  height: 4rem;
+  border-radius: var(--ui-radio);
+  background: var(--ui-linea);
+}
