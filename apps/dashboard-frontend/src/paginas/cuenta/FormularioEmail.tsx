@@ -1,8 +1,10 @@
 import { useRef, useState, type FormEvent } from "react";
 import { solicitarCambioEmail } from "../../api/cuenta";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
+import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import { mensajeDeCuenta } from "../../compartido/mensajesCuenta";
+import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { incumplimientoDeEmail, LARGO_MAXIMO_EMAIL } from "./validacionEmail";
 
 type Resultado =
@@ -23,6 +25,7 @@ export function FormularioEmail() {
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [enviando, setEnviando] = useState(false);
   const enCurso = useRef(false);
+  const [formulario, enfocarError] = useFocoEnError<HTMLFormElement>();
 
   function validar(): Record<string, string> {
     const errores: Record<string, string> = {};
@@ -39,7 +42,10 @@ export function FormularioEmail() {
     const errores = validar();
     setCampos(errores);
     setResultado(null);
-    if (Object.keys(errores).length > 0) return;
+    if (Object.keys(errores).length > 0) {
+      enfocarError();
+      return;
+    }
     const destino = email.trim();
     enCurso.current = true;
     setEnviando(true);
@@ -59,11 +65,13 @@ export function FormularioEmail() {
     } finally {
       enCurso.current = false;
       setEnviando(false);
+      enfocarError();
     }
   }
 
   return (
-    <form className="formulario" aria-label="Cambiar email" onSubmit={(e) => void enviar(e)} noValidate>
+    <form ref={formulario} className="ajustes-tarjeta" aria-label="Cambiar email" onSubmit={(e) => void enviar(e)} noValidate>
+      <AvisoDeCambios hayCambios={email !== "" || contrasena !== ""} />
       <Campo etiqueta="Email nuevo" error={campos["email"]}>
         {(a) => (
           <input
@@ -90,18 +98,18 @@ export function FormularioEmail() {
           />
         )}
       </Campo>
-      {resultado?.tipo === "error" && <p role="alert">{resultado.mensaje}</p>}
+      {resultado?.tipo === "error" && <p data-resultado tabIndex={-1} role="alert">{resultado.mensaje}</p>}
       {resultado?.tipo === "cancelado" && (
-        <p role="status">No se pidió el cambio de email: cancelaste la confirmación de identidad.</p>
+        <p data-resultado tabIndex={-1} role="status">No se pidió el cambio de email: cancelaste la confirmación de identidad.</p>
       )}
       {resultado?.tipo === "exito" && (
-        <p role="status">
+        <p data-resultado tabIndex={-1} role="status">
           Te enviamos un enlace de confirmación a {resultado.email}. Tu email no cambia hasta que abras ese enlace y
           confirmes (vale {textoVigencia(resultado.vigenciaHoras)}).
         </p>
       )}
-      <div className="acciones">
-        <button type="submit" disabled={enviando}>
+      <div>
+        <button type="submit" className="ajustes-guardar" disabled={enviando}>
           {enviando ? "Enviando…" : "Cambiar email"}
         </button>
       </div>
