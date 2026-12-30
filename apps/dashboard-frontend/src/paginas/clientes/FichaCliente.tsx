@@ -59,12 +59,12 @@ function Cifras({ cliente }: { cliente: ClienteFicha }) {
         <span>{visitas === 1 ? "visita" : "visitas"}</span>
       </li>
       <li>
-        <span className="clientes-cifra">{intervalo === null ? "—" : cadaCuanto(intervalo)}</span>
+        <span className="clientes-cifra">{intervalo ? cadaCuanto(intervalo) : "—"}</span>
         <span>viene cada</span>
-        {intervalo === null && <span>Todavía no hay un ritmo</span>}
+        {!intervalo && <span>Todavía no hay un ritmo</span>}
       </li>
       <li>
-        <span className="clientes-cifra">{ultima === null ? "—" : fechaCorta(ultima)}</span>
+        <span className="clientes-cifra">{ultima ? fechaCorta(ultima) : "—"}</span>
         <span>última vez</span>
       </li>
     </ul>
