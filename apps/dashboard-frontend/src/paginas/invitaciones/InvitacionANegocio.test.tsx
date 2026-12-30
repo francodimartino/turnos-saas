@@ -129,7 +129,7 @@ describe("aceptar la invitación a un negocio", () => {
     vi.stubGlobal("fetch", async (entrada: RequestInfo | URL, init?: RequestInit) => {
       const respuesta = await original(entrada, init);
       if (!String(entrada).endsWith("/auth/login")) return respuesta;
-      return new Response(JSON.stringify({ siguiente_paso: "verificar_mfa", factor_id: "f-1", expira_en: 3600 }));
+      return new Response(JSON.stringify({ siguiente_paso: "verificar_mfa", factor_id: "factor-uno", expira_en: 3600 }));
     });
     montar("/login");
     await ingresar(usuario);

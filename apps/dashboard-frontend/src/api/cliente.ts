@@ -103,10 +103,6 @@ function avisarSiSeRechazoElNegocio(ruta: string, negocio: string | null, error:
     alPerderNegocio?.({ codigo: error.codigo, negocio });
 }
 
-function conNegocio(cabeceras: Readonly<Record<string, string>>, negocio: string | null): Record<string, string> {
-  return negocio === null ? { ...cabeceras } : { ...cabeceras, "X-Negocio-Id": negocio };
-}
-
 let refreshEnCurso: Promise<boolean> | null = null;
 /** Tras un refresh fallido no se vuelve a intentar hasta que alguna petición salga bien (evita ráfagas contra el rate limit). */
 let sesionPerdida = false;
@@ -133,11 +129,12 @@ export function registrarAlPerderSesion(callback: () => void): () => void {
 function renovarSesion(): Promise<boolean> {
   if (refreshEnCurso) return refreshEnCurso;
   refreshEnCurso = (async () => {
+    const negocio = negocioActivo();
     try {
       const r = await fetch(`${URL_API}/auth/refrescar`, {
         method: "POST",
         credentials: "include",
-        headers: conNegocio({}, negocioActivo()),
+        headers: negocio === null ? {} : { "X-Negocio-Id": negocio },
       });
       if (r.ok) return true;
     } catch {
@@ -157,6 +154,7 @@ async function enviar(
   ruta: string,
   metodo: string,
   cuerpo: unknown,
+  negocio: string | null,
   binario?: Blob,
   cabeceras: Readonly<Record<string, string>> = {},
 ): Promise<Response> {
@@ -165,14 +163,22 @@ async function enviar(
       return await fetch(`${URL_API}${ruta}`, {
         method: metodo,
         credentials: "include",
-        headers: { ...cabeceras, "Content-Type": binario.type },
+        headers: {
+          ...cabeceras,
+          ...(negocio === null ? {} : { "X-Negocio-Id": negocio }),
+          "Content-Type": binario.type,
+        },
         body: binario,
       });
     }
     return await fetch(`${URL_API}${ruta}`, {
       method: metodo,
       credentials: "include",
-      headers: cuerpo === undefined ? cabeceras : { ...cabeceras, "Content-Type": "application/json" },
+      headers: {
+        ...cabeceras,
+        ...(negocio === null ? {} : { "X-Negocio-Id": negocio }),
+        ...(cuerpo === undefined ? {} : { "Content-Type": "application/json" }),
+      },
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
     });
   } catch {
@@ -190,11 +196,10 @@ async function ejecutar(
 ): Promise<Response> {
   // El negocio se toma una sola vez: el reintento no puede caer en otro si la pestaña cambió mientras tanto.
   const negocio = negocioActivo();
-  const propias = conNegocio(cabeceras ?? {}, negocio);
-  let respuesta = await enviar(ruta, metodo, cuerpo, binario, propias);
+  let respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
   if (respuesta.status === 401 && dispararRefresh(ruta) && !sesionPerdida) {
-    if (await renovarSesion()) respuesta = await enviar(ruta, metodo, cuerpo, binario, propias);
+    if (await renovarSesion()) respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   }
   if (respuesta.ok) sesionPerdida = false;
   else {

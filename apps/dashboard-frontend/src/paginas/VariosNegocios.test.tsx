@@ -213,7 +213,7 @@ describe("cambiar de negocio desde el encabezado", () => {
           verificado
             ? undefined
             : { status: 403, cuerpo: { detail: { codigo: "mfa_requerida", mensaje: "Falta el segundo factor" } } },
-        "POST /auth/mfa/enrolar": () => ({ cuerpo: { factor_id: "f-1", qr_code: "data:,", secret: "ABC", uri: "x" } }),
+        "POST /auth/mfa/enrolar": () => ({ cuerpo: { factor_id: "factor-uno", qr_code: "data:,", secret: "ABC", uri: "x" } }),
         "POST /auth/mfa/verificar": () => {
           verificado = true;
           return LOGIN_OK;
