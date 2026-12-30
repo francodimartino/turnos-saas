@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Route, Routes } from "react-router-dom";
 import { ProveedorReautenticacion } from "./auth/Reautenticacion";
 import { RutaProtegida } from "./auth/RutaProtegida";
 import { Layout } from "./layout/Layout";
@@ -8,6 +8,7 @@ import { Inicio } from "./paginas/Inicio";
 import { Login } from "./paginas/Login";
 import { MfaEnrolar } from "./paginas/MfaEnrolar";
 import { MfaVerificar } from "./paginas/MfaVerificar";
+import { NoEncontrada } from "./paginas/NoEncontrada";
 import { Notificaciones } from "./paginas/Notificaciones";
 import { Settings } from "./paginas/Settings";
 import { FichaTenant } from "./paginas/tenants/FichaTenant";
@@ -31,9 +32,9 @@ export function App() {
             <Route path="/tenants/:id/impersonar" element={<Impersonacion />} />
             <Route path="/notificaciones" element={<Notificaciones />} />
             <Route path="/configuracion" element={<Settings />} />
+            <Route path="*" element={<NoEncontrada />} />
           </Route>
         </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </ProveedorReautenticacion>
   );

@@ -17,6 +17,8 @@ _log = logging.getLogger("dashboard_backend.auth")
 AUDIT_CONTRASENA_CAMBIADA = "auth_password_changed"
 AUDIT_CONTRASENA_RECUPERADA = "auth_password_recovered"
 AUDIT_EMAIL_CAMBIADO = "auth_email_changed"
+# El pedido no cambia la cuenta: su fila queda solo en el negocio que guarda la solicitud (`cambio_email`).
+AUDIT_EMAIL_CAMBIO_PEDIDO = "auth_email_change_requested"
 ACCIONES_DE_CUENTA = frozenset({AUDIT_CONTRASENA_CAMBIADA, AUDIT_CONTRASENA_RECUPERADA, AUDIT_EMAIL_CAMBIADO})
 
 

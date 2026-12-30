@@ -19,20 +19,22 @@ insert into public.end_customers (id, tenant_id) values
   ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1');
 
 -- ---------------------------------------------------------------------------
--- Devolución de la sesión del pack: UN solo trigger AFTER UPDATE en bookings, fila por fila
+-- Devolución de la sesión del pack: UN solo trigger AFTER UPDATE en bookings toca los packs, fila por fila
 -- ---------------------------------------------------------------------------
 select is(
-  (select count(*) from pg_trigger
-    where tgrelid = 'public.bookings'::regclass and not tgisinternal
-      and (tgtype & 2) = 0      -- AFTER (no BEFORE)
-      and (tgtype & 64) = 0     -- no INSTEAD OF
-      and (tgtype & 16) <> 0),  -- UPDATE
-  1::bigint, 'bookings tiene exactamente UN trigger AFTER UPDATE');
+  (select count(*) from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+    where t.tgrelid = 'public.bookings'::regclass and not t.tgisinternal
+      and (t.tgtype & 2) = 0      -- AFTER (no BEFORE)
+      and (t.tgtype & 64) = 0     -- no INSTEAD OF
+      and (t.tgtype & 16) <> 0    -- UPDATE
+      and p.prosrc ~* 'booking_packs'),
+  1::bigint, 'bookings tiene exactamente UN trigger AFTER UPDATE que escribe los packs');
 select is(
-  (select count(*) from pg_trigger
-    where tgrelid = 'public.bookings'::regclass and not tgisinternal
-      and (tgtype & 2) = 0 and (tgtype & 64) = 0 and (tgtype & 16) <> 0
-      and (tgtype & 1) = 1),    -- FOR EACH ROW
+  (select count(*) from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+    where t.tgrelid = 'public.bookings'::regclass and not t.tgisinternal
+      and (t.tgtype & 2) = 0 and (t.tgtype & 64) = 0 and (t.tgtype & 16) <> 0
+      and p.prosrc ~* 'booking_packs'
+      and (t.tgtype & 1) = 1),    -- FOR EACH ROW
   1::bigint, 'ese trigger corre fila por fila');
 
 insert into public.booking_packs (id, tenant_id, end_customer_id, service_id, total_sessions, used_sessions, origin) values

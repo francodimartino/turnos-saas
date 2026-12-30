@@ -55,6 +55,7 @@ from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_
 from web_backend.rutas_acceso import router as router_acceso
 from web_backend.rutas_cambios import router as router_cambios
 from web_backend.rutas_datos import router as router_datos
+from web_backend.rutas_espera import router as router_espera
 from web_backend.rutas_negocio import router as router_negocio
 from web_backend.rutas_reportes import router as router_reportes
 from web_backend.rutas_reservas import router as router_reservas
@@ -71,6 +72,8 @@ RUTAS_PUBLICAS = frozenset(
         ("POST", "/negocios/{slug}/codigos"),
         ("POST", "/negocios/{slug}/sesion"),
         ("POST", "/negocios/{slug}/reportes"),
+        # Con el enlace de un aviso de hueco solo se lee: tomarlo exige sesión.
+        ("POST", "/negocios/{slug}/aviso-hueco"),
     }
 )
 # Las rutas de la persona con sesión comprueban la cookie ellas mismas, contra la base y el negocio de la ruta, y
@@ -87,6 +90,10 @@ RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
         ("GET", "/negocios/{slug}/reservas/{reserva_id}/huecos"),
         ("GET", "/negocios/{slug}/mis-datos"),
         ("DELETE", "/negocios/{slug}/mis-datos"),
+        ("POST", "/negocios/{slug}/lista-espera"),
+        ("GET", "/negocios/{slug}/lista-espera"),
+        ("DELETE", "/negocios/{slug}/lista-espera/{pedido_id}"),
+        ("POST", "/negocios/{slug}/aviso-hueco/confirmar"),
         ("PATCH", "/negocios/{slug}/mis-datos"),
         ("POST", "/negocios/{slug}/mis-datos/email/codigos"),
         ("POST", "/negocios/{slug}/mis-datos/email"),
@@ -342,6 +349,7 @@ def crear_app(
     app.include_router(router_reservas)
     app.include_router(router_cambios)
     app.include_router(router_datos)
+    app.include_router(router_espera)
     app.include_router(router_reportes)
 
     # El último en agregarse es el más externo:

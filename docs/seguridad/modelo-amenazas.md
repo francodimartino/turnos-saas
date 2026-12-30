@@ -1,0 +1,152 @@
+# Modelo de amenazas (STRIDE)
+
+Por cada flujo crítico: qué se protege, qué puede salir mal (STRIDE: suplantación, manipulación, repudio, divulgación,
+denegación de servicio y elevación de privilegios) y qué control lo frena hoy. Los controles se describen en
+[`ARCHITECTURE.md`](../../ARCHITECTURE.md) y están probados por la suite; acá figura dónde mirar. Los riesgos que se
+aceptan a conciencia están al final.
+
+Actores hostiles considerados: visitante anónimo, cliente final malicioso, staff de un negocio que quiere ver otro
+negocio, atacante con una sesión robada, atacante con una clave filtrada, proveedor comprometido.
+
+## 1. Login del panel del negocio y del panel de administración
+
+Se protege: acceso a los datos de los negocios y a la plataforma.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Adivinar o reutilizar contraseñas; robar una sesión | Login por proxy de Supabase Auth; topes de intentos por IP y por email; Turnstile; cookie `HttpOnly`, `Secure`, `SameSite=Strict`; MFA TOTP obligatorio para el owner y el administrador de plataforma; sesión `aal1` solo llega al enrolamiento |
+| S | Enrolar un segundo factor propio con una sesión robada | El enrolamiento se rechaza si la cuenta ya tiene un factor y la sesión no es `aal2`; falla cerrado |
+| T | Alterar el token o los permisos | JWT verificado con la clave pública (JWKS) de Supabase; permisos leídos de la base en cada pedido, no de un dato que controle el cliente |
+| R | Negar una acción administrativa | `audit_log` con cadena de hashes y eventos de seguridad con seudónimo del actor |
+| I | Enumerar cuentas por la respuesta del login o de la recuperación de contraseña | Respuestas uniformes; el tope por email cuenta aunque el email no exista |
+| D | Bloquear a un usuario real con intentos fallidos | Los topes son por ventana de 15 minutos y no bloquean la cuenta de forma permanente. **Riesgo residual aceptado:** durante un ataque sostenido contra un email que mantiene llena la fila, el dueño que entra desde un navegador y una IP que nunca usó puede recibir un 429 `demasiados_intentos` (desde un navegador conocido entra normal) |
+| S | Llamar directo a `/auth/v1` de Supabase con la clave anónima (pública), esquivando los topes por IP y por email y Turnstile, que son del proxy | **Riesgo parcial, abierto en lo que no está versionado.** Controles reales: signup desactivado, sin providers sociales ni login anónimo, contraseñas de 12 o más caracteres y HaveIBeenPwned (según el plan; la lista de contraseñas comunes la aplican los backends y una llamada directa la esquiva), y el MFA TOTP obligatorio para el owner y el administrador: la contraseña sola no da acceso a esas cuentas. Los límites propios de Supabase Auth por IP aplican, pero su configuración no está versionada: **a completar** (valores en el panel) y, si no alcanzan, activar CAPTCHA de Supabase Auth o limitar el acceso |
+| S | Fuerza bruta del segundo factor (códigos TOTP) | Tope de intentos de código por usuario (`por_cuenta_mfa`, 5 en 15 minutos, vengan de la IP que vengan): al agotarlo se cierra la sesión y hay que volver a iniciar sesión; además el tope por IP del endpoint |
+| S | Fuerza bruta repartida en muchas IPs contra un email | Tope distribuido por email (`por_email_distribuido`, 20 fallos en 15 minutos desde cualquier IP) y, pasado el umbral, fila de espera (`ritmo_email`) que rechaza con 429 si pide más de unos 15 s; las IPv6 se cuentan por su /64 |
+| S | Que esa fila la llene un atacante y deje afuera al dueño | El dueño que ya entró tiene un carril que no hace fila: por (email, IP) conocida o por la cookie de dispositivo (huella de la contraseña, 90 días), con su propio tope de fallos (`por_carril`) |
+| S | Tomar una cuenta por la recuperación de contraseña: controlar el email de la cuenta o interceptar el enlace | `POST /auth/recuperar` responde igual exista o no la cuenta, con Turnstile y tope por IP y por email (3 por hora). El enlace de Supabase es de un solo uso y vence; si la cuenta tiene un segundo factor hay que dar un código TOTP, con el tope por cuenta (`por_cuenta_mfa`) y 429 `demasiados_codigos` que gasta el enlace; la contraseña nueva pasa la política. Al fijarla se cierran todas las sesiones, se deja `auth_password_recovered` en el `audit_log` de cada negocio activo de la cuenta (sin nombrar a los otros), el evento de seguridad y un aviso por email al dueño de la cuenta (`avisos.CONTRASENA_CAMBIADA`). La recuperación no abre sesión. **Riesgo residual:** una cuenta sin segundo factor (staff) cae con solo controlar el email; el aviso llega a ese mismo email |
+| I | Robar los tokens de una recuperación a medias | La cookie `__Host-dash_recuperacion` (`HttpOnly`, `Secure`, firmada, atada al enlace, 15 minutos) guarda los tokens sin cifrar; se borra al terminar o al agotar los códigos. Quien lea la cookie los lee: el control es el vencimiento corto y que la sesión solo sirve para fijar la contraseña. Falsificarla exige `SESION_ACTIVIDAD_CLAVE` |
+| E | Una cuenta que está en varios negocios actúa o ve en uno que no eligió | El negocio activo se declara por pedido (`X-Negocio-Id` o `POST /auth/negocios/{id}/entrar`) y se valida en vivo contra las pertenencias aceptadas de la cuenta; la regla de MFA es de la cuenta; la auditoría va al negocio elegido y las filas de un negocio no nombran a los otros. Un nombre cargado en un negocio no lo ve otro (`display_name` por negocio) |
+| E | Un staff se da permisos de owner; un owner afecta a otro negocio | Solo un owner cambia `is_owner` o permisos de otro; RLS por negocio; matriz de autorización verificada por tests contra dos negocios |
+| E | Acción crítica del administrador desde una sesión vieja | Reautenticación TOTP reciente (`REAUTENTICACION_TOTP_SEG`) en bajas, resets de TOTP, cambio de slug y de credenciales |
+
+## 2. Reserva por la web (cliente final sin cuenta)
+
+Se protege: la agenda del negocio y los datos de las personas.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Reservar a nombre de otro email | El turno exige un código de 6 dígitos enviado a ese email; solo se guarda su hash; 10 minutos y 5 intentos |
+| S | Cambiar el email de una ficha para quedarse con ella o con el email de otra persona | `POST /negocios/{slug}/mis-datos/email/codigos` exige sesión con verificación reciente (menos de 10 minutos), Turnstile y los topes de siempre, y responde igual sea de quien sea el email; el código va al email nuevo y está atado al negocio, a la ficha y a ese email. Al confirmar se avisa al email anterior y se cierran las otras sesiones; si el email ya es de otra ficha, 409 `email_no_disponible` |
+| S | Unir fichas por teléfono para ver turnos ajenos | La ficha se une solo por email verificado; el teléfono no sirve para buscar ni unir |
+| T | Mover o cancelar el turno de otro | La sesión opera siempre sobre la ficha vinculada; el token se busca dentro del negocio de la ruta; cookie por negocio |
+| T | Inyectar HTML o un destino malicioso | Pydantic con tipos y largos acotados; los frontends no insertan HTML crudo ni arman destinos con datos; CSP estricta |
+| R | Negar haber reservado | Turno con fecha de creación y evento de auditoría |
+| I | Averiguar si un email tiene turnos | Respuestas uniformes al pedir el código; "reservás como" muestra el email enmascarado |
+| D | Inundar de pedidos de código para gastar el cupo de email o llenar la agenda | Turnstile obligatorio al pedir el código, topes por IP, por email y globales, tamaño máximo del cuerpo, límite de turnos activos por persona y por hora, vencimiento de pendientes |
+| D | Esquivar los topes con IP falsa | La IP real solo se toma de `CF-Connecting-IP` si el pedido pasó por Cloudflare (cabecera secreta de origen) |
+| E | Escalar de cliente final a staff | `web_reservas` es un rol de login propio, sin `BYPASSRLS`, con privilegios directos acotados por tabla y por columna (por ejemplo, `INSERT`, `SELECT` y `UPDATE` en `bookings`; `INSERT` y `UPDATE` solo de ciertas columnas en `end_customers`, `codigos_web` y `sesiones_web`; solo `SELECT` en el catálogo y la disponibilidad) más funciones puntuales, todo bajo RLS y FORCE RLS por negocio. No tiene privilegios sobre `tenant_users`, `audit_log` (solo escribe con `write_audit_log`) ni las tablas de staff, y de `tenants` solo lee `id`, `name` y `settings`. El inventario de privilegios versionado lo comprueba |
+
+## 3. Bot de Telegram
+
+Se protege: los turnos y los datos de quien conversa con el bot.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Enviar un update falso al webhook | Cada update exige `X-Telegram-Bot-Api-Secret-Token`, un secreto por negocio; sin él no se procesa nada. **Previsto para el deploy, todavía no existe:** una regla de WAF en Cloudflare que bloquea en `bot.` todo lo que no sea `POST` a `/api/bot/telegram/*` desde las redes de Telegram (`149.154.160.0/20` y `91.108.4.0/22`), con `GET` y `HEAD` de `/health` exceptuados (`docs/deploy.md`); hoy quedan la cabecera de origen y el filtro del bot |
+| S | Que una persona se haga pasar por otra | El negocio y el cliente se resuelven por el bot y el identificador de Telegram, no por texto que escribe la persona |
+| T | Repetir un update (reentrega) | Deduplicación en `inbound_messages` por negocio, canal e id del mensaje |
+| T | Update con campos o tamaños inesperados | Validación contra un esquema; tipos incorrectos se rechazan |
+| R | Negar un pedido | Se registra el id del mensaje (no su texto) en `inbound_messages`, y el turno queda con su fecha de creación y su evento en `audit_log` |
+| I | Fuga del token del bot por logs o Sentry | Filtro de secretos antes de serializar; los clientes `httpx` se fijan en `WARNING`; el token vive en el Vault |
+| D | Inundar el webhook | **La regla de rate limiting combinada de Cloudflare cubre el webhook: prevista en el deploy, todavía no creada** (`docs/deploy.md`: una regla en el plan Free, por IP, 100 pedidos en 10 segundos). Hoy el control confirmado es el del bot: tope de 30 mensajes por minuto por chat, con filtro en memoria antes de llegar a la base (`limite_chat`, `apps/bot/turnos_bot/webhook.py`, punto 4b); límite de turnos por persona; tamaño máximo del cuerpo |
+| E | Un negocio opera sobre otro | El rol `bot_service` trabaja con el negocio en contexto y RLS lo limita; el bot no arranca con otro rol |
+
+## 4. Panel del negocio (owner y staff)
+
+Se protege: la información de los clientes de cada negocio.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Invitación a un email ajeno | Invitación con enlace de un solo uso, vigencia acotada y Turnstile al aceptar. Toda invitación nace pendiente, tenga o no cuenta el email (quien invita no puede deducir si la persona ya existía): sin acceso, sin avisos del negocio y sin contar como owner hasta que se acepte, una cuenta nueva al confirmar su email y una existente hasta que esa cuenta la acepte con su sesión (`POST /auth/invitaciones/{id}/aceptar`); solo la cuenta de la fila puede aceptarla |
+| T | Staff modifica datos fuera de su permiso | Permiso por endpoint comprobado en la capa de dependencias; matriz de autorización como oráculo de pruebas |
+| T | Cambio de email de acceso para tomar la cuenta | Solicitud con enlace de un solo uso a la dirección nueva y aviso al email viejo; contraseña actual y código reciente para cambiar credenciales |
+| R | Un staff niega haber borrado o exportado | `audit_log` y eventos de seguridad |
+| I | Un negocio lee los clientes de otro | RLS y FORCE RLS en todas las tablas, filtro por `tenant_id` también en la aplicación, los tests pgTAP corren en el CI cuando la PR toca la base, Python o los tests (no en una PR solo de documentación o de frontends). `main` no tiene branch protection (repositorio privado en GitHub Free): que el CI esté en verde antes de mergear se cumple por proceso y no lo impone la plataforma; es un riesgo aceptado |
+| I | Subir un logo con código | Solo PNG, JPG o WebP validados por sus bytes; el SVG se rechaza |
+| D | Un negocio consume los recursos de todos | La API autenticada del panel tiene un **tope de pedidos por sesión y por negocio** (`tope_pedidos`: 300 por minuto cada uno, configurable; 429 `demasiados_pedidos` con `Retry-After`). El del negocio se cuenta recién con la pertenencia validada en vivo, así que declarar un `X-Negocio-Id` ajeno no gasta su cupo. Además: las invitaciones de staff (por persona y por negocio, por hora y por día), la recuperación de contraseña (3 por hora por email), el cambio de email, su confirmación y la reautenticación, el límite de tamaño del cuerpo y los límites de reserva por negocio. **Lo que no cubre:** no es por IP; el contador vive en la memoria del proceso (con más de una instancia cada una cuenta por separado y un reinicio lo vacía); con el mismo valor en los dos, una sola sesión robada puede agotar el cupo de su negocio y dejar sin panel a sus compañeros durante la ventana; cuenta pedidos y no su costo; y la API del panel de administración no lo tiene |
+| E | Una ruta nueva sin control de acceso | Una prueba exige que cada ruta esté en la matriz de autorización y que cada entrada de la matriz sea una ruta |
+
+## 5. Panel de administración de plataforma
+
+Se protege: todos los negocios.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Tomar la cuenta del administrador | MFA TOTP obligatorio, reautenticación en acciones críticas, sesión de 8 horas como máximo |
+| T | Cambiar el slug de un negocio para suplantar a otro | Solo el administrador lo cambia, con reautenticación; la lista de nombres reservados incluye bancos y entidades públicas |
+| R | Negar una baja o una impersonación | Auditoría con cadena de hashes; verificación de la cadena desde el panel |
+| I | Ver datos de negocios sin necesidad | Rol de solo lectura para las consultas; el acceso a un negocio deja evento `acceso_admin_negocio` |
+| D | Baja masiva por error | Bajar la gracia de borrado exige confirmación; la gracia mínima es 30 días impuesta por la base |
+| E | Resetear el TOTP de un owner para tomar la cuenta | Exige reautenticación TOTP reciente del administrador y un motivo; el factor y las sesiones son de la **cuenta**, así que el reset vale en todos sus negocios y deja `account_totp_reset` en cada uno de los otros, sin motivo ni nombres de los demás (`docs/reset-totp-owner.md`) |
+| E | Sesión de un negocio llegando al admin | Backend, cookie y rol de base distintos; el panel no es alcanzable por los roles del panel del negocio |
+
+## 6. Enviador y Cron Jobs
+
+Se protege: los avisos y el borrado de datos.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| T | Alterar el contenido de un aviso | La cola solo la escriben funciones con rol propio; los parámetros se validan contra un esquema antes de usarse |
+| R | Un aviso que no sale sin que nadie lo vea | **Solo para los avisos al cliente:** la fila `failed` queda en `notifications_log` y la ve el administrador de plataforma en el visor de notificaciones con problemas (`GET /notificaciones/problemas`); los reintentos tienen espera creciente; monitor de cron en Sentry y email de Render. **Riesgo abierto: un aviso fallido al negocio no se registra en `notifications_log`** (no tiene ficha y el enviador usa `SinRegistro`), así que ese visor no lo muestra; queda solo la fila del outbox y los logs |
+| I | Enviar a la persona equivocada | Los destinatarios se resuelven al enviar, desde los canales verificados de la ficha; las fichas anonimizadas no reciben |
+| D | Un aviso defectuoso frena la cola | Reclamo por lotes con reintento acotado; el apagado espera a las filas en curso |
+| E | Un job con permisos de más | `purge_job` y `scheduler_job` no tienen grants sobre tablas, solo `EXECUTE` en funciones puntuales; `enviador` también |
+
+## 7. Backup y restauración
+
+**Estado: previsto, hoy no existe ningún backup.** El workflow del backup externo está deshabilitado (`docs/deploy.md`, "Backup externo"): fallaba todas las noches porque el almacenamiento todavía no está configurado, y el backup de Supabase también es previsto (plan Free). **Riesgo abierto: ante una base dañada o borrada no hay de dónde restaurar.** Lo que sigue describe el control **previsto**, que se activa antes de abrir a clientes.
+
+Se protege: una copia de toda la base salvo el Vault. Incluye el esquema `public` (clientes, turnos, auditoría) y el esquema `auth` (emails de acceso, hashes de contraseña y factores TOTP de owners, staff y administradores): si el archivo se abre, no solo se exponen datos de clientes sino también material para atacar cuentas.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Subir un archivo falso al bucket (control previsto) | El token de R2 está limitado a su bucket (pero puede escribir y borrar en él); una restauración se hace con un archivo cuyo origen se conoce |
+| T | Alterar un backup | El archivo está cifrado; la restauración se prueba contra una base descartable antes de darla por buena |
+| R | No saber qué se borró después del backup | Los borrados quedan en `audit_log` y en los logs; `reaplicar_borrados.py` los vuelve a aplicar tras restaurar |
+| I | Leer el backup (incluido `auth`; control previsto) | Cifrado con age dentro del runner; el volcado nunca toca el disco sin cifrar ni se guarda como artefacto; sin el esquema `vault` (las credenciales de integraciones no salen); bucket privado; la clave privada no está en el repositorio |
+| D | Perder la clave privada o el bucket | La clave privada tiene copia en el gestor y sin conexión; el backup diario de Supabase (7 días) está **previsto**: llega con el plan Pro, que se contrata antes del piloto; hoy el plan es Free y no existe |
+| E | Un token del workflow con permiso de borrar | **Riesgo abierto:** el token se crea como Object Read & Write y en R2 eso permite borrar objetos, así que un token filtrado puede borrar los backups (el aviso de que no hay backup llegaría tarde). Control pendiente: bucket lock o retención en R2; mientras tanto, la clave se guarda solo en el environment `backup` de GitHub, restringido a `main` |
+| E | Robar `BACKUP_DATABASE_URL` en GitHub (previsto: se carga al completar el alta del backup) | Es una credencial de base que lee todo lo que se vuelca, incluido `auth`; usa el rol propio `backup_dump` (login, `BYPASSRLS` y solo lectura sobre todos los esquemas menos `vault`), nunca `postgres`; aun así lee todo, incluido `auth`. Vive en el environment `backup` de GitHub, restringido a `main`. Se cuida como tal y entra en el orden de revocación del runbook (ver [`claves.md`](claves.md)) |
+
+## 8. Denuncia pública de un negocio
+
+Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de terceros que alguien escriba.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| S | Denunciar a un negocio a nombre de otro o inventar una denuncia | La denuncia es anónima y no prueba identidad: Franco la trata como un dato a verificar, no como un hecho |
+| T | Texto con HTML o enlaces maliciosos en el email | El motivo es de una lista cerrada, el texto es corto y acotado y el email se arma como texto, sin HTML con datos de la persona |
+| R | Negar haber denunciado | No se guarda quien denuncia: solo el conteo de topes, como HMAC. Se acepta |
+| I | Datos de terceros en el texto libre, que viajan por Resend y quedan en la casilla | El sistema no puede filtrarlos. Se borran de la casilla al resolver la denuncia y no se copian a otros lugares; el plazo de retención en la casilla es una decisión a completar |
+| D | Spam o inundación de denuncias para saturar la casilla o gastar el cupo de Resend | Turnstile, topes por IP y por IP y negocio, `Origin` propio obligatorio; un negocio inexistente responde igual que uno existente |
+| E | Usar la ruta para enumerar negocios | La respuesta es idéntica exista o no el negocio, y el tope se cuenta antes de buscarlo |
+
+## Riesgos aceptados
+
+- **Sin branch protection en `main`.** El repositorio es privado en una cuenta GitHub Free, donde la protección de ramas no está disponible; la regla de entrar por PR con el CI en verde se cumple por proceso. Se reconsidera al contratar GitHub Pro.
+- **La clave de la Auth Admin API en el panel del negocio.** Habilita toda esa API de Supabase (incluso generar enlaces
+  de acceso). Se acepta para el piloto porque invitar staff es una función central; cada servicio tiene su clave propia,
+  revocable por separado (ver [`claves.md`](claves.md)).
+- **Regla de rate limiting del borde todavía no creada.** `docs/deploy.md` prevé una sola regla combinada (plan Free) que
+  cubre `reservas-api`, `/auth/*` de los paneles y el webhook del bot; se crea el día del deploy. Hasta entonces, y para
+  lo que la regla no cubre (por ejemplo, el resto de la API de los paneles), quedan los topes de la aplicación (por IP,
+  por email, por chat, por sesión y por negocio) y es un riesgo abierto. Es de un solo umbral por IP y 10 segundos de bloqueo: no frena un ataque
+  distribuido.
+- **API autenticada del panel: tope por sesión y por negocio, no por IP, y en memoria.** Ver la fila de "Un negocio consume los recursos de todos".
+- **Reintentos en memoria.** Un reinicio a mitad de un reintento puede perder ese reintento; la fila queda visible.
+- **Los avisos fallidos al negocio no se registran.** `notifications_log` es por ficha de cliente: el enviador no escribe nada ahí para un aviso al negocio y el visor de notificaciones con problemas no lo ve. Hasta que se registre, un aviso al negocio que no sale solo se nota por los logs.
+- **Hoy no existe ningún backup.** El workflow del backup externo está deshabilitado y el de Supabase es previsto (plan Free): es un riesgo abierto hasta completar el alta del backup externo (`docs/deploy.md`, paso 16 de la puesta en marcha), que se hace antes de abrir a clientes.
+- **El backup externo (previsto) lleva los datos de `auth`.** Se acepta porque sin ellos restaurar dejaría a todos sin acceso; el cifrado con age y el bucket privado son el control. El token de R2 y la clave privada de age pasan a ser de máxima criticidad.
+- **Las casillas `seguridad@` y `hola@` dependen de un proveedor todavía sin definir** (ver [`inventario-activos.md`](inventario-activos.md)): hasta entonces es un riesgo abierto, a completar.
+- **Un backup restaurado trae de vuelta lo borrado** (cuando existan backups). Se mitiga con el procedimiento de reaplicación.

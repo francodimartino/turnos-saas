@@ -34,9 +34,11 @@ import httpx
 import pytest
 from pydantic import TypeAdapter
 
+from web_backend.lista_espera import MAX_PEDIDOS_ACTIVOS, MAX_PEDIDOS_IP_HORA
 from web_backend.tests.soporte import AHORA, ORIGEN, PROFESIONAL_1, SERVICIO_1, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import _con_cookie, _equivocado, _pedir, _sesion_abierta
 from web_backend.tests.test_acceso_unitario import _entrar as _canjear
+from web_backend.tests.test_aviso_hueco_unitario import _con_aviso, _confirmar, _leer
 from web_backend.tests.test_cambios_unitario import LUNES_12 as OTRO_HORARIO
 from web_backend.tests.test_cambios_unitario import _cancelar, _con_turno, _huecos, _mover
 from web_backend.tests.test_contrato_unitario import _rutas
@@ -88,6 +90,11 @@ CONFIRMAR_CAMBIO = ("post", "/negocios/{slug}/mis-datos/email")
 DENUNCIAR = ("post", "/negocios/{slug}/reportes")
 EMAIL_NUEVO = "nueva.casilla@ejemplo.test"
 SALUD = ("get", "/health")
+ANOTARSE = ("post", "/negocios/{slug}/lista-espera")
+VER_LISTA = ("get", "/negocios/{slug}/lista-espera")
+BORRAR_PEDIDO = ("delete", "/negocios/{slug}/lista-espera/{pedido_id}")
+VER_AVISO = ("post", "/negocios/{slug}/aviso-hueco")
+TOMAR_HUECO = ("post", "/negocios/{slug}/aviso-hueco/confirmar")
 
 # Los estados no exitosos de cada ruta y los códigos de error que el recorrido tiene que provocar en cada uno.
 TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
@@ -173,6 +180,31 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
         429: {"demasiados_pedidos"},
     },
     SALUD: {503: {"no_disponible"}},
+    ANOTARSE: {
+        **COMUNES,
+        **ORIGEN_AJENO,
+        **SESION_INVALIDA,
+        404: {"no_disponible", "no_encontrado"},
+        409: {"politica_desactualizada", "tope_de_pedidos_activos"},
+        422: {"parametros_invalidos", "fecha_fuera_de_rango"},
+        429: {"demasiados_pedidos"},
+    },
+    VER_LISTA: {**COMUNES, **SESION_INVALIDA},
+    BORRAR_PEDIDO: {**COMUNES, **ORIGEN_AJENO, **SESION_INVALIDA, 404: {"no_disponible", "no_encontrado"}},
+    VER_AVISO: {
+        **COMUNES,
+        **ORIGEN_AJENO,
+        404: {"no_disponible", "hueco_no_disponible"},
+        429: {"demasiados_intentos"},
+    },
+    TOMAR_HUECO: {
+        **COMUNES,
+        **SESION_INVALIDA,
+        403: {"origen_no_permitido", "hueco_de_otro_email"},
+        404: {"no_disponible", "hueco_no_disponible"},
+        409: {"horario_ocupado"},
+        429: {"demasiados_intentos"},
+    },
 }
 
 # Pedido válido de cada ruta: lo que hay que mandarle para que llegue a donde falla por lo que se quiere provocar.
@@ -183,6 +215,17 @@ CUERPOS_VALIDOS: dict[tuple[str, str], Any] = {
     RESERVAR: _cuerpo(),
     MOVER: {"inicio": LUNES_11},
     DENUNCIAR: {"motivo": "fraude", "texto": "Cobra señas y no atiende.", "turnstile_token": "captcha"},
+    ANOTARSE: {
+        "servicio_id": str(SERVICIO_1),
+        "dia": "2026-11-09",
+        "franja": "tarde",
+        "nombre": "Ana",
+        "telefono": "11 5555-0123",
+        "acepta_politica": True,
+        "version_politica": _cuerpo()["version_politica"],
+    },
+    VER_AVISO: {"token": "A" * 43},
+    TOMAR_HUECO: {"token": "A" * 43},
     EDITAR_DATOS: {"nombre": "Ana"},
     PEDIR_CAMBIO: {"email": EMAIL_NUEVO, "turnstile_token": "captcha"},
     CONFIRMAR_CAMBIO: {"email": EMAIL_NUEVO, "codigo": "123456"},
@@ -197,6 +240,7 @@ PARAMS_VALIDOS: dict[tuple[str, str], dict[str, str]] = {
     HUECOS_DE_TURNO: {"desde": "2026-11-09", "hasta": "2026-11-09"},
 }
 RUTAS_CON_SESION = [CERRAR, VER_SESION, RESERVAR, MIS_TURNOS, CANCELAR, MOVER, HUECOS_DE_TURNO, VER_DATOS, BORRAR_DATOS]
+RUTAS_CON_SESION += [ANOTARSE, VER_LISTA, BORRAR_PEDIDO, TOMAR_HUECO]
 RUTAS_CON_SESION += [EDITAR_DATOS, PEDIR_CAMBIO, CONFIRMAR_CAMBIO]
 ESCRIBEN = [clave for clave in TABLA if clave[0] in {"post", "patch", "delete"} and clave != SALUD]
 RUTAS_DE_NEGOCIO = [clave for clave in TABLA if clave != SALUD]
@@ -214,7 +258,7 @@ class Observada:
 
 
 def _url(ruta: tuple[str, str], slug: str = "sol") -> str:
-    return ruta[1].replace("{slug}", slug).replace("{reserva_id}", RESERVA)
+    return ruta[1].replace("{slug}", slug).replace("{reserva_id}", RESERVA).replace("{pedido_id}", RESERVA)
 
 
 def _base(ruta: tuple[str, str], **mas: str) -> dict[str, Any]:
@@ -365,6 +409,7 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     app, pool = _escenario()
     token = await _sesion_abierta(app)
     r.append((BORRAR_DATOS, await _pedir_a(app, _base(BORRAR_DATOS, **_con_cookie(token)))))
+    r.extend(await _de_la_lista_de_espera())
     # Editar nombre y teléfono: cada dato que no sirve. Pedir el cambio de email: email sin forma o sin cambios.
     app, pool = _escenario()
     token = await _sesion_abierta(app)
@@ -408,6 +453,42 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     return r
 
 
+async def _de_la_lista_de_espera() -> list[tuple[tuple[str, str], httpx.Response]]:
+    r: list[tuple[tuple[str, str], httpx.Response]] = []
+    cuerpo = CUERPOS_VALIDOS[ANOTARSE]
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+
+    async def anotar(**cambios) -> None:
+        r.append((ANOTARSE, await _pedir_a(app, _con(_base(ANOTARSE, **cookie), json={**cuerpo, **cambios}))))
+
+    await anotar(version_politica="vieja")
+    await anotar(dia="2026-11-01")
+    await anotar(servicio_id=RESERVA)
+    for n in range(MAX_PEDIDOS_ACTIVOS + 1):
+        await anotar(dia=f"2026-11-{9 + n:02d}")
+    await anotar()
+    for n in range(MAX_PEDIDOS_IP_HORA):
+        for pedido in pool.conn.reservas.pedidos:
+            pedido["estado"] = "cancelado"
+        await anotar(dia=f"2026-11-{17 + n:02d}")
+    r.append((BORRAR_PEDIDO, await _pedir_a(app, _base(BORRAR_PEDIDO, **cookie))))
+    # El enlace: 404 y 429 al leer; 403, 404, 409 y 429 al tomarlo.
+    app, pool, cookie, _, _, token = await _con_aviso()
+    r.append((VER_AVISO, await _leer(app, token)))
+    otra = await _entrar(app, email="otra.persona@ejemplo.test")
+    r.append((TOMAR_HUECO, await _confirmar(app, otra, token)))
+    r.append((TOMAR_HUECO, await _confirmar(app, cookie, token)))
+    r.append((TOMAR_HUECO, await _confirmar(app, cookie, token)))
+    for _ in range(11):
+        r.append((VER_AVISO, await _leer(app, "B" * 43)))
+    r.append((TOMAR_HUECO, await _confirmar(app, cookie, token)))
+    r.append((TOMAR_HUECO, await _confirmar(app, cookie, "B" * 43)))
+    app, pool, cookie, _, _, _ = await _con_aviso()
+    r.append((TOMAR_HUECO, await _confirmar(app, cookie, "B" * 43)))
+    return r
+
+
 CUERPOS_HOSTILES: dict[str, bytes] = {
     "no_utf8": b"\xff",
     "mal_formado": b'{"email": ',
@@ -419,7 +500,7 @@ CUERPOS_HOSTILES: dict[str, bytes] = {
     "vacio": b"",
     "no_es_objeto": b"[1, 2]",
 }
-CON_CUERPO = [CODIGOS, SESION, REAUTENTICAR, RESERVAR, MOVER, DENUNCIAR]
+CON_CUERPO = [CODIGOS, SESION, REAUTENTICAR, RESERVAR, MOVER, DENUNCIAR, ANOTARSE, VER_AVISO, TOMAR_HUECO]
 CON_CUERPO += [EDITAR_DATOS, PEDIR_CAMBIO, CONFIRMAR_CAMBIO]
 
 
@@ -596,7 +677,16 @@ def test_quitar_un_estado_o_un_encabezado_declarado_de_cualquier_ruta_hace_falla
     assert mutaciones > 150
 
 
-CON_SESION_Y_CUERPO = (RESERVAR, MOVER, REAUTENTICAR, EDITAR_DATOS, PEDIR_CAMBIO, CONFIRMAR_CAMBIO)
+CON_SESION_Y_CUERPO = (
+    RESERVAR,
+    MOVER,
+    REAUTENTICAR,
+    EDITAR_DATOS,
+    PEDIR_CAMBIO,
+    CONFIRMAR_CAMBIO,
+    ANOTARSE,
+    TOMAR_HUECO,
+)
 
 
 async def test_los_cuerpos_hostiles_dan_422_o_401_y_nunca_500():
@@ -614,7 +704,7 @@ async def test_los_cuerpos_hostiles_dan_422_o_401_y_nunca_500():
             # última) o un cuerpo que supera el tope.
             assert o.estado in {202, 413} or (o.estado == 401), (ruta, nombre, o.estado)
     # No UTF-8 en las rutas con modelo de FastAPI: 422 y no el 400 genérico.
-    for ruta in (CODIGOS, SESION, DENUNCIAR):
+    for ruta in (CODIGOS, SESION, DENUNCIAR, VER_AVISO):
         r = next(r for q, n, r in hostiles if q == ruta and n == "no_utf8")
         assert r.status_code == 422 and r.json()["detail"]["codigo"] == "parametros_invalidos"
     # Las rutas con sesión miran la sesión antes que el cuerpo: sin ella 401, con ella el mismo 422.

@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { login, mensajeDeErrorLogin } from "../api/auth";
 import { useContinuarTrasLogin } from "../auth/useContinuarTrasLogin";
+import { PaginaDeIngreso } from "../compartido/PaginaDeIngreso";
+import { Boton } from "../compartido/ui/Boton";
 import { WidgetTurnstile } from "../compartido/WidgetTurnstile";
 
 /** Site key pública de Turnstile. Vacía = sin captcha: no se carga el script ni se envía `turnstile_token`. */
@@ -37,8 +39,8 @@ export function Login() {
   }
 
   return (
-    <main className="tarjeta">
-      <h1>Iniciar sesión</h1>
+    <PaginaDeIngreso>
+      <h1>Hola de nuevo.</h1>
       <p>Administración de la plataforma</p>
       <form onSubmit={(e) => void enviar(e)}>
         <label>
@@ -57,10 +59,10 @@ export function Login() {
         </label>
         {siteKey !== "" && <WidgetTurnstile key={intento} siteKey={siteKey} alCambiarToken={setToken} />}
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={enviando || faltaCaptcha}>
-          Ingresar
-        </button>
+        <Boton type="submit" disabled={enviando || faltaCaptcha}>
+          {enviando ? "Ingresando…" : "Ingresar"}
+        </Boton>
       </form>
-    </main>
+    </PaginaDeIngreso>
   );
 }

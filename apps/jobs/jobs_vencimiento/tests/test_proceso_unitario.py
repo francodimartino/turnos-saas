@@ -23,6 +23,7 @@ SQL_PODA_SESIONES = "select public.prune_bot_sessions()"
 SQL_PODA_OUTBOX = "select public.prune_notification_outbox($1)"
 SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves, cambios_email from public.podar_datos_web_vencidos()"
 SQL_PODA_ESPERA = "select pedidos, avisos from public.podar_lista_espera_vencida()"
+SQL_PODA_ENLACES = "select enlaces, confirmaciones from public.podar_enlaces_turno_vencidos()"
 MOTIVO_PII = "5491155550001"  # un dato del cliente que jamás tiene que aparecer en un reporte ni en un log
 
 
@@ -50,6 +51,8 @@ class ConexionFalsa:
             return self.base.web
         if sql == SQL_PODA_ESPERA:
             return self.base.espera
+        if sql == SQL_PODA_ENLACES:
+            return self.base.enlaces
         raise AssertionError(f"el job no puede ejecutar: {sql}")
 
     async def fetchval(self, sql, *args):
@@ -68,8 +71,18 @@ class ConexionFalsa:
 
 class BaseFalsa:
     def __init__(
-        self, vencidos=(), cambios=(), sesiones=3, podadas=7, fallan=(), fallan_negocio=(), web=None, espera=None
+        self,
+        vencidos=(),
+        cambios=(),
+        sesiones=3,
+        podadas=7,
+        fallan=(),
+        fallan_negocio=(),
+        web=None,
+        espera=None,
+        enlaces=None,
     ):
+        self.enlaces = {"enlaces": 12, "confirmaciones": 13} if enlaces is None else enlaces
         self.espera = {"pedidos": 10, "avisos": 11} if espera is None else espera
         self.web = (
             {"codigos": 4, "reservas_ip": 5, "fallos": 6, "claves": 8, "cambios_email": 9} if web is None else web
@@ -122,9 +135,9 @@ async def test_el_job_solo_ejecuta_las_funciones_de_vencimiento_por_negocio_y_la
     t = uuid.uuid4()
     base = BaseFalsa(vencidos=[fila(t)], cambios=[fila(t)])
     await ejecutar(base, retencion_outbox_dias=45)
-    podas = [SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB, SQL_PODA_ESPERA]
+    podas = [SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB, SQL_PODA_ESPERA, SQL_PODA_ENLACES]
     assert base.sqls == [SQL_NEGOCIOS, SQL_VENCER, SQL_CAMBIOS, *podas]
-    assert base.sentencias[-3][1] == (45,)
+    assert base.sentencias[-4][1] == (45,)
 
 
 async def test_el_job_no_reclama_ni_resuelve_ni_envia_el_outbox():
@@ -194,6 +207,7 @@ async def test_si_falla_el_listado_de_negocios_se_reporta_y_la_poda_sigue():
         (SQL_PODA_OUTBOX, "no se pudo podar el outbox de avisos"),
         (SQL_PODA_WEB, "no se pudo podar los datos efímeros de la web"),
         (SQL_PODA_ESPERA, "no se pudo podar la lista de espera"),
+        (SQL_PODA_ENLACES, "no se pudo podar los enlaces de turno"),
     ],
 )
 async def test_un_paso_que_falla_se_reporta_sin_datos_y_no_corta_los_demas(falla, esperado):
@@ -204,7 +218,8 @@ async def test_un_paso_que_falla_se_reporta_sin_datos_y_no_corta_los_demas(falla
     assert r.fallos == 1 and r.exit_code == 1 and not r.ok
     (descripcion, etiquetas) = reportes.items[0]
     assert descripcion == esperado and etiquetas["motivo"] == "RuntimeError" and len(reportes.items) == 1
-    assert {SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB, SQL_PODA_ESPERA} <= set(base.sqls)  # la poda corrió igual
+    podas = {SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB, SQL_PODA_ESPERA, SQL_PODA_ENLACES}
+    assert podas <= set(base.sqls)  # la poda corrió igual
     assert MOTIVO_PII not in json.dumps(reportes.items)
 
 
@@ -244,6 +259,8 @@ async def test_el_resumen_de_la_corrida_se_loguea_con_todos_los_contadores_y_sin
         "web_cambios_email_borrados": 9,
         "espera_pedidos_borrados": 10,
         "espera_avisos_borrados": 11,
+        "enlaces_turno_borrados": 12,
+        "confirmaciones_borradas": 13,
     }.items():
         assert campos[clave] == valor, clave
     assert str(a) not in json.dumps({k: str(v) for k, v in campos.items()})
@@ -319,6 +336,13 @@ async def test_la_poda_de_la_lista_de_espera_cuenta_lo_borrado_y_sin_fila_es_cer
     assert (r.espera_pedidos_borrados, r.espera_avisos_borrados, r.fallos) == (10, 11, 0)
     r = await ejecutar(BaseFalsa(espera={}), reportar=Reportes())
     assert (r.espera_pedidos_borrados, r.espera_avisos_borrados, r.fallos) == (0, 0, 0)
+
+
+async def test_la_poda_de_los_enlaces_de_turno_cuenta_lo_borrado_y_sin_fila_es_cero():
+    r = await ejecutar(BaseFalsa(), reportar=Reportes())
+    assert (r.enlaces_turno_borrados, r.confirmaciones_borradas, r.fallos) == (12, 13, 0)
+    r = await ejecutar(BaseFalsa(enlaces={}), reportar=Reportes())
+    assert (r.enlaces_turno_borrados, r.confirmaciones_borradas, r.fallos) == (0, 0, 0)
 
 
 def _eventos_por_negocio(caplog):

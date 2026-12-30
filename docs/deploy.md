@@ -81,6 +81,7 @@ dependen del proyecto ni del dominio están fijos en el Blueprint.
 | `LOGIN_IP_HEADER` | Header del que se toma la IP real del cliente para el límite de intentos de login: `CF-Connecting-IP` (Cloudflare en modo proxy) o `X-Forwarded-For`. **Obligatoria en producción**: sin ella se usa la IP del socket, que detrás de Cloudflare/Render es la del proxy, y el límite por IP cuenta a todos los usuarios juntos. Se lee y valida una sola vez al arrancar (cambiarla requiere reiniciar el servicio); cualquier otro valor hace fallar el arranque. Solo es confiable si el acceso directo a `*.onrender.com` está bloqueado (ver el checklist) | Se carga en el panel de Render (`sync: false`) | No | dashboard-backend, admin-backend, web-backend |
 | `LOGIN_PROXIES_CONFIABLES` | Con `X-Forwarded-For`: cuántos proxies propios hay delante de la app (entero >= 1, por defecto 1). No se usa con `CF-Connecting-IP`. **Lo fija Franco el día del deploy** según la cadena real: con `X-Forwarded-For` detrás de Render solo es 1; si además hay Cloudflare delante, 2. Un valor mayor al real deja entrar IPs falsificadas por el cliente; el defecto 1 es el seguro. Se valida al arrancar | Opcional, no está en el Blueprint | No | dashboard-backend, admin-backend, web-backend |
 | `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG` | Límite de intentos de login por IP (20; una IPv6 cuenta por su /64), de fallos por (email, IP) (5), de refresh por IP (60) y tamaño de la ventana en segundos (900). `LOGIN_LIMITE_EMAIL` además fija el tope de códigos TOTP por usuario (sin importar la IP) y, multiplicado por 4, el umbral de fallos del email desde cualquier IP a partir del cual sus intentos de login hacen fila (un turno cada 3 s). Un valor no numérico o menor que 1 se ignora y se usa el defecto | Opcionales, no están en el Blueprint | No | dashboard-backend, admin-backend |
+| `PANEL_LIMITE_PEDIDOS_SESION`, `PANEL_LIMITE_PEDIDOS_NEGOCIO` | Pedidos por minuto a la API autenticada del panel, por sesión (300) y por negocio sumando sus sesiones (300); al pasarlos responde 429 con `Retry-After`. El contador vive en la memoria de cada instancia. Un valor no numérico o menor que 1 impide arrancar | Opcionales, no están en el Blueprint | No | dashboard-backend |
 | `REAUTENTICACION_TOTP_SEG` | Antigüedad máxima, en segundos, del último código TOTP verificado para las acciones críticas: en el admin-backend dar de baja o reactivar un negocio, reenviar la invitación del owner, descartar una limpieza de Calendar y resetear el TOTP del owner (entre 30 y 1800); en el dashboard-backend cambiar la propia contraseña (entre 30 y 43200). 300 por defecto; fuera de rango el servicio no arranca | Opcional, no está en el Blueprint | No | admin-backend, dashboard-backend |
 | `TURNSTILE_SECRET_KEY` | Clave secreta de Cloudflare Turnstile (captcha del login). **Obligatoria en producción** (con `RENDER` definido): vacía o ausente, el servicio no arranca; solo en desarrollo vacía = Turnstile apagado. En producción el backend también exige que el token se haya generado en el dominio de su frontend (`DASHBOARD_ORIGIN`, `ADMIN_ORIGIN`, `WEB_ORIGIN`) y para el formulario correcto: el widget del frontend declara su `action` (`login`, `aceptar_invitacion`, `recuperar_contrasena`, `nueva_contrasena`, `pedir_codigo`, `denunciar`) y no hace falta configurarla. **Se activa en par** con `VITE_TURNSTILE_SITE_KEY` del frontend correspondiente (ver "Frontends"): si el backend tiene la secret y el frontend no tiene la site key, el frontend no manda token y **nadie puede iniciar sesión** | Cloudflare > Turnstile > widget (un widget por frontend; la secret va al backend de ese frontend) | Sí (`sync: false`) | dashboard-backend, admin-backend, web-backend (la de su widget; obligatoria en producción) |
 | `HTTP_MAX_BODY_BYTES` | Límite de tamaño del body (413 si se supera). Por defecto 1048576 (1 MiB); un valor inválido o <= 0 cae al defecto. El web-backend tiene su propio defecto, de 16384 (ver su sección) y rechaza un valor inválido en lugar de caer al defecto | Opcional, no está en el Blueprint | No | bot, dashboard-backend, admin-backend, web-backend |
@@ -375,19 +376,24 @@ limiting) es un paso aparte, con su propia aprobación.
 
 ### Rate limiting sobre los endpoints públicos
 
-Los endpoints de la web de reservas (`reservas-api.agendemos.ar`) son públicos y sin sesión, así que el límite por IP lo
-pone el edge de Cloudflare además de los topes del servicio (hoy, el tamaño del cuerpo). Se crea el día del deploy, en
-Cloudflare > Security > WAF > Rate limiting rules. `ARCHITECTURE.md` registra la cuenta de Cloudflare en plan Free y
-**no está verificado cuántas reglas de rate limiting admite ese plan ni con qué campos y ventanas**: es un punto **a
-confirmar el día del deploy**, mirando el panel.
+Los endpoints de la web de reservas (`reservas-api.agendemos.ar`) son públicos y sin sesión, y el login del panel y el del
+administrador y el webhook del bot también reciben tráfico de Internet, así que el límite por IP lo pone el edge de
+Cloudflare además de los topes de cada servicio. Se crea el día del deploy, en Cloudflare > Security > WAF > Rate limiting
+rules. La cuenta de Cloudflare es de plan Free, que admite **una sola regla** de rate limiting, con la IP como única
+característica de conteo: por eso va **una regla combinada** que cubre los tres frentes.
 
-- **Regla prioritaria (la que se crea primero): la de `reservas-api`.** Una sola regla sobre todo el host, por IP, con
-  la expresión `(http.host eq "reservas-api.agendemos.ar")`, una ventana corta y una acción de bloqueo que responda 429.
-- **Las demás reglas** (más estricta sobre lo que escribe o envía, a medida que el servicio lo exponga; login y `/auth/*`
-  de los backends con login; webhook del bot) **requieren comprobar en el panel cuántas reglas admite el plan, o subir de
-  plan**. Hasta confirmarlo no se dan por creadas: lo que el plan no admita queda como riesgo aceptado explícito.
-- Cada regla creada se verifica con un bucle de `curl` que supere el umbral y devuelva 429, y comprobando que el tráfico
-  legítimo sigue pasando. Los umbrales concretos se fijan con datos del piloto: ahora no hay ninguno medido.
+- **Expresión** (se pega en "Edit expression"):
+  `(http.host eq "reservas-api.agendemos.ar") or (http.host in {"api.agendemos.ar" "admin-api.agendemos.ar"} and starts_with(http.request.uri.path, "/auth/")) or (http.host eq "bot.agendemos.ar" and starts_with(http.request.uri.path, "/api/bot/telegram/"))`
+- **Conteo:** por IP (`ip.src`, o `CF-Connecting-IP`). **Umbral inicial: 100 pedidos en 10 segundos** (el período más
+  largo que admite el plan Free es 10 segundos). **Acción:** bloquear y responder 429, **durante 10 segundos** (el único
+  valor de bloqueo que admite el plan Free).
+- **Qué cubre:** toda la API de la web de reservas, el login y `/auth/*` del panel del negocio y del administrador (incluida
+  la recuperación de contraseña) y el webhook del bot. **No cubre** el resto de la API autenticada del panel.
+- **Webhook del bot:** Telegram envía desde pocas IPs; el umbral es holgado a propósito para no cortarle mensajes a
+  negocios reales. Si en el piloto aparece un 429 sobre el webhook, subir el umbral antes de bajarlo.
+- Los umbrales son un punto de partida: se ajustan con datos del piloto, de los que hoy no hay ninguno medido.
+- Se verifica con un bucle de `curl` que supere el umbral sobre cada uno de los tres frentes y devuelva 429, y comprobando
+  que el tráfico legítimo sigue pasando. Las reglas más estrictas por ruta requieren subir de plan y quedan como mejora.
 
 El backend no confía en la IP de `CF-Connecting-IP` hasta que el acceso directo a `*.onrender.com` esté bloqueado (ver
 el checklist).
@@ -558,8 +564,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] Los registros de `api.`, `admin-api.`, `reservas-api.` y `bot.` están en modo proxy (nube naranja) y las respuestas
   traen el header `cf-ray`: `curl -sI https://api.<dominio>/health | grep -i cf-ray`. Los de la raíz, `app.` y `admin.`
   (Vercel) y los de Resend (SPF/DKIM) están en solo DNS.
-- [ ] La regla de rate limiting de `reservas-api.` está creada (ver "Rate limiting sobre los endpoints públicos") y
-  superar el umbral devuelve 429.
+- [ ] La regla combinada de rate limiting (reservas-api, `/auth/*` de los dos paneles y webhook del bot) está creada (ver
+  "Rate limiting sobre los endpoints públicos") y superar el umbral devuelve 429 en cada frente.
 - [ ] El acceso directo a `*.onrender.com` está bloqueado: Cloudflare agrega un header con un valor secreto (Transform
   Rules, ver "Origen exclusivo de Cloudflare") y el servicio rechaza con 403 lo que llega sin él. Con el webhook ya
   registrado, `curl -si -X POST https://bot.<dominio>/api/bot/telegram/x` desde una IP que no es de Telegram da 403 (regla de WAF). Verificar que
@@ -575,10 +581,9 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   cadena real: 1 detrás de Render solo, 2 si además hay Cloudflare delante. Comprobar con intentos fallidos desde dos IP
   distintas que el límite cuenta cada una por separado y que una IP falsificada en el header no evade el límite. Opcional:
   `LOGIN_LIMITE_REFRESCO` (60 por IP y ventana) si el valor por defecto no sirve para el tráfico real.
-- [ ] Reglas de rate limit del edge: la de `reservas-api` creada primero (ver "Rate limiting sobre los endpoints
-  públicos") y verificada (superar el umbral devuelve 429 con un bucle de `curl` y el tráfico legítimo sigue pasando).
-  Las de login, `/auth/*` y webhook del bot: **a confirmar el día del deploy** cuántas reglas admite el plan de
-  Cloudflare, o subir de plan; las que no se creen quedan anotadas como riesgo aceptado.
+- [ ] Regla de rate limit del edge: la regla combinada única del plan Free creada y verificada (ver "Rate limiting sobre los
+  endpoints públicos"): superar el umbral devuelve 429 con un bucle de `curl` en `reservas-api`, en `/auth/` de `api.` y
+  `admin-api.` y en el webhook del bot, y el tráfico legítimo sigue pasando.
 - [ ] Turnstile con claves reales: `TURNSTILE_SECRET_KEY` en el backend y `VITE_TURNSTILE_SITE_KEY` en Vercel del frontend
   correspondiente, **las dos a la vez** y con el redeploy del frontend. Probar el login en cada frontend. Con solo la
   secret nadie puede iniciar sesión.
@@ -682,6 +687,10 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   `VENCIMIENTO_CRON` en el job de vencimiento es igual al `schedule` de `render.yaml` (`*/15 * * * *`); si se cambia uno,
   se cambia el otro.
 
+**Cuentas de los proveedores**
+
+- [ ] Segundo factor activado y comprobado en la cuenta de Franco de cada proveedor: Render, Vercel, Cloudflare, Supabase, GitHub, Resend, Sentry, UptimeRobot y Google Cloud (Security o Account settings de cada uno; entrar en una ventana privada y confirmar que pide el segundo código). Los códigos de recuperación quedan en el gestor de contraseñas. Hasta hacerlo, esto es lo previsto, no un hecho.
+
 **Backup externo**
 
 - [ ] El workflow "Backup externo" está hoy **deshabilitado**. Environment `backup` creado (solo `main`), rol `backup_dump` creado, secrets `BACKUP_*` cargados en el environment, workflow habilitado
@@ -749,7 +758,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
    primer deploy a producción de cada uno (`vercel deploy --prod` o desde el panel: el deploy al push está desactivado).
    `web-frontend` todavía no se desplegó.
 10. **Cloudflare DNS y perímetro.** Los registros de los frontends y los de Resend en "solo DNS" (sin proxy); los de los
-    backends, con proxy. La regla de rate limiting de `reservas-api` (las demás, a confirmar según el plan de Cloudflare) y el
+    backends, con proxy. La regla de rate limiting combinada (reservas-api, `/auth/*` de los paneles y webhook del bot) y el
     bloqueo del acceso directo a `*.onrender.com` según el checklist.
 11. **Google OAuth.** Registrar `GOOGLE_OAUTH_REDIRECT_URI` como URI de redirección autorizada en el cliente OAuth. Un cliente OAuth por entorno (tipo "Aplicación web"): el de producción lleva como única URI de redirección autorizada la `GOOGLE_OAUTH_REDIRECT_URI` exacta (https, sin comodines) y el de desarrollo, la suya de `localhost`. Cargar `CALENDAR_OAUTH_ENTORNO=produccion` y `GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION=<client id de producción>` en los cuatro servicios; si desarrollo reutiliza el cliente de producción, el servicio no arranca.
 12. **Comprobar.** `GET https://api.<dominio>/health`, `https://admin-api.<dominio>/health`,

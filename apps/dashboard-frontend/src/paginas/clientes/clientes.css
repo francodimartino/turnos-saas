@@ -1,0 +1,51 @@
+/* Lista de clientes: toda la fila es el botón. */
+.clientes-lista {
+  margin: 0 0 var(--ui-e4);
+  padding: 0;
+  overflow: hidden;
+  border: 1.5px solid var(--ui-linea);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-superficie);
+  list-style: none;
+}
+
+.clientes-lista li + li {
+  border-top: 1px solid var(--ui-linea);
+}
+
+.clientes-fila {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.625rem 1.125rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.clientes-fila[aria-current="true"] {
+  background: var(--ui-tinte);
+}
+
+/* Hacia adentro: el borde redondeado de la lista recortaría el contorno. */
+.clientes-fila:focus-visible {
+  outline-offset: -3px;
+}
+
+.clientes-datos {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.clientes-datos > span {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}

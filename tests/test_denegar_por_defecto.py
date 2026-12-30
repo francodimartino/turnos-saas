@@ -186,7 +186,8 @@ def test_las_listas_de_publicas_son_las_esperadas():
     assert {("GET", "/health")} == PUBLICAS_BOT
     assert {("GET", "/health")} == PUBLICAS_ENVIADOR
     assert {("POST", "/api/bot/telegram/{webhook_key}")} == PROPIAS_BOT
-    # Reservas: el catálogo, los huecos, pedir el código, iniciar la sesión y denunciar son anónimos por diseño.
+    # Reservas: el catálogo, los huecos, pedir el código, iniciar la sesión, denunciar y leer el enlace de un aviso de
+    # hueco son anónimos por diseño.
     assert {
         ("GET", "/health"),
         ("GET", "/negocios/{slug}"),
@@ -194,5 +195,6 @@ def test_las_listas_de_publicas_son_las_esperadas():
         ("POST", "/negocios/{slug}/codigos"),
         ("POST", "/negocios/{slug}/sesion"),
         ("POST", "/negocios/{slug}/reportes"),
+        ("POST", "/negocios/{slug}/aviso-hueco"),
     } == PUBLICAS_WEB
-    assert len(PROPIAS_WEB) == 13  # las rutas con sesión de la persona: cada una comprueba la cookie contra la base
+    assert len(PROPIAS_WEB) == 17  # las rutas con sesión de la persona: cada una comprueba la cookie contra la base

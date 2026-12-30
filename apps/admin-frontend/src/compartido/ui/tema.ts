@@ -1,12 +1,15 @@
 /**
- * Del color del negocio a la paleta de la interfaz, con contraste AA (WCAG 2.1) en cada uso. Un valor que no sea
- * `#RRGGBB` cae al color neutro por defecto; nunca se inserta crudo en un estilo.
+ * Del color del negocio a la paleta de la interfaz, con contraste AA (WCAG 2.1) en cada uso: ocupa el lugar del
+ * violeta de la marca y el resto de la paleta de `tokens.css` se conserva. Un valor que no sea `#RRGGBB` cae al
+ * violeta; nunca se inserta crudo en un estilo.
  */
 
-/** Color cuando no hay uno del negocio: un marrón de tinta, neutro sobre el papel. Igual a los valores de `tokens.css`. */
-export const MARCA_POR_DEFECTO = "#5B4636";
-export const FONDO = "#FAF7F2";
-export const TINTA = "#211C17";
+/** Los colores de `tokens.css` que hacen falta para calcular contrastes (un test verifica que coincidan). */
+export const MARCA_POR_DEFECTO = "#3A1FC4";
+export const FONDO = "#F3EEE3";
+export const TINTA = "#1B1235";
+export const AMARILLO = "#FFD84D";
+export const VIOLETA_SUAVE = "#B7ABF2";
 const BLANCO = "#FFFFFF";
 const NEGRO = "#000000";
 const MINIMO_TEXTO_AA = 4.5;
@@ -66,12 +69,16 @@ export interface TemaDeMarca {
   /** El color tal cual: superficies grandes, barras, puntos. */
   marca: string;
   sobreMarca: string;
-  /** Relleno del botón principal: la marca, oscurecida solo si ningún texto llega a 4,5:1 sobre ella. */
+  /** Contorno de foco sobre una superficie de la marca: amarillo, o el color del texto si no se distingue (3:1). */
+  focoSobreMarca: string;
+  /** La marca aclarada sobre el papel: decoración, nunca detrás de texto chico. */
+  suave: string;
+  /** Relleno del botón principal de la página del negocio. */
   boton: string;
   sobreBoton: string;
   /** Borde del botón principal: el relleno, salvo que sea tan claro que no se distinga del papel. */
   bordeBoton: string;
-  /** La marca llevada a 4,5:1 sobre el papel y el tinte: enlaces, selección y foco. */
+  /** La marca llevada a 4,5:1 sobre el papel y el tinte: enlaces, texto de color y selección. */
   acento: string;
   /** 8 % y 18 % de la marca sobre el papel. */
   tinte: string;
@@ -87,6 +94,8 @@ export function temaDeMarca(color: string | null | undefined): TemaDeMarca {
   return {
     marca,
     sobreMarca,
+    focoSobreMarca: contraste(AMARILLO, marca) >= MINIMO_BORDE_AA ? AMARILLO : sobreMarca,
+    suave: marca === MARCA_POR_DEFECTO ? VIOLETA_SUAVE : mezclar(FONDO, marca, 0.35),
     boton: marca,
     sobreBoton: sobreMarca,
     bordeBoton: contraste(marca, FONDO) >= MINIMO_BORDE_AA ? marca : acento,
@@ -99,6 +108,11 @@ export function temaDeMarca(color: string | null | undefined): TemaDeMarca {
 /** Variables CSS de la marca, listas para `style` (React las asigna una a una, sin armar texto de estilos). */
 export function variablesDeMarca(tema: TemaDeMarca): Record<string, string> {
   return {
+    "--violeta": tema.marca,
+    "--violeta-suave": tema.suave,
+    "--sobre-violeta": tema.sobreMarca,
+    "--foco-sobre-violeta": tema.focoSobreMarca,
+    // Los nombres por función se resuelven en `:root`, así que también hay que pisarlos.
     "--ui-marca": tema.marca,
     "--ui-sobre-marca": tema.sobreMarca,
     "--ui-boton": tema.boton,
