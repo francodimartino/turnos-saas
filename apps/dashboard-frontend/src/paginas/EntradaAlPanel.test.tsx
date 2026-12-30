@@ -459,6 +459,243 @@ describe("Sin red al abrir el panel", () => {
   });
 });
 
+describe("Sin red al elegir negocio y al confirmar el email", () => {
+  const sinElegir = { cuerpo: { user_id: "u-1", tenant_id: "", is_owner: false, aal: "aal1" } };
+  const ENLACE = "tok".concat("-de-prueba");
+
+  /** La primera vez no hay red; el reintento queda retenido hasta que el test lo suelta. */
+  function sinRedUnaVez(despues: RespuestaFalsa) {
+    let pedidos = 0;
+    let soltar: () => void = () => undefined;
+    const retenida = new Promise<RespuestaFalsa>((ok) => (soltar = () => ok(despues)));
+    const manejador: ManejadorFalso = () => {
+      if (pedidos++ === 0) throw new TypeError("sin red");
+      return retenida;
+    };
+    return { manejador, soltar: () => soltar() };
+  }
+
+  async function reintentarDosVeces(usuario: ReturnType<typeof userEvent.setup>) {
+    expect(await screen.findByRole("heading", { level: 1, name: "Algo se trabó." })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Sin conexión. Revisá internet y probá de nuevo.");
+    sinMenu();
+    await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    const boton = screen.getByRole("button", { name: "Reintentando…" });
+    expect(boton).toHaveAttribute("aria-disabled", "true");
+    expect(boton).toHaveFocus();
+    await usuario.click(boton);
+  }
+
+  it("/elegir-negocio: no va al ingreso, y al reintentar muestra los negocios", async () => {
+    const usuario = userEvent.setup();
+    const red = sinRedUnaVez(sinElegir);
+    const backend = instalarBackend({
+      "GET /auth/sesion": red.manejador,
+      "GET /auth/negocios": [{ cuerpo: { negocios: NEGOCIOS } }],
+    });
+    montar("/elegir-negocio");
+    await reintentarDosVeces(usuario);
+
+    expect(backend.cuantas("GET /auth/sesion")).toBe(2);
+    red.soltar();
+    expect(await screen.findByRole("button", { name: "Norte" })).toBeInTheDocument();
+  });
+
+  it("/cuenta/confirmar-email: conserva el enlace mientras reintenta y lo confirma después", async () => {
+    const usuario = userEvent.setup();
+    const red = sinRedUnaVez(sesionDe({ is_owner: false, aal: "aal1" }));
+    const backend = instalarBackend({
+      "GET /auth/sesion": red.manejador,
+      "GET /auth/negocios": [{ cuerpo: { negocios: [NEGOCIOS[0]] } }],
+      "POST /cuenta/email/confirmar": colgada,
+    });
+    window.history.replaceState(null, "", `/cuenta/confirmar-email#token=${ENLACE}`);
+    montar("/cuenta/confirmar-email");
+    await reintentarDosVeces(usuario);
+
+    expect(backend.cuantas("GET /auth/sesion")).toBe(2);
+    expect(window.location.hash).toBe("");
+    red.soltar();
+    await usuario.click(await screen.findByRole("button", { name: "Confirmar cambio de email" }));
+    expect(screen.getByRole("button", { name: "Confirmando…" })).toBeDisabled();
+    expect(backend.llamadas.at(-1)?.cuerpo).toEqual({ token: ENLACE });
+  });
+});
+
+describe("Textos de cada pantalla de entrada", () => {
+  it("segundo factor: qué pide", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({
+      "GET /auth/sesion": [SIN_SESION],
+      "POST /auth/login": [{ cuerpo: { siguiente_paso: "verificar_mfa", factor_id: "factor-totp", expira_en: 60 } }],
+    });
+    montar("/login");
+    await ingresar(usuario);
+
+    expect(await screen.findByText("Escribí el código de 6 dígitos de tu app autenticadora.")).toBeInTheDocument();
+  });
+
+  it("alta del segundo factor: instrucciones, imagen con nombre y clave a mano", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({
+      "GET /auth/sesion": [SIN_SESION],
+      "POST /auth/login": [{ cuerpo: { siguiente_paso: "enrolar_mfa", expira_en: 60 } }],
+      "POST /auth/mfa/enrolar": [{ cuerpo: { factor_id: "factor-totp", qr_code: "data:,", secret: "CLAVE", uri: "x" } }],
+    });
+    montar("/login");
+    await ingresar(usuario);
+
+    expect(await screen.findByRole("img", { name: "Código QR para la app autenticadora" })).toBeInTheDocument();
+    expect(screen.getByText(/Escaneá el código QR con tu app autenticadora/)).toBeInTheDocument();
+    expect(screen.getByText(/Cargá esta clave a mano/)).toHaveTextContent("CLAVE");
+  });
+
+  it("recuperar: para qué sirve, y la respuesta que no dice si la cuenta existe", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({ "GET /auth/sesion": [SIN_SESION], "POST /auth/recuperar": [{ status: 202 }] });
+    montar("/recuperar");
+    expect(await screen.findByText("Te mandamos un enlace para crear una contraseña nueva.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Volver" })).toHaveAttribute("href", "/login");
+    await usuario.type(screen.getByLabelText("Email"), "ana@negocio.com");
+    await usuario.click(screen.getByRole("button", { name: "Mandame el enlace" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Si ese email tiene cuenta, te llega un enlace. Vence en una hora y se usa una sola vez.",
+    );
+  });
+
+  it("contraseña nueva: el paso del segundo factor y el final con las sesiones cerradas", async () => {
+    const usuario = userEvent.setup();
+    instalarBackend({
+      "GET /auth/sesion": [SIN_SESION],
+      "POST /auth/recuperar/confirmar": [
+        falla(422, "codigo_mfa_requerido"),
+        { cuerpo: { contrasena_cambiada: true, otras_sesiones_cerradas: true } },
+      ],
+    });
+    window.history.replaceState(null, "", "/recuperar/nueva#token_hash=abc");
+    montar("/recuperar/nueva");
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), FRASE);
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), FRASE);
+    await usuario.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+    expect(await screen.findByText(/Tu cuenta tiene verificación en dos pasos/)).toBeInTheDocument();
+    await usuario.type(screen.getByLabelText("Código de verificación"), "111111");
+    await usuario.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Cerramos tus sesiones abiertas");
+  });
+
+  it.each([
+    ["/recuperar/nueva", "El enlace para recuperar la contraseña no es válido."],
+    ["/invitacion", "El enlace de invitación no es válido. Pedí que te envíen una invitación nueva."],
+  ])("%s sin enlace: lo avisa", async (ruta, texto) => {
+    instalarBackend({ "GET /auth/sesion": [SIN_SESION] });
+    montar(ruta);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(texto);
+  });
+
+  it.each([
+    ["/invitacion?token_hash=abc", "Elegí una contraseña para tu cuenta."],
+    [`/invitaciones/${INVITACION}`, "Te invitaron a sumarte al equipo de un negocio con tu cuenta."],
+  ])("%s: qué se está aceptando", async (ruta, texto) => {
+    instalarBackend({ "GET /auth/sesion": [SIN_SESION] });
+    montar(ruta);
+
+    expect(await screen.findByText(texto)).toBeInTheDocument();
+  });
+
+  it("sin acceso: por qué y qué hacer", async () => {
+    instalarBackend({
+      "GET /auth/sesion": [{ cuerpo: { user_id: "u-1", tenant_id: "", is_owner: false, aal: "aal1" } }],
+      "GET /auth/negocios": [{ cuerpo: { negocios: [] } }],
+    });
+    montar("/elegir-negocio");
+
+    expect(await screen.findByText(/Tu cuenta no tiene acceso a ningún negocio/)).toHaveTextContent(
+      "pedí que te inviten de nuevo",
+    );
+  });
+});
+
+/** El servidor contesta bien pero con algo que no se puede leer: cada pantalla tiene su texto para eso. */
+describe("Respuesta ilegible: cada pantalla avisa con su texto", () => {
+  function ilegible(ruta: string, resto: Record<string, ManejadorFalso | RespuestaFalsa[]> = {}) {
+    instalarBackend({ "GET /auth/sesion": [SIN_SESION], ...resto });
+    const falso = globalThis.fetch;
+    vi.stubGlobal("fetch", (entrada: RequestInfo | URL, init?: RequestInit) =>
+      new URL(String(entrada), "http://localhost").pathname === ruta
+        ? Promise.resolve(new Response("<html>", { status: 200 }))
+        : falso(entrada, init),
+    );
+    return userEvent.setup();
+  }
+  const aviso = async (texto: string) => expect(await screen.findByRole("alert")).toHaveTextContent(texto);
+
+  async function contrasenas(usuario: ReturnType<typeof userEvent.setup>, boton: string) {
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), FRASE);
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), FRASE);
+    await usuario.click(screen.getByRole("button", { name: boton }));
+  }
+
+  it("ingresar", async () => {
+    const usuario = ilegible("/auth/login");
+    montar("/login");
+    await ingresar(usuario);
+    await aviso("No se pudo iniciar sesión");
+  });
+
+  it.each([
+    ["verificar_mfa", "/auth/mfa/verificar", "Verificar", "No se pudo verificar el código"],
+    ["enrolar_mfa", "/auth/mfa/verificar", "Activar", "No se pudo verificar el código"],
+    ["enrolar_mfa", "/auth/mfa/enrolar", null, "No se pudo iniciar la configuración de MFA"],
+  ])("segundo factor (%s, %s)", async (paso, ruta, boton, texto) => {
+    const usuario = ilegible(ruta, {
+      "POST /auth/login": [{ cuerpo: { siguiente_paso: paso, factor_id: "factor-totp", expira_en: 60 } }],
+      "POST /auth/mfa/enrolar": [{ cuerpo: { factor_id: "factor-totp", qr_code: "data:,", secret: "CLAVE", uri: "x" } }],
+    });
+    montar("/login");
+    await ingresar(usuario);
+    if (boton !== null) {
+      if (paso === "enrolar_mfa") await screen.findByRole("img");
+      await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+      await usuario.click(screen.getByRole("button", { name: boton }));
+    }
+    await aviso(texto);
+  });
+
+  it("recuperar", async () => {
+    const usuario = ilegible("/auth/recuperar");
+    montar("/recuperar");
+    await usuario.type(await screen.findByLabelText("Email"), "ana@negocio.com");
+    await usuario.click(screen.getByRole("button", { name: "Mandame el enlace" }));
+    await aviso("No pudimos enviar el enlace. Probá de nuevo en un rato.");
+  });
+
+  it("contraseña nueva", async () => {
+    const usuario = ilegible("/auth/recuperar/confirmar");
+    window.history.replaceState(null, "", "/recuperar/nueva#token_hash=abc");
+    montar("/recuperar/nueva");
+    await contrasenas(usuario, "Guardar contraseña");
+    await aviso("No pudimos cambiar la contraseña. Probá de nuevo en un rato.");
+  });
+
+  it("invitación sin cuenta", async () => {
+    const usuario = ilegible("/auth/invitacion/aceptar");
+    montar("/invitacion?token_hash=abc");
+    await contrasenas(usuario, "Crear mi cuenta");
+    await aviso("No se pudo aceptar la invitación");
+  });
+
+  it("invitación a una cuenta que ya existe", async () => {
+    const usuario = ilegible(`/auth/invitaciones/${INVITACION}/aceptar`);
+    montar(`/invitaciones/${INVITACION}`);
+    await usuario.click(await screen.findByRole("button", { name: "Aceptar invitación" }));
+    await aviso("No pudimos aceptar la invitación. Probá de nuevo.");
+  });
+});
+
 describe("estilos de la entrada", () => {
   const leer = (ruta: string) => readFileSync(join(import.meta.dirname, "..", ruta), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const hoja = document.createElement("style");

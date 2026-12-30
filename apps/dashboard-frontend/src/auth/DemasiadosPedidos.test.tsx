@@ -36,7 +36,7 @@ function montar(ruta = "/") {
 const reintentar = () => screen.getByRole("button", { name: /Reintentar|Reintentando/ });
 
 async function esperaElAviso() {
-  expect(await screen.findByRole("alert")).toHaveTextContent("demasiados pedidos");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Hubo demasiados pedidos seguidos. Esperá un momento y volvé a probar.");
   expect(screen.queryByRole("heading", { name: "Iniciar sesión" })).not.toBeInTheDocument();
 }
 
