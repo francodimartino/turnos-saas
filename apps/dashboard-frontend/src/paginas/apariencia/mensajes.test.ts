@@ -11,8 +11,8 @@ describe("mensajes de la apariencia", () => {
       const subir = mensajeDeSubirLogo(error(codigo));
       const quitar = mensajeDeQuitarLogo(error(codigo));
       const guardar = mensajeDeGuardarApariencia(error(codigo));
-      // `sin_conexion` es el mismo problema de red para cualquier acción: es el único texto compartido.
-      expect(new Set([subir, quitar, guardar]).size).toBe(codigo === "sin_conexion" ? 1 : 3);
+      // `sin_conexion` es el mismo problema de red para subir y quitar; guardar dice además que no se guardó.
+      expect(new Set([subir, quitar, guardar]).size).toBe(codigo === "sin_conexion" ? 2 : 3);
       for (const m of [subir, quitar, guardar]) expect(m).not.toContain("TEXTO-DEL-BACKEND");
     },
   );

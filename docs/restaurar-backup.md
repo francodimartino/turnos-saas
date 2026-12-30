@@ -53,6 +53,8 @@ posterior. La lista tiene que salir de una base que todavía conserve la auditor
 5. Revisar el resumen (cantidades; por registro, estado y motivo). Si hay fallas, corregir la causa y repetir el paso 4.
 6. Dejar que corra el Cron Job de purga diaria: termina los negocios que quedaron en `purging` (borra las cuentas de
    Auth que no están en otro negocio y el logo de Storage y los marca `purged`). Si se quiere antes, lanzarlo a mano desde Render.
+   La misma corrida borra las marcas de mensajes entrantes (`inbound_messages`) de más de 7 días que la copia haya traído
+   de vuelta (`prune_inbound_messages`).
 7. Borrar `borrados.json` (tiene ids de personas y de negocios) y el volcado sin cifrar.
 
 Si la base anterior sigue accesible después de restaurar (por ejemplo, la restauración fue a un proyecto nuevo), se

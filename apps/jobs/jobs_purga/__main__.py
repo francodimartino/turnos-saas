@@ -12,6 +12,7 @@ Variables de entorno:
   `CALENDAR_SCRUB_TIMEOUT_SEG` (30) y `CALENDAR_SCRUB_PLAZO_SEG` (600), opcionales: ver `reintento_calendar`.
 
 Si otra instancia de la purga ya está corriendo, sale con código 0 sin hacer nada (`jobs_comun.instancia_unica`).
+La purga incluye la poda de `inbound_messages` de más de 7 días.
 Tras la purga reintenta las limpiezas de Calendar pendientes. Sale con código 1 si algo falló (incluida una
 limpieza que persiste más allá del umbral): así Render manda el email de fallo (§6.2).
 """
@@ -101,7 +102,13 @@ def main() -> int:
         codigo = exit_code(resultado)
         log.info(
             "purga_terminada",
-            extra={"purgados": resultado.purgados, "fallidos": resultado.fallidos, "codigo_error": codigo},
+            extra={
+                "purgados": resultado.purgados,
+                "fallidos": resultado.fallidos,
+                # None: la poda falló o la corrida se omitió.
+                "mensajes_podados": resultado.purga.mensajes_podados,
+                "codigo_error": codigo,
+            },
         )
     except Exception as error:  # noqa: BLE001 - cualquier caída del job: reportar y salir con error
         log.error("job_purga_caido", extra={"motivo": type(error).__name__})

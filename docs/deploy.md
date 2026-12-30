@@ -662,8 +662,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] El dominio `agendemos.ar` figura como verificado en Resend, con SPF y DKIM en `pass` en un mensaje real de prueba
   recibido por una casilla ajena. `RESEND_API_KEY` solo está en el panel de Render del enviador y del web-backend.
 - [ ] La casilla `hola@agendemos.ar` (o su reenvío) está creada y un mensaje enviado desde una casilla ajena llega; los
-  MX de recepción de la raíz no rompen el SPF ni el DKIM de Resend (a confirmar el día del deploy). El enlace de la
-  sección Contacto de la landing abre el cliente de correo con esa dirección.
+  MX de recepción de la raíz no rompen el SPF ni el DKIM de Resend (a confirmar el día del deploy). En la landing, el
+  botón "Sumar mi negocio" y el email escrito debajo abren el cliente de correo con esa dirección.
 - [ ] La casilla `seguridad@agendemos.ar` (o su reenvío) está creada, como `hola@`, y un mensaje enviado desde una
   casilla ajena llega (es el canal de reporte de `SECURITY.md` y de `/.well-known/security.txt`).
 

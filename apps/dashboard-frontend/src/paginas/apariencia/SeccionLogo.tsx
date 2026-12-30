@@ -5,6 +5,8 @@ import { ACEPTA_LOGO, errorDeArchivoLogo } from "./validaciones";
 
 interface Props {
   hayLogo: boolean;
+  /** Lo que se ve en la placa: el archivo elegido o el logo guardado. */
+  logoUrl: string | null;
   /** El backend guardó o quitó el logo: trae los settings y la URL pública del logo guardado. */
   alCambiarLogo: (respuesta: RespuestaLogo) => void;
   /** Vista previa del archivo elegido que todavía no se subió; `null` si no hay. */
@@ -12,7 +14,7 @@ interface Props {
 }
 
 /** Subir y quitar el logo. El archivo se valida (tipo y peso) antes de enviarlo. */
-export function SeccionLogo({ hayLogo, alCambiarLogo, alCambiarImagen }: Props) {
+export function SeccionLogo({ hayLogo, logoUrl, alCambiarLogo, alCambiarImagen }: Props) {
   const [archivo, setArchivo] = useState<File | null>(null);
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -22,6 +24,15 @@ export function SeccionLogo({ hayLogo, alCambiarLogo, alCambiarImagen }: Props) 
   // Vista previa (blob) del archivo elegido que todavía no se subió; el logo guardado lo muestra la URL del backend.
   const urlElegida = useRef<string | null>(null);
   const bloqueado = useRef(false);
+  const entrada = useRef<HTMLInputElement>(null);
+  const cambiar = useRef<HTMLButtonElement>(null);
+  // Sube con cada acción terminada: el botón usado se deshabilitó o ya no está, y el foco pasa a "Cambiar logo".
+  const [hechas, setHechas] = useState(0);
+  const [fallida, setFallida] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (hechas > 0) cambiar.current?.focus();
+  }, [hechas]);
 
   useEffect(
     () => () => {
@@ -81,41 +92,61 @@ export function SeccionLogo({ hayLogo, alCambiarLogo, alCambiarImagen }: Props) 
     } finally {
       bloqueado.current = false;
       setEnCurso(null);
+      setHechas((h) => h + 1);
     }
   }
 
   return (
-    <div className="panel" role="group" aria-label="Logo">
+    <div className="ajustes-tarjeta apariencia-logo" role="group" aria-label="Logo">
       <h2>Logo</h2>
-      <p>PNG, JPG o WebP de hasta 1 MB. No se aceptan SVG.</p>
-      <div className="campo">
-        <label htmlFor="archivo-logo">Archivo del logo</label>
+      <p id="ayuda-logo">PNG, JPG o WebP de hasta 1 MB. No se aceptan SVG.</p>
+      <div className="apariencia-logo-fila">
+        <span className="apariencia-placa" aria-hidden="true">
+          {logoUrl !== null && logoUrl !== fallida && <img src={logoUrl} alt="" onError={() => setFallida(logoUrl)} />}
+        </span>
+        <button
+          ref={cambiar}
+          type="button"
+          className="ajustes-secundario"
+          disabled={enCurso !== null}
+          onClick={() => entrada.current?.click()}
+          aria-describedby={errorArchivo ? "error-archivo-logo ayuda-logo" : "ayuda-logo"}
+        >
+          Cambiar logo
+        </button>
+        {/* El selector nativo queda fuera de la vista y del orden de tabulación: lo abre el botón. */}
         <input
           key={vuelta}
-          id="archivo-logo"
+          ref={entrada}
+          className="ui-solo-lectores"
           type="file"
+          tabIndex={-1}
+          aria-label="Archivo del logo"
           accept={ACEPTA_LOGO}
           disabled={enCurso !== null}
           onChange={elegir}
-          aria-describedby={errorArchivo ? "error-archivo-logo" : undefined}
         />
+      </div>
+      <div className="campo">
         {errorArchivo && (
           <p id="error-archivo-logo" role="alert">
             {errorArchivo}
           </p>
         )}
       </div>
-      {archivo !== null && <p>El logo elegido todavía no se subió.</p>}
-      <div className="acciones">
-        <button type="button" disabled={archivo === null || enCurso !== null} onClick={() => void ejecutar("subir")}>
-          Subir logo
-        </button>
-        {hayLogo && (
-          <button type="button" disabled={enCurso !== null} onClick={() => void ejecutar("quitar")}>
-            Quitar logo
+      {archivo !== null && (
+        <>
+          <p>El logo elegido todavía no se subió.</p>
+          <button type="button" className="ajustes-guardar" disabled={enCurso !== null} onClick={() => void ejecutar("subir")}>
+            {enCurso === "subir" ? "Subiendo…" : "Subir logo"}
           </button>
-        )}
-      </div>
+        </>
+      )}
+      {hayLogo && (
+        <button type="button" className="ajustes-enlace" disabled={enCurso !== null} onClick={() => void ejecutar("quitar")}>
+          {enCurso === "quitar" ? "Quitando…" : "Quitar logo"}
+        </button>
+      )}
       {error && <p role="alert">{error}</p>}
       {aviso && <p role="status">{aviso}</p>}
     </div>

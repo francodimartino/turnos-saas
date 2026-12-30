@@ -1,7 +1,7 @@
 # Job de purga
 
 Render Cron Job que corre `python -m jobs_purga` **una vez por día**, con el rol `purge_job` (sin grants sobre tablas).
-Purga los negocios inactivos cuyo período de gracia venció, reintenta las limpiezas pendientes de Google Calendar y ancla
+Purga los negocios inactivos cuyo período de gracia venció, poda los mensajes entrantes viejos, reintenta las limpiezas pendientes de Google Calendar y ancla
 las cabezas de la cadena de auditoría. Las variables de entorno están en el docstring de `__main__.py`.
 
 ## Una sola instancia a la vez
@@ -11,6 +11,14 @@ que `purge_job` ya puede ejecutar). Si otra corrida lo tiene, esta no espera: lo
 `motivo: otra_instancia_en_curso`) y sale con código 0 sin tocar nada. El candado es de transacción y no de sesión
 porque la conexión pasa por el pooler de Supabase en modo transacción; vive en una transacción abierta durante toda la
 corrida (una conexión del pool, que por eso necesita al menos dos) y la base lo libera sola si el proceso muere.
+
+## Poda de los mensajes entrantes
+
+Después de la purga, haya o no negocios para purgar, llama a `prune_inbound_messages()`: borra de todos los negocios las
+filas de `inbound_messages` (la marca contra mensajes repetidos, sin texto) de más de 7 días. Telegram no guarda un
+update sin entregar más de 24 horas. La falla de la purga de un negocio no impide la poda; si falla la poda se reporta,
+el resto de la corrida sigue y el job sale con código 1. El log `purga_terminada` lleva `mensajes_podados` (cuántas
+filas borró; `null` si la poda falló o la corrida se omitió).
 
 ## Eventos de seguridad
 
