@@ -152,7 +152,11 @@ def test_ruff_deja_pasar_el_import_permitido(carpeta, modulo):
 
 def test_cada_ruff_toml_tiene_su_fila_en_la_matriz():
     """Un `ruff.toml` nuevo sin caso negativo acá es una regla que nadie prueba."""
-    carpetas = {p.parent.relative_to(RAIZ).as_posix() for p in RAIZ.rglob("ruff.toml") if "node_modules" not in p.parts}
+    carpetas = {
+        p.parent.relative_to(RAIZ).as_posix()
+        for p in RAIZ.rglob("ruff.toml")
+        if "node_modules" not in p.relative_to(RAIZ).parts
+    }
     cubiertas = {c for c, _ in PROHIBIDOS}
     sin_probar = {c for c in carpetas if not any(x == c or x.startswith(c + "/") for x in cubiertas)}
     assert sin_probar == set()

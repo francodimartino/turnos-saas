@@ -60,7 +60,7 @@ def test_una_sola_definicion_en_el_repo():
     clases = []
     for base in ("apps", "platform"):
         for ruta in (RAIZ / base).rglob("*.py"):
-            if "node_modules" in ruta.parts:
+            if "node_modules" in ruta.relative_to(RAIZ).parts:
                 continue
             arbol = ast.parse(ruta.read_text(encoding="utf-8"))
             clases += [

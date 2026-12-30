@@ -17,8 +17,8 @@ ALTA = re.compile(r"insert\s+into\s+(public\.)?bookings\b", re.IGNORECASE)
 MOVER = re.compile(r"update\s+(public\.)?bookings\s+set\s+time_range\b", re.IGNORECASE)
 
 
-def _es_de_test(ruta: Path) -> bool:
-    return "tests" in ruta.parts or ruta.name.startswith("test_") or ruta.name == "conftest.py"
+def _es_de_test(relativa: Path) -> bool:
+    return "tests" in relativa.parts or relativa.name.startswith("test_") or relativa.name == "conftest.py"
 
 
 def _texto(ruta: Path) -> str:
