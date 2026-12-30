@@ -5,6 +5,7 @@ Una sola regla para la web y el bot (ARCHITECTURE.md §2.6 y §2.12):
   mover_revalidando     mueve (política de `cambios.mover_turno_cliente`), revalida que el horario nuevo sea de los que
                         se ofrecen y, si ya no lo es, deshace lo que escribió el dominio y levanta `HorarioOcupado`
   horarios_para_mover   los horarios libres del profesional del turno donde se lo puede mover
+  alternativas_para_mover  los horarios cercanos al que se quiso y estaba ocupado
 
 La política (plazo, turno vigente, cambio pendiente, pasado, anticipación, choque) es de `turnos_dominio.cambios`; este
 módulo no la repite: la llama. La revalidación va después de ella para que sus errores no queden tapados, y en la misma
@@ -18,9 +19,10 @@ errores a su respuesta.
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from turnos_dominio.asignacion import Alternativas, buscar_alternativas
 from turnos_dominio.cambios import (
     CambioYaPendiente,
     CanalDelCambio,
@@ -177,4 +179,37 @@ async def horarios_para_mover(
         fin=fila["fin"],
         rango=rango,
         no_antes_de=ahora + timedelta(minutes=minutos),
+    )
+
+
+async def alternativas_para_mover(
+    conn: Any,
+    *,
+    tenant_id: uuid.UUID,
+    end_customer_id: uuid.UUID,
+    booking_id: uuid.UUID,
+    deseado: datetime,
+    ultimo_dia: date,
+    ahora: datetime | None = None,
+) -> Alternativas:
+    """Hasta tres horarios cercanos a `deseado`, que estaba ocupado, donde se puede mover el turno.
+
+    Son del profesional del turno (mover lo conserva) y duran lo que dura el turno, que no cuenta como ocupado; su
+    horario actual no se ofrece. `ultimo_dia` es el último que el negocio deja reservar.
+    """
+    ahora = ahora or datetime.now(UTC)
+    fila = await _turno_para_mover(conn, tenant_id, end_customer_id, booking_id, ahora)
+    minutos = await anticipacion_minima_minutos(conn, tenant_id)
+    return await buscar_alternativas(
+        conn,
+        tenant_id=tenant_id,
+        servicio_id=fila["service_id"],
+        profesionales=[fila["professional_id"]],
+        deseado=deseado,
+        no_antes_de=ahora + timedelta(minutes=minutos),
+        ultimo_dia=ultimo_dia,
+        preferido=fila["professional_id"],
+        excluir_turno=booking_id,
+        excluir_inicio=fila["inicio"],
+        duracion_minutos=minutos_de(fila["fin"] - fila["inicio"]),
     )
