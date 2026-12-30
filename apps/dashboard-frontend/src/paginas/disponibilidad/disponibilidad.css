@@ -131,6 +131,11 @@
 }
 
 /* La hoja sale de la sección: el formulario lleva su propia separación. */
+/* El aviso del guardado, separado del botón que le sigue. */
+.disponibilidad div.disp-error {
+  margin-bottom: var(--ui-e3);
+}
+
 .disponibilidad .disp-error p {
   margin: 0;
 }
