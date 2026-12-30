@@ -13,10 +13,10 @@ describe("validarDatos", () => {
 
   it("con todo vacío pide cada dato y la aceptación, con mensajes claros", () => {
     expect(validarDatos(DATOS_VACIOS, { email: true })).toEqual({
-      nombre: "Escribí tu nombre.",
-      telefono: "Escribí tu teléfono.",
-      email: "Escribí tu email.",
-      aceptaPolitica: "Para reservar tenés que aceptar la política de privacidad.",
+      nombre: "Decinos tu nombre.",
+      telefono: "Revisá el número de WhatsApp.",
+      email: "Revisá el email.",
+      aceptaPolitica: "Para seguir, aceptá la política de privacidad.",
     });
   });
 
@@ -24,12 +24,12 @@ describe("validarDatos", () => {
     expect(validarDatos({ ...BUENOS, email: "" }, { email: false })).toEqual({});
   });
 
-  it("un teléfono inválido dice cómo escribirlo", () => {
-    expect(validarDatos({ ...BUENOS, telefono: "12345" }, { email: true }).telefono).toMatch(/código de área/);
+  it("un teléfono inválido pide revisarlo", () => {
+    expect(validarDatos({ ...BUENOS, telefono: "12345" }, { email: true }).telefono).toBe("Revisá el número de WhatsApp.");
   });
 
-  it("un email inválido dice qué forma tiene", () => {
-    expect(validarDatos({ ...BUENOS, email: "ana@" }, { email: true }).email).toMatch(/nombre@ejemplo.com/);
+  it("un email inválido pide revisarlo", () => {
+    expect(validarDatos({ ...BUENOS, email: "ana@" }, { email: true }).email).toBe("Revisá el email.");
   });
 
   it("un nombre con caracteres de control o demasiado largo se rechaza", () => {

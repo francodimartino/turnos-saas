@@ -76,3 +76,25 @@
 .sitio-aviso a.ui-boton {
   text-decoration: none;
 }
+
+/* Pie de las páginas de un negocio: los enlaces y "con agendemos", sin barra. */
+.pie-cliente {
+  box-sizing: border-box;
+  width: 100%;
+  margin: auto auto 0;
+  padding: var(--ui-e6) var(--ui-e4) var(--ui-e4);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.pie-enlaces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: var(--ui-e4);
+}
+
+.pie-marca {
+  margin: 0;
+}

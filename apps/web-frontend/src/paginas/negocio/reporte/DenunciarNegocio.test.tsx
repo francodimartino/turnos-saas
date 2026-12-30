@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../App";
-import { instalarBackend, negocioDePrueba, retenida, type RespuestaFalsa } from "../../../test/falsoBackend";
+import { huecosDePrueba, instalarBackend, negocioDePrueba, retenida, type RespuestaFalsa } from "../../../test/falsoBackend";
 import { MAX_LARGO_TEXTO } from "./validacion";
 
 const NEGOCIO = "GET /negocios/barberia-del-centro";
@@ -17,7 +17,7 @@ const error = (status: number, codigo: string, headers?: Record<string, string>)
 });
 
 function backend(reportes: RespuestaFalsa[] | (() => Promise<RespuestaFalsa>) = [RECIBIDA]) {
-  return instalarBackend({ [NEGOCIO]: [{ cuerpo: negocioDePrueba() }], [REPORTES]: reportes });
+  return instalarBackend({ [NEGOCIO]: [{ cuerpo: negocioDePrueba() }], "GET /negocios/barberia-del-centro/huecos": () => ({ cuerpo: huecosDePrueba([]) }), [REPORTES]: reportes });
 }
 
 async function abrirFormulario() {
@@ -239,6 +239,7 @@ describe("Reportar este negocio: errores del servidor y de la red", () => {
           return new Response(JSON.stringify({ estado: "recibida" }), { status: 202, headers: { "Content-Type": "application/json" } });
         }
         void init;
+        if (String(entrada).includes("/huecos")) return new Response(JSON.stringify(huecosDePrueba([])), { status: 200 });
         return new Response(JSON.stringify(negocioDePrueba()), { status: 200, headers: { "Content-Type": "application/json" } });
       }),
     );

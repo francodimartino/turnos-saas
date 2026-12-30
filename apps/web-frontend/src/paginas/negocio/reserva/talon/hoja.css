@@ -1,0 +1,56 @@
+/* Hoja desde abajo (complemento 1, punto 0). */
+
+.cliente-velo {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--cliente-velo);
+}
+
+.cliente-hoja {
+  --ui-foco: var(--tinta);
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: var(--ui-e5) var(--ui-e4);
+  border-top: 2px solid var(--tinta);
+  border-radius: 24px 24px 0 0;
+  background: var(--blanco);
+  color: var(--tinta);
+}
+
+/* La hoja recibe el foco por código (no es un control). */
+.cliente-hoja .cliente-hoja-titulo {
+  margin: 0 0 var(--ui-e4);
+  font-size: 1.25rem;
+}
+
+.cliente-hoja-cerrar {
+  display: block;
+  width: 100%;
+  min-height: var(--ui-alto-boton);
+  margin-top: var(--ui-e4);
+  border: 2px solid var(--tinta);
+  border-radius: var(--ui-radio-pastilla);
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (min-width: 768px) {
+  .cliente-velo {
+    align-items: center;
+  }
+
+  .cliente-hoja {
+    width: 480px;
+    border: 2px solid var(--tinta);
+    border-radius: 24px;
+  }
+}
