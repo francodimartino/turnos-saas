@@ -91,9 +91,11 @@ class ConnFalsa(TransaccionPorExecute):
             return {"existe": True} if self.es_admin else None
         return None
 
+    async def fetch(self, sql, *args):
+        self.ejecutado.append((sql, args))
+        return []
+
     async def fetchval(self, sql, *args):
-        if "cuenta_tiene_otro_negocio" in sql:  # rechazo transitorio del alta: no está en otro negocio
-            return False
         if "write_audit_log" in sql:
             if self.audit_falla:
                 raise ConnectionError("audit caído")

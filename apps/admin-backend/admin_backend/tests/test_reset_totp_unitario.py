@@ -17,7 +17,9 @@ async def test_resetea_con_el_actor_del_jwt_y_responde_cuantos_factores_se_borra
 
     async def resetear(pool, cliente, tenant_id, motivo, *, usuario_id, actor_id):
         visto.update(tenant=tenant_id, motivo=motivo, usuario=usuario_id, actor=actor_id)
-        return pa.ResultadoResetTotp(tenant_id=tenant_id, usuario_id=OWNER, factores_eliminados=1, sesiones_cerradas=2)
+        return pa.ResultadoResetTotp(
+            tenant_id=tenant_id, usuario_id=OWNER, factores_eliminados=1, sesiones_cerradas=2, otros_negocios=2
+        )
 
     monkeypatch.setattr(pa, "resetear_totp_owner", resetear)
     app, _, _ = app_de_prueba()
@@ -35,6 +37,7 @@ async def test_resetea_con_el_actor_del_jwt_y_responde_cuantos_factores_se_borra
         "usuario_id": str(OWNER),
         "factores_eliminados": 1,
         "sesiones_cerradas": 2,
+        "otros_negocios": 2,
     }
     assert visto == {"tenant": TENANT, "motivo": "llamada al telefono del alta", "usuario": None, "actor": admin_id}
 
