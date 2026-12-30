@@ -58,7 +58,13 @@ CUERPOS_DECLARADOS: dict[tuple[str, str], type[BaseModel]] = {
 }
 # Rutas que responden igual exista o no el negocio: nunca dan 404 por el slug.
 RUTAS_SIN_404 = {"/negocios/{slug}/reportes"}
-FORMAS_DE_ERROR = {"ErrorOut", "ErrorParametrosOut", "ErrorFueraDePlazoOut", "ErrorRedirigidoOut"}
+FORMAS_DE_ERROR = {
+    "ErrorOut",
+    "ErrorParametrosOut",
+    "ErrorFueraDePlazoOut",
+    "ErrorRedirigidoOut",
+    "ErrorHorarioOcupadoOut",
+}
 
 
 @pytest.fixture(scope="module")
@@ -206,6 +212,19 @@ def test_los_errores_declarados_tienen_la_forma_unica_con_extras_solo_donde_ocur
     for metodo, ruta, op in _operaciones(contrato):
         usados = _modelos_de_respuesta(op, esquemas, errores=True) - {"DetalleErrorOut"}
         assert {n for n in usados if n.startswith("Error")} <= FORMAS_DE_ERROR, f"{metodo} {ruta}"
+
+
+def test_el_horario_ocupado_declara_sus_alternativas_solo_al_reservar_y_al_mover(contrato):
+    esquemas = contrato["components"]["schemas"]
+    con_alternativas = {
+        (metodo, ruta)
+        for metodo, ruta, op in _operaciones(contrato)
+        if "ErrorHorarioOcupadoOut" in _modelos_de_respuesta(op, esquemas, errores=True)
+    }
+    assert con_alternativas == {
+        ("post", "/negocios/{slug}/reservas"),
+        ("post", "/negocios/{slug}/reservas/{reserva_id}/mover"),
+    }
 
 
 def test_toda_ruta_declara_sus_errores_comunes(contrato):

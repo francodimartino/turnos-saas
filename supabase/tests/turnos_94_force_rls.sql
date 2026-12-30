@@ -48,6 +48,7 @@ insert into excepciones values
   ('prune_bot_sessions', 'purga', 'Poda por antigüedad las sesiones del bot de todos los negocios.'),
   ('prune_notification_outbox', 'purga', 'Poda por antigüedad el outbox de todos los negocios.'),
   ('podar_datos_web_vencidos', 'purga', 'Poda por antigüedad los datos temporales de la web de todos los negocios.'),
+  ('podar_lista_espera_vencida', 'purga', 'Poda por antigüedad los pedidos de lista de espera y los avisos de hueco de todos los negocios.'),
   ('list_calendar_scrubs_pending', 'purga', 'Lista las limpiezas de Calendar pendientes de todos los negocios.'),
   ('record_calendar_scrub_result', 'purga', 'Registra el resultado de una limpieza de Calendar de un negocio sin contexto.'),
   ('calendar_scrub_targets', 'purga', 'Eventos de Calendar a limpiar de un negocio en purga, sin contexto.'),
@@ -80,6 +81,7 @@ insert into excepciones values
 create temp table cruce (tabla text primary key, caps text[] not null, lectura text[] not null);
 insert into cruce values
   ('audit_log', array['purga', 'vencimiento', 'outbox', 'plataforma'], '{}'),
+  ('avisos_hueco', array['purga'], '{}'),
   ('avisos_negocio_config', array['purga'], '{}'),
   ('booking_packs', array['purga', 'vencimiento'], '{}'),
   ('bookings', array['purga', 'vencimiento', 'outbox', 'plataforma'], '{}'),
@@ -92,6 +94,7 @@ insert into cruce values
   ('end_customers', array['purga', 'vencimiento', 'outbox'], '{}'),
   ('fallos_codigo_web', array['purga'], '{}'),
   ('inbound_messages', array['purga'], '{}'),
+  ('lista_espera', array['purga'], '{}'),
   ('notification_outbox', array['purga', 'vencimiento', 'outbox'], '{}'),
   ('notifications_log', array['purga'], '{}'),
   ('oauth_state_nonces', array['purga'], '{}'),
