@@ -194,7 +194,7 @@ function Fila({ servicio }: { servicio: Servicio }) {
 export function PaginaServicios() {
   const puedeEditar = usePermiso("edit_prices");
   const { carga, recargar } = useCarga(listarServicios);
-  const lista = useListaYFormulario();
+  const { contenedor, ...lista } = useListaYFormulario();
   // Se guarda lo que se abrió: recargar la lista no cambia ni cierra el formulario.
   const [inicial, setInicial] = useState<Servicio | null>(null);
 
@@ -209,7 +209,7 @@ export function PaginaServicios() {
   }
 
   return (
-    <div ref={lista.contenedor}>
+    <div ref={contenedor}>
       {lista.abierto !== null ? (
         <FormularioServicio
           key={lista.abierto}

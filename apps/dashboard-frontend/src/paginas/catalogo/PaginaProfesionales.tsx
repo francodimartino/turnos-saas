@@ -94,7 +94,7 @@ function TarjetaQueHace({ profesionalId, queHace, alCargar, alElegir, puedeEdita
                   {modo !== undefined && (
                     <div className="lista-opciones" role="radiogroup" aria-label={`Cómo se confirma ${s.name}`}>
                       {MODOS.map(([valor, texto]) => (
-                        <label key={valor} className="lista-opcion">
+                        <label key={valor} className="ui-casilla lista-opcion">
                           <input
                             type="radio"
                             name={`modo-${s.id}`}
@@ -106,7 +106,7 @@ function TarjetaQueHace({ profesionalId, queHace, alCargar, alElegir, puedeEdita
                         </label>
                       ))}
                       {modo === "deposit" && (
-                        <label className="lista-opcion">
+                        <label className="ui-casilla lista-opcion">
                           <input type="radio" checked disabled readOnly />
                           Con seña (no disponible)
                         </label>
@@ -328,7 +328,7 @@ function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, al
 export function PaginaProfesionales() {
   const puedeEditar = usePermiso("manage_staff");
   const { carga, recargar } = useCarga(listarProfesionales);
-  const lista = useListaYFormulario();
+  const { contenedor, ...lista } = useListaYFormulario();
   // Se guarda lo que se abrió: recargar la lista no cambia ni cierra el formulario.
   const [inicial, setInicial] = useState<Profesional | null>(null);
   // Vuelta de Google (redirect del backend o página de callback): `?google_calendar=<resultado>&profesional=<id>`.
@@ -363,7 +363,7 @@ export function PaginaProfesionales() {
   }
 
   return (
-    <div ref={lista.contenedor}>
+    <div ref={contenedor}>
       {lista.abierto !== null ? (
         <FormularioProfesional
           key={lista.abierto}

@@ -156,7 +156,7 @@ section.lista {
   padding-left: 2.25rem;
 }
 
-.lista-opcion {
+.ui-casilla.lista-opcion {
   position: relative;
   display: inline-flex;
   align-items: center;

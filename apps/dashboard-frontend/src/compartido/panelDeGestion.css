@@ -1,5 +1,5 @@
 /*
- * Pantallas de gestión del panel (servicios, profesionales, equipo y disponibilidad). Colores,
+ * Pantallas de gestión del panel (disponibilidad y las tablas de turnos). Colores,
  * radios y medidas salen de `ui/tokens.css`; los botones, campos y estados, de `ui/componentes.css`.
  */
 
@@ -35,27 +35,6 @@
 
 .gestion-bloques > :is(.gestion-tabla, .gestion-columnas, .ui-estado) {
   justify-self: stretch;
-}
-
-/* Avisos de éxito y de error. */
-.gestion-aviso {
-  box-sizing: border-box;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-e3);
-  margin: var(--ui-e3) 0 0;
-  padding: var(--ui-e3) var(--ui-e4);
-  border-radius: var(--ui-radio);
-  background: var(--ui-exito-fondo);
-  color: var(--ui-exito);
-  font-weight: 600;
-}
-
-.gestion-aviso[role="alert"] {
-  background: var(--ui-error-fondo);
-  color: var(--ui-error);
 }
 
 /* Tabla que pasa a tarjetas. */
@@ -95,13 +74,8 @@
   border-bottom: 0;
 }
 
-.gestion-titulo-fila {
-  font-weight: 800;
-}
-
-/* Un estado o un precio no se cortan; el email es lo que cede cuando falta ancho. */
-.gestion-dato .ui-pastilla,
-.gestion-cifra {
+/* Un estado no se corta; el email es lo que cede cuando falta ancho. */
+.gestion-dato .ui-pastilla {
   white-space: nowrap;
 }
 
@@ -208,59 +182,10 @@
   margin: 0;
 }
 
-.gestion .casilla {
-  min-height: var(--ui-alto);
-  margin: 0;
-  cursor: pointer;
-}
-
-.gestion .casilla input {
-  flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.gestion fieldset {
-  display: grid;
-  gap: var(--ui-e2);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.gestion legend {
-  margin-bottom: var(--ui-e2);
-  padding: 0;
-  font-weight: 700;
-}
-
-.gestion fieldset .casilla {
-  box-sizing: border-box;
-  align-items: flex-start;
-  gap: var(--ui-e3);
-  padding: var(--ui-e3);
-  border: 1.5px solid var(--ui-linea);
-  border-radius: var(--ui-radio);
-}
-
-.gestion fieldset .casilla:has(input:checked) {
-  border-color: var(--ui-acento);
-  background: var(--ui-tinte);
-}
-
 .gestion-botones {
   display: flex;
   flex-wrap: wrap;
   gap: var(--ui-e2);
-}
-
-/* Paneles que dibuja otra área dentro de estas pantallas (Google Calendar). */
-.gestion .panel {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 34rem;
-  margin: 0;
-  padding: var(--ui-e5);
 }
 
 /* Horarios y bloqueos, uno debajo del otro: cada fila entra en una línea con sus acciones. */

@@ -18,7 +18,7 @@ function Equipo() {
   const { estado } = useSesion();
   const soyOwner = estado.estado === "activa" && estado.sesion.isOwner;
   const { carga, recargar } = useCarga(listarStaff);
-  const lista = useListaYFormulario();
+  const { contenedor, ...lista } = useListaYFormulario();
   const [aviso, setAviso] = useState<string | null>(null);
 
   // Las desactivadas van al final; el nombre de quien no tiene ninguno sale de su lugar en la lista del servidor.
@@ -36,7 +36,7 @@ function Equipo() {
   }
 
   return (
-    <div ref={lista.contenedor}>
+    <div ref={contenedor}>
       {soyOwner && lista.abierto === "nuevo" ? (
         <FormularioInvitacion
           alVolver={() => lista.volver()}

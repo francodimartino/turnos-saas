@@ -72,12 +72,26 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 - `/clientes` (`view_bookings`): búsqueda, alta manual (`manage_customers`), edición y anonimización (`delete_customers`,
   con confirmación escribiendo una palabra; es irreversible). Los datos adicionales salen de
   `end_customer_extra_fields` de los ajustes del local.
-- `/equipo` (`manage_staff`): activar/desactivar; invitar, editar permisos y dar/quitar owner solo lo ve el owner.
+- `/equipo` (`manage_staff`): la lista y, al tocar una persona, su ficha: desactivar (con confirmación) o reactivar;
+  invitar, editar permisos (un interruptor por permiso) y dar/quitar owner solo lo ve el owner.
   El catálogo de permisos con su descripción está en `src/paginas/staff/catalogoPermisos.ts`.
-- Google Calendar por profesional, en `/profesionales`. La vuelta de Google puede llegar a
+- Google Calendar, en la ficha de cada profesional (`/profesionales`). La vuelta de Google puede llegar a
   `/profesionales?google_calendar=<resultado>&profesional=<id>` (redirect del backend) o a `/calendar/callback`
   (`GOOGLE_OAUTH_REDIRECT_URI` apuntando al dashboard), que canjea `code`/`state` con `POST /calendar/callback` y vuelve
   a `/profesionales`; así las cookies pueden ser `SameSite=Strict`.
+
+## Secciones con lista y formulario
+
+Servicios, Profesionales y Equipo comparten el mismo modelo (`src/compartido/listas.css` sobre `ajustes.css`): la
+lista con su botón de alta y filas que se tocan enteras y, en su lugar, el formulario con "‹ {sección}"
+(`FormularioDeSeccion`).
+
+- En Profesionales, lo que hace cada uno (una casilla por servicio y cómo se confirma) se guarda con el mismo "Guardar"
+  que sus datos, con un pedido por servicio que cambió.
+- Borrar, desactivar, conectar y desconectar se confirman en una hoja (`HojaDeConfirmacion`).
+- Cargando, error de carga y sin permiso: `src/compartido/EstadosDeSeccion.tsx`.
+- Foco (`useListaYFormulario`): al abrir va al título y al volver, a la fila o al botón que abrió; si ya no está, al
+  título de la sección.
 
 ## Pantallas de ajustes
 
