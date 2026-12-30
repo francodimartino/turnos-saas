@@ -87,25 +87,31 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
                   )}
                 </td>
                 <td>
-                  <input
-                    type="checkbox"
-                    aria-label={`Recibe avisos: ${etiqueta}`}
-                    checked={b.recibe}
-                    disabled={enCurso}
-                    onChange={(e) => cambiar(p, () => conRecibe(e.target.checked))}
-                  />
+                  <label className="ui-casilla">
+                    <input
+                      type="checkbox"
+                      aria-label={`Recibe avisos: ${etiqueta}`}
+                      checked={b.recibe}
+                      disabled={enCurso}
+                      onChange={(e) => cambiar(p, () => conRecibe(e.target.checked))}
+                    />
+                  </label>
                 </td>
                 <td>
-                  <input
-                    type="checkbox"
-                    aria-label={`Email: ${etiqueta}`}
-                    checked={b.email}
-                    disabled={enCurso || !emailDisponible || !b.recibe}
-                    onChange={(e) => cambiar(p, (a) => conEmail(a, e.target.checked))}
-                  />
+                  <label className="ui-casilla">
+                    <input
+                      type="checkbox"
+                      aria-label={`Email: ${etiqueta}`}
+                      checked={b.email}
+                      disabled={enCurso || !emailDisponible || !b.recibe}
+                      onChange={(e) => cambiar(p, (a) => conEmail(a, e.target.checked))}
+                    />
+                  </label>
                 </td>
                 <td>
-                  <input type="checkbox" aria-label={`WhatsApp: ${etiqueta}`} checked={false} disabled />
+                  <label className="ui-casilla">
+                    <input type="checkbox" aria-label={`WhatsApp: ${etiqueta}`} checked={false} disabled />
+                  </label>
                 </td>
                 <td>
                   {p.es_default ? (

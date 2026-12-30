@@ -1,17 +1,6 @@
 import { useState } from "react";
+import { AMARILLO, MARCA_POR_DEFECTO, textoSobre } from "../../compartido/ui/tema";
 import { esColorValido } from "./validaciones";
-
-const PRINCIPAL_NEUTRO = "#e4e7eb";
-const SECUNDARIO_NEUTRO = "#9aa5b1";
-
-/** Texto oscuro o claro según la luminosidad del fondo, para que se lea sobre el color elegido. */
-export function colorDeTextoSobre(fondo: string): string {
-  const r = parseInt(fondo.slice(1, 3), 16);
-  const g = parseInt(fondo.slice(3, 5), 16);
-  const b = parseInt(fondo.slice(5, 7), 16);
-  const luminosidad = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminosidad > 0.6 ? "#1f2933" : "#ffffff";
-}
 
 interface Props {
   principal: string;
@@ -26,15 +15,15 @@ interface Props {
 
 /** Cómo se vería la marca del negocio con los colores y el logo actuales (todavía sin guardar). */
 export function VistaPrevia({ principal, secundario, imagenElegida, logoGuardadoUrl, hayLogoGuardado }: Props) {
-  const fondo = esColorValido(principal.trim()) ? principal.trim() : PRINCIPAL_NEUTRO;
-  const acento = esColorValido(secundario.trim()) ? secundario.trim() : SECUNDARIO_NEUTRO;
+  const fondo = esColorValido(principal.trim()) ? principal.trim() : MARCA_POR_DEFECTO;
+  const acento = esColorValido(secundario.trim()) ? secundario.trim() : AMARILLO;
   // Última imagen que falló al cargar: si cambia la imagen a mostrar, se vuelve a intentar con la nueva.
   const [fallida, setFallida] = useState<string | null>(null);
   const logoUrl = imagenElegida ?? logoGuardadoUrl;
   const sePuedeMostrar = logoUrl !== null && logoUrl !== fallida;
   return (
     <div className="vista-previa" role="group" aria-label="Vista previa de la marca">
-      <div className="vista-previa-cabecera" data-testid="previa-cabecera" style={{ backgroundColor: fondo, color: colorDeTextoSobre(fondo) }}>
+      <div className="vista-previa-cabecera" data-testid="previa-cabecera" style={{ backgroundColor: fondo, color: textoSobre(fondo) }}>
         {sePuedeMostrar && <img src={logoUrl} alt="Logo del negocio" height={32} onError={() => setFallida(logoUrl)} />}
         <strong>Tu negocio</strong>
       </div>
@@ -44,7 +33,7 @@ export function VistaPrevia({ principal, secundario, imagenElegida, logoGuardado
         ) : (
           <p>{hayLogoGuardado ? "Hay un logo guardado; se ve en las páginas de reserva." : "Todavía no hay un logo."}</p>
         ))}
-      <span className="vista-previa-boton" data-testid="previa-boton" style={{ backgroundColor: acento, color: colorDeTextoSobre(acento) }}>
+      <span className="vista-previa-boton" data-testid="previa-boton" style={{ backgroundColor: acento, color: textoSobre(acento) }}>
         Reservar turno
       </span>
     </div>

@@ -1,8 +1,14 @@
 /* Selector de negocio del encabezado. Usa las variables de `compartido/ui/tokens.css`. */
 
-.selector-negocio {
+/* El rótulo del negocio recorta lo que no entra (`marco.css`): la lista del selector tiene que poder sobresalir. */
+.marco-nombre > .selector-negocio {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   min-width: 0;
+  overflow: visible;
+  white-space: normal;
 }
 
 .selector-negocio-boton {
@@ -25,31 +31,24 @@
   -webkit-line-clamp: 2;
 }
 
+/* Anclada a la derecha, donde está el negocio en el encabezado. */
 .selector-negocio-lista {
   position: absolute;
   top: calc(100% + var(--ui-e1));
-  left: 0;
+  right: 0;
   z-index: 50;
   box-sizing: border-box;
   width: max-content;
   min-width: 100%;
-  max-width: min(18rem, 75vw);
+  max-width: min(18rem, calc(100vw - 2rem));
   max-height: 60vh;
   overflow-y: auto;
   margin: 0;
   padding: var(--ui-e2);
+  border: 2px solid var(--ui-tinta);
   border-radius: var(--ui-radio-grande);
   background: var(--ui-superficie);
-  box-shadow: var(--ui-sombra-menu);
   list-style: none;
-}
-
-/* La barra lateral recorta lo que sobresale a los costados: la lista no es más ancha que su columna. */
-@media (min-width: 761px) {
-  .selector-negocio-lista {
-    width: 100%;
-    max-width: 100%;
-  }
 }
 
 .selector-negocio-lista[hidden] {
@@ -61,15 +60,21 @@
   min-height: var(--ui-alto);
   padding-inline: var(--ui-e3);
   border: 0;
-  border-radius: var(--ui-radio);
+  border-radius: var(--ui-radio-pastilla);
   background: transparent;
+  color: var(--ui-tinta);
+  font-weight: 500;
   text-align: left;
   overflow-wrap: anywhere;
 }
 
+.selector-negocio-lista button:hover {
+  background: var(--ui-relleno);
+}
+
+/* El actual se marca igual que la sección actual del menú. */
 .selector-negocio-lista button[aria-current="true"] {
-  background: var(--ui-tinte-fuerte);
-  font-weight: 800;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  background: var(--ui-tinta);
+  color: var(--ui-superficie);
+  font-weight: 700;
 }

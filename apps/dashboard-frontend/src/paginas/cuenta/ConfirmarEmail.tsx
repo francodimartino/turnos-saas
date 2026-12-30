@@ -100,7 +100,7 @@ export function ConfirmarEmail() {
               del email. También podés elegir otro negocio.
             </p>
             <p>
-              <Link className="enlace-tactil" to={destinoMfa}>
+              <Link className="ui-enlace-suelto" to={destinoMfa}>
                 Ir a la verificación en dos pasos
               </Link>
             </p>
@@ -119,7 +119,7 @@ export function ConfirmarEmail() {
           del email.
         </p>
         <p>
-          <Link to="/login">Ingresar</Link>
+          <Link to="/login" className="ui-enlace-suelto">Ingresar</Link>
         </p>
       </main>
     );
@@ -136,7 +136,7 @@ export function ConfirmarEmail() {
             : ""}
         </p>
         <p>
-          <Link to="/cuenta">Ir a Mi cuenta</Link>
+          <Link to="/cuenta" className="ui-enlace-suelto">Ir a Mi cuenta</Link>
         </p>
       </main>
     );
@@ -152,7 +152,7 @@ export function ConfirmarEmail() {
             : "El enlace para cambiar el email no es válido. Pedí el cambio de nuevo desde Mi cuenta."}
         </p>
         <p>
-          <Link to="/cuenta">Ir a Mi cuenta</Link>
+          <Link to="/cuenta" className="ui-enlace-suelto">Ir a Mi cuenta</Link>
         </p>
       </main>
     );

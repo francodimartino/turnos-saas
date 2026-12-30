@@ -61,9 +61,9 @@
 }
 
 .turno-estado-pendiente {
-  border-color: #8a5a00;
-  background: #fff4d6;
-  color: #4a3000;
+  border-color: var(--ui-alerta);
+  background: var(--ui-alerta-fondo);
+  color: var(--ui-alerta);
 }
 
 .turno-nota {
@@ -77,10 +77,10 @@
 .cambio-pendiente {
   margin: 0 0 0.75rem;
   padding: 0.75rem 1rem;
-  border: 2px dashed #8a5a00;
+  border: 2px dashed var(--ui-alerta);
   border-radius: 0.5rem;
-  background: #fff4d6;
-  color: #4a3000;
+  background: var(--ui-alerta-fondo);
+  color: var(--ui-alerta);
 }
 
 .cambio-pendiente p {

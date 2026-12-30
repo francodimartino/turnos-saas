@@ -80,7 +80,7 @@ export function InvitacionANegocio() {
             </p>
           )}
           <p>
-            <Link className="enlace-tactil" to="/">
+            <Link className="ui-enlace-suelto" to="/">
               Ir al panel
             </Link>
           </p>

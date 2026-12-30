@@ -7,7 +7,6 @@
   background: var(--ui-superficie);
   border: 1.5px solid var(--ui-linea);
   border-radius: var(--ui-radio-grande);
-  box-shadow: var(--ui-sombra);
 }
 
 .tarjeta form,
@@ -47,7 +46,6 @@
   background: var(--ui-superficie);
   border: 1.5px solid var(--ui-linea);
   border-radius: var(--ui-radio-grande);
-  box-shadow: var(--ui-sombra);
 }
 
 .formulario fieldset {
@@ -98,8 +96,8 @@
 }
 
 .turno-pendiente {
-  background: #fffbeb;
-  box-shadow: inset 4px 0 0 #f59e0b;
+  background: var(--ui-alerta-fondo);
+  box-shadow: inset 4px 0 0 var(--ui-alerta);
 }
 
 .estado-turno {
@@ -107,15 +105,15 @@
 }
 
 .estado-pending {
-  color: #92400e;
+  color: var(--ui-alerta);
 }
 
 .estado-cancelled {
-  color: #b42318;
+  color: var(--ui-error);
 }
 
 .estado-completed {
-  color: #475467;
+  color: var(--ui-tinta-2);
 }
 
 .acciones form {
@@ -132,7 +130,6 @@
   background: var(--ui-superficie);
   border: 1.5px solid var(--ui-linea);
   border-radius: var(--ui-radio-grande);
-  box-shadow: var(--ui-sombra);
 }
 
 .vista-previa-cabecera {
@@ -168,8 +165,8 @@
 }
 
 .cambio-vencido {
-  border-left-color: #b42318;
-  background: #fef3f2;
+  border-left-color: var(--ui-error);
+  background: var(--ui-error-fondo);
 }
 
 .acciones-cambio {
@@ -183,10 +180,8 @@
   overflow-x: auto;
 }
 
-@media (pointer: coarse) {
-  .acciones button {
-    min-height: 44px;
-  }
+.casilla {
+  min-height: var(--ui-alto);
 }
 
 .dialogo-fondo {
@@ -196,7 +191,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--ui-velo);
 }
 
 .dialogo {
@@ -212,12 +207,6 @@
   flex-direction: column;
   gap: 0.25rem;
   margin-bottom: 0.75rem;
-}
-
-.enlace-tactil {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--ui-alto);
 }
 
 /* Elegir negocio. */

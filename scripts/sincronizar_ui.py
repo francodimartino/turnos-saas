@@ -1,12 +1,12 @@
-"""Copia el sistema de diseño (`src/compartido/ui`) del panel del negocio a los otros dos frontends.
+"""Copia el sistema de diseño (`src/compartido/ui`) del panel del negocio a la web de reservas.
 
     python scripts/sincronizar_ui.py             # reescribe las copias
     python scripts/sincronizar_ui.py --verificar # solo compara; sale con 1 si difieren
 
-Los tres frontends se construyen y despliegan por separado, cada uno desde su carpeta, así que no hay un paquete
-compartido: la fuente es `apps/dashboard-frontend` y las demás son copias exactas. Un test de pytest
-(`tests/test_ui_sincronizada.py`) falla si difieren. Después de copiar hay que regenerar la plantilla del admin
-(`python scripts/sincronizar_admin_frontend.py`).
+Los frontends se construyen y despliegan por separado, cada uno desde su carpeta, así que no hay un paquete
+compartido: la fuente es `apps/dashboard-frontend` y la de `apps/web-frontend` es una copia exacta. Un test de pytest
+(`tests/test_ui_sincronizada.py`) falla si difieren. El frontend de administración no se copia: tiene su propio
+sistema de diseño.
 """
 
 from __future__ import annotations
@@ -20,12 +20,12 @@ from sincronizar_admin_frontend import diferencias, sincronizar  # type: ignore[
 
 RAIZ = Path(__file__).resolve().parent.parent
 FUENTE = Path("apps/dashboard-frontend/src/compartido/ui")
-COPIAS = (Path("apps/web-frontend/src/compartido/ui"), Path("apps/admin-frontend/src/compartido/ui"))
+COPIAS = (Path("apps/web-frontend/src/compartido/ui"),)
 COMANDO = "python scripts/sincronizar_ui.py"
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Copia el sistema de diseño a los otros frontends.")
+    ap = argparse.ArgumentParser(description="Copia el sistema de diseño a la web de reservas.")
     ap.add_argument("--verificar", action="store_true", help="no escribe: sale con 1 si alguna copia difiere")
     args = ap.parse_args(argv)
     fuente = RAIZ / FUENTE

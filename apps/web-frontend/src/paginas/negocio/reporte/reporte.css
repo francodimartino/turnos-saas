@@ -18,7 +18,7 @@
 }
 
 .denunciar-enlace:focus-visible {
-  outline: 3px solid var(--acento, var(--ui-acento));
+  outline: 3px solid var(--ui-foco);
   outline-offset: 2px;
 }
 
@@ -53,10 +53,17 @@
 }
 
 .campo textarea[aria-invalid="true"] {
-  border-color: #9b1c1c;
+  border-color: var(--ui-error);
 }
 
 .campo textarea:focus-visible {
-  outline: 3px solid var(--acento, var(--ui-acento));
+  outline: 3px solid var(--ui-foco);
   outline-offset: 2px;
+}
+
+.casilla {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e2);
+  min-height: var(--ui-alto);
 }

@@ -52,7 +52,7 @@ export function Login() {
         </button>
       </form>
       <p>
-        <Link to="/recuperar">Olvidé mi contraseña</Link>
+        <Link to="/recuperar" className="ui-enlace-suelto">Olvidé mi contraseña</Link>
       </p>
     </main>
   );
