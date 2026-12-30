@@ -29,6 +29,7 @@ PROHIBIDOS = {
     "roles de agentes": r"\b(builder|evaluator|evaluador|task-decomposer|infra-builder)\b",
     "números de tarea": r"\btareas?\s+(#?\d+|siguiente|anterior)\b|\bplan\s+de\s+(eficiencia|trabajo)\b",
     "decisiones internas": r"decisi[oó]n[^\n]{0,30}\bD\d+\b|\(D\d+\)",
+    "id de plan del arnés": r"\bchico-\d{8}-[a-z0-9-]+",
     "id de hallazgo": r"\b(hallazgo|finding)\s*#?[A-Z]*-?\d+\b|\b(H|F|SEC|AUD|HAL)-\d+\b",
 }
 
@@ -127,6 +128,7 @@ def test_el_detector_encuentra_cada_categoria(tmp_path):
         "números de tarea": "Ver tarea 12.",
         "id de hallazgo": "Corrige el hallazgo H-12.",
         "decisiones internas": "Según la decisión D6 del plan.",
+        "id de plan del arnés": "Pendiente en chico-20261229-poda-sesiones-web.",
     }
     assert set(citas) == set(PROHIBIDOS)
     for categoria, texto in citas.items():
