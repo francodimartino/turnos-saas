@@ -1,5 +1,6 @@
 """Los documentos versionados describen el sistema tal como es, sin citar herramientas externas al proyecto."""
 
+import ast
 import re
 from pathlib import Path
 
@@ -187,14 +188,23 @@ def _parrafo(inicio: str) -> str:
 
 
 def _rutas_auth(archivo: str) -> list[str]:
-    fuente = (RAIZ / archivo).read_text(encoding="utf-8")
-    return re.findall(r'^@router\.(?:get|post)\("/([^"]+)"', fuente, re.MULTILINE)
+    """Las rutas de los `@router.get/post` del archivo, sin la barra inicial. Se leen del árbol sintáctico: un
+    decorador partido en varias líneas cuenta igual."""
+    arbol = ast.parse((RAIZ / archivo).read_text(encoding="utf-8"))
+    return [
+        d.args[0].value.removeprefix("/")
+        for funcion in ast.walk(arbol)
+        if isinstance(funcion, ast.AsyncFunctionDef | ast.FunctionDef)
+        for d in funcion.decorator_list
+        if isinstance(d, ast.Call) and getattr(d.func, "attr", None) in ("get", "post")
+    ]
 
 
 def test_las_rutas_de_auth_se_atribuyen_al_router_que_las_define():
     compartido = "apps/shared/turnos_sesion/rutas_auth.py"
     propio = "apps/dashboard-backend/dashboard_backend/rutas_auth.py"
     parrafo = _parrafo("**Login, MFA, invitaciones")
+    assert (len(_rutas_auth(compartido)), len(_rutas_auth(propio))) == (6, 4), _rutas_auth(propio)
     compartidas, propias = parrafo.split(f"(`{compartido}`)")[0], parrafo.split(f"(`{propio}`)")
     assert len(propias) > 1, propio
     for ruta in _rutas_auth(compartido):
@@ -206,7 +216,7 @@ def test_las_rutas_de_auth_se_atribuyen_al_router_que_las_define():
     otro = "apps/dashboard-backend/dashboard_backend/rutas_recuperacion.py"
     fuente = (RAIZ / otro).read_text(encoding="utf-8")
     prefijo = re.search(r'APIRouter\(prefix="/auth/([^"]+)"', fuente)[1]
-    olvidada = [prefijo + resto for resto in re.findall(r'^@router\.post\("([^"]*)"', fuente, re.MULTILINE)]
+    olvidada = [prefijo + ("/" + resto if resto else "") for resto in _rutas_auth(otro)]
     assert len(olvidada) == 2
     frase_de_recuperacion = propias[1].split("(`rutas_recuperacion.py`)")[1].split(" (§")[0]
     for ruta in olvidada:
