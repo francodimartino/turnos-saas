@@ -132,6 +132,11 @@ Cada cambio y cada rechazo dejan el evento `cambio_credenciales` (motivo: `contr
 `sesiones_no_cerradas`) y el cambio, la fila de auditoría `auth_password_changed`; ninguno lleva contraseñas, tokens ni
 el email.
 
+La contraseña, el email y el segundo factor son de la cuenta, no de un negocio. Las filas `auth_password_changed`,
+`auth_password_recovered` y `auth_email_changed` se escriben en el `audit_log` de **cada negocio activo de la cuenta**
+(`auditoria_auth`), sin nada que nombre a los demás. Un código TOTP verificado con un negocio activo vale como reciente
+en cualquiera. Desactivar a alguien del equipo solo le corta el acceso a ese negocio: sus sesiones siguen.
+
 ### Cambiar el propio email
 
 Dos pasos, los dos de quien tiene la sesión (la cuenta sale siempre del token):
@@ -139,7 +144,7 @@ Dos pasos, los dos de quien tiene la sesión (la cuenta sale siempre del token):
 1. `POST /cuenta/email` (`email_nuevo`, `contrasena_actual`) → 202. La identidad se confirma igual que para la
    contraseña (owner: TOTP reciente y contraseña actual; staff: su contraseña actual, con el mismo tope de fallos). Guarda
    una solicitud de un solo uso que vale 24 horas (`solicitudes_cambio_email`: solo el hash SHA-256 del token; pedir otra
-   borra la anterior) y manda el enlace `<DASHBOARD_ORIGIN>/cuenta/confirmar-email#token=<token>` al email NUEVO por
+   borra la anterior de la cuenta, se haya pedido desde el negocio que sea, aunque hoy no pueda entrar a él) y manda el enlace `<DASHBOARD_ORIGIN>/cuenta/confirmar-email#token=<token>` al email NUEVO por
    Resend (`correos_cuenta.py`). No cambia nada hasta confirmar y responde igual con un email libre que con uno que ya es
    de otra cuenta (no lo consulta). Errores de dominio: 422 `email_invalido`, 422 `email_igual_al_actual`, 429
    `demasiadas_solicitudes` (3 pedidos por persona y hora), 503 `email_no_enviado` (la solicitud se borra) y 503
@@ -147,7 +152,7 @@ Dos pasos, los dos de quien tiene la sesión (la cuenta sale siempre del token):
 2. `POST /cuenta/email/confirmar` (`token`) con la sesión iniciada → 200. Cambia el email de acceso en Supabase Auth
    (Auth Admin API, ya confirmado; la ficha del staff lee el email de Auth, no hay otra copia), marca la solicitud como
    usada, avisa al email viejo (de mejor esfuerzo: si el aviso falla, el cambio queda) y cierra las demás sesiones. Un token
-   inexistente, de otra persona o de otro negocio es 400 `solicitud_email_invalida` (el mismo error para los tres);
+   inexistente, de otra persona o de un negocio en el que la cuenta no está es 400 `solicitud_email_invalida` (el mismo error para los tres);
    vencido, 400 `solicitud_email_vencida`; usado, 400 `solicitud_email_usada`; 409 `email_en_uso` si el email ya es de otra
    cuenta (recién acá se sabe, y solo lo ve quien recibió el enlace); 502/503 `cambio_email_fallido` si la Auth Admin API
    falla (la solicitud sigue valiendo). Cinco intentos fallidos en 15 minutos bloquean con 429 `demasiados_intentos`.
@@ -404,6 +409,13 @@ desde el dashboard, no Franco (§2.11.5).
   simultáneos no revocan dos veces). Recién después de confirmar la transacción se revoca el token en
   `https://oauth2.googleapis.com/revoke`: si el borrado falla y se deshace, Google no se toca. El scope pedido es solo
   `calendar.events`.
+- **Cuenta en varios negocios:** la conexión es por negocio y cada profesional conecta la suya. Revocar en Google anula
+  el permiso entero de esa cuenta de Google (también el token que use otro negocio), así que **no se revoca** mientras la
+  cuenta vinculada al profesional tenga algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
+  desactivada o el negocio suspendido (`cuenta_tiene_calendar_conectado()`): ahí solo se borran la integración y su
+  secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
+  revocación fallida (`error_inesperado`). Solo mira profesionales vinculados a la cuenta: uno sin vincular, conectado
+  con la misma cuenta de Google en dos negocios, sigue compartiendo el permiso.
 
 ### Operación: revocación que falló
 
@@ -423,7 +435,8 @@ falla queda en `audit_log` y el permiso puede seguir vivo del lado de Google has
   Los logs de la app traen la misma falla como `calendar_revocacion` con `resultado=revocacion_fallida`.
 - **Revocar a mano:** la persona dueña de la cuenta de Google entra a <https://myaccount.google.com/permissions>
   (Seguridad > Conexiones de terceros), elige la app del turnero y toca "Quitar acceso". Es la vía normal: el
-  profesional puede quitar el acceso desde su propia cuenta cuando quiera.
+  profesional puede quitar el acceso desde su propia cuenta cuando quiera. Quitar el acceso corta todas las conexiones
+  hechas con esa cuenta de Google, también las de otros negocios.
 - **Si nadie lo hace:** Google vence solo los refresh tokens que no se usan durante 6 meses. Como la integración ya
   está borrada, nada en el sistema vuelve a usar ese token.
 

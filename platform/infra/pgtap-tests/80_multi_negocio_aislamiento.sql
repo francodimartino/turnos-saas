@@ -351,7 +351,8 @@ insert into casos (descr, esperado, real) values
 insert into casos (descr, esperado, real) values
   ('funciones cruza_negocios ejecutables por dashboard_service',
    'aceptar\_pertenencia,buscar\_cuenta\_por\_email,calendar\_scrub\_targets,consume\_oauth\_state\_nonce,'
-     || 'cuenta\_tiene\_otro\_negocio,listar\_negocios\_de\_cuenta',
+     || 'cuenta\_tiene\_calendar\_conectado,cuenta\_tiene\_otro\_negocio,'
+     || 'descartar\_solicitudes\_cambio\_email,listar\_negocios\_de\_cuenta',
    (select string_agg(distinct p.proname::text, ',' order by p.proname::text)
       from pg_proc p
      where p.pronamespace = 'public'::regnamespace and p.prosecdef
@@ -365,7 +366,26 @@ insert into casos (descr, esperado, real) values
   ('buscar_cuenta_por_email devuelve solo el id del email pedido', '00000000-0000-0000-0000-0000000080c2',
     pg_temp.valor('A', $q$select public.buscar_cuenta_por_email('otra@ejemplo.invalid')::text$q$)),
   ('cuenta_tiene_otro_negocio solo responde sí o no', 'true',
-    pg_temp.valor('A', $q$select public.cuenta_tiene_otro_negocio('{CTA}', '{A}')::text$q$));
+    pg_temp.valor('A', $q$select public.cuenta_tiene_otro_negocio('{CTA}', '{A}')::text$q$)),
+  ('cuenta_tiene_calendar_conectado solo responde sí o no', 'false',
+    pg_temp.valor('A', $q$select public.cuenta_tiene_calendar_conectado()::text$q$));
+
+-- descartar_solicitudes_cambio_email no devuelve nada y solo borra las de la cuenta del actor, en todos sus negocios
+do $$
+begin
+  execute pg_temp.sustituir($sql$
+    insert into public.solicitudes_cambio_email (tenant_id, tenant_user_id, email_nuevo, token_hash, expira_at) values
+      ('{B}', '{uB2}', 'de-la-otra@ejemplo.invalid', repeat('e', 64), now() + interval '1 hour')
+  $sql$);
+end
+$$;
+insert into casos (descr, esperado, real) values
+  ('descartar_solicitudes_cambio_email no devuelve nada', 'ok',
+    pg_temp.valor('A', $q$select 'ok' from (select public.descartar_solicitudes_cambio_email()) x$q$));
+insert into casos (descr, esperado, real) values
+  ('borra las pendientes de la cuenta en A y en B y deja la de la otra cuenta', 'e',
+    (select string_agg(left(token_hash, 1), ',' order by token_hash) from public.solicitudes_cambio_email
+      where token_hash in (repeat('a', 64), repeat('b', 64), repeat('e', 64))));
 
 insert into casos (descr, esperado, real) values
   ('la invitación pendiente de la otra cuenta sigue sin aceptar', 'true',
