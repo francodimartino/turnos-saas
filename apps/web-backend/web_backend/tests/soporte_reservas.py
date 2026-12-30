@@ -287,6 +287,8 @@ class EstadoReservas(EsperaEnMemoria):
         self._falla(consulta_sql)
         if consulta_sql == sql.SQL_MIS_TURNOS:
             return self._mis_turnos(*args)
+        if consulta_sql == sql.SQL_MIS_CANCELADOS:
+            return self._mis_cancelados(*args)
         if consulta_sql == alta.SQL_LIBERAR_VENCIDOS:
             return self._liberar_vencidos(*args)
         if consulta_sql == sql_datos.SQL_TURNOS_CON_EVENTO:
@@ -714,6 +716,38 @@ class EstadoReservas(EsperaEnMemoria):
         }
         self.outbox.append(fila)
         return fila["id"]
+
+    def _mis_cancelados(self, tenant, ficha_id, tope, ahora, dias):
+        if not self._visible(tenant):
+            return []
+        desde = ahora - timedelta(days=dias)
+        filas = sorted(
+            (
+                b
+                for b in self.bookings
+                if b["tenant_id"] == tenant
+                and b["end_customer_id"] == ficha_id
+                and b["status"] == "cancelled"
+                and b["fin"] > desde
+            ),
+            key=lambda b: b["inicio"],
+            reverse=True,
+        )
+        resultado = []
+        for b in filas[:tope]:
+            pareja = self.catalogo[(tenant, b["professional_id"], b["service_id"])]
+            resultado.append(
+                {
+                    "id": b["id"],
+                    "servicio": pareja["servicio"],
+                    "profesional": pareja["profesional"],
+                    "inicio": b["inicio"],
+                    "fin": b["fin"],
+                    "desenlace": b.get("cierre") or "cancelado",
+                    "motivo": b.get("motivo_rechazo") if b.get("cierre") == "rechazado" else None,
+                }
+            )
+        return resultado
 
     def _mis_turnos(self, tenant, ficha_id, tope, ahora):
         if not self._visible(tenant):

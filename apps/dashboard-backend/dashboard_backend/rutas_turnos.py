@@ -7,7 +7,8 @@ Permisos (§2.4), chequeados en vivo dentro de la misma transacción del endpoin
   POST /turnos/{id}/cambio/aprobar | /rechazar    `approve_bookings`  (resuelve el cambio de horario que pidió el
                                                   cliente: aprobar mueve al horario nuevo, rechazar deja el original)
   POST /turnos                                    `approve_bookings`  (alta del negocio: nace `confirmed`)
-  POST /turnos/{id}/aprobar | /rechazar           `approve_bookings`, o el profesional vinculado al turno
+  POST /turnos/{id}/aprobar | /rechazar           `approve_bookings`, o el profesional vinculado al turno (rechazar
+                                                  admite un `motivo` opcional, que ve el cliente)
                                                   (`professionals.tenant_user_id`); solo sobre turnos `pending`
   POST /turnos/{id}/cancelar | /mover | /completar `approve_bookings`  (el negocio es el único que cancela y mueve
                                                   en el piloto; mover y completar solo sobre `confirmed`)
@@ -60,7 +61,13 @@ from dashboard_backend.dependencias import (
     transaccion_con_permiso,
 )
 from dashboard_backend.errores_db import reintentar_transaccion, traducir_errores_db
-from dashboard_backend.esquemas_turnos import AltaPack, AltaTurno, CancelacionEnBloque, MoverTurno
+from dashboard_backend.esquemas_turnos import (
+    AltaPack,
+    AltaTurno,
+    CancelacionEnBloque,
+    MoverTurno,
+    RechazoTurno,
+)
 from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_repetida
 from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.respuestas_turnos import (
@@ -233,11 +240,13 @@ async def rechazar(
     pool: Pool,
     opciones: Opciones,
     fabrica: Fabrica,
+    datos: RechazoTurno | None = None,
 ):
     return await _cambiar(
         request, identidad, tareas, pool, opciones, fabrica, turno_id,
         validos=("pending",), verbo="rechazar", nuevo="cancelled",
         accion_audit="booking_rejected", plantilla="turno_rechazado", profesional_vinculado=True,
+        rechazo=True, motivo=None if datos is None else datos.motivo,
     )  # fmt: skip
 
 

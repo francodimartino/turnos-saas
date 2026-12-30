@@ -4,6 +4,7 @@ Servicio siempre activo que procesa el outbox de avisos (`notification_outbox`):
 
 ## Emails de aviso
 
+- **Motivo del rechazo**: el aviso `turno_rechazado` agrega el motivo que escribió el negocio, si lo hay. No viaja en el outbox: el enviador lo pide al enviar con `motivo_rechazo_outbox`.
 - **Asunto**: lleva el nombre del negocio de la fila, después del asunto de la plantilla: `Tu turno fue confirmado · Peluquería Sol`. El nombre sale de `resolve_outbox_delivery` (`negocio_nombre`), que siempre devuelve el del negocio de la fila, así que nunca aparece el de otro negocio.
 - **Saneado** (`turnos_negocio.asunto_con_negocio`): los saltos de línea y demás caracteres de control pasan a espacio (un salto permitiría inyectar encabezados, como un `Bcc`), los caracteres de formato invisibles se quitan, los espacios repetidos se unen y el nombre se corta en 60 caracteres con `…`. Un nombre vacío o sin nada visible deja el asunto como estaba. Los emails son de texto plano, sin HTML: `<`, `&` y las comillas se envían tal cual y no se interpretan.
 - **Sin nombre del negocio**: si el nombre falta, viene nulo o queda vacío tras quitar los espacios, el aviso sale igual (no se descarta ni se reintenta). El asunto queda sin el sufijo (`Tu turno fue confirmado`) y el cuerpo que nombra al negocio dice "el negocio" (por ejemplo, el aviso de un cambio de horario que venció con el turno cancelado). Cada vez deja un `warning` `negocio_sin_nombre` con el `tenant_id` y el `outbox_id`, sin datos personales.

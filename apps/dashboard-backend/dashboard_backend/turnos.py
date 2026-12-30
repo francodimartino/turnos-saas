@@ -12,7 +12,12 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from platform_calendar import EventoCalendario
-from turnos_negocio import PLANTILLAS_CAMBIO_HORARIO, PLANTILLAS_DASHBOARD, ZONA_HORARIA
+from turnos_negocio import (
+    PLANTILLAS_CAMBIO_HORARIO,
+    PLANTILLAS_DASHBOARD,
+    ZONA_HORARIA,
+    con_motivo_de_rechazo,
+)
 from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno
 from turnos_queries.bloqueo import SQL_BLOQUEAR_PROFESIONAL
 
@@ -59,6 +64,20 @@ limit $3
 
 # El trigger de la base valida la transición y limpia `pending_expires_at` al salir de 'pending'.
 SQL_CAMBIAR_ESTADO = "update public.bookings set status = $3 where tenant_id = $1 and id = $2"
+
+# Deja dicho que el turno cancelado lo rechazó el negocio (`bookings.cierre`; va después de `SQL_CAMBIAR_ESTADO`).
+SQL_MARCAR_RECHAZADO = "update public.bookings set cierre = 'rechazado' where tenant_id = $1 and id = $2"
+
+# El motivo del rechazo, en su tabla propia. No se escribe para una ficha anonimizada (el `for share` la retiene hasta
+# el COMMIT, así que una anonimización concurrente espera y después lo borra).
+SQL_GUARDAR_MOTIVO = """
+insert into public.rechazos_turno (tenant_id, booking_id, motivo)
+select b.tenant_id, b.id, $3
+from public.bookings b
+join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
+where b.tenant_id = $1 and b.id = $2 and ec.deleted_at is null
+for share of ec
+"""
 
 __all__ = ["SQL_BLOQUEAR_PROFESIONAL"]  # re-export: la misma sentencia de lock que usa el dominio al crear y mover
 
@@ -116,9 +135,10 @@ def cuando(inicio: datetime, zona: ZoneInfo = ZONA_HORARIA) -> str:
     return inicio.astimezone(zona).strftime("%d/%m/%Y %H:%M")
 
 
-def texto_aviso(plantilla: str, fila: Any, inicio: datetime) -> str:
+def texto_aviso(plantilla: str, fila: Any, inicio: datetime, motivo: str | None = None) -> str:
     """Texto del aviso al cliente. Lleva servicio y horario, nunca el nombre ni el teléfono del cliente."""
-    return _PLANTILLAS[plantilla].format(servicio=fila["service_name"], cuando=cuando(inicio))
+    texto = _PLANTILLAS[plantilla].format(servicio=fila["service_name"], cuando=cuando(inicio))
+    return con_motivo_de_rechazo(texto, motivo)
 
 
 def evento_para_calendario(fila: Any, inicio: datetime, fin: datetime) -> EventoCalendario:

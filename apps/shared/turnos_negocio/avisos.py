@@ -12,7 +12,9 @@ vencimiento no arma textos: solo encola. El asunto del email de cada plantilla s
 
 Los avisos del cambio de horario al cliente (aprobado, rechazado, vencido) y los avisos al negocio (reserva,
 cancelación, movimiento y pedido de aprobación) se arman acá también, con los nombres de plantilla que admite el
-CHECK de `notification_outbox`. Ninguno lleva datos del cliente: solo servicio, profesional y horario.
+CHECK de `notification_outbox`. Los textos fijos no llevan datos del cliente: solo servicio, profesional y horario.
+La excepción es el aviso de rechazo,
+que agrega el motivo que escribió el negocio (texto libre).
 """
 
 import json
@@ -40,6 +42,7 @@ def mensaje_vencimiento(inicio: datetime, servicio: str) -> str:
 # --- Textos del dashboard y del bot al cancelar o mover (aprobar y rechazar, solo el dashboard) ----------------------
 # Avisos al cliente por un turno cancelado o movido: los encolan el bot, el dashboard y la web de reservas.
 PLANTILLA_TURNO_CANCELADO = "turno_cancelado"
+PLANTILLA_TURNO_RECHAZADO = "turno_rechazado"
 PLANTILLA_TURNO_MOVIDO = "turno_movido"
 PLANTILLAS_DASHBOARD = {
     "turno_confirmado": "Tu turno de {servicio} del {cuando} fue confirmado.",
@@ -214,6 +217,15 @@ def plantillas_negocio() -> frozenset[str]:
     return frozenset(PLANTILLAS_AVISO_NEGOCIO)
 
 
+def con_motivo_de_rechazo(texto: str, motivo: str | None) -> str:
+    """El aviso de rechazo seguido del motivo que escribió el negocio, si lo hay.
+
+    Es texto plano en todos los canales (el email va sin HTML y Telegram sin `parse_mode`): nada del motivo se
+    interpreta, así que no se transforma.
+    """
+    return f"{texto}\nMotivo del negocio: {motivo}" if motivo else texto
+
+
 def mensaje_aviso_turno(
     plantilla: str,
     *,
@@ -222,18 +234,21 @@ def mensaje_aviso_turno(
     inicio: datetime,
     vence: datetime | None = None,
     negocio: str | None = None,
+    motivo: str | None = None,
 ) -> str | None:
     """Texto del aviso de `plantilla` para un turno, o `None` si la plantilla no es de turnos.
 
     `inicio` es el del aviso (el que se encoló), `vence` el límite de aprobación de un turno pendiente y `negocio` el
     nombre del negocio (lo usa el aviso de un cambio vencido con el turno cancelado; sin él dice "el negocio").
+    `motivo` es el del rechazo y solo lo lleva el aviso `turno_rechazado`.
     Reproduce los textos que mandan el dashboard y el bot en el envío inmediato y arma los del cambio de horario y
     los del negocio (en esos, un `profesional` ausente se dice "el profesional"); nunca lleva datos del cliente.
     """
     if plantilla == PLANTILLA_VENCIMIENTO:
         return mensaje_vencimiento(inicio, servicio)
     if plantilla in PLANTILLAS_DASHBOARD:
-        return PLANTILLAS_DASHBOARD[plantilla].format(servicio=servicio, cuando=cuando_dashboard(inicio))
+        texto = PLANTILLAS_DASHBOARD[plantilla].format(servicio=servicio, cuando=cuando_dashboard(inicio))
+        return con_motivo_de_rechazo(texto, motivo) if plantilla == PLANTILLA_TURNO_RECHAZADO else texto
     if plantilla in PLANTILLAS_CAMBIO_HORARIO:
         return PLANTILLAS_CAMBIO_HORARIO[plantilla].format(
             servicio=servicio, cuando=cuando_dashboard(inicio), negocio=negocio or "el negocio"
