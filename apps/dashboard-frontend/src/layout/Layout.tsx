@@ -25,12 +25,14 @@ export function Layout({ secciones = SECCIONES }: Props) {
     negocios !== null && negocios.length > 1 ? (
       <SelectorNegocio negocios={negocios} actual={estado.sesion.tenantId} />
     ) : undefined;
+  const nombre = negocios?.find((n) => n.id === estado.sesion.tenantId)?.nombre;
   // La `key` rehace todo el panel al cambiar de negocio: ningún dato ni formulario del anterior sobrevive.
   return (
     <Marco
       key={estado.sesion.tenantId}
       sesion={estado.sesion}
       secciones={secciones}
+      nombre={nombre}
       selector={selector}
       alSalir={() => void salir()}
     />
@@ -40,11 +42,12 @@ export function Layout({ secciones = SECCIONES }: Props) {
 interface PropsMarco {
   sesion: Sesion;
   secciones: readonly Seccion[];
+  nombre: string | undefined;
   selector: ReactNode;
   alSalir: () => void;
 }
 
-function Marco({ sesion, secciones, selector, alSalir }: PropsMarco) {
+function Marco({ sesion, secciones, nombre, selector, alSalir }: PropsMarco) {
   const { carga } = useCarga(leerSettings);
   const datos = carga.estado === "lista" ? carga.datos : null;
   const contenido = useRef<HTMLElement>(null);
@@ -61,7 +64,7 @@ function Marco({ sesion, secciones, selector, alSalir }: PropsMarco) {
           <Logo />
         </Link>
         <Navegacion secciones={seccionesVisibles(secciones, sesion)} alSalir={alSalir} />
-        <CabeceraNegocio datos={datos} selector={selector} />
+        <CabeceraNegocio datos={datos} nombre={nombre} selector={selector} />
       </header>
       <main className="marco-contenido" ref={contenido} tabIndex={-1}>
         <Outlet />

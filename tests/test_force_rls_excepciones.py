@@ -194,7 +194,7 @@ def test_toda_tabla_con_rls_creada_en_las_migraciones_esta_cubierta_por_force():
     assert "force row level security" in sql
     for migracion in sorted(MIGRACIONES.glob("*.sql")):
         if migracion.name > MIGRACION.name:
-            assert not re.search(r"no\s+force\s+row\s+level\s+security", _texto(migracion), re.I), migracion.name
+            assert not re.search(r"\bno\s+force\s+row\s+level\s+security", _texto(migracion), re.I), migracion.name
 
 
 def test_ninguna_funcion_ni_tabla_se_repite_en_las_listas():

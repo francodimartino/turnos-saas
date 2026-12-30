@@ -79,7 +79,10 @@ insert into esperado_tabla values
     array['tenant_id', 'end_customer_id', 'service_id', 'professional_id', 'dia', 'franja']),
   ('web_reservas', 'lista_espera', 'UPDATE', array['estado']),
   ('web_reservas', 'avisos_hueco', 'SELECT', null),
-  ('web_reservas', 'avisos_hueco', 'UPDATE', array['usado_at']);
+  ('web_reservas', 'avisos_hueco', 'UPDATE', array['usado_at']),
+  ('web_reservas', 'enlaces_turno', 'SELECT', null),
+  ('web_reservas', 'confirmaciones_turno', 'SELECT', null),
+  ('web_reservas', 'confirmaciones_turno', 'INSERT', array['tenant_id', 'booking_id']);
 -- enviador: ninguna fila (no tiene privilegio alguno sobre tablas)
 
 create temp table fn_esperado (rol text, fn text);

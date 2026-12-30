@@ -126,6 +126,7 @@ async def test_vincular_agrega_el_canal_a_la_ficha_existente_y_audita():
     sql, args = conn.sentencias[1]
     # solo fichas vivas del tenant y sin otro canal de chat; el email no impide la unión por teléfono
     assert "ec.tenant_id = $1" in sql and "ec.deleted_at is null" in sql
+    assert "and ec.telefono_confiable" in sql  # un número escrito en la web no sirve para unir
     assert "cc.canal in ('telegram', 'whatsapp')" in sql and "'email'" not in sql
     assert args == (TENANT, "telegram", USUARIO, TEL)
     assert [a[0] for a in conn.auditorias] == [repositorio.ACCION_VINCULAR_CANAL]

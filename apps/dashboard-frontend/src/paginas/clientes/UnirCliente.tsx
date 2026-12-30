@@ -8,6 +8,7 @@ import {
   type ClienteListado,
   type ResultadoUnion,
 } from "../../api/clientes";
+import { formatearTelefono, textoDeBusqueda } from "./telefono";
 
 interface Props {
   /** La ficha que queda. */
@@ -43,7 +44,7 @@ function nombre(c: Pick<ClienteListado, "name">): string {
 }
 
 function datosDeContacto(c: Pick<ClienteListado, "phone" | "email">): string {
-  return [c.phone, c.email].filter((x): x is string => x !== null && x !== "").join(" · ") || "sin teléfono ni email";
+  return [c.phone && formatearTelefono(c.phone), c.email].filter((x): x is string => x !== null && x !== "").join(" · ") || "sin teléfono ni email";
 }
 
 /** Unir dos fichas de la misma persona: busca la otra, explica qué ficha queda y pide confirmación expresa. */
@@ -70,7 +71,7 @@ export function UnirCliente({ cliente, alUnir }: Props) {
     setError(null);
     setTrabajando(true);
     try {
-      const { clientes } = await listarClientes(escrito, 0);
+      const { clientes } = await listarClientes(textoDeBusqueda(escrito), 0);
       setTruncado(clientes.length >= LIMITE_CLIENTES);
       setResultados(clientes.filter((c) => c.id !== cliente.id && !c.sin_cliente_identificable));
     } catch (err) {

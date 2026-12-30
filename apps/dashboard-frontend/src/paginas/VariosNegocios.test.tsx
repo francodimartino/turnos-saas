@@ -12,7 +12,6 @@ import { SIN_SESION, type RespuestaFalsa } from "../test/falsoBackend";
 
 const NORTE = { id: "aaaaaaaa-0000-4000-8000-000000000001", nombre: "Peluquería Norte", is_owner: false };
 const SUR = { id: "bbbbbbbb-0000-4000-8000-000000000002", nombre: "Estética Sur", is_owner: false };
-const DIRECCIONES: Record<string, string> = { [NORTE.id]: "Calle Norte 100", [SUR.id]: "Avenida Sur 200" };
 const LOGIN_OK = { cuerpo: { siguiente_paso: "listo", expira_en: 3600 } };
 const SIN_NEGOCIO_ELEGIDO = {
   status: 409,
@@ -73,7 +72,7 @@ function backendDeVariosNegocios({ negocios = [NORTE, SUR], conSesion = true, ru
         },
       };
     if (clave === "GET /local/settings")
-      return { cuerpo: { settings: { local_direccion: DIRECCIONES[negocio ?? unico ?? ""] }, logo_url: null } };
+      return { cuerpo: { settings: {}, logo_url: null } };
     return { status: 404, cuerpo: { detail: "no existe" } };
   }
 
@@ -119,6 +118,10 @@ function montar(ruta = "/", { sonda = false }: { sonda?: boolean } = {}) {
   );
 }
 
+/** El negocio que el encabezado dice que está activo. */
+const enElEncabezado = (negocio: typeof NORTE) =>
+  screen.getByRole("button", { name: `Cambiar de negocio. Ahora: ${negocio.nombre}` });
+
 const elegir = async (usuario: ReturnType<typeof userEvent.setup>, nombre: string) =>
   usuario.click(await screen.findByRole("button", { name: nombre }));
 
@@ -136,7 +139,7 @@ describe("elegir negocio al ingresar", () => {
     expect(backend.de("GET /local/settings")).toHaveLength(0);
     await elegir(usuario, SUR.nombre);
 
-    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Avenida Sur 200"));
+    await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
     expect(backend.de(`POST /auth/negocios/${SUR.id}/entrar`)).toHaveLength(1);
     expect(backend.de("GET /local/settings").map((p) => p.negocio)).toEqual([SUR.id]);
     expect(window.sessionStorage.getItem("negocio-activo")).toBe(SUR.id);
@@ -146,9 +149,10 @@ describe("elegir negocio al ingresar", () => {
   it("con uno solo entra directo y no muestra ningún selector", async () => {
     backendDeVariosNegocios({ negocios: [NORTE] });
     montar("/");
-    expect(await screen.findByRole("banner")).toHaveTextContent("Panel del negocio");
+    expect(await screen.findByRole("banner")).toHaveTextContent(NORTE.nombre);
     expect(screen.queryByRole("button", { name: /Cambiar de negocio/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(NORTE.nombre)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(screen.queryByText(/Sesión iniciada como/)).not.toBeInTheDocument();
   });
 
   it("sin ninguno muestra que no tiene acceso y deja cerrar sesión", async () => {
@@ -164,7 +168,7 @@ describe("elegir negocio al ingresar", () => {
     window.sessionStorage.setItem("negocio-activo", SUR.id);
     backendDeVariosNegocios();
     montar("/");
-    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Avenida Sur 200"));
+    await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
   });
 
   it("si el negocio que recordaba la pestaña ya no sirve, lo olvida y vuelve a preguntar", async () => {
@@ -197,16 +201,18 @@ describe("cambiar de negocio desde el encabezado", () => {
     });
     const { backend, usuario } = await enNorte({ rutas: { "GET /clientes": clientes } }, "/clientes");
     expect(await screen.findByText("Clienta de Norte")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Calle Norte 100"));
+    await waitFor(() => expect(enElEncabezado(NORTE)).toBeInTheDocument());
 
     await usuario.click(screen.getByRole("button", { name: `Cambiar de negocio. Ahora: ${NORTE.nombre}` }));
     const lista = screen.getByRole("list", { name: "Tus negocios" });
     await usuario.click(within(lista).getByRole("button", { name: SUR.nombre }));
 
-    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Avenida Sur 200"));
+    await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
     expect(screen.getByRole("heading", { name: "Panel" })).toBeInTheDocument();
     expect(screen.queryByText("Clienta de Norte")).not.toBeInTheDocument();
-    expect(screen.queryByText("Calle Norte 100")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: `Cambiar de negocio. Ahora: ${NORTE.nombre}` }),
+    ).not.toBeInTheDocument();
     expect(backend.de("POST /auth/logout")).toHaveLength(0);
     const despues = backend.pedidos.slice(backend.pedidos.findIndex((p) => p.clave.endsWith("/entrar")) + 1);
     expect(despues.length).toBeGreaterThan(0);
@@ -245,7 +251,7 @@ describe("cambiar de negocio desde el encabezado", () => {
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Activar" }));
 
-    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Avenida Sur 200"));
+    await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
     expect(backend.de(`POST /auth/negocios/${SUR.id}/entrar`)).toHaveLength(2);
   });
 
@@ -275,7 +281,7 @@ describe("cambiar de negocio desde el encabezado", () => {
 
   it("con un factor ya dado de alta, pide el código en /mfa/verificar y retoma la entrada", async () => {
     const { backend } = await entrarASurConCodigo();
-    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Avenida Sur 200"));
+    await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
     expect(backend.de(`POST /auth/negocios/${SUR.id}/entrar`)).toHaveLength(2);
     expect(backend.de("POST /auth/mfa/enrolar")).toHaveLength(0);
   });
@@ -437,7 +443,7 @@ describe("segundo factor a medias", () => {
     await usuario.click(screen.getByRole("link", { name: "Volver al panel" }));
     expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
     expect(paso()).toBe(LIMPIO);
-    expect(screen.getByRole("banner")).toHaveTextContent("Calle Norte 100");
+    expect(enElEncabezado(NORTE)).toBeInTheDocument();
   });
 
   it("la pantalla del código también tiene salida al panel", async () => {
@@ -543,7 +549,7 @@ describe("lo que un ingreso, un cambio o una salida olvidan", () => {
 
     await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
     await elegir(usuario, SUR.nombre);
-    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Avenida Sur 200"));
+    await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
     await alta();
 
     const [primera, reintento, enSur] = backend.de("POST /clientes").map((p) => p.claveIdempotencia);

@@ -8,6 +8,8 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from web_backend.respuestas_espera import PedidoEsperaOut
+
 
 class CodigoPedidoOut(BaseModel):
     """Igual exista o no el email: no dice si había una ficha, ni si el envío ya salió."""
@@ -62,3 +64,4 @@ class MisDatosOut(BaseModel):
     email: str | None
     canales: list[CanalOut]
     politica: PoliticaOut | None
+    lista_espera: list[PedidoEsperaOut]
