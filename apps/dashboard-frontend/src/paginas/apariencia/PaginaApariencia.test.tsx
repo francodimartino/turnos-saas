@@ -5,8 +5,8 @@ import { SECCIONES } from "../../layout/secciones";
 import { seccionesVisibles } from "../../layout/permisos";
 import { instalarBackend, sesionDe, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
-import { temaDeMarca } from "../../compartido/ui/tema";
 import { PaginaApariencia } from "./PaginaApariencia";
+import { temaDeReserva } from "./temaDeReserva";
 
 const OWNER = sesionDe({ is_owner: true, aal: "aal2" });
 const SOLO_AGENDA = sesionDe({ is_owner: false, aal: "aal1", permisos: ["manage_schedule"] });
@@ -441,8 +441,8 @@ describe("colores y vista previa", () => {
     montarPantalla(<PaginaApariencia />);
     expect(await screen.findByLabelText("Color del negocio")).toHaveValue("#112233");
     expect(screen.queryByLabelText(/secundario/i)).not.toBeInTheDocument();
-    expect(screen.getByTestId("previa-cabecera")).toHaveStyle({ backgroundColor: temaDeMarca("#112233").tinteFuerte });
-    expect(screen.getByTestId("previa-boton")).toHaveStyle({ backgroundColor: "#112233" });
+    expect(screen.getByTestId("previa-cabecera")).toHaveStyle({ backgroundColor: "#112233" });
+    expect(screen.getByTestId("previa-boton")).toHaveStyle({ backgroundColor: "#ffd84d" });
   });
 
   it("la vista previa sigue lo que se escribe, y con un color inválido vuelve al violeta", async () => {
@@ -452,10 +452,12 @@ describe("colores y vista previa", () => {
     const principal = await screen.findByLabelText("Color del negocio");
     await u.clear(principal);
     await u.type(principal, "#FF0000");
-    expect(screen.getByTestId("previa-boton")).toHaveStyle({ backgroundColor: "#ff0000" });
+    // El rojo puro no se lee ni con blanco ni con tinta: el fondo se oscurece y se avisa.
+    expect(screen.getByTestId("previa-cabecera")).toHaveStyle({ backgroundColor: temaDeReserva("#FF0000").fondo });
+    expect(screen.getByText("Oscurecimos un poco tu color para que se lea bien.")).toBeInTheDocument();
     await u.clear(principal);
     await u.type(principal, "#FF00");
-    expect(screen.getByTestId("previa-boton")).toHaveStyle({ backgroundColor: "#3a1fc4" });
+    expect(screen.getByTestId("previa-cabecera")).toHaveStyle({ backgroundColor: "#3a1fc4" });
   });
 
   it("el selector de color y el campo de texto quedan sincronizados", async () => {
@@ -465,7 +467,7 @@ describe("colores y vista previa", () => {
     expect(selector).toHaveValue("#112233");
     fireEvent.input(selector, { target: { value: "#00ff00" } });
     expect(screen.getByLabelText("Color del negocio")).toHaveValue("#00ff00");
-    expect(screen.getByTestId("previa-boton")).toHaveStyle({ backgroundColor: "#00ff00" });
+    expect(screen.getByTestId("previa-cabecera")).toHaveStyle({ backgroundColor: "#00ff00" });
   });
 
   it.each(["#1F6FEB", "#abcdef", "#000000"])("guarda el color válido %s y solo envía lo que cambió", async (color) => {
@@ -796,7 +798,7 @@ describe("estados de Apariencia", () => {
     expect(await screen.findByText("Todavía no hay un logo.")).toBeInTheDocument();
     expect(screen.getByLabelText("Color del negocio")).toHaveValue("");
     expect(screen.getByLabelText("Plazo de cancelación (horas)")).toHaveValue("");
-    expect(screen.getByTestId("previa-boton")).toHaveStyle({ backgroundColor: "#3a1fc4" });
+    expect(screen.getByTestId("previa-cabecera")).toHaveStyle({ backgroundColor: "#3a1fc4" });
     expect(screen.queryByRole("button", { name: "Quitar logo" })).not.toBeInTheDocument();
   });
 

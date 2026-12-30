@@ -85,8 +85,8 @@ Datos del local, Apariencia, Avisos y Mi cuenta comparten el mismo modelo (`src/
 
 ## Apariencia y avisos al negocio
 
-- `/apariencia` (`manage_schedule`, oculta sin ese permiso): logo, color del negocio y plazo de cancelación, con vista previa ("Así se ve", con los mismos tonos
-  que usa hoy el encabezado y el botón de la página de reservas).
+- `/apariencia` (`manage_schedule`, oculta sin ese permiso): logo, color del negocio y plazo de cancelación, con vista previa ("Así se ve": fondo, frase y botón
+  como los pinta la página de reservas; `temaDeReserva.ts` repite la cuenta de `temaNegocio` de la web).
   - Logo: `POST` y `DELETE /local/logo`. El archivo se valida antes de enviarlo (PNG, JPG o WebP por tipo MIME **y**
     extensión, hasta 1 MB = 1 048 576 bytes, sin SVG); el backend vuelve a validar por los bytes. El cuerpo viaja como
     binario (`solicitar(..., { binario })`), no multipart. `GET /local/settings` y las respuestas de subir y quitar el
@@ -95,8 +95,8 @@ Datos del local, Apariencia, Avisos y Mi cuenta comparten el mismo modelo (`src/
     previsualiza antes con un `blob:` local. Si la imagen no carga, o hay logo guardado pero sin URL, la vista previa
     avisa que hay un logo guardado en vez de mostrar una imagen rota. Guardar el color o el plazo no cambia el logo
     mostrado; `logo_ruta` sigue en los settings y es lo que indica que hay un logo guardado.
-  - El color secundario no se muestra ni se envía: el que el negocio tenga guardado queda como está (la página de
-    reservas todavía lo usa).
+  - El color secundario no se muestra ni se envía: el que el negocio tenga guardado queda como está (la web de
+    reservas ya no lo usa).
   - Color del negocio (`color_principal`, `#RRGGBB`, vacío = sin color propio) y plazo de cancelación (entero de 0 a 720 horas, vacío = 2 horas):
     `PATCH /local/apariencia`, que solo recibe lo que cambió (`null` borra la clave). Sin conexión el aviso es "No se guardó. Probá de nuevo." con el motivo. `logo_ruta` no se edita por
     `PATCH /local/settings` (422 `logo_no_editable`).
