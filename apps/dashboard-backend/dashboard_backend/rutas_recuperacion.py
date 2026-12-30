@@ -184,7 +184,7 @@ async def fijar_contrasena(
     if correo is None:
         _log.error("recuperacion_aviso_sin_cliente_de_email")
     elif not await avisos.enviar_aviso(correo, fijada.email, avisos.CONTRASENA_CAMBIADA):
-        eventos.fallo_integracion(fijada.identidad.tenant_id, "email", "aviso_no_enviado")
+        eventos.fallo_integracion(None, "email", "aviso_no_enviado")
     s.cookies.borrar(respuesta)
     s.cookies.borrar_recuperacion_pendiente(respuesta)
     return {"contrasena_cambiada": True, "otras_sesiones_cerradas": cerradas}

@@ -113,10 +113,10 @@ async def test_un_query_param_con_tenant_id_ajeno_se_ignora():
 async def test_tenant_suspendido_es_403_en_un_endpoint_protegido():
     app, _, pool = app_de_prueba()
     _con_rutas(app)
-    pool.conn.estado_tenant = {"status": "suspended", "is_owner": False, "is_active": True}
+    pool.conn.estado_tenant = {"status": "suspended", "is_owner": False, "is_active": True, "aceptada": True}
     r = await http(app).get("/prueba/reservas", headers=_auth(tenant_id=TENANT))
     assert r.status_code == 403
-    assert r.json()["detail"]["codigo"] == "tenant_no_activo"
+    assert r.json()["detail"]["codigo"] == "negocio_no_disponible"
 
 
 async def test_sin_el_permiso_es_403_y_con_el_permiso_pasa():
@@ -138,7 +138,7 @@ async def test_staff_desactivado_es_403_y_el_owner_vivo_pasa_sin_permiso():
     pool.conn.estado_staff = {"is_owner": False, "is_active": False, "tiene": True}
     assert (await http(app).get("/prueba/reservas", headers=_auth(tenant_id=TENANT))).status_code == 403
     pool.conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": False}
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     r = await http(app).get("/prueba/reservas", headers=_auth(tenant_id=TENANT, is_owner=True, aal="aal2"))
     assert r.status_code == 200
 
@@ -181,7 +181,7 @@ async def test_un_request_autenticado_toma_una_conexion_y_abre_una_sola_transacc
     app, _, pool = app_de_prueba()
     _con_rutas(app)
     pool.conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": True}
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     h = {"Origin": "https://panel.ejemplo.test", **_auth(tenant_id=TENANT, is_owner=True, aal="aal2")}
     r = await getattr(http(app), metodo)(
         ruta, headers=h, **({"json": {}} if metodo == "post" and ruta == "/prueba/tx" else {})
@@ -218,11 +218,11 @@ async def test_jwt_invalido_vencido_o_sin_tenant_es_401_sin_adquirir_conexion(ca
 async def test_los_403_de_sesion_y_permiso_hacen_rollback_de_la_unica_transaccion():
     app, _, pool = app_de_prueba()
     _con_rutas(app)
-    pool.conn.estado_tenant = {"status": "suspended", "is_owner": False, "is_active": True}
+    pool.conn.estado_tenant = {"status": "suspended", "is_owner": False, "is_active": True, "aceptada": True}
     assert (await http(app).get("/prueba/reservas", headers=_auth(tenant_id=TENANT))).status_code == 403
-    pool.conn.estado_tenant = {"status": "active", "is_owner": False, "is_active": False}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": False, "is_active": False, "aceptada": True}
     assert (await http(app).get("/prueba/reservas", headers=_auth(tenant_id=TENANT))).status_code == 403
-    pool.conn.estado_tenant = {"status": "active", "is_owner": False, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": False, "is_active": True, "aceptada": True}
     pool.conn.estado_staff = {"is_owner": False, "is_active": True, "tiene": False}
     assert (await http(app).get("/prueba/reservas", headers=_auth(tenant_id=TENANT))).status_code == 403
     s = pool.conn.sentencias()

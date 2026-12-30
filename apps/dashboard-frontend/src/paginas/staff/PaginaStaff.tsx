@@ -11,7 +11,10 @@ import {
   type MiembroStaff,
 } from "../../api/staff";
 import { erroresDeApi } from "../../compartido/errores";
-import { Estado } from "../../compartido/Estado";
+import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
+import { TablaTarjetas } from "../../compartido/TablaTarjetas";
+import { Boton } from "../../compartido/ui/Boton";
+import { Pastilla } from "../../compartido/ui/Pastilla";
 import { formatearFechaHora } from "../../compartido/formato";
 import { useCarga } from "../../compartido/useCarga";
 import { esPermisoConocido, etiquetaDePermiso } from "./catalogoPermisos";
@@ -45,16 +48,16 @@ function EditorPermisos({ nombre, miembro, alGuardar, alCancelar }: PropsEditor)
   }
 
   return (
-    <div className="panel" role="group" aria-label={`Permisos de ${nombre}`}>
+    <div className="ui-tarjeta gestion-tarjeta gestion-formulario" role="group" aria-label={`Permisos de ${nombre}`}>
       <SelectorPermisos legend={`Permisos de ${nombre}`} seleccion={seleccion} alCambiar={setSeleccion} />
       {error && <p role="alert">{error}</p>}
-      <div className="acciones">
-        <button type="button" disabled={enviando} onClick={() => void guardar()}>
+      <div className="gestion-botones">
+        <Boton disabled={enviando} onClick={() => void guardar()}>
           Guardar permisos
-        </button>
-        <button type="button" onClick={alCancelar}>
+        </Boton>
+        <Boton variante="secundario" onClick={alCancelar}>
           Cancelar
-        </button>
+        </Boton>
       </div>
     </div>
   );
@@ -89,104 +92,91 @@ export function PaginaStaff() {
   }
 
   return (
-    <section>
+    <section className="gestion">
       <h1>Equipo</h1>
       {!soyOwner && (
-        <p>
+        <p className="gestion-nota">
           Podés activar y desactivar a las personas del equipo. Invitar, cambiar permisos y dar el rol de owner es
           solo del owner del local.
         </p>
       )}
-      {aviso && <p role="status">{aviso}</p>}
-      {error && <p role="alert">{error}</p>}
-      <Estado carga={carga} reintentar={recargar}>
+      {aviso && (
+        <p role="status" className="gestion-aviso">
+          {aviso}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="gestion-aviso">
+          {error}
+        </p>
+      )}
+      <div className="gestion-bloques">
+      <EstadoDeCarga carga={carga} reintentar={recargar}>
         {({ staff }) => (
           <>
-            <table>
-              <thead>
-                <tr>
-                  <th>Persona</th>
-                  <th>Rol</th>
-                  <th>Estado</th>
-                  <th>Permisos</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {staff.map((m, i) => {
-                  const etiqueta = etiquetaDe(m, i);
-                  const puedeTocar = !m.is_owner || soyOwner;
-                  return (
-                    <tr key={m.id}>
-                      <td>
-                        <strong>{etiqueta}</strong>
-                        {m.es_yo ? " (vos)" : ""}
-                        {m.nombre === null && m.email !== null && <em> (invitación pendiente)</em>}
-                        {m.nombre !== null && m.email !== null && (
-                          <>
-                            <br />
-                            <small>{m.email}</small>
-                          </>
-                        )}
-                        <br />
-                        <small>Desde {formatearFechaHora(m.created_at)}</small>
-                      </td>
-                      <td>{m.is_owner ? "Owner" : "Staff"}</td>
-                      <td>{m.is_active ? "Activo" : "Desactivado"}</td>
-                      <td>
-                        {m.is_owner
-                          ? "Todos (es owner)"
-                          : m.permission_keys.length === 0
-                            ? "Ninguno"
-                            : m.permission_keys.map(etiquetaDePermiso).join(", ")}
-                      </td>
-                      <td>
-                        {puedeTocar &&
-                          (m.is_active ? (
-                            <button
-                              type="button"
-                              onClick={() => void ejecutar(() => desactivarStaff(m.id), `${etiqueta} fue desactivada.`)}
-                            >
-                              Desactivar a {etiqueta}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => void ejecutar(() => reactivarStaff(m.id), `${etiqueta} fue reactivada.`)}
-                            >
-                              Reactivar a {etiqueta}
-                            </button>
-                          ))}
-                        {soyOwner && !m.is_owner && (
-                          <>
-                            {" "}
-                            <button type="button" onClick={() => setEditando(m.id)}>
-                              Editar permisos de {etiqueta}
-                            </button>
-                          </>
-                        )}
-                        {soyOwner && (m.is_owner || m.is_active) && (
-                          <>
-                            {" "}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void ejecutar(
-                                  () => cambiarOwner(m.id, !m.is_owner),
-                                  m.is_owner ? `${etiqueta} ya no es owner.` : `${etiqueta} ahora es owner.`,
-                                )
-                              }
-                            >
-                              {m.is_owner ? `Quitar owner a ${etiqueta}` : `Hacer owner a ${etiqueta}`}
-                            </button>
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <TablaTarjetas
+              columnas={["Persona", "Rol", "Estado", "Permisos", "Acciones"]}
+              conAcciones
+              filas={staff.map((m, i) => {
+                const etiqueta = etiquetaDe(m, i);
+                const puedeTocar = !m.is_owner || soyOwner;
+                return {
+                  clave: m.id,
+                  celdas: [
+                    <>
+                      <strong>{etiqueta}</strong>
+                      {m.es_yo ? " (vos)" : ""}
+                      {m.nombre === null && m.email !== null && <em> (invitación pendiente)</em>}
+                      {m.nombre !== null && m.email !== null && <small>{m.email}</small>}
+                      <small>Desde {formatearFechaHora(m.created_at)}</small>
+                    </>,
+                    <Pastilla tono={m.is_owner ? "marca" : "neutro"}>{m.is_owner ? "Owner" : "Staff"}</Pastilla>,
+                    <Pastilla tono={m.is_active ? "exito" : "neutro"}>{m.is_active ? "Activo" : "Desactivado"}</Pastilla>,
+                    m.is_owner
+                      ? "Todos (es owner)"
+                      : m.permission_keys.length === 0
+                        ? "Ninguno"
+                        : m.permission_keys.map(etiquetaDePermiso).join(", "),
+                    <>
+                      {soyOwner && !m.is_owner && (
+                        <Boton variante="secundario" onClick={() => setEditando(m.id)}>
+                          Editar permisos de {etiqueta}
+                        </Boton>
+                      )}
+                      {soyOwner && (m.is_owner || m.is_active) && (
+                        <Boton
+                          variante="secundario"
+                          onClick={() =>
+                            void ejecutar(
+                              () => cambiarOwner(m.id, !m.is_owner),
+                              m.is_owner ? `${etiqueta} ya no es owner.` : `${etiqueta} ahora es owner.`,
+                            )
+                          }
+                        >
+                          {m.is_owner ? `Quitar owner a ${etiqueta}` : `Hacer owner a ${etiqueta}`}
+                        </Boton>
+                      )}
+                      {puedeTocar &&
+                        (m.is_active ? (
+                          <Boton
+                            variante="secundario"
+                            onClick={() => void ejecutar(() => desactivarStaff(m.id), `${etiqueta} fue desactivada.`)}
+                          >
+                            Desactivar a {etiqueta}
+                          </Boton>
+                        ) : (
+                          <Boton
+                            variante="secundario"
+                            onClick={() => void ejecutar(() => reactivarStaff(m.id), `${etiqueta} fue reactivada.`)}
+                          >
+                            Reactivar a {etiqueta}
+                          </Boton>
+                        ))}
+                    </>,
+                  ],
+                };
+              })}
+            />
             {soyOwner &&
               staff.map((m, i) =>
                 editando === m.id ? (
@@ -205,11 +195,11 @@ export function PaginaStaff() {
               )}
           </>
         )}
-      </Estado>
+      </EstadoDeCarga>
       {soyOwner && !invitando && (
-        <button type="button" onClick={() => setInvitando(true)}>
+        <Boton className="gestion-principal" onClick={() => setInvitando(true)}>
           Invitar a una persona
-        </button>
+        </Boton>
       )}
       {soyOwner && invitando && (
         <FormularioInvitacion
@@ -226,6 +216,7 @@ export function PaginaStaff() {
           alCancelar={() => setInvitando(false)}
         />
       )}
+      </div>
     </section>
   );
 }

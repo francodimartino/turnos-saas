@@ -58,7 +58,7 @@ def _armar(*, owner=False, email_actual=VIEJO, **kwargs):
     sb.responder("GET", "/auth/v1/user", 200, {"id": str(uuid.uuid4()), "email": email_actual})
     sb.responder("POST", "/auth/v1/token", 200, sesion_json())
     sb.responder("POST", "/auth/v1/logout", 204)
-    conn.estado_tenant = {"status": "active", "is_owner": owner, "is_active": True}
+    conn.estado_tenant = {"status": "active", "is_owner": owner, "is_active": True, "aceptada": True}
     return app, sb, conn, admin, correo
 
 

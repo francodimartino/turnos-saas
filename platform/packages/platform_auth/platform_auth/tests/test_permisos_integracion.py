@@ -65,7 +65,7 @@ def _token(user_id, tenant_id, *, is_owner=False, aal="aal2"):
             "role": "authenticated",
             "exp": int(time.time()) + 600,
             "aal": aal,
-            "tenant_id": str(tenant_id),
+            "tiene_negocio": True,
             "is_owner": is_owner,
             "is_platform_admin": False,
         },
@@ -103,7 +103,8 @@ async def escenario(db_superuser):
     ids = {}
     for nombre, u, es_owner in (("owner", owner, True), ("gerente", gerente, False), ("mozo", mozo, False)):
         ids[nombre] = await db_superuser.fetchval(
-            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, $3) returning id",
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, $3, now()) returning id",
             tenant,
             u,
             es_owner,
@@ -269,9 +270,10 @@ async def test_owner_invita_staff_con_permisos_y_queda_auditado(escenario, pool,
     )
     assert r.creado is True
     fila = await db_superuser.fetchrow(
-        "select tenant_id, auth_user_id, is_owner, is_active from public.tenant_users where id = $1",
+        "select tenant_id, auth_user_id, is_owner, is_active, aceptada_at from public.tenant_users where id = $1",
         r.tenant_user_id,
     )
+    assert fila["aceptada_at"] is not None
     assert fila["tenant_id"] == escenario["tenant"]
     assert fila["auth_user_id"] == cliente.cuentas[email]
     assert fila["is_owner"] is False and fila["is_active"] is True

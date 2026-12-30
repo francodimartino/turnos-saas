@@ -128,7 +128,7 @@ class ConnAvisos(ConnFalsa):
             }
         if "from public.tenants t" in sql:
             self.ejecutado.append((sql, args))
-            return {"status": "active", "is_owner": self.llamador["is_owner"], "is_active": True}
+            return {"status": "active", "is_owner": self.llamador["is_owner"], "is_active": True, "aceptada": True}
         return await super().fetchrow(sql, *args)
 
     async def fetch(self, sql, *args):

@@ -15,10 +15,11 @@ se suma un endpoint:
                                   reintenta sin otro enlace.
 
 Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
-  - Solo entra quien tiene un negocio (`tenant_id`): sin él, 403 `sin_acceso_dashboard` y sin cookies.
+  - Solo entra quien tiene un negocio (claim `tiene_negocio`): sin él, 403 `sin_acceso_dashboard` y sin cookies.
   - Exige MFA el owner y el admin de plataforma; el resto sigue con `siguiente_paso: listo` si no tiene factor.
-  - La auditoría escribe en el tenant de la sesión, con el usuario como actor. Es de mejor esfuerzo: si falla, se
-    loguea sin PII y el flujo sigue. Sin tenant (Franco o staff desactivado) no hay a qué local atribuirla.
+  - La auditoría escribe en el negocio de la sesión, con el usuario como actor; antes de que haya sesión (login,
+    refresh, logout) en el único negocio de la cuenta, y con varios en ninguno. Es de mejor esfuerzo: si falla, se
+    loguea sin PII y el flujo sigue.
   - El login FALLIDO no va a `audit_log`: un intento con un email cualquiera no pertenece a ningún local, y abrir la
     escritura sin local permitiría llenar la tabla desde afuera. Queda solo como log estructurado
     (`auth_login_failed`, sin email, IP ni token) y en los logs de Supabase Auth.
@@ -28,13 +29,10 @@ Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
 """
 
 import logging
-import uuid
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
-from platform_audit import registrar
 from platform_auth import ErrorAuth, VerificadorJWT, extraer_bearer, listar_permisos_vivos
-from platform_tenancy import tenant_tx
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import http_desde_error_auth, respuesta_error
 from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
@@ -63,6 +61,7 @@ from turnos_supabase_proxy import (
 )
 
 from dashboard_backend import eventos as eventos_dashboard
+from dashboard_backend.auditoria_auth import auditar_autenticacion
 from dashboard_backend.config import Config
 from dashboard_backend.dependencias import DependenciasDashboard, dependencias_de
 
@@ -167,15 +166,7 @@ def servicios_auth(
     limites = config.login_limites
 
     async def auditar(accion: str, quien: Any, metadata: dict[str, Any] | None = None) -> None:
-        """Escribe una fila de audit de autenticación en el tenant de `quien`. Nunca rompe el flujo."""
-        tenant_id: uuid.UUID | None = getattr(quien, "tenant_id", None)
-        if tenant_id is None:
-            return
-        try:
-            async with tenant_tx(deps.obtener_pool(), tenant_id, quien.user_id) as conn:
-                await registrar(conn, accion, "auth", quien.user_id, metadata)
-        except Exception as e:  # noqa: BLE001 - el audit es de mejor esfuerzo; el detalle puede nombrar datos
-            _log.error("audit_auth_fallo", extra={"codigo_error": accion, "error_tipo": type(e).__name__})
+        await auditar_autenticacion(deps.obtener_pool, quien, accion, metadata)
 
     async def login_fallido(codigo: str, error: ErrorSupabaseAuth | None) -> None:
         if isinstance(error, CredencialesInvalidas):
@@ -205,8 +196,8 @@ def servicios_auth(
             "Esta cuenta no tiene acceso a ningún negocio. "
             "Si administrás la plataforma, entrá por el panel de administración."
         ),
-        # Franco o staff desactivado (sin tenant): no es una sesión de dashboard y no se le entregan cookies.
-        tiene_acceso=lambda identidad: identidad.tenant_id is not None,
+        # Franco o staff desactivado (sin negocio): no es una sesión de dashboard y no se le entregan cookies.
+        tiene_acceso=lambda identidad: identidad.tiene_negocio,
         exige_mfa=lambda identidad: identidad.is_owner or identidad.is_platform_admin,
         auditar=auditar,
         cuerpo_sesion=_cuerpo_sesion,

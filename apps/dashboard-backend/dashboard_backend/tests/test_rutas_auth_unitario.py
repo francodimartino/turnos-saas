@@ -211,7 +211,7 @@ async def test_sesion_devuelve_los_permisos_vivos_del_staff():
 
 async def test_sesion_de_un_owner_vivo_devuelve_todo_el_catalogo_aunque_el_jwt_diga_otra_cosa():
     app, _, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     pool.conn.estado_staff = {"is_owner": True, "is_active": True, "tiene": False}
     acceso = token(tenant_id=TENANT, is_owner=True, aal="aal2")
     r = await http(app).get("/auth/sesion", headers={"Cookie": f"__Host-dash_acceso={acceso}"})
@@ -250,7 +250,7 @@ QR_DATA_URI = "data:image/svg+xml;charset=utf-8,%3Csvg/%3E"
 
 async def test_enrolar_mfa_acepta_owner_aal1_y_usa_su_token_hacia_supabase():
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     sb.responder("GET", "/auth/v1/user", 200, {"id": FACTOR, "factors": []})
     sb.responder(
         "POST",
@@ -273,7 +273,7 @@ RESPUESTA_FACTOR = {"id": FACTOR, "type": "totp", "totp": {"qr_code": "<svg/>", 
 
 def _owner(aal):
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     return app, sb, pool, token(tenant_id=TENANT, is_owner=True, aal=aal)
 
 
@@ -323,7 +323,7 @@ async def test_enrolar_mfa_sin_sesion_es_401_y_no_llama_a_supabase():
 
 async def test_enrolar_mfa_de_un_owner_ya_en_aal2_tambien_pasa_pero_otro_endpoint_con_aal1_no():
     app, _, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     acceso = token(tenant_id=TENANT, is_owner=True, aal="aal1")
     # El endpoint normal (sin excepción de enrollment) rechaza al owner aal1.
     r = await http(app).get("/auth/sesion", headers={"Cookie": f"__Host-dash_acceso={acceso}"})
@@ -333,7 +333,7 @@ async def test_enrolar_mfa_de_un_owner_ya_en_aal2_tambien_pasa_pero_otro_endpoin
 
 async def test_verificar_mfa_cambia_las_cookies_por_la_sesion_aal2():
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     aal2 = token(tenant_id=TENANT, is_owner=True, aal="aal2")
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/challenge", 200, {"id": "desafio"})
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/verify", 200, sesion_json(access=aal2))
@@ -352,7 +352,7 @@ async def test_verificar_mfa_cambia_las_cookies_por_la_sesion_aal2():
 
 async def test_verificar_mfa_con_codigo_incorrecto_es_401_y_no_cambia_cookies():
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/challenge", 200, {"id": "desafio"})
     sb.responder("POST", f"/auth/v1/factors/{FACTOR}/verify", 400, {"error_code": "mfa_verification_failed"})
     aal1 = token(tenant_id=TENANT, is_owner=True, aal="aal1")
@@ -377,7 +377,7 @@ async def test_verificar_mfa_con_codigo_incorrecto_es_401_y_no_cambia_cookies():
 )
 async def test_verificar_mfa_valida_la_forma_del_body(cuerpo):
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     aal1 = token(tenant_id=TENANT, is_owner=True, aal="aal1")
     r = await http(app).post(
         "/auth/mfa/verificar", json=cuerpo, headers={**ORIGEN_H, "Cookie": f"__Host-dash_acceso={aal1}"}
@@ -625,7 +625,7 @@ async def test_logout_con_supabase_caido_o_el_refresh_ya_invalido_igual_responde
 
 async def test_despues_del_logout_el_mismo_access_token_da_401():
     app, sb, pool = app_de_prueba()
-    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True}
+    pool.conn.estado_tenant = {"status": "active", "is_owner": True, "is_active": True, "aceptada": True}
     sb.responder("POST", "/auth/v1/logout", 204)
     acceso = token(tenant_id=TENANT, is_owner=True, aal="aal2", session_id=uuid.uuid4())
     cookie = {"Cookie": f"__Host-dash_acceso={acceso}"}

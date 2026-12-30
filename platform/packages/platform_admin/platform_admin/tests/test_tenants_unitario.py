@@ -1,9 +1,12 @@
 """Tests unitarios de platform_admin: conexión y cliente de Auth Admin falsos, sin base ni red."""
 
+import re
 import uuid
 from contextlib import asynccontextmanager
 
 import pytest
+from platform_auth import sesion_dashboard_en_vivo
+from platform_auth.identidad import IdentidadDashboard
 from platform_tenancy.testing import TransaccionPorExecute
 
 from platform_admin import (
@@ -146,6 +149,49 @@ async def test_create_tenant_invite_falla_deja_tenant_y_owner_y_devuelve_invite_
     assert conn.sqls()[-1] == "COMMIT"  # no se revierte la creación
     assert not any("update public.tenant_users set auth_user_id" in s for s in conn.sqls())
     assert [a[0] for a in conn.auditorias()] == ["tenant_create", "tenant_invite_failed"]
+
+
+async def _entra_al_panel_con_lo_que_dejo_la_vinculacion(conn):
+    """Lee las columnas que escribió la vinculación del owner y pasa con ellas la validación en vivo del panel."""
+    ((sql, args),) = [c for c in conn.comandos if c[0].startswith("update public.tenant_users set auth_user_id")]
+    # `columna = valor`; el valor puede ser una llamada con comas (`coalesce(...)`)
+    asignaciones = dict(
+        re.findall(r"(\w+) = ((?:\([^)]*\)|[^,(]|\w+\([^)]*\))+)", sql.split(" set ")[1].split(" where ")[0])
+    )
+    assert args[:2] == (OWNER, USUARIO_AUTH)
+    assert asignaciones.get("aceptada_at") == "now()"
+
+    class _ConnViva:
+        async def fetchrow(self, sql, negocio, user_id):
+            assert (negocio, user_id) == (TENANT, USUARIO_AUTH)
+            return {"status": "active", "is_owner": True, "is_active": True, "aceptada": "aceptada_at" in asignaciones}
+
+    identidad = IdentidadDashboard(
+        user_id=USUARIO_AUTH,
+        is_owner=True,
+        is_platform_admin=False,
+        aal="aal2",
+        has_mfa=True,
+        tiene_negocio=True,
+        negocio_pedido=TENANT,
+    )
+    sesion = await sesion_dashboard_en_vivo(_ConnViva(), identidad)
+    assert sesion.tenant_id == TENANT and sesion.is_owner is True
+
+
+async def test_create_tenant_deja_la_pertenencia_del_owner_aceptada():
+    conn = _conn_creacion()
+    await create_tenant(PoolFalso(conn), ClienteAuthFalso(), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+    await _entra_al_panel_con_lo_que_dejo_la_vinculacion(conn)
+
+
+async def test_reenviar_la_invitacion_deja_la_pertenencia_del_owner_aceptada():
+    pendiente = {"id": OWNER, "auth_user_id": None, "pending_invite_email": EMAIL, "pending_invite_name": NOMBRE}
+    lectura = ConexionFalsa(respuestas={"select id, auth_user_id": pendiente})
+    vinculacion = ConexionFalsa()
+    out = await reenviar_invitacion(PoolFalso(lectura, vinculacion), ClienteAuthFalso(), TENANT, actor_id=ACTOR)
+    assert out.estado == "ok"
+    await _entra_al_panel_con_lo_que_dejo_la_vinculacion(vinculacion)
 
 
 def _guardados(conn):

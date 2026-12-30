@@ -3,6 +3,7 @@
 La base simulada aplica las escrituras solo al COMMIT y las descarta en el ROLLBACK, igual que Postgres.
 """
 
+import re
 import uuid
 from contextlib import asynccontextmanager
 
@@ -17,16 +18,44 @@ from platform_auth import (
     PermisoDesconocido,
     StaffYaExiste,
     invitar_staff,
+    sesion_dashboard_en_vivo,
 )
+from platform_auth.identidad import IdentidadDashboard
 from platform_auth.sesion import SesionDashboard
 
 PERMISOS_BASE = ["view_bookings", "approve_bookings", "edit_prices", "manage_staff"]
+
+
+def _fila_del_insert(sql, args):
+    """Las columnas que escribe el alta, con el valor de cada una (el parámetro o el literal de la sentencia)."""
+    columnas, valores = re.search(r"\((.*?)\)\s*values\s*\((.*)\)\s*on conflict", sql, re.DOTALL).groups()
+    return {
+        c.strip(): args[int(v.strip()[1:]) - 1] if v.strip().startswith("$") else v.strip()
+        for c, v in zip(columnas.split(","), valores.split(","), strict=True)
+    }
+
+
+class _ConnViva:
+    """Responde la lectura en vivo de la sesión a partir de la fila que dejó escrita el alta."""
+
+    def __init__(self, fila):
+        self.fila = fila
+
+    async def fetchrow(self, sql, negocio, user_id):
+        assert (negocio, user_id) == (self.fila["tenant_id"], self.fila["auth_user_id"])
+        return {
+            "status": "active",
+            "is_owner": self.fila["is_owner"] == "true",
+            "is_active": self.fila["is_active"] == "true",
+            "aceptada": self.fila.get("aceptada_at") is not None,
+        }
 
 
 class _BaseFalsa:
     def __init__(self, *, es_owner=True):
         self.es_owner = es_owner
         self.tenant_users: dict[uuid.UUID, uuid.UUID] = {}  # auth_user_id -> tenant_user_id
+        self.filas: dict[uuid.UUID, dict] = {}  # auth_user_id -> columnas que escribió el alta
         self.permisos: set[tuple[uuid.UUID, str]] = set()
         self.auditoria: list[tuple] = []
         self.fallar_insert_una_vez = False
@@ -66,6 +95,8 @@ class _Conn(TransaccionPorExecute):
             if auth_id in self.base.tenant_users:
                 return None  # on conflict (tenant_id, auth_user_id) do nothing: reintento en el mismo negocio
             nuevo = uuid.uuid4()
+            fila = _fila_del_insert(sql, args)
+            self._pendiente.append(lambda: self.base.filas.__setitem__(auth_id, fila))
             self._pendiente.append(lambda: self.base.tenant_users.__setitem__(auth_id, nuevo))
             return {"id": nuevo}
         if "from public.tenant_users" in sql and "auth_user_id = $2" in sql and "is_owner" in sql:
@@ -131,6 +162,23 @@ async def test_owner_invita_crea_el_tenant_user_con_sus_permisos_y_llama_a_la_ap
     assert base.tenant_users == {r.auth_user_id: r.tenant_user_id}
     assert base.permisos == {(r.tenant_user_id, "view_bookings"), (r.tenant_user_id, "approve_bookings")}
     assert cliente.llamadas == ["nueva@ejemplo.invalid"]  # normalizado
+
+
+async def test_la_invitacion_deja_la_pertenencia_aceptada_y_esa_cuenta_entra_al_panel():
+    base = _BaseFalsa()
+    r = await _invitar(base, _ClienteFalso())
+    fila = base.filas[r.auth_user_id]
+    assert fila.get("aceptada_at") is not None
+    identidad = IdentidadDashboard(
+        user_id=r.auth_user_id,
+        is_owner=False,
+        is_platform_admin=False,
+        aal="aal1",
+        tiene_negocio=True,
+        negocio_pedido=fila["tenant_id"],
+    )
+    sesion = await sesion_dashboard_en_vivo(_ConnViva(fila), identidad)
+    assert sesion.tenant_id == fila["tenant_id"] and sesion.is_owner is False
 
 
 async def test_si_la_api_falla_no_queda_ningun_tenant_user_y_el_error_es_reintentable():
