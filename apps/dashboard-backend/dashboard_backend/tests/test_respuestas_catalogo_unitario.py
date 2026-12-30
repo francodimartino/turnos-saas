@@ -52,12 +52,14 @@ SERVICIO_FILA = {
     "duration_minutes": 30,
     "price": 2500.0,
     "deposit_amount": 500,
+    "article": "una",
     "is_active": True,
     "created_at": CREADO,
 }
 SERVICIO_JSON = (
     '{"id": "33333333-3333-4333-8333-333333333333", "tenant_id": "11111111-1111-4111-8111-111111111111",'
-    ' "name": "Corte", "duration_minutes": 30, "price": 2500.0, "deposit_amount": 500, "is_active": true,'
+    ' "name": "Corte", "duration_minutes": 30, "price": 2500.0, "deposit_amount": 500, "article": "una",'
+    ' "is_active": true,'
     ' "created_at": "2026-01-01T12:30:00+00:00"}'
 )
 PROFESIONAL_FILA = {
@@ -229,6 +231,7 @@ async def test_forma_de_staff():
                 "is_owner": False,
                 "is_active": True,
                 "es_yo": False,
+                "invitacion_pendiente": False,
                 "created_at": "2026-01-01T00:00:00+00:00",
                 "permission_keys": ["view_bookings"],
             }

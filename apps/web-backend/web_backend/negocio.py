@@ -16,6 +16,7 @@ from typing import Any
 
 from turnos_almacenamiento import ErrorAlmacenamiento, url_publica_logo
 from turnos_dominio.settings_tenant import CLAVE_LOGO, CLAVES_COLOR, validar_valor_de_setting
+from turnos_negocio import Articulo
 
 from web_backend import consultas
 
@@ -52,6 +53,7 @@ class SlugResuelto:
 class ServicioPublico:
     id: uuid.UUID
     nombre: str
+    articulo: Articulo
     duracion_minutos: int
     precio: Decimal
     profesionales: tuple[uuid.UUID, ...]
@@ -115,14 +117,20 @@ def _armar_catalogo(
     for f in filas:
         s = servicios.setdefault(
             f["servicio_id"],
-            {"nombre": f["servicio"], "duracion": f["duration_minutes"], "precio": f["price"], "profesionales": []},
+            {
+                "nombre": f["servicio"],
+                "articulo": f["article"],
+                "duracion": f["duration_minutes"],
+                "precio": f["price"],
+                "profesionales": [],
+            },
         )
         p = profesionales.setdefault(f["profesional_id"], {"nombre": f["profesional"], "servicios": []})
         s["profesionales"].append(f["profesional_id"])
         p["servicios"].append(f["servicio_id"])
     return (
         tuple(
-            ServicioPublico(i, s["nombre"], s["duracion"], s["precio"], tuple(s["profesionales"]))
+            ServicioPublico(i, s["nombre"], s["articulo"], s["duracion"], s["precio"], tuple(s["profesionales"]))
             for i, s in servicios.items()
         ),
         tuple(ProfesionalPublico(i, p["nombre"], tuple(p["servicios"])) for i, p in profesionales.items()),

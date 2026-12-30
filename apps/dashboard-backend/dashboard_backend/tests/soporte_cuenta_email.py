@@ -18,17 +18,23 @@ from dashboard_backend.tests.soporte import AUD, SECRETO, ConnFalsa, PoolFalso, 
 
 class ConnSolicitudes(ConnFalsa):
     """Habla el SQL de `cambio_email` sobre solicitudes en memoria, con las reglas de la base (una vigente por persona,
-    token único, aislamiento por negocio)."""
+    token único, aislamiento por negocio: como con la RLS, solo se ve lo del negocio fijado en la transacción).
+
+    Cada cuenta tiene una ficha distinta en cada negocio; sus negocios son `self.negocios`."""
 
     def __init__(self):
         super().__init__()
-        self.personas: dict[uuid.UUID, uuid.UUID] = {}  # auth_user_id -> id en tenant_users
+        self.personas: dict[tuple[uuid.UUID, uuid.UUID], uuid.UUID] = {}  # (negocio, auth_user_id) -> tenant_users.id
+        self.contexto: str | None = None  # `app.current_tenant_id` de la transacción en curso
         self.solicitudes: dict[uuid.UUID, dict] = {}
         self.ahora = datetime.now(timezone.utc)  # noqa: UP017
         self.email_rechazado_por_la_base = False
 
-    def persona(self, auth_user_id: uuid.UUID) -> uuid.UUID:
-        return self.personas.setdefault(auth_user_id, uuid.uuid4())
+    def persona(self, tenant_id: uuid.UUID, auth_user_id: uuid.UUID) -> uuid.UUID:
+        return self.personas.setdefault((tenant_id, auth_user_id), uuid.uuid4())
+
+    def _visible(self, tenant_id: uuid.UUID) -> bool:
+        return self.contexto == str(tenant_id)
 
     def de(self, persona_id: uuid.UUID) -> list[dict]:
         return [s for s in self.solicitudes.values() if s["persona"] == persona_id]
@@ -42,13 +48,13 @@ class ConnSolicitudes(ConnFalsa):
     async def fetchrow(self, sql, *args):
         if sql == c.SQL_PERSONA:
             self.ejecutado.append((sql, args))
-            return {"id": self.persona(args[1])}
+            return {"id": self.persona(args[0], args[1])} if self._visible(args[0]) else None
         if sql == c.SQL_BUSCAR:
             self.ejecutado.append((sql, args))
             fila = self.por_hash(args[1])
-            if fila is None or fila["tenant"] != args[0]:
+            if fila is None or fila["tenant"] != args[0] or not self._visible(args[0]):
                 return None
-            dueno = next(a for a, p in self.personas.items() if p == fila["persona"])
+            dueno = next(a for (_, a), p in self.personas.items() if p == fila["persona"])
             return {
                 "id": fila["id"],
                 "email_nuevo": fila["email_nuevo"],
@@ -62,6 +68,7 @@ class ConnSolicitudes(ConnFalsa):
         if sql == c.SQL_CREAR:
             self.ejecutado.append((sql, args))
             tenant, persona, email, hash_, horas = args
+            assert self._visible(tenant), "la RLS rechazaría la fila: no es el negocio del contexto"
             if self.email_rechazado_por_la_base:
                 raise CheckViolationError("solicitudes_cambio_email_email_formato")
             if self.vigentes(persona) or self.por_hash(hash_):
@@ -80,7 +87,7 @@ class ConnSolicitudes(ConnFalsa):
         if sql == c.SQL_USAR:
             self.ejecutado.append((sql, args))
             fila = self.solicitudes.get(args[1])
-            if fila is None or fila["tenant"] != args[0] or fila["usada_at"] is not None:
+            if fila is None or fila["tenant"] != args[0] or not self._visible(args[0]) or fila["usada_at"] is not None:
                 return None
             fila["usada_at"] = self.ahora
             return fila["id"]
@@ -88,12 +95,18 @@ class ConnSolicitudes(ConnFalsa):
 
     async def execute(self, sql, *args):
         await super().execute(sql, *args)
-        if sql == c.SQL_DESCARTAR_PENDIENTES:
-            for fila in self.vigentes(args[1]):
-                del self.solicitudes[fila["id"]]
+        if "set_config('app.current_tenant_id'" in sql:
+            self.contexto = str(args[0])
+        elif sql == c.SQL_DESCARTAR_DE_LA_CUENTA:
+            # La función de la base borra las pendientes de cada ficha de la cuenta del actor, en cualquier estado.
+            actor = next(str(a[-1]) for s, a in reversed(self.ejecutado) if "app.current_actor_id" in s)
+            for (_, cuenta), ficha in self.personas.items():
+                if str(cuenta) == actor:
+                    for fila in self.vigentes(ficha):
+                        del self.solicitudes[fila["id"]]
         elif sql == c.SQL_DESCARTAR:
             fila = self.solicitudes.get(args[1])
-            if fila is not None and fila["tenant"] == args[0] and fila["usada_at"] is None:
+            if fila is not None and fila["tenant"] == args[0] and self._visible(args[0]) and fila["usada_at"] is None:
                 del self.solicitudes[args[1]]
 
 

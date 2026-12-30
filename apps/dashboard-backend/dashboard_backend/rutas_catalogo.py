@@ -134,6 +134,7 @@ async def crear_servicio(datos: ServicioIn, tx: EditaPrecios, clave: ClaveIdempo
                 price=datos.price,
                 deposit_amount=datos.deposit_amount,
                 is_active=datos.is_active,
+                article=datos.article,
                 campos=set(datos.model_fields_set),
             ),
             modelo=ServicioOut,
@@ -234,7 +235,13 @@ async def borrar_profesional(profesional_id: uuid.UUID, request: Request, identi
     except ErrorProfesionalInexistente:
         raise no_encontrado(PROFESIONAL) from None
     await conexion_calendar.revocar_retiro(
-        dependencias.abrir_sesion, conexion_corta(request, identidad), fabrica, identidad, profesional_id, retiro
+        dependencias.abrir_sesion,
+        conexion_corta(request, identidad),
+        fabrica,
+        identidad,
+        profesional_id,
+        retiro,
+        dependencias.obtener_pool,
     )
 
 

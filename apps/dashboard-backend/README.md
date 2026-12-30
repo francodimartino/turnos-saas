@@ -36,7 +36,7 @@ alguna o es insegura, el proceso no arranca).
 El token es de la cuenta, que puede pertenecer a varios negocios. Cada pedido con sesión dice con cuál opera en el
 header `X-Negocio-Id` (CORS lo admite) y `platform_auth` lo valida en vivo dentro de la transacción: la cuenta pertenece
 a ese negocio, la pertenencia está activa y aceptada y el negocio está activo. Sin el header vale la única pertenencia
-vigente.
+vigente. `/auth/negocios`, `/auth/sesion` y `/auth/mfa/*` no exigen elegir negocio.
 
 | Estado | `codigo` | Cuándo |
 |---|---|---|
@@ -48,15 +48,18 @@ vigente.
 
 | Método y ruta | Body | Resultado |
 |---|---|---|
-| `POST /auth/login` | `email`, `password` | Cookies de sesión + `{"siguiente_paso": "listo" \| "verificar_mfa" (con `factor_id`) \| "enrolar_mfa", "expira_en"}`. 403 `sin_acceso_dashboard` si la cuenta no tiene ningún negocio (no se entregan cookies). |
+| `POST /auth/login` | `email`, `password` | Cookies de sesión + `{"siguiente_paso": "listo" \| "verificar_mfa" (con `factor_id`) \| "enrolar_mfa", "expira_en"}`. 403 `sin_acceso_dashboard` si la cuenta no tiene ningún negocio (no se entregan cookies), salvo que mande en `tenant_user_id` (opcional) una invitación propia sin aceptar. |
 | `POST /auth/mfa/enrolar` | — | `{factor_id, qr_code, secret, uri}`. Acepta sesión `aal1` de owner (excepción de §3.6); con una sesión `aal2` exige un código TOTP reciente (403 `reautenticacion_requerida`) y avisa por email. |
 | `POST /auth/mfa/verificar` | `factor_id`, `codigo` (6 dígitos) | Reemplaza las cookies por la sesión `aal2`. |
-| `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, sin reglas de composición, rechazando las contraseñas comunes; la comprobación contra el email se hace después del canje): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, sin Domain, firmada, 15 minutos, atada a ese `token_hash`; el backend solo la lee en esta ruta) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Si vencen los 15 minutos, o la persona cambia de navegador después de un rechazo posterior al canje, el enlace ya está gastado y la cuenta queda sin contraseña. La salida es «Olvidé mi contraseña» desde el login, que fija la contraseña con un enlace por email; reinvitar no sirve (409 `ya_es_parte_del_equipo`). |
+| `POST /auth/invitaciones/{tenant_user_id}/aceptar` | (sin cuerpo; sesión de la cuenta) | Acepta una pertenencia pendiente propia, tenga o no otros negocios (rige la regla de MFA de la cuenta). 200 `{tenant_id}` y `staff_invitation_accepted` en ese negocio; repetirlo no vuelve a auditar. Ajena, inexistente, desactivada o de un negocio no activo: 404 `invitacion_no_encontrada`. Después hay que llamar a `/auth/refrescar`. |
+| `POST /auth/invitacion/aceptar` | `token_hash`, `password` | Canjea la invitación, define la contraseña y abre sesión. La contraseña pasa antes por la política del panel (12 caracteres o más, sin reglas de composición, rechazando las contraseñas comunes; la comprobación contra el email se hace después del canje): si no la cumple, 422 `contrasena_debil` y el enlace no se gasta. Supabase consume el enlace al canjearlo; si después rechaza la contraseña o no responde, la sesión canjeada queda en la cookie `__Host-dash_invitacion` (HttpOnly, Secure, `Path=/`, sin Domain, firmada, 15 minutos, atada a ese `token_hash`; el backend solo la lee en esta ruta) y la persona reintenta con otra contraseña sin otro enlace. La cookie de un enlace nunca vale para el de otra persona. Si vencen los 15 minutos, o la persona cambia de navegador después de un rechazo posterior al canje, el enlace ya está gastado y la cuenta queda sin contraseña. La salida es «Olvidé mi contraseña» desde el login, que fija la contraseña con un enlace por email; reinvitar no sirve (409 `staff_ya_en_este_negocio`). |
 | `POST /auth/recuperar` | `email` | Siempre 202 `{"enviado": true}`, exista o no la cuenta: Supabase Auth manda el enlace después de responder. Tope por IP (el del login) y 3 pedidos por email y hora (429 `demasiadas_solicitudes`). |
 | `POST /auth/recuperar/confirmar` | `token_hash`, `password`, `codigo?` | Fija la contraseña con el enlace del email (un solo uso, vence en una hora; si no, 400 `enlace_invalido`). Con segundo factor pide `codigo` (422 `codigo_mfa_requerido`). Misma política que el resto. Cierra todas las sesiones, deja `auth_password_recovered`, avisa por email y no abre sesión. Al agotar los códigos responde 429 `demasiados_codigos` y el enlace deja de servir (el tope por IP es 429 `demasiados_intentos` y no lo gasta). Si algo falla con el enlace ya canjeado, la sesión queda en la cookie `__Host-dash_recuperacion` (15 minutos, atada al `token_hash`) y se reintenta. |
 | `POST /auth/refrescar` | — | Renueva las cookies con el refresh token de la cookie; si venció, 401 y borra las cookies. |
 | `POST /auth/logout` | — | 204; cierra la sesión en Supabase (mejor esfuerzo) y borra las cookies. |
-| `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal, permisos, factor_mfa_id}`. `factor_mfa_id` es el factor TOTP verificado, consultado a Supabase Auth con el token de la sesión; es `null` si no tiene, o si Supabase no responde o limita. Si da la sesión por inválida, 401 `no_autenticado`. |
+| `GET /auth/negocios` | — | `{negocios: [{id, nombre, is_owner}]}`: solo los negocios de la propia cuenta. |
+| `POST /auth/negocios/{tenant_id}/entrar` | — | Valida en vivo la pertenencia y el segundo factor, deja `auth_negocio_seleccionado` en el audit de ese negocio y devuelve `{tenant_id, is_owner, permisos}`. Con `aal1` de quien debe tener `aal2`, 403 `mfa_requerida` (se sube con `/auth/mfa/verificar` sin cerrar sesión). |
+| `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal, permisos, factor_mfa_id}`. Con varios negocios y sin `X-Negocio-Id`, `tenant_id` e `is_owner` van en null y `permisos` vacío. `factor_mfa_id` es el factor TOTP verificado, consultado a Supabase Auth con el token de la sesión; es `null` si no tiene, o si Supabase no responde o limita. Si da la sesión por inválida, 401 `no_autenticado`. |
 
 Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`, el mismo formato que usa `platform_auth`. Un cuerpo o parámetro que no cumple el modelo (en cualquier ruta, no solo en `/auth/*`) responde 422 `parametros_invalidos` con un mensaje fijo, sin `loc`, `type`, `msg` ni lo recibido (una contraseña, por ejemplo); un cuerpo ilegible (bytes que no son UTF-8) responde ese mismo 422. El contrato OpenAPI no declara `HTTPValidationError`: el 422 usa `ErrorOut`.
 
@@ -129,6 +132,11 @@ Cada cambio y cada rechazo dejan el evento `cambio_credenciales` (motivo: `contr
 `sesiones_no_cerradas`) y el cambio, la fila de auditoría `auth_password_changed`; ninguno lleva contraseñas, tokens ni
 el email.
 
+La contraseña, el email y el segundo factor son de la cuenta, no de un negocio. Las filas `auth_password_changed`,
+`auth_password_recovered` y `auth_email_changed` se escriben en el `audit_log` de **cada negocio activo de la cuenta**
+(`auditoria_auth`), sin nada que nombre a los demás. Un código TOTP verificado con un negocio activo vale como reciente
+en cualquiera. Desactivar a alguien del equipo solo le corta el acceso a ese negocio: sus sesiones siguen.
+
 ### Cambiar el propio email
 
 Dos pasos, los dos de quien tiene la sesión (la cuenta sale siempre del token):
@@ -136,7 +144,7 @@ Dos pasos, los dos de quien tiene la sesión (la cuenta sale siempre del token):
 1. `POST /cuenta/email` (`email_nuevo`, `contrasena_actual`) → 202. La identidad se confirma igual que para la
    contraseña (owner: TOTP reciente y contraseña actual; staff: su contraseña actual, con el mismo tope de fallos). Guarda
    una solicitud de un solo uso que vale 24 horas (`solicitudes_cambio_email`: solo el hash SHA-256 del token; pedir otra
-   borra la anterior) y manda el enlace `<DASHBOARD_ORIGIN>/cuenta/confirmar-email#token=<token>` al email NUEVO por
+   borra la anterior de la cuenta, se haya pedido desde el negocio que sea, aunque hoy no pueda entrar a él) y manda el enlace `<DASHBOARD_ORIGIN>/cuenta/confirmar-email#token=<token>` al email NUEVO por
    Resend (`correos_cuenta.py`). No cambia nada hasta confirmar y responde igual con un email libre que con uno que ya es
    de otra cuenta (no lo consulta). Errores de dominio: 422 `email_invalido`, 422 `email_igual_al_actual`, 429
    `demasiadas_solicitudes` (3 pedidos por persona y hora), 503 `email_no_enviado` (la solicitud se borra) y 503
@@ -144,7 +152,7 @@ Dos pasos, los dos de quien tiene la sesión (la cuenta sale siempre del token):
 2. `POST /cuenta/email/confirmar` (`token`) con la sesión iniciada → 200. Cambia el email de acceso en Supabase Auth
    (Auth Admin API, ya confirmado; la ficha del staff lee el email de Auth, no hay otra copia), marca la solicitud como
    usada, avisa al email viejo (de mejor esfuerzo: si el aviso falla, el cambio queda) y cierra las demás sesiones. Un token
-   inexistente, de otra persona o de otro negocio es 400 `solicitud_email_invalida` (el mismo error para los tres);
+   inexistente, de otra persona o de un negocio en el que la cuenta no está es 400 `solicitud_email_invalida` (el mismo error para los tres);
    vencido, 400 `solicitud_email_vencida`; usado, 400 `solicitud_email_usada`; 409 `email_en_uso` si el email ya es de otra
    cuenta (recién acá se sabe, y solo lo ve quien recibió el enlace); 502/503 `cambio_email_fallido` si la Auth Admin API
    falla (la solicitud sigue valiendo). Cinco intentos fallidos en 15 minutos bloquean con 429 `demasiados_intentos`.
@@ -215,14 +223,16 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 
 | Método y ruta | Exige | Resultado |
 |---|---|---|
-| `GET /staff` | `manage_staff` | Staff del tenant: `id`, `nombre` (string o `null`), `email` (string o `null`), `is_owner`, `is_active`, `es_yo`, `created_at`, `permission_keys`. Nombre y email vienen de `public.get_tenant_staff_identity`: con cuenta vinculada, `email` es el de la cuenta y `nombre` es el `display_name` de la persona en este negocio y, si falta, el nombre de la cuenta; con invitación pendiente, `email` es el de la invitación y `nombre` es `null`. Nunca trae `auth_user_id`. |
-| `POST /staff/invitaciones` `{email, nombre, permission_keys}` | owner vivo | Invita por la Auth Admin API (`platform_auth.invitar_staff`) y envía `nombre` como user metadata `full_name`. `nombre` es obligatorio (texto de 1 a 120 caracteres; se limpian los espacios): si falta o es inválido, 422 `{detail: {codigo: "nombre_invalido", mensaje: "Nombre inválido: ..."}}` sin repetir el valor y sin llamar a la API. Respuesta: 201 `{tenant_user_id, creado: true}` si es nuevo, 200 `{..., creado: false}` si ya estaba invitado en este negocio (no cambia permisos). Un email con una cuenta confirmada en otro negocio, o con una invitación pendiente en otro, recibe hoy la misma respuesta que un email nuevo (201 `creado: true`, con un id que no corresponde a nadie), para que el owner no pueda saber si el email ya tiene cuenta; en el caso de la cuenta confirmada la persona recibe un aviso por email: ya tiene una cuenta y necesita otro email para sumarse a otro negocio. Toda respuesta exitosa tarda al menos 1,5 s (`staff.DURACION_MINIMA_INVITACION_SEG`) para que el tiempo tampoco delate si el email ya tiene cuenta. Esta respuesta es transitoria: queda como está hasta que una misma persona pueda ser staff de varios negocios con el mismo email. Si el email es de alguien del propio equipo con la cuenta confirmada (activo o desactivado), 409 `ya_es_parte_del_equipo` y sin aviso. Topes en memoria, contados por pedido que pasa la validación de forma y después de comprobar que quien pide es owner vivo (403 `no_es_owner` no gasta cupo): 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día; agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la API. Un rechazo definitivo de la API que no sea cuenta existente (clave de servicio mal configurada, email que Supabase no acepta) es 502 `invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`. |
+| `GET /staff` | `manage_staff` | Staff del tenant: `id`, `nombre` (string o `null`), `email` (string o `null`), `is_owner`, `is_active`, `es_yo`, `invitacion_pendiente` (la cuenta todavía no aceptó: no tiene acceso), `created_at`, `permission_keys`. Nombre y email vienen de `public.get_tenant_staff_identity`: con cuenta vinculada, `email` es el de la cuenta y `nombre` es el `display_name` de la persona en este negocio y, si falta, el nombre de la cuenta; con invitación pendiente, `email` es el de la invitación y `nombre` es `null`. Nunca trae `auth_user_id`. |
+| `POST /staff/invitaciones` `{email, nombre, permission_keys}` | owner vivo | `platform_auth.invitar_staff`. `nombre` es obligatorio (texto de 1 a 120 caracteres; se limpian los espacios): si falta o es inválido, 422 `{detail: {codigo: "nombre_invalido", mensaje: "Nombre inválido: ..."}}` sin repetir el valor y sin llamar a la API. Queda guardado como `display_name` de la persona en este negocio. Email sin cuenta (o con una que nunca confirmó): invitación de Supabase (con `nombre` como user metadata `full_name`) y pertenencia aceptada. Email con cuenta confirmada: pertenencia pendiente y, después de responder, un email que nombra al negocio y lleva el enlace `<DASHBOARD_ORIGIN>/invitaciones/{tenant_user_id}` (de mejor esfuerzo; reinvitar lo vuelve a mandar). Respuesta en los dos casos: 201 `{tenant_user_id, creado: true}`; 200 `{..., creado: false}` si ya estaba invitado en este negocio (no cambia permisos). Quien ya está en este negocio (cuenta confirmada y aceptada, o desactivada) es 409 `staff_ya_en_este_negocio`. Toda respuesta exitosa tarda al menos 1,5 s (`staff.DURACION_MINIMA_INVITACION_SEG`). Topes en memoria, contados por pedido que pasa la validación de forma y después de comprobar que quien pide es owner vivo (403 `no_es_owner` no gasta cupo): 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día; agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la API. Un rechazo definitivo de la API (clave de servicio mal configurada, email que Supabase no acepta) es 502 `invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`. |
 | `PUT /staff/{id}/permisos` `{permission_keys}` | owner vivo | Reemplaza el set. 422 `permiso_desconocido` si alguna clave no está en el catálogo. |
-| `PUT /staff/{id}/owner` `{is_owner}` | owner vivo | Da o quita `is_owner`. No se le da a alguien desactivado (409 `staff_inactivo`). |
+| `PUT /staff/{id}/owner` `{is_owner}` | owner vivo | Da o quita `is_owner`. No se le da a alguien desactivado (409 `staff_inactivo`) ni a quien todavía no aceptó la invitación (409 `invitacion_pendiente`). |
 | `POST /staff/{id}/desactivar`, `/reactivar` | `manage_staff` (owner vivo si el objetivo es owner) | `is_active` false/true; nunca se borra la fila. Reactivar sin ser owner deja a la persona sin permisos (se borran antes de reactivar y queda `staff_permissions_changed` en `audit_log`); si reactiva un owner, los permisos se conservan. |
 
 - `manage_staff` no alcanza para dar permisos ni `is_owner` (se podría auto-promover): esas rutas piden owner vivo, leído
   de la base en la misma transacción que la escritura. Un staff desactivado pierde el acceso en su próximo request.
+- Una pertenencia sin aceptar no tiene efectos: no puede ser owner, no cuenta como último owner ni como destinataria de
+  avisos, y no los recibe.
 - Último owner activo: lo protege el trigger de la base; el rechazo sale como 409 `ultimo_owner` con mensaje claro.
 - Destinatarios de avisos: el local no puede quedar sin nadie que reciba los avisos por email (el owner y quienes
   aprueban turnos reciben por defecto, salvo que la configuración diga otra cosa). Si `PUT /staff/{id}/permisos` (quitar
@@ -233,14 +243,14 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
   `SupabaseAuthAdmin.desde_entorno()` (`SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`; la clave no pasa por `Config`) y el
   servicio no arranca si faltan. Una app armada sin cliente responde 503 `invitaciones_no_configuradas`; fallo de la API: 503 (reintentable) o 502, sin detalles ni el email.
 - Nombre y email del staff no van a logs ni a `audit_log`.
-- Auditoría (`audit_log`, sin email ni nombre): `staff_invited`, `staff_permissions_changed` (claves agregadas y quitadas),
+- Auditoría (`audit_log`, sin email ni nombre): `staff_invited`, `staff_invitation_accepted`, `staff_permissions_changed` (claves agregadas y quitadas),
   `staff_owner_granted`/`staff_owner_revoked`, `staff_deactivated`/`staff_reactivated`. Lo que no cambia nada no audita.
 
 ## Avisos al negocio (`rutas_avisos.py`, dominio en `avisos_negocio.py`)
 
 | Método y ruta | Exige | Resultado |
 |---|---|---|
-| `GET /local/avisos` | `manage_staff` | `{staff, canales}`. `staff`: las personas activas del tenant con `id`, `nombre`, `email`, `is_owner`, `es_yo`, `es_default` (true si no tiene fila propia y rige el default por rol), `recibe_avisos`, `canal_email`, `canal_whatsapp` y `recibe_por_email` (`recibe_avisos` y `canal_email`). `canales`: `email` disponible, `whatsapp` visible pero no disponible. |
+| `GET /local/avisos` | `manage_staff` | `{staff, canales}`. `staff`: las personas activas que aceptaron su invitación, con `id`, `nombre`, `email`, `is_owner`, `es_yo`, `es_default` (true si no tiene fila propia y rige el default por rol), `recibe_avisos`, `canal_email`, `canal_whatsapp` y `recibe_por_email` (`recibe_avisos` y `canal_email`). `canales`: `email` disponible, `whatsapp` visible pero no disponible. |
 | `PUT /local/avisos` `{cambios: [...]}` | `manage_staff` | Aplica los cambios y devuelve lo mismo que el `GET`. Cada cambio es `{staff_id, por_defecto: true}` (la persona vuelve al default: se borra su fila) o `{staff_id, recibe_avisos, canal_email}` (se crea o actualiza su fila). De 1 a 100 cambios por pedido. |
 
 - Default por rol (sin fila): reciben, por email, el owner y quienes tienen el permiso `approve_bookings`. Una fila reemplaza
@@ -248,7 +258,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 - `canal_whatsapp` solo admite falso (todavía no hay envío por WhatsApp): activarlo es 422 `canal_no_disponible`.
 - Errores 4xx con código propio (nunca 500): 422 `cambio_invalido` (mezcla `por_defecto` con preferencias, o falta una de las
   dos), `staff_repetido`, `staff_inexistente` (persona inexistente o de otro negocio, sin distinguirlas), `canal_no_disponible`;
-  409 `staff_inactivo`; 409 `sin_destinatario_de_avisos` (el cambio dejaría al negocio sin ningún destinatario de email: la
+  409 `staff_inactivo`; 409 `invitacion_pendiente`; 409 `sin_destinatario_de_avisos` (el cambio dejaría al negocio sin ningún destinatario de email: la
   base lo rechaza, no se escribe ni se audita nada); 409 `conflicto_de_concurrencia` (reintentable: deadlock o fallo de
   serialización). Cuerpo mal formado o más de 100 cambios: 422 de validación.
 - Concurrencia: las filas de `tenant_users` de las personas tocadas se bloquean en orden de id (un cambio y la baja de la misma
@@ -399,6 +409,13 @@ desde el dashboard, no Franco (§2.11.5).
   simultáneos no revocan dos veces). Recién después de confirmar la transacción se revoca el token en
   `https://oauth2.googleapis.com/revoke`: si el borrado falla y se deshace, Google no se toca. El scope pedido es solo
   `calendar.events`.
+- **Cuenta en varios negocios:** la conexión es por negocio y cada profesional conecta la suya. Revocar en Google anula
+  el permiso entero de esa cuenta de Google (también el token que use otro negocio), así que **no se revoca** mientras la
+  cuenta vinculada al profesional tenga algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
+  desactivada o el negocio suspendido (`cuenta_tiene_calendar_conectado()`): ahí solo se borran la integración y su
+  secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
+  revocación fallida (`error_inesperado`). Solo mira profesionales vinculados a la cuenta: uno sin vincular, conectado
+  con la misma cuenta de Google en dos negocios, sigue compartiendo el permiso.
 
 ### Operación: revocación que falló
 
@@ -418,7 +435,8 @@ falla queda en `audit_log` y el permiso puede seguir vivo del lado de Google has
   Los logs de la app traen la misma falla como `calendar_revocacion` con `resultado=revocacion_fallida`.
 - **Revocar a mano:** la persona dueña de la cuenta de Google entra a <https://myaccount.google.com/permissions>
   (Seguridad > Conexiones de terceros), elige la app del turnero y toca "Quitar acceso". Es la vía normal: el
-  profesional puede quitar el acceso desde su propia cuenta cuando quiera.
+  profesional puede quitar el acceso desde su propia cuenta cuando quiera. Quitar el acceso corta todas las conexiones
+  hechas con esa cuenta de Google, también las de otros negocios.
 - **Si nadie lo hace:** Google vence solo los refresh tokens que no se usan durante 6 meses. Como la integración ya
   está borrada, nada en el sistema vuelve a usar ese token.
 

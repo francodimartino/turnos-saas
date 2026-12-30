@@ -271,7 +271,7 @@ async def test_la_redireccion_y_el_fuera_de_plazo_reales_cumplen_el_modelo_decla
     assert ErrorRedirigidoOut.model_validate(redirigido.json()).detail.slug_vigente == "sol"
     assert redirigido.headers["location"] == "/negocios/sol"
 
-    app_cambios, _, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=23))
+    app_cambios, _, cookie, turno = await _con_turno(inicio=AHORA + timedelta(hours=1))
     fuera = await _cancelar(app_cambios, cookie, turno)
     assert fuera.status_code == 409
-    assert ErrorFueraDePlazoOut.model_validate(fuera.json()).detail.horas_plazo == 24
+    assert ErrorFueraDePlazoOut.model_validate(fuera.json()).detail.horas_plazo == 2

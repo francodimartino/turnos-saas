@@ -67,7 +67,13 @@ class ConnCatalogoIdem(ClavesEnMemoria, ConnFalsa):
             self.altas.append(args)
             base = {"id": uuid.uuid4(), "tenant_id": args[0], "name": args[1], "is_active": True, "created_at": INICIO}
             if sql == cs.SQL_ALTA_SERVICIO:
-                return {**base, "duration_minutes": args[2], "price": args[3], "deposit_amount": args[4]}
+                return {
+                    **base,
+                    "duration_minutes": args[2],
+                    "price": args[3],
+                    "deposit_amount": args[4],
+                    "article": args[6],
+                }
             return {**base, "tenant_user_id": args[2]}
         return await super().fetchrow(sql, *args)
 

@@ -98,6 +98,7 @@ async def ver_negocio(slug: Slug, request: Request, pool: Pool, config: Configur
             ServicioOut(
                 id=s.id,
                 nombre=s.nombre,
+                articulo=s.articulo,
                 duracion_minutos=s.duracion_minutos,
                 precio=s.precio,
                 profesionales=list(s.profesionales),

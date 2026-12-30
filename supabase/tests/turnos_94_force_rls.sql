@@ -16,7 +16,7 @@
 --   4. los flujos reales de vencimiento, outbox, poda y resolución de slug siguen funcionando con ese dueño;
 --   5. aislamiento entre dos negocios con los roles reales de la app, con las tablas ya en manos de ese dueño.
 begin;
-select plan(67);
+select plan(70);
 
 select diag('dueño de las tablas: ' || r.rolname || ' (superuser=' || r.rolsuper || ', bypassrls=' || r.rolbypassrls || ')')
   from pg_roles r where r.oid = (select relowner from pg_class where oid = 'public.tenants'::regclass);
@@ -65,6 +65,8 @@ insert into excepciones values
   ('buscar_cuenta_por_email', 'resolucion', 'Resuelve la cuenta de Auth de un email, sin contexto de negocio.'),
   ('aceptar_pertenencia', 'resolucion', 'Resuelve el negocio de una pertenencia pendiente de la cuenta del actor; la escritura va con el contexto de ese negocio.'),
   ('registrar_pedido_codigo_global', 'resolucion', 'Tope global por email: tabla sin negocio.'),
+  ('cuenta_tiene_calendar_conectado', 'resolucion', 'Dice si la cuenta del actor tiene un Calendar conectado en alguno de sus negocios, en cualquier estado; solo un booleano.'),
+  ('descartar_solicitudes_cambio_email', 'resolucion', 'Borra las solicitudes de cambio de email pendientes de la cuenta del actor; cada borrado va con el contexto de su negocio.'),
   ('store_tenant_integration', 'plataforma', 'Plataforma carga la integración de un negocio puntual sin contexto.'),
   ('cambiar_slug_tenant', 'plataforma', 'Plataforma cambia el slug de un negocio puntual sin contexto.'),
   ('discard_calendar_scrub', 'plataforma', 'Plataforma descarta una limpieza de Calendar de un negocio puntual.'),
@@ -483,6 +485,22 @@ select is(pg_temp.como_valor('dashboard_service',
 select is(pg_temp.como_valor('dashboard_service',
   $q$select string_agg(nombre, ',' order by nombre) from public.listar_negocios_de_cuenta()$q$), 'A,B',
   'cuenta: la pertenencia aceptada queda guardada y se lista');
+select set_config('app.current_tenant_id', '00000000-0000-0000-0000-000000009412', true);
+update public.professionals set tenant_user_id = '00000000-0000-0000-0000-0000000094b2'
+ where id = '00000000-0000-0000-0000-000000009422';
+insert into public.tenant_integrations (tenant_id, integration_type, professional_id) values
+  ('00000000-0000-0000-0000-000000009412', 'google_calendar', '00000000-0000-0000-0000-000000009422');
+insert into public.solicitudes_cambio_email (tenant_id, tenant_user_id, email_nuevo, token_hash, expira_at) values
+  ('00000000-0000-0000-0000-000000009412', '00000000-0000-0000-0000-0000000094b2', 'fuerza@ejemplo.invalid',
+   repeat('9', 64), now() + interval '1 hour');
+select set_config('app.current_tenant_id', '', true);
+select is(pg_temp.como_valor('dashboard_service', 'select public.cuenta_tiene_calendar_conectado()::text'), 'true',
+  'cuenta: cuenta_tiene_calendar_conectado ve la integración con el dueño sujeto a RLS');
+select is(pg_temp.como_valor('dashboard_service',
+  $q$select 'ok' from (select public.descartar_solicitudes_cambio_email()) x$q$), 'ok',
+  'cuenta: descartar_solicitudes_cambio_email corre con el dueño sujeto a RLS');
+select is((select count(*)::int from public.solicitudes_cambio_email where token_hash = repeat('9', 64)), 0,
+  'cuenta: y la solicitud pendiente quedó borrada');
 select set_config('app.current_actor_id', '', true);
 
 -- El núcleo de la anonimización (la función pública deriva el actor de session_user, que en el test es el rol de la

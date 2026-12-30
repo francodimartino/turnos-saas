@@ -804,6 +804,18 @@
             "title": "Password",
             "type": "string"
           },
+          "tenant_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant User Id"
+          },
           "turnstile_token": {
             "anyOf": [
               {

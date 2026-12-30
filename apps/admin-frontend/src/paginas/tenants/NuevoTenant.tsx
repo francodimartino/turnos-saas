@@ -7,6 +7,8 @@ interface Creado {
   tenantId: string;
   /** `"ok"` o `"invite_pendiente"` (el contrato lo publica como string). */
   estado: string;
+  /** El email ya tenía cuenta: se le sumó el negocio, sin invitación nueva. */
+  cuentaExistente: boolean;
 }
 
 /** Alta de tenant con nombre y email del owner (se le manda la invitación). Ninguno se vuelve a mostrar acá. */
@@ -30,7 +32,7 @@ export function NuevoTenant() {
         owner_email: email.trim(),
         owner_nombre: ownerNombre.trim(),
       });
-      setCreado({ tenantId: r.tenant_id, estado: r.estado_invitacion });
+      setCreado({ tenantId: r.tenant_id, estado: r.estado_invitacion, cuentaExistente: r.cuenta_existente });
       setEmail("");
       setOwnerNombre("");
     } catch (err) {
@@ -44,7 +46,12 @@ export function NuevoTenant() {
     return (
       <section>
         <h1>Negocio creado</h1>
-        {creado.estado === "ok" ? (
+        {creado.cuentaExistente ? (
+          <p role="status">
+            El negocio se creó. El email del dueño ya tenía cuenta: se le sumó este negocio, sin invitación nueva. Entra con la cuenta que
+            ya tiene y se le avisa por email.
+          </p>
+        ) : creado.estado === "ok" ? (
           <p role="status">El negocio se creó y la invitación al dueño fue enviada.</p>
         ) : (
           <p role="alert">
@@ -97,7 +104,9 @@ export function NuevoTenant() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-          <span className="ayuda">Recibe la invitación para entrar al panel del negocio.</span>
+          <span className="ayuda">
+            Recibe la invitación para entrar al panel del negocio. Si el email ya tiene cuenta, se le suma el negocio sin invitación nueva.
+          </span>
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="acciones">

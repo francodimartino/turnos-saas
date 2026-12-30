@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Annotated
 
 from pydantic import BaseModel, PlainSerializer, WithJsonSchema
+from turnos_negocio import Articulo
 
 
 def _numero(valor: Decimal) -> int | float:
@@ -27,6 +28,7 @@ Numero = Annotated[
 class ServicioOut(BaseModel):
     id: uuid.UUID
     nombre: str
+    articulo: Articulo
     duracion_minutos: int
     precio: Numero
     profesionales: list[uuid.UUID]

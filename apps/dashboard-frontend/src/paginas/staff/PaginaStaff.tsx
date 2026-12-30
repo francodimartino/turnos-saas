@@ -126,7 +126,7 @@ export function PaginaStaff() {
                     <>
                       <strong>{etiqueta}</strong>
                       {m.es_yo ? " (vos)" : ""}
-                      {m.nombre === null && m.email !== null && <em> (invitación pendiente)</em>}
+                      {m.invitacion_pendiente && <em> (invitación pendiente)</em>}
                       {m.nombre !== null && m.email !== null && <small>{m.email}</small>}
                       <small>Desde {formatearFechaHora(m.created_at)}</small>
                     </>,
@@ -143,7 +143,7 @@ export function PaginaStaff() {
                           Editar permisos de {etiqueta}
                         </Boton>
                       )}
-                      {soyOwner && (m.is_owner || m.is_active) && (
+                      {soyOwner && (m.is_owner || (m.is_active && !m.invitacion_pendiente)) && (
                         <Boton
                           variante="secundario"
                           onClick={() =>
