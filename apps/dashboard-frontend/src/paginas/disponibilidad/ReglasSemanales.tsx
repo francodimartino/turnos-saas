@@ -8,11 +8,14 @@ import {
   type ReglaDisponibilidad,
 } from "../../api/catalogo";
 import { BotonBorrar } from "../../compartido/BotonBorrar";
-import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
-import { Estado } from "../../compartido/Estado";
+import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
 import { horaCorta } from "../../compartido/formato";
 import { useCarga } from "../../compartido/useCarga";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { EstadoVacio } from "../../compartido/ui/Estados";
+import { Select } from "../../compartido/ui/Select";
 
 /** Índice = `day_of_week` del backend (0 = domingo). */
 const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"] as const;
@@ -66,32 +69,24 @@ function FormularioRegla({ profesionalId, inicial, alGuardar, alCancelar }: Prop
   }
 
   return (
-    <form className="formulario" aria-label={inicial ? "Editar horario semanal" : "Nuevo horario semanal"} onSubmit={(e) => void enviar(e)} noValidate>
-      <Campo etiqueta="Día" error={errores.campos["day_of_week"]}>
-        {(a) => (
-          <select {...a} value={dia} onChange={(e) => setDia(e.target.value)}>
-            {ORDEN_SEMANA.map((d) => (
-              <option key={d} value={d}>
-                {DIAS[d]}
-              </option>
-            ))}
-          </select>
-        )}
-      </Campo>
-      <Campo etiqueta="Desde" error={errores.campos["start_time"]}>
-        {(a) => <input {...a} type="time" value={desde} onChange={(e) => setDesde(e.target.value)} />}
-      </Campo>
-      <Campo etiqueta="Hasta" error={errores.campos["end_time"]}>
-        {(a) => <input {...a} type="time" value={hasta} onChange={(e) => setHasta(e.target.value)} />}
-      </Campo>
+    <form className="gestion-tarjeta gestion-formulario ui-tarjeta" aria-label={inicial ? "Editar horario semanal" : "Nuevo horario semanal"} onSubmit={(e) => void enviar(e)} noValidate>
+      <Select etiqueta="Día" error={errores.campos["day_of_week"]} value={dia} onChange={(e) => setDia(e.target.value)}>
+        {ORDEN_SEMANA.map((d) => (
+          <option key={d} value={d}>
+            {DIAS[d]}
+          </option>
+        ))}
+      </Select>
+      <Campo etiqueta="Desde" error={errores.campos["start_time"]} type="time" value={desde} onChange={(e) => setDesde(e.target.value)} />
+      <Campo etiqueta="Hasta" error={errores.campos["end_time"]} type="time" value={hasta} onChange={(e) => setHasta(e.target.value)} />
       {errores.general && <p role="alert">{errores.general}</p>}
-      <div className="acciones">
-        <button type="submit" disabled={enviando}>
+      <div className="gestion-botones">
+        <Boton type="submit" disabled={enviando}>
           Guardar horario
-        </button>
-        <button type="button" onClick={alCancelar}>
+        </Boton>
+        <Boton variante="secundario" onClick={alCancelar}>
           Cancelar
-        </button>
+        </Boton>
       </div>
     </form>
   );
@@ -109,34 +104,35 @@ export function ReglasSemanales({ profesionalId, puedeEditar }: { profesionalId:
   }
 
   return (
-    <div role="region" aria-label="Horarios semanales">
+    <div className="ui-tarjeta gestion-tarjeta" role="region" aria-label="Horarios semanales">
       <h2>Horarios semanales</h2>
-      <Estado carga={carga} reintentar={recargar}>
+      <EstadoDeCarga carga={carga} reintentar={recargar}>
         {(reglas) => (
           <>
             {reglas.length === 0 ? (
-              <p>Este profesional no tiene horarios cargados: no se le ofrecen turnos.</p>
+              <EstadoVacio titulo="Este profesional no tiene horarios cargados: no se le ofrecen turnos." />
             ) : (
-              <ul>
+              <ul className="gestion-lista">
                 {ORDEN_SEMANA.flatMap((d) =>
                   reglas
                     .filter((r) => r.day_of_week === d)
                     .sort((x, y) => x.start_time.localeCompare(y.start_time))
                     .map((r) => (
                       <li key={r.id}>
-                        {DIAS[d]}: {horaCorta(r.start_time)} a {horaCorta(r.end_time)}
+                        <span className="gestion-lista-texto">
+                          {DIAS[d]}: {horaCorta(r.start_time)} a {horaCorta(r.end_time)}
+                        </span>
                         {puedeEditar && (
-                          <>
-                            {" "}
-                            <button type="button" onClick={() => setEditando(r)}>
+                          <span className="gestion-acciones">
+                            <Boton variante="secundario" onClick={() => setEditando(r)}>
                               Editar horario del {DIAS[d]} {horaCorta(r.start_time)}
-                            </button>{" "}
+                            </Boton>
                             <BotonBorrar
                               nombre={`horario del ${DIAS[d]} ${horaCorta(r.start_time)}`}
                               borrar={() => borrarRegla(r.id)}
                               alBorrar={recargar}
                             />
-                          </>
+                          </span>
                         )}
                       </li>
                     )),
@@ -144,9 +140,9 @@ export function ReglasSemanales({ profesionalId, puedeEditar }: { profesionalId:
               </ul>
             )}
             {puedeEditar && editando === null && (
-              <button type="button" onClick={() => setEditando("nueva")}>
+              <Boton className="gestion-principal" onClick={() => setEditando("nueva")}>
                 Agregar horario
-              </button>
+              </Boton>
             )}
             {puedeEditar && editando !== null && (
               <FormularioRegla
@@ -159,7 +155,7 @@ export function ReglasSemanales({ profesionalId, puedeEditar }: { profesionalId:
             )}
           </>
         )}
-      </Estado>
+      </EstadoDeCarga>
     </div>
   );
 }

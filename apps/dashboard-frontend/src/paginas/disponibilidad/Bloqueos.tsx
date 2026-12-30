@@ -9,11 +9,14 @@ import {
   type Profesional,
 } from "../../api/catalogo";
 import { BotonBorrar } from "../../compartido/BotonBorrar";
-import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
-import { Estado } from "../../compartido/Estado";
+import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
 import { formatearFechaHora, isoALocal, localAIso } from "../../compartido/formato";
 import { useCarga } from "../../compartido/useCarga";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { EstadoVacio } from "../../compartido/ui/Estados";
+import { Select } from "../../compartido/ui/Select";
 
 const TODO_EL_LOCAL = "local";
 
@@ -61,36 +64,44 @@ function FormularioBloqueo({ profesionales, inicial, alGuardar, alCancelar }: Pr
   }
 
   return (
-    <form className="formulario" aria-label={inicial ? "Editar bloqueo" : "Nuevo bloqueo"} onSubmit={(e) => void enviar(e)} noValidate>
-      <Campo etiqueta="Aplica a" error={errores.campos["professional_id"]}>
-        {(a) => (
-          <select {...a} value={alcance} disabled={inicial !== null} onChange={(e) => setAlcance(e.target.value)}>
-            <option value={TODO_EL_LOCAL}>Todo el local</option>
-            {profesionales.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        )}
-      </Campo>
-      <Campo etiqueta="Desde (hora de Buenos Aires)" error={errores.campos["start_at"]}>
-        {(a) => <input {...a} type="datetime-local" value={desde} onChange={(e) => setDesde(e.target.value)} />}
-      </Campo>
-      <Campo etiqueta="Hasta (hora de Buenos Aires)" error={errores.campos["end_at"]}>
-        {(a) => <input {...a} type="datetime-local" value={hasta} onChange={(e) => setHasta(e.target.value)} />}
-      </Campo>
-      <Campo etiqueta="Motivo (opcional)" error={errores.campos["reason"]}>
-        {(a) => <input {...a} value={motivo} maxLength={500} onChange={(e) => setMotivo(e.target.value)} />}
-      </Campo>
+    <form className="gestion-tarjeta gestion-formulario ui-tarjeta" aria-label={inicial ? "Editar bloqueo" : "Nuevo bloqueo"} onSubmit={(e) => void enviar(e)} noValidate>
+      <Select
+        etiqueta="Aplica a"
+        error={errores.campos["professional_id"]}
+        value={alcance}
+        disabled={inicial !== null}
+        onChange={(e) => setAlcance(e.target.value)}
+      >
+        <option value={TODO_EL_LOCAL}>Todo el local</option>
+        {profesionales.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </Select>
+      <Campo
+        etiqueta="Desde (hora de Buenos Aires)"
+        error={errores.campos["start_at"]}
+        type="datetime-local"
+        value={desde}
+        onChange={(e) => setDesde(e.target.value)}
+      />
+      <Campo
+        etiqueta="Hasta (hora de Buenos Aires)"
+        error={errores.campos["end_at"]}
+        type="datetime-local"
+        value={hasta}
+        onChange={(e) => setHasta(e.target.value)}
+      />
+      <Campo etiqueta="Motivo (opcional)" error={errores.campos["reason"]} value={motivo} maxLength={500} onChange={(e) => setMotivo(e.target.value)} />
       {errores.general && <p role="alert">{errores.general}</p>}
-      <div className="acciones">
-        <button type="submit" disabled={enviando}>
+      <div className="gestion-botones">
+        <Boton type="submit" disabled={enviando}>
           Guardar bloqueo
-        </button>
-        <button type="button" onClick={alCancelar}>
+        </Boton>
+        <Boton variante="secundario" onClick={alCancelar}>
           Cancelar
-        </button>
+        </Boton>
       </div>
     </form>
   );
@@ -113,29 +124,30 @@ export function Bloqueos({ profesionales, puedeEditar }: { profesionales: readon
     id === null ? "Todo el local" : (profesionales.find((p) => p.id === id)?.name ?? "Profesional");
 
   return (
-    <div role="region" aria-label="Bloqueos">
+    <div className="ui-tarjeta gestion-tarjeta" role="region" aria-label="Bloqueos">
       <h2>Bloqueos (feriados y vacaciones)</h2>
-      <Estado carga={carga} reintentar={recargar}>
+      <EstadoDeCarga carga={carga} reintentar={recargar}>
         {(bloqueos) => (
           <>
             {bloqueos.length === 0 ? (
-              <p>No hay bloqueos cargados.</p>
+              <EstadoVacio titulo="No hay bloqueos cargados." />
             ) : (
-              <ul>
+              <ul className="gestion-lista">
                 {bloqueos.map((b) => {
                   const rotulo = `${formatearFechaHora(b.start_at)} a ${formatearFechaHora(b.end_at)}`;
                   return (
                     <li key={b.id}>
-                      {nombreDe(b.professional_id)}: {rotulo}
-                      {b.reason ? ` (${b.reason})` : ""}
+                      <span className="gestion-lista-texto">
+                        {nombreDe(b.professional_id)}: {rotulo}
+                        {b.reason ? ` (${b.reason})` : ""}
+                      </span>
                       {puedeEditar && (
-                        <>
-                          {" "}
-                          <button type="button" onClick={() => setEditando(b)}>
+                        <span className="gestion-acciones">
+                          <Boton variante="secundario" onClick={() => setEditando(b)}>
                             Editar bloqueo {rotulo}
-                          </button>{" "}
+                          </Boton>
                           <BotonBorrar nombre={`bloqueo ${rotulo}`} borrar={() => borrarBloqueo(b.id)} alBorrar={recargar} />
-                        </>
+                        </span>
                       )}
                     </li>
                   );
@@ -143,9 +155,9 @@ export function Bloqueos({ profesionales, puedeEditar }: { profesionales: readon
               </ul>
             )}
             {puedeEditar && editando === null && (
-              <button type="button" onClick={() => setEditando("nuevo")}>
+              <Boton className="gestion-principal" onClick={() => setEditando("nuevo")}>
                 Agregar bloqueo
-              </button>
+              </Boton>
             )}
             {puedeEditar && editando !== null && (
               <FormularioBloqueo
@@ -158,7 +170,7 @@ export function Bloqueos({ profesionales, puedeEditar }: { profesionales: readon
             )}
           </>
         )}
-      </Estado>
+      </EstadoDeCarga>
     </div>
   );
 }

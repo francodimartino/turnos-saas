@@ -8,10 +8,14 @@ import {
   type Servicio,
 } from "../../api/catalogo";
 import { BotonBorrar } from "../../compartido/BotonBorrar";
-import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
-import { Estado } from "../../compartido/Estado";
+import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
 import { formatearDinero } from "../../compartido/formato";
+import { TablaTarjetas } from "../../compartido/TablaTarjetas";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
+import { EstadoVacio } from "../../compartido/ui/Estados";
+import { Pastilla } from "../../compartido/ui/Pastilla";
 import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
 
@@ -65,28 +69,34 @@ function FormularioServicio({ inicial, alGuardar, alCancelar }: PropsFormulario)
   }
 
   return (
-    <form className="formulario" aria-label={inicial ? "Editar servicio" : "Nuevo servicio"} onSubmit={(e) => void enviar(e)} noValidate>
-      <Campo etiqueta="Nombre" error={errores.campos["name"]}>
-        {(a) => <input {...a} value={nombre} maxLength={200} onChange={(e) => setNombre(e.target.value)} />}
-      </Campo>
-      <Campo etiqueta="Duración (minutos)" error={errores.campos["duration_minutes"]}>
-        {(a) => <input {...a} inputMode="numeric" value={duracion} onChange={(e) => setDuracion(e.target.value)} />}
-      </Campo>
-      <Campo etiqueta="Precio (ARS)" error={errores.campos["price"]}>
-        {(a) => <input {...a} inputMode="decimal" value={precio} onChange={(e) => setPrecio(e.target.value)} />}
-      </Campo>
+    <form className="ui-tarjeta gestion-tarjeta gestion-formulario" aria-label={inicial ? "Editar servicio" : "Nuevo servicio"} onSubmit={(e) => void enviar(e)} noValidate>
+      <div className="campo">
+        <Campo etiqueta="Nombre" error={errores.campos["name"]} value={nombre} maxLength={200} onChange={(e) => setNombre(e.target.value)} />
+      </div>
+      <div className="campo">
+        <Campo
+          etiqueta="Duración (minutos)"
+          error={errores.campos["duration_minutes"]}
+          inputMode="numeric"
+          value={duracion}
+          onChange={(e) => setDuracion(e.target.value)}
+        />
+      </div>
+      <div className="campo">
+        <Campo etiqueta="Precio (ARS)" error={errores.campos["price"]} inputMode="decimal" value={precio} onChange={(e) => setPrecio(e.target.value)} />
+      </div>
       <label className="casilla">
         <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} />
         Activo (se ofrece a los clientes)
       </label>
       {errores.general && <p role="alert">{errores.general}</p>}
-      <div className="acciones">
-        <button type="submit" disabled={enviando}>
+      <div className="gestion-botones">
+        <Boton type="submit" disabled={enviando}>
           Guardar
-        </button>
-        <button type="button" onClick={alCancelar}>
+        </Boton>
+        <Boton variante="secundario" onClick={alCancelar}>
           Cancelar
-        </button>
+        </Boton>
       </div>
     </form>
   );
@@ -103,49 +113,45 @@ export function PaginaServicios() {
   }
 
   return (
-    <section>
+    <section className="gestion">
       <h1>Servicios</h1>
-      {!puedeEditar && <p>Solo podés ver los servicios: modificar precios requiere un permiso que tu usuario no tiene.</p>}
-      <Estado carga={carga} reintentar={recargar}>
+      {!puedeEditar && (
+        <p className="gestion-nota">Solo podés ver los servicios: modificar precios requiere un permiso que tu usuario no tiene.</p>
+      )}
+      <EstadoDeCarga carga={carga} reintentar={recargar}>
         {(servicios) => (
-          <>
+          <div className="gestion-bloques">
             {servicios.length === 0 ? (
-              <p>Todavía no cargaste servicios.</p>
+              <EstadoVacio titulo="Todavía no cargaste servicios." />
             ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Nombre</th>
-                    <th>Duración</th>
-                    <th>Precio</th>
-                    <th>Estado</th>
-                    {puedeEditar && <th>Acciones</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {servicios.map((s) => (
-                    <tr key={s.id}>
-                      <td>{s.name}</td>
-                      <td>{s.duration_minutes} min</td>
-                      <td>{formatearDinero(s.price)}</td>
-                      <td>{s.is_active ? "Activo" : "Inactivo"}</td>
-                      {puedeEditar && (
-                        <td>
-                          <button type="button" onClick={() => setEditando(s)}>
-                            Editar {s.name}
-                          </button>{" "}
-                          <BotonBorrar nombre={s.name} borrar={() => borrarServicio(s.id)} alBorrar={recargar} />
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <TablaTarjetas
+                columnas={["Nombre", "Duración", "Precio", "Estado", ...(puedeEditar ? ["Acciones"] : [])]}
+                conAcciones={puedeEditar}
+                filas={servicios.map((s) => ({
+                  clave: s.id,
+                  celdas: [
+                    <span className="gestion-titulo-fila">{s.name}</span>,
+                    <span className="gestion-cifra">{s.duration_minutes} min</span>,
+                    <span className="gestion-cifra">{formatearDinero(s.price)}</span>,
+                    <Pastilla tono={s.is_active ? "exito" : "neutro"}>{s.is_active ? "Activo" : "Inactivo"}</Pastilla>,
+                    ...(puedeEditar
+                      ? [
+                          <>
+                            <Boton variante="secundario" onClick={() => setEditando(s)}>
+                              Editar {s.name}
+                            </Boton>
+                            <BotonBorrar nombre={s.name} borrar={() => borrarServicio(s.id)} alBorrar={recargar} />
+                          </>,
+                        ]
+                      : []),
+                  ],
+                }))}
+              />
             )}
             {puedeEditar && editando === null && (
-              <button type="button" onClick={() => setEditando("nuevo")}>
+              <Boton className="gestion-principal" onClick={() => setEditando("nuevo")}>
                 Nuevo servicio
-              </button>
+              </Boton>
             )}
             {puedeEditar && editando !== null && (
               <FormularioServicio
@@ -155,9 +161,9 @@ export function PaginaServicios() {
                 alCancelar={() => setEditando(null)}
               />
             )}
-          </>
+          </div>
         )}
-      </Estado>
+      </EstadoDeCarga>
     </section>
   );
 }
