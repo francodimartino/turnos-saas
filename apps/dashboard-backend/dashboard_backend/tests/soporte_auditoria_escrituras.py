@@ -28,6 +28,8 @@ from dashboard_backend.tests.soporte_multi_negocio import INICIO_TURNO, Panel
 METODOS_QUE_ESCRIBEN = frozenset({"post", "put", "patch", "delete"})
 CLAVE_ACTUAL = "Zorzal-violeta-87-trineo"
 CLAVE_NUEVA = "Magnolia-cobre-42-farol"
+# Texto libre de la cancelación en bloque: solo puede quedar en la clave `motivo` de su fila de resumen.
+MOTIVO_CANCELACION = "El local no abre ese día"
 FACTOR_NUEVO = "7f7f7f7f-0000-4000-8000-000000000001"
 
 
@@ -580,7 +582,7 @@ async def _cancelar_por_email(e: Escritura) -> Envio:
     ficha = await e.cliente_nuevo("+5491155550204", email=email)
     turno = await e.turno("confirmed")
     await e.db.execute("update public.bookings set end_customer_id = $2 where id = $1", turno, uuid.UUID(ficha))
-    cuerpo = {"email": email, "confirmar": True, "cantidad_esperada": 1, "motivo": "El local no abre ese día"}
+    cuerpo = {"email": email, "confirmar": True, "cantidad_esperada": 1, "motivo": MOTIVO_CANCELACION}
     return e.en_b("POST", "/turnos/cancelar-por-email", json=cuerpo)
 
 
