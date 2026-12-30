@@ -17,9 +17,9 @@ function irA(ruta: string) {
 describe("páginas públicas", () => {
   it("/ muestra la landing con propuesta, cómo funciona y contacto", () => {
     irA("/");
-    expect(screen.getByRole("heading", { level: 1, name: "Turnos online para tu negocio" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Turnos online para tu negocio." })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Cómo funciona" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Contacto" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sumar mi negocio" })).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
   });
 

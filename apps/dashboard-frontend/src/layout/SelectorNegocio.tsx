@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import type { Negocio } from "../api/auth";
 import { useSesion } from "../auth/SesionContext";
 import { mensajeDeError } from "../compartido/errores";
+import { hayCambiosSinGuardar, pedirSalida } from "../compartido/salidas";
 import "./selectorNegocio.css";
 
 /**
@@ -30,11 +31,17 @@ export function SelectorNegocio({ negocios, actual }: { negocios: readonly Negoc
     cerrar();
   }
 
-  async function elegir(negocio: Negocio) {
+  function elegir(negocio: Negocio) {
     if (negocio.id === actual) {
       cerrar();
       return;
     }
+    // Con cambios sin guardar se pregunta antes de entrar al otro negocio, y la lista no queda abierta detrás.
+    if (hayCambiosSinGuardar()) cerrar();
+    pedirSalida(() => void cambiar(negocio));
+  }
+
+  async function cambiar(negocio: Negocio) {
     setError(null);
     setEntrando(true);
     try {
@@ -67,7 +74,7 @@ export function SelectorNegocio({ negocios, actual }: { negocios: readonly Negoc
       <ul id={id} className="selector-negocio-lista" aria-label="Tus negocios" hidden={!abierto}>
         {negocios.map((n) => (
           <li key={n.id}>
-            <button type="button" aria-current={n.id === actual} disabled={entrando} onClick={() => void elegir(n)}>
+            <button type="button" aria-current={n.id === actual} disabled={entrando} onClick={() => elegir(n)}>
               {n.nombre}
             </button>
           </li>

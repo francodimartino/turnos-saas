@@ -103,6 +103,8 @@ class Mundo:
         self.integraciones = {}  # tenant -> secret (json) o None
         self.cierres_perdidos = set()  # ids de filas que otro proceso ya cerró
         self.falla_resolver = False
+        self.motivos = {}  # id de la fila -> lo que devuelve `motivo_rechazo_outbox`
+        self.lecturas_de_motivo = []  # (contexto de tenant, id de la fila)
         self.falla_registrar_entrega = None
         self.registro_rechazado = False  # la base devuelve `false` al registrar: la fila ya no es de esta instancia
         self.reclamos_usados = []  # el token del reclamo (`attempts`) con que se cerró o se registró cada vez
@@ -267,6 +269,9 @@ class Conexion(TransaccionPorExecute):
 
     async def fetchval(self, sql, *args):
         assert self.contexto is not None, f"sin contexto de tenant: {sql}"
+        if "motivo_rechazo_outbox" in sql:
+            self.m.lecturas_de_motivo.append((str(self.contexto), args[0]))
+            return self.m.motivos.get(args[0])
         if "registrar_entrega_reclamada" in sql:
             if self.m.demora_entrega:
                 await asyncio.sleep(self.m.demora_entrega)

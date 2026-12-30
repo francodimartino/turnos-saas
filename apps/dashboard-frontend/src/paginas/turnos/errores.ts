@@ -4,11 +4,19 @@ import { erroresDeApi } from "../../compartido/errores";
 export const MENSAJE_HORARIO_OCUPADO =
   "Ese horario está ocupado: el profesional ya tiene otro turno que se superpone. Elegí otro horario.";
 
+export const MENSAJE_NO_GUARDADO = "No se guardó. Probá de nuevo.";
+export const MENSAJE_HORARIO_PEDIDO_OCUPADO = "Ese horario ya no está libre.";
+
+/** Se cortó la red o falló el servidor: no hay un conflicto que explicar, solo que no se guardó. */
+export const noSeGuardo = (e: unknown): boolean => e instanceof ErrorApi && (e.codigo === "sin_conexion" || e.estado >= 500);
+
 /** Texto único para mostrar un error de una acción sobre turnos o packs. */
 export function textoError(e: unknown): string {
+  if (noSeGuardo(e)) return MENSAJE_NO_GUARDADO;
   if (e instanceof ErrorApi && e.codigo === "horario_ocupado") return MENSAJE_HORARIO_OCUPADO;
   if (e instanceof ErrorApi && e.codigo === "cambio_no_pendiente") return MENSAJE_CAMBIO_NO_PENDIENTE;
   if (e instanceof ErrorApi && e.codigo === "cambio_vencido") return MENSAJE_CAMBIO_VENCIDO;
+  if (e instanceof ErrorApi && e.codigo === "turno_vencido") return MENSAJE_PEDIDO_VENCIDO;
   if (e instanceof ErrorApi && e.codigo === "operacion_concurrente") return MENSAJE_OPERACION_CONCURRENTE;
   const { general, campos } = erroresDeApi(e);
   return general ?? (Object.values(campos).join(" ") || "No se pudo completar la operación");
@@ -45,4 +53,5 @@ export const MENSAJE_CAMBIO_NO_PENDIENTE =
   "Ese turno ya no tiene un cambio de horario pendiente: alguien lo resolvió antes. Se actualizó la lista.";
 export const MENSAJE_CAMBIO_VENCIDO =
   "El cambio de horario venció o el turno ya empezó: no se puede aprobar. Podés rechazarlo para conservar el horario original.";
+export const MENSAJE_PEDIDO_VENCIDO = "Este pedido ya venció. El horario quedó libre.";
 export const MENSAJE_OPERACION_CONCURRENTE = "Otro cambio sobre este turno está en curso. Esperá unos segundos y volvé a intentar.";

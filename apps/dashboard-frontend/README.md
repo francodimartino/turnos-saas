@@ -31,23 +31,31 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 
 ## Turnos y cambios de horario
 
-- `/turnos`: agenda por día o semana, solicitudes pendientes de aprobación y packs. Gestionar turnos (aprobar, rechazar,
-  mover, cancelar, completar, crear) requiere `approve_bookings`; sin ese permiso la pantalla es de solo lectura.
-- Cambios de horario pendientes (`approve_bookings`; la sección no existe sin ese permiso): lista los turnos que tienen un
-  cambio por resolver (`GET /turnos?cambio_pendiente=true`, sin rango de fechas) con el horario actual, el propuesto y
-  cuándo vence, en hora de Buenos Aires. La agenda y los pendientes muestran el mismo detalle en el turno afectado.
-  "Aprobar cambio de horario" y "Rechazar cambio de horario" piden confirmación y llaman a
-  `POST /turnos/{id}/cambio/aprobar` y `/rechazar`. Un cambio vencido (venció, el horario propuesto ya pasó o el turno
-  original ya empezó: la misma regla del servidor, `cambioVencido` en `fechas.ts`) se distingue y solo admite rechazar.
-- El estado "en vuelo" se comparte por turno entre todas las listas de la pantalla (`paginas/turnos/enVuelo.tsx`): un turno
-  que aparece en la agenda, en los pendientes y en los cambios de horario tiene deshabilitados todos sus botones, en cada
-  lista donde aparece, mientras una de sus acciones espera al servidor; ni un segundo clic ni otra lista pueden lanzar una
-  segunda acción sobre ese turno. Las acciones de otros turnos no se bloquean. Si el turno cambia por una recarga (por
-  ejemplo el cambio se resolvió desde otra lista), la confirmación que había quedado abierta se descarta.
-- Los 409 `cambio_no_pendiente` y `cambio_vencido` vuelven a pedir las listas y dejan el mensaje arriba de la pantalla,
-  porque la fila puede desaparecer; `horario_ocupado`, `operacion_concurrente`, 403, 404 y 422 se muestran en la fila.
-- Al aprobar o rechazar un cambio se confirma arriba de la pantalla ("Cambio de horario aprobado." o "Cambio de horario
-  rechazado."). Las demás acciones no agregan una confirmación propia.
+- `/turnos` (pestaña "Agenda"): el día en una grilla por profesional (uno por vez en celular) o la semana, el talón de
+  cada turno (panel al costado desde 1200 px; hoja debajo de ese ancho), el alta y los packs. Gestionar turnos (aprobar,
+  rechazar, mover, cancelar, completar, crear) requiere `approve_bookings`; sin ese permiso la pantalla es de solo lectura.
+  La vista elegida (Día o Semana) se recuerda en el dispositivo.
+- Los horarios de atención, los días cerrados y la ocupación salen de las reglas y los bloqueos de disponibilidad
+  (`paginas/turnos/horarios.ts`). Si no se pueden leer, la agenda se muestra igual y lo avisa. Los turnos cancelados no
+  se piden salvo que se elija ese estado en el filtro.
+- Pedidos que esperan respuesta (`approve_bookings`): una franja en la agenda abre la hoja "Esperan tu OK", con los
+  turnos nuevos y los cambios de horario (`GET /turnos?cambio_pendiente=true`, sin rango de fechas), cada grupo por
+  vencimiento. La grilla marca el turno que pide cambio y, mientras el pedido está vigente, el horario pedido, aunque
+  caiga otro día (esto se ve también sin el permiso de aprobar).
+- Si al aprobar el horario pedido ya está ocupado, se dice "Ese horario ya no está libre." y queda solo rechazar. Ante un
+  corte de red o un 5xx al guardar un turno o una acción se dice "No se guardó. Probá de nuevo.", sin borrar lo escrito.
+- Aprobar un cambio se aplica al tocar y rechazarlo pide confirmación (`POST /turnos/{id}/cambio/aprobar` y `/rechazar`).
+  Un cambio vencido (venció, el horario propuesto ya pasó o el turno original ya empezó: la misma regla del servidor,
+  `cambioVencido` en `fechas.ts`) solo admite rechazar.
+- Un turno confirmado se puede mover y cancelar; desde su hora de inicio también marcar como completado, con
+  confirmación porque no se puede deshacer.
+- El estado "en vuelo" se comparte por turno (`paginas/turnos/enVuelo.tsx`): mientras una de sus acciones espera al
+  servidor, todos los botones de ese turno quedan deshabilitados, en el talón y en la hoja de pedidos.
+- Los 409 `cambio_no_pendiente`, `cambio_vencido` y `turno_vencido` vuelven a pedir los datos y dejan el mensaje arriba,
+  porque el pedido puede desaparecer (un proceso revierte los vencidos); `horario_ocupado`, `operacion_concurrente`, 403,
+  404 y 422 se muestran junto a los botones.
+- Cada acción confirma lo que hizo ("Aprobado.", "Cambiado.", "Cancelado. El horario quedó libre.", etc.) y agrega "Le
+  avisamos a {nombre}" solo si el servidor responde `programado`.
 - Tras cualquier acción sobre un turno se muestra, si corresponde, qué pasó con Google Calendar y con el aviso al cliente
   (`aviso` de la respuesta). Con `programado` (se envía al instante) y `no_aplica` no hay texto. `pendiente_de_envio` dice
   que el aviso quedó en cola, sin envío inmediato (no afirma cuántos canales tiene el cliente ni cuándo se manda);
@@ -61,9 +69,24 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 
 ## Clientes, equipo y Google Calendar
 
-- `/clientes` (`view_bookings`): búsqueda, alta manual (`manage_customers`), edición y anonimización (`delete_customers`,
-  con confirmación escribiendo una palabra; es irreversible). Los datos adicionales salen de
-  `end_customer_extra_fields` de los ajustes del local.
+- `/clientes` (`view_bookings`): lista y ficha. Desde 900 px la ficha va al costado de la lista; más angosto es una
+  pantalla aparte con "‹ Clientes". `?cliente=<id>` abre una ficha.
+  - Lista: el buscador busca solo, 250 ms después de la última tecla (o con Enter). Cada fila muestra el teléfono y un
+    dato de visitas, en este orden: "viene el …", "no vuelve hace … semanas", "vino el …", "todavía no vino"
+    (`paginas/clientes/fechas.ts`). La API no informa el total: con exactamente 50 clientes igual aparece "Siguientes".
+  - Ficha: contacto, canales, datos adicionales (`end_customer_extra_fields` de los ajustes del local), visitas, "viene
+    cada" (con menos de tres visitas, "—"), última vez, packs de sesiones y próximo turno. Asignar un pack requiere
+    `approve_bookings`. La lista general de packs sigue en `/turnos`.
+  - Alta y edición (`manage_customers`), unión y anonimización se abren en hojas: se cierran con Escape, con su botón o
+    tocando el velo (no con un pedido en curso) y devuelven el foco a lo que las abrió.
+  - Unir con otra ficha (`manage_customers`): se busca la otra, se elige cuál queda (la abierta viene marcada) y se
+    confirma. La otra ficha queda anonimizada.
+  - Anonimizar (`delete_customers`): irreversible; se confirma escribiendo ANONIMIZAR (y, según la cuenta, con la
+    contraseña actual o un código TOTP). Después se vuelve a la lista.
+  - Cargas: bloques a los 300 ms. Errores de lectura: "Algo se trabó." con "Reintentar". Si no se sabe si algo se guardó
+    (sin conexión o falla del servidor): "No se guardó. Probá de nuevo.", sin borrar lo escrito.
+  - Un error de campo marca el campo y le da el foco. Después de guardar, asignar un pack, unir o anonimizar, el foco
+    queda en algo que no desaparece (buscador, nombre de la ficha o la confirmación).
 - `/equipo` (`manage_staff`): activar/desactivar; invitar, editar permisos y dar/quitar owner solo lo ve el owner.
   El catálogo de permisos con su descripción está en `src/paginas/staff/catalogoPermisos.ts`.
 - Google Calendar por profesional, en `/profesionales`. La vuelta de Google puede llegar a
@@ -71,25 +94,41 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   (`GOOGLE_OAUTH_REDIRECT_URI` apuntando al dashboard), que canjea `code`/`state` con `POST /calendar/callback` y vuelve
   a `/profesionales`; así las cookies pueden ser `SameSite=Strict`.
 
+## Pantallas de ajustes
+
+Datos del local, Apariencia, Avisos y Mi cuenta comparten el mismo modelo (`src/compartido/ajustes.css`): el enlace
+"‹ Hoy" (`VolverAHoy`), título, campos en tarjetas y el botón a lo ancho.
+
+- Foco (`useFocoEnError`): después de enviar va al primer campo con error y, si no hay, al mensaje de resultado.
+- Cambios sin guardar (`AvisoDeCambios`): pregunta "Seguir editando" o "Salir igual" al seguir un enlace, al ir Atrás
+  o Adelante, al cerrar sesión y al cambiar de negocio; al cerrar o recargar pregunta el navegador. Atrás se resuelve
+  en `src/compartido/salidas.ts`, sin agregar entradas al historial (usa `history.state.idx`, que numera el
+  enrutador). Una acción nueva que saque de la pantalla sin ser un enlace tiene que pasar por `pedirSalida`.
+- Tests: `src/salidas.test.tsx` (cada salida) y `src/ajustesTactil.test.tsx` (44 px).
+
 ## Apariencia y avisos al negocio
 
-- `/apariencia` (`manage_schedule`, oculta sin ese permiso): logo, colores y plazo de cancelación, con vista previa.
+- `/apariencia` (`manage_schedule`, oculta sin ese permiso): logo, color del negocio y plazo de cancelación, con vista previa ("Así se ve": fondo, frase y botón
+  como los pinta la página de reservas; `temaDeReserva.ts` repite la cuenta de `temaNegocio` de la web).
   - Logo: `POST` y `DELETE /local/logo`. El archivo se valida antes de enviarlo (PNG, JPG o WebP por tipo MIME **y**
     extensión, hasta 1 MB = 1 048 576 bytes, sin SVG); el backend vuelve a validar por los bytes. El cuerpo viaja como
     binario (`solicitar(..., { binario })`), no multipart. `GET /local/settings` y las respuestas de subir y quitar el
     logo traen `logo_url`, la URL pública del logo guardado (`null` si no hay logo o no se pudo armar): la vista previa
     la muestra al entrar, al recargar y tras subir, reemplazar o quitar. Un archivo elegido que todavía no se subió se
     previsualiza antes con un `blob:` local. Si la imagen no carga, o hay logo guardado pero sin URL, la vista previa
-    avisa que hay un logo guardado en vez de mostrar una imagen rota. Guardar colores o plazo no cambia el logo
+    avisa que hay un logo guardado en vez de mostrar una imagen rota. Guardar el color o el plazo no cambia el logo
     mostrado; `logo_ruta` sigue en los settings y es lo que indica que hay un logo guardado.
-  - Colores (`#RRGGBB`, vacío = sin color propio) y plazo de cancelación (entero de 0 a 720 horas, vacío = 2 horas):
-    `PATCH /local/apariencia`, que solo recibe lo que cambió (`null` borra la clave). `logo_ruta` no se edita por
+  - El color secundario no se muestra ni se envía: el que el negocio tenga guardado queda como está (la web de
+    reservas ya no lo usa).
+  - Color del negocio (`color_principal`, `#RRGGBB`, vacío = sin color propio) y plazo de cancelación (entero de 0 a 720 horas, vacío = 2 horas):
+    `PATCH /local/apariencia`, que solo recibe lo que cambió (`null` borra la clave). Sin conexión el aviso es "No se guardó. Probá de nuevo." con el motivo. `logo_ruta` no se edita por
     `PATCH /local/settings` (422 `logo_no_editable`).
   - Los mensajes de error se arman por código (`mensajes.ts`), nunca con el texto del backend.
 - `/avisos` (`manage_staff`, oculta sin ese permiso): quién del equipo recibe los avisos del negocio y por qué canal
   (`GET` y `PUT /local/avisos`). Los cambios de varias personas viajan en un solo pedido (así se puede pasar el aviso de
   una persona a otra); "Volver al default" borra la configuración propia de esa persona. WhatsApp se muestra
-  deshabilitado con su aclaración: el backend lo rechaza (`canal_no_disponible`).
+  deshabilitado con su aclaración: el backend lo rechaza (`canal_no_disponible`). Cada opción es un interruptor de
+  64 px con "Sí" o "No" escrito.
 
 ## Datos del local y mi cuenta
 
@@ -128,10 +167,12 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 `SameSite=Strict` (`__Host-dash_acceso` y `__Host-dash_refresco`) y nunca en el cuerpo de una respuesta. El frontend solo hace
 `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`). Consecuencias:
 
-- No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token. Las dos
+- No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token. Las tres
   únicas cosas que se guardan no son credenciales: el negocio de la pestaña (`sessionStorage`,
-  `src/api/negocioActivo.ts`) y la invitación que falta aceptar (`localStorage` con caducidad,
-  `src/auth/invitacionPendiente.ts`). Cerrar sesión borra las dos.
+  `src/api/negocioActivo.ts`), la invitación que falta aceptar (`localStorage` con caducidad,
+  `src/auth/invitacionPendiente.ts`) y la vista de la agenda, Día o Semana (`localStorage`,
+  `src/paginas/turnos/preferenciasLocales.ts`). Cerrar sesión borra las dos primeras; la vista es una preferencia del
+  dispositivo, sin datos de la cuenta ni del negocio.
 - El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos` y `factor_mfa_id`) se pide a
   `GET /auth/sesion` al cargar la app y se mantiene en memoria. Con `factor_mfa_id` se puede confirmar una acción
   crítica con el código TOTP también después de recargar. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.

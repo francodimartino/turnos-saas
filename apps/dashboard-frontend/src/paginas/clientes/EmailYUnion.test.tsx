@@ -1,15 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { instalarBackend, sesionDe } from "../../test/falsoBackend";
+import { sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
+import { instalarClientes as instalarBackend, OWNER, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const OWNER = sesionDe({ is_owner: true, aal: "aal2" });
 const SETTINGS = { cuerpo: { settings: { end_customer_extra_fields: [] } } };
 const BASE = {
+  ...VISITAS_DE_FILA,
   channel: "telegram",
   deleted_at: null,
   created_at: "2026-01-01T10:00:00Z",
@@ -37,7 +38,7 @@ const BETO = {
 const LISTA = (...clientes: unknown[]) => ({
   cuerpo: { clientes, limite: 50, offset: 0 },
 });
-const DETALLE_ANA = { cuerpo: { ...ANA, extra_data: {} } };
+const DETALLE_ANA = { cuerpo: { ...ANA, extra_data: {}, ...VISITAS_DE_FICHA } };
 const ID_BETO = "11111111-1111-4111-8111-111111111111";
 const BETO_UUID = { ...BETO, id: ID_BETO };
 
@@ -141,7 +142,7 @@ describe("email en el alta y la edición", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Editar cliente" }));
+    await u.click(await screen.findByRole("button", { name: "Editar" }));
     await u.clear(screen.getByLabelText("Email"));
     await u.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(backend.cuantas("PATCH /clientes/c-1")).toBe(1));
@@ -211,10 +212,11 @@ describe("unir dos fichas", () => {
     const grupo = screen.getByRole("group", {
       name: "Confirmar unión de fichas",
     });
-    expect(within(grupo).getByText(/irreversible/)).toBeInTheDocument();
-    expect(within(grupo).getByText(/Queda la ficha de/)).toHaveTextContent("Ana Pérez");
-    expect(within(grupo).getByText(/se anonimiza/)).toHaveTextContent("Beto Gómez");
-    await u.click(within(grupo).getByRole("button", { name: "Confirmar unión" }));
+    expect(within(grupo).getByRole("radio", { name: /Ana Pérez/ })).toBeChecked();
+    expect(within(grupo).getByRole("radio", { name: /Beto Gómez/ })).not.toBeChecked();
+    expect(grupo).toHaveTextContent(/pasan a «Ana Pérez».*la otra ficha queda anonimizada/);
+    expect(grupo).toHaveTextContent("No se puede deshacer.");
+    await u.click(within(grupo).getByRole("button", { name: "Unir fichas" }));
     expect(await screen.findByText(/Las fichas se unieron/)).toBeInTheDocument();
     expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-1/unir")?.cuerpo).toEqual({
       absorber_id: ID_BETO,
@@ -226,7 +228,7 @@ describe("unir dos fichas", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await abrirUnion(u);
-    await u.click(screen.getByRole("button", { name: "Cancelar" }));
+    await u.click(screen.getByRole("button", { name: "Volver" }));
     expect(screen.getByRole("button", { name: "Unir con otra ficha" })).toBeInTheDocument();
     expect(backend.cuantas("POST /clientes/c-1/unir")).toBe(0);
   });
@@ -245,7 +247,7 @@ describe("unir dos fichas", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await abrirUnion(u);
-    await u.click(screen.getByRole("button", { name: "Confirmar unión" }));
+    await u.click(screen.getByRole("button", { name: "Unir fichas" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
     expect(screen.queryByText(/TEXTO-DEL-SERVIDOR/)).not.toBeInTheDocument();
   });
@@ -275,7 +277,7 @@ describe("unir dos fichas", () => {
   it("delete_customers sin manage_customers no alcanza para unir", async () => {
     await abrirDetalle(["view_bookings", "delete_customers"]);
     expect(screen.queryByRole("button", { name: "Unir con otra ficha" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Anonimizar a/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Anonimizar ficha" })).toBeInTheDocument();
   });
 
   it("un fallo de la búsqueda tiene su propio mensaje, no el de la unión", async () => {
@@ -332,12 +334,12 @@ describe("unir dos fichas", () => {
       if (String(entrada).includes("/unir")) await compuerta;
       return real(entrada, init);
     });
-    await u.click(screen.getByRole("button", { name: "Confirmar unión" }));
-    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    await u.click(screen.getByRole("button", { name: "Unir fichas" }));
+    expect(screen.getByRole("button", { name: "Volver" })).toBeDisabled();
     soltar();
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(/cuenta distinta del mismo canal/);
-    expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Volver" })).toBeEnabled();
     expect(backend.cuantas("POST /clientes/c-1/unir")).toBe(1);
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
@@ -350,7 +352,7 @@ describe("edición: conflictos y cambio de email", () => {
       "GET /local/settings": [SETTINGS],
       "GET /clientes": [LISTA(ANA, BETO)],
       "GET /clientes/c-1": [DETALLE_ANA],
-      "GET /clientes/c-2": [{ cuerpo: { ...BETO, extra_data: {} } }],
+      "GET /clientes/c-2": [{ cuerpo: { ...BETO, extra_data: {}, ...VISITAS_DE_FICHA } }],
       "PATCH /clientes/c-1": error(409, "cliente_existente", {
         cliente_id: "c-2",
       }),
@@ -358,7 +360,7 @@ describe("edición: conflictos y cambio de email", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Editar cliente" }));
+    await u.click(await screen.findByRole("button", { name: "Editar" }));
     const email = screen.getByLabelText("Email");
     await u.clear(email);
     await u.type(email, "beto@ejemplo.com");
@@ -370,7 +372,7 @@ describe("edición: conflictos y cambio de email", () => {
     expect(screen.getByLabelText("Email")).toHaveAccessibleDescription(/Ya existe un cliente con ese email/);
     await u.click(enlace);
     expect(await screen.findByRole("heading", { name: "Beto Gómez" })).toBeInTheDocument();
-    expect(screen.queryByRole("form", { name: "Editar cliente" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Editar" })).not.toBeInTheDocument();
   });
 
   it("cambiar el email por otro valor manda solo ese campo", async () => {
@@ -384,7 +386,7 @@ describe("edición: conflictos y cambio de email", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Editar cliente" }));
+    await u.click(await screen.findByRole("button", { name: "Editar" }));
     const email = screen.getByLabelText("Email");
     await u.clear(email);
     await u.type(email, "nueva@ejemplo.com");
@@ -426,7 +428,7 @@ describe("etiquetas de canal", () => {
       "GET /auth/sesion": [OWNER],
       "GET /local/settings": [SETTINGS],
       "GET /clientes": [LISTA(conWa)],
-      "GET /clientes/c-1": [{ cuerpo: { ...conWa, extra_data: {} } }],
+      "GET /clientes/c-1": [{ cuerpo: { ...conWa, extra_data: {}, ...VISITAS_DE_FICHA } }],
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);

@@ -5,6 +5,7 @@ import { ErrorApi } from "../../api/cliente";
  * backend ni lo que ingresó la persona.
  */
 
+const NO_SE_GUARDO = "No se guardó. Probá de nuevo.";
 const SIN_CONEXION = "No se pudo conectar con el servidor. Revisá tu conexión y probá de nuevo.";
 
 export function mensajeDeSubirLogo(e: unknown): string {
@@ -49,21 +50,21 @@ export function mensajeDeQuitarLogo(e: unknown): string {
 }
 
 export function mensajeDeGuardarApariencia(e: unknown): string {
-  if (!(e instanceof ErrorApi)) return "No se pudieron guardar los colores y el plazo. Probá de nuevo.";
+  if (!(e instanceof ErrorApi)) return NO_SE_GUARDO;
   switch (e.codigo) {
     case "sin_conexion":
-      return SIN_CONEXION;
+      return `${NO_SE_GUARDO} No hay conexión con el servidor.`;
     case "apariencia_invalida":
     case "parametros_invalidos":
     case "datos_invalidos":
-      return "El servidor rechazó los valores: los colores van como #RRGGBB y el plazo es un entero de 0 a 720 horas.";
+      return "El servidor rechazó los valores: el color va como #RRGGBB y el plazo es un entero de 0 a 720 horas.";
     case "settings_demasiado_grandes":
-      return "Los datos del negocio superan el tamaño permitido: no se pudieron guardar los colores ni el plazo.";
+      return "Los datos del negocio superan el tamaño permitido: no se guardaron el color ni el plazo.";
     case "no_encontrado":
       return "No se encontró el negocio al guardar. Volvé a iniciar sesión.";
     case "permiso_denegado":
       return "Tu usuario no tiene permiso para cambiar la apariencia ni el plazo.";
   }
   if (e.estado === 403) return "Tu usuario no tiene permiso para cambiar la apariencia ni el plazo.";
-  return "No se pudieron guardar los colores y el plazo. Probá de nuevo.";
+  return NO_SE_GUARDO;
 }

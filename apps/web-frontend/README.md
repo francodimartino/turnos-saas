@@ -5,7 +5,7 @@ prevista para Vercel (§5.3); todavía no se desplegó.
 
 Rutas:
 
-- `/`: landing comercial para negocios (propuesta, cómo funciona y contacto).
+- `/`: landing comercial para negocios: la propuesta, el botón "Sumar mi negocio" (abre un correo a la casilla de contacto, que también va escrita debajo), tres pasos con forma de talón y la política de privacidad. No llama a la API, así que no tiene estados de carga ni de error.
 - `/privacidad`: la política de privacidad (datos, finalidades, proveedores, plazos y derechos de la Ley 25.326). La
   versión es la constante `VERSION_POLITICA` de `src/politica.ts`, y los plazos y proveedores que menciona salen de
   `PLAZOS` y `PROVEEDORES` en el mismo archivo; se cambian ahí cuando cambie el texto o el servicio (un test de pytest
@@ -57,7 +57,7 @@ primer horario libre, y "Ver todos los horarios" abre el selector completo. Los 
 misma dirección: el número de paso viaja en el historial, así Atrás vuelve uno sin perder lo escrito. El talón se sella
 ("AGENDADO" o "EN ESPERA") solo con la respuesta del servidor.
 
-El talón, el sello y la hoja son piezas compartidas (`src/paginas/negocio/reserva/talon/`: `Talon`, `Sello`, `Hoja`).
+El talón de un turno, el sello y la hoja son las piezas de la reserva (`src/paginas/negocio/reserva/talon/`: `Talon`, `Sello`, `Hoja`). Los pasos de la landing usan el talón del sistema de diseño (`src/compartido/ui/Talon.tsx`).
 
 ## Reserva con código por email
 
@@ -126,7 +126,7 @@ Al pie de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/nego
 
 `src/paginas/misTurnos/` (`PanelDeMisTurnos.tsx`) trabaja con la sesión del negocio (cookie `HttpOnly`):
 
-- **Lista.** `GET /negocios/{slug}/mis-turnos`: un 401 es "hay que ingresar", no un error. Cada turno se ve en la hora del
+- **Lista.** `GET /negocios/{slug}/mis-turnos` (la respuesta trae además `cancelados`, que esta pantalla todavía no muestra): un 401 es "hay que ingresar", no un error. Cada turno se ve en la hora del
   negocio con su estado ("Confirmado" o "Pendiente de aprobación"). Si tiene un cambio de horario esperando al negocio, se
   ven el horario **vigente** y el **propuesto** (con hasta cuándo vence) y no se ofrece mover hasta que el negocio responda.
   Sin turnos próximos, ofrece reservar uno. "Cerrar sesión" llama a `POST /sesion/cerrar`.

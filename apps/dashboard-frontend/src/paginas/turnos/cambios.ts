@@ -5,6 +5,8 @@ export interface Novedad {
   error?: string;
   /** Lo que quedó hecho (por ejemplo "Cambio de horario aprobado."); se muestra junto con el estado del aviso al cliente. */
   hecho?: string;
+  /** El turno del que habla: su texto no se muestra dentro del detalle de otro. */
+  turnoId?: string;
 }
 
 /** Se llama tras una acción sobre un turno (o sin argumentos si solo hay que refrescar las listas). */
