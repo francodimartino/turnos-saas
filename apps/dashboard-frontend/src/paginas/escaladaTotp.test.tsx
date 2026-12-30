@@ -65,6 +65,10 @@ async function cancelarDialogo(u: ReturnType<typeof userEvent.setup>) {
   await u.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
 }
 
+/** El botón de la hoja de anonimizar: en la ficha hay un enlace con el mismo nombre. */
+const botonDeConfirmar = () =>
+  within(screen.getByRole("dialog", { name: "¿Anonimizar a Ana Pérez?" })).getByRole("button", { name: "Anonimizar ficha" });
+
 describe("escalada de privilegios: TOTP reciente en el panel", () => {
   it("hacer owner: el 403 abre el diálogo, se verifica el código y se reintenta una vez", async () => {
     const backend = instalarBackend({
@@ -180,11 +184,11 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
-    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
-    await u.click(screen.getByRole("button", { name: "Confirmar anonimización" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar ficha" }));
+    await u.type(screen.getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
+    await u.click(botonDeConfirmar());
     await pedirCodigo(u);
-    expect(await screen.findByText(/fue anonimizado\. Ya no se puede/)).toBeInTheDocument();
+    expect(await screen.findByText("Ficha anonimizada.")).toBeInTheDocument();
     expect(backend.cuantas("POST /clientes/c-1/anonimizar")).toBe(2);
   });
 
@@ -210,13 +214,13 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
-    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
-    await u.click(screen.getByRole("button", { name: "Confirmar anonimización" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar ficha" }));
+    await u.type(screen.getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
+    await u.click(botonDeConfirmar());
     await cancelarDialogo(u);
     expect(backend.cuantas("POST /clientes/c-1/anonimizar")).toBe(1);
     expect(backend.cuantas(MFA)).toBe(0);
-    expect(screen.queryByText(/fue anonimizado/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Ficha anonimizada.")).not.toBeInTheDocument();
   });
 
   it("el staff sin segundo factor confirma la anonimización con su contraseña actual", async () => {
@@ -244,13 +248,13 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
-    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
+    await u.click(await screen.findByRole("button", { name: "Anonimizar ficha" }));
+    await u.type(screen.getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
     // sin la contraseña no se puede confirmar
-    expect(screen.getByRole("button", { name: "Confirmar anonimización" })).toBeDisabled();
+    expect(botonDeConfirmar()).toBeDisabled();
     await u.type(screen.getByLabelText(/Tu contraseña actual/), CLAVE);
-    await u.click(screen.getByRole("button", { name: "Confirmar anonimización" }));
-    expect(await screen.findByText(/fue anonimizado\. Ya no se puede/)).toBeInTheDocument();
+    await u.click(botonDeConfirmar());
+    expect(await screen.findByText("Ficha anonimizada.")).toBeInTheDocument();
     expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-1/anonimizar")?.cuerpo).toEqual({ contrasena_actual: CLAVE });
     expect(backend.cuantas(MFA)).toBe(0);
   });
@@ -287,12 +291,12 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
-    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
+    await u.click(await screen.findByRole("button", { name: "Anonimizar ficha" }));
+    await u.type(screen.getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
     await u.type(screen.getByLabelText(/Tu contraseña actual/), CLAVE);
-    await u.click(screen.getByRole("button", { name: "Confirmar anonimización" }));
+    await u.click(botonDeConfirmar());
     await pedirCodigo(u);
-    expect(await screen.findByText(/fue anonimizado\. Ya no se puede/)).toBeInTheDocument();
+    expect(await screen.findByText("Ficha anonimizada.")).toBeInTheDocument();
     expect(backend.cuantas("POST /clientes/c-1/anonimizar")).toBe(2);
     expect(backend.cuantas(MFA)).toBe(1);
   });
@@ -309,10 +313,10 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
-    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
+    await u.click(await screen.findByRole("button", { name: "Anonimizar ficha" }));
+    await u.type(screen.getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
     await u.type(screen.getByLabelText(/Tu contraseña actual/), CLAVE);
-    await u.click(screen.getByRole("button", { name: "Confirmar anonimización" }));
+    await u.click(botonDeConfirmar());
     const dialogo = await screen.findByRole("dialog", { name: "Confirmá tu identidad" });
     expect(within(dialogo).getByRole("alert")).toHaveTextContent(/Cerrá sesión y volvé a ingresar/);
     expect(within(dialogo).getByRole("button", { name: "Cerrar sesión" })).toBeInTheDocument();
@@ -330,14 +334,14 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
-    await u.type(screen.getByLabelText(/Para confirmar, escribí/), "ANONIMIZAR");
+    await u.click(await screen.findByRole("button", { name: "Anonimizar ficha" }));
+    await u.type(screen.getByLabelText("Escribí ANONIMIZAR para confirmar"), "ANONIMIZAR");
     await u.type(screen.getByLabelText(/Tu contraseña actual/), CLAVE);
-    await u.click(screen.getByRole("button", { name: "Cancelar" }));
-    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
-    expect(screen.getByLabelText(/Para confirmar, escribí/)).toHaveValue("");
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar ficha" }));
+    expect(screen.getByLabelText("Escribí ANONIMIZAR para confirmar")).toHaveValue("");
     expect(screen.getByLabelText(/Tu contraseña actual/)).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Confirmar anonimización" })).toBeDisabled();
+    expect(botonDeConfirmar()).toBeDisabled();
   });
 
   it("quien tiene segundo factor no ve el campo de contraseña al anonimizar", async () => {
@@ -354,7 +358,7 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await u.click(await screen.findByRole("button", { name: "Ver Ana Pérez" }));
-    await u.click(await screen.findByRole("button", { name: "Anonimizar a Ana Pérez" }));
+    await u.click(await screen.findByRole("button", { name: "Anonimizar ficha" }));
     expect(screen.queryByLabelText(/Tu contraseña actual/)).not.toBeInTheDocument();
   });
 });

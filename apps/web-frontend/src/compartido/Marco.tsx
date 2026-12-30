@@ -17,13 +17,15 @@ interface Props {
   children: ReactNode;
   /** Presentación de las páginas propias de Agendemos (landing, política y avisos), no de la página de un negocio. */
   sitio?: boolean;
+  /** Clase extra de una página de Agendemos, para su propio ancho. */
+  clase?: string;
   cliente?: PaginaDeCliente;
 }
 
 const ASTERISCO = "\u2733\uFE0E";
 
 /** Contenido principal y pie comunes a todas las páginas públicas; las de Agendemos, además, con la cabecera de la marca. */
-export function Marco({ children, sitio = false, cliente }: Props) {
+export function Marco({ children, sitio = false, clase, cliente }: Props) {
   const enlacePrivacidad = (
     <Link to="/privacidad" className="ui-enlace-suelto">
       Política de privacidad
@@ -66,5 +68,5 @@ export function Marco({ children, sitio = false, cliente }: Props) {
       </div>
     );
   }
-  return sitio ? <div className="sitio">{pagina}</div> : pagina;
+  return sitio ? <div className={clases("sitio", clase)}>{pagina}</div> : pagina;
 }
