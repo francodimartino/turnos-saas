@@ -145,7 +145,8 @@ Dos pasos, los dos de quien tiene la sesión (la cuenta sale siempre del token):
    contraseña (owner: TOTP reciente y contraseña actual; staff: su contraseña actual, con el mismo tope de fallos). Guarda
    una solicitud de un solo uso que vale 24 horas (`solicitudes_cambio_email`: solo el hash SHA-256 del token; pedir otra
    borra la anterior de la cuenta, se haya pedido desde el negocio que sea, aunque hoy no pueda entrar a él) y manda el enlace `<DASHBOARD_ORIGIN>/cuenta/confirmar-email#token=<token>` al email NUEVO por
-   Resend (`correos_cuenta.py`). No cambia nada hasta confirmar y responde igual con un email libre que con uno que ya es
+   Resend (`correos_cuenta.py`). El pedido deja la fila de auditoría
+   `auth_email_change_requested` en el negocio desde el que se hizo. No cambia nada hasta confirmar y responde igual con un email libre que con uno que ya es
    de otra cuenta (no lo consulta). Errores de dominio: 422 `email_invalido`, 422 `email_igual_al_actual`, 429
    `demasiadas_solicitudes` (3 pedidos por persona y hora), 503 `email_no_enviado` (la solicitud se borra) y 503
    `email_no_disponible` (sin `RESEND_API_KEY`/`EMAIL_REMITENTE`, solo posible en desarrollo).
