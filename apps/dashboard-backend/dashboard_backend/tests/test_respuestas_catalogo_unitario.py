@@ -231,6 +231,7 @@ async def test_forma_de_staff():
                 "is_owner": False,
                 "is_active": True,
                 "es_yo": False,
+                "invitacion_pendiente": False,
                 "created_at": "2026-01-01T00:00:00+00:00",
                 "permission_keys": ["view_bookings"],
             }

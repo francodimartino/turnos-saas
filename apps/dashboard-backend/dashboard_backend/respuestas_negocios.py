@@ -17,3 +17,9 @@ class ContextoNegocioOut(BaseModel):
     tenant_id: str
     is_owner: bool
     permisos: list[str]
+
+
+class InvitacionAceptadaOut(BaseModel):
+    """El negocio al que la cuenta acaba de sumarse. Hay que refrescar el token antes de entrar."""
+
+    tenant_id: str

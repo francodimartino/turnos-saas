@@ -104,9 +104,15 @@ RUTAS_PUBLICAS = frozenset(
     }
 )
 # Se autentican por su cuenta con otra credencial (el refresh token; el access token de quien todavía no tiene el
-# segundo factor): la prueba de rutas exige que un anónimo igual reciba 401.
+# segundo factor; el de una cuenta sin negocio): la prueba de rutas exige que un anónimo igual reciba 401.
 RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
-    {("POST", "/auth/refrescar"), ("POST", "/auth/mfa/enrolar"), ("POST", "/auth/mfa/verificar")}
+    {
+        ("POST", "/auth/refrescar"),
+        ("POST", "/auth/mfa/enrolar"),
+        ("POST", "/auth/mfa/verificar"),
+        # La cuenta que acepta su primera invitación todavía no tiene negocio.
+        ("POST", "/auth/invitaciones/{tenant_user_id}/aceptar"),
+    }
 )
 TIMEOUT_AVISOS_SEG = 15.0
 TIMEOUT_HEALTH_SEG = 3.0

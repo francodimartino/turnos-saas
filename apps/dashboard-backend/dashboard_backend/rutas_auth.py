@@ -8,6 +8,11 @@ se suman estos endpoints:
   POST /auth/negocios/{tenant_id}/entrar
                                   valida en vivo la pertenencia y la regla de MFA, deja `auth_negocio_seleccionado`
                                   en el audit de ESE negocio y devuelve su contexto.
+  POST /auth/invitaciones/{tenant_user_id}/aceptar
+                                  la cuenta de la sesión (con o sin negocios) acepta su invitación pendiente; deja
+                                  `staff_invitation_accepted` en ese negocio y devuelve su `tenant_id`. Ajena,
+                                  inexistente o no disponible: 404 `invitacion_no_encontrada`. Después hay que
+                                  refrescar el token.
 
   POST /auth/invitacion/aceptar   token_hash del mail de invitación + contraseña nueva -> sesión; cuenta intentos
                                   por IP, exige Turnstile (si está activo) y deja `auth_invitation_accepted`. La
@@ -52,7 +57,7 @@ from platform_auth import (
     listar_negocios,
 )
 from pydantic import BaseModel, ConfigDict, Field
-from turnos_http import http_desde_error_auth, respuesta_error
+from turnos_http import error_http, http_desde_error_auth, respuesta_error
 from turnos_proteccion_login import LimitadorIntentos, RitmoPorClave, VerificadorTurnstile
 from turnos_sesion import ServiciosAuth
 from turnos_sesion.contrasenas import contexto_de_email, cumple_la_politica
@@ -84,12 +89,16 @@ from dashboard_backend.config import Config
 from dashboard_backend.dependencias import (
     DependenciasDashboard,
     Transaccion,
+    cuenta_actual,
     dependencias_de,
     identidad_actual,
     pool_actual,
 )
+from dashboard_backend.negocios_cuenta import (
+    aceptar_invitacion as aceptar_pertenencia_propia,
+)
 from dashboard_backend.negocios_cuenta import contexto_del_negocio, pedir_negocio, registrar_entrada
-from dashboard_backend.respuestas_negocios import ContextoNegocioOut, NegociosOut
+from dashboard_backend.respuestas_negocios import ContextoNegocioOut, InvitacionAceptadaOut, NegociosOut
 from dashboard_backend.sesion_cuenta import cuenta_con_negocio_declarado
 
 _log = logging.getLogger("dashboard_backend.auth")
@@ -207,6 +216,20 @@ async def entrar_al_negocio(
     async with dependencias_de(request).abrir_sesion(pedir_negocio(identidad, tenant_id)) as tx:
         await registrar_entrada(tx.conn, tx.sesion)
         return await _contexto_de(tx)
+
+
+@router.post("/invitaciones/{tenant_user_id}/aceptar", response_model=InvitacionAceptadaOut)
+async def aceptar_invitacion_pendiente(
+    tenant_user_id: uuid.UUID,
+    identidad: Annotated[IdentidadDashboard, Depends(cuenta_actual)],
+    pool: Annotated[Any, Depends(pool_actual)],
+) -> Any:
+    negocio = await aceptar_pertenencia_propia(pool, identidad.user_id, tenant_user_id)
+    if negocio is None:
+        raise error_http(
+            404, "invitacion_no_encontrada", "Esa invitación no está disponible. Pedí que te inviten de nuevo."
+        )
+    return {"tenant_id": str(negocio)}
 
 
 def servicios_auth(

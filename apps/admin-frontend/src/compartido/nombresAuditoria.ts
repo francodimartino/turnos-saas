@@ -76,6 +76,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   service_updated: "Cambio de servicio",
   settings_updated: "Cambio de datos del local",
   staff_deactivated: "Persona del equipo desactivada",
+  staff_invitation_accepted: "Invitación al equipo aceptada",
   staff_invited: "Invitación al equipo",
   staff_owner_granted: "Alta como dueño",
   staff_owner_revoked: "Quita del rol de dueño",

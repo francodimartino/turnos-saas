@@ -27,15 +27,17 @@ class ConnStaff(ConnFalsa):
         self.identidades: dict[uuid.UUID, dict] = {}  # lo que devolvería get_tenant_staff_identity
         self.ultimo_owner = False  # simula que el trigger de la base rechaza el cambio
         self.sin_destinatario = False  # simula el rechazo de la garantía de destinatarios de avisos
-        self.alta_ajena = False  # simula que la cuenta invitada ya está en otro negocio (cuenta_tiene_otro_negocio)
+        self.cuentas: dict[str, uuid.UUID] = {}  # lo que devolvería buscar_cuenta_por_email
+        self.pertenencias: dict[uuid.UUID, dict] = {}  # cuenta -> su fila en este negocio (id, is_active, aceptada)
 
-    def agregar(self, *, is_owner=False, is_active=True, permisos=(), es_yo=False) -> uuid.UUID:
+    def agregar(self, *, is_owner=False, is_active=True, permisos=(), es_yo=False, pendiente=False) -> uuid.UUID:
         i = uuid.uuid4()
         self.staff[i] = {
             "id": i,
             "is_owner": is_owner,
             "is_active": is_active,
             "es_yo": es_yo,
+            "invitacion_pendiente": pendiente,
             "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),  # noqa: UP017
             "permission_keys": sorted(permisos),
         }
@@ -61,7 +63,10 @@ class ConnStaff(ConnFalsa):
             return fila
         if "insert into public.tenant_users" in sql:
             self.ejecutado.append((sql, args))
-            return {"id": uuid.uuid4()}
+            return None if args[1] in self.pertenencias else {"id": uuid.uuid4()}
+        if "aceptada_at is not null as aceptada from public.tenant_users" in " ".join(sql.split()):
+            self.ejecutado.append((sql, args))
+            return self.pertenencias.get(args[1])
         return await super().fetchrow(sql, *args)
 
     async def fetch(self, sql, *args):
@@ -86,8 +91,9 @@ class ConnStaff(ConnFalsa):
         return await super().fetch(sql, *args)
 
     async def fetchval(self, sql, *args):
-        if "cuenta_tiene_otro_negocio" in sql:  # el flujo real consulta esto ANTES del alta: nunca llega al insert
-            return self.alta_ajena
+        if "buscar_cuenta_por_email" in sql:
+            self.ejecutado.append((sql, args))
+            return self.cuentas.get(args[0])
         if "write_audit_log" in sql:
             self.ejecutado.append((sql, args))
             self.auditoria.append(args)
