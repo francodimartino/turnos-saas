@@ -9,7 +9,6 @@ import { useCarga } from "../../compartido/useCarga";
 const MENSAJES_DE_ERROR: Readonly<Record<string, string>> = {
   motivo_invalido: "El motivo no es válido: tiene que tener entre 1 y 500 caracteres.",
   owner_sin_cuenta: "El dueño todavía no tiene cuenta: no hay un código de verificación para restablecer.",
-  owner_no_disponible: "No se encontró al dueño del negocio.",
   usuario_no_es_owner: "Ese usuario no es dueño de este negocio.",
   tenant_no_encontrado: "El negocio ya no existe.",
   auth_no_disponible:
@@ -24,6 +23,13 @@ const MENSAJE_GENERICO = "No se pudo restablecer el código de verificación. El
 
 export function mensajeDeResetTotp(e: unknown): string {
   return (e instanceof ErrorApi && MENSAJES_DE_ERROR[e.codigo]) || MENSAJE_GENERICO;
+}
+
+/** Aviso posterior al reset: el backend informa solo cuántos negocios más tiene la cuenta, nunca cuáles. */
+function alcanceDe(otrosNegocios: number): string {
+  if (otrosNegocios <= 0) return "";
+  const cuantos = otrosNegocios === 1 ? "1 negocio más" : `${otrosNegocios} negocios más`;
+  return ` La cuenta también está en ${cuantos}: el restablecimiento vale también ahí.`;
 }
 
 function identidadDe(owner: Owner): string {
@@ -70,7 +76,7 @@ function ResetDeUnOwner({ tenantId, owner }: { tenantId: string; owner: Owner })
     try {
       const r = await reautenticar(() => resetearTotpOwner(tenantId, owner.usuario_id, limpio));
       setExito(
-        `Código de verificación de ${identidad} restablecido. Se borraron ${r.factores_eliminados} factor(es) y se cerraron ${r.sesiones_cerradas} sesión(es); al volver a ingresar va a tener que configurar un código nuevo.`,
+        `Código de verificación de ${identidad} restablecido. Se borraron ${r.factores_eliminados} factor(es) y se cerraron ${r.sesiones_cerradas} sesión(es); al volver a ingresar va a tener que configurar un código nuevo.${alcanceDe(r.otros_negocios)}`,
       );
       setConfirmando(false);
       setMotivo("");
@@ -100,6 +106,10 @@ function ResetDeUnOwner({ tenantId, owner }: { tenantId: string; owner: Owner })
           <p>
             Vas a borrar el código de verificación de <strong>{identidad}</strong>. Se cierran todas sus sesiones y tiene que configurar un
             código nuevo la próxima vez que ingrese.
+          </p>
+          <p>
+            El restablecimiento vale para la cuenta entera, no solo para este negocio: si la cuenta se usa en otros negocios, también los
+            alcanza.
           </p>
           <label className="campo">
             Motivo (queda en la auditoría)

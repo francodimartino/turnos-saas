@@ -20,7 +20,7 @@ const ANA = { usuario_id: USUARIO_ANA, nombre: "Ana Gómez", email: "ana.owner@e
 const LUIS = { usuario_id: USUARIO_LUIS, nombre: "Luis Paz", email: "luis.owner@example.com", tiene_cuenta: true };
 const VERIFICAR = "POST /auth/mfa/verificar";
 const SESION = { "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-1" })] };
-const OK = { cuerpo: { tenant_id: ID, usuario_id: "u-1", factores_eliminados: 1, sesiones_cerradas: 3 } };
+const OK = { cuerpo: { tenant_id: ID, usuario_id: "u-1", factores_eliminados: 1, sesiones_cerradas: 3, otros_negocios: 0 } };
 const REAUTENTICACION = {
   status: 403,
   cuerpo: { detail: { codigo: "reautenticacion_requerida", mensaje: "Hace falta verificar un código TOTP" } },
@@ -73,6 +73,30 @@ describe("ficha: reseteo del TOTP del owner", () => {
     expect(dialogo).toHaveTextContent("ana.owner@example.com");
     expect(dialogo).toHaveTextContent(/Se cierran todas sus sesiones/);
     expect(backend.cuantas(RUTA)).toBe(0);
+  });
+
+  it("antes de confirmar avisa que el reset vale para la cuenta entera", async () => {
+    const backend = montar({ [RUTA]: [OK] });
+    const { dialogo } = await abrirConfirmacion();
+    expect(dialogo).toHaveTextContent(/vale para la cuenta entera.*otros negocios/);
+    expect(backend.cuantas(RUTA)).toBe(0);
+  });
+
+  it.each([
+    [1, /La cuenta también está en 1 negocio más: el restablecimiento vale también ahí/],
+    [3, /La cuenta también está en 3 negocios más: el restablecimiento vale también ahí/],
+  ])("con %i negocio(s) más en la cuenta, el resultado dice solo la cantidad", async (otros, patron) => {
+    montar({ [RUTA]: [{ cuerpo: { ...OK.cuerpo, otros_negocios: otros } }] });
+    const { usuario, dialogo } = await abrirConfirmacion();
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(patron);
+  });
+
+  it("sin otros negocios el resultado no los menciona", async () => {
+    montar({ [RUTA]: [OK] });
+    const { usuario, dialogo } = await abrirConfirmacion();
+    await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar restablecimiento" }));
+    expect(await screen.findByRole("status")).not.toHaveTextContent(/negocios? más/);
   });
 
   it("confirmar manda el motivo limpio y muestra el éxito sin recargar", async () => {
@@ -152,7 +176,6 @@ describe("ficha: reseteo del TOTP del owner", () => {
   const ERRORES: [string, number, RegExp][] = [
     ["motivo_invalido", 422, /El motivo no es válido/],
     ["owner_sin_cuenta", 409, /todavía no tiene cuenta/],
-    ["owner_no_disponible", 409, /No se encontró al dueño/],
     ["usuario_no_es_owner", 409, /no es dueño de este negocio/],
     ["tenant_no_encontrado", 404, /ya no existe/],
     ["auth_no_disponible", 502, /puede haber quedado parcial.*volvé a intentarlo/],
