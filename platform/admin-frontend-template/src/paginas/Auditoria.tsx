@@ -1,7 +1,8 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
-import { listarAudit, type FiltrosAudit } from "../api/panel";
-import { ConCarga } from "../compartido/ConCarga";
+import { listarAudit, obtenerTenant, type EntradaAudit, type FiltrosAudit } from "../api/panel";
+import { Boton } from "../compartido/ui/Boton";
+import { EstadoCargando, EstadoError, EstadoVacio } from "../compartido/ui/Estados";
 import { ACCIONES, ENTIDADES, textoDetalle } from "../compartido/nombresAuditoria";
 import { useCarga } from "../compartido/useCarga";
 import { fechaHora, localABuenosAires } from "../formato";
@@ -27,7 +28,10 @@ export function Auditoria() {
   const [hasta, setHasta] = useState("");
   const [filtros, setFiltros] = useState<FiltrosAudit>({});
   const cargar = useCallback(() => listarAudit(id, filtros), [id, filtros]);
-  const { carga } = useCarga(cargar);
+  const { carga, recargar } = useCarga(cargar);
+  const cargarTenant = useCallback(() => obtenerTenant(id), [id]);
+  const negocio = useCarga(cargarTenant).carga;
+  const filtrado = Object.values(filtros).some(Boolean);
 
   function filtrar(e: FormEvent) {
     e.preventDefault();
@@ -40,14 +44,16 @@ export function Auditoria() {
   }
 
   return (
-    <section>
-      <p>
-        <Link to={`/tenants/${id}`} className="ui-enlace-suelto">← Ficha del negocio</Link>
+    <section className="pantalla">
+      <p className="volver">
+        <Link to={`/tenants/${id}`} className="ui-enlace-suelto">
+          ‹ {negocio.tipo === "lista" ? negocio.datos.name : "Ficha del negocio"}
+        </Link>
       </p>
       <h1>Auditoría</h1>
       <VerificarIntegridad tenantId={id} />
       <VerificarIntegridad />
-      <form className="fila filtros" onSubmit={filtrar}>
+      <form className="fila filtros ui-tarjeta" onSubmit={filtrar}>
         <label>
           Acción
           <select value={accion} onChange={(e) => setAccion(e.target.value)}>
@@ -78,41 +84,46 @@ export function Auditoria() {
           Hasta (hora de Buenos Aires)
           <input type="datetime-local" value={hasta} onChange={(e) => setHasta(e.target.value)} />
         </label>
-        <button type="submit">Filtrar</button>
+        <Boton type="submit" variante="secundario">
+          Filtrar
+        </Boton>
       </form>
-      <ConCarga
-        carga={carga}
-        hijos={(entradas) =>
-          entradas.length === 0 ? (
-            <p>No hay registros para esos filtros.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Fecha (Buenos Aires)</th>
-                  <th>Acción</th>
-                  <th>Actor</th>
-                  <th>Entidad</th>
-                  <th>Detalle</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entradas.map((en) => (
-                  <tr key={en.id}>
-                    <td>{fechaHora(en.created_at)}</td>
-                    <td>{ACCIONES[en.action] ?? en.action}</td>
-                    <td>{ACTORES[en.actor_type] ?? en.actor_type}</td>
-                    <td>{en.entity === null ? "—" : (ENTIDADES[en.entity] ?? en.entity)}</td>
-                    <td>
-                      {en.metadata ? textoDetalle(en.metadata) : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )
-        }
-      />
+      {carga.tipo === "cargando" ? (
+        <EstadoCargando />
+      ) : carga.tipo === "error" ? (
+        <EstadoError mensaje="No pudimos cargar la auditoría." alReintentar={recargar} />
+      ) : carga.datos.length === 0 ? (
+        <EstadoVacio titulo={filtrado ? "No hay registros para esos filtros." : "Todavía no hay nada registrado."} />
+      ) : (
+        <ul className="filas filas-tarjeta" aria-label="Registro">
+          {carga.datos.map((en) => (
+            <Registro key={en.id} en={en} />
+          ))}
+        </ul>
+      )}
     </section>
+  );
+}
+
+/** Una fila del registro: la acción, quién y cuándo (con el motivo si fue una consulta) y el detalle. */
+function Registro({ en }: { en: EntradaAudit }) {
+  const metadata = { ...en.metadata };
+  const motivo = en.action === "impersonate_view" && typeof metadata.motivo === "string" ? metadata.motivo : null;
+  if (motivo !== null) delete metadata.motivo;
+  const detalle = [
+    en.entity === null ? null : (ENTIDADES[en.entity] ?? en.entity),
+    Object.keys(metadata).length > 0 ? textoDetalle(metadata) : null,
+  ].filter(Boolean);
+  return (
+    <li className="fila-dato">
+      <div>
+        <span className="fila-titulo">{ACCIONES[en.action] ?? en.action}</span>
+        <span className="fila-detalle">
+          {ACTORES[en.actor_type] ?? en.actor_type} · {fechaHora(en.created_at)}
+          {motivo !== null && ` · Motivo: ${motivo}`}
+        </span>
+        {detalle.length > 0 && <span className="fila-detalle">{detalle.join(" · ")}</span>}
+      </div>
+    </li>
   );
 }

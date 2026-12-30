@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { ProveedorReautenticacion } from "./auth/Reautenticacion";
 import { RutaProtegida } from "./auth/RutaProtegida";
 import { Layout } from "./layout/Layout";
@@ -30,7 +30,8 @@ export function App() {
             <Route path="/tenants/:id" element={<FichaTenant />} />
             <Route path="/tenants/:id/auditoria" element={<Auditoria />} />
             <Route path="/tenants/:id/impersonar" element={<Impersonacion />} />
-            <Route path="/notificaciones" element={<Notificaciones />} />
+            <Route path="/avisos-con-fallas" element={<Notificaciones />} />
+            <Route path="/notificaciones" element={<Navigate to="/avisos-con-fallas" replace />} />
             <Route path="/configuracion" element={<Settings />} />
             <Route path="*" element={<NoEncontrada />} />
           </Route>

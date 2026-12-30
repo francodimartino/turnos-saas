@@ -11,6 +11,20 @@ import { registrarFechaDelServidor } from "./relojDelServidor";
 /** Tiempo máximo de un pedido antes de darlo por perdido. */
 export const TIEMPO_MAXIMO_MS = 15_000;
 
+/** Un horario libre cercano que el servidor ofrece junto con `horario_ocupado`. */
+export interface Alternativa {
+  inicio: string;
+  fin: string;
+  profesionalId: string;
+  profesional: string;
+}
+
+export interface HorarioOcupado {
+  alternativas: readonly Alternativa[];
+  /** El profesional pedido no tiene ningún horario libre y las alternativas son de otros. */
+  deOtros: boolean;
+}
+
 /** Un error que el backend declaró: `{detail: {codigo, mensaje, ...}}` con el estado HTTP que lo acompañó. */
 export class ErrorApi extends Error {
   readonly estado: number;
@@ -26,11 +40,14 @@ export class ErrorApi extends Error {
   /** Segundos que indicó `Retry-After` (429 y 503). `null` si no vino o no es un número. */
   readonly reintentarEnSeg: number | null;
 
+  /** Lo que acompaña a `horario_ocupado`. `null` si no vino. */
+  readonly ocupado: HorarioOcupado | null;
+
   constructor(
     estado: number,
     codigo: string,
     mensaje: string,
-    extra: { campos?: readonly string[]; horasPlazo?: number | null; motivo?: string | null; slugVigente?: string | null; reintentarEnSeg?: number | null } = {},
+    extra: { campos?: readonly string[]; horasPlazo?: number | null; motivo?: string | null; slugVigente?: string | null; reintentarEnSeg?: number | null; ocupado?: HorarioOcupado | null } = {},
   ) {
     super(mensaje);
     this.name = "ErrorApi";
@@ -41,6 +58,7 @@ export class ErrorApi extends Error {
     this.motivo = extra.motivo ?? null;
     this.slugVigente = extra.slugVigente ?? null;
     this.reintentarEnSeg = extra.reintentarEnSeg ?? null;
+    this.ocupado = extra.ocupado ?? null;
   }
 }
 
@@ -91,6 +109,17 @@ function segundosDeEspera(cabecera: string | null): number | null {
   return cabecera !== null && Number.isFinite(espera) && espera > 0 ? espera : null;
 }
 
+function horarioOcupado(detalle: Record<string, unknown>): HorarioOcupado | null {
+  const lista = detalle["alternativas"];
+  if (!Array.isArray(lista)) return null;
+  const alternativas = lista.flatMap((a) =>
+    esObjeto(a) && typeof a["inicio"] === "string" && typeof a["fin"] === "string" && typeof a["profesional_id"] === "string" && typeof a["profesional"] === "string"
+      ? [{ inicio: a["inicio"], fin: a["fin"], profesionalId: a["profesional_id"], profesional: a["profesional"] }]
+      : [],
+  );
+  return { alternativas, deOtros: detalle["de_otros_profesionales"] === true };
+}
+
 /** Convierte una respuesta que no es 2xx en `ErrorApi`; el cuerpo lo entrega `leerJson`. */
 async function errorDeRespuesta(r: Response, leerJson: LectorJson): Promise<ErrorApi> {
   const cuerpo = await leerJson<unknown>();
@@ -105,7 +134,7 @@ async function errorDeRespuesta(r: Response, leerJson: LectorJson): Promise<Erro
   const horasPlazo = typeof detalle["horas_plazo"] === "number" ? detalle["horas_plazo"] : null;
   const motivo = typeof detalle["motivo"] === "string" ? detalle["motivo"] : null;
   const slugVigente = typeof detalle["slug_vigente"] === "string" ? detalle["slug_vigente"] : null;
-  return new ErrorApi(r.status, codigo, mensaje, { campos, horasPlazo, motivo, slugVigente, reintentarEnSeg });
+  return new ErrorApi(r.status, codigo, mensaje, { campos, horasPlazo, motivo, slugVigente, reintentarEnSeg, ocupado: horarioOcupado(detalle) });
 }
 
 function direccion(ruta: string, consulta: Opciones["consulta"]): string {

@@ -1,8 +1,11 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorApi } from "../api/cliente";
 import { CLAVE_PERIODO_GRACIA, MINIMO_PERIODO_GRACIA, guardarSetting, listarSettings } from "../api/panel";
 import { esAccionCancelada, useReautenticar } from "../auth/Reautenticacion";
-import { ConCarga } from "../compartido/ConCarga";
+import { Hoja } from "../compartido/Hoja";
+import { Boton } from "../compartido/ui/Boton";
+import { Campo } from "../compartido/ui/Campo";
+import { EstadoCargando, EstadoError, EstadoVacio } from "../compartido/ui/Estados";
 import { mensajeDeError, useCarga } from "../compartido/useCarga";
 
 /** Claves editables (las mismas que valida el backend); el resto se muestra pero no se edita. */
@@ -12,27 +15,27 @@ const EDITABLES: Record<string, string> = {
 
 export function Settings() {
   const cargar = useCallback(() => listarSettings(), []);
-  const { carga } = useCarga(cargar);
+  const { carga, recargar } = useCarga(cargar);
   return (
-    <section>
-      <h1>Configuración de la plataforma</h1>
-      <ConCarga
-        carga={carga}
-        hijos={(settings) => (
-          <div className="panel">
-            {Object.keys(settings).length === 0 && <p>No hay valores configurados.</p>}
-            {Object.entries(settings).map(([clave, valor]) =>
-              clave in EDITABLES ? (
-                <EditorEntero key={clave} clave={clave} etiqueta={EDITABLES[clave] ?? clave} inicial={valor} />
-              ) : (
-                <p key={clave}>
-                  <code>{clave}</code>: <code>{JSON.stringify(valor)}</code> (solo lectura)
-                </p>
-              ),
-            )}
-          </div>
-        )}
-      />
+    <section className="pantalla">
+      <h1>Configuración</h1>
+      {carga.tipo === "cargando" ? (
+        <EstadoCargando />
+      ) : carga.tipo === "error" ? (
+        <EstadoError mensaje="No pudimos cargar la configuración." alReintentar={recargar} />
+      ) : Object.keys(carga.datos).length === 0 ? (
+        <EstadoVacio titulo="No hay valores configurados." />
+      ) : (
+        Object.entries(carga.datos).map(([clave, valor]) =>
+          clave in EDITABLES ? (
+            <EditorEntero key={clave} clave={clave} etiqueta={EDITABLES[clave] ?? clave} inicial={valor} />
+          ) : (
+            <p key={clave} className="ui-tarjeta">
+              <code>{clave}</code>: <code>{JSON.stringify(valor)}</code> (solo lectura)
+            </p>
+          ),
+        )
+      )}
     </section>
   );
 }
@@ -41,6 +44,8 @@ function EditorEntero({ clave, etiqueta, inicial }: { clave: string; etiqueta: s
   const [texto, setTexto] = useState(String(inicial ?? ""));
   const [vigente, setVigente] = useState<unknown>(inicial);
   const [error, setError] = useState<string | null>(null);
+  const [errorDeCampo, setErrorDeCampo] = useState<string | null>(null);
+  const campo = useRef<HTMLInputElement>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   // Valor nuevo pendiente de confirmar: el backend avisó que es una reducción del período vigente.
@@ -64,7 +69,7 @@ function EditorEntero({ clave, etiqueta, inicial }: { clave: string; etiqueta: s
         setPendiente(valor);
       } else if (err instanceof ErrorApi && esGracia && (err.codigo === "parametros_invalidos" || err.codigo === "datos_invalidos")) {
         setPendiente(null);
-        setError(`El período de gracia mínimo es de ${MINIMO_PERIODO_GRACIA} días.`);
+        setErrorDeCampo(`El período de gracia mínimo es de ${MINIMO_PERIODO_GRACIA} días.`);
       } else {
         setPendiente(null);
         setError(mensajeDeError(err));
@@ -74,18 +79,24 @@ function EditorEntero({ clave, etiqueta, inicial }: { clave: string; etiqueta: s
     }
   }
 
+  // Corre después de que una hoja que se cierra devuelve el foco: queda en el campo con el error.
+  useEffect(() => {
+    if (errorDeCampo !== null && !ocupado) campo.current?.focus();
+  }, [errorDeCampo, ocupado]);
+
   async function guardar(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setErrorDeCampo(null);
     setAviso(null);
     setPendiente(null);
     if (!/^[1-9]\d*$/.test(texto.trim())) {
-      setError("Ingresá un número entero de días mayor que cero.");
+      setErrorDeCampo("Ingresá un número entero de días mayor que cero.");
       return;
     }
     const valor = Number(texto.trim());
     if (esGracia && valor < MINIMO_PERIODO_GRACIA) {
-      setError(`El período de gracia mínimo es de ${MINIMO_PERIODO_GRACIA} días.`);
+      setErrorDeCampo(`El período de gracia mínimo es de ${MINIMO_PERIODO_GRACIA} días.`);
       return;
     }
     // Reducción respecto del vigente: se confirma ANTES de cualquier PUT.
@@ -113,30 +124,38 @@ function EditorEntero({ clave, etiqueta, inicial }: { clave: string; etiqueta: s
   }
 
   return (
-    <form onSubmit={(e) => void guardar(e)}>
-      <label className="campo">
-        {etiqueta}
-        <input inputMode="numeric" value={texto} onChange={(e) => setTexto(e.target.value)} />
-      </label>
-      <button type="submit" disabled={ocupado}>
-        Guardar
-      </button>
+    <form onSubmit={(e) => void guardar(e)} noValidate>
+      <div className="ui-tarjeta">
+        <Campo
+          ref={campo}
+          etiqueta={etiqueta}
+          inputMode="numeric"
+          value={texto}
+          error={errorDeCampo ?? undefined}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            setErrorDeCampo(null);
+          }}
+        />
+      </div>
+      <Boton type="submit" className="boton-ancho" disabled={ocupado}>
+        {ocupado ? "Guardando…" : "Guardar"}
+      </Boton>
       {pendiente !== null && (
-        <div role="alertdialog" aria-labelledby={`titulo-reduccion-${clave}`} className="confirmacion">
-          <h3 id={`titulo-reduccion-${clave}`}>Confirmar la reducción del período de gracia</h3>
+        <Hoja titulo="¿Reducir el período de gracia?" ocupada={ocupado} alCerrar={() => setPendiente(null)}>
           <p>
-            Vas a pasar el período de gracia de {String(vigente ?? "?")} a {pendiente} días. Bajar el período de gracia
-            hace que la purga diaria borre antes los negocios dados de baja; es irreversible.
+            Vas a pasar el período de gracia de {String(vigente ?? "?")} a {pendiente} días. Bajar el período de gracia hace que
+            la purga diaria borre antes los negocios dados de baja; es irreversible.
           </p>
-          <div className="acciones">
-            <button type="button" className="peligro" disabled={ocupado} onClick={() => void enviar(pendiente, true)}>
-              Confirmar reducción
-            </button>
-            <button type="button" disabled={ocupado} onClick={() => setPendiente(null)}>
-              Cancelar
-            </button>
+          <div className="hoja-botones">
+            <Boton variante="peligro" disabled={ocupado} onClick={() => void enviar(pendiente, true)}>
+              {ocupado ? "Confirmando…" : "Confirmar reducción"}
+            </Boton>
+            <Boton variante="secundario" disabled={ocupado} onClick={() => setPendiente(null)}>
+              Volver
+            </Boton>
           </div>
-        </div>
+        </Hoja>
       )}
       {aviso && <p role="status">{aviso}</p>}
       {error && <p role="alert">{error}</p>}

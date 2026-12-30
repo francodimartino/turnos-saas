@@ -907,13 +907,13 @@ describe("rutas y negocios", () => {
   it("desde la página del negocio hay un enlace a mis turnos", async () => {
     backend({});
     abrir(`/${SLUG}`);
-    expect(await screen.findByRole("link", { name: "¿Ya reservaste? Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
+    expect(await screen.findByRole("link", { name: "Mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
   });
 
   it("los colores del negocio se aplican igual que en su página", async () => {
     backend({ [NEGOCIO]: [{ cuerpo: negocioConEquipo({ color_principal: "#d81b60" }) }], [MIS_TURNOS]: [lista(T_COLOR)] });
     abrir();
     await screen.findByRole("article", { name: "Color" });
-    expect(document.querySelector<HTMLElement>(".pagina-negocio")?.style.getPropertyValue("--principal")).toBe("#D81B60");
+    expect(document.querySelector<HTMLElement>(".pagina-cliente")?.style.getPropertyValue("--principal")).toBe("#D81B60");
   });
 });

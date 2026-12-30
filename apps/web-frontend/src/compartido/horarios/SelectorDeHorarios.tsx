@@ -169,7 +169,7 @@ function Calendario({
  * "Ver más fechas": pide la ventana siguiente. Mientras carga el botón queda con `aria-disabled` (no `disabled`, para no
  * perder el foco) y los clics no hacen nada; al llegar al último día reservable se reemplaza por un aviso y el foco pasa a él.
  */
-function VerMasFechas({ masFechas, hoy, onVerMas }: { masFechas: MasFechas | undefined; hoy: string; onVerMas: (() => void) | undefined }) {
+export function VerMasFechas({ masFechas, hoy, onVerMas }: { masFechas: MasFechas | undefined; hoy: string; onVerMas: (() => void) | undefined }) {
   const finRef = useRef<HTMLParagraphElement>(null);
   const teniaFoco = useRef(false);
   const hayMas = masFechas?.hayMas === true && onVerMas !== undefined;

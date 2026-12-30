@@ -1,17 +1,12 @@
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { Negocio } from "../../api/negocios";
-import { temaDelNegocio, variablesDelTema } from "./colores";
 import { EncabezadoNegocio } from "./EncabezadoNegocio";
 import "./negocio.css";
 
-/**
- * Página de un negocio: su encabezado (logo, nombre, dirección) y el contenido, con los dos colores del negocio. Los
- * valida como `#RRGGBB` y los aplica solo como variables de estilo; uno inválido cae al color por defecto.
- */
+/** Contenido de una página del cliente que va sobre el papel (mis turnos, mis datos): encabezado del negocio y contenido. */
 export function ConTemaDelNegocio({ negocio, children }: { negocio: Negocio; children: ReactNode }) {
-  const tema = useMemo(() => temaDelNegocio(negocio.color_principal, negocio.color_secundario), [negocio.color_principal, negocio.color_secundario]);
   return (
-    <div className="pagina-negocio" style={variablesDelTema(tema)}>
+    <div className="pagina-negocio">
       <EncabezadoNegocio negocio={negocio} />
       {children}
     </div>
