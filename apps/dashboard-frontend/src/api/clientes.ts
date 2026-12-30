@@ -10,6 +10,8 @@ export type ListadoClientes = Esquemas["ListaClientesOut"];
 export type ResultadoAnonimizar = Esquemas["AnonimizacionOut"];
 export type ResultadoUnion = Esquemas["UnionClientesOut"];
 export type CanalCliente = Esquemas["CanalClienteOut"];
+export type ClienteFicha = Esquemas["ClienteFichaOut"];
+export type Pack = Esquemas["PackOut"];
 
 export interface DatosCliente {
   phone: string;
@@ -27,7 +29,11 @@ export function listarClientes(busqueda: string, offset: number): Promise<Listad
   return solicitar(`/clientes?${consulta.toString()}`);
 }
 
-export const detalleCliente = (id: string) => solicitar<Cliente>(`/clientes/${encodeURIComponent(id)}`);
+export const detalleCliente = (id: string) => solicitar<ClienteFicha>(`/clientes/${encodeURIComponent(id)}`);
+/** Tope de la API por pedido de packs. */
+export const LIMITE_PACKS = 200;
+export const listarPacksDe = async (id: string) =>
+  (await solicitar<Esquemas["ListaPacksOut"]>(`/packs?end_customer_id=${encodeURIComponent(id)}&limite=${LIMITE_PACKS}`)).packs;
 export const crearCliente = (d: DatosCliente) => crearConClave<Cliente>("/clientes", d);
 export const modificarCliente = (id: string, d: Partial<DatosCliente>) =>
   solicitar<Cliente>(`/clientes/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo: d });
